@@ -2701,6 +2701,14 @@ native order after cloning imported scenes. The writer validates all keys
 and stages the child array before changing any slots. The Studio sorter
 then removes discarded scenes and updates the open scene and actor roll call.
 
+Studio's direct scene commands stage the whole native child array before
+inserting or detaching a scene. The same writer publishes the dense scene
+slots and preserves the other movie links. The insertion keeps the original
+links until the new scene opens so a failed open can restore the order and
+selection. The C scene history reuses insertion for snapshot restore and
+removal for redo. Studio still binds the live scene and roll call through its
+host services.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

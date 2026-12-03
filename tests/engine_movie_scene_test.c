@@ -33,6 +33,7 @@ enum
     CREATE,
     UNDO,
     ADD_UNDO,
+    ORDER_ALLOC,
     PRESERVE_MATERIALS,
     SNAPSHOT_OPEN,
     SNAPSHOT_WRITE,
@@ -55,7 +56,7 @@ struct Test
     int used, fail, failures, skip;
     int autosaves, reads, starts, seeks, stops, memory, changes, sound, invalidates;
     int change_index[8], change_open[8];
-    int moves, from[8], to[8], saves, deletes, adds, removes;
+    int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
     int undo_refs, tag_refs, snapshot_copies, snapshot_writes;
     MMMovieSceneUndoRecord undo;
@@ -78,11 +79,11 @@ static void *resize_archive(void *p, void *old, MMU32 before, MMU32 bytes, int p
     Test *t = p;
     (void)before;
     (void)priority;
-    if (t->fail == PRESERVE_MATERIALS)
+    if (t->fail == PRESERVE_MATERIALS || t->fail == ORDER_ALLOC)
     {
         if (t->removes || t->deletes)
             abort();
-        if (!succeeds(t, PRESERVE_MATERIALS))
+        if (!succeeds(t, t->fail))
             return NULL;
     }
     return realloc(old, bytes);
@@ -203,14 +204,6 @@ static int write_scene(void *p, void *s, MMU32 *n)
     *n = 123;
     fixture_chunk_add(&t->archive, MM_SCENE_CHUNK, *n);
     return 1;
-}
-static void move(void *p, const MMChunkChild *old, const MMChunkChild *next)
-{
-    Test *t = p;
-    if (old->number != next->number)
-        abort();
-    t->from[t->moves] = old->slot;
-    t->to[t->moves++] = next->slot;
 }
 static int insert_link(void *p, MMU32 parent, const MMChunkChild *child)
 {
@@ -344,7 +337,6 @@ static void init(Test *t, int count, int current)
     t->archive.observer = t;
     t->archive.before_insert = insert_link;
     t->archive.before_unlink = erase_link;
-    t->archive.before_move = move;
     if (current != -1)
     {
         t->state.open = new_scene(t, current);
@@ -450,6 +442,8 @@ static int insertion(void)
 {
     Test t;
     Scene *input;
+    MMChunkEdit edit;
+    const MMChunkChild other = {ACTR, 200, 1};
     int fault, muted;
     for (fault = MAKE; fault <= SEEK; ++fault)
     {
@@ -459,19 +453,14 @@ static int insertion(void)
         t.failures = 1;
         CHECK(!mm_movie_scene_insert(1, input, &t.s));
         CHECK(input->refs == 1 && t.dirty == 0 && t.rollcall == 0 && t.adds == 0);
-        CHECK(t.data.sceneCount == (fault == ADOPT ? 4 : 3));
+        CHECK(t.data.sceneCount == 3);
         CHECK(t.archive.count == 4 && t.archive.rows[0].entry.child_count == 3);
         CHECK(t.deletes == (fault >= READ));
         CHECK(t.saves == (fault >= READ ? 2 : 0));
-        if (fault == ADOPT)
-        {
-            CHECK(t.moves == 4 && t.from[0] == 2 && t.from[1] == 1);
-            CHECK(t.from[2] == 2 && t.from[3] == 3 && !t.missing);
-            CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 101) == 1 &&
-                  fixture_scene_slot(&t.archive, 102) == 2 && fixture_scene_slot(&t.archive, 123) == -1);
-        }
-        if (fault >= READ)
-            CHECK(t.state.index == 1 && t.moves == 4);
+        CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 101) == 1 &&
+              fixture_scene_slot(&t.archive, 102) == 2 && fixture_scene_slot(&t.archive, 123) == -1);
+        if (fault >= ADOPT)
+            CHECK(t.state.index == 0 && !t.missing);
         release(input);
         CHECK(clean(&t));
     }
@@ -481,7 +470,7 @@ static int insertion(void)
         input = new_scene(&t, -2);
         t.enabled = !muted;
         CHECK(mm_movie_scene_insert(1, input, &t.s));
-        CHECK(t.data.sceneCount == 4 && t.state.index == 1 && t.moves == 2 && t.saves == 1);
+        CHECK(t.data.sceneCount == 4 && t.state.index == 1 && t.saves == 1);
         CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 123) == 1 &&
               fixture_scene_slot(&t.archive, 101) == 2 && fixture_scene_slot(&t.archive, 102) == 3);
         CHECK(t.dirty == 1 && t.rollcall == 1 && t.adds == 1 && t.played == !muted && t.flushed == muted);
@@ -495,6 +484,21 @@ static int insertion(void)
     CHECK(!mm_movie_scene_new(0, &t.s) && t.used == 0 && clean(&t));
     init(&t, 0, -1);
     CHECK(mm_movie_scene_new(0, &t.s) && t.scenes[0].closed == 2 && clean(&t));
+    init(&t, 3, 2);
+    t.fail = ORDER_ALLOC;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_new(0, &t.s) && t.data.sceneCount == 3 && t.state.index == 2 && !t.saves && !t.dirty);
+    CHECK(t.archive.count == 4 && fixture_scene_slot(&t.archive, 100) == 0 &&
+          fixture_scene_slot(&t.archive, 101) == 1 && fixture_scene_slot(&t.archive, 102) == 2 && clean(&t));
+    init(&t, 3, 2);
+    fixture_chunk_add(&t.archive, other.type, other.number);
+    edit = edit_archive(&t);
+    t.archive.before_insert = NULL;
+    CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, FIXTURE_MOVIE_ROOT, &other, 1) == MM_CHUNK_OK);
+    CHECK(mm_movie_scene_new(0, &t.s) && fixture_scene_slot(&t.archive, other.number) == 1 &&
+          fixture_scene_slot(&t.archive, 100) == 1 && fixture_scene_slot(&t.archive, 102) == 3);
+    CHECK(mm_movie_scene_remove(0, &t.s) && fixture_scene_slot(&t.archive, other.number) == 1 &&
+          fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 102) == 2 && clean(&t));
     return 0;
 }
 static int removal(void)
@@ -512,8 +516,10 @@ static int removal(void)
         init(&t, 3, i);
         CHECK(mm_movie_scene_remove(i, &t.s));
         CHECK(t.data.sceneCount == 2 && t.state.index == (i < 2 ? i : 1));
-        CHECK(t.removes == 1 && t.deletes == 1 && t.saves == 1 && t.dirty == 1 && t.moves == 2 - i);
+        CHECK(t.removes == 1 && t.deletes == 1 && t.saves == 1 && t.dirty == 1);
         CHECK(t.archive.count == 3 && fixture_scene_slot(&t.archive, 100 + i) == -1);
+        CHECK(fixture_scene_slot(&t.archive, i == 0 ? 101 : 100) == 0 &&
+              fixture_scene_slot(&t.archive, i == 2 ? 101 : 102) == 1);
         CHECK(clean(&t));
     }
     init(&t, 1, 0);
@@ -539,6 +545,7 @@ static int removal(void)
     CHECK(mm_chunk_adopt(&edit, SCEN, 101, &background, 1) == MM_CHUNK_OK);
     t.fail = PRESERVE_MATERIALS;
     t.failures = 1;
+    t.skip = 1;
     CHECK(!mm_movie_scene_remove(1, &t.s) && t.state.index == 0 && t.data.sceneCount == 3 && !t.removes &&
           !t.deletes && !t.saves && !t.dirty && !t.failures);
     index = chunks(&t);

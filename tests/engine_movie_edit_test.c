@@ -1743,7 +1743,7 @@ static int adopt_background_scene(void *p, MMU32 movie, const MMChunkChild *chil
 {
     Test *t = p;
     if (movie != FIXTURE_MOVIE_ROOT || child->type != MM_SCENE_CHUNK ||
-        child->number != 123 || child->slot != (MMU32)t->data.sceneCount - 1)
+        child->number != 123 || child->slot != (MMU32)t->data.sceneCount)
         abort();
     return 1;
 }

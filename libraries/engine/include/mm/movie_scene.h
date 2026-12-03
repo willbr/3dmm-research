@@ -92,9 +92,9 @@ extern "C"
      * after changing the world. Scene publication precedes notification and index
      * publication follows it, including retry of the old scene after failure.
      * Save and roll-call refresh failures after publication are intentionally ignored.
-     * Failed adoption preserves the native incremented count, while failed opening
-     * removes the inserted child and decrements the count. No implicit undo/dirty
-     * rollback is performed. Removing the last scene returns before marking dirty.
+     * A failed insertion leaves the native scene links and count as they were.
+     * If adoption or opening fails, retry the previously open scene. Removing
+     * the last scene returns before marking dirty.
      * Undo allocation failure during remove returns success without removing it. */
     void mm_movie_scenes_init(MMMovieScenes *);
     int mm_movie_scene_autosave(const MMMovieSceneServices *);

@@ -26556,3 +26556,21 @@ All three were silent on the sorter movie. For Actor Audio, SDL matched all
 12 retail sound requests and both ports' mixed PCM differed from retail.
 SDL frame timing differed on both exports. The Marcus capture lacked
 equivalent timing markers and a sound request observer.
+
+## Direct Studio scene insertion and removal (3 December 2026)
+
+The live Studio workflow inserted a scene between two populated scenes,
+undid and redid the insertion, and deleted the inserted scene with an actor
+and two frames. Undo restored that actor and frame range. Redo removed the
+scene and selected its neighbor. Save and reopen preserved both neighboring
+scenes and their actors. The resulting archive and its roll-call reference
+counts matched the previous build byte for byte. The headless scene tests
+also covered order allocation failure, failed adoption and opening, and a
+movie with a non-scene link amongst the scene slots.
+
+Suite `20261203T204954Z-603798df` captured the saved movie in retail, SDL and
+Marcus. Both ports matched all eight retail seek canvases and followed the
+same authored frame sequence. All three captures were silent. SDL's timing
+differed on three frames. Marcus used different timing markers. The x86
+scene and composition fixtures and ASM worker passed. Preview's x86 scene
+order export remained byte-identical to x64 and the previous retail fixture.

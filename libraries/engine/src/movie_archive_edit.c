@@ -618,32 +618,58 @@ static int compare_movie_children(const void *a, const void *b)
     return mm_chunk_child_compare(a, b);
 }
 
+static int movie_children(const MMChunkAccess *chunks, MMU32 movie, MMU32 *parent, MMU32 *count)
+{
+    MMChunkEntry root;
+    if (mm_chunk_find(chunks, MOVIE_TYPE, movie, parent) != MM_CHUNK_OK ||
+        mm_chunk_at(chunks, *parent, &root) != MM_CHUNK_OK)
+        return 0;
+    *count = root.child_count;
+    return 1;
+}
+
+static int sort_movie_children(MMChunkChild *children, MMU32 count)
+{
+    MMU32 i;
+    if (count > 1)
+        qsort(children, count, sizeof(*children), compare_movie_children);
+    for (i = 1; i < count; ++i)
+        if (!mm_chunk_child_compare(children + i - 1, children + i))
+            return 0;
+    return 1;
+}
+
+static void put_movie_children(const MMChunkEdit *edit, MMU32 parent, const MMChunkChild *children, MMU32 count)
+{
+    MMU32 i;
+    for (i = 0; i < count; ++i)
+        edit->put_child(edit->context, parent, i, children + i);
+}
+
 int mm_movie_archive_order_scenes(const MMChunkEdit *edit, MMU32 movie, const MMChunkChild *scenes, MMU32 count)
 {
     const MMChunkAccess chunks = mm_chunk_edit_access(edit);
     MMCollectionStorage storage;
-    MMChunkEntry root;
     MMChunkChild *children;
     unsigned char *moved;
-    MMU32 parent, i, position;
+    MMU32 parent, children_count, i, position;
     int result = MM_CHUNK_BAD_FILE;
     if (!count)
         return MM_CHUNK_OK;
-    if (!scenes || !edit->put_child || mm_chunk_find(&chunks, MOVIE_TYPE, movie, &parent) != MM_CHUNK_OK ||
-        mm_chunk_at(&chunks, parent, &root) != MM_CHUNK_OK || count > root.child_count ||
-        root.child_count > (MM_STORAGE_LIMIT - 1) / sizeof(*children))
+    if (!scenes || !edit->put_child || !movie_children(&chunks, movie, &parent, &children_count) ||
+        count > children_count || children_count > (MM_STORAGE_LIMIT - 1) / sizeof(*children))
         return MM_CHUNK_BAD_FILE;
     if (mm_storage_init(&storage, edit->walk_allocator) != MM_STORAGE_OK)
         return MM_CHUNK_MEMORY;
-    if (mm_storage_ensure(&storage, root.child_count * sizeof(*children), root.child_count, 0) != MM_STORAGE_OK)
+    if (mm_storage_ensure(&storage, children_count * sizeof(*children), children_count, 0) != MM_STORAGE_OK)
     {
         result = MM_CHUNK_MEMORY;
         goto done;
     }
     children = (MMChunkChild *)storage.buffers[0].data;
     moved = storage.buffers[1].data;
-    memset(moved, 0, root.child_count);
-    for (i = 0; i < root.child_count; ++i)
+    memset(moved, 0, children_count);
+    for (i = 0; i < children_count; ++i)
         if (mm_chunk_child_at(&chunks, parent, i, children + i) != MM_CHUNK_OK)
             goto done;
     for (i = 0; i < count; ++i)
@@ -655,16 +681,111 @@ int mm_movie_archive_order_scenes(const MMChunkEdit *edit, MMU32 movie, const MM
         moved[position] = 1;
         children[position].slot = i;
     }
-    qsort(children, root.child_count, sizeof(*children), compare_movie_children);
-    for (i = 1; i < root.child_count; ++i)
-        if (!mm_chunk_child_compare(children + i - 1, children + i))
-            goto done;
-    for (i = 0; i < root.child_count; ++i)
-        edit->put_child(edit->context, parent, i, children + i);
+    if (!sort_movie_children(children, children_count))
+        goto done;
+    put_movie_children(edit, parent, children, children_count);
     result = MM_CHUNK_OK;
 done:
     mm_storage_dispose(&storage);
     return result;
+}
+
+int mm_movie_archive_scene_splice_prepare(MMMovieArchiveSceneSplice *splice, const MMChunkEdit *edit, MMU32 movie,
+                                          MMU32 count, MMU32 slot, const MMU32 *number)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(edit);
+    MMChunkChild *before, *after, child;
+    MMU32 parent, i, seen = 0, written = 0;
+    memset(splice, 0, sizeof(*splice));
+    if (mm_storage_init(&splice->storage, edit->walk_allocator) != MM_STORAGE_OK)
+        return MM_CHUNK_MEMORY;
+    if (!edit->put_child || !movie_children(&chunks, movie, &parent, &splice->before) ||
+        slot > count || (!number && slot == count) ||
+        splice->before >= (MM_STORAGE_LIMIT - 1) / sizeof(child))
+        return MM_CHUNK_BAD_FILE;
+    if (count > splice->before)
+        return MM_CHUNK_NOT_FOUND;
+    splice->movie = movie;
+    splice->inserting = number != NULL;
+    splice->after = number ? splice->before + 1 : splice->before - 1;
+    if (mm_storage_ensure(&splice->storage, number ? splice->before * sizeof(child) : 0,
+                          splice->after * sizeof(child), 0) != MM_STORAGE_OK)
+        return MM_CHUNK_MEMORY;
+    before = (MMChunkChild *)splice->storage.buffers[0].data;
+    after = (MMChunkChild *)splice->storage.buffers[1].data;
+    for (i = 0; i < splice->before; ++i)
+    {
+        if (mm_chunk_child_at(&chunks, parent, i, &child) != MM_CHUNK_OK)
+            return MM_CHUNK_BAD_FILE;
+        if (before)
+            before[i] = child;
+        if (child.type == SCENE_TYPE)
+        {
+            if (child.slot != seen++ || seen > count)
+                return MM_CHUNK_NOT_FOUND;
+            if (child.slot == slot)
+            {
+                if (!number)
+                {
+                    splice->scene = child;
+                    continue;
+                }
+                if (child.number == *number)
+                    return MM_CHUNK_BAD_FILE;
+            }
+            if (child.slot >= slot)
+                child.slot = number ? child.slot + 1 : child.slot - 1;
+        }
+        if (written == splice->after)
+            return MM_CHUNK_NOT_FOUND;
+        after[written++] = child;
+    }
+    if (seen != count)
+        return MM_CHUNK_NOT_FOUND;
+    if (number)
+    {
+        splice->scene.type = SCENE_TYPE;
+        splice->scene.number = *number;
+        splice->scene.slot = slot;
+        after[written++] = splice->scene;
+    }
+    return sort_movie_children(after, written) ? MM_CHUNK_OK : MM_CHUNK_BAD_FILE;
+}
+
+static int unlink_scene_and_order(const MMChunkEdit *edit, MMU32 movie, const MMChunkChild *scene,
+                                  const MMChunkChild *children, MMU32 remaining)
+{
+    MMChunkAccess chunks;
+    MMU32 parent, count;
+    const int status = mm_chunk_unlink(edit, MOVIE_TYPE, movie, scene);
+    chunks = mm_chunk_edit_access(edit);
+    if (!movie_children(&chunks, movie, &parent, &count) || count != remaining)
+        return status == MM_CHUNK_OK ? MM_CHUNK_BAD_FILE : status;
+    /* Unlink may report a cleanup failure after it has detached the link. */
+    put_movie_children(edit, parent, children, count);
+    return MM_CHUNK_OK;
+}
+
+int mm_movie_archive_scene_splice_apply(const MMMovieArchiveSceneSplice *splice, const MMChunkEdit *edit)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(edit);
+    const MMChunkChild *after = (const MMChunkChild *)splice->storage.buffers[1].data;
+    MMU32 parent, count;
+    int status;
+    if (!movie_children(&chunks, splice->movie, &parent, &count) || count != splice->before)
+        return MM_CHUNK_BAD_FILE;
+    if (!splice->inserting)
+        return unlink_scene_and_order(edit, splice->movie, &splice->scene, after, splice->after);
+    status = mm_chunk_adopt(edit, MOVIE_TYPE, splice->movie, &splice->scene, 1);
+    if (status == MM_CHUNK_OK)
+        put_movie_children(edit, parent, after, splice->after);
+    return status;
+}
+
+int mm_movie_archive_scene_splice_rollback(const MMMovieArchiveSceneSplice *splice, const MMChunkEdit *edit)
+{
+    const MMChunkChild *before = (const MMChunkChild *)splice->storage.buffers[0].data;
+    return unlink_scene_and_order(edit, splice->movie, &splice->scene, before, splice->before);
 }
 
 int mm_movie_archive_ensure_empty_rollcall(const MMMovieArchiveEditor *editor)

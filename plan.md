@@ -2449,9 +2449,15 @@ the document history. Live playback and Save As follow the edited order,
 including camera and actor edits on newly inserted scenes. Marcus Add Scene
 uses the shared order journal and Save Copy uses the native scene writer.
 Studio's scene sorter uses the same archive order writer for retained and
-imported scenes. Next, route Studio's direct Add Scene and Delete Scene
-commands through the shared document transaction. Verify scene selection,
-actor roll-call references, undo and redo, and save and reopen in retail.
+imported scenes. Studio's direct Add Scene and Delete Scene commands and
+their undo paths now stage native scene links through that writer. A failed
+adoption or opening restores the previous order, count and selection. The
+live Studio workflow verified undo and redo and saved the same native bytes
+as the previous build. Retail reopened the result with the same scene order
+and canvases. Next, keep the staged Studio insertion through background
+application and undo registration so either failure can roll back the whole
+edit. Use that transaction boundary to bring Studio actor edits onto the
+shared document history.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

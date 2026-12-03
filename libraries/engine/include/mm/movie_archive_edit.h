@@ -107,6 +107,23 @@ int mm_movie_archive_append_scene(const MMMovieArchiveEditor *, MMU32 root, MMU3
  * publishing any change. Return an MMChunkResult. */
 int mm_movie_archive_order_scenes(const MMChunkEdit *, MMU32 movie, const MMChunkChild *scenes, MMU32 count);
 
+typedef struct MMMovieArchiveSceneSplice
+{
+    MMCollectionStorage storage;
+    MMChunkChild scene;
+    MMU32 movie, before, after;
+    int inserting;
+} MMMovieArchiveSceneSplice;
+
+/* Stage insertion of a written SCEN or removal at a dense Studio scene slot.
+ * A NULL number selects removal. Dispose storage after every attempt. Apply
+ * on the same archive before any other change to its movie links. If opening
+ * the inserted scene fails, restore the original links without reallocation. */
+int mm_movie_archive_scene_splice_prepare(MMMovieArchiveSceneSplice *, const MMChunkEdit *, MMU32 movie,
+                                          MMU32 count, MMU32 slot, const MMU32 *number);
+int mm_movie_archive_scene_splice_apply(const MMMovieArchiveSceneSplice *, const MMChunkEdit *);
+int mm_movie_archive_scene_splice_rollback(const MMMovieArchiveSceneSplice *, const MMChunkEdit *);
+
 enum MMSceneArchiveEditResult
 {
     MM_SCENE_ARCHIVE_EDIT_OK,

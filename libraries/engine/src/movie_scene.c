@@ -262,76 +262,47 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
         return result;
     }
 }
-static void move_child(MMI32 from, MMI32 to, const MMChunkEdit *edit, const MMMovieSceneServices *s)
+static void discard_written_scene(const MMChunkEdit *edit, MMU32 number, const MMMovieSceneServices *s)
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(edit);
-    const MMU32 movie = s->movie->movieNumber;
-    MMChunkChild child;
-    child.type = MM_SCENE_CHUNK;
-    child.slot = (MMU32)from;
-    if (mm_chunk_link_number(&chunks, MM_MOVIE_CHUNK, movie, child.slot, child.type, &child.number) != MM_CHUNK_OK)
-    {
-        if (s->missing_link)
-            s->missing_link(s->context);
-        return;
-    }
-    if (mm_chunk_change_slot(edit, MM_MOVIE_CHUNK, movie, &child, (MMU32)to) != MM_CHUNK_OK && s->archive_issue)
-        s->archive_issue(s->context, MM_MOVIE_ARCHIVE_MOVE_FAILED);
+    if (mm_chunk_delete(edit, MM_SCENE_CHUNK, number) != MM_CHUNK_OK && s->archive_issue)
+        s->archive_issue(s->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
 }
-static void shift_scenes(MMI32 index, MMI32 count, int down, const MMChunkEdit *edit,
-                         const MMMovieSceneServices *s)
-{
-    MMI32 i;
-    if (down)
-    {
-        for (i = count; i > index;)
-        {
-            --i;
-            move_child(i, i + 1, edit, s);
-        }
-    }
-    else
-        for (i = index; i < count; ++i)
-            move_child(i + 1, i, edit, s);
-}
-static void unlink_scene(const MMChunkEdit *edit, const MMChunkChild *child, const MMMovieSceneServices *s)
-{
-    if (mm_chunk_unlink(edit, MM_MOVIE_CHUNK, s->movie->movieNumber, child) != MM_CHUNK_OK && s->archive_issue)
-        s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
-}
-static int publish_scene(MMI32 index, MMU32 number, const MMMovieSceneServices *s)
+static int publish_scene(MMI32 index, MMU32 number, MMI32 old, const MMMovieSceneServices *s)
 {
     MMMovieState *movie = s->movie;
     const MMChunkEdit edit = mm_movie_scene_editor(movie->resources, s);
-    const MMI32 previous_count = movie->sceneCount;
-    MMChunkChild child;
+    MMMovieArchiveSceneSplice splice;
     int status;
-    child.type = MM_SCENE_CHUNK;
-    child.number = number;
-    child.slot = (MMU32)index;
-    shift_scenes(index, previous_count, 1, &edit, s);
-    ++movie->sceneCount;
-    status = mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, movie->movieNumber, &child, 1);
+    status = mm_movie_archive_scene_splice_prepare(&splice, &edit, movie->movieNumber, (MMU32)movie->sceneCount,
+                                                   (MMU32)index, &number);
+    if (status == MM_CHUNK_OK)
+        status = mm_movie_archive_scene_splice_apply(&splice, &edit);
     if (status != MM_CHUNK_OK)
     {
-        if (status == MM_CHUNK_NOT_FOUND && s->archive_issue)
-            s->archive_issue(s->context, MM_MOVIE_ARCHIVE_MISSING_CHILD);
-        shift_scenes(index, previous_count, 0, &edit, s);
-        if (mm_chunk_delete(&edit, child.type, child.number) != MM_CHUNK_OK && s->archive_issue)
-            s->archive_issue(s->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
+        mm_storage_dispose(&splice.storage);
+        if (status == MM_CHUNK_NOT_FOUND && s->missing_link)
+            s->missing_link(s->context);
+        discard_written_scene(&edit, number, s);
+        mm_movie_scene_switch(old, s);
         return 0;
     }
+    ++movie->sceneCount;
     publish_working_archive(s);
     if (!mm_movie_scene_switch(index, s))
     {
-        --movie->sceneCount;
-        unlink_scene(&edit, &child, s);
-        shift_scenes(index, movie->sceneCount, 0, &edit, s);
-        publish_working_archive(s);
-        if (movie->sceneCount > 0)
-            mm_movie_scene_switch(index < movie->sceneCount ? index : movie->sceneCount - 1, s);
+        status = mm_movie_archive_scene_splice_rollback(&splice, &edit);
+        if (status == MM_CHUNK_OK)
+        {
+            --movie->sceneCount;
+            publish_working_archive(s);
+            mm_movie_scene_switch(old, s);
+        }
+        else if (s->archive_issue)
+            s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
+        mm_storage_dispose(&splice.storage);
         return 0;
     }
+    mm_storage_dispose(&splice.storage);
     s->add_actors(s->state->open);
     s->dirty(s->context);
     s->rollcall_changed(s->context);
@@ -344,25 +315,26 @@ static int publish_scene(MMI32 index, MMU32 number, const MMMovieSceneServices *
 int mm_movie_scene_insert(MMI32 index, void *scene, const MMMovieSceneServices *s)
 {
     MMU32 number;
+    const MMI32 old = s->state->index;
     if (!prepare_working_archive(s) || !mm_movie_scene_close(s) ||
         !s->write(s->context, scene, &number))
         return 0;
     s->retain(scene);
     s->close(scene);
-    return publish_scene(index, number, s);
+    return publish_scene(index, number, old, s);
 }
 int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *snapshot, const MMMovieSceneServices *s)
 {
     MMChunkEdit edit;
     MMU32 number;
+    const MMI32 old = s->state->index;
     if (!snapshot->archive || !prepare_working_archive(s) ||
         !copy_scene_snapshot(snapshot, &number, s))
         return 0;
     if (mm_movie_scene_close(s))
-        return publish_scene(index, number, s);
+        return publish_scene(index, number, old, s);
     edit = mm_movie_scene_editor(s->movie->resources, s);
-    if (mm_chunk_delete(&edit, MM_SCENE_CHUNK, number) != MM_CHUNK_OK && s->archive_issue)
-        s->archive_issue(s->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
+    discard_written_scene(&edit, number, s);
     return 0;
 }
 int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)
@@ -378,37 +350,42 @@ int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)
 int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
 {
     MMChunkEdit edit;
-    MMI32 old;
-    MMChunkChild child;
+    MMMovieArchiveSceneSplice splice;
+    int status;
+    const MMI32 old = s->state->index;
     MMMovieState *movie = s->movie;
     void *scene;
     if (!mm_movie_scene_temporary(s))
         return 0;
-    old = s->state->index;
     if (old != index && !mm_movie_scene_switch(index, s))
     {
         mm_movie_scene_switch(old, s);
         return 0;
     }
-    scene = s->state->open;
-    child.type = MM_SCENE_CHUNK;
-    child.slot = (MMU32)index;
-    if (!scene_number(index, &child.number, s))
+    edit = mm_movie_scene_editor(movie->resources, s);
+    status = mm_movie_archive_scene_splice_prepare(&splice, &edit, movie->movieNumber, (MMU32)movie->sceneCount,
+                                                   (MMU32)index, NULL);
+    if (status != MM_CHUNK_OK)
     {
-        if (s->missing_link)
+        if (status == MM_CHUNK_NOT_FOUND && s->missing_link)
             s->missing_link(s->context);
         goto restore_scene;
     }
-    edit = mm_movie_scene_editor(movie->resources, s);
-    if (!mm_movie_archive_preserve_scene_assets(&edit, child.number))
+    if (!mm_movie_archive_preserve_scene_assets(&edit, splice.scene.number))
         goto restore_scene;
+    if (mm_movie_archive_scene_splice_apply(&splice, &edit) != MM_CHUNK_OK)
+    {
+        if (s->archive_issue)
+            s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
+        goto restore_scene;
+    }
+    mm_storage_dispose(&splice.storage);
+    scene = s->state->open;
     s->retain(scene);
     mm_movie_scene_close_open(s);
     s->remove_actors(scene);
     s->release(scene);
-    unlink_scene(&edit, &child, s);
     --movie->sceneCount;
-    shift_scenes(index, movie->sceneCount, 0, &edit, s);
     publish_working_archive(s);
     if (movie->sceneCount == 0)
         return 1;
@@ -418,6 +395,7 @@ int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
         s->switch_error(s->context);
     return 1;
 restore_scene:
+    mm_storage_dispose(&splice.storage);
     if (old != index)
         mm_movie_scene_switch(old, s);
     return 0;
