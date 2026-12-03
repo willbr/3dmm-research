@@ -2601,6 +2601,16 @@ geometry. The Preview facade uses the same admission and seek rules. A
 failed C scene selection releases its partial assets and retains the
 missing-resource key for retry diagnostics.
 
+The C session owns the saved movie's ordered scene directory, the active
+scene's pause events, and the same polling clock and movie cursor used by
+Marcus. `MM::PreviewFrame` selects a scene by movie order and polls from
+the committed frame. The clock reuses the authored pause decoder and the
+frame-sound rule for the last wait on a frame. It advances the scene,
+rewinds a loop, or reaches the end through the shared cursor. The standalone
+renderer consumes transition durations and presents the incoming canvas
+during the hold. Caption rendering and audio output still use their existing
+host bindings.
+
 Loading retains header/route/event/resource prefixes on failure, accepts invisible
 roll-call actors after route/event reads, resolves embedded templates only for the
 local source, validates node references after body creation, and computes old-header

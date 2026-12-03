@@ -113,7 +113,7 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
     MMPreviewLive *live = p->live;
     const MMMovieSceneReader *reader = &s->scene;
     MMU32 i, word, child;
-    MMI32 first, last;
+    MMI32 first, last, wait, milliseconds;
     void *actor = 0;
     int r, result = MM_PREVIEW_ADMIT_OK, has_background = 0;
     memset(&actors, 0, sizeof(actors));
@@ -201,6 +201,16 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
             {
                 result = MM_PREVIEW_ADMIT_MEMORY;
                 goto done;
+            }
+            if (s->pause && event.kind == MM_SCENE_PAUSE)
+            {
+                r = mm_movie_scene_event_pause(&event, &wait, &milliseconds) ?
+                        s->pause(s->context, event.frame, wait, milliseconds) : 0;
+                if (r <= 0)
+                {
+                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_FRAME_READ;
+                    goto done;
+                }
             }
         }
         reader->close(reader->context, &group);

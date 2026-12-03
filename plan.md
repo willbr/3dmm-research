@@ -2407,13 +2407,16 @@ handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored
 previews and Studio's default pack and unpack paths. Studio's legacy host
 still supplies tracked handles and optional registered codecs.
-Next, drive continuous playback from the C session's committed scene and
-frame. Use the shared playback cursor for advancement between saved scenes
-and compare the authored frame sequence with retail. Bring captions,
-transitions, sound, editing, undo and saving onto the same session. Track the
-remaining body, template, resource and object dependencies by the operation
-that still needs them. Retire each temporary backend path when both hosts
-use its C89 replacement and the relevant regression and format checks pass.
+The C session advances through saved scenes at the original frame rate using
+the shared playback cursor and the committed frame. It handles scene loops,
+click and timed waits, and transition delays. Its authored frame sequence
+matches retail for Actor Audio and Dissolve. Next, bind saved captions and
+scrolling holds to the C session and verify them against retail captures.
+Bring transition compositing, sound, editing, undo and saving onto the same
+session. Track the remaining body, template, resource and object dependencies
+by the operation that still needs them. Retire each temporary backend path
+when both hosts use its C89 replacement and the relevant regression and
+format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

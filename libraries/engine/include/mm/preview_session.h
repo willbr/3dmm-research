@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_PREVIEW_SESSION_H
 #define MM_ENGINE_PREVIEW_SESSION_H
 #include "native_archive_file.h"
+#include "playback.h"
 #include "preview_camera.h"
 #include "preview_live.h"
 #include "tag.h"
@@ -9,6 +10,14 @@
 extern "C"
 {
 #endif
+    typedef struct MMPreviewSessionPlayback
+    {
+        MMCollectionStorage scenes, pauses;
+        MMU32 scene_count, pause_count;
+        MMI32 selected;
+        MMPolledPlayback clock;
+        MMPolledMovie cursor;
+    } MMPreviewSessionPlayback;
     typedef struct MMPreviewSession
     {
         MMCollectionStorage sources;
@@ -19,6 +28,7 @@ extern "C"
         int running;
         MMPreviewOrbit orbit;
         MMPreviewLive live;
+        MMPreviewSessionPlayback playback;
         MMTag missing_resource;
         int has_missing_resource;
     } MMPreviewSession;

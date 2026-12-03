@@ -829,6 +829,20 @@ void mm_movie_scene_event_tag(const MMMovieSceneEvent *event, MMTag *tag)
     tag->number = mm_movie_scene_event_word(event, 12);
 }
 
+int mm_movie_scene_event_pause(const MMMovieSceneEvent *event, MMI32 *kind, MMI32 *milliseconds)
+{
+    MMI32 type, delay;
+    if (event->kind != MM_SCENE_PAUSE || event->bytes != 8)
+        return 0;
+    type = mm_signed_word(mm_movie_scene_event_word(event, 0));
+    delay = mm_signed_word(mm_movie_scene_event_word(event, 4));
+    if (type < 0 || type >= 4 || delay < 0)
+        return 0;
+    *kind = type;
+    *milliseconds = delay;
+    return 1;
+}
+
 static MMU32 event_width(void *p) { return ((const MMMovieGroup *)p)->header.width; }
 static MMU32 event_count(void *p) { return ((const MMMovieGroup *)p)->header.count; }
 static void event_fixed(void *p, MMU32 i, unsigned char out[8])

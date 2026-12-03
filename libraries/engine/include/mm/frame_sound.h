@@ -29,6 +29,8 @@ typedef struct MMFrameSoundServices
  * pause at the frame supplies the wait, if present. */
 int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
                          const MMFrameSoundServices *, MMPolledFrameWait *);
+/* Apply the last pause on this frame, leaving wait as supplied if none exists. */
+void mm_frame_sound_wait(MMI32 frame, const MMFrameSoundServices *, MMPolledFrameWait *);
 /* Round a timeline position to the nearest frame of 48 kHz PCM. */
 MMAudioCounter mm_frame_sound_resume_samples(double seconds);
 

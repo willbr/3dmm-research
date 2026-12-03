@@ -58,6 +58,7 @@ extern "C"
         int (*model_fetch)(void *, MMU32, MMU32, struct MMModelOwner **);
         int (*background)(void *, const MMPreviewAdmissionTag *, int virtual_scene);
         MMMovieSceneReader scene; /* Movie statuses, with negative host failures as below. */
+        int (*pause)(void *, MMI32 frame, MMI32 kind, MMI32 milliseconds);
         int (*actor_header)(void *, MMU32, MMI32 *first, MMI32 *last);
         int (*actor_load)(void *, MMU32, void **);
         void (*actor_release)(void *, void *);
@@ -99,7 +100,7 @@ extern "C"
      * prefixes, and final dependency failure clears and marks the selected chunk.
      * Other exceptions retain asset prefixes and are rethrown by the typed host.
      * Pose exceptions retain state; ordinary pose-effect failure clears ready.
-     * begin, healthy, publish, stats, sync and save_actor_error are optional.
+     * begin, healthy, publish, stats, sync, pause and save_actor_error are optional.
      * Admission is a transient borrowed record, not a second asset owner. */
     int mm_preview_admit(MMPreviewAdmission *, int preserve_framing, const MMPreviewAdmissionServices *);
     int mm_preview_admission_pose(MMPreviewAdmission *, MMU32 action, MMU32 cel, const MMPreviewAdmissionServices *);

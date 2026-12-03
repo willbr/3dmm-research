@@ -3,6 +3,8 @@
 #include "body_renderer.h"
 #include "brender.h"
 #include "mm/background_preview.h"
+#include "mm/frame_sound.h"
+#include "mm/graphics_transition.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
@@ -12,6 +14,7 @@
 #include "scene_pick.h"
 #include "scene_renderer.h"
 #include "zb_capture.h"
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,7 +165,7 @@ static int file_scene_camera(void *context, MMU32 camera)
     return result == MM_PREVIEW_CAMERA_MEMORY ? -1 : result == MM_PREVIEW_CAMERA_OK;
 }
 
-int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
+static int file_seek(MMPreviewSession *session, MMI32 frame)
 {
     MMPreviewLiveServices services = {0};
     if (!session->live.status.scene || session->live.actor_view != file_actor_view)
@@ -172,6 +175,18 @@ int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
     services.actor_seek = file_actor_seek;
     services.camera = file_scene_camera;
     return mm_preview_live_seek(&session->live, frame, &services);
+}
+
+int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
+{
+    const int result = file_seek(session, frame);
+    MMPreviewSessionPlayback *playback = &session->playback;
+    if (result == MM_PREVIEW_LIVE_OK)
+    {
+        mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
+        mm_polled_movie_reset(&playback->cursor, 0);
+    }
+    return result;
 }
 
 static void file_scene_clear(void *context, int preserve)
@@ -206,8 +221,33 @@ static int file_scene_actor(void *context, MMU32 number, void **out)
 
 static int file_scene_first_frame(void *context, MMI32 frame)
 {
-    const int result = mm_preview_frame_seek(context, frame);
+    const int result = file_seek(context, frame);
     return result == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : result == MM_PREVIEW_LIVE_OK;
+}
+
+typedef struct FileScenePause
+{
+    MMI32 frame;
+    MMPolledFrameWait wait;
+} FileScenePause;
+
+static int file_scene_pause(void *context, MMI32 frame, MMI32 kind, MMI32 milliseconds)
+{
+    MMPreviewSession *session = context;
+    MMPreviewSessionPlayback *playback = &session->playback;
+    MMArray rows = {0};
+    FileScenePause pause;
+    rows.storage = &playback->pauses;
+    rows.width = sizeof(pause);
+    rows.count = playback->pause_count;
+    rows.free_count = -1;
+    pause.frame = frame;
+    pause.wait.kind = kind;
+    pause.wait.milliseconds = milliseconds;
+    if (mm_array_add(&rows, &pause, NULL) != MM_STORAGE_OK)
+        return -1;
+    playback->pause_count = rows.count;
+    return 1;
 }
 
 int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int preserve_framing)
@@ -231,6 +271,7 @@ int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int p
     services.clear = file_scene_clear;
     services.background = file_scene_background;
     services.scene = mm_movie_scene_reader(&source);
+    services.pause = file_scene_pause;
     services.actor_load = file_scene_actor;
     services.actor_release = mm_brender_preview_actor_release;
     services.seek = file_scene_first_frame;
@@ -240,6 +281,179 @@ int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int p
     if (result != MM_PREVIEW_ADMIT_OK)
         file_scene_clear(session, 0);
     return result;
+}
+
+typedef struct PlaybackDirectory
+{
+    MMArray rows;
+    int memory;
+} PlaybackDirectory;
+
+static int playback_root(void *context, MMU32 root) { (void)context; (void)root; return 1; }
+static int playback_source(void *context, const MMMovieSourceName *source) { (void)context; (void)source; return 1; }
+
+static int playback_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+{
+    PlaybackDirectory *directory = context;
+    (void)slot;
+    directory->memory = mm_array_add(&directory->rows, scene, NULL) != MM_STORAGE_OK;
+    return !directory->memory;
+}
+
+static int read_playback_directory(MMPreviewSession *session)
+{
+    PlaybackDirectory directory = {0};
+    MMArchiveDirectorySink sink = {NULL, playback_root, playback_scene, playback_source};
+    MMArchiveDirectoryError error;
+    int status;
+    if (!session->running || !session->assets.reader)
+        return MM_PREVIEW_ADMIT_CACHE;
+    if (session->playback.scene_count)
+        return MM_PREVIEW_ADMIT_OK;
+    directory.rows.storage = &session->playback.scenes;
+    directory.rows.width = sizeof(MMMovieSessionScene);
+    directory.rows.free_count = -1;
+    sink.context = &directory;
+    status = mm_archive_reader_directory(session->assets.reader, &sink, &error);
+    if (directory.memory || status == MM_ARCHIVE_DIRECTORY_MEMORY)
+        return MM_PREVIEW_ADMIT_MEMORY;
+    if (status != MM_ARCHIVE_DIRECTORY_OK || !directory.rows.count)
+        return MM_PREVIEW_ADMIT_SCENE_HEADER;
+    session->playback.scene_count = directory.rows.count;
+    return MM_PREVIEW_ADMIT_OK;
+}
+
+static const MMMovieSessionScene *playback_scenes(const MMPreviewSessionPlayback *playback)
+{
+    return (const MMMovieSessionScene *)playback->scenes.buffers[0].data;
+}
+
+static int select_playback_scene(MMPreviewSession *session, MMI32 scene, int continuing)
+{
+    MMPreviewSessionPlayback *playback = &session->playback;
+    int result;
+    if (scene < 0 || (MMU32)scene >= playback->scene_count)
+        return MM_PREVIEW_ADMIT_SCENE_HEADER;
+    result = mm_preview_frame_select_scene(session, playback_scenes(playback)[scene].number, continuing);
+    if (result == MM_PREVIEW_ADMIT_OK)
+    {
+        playback->selected = scene;
+        mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, continuing);
+        mm_polled_movie_reset(&playback->cursor, continuing);
+    }
+    return result;
+}
+
+int mm_preview_frame_playback_select(MMPreviewSession *session, MMI32 scene)
+{
+    const int result = read_playback_directory(session);
+    return result == MM_PREVIEW_ADMIT_OK ? select_playback_scene(session, scene, 0) : result;
+}
+
+static void read_playback_pause(void *context, size_t index, MMI32 *frame, MMPolledFrameWait *wait)
+{
+    const MMPreviewSessionPlayback *playback = context;
+    const FileScenePause *pause = (const FileScenePause *)playback->pauses.buffers[0].data + index;
+    *frame = pause->frame;
+    *wait = pause->wait;
+}
+
+static int enter_playback_frame(void *context, int restore_music, double fps, MMPolledFrameWait *wait)
+{
+    MMPreviewSession *session = context;
+    MMFrameSoundServices services = {0};
+    (void)restore_music;
+    (void)fps;
+    services.context = &session->playback;
+    services.pause_count = session->playback.pause_count;
+    services.pause = read_playback_pause;
+    mm_frame_sound_wait(session->live.publication.frame, &services, wait);
+    return 1;
+}
+
+static int playback_inactive_effect(void *context, int *active) { (void)context; *active = 0; return 1; }
+static void playback_transition_ended(void *context) { (void)context; }
+
+static int poll_playback(void *context, int playing, double elapsed, int click, int *advance)
+{
+    MMPreviewSession *session = context;
+    MMPolledPlaybackServices services = {NULL, enter_playback_frame, playback_inactive_effect,
+                                         playback_inactive_effect, playback_transition_ended};
+    MMPolledPlaybackUpdate update;
+    int result;
+    services.context = session;
+    result = mm_polled_playback_update(&session->playback.clock, playing, elapsed, click, &services, &update);
+    *advance = update.advance;
+    return result;
+}
+
+static void playback_position(void *context, MMPlaybackPosition *position, MMI32 *first)
+{
+    const MMPreviewSession *session = context;
+    const MMPreviewSessionPlayback *playback = &session->playback;
+    position->scene = playback->selected;
+    position->sceneCount = (MMI32)playback->scene_count;
+    position->frame = session->live.publication.frame;
+    position->lastFrame = session->live.status.last;
+    position->transition = playback_scenes(playback)[playback->selected].transition;
+    *first = session->live.status.first;
+}
+
+static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 value)
+{
+    MMPreviewSession *session = context;
+    MMPreviewSessionPlayback *playback = &session->playback;
+    switch (effect)
+    {
+    case MM_POLLED_MOVIE_SET_FRAME:
+        return file_seek(session, value) == MM_PREVIEW_LIVE_OK;
+    case MM_POLLED_MOVIE_REWIND:
+        if (file_seek(session, value) != MM_PREVIEW_LIVE_OK)
+            return 0;
+        mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 1);
+        mm_polled_movie_reset(&playback->cursor, 0);
+        break;
+    case MM_POLLED_MOVIE_SELECT_SCENE:
+        return select_playback_scene(session, value, 1) == MM_PREVIEW_ADMIT_OK;
+    case MM_POLLED_MOVIE_START_TRANSITION:
+        if (mm_graphics_movie_transition(value).duration_ms > 0)
+            mm_polled_playback_begin_transition(&playback->clock, value);
+        break;
+    case MM_POLLED_MOVIE_STOP:
+        mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int loop_scene, double elapsed,
+                                     int click, MMPolledMovieResult *result)
+{
+    MMPreviewSessionPlayback *playback = &session->playback;
+    MMPolledMovieServices services = {NULL, poll_playback, playback_position, playback_effect};
+    MMU32 index;
+    if (!result)
+        return MM_POLLED_MOVIE_INVALID;
+    memset(result, 0, sizeof(*result));
+    if (!session->live.status.ready || session->live.actor_view != file_actor_view ||
+        session->live.publication.phase != MM_MOVIE_FRAME_COMMITTED || !(elapsed >= 0 && elapsed <= DBL_MAX))
+        return MM_POLLED_MOVIE_INVALID;
+    if (playback->selected < 0)
+    {
+        if (read_playback_directory(session) != MM_PREVIEW_ADMIT_OK)
+            return 0;
+        for (index = 0; index < playback->scene_count; ++index)
+            if (playback_scenes(playback)[index].number == session->live.status.asset_number)
+            {
+                playback->selected = (MMI32)index;
+                break;
+            }
+    }
+    services.context = session;
+    return mm_polled_movie_update(&playback->cursor, &playback->clock, playback->selected,
+                                  playing && !playback->cursor.finished, loop_scene, elapsed, click, &services, result);
 }
 
 /* Match the float overloads previously used by the C++ adapter. */

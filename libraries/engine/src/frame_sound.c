@@ -69,9 +69,7 @@ int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
                          const MMFrameSoundServices *s, MMPolledFrameWait *wait)
 {
     MMFrameSoundCue cue;
-    MMPolledFrameWait pause;
     MMAudioCounter zero = {0, 0};
-    MMI32 pause_frame;
     size_t i, actor_count;
     if (restore_music && !restore(frame, fps, s))
         return 0;
@@ -89,13 +87,21 @@ int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
         if ((!cue.motion || !motion_overridden(&cue, actor_count, s)) && !s->play(s->context, 1, i, zero))
             return 0;
     }
+    mm_frame_sound_wait(frame, s, wait);
+    return 1;
+}
+
+void mm_frame_sound_wait(MMI32 frame, const MMFrameSoundServices *s, MMPolledFrameWait *wait)
+{
+    MMPolledFrameWait pause;
+    MMI32 pause_frame;
+    size_t i;
     for (i = 0; i < s->pause_count; ++i)
     {
         s->pause(s->context, i, &pause_frame, &pause);
         if (pause_frame == frame)
             *wait = pause;
     }
-    return 1;
 }
 
 static MMArray queue_view(MMFrameSoundQueue *queue)

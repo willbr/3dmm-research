@@ -26191,3 +26191,26 @@ and canvases matched the SDL and Marcus captures from
 `20261203T161224Z-1f4ce4c2`. Against the same suite's retail captures, all
 camera indices and 118 of 120 canvases matched in each direction. Each
 movie retained the two-pixel difference at scene 0, frame 4.
+
+## Continuous playback in the C-only Preview session (3 December 2026)
+
+The x64 and x86 C fixtures selected scenes in movie order and checked each
+committed frame across a scene boundary. They checked pausing, the terminal
+frame, restarting with a seek, scene looping, and authored click and timed
+waits in a separate movie with a negative opening frame. All 34 selected x64
+checks passed, including Studio save/load and Marcus playback. The x86 ASM
+worker also passed through the x64 host.
+
+A local C-only probe in `tmp/c89-preview-playback-oracle` recorded every
+frame committed during original-rate playback of Actor Audio and Dissolve.
+Both builds matched all 120 authored positions in the retail continuous
+traces from suite `20261203T161224Z-1f4ce4c2`. At 544 × 306, all 120 camera
+indices and 118 of 120 canvases matched the retail seek captures. Both
+movies retained the two-pixel difference at scene 0, frame 4. All 120
+canvases matched the SDL and Marcus seek captures from the same suite.
+
+Under a deterministic 10 ms polling interval, the incoming scene's first
+frame advanced after 180 ms in Actor Audio and 4,170 ms in Dissolve. This
+checks the four-second dissolve delay in the C session. The probe renders
+the incoming scene canvas during the hold and compares authored frame
+order and canvases with the recorded retail evidence.

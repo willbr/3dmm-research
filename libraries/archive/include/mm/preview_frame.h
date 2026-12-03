@@ -1,6 +1,7 @@
 #ifndef MM_PREVIEW_FRAME_H
 #define MM_PREVIEW_FRAME_H
 
+#include "mm/playback.h"
 #include "mm/preview_admission.h"
 #include "mm/preview_camera.h"
 #include "mm/preview_render.h"
@@ -24,6 +25,15 @@ int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int p
 /* Seek every live actor and the authored camera before publishing the frame.
  * Returns an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
+/* Select a scene by its zero-based order under the saved movie root. Returns
+ * an MM_PREVIEW_ADMIT status and commits the scene's first frame on success. */
+int mm_preview_frame_playback_select(struct MMPreviewSession *, MMI32 scene);
+/* Poll original-rate playback from the committed frame of a rooted movie.
+ * Each update commits at most one frame. Authored waits and transition timing
+ * use the shared clock. A seek or selection rearms playback after its end.
+ * Returns 1, 0 on effect failure, or MM_POLLED_MOVIE_INVALID. */
+int mm_preview_frame_playback_update(struct MMPreviewSession *, int playing, int loop_scene, double elapsed_ms,
+                                     int click, MMPolledMovieResult *);
 /* Use the session's background resolution and camera selection with BRender. */
 int mm_preview_frame_background(struct MMPreviewSession *, const struct MMTag *, int replace);
 /* Admit a saved ACTR from the active movie into the C session's live scene.

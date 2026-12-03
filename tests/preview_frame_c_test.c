@@ -214,6 +214,73 @@ done:
     return result;
 }
 
+static int continuous_movie(MMPreviewSession *session, const MMMovieSessionScene *scenes)
+{
+    MMPolledMovieResult update = {0};
+    const MMPreviewLiveStatus *status = &session->live.status;
+    MMI32 scene = 0, frame = scenes[0].first_frame, next;
+    int ticks;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->playback.selected == 0 && status->asset_number == scenes[0].number && status->frame == frame);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, -1, 0, &update) == MM_POLLED_MOVIE_INVALID);
+    CHECK(mm_preview_frame_playback_update(session, 0, 0, 500, 0, &update) && !update.playing && status->frame == frame);
+    for (ticks = 0; ticks < 1000; ++ticks)
+    {
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 20, 0, &update) == 1);
+        next = session->playback.selected;
+        CHECK(session->live.publication.phase == MM_MOVIE_FRAME_COMMITTED && session->live.publication.frame == status->frame);
+        if (next != scene)
+        {
+            CHECK(scene == 0 && next == 1 && update.scene_changed && frame == scenes[0].last_frame);
+            CHECK(status->frame == scenes[1].first_frame && status->asset_number == scenes[1].number);
+            scene = next;
+        }
+        else
+            CHECK(!update.scene_changed && (status->frame == frame || status->frame == frame + 1));
+        frame = status->frame;
+        CHECK(status->current_camera == (MMU32)(scene ? frame < 15 : frame >= 15));
+        if (!update.playing)
+            break;
+    }
+    CHECK(ticks < 1000 && scene == 1 && frame == scenes[1].last_frame);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 500, 0, &update) == 1);
+    CHECK(!update.playing && !update.changed && status->frame == frame);
+    CHECK(mm_preview_frame_seek(session, frame) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 1, 0, 0, &update) == 1 && update.playing);
+    CHECK(mm_preview_frame_playback_update(session, 1, 1, 167, 0, &update) == 1 && update.changed);
+    CHECK(update.playing && !update.scene_changed && status->frame == scenes[1].first_frame &&
+          status->current_camera == 1 && session->playback.selected == 1);
+    return 1;
+done:
+    return 0;
+}
+
+static int authored_waits(MMPreviewSession *session)
+{
+    MMPolledMovieResult update = {0};
+    const MMPreviewLiveStatus *status = &session->live.status;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && status->frame == -2);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(status->frame == 2 && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 10000, 0, &update) == 1);
+    CHECK(status->frame == 2 && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 1, &update) == 1);
+    CHECK(status->frame == 2 && update.wait == MM_PLAYBACK_WAIT_NONE);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_TIME);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 5999, 0, &update) == 1);
+    CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_TIME);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 1, 0, &update) == 1);
+    CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_NONE);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(status->frame == 4 && update.wait == MM_PLAYBACK_WAIT_NONE);
+    return 1;
+done:
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -235,7 +302,7 @@ int main(int argc, char **argv)
     void *initial = NULL;
     MMI32 selected;
     MMI32 set, changed_costumes = 0;
-    MMU32 number, texture, index = 17;
+    MMU32 number, texture, index = 17, mount;
     MMU32 *costumes = NULL;
     float distance, saved_depth;
     unsigned char saved_rgba[4];
@@ -243,7 +310,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc != 6)
+    if (argc != 6 && argc != 7)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -275,13 +342,13 @@ int main(int argc, char **argv)
     view.authored = view.output_resolution = view.depth = 1;
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_NOT_READY);
     CHECK(!frame.image.rgba && !frame.image.depth && !frame.indices);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_ACTOR_LOAD);
+    CHECK(session->has_missing_resource && session->missing_resource.type == MM_FONT_TYPE);
+    CHECK(!session->live.status.ready && !session->live.actors.count && !session->live.assets.background);
     directory.context = scenes;
     CHECK(mm_archive_reader_directory(session->assets.reader, &directory, &movie_error) == MM_ARCHIVE_DIRECTORY_OK);
     CHECK(scene->first_frame == 1 && scene->last_frame >= 15);
     CHECK(scenes[1].first_frame == 1 && scenes[1].last_frame >= 15 && scenes[1].number != scene->number);
-    CHECK(mm_preview_frame_select_scene(session, scene->number, 0) == MM_PREVIEW_ADMIT_ACTOR_LOAD);
-    CHECK(session->has_missing_resource && session->missing_resource.type == MM_FONT_TYPE);
-    CHECK(!session->live.status.ready && !session->live.actors.count && !session->live.assets.background);
     session->live.status.ready = session->live.status.scene = 1;
     chunks = mm_archive_reader_access(session->assets.reader);
     CHECK(mm_preview_frame_background(session, &background_tag, 0) == MM_PREVIEW_LIVE_OK);
@@ -372,6 +439,17 @@ int main(int argc, char **argv)
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
     CHECK(frame.image.depth[hit] == saved_depth && !memcmp(frame.image.rgba + 4 * hit, saved_rgba, 4));
     CHECK(whole_scene(session, scenes));
+    CHECK(continuous_movie(session, scenes));
+    if (argc == 7)
+    {
+        CHECK(open_archive(&host, argv[6], strlen(argv[6]), &host.movie));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        session = host.session;
+        for (mount = 2; mount <= 4; ++mount)
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+                                         services) == MM_PREVIEW_SESSION_OK);
+        CHECK(authored_waits(session));
+    }
     result = 0;
 done:
     free(costumes);
@@ -381,6 +459,6 @@ done:
     if (!result && mm_brender_material_shade()->texture)
         return 1;
     if (!result)
-        puts("C89 Preview loaded and sought saved scenes, cameras, actors and embedded 3D text.");
+        puts("C89 Preview loaded, sought and played saved scenes.");
     return result;
 }

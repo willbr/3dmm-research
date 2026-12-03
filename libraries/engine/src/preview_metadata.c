@@ -321,9 +321,7 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
         }
         else if (event.kind == MM_SCENE_PAUSE)
         {
-            kind = mm_signed_word(mm_movie_scene_event_word(&event, 0));
-            duration = mm_signed_word(mm_movie_scene_event_word(&event, 4));
-            if (kind < 0 || kind >= 4 || duration < 0)
+            if (!mm_movie_scene_event_pause(&event, &kind, &duration))
                 return 0;
             result = s->pause(s->context, event.frame, kind, duration);
         }
