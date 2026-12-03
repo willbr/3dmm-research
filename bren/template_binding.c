@@ -1,5 +1,6 @@
 #include "template_binding.h"
 #include "body_renderer.h"
+#include "preview_actor_renderer.h"
 #include "mm/movie_session.h"
 
 static MMTemplateState *state(void *context, void *object)
@@ -273,6 +274,35 @@ static MMI32 costume_id(void *context, void *object, MMI32 set, MMI32 index)
     (void)context;
     mm_template_costumes_id(mm_template_owner_state(object)->costumes, set, index, &id);
     return id;
+}
+
+static MMI32 costume_count(MMTemplateOwner *owner, MMI32 set)
+{
+    return mm_template_costumes_count(mm_template_owner_state(owner)->costumes, set);
+}
+
+static MMI32 catalog_costume_id(MMTemplateOwner *owner, MMI32 set, MMI32 index)
+{
+    return costume_id(NULL, owner, set, index);
+}
+
+static int costume_accessory(MMTemplateOwner *owner, MMI32 set)
+{
+    MMTemplateRuntimeServices services = {0};
+    services.storage.state = state;
+    services.resource = mm_template_owner_binding(owner);
+    return mm_template_is_accessory(owner, set, &services);
+}
+
+MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreviewActorResources *resources)
+{
+    MMPreviewCostumeCatalog catalog;
+    catalog.body = resources->renderer.body;
+    catalog.count = costume_count;
+    catalog.id = catalog_costume_id;
+    catalog.fetch = resources->renderer.fetch_custom;
+    catalog.accessory = costume_accessory;
+    return catalog;
 }
 
 static void *costume(void *context, void *object, MMI32 id)

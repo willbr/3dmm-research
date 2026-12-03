@@ -50,6 +50,11 @@ int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const f
 int mm_preview_frame_edit_actor_animation(struct MMPreviewSession *, MMU32 index, const struct MMActorAnimation *);
 /* Author an action at the committed frame, optionally freezing the selected cel. */
 int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
+/* Read the actor's available body-set choices and their selection at the current frame. */
+int mm_preview_frame_actor_costumes(const struct MMPreviewSession *, MMU32 index, void *, MMPreviewCostumeVisit *);
+/* Commit the requested clothing and accessories as one history entry. */
+int mm_preview_frame_edit_actor_costumes(struct MMPreviewSession *, MMU32 index,
+                                        const MMPreviewCostumeChoice *, size_t count);
 /* Undo or redo the latest available scene edit. These edit and history
  * operations return 1 for success, 0 for rejection or -1 on allocation failure. */
 int mm_preview_frame_scene_history(struct MMPreviewSession *, int redo);

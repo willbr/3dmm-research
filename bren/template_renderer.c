@@ -375,17 +375,6 @@ MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void)
     return result;
 }
 
-MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(void)
-{
-    MMPreviewCostumeCatalog catalog;
-    catalog.body = &mm_kauai_body_renderer()->edit.runtime;
-    catalog.count = mm_brender_template_costume_count;
-    catalog.id = mm_brender_template_costume_id;
-    catalog.fetch = mm_brender_template_costume;
-    catalog.accessory = mm_brender_template_is_accessory;
-    return catalog;
-}
-
 void mm_brender_template_rest(MMTemplateOwner *owner, unsigned short *x, unsigned short *y, unsigned short *z)
 {
     const MMTemplateState *state = mm_template_owner_state(owner);

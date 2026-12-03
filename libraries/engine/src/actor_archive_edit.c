@@ -242,6 +242,13 @@ static int link_events(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 ev
     return replace_track(editor, actor, old, events);
 }
 
+int mm_actor_archive_install_events(const MMMovieArchiveEditor *editor, MMU32 actor, MMActorEventTable *events)
+{
+    MMU32 number;
+    return mm_actor_archive_write_event_group(editor, events, &number, NULL) &&
+           link_events(editor, actor, number) == MM_ACTOR_EDIT_ARCHIVE_OK;
+}
+
 int mm_actor_archive_import_events(MMPrivateArchive *candidate, MMU32 actor, MMPrivateArchive *source)
 {
     MMMovieArchiveEditor editor = mm_private_archive_editor(candidate);

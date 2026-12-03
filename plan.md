@@ -2434,9 +2434,11 @@ actor writer to update only the edited scene's actor link. Actor action and
 cel edits, route recording and frame-local position tweaks now use the same
 history. The transaction stores the edited actor track and any scene extension
 together, and rebuilding seek audio uses the edited events. Recorded routes can
-rejoin the existing motion or replace it from the current frame. The next editor
-milestone is to connect actor costume edits to this transaction and verify the
-materials and accessory geometry after undo, redo and reopen. Track the
+rejoin the existing motion or replace it from the current frame. Clothing and
+accessory edits now use the same actor track transaction. The native writer
+keeps the original route for costume-only edits and retains any earlier route
+edit when the costume changes. Next, bring actor addition and removal into
+the document transaction, including the scene and roll-call links. Track the
 remaining body, template, resource and object dependencies by the operation
 that still needs them. Retire each temporary backend path when both hosts use its
 C89 replacement and the relevant regression and format checks pass.

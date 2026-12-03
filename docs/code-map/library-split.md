@@ -2629,7 +2629,7 @@ queue position and elapsed sample offset. Editing scene bounds, replacing
 the font or audio binding, and mounting content invalidate the cached
 schedule.
 
-The C Preview document uses the range, camera, actor pose and animation journals in
+The C Preview document uses the range, camera, actor pose and actor track journals in
 `movie_scene_journal.c`. It evaluates scene settings through `preview_live.c`
 and actor placement through `preview_actor.c` before recording the edit in one
 document undo stack. Changing the bounds
@@ -2654,6 +2654,14 @@ frame publishes a freshly evaluated replacement actor after the draft succeeds.
 Seek audio analysis reads the replacement events by scene and actor chunk.
 Save As installs the route and events into the private actor copy before
 baking any placement rotation and scale into its events.
+
+The C Preview and Marcus costume catalogues share `template_binding.c`.
+`mm_preview_frame_edit_actor_costumes` validates the selection by body set and
+commits changed clothes and accessories together. `preview_actor_edit.c`
+writes native costume events through the shared fill rules, preserving later
+distinct costume cues. Save As replaces the event group on a costume-only
+actor and keeps its original route. When the actor already has a route edit,
+the native writer saves the edited route and costume events together.
 
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled

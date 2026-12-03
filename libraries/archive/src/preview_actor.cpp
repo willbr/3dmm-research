@@ -79,7 +79,7 @@ bool PreviewActorView::Costumes(std::vector<PreviewCostume> &out) const
         std::exception_ptr exception;
     } host = {out, {}};
     out.clear();
-    const auto catalog = mm_brender_preview_actor_costumes();
+    const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
     const int result = mm_preview_actor_costumes(&core, &catalog, &host,
         [](void *context, const MMPreviewCostumeEntry *entry) -> int {
             auto &h = *static_cast<Host *>(context);
@@ -133,7 +133,7 @@ int PreviewActorView::RenderCostumes(const std::vector<PreviewCostume> &values, 
 {
     Host host = {this};
     const auto services = host.Services();
-    const auto catalog = mm_brender_preview_actor_costumes();
+    const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
     const auto edits = CostumeEdits(values);
     return mm_preview_actor_costume_render(&core, set, &edits, &catalog, &services, &view);
 }
@@ -201,7 +201,7 @@ bool PreviewActorView::WriteCostumes(const std::vector<PreviewCostume> &values, 
     DraftHost host(this, path);
     const auto playback = host.Services();
     const auto services = host.EditServices(playback);
-    const auto catalog = mm_brender_preview_actor_costumes();
+    const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
     const auto edits = CostumeEdits(values);
     return host.Result(mm_preview_actor_write_costumes(&core, &edits, &catalog, &services));
 }

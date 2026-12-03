@@ -108,7 +108,7 @@ typedef struct MMMovieSceneJournal
     MMMovieRangeJournal ranges;
     MMMovieCameraJournal cameras;
     MMMoviePoseJournal poses;
-    MMMovieActorTrackJournal animations;
+    MMMovieActorTrackJournal actor_tracks;
 } MMMovieSceneJournal;
 
 typedef struct MMMovieSceneEdits
@@ -133,7 +133,11 @@ struct MMActorAnimationRange;
 int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *, MMU32 actor,
                                  MMActorTrack *, const MMTagServices *, MMI32 previous_actor_last,
                                  const struct MMActorAnimationRange *, void *, MMMovieSceneApply *);
-const MMActorTrack *mm_movie_scene_animation(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
+/* Takes the complete private track. Save may reuse the original route when
+ * neither this edit nor an earlier edit changed it. */
+int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, MMActorTrack *,
+                                  const MMTagServices *, MMI32 actor_last, void *, MMMovieSceneApply *);
+const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 

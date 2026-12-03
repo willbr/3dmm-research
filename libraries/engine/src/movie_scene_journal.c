@@ -267,34 +267,41 @@ typedef struct SceneTransaction
     MMMovieSceneApply *apply;
 } SceneTransaction;
 
-typedef struct SceneAnimation
+typedef struct SceneActorTrack
 {
     MMActorTrack track;
     const MMTagServices *tags;
     MMU32 references;
     MMI32 last;
-} SceneAnimation;
+    int with_route;
+} SceneActorTrack;
 
-static void retain_animation(void *value) { ++((SceneAnimation *)value)->references; }
+static void retain_actor_track(void *value) { ++((SceneActorTrack *)value)->references; }
 
-static void release_animation(void *value)
+static void release_actor_track(void *value)
 {
-    SceneAnimation *animation = value;
-    if (!--animation->references)
+    SceneActorTrack *edit = value;
+    if (!--edit->references)
     {
-        mm_actor_track_dispose(&animation->track, animation->tags);
-        free(animation);
+        mm_actor_track_dispose(&edit->track, edit->tags);
+        free(edit);
     }
 }
 
-static const MMMovieEditFileServices animation_references = {retain_animation, release_animation};
+static const MMMovieEditFileServices actor_track_references = {retain_actor_track, release_actor_track};
+
+static const SceneActorTrack *find_actor_track(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor)
+{
+    const MMMovieActorTrackEdit *row = mm_movie_track_journal_find(&journal->actor_tracks, scene, actor);
+    return row ? row->file : NULL;
+}
 
 static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAllocator *allocator)
 {
     return mm_movie_camera_journal_init(&journal->cameras, allocator) &&
            mm_movie_range_journal_init(&journal->ranges, allocator) &&
            mm_movie_pose_journal_init(&journal->poses, allocator) &&
-           mm_movie_track_journal_init(&journal->animations, allocator, &animation_references);
+           mm_movie_track_journal_init(&journal->actor_tracks, allocator, &actor_track_references);
 }
 
 static void dispose_scene_journal(MMMovieSceneJournal *journal)
@@ -302,7 +309,7 @@ static void dispose_scene_journal(MMMovieSceneJournal *journal)
     mm_movie_camera_journal_dispose(&journal->cameras);
     mm_movie_range_journal_dispose(&journal->ranges);
     mm_movie_pose_journal_dispose(&journal->poses);
-    mm_movie_track_journal_dispose(&journal->animations);
+    mm_movie_track_journal_dispose(&journal->actor_tracks);
 }
 
 static int replay_scene(void *context, void *value, int redo)
@@ -377,7 +384,7 @@ static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 sce
         mm_movie_camera_journal_copy(&record->alternate.cameras, &journal->cameras) &&
         mm_movie_range_journal_copy(&record->alternate.ranges, &journal->ranges) &&
         mm_movie_pose_journal_copy(&record->alternate.poses, &journal->poses) &&
-        mm_movie_track_journal_copy(&record->alternate.animations, &journal->animations))
+        mm_movie_track_journal_copy(&record->alternate.actor_tracks, &journal->actor_tracks))
         return record;
     release_scene(NULL, record);
     return NULL;
@@ -448,55 +455,71 @@ int mm_movie_scene_edits_range(MMMovieSceneEdits *edits, const MMMovieSceneRange
     return commit_scene_edit(edits, record, context, apply);
 }
 
-int mm_movie_scene_edits_animate(MMMovieSceneEdits *edits, const MMMovieSceneRange *bounds, MMU32 actor,
-                                 MMActorTrack *track, const MMTagServices *tags, MMI32 previous_actor_last,
-                                 const MMActorAnimationRange *computed, void *context, MMMovieSceneApply *apply)
+static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor,
+                               const MMMovieSceneRange *range, MMActorTrack *track, const MMTagServices *tags,
+                               MMI32 last, int with_route, void *context, MMMovieSceneApply *apply)
 {
-    SceneAnimation *animation = malloc(sizeof(*animation));
+    SceneActorTrack *edit = malloc(sizeof(*edit));
     SceneUndo *record;
     MMMovieActorTrackEdit row = {0};
-    MMMovieSceneRange range = *bounds;
-    if (!animation)
+    if (!edit)
     {
         mm_actor_track_dispose(track, tags);
         return -1;
     }
-    animation->track = *track;
+    edit->track = *track;
     mm_actor_track_init(track);
-    animation->tags = tags;
-    animation->references = 1;
-    animation->last = computed->actor_last;
-    range.last = mm_actor_archive_animation_last(bounds->last, previous_actor_last,
-                                                 computed->actor_last, computed->edited_last);
-    record = stage_scene_edit(&edits->journal, range.scene);
+    edit->tags = tags;
+    edit->references = 1;
+    edit->last = last;
+    edit->with_route = with_route;
+    record = stage_scene_edit(&edits->journal, scene);
     if (record)
     {
         record->actor_edit = 1;
         record->actor = actor;
-        row.scene = range.scene;
+        row.scene = scene;
         row.actor = actor;
-        row.file = animation;
-        if (mm_movie_track_journal_set(&record->alternate.animations, &row) &&
-            (range.last == bounds->last || mm_movie_range_journal_set(&record->alternate.ranges, &range)))
+        row.file = edit;
+        if (mm_movie_track_journal_set(&record->alternate.actor_tracks, &row) &&
+            (!range || mm_movie_range_journal_set(&record->alternate.ranges, range)))
         {
-            release_animation(animation);
+            release_actor_track(edit);
             return commit_scene_edit(edits, record, context, apply);
         }
         release_scene(NULL, record);
     }
-    release_animation(animation);
+    release_actor_track(edit);
     return -1;
 }
 
-const MMActorTrack *mm_movie_scene_animation(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor, MMI32 *last)
+int mm_movie_scene_edits_animate(MMMovieSceneEdits *edits, const MMMovieSceneRange *bounds, MMU32 actor,
+                                 MMActorTrack *track, const MMTagServices *tags, MMI32 previous_actor_last,
+                                 const MMActorAnimationRange *computed, void *context, MMMovieSceneApply *apply)
 {
-    const MMMovieActorTrackEdit *row = mm_movie_track_journal_find(&journal->animations, scene, actor);
-    const SceneAnimation *animation = row ? row->file : NULL;
-    if (!animation)
+    MMMovieSceneRange range = *bounds;
+    range.last = mm_actor_archive_animation_last(bounds->last, previous_actor_last,
+                                                 computed->actor_last, computed->edited_last);
+    return commit_actor_track(edits, bounds->scene, actor, range.last == bounds->last ? NULL : &range,
+                              track, tags, computed->actor_last, 1, context, apply);
+}
+
+int mm_movie_scene_edits_costumes(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor, MMActorTrack *track,
+                                  const MMTagServices *tags, MMI32 actor_last, void *context, MMMovieSceneApply *apply)
+{
+    const SceneActorTrack *previous = find_actor_track(&edits->journal, scene, actor);
+    return commit_actor_track(edits, scene, actor, NULL, track, tags, actor_last,
+                              previous && previous->with_route, context, apply);
+}
+
+const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor, MMI32 *last)
+{
+    const SceneActorTrack *edit = find_actor_track(journal, scene, actor);
+    if (!edit)
         return NULL;
     if (last)
-        *last = animation->last;
-    return &animation->track;
+        *last = edit->last;
+    return &edit->track;
 }
 
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *edits, int redo, void *context, MMMovieSceneApply *apply)
@@ -1034,17 +1057,18 @@ int mm_movie_actor_pose_store(const MMMovieActorPoseEdit *row, const MMMovieArch
     return mm_actor_archive_place(editor, &pose);
 }
 
-typedef struct SceneAnimationWrite
+typedef struct SceneActorTrackWrite
 {
     const MMMovieArchiveEditor *editor;
-    const MMActorTrack *track;
-    MMI32 last;
-} SceneAnimationWrite;
+    const SceneActorTrack *edit;
+} SceneActorTrackWrite;
 
-static int write_animation(void *context, MMU32 actor)
+static int write_actor_track(void *context, MMU32 actor)
 {
-    const SceneAnimationWrite *write = context;
-    return mm_actor_archive_install_track(write->editor, actor, write->track, write->last);
+    const SceneActorTrackWrite *write = context;
+    const SceneActorTrack *edit = write->edit;
+    return edit->with_route ? mm_actor_archive_install_track(write->editor, actor, &edit->track, edit->last)
+                            : mm_actor_archive_install_events(write->editor, actor, edit->track.events);
 }
 
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor)
@@ -1055,14 +1079,14 @@ int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const M
     int result;
     if (!mm_movie_pose_journal_init(&merged, &journal->poses.storage.allocator))
         return 0;
-    result = mm_movie_pose_journal_export(&merged, &journal->poses, NULL, &journal->animations);
+    result = mm_movie_pose_journal_export(&merged, &journal->poses, NULL, &journal->actor_tracks);
     rows = mm_movie_pose_journal_data(&merged);
     for (i = 0; result && i < merged.count; ++i)
     {
-        SceneAnimationWrite write = {0};
+        SceneActorTrackWrite write;
         write.editor = editor;
-        write.track = mm_movie_scene_animation(journal, rows[i].scene, rows[i].actor, &write.last);
-        result = mm_movie_actor_pose_store(rows + i, editor, &write, write.track ? write_animation : NULL) ==
+        write.edit = find_actor_track(journal, rows[i].scene, rows[i].actor);
+        result = mm_movie_actor_pose_store(rows + i, editor, &write, write.edit ? write_actor_track : NULL) ==
                  MM_ACTOR_EDIT_ARCHIVE_OK;
     }
     mm_movie_pose_journal_dispose(&merged);

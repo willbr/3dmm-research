@@ -203,6 +203,8 @@ int mm_actor_archive_animate(struct MMPrivateArchive *candidate, struct MMPrivat
                              const MMActorArchiveAnimation *, int *scene_result);
 /* Install a validated runtime draft into the private copy of an actor. */
 int mm_actor_archive_install_track(const MMMovieArchiveEditor *, MMU32 actor, const MMActorTrack *, MMI32 last);
+/* Give the private actor copy its own event group while retaining its route. */
+int mm_actor_archive_install_events(const MMMovieArchiveEditor *, MMU32 actor, MMActorEventTable *);
 MMI32 mm_actor_archive_animation_last(MMI32 scene_last, MMI32 previous_actor_last, MMI32 actor_last, MMI32 edited_last);
 
 #ifdef __cplusplus

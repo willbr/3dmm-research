@@ -26435,3 +26435,31 @@ canvases. Mixed PCM still differed from retail in both ports. See suite
 
 All 48 selected x64 checks passed, including Studio save/load. Both x86
 round trips and the ASM worker through Marcus passed.
+
+## Actor costume edits in C89 Preview (3 December 2026)
+
+The C fixture places the featured actor inside the authored camera and
+changes a clothing material and an accessory mesh at frame 5. It rejects
+unavailable and duplicate body-set choices, leaves an identical choice out
+of history, and checks that undo restores the original canvas. Redo while
+the second scene is selected affects only the edited scene. The later
+authored clothing cue still plays at frame 8. The saved actor keeps its
+original route chunk and receives a new event group. A second export adds a
+recorded route and another costume change, then verifies both changes after
+reopening. The two x64 exports matched their x86 counterparts byte for byte.
+
+The C Preview probe under `tmp/c89-costume-visible-oracle` confirmed that the
+costume edit changes six authored canvases compared with the same placement
+in the original outfit. The 60-frame costume fixture and the 131-frame
+costume-and-route fixture each reproduced their canvases, poses, material
+and model choices, and sound requests after Save As.
+
+Retail, SDL and Marcus matched all 191 seek canvases and followed the same
+authored frame sequence as C Preview. Retail and SDL matched the 12 costume
+and 20 costume-and-route sound requests by frame, resolved sound and volume.
+Mixed PCM still differed from retail in both ports. See suite
+`20261203T191600Z-091e3306`.
+
+All 51 selected x64 checks passed, including Studio save/load and the Marcus
+costume regression. Both x86 round trips and the ASM worker through Marcus
+passed.

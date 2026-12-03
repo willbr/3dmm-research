@@ -146,6 +146,11 @@ extern "C"
     /* A null visitor validates the catalogue without publishing rows. */
     int mm_preview_actor_costumes(const MMPreviewActor *, const MMPreviewCostumeCatalog *,
                                  void *, MMPreviewCostumeVisit *);
+    /* Check one available choice per set. Copy only changes to a separate
+     * array with room for count entries. Publish the count on success. */
+    int mm_preview_actor_prepare_costumes(const MMPreviewActor *, const MMPreviewCostumeCatalog *,
+                                         const MMPreviewCostumeChoice *, size_t count,
+                                         MMPreviewCostumeChoice *changes, size_t *changed);
     typedef struct MMPreviewCostumeEdits
     {
         const void *context;
@@ -192,9 +197,9 @@ extern "C"
                                      const MMPreviewActorServices *);
     int mm_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMPreviewActorServices *);
     int mm_preview_actor_replay_track(MMPreviewActor *, MMI32 frame, const MMPreviewActorServices *);
-    /* Install a cloned animation on a freshly opened actor before seeking. */
-    int mm_preview_actor_load_animation(MMPreviewActor *, const MMActorTrack *, MMI32 last,
-                                       const MMPreviewActorServices *);
+    /* Install a cloned edited track on a freshly opened actor before seeking. */
+    int mm_preview_actor_load_edited_track(MMPreviewActor *, const MMActorTrack *, MMI32 last,
+                                          const MMPreviewActorServices *);
     int mm_preview_actor_position(MMPreviewActor *, int select_cel, const MMPreviewActorServices *);
     struct MMPreviewOrbit;
     /* A placement edit moves the tracked anchor while preserving the camera fit. */

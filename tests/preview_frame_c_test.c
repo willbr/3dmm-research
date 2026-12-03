@@ -2,6 +2,7 @@
 #include "mm/actor_animation.h"
 #include "mm/background_preview.h"
 #include "mm/body_create.h"
+#include "mm/model_resource.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_pick.h"
@@ -1263,6 +1264,177 @@ done:
     return result;
 }
 
+typedef struct CostumeChoices
+{
+    MMPreviewCostumeChoice choices[2];
+    unsigned found, selected, accessories;
+} CostumeChoices;
+
+static int find_costume_choices(void *context, const MMPreviewCostumeEntry *entry)
+{
+    CostumeChoices *choices = context;
+    unsigned i;
+    for (i = 0; i < 2; ++i)
+        if (entry->choice.set == choices->choices[i].set && entry->choice.id == choices->choices[i].id)
+        {
+            choices->found |= 1U << i;
+            if (entry->selected)
+                choices->selected |= 1U << i;
+            if (entry->accessory)
+                choices->accessories |= 1U << i;
+        }
+    return 1;
+}
+
+static int selected_costume(const MMPreviewSession *session, MMI32 set, MMI32 id)
+{
+    CostumeChoices choices = {0};
+    choices.choices[0].set = set;
+    choices.choices[0].id = id;
+    return mm_preview_frame_actor_costumes(session, 0, &choices, find_costume_choices) && (choices.selected & 1U);
+}
+
+static MMU32 accessory_model(const MMBodyShape *shape, MMI32 set)
+{
+    MMI32 i;
+    for (i = 0; i < shape->part_count; ++i)
+    {
+        const MMBodyPartBinding *part = shape->bindings + i + 2;
+        if (part->set == set && part->model_owner)
+            return mm_model_owner_binding(part->model_owner)->number;
+    }
+    return (MMU32)-1;
+}
+
+static int costume_edit_roundtrip(PreviewHost *host, const char *source, const char *outfit, const char *motion,
+                                  const char *const *resources)
+{
+    static const MMPreviewCostumeChoice defaults[] = {{1, 4}, {2, 1}};
+    static const MMPreviewCostumeChoice changes[] = {{1, 8}, {2, 9}};
+    static const MMPreviewCostumeChoice invalid[] = {{1, 8}, {2, 8}}, duplicate[] = {{1, 8}, {1, 4}};
+    static const MMPreviewCostumeChoice extra = {3, 6};
+    static const float move[3] = {26, 0, 0};
+    static const MMActorAnimationPoint samples[] = {{0, 0, 12}, {10, 0, 20}, {22, 0, 24}};
+    const MMActorAnimation route = {MM_ACTOR_ANIMATION_RECORD, 0, 1, 0, 0, samples,
+                                    sizeof(samples) / sizeof(samples[0]), read_route_point};
+    CostumeChoices choices = {{{1, 8}, {2, 9}}, 0, 0, 0};
+    MMPreviewSession *session;
+    MMChunkAccess chunks;
+    const MMPreviewActor *actor;
+    const MMBodyShape *shape;
+    MMPreviewActorInfo original, routed, current;
+    MMActorMatrix motion_root;
+    MMPreviewOwnedFrame initial = {0}, changed = {0}, saved = {0};
+    MMPreviewView view = {0};
+    MMU32 original_path, original_events, path, events, original_model, changed_model, original_material;
+    size_t pixels;
+    int result = 0;
+    view.width = 544;
+    view.height = 306;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    pixels = (size_t)view.width * view.height * 4;
+
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_actor_costumes(session, 0, &choices, find_costume_choices));
+    CHECK(choices.found == 3 && choices.selected == 0 && choices.accessories == 1);
+    CHECK(!mm_preview_frame_actor_costumes(session, 3, NULL, NULL));
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &original);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    original_model = accessory_model(shape, 1);
+    original_material = costume_number(shape, 2);
+    CHECK(original_model != (MMU32)-1 && original_material != (MMU32)-1 && selected_costume(session, 2, 1));
+    chunks = mm_archive_reader_access(session->assets.reader);
+    CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, original.number, 0, MM_ACTOR_ROUTE_CHUNK, &original_path) == MM_CHUNK_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, original.number, 0, MM_ACTOR_EVENTS_CHUNK, &original_events) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, defaults, 2) == 1);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, invalid, 2) == 0);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, duplicate, 2) == 0);
+    CHECK(!mm_preview_frame_scene_history(session, 0));
+    /* Move the actor into the authored camera before comparing costume pixels. */
+    CHECK(mm_preview_frame_place_actor(session, 0, move, NULL) == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &initial, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, changes, 2) == 1);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, changes, 2) == 1);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &current);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    changed_model = accessory_model(shape, 1);
+    CHECK(same_actor_frame(&original, &current, 26 * 65536L) && session->live.status.last == 30);
+    CHECK(changed_model != (MMU32)-1 && changed_model != original_model && selected_costume(session, 2, 9));
+    CHECK(costume_number(shape, 2) != original_material);
+    CHECK(mm_preview_frame_render_owned(session, &view, &changed, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(initial.image.rgba, changed.image.rgba, pixels));
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &saved, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(initial.image.rgba, saved.image.rgba, pixels));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK && accessory_model(shape, 1) == original_model);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK && accessory_model(shape, 1) == changed_model);
+    CHECK(selected_costume(session, 2, 9));
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK && selected_costume(session, 2, 5));
+    CHECK(mm_preview_frame_save_as(session, outfit) == MM_NATIVE_ARCHIVE_SAVE_OK);
+
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_edit_actor_animation(session, 0, &route) == 1);
+    CHECK(mm_preview_frame_seek(session, 10) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, 0, &extra, 1) == 1);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    CHECK(selected_costume(session, 3, 6) && accessory_model(shape, 1) == changed_model);
+    CHECK(mm_actor_path_count(actor->route) > 2);
+    mm_preview_actor_info(actor, &routed);
+    motion_root = shape->bindings[0].matrix;
+    CHECK(mm_preview_frame_save_as(session, motion) == MM_NATIVE_ARCHIVE_SAVE_OK);
+
+    CHECK(reopen_movie(host, outfit, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    CHECK(actor->number == original.number && accessory_model(shape, 1) == original_model &&
+          costume_number(shape, 2) == original_material);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK && session->live.status.last == 30);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    CHECK(actor->number != original.number);
+    chunks = mm_archive_reader_access(session->assets.reader);
+    CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, actor->number, 0, MM_ACTOR_ROUTE_CHUNK, &path) == MM_CHUNK_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, actor->number, 0, MM_ACTOR_EVENTS_CHUNK, &events) == MM_CHUNK_OK);
+    CHECK(path == original_path && events != original_events);
+    CHECK(mm_preview_frame_render_owned(session, &view, &saved, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(changed.image.rgba, saved.image.rgba, pixels));
+
+    CHECK(reopen_movie(host, motion, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 10) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    chunks = mm_archive_reader_access(session->assets.reader);
+    CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, actor->number, 0, MM_ACTOR_ROUTE_CHUNK, &path) == MM_CHUNK_OK);
+    CHECK(path != original_path && selected_costume(session, 3, 6) && accessory_model(shape, 1) == changed_model);
+    mm_preview_actor_info(actor, &current);
+    CHECK(same_actor_frame(&routed, &current, 0) && !memcmp(&motion_root, &shape->bindings[0].matrix, sizeof(motion_root)));
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&saved);
+    mm_preview_owned_frame_clear(&changed);
+    mm_preview_owned_frame_clear(&initial);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -1292,7 +1464,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 17 || argc == 16)
+    if (argc < 6 || argc > 19 || argc == 16 || argc == 18)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -1486,8 +1658,10 @@ int main(int argc, char **argv)
             CHECK(action_edit_roundtrip(&host, argv[5], argv[13], resources));
         if (argc >= 15)
             CHECK(route_edit_roundtrip(&host, argv[5], argv[14], resources));
-        if (argc == 17)
+        if (argc >= 17)
             CHECK(route_edit_roundtrip(&host, argv[15], argv[16], resources));
+        if (argc == 19)
+            CHECK(costume_edit_roundtrip(&host, argv[5], argv[17], argv[18], resources));
     }
     result = 0;
 done:

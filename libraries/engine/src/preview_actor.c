@@ -187,6 +187,52 @@ static int apply_costume(MMPreviewActor *actor, const MMPreviewCostumeCatalog *c
     return 1;
 }
 
+static int costume_available(MMTemplateOwner *tmpl, MMI32 sets, const MMPreviewCostumeCatalog *catalog,
+                             const MMPreviewCostumeChoice *choice)
+{
+    MMI32 index, count;
+    if (choice->set < 0 || choice->set >= sets)
+        return 0;
+    count = catalog->count(tmpl, choice->set);
+    for (index = 0; index < count; ++index)
+        if (catalog->id(tmpl, choice->set, index) == choice->id)
+            return 1;
+    return 0;
+}
+
+int mm_preview_actor_prepare_costumes(const MMPreviewActor *p, const MMPreviewCostumeCatalog *catalog,
+                                      const MMPreviewCostumeChoice *choices, size_t count,
+                                      MMPreviewCostumeChoice *changes, size_t *changed)
+{
+    MMTemplateOwner *tmpl = p->tmpl;
+    MMI32 sets;
+    size_t i, j, result = 0;
+    if (!tmpl || !p->body || (template_flags(p) & MM_TEMPLATE_TEXT))
+        return 0;
+    sets = mm_body_owner_state(p->body)->shape.set_count;
+    for (i = 0; i < count; ++i)
+    {
+        const MMPreviewCostumeChoice *choice = choices + i;
+        MMMaterialOwner *costume;
+        void *material = NULL, *current = NULL;
+        int generic = 0;
+        if (!costume_available(tmpl, sets, catalog, choice))
+            return 0;
+        for (j = 0; j < i; ++j)
+            if (choices[j].set == choice->set)
+                return 0;
+        costume = catalog->fetch(tmpl, choice->id);
+        if (!costume)
+            return 0;
+        mm_body_get_material(p->body, choice->set, &generic, &material, &current, catalog->body);
+        if (generic || current != costume)
+            changes[result++] = *choice;
+        mm_material_owner_release(costume);
+    }
+    *changed = result;
+    return 1;
+}
+
 int mm_preview_actor_edit_costumes(MMPreviewActor *p, const MMPreviewCostumeCatalog *catalog,
                                   const MMPreviewCostumeEdits *edits, void *context, MMPreviewCostumeApply *apply)
 {
@@ -199,15 +245,8 @@ int mm_preview_actor_edit_costumes(MMPreviewActor *p, const MMPreviewCostumeCata
     for (i = 0; i < edits->count; ++i)
     {
         MMPreviewCostumeChoice choice;
-        MMI32 index, count;
         edits->get(edits->context, i, &choice);
-        if (choice.set < 0 || choice.set >= sets)
-            return 0;
-        count = catalog->count(tmpl, choice.set);
-        for (index = 0; index < count; ++index)
-            if (catalog->id(tmpl, choice.set, index) == choice.id)
-                break;
-        if (index >= count)
+        if (!costume_available(tmpl, sets, catalog, &choice))
             return 0;
         if (apply)
         {
@@ -300,8 +339,8 @@ int mm_preview_actor_replay_track(MMPreviewActor *p, MMI32 frame, const MMPrevie
     return seek_actor(p, frame, s);
 }
 
-int mm_preview_actor_load_animation(MMPreviewActor *p, const MMActorTrack *track, MMI32 last,
-                                    const MMPreviewActorServices *s)
+int mm_preview_actor_load_edited_track(MMPreviewActor *p, const MMActorTrack *track, MMI32 last,
+                                       const MMPreviewActorServices *s)
 {
     MMActorTrack replacement = {0};
     if (!mm_actor_track_clone(&replacement, track, s->tags))

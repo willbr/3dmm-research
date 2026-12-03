@@ -60,7 +60,7 @@ int mm_brender_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMBRender
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *, MMActorEffectRenderer *,
                                           MMPreviewTimelineServices *);
 void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *, const MMBRenderPreviewActorResources *);
-MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(void);
+MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreviewActorResources *);
 int mm_brender_preview_actor_replace_events(MMPreviewActor *, MMI32 source, MMBlockTransform,
                                             const MMPreviewActorServices *);
 
