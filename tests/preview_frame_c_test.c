@@ -362,6 +362,89 @@ done:
     return result;
 }
 
+static int authored_dissolve(MMPreviewSession *session)
+{
+    MMPolledMovieResult update;
+    MMPreviewView view = {0};
+    MMPreviewOwnedFrame outgoing = {0}, incoming = {0}, frame = {0}, midpoint = {0};
+    MMGraphicsMovieSnapshot palette = {0};
+    MMGraphicsMoviePaletteSource source;
+    MMPixelSurface surface;
+    const MMPreviewLiveStatus *status = &session->live.status;
+    unsigned char outgoing_palette[1024];
+    MMI32 last, next;
+    size_t pixels;
+    int result = 0;
+
+    view.width = MM_CAPTION_WIDTH;
+    view.height = MM_CAPTION_HEIGHT;
+    view.zoom = 1;
+    view.vertical_fov = 45;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && status->frame == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &incoming, 1, NULL) == MM_PREVIEW_OK);
+    pixels = (size_t)incoming.image.width * incoming.image.height;
+    CHECK(incoming.indices && pixels == (size_t)view.width * view.height);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    last = status->last;
+    CHECK(mm_preview_frame_seek(session, last) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_render_owned(session, &view, &outgoing, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(outgoing.image.rgba, incoming.image.rgba, pixels * 4));
+    source = mm_preview_frame_movie_palette(session);
+    CHECK(source.read(source.context, outgoing_palette));
+
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(frame.image.rgba, outgoing.image.rgba, pixels * 4));
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    for (next = status->first + 1; next <= last; ++next)
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1 && status->frame == next);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(update.scene_changed && update.transition && status->frame == 1);
+    surface.pixels = outgoing.image.rgba;
+    surface.width = outgoing.image.width;
+    surface.height = outgoing.image.height;
+    surface.pitch = surface.width * 4;
+    surface.depth = 32;
+    CHECK(mm_graphics_movie_snapshot_prepare(&palette, MM_GRAPHICS_MOVIE_DISSOLVE, &surface,
+                                             outgoing_palette, &source) == 1 && palette.indices);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(frame.image.rgba, outgoing.image.rgba, pixels * 4));
+    CHECK(frame.indices && !memcmp(frame.indices, incoming.indices, pixels));
+
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 2000, 0, &update) == 1);
+    CHECK(update.transition && update.changed && status->frame == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &midpoint, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(midpoint.image.rgba, outgoing.image.rgba, pixels * 4));
+    CHECK(memcmp(midpoint.image.rgba, incoming.image.rgba, pixels * 4));
+    CHECK(mm_preview_frame_playback_update(session, 0, 0, 4000, 0, &update) == 1 && update.transition);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_OK);
+    CHECK(frame.indices && !midpoint.indices && !memcmp(frame.image.rgba, midpoint.image.rgba, pixels * 4));
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && update.transition);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 2000, 0, &update) == 1);
+    CHECK(!update.transition && status->frame == 1 && !session->playback.frames.outgoing.pixels);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(frame.image.rgba, incoming.image.rgba, pixels * 4));
+
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, last) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1 && update.transition);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && !session->playback.clock.transition);
+    CHECK(!session->playback.frames.outgoing.pixels);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(frame.image.rgba, incoming.image.rgba, pixels * 4));
+    result = 1;
+done:
+    mm_graphics_movie_snapshot_dispose(&palette);
+    mm_preview_owned_frame_clear(&midpoint);
+    mm_preview_owned_frame_clear(&frame);
+    mm_preview_owned_frame_clear(&incoming);
+    mm_preview_owned_frame_clear(&outgoing);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -391,7 +474,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc != 6 && argc != 7)
+    if (argc < 6 || argc > 8)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -521,7 +604,7 @@ int main(int argc, char **argv)
     CHECK(frame.image.depth[hit] == saved_depth && !memcmp(frame.image.rgba + 4 * hit, saved_rgba, 4));
     CHECK(whole_scene(session, scenes));
     CHECK(continuous_movie(session, scenes));
-    if (argc == 7)
+    if (argc >= 7)
     {
         CHECK(open_archive(&host, argv[6], strlen(argv[6]), &host.movie));
         CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
@@ -531,6 +614,17 @@ int main(int argc, char **argv)
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_waits(session));
         CHECK(scrolling_caption(session));
+    }
+    if (argc == 8)
+    {
+        CHECK(mm_preview_frame_caption_fonts(session, NULL));
+        CHECK(open_archive(&host, argv[7], strlen(argv[7]), &host.movie));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        session = host.session;
+        for (mount = 2; mount <= 4; ++mount)
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+                                         services) == MM_PREVIEW_SESSION_OK);
+        CHECK(authored_dissolve(session));
     }
     result = 0;
 done:

@@ -2414,9 +2414,13 @@ matches retail for Actor Audio and Dissolve. The C session loads saved
 captions and uses the same layout, raster cache and scrolling holds as
 Marcus. The installed-font provider is available through a C interface.
 Retail caption pixels still differ on the tested fixtures. Measured scroll
-holds depend on the host polling interval. Next, bring transition compositing
-onto the C session, using its existing transition clock and committed frames.
-Continue with sound,
+holds depend on the host polling interval. The C session composites authored
+transitions with the shared movie clock, palette and committed canvases.
+The changed-camera dissolve matches the retail authored frame sequence and
+settled canvas. Intermediate pixels differ between the sampled runs.
+Next, decode and dispatch saved scene and actor sound cues on the C session's
+committed frame. Use the existing C audio services for PCM and MIDI playback,
+then compare cue order, waits and captured audio with retail. Continue with
 editing, undo and saving. Track the remaining body, template, resource and
 object dependencies by the operation that still needs them. Retire each
 temporary backend path when both hosts use its C89 replacement and the

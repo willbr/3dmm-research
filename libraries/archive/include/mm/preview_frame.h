@@ -1,6 +1,7 @@
 #ifndef MM_PREVIEW_FRAME_H
 #define MM_PREVIEW_FRAME_H
 
+#include "mm/graphics_transition.h"
 #include "mm/playback.h"
 #include "mm/preview_admission.h"
 #include "mm/preview_camera.h"
@@ -23,6 +24,8 @@ void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
  * session copies the services and borrows their context through replacement. */
 int mm_preview_frame_caption_fonts(struct MMPreviewSession *, const struct MMCaptionFonts *);
 MMU32 mm_preview_frame_presentation_colour(const struct MMPreviewSession *, MMU32 colour);
+/* Supply the active display palette and the authored background overlay. */
+MMGraphicsMoviePaletteSource mm_preview_frame_movie_palette(const struct MMPreviewSession *);
 /* Select a saved SCEN by chunk number, load its actors and background, and
  * seek its first frame. Once selection starts, failure clears the scene and
  * retains the missing-resource key. Returns an MM_PREVIEW_ADMIT status. */
@@ -96,7 +99,9 @@ typedef struct MMPreviewFrameOptions
     const MMPreviewFrameLights *lights;
 } MMPreviewFrameOptions;
 
-/* Frame operations borrow an initialized session on its renderer thread. */
+/* Frame operations borrow an initialized session on its renderer thread.
+ * An authored playback view composites the transition into RGBA after captions.
+ * Depth, projection and any requested index plane describe the incoming scene. */
 int mm_preview_frame_render(struct MMPreviewSession *, const MMPreviewView *, const MMPreviewFrameOptions *,
                             MMPreviewImage *, const MMPreviewFrameOutput *);
 void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *);

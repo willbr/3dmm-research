@@ -243,17 +243,20 @@ int main(int argc, char **argv)
 {
     if (argc != 4 && argc != 5 &&
         !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--dissolve") == 0 ||
+                        std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
                         std::strcmp(argv[5], "--actor-audio") == 0 ||
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
-                             "[--batch|--dissolve|--events|--audio|--static-text|--scrolling-text|--text-acid]]\n");
+                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--actor-audio|"
+                             "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
     const bool movie = argc >= 5;
     const bool batch = argc == 6 && std::strcmp(argv[5], "--batch") == 0;
-    const bool dissolve = argc == 6 && std::strcmp(argv[5], "--dissolve") == 0;
+    const bool dissolveCameraChange = argc == 6 && std::strcmp(argv[5], "--dissolve-camera-change") == 0;
+    const bool dissolve = dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
     const bool events = argc == 6 && std::strcmp(argv[5], "--events") == 0;
     const bool audio = argc == 6 && std::strcmp(argv[5], "--audio") == 0;
     const bool actorAudio = argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0;
@@ -503,7 +506,7 @@ int main(int argc, char **argv)
     auto secondFrames = movie ? GeneralGroup::PggNew(sizeof(SceneEvent)) : pvNil;
     if (movie)
     {
-        std::uint32_t firstCamera = 1, laterCamera = 0;
+        std::uint32_t firstCamera = dissolveCameraChange ? 0 : 1, laterCamera = 1 - firstCamera;
         SceneEvent first = {1, sevtChngCamera}, later = {15, sevtChngCamera};
         ok = ok && secondFrames && secondFrames->FInsert(0, sizeof(firstCamera), &firstCamera, &first) &&
              secondFrames->FInsert(1, sizeof(laterCamera), &laterCamera, &later);

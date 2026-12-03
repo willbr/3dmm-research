@@ -81,6 +81,7 @@ int mm_preview_frame_caption_fonts(MMPreviewSession *session, const MMCaptionFon
     mm_caption_raster_clear(&session->caption_rasters);
     mm_caption_presentation_rewind(&session->captions.presentation);
     mm_scroll_reset(&session->playback.clock.scroll);
+    mm_graphics_movie_frames_invalidate(&session->playback.frames);
     if (fonts)
         session->caption_fonts = *fonts;
     else
@@ -88,21 +89,51 @@ int mm_preview_frame_caption_fonts(MMPreviewSession *session, const MMCaptionFon
     return 1;
 }
 
-MMU32 mm_preview_frame_presentation_colour(const MMPreviewSession *session, MMU32 colour)
+static const unsigned char *presentation_palette(const MMPreviewSession *session)
 {
     const MMBackgroundPreviewOwner *background = session->live.assets.background;
-    const unsigned char *palette;
+    return background ? mm_background_preview_palette(background) : session->palette;
+}
+
+MMU32 mm_preview_frame_presentation_colour(const MMPreviewSession *session, MMU32 colour)
+{
     if ((colour >> 24) != 0xfe)
         return colour;
-    palette = background ? mm_background_preview_palette(background) : session->palette;
-    return 0x01000000UL | mm_pixel_rgb(palette + (colour & 255) * 4);
+    return 0x01000000UL | mm_pixel_rgb(presentation_palette(session) + (colour & 255) * 4);
+}
+
+static int read_movie_palette(const void *context, unsigned char colours[1024])
+{
+    const MMPreviewSession *session = context;
+    if (!colours || !session->live.status.ready)
+        return 0;
+    memcpy(colours, presentation_palette(session), sizeof(session->palette));
+    return 1;
+}
+
+static void overlay_movie_palette(const void *context, unsigned char colours[1024])
+{
+    const MMPreviewSession *session = context;
+    if (colours && session->live.assets.background)
+        mm_background_preview_overlay_palette(session->live.assets.background, colours);
+}
+
+MMGraphicsMoviePaletteSource mm_preview_frame_movie_palette(const MMPreviewSession *session)
+{
+    MMGraphicsMoviePaletteSource source = {NULL, read_movie_palette, overlay_movie_palette};
+    source.context = session;
+    return source;
 }
 
 int mm_preview_frame_background(MMPreviewSession *session, const MMTag *tag, int replace)
 {
     MMBackgroundPreviewServices renderer = {0};
+    int result;
     mm_brender_preview_background_services(&renderer);
-    return mm_preview_session_background(session, tag, replace, &renderer);
+    result = mm_preview_session_background(session, tag, replace, &renderer);
+    if (result == MM_PREVIEW_LIVE_OK)
+        mm_graphics_movie_frames_invalidate(&session->playback.frames);
+    return result;
 }
 
 static MMBRenderPreviewActor file_actor_binding(MMPreviewSession *session, const MMMovieSessionGraph *graph)
@@ -168,6 +199,7 @@ int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *
     }
     session->live.status.reported_actors = session->live.actors.count;
     file_actor_rendering(&session->live);
+    mm_graphics_movie_frames_invalidate(&session->playback.frames);
     *index = session->live.actors.count - 1;
     return 1;
 }
@@ -183,7 +215,10 @@ int mm_preview_frame_seek_actor(MMPreviewSession *session, MMU32 index, MMI32 fr
         return 0;
     result = file_actor_seek(session, actor, frame);
     if (result > 0)
+    {
         mm_preview_live_refresh_geometry(&session->live);
+        mm_graphics_movie_frames_invalidate(&session->playback.frames);
+    }
     return result;
 }
 
@@ -217,6 +252,8 @@ int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
     if (result == MM_PREVIEW_LIVE_OK)
     {
         mm_caption_presentation_rewind(&session->captions.presentation);
+        mm_graphics_movie_frames_clear(&playback->frames);
+        mm_graphics_movie_frames_invalidate(&playback->frames);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
         mm_polled_movie_reset(&playback->cursor, 0);
     }
@@ -425,7 +462,12 @@ static int enter_playback_frame(void *context, int restore_music, double fps, MM
 }
 
 static int playback_inactive_effect(void *context, int *active) { (void)context; *active = 0; return 1; }
-static void playback_transition_ended(void *context) { (void)context; }
+
+static void playback_transition_ended(void *context)
+{
+    MMPreviewSession *session = context;
+    mm_graphics_movie_frames_clear(&session->playback.frames);
+}
 
 static int playback_measure_captions(void *context, int *scroll)
 {
@@ -435,9 +477,15 @@ static int playback_measure_captions(void *context, int *scroll)
         session->live.publication.frame, &session->caption_fonts, scroll) == 0;
 }
 
+typedef struct FilePlaybackUpdate
+{
+    MMPreviewSession *session;
+    MMGraphicsMovieCapture outgoing;
+} FilePlaybackUpdate;
+
 static int poll_playback(void *context, int playing, double elapsed, int click, int *advance)
 {
-    MMPreviewSession *session = context;
+    MMPreviewSession *session = ((FilePlaybackUpdate *)context)->session;
     MMPolledPlaybackServices services = {NULL, enter_playback_frame, playback_measure_captions,
                                          playback_inactive_effect, playback_transition_ended};
     MMPolledPlaybackUpdate update;
@@ -445,14 +493,17 @@ static int poll_playback(void *context, int playing, double elapsed, int click, 
     services.context = session;
     result = mm_polled_playback_update(&session->playback.clock, playing, elapsed, click, &services, &update);
     if (result && update.scroll_step)
+    {
         mm_caption_presentation_scroll(&session->captions.presentation, session->live.publication.frame);
+        mm_graphics_movie_frames_invalidate(&session->playback.frames);
+    }
     *advance = update.advance;
     return result;
 }
 
 static void playback_position(void *context, MMPlaybackPosition *position, MMI32 *first)
 {
-    const MMPreviewSession *session = context;
+    const MMPreviewSession *session = ((const FilePlaybackUpdate *)context)->session;
     const MMPreviewSessionPlayback *playback = &session->playback;
     position->scene = playback->selected;
     position->sceneCount = (MMI32)playback->scene_count;
@@ -462,9 +513,37 @@ static void playback_position(void *context, MMPlaybackPosition *position, MMI32
     *first = session->live.status.first;
 }
 
+static int capture_outgoing(FilePlaybackUpdate *update, MMI32 scene)
+{
+    MMPreviewSession *session = update->session;
+    MMPreviewSessionPlayback *playback = &session->playback;
+    const MMGraphicsMoviePaletteSource palette = mm_preview_frame_movie_palette(session);
+    if (!mm_graphics_movie_transition(playback_scenes(playback)[scene].transition).duration_ms)
+        return 1;
+    if (playback->frames.presented_scene != scene || playback->presented_frame != session->live.publication.frame)
+    {
+        MMPreviewView view = {0};
+        MMPreviewOwnedFrame frame = {0};
+        int status;
+        view.width = MM_CAPTION_WIDTH;
+        view.height = MM_CAPTION_HEIGHT;
+        view.vertical_fov = 45;
+        view.zoom = 1;
+        view.object = -1;
+        view.authored = view.output_resolution = view.fit_depth = 1;
+        status = mm_preview_frame_render_owned(session, &view, &frame, 0, NULL);
+        mm_preview_owned_frame_clear(&frame);
+        if (status != MM_PREVIEW_OK)
+            return 0;
+    }
+    mm_graphics_movie_frames_capture(&playback->frames, scene, &update->outgoing, &palette);
+    return update->outgoing.surface.pixels != NULL;
+}
+
 static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 value)
 {
-    MMPreviewSession *session = context;
+    FilePlaybackUpdate *update = context;
+    MMPreviewSession *session = update->session;
     MMPreviewSessionPlayback *playback = &session->playback;
     switch (effect)
     {
@@ -474,16 +553,24 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
         if (file_seek(session, value) != MM_PREVIEW_LIVE_OK)
             return 0;
         mm_caption_presentation_rewind(&session->captions.presentation);
+        mm_graphics_movie_frames_invalidate(&playback->frames);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 1);
         mm_polled_movie_reset(&playback->cursor, 0);
         break;
+    case MM_POLLED_MOVIE_CAPTURE_OUTGOING:
+        return capture_outgoing(update, value);
     case MM_POLLED_MOVIE_SELECT_SCENE:
         return select_playback_scene(session, value, 1) == MM_PREVIEW_ADMIT_OK;
     case MM_POLLED_MOVIE_START_TRANSITION:
-        if (mm_graphics_movie_transition(value).duration_ms > 0)
-            mm_polled_playback_begin_transition(&playback->clock, value);
+        if (update->outgoing.surface.pixels)
+        {
+            const MMGraphicsMoviePaletteSource palette = mm_preview_frame_movie_palette(session);
+            return mm_graphics_movie_frames_begin(&playback->frames, &playback->clock, value,
+                                                  &update->outgoing, &palette, NULL) == 1;
+        }
         break;
     case MM_POLLED_MOVIE_STOP:
+        mm_graphics_movie_frames_clear(&playback->frames);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
         break;
     default:
@@ -496,8 +583,10 @@ int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int
                                      int click, MMPolledMovieResult *result)
 {
     MMPreviewSessionPlayback *playback = &session->playback;
+    FilePlaybackUpdate update = {0};
     MMPolledMovieServices services = {NULL, poll_playback, playback_position, playback_effect};
     MMU32 index;
+    int status;
     if (!result)
         return MM_POLLED_MOVIE_INVALID;
     memset(result, 0, sizeof(*result));
@@ -515,9 +604,12 @@ int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int
                 break;
             }
     }
-    services.context = session;
-    return mm_polled_movie_update(&playback->cursor, &playback->clock, playback->selected,
-                                  playing && !playback->cursor.finished, loop_scene, elapsed, click, &services, result);
+    update.session = session;
+    services.context = &update;
+    status = mm_polled_movie_update(&playback->cursor, &playback->clock, playback->selected,
+                                    playing && !playback->cursor.finished, loop_scene, elapsed, click, &services, result);
+    mm_graphics_movie_capture_dispose(&update.outgoing);
+    return status;
 }
 
 /* Match the float overloads previously used by the C++ adapter. */
@@ -547,6 +639,7 @@ static const MMPreviewMath preview_math = {
 typedef struct PreviewFrame
 {
     const MMPreviewFrameOutput *output;
+    unsigned char *index_plane;
     MMBodyGeometryServices geometry;
     br_camera camera;
 } PreviewFrame;
@@ -606,8 +699,11 @@ static int pixels(void *context, MMU32 width, MMU32 height, int depth, unsigned 
 
 static unsigned char *indices(void *context, MMU32 width, MMU32 height)
 {
-    const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    return output->indices(output->context, width, height);
+    PreviewFrame *frame = context;
+    const MMPreviewFrameOutput *output = frame->output;
+    frame->index_plane = output->indices ? output->indices(output->context, width, height) :
+                                           (unsigned char *)malloc((size_t)width * height);
+    return frame->index_plane;
 }
 
 static void bind_frame(MMPreviewRenderServices *services, PreviewFrame *frame, const MMPreviewSession *session)
@@ -655,12 +751,39 @@ static int paint_captions(MMPreviewSession *session, const MMPreviewView *view, 
     return !status ? MM_PREVIEW_OK : status == MM_CAPTION_RUNS_MEMORY ? MM_PREVIEW_MEMORY : MM_PREVIEW_HOST;
 }
 
+static int movie_view(const MMPreviewSession *session, const MMPreviewView *view, const MMPreviewFrameOptions *options)
+{
+    const MMPreviewSessionPlayback *playback = &session->playback;
+    return view->authored && !view->free_camera && !view->display && !options->isolated_bounds &&
+           options->only_object < 0 && playback->selected >= 0 &&
+           session->live.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
+           (playback->clock.transition ||
+            mm_graphics_movie_transition(playback_scenes(playback)[playback->selected].transition).duration_ms > 0);
+}
+
+static int present_movie_frame(MMPreviewSession *session, MMPreviewImage *image, const unsigned char *indices)
+{
+    MMPreviewSessionPlayback *playback = &session->playback;
+    MMPixelSurface surface;
+    surface.pixels = image->rgba;
+    surface.width = (MMI32)image->width;
+    surface.height = (MMI32)image->height;
+    surface.pitch = surface.width * 4;
+    surface.depth = 32;
+    if (!mm_graphics_movie_frames_present(&playback->frames, &playback->clock, playback->selected, &surface,
+                                           indices, indices ? (size_t)image->width * image->height : 0))
+        return MM_PREVIEW_MEMORY;
+    playback->presented_frame = session->live.publication.frame;
+    return MM_PREVIEW_OK;
+}
+
 int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view, const MMPreviewFrameOptions *options,
                             MMPreviewImage *image, const MMPreviewFrameOutput *output)
 {
     PreviewFrame frame = {0};
     MMPreviewRenderServices services = {0};
     MMBackgroundLightRig rig;
+    const int movie = movie_view(session, view, options);
     int result;
     frame.output = output;
     bind_frame(&services, &frame, session);
@@ -668,7 +791,7 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     services.object_corners = options->object_corners;
     services.object_corners_valid = options->object_corners_valid;
     services.output = pixels;
-    if (output->indices)
+    if (output->indices || (movie && mm_graphics_movie_frames_has_palette(&session->playback.frames)))
         services.palette_indices = indices;
     if (view->rasterizer)
     {
@@ -697,6 +820,10 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     result = mm_preview_render(view, &session->orbit, image, &services);
     if (result == MM_PREVIEW_OK && options->only_object < 0 && session->captions.count && session->caption_fonts.face)
         result = paint_captions(session, view, image);
+    if (result == MM_PREVIEW_OK && movie)
+        result = present_movie_frame(session, image, frame.index_plane);
+    if (!output->indices)
+        free(frame.index_plane);
     return result;
 }
 

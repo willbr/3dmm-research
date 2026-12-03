@@ -3,6 +3,7 @@
 #define MM_ENGINE_PREVIEW_SESSION_H
 #include "caption_raster.h"
 #include "caption_scene.h"
+#include "graphics_transition.h"
 #include "native_archive_file.h"
 #include "playback.h"
 #include "preview_camera.h"
@@ -19,6 +20,8 @@ extern "C"
         MMI32 selected;
         MMPolledPlayback clock;
         MMPolledMovie cursor;
+        MMGraphicsMovieFrames frames;
+        MMI32 presented_frame;
     } MMPreviewSessionPlayback;
     typedef struct MMPreviewSession
     {

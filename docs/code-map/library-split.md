@@ -2607,8 +2607,11 @@ Marcus. `MM::PreviewFrame` selects a scene by movie order and polls from
 the committed frame. The clock reuses the authored pause decoder and the
 frame-sound rule for the last wait on a frame. It advances the scene,
 rewinds a loop, or reaches the end through the shared cursor. The standalone
-renderer consumes transition durations and presents the incoming canvas
-during the hold. Audio output still uses its existing host bindings.
+renderer uses the same C movie-frame compositor and palette source as
+Marcus. It retains the outgoing scene's last committed authored canvas,
+rendering it on demand when the host has skipped it. The renderer composites
+the incoming scene after captions using the transition clock. Audio output
+still uses its existing host bindings.
 
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled

@@ -899,15 +899,13 @@ std::uint32_t Preview::PresentationColour(std::uint32_t colour) const
 }
 bool Preview::CopyPresentationPalette(unsigned char bgrx[1024]) const
 {
-    if (!bgrx || !_impl->live.status.ready)
-        return false;
-    std::memcpy(bgrx, _impl->Palette(), sizeof(_impl->session.palette));
-    return true;
+    const auto palette = mm_preview_frame_movie_palette(&_impl->session);
+    return palette.read(palette.context, bgrx) != 0;
 }
 void Preview::OverlayTransitionPalette(unsigned char bgrx[1024]) const
 {
-    if (bgrx && _impl->live.assets.background)
-        mm_background_preview_overlay_palette(_impl->live.assets.background, bgrx);
+    const auto palette = mm_preview_frame_movie_palette(&_impl->session);
+    palette.overlay(palette.context, bgrx);
 }
 PreviewSoundCue PreviewSoundCue::FromNative(const MMPreviewCue &cue)
 {

@@ -26238,3 +26238,33 @@ Scrolling Text playback trace from `20261203T152420Z-750efeb0`. The first
 scrolling frame held for 12.22 seconds per scene under deterministic 10 ms
 polling and for 11.42 seconds under 1 ms polling on x64. The retail captures
 held that frame for 11.34 and 11.37 seconds.
+
+## Authored transitions in the C-only Preview session (3 December 2026)
+
+The C frame fixture dissolves between different authored camera views. It
+starts with a cached image from the wrong frame and advances without
+rendering the rest of the outgoing scene. It verifies the palette-remapped
+last committed frame at transition start, compositing midway through the
+hold, a stable image while paused, and the settled incoming image. Seeking
+during a second dissolve clears its capture. The fixture passed on x64 and
+x86. All 31 selected x64 checks passed, and the x86 ASM worker passed through
+the x64 Marcus host.
+
+The local probe in `tmp/c89-preview-transition-oracle` produced identical
+x64 and x86 records. All 60 authored positions and camera indices matched
+the retail captures from suite `20261203T165722Z-c6210724`. At 544 × 306,
+58 of 60 settled canvases matched retail. Frame 4 differed by two pixels in
+each scene. The settled incoming frame matched the last retail sample of
+the dissolve. The C compositor ran for 4.00 seconds at 10 ms polling and
+playback advanced to the next frame at 4.17 seconds. The 60 Hz retail
+capture spanned 4.00 seconds from the first to the last sample of the
+incoming frame. Intermediate RGB hashes differed at the sampled phases.
+The standalone C session uses a fixed dissolve seed, and the retail
+samples have independent timing.
+
+SDL and Marcus matched all 60 C probe seek canvases and the retail frame
+sequence. Both produced the same settled incoming frame during playback.
+The runner reported SDL timing differences and inconclusive Marcus timing
+because the presentation markers differ. Continuous pixel sequence
+comparisons were inconclusive for both ports because the samples require
+temporal alignment. See suite `20261203T170256Z-2c1e0dd2`.
