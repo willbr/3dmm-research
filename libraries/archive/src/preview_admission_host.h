@@ -69,7 +69,7 @@ struct Preview::Impl::AdmissionHost
                         ("Scene references missing actor child " + std::to_string(p.detail) + ".").c_str());
         case MM_PREVIEW_ADMIT_BACKGROUND:
             return Fail(*error, ErrorCode::decode_failed,
-                        missingBackground ? impl->resolveError.c_str() : "Cannot load scene background.");
+                        missingBackground ? impl->MissingResource().c_str() : "Cannot load scene background.");
         case MM_PREVIEW_ADMIT_FRAME_MISSING:
             return Fail(*error, ErrorCode::decode_failed, "Scene frame events are missing.");
         case MM_PREVIEW_ADMIT_FRAME_READ:
@@ -112,8 +112,7 @@ struct Preview::Impl::AdmissionHost
         };
         s.template_bind = [](void *v, void *t) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
-            const auto fonts = h.impl->Fonts();
-            mm_template_owner_bind_font(static_cast<PTemplate>(t), &fonts, 1);
+            mm_template_owner_bind_font(static_cast<PTemplate>(t), &h.impl->fonts, 1);
             return 1;
         };
         s.body_create = [](void *v, PTemplate t, PBody *out) -> int {
@@ -188,20 +187,18 @@ struct Preview::Impl::AdmissionHost
         };
         s.actor_load = [](void *v, MMU32 number, void **out) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                std::unique_ptr<Internal::PreviewActor> actor(new Internal::PreviewActor);
-                auto impl = h.impl;
-                bool ok = actor->Load(
-                    h.sceneSource.graph, number, impl->ActorResources(), impl->live.draw_clock);
-                *out = actor.release();
-                return ok;
-            });
+            auto binding = h.impl->actorBinding;
+            binding.graph = &h.sceneSource.graph;
+            MMPreviewActor *actor = nullptr;
+            const int result = mm_brender_preview_actor_open(&actor, number, &h.impl->live.draw_clock, &binding);
+            *out = actor;
+            return result;
         };
-        s.actor_release = Impl::ReleaseActor;
+        s.actor_release = mm_brender_preview_actor_release;
         s.actor_range = [](void *, void *a, MMI32 *first, MMI32 *last) {
-            auto actor = static_cast<Internal::PreviewActor *>(a);
-            *first = actor->FirstFrame();
-            *last = actor->LastFrame();
+            const auto *actor = static_cast<const MMPreviewActor *>(a);
+            *first = actor->header.first_frame;
+            *last = actor->header.last_frame;
         };
         s.sync = [](void *v) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
@@ -214,8 +211,7 @@ struct Preview::Impl::AdmissionHost
         s.save_actor_error = [](void *v) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                h.actorError = h.impl->resolveError.empty() ? "Cannot load the actor route, events or template."
-                                                            : h.impl->resolveError;
+                h.actorError = h.impl->MissingResource("Cannot load the actor route, events or template.");
                 return 1;
             });
         };

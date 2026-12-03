@@ -18,6 +18,7 @@
 #include <utility>
 #include "soc_core.h"
 #include "engine_movie_graph.h"
+#include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
 #include "mm/movie_placement_batch.h"
@@ -68,16 +69,19 @@ struct Preview::Impl
     MMPreviewLive &live = session.live;
     struct ActorView
     {
-        MMPreviewLive *live;
-        std::size_t size() const { return live->actors.count; }
-        Internal::PreviewActor *operator[](std::size_t i) const
-        { return static_cast<Internal::PreviewActor *>(mm_preview_live_actor(live, static_cast<MMU32>(i))); }
-    } actors = {&live};
+        Impl *owner;
+        std::size_t size() const { return owner->live.actors.count; }
+        Internal::PreviewActorView operator[](std::size_t i) const
+        {
+            auto *actor = static_cast<MMPreviewActor *>(mm_preview_live_actor(&owner->live, static_cast<MMU32>(i)));
+            return {*actor, owner->actorBinding, owner->session};
+        }
+    } actors = {this};
     Impl()
     {
         if (!mm_preview_session_init(&session, nullptr))
             throw std::bad_alloc();
-        live.actor_view = Internal::PreviewActor::View;
+        live.actor_view = [](const void *actor) { return static_cast<const MMPreviewActor *>(actor); };
         live.model_faces = mm_brender_model_faces;
     }
     bool IsVirtualScene(Id scene) const
@@ -105,16 +109,13 @@ struct Preview::Impl
         info.cameraCount = s.camera_count;
         info.currentCamera = s.current_camera;
     }
-    std::string resolveError;
-    MMBRenderFontSource fontSource = {
-        this, [](void *p, MMI32 source, MMU32 type, MMU32 number) {
-            return static_cast<Impl *>(p)->Resolve({source, 0, type, number});
-        }
+    MMStorageAllocator actorAllocator = Group::CollectionAllocator();
+    MMBRenderFontSource fontSource = {&session, mm_preview_session_resolve_cache};
+    const MMTemplateFontProvider fonts = mm_brender_template_font_provider(&fontSource);
+    const MMBRenderPreviewActor actorBinding = {
+        nullptr, nullptr, &actorAllocator, DebugShip(1, 0), &session, mm_preview_session_resolve_cache,
+        &fonts, nullptr, EngineActorTimeline::Diagnostic
     };
-    MMTemplateFontProvider Fonts()
-    {
-        return mm_brender_template_font_provider(&fontSource);
-    }
     const unsigned char *Palette() const
     {
         const auto *background = live.assets.background;
@@ -125,37 +126,21 @@ struct Preview::Impl
         MMBackgroundPreviewServices renderer = {};
         mm_brender_preview_background_services(&renderer);
         const int result = mm_preview_session_background(&session, tag, replace, &renderer);
-        if (result == MM_PREVIEW_LIVE_BACKGROUND_MISSING && tag)
-            DescribeMissingResource({tag->sid, 0, tag->type, tag->number});
         if (result == MM_PREVIEW_LIVE_OK)
             PublishInfo();
         return result;
     }
-    MMResourceCache *Resolve(const TAGOnFile &tag);
-    bool ResolveGraph(const TAGOnFile &tag, MMMovieSessionGraph &graph);
-    Internal::PreviewActor::Resources ActorResources()
-    {
-        return {
-            this,
-            fontSource.resolve,
-            [](void *p, const MMTag &tag, MMMovieSessionGraph &graph) {
-                return static_cast<Impl *>(p)->ResolveGraph({tag.sid, 0, tag.type, tag.number}, graph);
-            },
-            Fonts()};
-    }
-    void DescribeMissingResource(const TAGOnFile &tag);
+    std::string MissingResource(const char *fallback = "") const;
     void PublishGeometry()
     {
         info.parts = live.status.parts;
         info.triangles = live.status.triangles;
     }
-    static void ReleaseActor(void *, void *actor) { delete static_cast<Internal::PreviewActor *>(actor); }
     void ClearAsset(bool preserveFraming = false)
     {
         MMPreviewLiveServices services = {};
-        services.actor_release = ReleaseActor;
+        services.actor_release = mm_brender_preview_actor_release;
         mm_preview_session_clear(&session, preserveFraming, &services);
-        resolveError.clear();
         info = {};
     }
     ~Impl();
@@ -276,14 +261,13 @@ int Preview::CollectWorkerPlacements(MMMovieWorkerPlacements &batch, const MMPre
 bool Preview::ObjectText(int object, PreviewObjectText &text, Error &error) const
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object]->Text(text)) ||
+    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].Text(text)) ||
         Fail(error, ErrorCode::invalid_argument, "Select a 3D text object first.");
 }
 bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 {
     out.clear();
-    TAGOnFile tag = {cue.source, 0, kctgMsnd, cue.sound.number};
-    auto cache = _impl->Resolve(tag);
+    auto cache = mm_preview_session_resolve_cache(&_impl->session, cue.source, kctgMsnd, cue.sound.number);
     if (!cache) return false;
     MMU32 number = cue.sound.number;
     if (!cue.source)
@@ -299,14 +283,14 @@ bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 bool Preview::ObjectCostumes(int object, std::vector<PreviewCostume> &out, Error &error) const
 {
     error = {}; out.clear();
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object]->Costumes(out)) ||
+    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].Costumes(out)) ||
         Fail(error, ErrorCode::invalid_argument, "Select an actor or prop with costumes.");
 }
 bool Preview::ObjectActions(int object, std::vector<PreviewAction> &out, Error &error) const
 {
     error = {}; out.clear();
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-            _impl->actors[object]->Actions(out)) ||
+            _impl->actors[object].Actions(out)) ||
         Fail(error, ErrorCode::invalid_argument, "Select an actor, prop or 3D text object with actions.");
 }
 bool Preview::WriteObjectAnimation(int object, const PreviewAnimationEdit &edit, const std::string &path,
@@ -328,19 +312,19 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
 {
     error = {};
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-            _impl->actors[object]->WriteAnimation(edit, path, lastActorFrame, lastEditedFrame)) ||
+            _impl->actors[object].WriteAnimation(edit, path, lastActorFrame, lastEditedFrame)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
 }
 bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path, Error &error)
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object]->WriteCostumes(values, path)) ||
+    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].WriteCostumes(values, path)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object]->SetEventTrack(source)) ||
+    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].SetEventTrack(source)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply this costume change.");
 }
 struct Preview::Impl::IsolatedActorHost
@@ -374,10 +358,10 @@ bool Preview::RenderObjectCostumes(int object, const std::vector<PreviewCostume>
     const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
 {
     error = {}; image = {};
-    if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() || !_impl->actors[object]->Visible())
+    if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() || !_impl->actors[object].Visible())
         return Fail(error, ErrorCode::invalid_argument, "Select a visible actor or prop.");
     Impl::IsolatedActorHost host = {*this, object, view, image, error};
-    const auto result = _impl->actors[object]->RenderCostumes(values, bodySet, host.Services());
+    const auto result = _impl->actors[object].RenderCostumes(values, bodySet, host.Services());
     if (host.failure)
         std::rethrow_exception(host.failure);
     if (result == MM_PREVIEW_COSTUME_PREPARE)
@@ -393,11 +377,11 @@ bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewV
 {
     image = {}; error = {};
     if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() ||
-        !_impl->actors[object]->Visible())
+        !_impl->actors[object].Visible())
         return Fail(error, ErrorCode::invalid_argument, "Select an on-stage object.");
     Impl::IsolatedActorHost host = {*this, object, view, image, error};
     int clipValid = clipBounds && clipBounds->valid;
-    const int result = _impl->actors[object]->RenderAction(action, cel, clipBounds ? clipBounds->corners : nullptr,
+    const int result = _impl->actors[object].RenderAction(action, cel, clipBounds ? clipBounds->corners : nullptr,
                                                           &clipValid, host.Services());
     if (clipBounds)
         clipBounds->valid = clipValid != 0;
@@ -417,7 +401,7 @@ bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32
 {
     error = {};
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-        _impl->actors[object]->SetTextTemplate(source, number)) ||
+        _impl->actors[object].SetTextTemplate(source, number)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot change this 3D text template.");
 }
 
@@ -446,8 +430,7 @@ struct Preview::Impl::TextDraftHost
             },
             [](void *p, const MMTag *tag) -> MMResourceCache * {
                 auto &host = *static_cast<TextDraftHost *>(p);
-                try { return host.owner.Resolve({tag->sid, 0, tag->type, tag->number}); }
-                catch (...) { host.exception = std::current_exception(); return nullptr; }
+                return mm_preview_session_resolve_cache(&host.owner.session, tag->sid, tag->type, tag->number);
             }};
     }
 
@@ -514,7 +497,7 @@ bool Preview::WriteTextMaterial(int object, bool preset, std::int32_t source, st
 }
 bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
-    return (object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object]->SetTextMaterial(source, number)) ||
+    return (object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].SetTextMaterial(source, number)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply the text material.");
 }
 bool Preview::PrepareTextPreview(const std::string &path, std::int32_t fontSource, std::uint32_t font, Error &error)
@@ -553,7 +536,7 @@ try
     error = {};
     if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size())
         return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
-    if (!_impl->actors[object]->ReadTimeline(_impl->live.status.first, _impl->live.status.last, timeline))
+    if (!_impl->actors[object].ReadTimeline(_impl->live.status.first, _impl->live.status.last, timeline))
     {
         timeline = {};
         return Fail(error, ErrorCode::decode_failed,
@@ -572,7 +555,7 @@ bool Preview::TranslateObject(int object, const float delta[3], Error &error)
     if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
         !delta)
         return Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
-    if (!_impl->actors[object]->Translate(delta, _impl->orbit, object))
+    if (!_impl->actors[object].Translate(delta, _impl->orbit, object))
         return Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
     return true;
 }
@@ -582,7 +565,7 @@ bool Preview::SetObjectOffset(int object, const float offset[3], Error &error)
     if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
         !offset)
         return Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
-    if (!_impl->actors[object]->SetOffset(offset, _impl->orbit, object))
+    if (!_impl->actors[object].SetOffset(offset, _impl->orbit, object))
         return Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
     return true;
 }
@@ -590,21 +573,21 @@ bool Preview::ObjectShape(int object, PreviewObjectShape &shape, float left[9], 
 {
     error = {};
     if (!_impl->live.status.ready || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !_impl->actors[object]->Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
-    _impl->actors[object]->Shape(shape, left, right);
+        !_impl->actors[object].Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
+    _impl->actors[object].Shape(shape, left, right);
     return true;
 }
 bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
 {
     return object >= 0 && static_cast<std::size_t>(object) < _impl->actors.size() &&
-        _impl->actors[object]->TrackPose(pose);
+        _impl->actors[object].TrackPose(pose);
 }
 bool Preview::SetObjectShape(int object, const PreviewObjectShape &shape, Error &error)
 {
     error = {};
     if (!_impl->live.status.ready || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !_impl->actors[object]->Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
-    switch (_impl->actors[object]->SetShape(shape, _impl->orbit, object))
+        !_impl->actors[object].Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
+    switch (_impl->actors[object].SetShape(shape, _impl->orbit, object))
     {
     case MM_PREVIEW_SHAPE_OK: return true;
     case MM_PREVIEW_SHAPE_SCALE:
@@ -957,11 +940,10 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
     Internal::ClearDiagnostic();
     struct SoundSource
     {
-        Impl &impl;
+        MMPreviewSession &session;
         const MMPreviewAudioServices &audio;
         void (*publishSource)(void *, std::int32_t);
-        std::exception_ptr exception;
-    } source{*_impl, audio, publishSource, {}};
+    } source{_impl->session, audio, publishSource};
     const MMPreviewSoundServices services{
         &source,
         [](void *p, MMI32 sid) {
@@ -970,15 +952,7 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
         },
         [](void *p, MMI32 sid, MMU32 type, MMU32 number, MMMovieSessionGraph *out) -> int {
             auto &host = *static_cast<SoundSource *>(p);
-            try
-            {
-                return host.impl.ResolveGraph({sid, 0, type, number}, *out);
-            }
-            catch (...)
-            {
-                host.exception = std::current_exception();
-                return -2;
-            }
+            return mm_preview_session_resolve_graph(&host.session, sid, type, number, out);
         }};
     MMChunkAccess chunks;
     const bool hasMovie = _impl->session.assets.reader != nullptr;
@@ -990,13 +964,12 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
     MMU32 number;
     const int result = mm_preview_sound(&cue, _impl->live.status.ready, _impl->live.status.asset_number,
                                         hasMovie ? &chunks : nullptr, &number, &services, &audio);
-    if (source.exception) std::rethrow_exception(source.exception);
     if (result == -1) throw std::bad_alloc();
     if (result > 0) return true;
     if (result == MM_PREVIEW_SOUND_NOT_READY)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before reading its sounds.");
     if (result == MM_PREVIEW_SOUND_MISSING)
-        return Fail(error, ErrorCode::decode_failed, _impl->resolveError.c_str());
+        return Fail(error, ErrorCode::decode_failed, _impl->MissingResource().c_str());
     return Fail(error, ErrorCode::decode_failed,
                 ("Cannot decode sound " + Identity({cue.type, number}) + ".").c_str());
 }

@@ -61,6 +61,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
 void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
 {
     mm_preview_live_clear(&p->live, s);
+    p->has_missing_resource = 0;
     if (!preserve)
         mm_preview_orbit_reset(&p->orbit);
 }
@@ -326,20 +327,35 @@ static int resolve(PreviewLookup *search, const MMPreviewSession *p, MMI32 id, M
     return mm_resource_lookup(&lookup, out) == MM_RESOURCE_LOOKUP_OK;
 }
 
-MMResourceCache *mm_preview_session_resolve_cache(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)
+static void missing_resource(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)
 {
-    PreviewLookup search;
-    void *cache;
-    return resolve(&search, p, id, type, number, probe_source, &cache) ? (MMResourceCache *)cache : NULL;
+    p->missing_resource.sid = id;
+    p->missing_resource.type = type;
+    p->missing_resource.number = number;
+    p->has_missing_resource = 1;
 }
 
-int mm_preview_session_resolve_graph(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
+MMResourceCache *mm_preview_session_resolve_cache(void *context, MMI32 id, MMU32 type, MMU32 number)
+{
+    MMPreviewSession *p = (MMPreviewSession *)context;
+    PreviewLookup search;
+    void *cache;
+    if (resolve(&search, p, id, type, number, probe_source, &cache))
+        return (MMResourceCache *)cache;
+    missing_resource(p, id, type, number);
+    return NULL;
+}
+
+int mm_preview_session_resolve_graph(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
                                      MMMovieSessionGraph *out)
 {
     PreviewLookup search;
     void *source;
     search.graph = out;
-    return resolve(&search, p, id, type, number, probe_graph, &source);
+    if (resolve(&search, p, id, type, number, probe_graph, &source))
+        return 1;
+    missing_resource(p, id, type, number);
+    return 0;
 }
 
 int mm_preview_session_background(MMPreviewSession *p, const MMTag *tag, int replace,

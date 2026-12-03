@@ -3,50 +3,34 @@
 #define MM_PREVIEW_ACTOR_H
 #include "mm/preview.h"
 #include "soc_core.h"
-#include "mm/preview_actor.h"
+#include "preview_actor_renderer.h"
 
-struct MMPreviewLiveProp;
+struct MMPreviewSession;
 
 namespace MM
 {
 namespace Internal
 {
-// Engine adapter for the pure frame/pose evaluators. No Studio, World or audio.
-class PreviewActor
+// Borrow a C actor while marshaling preview queries and edit commands.
+class PreviewActorView
 {
-  public:
-    struct Resources
-    {
-        void *context;
-        MMResourceCache *(*resolve)(void *, MMI32 source, MMU32 type, MMU32 number);
-        bool (*graph)(void *, const MMTag &, MMMovieSessionGraph &);
-        MMTemplateFontProvider fonts;
-    };
-
-  private:
     struct Host;
     struct TimelineHost;
     struct DraftHost;
-    MMPreviewActor core;
+    MMPreviewActor &core;
+    MMBRenderPreviewActor binding;
+    MMPreviewSession &session;
     MMActorTrack Track() const { return mm_preview_actor_track(&core); }
     PTemplate Ptmpl() const { return static_cast<PTemplate>(core.tmpl); }
-    Resources resources = {};
     std::string ActionName(LegacyLong action) const;
 
   public:
-    PreviewActor()
+    PreviewActorView(MMPreviewActor &actor, const MMBRenderPreviewActor &renderer, MMPreviewSession &owner)
+        : core(actor), binding(renderer), session(owner)
     {
-        mm_preview_actor_init(&core);
+        binding.actor = &actor;
     }
     PBody Pbody() const { return static_cast<PBody>(core.body); }
-    static const MMPreviewActor *View(const void *handle)
-    {
-        return &static_cast<const PreviewActor *>(handle)->core;
-    }
-    ~PreviewActor();
-    bool Load(const MMMovieSessionGraph &, ChunkNumber number, const Resources &, MMWide &drawClock);
-    bool Create(const MMPreviewLiveProp &, const Resources &, MMWide &drawClock);
-    bool Seek(LegacyLong frame);
     bool Translate(const float delta[3], MMPreviewOrbit &, MMI32 object);
     bool SetOffset(const float offset[3], MMPreviewOrbit &, MMI32 object);
     int SetShape(const PreviewObjectShape &, MMPreviewOrbit &, MMI32 object);
@@ -68,14 +52,6 @@ class PreviewActor
     bool Visible() const
     {
         return core.state.onStage != 0;
-    }
-    LegacyLong FirstFrame() const
-    {
-        return core.header.first_frame;
-    }
-    LegacyLong LastFrame() const
-    {
-        return core.header.last_frame;
     }
 };
 } // namespace Internal

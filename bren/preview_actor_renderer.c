@@ -6,6 +6,7 @@
 #include "mm/actor_persistence.h"
 #include "mm/movie_session.h"
 #include "mm/preview_live.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define TEMPLATE_TYPE 0x544d504cUL
@@ -219,21 +220,55 @@ void mm_brender_preview_actor_services(MMBRenderPreviewActor *binding, MMPreview
     services->apply_material = apply_material;
 }
 
-int mm_brender_preview_actor_load(MMPreviewActor *actor, MMU32 number, MMWide *draw_clock, MMBRenderPreviewActor *binding)
+MMPreviewActor *mm_brender_preview_actor_new(void)
+{
+    MMPreviewActor *actor = (MMPreviewActor *)malloc(sizeof(*actor));
+    if (actor)
+        mm_preview_actor_init(actor);
+    return actor;
+}
+
+void mm_brender_preview_actor_release(void *context, void *handle)
+{
+    MMPreviewActor *actor = (MMPreviewActor *)handle;
+    MMPreviewActorServices services = {0};
+    (void)context;
+    services.tags = mm_tag_local_cache_services();
+    services.release_body = release_body;
+    services.release_template = release_template;
+    services.release_material = release_material;
+    mm_preview_actor_dispose(actor, &services);
+    free(actor);
+}
+
+int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *draw_clock,
+                                  const MMBRenderPreviewActor *binding)
 {
     MMPreviewActorServices services;
     MMChunkAccess chunks;
+    MMBRenderPreviewActor attached = *binding;
+    MMPreviewActor *actor = mm_brender_preview_actor_new();
+    int result;
+    if (!actor)
+        return -1;
     actor->draw_clock = draw_clock;
-    mm_brender_preview_actor_services(binding, &services);
-    binding->graph->access(binding->graph->context, &chunks);
-    return mm_preview_actor_load(actor, number, &chunks, 0, &services);
+    attached.actor = actor;
+    mm_brender_preview_actor_services(&attached, &services);
+    attached.graph->access(attached.graph->context, &chunks);
+    result = mm_preview_actor_load(actor, number, &chunks, 0, &services);
+    if (result < 0)
+        mm_brender_preview_actor_release(NULL, actor);
+    else
+        *out = actor;
+    return result;
 }
 
 int mm_brender_preview_prop_create(MMPreviewActor *actor, const MMPreviewLiveProp *prop, int order, int system,
-                                  MMWide *draw_clock, MMBRenderPreviewActor *binding)
+                                  MMWide *draw_clock, const MMBRenderPreviewActor *binding)
 {
     MMPreviewActorServices services;
     MMPreviewActorDefinition definition = {0};
+    MMBRenderPreviewActor attached = *binding;
     actor->draw_clock = draw_clock;
     definition.number = prop->number;
     definition.header.order = order;
@@ -245,8 +280,18 @@ int mm_brender_preview_prop_create(MMPreviewActor *actor, const MMPreviewLivePro
     definition.header.template_type = TEMPLATE_TYPE;
     definition.header.template_number = prop->template_number;
     memcpy(definition.point, prop->point, sizeof(definition.point));
-    mm_brender_preview_actor_services(binding, &services);
+    attached.actor = actor;
+    mm_brender_preview_actor_services(&attached, &services);
     return mm_preview_actor_create(actor, &definition, &services);
+}
+
+int mm_brender_preview_actor_seek(MMPreviewActor *actor, MMI32 frame, const MMBRenderPreviewActor *binding)
+{
+    MMPreviewActorServices services;
+    MMBRenderPreviewActor attached = *binding;
+    attached.actor = actor;
+    mm_brender_preview_actor_services(&attached, &services);
+    return mm_preview_actor_seek(actor, frame, &services);
 }
 
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *binding, MMActorEffectRenderer *renderer,

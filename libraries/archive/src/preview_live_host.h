@@ -48,7 +48,7 @@ struct Preview::Impl::LiveHost
             return false; // SetCamera supplied the error.
         default:
             return Fail(*error, ErrorCode::decode_failed,
-                        impl->resolveError.empty() ? "Cannot evaluate this scene frame." : impl->resolveError.c_str());
+                        impl->MissingResource("Cannot evaluate this scene frame.").c_str());
         }
     }
     MMPreviewLiveServices Services()
@@ -56,44 +56,18 @@ struct Preview::Impl::LiveHost
         MMPreviewLiveServices s = {};
         s.context = this;
         s.movie = mm_archive_reader_movie(impl->session.assets.reader);
-        s.actor_new = [](void *v) -> void * {
-            auto &h = *static_cast<LiveHost *>(v);
-            try
-            {
-                return new Internal::PreviewActor;
-            }
-            catch (...)
-            {
-                h.Exception();
-                return nullptr;
-            }
-        };
+        s.actor_new = [](void *) -> void * { return mm_brender_preview_actor_new(); };
         s.actor_create = [](void *v, void *a, const MMPreviewLiveProp *p) -> int {
-            auto &h = *static_cast<LiveHost *>(v);
-            try
-            {
-                auto impl = h.impl;
-                return static_cast<Internal::PreviewActor *>(a)->Create(
-                    *p, impl->ActorResources(), impl->live.draw_clock);
-            }
-            catch (...)
-            {
-                return h.Exception();
-            }
+            auto *impl = static_cast<LiveHost *>(v)->impl;
+            return mm_brender_preview_prop_create(static_cast<MMPreviewActor *>(a), p, kboCur, koskCur,
+                                                   &impl->live.draw_clock, &impl->actorBinding);
         };
         s.actor_seek = [](void *v, void *a, MMI32 frame) -> int {
-            auto &h = *static_cast<LiveHost *>(v);
-            try
-            {
-                return static_cast<Internal::PreviewActor *>(a)->Seek(frame);
-            }
-            catch (...)
-            {
-                return h.Exception();
-            }
+            auto *impl = static_cast<LiveHost *>(v)->impl;
+            return mm_brender_preview_actor_seek(static_cast<MMPreviewActor *>(a), frame, &impl->actorBinding);
         };
-        s.actor_number = [](void *, void *a) -> MMU32 { return Internal::PreviewActor::View(a)->number; };
-        s.actor_release = Impl::ReleaseActor;
+        s.actor_number = [](void *, void *a) -> MMU32 { return static_cast<MMPreviewActor *>(a)->number; };
+        s.actor_release = mm_brender_preview_actor_release;
         s.camera = [](void *v, MMU32 camera) -> int {
             auto &h = *static_cast<LiveHost *>(v);
             try

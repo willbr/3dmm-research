@@ -328,9 +328,12 @@ static void open_tests(const char *path)
     live.context = h.current;
     live.actor_release = release_actor;
     h.current->state.orbit.framed = 1;
+    assert(!mm_preview_session_resolve_cache(&h.current->state, 12, 0, 5) &&
+           h.current->state.has_missing_resource);
     assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
     mm_preview_session_clear(&h.current->state, 1, &live);
-    assert(h.current->state.orbit.framed && !h.current->state.live.actors.count);
+    assert(h.current->state.orbit.framed && !h.current->state.live.actors.count &&
+           !h.current->state.has_missing_resource);
     mm_preview_session_clear(&h.current->state, 0, &live);
     assert(!h.current->state.orbit.framed);
     assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
@@ -492,7 +495,10 @@ static void source_tests(const char *path, const char *other)
     assert(first && second && first != second);
     assert(mm_preview_session_resolve_cache(session, 6, background.type, background.number) != first);
     assert(!mm_preview_session_resolve_cache(session, 7, background.type, background.number));
+    assert(session->has_missing_resource && session->missing_resource.sid == 7 &&
+           session->missing_resource.type == background.type && session->missing_resource.number == background.number);
     assert(mm_preview_session_resolve_graph(session, 5, actor.type, actor.number, &graph));
+    assert(session->missing_resource.sid == 7);
     resolved = graph.context;
     assert(!mm_preview_session_resolve_graph(session, 7, actor.type, actor.number, &graph) &&
            graph.context == resolved);

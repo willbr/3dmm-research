@@ -2564,13 +2564,12 @@ platform limits are in `docs/tools/playback-regression.md`.
 
 ### Preview actor loading, replay and placement
 
-`preview_actor.c` owns the Preview actor header, evaluated state, saved orientation
-context, edit shape, original placement and template/body handles. The native
-PreviewActor exposes borrowed typed resource views, validated track-table services,
-resource resolution/binding, SDK operations and cue/timeline presentation. It no
-longer owns a second evaluated state, shape or playback/placement controller.
-Resource disposal releases the body before the template; the existing C-backed
-track facade disposes its authored tables afterward.
+`preview_actor.c` owns the Preview actor header, evaluated state, saved
+orientation, edit shape, original placement and template and body handles.
+The C BRender binding allocates, loads, seeks and releases the live actor
+records. The Preview session resolves their resources and retains the last
+missing key for diagnostics. Actor disposal releases the body before the
+template, then disposes the authored track tables and cue storage.
 
 Loading retains header/route/event/resource prefixes on failure, accepts invisible
 roll-call actors after route/event reads, resolves embedded templates only for the
@@ -2593,11 +2592,10 @@ matrix arithmetic and retains SDK operation order.
 
 The C-only actor fixture covers construction/load failure prefixes, resource release
 order, corrupt routes, old lifetimes and resolver exceptions, replay/backup/hide,
-provider failures, orientation resets and placement/shape behavior. Existing headless
-and Marcus integration fixtures retain their original outputs. Native effect/resource
-primitives, track representations, visibility clock/cue containers, timeline extraction/
-display and final host/facade removal remain dependencies. Source/session control
-is covered below.
+provider failures, orientation resets and placement/shape behavior. Existing
+headless and Marcus integration fixtures retain their original outputs. The
+C++ actor view borrows the live record while marshaling timeline labels, edit
+requests and public query results. Source and session control is covered below.
 Evidence and platform limits are in `docs/tools/playback-regression.md`.
 
 ### Preview sessions, runtime lease and content registry

@@ -19,6 +19,8 @@ extern "C"
         int running;
         MMPreviewOrbit orbit;
         MMPreviewLive live;
+        MMTag missing_resource;
+        int has_missing_resource;
     } MMPreviewSession;
     typedef struct MMPreviewSessionServices
     {
@@ -78,12 +80,14 @@ extern "C"
                                 int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMResourceServices *, const MMPreviewSessionServices *);
-    MMResourceCache *mm_preview_session_resolve_cache(const MMPreviewSession *, MMI32 source_id,
+    /* Lookup misses record the key for host diagnostics until live scene clear.
+     * The cache resolver accepts the session as the renderer's context. */
+    MMResourceCache *mm_preview_session_resolve_cache(void *session, MMI32 source_id,
                                                       MMU32 type, MMU32 number);
     /* Resolve the same ordered sources by their chunk graph, for readers that
      * need the payload and have no use for the renderer's resource cache. */
     /* Failure leaves the output unchanged. */
-    int mm_preview_session_resolve_graph(const MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
+    int mm_preview_session_resolve_graph(MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
                                          MMMovieSessionGraph *out);
     /* A null tag selects the current root asset. A supplied tag resolves an
      * embedded or mounted background by its exact source and chunk key. */

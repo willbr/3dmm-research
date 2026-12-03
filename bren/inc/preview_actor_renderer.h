@@ -29,9 +29,14 @@ typedef struct MMBRenderPreviewActor
 
 struct MMPreviewLiveProp;
 void mm_brender_preview_actor_services(MMBRenderPreviewActor *, MMPreviewActorServices *);
-int mm_brender_preview_actor_load(MMPreviewActor *, MMU32 number, MMWide *draw_clock, MMBRenderPreviewActor *);
+MMPreviewActor *mm_brender_preview_actor_new(void);
+void mm_brender_preview_actor_release(void *, void *actor);
+/* Ordinary load failure transfers the partial actor for the caller's cleanup.
+ * Allocation failure leaves out untouched. */
+int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *draw_clock, const MMBRenderPreviewActor *);
 int mm_brender_preview_prop_create(MMPreviewActor *, const struct MMPreviewLiveProp *, int order, int system,
-                                  MMWide *draw_clock, MMBRenderPreviewActor *);
+                                  MMWide *draw_clock, const MMBRenderPreviewActor *);
+int mm_brender_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMBRenderPreviewActor *);
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *, MMActorEffectRenderer *,
                                           MMPreviewTimelineServices *);
 void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *);

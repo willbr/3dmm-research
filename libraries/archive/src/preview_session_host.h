@@ -134,7 +134,7 @@ struct Preview::Impl::SessionHost
                                                           *out);
             });
         };
-        s.actor_release = Impl::ReleaseActor;
+        s.actor_release = mm_brender_preview_actor_release;
         s.shared_material_release = [](void *) { mm_brender_body_release_highlight(); };
         s.shade_release = [](void *) { mm_brender_material_shade_clear(); };
         s.depth_end = [](void *) { BrZbEnd(); };
@@ -142,24 +142,13 @@ struct Preview::Impl::SessionHost
         return s;
     }
 };
-MMResourceCache *Preview::Impl::Resolve(const TAGOnFile &tag)
+std::string Preview::Impl::MissingResource(const char *fallback) const
 {
-    if (auto found = mm_preview_session_resolve_cache(&session, tag.sid, tag.ctg, tag.cno))
-        return found;
-    DescribeMissingResource(tag);
-    return nullptr;
-}
-bool Preview::Impl::ResolveGraph(const TAGOnFile &tag, MMMovieSessionGraph &graph)
-{
-    if (mm_preview_session_resolve_graph(&session, tag.sid, tag.ctg, tag.cno, &graph))
-        return true;
-    DescribeMissingResource(tag);
-    return false;
-}
-void Preview::Impl::DescribeMissingResource(const TAGOnFile &tag)
-{
-    resolveError = "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.ctg, tag.cno}) +
-                   ". Add the content archive for this source.";
+    if (!session.has_missing_resource)
+        return fallback;
+    const auto &tag = session.missing_resource;
+    return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
+           ". Add the content archive for this source.";
 }
 Preview::Impl::~Impl()
 {

@@ -1,9 +1,9 @@
 #ifndef MM_PREVIEW_TIMELINE_HOST_H
 #define MM_PREVIEW_TIMELINE_HOST_H
 // Typed clone, metadata query and display formatting for C timeline traversal.
-struct PreviewActor::TimelineHost
+struct PreviewActorView::TimelineHost
 {
-    const PreviewActor *actor;
+    const PreviewActorView *actor;
     PreviewAnimationTimeline *output;
     std::exception_ptr exception;
     int failure = 0;

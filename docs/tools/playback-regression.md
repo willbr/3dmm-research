@@ -26013,3 +26013,28 @@ seek canvases, with the same two pixels differing at scene 0, frame 4.
 Replay suite `20261203T145210Z-108bc0e7` also reproduced all 60 pre-change
 authored frame positions in both ports. The captures cover one movie and
 one repetition per mode.
+
+## C89 Preview actor ownership (3 December 2026)
+
+The C BRender binding now allocates, loads, seeks and releases the live
+Preview actor records, including added props. The C++ view borrows a record
+for presentation and edit calls. The C session resolves actor resources and
+records failed lookup keys. The host formats the messages when it returns an
+error to a public caller.
+
+The 37 selected x64 checks covered strict C89 syntax, the Preview actor tree,
+actor admission and live state, and Marcus sound, costume, insertion,
+storyboard and playback. Five standalone x86 checks passed. Preview session,
+actor catalogue, actor transforms, isolated actor and lighting snapshots
+matched the prior build byte for byte.
+
+Actor Audio suite `20261203T150029Z-0971a7b2` in
+`tmp/c89-preview-captures/playback.sqlite` reused the retail seek and playback
+captures. Each port matched all 60 pre-change seek canvases and authored
+playback frame positions. Both matched all retail camera indices and 59 of
+60 retail seek canvases, with the two existing differing pixels at scene 0,
+frame 4. Replay suite `20261203T150116Z-b43542fd` matched all 60 pre-change
+authored frame positions in both ports. Whole-run mixed PCM still differed
+from retail, and the retail frame timing verdicts stayed the same as in
+the pre-change suite. The captures cover one movie and one repetition per
+mode.
