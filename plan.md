@@ -2507,10 +2507,13 @@ restore the authored pose and costume on the live actor. A failed edit
 restores the original events, pose and scene end. An accepted edit that
 extends the scene keeps that extension through undo, as before. The two
 native saves matched the previous Studio build byte for byte.
-Next, convert Studio's actor drag history to C89 revisions. Cover single
-and grouped moves, including whole-scene movement and the actor origins
-it changes. Keep one undo entry per drag, registered on its first
-successful edit.
+Studio's single and grouped actor drags now use C89 event revisions with
+actor origins. One undo entry is registered on the first accepted edit.
+Grouped replay prepares all actors' revisions before applying any and
+restores the original group if evaluation fails. Whole-scene placement
+of an existing actor includes its origin in the entrance revision.
+Next, move Studio's Sooner/Later history onto C89 revisions. Verify the
+separate undo and redo frames, repeated retiming and native save/reopen.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

@@ -17,7 +17,7 @@ typedef struct MMActorUndoState
     MMMovieTitle name;
     MMActorTrackRevision track;
     MMI32 scene_last;
-    int has_scene_last;
+    int has_scene_last, select_in_actor_view;
 } MMActorUndoState;
 typedef struct MMActorUndoServices
 {
@@ -45,6 +45,10 @@ typedef struct MMActorUndoServices
     int (*exchange_track)(void *, void *actor, MMActorTrackRevision *);
     MMI32 (*scene_last)(void *, void *scene);
     void (*set_scene_last)(void *, void *scene, MMI32);
+    /* Swap a prepared revision and evaluate. Even on failure, it holds the
+     * displaced live track so the group can restore it without cloning. */
+    int (*restore_track)(void *, void *actor, MMActorTrackRevision *, MMI32 frame);
+    void (*tracks_changed)(void *, void *scene);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.

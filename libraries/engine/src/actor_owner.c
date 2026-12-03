@@ -239,6 +239,12 @@ static void swap_track_revision(MMActorOwner *owner, MMActorTrackRevision *revis
     MMActorRuntime *runtime = &owner->runtime;
     const MMI32 first = runtime->first, last = runtime->last;
     const int life_dirty = runtime->life_dirty;
+    if (revision->has_origin)
+    {
+        MMActorPoint origin = runtime->origin;
+        runtime->origin = revision->origin;
+        revision->origin = origin;
+    }
     if (revision->track.route)
         mm_actor_track_swap(&owner->track, &revision->track);
     else
@@ -275,13 +281,12 @@ int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *rev
 {
     MMI32 frame = owner->runtime.state.frame;
     MMActorTrackRevision candidate;
-    MMActorTrack track = {NULL, NULL};
     int applied;
     /* Frame evaluation can update the cached frame numbers in the event
      * table. Keep the history entry intact until evaluation has succeeded. */
-    if (!mm_actor_track_clone(&track, &revision->track, revision->tags))
+    if (!mm_actor_track_revision_clone(&candidate, revision))
         return 0;
-    mm_actor_track_revision_take(&candidate, &track, revision->tags, revision->first, revision->last, 1);
+    candidate.life_dirty = 1;
     applied = mm_actor_owner_restore_track(owner, &candidate, frame, s);
     if (applied)
     {

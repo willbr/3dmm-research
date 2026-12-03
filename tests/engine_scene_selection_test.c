@@ -559,6 +559,8 @@ static void test_actor_pointer(void)
     CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, h.objects + 1));
     h.owner.selected_actor = h.cover = h.objects;
     h.pick = h.objects + 1;
+    h.pick->owner.track.events = mm_actor_events_create(NULL, 0, 0);
+    CHECK(h.pick->owner.track.events);
     h.objects[0].owner.runtime.time_frozen = 1;
     CHECK(mm_scene_actor_pointer_down(&pointer, &in, &part, &s, &actors, &view) == h.objects);
     CHECK(part == 8 && !h.objects[0].owner.runtime.time_frozen && !pointer.target);
@@ -607,6 +609,7 @@ static void test_actor_pointer(void)
     CHECK(mm_scene_actor_pointer_drag(&pointer, &in, &pending, &s, &actors, &undo));
     CHECK(!mm_scene_actor_pointer_up(&pointer, in.x, in.y, NULL, &actors, &view) && !pointer.cancelled);
     CHECK(h.owner.selected_actor == h.objects && mm_scene_selection_count(&s) == 1);
+    mm_actor_track_dispose(&h.pick->owner.track, NULL);
 }
 
 int main(void)

@@ -15,6 +15,7 @@ int mm_actor_move_group_init(MMActorMoveGroup *group, MMMovieUndoContext *base,
     group->base = base;
     group->count = 0;
     group->trash_unused = trash_unused;
+    group->track_history = 0;
     group->storage.min_grow[0] = 128;
     return 1;
 }
@@ -78,8 +79,94 @@ int mm_actor_move_group_toggle(const MMActorMoveGroup *group, void *document,
     return 1;
 }
 
-static MMActorUndoState *capture_actor(void *actor, void **undo, const MMActorOwnerServices *actors,
-                                       const MMActorDragUndoServices *s)
+typedef struct MoveRevision
+{
+    MMActorUndoState *saved;
+    void *actor;
+    MMActorTrackRevision revision;
+} MoveRevision;
+
+int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMActorMoveGroupServices *children,
+                                      const MMActorUndoServices *s)
+{
+    const MMMovieUndoContext base = *group->base;
+    const MMU32 count = group->count;
+    MMCollectionStorage storage;
+    MoveRevision *moves;
+    void *scene, *view;
+    MMU32 i, prepared = 0;
+    int applied = 0;
+    if (!count)
+        return 1;
+    if (!s->switch_scene(s->context, base.movie, base.scene))
+        return 0;
+    scene = s->current_scene(s->context, base.movie);
+    if (!s->seek(s->context, scene, base.frame))
+    {
+        s->clear_undo(s->context, base.movie);
+        return 0;
+    }
+    s->flush(s->context, base.movie);
+    scene = s->current_scene(s->context, base.movie);
+    if (count > MM_STORAGE_LIMIT / sizeof(*moves) ||
+        mm_storage_init(&storage, &group->storage.allocator) != MM_STORAGE_OK)
+        return 0;
+    if (mm_storage_resize_exact(&storage, 0, count * (MMU32)sizeof(*moves), MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+    {
+        mm_storage_dispose(&storage);
+        return 0;
+    }
+    moves = (MoveRevision *)storage.buffers[0].data;
+    for (; prepared < count; ++prepared)
+    {
+        MoveRevision *move = &moves[prepared];
+        void *child = mm_actor_move_group_child(group, prepared);
+        move->saved = child ? children->child_state(children->context, child) : NULL;
+        if (!move->saved || !move->saved->track.track.events)
+            goto done;
+        move->actor = s->find_actor(s->context, scene, move->saved->actor_id);
+        if (!move->actor || !mm_actor_track_revision_clone(&move->revision, &move->saved->track))
+            goto done;
+        move->revision.life_dirty = 1;
+    }
+    for (i = 0; i < count; ++i)
+    {
+        if (!s->restore_track(s->context, moves[i].actor, &moves[i].revision, base.frame))
+        {
+            /* A failed evaluation also swaps the tables. Restore it and the
+             * applied prefix with the original revisions already in hand. */
+            ++i;
+            while (i)
+            {
+                --i;
+                s->restore_track(s->context, moves[i].actor, &moves[i].revision, base.frame);
+            }
+            goto done;
+        }
+    }
+    for (i = 0; i < count; ++i)
+    {
+        MoveRevision *move = &moves[i];
+        mm_actor_track_revision_dispose(&move->saved->track);
+        move->saved->track = move->revision;
+        mm_actor_track_init(&move->revision.track);
+    }
+    view = s->view(s->context, base.movie);
+    if (view && !s->text_mode(s->context, view))
+        s->select_actor(s->context, scene, moves[count - 1].actor);
+    s->tracks_changed(s->context, scene);
+    s->invalidate_range(s->context, scene);
+    applied = 1;
+done:
+    while (prepared)
+        mm_actor_track_revision_dispose(&moves[--prepared].revision);
+    mm_storage_dispose(&storage);
+    s->flush(s->context, base.movie);
+    return applied;
+}
+
+static MMActorUndoState *capture_time_actor(void *actor, void **undo, const MMActorOwnerServices *actors,
+                                            const MMActorDragUndoServices *s)
 {
     MMActorOwnerResult copy = {NULL, NULL, NULL};
     MMActorUndoState *state;
@@ -97,18 +184,37 @@ static MMActorUndoState *capture_actor(void *actor, void **undo, const MMActorOw
 static void *capture_move(void *actor, const MMActorOwnerServices *actors, const MMActorDragUndoServices *s)
 {
     void *undo;
-    if (capture_actor(actor, &undo, actors, s))
-        return undo;
-    if (undo)
+    const MMActorOwner *owner;
+    MMActorUndoState *state;
+    MMActorTrack source = {NULL, NULL}, copy = {NULL, NULL};
+    if (!actor)
+        return NULL;
+    owner = actors->owner(actors->context, actor);
+    source.events = owner->track.events;
+    if (!source.events)
+        return NULL;
+    state = s->create_actor(s->context, &undo);
+    if (!state)
+        return NULL;
+    if (!mm_actor_track_clone(&copy, &source, actors->tags))
+    {
         s->release(s->context, undo);
-    return NULL;
+        return NULL;
+    }
+    mm_actor_track_revision_take(&state->track, &copy, actors->tags,
+                                 owner->runtime.first, owner->runtime.last, owner->runtime.life_dirty);
+    state->track.origin = owner->runtime.origin;
+    state->track.has_origin = 1;
+    state->actor_id = owner->runtime.actor;
+    state->select_in_actor_view = 1;
+    return undo;
 }
 
 void mm_actor_time_undo_begin(void *actor, MMI32 frame, const MMActorOwnerServices *actors,
                              const MMActorDragUndoServices *s)
 {
     void *undo;
-    MMActorUndoState *state = capture_actor(actor, &undo, actors, s);
+    MMActorUndoState *state = capture_time_actor(actor, &undo, actors, s);
     if (state)
     {
         state->sooner_later = 1;
@@ -132,6 +238,7 @@ static void *capture_group(MMI32 count, const MMSceneSelectionServices *selectio
     int added;
     if (!group)
         return NULL;
+    group->track_history = 1;
     for (i = 0; i < count; ++i)
     {
         child = capture_move(mm_scene_selection_at(i, selection), actors, s);

@@ -508,6 +508,16 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
         actor->_Scene()->UpdateSndFrame();
         return 1;
     };
+    s.restore_track = [](void *, void *p, MMActorTrackRevision *revision, MMI32 frame) {
+        auto actor = static_cast<PActor>(p);
+        const auto edit = actor->_SubrouteEditServices();
+        return mm_actor_owner_restore_track(&actor->_owner, revision, frame, &edit);
+    };
+    s.tracks_changed = [](void *, void *p) {
+        auto scene = static_cast<PScene>(p);
+        scene->MarkDirty();
+        scene->UpdateSndFrame();
+    };
     s.scene_last = [](void *, void *p) -> MMI32 { return static_cast<PScene>(p)->NfrmLast(); };
     s.set_scene_last = [](void *, void *p, MMI32 last) {
         auto scene = static_cast<PScene>(p);
@@ -642,6 +652,9 @@ MMActorMoveGroupServices ActorMoveGroupUndo::_GroupServices()
     services.undo_child = [](void *, void *p, void *document) {
         return int(static_cast<PUndoBase>(p)->FUndo(static_cast<PDocumentBase>(document)));
     };
+    services.child_state = [](void *, void *p) {
+        return &static_cast<PActorUndo>(static_cast<PUndoBase>(p))->_undoState;
+    };
     return services;
 }
 
@@ -721,6 +734,12 @@ bool ActorMoveGroupUndo::FUndo(PDocumentBase pdocb)
     AssertThis(0);
     AssertPo(pdocb, 0);
     const auto services = _GroupServices();
+    if (_group.track_history)
+    {
+        ActorUndo::UndoContext context{nullptr, pdocb};
+        const auto undo = ActorUndo::_UndoServices(&context);
+        return mm_actor_move_group_toggle_tracks(&_group, &services, &undo) != 0;
+    }
     return mm_actor_move_group_toggle(&_group, pdocb, &services) != 0;
 }
 

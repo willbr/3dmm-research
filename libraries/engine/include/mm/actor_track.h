@@ -20,6 +20,8 @@ extern "C"
         const MMTagServices *tags;
         MMI32 first, last;
         int life_dirty;
+        MMActorPoint origin;
+        int has_origin;
     } MMActorTrackRevision;
     /* Unique owning state; tables contain validated ActorData runtime layouts.
      * Opened sid-zero tags transfer one reference into their row. Other tags and
@@ -46,6 +48,8 @@ extern "C"
      * event-only revision and keeps the current route when exchanged. */
     void mm_actor_track_revision_take(MMActorTrackRevision *, MMActorTrack *, const MMTagServices *,
                                       MMI32 first, MMI32 last, int life_dirty);
+    /* Clone into an empty revision for tentative evaluation. */
+    int mm_actor_track_revision_clone(MMActorTrackRevision *, const MMActorTrackRevision *);
     void mm_actor_track_revision_dispose(MMActorTrackRevision *);
     /* Adopt transfers the supplied handle without retaining it; replacing a table
      * disposes the old table and its tags. Passing the current handle is a no-op. */

@@ -427,6 +427,11 @@ int mm_actor_stage_track_begin(MMActorOwner *owner, int entrance, const MMActorS
     MMActorStageEditServices checked = *edit;
     if (!capture_track(before, owner, &edit->subroute, actors->tags))
         return 0;
+    if (entrance)
+    {
+        before->before.has_origin = 1;
+        before->before.origin = owner->runtime.origin;
+    }
     checked.reject_insert_failure = 1;
     if (mm_actor_owner_stage_edit(owner, entrance, &checked))
         return 1;

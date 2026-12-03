@@ -193,7 +193,19 @@ void mm_actor_track_revision_take(MMActorTrackRevision *revision, MMActorTrack *
     revision->first = first;
     revision->last = last;
     revision->life_dirty = life_dirty;
+    revision->origin.dxr = revision->origin.dyr = revision->origin.dzr = 0;
+    revision->has_origin = 0;
     mm_actor_track_init(track);
+}
+
+int mm_actor_track_revision_clone(MMActorTrackRevision *copy, const MMActorTrackRevision *source)
+{
+    MMActorTrack track = {NULL, NULL};
+    if (!mm_actor_track_clone(&track, &source->track, source->tags))
+        return 0;
+    *copy = *source;
+    copy->track = track;
+    return 1;
 }
 
 void mm_actor_track_revision_dispose(MMActorTrackRevision *revision)

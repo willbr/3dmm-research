@@ -5120,17 +5120,20 @@ image hashes matched their previous builds. SDL's 12 sound events matched retail
 
 The drag record in `actor_group_undo.c` owns pending single and composite undo
 handles and the frozen group pivot. It reads the selected actors from the C
-scene selection and captures detached snapshots through the C actor owner.
-Each child takes the reference returned by duplication. The group becomes
-pending after all children are captured. Failure releases the captured prefix
-before clearing the movie's undo list. The visible-selection centroid supplies
-the rotate, resize and squash pivot, with the origin as the fallback.
+scene selection and captures each actor's events, origin and lifetime in a
+revision. The group becomes pending after all children are captured. Failure
+releases the captured prefix before clearing the movie's undo list. The
+visible-selection centroid supplies the rotate, resize and squash pivot, with
+the origin as the fallback.
 
 The view commits on the first edit that its tool reports as successful and
-discards the remaining snapshots at the end of tracking or on destruction.
-The shift-drag retarget path discards the old snapshots before capturing the
-new actor. Capture failure also releases an allocated single undo whose actor
-could not be duplicated.
+discards uncommitted entries at the end of tracking or on destruction. A
+shift-drag retarget discards the pending entry before capturing the new actor.
+Grouped undo and redo seek once and prepare every revision before publishing
+any track. If evaluation fails, the original tracks and origins are restored
+in reverse order. A successful replay keeps the live actors and their routes.
+Whole-scene placement of an existing actor also includes its origin in the
+entrance revision.
 
 Twelve native actor traces matched the prior build byte for byte. The native
 movie fixture injected five allocation failures, checked template references,

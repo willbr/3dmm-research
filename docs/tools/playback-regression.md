@@ -26837,3 +26837,26 @@ marker timing and continuous-image alignment remained inconclusive.
 The previous SDL build in suite `20261203T232911Z-9ee9b077` produced the
 same eighteen seek canvases as both ports and exceeded the timing
 tolerance on the same number of timestamps for each movie.
+
+## Studio actor drag history (3 December 2026)
+
+Live Studio moved one prop, then moved, rotated and resized two props
+together. Each drag took one undo and one redo. Undo and redo from
+another frame returned to the drag frame for the single move, rotation
+and resize. The reopened movie preserved the poses. Its native save
+and the sampled poses matched the previous build byte for byte.
+
+The native movie fixture used a grouped resize and whole-scene move in
+one entry and checked both live actor identities and positions after
+undo and redo. The C fixtures covered an unavailable group member,
+failed allocation and a second actor's failed evaluation after the
+first was already applied. The x64 and x86 engine checks passed,
+including the Shift retarget path. The Roll Call entrance and cut
+workflow still produced the same two native saves.
+
+Suite `20261203T234036Z-1a9adda0` matched all nine retail frame markers
+and seek canvases in SDL and Marcus. All captures were silent. Seven SDL
+timestamps exceeded the 25 ms tolerance. The previous SDL build in suite
+`20261203T234108Z-db7b78e9` produced the same canvases and also exceeded
+tolerance on seven timestamps. Marcus marker timing and continuous-image
+alignment remained inconclusive.

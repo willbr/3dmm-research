@@ -34,12 +34,14 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
     const auto undo = ActorMoveGroupUndo::DragUndoServices(movie);
     LegacyLong ids[2]{};
     BRS initial[2]{}, edited[2]{};
+    BRS initialX[2]{}, editedX[2]{};
     scene->SelectActr(actors[0]);
     bool ok = scene->FToggleActrSelected(actors[1]);
 #ifdef DEBUG
     const auto firstRefs = mm_template_owner_references(actors[0]->Ptmpl());
     const auto secondRefs = mm_template_owner_references(actors[1]->Ptmpl());
-    for (int allocation = 0; ok && allocation < 5; ++allocation)
+    // Debug object allocation covers the composite and its two child entries.
+    for (int allocation = 0; ok && allocation < 3; ++allocation)
     {
         vmutxMem.Enter();
         vdmglob.dmaglBase.cactDo = allocation;
@@ -51,6 +53,8 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
         vmutxMem.Leave();
         ok = !drag.single && !drag.group && mm_template_owner_references(actors[0]->Ptmpl()) == firstRefs &&
              mm_template_owner_references(actors[1]->Ptmpl()) == secondRefs;
+        if (!ok)
+            std::fprintf(stderr, "Group drag allocation case %d left history or template references\n", allocation);
         mm_actor_drag_undo_discard(&drag, &undo);
         vpers->Clear();
     }
@@ -73,6 +77,7 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
     {
         ids[i] = actors[i]->Arid();
         initial[i] = actors[i]->EvaluatedFrameState().transform.rScaleStep;
+        actors[i]->GetXyzWorld(&initialX[i], pvNil, pvNil);
     }
     if (ok)
     {
@@ -82,10 +87,21 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
         edit.factor = BR_SCALAR(1.5);
         ok = scene->FTransformSelectedActors(edit);
     }
+    if (ok)
+    {
+        MMActorGroupTransform edit{};
+        edit.kind = MM_ACTOR_GROUP_MOVE;
+        edit.delta.dxr = BR_SCALAR(2);
+        edit.move_flags = MM_MOVE_SCENE;
+        ok = scene->FTransformSelectedActors(edit);
+    }
     for (int i = 0; ok && i < 2; ++i)
     {
         edited[i] = actors[i]->EvaluatedFrameState().transform.rScaleStep;
-        ok = edited[i] == BrsMul(initial[i], BR_SCALAR(1.5));
+        actors[i]->GetXyzWorld(&editedX[i], pvNil, pvNil);
+        ok = edited[i] == BrsMul(initial[i], BR_SCALAR(1.5)) && editedX[i] != initialX[i];
+        if (!ok)
+            std::fprintf(stderr, "Group drag actor %d did not resize and move\n", i);
     }
     if (ok)
     {
@@ -95,11 +111,18 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
     for (int phase = 0; ok && phase < 2; ++phase)
     {
         ok = phase ? movie->FRedo() : movie->FUndo();
+        if (!ok)
+            std::fprintf(stderr, "Group drag history phase %d failed\n", phase);
         for (int i = 0; ok && i < 2; ++i)
         {
             PActor live = movie->Pscen()->PactrFromArid(ids[i]);
-            ok = live && (live == actors[i]) == (phase != 0) &&
+            BRS actualX = 0;
+            if (live)
+                live->GetXyzWorld(&actualX, pvNil, pvNil);
+            ok = live == actors[i] && actualX == (phase ? editedX[i] : initialX[i]) &&
                  live->EvaluatedFrameState().transform.rScaleStep == (phase ? edited[i] : initial[i]);
+            if (!ok)
+                std::fprintf(stderr, "Group drag history phase %d did not restore actor %d's pose\n", phase, i);
         }
     }
     movie->ClearUndo();

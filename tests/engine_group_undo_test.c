@@ -1,4 +1,5 @@
 #include "mm/actor_group_undo.h"
+#include "mm/actor_undo.h"
 #include "mm/movie_title.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,9 @@ typedef struct Fixture
     int fail_child, contexts, calls, order[3], mutate_context, append_during_undo;
     int missing, fail_rename, captures, renames;
     int allocations, resize_attempts, fail_resize_from;
+    MMActorUndoState history[2];
+    MMActorTrackRevision tracks[2];
+    int restored, selected, changed, flushed;
     Child *retained_at_resize;
 } Fixture;
 
@@ -202,6 +206,120 @@ static void test_moves(void)
     dispose_moves(&f);
 }
 
+static MMActorUndoState *child_state(void *p, void *item)
+{
+    Fixture *f = p;
+    return &f->history[((Child *)item)->id - 1];
+}
+
+static int switch_track_scene(void *p, void *movie, MMI32 scene) { return p == movie && scene == 7; }
+static void *track_movie(void *p, void *movie) { CHECK(p == movie); return p; }
+static int seek_track(void *p, void *scene, MMI32 frame) { return p == scene && frame == 13; }
+static int actor_view(void *p, void *view) { CHECK(p == view); return 0; }
+
+static void flush_track(void *p, void *movie)
+{
+    Fixture *f = p;
+    CHECK(p == movie);
+    ++f->flushed;
+}
+
+static void *find_track_actor(void *p, void *scene, MMI32 actor)
+{
+    Fixture *f = p;
+    CHECK(p == scene && actor >= 1 && actor <= 2);
+    return actor == f->missing ? NULL : &f->tracks[actor - 1];
+}
+
+static int exchange_prepared(void *p, void *actor, MMActorTrackRevision *revision, MMI32 frame)
+{
+    Fixture *f = p;
+    MMActorTrackRevision *track = actor;
+    const MMActorTrackRevision before = *track;
+    CHECK(frame == 13 && revision->has_origin && !revision->track.route);
+    *track = *revision;
+    *revision = before;
+    ++f->restored;
+    if (f->fail_child == 2 && track == &f->tracks[1])
+    {
+        f->fail_child = 0;
+        return 0;
+    }
+    return 1;
+}
+
+static void select_track_actor(void *p, void *scene, void *actor)
+{
+    Fixture *f = p;
+    CHECK(p == scene && actor == &f->tracks[1]);
+    ++f->selected;
+}
+
+static void tracks_changed(void *p, void *scene) { CHECK(p == scene); ++((Fixture *)p)->changed; }
+
+static void test_track_moves(void)
+{
+    Fixture f;
+    MMActorUndoServices s = {0};
+    MMActorEventTable *live[2], *saved[2];
+    int failure, i;
+    s.context = &f;
+    s.switch_scene = switch_track_scene;
+    s.current_scene = track_movie;
+    s.seek = seek_track;
+    s.flush = flush_track;
+    s.find_actor = find_track_actor;
+    s.restore_track = exchange_prepared;
+    s.view = track_movie;
+    s.text_mode = actor_view;
+    s.select_actor = select_track_actor;
+    s.tracks_changed = tracks_changed;
+    s.invalidate_range = tracks_changed;
+    for (failure = 0; failure < 4; ++failure)
+    {
+        init_moves(&f);
+        f.move_services.child_state = child_state;
+        for (i = 0; i < 2; ++i)
+        {
+            CHECK(mm_actor_undo_init(&f.history[i], &f.base, 1));
+            f.history[i].actor_id = i + 1;
+            live[i] = f.tracks[i].track.events = mm_actor_events_create(NULL, 0, 0);
+            saved[i] = f.history[i].track.track.events = mm_actor_events_create(NULL, 0, 0);
+            CHECK(live[i] && saved[i]);
+            f.tracks[i].has_origin = f.history[i].track.has_origin = 1;
+            f.tracks[i].origin.dxr = 5 + i;
+            f.history[i].track.origin.dxr = 10 + i;
+            CHECK(mm_actor_move_group_add(f.moves, &f.children[i], &f.move_services));
+        }
+        f.fail_resize_from = failure == 1 ? f.resize_attempts + 1 : 0;
+        f.missing = failure == 2 ? 2 : 0;
+        f.fail_child = failure == 3 ? 2 : 0;
+        CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s) == !failure);
+        CHECK(f.restored == (failure == 3 ? 4 : failure ? 0 : 2));
+        CHECK(f.selected == !failure && f.changed == (failure ? 0 : 2));
+        CHECK(f.flushed == (failure == 1 ? 1 : 2));
+        for (i = 0; i < 2; ++i)
+        {
+            CHECK(f.history[i].track.track.events == (failure ? saved[i] : live[i]));
+            CHECK(f.tracks[i].origin.dxr == (failure ? 5 : 10) + i);
+            if (failure)
+                CHECK(f.tracks[i].track.events == live[i]);
+        }
+        if (!failure)
+        {
+            CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
+            for (i = 0; i < 2; ++i)
+                CHECK(f.tracks[i].origin.dxr == 5 + i);
+        }
+        for (i = 0; i < 2; ++i)
+        {
+            mm_actor_track_revision_dispose(&f.tracks[i]);
+            mm_actor_undo_dispose(&f.history[i], &s);
+        }
+        dispose_moves(&f);
+    }
+}
+
 static void init_names(Fixture *f, unsigned unit)
 {
     MMStorageAllocator allocator;
@@ -322,6 +440,7 @@ static void test_names(void)
 int main(void)
 {
     test_moves();
+    test_track_moves();
     test_names();
     puts("composite actor undo C89 checks passed");
     return 0;

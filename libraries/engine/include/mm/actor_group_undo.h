@@ -8,12 +8,15 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+struct MMActorUndoState;
+struct MMActorUndoServices;
+
 typedef struct MMActorMoveGroup
 {
     MMMovieUndoContext *base;
     MMCollectionStorage storage;
     MMU32 count;
-    int trash_unused;
+    int trash_unused, track_history;
 } MMActorMoveGroup;
 
 typedef struct MMActorMoveGroupServices
@@ -23,6 +26,7 @@ typedef struct MMActorMoveGroupServices
     void (*release)(void *, void *child);
     void (*child_context)(void *, void *child, void *movie, MMI32 scene, MMI32 frame);
     int (*undo_child)(void *, void *child, void *document);
+    struct MMActorUndoState *(*child_state)(void *, void *child);
 } MMActorMoveGroupServices;
 
 typedef struct MMActorRenameGroup
@@ -50,9 +54,12 @@ void mm_actor_move_group_dispose(MMActorMoveGroup *, const MMActorMoveGroupServi
  * destroy the group. Return before accessing its state again. */
 int mm_actor_move_group_toggle(const MMActorMoveGroup *, void *document,
                               const MMActorMoveGroupServices *);
+/* Prepare every revision before exchanging any actor's state. A failed
+ * evaluation replays the original live tracks in reverse order. */
+int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *, const MMActorMoveGroupServices *,
+                                      const struct MMActorUndoServices *);
 
 struct MMActorOwnerServices;
-struct MMActorUndoState;
 struct MMSceneSelectionServices;
 typedef struct MMActorDragUndo
 {
@@ -74,7 +81,7 @@ typedef struct MMActorDragUndoServices
 
 /* Start with an empty zero-initialized record. Selection is optional for a
  * single-actor drag. For a group, optionally freeze its visible centroid,
- * falling back to the origin. Publish the undo only after every snapshot has
+ * falling back to the origin. Publish the undo only after every revision has
  * been captured. Failed capture releases the completed prefix and clears undo.
  * Commit releases only the selected pending handle. Discard releases both. */
 void mm_actor_drag_undo_begin(MMActorDragUndo *, void *actor, int freeze_pivot,
