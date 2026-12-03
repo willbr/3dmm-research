@@ -1,5 +1,6 @@
 #ifndef MARCUS_LIVE_EDITS_H
 #define MARCUS_LIVE_EDITS_H
+#include "live_document.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/preview.h"
 #include "mm/reference.h"
@@ -7,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 struct MarcusEditFile
@@ -41,18 +43,30 @@ struct MarcusEditFile
 };
 struct MarcusEditedScenes : MMMovieSceneDefinitions
 {
-    MarcusEditedScenes() { mm_movie_scene_definitions_init(this, nullptr); }
+    MMMovieSceneOrder order;
+    MarcusEditedScenes()
+    {
+        mm_movie_scene_definitions_init(this, nullptr);
+        mm_movie_scene_order_init(&order, nullptr);
+    }
     MarcusEditedScenes(const MarcusEditedScenes &other) : MarcusEditedScenes()
     {
-        if (!mm_movie_scene_definitions_copy(this, &other)) throw std::bad_alloc();
+        if (!mm_movie_scene_definitions_copy(this, &other) || !mm_movie_scene_order_copy(&order, &other.order))
+            throw std::bad_alloc();
     }
     MarcusEditedScenes &operator=(const MarcusEditedScenes &) = delete;
-    ~MarcusEditedScenes() { mm_movie_scene_definitions_dispose(this); }
+    ~MarcusEditedScenes()
+    {
+        mm_movie_scene_order_dispose(&order);
+        mm_movie_scene_definitions_dispose(this);
+    }
     const MMPreviewLiveScene *begin() const { return mm_movie_scene_definitions_data(this); }
     const MMPreviewLiveScene *end() const { return count ? begin() + count : begin(); }
-    void Append(const MMPreviewLiveScene &scene)
+    void Append(const MarcusSceneRows &base, const MMPreviewLiveScene &scene)
     {
-        if (!mm_movie_scene_definitions_append(this, &scene)) throw std::bad_alloc();
+        const int result = marcus_scene_order_append(&order, this, &base, &scene);
+        if (result < 0) throw std::bad_alloc();
+        if (!result) throw std::runtime_error("Cannot add the scene to the movie order.");
     }
 };
 struct MarcusEditedRanges : MMMovieRangeJournal

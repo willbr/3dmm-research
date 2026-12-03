@@ -53,7 +53,6 @@ static int read_scene(void *context, MMU32 slot, const MMMovieSessionScene *scen
     MarcusScene *rows;
     MarcusScene *row;
     const size_t index = read->scenes->count;
-    (void)slot;
     read->scenes->storage.min_grow[0] = read->scenes->storage.buffers[0].capacity / 2;
     if (!marcus_scene_rows_resize(read->scenes, index + 1))
     {
@@ -67,6 +66,7 @@ static int read_scene(void *context, MMU32 slot, const MMMovieSessionScene *scen
     row->first_frame = scene->first_frame;
     row->last_frame = scene->last_frame;
     row->transition = scene->transition;
+    ((MMU32 *)read->scenes->storage.buffers[1].data)[index] = slot;
     return 1;
 }
 

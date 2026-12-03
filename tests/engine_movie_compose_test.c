@@ -1198,6 +1198,17 @@ static int applying(void)
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 10, &extra_scene, 1) == MM_CHUNK_OK);
     CHECK(mm_movie_compose_apply(&t.composite, &t.s) && t.diagnostic[MM_COMPOSE_SCENE_ORDER] == 1);
     mm_composite_empty(&t.composite, release, release);
+    init(&t);
+    {
+        MMChunkChild requested[] = {{MM_SCENE_CHUNK, 101, 1}, {MM_SCENE_CHUNK, 101, 1}};
+        edit = edit_archive(&t.resources[0]);
+        CHECK(mm_movie_archive_order_scenes(&edit, 10, requested, 2) == MM_CHUNK_BAD_FILE);
+        CHECK(fixture_scene_slot(&t.archives[0], 100) == 0 && fixture_scene_slot(&t.archives[0], 101) == 1);
+        requested[1].number = 100;
+        requested[1].slot = 0;
+        CHECK(mm_movie_archive_order_scenes(&edit, 10, requested, 2) == MM_CHUNK_OK);
+        CHECK(fixture_scene_slot(&t.archives[0], 101) == 0 && fixture_scene_slot(&t.archives[0], 100) == 1);
+    }
     return 0;
 }
 static int emptying(void)

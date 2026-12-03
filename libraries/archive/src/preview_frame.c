@@ -817,7 +817,10 @@ static int save_scene_journal(void *context, MMPrivateArchive *archive)
     const MMPreviewSession *session = context;
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
     const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
-    return mm_movie_scene_order_store(journal, &session->playback.directory, archive, mm_native_text_host()) &&
+    int detail;
+    return mm_movie_scene_order_store(&journal->order, &journal->added_scenes, archive, mm_native_text_host(),
+                                       MM_MOVIE_RETAIL_SOURCE_ID, &detail) == MM_MOVIE_SCENES_STORED &&
+           (!journal->order.ready || mm_movie_archive_ensure_empty_rollcall(&editor)) &&
            mm_movie_scene_ranges_store(journal, &editor) == MM_SCENE_ARCHIVE_EDIT_OK &&
            mm_movie_scene_members_store(journal, archive, mm_native_text_host()) &&
            mm_movie_scene_actor_edits_store(journal, &editor, archive, save_scene_text) &&

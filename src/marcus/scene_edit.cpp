@@ -386,7 +386,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     const auto profile = KauaiPrivateArchiveProfile();
     const auto workingPath = result->path.u8string();
     const auto templatePath = edits.props->count ? templates.u8string() : std::string{};
-    const MarcusArchiveMovieEdits pending{edits.scenes.get(), edits.storyboards.get(), &ranges, edits.props.get(),
+    const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.props.get(),
         &poses, edits.texts.get(), edits.costumes.get(), edits.cameras.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();

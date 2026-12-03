@@ -406,6 +406,37 @@ static void validate_scenes(const MMChunkEdit *edit, const MMMovieComposeService
     }
 }
 
+static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, MMI32 old, const MMChunkEdit *edit,
+                                   const MMMovieComposeServices *s)
+{
+    const MMMovieSceneServices *scenes = &s->scene_control;
+    MMChunkChild link;
+    void *scene;
+    if (descriptor->child != (MMU32)old)
+    {
+        scene = scenes->read(scenes->context, s->data->resources, descriptor->number, NULL);
+        if (!scene || !s->start_scene(scene))
+            s->diagnostic(s->context, MM_COMPOSE_REMOVE_ACTORS);
+    }
+    else
+    {
+        scene = s->scenes->open;
+        s->retain_scene(scene);
+    }
+    if (scene)
+    {
+        s->remove_actors(scene);
+        s->release_scene(scene);
+    }
+    link.type = MM_SCENE_CHUNK;
+    link.number = descriptor->number;
+    link.slot = slot;
+    if (mm_chunk_unlink(edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link) != MM_CHUNK_OK && scenes->archive_issue)
+        scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
+    if (descriptor->child == (MMU32)old)
+        mm_movie_scene_close_open(scenes);
+}
+
 int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeServices *s)
 {
     const MMMovieSceneServices *scenes = &s->scene_control;
@@ -413,8 +444,9 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
     MMArchiveWriter archive;
     MMSceneIO io;
     MMCollectionStorage cloned;
-    MMI32 old = s->scenes->index, offset = 0;
-    MMU32 i, copied = 0, slot = 0, number, current_slot, *roots = NULL;
+    MMI32 old = s->scenes->index, offset = 0, open_slot = -1;
+    MMU32 i, copied = 0, retained = 0, deleted = 0, slot = 0, next_deleted, number, *roots = NULL;
+    MMChunkChild *order;
     void *resources = s->data->resources, *file, *scene;
     MMComposeMovie movie;
     MMComposeScene descriptor;
@@ -425,9 +457,19 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
     edit = mm_movie_scene_editor(resources, scenes);
     archive = compose_writer(resources, s);
     io = mm_scene_file_io(file, &archive, &s->titles);
-    if (mm_storage_ensure(&cloned, (state->movie_count - 1) * sizeof(*roots), 0, 0) != MM_STORAGE_OK)
+    for (i = 0; i < state->scene_count; ++i)
+    {
+        mm_composite_scene(state, i, &descriptor);
+        if (!descriptor.deleted)
+            ++retained;
+        else if (!descriptor.movie)
+            ++deleted;
+    }
+    if (mm_storage_ensure(&cloned, (state->movie_count - 1) * sizeof(*roots),
+                          retained ? (retained + deleted) * sizeof(*order) : 0, 0) != MM_STORAGE_OK)
         goto done;
     roots = (MMU32 *)cloned.buffers[0].data;
+    order = (MMChunkChild *)cloned.buffers[1].data;
     for (i = 0; i < state->movie_count; ++i)
     {
         mm_composite_movie(state, i, &movie);
@@ -463,12 +505,12 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             s->diagnostic(s->context, MM_COMPOSE_BAD_BASE);
         offset = mm_signed_word((MMU32)offset + (MMU32)movie.actor_limit);
     }
+    next_deleted = retained;
     for (i = 0; i < state->scene_count; ++i)
     {
         MMChunkChild link;
         mm_composite_scene(state, i, &descriptor);
         link.type = MM_SCENE_CHUNK;
-        current_slot = slot;
         number = 0xffffffffU;
         if (descriptor.movie > 0)
         {
@@ -477,7 +519,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             if (!descriptor.deleted)
             {
                 link.number = number;
-                link.slot = slot++;
+                link.slot = slot;
                 status = mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link, 1);
                 if (status != MM_CHUNK_OK)
                 {
@@ -485,6 +527,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                         scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_MISSING_CHILD);
                     goto done;
                 }
+                order[slot++] = link;
                 if (!mm_movie_sound_adopt_scene(&edit, s->data->movieNumber, number, s->context, s->sound_issue))
                     goto done;
                 scene = scenes->read(scenes->context, resources, number, NULL);
@@ -500,50 +543,46 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
         {
             if (!mm_movie_archive_preserve_scene_assets(&edit, descriptor.number))
                 goto done;
-            if (descriptor.child != (MMU32)old)
+            if (order)
             {
-                scene = scenes->read(scenes->context, resources, descriptor.number, NULL);
-                if (!scene || !s->start_scene(scene))
-                    s->diagnostic(s->context, MM_COMPOSE_REMOVE_ACTORS);
+                link.number = descriptor.number;
+                link.slot = descriptor.child;
+                order[next_deleted++] = link;
             }
-            else
-            {
-                scene = s->scenes->open;
-                s->retain_scene(scene);
-            }
-            if (scene)
-            {
-                s->remove_actors(scene);
-                s->release_scene(scene);
-            }
-            link.number = descriptor.number;
-            link.slot = descriptor.child;
-            if (mm_chunk_unlink(&edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link) != MM_CHUNK_OK &&
-                scenes->archive_issue)
-                scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
         }
         else
         {
             number = descriptor.number;
             link.number = number;
             link.slot = descriptor.child;
-            if (mm_chunk_change_slot(&edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link, slot++) != MM_CHUNK_OK &&
-                scenes->archive_issue)
-                scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_MOVE_FAILED);
+            order[slot++] = link;
         }
         if (descriptor.child != (MMU32)old || descriptor.movie != 0)
         {
             if (!descriptor.deleted && !mm_scene_transition_write(number, s->data->title.unit, descriptor.transition, &io))
                 goto done;
         }
-        else if (descriptor.deleted)
-            mm_movie_scene_close_open(&s->scene_control);
-        else
+        else if (!descriptor.deleted)
         {
             s->set_transition(s->scenes->open, descriptor.transition);
-            s->scenes->index = mm_signed_word(current_slot);
+            open_slot = (MMI32)(slot - 1);
         }
     }
+    if (order && mm_movie_archive_order_scenes(&edit, s->data->movieNumber, order, next_deleted) != MM_CHUNK_OK)
+    {
+        if (scenes->archive_issue)
+            scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_MOVE_FAILED);
+        goto done;
+    }
+    next_deleted = retained;
+    for (i = 0; i < state->scene_count; ++i)
+    {
+        mm_composite_scene(state, i, &descriptor);
+        if (!descriptor.movie && descriptor.deleted)
+            remove_composed_scene(&descriptor, order ? next_deleted++ : descriptor.child, old, &edit, s);
+    }
+    if (open_slot >= 0)
+        s->scenes->index = open_slot;
     s->data->sceneCount = mm_signed_word(slot);
     s->data->actorIdLimit = offset;
     s->dirty(s->context);

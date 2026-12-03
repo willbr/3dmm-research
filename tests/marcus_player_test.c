@@ -154,6 +154,7 @@ static int check_live_document(MarcusPlayer *player)
     MMMovieActorTrackEdit track = {7, 41, 33, NULL};
     MarcusLiveDocument doc;
     MMMovieSceneDefinitions definitions = {0};
+    MMMovieSceneOrder order = {0};
     MMMovieRangeJournal ranges = {0};
     MMMoviePropJournal props = {0};
     MMMovieTextJournal texts = {0};
@@ -179,16 +180,19 @@ static int check_live_document(MarcusPlayer *player)
     CHECK(marcus_actor_names_set(&base_names, -10, "", 0));
     CHECK(marcus_actor_names_set(&base_names, -11, "A\xe2\x82\xac", 4));
     CHECK(marcus_actor_names_set(&names, 50, "Previous", 8));
-    CHECK(mm_movie_scene_definitions_init(&definitions, NULL) && mm_movie_range_journal_init(&ranges, NULL) &&
+    CHECK(mm_movie_scene_definitions_init(&definitions, NULL) && mm_movie_scene_order_init(&order, NULL) &&
+          mm_movie_range_journal_init(&ranges, NULL) &&
           mm_movie_prop_journal_init(&props, NULL, &files) && mm_movie_text_journal_init(&texts, NULL, &files) &&
           mm_movie_track_journal_init(&tracks, NULL, &files) && marcus_board_store_init(&boards, NULL, &files));
     CHECK(marcus_scene_rows_resize(&base, 1) && marcus_scene_rows_resize(&current, 1));
     *(MarcusScene *)base.storage.buffers[0].data = authored;
+    *(MMU32 *)base.storage.buffers[1].data = 6;
     *(MarcusScene *)current.storage.buffers[0].data = authored;
-    CHECK(mm_movie_scene_definitions_append(&definitions, &definition));
+    *(MMU32 *)current.storage.buffers[1].data = 6;
+    CHECK(marcus_scene_order_append(&order, &definitions, &base, &definition) == 1);
     definition.number = 3;
     definition.source = 30;
-    CHECK(mm_movie_scene_definitions_append(&definitions, &definition));
+    CHECK(marcus_scene_order_append(&order, &definitions, &base, &definition) == 1);
     CHECK(mm_movie_range_journal_set(&ranges, &range) && mm_movie_range_journal_set(&ranges, &inserted_range));
     CHECK(mm_movie_prop_journal_append(&props, &prop, "Retail", NULL));
     prop.number = 42;
@@ -212,6 +216,7 @@ static int check_live_document(MarcusPlayer *player)
     doc.retail_source = 2;
     doc.definitions.scenes = &definitions;
     doc.definitions.props = &props;
+    doc.order = &order;
     doc.boards = &boards;
     doc.texts = &texts;
     doc.tracks = &tracks;
@@ -251,6 +256,7 @@ static int check_live_document(MarcusPlayer *player)
           rows[0].transition == MARCUS_TRANSITION_DISSOLVE && !strcmp(rows[0].name, "Authored"));
     CHECK(rows[1].chunk == 7 && rows[1].last_frame == 5 && !strcmp(rows[1].name, "Scene 2"));
     CHECK(rows[2].chunk == 3 && rows[2].first_frame == 1 && rows[2].last_frame == 1 && !strcmp(rows[2].name, "Scene 3"));
+    CHECK(((const MMU32 *)current.storage.buffers[1].data)[0] == 6);
     ok = 1;
 failed:
     marcus_actor_names_dispose(&names);
@@ -262,6 +268,7 @@ failed:
     mm_movie_text_journal_dispose(&texts);
     mm_movie_prop_journal_dispose(&props);
     mm_movie_range_journal_dispose(&ranges);
+    mm_movie_scene_order_dispose(&order);
     mm_movie_scene_definitions_dispose(&definitions);
     return ok && file == 1;
 }

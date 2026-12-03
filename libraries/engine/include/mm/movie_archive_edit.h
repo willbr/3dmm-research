@@ -102,6 +102,11 @@ int mm_movie_archive_ensure_root(const MMMovieArchiveEditor *, MMMovieArchiveRoo
 int mm_movie_archive_append_scene(const MMMovieArchiveEditor *, MMU32 root, MMU32 scene,
                                   MMI32 source, MMU32 background);
 
+/* Move the supplied scene links to consecutive slots in their requested
+ * order. Other children keep their slots. Validate and allocate before
+ * publishing any change. Return an MMChunkResult. */
+int mm_movie_archive_order_scenes(const MMChunkEdit *, MMU32 movie, const MMChunkChild *scenes, MMU32 count);
+
 enum MMSceneArchiveEditResult
 {
     MM_SCENE_ARCHIVE_EDIT_OK,

@@ -40,6 +40,7 @@ int mm_movie_scene_definitions_copy(MMMovieSceneDefinitions *, const MMMovieScen
 const MMPreviewLiveScene *mm_movie_scene_definitions_data(const MMMovieSceneDefinitions *);
 int mm_movie_scene_definitions_uses_source(const MMMovieSceneDefinitions *, MMI32 source);
 int mm_movie_scene_definitions_append(MMMovieSceneDefinitions *, const MMPreviewLiveScene *);
+const MMPreviewLiveScene *mm_movie_scene_definitions_find(const MMMovieSceneDefinitions *, MMU32 scene);
 /* Preserve scene order and retarget all matching records. Existing movie scenes
  * can have no added-scene definition, so zero matches is valid. */
 void mm_movie_scene_definitions_retarget(MMMovieSceneDefinitions *, const MMPreviewLiveScene *);
@@ -138,7 +139,12 @@ typedef struct MMMovieSceneOrder
 
 int mm_movie_scene_order_init(MMMovieSceneOrder *, const MMStorageAllocator *);
 void mm_movie_scene_order_dispose(MMMovieSceneOrder *);
+int mm_movie_scene_order_copy(MMMovieSceneOrder *, const MMMovieSceneOrder *);
 int mm_movie_scene_order_append(MMMovieSceneOrder *, const MMMovieSceneSlot *);
+/* Insert a one-frame scene and its definition together. Return 1, 0 if
+ * rejected, or -1 on allocation failure. */
+int mm_movie_scene_order_insert(MMMovieSceneOrder *, MMMovieSceneDefinitions *, MMU32 before,
+                                const MMPreviewLiveScene *);
 const MMMovieSceneSlot *mm_movie_scene_order_data(const MMMovieSceneOrder *);
 const MMMovieSceneOrder *mm_movie_scene_order_view(const MMMovieSceneOrder *edited, const MMMovieSceneOrder *original);
 MMU32 mm_movie_scene_order_index(const MMMovieSceneOrder *, const MMMovieSceneSlot *);
@@ -204,8 +210,15 @@ typedef struct MMMovieSceneOrderEdit
 int mm_movie_scene_edits_order(MMMovieSceneEdits *, const MMMovieSceneOrder *original, const MMMovieSceneOrderEdit *,
                                void *, MMMovieSceneApply *);
 const MMPreviewLiveScene *mm_movie_scene_added(const MMMovieSceneJournal *, MMU32 scene);
-int mm_movie_scene_order_store(const MMMovieSceneJournal *, const MMMovieSceneOrder *, struct MMPrivateArchive *,
-                               const MMTextHost *);
+enum MMMovieSceneStoreResult
+{
+    MM_MOVIE_SCENES_STORED, MM_MOVIE_SCENES_ARCHIVE, MM_MOVIE_SCENES_SOURCE, MM_MOVIE_SCENES_MEMORY
+};
+/* Apply the complete edited order to a private archive. A newly rooted
+ * archive uses legacy_retail as its default retail ID. Detail reports the
+ * underlying scene or source status. */
+int mm_movie_scene_order_store(const MMMovieSceneOrder *, const MMMovieSceneDefinitions *,
+                               struct MMPrivateArchive *, const MMTextHost *, MMI32 legacy_retail, int *detail);
 int mm_movie_scene_ranges_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_cameras_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_members_store(const MMMovieSceneJournal *, struct MMPrivateArchive *, const MMTextHost *);

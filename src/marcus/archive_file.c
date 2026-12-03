@@ -586,29 +586,6 @@ static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *ed
     return ready;
 }
 
-static int append_scenes(const MMMovieArchiveEditor *editor, const MMMovieSceneDefinitions *definitions,
-                         int empty_movie, const MMTextHost *text, int *status)
-{
-    const MMPreviewLiveScene *rows = mm_movie_scene_definitions_data(definitions);
-    MMU32 i;
-    for (i = 0; i < definitions->count; ++i)
-    {
-        MMMovieArchiveRoot root;
-        MMI32 source;
-        *status = mm_movie_archive_ensure_root(editor, &root);
-        if (*status != MM_MOVIE_SCENE_ARCHIVE_OK)
-            return MARCUS_MATERIALIZE_SCENE;
-        *status = mm_movie_archive_register_source(editor, text, root.number, root.created && !empty_movie ? 1 : 2,
-                                                  NULL, &source);
-        if (*status != MM_MOVIE_SOURCE_EDIT_OK)
-            return MARCUS_MATERIALIZE_SOURCE;
-        *status = mm_movie_archive_append_scene(editor, root.number, rows[i].number, source, rows[i].background);
-        if (*status != MM_MOVIE_SCENE_ARCHIVE_OK)
-            return MARCUS_MATERIALIZE_SCENE;
-    }
-    return MARCUS_MATERIALIZE_OK;
-}
-
 static const char *embed_boards(MMPrivateArchive *file, const MarcusBoardStore *boards,
                                const MarcusArchiveDrafts *drafts)
 {
@@ -698,9 +675,14 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
                                const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
 {
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
-    int result = append_scenes(&editor, edits->scenes, empty_movie, drafts->text, &out->status);
-    if (result != MARCUS_MATERIALIZE_OK)
-        return result;
+    int result = mm_movie_scene_order_store(edits->order, edits->scenes, file, drafts->text,
+                                            empty_movie ? MM_MOVIE_RETAIL_SOURCE_ID : 1, &out->status);
+    if (result == MM_MOVIE_SCENES_SOURCE)
+        return MARCUS_MATERIALIZE_SOURCE;
+    if (result == MM_MOVIE_SCENES_MEMORY)
+        return MARCUS_MATERIALIZE_MEMORY;
+    if (result != MM_MOVIE_SCENES_STORED)
+        return MARCUS_MATERIALIZE_SCENE;
     out->board_error = embed_boards(file, edits->boards, drafts);
     if (out->board_error)
         return MARCUS_MATERIALIZE_BOARD;

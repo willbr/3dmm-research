@@ -2446,8 +2446,12 @@ replacement now use that transaction too. Save As embeds the template and
 material, preserves the font reference, and saves the actor's placement and
 track alongside its text. Scene insertion, removal and ordering now share
 the document history. Live playback and Save As follow the edited order,
-including camera and actor edits on newly inserted scenes. Next, connect
-Studio and Marcus scene editing and saving to the shared document session.
+including camera and actor edits on newly inserted scenes. Marcus Add Scene
+uses the shared order journal and Save Copy uses the native scene writer.
+Studio's scene sorter uses the same archive order writer for retained and
+imported scenes. Next, route Studio's direct Add Scene and Delete Scene
+commands through the shared document transaction. Verify scene selection,
+actor roll-call references, undo and redo, and save and reopen in retail.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

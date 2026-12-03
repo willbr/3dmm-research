@@ -103,7 +103,11 @@ struct MarcusScenes : MarcusSceneRows
         if (this != &other)
         {
             Resize(other.size());
-            if (count) std::memcpy(Data(), other.Data(), count * sizeof(MarcusScene));
+            if (count)
+            {
+                std::memcpy(Data(), other.Data(), count * sizeof(MarcusScene));
+                std::memcpy(storage.buffers[1].data, other.storage.buffers[1].data, count * sizeof(MMU32));
+            }
         }
         return *this;
     }
@@ -427,7 +431,7 @@ std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
 }
 void UpdateSceneRanges(MarcusPlayer &player)
 {
-    if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, player.edits->scenes.get(),
+    if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, &player.edits->scenes->order,
                                   player.frameRanges.get()))
         throw std::bad_alloc();
 }
@@ -525,7 +529,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
     const MarcusLiveDocument input{player.retailSource, {edits.scenes.get(), edits.props.get()},
-        edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
+        &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     return host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo,
@@ -574,7 +578,7 @@ bool MarcusApplyLiveEdits(MarcusPlayer *player, const MarcusASMRequest &request,
 {
     auto edits = std::make_shared<MarcusLiveEdits>();
     auto definitions = std::make_shared<MarcusLiveEdits::Scenes>();
-    for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(scenes[i]);
+    for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(player->baseSceneInfo, scenes[i]);
     edits->scenes = definitions;
     auto named = std::make_shared<MarcusLiveEdits::Props>();
     for (MMU32 i = 0; i < request.added_prop_count; ++i) named->Append(props[i], "");
@@ -1315,7 +1319,7 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         edits->storyboards = boards;
         auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
         const MMPreviewLiveScene definition{scene, resource.background, source};
-        if (newScene) scenes->Append(definition);
+        if (newScene) scenes->Append(player->baseSceneInfo, definition);
         else mm_movie_scene_definitions_retarget(scenes.get(), &definition);
         edits->scenes = scenes;
         auto cameras = std::make_shared<MarcusLiveEdits::Cameras>(*edits->cameras);
@@ -2449,7 +2453,8 @@ extern "C"
             if (player->nextScene > 0xffffffffULL) { error.message = "No scene IDs are available."; return false; }
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
             auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
-            scenes->Append({static_cast<MMU32>(player->nextScene++), static_cast<MMU32>(background), player->retailSource});
+            scenes->Append(player->baseSceneInfo,
+                           {static_cast<MMU32>(player->nextScene++), static_cast<MMU32>(background), player->retailSource});
             edits->scenes = scenes; edits->revision = player->nextEditRevision++;
             return ApplySceneEdit(*player, std::move(edits), static_cast<MMI32>(player->sceneInfo.size()), 1, false, false,
                                   error);

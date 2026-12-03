@@ -26535,3 +26535,24 @@ equivalent timing markers and a sound request observer. See suite
 All 54 selected x64 checks passed, including Studio save/load, the movie
 composition regression and Marcus actor insertion. The x86 round trip and
 the ASM worker through Marcus also passed.
+
+## Shared scene ordering in Studio and Marcus (3 December 2026)
+
+Studio's scene sorter moved scene 3 to the start, removed scene 2, and saved
+the remaining scenes in the new order. Marcus appended a two-frame scene to
+the two-scene Actor Audio fixture and reopened all three scenes after Save
+Copy. Preview produced the same scene-order export bytes as the previous
+build on x64 and x86. The focused x64 engine and Marcus tests, Studio's
+authoring workflow, the C89 syntax checks, and the x86 ASM worker passed.
+Studio's broader movie workflow failed its repeat-seek workspace screenshot
+comparison with both the previous and current scene writer.
+
+Suite `20261203T203723Z-8d8e1b2d` captured both host exports in retail, SDL
+and Marcus. All three played the same authored sequences of six and 62
+frames. Both ports matched every seek canvas from the sorter movie and 61
+of 62 from the Marcus movie. The two differing pixels in the first scene's
+frame 4 reproduce the Actor Audio difference. Both appended frames matched.
+All three were silent on the sorter movie. For Actor Audio, SDL matched all
+12 retail sound requests and both ports' mixed PCM differed from retail.
+SDL frame timing differed on both exports. The Marcus capture lacked
+equivalent timing markers and a sound request observer.

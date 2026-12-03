@@ -2693,6 +2693,14 @@ that other scenes still reference and uses Studio's library preservation rules.
 Undo restores the archived scene and its pending edits through the same
 document history.
 
+Marcus Add Scene builds the order journal from the native scene keys and
+appends a one-frame definition. Marcus Save Copy and Preview Save As use
+`mm_movie_scene_order_store` to realize the order in a private archive.
+Studio's scene sorter supplies the same archive writer with the desired
+native order after cloning imported scenes. The writer validates all keys
+and stages the child array before changing any slots. The Studio sorter
+then removes discarded scenes and updates the open scene and actor roll call.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

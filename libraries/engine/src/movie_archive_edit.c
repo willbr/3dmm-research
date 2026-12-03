@@ -8,6 +8,7 @@
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MOVIE_TYPE 0x4d564945UL
@@ -610,6 +611,60 @@ int mm_movie_archive_append_scene(const MMMovieArchiveEditor *editor, MMU32 root
     if (!adopt_chunk(editor, MOVIE_TYPE, root, SCENE_TYPE, scene, slot))
         return MM_MOVIE_SCENE_ARCHIVE_LINK;
     return MM_MOVIE_SCENE_ARCHIVE_OK;
+}
+
+static int compare_movie_children(const void *a, const void *b)
+{
+    return mm_chunk_child_compare(a, b);
+}
+
+int mm_movie_archive_order_scenes(const MMChunkEdit *edit, MMU32 movie, const MMChunkChild *scenes, MMU32 count)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(edit);
+    MMCollectionStorage storage;
+    MMChunkEntry root;
+    MMChunkChild *children;
+    unsigned char *moved;
+    MMU32 parent, i, position;
+    int result = MM_CHUNK_BAD_FILE;
+    if (!count)
+        return MM_CHUNK_OK;
+    if (!scenes || !edit->put_child || mm_chunk_find(&chunks, MOVIE_TYPE, movie, &parent) != MM_CHUNK_OK ||
+        mm_chunk_at(&chunks, parent, &root) != MM_CHUNK_OK || count > root.child_count ||
+        root.child_count > (MM_STORAGE_LIMIT - 1) / sizeof(*children))
+        return MM_CHUNK_BAD_FILE;
+    if (mm_storage_init(&storage, edit->walk_allocator) != MM_STORAGE_OK)
+        return MM_CHUNK_MEMORY;
+    if (mm_storage_ensure(&storage, root.child_count * sizeof(*children), root.child_count, 0) != MM_STORAGE_OK)
+    {
+        result = MM_CHUNK_MEMORY;
+        goto done;
+    }
+    children = (MMChunkChild *)storage.buffers[0].data;
+    moved = storage.buffers[1].data;
+    memset(moved, 0, root.child_count);
+    for (i = 0; i < root.child_count; ++i)
+        if (mm_chunk_child_at(&chunks, parent, i, children + i) != MM_CHUNK_OK)
+            goto done;
+    for (i = 0; i < count; ++i)
+    {
+        if (scenes[i].type != SCENE_TYPE ||
+            mm_chunk_find_child(&chunks, parent, scenes[i].slot, SCENE_TYPE, scenes[i].number, &position) != MM_CHUNK_OK ||
+            moved[position])
+            goto done;
+        moved[position] = 1;
+        children[position].slot = i;
+    }
+    qsort(children, root.child_count, sizeof(*children), compare_movie_children);
+    for (i = 1; i < root.child_count; ++i)
+        if (!mm_chunk_child_compare(children + i - 1, children + i))
+            goto done;
+    for (i = 0; i < root.child_count; ++i)
+        edit->put_child(edit->context, parent, i, children + i);
+    result = MM_CHUNK_OK;
+done:
+    mm_storage_dispose(&storage);
+    return result;
 }
 
 int mm_movie_archive_ensure_empty_rollcall(const MMMovieArchiveEditor *editor)

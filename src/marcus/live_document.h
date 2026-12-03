@@ -11,7 +11,7 @@ extern "C" {
 
 typedef struct MarcusSceneRows
 {
-    MMCollectionStorage storage;
+    MMCollectionStorage storage; /* Scene metadata and its original archive slots. */
     size_t count;
 } MarcusSceneRows;
 
@@ -20,15 +20,19 @@ void marcus_scene_rows_dispose(MarcusSceneRows *);
 /* Newly added rows must be initialized by the caller. Failed growth
  * preserves the rows and count. */
 int marcus_scene_rows_resize(MarcusSceneRows *, size_t);
-/* Keep authored order, append the inserted scenes and apply range overrides.
+/* Start the document order from the archive on the first insertion. */
+int marcus_scene_order_append(MMMovieSceneOrder *, MMMovieSceneDefinitions *, const MarcusSceneRows *base,
+                               const MMPreviewLiveScene *);
+/* Publish the document order with archive labels and current range overrides.
  * The destination and base must be distinct owners. */
 int marcus_scene_rows_rebuild(MarcusSceneRows *destination, const MarcusSceneRows *base,
-                              const MMMovieSceneDefinitions *, const MMMovieRangeJournal *);
+                              const MMMovieSceneOrder *, const MMMovieRangeJournal *);
 
 typedef struct MarcusLiveDocument
 {
     MMI32 retail_source;
     MMMovieLiveDefinitions definitions;
+    const MMMovieSceneOrder *order;
     const MarcusBoardStore *boards;
     const MMMovieTextJournal *texts;
     const MMMovieActorTrackJournal *tracks;

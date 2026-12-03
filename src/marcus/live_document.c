@@ -17,40 +17,102 @@ void marcus_scene_rows_dispose(MarcusSceneRows *rows)
 int marcus_scene_rows_resize(MarcusSceneRows *rows, size_t count)
 {
     if (count > (MM_STORAGE_LIMIT - 1) / sizeof(MarcusScene) ||
-        mm_storage_ensure(&rows->storage, (MMU32)(count * sizeof(MarcusScene)), 0, 0) != MM_STORAGE_OK)
+        mm_storage_ensure(&rows->storage, (MMU32)(count * sizeof(MarcusScene)), (MMU32)(count * sizeof(MMU32)), 0) !=
+            MM_STORAGE_OK)
         return 0;
     rows->count = count;
     return 1;
 }
 
-int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base,
-                              const MMMovieSceneDefinitions *definitions, const MMMovieRangeJournal *ranges)
+int marcus_scene_order_append(MMMovieSceneOrder *order, MMMovieSceneDefinitions *definitions,
+                               const MarcusSceneRows *base, const MMPreviewLiveScene *definition)
 {
-    const MMPreviewLiveScene *added = mm_movie_scene_definitions_data(definitions);
-    MarcusScene *scenes;
+    const MarcusScene *scenes = (const MarcusScene *)base->storage.buffers[0].data;
+    const MMU32 *slots = (const MMU32 *)base->storage.buffers[1].data;
+    MMMovieSceneOrder initial;
+    MMMovieSceneSlot row;
     size_t i;
-    if (definitions->count > (size_t)-1 - base->count ||
-        !marcus_scene_rows_resize(rows, base->count + definitions->count))
+    int result = -1;
+    if (order->ready)
+        return mm_movie_scene_order_insert(order, definitions, order->count, definition);
+    if (!mm_movie_scene_order_init(&initial, &order->storage.allocator))
+        return -1;
+    for (i = 0; i < base->count; ++i)
+    {
+        row.scene.number = (MMU32)scenes[i].chunk;
+        row.scene.first_frame = (MMI32)scenes[i].first_frame;
+        row.scene.last_frame = (MMI32)scenes[i].last_frame;
+        row.scene.transition = (MMI32)scenes[i].transition;
+        row.slot = slots[i];
+        if (!mm_movie_scene_order_append(&initial, &row))
+            goto done;
+    }
+    initial.ready = 1;
+    result = mm_movie_scene_order_insert(&initial, definitions, initial.count, definition);
+    if (result > 0)
+    {
+        const MMMovieSceneOrder previous = *order;
+        *order = initial;
+        initial = previous;
+    }
+done:
+    mm_movie_scene_order_dispose(&initial);
+    return result;
+}
+
+static const char *scene_name(const MarcusSceneRows *base, const MMMovieSceneSlot *row)
+{
+    const MarcusScene *scenes = (const MarcusScene *)base->storage.buffers[0].data;
+    const MMU32 *slots = (const MMU32 *)base->storage.buffers[1].data;
+    size_t i;
+    for (i = 0; i < base->count; ++i)
+        if ((MMU32)scenes[i].chunk == row->scene.number && slots[i] == row->slot)
+            return scenes[i].name;
+    return NULL;
+}
+
+int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base,
+                              const MMMovieSceneOrder *order, const MMMovieRangeJournal *ranges)
+{
+    const MMMovieSceneSlot *ordered = mm_movie_scene_order_data(order);
+    const MarcusScene *original = (const MarcusScene *)base->storage.buffers[0].data;
+    const MMU32 *original_slots = (const MMU32 *)base->storage.buffers[1].data;
+    MarcusScene *scenes;
+    MMU32 *slots;
+    size_t i;
+    if (!marcus_scene_rows_resize(rows, order->ready ? order->count : base->count))
         return 0;
     scenes = (MarcusScene *)rows->storage.buffers[0].data;
-    if (base->count)
-        memcpy(scenes, base->storage.buffers[0].data, base->count * sizeof(*scenes));
-    for (i = base->count; i < rows->count; ++i)
-    {
-        MarcusScene *scene = scenes + i;
-        memset(scene, 0, sizeof(*scene));
-        scene->chunk = added[i - base->count].number;
-        scene->first_frame = scene->last_frame = 1;
-        /* The storage limit bounds the scene count to at most nine digits. */
-        sprintf(scene->name, "Scene %lu", (unsigned long)(i + 1));
-    }
+    slots = (MMU32 *)rows->storage.buffers[1].data;
     for (i = 0; i < rows->count; ++i)
     {
-        const MMMovieSceneRange *range = mm_movie_range_journal_find(ranges, (MMU32)scenes[i].chunk);
+        MarcusScene *scene = scenes + i;
+        const MMMovieSceneRange *range;
+        if (order->ready)
+        {
+            const MMMovieSceneSlot *row = ordered + i;
+            const char *name = scene_name(base, row);
+            memset(scene, 0, sizeof(*scene));
+            if (name)
+                memcpy(scene->name, name, sizeof(scene->name));
+            else
+                sprintf(scene->name, "Scene %lu", (unsigned long)(i + 1));
+            scene->chunk = row->scene.number;
+            scene->first_frame = row->scene.first_frame;
+            scene->last_frame = row->scene.last_frame;
+            scene->transition = row->scene.transition;
+            slots[i] = row->slot;
+        }
+        else
+        {
+            *scene = original[i];
+            slots[i] = original_slots[i];
+        }
+        range = mm_movie_range_journal_find(ranges, (MMU32)scene->chunk);
         if (range)
         {
-            scenes[i].first_frame = range->first;
-            scenes[i].last_frame = range->last;
+            scene->first_frame = range->first;
+            scene->last_frame = range->last;
         }
     }
     return 1;
@@ -113,7 +175,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
             goto done;
     if (!s->text_names(s->context, doc->texts, &staged))
         status = MARCUS_LIVE_DOCUMENT_FAILED;
-    else if (marcus_scene_rows_rebuild(scenes, base, definitions.scenes, doc->ranges))
+    else if (marcus_scene_rows_rebuild(scenes, base, doc->order, doc->ranges))
     {
         marcus_actor_names_swap(names, &staged);
         status = MARCUS_LIVE_DOCUMENT_OK;

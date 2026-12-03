@@ -4,105 +4,126 @@
 #include "mm/private_archive.h"
 #include "mm/scene_data.h"
 
-static int remove_scenes(const MMMovieArchiveEditor *editor, MMU32 root, const MMMovieSceneOrder *original,
-                         const MMMovieSceneOrder *order)
+static int remove_scenes(const MMMovieArchiveEditor *editor, MMU32 root, const MMMovieSceneOrder *order)
 {
-    const MMMovieSceneSlot *rows = mm_movie_scene_order_data(original);
-    MMU32 i;
-    for (i = 0; i < original->count; ++i)
-        if (mm_movie_scene_order_index(order, rows + i) == order->count)
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMCollectionStorage storage;
+    MMChunkEntry movie;
+    MMChunkChild *links, child;
+    MMMovieSceneSlot slot = {0};
+    MMU32 parent, i, count = 0;
+    int result = MM_MOVIE_SCENES_ARCHIVE;
+    if (mm_chunk_find(&chunks, MM_MOVIE_CHUNK, root, &parent) != MM_CHUNK_OK ||
+        mm_chunk_at(&chunks, parent, &movie) != MM_CHUNK_OK)
+        return result;
+    mm_storage_init(&storage, NULL);
+    if (movie.child_count > (MM_STORAGE_LIMIT - 1) / sizeof(*links) ||
+        mm_storage_resize_exact(&storage, 0, movie.child_count * sizeof(*links), MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+    {
+        result = MM_MOVIE_SCENES_MEMORY;
+        goto done;
+    }
+    links = (MMChunkChild *)storage.buffers[0].data;
+    for (i = 0; i < movie.child_count; ++i)
+    {
+        if (mm_chunk_child_at(&chunks, parent, i, &child) != MM_CHUNK_OK)
+            goto done;
+        if (child.type == MM_SCENE_CHUNK)
         {
-            MMChunkChild link;
-            link.type = MM_SCENE_CHUNK;
-            link.number = rows[i].scene.number;
-            link.slot = rows[i].slot;
-            if (!mm_actor_archive_remove_scene(editor, root, &link))
-                return 0;
+            slot.scene.number = child.number;
+            slot.slot = child.slot;
+            if (mm_movie_scene_order_index(order, &slot) == order->count)
+                links[count++] = child;
         }
-    return 1;
+    }
+    for (i = 0; i < count; ++i)
+        if (!mm_actor_archive_remove_scene(editor, root, links + i))
+            goto done;
+    result = MM_MOVIE_SCENES_STORED;
+done:
+    mm_storage_dispose(&storage);
+    return result;
 }
 
-static int append_scene(const MMMovieArchiveEditor *editor, MMU32 root, const MMTextHost *text,
-                        const MMPreviewLiveScene *definition, MMChunkChild *link)
+static int append_scene(const MMMovieArchiveEditor *editor, MMU32 root, const MMTextHost *text, MMI32 default_retail,
+                        const MMPreviewLiveScene *definition, MMChunkChild *link, int *detail)
 {
     MMChunkAccess chunks;
     MMI32 source = definition->source;
-    if (source &&
-        mm_movie_archive_register_source(editor, text, root, MM_MOVIE_RETAIL_SOURCE_ID, NULL, &source) !=
-            MM_MOVIE_SOURCE_EDIT_OK)
-        return 0;
+    if (source)
+    {
+        *detail = mm_movie_archive_register_source(editor, text, root, default_retail, NULL, &source);
+        if (*detail != MM_MOVIE_SOURCE_EDIT_OK)
+            return MM_MOVIE_SCENES_SOURCE;
+    }
     chunks = mm_chunk_edit_access(&editor->edit);
-    if (!mm_movie_archive_next_child(&chunks, MM_MOVIE_CHUNK, root, MM_SCENE_CHUNK, &link->slot) ||
-        mm_movie_archive_append_scene(editor, root, definition->number, source, definition->background) !=
-            MM_MOVIE_SCENE_ARCHIVE_OK)
-        return 0;
+    if (!mm_movie_archive_next_child(&chunks, MM_MOVIE_CHUNK, root, MM_SCENE_CHUNK, &link->slot))
+    {
+        *detail = MM_MOVIE_SCENE_ARCHIVE_SLOT;
+        return MM_MOVIE_SCENES_ARCHIVE;
+    }
+    *detail = mm_movie_archive_append_scene(editor, root, definition->number, source, definition->background);
+    if (*detail != MM_MOVIE_SCENE_ARCHIVE_OK)
+        return MM_MOVIE_SCENES_ARCHIVE;
     if (!source)
     {
         MMChunkChild background = {MM_BACKGROUND, 0, 0};
         background.number = definition->background;
         if (mm_chunk_adopt(&editor->edit, MM_SCENE_CHUNK, definition->number, &background, 0) != MM_CHUNK_OK)
-            return 0;
+        {
+            *detail = MM_MOVIE_SCENE_ARCHIVE_LINK;
+            return MM_MOVIE_SCENES_ARCHIVE;
+        }
     }
-    return 1;
+    return MM_MOVIE_SCENES_STORED;
 }
 
-static int order_scenes(const MMMovieArchiveEditor *editor, MMU32 root, const MMChunkChild *links, MMU32 count)
+int mm_movie_scene_order_store(const MMMovieSceneOrder *order, const MMMovieSceneDefinitions *added,
+                                MMPrivateArchive *archive, const MMTextHost *text, MMI32 legacy_retail, int *detail)
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
-    MMChunkChild target;
-    MMU32 i, parent, position;
-    int status;
-    if (mm_chunk_find(&chunks, MM_MOVIE_CHUNK, root, &parent) != MM_CHUNK_OK)
-        return 0;
-    /* Adopt the final links before dropping the old slots, so no scene loses
-     * its last reference during a permutation. Same-chunk aliases can reuse
-     * a link that already occupies a destination slot. */
-    for (i = 0; i < count; ++i)
-    {
-        target = links[i];
-        target.slot = i;
-        status = mm_chunk_find_child(&chunks, parent, i, target.type, target.number, &position);
-        if (status != MM_CHUNK_OK &&
-            (status != MM_CHUNK_NOT_FOUND || mm_chunk_adopt(&editor->edit, MM_MOVIE_CHUNK, root, &target, 0) != MM_CHUNK_OK))
-            return 0;
-    }
-    for (i = 0; i < count; ++i)
-        if ((links[i].slot >= count || links[links[i].slot].number != links[i].number) &&
-            mm_chunk_unlink(&editor->edit, MM_MOVIE_CHUNK, root, links + i) != MM_CHUNK_OK)
-            return 0;
-    return 1;
-}
-
-int mm_movie_scene_order_store(const MMMovieSceneJournal *journal, const MMMovieSceneOrder *original,
-                               MMPrivateArchive *archive, const MMTextHost *text)
-{
-    const MMMovieSceneOrder *order = &journal->order;
     const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
     const MMMovieSceneSlot *rows = mm_movie_scene_order_data(order);
     MMCollectionStorage storage;
     MMMovieArchiveRoot root;
     MMChunkChild *links;
     MMU32 i;
-    int result = 0;
+    MMI32 default_retail;
+    int result;
     if (!order->ready)
-        return 1;
-    if (mm_movie_archive_ensure_root(&editor, &root) != MM_MOVIE_SCENE_ARCHIVE_OK || root.created ||
-        !remove_scenes(&editor, root.number, original, order))
-        return 0;
+        return MM_MOVIE_SCENES_STORED;
+    *detail = mm_movie_archive_ensure_root(&editor, &root);
+    if (*detail != MM_MOVIE_SCENE_ARCHIVE_OK)
+        return MM_MOVIE_SCENES_ARCHIVE;
+    default_retail = root.created ? legacy_retail : MM_MOVIE_RETAIL_SOURCE_ID;
+    *detail = MM_MOVIE_SCENE_ARCHIVE_LINK;
+    result = remove_scenes(&editor, root.number, order);
+    if (result != MM_MOVIE_SCENES_STORED)
+        return result;
     mm_storage_init(&storage, NULL);
     if (mm_storage_resize_exact(&storage, 0, order->count * sizeof(*links), MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+    {
+        result = MM_MOVIE_SCENES_MEMORY;
         goto done;
+    }
     links = (MMChunkChild *)storage.buffers[0].data;
     for (i = 0; i < order->count; ++i)
     {
-        const MMPreviewLiveScene *definition = mm_movie_scene_added(journal, rows[i].scene.number);
+        const MMPreviewLiveScene *definition = mm_movie_scene_definitions_find(added, rows[i].scene.number);
         links[i].type = MM_SCENE_CHUNK;
         links[i].number = rows[i].scene.number;
         links[i].slot = rows[i].slot;
-        if (definition && !append_scene(&editor, root.number, text, definition, links + i))
-            goto done;
+        if (definition)
+        {
+            result = append_scene(&editor, root.number, text, default_retail, definition, links + i, detail);
+            if (result != MM_MOVIE_SCENES_STORED)
+                goto done;
+            default_retail = MM_MOVIE_RETAIL_SOURCE_ID;
+        }
     }
-    result = order_scenes(&editor, root.number, links, order->count) && mm_movie_archive_ensure_empty_rollcall(&editor);
+    *detail = MM_MOVIE_SCENE_ARCHIVE_LINK;
+    result = mm_movie_archive_order_scenes(&editor.edit, root.number, links, order->count);
+    result = result == MM_CHUNK_OK ? MM_MOVIE_SCENES_STORED :
+             result == MM_CHUNK_MEMORY ? MM_MOVIE_SCENES_MEMORY : MM_MOVIE_SCENES_ARCHIVE;
 done:
     mm_storage_dispose(&storage);
     return result;

@@ -59,6 +59,7 @@ struct MMMoviePoseJournal;
 struct MMMovieTextJournal;
 struct MMMovieActorTrackJournal;
 struct MMMovieSceneDefinitions;
+struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMoviePropJournal;
 struct MMMovieCameraJournal;
@@ -81,6 +82,7 @@ typedef struct MarcusArchiveActorResult
 typedef struct MarcusArchiveMovieEdits
 {
     const struct MMMovieSceneDefinitions *scenes;
+    const struct MMMovieSceneOrder *order;
     const struct MarcusBoardStore *boards;
     const struct MMMovieRangeJournal *ranges;
     const struct MMMoviePropJournal *props;
