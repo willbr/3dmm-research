@@ -59,6 +59,19 @@ int mm_preview_frame_edit_actor_costumes(struct MMPreviewSession *, MMU32 index,
  * index on success when index is supplied. The name is UTF-8. */
 int mm_preview_frame_add_actor(struct MMPreviewSession *, MMU32 template_number, const char *name,
                                const float point[3], MMU32 *index);
+typedef struct MMPreviewTextActorEdit
+{
+    const char *utf8;
+    MMI32 shape;
+    const MMTag *font, *material;
+    const struct MMMaterialAppearance *appearance;
+} MMPreviewTextActorEdit;
+/* Add text with a retail font. Replacing existing text can keep its font by
+ * supplying NULL. An optional material selects a preset before applying any
+ * supplied appearance changes. */
+int mm_preview_frame_add_text_actor(struct MMPreviewSession *, const MMPreviewTextActorEdit *,
+                                    const float point[3], MMU32 *index);
+int mm_preview_frame_replace_actor_text(struct MMPreviewSession *, MMU32 index, const MMPreviewTextActorEdit *);
 /* Remove the actor's membership from the selected scene for its whole span. */
 int mm_preview_frame_remove_actor(struct MMPreviewSession *, MMU32 index);
 /* Undo or redo the latest available scene edit. These edit and history

@@ -120,7 +120,7 @@ enum
  * new UTF-8 path only after the copy is complete. The synchronous edit
  * callback borrows the private editor and returns 1 on success. */
 int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *, const char *, void *,
-                                      int (*edit)(void *, const MMMovieArchiveEditor *));
+                                      int (*edit)(void *, MMPrivateArchive *));
 
 #ifdef __cplusplus
 }

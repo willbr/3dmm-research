@@ -113,12 +113,22 @@ typedef struct MMMovieActorMembership
     unsigned short angles[3], name[MM_MOVIE_ACTOR_NAME_UNITS];
 } MMMovieActorMembership;
 
+typedef struct MMMovieActorTextEdit MMMovieActorTextEdit;
+struct MMPrivateArchive;
+typedef struct MMMovieTextJournal
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    const MMMovieEditFileServices *files;
+} MMMovieTextJournal;
+
 typedef struct MMMovieSceneJournal
 {
     MMMovieRangeJournal ranges;
     MMMovieCameraJournal cameras;
     MMMoviePoseJournal poses;
     MMMovieActorTrackJournal actor_tracks;
+    MMMovieTextJournal texts;
     MMCollectionStorage membership;
     MMU32 membership_count;
 } MMMovieSceneJournal;
@@ -150,11 +160,18 @@ int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *,
 int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, MMActorTrack *,
                                   const MMTagServices *, MMI32 actor_last, void *, MMMovieSceneApply *);
 const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
-int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
+typedef int MMMovieSceneWriteText(void *, const MMMovieActorTextEdit *, MMU32 actor, int inserted);
+int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *,
+                                     void *, MMMovieSceneWriteText *);
 const MMMovieActorMembership *mm_movie_scene_members(const MMMovieSceneJournal *);
 const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor);
 int mm_movie_scene_edits_membership(MMMovieSceneEdits *, const MMMovieActorMembership *, void *, MMMovieSceneApply *);
-int mm_movie_scene_members_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *, const MMTextHost *);
+/* An optional membership adds the template and the actor in the same undo entry. */
+int mm_movie_scene_edits_text(MMMovieSceneEdits *, const MMMovieActorTextEdit *, const MMMovieActorMembership *,
+                              void *, MMMovieSceneApply *);
+int mm_movie_scene_members_store(const MMMovieSceneJournal *, struct MMPrivateArchive *, const MMTextHost *);
+int mm_movie_scene_text_store(struct MMPrivateArchive *, const MMTextHost *, const MMMovieActorTextEdit *,
+                               MMU32 actor, int inserted);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 
 enum { MM_MOVIE_PROP_NAME_BYTES = 192 };
@@ -206,21 +223,14 @@ const MMMovieActorTrackEdit *mm_movie_track_journal_data(const MMMovieActorTrack
 const MMMovieActorTrackEdit *mm_movie_track_journal_find(const MMMovieActorTrackJournal *, MMU32 scene, MMU32 actor);
 int mm_movie_track_journal_has_scene(const MMMovieActorTrackJournal *, MMU32 scene);
 
-typedef struct MMMovieActorTextEdit
+struct MMMovieActorTextEdit
 {
     MMU32 scene, actor;
     MMI32 source;
     void *file;
     MMTextAuthorName name;
     int retail_font, custom_material;
-} MMMovieActorTextEdit;
-
-typedef struct MMMovieTextJournal
-{
-    MMCollectionStorage storage;
-    MMU32 count;
-    const MMMovieEditFileServices *files;
-} MMMovieTextJournal;
+};
 
 /* Store one generated text draft per scene and actor. Undo copies keep the
  * validated name and an independent reference to the completed draft. */

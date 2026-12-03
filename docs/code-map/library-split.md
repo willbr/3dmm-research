@@ -2672,6 +2672,16 @@ pose edits. It shares the native insertion policy with Marcus. Removal
 unlinks the actor and removes its scene-start event. The roll-call writer
 preserves shared actors and drops the row after the last scene reference.
 
+Generated 3D text uses the same private archive writer as Marcus. The C
+document history retains each authored template and optional material draft.
+Scene selection and undo open the draft through the C resource cache and
+bind its font through the movie's resource resolver. Save As embeds the
+template and applies material changes after installing pending actor events,
+so an animation edit and a text edit can share the same actor. Replacement
+copies the edited scene's actor link and updates the movie roll-call name.
+The file renderer writes textured materials through the C texture writer,
+including the authored mapping transform.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

@@ -14,8 +14,9 @@ set(route_capture_edited "${TEST_DIR}/route-capture-edited.3mm")
 set(costume_edited "${TEST_DIR}/costume-edited.3mm")
 set(costume_route_edited "${TEST_DIR}/costume-route-edited.3mm")
 set(membership_edited "${TEST_DIR}/membership-edited.3mm")
+set(text_edited "${TEST_DIR}/text-actor-edited.3mm")
 file(REMOVE "${edited}" "${range_edited}" "${pose_edited}" "${action_edited}" "${route_edited}" "${route_capture_edited}"
-  "${costume_edited}" "${costume_route_edited}" "${membership_edited}" "${membership_edited}.bounds.3mm")
+  "${costume_edited}" "${costume_route_edited}" "${membership_edited}" "${membership_edited}.bounds.3mm" "${text_edited}")
 set(backgrounds "${CONTENT_DIR}/bkgds.3cn")
 set(templates "${CONTENT_DIR}/tmpls.3cn")
 set(fonts "${CONTENT_DIR}/tdfs.3cn")
@@ -50,7 +51,7 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Cannot create the route capture fixture: ${result}")
 endif()
 execute_process(COMMAND "${FRAME_EXE}" "${MAIN_CHK}" "${backgrounds}" "${templates}" "${fonts}" "${movie}" "${waits}" "${dissolve}" "${sound}" "${seek_sound}" "${edited}" "${range_edited}" "${pose_edited}" "${action_edited}" "${route_edited}" "${route_capture_source}" "${route_capture_edited}"
-  "${costume_edited}" "${costume_route_edited}" "${membership_edited}"
+  "${costume_edited}" "${costume_route_edited}" "${membership_edited}" "${text_edited}"
   RESULT_VARIABLE result TIMEOUT 30)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "C89 Preview scene playback failed: ${result}")

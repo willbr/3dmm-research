@@ -431,8 +431,8 @@ int mm_private_archive_copy(MMPrivateArchive *source, MMPrivateArchive *destinat
            mm_chunk_copy(&source_end, &destination_end, type, number, clone, copy) == MM_CHUNK_OK;
 }
 
-int mm_private_archive_store_text_draft(MMPrivateArchive *archive, const MMTextAuthorName *name,
-                                        const MMTextDescriptor *text, MMU32 creator)
+int mm_private_archive_write_text_draft(MMPrivateArchive *archive, const MMTextAuthorName *name,
+                                        const MMTextDescriptor *text)
 {
     unsigned short counted[MM_STRING_MAX + 2], converted[MM_TEXT_NAME_BYTES - 1];
     MMStringValue value = {0};
@@ -455,8 +455,13 @@ int mm_private_archive_store_text_draft(MMPrivateArchive *archive, const MMTextA
     }
     mm_string_value_set(&value, characters, (MMI32)count);
     writer = mm_private_archive_writer(archive);
-    return mm_text_write_draft(&value, text, &number, &writer) && number == 0 &&
-           mm_private_archive_save(archive, creator);
+    return mm_text_write_draft(&value, text, &number, &writer) && number == 0;
+}
+
+int mm_private_archive_store_text_draft(MMPrivateArchive *archive, const MMTextAuthorName *name,
+                                        const MMTextDescriptor *text, MMU32 creator)
+{
+    return mm_private_archive_write_text_draft(archive, name, text) && mm_private_archive_save(archive, creator);
 }
 
 int mm_private_archive_bind_font(MMPrivateArchive *archive, const MMChunkEndpoint *source, MMU32 tmpl, MMU32 font)

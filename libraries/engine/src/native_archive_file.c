@@ -560,7 +560,7 @@ MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProf
 }
 
 int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const char *destination, void *context,
-                                      int (*edit)(void *, const MMMovieArchiveEditor *))
+                                      int (*edit)(void *, MMPrivateArchive *))
 {
     static const char suffix[] = ".3mm-save-00";
     const MMChunkHeader *header;
@@ -613,12 +613,9 @@ int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const ch
         file = NULL;
         if (!archive)
             goto remove_stage;
-        {
-            const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
-            result = MM_NATIVE_ARCHIVE_SAVE_EDIT;
-            if (edit(context, &editor) != 1)
-                goto remove_stage;
-        }
+        result = MM_NATIVE_ARCHIVE_SAVE_EDIT;
+        if (edit(context, archive) != 1)
+            goto remove_stage;
         result = MM_NATIVE_ARCHIVE_SAVE_WRITE;
         if (!mm_private_archive_save(archive, header->creator))
             goto remove_stage;

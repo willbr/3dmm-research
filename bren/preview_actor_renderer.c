@@ -65,11 +65,12 @@ static int actor_events(void *p, MMU32 number, void **out)
 static int fetch_template(void *p, const MMActorHeader *header, void **out)
 {
     const MMBRenderPreviewActor *binding = p;
-    MMResourceCache *cache = binding->resolve(binding->context, header->source_id,
-                                               header->template_type, header->template_number);
+    const MMU32 number = binding->text_draft ? 0 : header->template_number;
+    MMResourceCache *cache = binding->text_draft ? binding->text_draft :
+        binding->resolve(binding->context, header->source_id, header->template_type, number);
     if (!cache)
         return fault(p);
-    *out = binding->resources->fetch_template(cache, header->template_type, header->template_number, NULL);
+    *out = binding->resources->fetch_template(cache, header->template_type, number, NULL);
     return *out != NULL;
 }
 
@@ -155,7 +156,8 @@ static MMMaterialOwner *fetch_event_material(void *p, const MMTag *tag)
 static int fetch_material(void *p, MMI32 source, MMU32 number, void **out)
 {
     const MMBRenderPreviewActor *binding = p;
-    MMResourceCache *cache = binding->resolve(binding->context, source, MM_MATERIAL_CHUNK, number);
+    MMResourceCache *cache = binding->text_draft ? binding->text_draft :
+        binding->resolve(binding->context, source, MM_MATERIAL_CHUNK, number);
     if (!cache)
         return fault(p);
     *out = binding->resources->fetch_material(cache, MM_MATERIAL_CHUNK, number);

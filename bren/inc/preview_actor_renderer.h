@@ -26,6 +26,7 @@ typedef struct MMBRenderPreviewActorResources
 
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
+struct MMMaterialOwner *mm_brender_preview_file_text_material(void);
 struct MMFontOwner *mm_brender_preview_file_font(MMResourceCache *, MMU32 type, MMU32 number);
 int mm_brender_preview_file_shade(void *, const MMReadStream *);
 
@@ -45,6 +46,7 @@ typedef struct MMBRenderPreviewActor
     int (*fault)(void *);
     void (*diagnostic)(void *, int);
     const MMBRenderPreviewActorResources *resources;
+    MMResourceCache *text_draft; /* Optional template zero and appearance in a private draft. */
 } MMBRenderPreviewActor;
 
 struct MMPreviewLiveProp;

@@ -5,10 +5,12 @@
 #include "mm/actor_archive.h"
 #include "mm/background_preview.h"
 #include "mm/graphics_transition.h"
+#include "mm/material_resource.h"
 #include "mm/native_text.h"
 #include "mm/preview_media.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
+#include "mm/private_archive_cache.h"
 #include "mm/scene_data.h"
 #include "mm/scene_edit.h"
 #include "mm/scene_runtime.h"
@@ -204,31 +206,45 @@ static int file_actor_pose(MMPreviewSession *session, MMPreviewActor *actor, con
 static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 number,
                                   const MMMovieSceneJournal *journal, MMPreviewActor **out)
 {
+    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
     const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&journal->poses, scene, number);
     const MMMovieActorMembership *member = mm_movie_scene_member(journal, scene, number);
+    const MMMovieActorTextEdit *text = mm_movie_text_journal_find(&journal->texts, scene, number);
+    MMBRenderPreviewActor binding = file_actor_binding(session, &graph);
+    MMTemplateFontProvider provider;
     MMI32 last;
     const MMActorTrack *track = mm_movie_scene_actor_track(journal, scene, number, &last);
     int result;
+    provider.context = session;
+    provider.fetch = file_actor_font;
+    binding.fonts = &provider;
+    if (text)
+    {
+        binding.text_draft = mm_private_archive_cache_create(text->file, 0, NULL, NULL, NULL);
+        if (!binding.text_draft)
+            return -1;
+    }
     if (member && member->added)
     {
         const MMChunkHeader *header = mm_chunk_index_header(session->assets.stored.index);
-        const MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
         *out = mm_brender_preview_actor_new();
-        if (!*out)
-            return -1;
-        result = mm_brender_preview_prop_create(*out, &member->actor, 1, header->system, &session->live.draw_clock,
-                                                &binding);
+        result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, header->system,
+                                                      &session->live.draw_clock, &binding) : -1;
     }
     else
-        result = file_actor_open(session, number, out);
-    if (result > 0 && track)
+        result = mm_brender_preview_actor_open(out, number, &session->live.draw_clock, &binding);
+    if (result > 0 && (track || (text && text->custom_material)))
     {
-        MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
         MMPreviewActorServices services;
         binding.actor = *out;
         mm_brender_preview_actor_services(&binding, &services);
-        result = mm_preview_actor_load_edited_track(*out, track, last, &services);
+        if (track)
+            result = mm_preview_actor_load_edited_track(*out, track, last, &services);
+        if (result > 0 && text && text->custom_material)
+            result = mm_preview_actor_set_material(*out, 0, 0, &services);
     }
+    if (binding.text_draft)
+        mm_resource_cache_release(binding.text_draft);
     if (result > 0 && pose)
         result = file_actor_pose(session, *out, pose, NULL, 0);
     return result;
@@ -456,10 +472,13 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
     const MMMovieSceneJournal *before = &session->scene_edits.journal;
     const MMMovieActorMembership *old = mm_movie_scene_member(before, scene, number);
     const MMMovieActorMembership *next = mm_movie_scene_member(journal, scene, number);
+    const MMMovieActorTextEdit *old_text = mm_movie_text_journal_find(&before->texts, scene, number);
+    const MMMovieActorTextEdit *next_text = mm_movie_text_journal_find(&journal->texts, scene, number);
     const int was_present = old ? !old->removed : !(next && next->added);
     const int is_present = next ? !next->removed : !(old && old->added);
     const int track_changed = mm_movie_scene_actor_track(before, scene, number, NULL) !=
                               mm_movie_scene_actor_track(journal, scene, number, NULL);
+    const int text_changed = (old_text ? old_text->file : NULL) != (next_text ? next_text->file : NULL);
     int result = 1;
     MMU32 i;
     if (was_present != is_present)
@@ -473,7 +492,7 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
         i = file_actor_index(live, number);
         if (i == live->original_actors)
             return 0;
-        if (track_changed)
+        if (track_changed || text_changed)
             result = apply_file_actor_track(session, scene, i, number, journal);
         else
         {
@@ -728,13 +747,19 @@ int mm_preview_frame_camera_history(MMPreviewSession *session, int redo)
     return mm_preview_frame_scene_history(session, redo);
 }
 
-static int save_scene_journal(void *context, const MMMovieArchiveEditor *editor)
+static int save_scene_text(void *context, const MMMovieActorTextEdit *text, MMU32 actor, int inserted)
+{
+    return mm_movie_scene_text_store(context, mm_native_text_host(), text, actor, inserted);
+}
+
+static int save_scene_journal(void *context, MMPrivateArchive *archive)
 {
     const MMMovieSceneJournal *journal = context;
-    return mm_movie_range_journal_store(&journal->ranges, editor) == MM_SCENE_ARCHIVE_EDIT_OK &&
-           mm_movie_scene_members_store(journal, editor, mm_native_text_host()) &&
-           mm_movie_scene_actor_edits_store(journal, editor) &&
-           mm_movie_camera_journal_store(&journal->cameras, editor) == MM_SCENE_ARCHIVE_EDIT_OK;
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
+    return mm_movie_range_journal_store(&journal->ranges, &editor) == MM_SCENE_ARCHIVE_EDIT_OK &&
+           mm_movie_scene_members_store(journal, archive, mm_native_text_host()) &&
+           mm_movie_scene_actor_edits_store(journal, &editor, archive, save_scene_text) &&
+           mm_movie_camera_journal_store(&journal->cameras, &editor) == MM_SCENE_ARCHIVE_EDIT_OK;
 }
 
 int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destination)
@@ -742,7 +767,7 @@ int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destin
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
     return mm_native_archive_save_copy_utf8(&session->assets, destination, (void *)journal,
                                            journal->ranges.count || journal->cameras.count || journal->poses.count ||
-                                           journal->actor_tracks.count || journal->membership_count ?
+                                           journal->actor_tracks.count || journal->texts.count || journal->membership_count ?
                                            save_scene_journal : NULL);
 }
 
@@ -1022,18 +1047,13 @@ static int file_actor_name(const MMPreviewSession *session, const char *name, MM
     return profile.unit != 0;
 }
 
-int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number, const char *name,
-                                const float point[3], MMU32 *index)
+static int prepare_new_actor(MMPreviewSession *session, const float point[3], MMMovieActorMembership *member)
 {
     const MMPreviewLive *live = &session->live;
-    MMMovieActorMembership member = {0};
-    MMArchiveMovieIds *ids = &session->edit_ids;
-    MMResourceCache *cache;
-    MMTemplateOwner *tmpl;
-    const MMTemplateState *state;
+    const MMArchiveMovieIds *ids = &session->edit_ids;
     int result;
     if (!editable_file_scene(session) || !point || !mm_movie_placement_valid_position(point) ||
-        (double)live->status.last - live->status.frame > 100000 || !file_actor_name(session, name, &member))
+        (double)live->status.last - live->status.frame > 100000)
         return 0;
     result = read_playback_directory(session);
     if (result != MM_PREVIEW_ADMIT_OK)
@@ -1042,6 +1062,44 @@ int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number,
     if (result <= 0)
         return result;
     if (ids->actor_chunk_exhausted || ids->next_actor_chunk == 0xffffffffUL || ids->next_actor_id > 2147483647UL)
+        return 0;
+    member->actor.scene = live->status.asset_number;
+    member->actor.number = ids->next_actor_chunk;
+    member->actor.actor_id = (MMI32)ids->next_actor_id;
+    member->actor.first = live->status.frame;
+    member->actor.last = live->status.last;
+    memcpy(member->actor.point, point, sizeof(member->actor.point));
+    member->index = live->original_actors;
+    member->added = 1;
+    return 1;
+}
+
+static int commit_new_actor(MMPreviewSession *session, const MMMovieActorMembership *member,
+                             const MMMovieActorTextEdit *text, MMU32 *index)
+{
+    int result = text ? mm_movie_scene_edits_text(&session->scene_edits, text, member, session, apply_file_scene_edit)
+                      : mm_movie_scene_edits_membership(&session->scene_edits, member, session, apply_file_scene_edit);
+    if (result > 0)
+    {
+        ++session->edit_ids.next_actor_chunk;
+        ++session->edit_ids.next_actor_id;
+        if (index)
+            *index = member->index;
+    }
+    return result;
+}
+
+int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number, const char *name,
+                                const float point[3], MMU32 *index)
+{
+    MMMovieActorMembership member = {0};
+    MMResourceCache *cache;
+    MMTemplateOwner *tmpl;
+    const MMTemplateState *state;
+    int result = prepare_new_actor(session, point, &member);
+    if (result <= 0)
+        return result;
+    if (!file_actor_name(session, name, &member))
         return 0;
     cache = mm_preview_session_resolve_cache(session, MM_MOVIE_RETAIL_SOURCE_ID, MM_TMPL, template_number);
     if (!cache)
@@ -1057,24 +1115,156 @@ int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number,
     mm_template_owner_release(tmpl);
     if (member.template_flags & MM_TEMPLATE_TEXT)
         return 0;
-    member.actor.scene = live->status.asset_number;
-    member.actor.number = ids->next_actor_chunk;
     member.actor.template_number = template_number;
     member.actor.source = MM_MOVIE_RETAIL_SOURCE_ID;
-    member.actor.actor_id = (MMI32)ids->next_actor_id;
-    member.actor.first = live->status.frame;
-    member.actor.last = live->status.last;
-    memcpy(member.actor.point, point, sizeof(member.actor.point));
-    member.index = live->original_actors;
-    member.added = 1;
-    result = mm_movie_scene_edits_membership(&session->scene_edits, &member, session, apply_file_scene_edit);
-    if (result > 0)
+    return commit_new_actor(session, &member, NULL, index);
+}
+
+static int write_file_text_material(MMPreviewSession *session, MMPrivateArchive *archive,
+                                    const MMPreviewTextActorEdit *request, const MMPreviewActor *actor,
+                                    const MMMovieActorTextEdit *previous)
+{
+    const MMBRenderPreviewActorResources *resources = mm_brender_preview_file_resources();
+    const MMArchiveWriter writer = mm_private_archive_writer(archive);
+    MMMaterialOwner *material;
+    MMMaterialAppearance current;
+    const MMMaterialAppearance *appearance = request->appearance;
+    MMU32 number;
+    int result;
+    if (!request->material && !request->appearance)
+        return mm_private_archive_copy(previous->file, archive, MM_MATERIAL_CHUNK, 0, 0, &number) && number == 0;
+    if (request->material)
     {
-        ++ids->next_actor_chunk;
-        ++ids->next_actor_id;
-        if (index)
-            *index = member.index;
+        const MMTag *tag = request->material;
+        MMResourceCache *cache = mm_preview_session_resolve_cache(session, tag->sid, tag->type, tag->number);
+        material = cache ? resources->fetch_material(cache, tag->type, tag->number) : NULL;
     }
+    else if (actor)
+    {
+        int custom;
+        material = mm_brender_body_material(resources->body, actor->body, 0, &custom);
+        if (custom)
+            return 0;
+        if (material)
+            mm_material_owner_retain(material);
+    }
+    else
+        material = mm_brender_preview_file_text_material();
+    if (!material)
+        return 0;
+    if (!appearance)
+    {
+        mm_material_owner_read_view(material, &current);
+        appearance = &current;
+    }
+    result = mm_material_owner_write_view(material, &writer, MM_MATERIAL_CHUNK, &number, appearance);
+    mm_material_owner_release(material);
+    return result && number == 0;
+}
+
+static MMPrivateArchive *file_text_draft(MMPreviewSession *session, const MMPreviewTextActorEdit *request,
+                                         const MMTextDescriptor *descriptor, const MMPreviewActor *actor,
+                                         const MMMovieActorTextEdit *previous, MMMovieActorTextEdit *text)
+{
+    const MMPrivateArchiveProfile profile = mm_native_archive_profile(MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 0);
+    const unsigned char *character = (const unsigned char *)text->name.legacy;
+    MMFontOwner *font = file_actor_font(session, &descriptor->font);
+    MMPrivateArchive *archive;
+    MMI32 glyphs;
+    if (!font)
+        return NULL;
+    glyphs = mm_font_owner_metrics(font)->count;
+    mm_font_owner_release(font);
+    for (; *character; ++character)
+        if (*character >= glyphs)
+            return NULL;
+    archive = mm_native_private_archive_temporary(&profile);
+    if (!archive)
+        return NULL;
+    text->custom_material = request->material || request->appearance || (previous && previous->custom_material);
+    if (!mm_private_archive_write_text_draft(archive, &text->name, descriptor) ||
+        (text->custom_material && !write_file_text_material(session, archive, request, actor, previous)))
+    {
+        mm_private_archive_close(archive);
+        return NULL;
+    }
+    return archive;
+}
+
+static int valid_file_text(const MMPreviewTextActorEdit *request, MMTextAuthorName *name)
+{
+    return request && request->shape >= 0 && request->shape < MM_TEXT_SHAPE_COUNT &&
+           (!request->font || request->font->type == MM_FONT_TYPE) &&
+           (!request->material || request->material->type == MM_MATERIAL_CHUNK) &&
+           (!request->appearance || mm_material_appearance_valid(request->appearance)) &&
+           mm_text_author_prepare_name(request->utf8, name) == MM_TEXT_NAME_OK;
+}
+
+int mm_preview_frame_add_text_actor(MMPreviewSession *session, const MMPreviewTextActorEdit *request,
+                                    const float point[3], MMU32 *index)
+{
+    MMMovieActorMembership member = {0};
+    MMMovieActorTextEdit text = {0};
+    MMTextDescriptor descriptor;
+    int result;
+    if (!valid_file_text(request, &text.name) || !request->font || request->font->sid != MM_MOVIE_RETAIL_SOURCE_ID)
+        return 0;
+    result = prepare_new_actor(session, point, &member);
+    if (result <= 0)
+        return result;
+    descriptor.shape = request->shape;
+    descriptor.font = *request->font;
+    descriptor.font.cache = NULL;
+    text.scene = member.actor.scene;
+    text.actor = member.actor.number;
+    text.retail_font = 1;
+    member.template_flags = MM_TEMPLATE_TEXT;
+    text.file = file_text_draft(session, request, &descriptor, NULL, NULL, &text);
+    if (!text.file)
+        return 0;
+    result = commit_new_actor(session, &member, &text, index);
+    mm_private_archive_close(text.file);
+    return result;
+}
+
+int mm_preview_frame_replace_actor_text(MMPreviewSession *session, MMU32 index, const MMPreviewTextActorEdit *request)
+{
+    const MMPreviewLive *live = &session->live;
+    const MMPreviewActor *actor;
+    const MMMovieActorTextEdit *previous;
+    MMMovieActorTextEdit text = {0};
+    MMPreviewActorText current;
+    MMTextDescriptor descriptor = {0};
+    int result;
+    if (!editable_file_scene(session) || index >= live->original_actors || !valid_file_text(request, &text.name))
+        return 0;
+    actor = mm_preview_live_actor_view(live, index);
+    if (!actor || !actor->body || !mm_preview_actor_text(actor, &current))
+        return 0;
+    descriptor.shape = request->shape;
+    descriptor.font.type = MM_FONT_TYPE;
+    descriptor.font.sid = current.font_source;
+    descriptor.font.number = current.font_number;
+    if (request->font && (request->font->sid != current.font_source || request->font->number != current.font_number))
+    {
+        if (request->font->sid != MM_MOVIE_RETAIL_SOURCE_ID)
+            return 0;
+        descriptor.font.sid = request->font->sid;
+        descriptor.font.number = request->font->number;
+    }
+    if (!request->material && !request->appearance && descriptor.shape == current.shape &&
+        descriptor.font.sid == current.font_source && descriptor.font.number == current.font_number &&
+        mm_string_value_equal(&current.name, text.name.legacy, (MMI32)strlen(text.name.legacy)))
+        return 1;
+    text.scene = live->status.asset_number;
+    text.actor = actor->number;
+    text.retail_font = descriptor.font.sid == MM_MOVIE_RETAIL_SOURCE_ID;
+    previous = mm_movie_text_journal_find(&session->scene_edits.journal.texts, text.scene, text.actor);
+    text.file = file_text_draft(session, request, &descriptor, actor, previous, &text);
+    if (!text.file)
+        return 0;
+    result = mm_movie_scene_edits_text(&session->scene_edits, &text, NULL, session, apply_file_scene_edit);
+    mm_private_archive_close(text.file);
     return result;
 }
 

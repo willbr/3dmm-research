@@ -313,7 +313,8 @@ void *mm_font_model(const MMResourceObject *font, MMU32 id, const MMFontResource
     if (!cache || mm_chunk_find(&chunks, font->type, font->number, &parent) != MM_CHUNK_OK ||
         mm_chunk_child_type(&chunks, parent, id, 0, &child) != MM_CHUNK_OK)
     {
-        s->missing_model(s->context,id);
+        if (s->missing_model)
+            s->missing_model(s->context,id);
         return NULL;
     }
     return mm_resource_cache_fetch_owned_chunk(cache, child.type, child.number, s->model_reader,

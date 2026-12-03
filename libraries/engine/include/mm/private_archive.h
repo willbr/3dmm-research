@@ -74,6 +74,9 @@ struct MMChunkEndpoint mm_private_archive_copy_endpoint(MMPrivateArchive *, stru
 struct MMChunkEndpoint mm_private_archive_copy_target(MMPrivateArchive *, struct MMChunkFileCopy *);
 struct MMTextDescriptor;
 struct MMTextAuthorName;
+/* Write template zero without publishing the private archive. */
+int mm_private_archive_write_text_draft(MMPrivateArchive *, const struct MMTextAuthorName *,
+                                        const struct MMTextDescriptor *);
 /* Store template zero in a fresh private archive. The caller owns the
  * unpublished file and discards it on failure. Supply a prepared 3D text name. */
 int mm_private_archive_store_text_draft(MMPrivateArchive *, const struct MMTextAuthorName *,

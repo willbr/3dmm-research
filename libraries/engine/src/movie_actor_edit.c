@@ -1,11 +1,36 @@
 #include "actor_archive_internal.h"
 #include "mm/chunk_ops.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/private_archive.h"
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
+#include <string.h>
 
 #define ACTOR_TYPE 0x41435452UL
 #define MATERIAL_TYPE 0x4d54524cUL
+
+typedef struct SceneTextArchive
+{
+    MMPrivateArchive *source, *destination;
+} SceneTextArchive;
+
+static int copy_scene_text_asset(void *context, MMU32 type, MMU32 number, MMU32 *out)
+{
+    const SceneTextArchive *archives = context;
+    return mm_private_archive_copy(archives->source, archives->destination, type, number, 0, out);
+}
+
+static MMU32 scene_text_name(const MMMovieArchiveEditor *editor, const MMTextAuthorName *name,
+                             unsigned short buffer[MM_TEXT_NAME_BYTES])
+{
+    const size_t count = strlen(name->legacy);
+    if (editor->text_unit == 2)
+        return (MMU32)mm_text_utf16(NULL, name->legacy, count, MM_TEXT_WINDOWS, buffer, MM_TEXT_NAME_BYTES);
+    memcpy(buffer, name->legacy, count);
+    if (editor->system == MM_TEXT_MAC)
+        mm_text_map_bytes(buffer, count, 0);
+    return (MMU32)count;
+}
 
 static int retail_movie(const MMActorAuthorHost *host, MMMovieArchiveRoot *root, MMI32 *source, int *detail)
 {
@@ -124,13 +149,15 @@ int mm_actor_archive_insert(const MMActorAuthorHost *host, const MMActorInsert *
     return insert_actor(host, insert, &tmpl, 1, detail);
 }
 
-static int store_new_actor(const MMMovieArchiveEditor *editor, const MMTextHost *text,
-                            const MMMovieActorMembership *member)
+static int store_new_actor(MMPrivateArchive *archive, const MMMovieArchiveEditor *editor, const MMTextHost *text,
+                            const MMMovieActorMembership *member, const MMMovieActorTextEdit *words)
 {
+    SceneTextArchive archives;
     MMActorAuthorHost host = {0};
     MMActorInsert insert = {0};
     MMTemplateState tmpl = {0};
     char ansi[MM_MOVIE_ACTOR_NAME_UNITS];
+    unsigned short name[MM_TEXT_NAME_BYTES];
     int detail = 0;
     host.destination = editor;
     host.text = text;
@@ -147,7 +174,19 @@ static int store_new_actor(const MMMovieArchiveEditor *editor, const MMTextHost 
     insert.point = member->actor.point;
     insert.name = member->name;
     insert.characters = member->name_units;
-    if (editor->text_unit == 1)
+    if (words)
+    {
+        archives.source = words->file;
+        archives.destination = archive;
+        host.context = &archives;
+        host.copy = copy_scene_text_asset;
+        insert.embedded_text = 1;
+        insert.name = name;
+        insert.characters = scene_text_name(editor, &words->name, name);
+        if (!insert.characters)
+            return 0;
+    }
+    else if (editor->text_unit == 1)
     {
         size_t count = mm_text_ansi_from_units(text, member->name, member->name_units, ansi, sizeof(ansi), 1);
         if (!count)
@@ -161,16 +200,19 @@ static int store_new_actor(const MMMovieArchiveEditor *editor, const MMTextHost 
     return insert_actor(&host, &insert, &tmpl, 0, &detail) == MM_ACTOR_AUTHOR_OK;
 }
 
-int mm_movie_scene_members_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor,
+int mm_movie_scene_members_store(const MMMovieSceneJournal *journal, MMPrivateArchive *archive,
                                  const MMTextHost *text)
 {
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
     const MMMovieActorMembership *items = mm_movie_scene_members(journal);
     MMU32 i;
     for (i = 0; i < journal->membership_count; ++i)
     {
-        if (items[i].added && !items[i].removed && !store_new_actor(editor, text, items + i))
+        const MMMovieActorMembership *item = items + i;
+        const MMMovieActorTextEdit *words = mm_movie_text_journal_find(&journal->texts, item->actor.scene, item->actor.number);
+        if (item->added && !item->removed && !store_new_actor(archive, &editor, text, item, words))
             return 0;
-        if (!items[i].added && items[i].removed && !mm_actor_archive_remove(editor, items[i].actor.scene, items[i].actor.number))
+        if (!item->added && item->removed && !mm_actor_archive_remove(&editor, item->actor.scene, item->actor.number))
             return 0;
     }
     return 1;
@@ -189,12 +231,23 @@ static int replace_child(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 
     return mm_chunk_adopt(&editor->edit, ACTOR_TYPE, actor, &replacement, 1) == MM_CHUNK_OK;
 }
 
+static int replace_text_material(const MMActorAuthorHost *host, MMU32 actor, int *detail)
+{
+    MMU32 material;
+    if (!host->copy(host->context, MATERIAL_TYPE, 0, &material))
+        return MM_ACTOR_AUTHOR_COPY_MATERIAL;
+    if (!replace_child(host->destination, actor, MATERIAL_TYPE, material))
+        return MM_ACTOR_AUTHOR_LINK_MATERIAL;
+    *detail = mm_actor_archive_set_material(host->destination, actor, material);
+    return *detail == MM_ACTOR_EDIT_ARCHIVE_OK ? MM_ACTOR_AUTHOR_OK : MM_ACTOR_AUTHOR_MATERIAL_EVENTS;
+}
+
 int mm_actor_archive_replace_text(const MMActorAuthorHost *host, const MMActorTextReplacement *request, int *detail)
 {
     const MMMovieArchiveEditor *editor = host->destination;
     MMMovieArchiveRoot root;
     MMActorHeader header;
-    MMU32 number, material;
+    MMU32 number;
     MMI32 retail;
     int status;
     if (!host->copy(host->context, MM_TMPL, 0, &number))
@@ -216,13 +269,35 @@ int mm_actor_archive_replace_text(const MMActorAuthorHost *host, const MMActorTe
         return MM_ACTOR_AUTHOR_LINK_TEMPLATE;
     if (request->custom_material)
     {
-        if (!host->copy(host->context, MATERIAL_TYPE, 0, &material))
-            return MM_ACTOR_AUTHOR_COPY_MATERIAL;
-        if (!replace_child(editor, request->actor, MATERIAL_TYPE, material))
-            return MM_ACTOR_AUTHOR_LINK_MATERIAL;
-        *detail = mm_actor_archive_set_material(editor, request->actor, material);
-        if (*detail != MM_ACTOR_EDIT_ARCHIVE_OK)
-            return MM_ACTOR_AUTHOR_MATERIAL_EVENTS;
+        status = replace_text_material(host, request->actor, detail);
+        if (status != MM_ACTOR_AUTHOR_OK)
+            return status;
     }
     return publish_actor(editor, root.number, NULL, &header, 2, request->name, request->characters, detail);
+}
+
+int mm_movie_scene_text_store(MMPrivateArchive *archive, const MMTextHost *text, const MMMovieActorTextEdit *edit,
+                               MMU32 actor, int inserted)
+{
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
+    SceneTextArchive archives;
+    MMActorAuthorHost host = {0};
+    MMActorTextReplacement request;
+    unsigned short name[MM_TEXT_NAME_BYTES];
+    int detail;
+    archives.source = edit->file;
+    archives.destination = archive;
+    host.context = &archives;
+    host.destination = &editor;
+    host.text = text;
+    host.copy = copy_scene_text_asset;
+    if (inserted)
+        return !edit->custom_material || replace_text_material(&host, actor, &detail) == MM_ACTOR_AUTHOR_OK;
+    request.actor = actor;
+    request.name = name;
+    request.characters = scene_text_name(&editor, &edit->name, name);
+    request.retail_font = edit->retail_font;
+    request.custom_material = edit->custom_material;
+    return request.characters &&
+           mm_actor_archive_replace_text(&host, &request, &detail) == MM_ACTOR_AUTHOR_OK;
 }

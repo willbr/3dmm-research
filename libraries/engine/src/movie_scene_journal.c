@@ -4,6 +4,7 @@
 #include "mm/movie_placement_batch.h"
 #include "mm/material_resource.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/private_archive.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -290,6 +291,10 @@ static void release_actor_track(void *value)
 
 static const MMMovieEditFileServices actor_track_references = {retain_actor_track, release_actor_track};
 
+static void retain_text_archive(void *value) { mm_private_archive_retain(value); }
+static void release_text_archive(void *value) { mm_private_archive_close(value); }
+static const MMMovieEditFileServices text_archive_references = {retain_text_archive, release_text_archive};
+
 static const SceneActorTrack *find_actor_track(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor)
 {
     const MMMovieActorTrackEdit *row = mm_movie_track_journal_find(&journal->actor_tracks, scene, actor);
@@ -303,6 +308,7 @@ static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAlloc
            mm_movie_range_journal_init(&journal->ranges, allocator) &&
            mm_movie_pose_journal_init(&journal->poses, allocator) &&
            mm_movie_track_journal_init(&journal->actor_tracks, allocator, &actor_track_references) &&
+           mm_movie_text_journal_init(&journal->texts, allocator, &text_archive_references) &&
            mm_storage_init(&journal->membership, allocator) == MM_STORAGE_OK;
 }
 
@@ -312,6 +318,7 @@ static void dispose_scene_journal(MMMovieSceneJournal *journal)
     mm_movie_range_journal_dispose(&journal->ranges);
     mm_movie_pose_journal_dispose(&journal->poses);
     mm_movie_track_journal_dispose(&journal->actor_tracks);
+    mm_movie_text_journal_dispose(&journal->texts);
     mm_storage_dispose(&journal->membership);
 }
 
@@ -388,6 +395,7 @@ static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 sce
         mm_movie_range_journal_copy(&record->alternate.ranges, &journal->ranges) &&
         mm_movie_pose_journal_copy(&record->alternate.poses, &journal->poses) &&
         mm_movie_track_journal_copy(&record->alternate.actor_tracks, &journal->actor_tracks) &&
+        mm_movie_text_journal_copy(&record->alternate.texts, &journal->texts) &&
         mm_storage_copy(&record->alternate.membership, &journal->membership,
                         journal->membership_count * sizeof(MMMovieActorMembership), 0) == MM_STORAGE_OK)
     {
@@ -545,30 +553,54 @@ const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *j
     return NULL;
 }
 
+static int set_membership(MMMovieSceneJournal *journal, const MMMovieActorMembership *member)
+{
+    const MMMovieActorMembership *previous;
+    MMArray entries;
+    entries = array(&journal->membership, sizeof(*member), journal->membership_count);
+    previous = mm_movie_scene_member(journal, member->actor.scene, member->actor.number);
+    if (previous)
+    {
+        const MMU32 index = (MMU32)(previous - mm_movie_scene_members(journal));
+        ((MMMovieActorMembership *)entries.storage->buffers[0].data)[index] = *member;
+    }
+    else if (mm_array_add(&entries, member, NULL) != MM_STORAGE_OK)
+        return 0;
+    journal->membership_count = entries.count;
+    return 1;
+}
+
 int mm_movie_scene_edits_membership(MMMovieSceneEdits *edits, const MMMovieActorMembership *member,
                                     void *context, MMMovieSceneApply *apply)
 {
     SceneUndo *record = stage_scene_edit(&edits->journal, member->actor.scene);
-    const MMMovieActorMembership *previous;
-    MMArray entries;
     if (!record)
         return -1;
     record->actor_edit = 1;
     record->actor = member->actor.number;
-    entries = array(&record->alternate.membership, sizeof(*member), record->alternate.membership_count);
-    previous = mm_movie_scene_member(&record->alternate, member->actor.scene, member->actor.number);
-    if (previous)
+    if (!set_membership(&record->alternate, member))
     {
-        const MMU32 index = (MMU32)(previous - mm_movie_scene_members(&record->alternate));
-        ((MMMovieActorMembership *)entries.storage->buffers[0].data)[index] = *member;
+        release_scene(NULL, record);
+        return -1;
     }
-    else if (mm_array_add(&entries, member, NULL) != MM_STORAGE_OK)
-        goto failure;
-    record->alternate.membership_count = entries.count;
     return commit_scene_edit(edits, record, context, apply);
-failure:
-    release_scene(NULL, record);
-    return -1;
+}
+
+int mm_movie_scene_edits_text(MMMovieSceneEdits *edits, const MMMovieActorTextEdit *text,
+                              const MMMovieActorMembership *member, void *context, MMMovieSceneApply *apply)
+{
+    SceneUndo *record = stage_scene_edit(&edits->journal, text->scene);
+    if (!record)
+        return -1;
+    record->actor_edit = 1;
+    record->actor = text->actor;
+    if (!mm_movie_text_journal_set(&record->alternate.texts, text) ||
+        (member && !set_membership(&record->alternate, member)))
+    {
+        release_scene(NULL, record);
+        return -1;
+    }
+    return commit_scene_edit(edits, record, context, apply);
 }
 
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *edits, int redo, void *context, MMMovieSceneApply *apply)
@@ -1106,21 +1138,28 @@ int mm_movie_actor_pose_store(const MMMovieActorPoseEdit *row, const MMMovieArch
     return mm_actor_archive_place(editor, &pose);
 }
 
-typedef struct SceneActorTrackWrite
+typedef struct SceneActorWrite
 {
     const MMMovieArchiveEditor *editor;
-    const SceneActorTrack *edit;
-} SceneActorTrackWrite;
+    const SceneActorTrack *track;
+    const MMMovieActorTextEdit *text;
+    void *context;
+    MMMovieSceneWriteText *write_text;
+    int inserted;
+} SceneActorWrite;
 
-static int write_actor_track(void *context, MMU32 actor)
+static int write_actor_edits(void *context, MMU32 actor)
 {
-    const SceneActorTrackWrite *write = context;
-    const SceneActorTrack *edit = write->edit;
-    return edit->with_route ? mm_actor_archive_install_track(write->editor, actor, &edit->track, edit->last)
-                            : mm_actor_archive_install_events(write->editor, actor, edit->track.events);
+    const SceneActorWrite *write = context;
+    const SceneActorTrack *edit = write->track;
+    if (edit && !(edit->with_route ? mm_actor_archive_install_track(write->editor, actor, &edit->track, edit->last)
+                                  : mm_actor_archive_install_events(write->editor, actor, edit->track.events)))
+        return 0;
+    return !write->text || (write->write_text && write->write_text(write->context, write->text, actor, write->inserted));
 }
 
-int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor)
+int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor,
+                                     void *context, MMMovieSceneWriteText *write_text)
 {
     MMMoviePoseJournal merged;
     const MMMovieActorPoseEdit *rows;
@@ -1128,17 +1167,25 @@ int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const M
     int result;
     if (!mm_movie_pose_journal_init(&merged, &journal->poses.storage.allocator))
         return 0;
-    result = mm_movie_pose_journal_export(&merged, &journal->poses, NULL, &journal->actor_tracks);
+    result = mm_movie_pose_journal_export(&merged, &journal->poses, &journal->texts, &journal->actor_tracks);
     rows = mm_movie_pose_journal_data(&merged);
     for (i = 0; result && i < merged.count; ++i)
     {
         const MMMovieActorMembership *member = mm_movie_scene_member(journal, rows[i].scene, rows[i].actor);
-        SceneActorTrackWrite write;
+        SceneActorWrite write = {0};
         if (member && member->removed)
             continue;
         write.editor = editor;
-        write.edit = find_actor_track(journal, rows[i].scene, rows[i].actor);
-        result = mm_movie_actor_pose_store(rows + i, editor, &write, write.edit ? write_actor_track : NULL) ==
+        write.track = find_actor_track(journal, rows[i].scene, rows[i].actor);
+        write.text = mm_movie_text_journal_find(&journal->texts, rows[i].scene, rows[i].actor);
+        write.context = context;
+        write.write_text = write_text;
+        write.inserted = member && member->added;
+        if (write.inserted && write.text && !write.text->custom_material && !write.track &&
+            !mm_movie_pose_journal_find(&journal->poses, rows[i].scene, rows[i].actor))
+            continue; /* The insertion already wrote the final template and name. */
+        result = mm_movie_actor_pose_store(rows + i, editor, &write,
+                                           write.track || write.text ? write_actor_edits : NULL) ==
                  MM_ACTOR_EDIT_ARCHIVE_OK;
     }
     mm_movie_pose_journal_dispose(&merged);

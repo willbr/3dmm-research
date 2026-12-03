@@ -88,6 +88,18 @@ static int read_texture(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwne
     return mm_texture_fetch(block, out, bytes, &textures.owner);
 }
 
+static int write_texture(void *context, void *texture, const MMChunkEdit *edit, const MMBlockFileServices *files,
+                         MMU32 type, MMU32 *number)
+{
+    MMTextureServices services = textures.services;
+    MMChunkPayloadServices payloads = {0};
+    (void)context;
+    payloads.handles = mm_chunk_handle_services();
+    payloads.files = files;
+    services.payloads = &payloads;
+    return mm_texture_write_chunk(mm_texture_owner_resource(texture), edit, type, number, &services);
+}
+
 static int read_material(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
                          void **out, MMI32 *bytes)
 {
@@ -131,6 +143,12 @@ static MMModelOwner *fetch_glyph(const MMFontOwner *font, MMU32 id)
 static const MMBRenderBody *text_body(void) { return &file_body; }
 static const MMActionResourceHost *text_action(void) { return &actions; }
 static MMMaterialOwner *text_material(void) { return mm_material_new(-1, -1, &materials); }
+
+MMMaterialOwner *mm_brender_preview_file_text_material(void)
+{
+    mm_brender_preview_file_resources();
+    return text_material();
+}
 
 static const MMBRenderTextBinding file_text = {text_body, text_action, text_material, NULL, fetch_glyph, NULL};
 
@@ -385,6 +403,7 @@ const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
         model_services.allocator = &file_storage;
         model_services.invalidate = invalidate;
         mm_brender_material_resource_services(&material_services, 0);
+        material_services.system = MM_TEXT_WINDOWS;
         material_services.allocate = allocate_material;
         material_services.free_memory = free_memory;
         material_services.invalidate = invalidate;
@@ -392,8 +411,10 @@ const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
         material_services.model_reader = read_model;
         material_services.material_reader = read_material;
         material_services.texture_reader = read_texture;
+        material_services.write_texture = write_texture;
 
         texture.payloads = &file_payloads;
+        texture.system = MM_TEXT_WINDOWS;
         texture.allocate = allocate_texture;
         texture.free_memory = free_memory;
         texture.invalidate = invalidate;

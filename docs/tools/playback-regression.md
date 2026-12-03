@@ -26489,3 +26489,25 @@ markers and a sound request observer. See suite `20261203T193844Z-50dd3611`.
 
 All 52 selected x64 checks passed, including Studio save/load. The x86 C
 Preview fixture and the ASM worker through Marcus also passed.
+
+## Generated 3D text authoring in C89 Preview (3 December 2026)
+
+The C fixture inserts an actor with a solid material on frame 6, then edits
+its text, placement and action. It replaces another actor's text in only one
+of two scenes, switching the retail font and applying a texture with an
+authored mapping transform. Undo and redo restore the text and material,
+including when a different scene is selected. The saved movie retains the
+original actor link in the other scene and records both names and reference
+counts in the roll call. The x64 and x86 exports were byte-identical.
+
+The C Preview probe under `tmp/c89-text-actor-oracle` reproduced all 60
+authored canvases, 265 visible poses, 85 text appearance samples and 12
+sound requests before and after Save As. Retail and SDL matched the actor
+membership, visible poses and sound requests. Retail, SDL and Marcus all
+matched the 60 C Preview seek canvases and followed the same authored frame
+sequence. SDL frame timing and both ports' mixed PCM differed from retail.
+The Marcus capture lacked equivalent timing markers and a sound request
+observer. See suite `20261203T200233Z-a8f045a3`.
+
+All 53 selected x64 checks passed, including Studio save/load and Marcus actor
+insertion. The x86 round trip and the ASM worker through Marcus also passed.

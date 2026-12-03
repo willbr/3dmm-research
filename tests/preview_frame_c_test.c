@@ -2,6 +2,7 @@
 #include "mm/actor_animation.h"
 #include "mm/background_preview.h"
 #include "mm/body_create.h"
+#include "mm/material_resource.h"
 #include "mm/model_resource.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_frame.h"
@@ -1435,7 +1436,13 @@ done:
     return result;
 }
 
-static int membership_rollcall(MMPreviewSession *session, const char *name)
+typedef struct ExpectedActorName
+{
+    MMI32 id, references;
+    const char *name;
+} ExpectedActorName;
+
+static int edited_rollcall(MMPreviewSession *session, const ExpectedActorName *names, MMU32 count)
 {
     MMArchiveReader *reader = session->assets.reader;
     MMChunkAccess chunks = mm_archive_reader_access(reader);
@@ -1452,24 +1459,22 @@ static int membership_rollcall(MMPreviewSession *session, const char *name)
     CHECK(mm_read_exact(&stream, 0, &order, 1));
     CHECK(mm_archive_reader_strings(reader, position, &table) == MM_ARCHIVE_READ_OK);
     mm_movie_string_table_page(table, 0, 0, &page);
-    CHECK(page.total == 4 && page.extra_bytes == MM_MOVIE_ACTOR_BYTES);
+    CHECK(page.total == count && page.extra_bytes == MM_MOVIE_ACTOR_BYTES);
     for (i = 0; i < page.total; ++i)
     {
-        static const int ids[] = {0, 1, 3, 4};
-        static const int references[] = {1, 2, 2, 1};
         MMMovieStringRow row;
         MMMovieActor actor;
         MMMemoryStream extra;
         CHECK(mm_movie_string_table_row(table, i, &row));
         CHECK(mm_memory_stream_init(&extra, row.extra, page.extra_bytes));
         CHECK(mm_movie_read_actor(&extra.stream, !order, &actor, NULL) == MM_MOVIE_OK);
-        CHECK(actor.actor_id == ids[i] && actor.reference_count == references[i]);
-        if (actor.actor_id == 4)
+        CHECK(actor.actor_id == names[i].id && actor.reference_count == names[i].references);
+        if (names[i].name)
         {
             char utf8[32];
             size_t bytes;
             CHECK(mm_text_write_utf8(row.text, row.units, utf8, sizeof(utf8), &bytes) == 1);
-            CHECK(bytes == strlen(name) && !memcmp(utf8, name, bytes));
+            CHECK(bytes == strlen(names[i].name) && !memcmp(utf8, names[i].name, bytes));
         }
     }
     result = 1;
@@ -1481,6 +1486,7 @@ static int membership_edit_roundtrip(PreviewHost *host, const char *source, cons
                                      const char *const *resources)
 {
     static const char name[] = "Draft actor \xc3\xa9";
+    static const ExpectedActorName rollcall[] = {{0, 1, NULL}, {1, 2, NULL}, {3, 2, NULL}, {4, 1, name}};
     static const char suffix[] = ".bounds.3mm";
     static const MMPreviewCostumeChoice costume = {1, 8};
     MMPreviewSession *session;
@@ -1562,7 +1568,7 @@ static int membership_edit_roundtrip(PreviewHost *host, const char *source, cons
     CHECK(reopen_movie(host, output, resources));
     session = host->session;
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 3);
-    CHECK(membership_rollcall(session, name));
+    CHECK(edited_rollcall(session, rollcall, sizeof(rollcall) / sizeof(*rollcall)));
     mm_preview_frame_playback_audio(session, &audio);
     sound.count = 0;
     CHECK(audition_action(session) && sound.count == 0);
@@ -1616,6 +1622,125 @@ done:
     return result;
 }
 
+static int actor_words(const MMPreviewSession *session, MMU32 index, const char *name, MMI32 shape, MMU32 font,
+                        const MMMaterialAppearance *appearance)
+{
+    const MMPreviewActor *actor = mm_preview_live_actor_view(&session->live, index);
+    const MMBodyShape *body;
+    MMPreviewActorText text;
+    MMMaterialAppearance current;
+    int result = 0;
+    CHECK(actor && mm_preview_actor_text(actor, &text) && text.name.unit == 1);
+    CHECK(mm_string_value_equal(&text.name, name, (MMI32)strlen(name)));
+    CHECK(text.shape == shape && text.font_number == font);
+    CHECK(actor->body && actor->state.onStage);
+    body = &mm_body_owner_state(actor->body)->shape;
+    CHECK(body->part_count == (MMI32)strlen(name));
+    if (appearance)
+    {
+        CHECK(body->bindings[2].material_owner);
+        mm_material_owner_read_view(body->bindings[2].material_owner, &current);
+        CHECK(current.textured == appearance->textured && mm_material_appearance_equal(&current, appearance));
+    }
+    result = 1;
+done:
+    return result;
+}
+
+static int text_actor_roundtrip(PreviewHost *host, const char *source, const char *output,
+                                const char *const *resources)
+{
+    static const MMTag font = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_FONT_TYPE, 0};
+    static const MMTag other_font = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_FONT_TYPE, 1};
+    static const MMTag missing = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_FONT_TYPE, 0xffffffffUL};
+    static const MMTag texture = {0, NULL, MM_MATERIAL_CHUNK, 0};
+    static const MMMaterialAppearance paint = {0xe0a020, 96, 15, .6f, .5f, .125f, 8, {1, 0, 0, 1, 0, 0}, 0};
+    static const MMMaterialAppearance mapped = {0xe0a020, 0, 15, .6f, .5f, .125f, 8, {1, 0, 0, 1, .125f, .25f}, 1};
+    static const ExpectedActorName rollcall[] = {
+        {0, 2, NULL}, {1, 2, NULL}, {2, 2, NULL}, {3, 2, "New 3D"}, {4, 1, "GO!"}
+    };
+    static const float move[3] = {12, 0, 0};
+    MMPreviewSession *session;
+    MMPreviewTextActorEdit insert = {"GO", MM_TEXT_NORMAL, &font, NULL, &paint};
+    MMPreviewTextActorEdit change = {"New 3D", MM_TEXT_ARCH_POSITIVE, &other_font, &texture, &mapped};
+    MMPreviewTextActorEdit revise = {"GO!", MM_TEXT_LARGE_MIDDLE, NULL, NULL, NULL};
+    MMPreviewOwnedFrame edited = {0}, reopened = {0};
+    MMPreviewView view = {0};
+    MMPreviewActorInfo original, added, after;
+    float point[3];
+    MMU32 index;
+    int result = 0;
+
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 3), &original);
+    CHECK(original.visible && original.actor == 3 && actor_words(session, 3, "3D", MM_TEXT_NORMAL, 0, NULL));
+    CHECK(mm_preview_frame_placement(session, point));
+    point[0] += 16;
+    insert.font = &missing;
+    CHECK(mm_preview_frame_add_text_actor(session, &insert, point, NULL) == 0);
+    CHECK(!mm_preview_frame_scene_history(session, 0));
+    insert.font = &font;
+    CHECK(mm_preview_frame_add_text_actor(session, &insert, point, &index) == 1 && index == 4);
+    CHECK(actor_words(session, index, "GO", MM_TEXT_NORMAL, 0, &paint));
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.original_actors == 4);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1 && session->live.original_actors == 5);
+    CHECK(actor_words(session, index, "GO", MM_TEXT_NORMAL, 0, &paint));
+    CHECK(mm_preview_frame_replace_actor_text(session, 0, &change) == 0);
+    CHECK(mm_preview_frame_replace_actor_text(session, 3, &change) == 1);
+    CHECK(actor_words(session, 3, "New 3D", MM_TEXT_ARCH_POSITIVE, 1, &mapped));
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(actor_words(session, 3, "3D", MM_TEXT_NORMAL, 0, NULL));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1 && session->live.original_actors == 4);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    CHECK(actor_words(session, 3, "3D", MM_TEXT_NORMAL, 0, NULL));
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+
+    CHECK(mm_preview_frame_replace_actor_text(session, index, &revise) == 1);
+    CHECK(mm_preview_frame_place_actor(session, index, move, NULL) == 1);
+    CHECK(mm_preview_frame_set_actor_action(session, index, MM_TEXT_WAVE, 0, 1) == 1);
+    CHECK(actor_words(session, index, "GO!", MM_TEXT_LARGE_MIDDLE, 0, &paint));
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &added);
+    CHECK(added.actor == 4 && added.action == MM_TEXT_WAVE && added.cel == 0);
+    view.width = 544;
+    view.height = 306;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    CHECK(mm_preview_frame_render_owned(session, &view, &edited, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+
+    CHECK(reopen_movie(host, output, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 5);
+    CHECK(edited_rollcall(session, rollcall, sizeof(rollcall) / sizeof(*rollcall)));
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &after);
+    CHECK(after.actor == added.actor && !after.visible);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    CHECK(actor_words(session, 3, "New 3D", MM_TEXT_ARCH_POSITIVE, 1, &mapped));
+    CHECK(actor_words(session, index, "GO!", MM_TEXT_LARGE_MIDDLE, 0, &paint));
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &after);
+    CHECK(same_actor_frame(&added, &after, 0));
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(edited.image.rgba, reopened.image.rgba, (size_t)view.width * view.height * 4));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 4);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    CHECK(actor_words(session, 3, "3D", MM_TEXT_NORMAL, 0, NULL));
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 3), &after);
+    CHECK(after.number == original.number && same_actor_frame(&original, &after, 0));
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&reopened);
+    mm_preview_owned_frame_clear(&edited);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -1645,7 +1770,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 20 || argc == 16 || argc == 18)
+    if (argc < 6 || argc > 21 || argc == 16 || argc == 18)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -1845,6 +1970,8 @@ int main(int argc, char **argv)
             CHECK(costume_edit_roundtrip(&host, argv[5], argv[17], argv[18], resources));
         if (argc >= 20)
             CHECK(membership_edit_roundtrip(&host, argv[5], argv[19], resources));
+        if (argc >= 21)
+            CHECK(text_actor_roundtrip(&host, argv[5], argv[20], resources));
     }
     result = 0;
 done:
