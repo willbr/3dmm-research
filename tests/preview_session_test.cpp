@@ -51,6 +51,12 @@ int main(int argc, char **argv)
     if (!result(first.Open(argv[3], "missing-preview-resources.chk", error), false, first) || !render() ||
         image.rgba != before.rgba)
         return 1;
+    MM::Archive rejected;
+    if (!rejected.OpenForPreview(argv[2], error) ||
+        first.Open(std::move(rejected), "missing-preview-resources.chk", error) ||
+        rejected.Reader() || !rejected.Path().empty() || !rejected.Chunks().empty() ||
+        !first.Render(view, image, error) || image.rgba != before.rgba)
+        return 1;
     MM::Archive unopened, wireMovie;
     MM::MovieDirectory directory;
     if (!result(first.Open(std::move(unopened), argv[1], error), false, first) || !render() ||

@@ -62,10 +62,7 @@ struct Preview::Impl
     struct LiveHost;
     struct AdmissionHost;
     struct SessionHost;
-    Internal::ArchiveInput assets, resources;
-    MMResourceCache *cache = nullptr;
     PreviewInfo info;
-    unsigned char palette[1024] = {};
     MMPreviewSession session = {};
     MMPreviewOrbit &orbit = session.orbit;
     MMPreviewLive live = {};
@@ -126,14 +123,14 @@ struct Preview::Impl
     const unsigned char *Palette() const
     {
         const auto *background = live.assets.background;
-        return background ? mm_background_preview_palette(background) : palette;
+        return background ? mm_background_preview_palette(background) : session.palette;
     }
     Background OpenBackground(const MMMovieSessionGraph &source, ChunkNumber number) const
     {
         MMBackgroundPreviewServices renderer = {};
         mm_brender_preview_background_services(&renderer);
         MMBackgroundPreviewOwner *owner = nullptr;
-        if (mm_background_preview_open(&owner, &source, number, palette, &renderer, nullptr) < 0)
+        if (mm_background_preview_open(&owner, &source, number, session.palette, &renderer, nullptr) < 0)
             throw std::bad_alloc();
         return Background(owner);
     }
@@ -559,7 +556,7 @@ bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std
 
 bool Preview::UseTextPreviewMaterial(Error &error)
 {
-    const int status = mm_preview_use_text_material(&_impl->live.assets, _impl->cache);
+    const int status = mm_preview_use_text_material(&_impl->live.assets, _impl->session.cache);
     if (status == MM_PREVIEW_DRAFT_MATERIAL_LOAD)
         return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
     return status == MM_PREVIEW_DRAFT_OK;
@@ -782,14 +779,14 @@ catch (const std::bad_alloc &)
 template <class Output>
 bool Preview::Impl::StoredPresentation(ChunkNumber scene, const Output &out, bool soundSheet, bool includeCaptions) const
 {
-    auto reader = assets.Reader();
+    auto reader = session.assets.reader;
     if (!reader)
     {
         out.reset(out.context);
         return false;
     }
     Internal::ClearDiagnostic();
-    const auto graph = assets.PlaybackGraph();
+    const auto graph = mm_native_archive_input_graph(&session.assets);
     const auto stored = mm_archive_reader_wire_index(reader) ? mm_archive_reader_stored_payload : mm_movie_owner_stored;
     return Internal::ReadPresentation(graph, stored, scene, out, soundSheet, includeCaptions);
 }
@@ -921,7 +918,7 @@ bool Preview::CopyPresentationPalette(unsigned char bgrx[1024]) const
 {
     if (!bgrx || !_impl->live.status.ready)
         return false;
-    std::memcpy(bgrx, _impl->Palette(), sizeof(_impl->palette));
+    std::memcpy(bgrx, _impl->Palette(), sizeof(_impl->session.palette));
     return true;
 }
 void Preview::OverlayTransitionPalette(unsigned char bgrx[1024]) const
@@ -999,10 +996,10 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
             }
         }};
     MMChunkAccess chunks;
-    const bool hasMovie = _impl->assets.Reader() != nullptr;
+    const bool hasMovie = _impl->session.assets.reader != nullptr;
     if (hasMovie)
     {
-        const auto graph = _impl->assets.PlaybackGraph();
+        const auto graph = mm_native_archive_input_graph(&_impl->session.assets);
         graph.access(graph.context, &chunks);
     }
     MMU32 number;
@@ -1029,8 +1026,8 @@ bool Preview::OpenPrepared(const std::string &archivePath, const std::string &re
     if (!archive.Open(archivePath, error, MM_NATIVE_ARCHIVE_PREVIEW) ||
         (prepare && !prepare(context, archive.Reader(), error)))
         return false;
-    return OpenCore(&archive, [](void *p, Internal::ArchiveInput &output) {
-        static_cast<Internal::ArchiveInput *>(p)->Swap(output);
+    return OpenCore(&archive, [](void *p, MMNativeArchiveInput &output) noexcept {
+        static_cast<Internal::ArchiveInput *>(p)->TransferTo(output);
     }, resourcesPath, error, preserveFraming, true);
 }
 bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
@@ -1044,7 +1041,9 @@ try
 {
     Impl::SessionHost host = {this, _impl.get(), input, take, &error};
     auto services = host.Services();
-    return host.Result(mm_preview_session_open(&_impl->session, &resourcesPath, requireAsset, preserveFraming, &services));
+    const auto profile = Chunky::NativeSourceCacheServices();
+    return host.Result(mm_preview_session_open(&_impl->session, resourcesPath.data(), resourcesPath.size(),
+                                               requireAsset, preserveFraming, &profile, &services));
 }
 catch (const std::bad_alloc &)
 {
@@ -1056,13 +1055,13 @@ try
     image = {};
     error = {};
     if (_impl->IsVirtualScene(scene)) return true;
-    auto reader = _impl->assets.Reader();
+    auto reader = _impl->session.assets.reader;
     if (!reader || scene.type != kctgScen)
         return Fail(error, ErrorCode::invalid_argument, "Open a movie before reading scene thumbnails.");
     Internal::ClearDiagnostic();
     const MMSceneThumbnailPreview preview = {
-        reader, _impl->resources.Reader(),
-        _impl->palette, &image,
+        reader, _impl->session.resources.reader,
+        _impl->session.palette, &image,
         [](void *out, MMU32 width, MMU32 height) -> unsigned char * {
             auto &result = *static_cast<PreviewImage *>(out);
             try
@@ -1102,13 +1101,8 @@ try
     Impl::SessionHost host = {this, _impl.get(), nullptr, nullptr, &error};
     auto services = host.Services();
     const auto profile = Chunky::NativeSourceCacheServices();
-    MMChunkEntry failed;
-    const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile,
-                                              &failed, &services);
-    if (result == MM_PREVIEW_SESSION_CONTENT_HEADER || result == MM_PREVIEW_SESSION_CONTENT_LIMIT)
-        return Impl::SessionHost::CheckBudget(result == MM_PREVIEW_SESSION_CONTENT_LIMIT ? MM_PREVIEW_BUDGET_LIMIT :
-                                              MM_PREVIEW_BUDGET_HEADER, failed, error);
-    return host.Result(result, true);
+    return host.Result(mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile,
+                                              &services), true);
 }
 catch (const std::bad_alloc &)
 {

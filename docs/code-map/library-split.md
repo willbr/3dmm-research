@@ -2603,14 +2603,15 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 ### Preview sessions, runtime lease and content registry
 
 `preview_session.c` in `mm-native-archive-file` owns the process-wide Preview
-runtime lease, each session's running state, root cache and orbit state, and
-the registered paths, archive inputs and typed caches for content sources.
-The host supplies legacy path conversion, live-archive access, display palette
-publication, renderer services and error text.
+runtime lease, each session's movie and common resource archives, root cache
+and palette, and the registered paths, archive inputs and typed caches for
+content sources. The host supplies archive transfer, legacy path conversion,
+live-archive access, renderer services and error text.
 
 Opening first validates transfer input, then prepares a candidate, consumes the
-input archive and checks resources/budgets before touching the active runtime.
-Preview scans the shared chunk index and reads stored compressed headers
+input archive and checks resource budgets before touching the active runtime.
+The candidate keeps the prepared reader and its movie graph. Preview scans
+the shared chunk index and reads stored compressed headers
 through C89, applying the per-chunk and aggregate decoded budgets before any
 payload decoding. It reads the common `GLCR/0` palette from the archive cache
 as an exact array of 256 four-byte entries. Preview and Studio background
@@ -2629,8 +2630,9 @@ available. Source ID zero uses the root archive. For other IDs, both cache and
 movie graph lookups search the registered archives in insertion order until a
 matching ID contains the requested chunk.
 
-Disposal clears live assets and tables, releases sources forward, root cache,
-shared material/shade resources, the depth backend and BRender in order. Error
+Disposal clears live assets and tables, releases content sources in registration
+order, and then releases the root cache, shared material and shade resources,
+the depth backend, BRender and the main archive inputs. Error
 formatting for ordinary failures precedes candidate disposal; allocation/foreign
 exceptions cross the typed boundary afterward. The headless session fixture freezes
 replacement isolation, source duplicates/order, ownership handoff, empty sessions,

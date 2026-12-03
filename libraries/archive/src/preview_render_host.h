@@ -28,8 +28,8 @@ struct Preview::Impl::RenderHost
         MMPreviewRenderServices s = {};
         mm_brender_preview_services(&s);
         s.context = this;
-        s.movie = impl->assets.MovieSession();
-        s.base_palette = impl->palette;
+        s.movie = mm_archive_reader_movie(impl->session.assets.reader);
+        s.base_palette = impl->session.palette;
         s.live = &impl->live;
         s.body_geometry = &mm_kauai_body_renderer()->geometry;
         s.only_object = view ? view->onlyObject : -1;

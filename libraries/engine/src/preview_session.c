@@ -8,6 +8,7 @@
 #define PALETTE_TYPE 0x474c4352UL
 #define SHADE_TYPE 0x544d4150UL
 #define CONTENT_CACHE_BUDGET (32L << 20)
+enum { RESOURCE_MISSING = 2 };
 
 typedef struct PreviewSource
 {
@@ -26,13 +27,13 @@ static void close_source(PreviewSource *source)
     free(source->path);
 }
 
-int mm_preview_archive_resource(MMArchiveReader *reader, MMU32 type, MMU32 number, MMReadStream *out)
+static int resource(MMArchiveReader *reader, MMU32 type, MMReadStream *out)
 {
     const MMChunkAccess access = mm_archive_reader_access(reader);
     MMU32 position;
-    const int status = mm_chunk_find(&access, type, number, &position);
+    const int status = mm_chunk_find(&access, type, 0, &position);
     if (status == MM_CHUNK_NOT_FOUND)
-        return MM_PREVIEW_RESOURCE_MISSING;
+        return RESOURCE_MISSING;
     return status == MM_CHUNK_OK &&
            (!out || mm_archive_reader_payload(reader, position, out) == MM_ARCHIVE_READ_OK);
 }
@@ -42,12 +43,12 @@ static int failure(int r)
 {
     return r == -1 ? MM_PREVIEW_SESSION_MEMORY : r == -2 ? MM_PREVIEW_SESSION_EXCEPTION : MM_PREVIEW_SESSION_EXTERNAL;
 }
-static int report(int result, const MMPreviewSessionServices *s)
+static int report(int result, const MMChunkEntry *failed, const MMPreviewSessionServices *s)
 {
     int r;
     if (result == MM_PREVIEW_SESSION_MEMORY || result == MM_PREVIEW_SESSION_EXCEPTION)
         return result;
-    r = s->report(s->context, result);
+    r = s->report(s->context, result, result == MM_PREVIEW_SESSION_BUDGET_LIMIT ? failed : NULL);
     return r < 0 ? failure(r) : result;
 }
 int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
@@ -67,7 +68,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     p->source_count = 0;
     mm_storage_dispose(&p->sources);
     if (p->cache)
-        s->cache_release(s->context, p->cache);
+        mm_resource_cache_release(p->cache);
     p->cache = 0;
     if (p->running)
     {
@@ -77,34 +78,38 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
         s->runtime_end(s->context);
         p->running = runtime_owned = 0;
     }
+    mm_native_archive_input_close(&p->resources);
+    mm_native_archive_input_close(&p->assets);
 }
-static int palette(void *candidate, const MMPreviewSessionServices *s)
+static int check_budget(const MMNativeArchiveInput *input, MMChunkEntry *failed)
+{
+    const int result = mm_preview_archive_budget(input->reader, failed);
+    if (result == MM_PREVIEW_BUDGET_LIMIT)
+        return MM_PREVIEW_SESSION_BUDGET_LIMIT;
+    return result == MM_PREVIEW_BUDGET_OK ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_BUDGET_HEADER;
+}
+
+static int load_palette(MMPreviewSession *p)
 {
     MMReadStream stream;
-    unsigned char bytes[1024];
-    int r = s->resource(s->context, candidate, PALETTE_TYPE, 0, &stream);
-    if (r == MM_PREVIEW_RESOURCE_MISSING)
+    const int r = resource(p->resources.reader, PALETTE_TYPE, &stream);
+    if (r == RESOURCE_MISSING)
         return MM_PREVIEW_SESSION_PALETTE_MISSING;
-    if (r < 0)
-        return failure(r);
-    if (!r || !mm_palette_read_256(&stream, bytes))
+    if (!r || !mm_palette_read_256(&stream, p->palette))
         return MM_PREVIEW_SESSION_PALETTE;
-    mm_display_palette_resolve_identity(bytes);
-    memcpy(s->palette_output(s->context, candidate), bytes, sizeof(bytes));
-    r = s->resource(s->context, candidate, SHADE_TYPE, 0, NULL);
-    if (r < 0)
-        return failure(r);
-    return r == 1 ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_PALETTE;
+    mm_display_palette_resolve_identity(p->palette);
+    return resource(p->resources.reader, SHADE_TYPE, NULL) == 1 ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_PALETTE;
 }
-int mm_preview_session_open(MMPreviewSession *p, const void *path, int require_asset, int preserve,
-                            const MMPreviewSessionServices *s)
+int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_bytes, int require_asset, int preserve,
+                            const MMResourceServices *profile, const MMPreviewSessionServices *s)
 {
     void *candidate = 0;
     MMPreviewSession *next;
     MMReadStream shade;
-    int r, assets, result;
-    if (require_asset && !s->input_present(s->context))
-        return report(MM_PREVIEW_SESSION_TRANSFER, s);
+    MMChunkEntry exceeded;
+    int r, result;
+    if (require_asset && !s->take_assets)
+        return report(MM_PREVIEW_SESSION_TRANSFER, NULL, s);
     s->begin(s->context);
     r = s->candidate_new(s->context, &candidate);
     if (r <= 0)
@@ -113,30 +118,24 @@ int mm_preview_session_open(MMPreviewSession *p, const void *path, int require_a
         goto done;
     }
     next = s->state(s->context, candidate);
-    s->take_assets(s->context, candidate);
-    r = s->open_resources(s->context, candidate, path);
+    if (s->take_assets)
+        s->take_assets(s->context, &next->assets);
+    r = s->open_archive(s->context, path, path_bytes, &next->resources);
     if (r <= 0)
     {
         result = failure(r);
         goto done;
     }
-    assets = s->has_assets(s->context, candidate);
-    if (assets)
+    if (next->assets.reader)
     {
-        r = s->budget(s->context, candidate, 0);
-        if (r <= 0)
-        {
-            result = failure(r);
+        result = check_budget(&next->assets, &exceeded);
+        if (result != MM_PREVIEW_SESSION_OK)
             goto done;
-        }
     }
-    r = s->budget(s->context, candidate, 1);
-    if (r <= 0)
-    {
-        result = failure(r);
+    result = check_budget(&next->resources, &exceeded);
+    if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    }
-    result = palette(candidate, s);
+    result = load_palette(next);
     if (result != MM_PREVIEW_SESSION_OK)
         goto done;
     if (runtime_owned && !p->running)
@@ -160,30 +159,14 @@ int mm_preview_session_open(MMPreviewSession *p, const void *path, int require_a
         }
         next->running = runtime_owned = 1;
     }
-    if (assets)
-    {
-        r = s->cache_new(s->context, candidate, &next->cache);
-        if (r < 0)
-        {
-            result = failure(r);
-            goto done;
-        }
-        if (!r || !next->cache)
-        {
-            result = MM_PREVIEW_SESSION_CACHE;
-            goto done;
-        }
-    }
-    if (!s->healthy(s->context))
+    if (next->assets.reader)
+        next->cache = mm_native_archive_input_cache(&next->assets, CONTENT_CACHE_BUDGET, profile);
+    if ((next->assets.reader && !next->cache) || !s->healthy(s->context))
     {
         result = MM_PREVIEW_SESSION_CACHE;
         goto done;
     }
-    r = s->resource(s->context, candidate, SHADE_TYPE, 0, &shade);
-    if (r == 1)
-        r = s->shade_load(s->context, &shade);
-    else if (r == MM_PREVIEW_RESOURCE_MISSING)
-        r = 0;
+    r = resource(next->resources.reader, SHADE_TYPE, &shade) == 1 ? s->shade_load(s->context, &shade) : 0;
     if (r <= 0)
     {
         result = r < 0 ? failure(r) : MM_PREVIEW_SESSION_SHADE;
@@ -197,13 +180,13 @@ int mm_preview_session_open(MMPreviewSession *p, const void *path, int require_a
     result = MM_PREVIEW_SESSION_OK;
 done:
     if (result != MM_PREVIEW_SESSION_OK)
-        result = report(result, s);
+        result = report(result, &exceeded, s);
     if (candidate)
         s->candidate_release(s->context, candidate);
     return result;
 }
 int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,
-                            const MMResourceServices *profile, MMChunkEntry *failed, const MMPreviewSessionServices *s)
+                            const MMResourceServices *profile, const MMPreviewSessionServices *s)
 {
     PreviewSource entry = {0};
     const PreviewSource *sources = (const PreviewSource *)p->sources.buffers[0].data;
@@ -213,24 +196,19 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     int r, result;
     s->begin(s->context);
     if (!p->running || id <= 0)
-        return report(MM_PREVIEW_SESSION_CONTENT_ARGUMENT, s);
+        return report(MM_PREVIEW_SESSION_CONTENT_ARGUMENT, NULL, s);
     for (i = 0; i < p->source_count; ++i)
         if (sources[i].id == id && sources[i].path_bytes == path_bytes && !memcmp(sources[i].path, path, path_bytes))
             return MM_PREVIEW_SESSION_OK;
-    r = s->content_open(s->context, path, path_bytes, &entry.input);
+    r = s->open_archive(s->context, path, path_bytes, &entry.input);
     if (r <= 0)
     {
         result = failure(r);
         goto done;
     }
-    r = mm_preview_archive_budget(entry.input.reader, &exceeded);
-    if (r != MM_PREVIEW_BUDGET_OK)
-    {
-        if (r == MM_PREVIEW_BUDGET_LIMIT && failed)
-            *failed = exceeded;
-        close_source(&entry);
-        return r == MM_PREVIEW_BUDGET_LIMIT ? MM_PREVIEW_SESSION_CONTENT_LIMIT : MM_PREVIEW_SESSION_CONTENT_HEADER;
-    }
+    result = check_budget(&entry.input, &exceeded);
+    if (result != MM_PREVIEW_SESSION_OK)
+        goto done;
     entry.cache = mm_native_archive_input_cache(&entry.input, CONTENT_CACHE_BUDGET, profile);
     if (!entry.cache || !s->healthy(s->context))
     {
@@ -259,14 +237,13 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     p->source_count = array.count;
     return MM_PREVIEW_SESSION_OK;
 done:
-    result = report(result, s);
+    result = report(result, &exceeded, s);
     close_source(&entry);
     return result;
 }
 typedef struct PreviewLookup
 {
     const MMPreviewSession *session;
-    const MMMovieSessionGraph *root;
     MMMovieSessionGraph *graph;
     MMI32 id;
     MMU32 type, number;
@@ -314,7 +291,8 @@ static int probe_graph(void *context, void *source, void **out)
 {
     const PreviewLookup *search = (const PreviewLookup *)context;
     PreviewSource *mounted = (PreviewSource *)source;
-    const MMMovieSessionGraph graph = mounted ? mm_native_archive_input_graph(&mounted->input) : *search->root;
+    const MMNativeArchiveInput *input = mounted ? &mounted->input : &search->session->assets;
+    const MMMovieSessionGraph graph = mm_native_archive_input_graph(input);
     MMChunkAccess access;
     MMU32 position;
     graph.access(graph.context, &access);
@@ -347,13 +325,10 @@ MMResourceCache *mm_preview_session_resolve_cache(const MMPreviewSession *p, MMI
 }
 
 int mm_preview_session_resolve_graph(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
-                                     const MMMovieSessionGraph *root, MMMovieSessionGraph *out)
+                                     MMMovieSessionGraph *out)
 {
     PreviewLookup search;
     void *source;
-    if (id == 0 && (!root || !root->access))
-        return 0;
-    search.root = root;
     search.graph = out;
     return resolve(&search, p, id, type, number, probe_graph, &source);
 }

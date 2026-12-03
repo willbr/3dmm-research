@@ -54,7 +54,8 @@ try
     if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input))
         return false;
     next.path = utf8Path;
-    Swap(next);
+    std::swap(input, next.input);
+    path.swap(next.path);
     return true;
 }
 catch (const std::bad_alloc &)
@@ -149,28 +150,22 @@ catch (const std::exception &)
     return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
 }
 
-void ArchiveInput::Swap(ArchiveInput &other) noexcept
+void ArchiveInput::TransferTo(MMNativeArchiveInput &destination) noexcept
 {
-    std::swap(input, other.input);
-    path.swap(other.path);
+    destination = std::exchange(input, MMNativeArchiveInput{});
+    std::string().swap(path);
 }
 
-MMResourceCache *ArchiveInput::NewResourceCache(MMI32 budget) const
+std::string ArchiveChunkName(MMArchiveReader *reader, MMU32 type, MMU32 number)
 {
-    const auto services = Chunky::NativeSourceCacheServices();
-    return mm_native_archive_input_cache(&input, budget, &services);
-}
-
-std::string ArchiveInput::ChunkName(MMU32 type, MMU32 number) const
-{
-    const auto chunks = mm_archive_reader_access(Reader());
+    const auto chunks = mm_archive_reader_access(reader);
     MMU32 position;
     if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK)
         return {};
     MMMovieTitle name;
     const auto codec = KauaiChunkTitleIO();
     mm_movie_title_init(&name, sizeof(achar));
-    if (!mm_archive_reader_title(Reader(), position, &name, &codec))
+    if (!mm_archive_reader_title(reader, position, &name, &codec))
         return {};
     return ArchiveTextUtf8(mm_movie_title_text(&name), name.count);
 }

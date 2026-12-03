@@ -55,7 +55,7 @@ struct Preview::Impl::LiveHost
     {
         MMPreviewLiveServices s = {};
         s.context = this;
-        s.movie = impl->assets.MovieSession();
+        s.movie = mm_archive_reader_movie(impl->session.assets.reader);
         s.actor_new = [](void *v) -> void * {
             auto &h = *static_cast<LiveHost *>(v);
             try

@@ -36,7 +36,7 @@ struct Preview::Impl::AdmissionHost
         p.live = &impl->live;
         p.type = asset.type;
         p.number = asset.number;
-        p.cache = impl->cache != nullptr;
+        p.cache = impl->session.cache != nullptr;
         return p;
     }
     bool Result(const MMPreviewAdmission &p, int r)
@@ -106,7 +106,7 @@ struct Preview::Impl::AdmissionHost
         s.template_fetch = [](void *v, MMU32 type, MMU32 number, PTemplate *out) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                *out = mm_brender_template_fetch(h.impl->cache, type, number, nullptr);
+                *out = mm_brender_template_fetch(h.impl->session.cache, type, number, nullptr);
                 return *out != nullptr;
             });
         };
@@ -135,7 +135,8 @@ struct Preview::Impl::AdmissionHost
         s.publish_action = [](void *v, MMU32 action, const MMPreviewLiveAction *entry) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                const auto name = entry->has_chunk ? h.impl->assets.ChunkName(kctgActn, entry->chunk_number) : std::string();
+                const auto name = entry->has_chunk ?
+                    Internal::ArchiveChunkName(h.impl->session.assets.reader, kctgActn, entry->chunk_number) : std::string();
                 PreviewAction a;
                 a.name = name.empty() ? "Action " + std::to_string(action) : std::to_string(action) + ": " + name;
                 a.celCount = entry->cels;
@@ -153,7 +154,7 @@ struct Preview::Impl::AdmissionHost
         s.model_fetch = [](void *v, MMU32 type, MMU32 number, PModel *out) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                *out = mm_brender_model_fetch(h.impl->cache, type, number);
+                *out = mm_brender_model_fetch(h.impl->session.cache, type, number);
                 return *out != nullptr;
             });
         };
@@ -174,8 +175,9 @@ struct Preview::Impl::AdmissionHost
                 return graph.access && h.impl->LoadBackground(graph, t ? t->number : h.impl->live.status.asset_number);
             });
         };
-        if (impl->cache)
-            sceneSource = {impl->assets.MovieSession(), impl->assets.PlaybackGraph()};
+        if (impl->session.cache)
+            sceneSource = {mm_archive_reader_movie(impl->session.assets.reader),
+                           mm_native_archive_input_graph(&impl->session.assets)};
         if (sceneSource.graph.access)
             sceneSource.graph.access(sceneSource.graph.context, &s.action_chunks);
         s.scene = mm_movie_scene_reader(&sceneSource);

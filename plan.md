@@ -2372,6 +2372,10 @@ Marcus Preview mounts external content in the C89 session. It owns each path,
 archive reader and resource cache, checks the decoded size budget before
 mounting, and resolves both cache entries and movie graphs in registration
 order. The host supplies legacy path conversion and live archive access.
+The same session owns the movie and common resource inputs, decoded palette
+and root cache. A candidate consumes the prepared reader and checks both
+archives before publication. Failure leaves the active session available
+with its existing movie and resources.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

@@ -1,31 +1,29 @@
 #include "mm/preview_session.h"
-#include "mm/native_archive_file.h"
+#include "mm/native_text.h"
+#include "mm/private_archive_cache.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 typedef struct Host Host;
-typedef struct Cache
-{
-    int alive;
-} Cache;
 typedef struct Owner
 {
     MMPreviewSession state;
     Host *host;
-    int alive, assets;
-    Cache cache;
-    unsigned char palette[1024];
+    int alive;
 } Owner;
 struct Host
 {
     Owner owners[8], *current;
-    unsigned char bytes[1024], palette_wire[1036];
-    MMMemoryStream palette_stream, shade_stream;
+    const char *asset_path;
+    MMNativeArchiveInput prepared;
+    MMChunkEntry rejected;
+    MMStorageAllocator cache_allocator;
+    MMResourceTypedHost cache_host;
     int calls, fail_at, failure, input, taken, candidates, published;
     int missing_palette, malformed_palette, short_palette, missing_shade, other_order, unhealthy;
     int begins, depths, ends, depth_ends, opened_content, releases, report, report_failure;
-    int begin_calls, palette_outputs, fail_alloc;
+    int begin_calls, fail_alloc, fail_cache, bad_budget;
     char log[256];
     unsigned logged;
 };
@@ -58,16 +56,14 @@ static int healthy(void *v)
 {
     return !host(v)->unhealthy;
 }
-static int report(void *v, int result)
+static int report(void *v, int result, const MMChunkEntry *failed)
 {
     Host *h = host(v);
     h->report = result;
+    if (failed)
+        h->rejected = *failed;
     log_event(h, 'E');
     return h->report_failure ? h->report_failure : 1;
-}
-static int present(void *v)
-{
-    return host(v)->input;
 }
 static int new_candidate(void *v, void **out)
 {
@@ -91,73 +87,18 @@ static MMPreviewSession *state(void *v, void *candidate)
     (void)v;
     return &((Owner *)candidate)->state;
 }
-static void take(void *v, void *p)
+static void take(void *v, MMNativeArchiveInput *out)
 {
     Host *h = host(v);
     ++h->taken;
-    ((Owner *)p)->assets = h->input;
-}
-static int open_resource(void *v, void *p, const void *path)
-{
-    (void)p;
-    assert(path);
-    return step(host(v));
-}
-static int has_assets(void *v, void *p)
-{
-    (void)v;
-    return ((Owner *)p)->assets;
-}
-static int budget(void *v, void *p, int resources)
-{
-    (void)p;
-    assert(resources == 0 || resources == 1);
-    return step(host(v));
-}
-static int resource(void *v, void *p, MMU32 type, MMU32 number, MMReadStream *out)
-{
-    Host *h = host(v);
-    const unsigned short order = 1;
-    MMCollectionHeader header = {0};
-    int r;
-    (void)p;
-    assert(number == 0);
-    if (type == 0x544d4150UL)
-    {
-        static const unsigned char shade[] = {1, 2, 3, 4};
-        if (h->missing_shade)
-            return MM_PREVIEW_RESOURCE_MISSING;
-        if (out)
-        {
-            assert(mm_memory_stream_init(&h->shade_stream, shade, sizeof(shade)));
-            *out = h->shade_stream.stream;
-        }
-        return 1;
-    }
-    assert(type == 0x474c4352UL && out);
-    if (h->missing_palette)
-        return MM_PREVIEW_RESOURCE_MISSING;
-    r = step(h);
-    if (r <= 0)
-        return r;
-    header.kind = MM_COLLECTION_ARRAY;
-    header.big_endian = (*(const unsigned char *)&order == 0) ^ h->other_order;
-    header.width = h->malformed_palette ? 8 : 4;
-    header.count = h->malformed_palette ? 128 : 256;
-    assert(mm_collection_header_write(&header, h->palette_wire, sizeof(h->palette_wire)) == MM_STORAGE_OK);
-    memcpy(h->palette_wire + 12, h->bytes, sizeof(h->bytes));
-    assert(mm_memory_stream_init(&h->palette_stream, h->palette_wire, sizeof(h->palette_wire) - h->short_palette));
-    *out = h->palette_stream.stream;
-    return 1;
-}
-static unsigned char *palette_output(void *v, void *p)
-{
-    ++host(v)->palette_outputs;
-    return ((Owner *)p)->palette;
+    *out = h->prepared;
+    memset(&h->prepared, 0, sizeof(h->prepared));
 }
 static int shade_load(void *v, const MMReadStream *stream)
 {
-    assert(stream->context == host(v)->shade_stream.stream.context);
+    unsigned char shade[4];
+    assert(stream->length == sizeof(shade) && mm_read_exact(stream, 0, shade, sizeof(shade)));
+    assert(shade[0] == 1 && shade[1] == 2 && shade[2] == 3 && shade[3] == 4);
     return step(host(v));
 }
 static int runtime_begin(void *v)
@@ -171,18 +112,6 @@ static int depth_begin(void *v)
     Host *h = host(v);
     ++h->depths;
     return step(h);
-}
-static int cache_new(void *v, void *p, MMResourceCache **out)
-{
-    Host *h = host(v);
-    Owner *o = (Owner *)p;
-    int r = step(h);
-    if (r > 0)
-    {
-        o->cache.alive = 1;
-        *out = (MMResourceCache *)&o->cache;
-    }
-    return r;
 }
 static void publish(void *v, void **candidate)
 {
@@ -200,6 +129,7 @@ static void candidate_release(void *v, void *p)
     (void)v;
     assert(o->alive);
     mm_preview_session_dispose(&o->state, &s);
+    assert(!o->state.assets.reader && !o->state.resources.reader && !o->state.cache);
     o->alive = 0;
     ++o->host->releases;
 }
@@ -207,23 +137,79 @@ static int open_stored(void *v, MMNativeArchiveSource *out)
 {
     return mm_native_archive_source_open(out, (const MMNativePathChar *)v, 0, 255);
 }
-static int open_content(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
+static MMResourceCache *resource_fixture(void *v, int working, int *selected, MMChunkOwnerRead **reader)
 {
-    Host *h = host(v);
+    Host *h = (Host *)v;
+    MMPrivateArchiveProfile profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 0);
+    MMPrivateArchive *archive = mm_native_private_archive_temporary(&profile);
+    MMArchiveWriter writer;
+    MMCollectionHeader header = {0};
+    MMResourceCache *cache;
+    unsigned char wire[1036];
+    const unsigned short order = 1;
+    static const unsigned char shade[] = {1, 2, 3, 4};
+    static const unsigned char packed[] = {'K', 'C', 'D', 'C', 4, 0, 0, 1};
+    MMU32 number;
+    unsigned i;
+    (void)working;
+    assert(archive);
+    writer = mm_private_archive_writer(archive);
+    if (!h->missing_palette)
+    {
+        header.kind = MM_COLLECTION_ARRAY;
+        header.big_endian = (*(const unsigned char *)&order == 0) ^ h->other_order;
+        header.width = h->malformed_palette ? 8 : 4;
+        header.count = h->malformed_palette ? 128 : 256;
+        assert(mm_collection_header_write(&header, wire, sizeof(wire)) == MM_STORAGE_OK);
+        for (i = 0; i < 1024; ++i)
+            wire[12 + i] = (unsigned char)i;
+        assert(mm_chunk_add_bytes(&writer.edit, writer.payloads->files, 0x474c4352UL, wire,
+                                  sizeof(wire) - h->short_palette, &number) == MM_CHUNK_OK && number == 0);
+    }
+    if (!h->missing_shade)
+    {
+        assert(mm_chunk_add_bytes(&writer.edit, writer.payloads->files, 0x544d4150UL,
+                                  h->bad_budget == 2 ? packed : shade,
+                                  h->bad_budget == 2 ? sizeof(packed) : sizeof(shade), &number) == MM_CHUNK_OK &&
+               number == 0);
+        if (h->bad_budget)
+            assert(mm_chunk_set_flag(&writer.edit, 0x544d4150UL, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+    }
+    *selected = 1;
+    *reader = mm_private_archive_reader(archive);
+    cache = mm_private_archive_cache_create(archive, 0, NULL, NULL, NULL);
+    assert(cache);
+    mm_private_archive_close(archive);
+    return cache;
+}
+static int open_input(Host *h, const char *path, MMNativeArchiveInput *out)
+{
     MMNativeArchiveInputHost opener = {0};
     MMArchiveReaderOptions options = {0};
+    if (!strcmp(path, "resources"))
+    {
+        opener.context = h;
+        opener.open_live = resource_fixture;
+    }
+    else
+    {
+        opener.context = (void *)path;
+        opener.open_stored = open_stored;
+    }
+    options.max_packed_bytes = 64UL * 1024 * 1024;
+    options.max_string_bytes = 64UL * 1024 * 1024;
+    return mm_native_archive_input_open(out, MM_NATIVE_ARCHIVE_PREVIEW, &options, &opener) == MM_NATIVE_ARCHIVE_INPUT_OK;
+}
+static int open_archive(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
+{
+    Host *h = host(v);
     int r = step(h);
-    ++h->opened_content;
+    if (strcmp(path, "resources"))
+        ++h->opened_content;
     if (r <= 0)
         return r;
     assert(strlen(path) == length);
-    opener.context = (void *)path;
-    opener.open_stored = open_stored;
-    options.max_packed_bytes = 64UL * 1024 * 1024;
-    options.max_string_bytes = 64UL * 1024 * 1024;
-    if (mm_native_archive_input_open(out, MM_NATIVE_ARCHIVE_PREVIEW, &options, &opener) != MM_NATIVE_ARCHIVE_INPUT_OK)
-        return 0;
-    return step(h);
+    return open_input(h, path, out) ? step(h) : 0;
 }
 static void clear(void *v)
 {
@@ -234,13 +220,6 @@ static void clear(void *v)
 static void dispose_live(void *v)
 {
     log_event(host(v), 'L');
-}
-static void release_cache(void *v, MMResourceCache *p)
-{
-    Cache *c = (Cache *)p;
-    assert(c->alive);
-    c->alive = 0;
-    log_event(host(v), 'C');
 }
 static void release_material(void *v)
 {
@@ -270,73 +249,93 @@ static MMPreviewSessionServices services(Owner *o)
     s.begin = begin;
     s.healthy = healthy;
     s.report = report;
-    s.input_present = present;
     s.candidate_new = new_candidate;
     s.state = state;
-    s.take_assets = take;
-    s.open_resources = open_resource;
-    s.has_assets = has_assets;
-    s.budget = budget;
-    s.resource = resource;
-    s.palette_output = palette_output;
+    s.take_assets = o->host->input ? take : NULL;
+    s.open_archive = open_archive;
     s.shade_load = shade_load;
     s.runtime_begin = runtime_begin;
     s.depth_begin = depth_begin;
-    s.cache_new = cache_new;
     s.publish = publish;
     s.candidate_release = candidate_release;
-    s.content_open = open_content;
     s.clear_asset = clear;
     s.dispose_live = dispose_live;
-    s.cache_release = release_cache;
     s.shared_material_release = release_material;
     s.shade_release = release_shade;
     s.depth_end = depth_end;
     s.runtime_end = runtime_end;
     return s;
 }
-static void setup(Host *h)
+static void *resize_cache(void *v, void *p, MMU32 old, MMU32 bytes, int priority)
 {
-    unsigned i;
+    Host *h = (Host *)v;
+    (void)old;
+    (void)priority;
+    return h->fail_cache ? NULL : realloc(p, bytes);
+}
+static void release_storage(void *v, void *p, MMU32 bytes)
+{
+    (void)v;
+    (void)bytes;
+    free(p);
+}
+static void setup(Host *h, const char *path)
+{
     memset(h, 0, sizeof(*h));
     h->input = 1;
+    h->asset_path = path;
+    h->cache_allocator.context = h;
+    h->cache_allocator.resize = resize_cache;
+    h->cache_allocator.release = release_storage;
+    h->cache_host.owner = &h->cache_allocator;
     init_owner(h, h->owners);
     h->current = h->owners;
-    for (i = 0; i < 1024; ++i)
-        h->bytes[i] = (unsigned char)i;
+}
+static int open_on(Owner *owner, int require, int preserve)
+{
+    Host *h = owner->host;
+    MMResourceServices profile = {0};
+    MMPreviewSessionServices s = services(owner);
+    const char path[] = "resources";
+    int result;
+    if (h->input)
+        assert(open_input(h, h->asset_path, &h->prepared));
+    profile.typed = &h->cache_host;
+    result = mm_preview_session_open(&owner->state, path, sizeof(path) - 1, require, preserve, &profile, &s);
+    mm_native_archive_input_close(&h->prepared);
+    return result;
 }
 static int open_session(Host *h, int require, int preserve)
 {
-    MMPreviewSessionServices s = services(h->current);
-    return mm_preview_session_open(&h->current->state, h, require, preserve, &s);
+    return open_on(h->current, require, preserve);
 }
 static void dispose(Host *h)
 {
     unsigned i;
     candidate_release(h->current, h->current);
     for (i = 0; i < 8; ++i)
-        assert(!h->owners[i].alive && !h->owners[i].cache.alive);
+        assert(!h->owners[i].alive);
 }
-static void open_tests(void)
+static void open_tests(const char *path)
 {
     Host h;
     Owner *old;
     MMPreviewOrbit orbit;
-    MMPreviewSessionServices s;
+    MMArchiveReader *old_assets, *old_resources;
     int n, i, f, r;
-    setup(&h);
+    setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     n = h.calls;
     assert(h.current->state.running && h.begins == 1 && h.depths == 1 && h.published == 1 && h.taken == 1);
-    assert(h.palette_outputs == 1 && h.current->palette[0] == 0 && h.current->palette[1020] == 255 &&
-           h.current->palette[40] == 40 && h.current->palette[41] == 41 &&
-           h.current->palette[42] == 42 && h.current->palette[43] == 0);
+    assert(h.current->state.palette[0] == 0 && h.current->state.palette[1020] == 255 &&
+           h.current->state.palette[40] == 40 && h.current->state.palette[41] == 41 &&
+           h.current->state.palette[42] == 42 && h.current->state.palette[43] == 0);
     dispose(&h);
-    assert(h.ends == 1 && h.depth_ends == 1 && !memcmp(h.log + h.logged - 7, "ALCMHDB", 7));
+    assert(h.ends == 1 && h.depth_ends == 1 && !memcmp(h.log + h.logged - 6, "ALMHDB", 6));
     for (f = -2; f <= 0; ++f)
         for (i = 1; i <= n; ++i)
         {
-            setup(&h);
+            setup(&h, path);
             old = h.current;
             h.fail_at = i;
             h.failure = f;
@@ -346,44 +345,55 @@ static void open_tests(void)
                 assert(r == (f == -1 ? MM_PREVIEW_SESSION_MEMORY : MM_PREVIEW_SESSION_EXCEPTION));
             dispose(&h);
         }
-    setup(&h);
+    setup(&h, path);
     h.input = 0;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_TRANSFER && !h.begin_calls && !h.candidates);
     assert(open_session(&h, 0, 0) == MM_PREVIEW_SESSION_OK && !h.current->state.cache);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     h.missing_palette = 1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE_MISSING && !h.begins);
     assert(h.logged == 3 && !memcmp(h.log, "EAL", 3));
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     h.malformed_palette = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE && !h.palette_outputs);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE);
     assert(h.logged == 3 && !memcmp(h.log, "EAL", 3));
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     h.short_palette = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE && !h.palette_outputs);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     h.missing_shade = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE && h.palette_outputs == 1);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
+    h.bad_budget = 1;
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_BUDGET_HEADER && !h.begins);
+    h.bad_budget = 2;
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_BUDGET_LIMIT && !h.begins);
+    assert(h.rejected.type == 0x544d4150UL && h.rejected.number == 0);
+    dispose(&h);
+    setup(&h, path);
     h.other_order = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK && h.current->palette[40] == 43 &&
-           h.current->palette[41] == 42 && h.current->palette[42] == 41 && h.current->palette[43] == 0);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK && h.current->state.palette[40] == 43 &&
+           h.current->state.palette[41] == 42 && h.current->state.palette[42] == 41 && h.current->state.palette[43] == 0);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     h.unhealthy = 1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_CACHE && h.ends == 1);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
+    h.fail_cache = 1;
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_CACHE && h.ends == 1);
+    dispose(&h);
+    setup(&h, path);
     h.missing_palette = 1;
     h.report_failure = -1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_MEMORY);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     old = h.current;
     old->state.orbit.framed = 1;
@@ -398,23 +408,24 @@ static void open_tests(void)
     for (f = -2; f <= 0; ++f)
         for (i = 1; i <= n; ++i)
         {
-            setup(&h);
+            setup(&h, path);
             assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
             old = h.current;
+            old_assets = old->state.assets.reader;
+            old_resources = old->state.resources.reader;
             h.calls = 0;
             h.fail_at = i;
             h.failure = f;
             assert(open_session(&h, 1, 1) != MM_PREVIEW_SESSION_OK && h.current == old && old->state.running &&
                    !h.ends);
+            assert(old->state.assets.reader == old_assets && old->state.resources.reader == old_resources);
             dispose(&h);
         }
-    setup(&h);
+    setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     old = h.current;
     init_owner(&h, h.owners + 7);
-    s = services(h.owners + 7);
-    assert(mm_preview_session_open(&h.owners[7].state, &h, 1, 0, &s) == MM_PREVIEW_SESSION_RUNTIME && !h.ends &&
-           old->state.running);
+    assert(open_on(h.owners + 7, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.ends && old->state.running);
     candidate_release(h.owners + 7, h.owners + 7);
     dispose(&h);
 }
@@ -424,12 +435,6 @@ static void *resize(void *v, void *p, MMU32 old, MMU32 bytes, int priority)
     (void)old;
     (void)priority;
     return h->fail_alloc ? 0 : realloc(p, bytes);
-}
-static void release_storage(void *v, void *p, MMU32 bytes)
-{
-    (void)v;
-    (void)bytes;
-    free(p);
 }
 static MMChunkEntry fixture_key(const char *path, MMU32 type)
 {
@@ -454,23 +459,21 @@ static int mount(Host *h, MMI32 id, const char *path)
 {
     MMResourceServices profile = {0};
     MMPreviewSessionServices s = services(h->current);
-    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &profile, NULL, &s);
+    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &profile, &s);
 }
 static void source_tests(const char *path, const char *other)
 {
     Host h;
     MMStorageAllocator a;
-    MMNativeArchiveInput root = {0};
-    MMResourceServices profile = {0};
     MMMovieSessionGraph graph, root_graph;
     MMChunkEntry background, actor;
-    MMResourceCache *first, *second, *saved_cache;
+    MMResourceCache *first, *second;
     MMPreviewSession *session;
     void *resolved;
     int f, i, r;
     background = fixture_key(path, 0x424b4744UL);
     actor = fixture_key(other, 0x544d504cUL);
-    setup(&h);
+    setup(&h, path);
     assert(mount(&h, 1, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     session = &h.current->state;
@@ -485,25 +488,19 @@ static void source_tests(const char *path, const char *other)
     assert(first && second && first != second);
     assert(mm_preview_session_resolve_cache(session, 6, background.type, background.number) != first);
     assert(!mm_preview_session_resolve_cache(session, 7, background.type, background.number));
-    assert(mm_preview_session_resolve_graph(session, 5, actor.type, actor.number, NULL, &graph));
+    assert(mm_preview_session_resolve_graph(session, 5, actor.type, actor.number, &graph));
     resolved = graph.context;
-    assert(!mm_preview_session_resolve_graph(session, 7, actor.type, actor.number, NULL, &graph) &&
+    assert(!mm_preview_session_resolve_graph(session, 7, actor.type, actor.number, &graph) &&
            graph.context == resolved);
-    assert(mm_preview_session_resolve_graph(session, 5, background.type, background.number, NULL, &graph) &&
+    assert(mm_preview_session_resolve_graph(session, 5, background.type, background.number, &graph) &&
            graph.context != resolved);
-    assert(open_content(h.current, path, strlen(path), &root) == 1);
-    saved_cache = session->cache;
-    session->cache = mm_native_archive_input_cache(&root, 1024, &profile);
     assert(session->cache && session->cache != first);
     assert(mm_preview_session_resolve_cache(session, 0, background.type, background.number) == session->cache);
     assert(!mm_preview_session_resolve_cache(session, 0, actor.type, actor.number));
-    root_graph = mm_native_archive_input_graph(&root);
-    assert(mm_preview_session_resolve_graph(session, 0, background.type, background.number, &root_graph, &graph) &&
+    root_graph = mm_native_archive_input_graph(&session->assets);
+    assert(mm_preview_session_resolve_graph(session, 0, background.type, background.number, &graph) &&
            graph.context == root_graph.context);
-    assert(!mm_preview_session_resolve_graph(session, 0, actor.type, actor.number, &root_graph, &graph));
-    mm_resource_cache_release(session->cache);
-    session->cache = saved_cache;
-    mm_native_archive_input_close(&root);
+    assert(!mm_preview_session_resolve_graph(session, 0, actor.type, actor.number, &graph));
     for (f = -2; f <= 0; ++f)
         for (i = 1; i <= 2; ++i)
         {
@@ -521,7 +518,7 @@ static void source_tests(const char *path, const char *other)
     h.unhealthy = 0;
     assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number) == first);
     dispose(&h);
-    setup(&h);
+    setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     session = &h.current->state;
     assert(mm_storage_dispose(&session->sources) == MM_STORAGE_OK);
@@ -540,7 +537,7 @@ int main(int argc, char **argv)
 {
     if (argc != 3)
         return 2;
-    open_tests();
+    open_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");

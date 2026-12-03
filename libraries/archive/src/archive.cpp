@@ -46,9 +46,9 @@ bool Archive::CanPreview() const
 {
     return _impl->input.CanPreview();
 }
-void Archive::TransferTo(Internal::ArchiveInput &destination) noexcept
+void Archive::TransferTo(MMNativeArchiveInput &destination) noexcept
 {
-    _impl->input.Swap(destination);
+    _impl->input.TransferTo(destination);
     _impl->options = {};
     std::vector<Chunk>().swap(_impl->chunks);
 }

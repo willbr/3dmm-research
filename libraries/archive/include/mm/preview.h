@@ -280,7 +280,7 @@ struct PreviewAudio
 // from Studio's renderer. The public boundary contains no native/UI types.
 class Preview
 {
-    using TakeArchive = void (*)(void *, Internal::ArchiveInput &);
+    using TakeArchive = void (*)(void *, MMNativeArchiveInput &);
     bool OpenCore(void *, TakeArchive, const std::string &, Error &, bool, bool);
     bool ReadSoundCueCore(const MMPreviewCue &, const MMPreviewAudioServices &,
                            void (*source)(void *, std::int32_t), Error &);

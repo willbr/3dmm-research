@@ -25962,3 +25962,29 @@ tooltip. Holding the cursor on First in the pre-change build reproduced the
 candidate screenshot pixel for pixel. The baseline workflow without that
 forced hover timed out during multi-scene playback. The headless movie-save
 test passed.
+
+## C89 Preview movie and resource archives (3 December 2026)
+
+The C89 Preview session takes ownership of the prepared movie reader and
+opens the common resources through the same archive service used for content
+mounts. C checks both archives, reads the base palette and shade resource,
+and owns the root cache. Failed replacements keep the active readers and
+cache usable. A transfer that reached the candidate consumes the caller's
+archive even if resource open subsequently fails.
+
+The 89,578-byte Preview session trace matched the pre-change build byte for
+byte. The headless tests exercised transfer with a failed resource open,
+missing and malformed palettes, decoded-size limits, alternate palette byte
+order, allocation failure and runtime lease transfer. The 36 selected x64
+checks covered strict C89 syntax and Marcus's sound, costume, insertion,
+storyboard and playback paths, including save and reopen in the storyboard
+test. Four standalone x86 checks passed.
+
+In `tmp/c89-preview-captures/playback.sqlite`, Actor Audio suite
+`20261203T144232Z-0affc1f0` reused the retail seek and playback reference.
+Each port matched all 60 pre-change seek canvases and all 60 authored
+playback frames. Both matched all retail camera indices and 59 of 60 retail
+seek canvases, with the prior two-pixel difference at scene 0, frame 4.
+Replay suite `20261203T144319Z-ca269149` matched the pre-change replay frame
+sequences in both ports. These comparisons cover one movie and one
+repetition per mode.

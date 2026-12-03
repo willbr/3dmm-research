@@ -6,7 +6,7 @@ bool Preview::Open(Archive &&archive, const std::string &resourcesPath, Error &e
 {
     if (!archive.CanPreview())
         return OpenCore(nullptr, nullptr, resourcesPath, error, preserveFraming, true);
-    return OpenCore(&archive, [](void *p, Internal::ArchiveInput &output) {
+    return OpenCore(&archive, [](void *p, MMNativeArchiveInput &output) noexcept {
         static_cast<Archive *>(p)->TransferTo(output);
     }, resourcesPath, error, preserveFraming, true);
 }
