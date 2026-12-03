@@ -1,13 +1,12 @@
 #include "asset_resources.h"
-#include "body_renderer.h"
-#include "brender.h"
 #include "mm/background_preview.h"
+#include "mm/body_create.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
-#include "model_renderer.h"
-#include "texture_renderer.h"
+#include "mm/scene_data.h"
+#include "mm/texture_resource.h"
 #include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +20,7 @@ typedef struct PreviewHost
 {
     MMPreviewSession *session;
     MMPreviewSessionServices services;
-    MMBRenderTextureHost textures;
+    MMNativeArchiveInput movie;
 } PreviewHost;
 
 static int candidate_new(void *context, void **out)
@@ -79,59 +78,70 @@ static int open_archive(void *context, const char *path, size_t size, MMNativeAr
     MMArchiveReaderOptions options = {0};
     (void)context;
     options.max_packed_bytes = 64UL << 20;
+    options.max_string_bytes = 64UL << 20;
     return strlen(path) == size && mm_native_archive_preview_open_utf8(out, path, 0, 255, &options) == MM_ARCHIVE_READ_OK;
 }
 
-static int texture_allocate(void *context, MMI32 bytes, int clear, void **out)
-{
-    (void)context;
-    *out = clear ? calloc(1, bytes ? (size_t)bytes : 1) : malloc(bytes ? (size_t)bytes : 1);
-    return *out != NULL;
-}
-
-static void texture_free(void *context, void **storage)
-{
-    (void)context;
-    free(*storage);
-    *storage = NULL;
-}
-
-static void texture_diagnostic(void *context, int code)
-{
-    (void)context;
-    fprintf(stderr, "Texture error %d\n", code);
-}
-
-static int read_shade(void *context, const MMReadStream *stream)
+static void take_movie(void *context, MMNativeArchiveInput *out)
 {
     PreviewHost *host = context;
-    return mm_brender_material_shade_take(mm_texture_read_stream(stream, &host->textures.owner));
+    *out = host->movie;
+    memset(&host->movie, 0, sizeof(host->movie));
 }
 
-static int body_allocate(MMI32 bytes, void **out) { return texture_allocate(NULL, bytes, 1, out); }
-static void body_free(void **storage) { texture_free(NULL, storage); }
+static int movie_root(void *context, MMU32 number) { (void)context; (void)number; return 1; }
 
-static void release_actor(void *context, void *record)
+static int movie_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
 {
-    MMPreviewActor *actor = record;
+    if (!slot)
+        *(MMMovieSessionScene *)context = *scene;
+    return 1;
+}
+
+static int movie_source(void *context, const MMMovieSourceName *source)
+{
     (void)context;
-    mm_body_owner_release(actor->body);
-    actor->body = NULL;
+    (void)source;
+    return 1;
 }
 
-static const MMPreviewActor *actor_view(const void *record) { return record; }
-
-static MMModelOwner *triangle(const MMModelOwnerHost *host, br_material *material)
+static int find_actor(MMPreviewSession *session, const MMPreviewImage *image, MMI32 actor, size_t *hit)
 {
-    br_vertex vertices[3] = {0};
-    br_face face = {0};
-    BrVector3Set(&vertices[0].p, BR_SCALAR(-2), BR_SCALAR(-2), 0);
-    BrVector3Set(&vertices[1].p, BR_SCALAR(2), BR_SCALAR(-2), 0);
-    BrVector3Set(&vertices[2].p, 0, BR_SCALAR(2), 0);
-    face.vertices[1] = 1;
-    face.vertices[2] = 2;
-    face.material = material;
-    return mm_model_new(3, vertices, 1, &face, host);
+    MMI32 x, y, selected;
+    float distance;
+    for (y = (MMI32)image->height / 4; y < (MMI32)image->height * 3 / 4; y += 8)
+        for (x = (MMI32)image->width / 4; x < (MMI32)image->width * 3 / 4; x += 8)
+        {
+            if (mm_preview_frame_pick(session, &image->projection, 0, 1, image->width, image->height,
+                                      x, y, &selected, &distance, NULL, NULL) != MM_PREVIEW_PICK_OK)
+                return 0;
+            if (selected == actor && distance > 0 && distance < FLT_MAX)
+            {
+                *hit = (size_t)y * image->width + x;
+                return 1;
+            }
+        }
+    return 0;
+}
+
+static MMU32 costume_number(const MMBodyShape *shape, MMI32 set)
+{
+    const MMMaterialOwner *material = shape->custom_materials[set];
+    return material ? mm_material_owner_binding(material)->number : (MMU32)-1;
+}
+
+static MMU32 actor_texture(const MMPreviewActor *actor)
+{
+    const MMBodyShape *shape = &mm_body_owner_state(actor->body)->shape;
+    MMI32 i;
+    for (i = 0; i < shape->part_count; ++i)
+    {
+        MMMaterialOwner *material = shape->bindings[i + 2].material_owner;
+        const MMTextureOwner *texture = material ? mm_material_owner_texture(material) : NULL;
+        if (texture)
+            return texture->binding.number;
+    }
+    return (MMU32)-1;
 }
 
 int main(int argc, char **argv)
@@ -139,29 +149,29 @@ int main(int argc, char **argv)
     PreviewHost host = {0};
     MMPreviewSessionServices *services = &host.services;
     MMResourceServices profile = {0};
-    MMTextureServices texture = {0};
-    MMBRenderBody body_renderer;
-    MMBRenderBodyHost body_host = {NULL, MM_STORAGE_LIMIT, body_allocate, body_free, NULL, NULL, NULL};
-    MMModelServices model_renderer = {0};
-    MMModelOwnerHost model_host = {0};
-    MMModelOwner *model = NULL;
-    br_material *material = NULL;
-    static const short parent = -1, set = 0;
-    MMPartIndexView parents = {(const unsigned char *)&parent, 1}, sets = {(const unsigned char *)&set, 1};
-    MMPreviewActor actor = {0};
+    MMMovieSessionScene scene = {0};
+    MMArchiveDirectorySink directory = {NULL, movie_root, movie_scene, movie_source};
+    MMArchiveDirectoryError movie_error;
+    MMChunkAccess chunks;
+    const MMPreviewActor *actor;
+    const MMBodyShape *shape;
+    MMPreviewActorInfo first, later;
     MMPreviewSession *session;
     MMPreviewOwnedFrame frame = {0};
     MMPreviewView view = {0};
-    MMTag background_tag = {1, NULL, MM_BACKGROUND, 0};
+    MMTag background_tag = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_BACKGROUND, 0};
     void *initial = NULL;
     MMI32 selected;
+    MMI32 set, changed_costumes = 0;
+    MMU32 number, texture, index = 17;
+    MMU32 *costumes = NULL;
     float distance, saved_depth;
     unsigned char saved_rgba[4];
     const unsigned char *color;
-    size_t center;
+    size_t center, hit;
     int result = 1;
 
-    if (argc != 3)
+    if (argc != 5)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -173,18 +183,17 @@ int main(int argc, char **argv)
     services->publish = publish;
     services->candidate_release = candidate_release;
     services->open_archive = open_archive;
-    services->shade_load = read_shade;
-    services->actor_release = release_actor;
-    texture.allocate = texture_allocate;
-    texture.free_memory = texture_free;
-    texture.diagnostic = texture_diagnostic;
-    mm_brender_texture_host_init(&host.textures, &texture, NULL, NULL);
+    services->take_assets = take_movie;
     CHECK(candidate_new(&host, &initial));
     host.session = initial;
-    CHECK(mm_preview_session_open(host.session, argv[1], strlen(argv[1]), 0, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+    CHECK(open_archive(&host, argv[4], strlen(argv[4]), &host.movie));
+    CHECK(mm_preview_session_open(host.session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
     session = host.session;
     CHECK(session->running && mm_brender_material_shade()->texture);
-    CHECK(mm_preview_session_add(session, 1, argv[2], strlen(argv[2]), &profile, services) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[2], strlen(argv[2]), &profile,
+                                 services) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[3], strlen(argv[3]), &profile,
+                                 services) == MM_PREVIEW_SESSION_OK);
 
     view.width = 192;
     view.height = 144;
@@ -195,6 +204,10 @@ int main(int argc, char **argv)
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_NOT_READY);
     CHECK(!frame.image.rgba && !frame.image.depth && !frame.indices);
     session->live.status.ready = session->live.status.scene = 1;
+    directory.context = &scene;
+    CHECK(mm_archive_reader_directory(session->assets.reader, &directory, &movie_error) == MM_ARCHIVE_DIRECTORY_OK);
+    CHECK(scene.first_frame == 1 && scene.last_frame >= 8);
+    chunks = mm_archive_reader_access(session->assets.reader);
     CHECK(mm_preview_frame_background(session, &background_tag, 0) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_OK);
     center = (view.height / 2) * view.width + view.width / 2;
@@ -206,62 +219,66 @@ int main(int argc, char **argv)
                                 view.width / 2, view.height / 2, &selected, &distance, NULL, NULL) == MM_PREVIEW_PICK_OK);
     CHECK(selected == -1);
 
-    mm_brender_body_init(&body_renderer, &body_host);
-    mm_brender_model_services(&model_renderer);
-    model_host.renderer = &model_renderer;
-    material = BrMaterialAllocate(NULL);
-    CHECK(material);
-    material->flags = BR_MATF_TWO_SIDED;
-    material->index_base = 192;
-    BrMaterialAdd(material);
-    model = triangle(&model_host, material);
-    CHECK(model);
-    actor.body = mm_brender_body_create(&body_renderer, &parents, &sets);
-    CHECK(actor.body);
-    mm_body_set_model(actor.body, 0, model, &body_renderer.edit.runtime);
-    actor.state.onStage = 1;
-    session->live.actor_view = actor_view;
-    CHECK(mm_preview_live_adopt(&session->live, &actor) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_load_actor(session, (MMU32)-1, &index) == 0 && index == 17);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 0, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_load_actor(session, number, &index) == 1 && index == 0);
+    actor = mm_preview_live_actor_view(&session->live, index);
+    CHECK(actor && actor->body);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    mm_preview_actor_info(actor, &first);
+    shape = &mm_body_owner_state(actor->body)->shape;
+    CHECK(first.actor == 0 && first.visible && first.template_number == 0x2010 && shape->part_count > 1 &&
+          session->live.status.triangles > 0);
+    CHECK(shape->set_count > 0);
+    costumes = malloc((size_t)shape->set_count * sizeof(*costumes));
+    CHECK(costumes);
+    for (set = 0; set < shape->set_count; ++set)
+        costumes[set] = costume_number(shape, set);
 
     view.authored = 0;
-    view.free_camera = 1;
-    view.position[2] = 12;
+    view.stable_orbit = 1;
+    view.object = index;
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
-    CHECK(frame.image.depth && frame.image.depth[center] > 0 && frame.image.depth[center] < FLT_MAX);
-    saved_depth = frame.image.depth[center];
-    memcpy(saved_rgba, frame.image.rgba + 4 * center, sizeof(saved_rgba));
-    CHECK(mm_preview_frame_pick(session, &frame.image.projection, 0, 1, view.width, view.height,
-                                view.width / 2, view.height / 2, &selected, &distance, NULL, NULL) == MM_PREVIEW_PICK_OK);
-    CHECK(selected == 0 && distance > 0 && distance < FLT_MAX);
+    CHECK(find_actor(session, &frame.image, index, &hit));
+    saved_depth = frame.image.depth[hit];
+    memcpy(saved_rgba, frame.image.rgba + 4 * hit, sizeof(saved_rgba));
     CHECK(mm_preview_frame_pick(session, &frame.image.projection, 0, 1, view.width, view.height,
                                 -1, 0, &selected, &distance, NULL, NULL) == MM_PREVIEW_PICK_OK && selected == -1);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
-    CHECK(frame.image.depth[center] == saved_depth && !memcmp(frame.image.rgba + center * 4, saved_rgba, 4));
-    view.free_camera = 0;
-    view.stable_orbit = 1;
-    view.object = 0;
-    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(frame.image.depth[hit] == saved_depth && !memcmp(frame.image.rgba + hit * 4, saved_rgba, 4));
     CHECK(session->orbit.framed && session->orbit.object == 0 && session->orbit.radius > 0);
+    CHECK(mm_preview_frame_seek_actor(session, index, 8) == 1);
+    mm_preview_actor_info(actor, &later);
+    CHECK(later.visible && later.position.dxr != first.position.dxr);
+    for (set = 0; set < shape->set_count; ++set)
+        if (costume_number(shape, set) != costumes[set])
+            ++changed_costumes;
+    CHECK(changed_costumes == 1);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    mm_preview_actor_info(actor, &later);
+    CHECK(later.position.dxr == first.position.dxr && later.action == first.action && later.cel == first.cel);
+    for (set = 0; set < shape->set_count; ++set)
+        CHECK(costume_number(shape, set) == costumes[set]);
+
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 2, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_load_actor(session, number, &index) == 1 && index == 1);
+    actor = mm_preview_live_actor_view(&session->live, index);
+    CHECK(actor && actor->body && mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    texture = actor_texture(actor);
+    CHECK(texture != (MMU32)-1);
+    CHECK(mm_preview_frame_seek_actor(session, index, 12) == 1);
+    CHECK(actor_texture(actor) != (MMU32)-1 && actor_texture(actor) != texture);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 3, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_load_actor(session, number, &index) == 0 && index == 1 && session->live.actors.count == 2);
     result = 0;
 done:
+    free(costumes);
     mm_preview_owned_frame_clear(&frame);
-    if (host.session)
-    {
-        MMPreviewLiveServices live = {0};
-        live.actor_release = release_actor;
-        mm_preview_session_clear(host.session, 0, &live);
-        release_actor(NULL, &actor);
-        mm_model_owner_release(model);
-        if (material)
-        {
-            BrMaterialRemove(material);
-            BrMaterialFree(material);
-        }
-        candidate_release(&host, host.session);
-    }
+    candidate_release(&host, host.session);
+    mm_native_archive_input_close(&host.movie);
     if (!result && mm_brender_material_shade()->texture)
         return 1;
     if (!result)
-        puts("C89 Preview session opened retail resources, rendered a frame and picked its live actor.");
+        puts("C89 Preview loaded, sought, rendered and picked a saved animated actor.");
     return result;
 }

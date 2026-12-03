@@ -1,8 +1,7 @@
 #include "preview_actor_renderer.h"
-#include "asset_resources.h"
 #include "body_renderer.h"
 #include "brender.h"
-#include "template_renderer.h"
+#include "mm/text_resource.h"
 #include "mm/actor_persistence.h"
 #include "mm/movie_session.h"
 #include "mm/preview_live.h"
@@ -58,7 +57,7 @@ static int fetch_template(void *p, const MMActorHeader *header, void **out)
                                                header->template_type, header->template_number);
     if (!cache)
         return fault(p);
-    *out = mm_brender_template_fetch(cache, header->template_type, header->template_number, NULL);
+    *out = binding->resources->fetch_template(cache, header->template_type, header->template_number, NULL);
     return *out != NULL;
 }
 
@@ -71,22 +70,22 @@ static int bind_template(void *p, void *tmpl)
 
 static int body_create(void *p, void *tmpl, void **out)
 {
-    (void)p;
-    *out = mm_brender_template_body(tmpl);
+    const MMBRenderPreviewActor *binding = p;
+    *out = binding->resources->create_body(tmpl);
     return *out != NULL;
 }
 
 static int duplicate_body(void *p, void *body, void **out)
 {
-    (void)p;
-    *out = mm_body_duplicate(body, &mm_kauai_body_renderer()->edit);
+    const MMBRenderPreviewActor *binding = p;
+    *out = mm_body_duplicate(body, &binding->resources->body->edit);
     return *out != NULL;
 }
 
 static int adjust_text_body(void *p, void *tmpl, void *body)
 {
-    (void)p;
-    return mm_brender_text_adjust_body(tmpl, body);
+    const MMBRenderPreviewActor *binding = p;
+    return binding->resources->adjust_text_body && binding->resources->adjust_text_body(tmpl, body);
 }
 
 static int is_prop(void *p, void *tmpl)
@@ -115,8 +114,8 @@ static void release_template(void *p, void *tmpl)
 
 static void rest(void *p, void *tmpl, unsigned short *angles)
 {
-    (void)p;
-    mm_brender_template_rest(tmpl, angles, angles + 1, angles + 2);
+    const MMBRenderPreviewActor *binding = p;
+    binding->resources->renderer.rest(tmpl, angles, angles + 1, angles + 2);
 }
 
 static MMI32 scalar(float value) { return BrFloatToScalar(value); }
@@ -124,21 +123,21 @@ static float scalar_float(MMI32 value) { return BrScalarToFloat(value); }
 
 static void locate(void *p, void *body, const MMActorBodyPose *pose)
 {
-    (void)p;
-    mm_body_locate(body, pose, &mm_kauai_body_renderer()->edit.runtime);
+    const MMBRenderPreviewActor *binding = p;
+    mm_body_locate(body, pose, binding->resources->renderer.body);
 }
 
 static int pose(void *p, void *tmpl, void *body, MMI32 action, MMI32 cel)
 {
-    (void)p;
-    return mm_brender_template_set_cel(tmpl, body, action, cel, NULL);
+    const MMBRenderPreviewActor *binding = p;
+    return binding->resources->renderer.pose(tmpl, body, action, cel, NULL);
 }
 
 static MMMaterialOwner *fetch_event_material(void *p, const MMTag *tag)
 {
     const MMBRenderPreviewActor *binding = p;
     MMResourceCache *cache = binding->resolve(binding->context, tag->sid, tag->type, tag->number);
-    return cache ? mm_brender_material_fetch(cache, tag->type, tag->number) : NULL;
+    return cache ? binding->resources->fetch_material(cache, tag->type, tag->number) : NULL;
 }
 
 static int fetch_material(void *p, MMI32 source, MMU32 number, void **out)
@@ -147,7 +146,7 @@ static int fetch_material(void *p, MMI32 source, MMU32 number, void **out)
     MMResourceCache *cache = binding->resolve(binding->context, source, MM_MATERIAL_CHUNK, number);
     if (!cache)
         return fault(p);
-    *out = mm_brender_material_fetch(cache, MM_MATERIAL_CHUNK, number);
+    *out = binding->resources->fetch_material(cache, MM_MATERIAL_CHUNK, number);
     return *out != NULL;
 }
 
@@ -159,15 +158,15 @@ static void release_material(void *p, void *material)
 
 static int apply_material(void *p, void *body, void *material)
 {
-    (void)p;
-    mm_body_set_generic(body, 0, material, &mm_kauai_body_renderer()->edit.runtime);
+    const MMBRenderPreviewActor *binding = p;
+    mm_body_set_generic(body, 0, material, binding->resources->renderer.body);
     return 1;
 }
 
 static int default_costume(void *p, void *tmpl, void *body)
 {
-    (void)p;
-    return mm_brender_template_default_costume(tmpl, body);
+    const MMBRenderPreviewActor *binding = p;
+    return binding->resources->renderer.default_costume(tmpl, body);
 }
 
 static void timeline_diagnostic(void *p, int issue)
@@ -180,7 +179,7 @@ static void timeline_diagnostic(void *p, int issue)
 static MMActorTimelineServices timeline(MMBRenderPreviewActor *binding)
 {
     MMActorTimelineServices services = mm_actor_template_timeline_services(&binding->actor->tmpl,
-                                                                           mm_brender_template_distance);
+                                                                           binding->resources->distance);
     services.context = binding;
     services.diagnostic = timeline_diagnostic;
     return services;
@@ -210,7 +209,7 @@ void mm_brender_preview_actor_services(MMBRenderPreviewActor *binding, MMPreview
     services->scalar_float = scalar_float;
     services->locate = locate;
     services->pose = pose;
-    mm_brender_actor_effect_renderer(&services->renderer);
+    services->renderer = binding->resources->renderer;
     services->fetch_event_material = fetch_event_material;
     services->default_costume = default_costume;
     services->duplicate_body = duplicate_body;
@@ -300,30 +299,8 @@ void mm_brender_preview_timeline_services(MMBRenderPreviewActor *binding, MMActo
     services->timeline = timeline(binding);
     services->timeline.put_event = NULL;
     services->tags = mm_tag_local_cache_services();
-    mm_brender_actor_effect_renderer(renderer);
+    *renderer = binding->resources->renderer;
     services->renderer = renderer;
-}
-
-static MMI32 edit_distance(const MMActorPoint *point)
-{
-    return BR_LENGTH3(point->dxr, point->dyr, point->dzr);
-}
-
-void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services)
-{
-    services->template_sound = mm_brender_template_sound;
-    services->distance = edit_distance;
-}
-
-MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(void)
-{
-    MMPreviewCostumeCatalog catalog;
-    catalog.body = &mm_kauai_body_renderer()->edit.runtime;
-    catalog.count = mm_brender_template_costume_count;
-    catalog.id = mm_brender_template_costume_id;
-    catalog.fetch = mm_brender_template_costume;
-    catalog.accessory = mm_brender_template_is_accessory;
-    return catalog;
 }
 
 static int resolve_event_track(void *p, MMI32 source, MMU32 type, MMU32 number, MMResourceCache **out)

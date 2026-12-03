@@ -9,6 +9,22 @@ extern "C" {
 #endif
 
 struct MMTemplateFontProvider;
+struct MMBRenderBody;
+
+typedef struct MMBRenderPreviewActorResources
+{
+    const struct MMBRenderBody *body;
+    struct MMTemplateOwner *(*fetch_template)(MMResourceCache *, MMU32 type, MMU32 number, int *error);
+    struct MMMaterialOwner *(*fetch_material)(MMResourceCache *, MMU32 type, MMU32 number);
+    struct MMBodyOwner *(*create_body)(struct MMTemplateOwner *);
+    int (*adjust_text_body)(struct MMTemplateOwner *, struct MMBodyOwner *);
+    MMActorTemplateDistance *distance;
+    MMActorEffectRenderer renderer;
+} MMBRenderPreviewActorResources;
+
+MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
+const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
+int mm_brender_preview_file_shade(void *, const MMReadStream *);
 
 /* Borrow the binding for one synchronous actor operation. The renderer
  * provides the track, template, material and body effects. The host resolves
@@ -25,6 +41,7 @@ typedef struct MMBRenderPreviewActor
     const struct MMTemplateFontProvider *fonts;
     int (*fault)(void *);
     void (*diagnostic)(void *, int);
+    const MMBRenderPreviewActorResources *resources;
 } MMBRenderPreviewActor;
 
 struct MMPreviewLiveProp;

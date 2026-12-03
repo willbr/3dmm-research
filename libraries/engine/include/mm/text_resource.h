@@ -38,6 +38,8 @@ typedef struct MMTemplateOwnerHost
 /* The host outlives the owner. The name view borrows its counted storage.
  * Only owners created with a text extension expose descriptor/font state. */
 MMTemplateOwner *mm_template_owner_create(const MMTemplateOwnerHost *, int text);
+/* Cache charge for the owner record and its inline name and text fields. */
+MMU32 mm_template_owner_bytes(const MMTemplateOwnerHost *, int text);
 MMTemplateState *mm_template_owner_state(MMTemplateOwner *);
 /* Test any bits in the authored template flags, independent of owner storage. */
 int mm_template_owner_has_flag(const MMTemplateOwner *, MMU32 mask);

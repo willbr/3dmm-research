@@ -107,6 +107,7 @@ struct PreviewActorView::TimelineHost
         MMPreviewTimelineServices s = {};
         s.context = this;
         binding.actor = &actor->core;
+        binding.resources = actor->binding.resources;
         binding.diagnostic = EngineActorTimeline::Diagnostic;
         mm_brender_preview_timeline_services(&binding, &renderer, &s);
         s.reset = [](void *v) { *static_cast<TimelineHost *>(v)->output = {}; };

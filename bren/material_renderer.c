@@ -1,6 +1,7 @@
 #include "material_renderer.h"
 #include "asset_resources.h"
 #include "brender.h"
+#include "texture_renderer.h"
 #include <string.h>
 
 typedef char TextureTransformSize[sizeof(br_matrix23) == 6 * sizeof(MMI32) ? 1 : -1];
@@ -158,4 +159,32 @@ void mm_brender_material_services(MMMaterialServices *s)
     s->read_mapping = read_mapping;
     s->read_pixelmap = read_pixelmap;
     s->free_pixelmap = free_pixelmap;
+}
+
+static void *texture_pixelmap(void *context, void *texture)
+{
+    (void)context;
+    return mm_brender_texture_view(texture);
+}
+
+void mm_brender_material_resource_services(MMMaterialServices *s, int debug)
+{
+    const unsigned short order = 1;
+    s->host_big_endian = *(const unsigned char *)&order == 0;
+    s->windows_system = 0x0303;
+    s->texture_type = 0x544d4150UL;
+    s->transform_type = 0x54585846UL;
+    /* Preserve the historic cache charges for MTRL and CMTL. */
+    s->material_bytes = sizeof(void *) == 8 ? 48 : 32;
+    s->custom_bytes = sizeof(void *) == 8 ? 64 : 44;
+    if (debug && sizeof(void *) == 4)
+    {
+        s->material_bytes += 4;
+        s->custom_bytes += 4;
+    }
+    mm_brender_material_services(s);
+    s->texture_objects = mm_texture_owner_services();
+    s->material_objects = mm_material_owner_services();
+    s->model_objects = mm_model_owner_services();
+    s->texture_pixelmap = texture_pixelmap;
 }

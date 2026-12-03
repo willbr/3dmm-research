@@ -26121,3 +26121,31 @@ for the silent Dissolve movie and differed for Actor Audio. Frame timing
 differed for SDL and remained inconclusive for Marcus. Actor Audio replay
 suite `20261203T154556Z-48d32475` matched all 60 pre-change authored frame
 positions in both ports. Each mode ran once per movie.
+
+## Saved actors in the C-only Preview session (3 December 2026)
+
+The C session admits saved actors backed by ordinary templates, then seeks
+their routes and events through the same replay, cel and costume bindings
+as Preview. The file provider reads model, action, costume, material and
+texture resources through the C cache. Embedded 3D text uses the existing
+Preview host's generated-template services.
+
+The C executable on x64 and x86 opened the Actor Audio movie, picked an
+animated actor rendered with retail content, sought through a costume
+change and back, and verified a saved prop's embedded texture switch.
+The fixture also checked that a failed text actor load preserved both
+admitted actors. All 25 selected x64 checks passed, including the shared
+template and material checks. The x86 ASM worker passed through the x64
+host. The Preview render, pick, camera and session fingerprints matched the
+pre-change build.
+
+Fresh-process suite `20261203T160113Z-a41e5b1c` in
+`tmp/c89-preview-captures/playback.sqlite` completed all 12 Actor Audio and
+Dissolve runs. Each port matched all 120 pre-change seek canvases and all
+120 retail camera indices and authored playback positions. Each movie
+retained the two-pixel difference from retail at scene 0, frame 4.
+Dissolve's silent PCM matched retail. Actor Audio's PCM differed, and
+frame timing was different for SDL and inconclusive for Marcus in both
+movies. Actor Audio replay suite `20261203T160302Z-7abae9bc` reproduced all
+60 pre-change authored frame positions in both ports. Each mode ran once
+per movie.

@@ -27,7 +27,7 @@ typedef struct MMTemplateText
     MMTemplateFontProvider font;
 } MMTemplateText;
 
-static MMU32 owner_bytes(const MMTemplateOwnerHost *host, int text)
+MMU32 mm_template_owner_bytes(const MMTemplateOwnerHost *host, int text)
 {
     return sizeof(MMTemplateOwner) + (text ? sizeof(MMTemplateText) : 0) +
            (MM_STRING_MAX + 2) * host->name_unit;
@@ -40,7 +40,7 @@ MMTemplateOwner *mm_template_owner_create(const MMTemplateOwnerHost *host, int t
     MMU32 bytes;
     if (host->name_unit != 1 && host->name_unit != 2)
         return NULL;
-    bytes = owner_bytes(host, text);
+    bytes = mm_template_owner_bytes(host, text);
     owner = allocator ? allocator->resize(allocator->context, NULL, 0, bytes, MM_STORAGE_NORMAL) : malloc(bytes);
     if (owner)
     {
@@ -101,7 +101,7 @@ static void destroy_template(void *object)
     mm_template_state_dispose(&owner->state);
     mm_resource_object_dispose(owner, mm_template_owner_services());
     if (allocator)
-        allocator->release(allocator->context, owner, owner_bytes(host, owner->text));
+        allocator->release(allocator->context, owner, mm_template_owner_bytes(host, owner->text));
     else
         free(owner);
 }

@@ -1195,6 +1195,9 @@ add_library(mm-brender-resources STATIC
   "${PROJECT_SOURCE_DIR}/bren/scene_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/model_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/material_renderer.c"
+  "${PROJECT_SOURCE_DIR}/bren/preview_actor_renderer.c"
+  "${PROJECT_SOURCE_DIR}/bren/preview_file_resources.c"
+  "${PROJECT_SOURCE_DIR}/bren/template_binding.c"
   "${PROJECT_SOURCE_DIR}/bren/texture_renderer.c")
 set_target_properties(mm-brender-resources PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-brender-resources PUBLIC "${PROJECT_SOURCE_DIR}/bren/inc")
@@ -1218,6 +1221,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/bren/asset_resources.c"
         "${PROJECT_SOURCE_DIR}/bren/template_renderer.c"
         "${PROJECT_SOURCE_DIR}/bren/preview_actor_renderer.c"
+        "${PROJECT_SOURCE_DIR}/bren/preview_file_resources.c"
+        "${PROJECT_SOURCE_DIR}/bren/template_binding.c"
         "${PROJECT_SOURCE_DIR}/bren/texture_runtime.c"
         "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_draft.c"
@@ -1291,7 +1296,6 @@ target_sources(brender-core
     "${PROJECT_SOURCE_DIR}/bren/body_host.cpp"
     "${PROJECT_SOURCE_DIR}/bren/asset_resources.c"
     "${PROJECT_SOURCE_DIR}/bren/template_renderer.c"
-    "${PROJECT_SOURCE_DIR}/bren/preview_actor_renderer.c"
     "${PROJECT_SOURCE_DIR}/bren/texture_runtime.c"
     "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
     "${PROJECT_SOURCE_DIR}/bren/background_host.cpp"
@@ -2256,8 +2260,12 @@ if(BUILD_TESTING)
   set(TEST_CONTENT_DIR "${PROJECT_SOURCE_DIR}/content-files" CACHE PATH "Original 3DMM content fixtures")
   set(TEST_MAIN_CHK "${PROJECT_SOURCE_DIR}/dist/Microsoft Kids/3D Movie Maker/3dmovie.chk"
     CACHE FILEPATH "Main chunky file with shade table for the actor render test")
-  if(EXISTS "${TEST_CONTENT_DIR}/bkgds.3cn" AND EXISTS "${TEST_MAIN_CHK}")
-    add_test(NAME preview-frame-c COMMAND preview-frame-c-test "${TEST_MAIN_CHK}" "${TEST_CONTENT_DIR}/bkgds.3cn")
+  if(EXISTS "${TEST_CONTENT_DIR}/bkgds.3cn" AND EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn" AND EXISTS "${TEST_MAIN_CHK}")
+    add_test(NAME preview-frame-c COMMAND ${CMAKE_COMMAND}
+      -DFRAME_EXE=$<TARGET_FILE:preview-frame-c-test> -DFIXTURE_EXE=$<TARGET_FILE:preview-scene-fixture>
+      -DMAIN_CHK=${TEST_MAIN_CHK} -DCONTENT_DIR=${TEST_CONTENT_DIR}
+      -DTEST_DIR=${PROJECT_BINARY_DIR}/preview-frame-c-test-data
+      -P ${PROJECT_SOURCE_DIR}/tests/check_preview_frame_c.cmake)
   endif()
   if(EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn" AND EXISTS "${TEST_MAIN_CHK}")
     add_test(NAME actor-render COMMAND actor-render-test "${TEST_MAIN_CHK}"

@@ -2393,8 +2393,11 @@ and image records. The Preview facade supplies diagnostics and optional GPU
 callbacks. `MM::PreviewFrame` binds BRender geometry, background selection and
 runtime lifetime in a C-only target. A C session opens the retail palette and
 shade table, mounts a background, renders it and renders and picks an owned
-actor. The next cutover is to load and seek a saved movie actor through this
-C session by supplying C body, template and material resource providers.
+actor. It also loads and seeks saved actors backed by ordinary TMPL records.
+The C file provider constructs their bodies and reads actions, models,
+costumes, materials and textures. The Preview facade and the C session share
+the same replay, cel and default-costume bindings. The next cutover is to
+add C font lookup and generated 3D text providers for embedded text actors.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

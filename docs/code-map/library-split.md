@@ -2584,6 +2584,14 @@ records. The Preview session resolves their resources and retains the last
 missing key for diagnostics. Actor disposal releases the body before the
 template, then disposes the authored track tables and cue storage.
 
+`MM::PreviewFrame` now admits saved ACTR chunks backed by ordinary TMPL
+records into a C Preview session and seeks each admitted actor. The C file
+provider reads templates, actions, models, costumes, materials and textures
+through the same engine cache and renderer primitives. The existing Preview
+host supplies its native resource providers to the same replay binding.
+The C file provider covers ordinary actors and props. Embedded 3D text uses
+the existing Preview host's font and generated-template services.
+
 Loading retains header/route/event/resource prefixes on failure, accepts invisible
 roll-call actors after route/event reads, resolves embedded templates only for the
 local source, validates node references after body creation, and computes old-header

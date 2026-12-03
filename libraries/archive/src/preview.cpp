@@ -138,9 +138,10 @@ struct Preview::Impl
     MMStorageAllocator actorAllocator = Group::CollectionAllocator();
     MMBRenderFontSource fontSource = {&session, mm_preview_session_resolve_cache};
     const MMTemplateFontProvider fonts = mm_brender_template_font_provider(&fontSource);
+    const MMBRenderPreviewActorResources actorResources = mm_brender_preview_kauai_resources();
     const MMBRenderPreviewActor actorBinding = {
         nullptr, nullptr, &actorAllocator, DebugShip(1, 0), &session, mm_preview_session_resolve_cache,
-        &fonts, nullptr, EngineActorTimeline::Diagnostic
+        &fonts, nullptr, EngineActorTimeline::Diagnostic, &actorResources
     };
     const unsigned char *Palette() const
     {

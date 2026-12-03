@@ -110,12 +110,6 @@ int mm_brender_font_author(MMResourceCache *cache, const MMChunkChild *glyphs, M
     return mm_font_author(cache, &writer.edit, glyphs, count, out, &services);
 }
 
-static void *texture_pixelmap(void *context, void *texture)
-{
-    (void)context;
-    return mm_brender_texture_view(texture);
-}
-
 static int write_texture(void *context, void *texture, const MMChunkEdit *edit, const MMBlockFileServices *files,
                          MMU32 type, MMU32 *number)
 {
@@ -149,28 +143,13 @@ static void *material_handle(void *context, void *material)
 
 void mm_brender_asset_material_bind(MMMaterialServices *s, int debug)
 {
-    s->host_big_endian = native_big_endian();
-    s->texture_type = 0x544d4150UL;
-    s->transform_type = 0x54585846UL;
-    /* Historic native cache charges for unpacked MTRL and CMTL. */
-    s->material_bytes = sizeof(void *) == 8 ? 48 : 32;
-    s->custom_bytes = sizeof(void *) == 8 ? 64 : 44;
-    if (debug && sizeof(void *) == 4)
-    {
-        s->material_bytes += 4;
-        s->custom_bytes += 4;
-    }
-    mm_brender_material_services(s);
-    s->texture_objects = mm_texture_owner_services();
+    mm_brender_material_resource_services(s, debug);
     s->texture_reader = mm_brender_texture_read;
     s->write_texture = write_texture;
     s->read_bitmap = read_bitmap;
     s->wrap_pixelmap = wrap_pixelmap;
     s->material_reader = mm_brender_material_read;
-    s->material_objects = mm_material_owner_services();
     s->model_reader = mm_brender_model_read;
-    s->model_objects = mm_model_owner_services();
-    s->texture_pixelmap = texture_pixelmap;
     s->input_material = input_material;
     s->material_handle = material_handle;
 }

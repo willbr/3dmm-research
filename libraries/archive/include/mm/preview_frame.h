@@ -13,11 +13,18 @@ struct MMPreviewSession;
 struct MMPreviewSessionServices;
 struct MMTag;
 
-/* Supply BRender startup and shutdown effects for a session host. The host
- * supplies archive access, shade loading, diagnostics and actor disposal. */
+/* Supply BRender startup, shutdown, shade loading and actor disposal.
+ * The session host supplies archive access and diagnostics. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
 /* Use the session's background resolution and camera selection with BRender. */
 int mm_preview_frame_background(struct MMPreviewSession *, const struct MMTag *, int replace);
+/* Admit a saved ACTR from the active movie into the C session's live scene.
+ * Supports resource-backed TMPL actors. On success, index identifies the
+ * session-owned actor. Failure leaves the existing actors and index intact.
+ * Return 1 for success, 0 for a missing or unusable actor, -1 for allocation failure. */
+int mm_preview_frame_load_actor(struct MMPreviewSession *, MMU32 number, MMU32 *index);
+/* Replay one adopted actor through its saved path, events and template. */
+int mm_preview_frame_seek_actor(struct MMPreviewSession *, MMU32 index, MMI32 frame);
 
 /* Callbacks are synchronous, non-reentrant and report failures without
  * unwinding. A view requesting a rasterizer requires all raster callbacks. */

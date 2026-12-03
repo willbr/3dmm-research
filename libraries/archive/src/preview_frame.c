@@ -5,6 +5,8 @@
 #include "mm/background_preview.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
+#include "model_renderer.h"
+#include "preview_actor_renderer.h"
 #include "scene_pick.h"
 #include "scene_renderer.h"
 #include "zb_capture.h"
@@ -54,6 +56,8 @@ void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
     services->runtime_begin = runtime_begin;
     services->depth_begin = depth_begin;
+    services->shade_load = mm_brender_preview_file_shade;
+    services->actor_release = mm_brender_preview_actor_release;
     services->shared_material_release = highlight_end;
     services->shade_release = shade_end;
     services->depth_end = depth_end;
@@ -65,6 +69,66 @@ int mm_preview_frame_background(MMPreviewSession *session, const MMTag *tag, int
     MMBackgroundPreviewServices renderer = {0};
     mm_brender_preview_background_services(&renderer);
     return mm_preview_session_background(session, tag, replace, &renderer);
+}
+
+static MMBRenderPreviewActor file_actor_binding(MMPreviewSession *session, const MMMovieSessionGraph *graph)
+{
+    MMBRenderPreviewActor binding = {0};
+    binding.graph = graph;
+    binding.context = session;
+    binding.resolve = mm_preview_session_resolve_cache;
+    binding.resources = mm_brender_preview_file_resources();
+    return binding;
+}
+
+static const MMPreviewActor *file_actor_view(const void *actor) { return actor; }
+
+int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *index)
+{
+    MMMovieSessionGraph graph;
+    MMBRenderPreviewActor binding;
+    MMPreviewActor *actor = NULL;
+    int result;
+    if (!session->running || !session->assets.reader || !session->live.status.scene ||
+        !mm_brender_material_shade()->texture ||
+        (session->live.actors.count && session->live.actor_view != file_actor_view))
+        return 0;
+    graph = mm_native_archive_input_graph(&session->assets);
+    binding = file_actor_binding(session, &graph);
+    result = mm_brender_preview_actor_open(&actor, number, &session->live.draw_clock, &binding);
+    if (result <= 0)
+    {
+        if (actor)
+            mm_brender_preview_actor_release(NULL, actor);
+        return result;
+    }
+    if (mm_preview_live_adopt(&session->live, actor) != MM_PREVIEW_LIVE_OK)
+    {
+        mm_brender_preview_actor_release(NULL, actor);
+        return -1;
+    }
+    session->live.status.reported_actors = session->live.actors.count;
+    session->live.actor_view = file_actor_view;
+    session->live.model_faces = mm_brender_model_faces;
+    *index = session->live.actors.count - 1;
+    return 1;
+}
+
+int mm_preview_frame_seek_actor(MMPreviewSession *session, MMU32 index, MMI32 frame)
+{
+    MMPreviewActor *actor;
+    MMBRenderPreviewActor binding;
+    int result;
+    if (session->live.actor_view != file_actor_view)
+        return 0;
+    actor = mm_preview_live_actor(&session->live, index);
+    if (!actor)
+        return 0;
+    binding = file_actor_binding(session, NULL);
+    result = mm_brender_preview_actor_seek(actor, frame, &binding);
+    if (result > 0)
+        mm_preview_live_refresh_geometry(&session->live);
+    return result;
 }
 
 /* Match the float overloads previously used by the C++ adapter. */
