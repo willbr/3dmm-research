@@ -612,7 +612,13 @@ static MMBackgroundOwner *fetch_background(void *p, MMTag *tag)
     Undo *u = p;
     (void)tag;
     ++u->background;
-    return u->fail_background ? NULL : mm_background_owner_create(&background_host);
+    if (u->fail_background)
+    {
+        u->movie.fail = ORDER_ALLOC;
+        u->movie.failures = 1;
+        return NULL;
+    }
+    return mm_background_owner_create(&background_host);
 }
 static int set_camera(void *p, MMBackgroundOwner *background, MMI32 camera)
 {
@@ -722,6 +728,9 @@ static int undoing(void)
                     CHECK(result == (fault != CREATE && fault != START));
                     CHECK(u.background == (fault != CREATE) && u.movie.deletes == (fault == START));
                     CHECK(u.movie.data.sceneCount == 3 + result);
+                    CHECK(u.movie.saves == result && u.movie.adds == result);
+                    CHECK(fixture_scene_slot(&u.movie.archive, 102) == (result ? 3 : 2) &&
+                          fixture_scene_slot(&u.movie.archive, 123) == (result ? 2 : -1));
                     CHECK(u.owner.tracks[MM_SCENE_STARTS].rows.count == (unsigned)result);
                     if (result)
                         CHECK(u.owner.background_tag.number == tag.number);

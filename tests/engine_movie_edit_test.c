@@ -103,6 +103,7 @@ struct Test
     MMMovieState data;
     MMMovieScenes scenes;
     ChunkIndexFixture archive;
+    MMStorageAllocator archive_allocator;
     MMSceneOwner scene_owner;
     Actor actor, fresh, copy;
     Actor *selected, *placement;
@@ -115,6 +116,7 @@ struct Test
     int dirty, invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
     int lastUndoCalls, notify, commits, clears, rowChanges;
     int begin, end, cacheBackground, defaults, newScene, removeScene, removedIndex;
+    int archiveSaves, backgroundAttempts, selectedFrame;
     int soundEnabled, played, flushed, soundRefs, volumeCalls, styleCalls;
     int switchSelection, undoOnFresh;
     int events[128], eventCount;
@@ -605,6 +607,7 @@ static MMBackgroundOwner *fetch_background(void *p, MMTag *tag)
 {
     Test *t = p;
     event(t, BACKGROUND);
+    ++t->backgroundAttempts;
     return t->fail == FAIL_BACKGROUND && tag->number == 5 ? NULL : mm_background_owner_create(&background_host);
 }
 static int scene_transition(void *p) { return ((Test *)p)->scene_owner.data.transition; }
@@ -1750,7 +1753,42 @@ static int adopt_background_scene(void *p, MMU32 movie, const MMChunkChild *chil
 static MMChunkEdit edit_background_movie(void *p)
 {
     Test *t = p;
-    return fixture_chunk_edit(&t->archive);
+    MMChunkEdit edit = fixture_chunk_edit(&t->archive);
+    edit.walk_allocator = &t->archive_allocator;
+    return edit;
+}
+static void *resize_background_archive(void *p, void *bytes, MMU32 before, MMU32 after, int priority)
+{
+    Test *t = p;
+    (void)before;
+    (void)priority;
+    /* The failed command must restore the order even when fresh storage is unavailable. */
+    if (t->backgroundAttempts && (t->fail == FAIL_BACKGROUND || t->fail == FAIL_NEW_UNDO || t->fail == FAIL_COMMIT))
+        return NULL;
+    return realloc(bytes, after);
+}
+static void release_background_archive(void *p, void *bytes, MMU32 size)
+{
+    (void)p;
+    (void)size;
+    free(bytes);
+}
+static MMI32 background_frame(void *p)
+{
+    return ((Test *)p)->selectedFrame;
+}
+static int background_seek(void *p, MMI32 value)
+{
+    ((Test *)p)->selectedFrame = value;
+    return 1;
+}
+static int background_first(void *p)
+{
+    return background_seek(p, 1);
+}
+static void save_background_archive(void *p)
+{
+    ++((Test *)p)->archiveSaves;
 }
 static MMMovieSceneServices background_scenes(Test *t)
 {
@@ -1763,14 +1801,19 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.create = create_background_scene;
     s.session.graph = background_movie_graph;
     s.read = read_background_scene;
-    s.start = s.seek_first = allow;
+    s.start = allow;
+    s.seek_first = background_first;
+    s.current_frame = background_frame;
+    s.seek_frame = background_seek;
     s.close = s.retain = s.release = ignore_change;
     s.sound_frame = s.scene_change = s.invalidate = ignore_change;
     s.edit = edit_background_movie;
     s.write = write_background_scene;
-    s.save = s.remove_actors = s.add_actors = ignore_change;
-    s.dirty = s.rollcall_changed = s.flush_sound = ignore_change;
-    s.sounds_enabled = cannot_notify;
+    s.save = save_background_archive;
+    s.remove_actors = s.add_actors = s.dirty = s.rollcall_changed = ignore_change;
+    s.sounds_enabled = sounds;
+    s.play_sound = play;
+    s.flush_sound = flush;
     s.new_undo = new_scene_undo;
     s.add_undo = commit_scene_undo;
     s.release_undo = release_undo;
@@ -1788,6 +1831,10 @@ static int seed_background(Test *t)
     t->archive.observer = t;
     t->archive.before_insert = adopt_background_scene;
     t->archive.before_unlink = delete_background_scene;
+    t->archive_allocator.context = t;
+    t->archive_allocator.resize = resize_background_archive;
+    t->archive_allocator.release = release_background_archive;
+    t->selectedFrame = 9;
     if (!seed_scene(t))
         return 0;
     t->scene_owner.background_tag = tag;
@@ -1816,8 +1863,10 @@ static int backgrounds(void)
             CHECK(t.begin == 1 && t.end == 1 && t.cacheBackground && t.dirty == !fault && t.invalidates == !fault);
             CHECK(t.newScene == (fault != 1) && t.removeScene == (fault >= 3));
             CHECK(t.data.sceneCount == (fault ? 3 : 4) && t.scenes.index == (fault ? 2 : 3));
-            CHECK(t.played == (enabled && (fault == 0 || fault >= 4)) &&
-                  t.flushed == (!enabled && (fault == 0 || fault >= 4)));
+            CHECK(t.played == (enabled && !fault) && t.flushed == ((!enabled && !fault) || fault >= 3));
+            CHECK(t.sceneDirty == !fault && t.archiveSaves == !fault && t.selectedFrame == (fault ? 9 : 1));
+            CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 101) == 1 &&
+                  fixture_scene_slot(&t.archive, 102) == 2 && fixture_scene_slot(&t.archive, 123) == (fault ? -1 : 3));
             CHECK(t.undo.refs == !fault && !t.clears);
             if (fault >= 3)
                 CHECK(t.removedIndex == 3);

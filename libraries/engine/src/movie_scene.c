@@ -267,11 +267,43 @@ static void discard_written_scene(const MMChunkEdit *edit, MMU32 number, const M
     if (mm_chunk_delete(edit, MM_SCENE_CHUNK, number) != MM_CHUNK_OK && s->archive_issue)
         s->archive_issue(s->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
 }
-static int publish_scene(MMI32 index, MMU32 number, MMI32 old, const MMMovieSceneServices *s)
+typedef struct NewSceneBackground
+{
+    const MMTag *tag;
+    MMSceneEditServices (*bind)(void *scene);
+    int undoable;
+} NewSceneBackground;
+
+typedef struct SceneSelection
+{
+    MMI32 index, frame;
+} SceneSelection;
+
+static SceneSelection current_selection(const MMMovieSceneServices *s)
+{
+    SceneSelection selection;
+    selection.index = s->state->index;
+    selection.frame = s->state->open && s->current_frame ? s->current_frame(s->state->open) : 0;
+    return selection;
+}
+
+static void restore_selection(SceneSelection selection, const MMMovieSceneServices *s)
+{
+    if (mm_movie_scene_switch(selection.index, s) && s->state->open && s->current_frame && s->seek_frame &&
+        s->current_frame(s->state->open) != selection.frame && s->seek_frame(s->state->open, selection.frame))
+    {
+        s->sound_frame(s->state->open);
+        s->invalidate(s->context);
+    }
+}
+
+static int publish_scene(MMI32 index, MMU32 number, SceneSelection old, const NewSceneBackground *background,
+                         const MMMovieSceneServices *s)
 {
     MMMovieState *movie = s->movie;
     const MMChunkEdit edit = mm_movie_scene_editor(movie->resources, s);
     MMMovieArchiveSceneSplice splice;
+    MMSceneEditServices background_edit;
     int status;
     status = mm_movie_archive_scene_splice_prepare(&splice, &edit, movie->movieNumber, (MMU32)movie->sceneCount,
                                                    (MMU32)index, &number);
@@ -283,69 +315,111 @@ static int publish_scene(MMI32 index, MMU32 number, MMI32 old, const MMMovieScen
         if (status == MM_CHUNK_NOT_FOUND && s->missing_link)
             s->missing_link(s->context);
         discard_written_scene(&edit, number, s);
-        mm_movie_scene_switch(old, s);
+        restore_selection(old, s);
         return 0;
     }
     ++movie->sceneCount;
-    publish_working_archive(s);
+    if (!background)
+        publish_working_archive(s);
     if (!mm_movie_scene_switch(index, s))
+        goto rollback;
+    if (background)
     {
-        status = mm_movie_archive_scene_splice_rollback(&splice, &edit);
-        if (status == MM_CHUNK_OK)
+        background_edit = background->bind(s->state->open);
+        if (!mm_scene_background_stage(background->tag, &background_edit) ||
+            (background->undoable && !mm_movie_scene_record_insertion(index, background->tag, s)))
         {
-            --movie->sceneCount;
-            publish_working_archive(s);
-            mm_movie_scene_switch(old, s);
+            if (background->undoable)
+                s->flush_sound(s->context);
+            mm_movie_scene_close_open(s);
+            goto rollback;
         }
-        else if (s->archive_issue)
-            s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
-        mm_storage_dispose(&splice.storage);
-        return 0;
+        publish_working_archive(s);
     }
     mm_storage_dispose(&splice.storage);
     s->add_actors(s->state->open);
     s->dirty(s->context);
     s->rollcall_changed(s->context);
-    if (s->sounds_enabled(s->context))
-        s->play_sound(s->context);
-    else
-        s->flush_sound(s->context);
+    if (background)
+        mm_scene_background_commit(&background_edit);
+    if (!background || background->undoable)
+    {
+        if (s->sounds_enabled(s->context))
+            s->play_sound(s->context);
+        else
+            s->flush_sound(s->context);
+    }
     return 1;
+
+rollback:
+    status = mm_movie_archive_scene_splice_rollback(&splice, &edit);
+    mm_storage_dispose(&splice.storage);
+    if (status == MM_CHUNK_OK)
+    {
+        --movie->sceneCount;
+        if (!background)
+            publish_working_archive(s);
+        restore_selection(old, s);
+    }
+    else if (s->archive_issue)
+        s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
+    return 0;
+}
+static int insert_scene(MMI32 index, void *scene, const NewSceneBackground *background, const MMMovieSceneServices *s)
+{
+    MMU32 number;
+    const SceneSelection old = current_selection(s);
+    if (!prepare_working_archive(s) || !mm_movie_scene_close(s))
+        return 0;
+    if (!s->write(s->context, scene, &number))
+    {
+        restore_selection(old, s);
+        return 0;
+    }
+    s->retain(scene);
+    s->close(scene);
+    return publish_scene(index, number, old, background, s);
 }
 int mm_movie_scene_insert(MMI32 index, void *scene, const MMMovieSceneServices *s)
 {
-    MMU32 number;
-    const MMI32 old = s->state->index;
-    if (!prepare_working_archive(s) || !mm_movie_scene_close(s) ||
-        !s->write(s->context, scene, &number))
-        return 0;
-    s->retain(scene);
-    s->close(scene);
-    return publish_scene(index, number, old, s);
+    return insert_scene(index, scene, NULL, s);
 }
 int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *snapshot, const MMMovieSceneServices *s)
 {
     MMChunkEdit edit;
     MMU32 number;
-    const MMI32 old = s->state->index;
+    const SceneSelection old = current_selection(s);
     if (!snapshot->archive || !prepare_working_archive(s) ||
         !copy_scene_snapshot(snapshot, &number, s))
         return 0;
     if (mm_movie_scene_close(s))
-        return publish_scene(index, number, old, s);
+        return publish_scene(index, number, old, NULL, s);
     edit = mm_movie_scene_editor(s->movie->resources, s);
     discard_written_scene(&edit, number, s);
     return 0;
 }
-int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)
+static int new_scene(MMI32 index, const NewSceneBackground *background, const MMMovieSceneServices *s)
 {
     int result;
     void *scene = s->create(s->context);
     if (!scene)
         return 0;
-    result = mm_movie_scene_insert(index, scene, s);
+    result = insert_scene(index, scene, background, s);
     s->close(scene);
     return result;
+}
+int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)
+{
+    return new_scene(index, NULL, s);
+}
+int mm_movie_scene_new_background(MMI32 index, const MMTag *tag, MMSceneEditServices (*bind)(void *),
+                                  const MMMovieSceneServices *s)
+{
+    NewSceneBackground background;
+    background.tag = tag;
+    background.bind = bind;
+    background.undoable = 1;
+    return new_scene(index, &background, s);
 }
 int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
 {
@@ -492,16 +566,12 @@ int mm_movie_scene_undo(const MMMovieSceneUndoRecord *record, int redo, const MM
     }
     else if (redo)
     {
-        MMSceneEditServices edit;
-        MMTag old;
-        if (!mm_movie_scene_new(index, scenes))
+        NewSceneBackground background;
+        background.tag = &record->saved.background;
+        background.bind = s->scene_edit;
+        background.undoable = 0;
+        if (!new_scene(index, &background, scenes))
             goto fail;
-        edit = s->scene_edit(scenes->state->open);
-        if (!mm_scene_background_edit(&record->saved.background, &old, &edit))
-        {
-            mm_movie_scene_remove(index, scenes);
-            goto fail;
-        }
     }
     else if (!mm_movie_scene_insert_snapshot(index, &record->saved.snapshot, scenes))
         goto fail;

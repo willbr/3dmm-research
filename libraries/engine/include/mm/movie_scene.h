@@ -56,6 +56,9 @@ extern "C"
         void *(*read)(void *, void *resources, MMU32 number, const struct MMMovieSession *);
         void *(*create)(void *);
         int (*start)(void *scene), (*seek_first)(void *scene);
+        /* Optional pair for restoring the playhead after failed insertion. */
+        MMI32 (*current_frame)(void *scene);
+        int (*seek_frame)(void *scene, MMI32 frame);
         void (*close)(void *scene), (*retain)(void *scene), (*release)(void *scene);
         void (*sound_frame)(void *scene);
         void (*scene_change)(void *), (*invalidate)(void *);
@@ -93,7 +96,8 @@ extern "C"
      * publication follows it, including retry of the old scene after failure.
      * Save and roll-call refresh failures after publication are intentionally ignored.
      * A failed insertion leaves the native scene links and count as they were.
-     * If adoption or opening fails, retry the previously open scene. Removing
+     * If writing, adoption, opening or background commit fails, retry the
+     * previously open scene and restore its frame when supported. Removing
      * the last scene returns before marking dirty.
      * Undo allocation failure during remove returns success without removing it. */
     void mm_movie_scenes_init(MMMovieScenes *);
@@ -106,6 +110,10 @@ extern "C"
     int mm_movie_scene_insert(MMI32 index, void *scene, const MMMovieSceneServices *);
     int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *, const MMMovieSceneServices *);
     int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *);
+    /* Open a provisional scene, apply its background and commit its undo
+     * record before publishing the edit. Failures restore the prior order. */
+    int mm_movie_scene_new_background(MMI32 index, const MMTag *, MMSceneEditServices (*)(void *),
+                                      const MMMovieSceneServices *);
     int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *);
     int mm_movie_scene_remove_undoable(MMI32 index, const MMMovieSceneServices *);
     int mm_movie_scene_record_insertion(MMI32 index, const MMTag *, const MMMovieSceneServices *);

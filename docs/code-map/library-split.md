@@ -2709,6 +2709,14 @@ selection. The C scene history reuses insertion for snapshot restore and
 removal for redo. Studio still binds the live scene and roll call through its
 host services.
 
+For a new scene with a background, the C editor keeps the original movie
+links until the scene has opened, its background has been evaluated, and
+its undo record has been accepted. The working archive, dirty notifications
+and the background-loaded event follow that commit. Failed setup closes the
+provisional scene and restores the archived links and previous playhead.
+Redo uses the same archive and background transaction with its existing undo
+record.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

@@ -847,6 +847,8 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         auto scene = static_cast<PScene>(p);
         return scene->FGotoFrm(scene->NfrmFirst());
     };
+    s.current_frame = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Nfrm(); };
+    s.seek_frame = [](void *p, MMI32 frame) -> int { return static_cast<PScene>(p)->FGotoFrm(frame); };
     s.close = [](void *p) { auto scene = static_cast<PScene>(p); Scene::Close(&scene); };
     s.retain = [](void *p) { static_cast<PScene>(p)->AddRef(); };
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };

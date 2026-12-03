@@ -199,7 +199,14 @@ static void name_background(MMSceneOwner *owner)
     count = name.unit == 1 ? *(const unsigned char *)name.buffer : *(const unsigned short *)name.buffer;
     mm_movie_title_set(&owner->data.name, (const unsigned char *)name.buffer + name.unit, count);
 }
-int mm_scene_background_edit(const MMTag *tag, MMTag *old, const MMSceneEditServices *s)
+static void background_changed(const MMSceneEditServices *s)
+{
+    s->scene_change(s->context);
+    if (s->can_notify(s->context))
+        s->loaded(s->context);
+}
+
+static int apply_background(const MMTag *tag, MMTag *old, const MMSceneEditServices *s, int publish)
 {
     const MMSceneEventServices *e = &s->sound.events;
     MMSceneTrack *starts = &e->owner->tracks[MM_SCENE_STARTS];
@@ -222,7 +229,8 @@ int mm_scene_background_edit(const MMTag *tag, MMTag *old, const MMSceneEditServ
             if (!mm_scene_track_put(starts, i, sizeof(*tag), tag))
                 return 0;
             mm_scene_owner_remove_background(e->owner);
-            dirty(s);
+            if (publish)
+                dirty(s);
             if (!play_background(tag, e))
             {
                 mm_scene_track_put(starts, i, sizeof(*old), old);
@@ -249,16 +257,33 @@ int mm_scene_background_edit(const MMTag *tag, MMTag *old, const MMSceneEditServ
         return 0;
     }
     name_background(e->owner);
-    dirty(s);
+    if (publish)
+        dirty(s);
 success:
     while (frames->rows.count)
         if (!mm_scene_owner_erase_frame(e->owner, frames->rows.count - 1, &e->owners))
             return 0;
     e->owner->runtime.next_event = 0;
-    s->scene_change(s->context);
-    if (s->can_notify(s->context))
-        s->loaded(s->context);
+    if (publish)
+        background_changed(s);
     return 1;
+}
+
+int mm_scene_background_edit(const MMTag *tag, MMTag *old, const MMSceneEditServices *s)
+{
+    return apply_background(tag, old, s, 1);
+}
+
+int mm_scene_background_stage(const MMTag *tag, const MMSceneEditServices *s)
+{
+    MMTag previous;
+    return apply_background(tag, &previous, s, 0);
+}
+
+void mm_scene_background_commit(const MMSceneEditServices *s)
+{
+    dirty(s);
+    background_changed(s);
 }
 int mm_scene_is_empty(const MMSceneEditServices *s)
 {

@@ -600,7 +600,6 @@ void mm_movie_clipboard_click(int tool, int hit_actor, const MMMovieClipboardSer
 int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, const MMMovieSceneServices *scenes)
 {
     MMSceneEditServices edit;
-    MMTag old;
     MMI32 index;
     if (!cache(tag, 1, s))
         return 0;
@@ -622,20 +621,8 @@ int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, cons
         }
     }
     index = mm_signed_word((MMU32)scenes->state->index + 1U);
-    if (!mm_movie_scene_new(index, scenes))
+    if (!mm_movie_scene_new_background(index, tag, s->scene_edit, scenes))
         return 0;
-    edit = s->scene_edit(scenes->state->open);
-    if (!mm_scene_background_edit(tag, &old, &edit))
-        goto remove;
-    if (s->sounds_enabled(s->context))
-        s->play_sound(s->context);
-    else
-        s->flush_sound(s->context);
-    if (!mm_movie_scene_record_insertion(index, tag, scenes))
-        goto remove;
     changed(1, s);
     return 1;
-remove:
-    mm_movie_scene_remove(index, scenes);
-    return 0;
 }

@@ -26574,3 +26574,23 @@ same authored frame sequence. All three captures were silent. SDL's timing
 differed on three frames. Marcus used different timing markers. The x86
 scene and composition fixtures and ASM worker passed. Preview's x86 scene
 order export remained byte-identical to x64 and the previous retail fixture.
+
+## Studio scene background and undo transaction (3 December 2026)
+
+The x64 and x86 fixtures rejected background loading, undo allocation, and
+undo registration after staging a new scene. They simulated unavailable
+archive allocations during recovery and checked the original links, scene
+count and playhead. A failed redo also restored the original order. Failed
+edits skipped publication of the working archive and background dirty
+notification. The native Save and reopen, scene chop, Studio authoring and
+Marcus ASM worker checks passed.
+
+The live Studio checks ran insert, undo and redo and saved a three-scene
+movie with the Street background in the middle. It reopened in the authored
+order, and its native archive matched the previous build byte for byte.
+Retail, SDL and Marcus followed all ten authored frames in suite
+`20261203T210005Z-5aab103b`. Both ports matched eight retail seek canvases.
+Retail's two Street canvases had different colors from both ports. The
+previous SDL build reproduced all ten current SDL canvases, including that
+retail difference, in suite `20261203T210144Z-161914af`. SDL playback timing
+also differed from retail. The Marcus timing capture used different markers.

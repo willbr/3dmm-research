@@ -2454,10 +2454,12 @@ their undo paths now stage native scene links through that writer. A failed
 adoption or opening restores the previous order, count and selection. The
 live Studio workflow verified undo and redo and saved the same native bytes
 as the previous build. Retail reopened the result with the same scene order
-and canvases. Next, keep the staged Studio insertion through background
-application and undo registration so either failure can roll back the whole
-edit. Use that transaction boundary to bring Studio actor edits onto the
-shared document history.
+and canvases. Studio retains the staged insertion through background setup
+and undo registration. Either failure restores the order and playhead before
+publishing the edit. Redo applies the same staging and rollback. Next, route
+Studio actor insertion and removal through the shared actor membership
+journal. Verify the scene's actor references, roll call, undo, redo and the
+native save against retail.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

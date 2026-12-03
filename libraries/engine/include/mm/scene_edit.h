@@ -97,6 +97,10 @@ extern "C"
     /* Reserve undo in prepare and publish only after applying succeeds. */
     int mm_scene_camera_journal(MMI32 scene, unsigned long camera, const MMSceneCameraJournalServices *);
     int mm_scene_background_edit(const MMTag *, MMTag *old, const MMSceneEditServices *);
+    /* Apply a background to a provisional scene. Until commit, its edit does
+     * not mark the document dirty or notify that the background is loaded. */
+    int mm_scene_background_stage(const MMTag *, const MMSceneEditServices *);
+    void mm_scene_background_commit(const MMSceneEditServices *);
     int mm_scene_is_empty(const MMSceneEditServices *);
     int mm_scene_pause_undo_edit(MMI32 reason, MMI32 delay, const MMSceneEditServices *);
     int mm_scene_camera_undo_edit(MMI32 camera, const MMSceneEditServices *);
