@@ -1,6 +1,7 @@
 /* Actor edit transactions converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_transaction.h"
+#include "mm/frame_sound.h"
 #include <stddef.h>
 static void *capture(void *actor,const MMActorTransactionServices *s)
 {
@@ -98,23 +99,6 @@ int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *r
     return MM_ACTOR_TRANSFORM_FAILED;
 }
 
-int mm_actor_transaction_sound(void *actor,const MMTag *tag,MMI32 loop,MMI32 queue,int motion_match,
-    MMI32 volume,MMI32 style,MMU32 external_child,const MMActorSoundEditServices *edit,
-    const MMActorTransactionServices *s)
-{
-    const MMActorMotionServices motion=mm_actor_track_motion_services();
-    void *copy=capture(actor,s);
-    MMActorOwner *owner;
-    MMActorState state;
-    int applied;
-    if (!copy) return 0;
-    owner=s->actors.owner(s->actors.context,actor);
-    state=owner->runtime.state;
-    applied=mm_actor_sound_set(&state,&owner->sounds,owner->track.events,owner->runtime.actor,tag,
-                                loop,queue,motion_match,volume,style,external_child,&motion,edit);
-    owner->runtime.state=state;
-    return finish_edit(actor,copy,applied,1,NULL,s);
-}
 int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MMU32 external_child,
     void **snapshot,const MMActorMotionServices *motion,const MMActorActionEditServices *edit,
     const MMActorTransactionServices *s)
@@ -174,7 +158,64 @@ static void restore_event_edit(const EventEdit *pending, MMActorOwner *owner, co
         MMActorEventTable *discarded = owner->track.events;
         owner->track.events = revision->track.events;
         revision->track.events = discarded;
+        owner->runtime.first = revision->first;
+        owner->runtime.last = revision->last;
+        owner->runtime.life_dirty = revision->life_dirty;
     }
+}
+
+int mm_actor_transaction_sound(void *actor, const MMTag *tag, MMI32 loop, MMI32 queue, int motion_match,
+    MMI32 volume, MMI32 style, MMU32 external_child, const MMActorSoundEditServices *sound,
+    const MMActorTransactionServices *s)
+{
+    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    const MMActorUndoCreateServices *undo = &s->undo;
+    MMActorSoundEditServices edit = *sound;
+    const MMActorState previous = owner->runtime.state;
+    MMActorState state = previous;
+    EventEdit pending;
+    MMActorSounds previous_motion;
+    MMFrameSoundQueue previous_queue;
+    int applied, registered = 0;
+    if (!tag || (undo->reserve && !undo->reserve(undo->context)) ||
+        !mm_actor_sounds_init(&previous_motion, &owner->sounds.storage.allocator))
+        return 0;
+    if (!begin_event_edit(&pending, owner, s))
+    {
+        mm_actor_sounds_dispose(&previous_motion);
+        return 0;
+    }
+    if (mm_actor_sounds_clone(&previous_motion, &owner->sounds) &&
+        mm_frame_sound_queue_snapshot_pending(&previous_queue, sound->frame_queue))
+    {
+        edit.edits.tables = mm_actor_edit_tables(owner->track.events, s->actors.tags);
+        edit.set_sound_frame = NULL;
+        applied = mm_actor_sound_set(&state, &owner->sounds, owner->track.events, owner->runtime.actor, tag,
+                                     loop, queue, motion_match, volume, style, external_child, &motion, &edit);
+        owner->runtime.state = state;
+        pending.record->sound = 1;
+        registered = applied && register_event_edit(&pending, undo);
+        if (!registered)
+        {
+            if (sound->frame_queue)
+                mm_frame_sound_queue_restore_pending(sound->frame_queue, &previous_queue);
+            mm_actor_sounds_swap(&owner->sounds, &previous_motion);
+            owner->runtime.state = previous;
+        }
+        else if (sound->set_sound_frame)
+            sound->set_sound_frame(sound->context);
+        mm_frame_sound_queue_dispose(&previous_queue);
+    }
+    if (!registered)
+    {
+        restore_event_edit(&pending, owner, NULL);
+        if (s->actors.invalidate_views)
+            s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
+    }
+    mm_actor_sounds_dispose(&previous_motion);
+    undo->release(undo->context, pending.handle);
+    return registered;
 }
 
 int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,

@@ -195,6 +195,23 @@ int main(void)
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 27 && f.state.scene_last == 13);
     mm_actor_undo_dispose(&f.state, &f.services);
+    for (mode = 0; mode < 4; ++mode)
+    {
+        init(&f);
+        f.state.actor = NULL;
+        f.state.sound = 1;
+        f.text = mode == 1;
+        f.no_view = mode == 2;
+        f.fail = mode == 3 ? 5 : 0;
+        f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);
+        CHECK(f.state.track.track.events);
+        CHECK(mm_actor_undo_toggle(&f.state, &f.services) == (mode != 3));
+        CHECK(f.selected == (mode == 0) && f.plays == (mode != 3) && f.flushes == 1 + (mode == 3));
+        CHECK(f.live == &f.old);
+        CHECK(mm_actor_undo_redo(&f.state, &f.services) == (mode != 3));
+        CHECK(f.plays == (mode == 3 ? 0 : 2));
+        mm_actor_undo_dispose(&f.state, &f.services);
+    }
     init(&f);
     f.state.actor = NULL;
     f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);

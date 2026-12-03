@@ -1,5 +1,6 @@
 #include "mm/actor_transaction.h"
 #include "mm/actor_effect.h"
+#include "mm/frame_sound.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,8 @@ typedef struct Fixture
     int fail_duplicate, fail_apply, fail_undo_create, fail_undo, fail_seek, fail_lifetime;
     int has_output, seeks, frames[2], sounds, faults, last_fault, hidden;
     int second_subroute, keep_original, detach_on_seek, expect_sound, sound_refs;
+    MMFrameSoundQueue pending_audio;
+    int earlier_audio_refs, added_audio_refs;
     MMI32 add_frame;
     MMActorPoint body_translation;
     int body_locations;
@@ -46,7 +49,7 @@ static void *resize_track(void *p,void *data,MMU32 old,MMU32 bytes,int priority)
     Fixture *f=(Fixture *)p;
     int fresh=data==NULL;
     (void)old; (void)priority;
-    if (f->fail_duplicate==2 && f->copy.refs)
+    if (f->fail_duplicate==2 && (f->copy.refs || f->undo_refs))
         return NULL;
     data=realloc(data,bytes);
     if (data && fresh)
@@ -177,7 +180,7 @@ static int add_undo(void *p,void *handle)
         saved = &f->copy.owner.track;
     }
     else
-        CHECK(!f->undo.actor && !f->copy.refs && saved->route);
+        CHECK(!f->undo.actor && !f->copy.refs && (saved->route == NULL) == f->expect_sound);
     CHECK(f->snapshot==f);
     CHECK(f->undo.sound==f->expect_sound && f->undo.actor_id==23);
     CHECK(mm_actor_events_get_fixed(saved->events,0,&event) && event.nfrm==f->add_frame);
@@ -481,7 +484,8 @@ static void *fetch_sound(void *p,const MMTag *tag)
 {
     Fixture *f=(Fixture *)p;
     mark(f,'A');
-    CHECK(f->copy.refs==1 && f->copy.owner.track.events!=f->live.owner.track.events);
+    CHECK(!f->copy.refs && f->undo.track.track.events == f->original_events &&
+          f->original_events != f->live.owner.track.events);
     CHECK(tag->sid==1 && tag->number==44 && !f->sound_refs);
     ++f->sound_refs;
     return &f->sound_refs;
@@ -508,11 +512,21 @@ static int apply_sound(void *p,MMActorState *state,MMI32 index)
     MMActorEventTable *table=f->live.owner.track.events;
     MMActorEvent event;
     MMActorSound sound;
+    MMFrameSoundRequest request = {0};
     CHECK(mm_actor_events_get_fixed(table,index,&event) && event.aet==MM_ACTOR_SOUND);
     CHECK(mm_actor_events_size(table,index)==sizeof(sound));
     CHECK(mm_actor_events_get_payload(table,index,&sound));
     CHECK(sound.loop==2 && sound.queue==1 && sound.volume==83 && sound.style==2);
     CHECK(sound.cel==-1 && sound.tag.number==44 && sound.child==21);
+    request.sound = &f->added_audio_refs;
+    request.actor = 1;
+    request.object = 23;
+    request.style = sound.style;
+    request.queued = sound.queue != 0;
+    CHECK(mm_frame_sound_queue_enqueue(&f->pending_audio, &request, 0));
+    sound.cel = 3;
+    mm_actor_sounds_clear(&f->live.owner.sounds);
+    CHECK(mm_actor_sounds_insert(&f->live.owner.sounds, &event, &sound));
     mark(f,'P');
     if (f->fail_apply) state->cel=7;
     return !f->fail_apply;
@@ -537,18 +551,72 @@ static int edit_sound(Fixture *f)
     services.sound_info=sound_info;
     services.sounds_suppressed=sounds_suppressed;
     services.set_sound_frame=sound_indicator;
+    services.frame_queue = &f->pending_audio;
     services.edits=f->deletion.subroute.route.edits;
     services.edits.apply_event=apply_sound;
     return mm_actor_transaction_sound(&f->live,&tag,2,1,0,-1,0,21,&services,&f->transaction);
 }
 
+static void retain_pending(void *sound) { ++*(int *)sound; }
+static void release_pending(void *sound) { --*(int *)sound; }
+
+static void sound_edits(void)
+{
+    static const char *traces[] = {"UAPFVJGW", "U", "UW", "UAPVRW", "UAPFVJRW"};
+    const MMActorEvent earlier_cue = {MM_ACTOR_SOUND, 9, {0, 0, 0}};
+    Fixture f;
+    MMActorEvent event;
+    MMActorSound earlier = {0};
+    MMFrameSoundRequest request = {0};
+    MMActorMotionSound cue;
+    int fail;
+    earlier.cel = 0;
+    earlier.tag.number = 33;
+    request.sound = &f.earlier_audio_refs;
+    request.actor = 1;
+    request.object = 23;
+    request.style = 2;
+    for (fail = 0; fail < 5; ++fail)
+    {
+        init(&f);
+        create_track(&f);
+        f.original_events = f.live.owner.track.events;
+        f.fail_duplicate = fail == 2 ? 2 : 1;
+        f.fail_undo_create = fail == 1;
+        f.fail_apply = fail == 3;
+        f.fail_undo = fail == 4;
+        f.expect_sound = 1;
+        mm_frame_sound_queue_prepare(&f.pending_audio);
+        CHECK(mm_frame_sound_queue_init(&f.pending_audio, NULL, retain_pending, release_pending, 0));
+        CHECK(mm_frame_sound_queue_enqueue(&f.pending_audio, &request, 0));
+        CHECK(mm_actor_sounds_insert(&f.live.owner.sounds, &earlier_cue, &earlier));
+        CHECK(edit_sound(&f) == !fail && !strcmp(f.trace, traces[fail]));
+        CHECK(!f.sound_refs && !f.copy.refs && f.body_refs == 1 && f.template_refs == 1);
+        CHECK(f.pending_audio.count == (fail ? 1 : 2) && f.earlier_audio_refs == 1 && f.added_audio_refs == !fail);
+        CHECK(mm_frame_sound_queue_at(&f.pending_audio, fail ? 0 : 1)->sound == request.sound);
+        CHECK(f.live.owner.sounds.count == 1 && mm_actor_sounds_get(&f.live.owner.sounds, 0, &cue));
+        CHECK(cue.sound.tag.number == (fail ? 33 : 44));
+        CHECK(f.live.owner.runtime.state.frame == 10 && !f.live.owner.runtime.state.cel);
+        if (fail)
+            CHECK(!f.registered && !f.edited && f.live.owner.track.events == f.original_events);
+        else
+        {
+            CHECK(f.registered && f.edited && f.undo_context.frame == 10 && f.undo.track.track.events == f.original_events);
+            CHECK(mm_actor_events_get_fixed(f.live.owner.track.events, 3, &event) && event.aet == MM_ACTOR_SOUND);
+        }
+        mm_frame_sound_queue_dispose(&f.pending_audio);
+        CHECK(!f.earlier_audio_refs && !f.added_audio_refs);
+        done(&f);
+    }
+}
+
 static void edits(void)
 {
-    static const char *sound_fail_traces[]={"D","DL","DAPVRL","DAPFVGURL","DAPFVGUJCWLRL"};
+    static const char *duplicate_fail_traces[]={"D","DL"};
     Fixture f;
     MMActorEvent event;
     int mode,fail;
-    for (mode=0;mode<3;++mode) for (fail=0;fail<6;++fail)
+    for (mode=1;mode<3;++mode) for (fail=0;fail<6;++fail)
     {
         init(&f);
         create_track(&f);
@@ -556,31 +624,21 @@ static void edits(void)
         f.fail_apply=fail==3;
         f.fail_undo_create=fail==4;
         f.fail_undo=fail==5;
-        f.expect_sound=mode==0;
-        if (!mode) CHECK(edit_sound(&f)==!fail && !f.sound_refs);
-        else CHECK(edit_action(&f,mode==2)==!fail);
+        CHECK(edit_action(&f,mode==2)==!fail);
         CHECK(mm_actor_events_get_fixed(f.live.owner.track.events,0,&event));
         if (!fail)
         {
             CHECK(f.registered==1 && f.detached && f.edited);
             CHECK(f.snapshot==(mode==2?(void *)&f.copy:(void *)&f));
             CHECK(f.copy.refs==(mode==2?2:1) && f.body_refs==1 && f.template_refs==2);
-            if (!mode)
-            {
-                CHECK(f.edited==1 && !strcmp(f.trace,"DAPFVGUJWZL"));
-                CHECK(mm_actor_events_get_fixed(f.live.owner.track.events,3,&event) && event.aet==MM_ACTOR_SOUND);
-            }
-            else
-            {
-                CHECK(f.live.owner.runtime.state.cel==3 && f.live.owner.runtime.state.frozen);
-                CHECK(mm_actor_events_get_fixed(f.live.owner.track.events,f.live.owner.runtime.state.actionEvent,&event));
-                CHECK(event.aet==MM_ACTOR_ACTION);
-            }
+            CHECK(f.live.owner.runtime.state.cel==3 && f.live.owner.runtime.state.frozen);
+            CHECK(mm_actor_events_get_fixed(f.live.owner.track.events,f.live.owner.runtime.state.actionEvent,&event));
+            CHECK(event.aet==MM_ACTOR_ACTION);
         }
         else
         {
             CHECK(f.snapshot==&f && !f.registered && !f.edited);
-            if (!mode || fail<=2) CHECK(!strcmp(f.trace,sound_fail_traces[fail-1]));
+            if (fail<=2) CHECK(!strcmp(f.trace,duplicate_fail_traces[fail-1]));
             CHECK(!f.copy.refs && f.body_refs==1 && f.template_refs==1);
             CHECK(event.nfrm==f.add_frame && f.live.owner.runtime.state.frame==10);
             CHECK(f.live.owner.runtime.state.cel==0 && mm_actor_events_count(f.live.owner.track.events)==3);
@@ -831,6 +889,7 @@ static void track_replay(void)
 int main(void)
 {
     edits();
+    sound_edits();
     transforms();
     deletion();
     delete_track();

@@ -1223,18 +1223,12 @@ static int actor_edits(void)
             if (has_undo && !fail)
             {
                 const MMActorUndoState *record = &t.undo.actor_state;
-                CHECK(record->actor_id == t.actor.id);
-                if (kind == MM_MOVIE_EDIT_COSTUME)
-                {
-                    CHECK(!record->actor && !record->track.track.route && record->track.track.events == original.events);
-                    CHECK(record->base->frame == t.frame && owner->track.route == original.route);
-                }
-                else
-                    CHECK(record->actor == &t.copy && record->sound &&
-                          mm_actor_events_count(t.copy.stage.owner.track.events) == 1);
+                CHECK(record->actor_id == t.actor.id && record->sound == (kind == MM_MOVIE_EDIT_ACTOR_SOUND));
+                CHECK(!record->actor && !record->track.track.route && record->track.track.events == original.events);
+                CHECK(record->base->frame == t.frame && owner->track.route == original.route);
                 release_actor_undo(&t, &t.undo);
             }
-            if (kind == MM_MOVIE_EDIT_COSTUME && fail)
+            if (has_undo && fail)
                 CHECK(owner->track.events == original.events && owner->track.route == original.route);
             CHECK(!t.undo.refs && !t.copy.refs);
             stage_fixture_dispose(&t.actor.stage);

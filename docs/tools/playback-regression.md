@@ -26768,3 +26768,25 @@ alignment remained inconclusive.
 
 Suite `20261203T225349Z-f649528a` sought the 3D Text material export in
 retail, SDL and Marcus. Both ports matched all 231 retail seek canvases.
+
+## Studio actor sound event history (3 December 2026)
+
+The live Studio sound tools attached a cue to a cel at frame 2, set an
+ordinary cue at frame 3, and queued a second cue on frame 3. Undo from
+another frame and redo returned to the authoring frame. After earlier
+audio finished, the restored ordinary cue and redone motion and queued
+cues started playing again. Reopening preserved the authored events, and
+the native save matched the previous Studio build byte for byte. The x64
+and x86 actor tests checked apply and history-registration failures,
+including restoration of motion bindings and earlier pending requests.
+
+Suite `20261203T230442Z-c0b3319e` matched all nine authored frames in SDL
+and Marcus. SDL matched the three retail sound requests in order at
+frames 2, 3 and 3. The ports differed from retail by three seek pixels
+across two canvases, and both mixed PCM captures differed from retail.
+SDL exceeded the 25 ms tolerance on four timestamps. The previous SDL
+build matched the same sound requests and reproduced all nine port seek
+canvases in suite `20261203T230537Z-c9458823`. Its mixed PCM also differed
+from retail, and four timestamps exceeded tolerance. Marcus request
+observation, marker timing and continuous-image alignment remained
+inconclusive.

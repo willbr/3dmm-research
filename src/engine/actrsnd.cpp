@@ -30,6 +30,8 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     s.context = this;
     s.runtime = _SoundServices();
     s.edits = _EventEditServices();
+    if (_Scene())
+        s.frame_queue = _Scene()->Pmvie()->SoundQueue();
     s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
     s.query_new = [](void *) -> void * {
         auto tags = DynamicArray::PglNew(sizeof(TAG), kctagSndGrow);

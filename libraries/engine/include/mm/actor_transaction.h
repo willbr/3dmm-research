@@ -99,6 +99,8 @@ int mm_actor_transaction_costume(void *actor, const MMActorCostumeChange *, cons
     const MMActorSubrouteEditServices *, const MMActorTransactionServices *);
 int mm_actor_transaction_costume_batch(void *actor, const MMActorCostumeBatch *, const MMActorCostumeRename *,
     const MMActorCostumeEditServices *, const MMActorSubrouteEditServices *, const MMActorTransactionServices *);
+/* Event-only history. Sound edits also protect the live motion list and the
+ * existing pending preview requests until the undo record is registered. */
 int mm_actor_transaction_sound(void *actor,const MMTag *,MMI32 loop,MMI32 queue,int motion,
     MMI32 volume,MMI32 style,MMU32 external_child,const MMActorSoundEditServices *,
     const MMActorTransactionServices *);

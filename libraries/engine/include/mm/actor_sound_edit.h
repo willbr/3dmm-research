@@ -9,6 +9,7 @@
 extern "C" {
 #endif
 typedef struct MMActorSoundInfo { MMI32 style, volume, no_sound; } MMActorSoundInfo;
+struct MMFrameSoundQueue;
 typedef struct MMActorSoundEditServices
 {
     void *context;
@@ -24,6 +25,7 @@ typedef struct MMActorSoundEditServices
     void (*set_sound_frame)(void *);
     void (*midi_error)(void *);
     int (*default_sound)(void *, MMI32 action, MMI32 cel, int *exists, MMTag *);
+    struct MMFrameSoundQueue *frame_queue; /* Optional pending audio for transactional edits. */
 } MMActorSoundEditServices;
 typedef struct MMActorSoundQuery
 {

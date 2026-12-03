@@ -58,7 +58,9 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         int applied = named && s->exchange_track(s->context, old, &state->track);
         if (applied)
         {
-            s->select_actor(s->context, scene, old);
+            view = state->sound ? s->view(s->context, base.movie) : NULL;
+            if (!state->sound || (view && !s->text_mode(s->context, view)))
+                s->select_actor(s->context, scene, old);
             s->invalidate_range(s->context, scene);
             if (state->has_scene_last)
             {
@@ -68,7 +70,10 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         }
         else if (named)
             swap_name(state, base.movie, state->actor_id, s, 1);
-        s->flush(s->context, base.movie);
+        if (applied && state->sound)
+            s->play(s->context, base.movie);
+        else
+            s->flush(s->context, base.movie);
         return applied;
     }
     if (old) s->retain(s->context,old);

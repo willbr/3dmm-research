@@ -223,6 +223,44 @@ void mm_frame_sound_queue_dispose(MMFrameSoundQueue *queue)
     queue->initialized = 0;
 }
 
+int mm_frame_sound_queue_snapshot_pending(MMFrameSoundQueue *snapshot, const MMFrameSoundQueue *queue)
+{
+    MMArray entries;
+    MMU32 index;
+    mm_frame_sound_queue_prepare(snapshot);
+    if (!queue || !queue->count)
+        return 1;
+    if (!mm_frame_sound_queue_init(snapshot, &queue->storage.allocator, queue->retain, queue->release, queue->trash_unused))
+        return 0;
+    entries = queue_view(snapshot);
+    if (mm_array_insert(&entries, 0, mm_frame_sound_queue_at(queue, 0), queue->count) != MM_STORAGE_OK)
+    {
+        mm_frame_sound_queue_dispose(snapshot);
+        return 0;
+    }
+    snapshot->count = entries.count;
+    for (index = 0; index < snapshot->count; ++index)
+        snapshot->retain(mm_frame_sound_queue_at(snapshot, index)->sound);
+    return 1;
+}
+
+void mm_frame_sound_queue_restore_pending(MMFrameSoundQueue *queue, MMFrameSoundQueue *snapshot)
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    if (!snapshot->initialized)
+    {
+        mm_frame_sound_queue_clear(queue);
+        return;
+    }
+    storage = queue->storage;
+    count = queue->count;
+    queue->storage = snapshot->storage;
+    queue->count = snapshot->count;
+    snapshot->storage = storage;
+    snapshot->count = count;
+}
+
 int mm_frame_sound_queue_dispatch(const MMFrameSoundQueue *queue)
 {
     if (!queue || !queue->count)

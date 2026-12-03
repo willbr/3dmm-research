@@ -246,7 +246,8 @@ int mm_actor_sound_set(MMActorState *state, MMActorSounds *list, void *events, M
     }
     if (!s->sounds_suppressed(s->context))
         mm_actor_sound_motion(list, state->action, state->cel, &s->runtime);
-    s->set_sound_frame(s->context);
+    if (s->set_sound_frame)
+        s->set_sound_frame(s->context);
     return 1;
 fail:
     s->runtime.release(s->runtime.context, resource);

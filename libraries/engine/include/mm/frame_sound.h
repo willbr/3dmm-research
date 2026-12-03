@@ -89,6 +89,11 @@ int mm_frame_sound_queue_enqueue(MMFrameSoundQueue *, const MMFrameSoundRequest 
 int mm_frame_sound_queue_dequeue(MMFrameSoundQueue *, MMFrameSoundRequest *);
 void mm_frame_sound_queue_clear(MMFrameSoundQueue *);
 const MMFrameSoundRequest *mm_frame_sound_queue_at(const MMFrameSoundQueue *, MMU32 index);
+/* Snapshot only pending requests and keep their original order. The snapshot
+ * owns its references and never has an output clock. Restore exchanges the
+ * pending requests or clears the queue if the snapshot was empty. */
+int mm_frame_sound_queue_snapshot_pending(MMFrameSoundQueue *snapshot, const MMFrameSoundQueue *queue);
+void mm_frame_sound_queue_restore_pending(MMFrameSoundQueue *queue, MMFrameSoundQueue *snapshot);
 int mm_frame_sound_queue_dispatch(const MMFrameSoundQueue *);
 int mm_frame_sound_queue_timeout(const MMFrameSoundQueue *, MMI32 *interval);
 

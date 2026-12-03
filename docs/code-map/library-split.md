@@ -2712,6 +2712,12 @@ changed body sets and any roll-call rename. Failed application or history
 registration restores the events and replays the prior appearance. The
 3D Text easel uses this path for material edits to the existing template.
 
+Studio's sound tools also record event-only revisions for ordinary,
+queued and motion-attached actor cues. The transaction restores the
+original event table, motion-cue cache and pending audio if the edit or
+history registration fails. Undo and redo evaluate the restored events
+at the authoring frame and play the resulting preview queue.
+
 The route-recording gesture prepares a revision with both tables before
 reapplying the action. It adds that revision to movie history only after
 the final splice succeeds. Cancellation restores the track, starting

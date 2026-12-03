@@ -2492,8 +2492,12 @@ revisions, including one entry for an easel edit that also renames the
 actor. The 3D Text easel uses the same history for material edits. Undo,
 redo and native save/reopen preserved later cues and material references.
 The three native saves matched the previous Studio build byte for byte.
-Next, move Studio actor sound edits onto event-track revisions and verify
-that undo audition, queued cues and motion-attached sounds keep their timing.
+Studio's sound tools now use event-track revisions. The live workflow
+verified audition after undo and redo, a motion-attached cue at frame 2,
+and two queued requests at frame 3. Native save and reopen preserved all
+three requests. The export matched the previous Studio build byte for byte.
+Next, move the Listener's volume and deletion batches into shared C89
+authoring and verify their on-frame and motion-cue behavior.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and
