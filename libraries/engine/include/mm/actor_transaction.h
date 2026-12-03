@@ -104,6 +104,10 @@ int mm_actor_transaction_costume_batch(void *actor, const MMActorCostumeBatch *,
 int mm_actor_transaction_sound(void *actor,const MMTag *,MMI32 loop,MMI32 queue,int motion,
     MMI32 volume,MMI32 style,MMU32 external_child,const MMActorSoundEditServices *,
     const MMActorTransactionServices *);
+/* Apply a Listener batch on candidate events and motion bindings. The caller
+ * owns movie history policy and publishes it only on success. */
+int mm_actor_transaction_sound_levels(MMActorOwner *, const MMSoundLevelEdit *, MMU32 count,
+    const MMActorSoundEditServices *, const MMTagServices *);
 /* On success, an optional snapshot output receives a local reference to the
  * registered and reset undo actor. Failure leaves the output untouched. */
 int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MMU32 external_child,

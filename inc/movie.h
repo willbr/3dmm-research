@@ -752,6 +752,7 @@ class Movie : public Movie_PAR
     bool FAddBkgdSnd(PTAG ptag, tribool fLoop, tribool fQueue, long vlm = vlmNil,
                      long sty = styNil);                                                              // Adds a sound
     bool FAddActrSnd(PTAG ptag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty); // Adds a sound
+    bool FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count);
 
     //
     // Auto save stuff

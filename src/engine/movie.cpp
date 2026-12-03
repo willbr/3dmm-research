@@ -1859,6 +1859,13 @@ bool Movie::FAddActrSnd(PTAG ptag, tribool fLoop, tribool fQueue, tribool fActnC
     return mm_movie_edit_actor(MM_MOVIE_EDIT_ACTOR_SOUND, &q, &services) != 0;
 }
 
+bool Movie::FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count)
+{
+    const auto services = _EditServices();
+    const auto undo = _UndoServices();
+    return mm_movie_edit_listener(scene, actor, changes, count, &services, &undo) != 0;
+}
+
 /***************************************************************************
  *
  * Adds a new scene after the current scene.

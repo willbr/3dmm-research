@@ -12,6 +12,11 @@ enum { MM_SOUND_MOVIE=0x4d564945, MM_SOUND_SCENE=0x5343454e,
 #define MM_SOUND_NO_SCENE ((MMU32)0xffffffffUL)
 enum { MM_SOUND_BAD_CHILD_ENUM, MM_SOUND_NO_CURRENT_SCENE,
        MM_SOUND_CANNOT_COPY, MM_SOUND_BAD_CHUNK_ENUM, MM_SOUND_MISSING_CHUNK, MM_SOUND_DELETE_FAILED };
+typedef struct MMSoundLevelEdit
+{
+    MMI32 style, volume;
+    int motion_match, remove;
+} MMSoundLevelEdit;
 typedef struct MMMovieSoundState
 {
     void *cache;

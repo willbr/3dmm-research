@@ -86,6 +86,8 @@ extern "C"
     int mm_scene_sound_query(MMI32 style, void **list, MMI32 *volume, int *loop,
                                    const MMSceneSoundEditServices *);
     void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServices *);
+    /* Validate all distinct on-frame styles before applying allocation-free edits. */
+    int mm_scene_sound_apply_levels(const MMSoundLevelEdit *, MMU32 count, const MMSceneSoundEditServices *);
     void mm_scene_sound_update_indicator(const MMSceneSoundEditServices *);
     MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow);
     void mm_scene_sound_background_play(const MMSceneSoundEditServices *);

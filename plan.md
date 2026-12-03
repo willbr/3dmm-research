@@ -2496,8 +2496,13 @@ Studio's sound tools now use event-track revisions. The live workflow
 verified audition after undo and redo, a motion-attached cue at frame 2,
 and two queued requests at frame 3. Native save and reopen preserved all
 three requests. The export matched the previous Studio build byte for byte.
-Next, move the Listener's volume and deletion batches into shared C89
-authoring and verify their on-frame and motion-cue behavior.
+The Listener now submits volume changes and deletions as a C89 batch.
+Actor edits stage the events and motion bindings. Scene edits check all
+requested cues before applying the batch. The live workflow changed a
+motion cue and scene speech level, removed queued actor cues and a scene
+effect, and saved the same native bytes as the previous Studio build.
+Next, move Studio's direct actor normalization and transform history
+onto event-track revisions. Verify pose restoration and native save/reopen.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

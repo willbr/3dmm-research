@@ -1,6 +1,7 @@
 /* Scene sound editing/undo converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_sound_edit.h"
+#include "mm/sound_resource.h"
 #include "mm/wide.h"
 static MMSceneTrack *frames(const MMSceneSoundEditServices *s)
 {
@@ -306,6 +307,33 @@ void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServ
         s->diagnostic(s->context, MM_SCENE_SOUND_MISSING);
     s->diagnostic(s->context, MM_SCENE_SOUND_MISSING);
 }
+
+int mm_scene_sound_apply_levels(const MMSoundLevelEdit *changes, MMU32 count, const MMSceneSoundEditServices *s)
+{
+    MMU32 i, styles = 0;
+    int boundary;
+    for (i = 0; i < count; ++i)
+    {
+        const MMSoundLevelEdit *change = &changes[i];
+        MMU32 style;
+        if (change->motion_match || change->style < MM_SOUND_STYLE_EFFECT || change->style > MM_SOUND_STYLE_MUSIC)
+            return 0;
+        style = (MMU32)1 << change->style;
+        if ((styles & style) || find(change->style, &boundary, s) < 0)
+            return 0;
+        styles |= style;
+    }
+    for (i = 0; i < count; ++i)
+    {
+        const MMSoundLevelEdit *change = &changes[i];
+        if (change->remove)
+            mm_scene_sound_remove(change->style, s);
+        else
+            mm_scene_sound_volume(change->style, change->volume, s);
+    }
+    return 1;
+}
+
 MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow)
 {
     MMI32 signed_frames = mm_signed_word((MMU32)frame - (MMU32)first);

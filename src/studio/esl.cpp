@@ -1280,108 +1280,18 @@ bool EaselListen::FCmdPlay(PCommand pcmd)
     return fTrue;
 }
 
-/***************************************************************************
-    Make the changes to _pscen or _pactr.  For actor sounds, we could
-    create an undo object here, but we currently don't.  Scene sounds would
-    require a new type of undo object so that's definitely not supported.
-***************************************************************************/
 bool EaselListen::_FAcceptChanges(bool *pfDismissEasel)
 {
     AssertThis(0);
     AssertVarMem(pfDismissEasel);
 
-    long vlmNew;
-    bool fNuked;
-
-    if (pvNil == _pactr)
-    {
-        // Scene sounds
-        if (_lsndSpeech.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-                _pscen->RemSndCore(stySpeech);
-            else
-                _pscen->SetSndVlmCore(stySpeech, vlmNew);
-        }
-
-        if (_lsndSfx.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-                _pscen->RemSndCore(stySfx);
-            else
-                _pscen->SetSndVlmCore(stySfx, vlmNew);
-        }
-
-        if (_lsndMidi.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-                _pscen->RemSndCore(styMidi);
-            else
-                _pscen->SetSndVlmCore(styMidi, vlmNew);
-        }
-    }
-    else
-    {
-        // Actor sounds
-        if (_lsndSpeech.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-            {
-                if (!_pactr->FDeleteSndCore(stySpeech, fFalse))
-                    return fFalse;
-            }
-            else
-            {
-                if (!_pactr->FSetVlmSnd(stySpeech, fFalse, vlmNew))
-                    return fFalse;
-            }
-        }
-
-        if (_lsndSfx.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-            {
-                if (!_pactr->FDeleteSndCore(stySfx, fFalse))
-                    return fFalse;
-            }
-            else
-            {
-                if (!_pactr->FSetVlmSnd(stySfx, fFalse, vlmNew))
-                    return fFalse;
-            }
-        }
-
-        if (_lsndSpeechMM.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-            {
-                if (!_pactr->FDeleteSndCore(stySpeech, fTrue))
-                    return fFalse;
-            }
-            else
-            {
-                if (!_pactr->FSetVlmSnd(stySpeech, fTrue, vlmNew))
-                    return fFalse;
-            }
-        }
-
-        if (_lsndSfxMM.FChanged(&vlmNew, &fNuked))
-        {
-            if (fNuked)
-            {
-                if (!_pactr->FDeleteSndCore(stySfx, fTrue))
-                    return fFalse;
-            }
-            else
-            {
-                if (!_pactr->FSetVlmSnd(stySfx, fTrue, vlmNew))
-                    return fFalse;
-            }
-        }
-    }
-
-    _pmvie->ClearUndo();
-    return fTrue;
+    PListenerSound rows[] = {&_lsndSpeech, &_lsndSfx, &_lsndSpeechMM, &_lsndSfxMM, &_lsndMidi};
+    MMSoundLevelEdit changes[sizeof(rows) / sizeof(rows[0])];
+    MMU32 count = 0;
+    for (auto row : rows)
+        if (row->FReadEdit(&changes[count]))
+            ++count;
+    return _pmvie->FApplyListenerEdits(_pscen, _pactr, changes, count);
 }
 
 #ifdef DEBUG
@@ -1535,19 +1445,15 @@ void ListenerSound::Play(void)
     }
 }
 
-/***************************************************************************
-    Return whether the ListenerSound has changed.  Specifies new volume and whether
-    the sound was nuked.
-***************************************************************************/
-bool ListenerSound::FChanged(long *pvlmNew, bool *pfNuked)
+bool ListenerSound::FReadEdit(MMSoundLevelEdit *edit)
 {
     AssertThis(0);
-    AssertVarMem(pvlmNew);
-    AssertVarMem(pfNuked);
+    AssertVarMem(edit);
 
-    *pfNuked = (_vlmNew < 0);
-    *pvlmNew = _vlmNew;
-    return (_pgltag != pvNil && _pgltag->IvMac() > 0 && _vlm != _vlmNew);
+    if (!_pgltag || !_pgltag->IvMac() || _vlm == _vlmNew)
+        return false;
+    *edit = {MMI32(_sty), MMI32(_vlmNew), _fMatcher, _vlmNew < 0};
+    return true;
 }
 
 /***************************************************************************

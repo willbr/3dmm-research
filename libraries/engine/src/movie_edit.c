@@ -6,6 +6,7 @@
 #include "mm/actor_undo.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
+#include "mm/sound_resource.h"
 #include "mm/wide.h"
 static void changed(int bars, const MMMovieEditServices *s)
 {
@@ -163,6 +164,37 @@ static int transform_actor(void *actor, int kind, const MMMovieEditRequest *inpu
     default:
         return mm_actor_owner_scale(owner, input->factor, &edit);
     }
+}
+
+int mm_movie_edit_listener(void *scene, void *actor, const MMSoundLevelEdit *changes, MMU32 count,
+                           const MMMovieEditServices *s, const MMMovieUndoServices *undo)
+{
+    MMU32 i;
+    if (!scene || (count && !changes))
+        return 0;
+    for (i = 0; i < count; ++i)
+    {
+        const MMSoundLevelEdit *change = &changes[i];
+        if (!change->remove && (change->volume < 0 || change->volume > 65536L))
+            return 0;
+        if (actor && change->style != MM_SOUND_STYLE_SPEECH && change->style != MM_SOUND_STYLE_EFFECT)
+            return 0;
+    }
+    if (count && actor)
+    {
+        const MMActorSoundEditServices edit = s->actor_sound(actor);
+        MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+        if (!mm_actor_transaction_sound_levels(owner, changes, count, &edit, s->actors.tags))
+            return 0;
+    }
+    else if (count)
+    {
+        const MMSceneEditServices edit = s->scene_edit(scene);
+        if (!mm_scene_sound_apply_levels(changes, count, &edit.sound))
+            return 0;
+    }
+    mm_movie_undo_clear(undo);
+    return 1;
 }
 
 int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)

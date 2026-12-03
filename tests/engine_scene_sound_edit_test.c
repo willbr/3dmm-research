@@ -634,6 +634,24 @@ static void indicators_and_restore(void)
     CHECK(e.owner.owned[MM_SCENE_BACKGROUND_SOUND]);
     editor_clean(&e);
 }
+static void listener_levels(void)
+{
+    const MMSoundLevelEdit edits[] = {{2, 24576, 0, 0}, {4, -1, 0, 1}};
+    const MMSoundLevelEdit repeated[] = {{2, 24576, 0, 0}, {2, -1, 0, 1}};
+    Editor e;
+    editor_init(&e);
+    seed(&e, 2);
+    CHECK(!mm_scene_sound_apply_levels(edits, 2, &e.s));
+    CHECK(!mm_scene_sound_apply_levels(repeated, 2, &e.s));
+    CHECK(e.frames->rows.count == 1 && frame_packet(&e, 0)->vlm == 80 && !e.dirty && !e.indicators);
+    seed(&e, 4);
+    CHECK(mm_scene_sound_apply_levels(edits, 2, &e.s));
+    CHECK(e.frames->rows.count == 1 && e.owner.runtime.next_event == 1 && frame_packet(&e, 0)->vlm == 24576);
+    CHECK(!e.owner.owned[MM_SCENE_BACKGROUND_SOUND] && e.dirty == 2 && e.indicators == 1 && e.indicator);
+    CHECK(!e.alloc_calls);
+    editor_clean(&e);
+}
+
 static void transactions(void)
 {
     Editor e;
@@ -787,6 +805,7 @@ int main(void)
     additions();
     queries();
     indicators_and_restore();
+    listener_levels();
     transactions();
     swaps();
     background();

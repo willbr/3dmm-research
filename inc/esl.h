@@ -171,6 +171,7 @@ class EaselActor : public EaselActor_PAR
     Listener sound class
 ****************************************/
 typedef class ListenerSound *PListenerSound;
+struct MMSoundLevelEdit;
 #define ListenerSound_PAR BASE
 #define kclsListenerSound 'LSND'
 class ListenerSound : public ListenerSound_PAR
@@ -206,7 +207,7 @@ class ListenerSound : public ListenerSound_PAR
         _vlmNew = vlmNew;
     }
     void Play(void);
-    bool FChanged(long *pvlmNew, bool *pfNuked);
+    bool FReadEdit(MMSoundLevelEdit *edit);
 };
 
 /****************************************

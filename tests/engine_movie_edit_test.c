@@ -110,7 +110,7 @@ struct Test
     MMActorTrackEdit placement;
     Undo undo;
     int view, inScene, fail, selectedCalls, selectionCalls, frame, actorBindings, sceneBindings;
-    int actorSeeks, actorSoundFrames;
+    int actorSeeks, actorSoundFrames, actorCelReads, failActorCel;
     MMI32 actorSeekFrame;
     int sceneDirty, sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
     MMU32 sceneInputNumber;
@@ -311,10 +311,10 @@ static MMActorCostumeEditServices bind_costume(void *p)
 static void *fetch_actor_sound(void *p, const MMTag *tag) { (void)tag; return p; }
 static int actor_cel_count(void *p, MMI32 action, MMI32 *count)
 {
-    (void)p;
+    Test *t = ((Actor *)p)->test;
     (void)action;
     *count = 4;
-    return 1;
+    return ++t->actorCelReads != t->failActorCel;
 }
 static void actor_sound_info(void *p, void *sound, MMActorSoundInfo *info)
 {
@@ -325,6 +325,8 @@ static void actor_sound_info(void *p, void *sound, MMActorSoundInfo *info)
     info->no_sound = 0;
 }
 static void set_actor_sound_frame(void *p) { ++((Actor *)p)->test->actorSoundFrames; }
+static void actor_sound_dirty(void *p) { ++((Actor *)p)->test->dirty; }
+static void actor_sound_indicator(void *p) { ++actor_test(p)->actorSoundFrames; }
 static MMActorSoundEditServices bind_actor_sound(void *p)
 {
     MMActorSoundEditServices s = {0};
@@ -334,6 +336,8 @@ static MMActorSoundEditServices bind_actor_sound(void *p)
     s.runtime.cel_count = actor_cel_count;
     s.edits = bind_actor_edit(p).route.edits;
     s.edits.apply_event = apply_actor_resource;
+    s.edits.update_sound_frame = actor_sound_indicator;
+    s.dirty = actor_sound_dirty;
     s.sound_info = actor_sound_info;
     s.sounds_suppressed = flag_true;
     s.set_sound_frame = set_actor_sound_frame;
@@ -1078,6 +1082,51 @@ static int seed_edit_track(Test *t)
     event.nfrm = t->frame;
     return mm_actor_path_insert(owner->track.route, 0, &point) &&
            mm_actor_events_insert(owner->track.events, 0, sizeof(entrance), &entrance, &event);
+}
+
+static int listener_actor_edits(void)
+{
+    const MMSoundLevelEdit edits[] = {{2, 16384, 0, 0}, {3, -1, 1, 1}};
+    Test t;
+    MMActorOwner *owner = &t.actor.stage.owner;
+    int failure;
+    init(&t);
+    CHECK(mm_movie_edit_listener(&t, &t.actor, NULL, 0, &t.s, &t.undo_services));
+    CHECK(t.clears == 1 && !t.actorBindings && !t.sceneBindings && !t.dirty);
+    for (failure = 0; failure <= 1; ++failure)
+    {
+        MMActorSound regular = {0}, motion = {0}, changed;
+        MMActorEvent event = {MM_ACTOR_SOUND, 0, {0, 0, 0}};
+        MMActorTrack original;
+        MMActorMotionSound cached;
+        init(&t);
+        CHECK(seed_edit_track(&t));
+        original = owner->track;
+        owner->runtime.state.actionEvent = 0;
+        owner->runtime.state.nextEvent = 3;
+        event.nfrm = t.frame;
+        regular.style = 2;
+        regular.cel = -1;
+        regular.volume = motion.volume = 65536L;
+        motion.style = 3;
+        motion.cel = 2;
+        CHECK(mm_actor_events_insert(owner->track.events, 1, sizeof(regular), &regular, &event));
+        CHECK(mm_actor_events_insert(owner->track.events, 2, sizeof(motion), &motion, &event));
+        CHECK(mm_actor_sounds_insert(&owner->sounds, &event, &motion));
+        t.failActorCel = failure ? 3 : 0;
+        CHECK(mm_movie_edit_listener(&t, &t.actor, edits, 2, &t.s, &t.undo_services) == !failure);
+        CHECK(t.actorBindings == 1 && !t.sceneBindings && t.clears == !failure && !t.commits);
+        CHECK(t.dirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
+        CHECK(owner->track.route == original.route && (owner->track.events == original.events) == failure);
+        CHECK(owner->runtime.state.nextEvent == 2 + failure && mm_actor_events_count(owner->track.events) == 2 + failure);
+        CHECK(mm_actor_events_get_payload(owner->track.events, 1, &changed));
+        CHECK(changed.volume == (failure ? regular.volume : 16384));
+        CHECK(owner->sounds.count == (MMU32)failure);
+        if (failure)
+            CHECK(mm_actor_sounds_get(&owner->sounds, 0, &cached) && cached.sound.volume == motion.volume);
+        stage_fixture_dispose(&t.actor.stage);
+    }
+    return 0;
 }
 
 static int read_costume_fixture(void *p, MMI32 index, MMActorCostumeChange *change)
@@ -2011,8 +2060,8 @@ static int backgrounds(void)
 }
 int main(void)
 {
-    if (registration() || choosing() || actor_edits() || costume_batch() || actor_drag() || scene_edits() || pasting() || clipboard() ||
-        insertion() || backgrounds())
+    if (registration() || choosing() || actor_edits() || costume_batch() || listener_actor_edits() || actor_drag() ||
+        scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");
     return 0;

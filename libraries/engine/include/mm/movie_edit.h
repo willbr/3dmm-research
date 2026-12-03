@@ -196,6 +196,10 @@ extern "C"
     int mm_movie_insert_actor(const MMTag *, const MMMovieEditServices *);
     int mm_movie_onstage(MMI32 id, const MMMovieEditServices *);
     int mm_movie_edit_actor(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
+    /* A successful Listener acceptance clears the movie history, including
+     * when the user accepts without editing any sound. */
+    int mm_movie_edit_listener(void *scene, void *actor, const MMSoundLevelEdit *, MMU32 count,
+                               const MMMovieEditServices *, const MMMovieUndoServices *);
     int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *);
     int mm_movie_edit_scene(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
     int mm_movie_paste_actor(void *actor, const MMMovieEditServices *);

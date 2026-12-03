@@ -118,25 +118,32 @@ typedef struct EventEdit
     MMI32 frame;
 } EventEdit;
 
+static int stage_event_table(MMActorTrackRevision *saved, MMActorOwner *owner, const MMTagServices *tags)
+{
+    const MMActorRuntime *runtime = &owner->runtime;
+    MMActorTrack candidate = {NULL, NULL}, previous = {NULL, NULL};
+    previous.events = owner->track.events;
+    if (!previous.events || !mm_actor_track_clone(&candidate, &previous, tags))
+        return 0;
+    mm_actor_track_revision_take(saved, &previous, tags, runtime->first, runtime->last, runtime->life_dirty);
+    owner->track.events = candidate.events;
+    return 1;
+}
+
 static int begin_event_edit(EventEdit *pending, MMActorOwner *owner, const MMActorTransactionServices *s)
 {
     const MMActorRuntime *runtime = &owner->runtime;
     const MMActorUndoCreateServices *undo = &s->undo;
-    MMActorTrack candidate = {NULL, NULL}, previous = {NULL, NULL};
-    previous.events = owner->track.events;
     pending->record = undo->create(undo->context, &pending->handle);
     if (!pending->record)
         return 0;
-    if (!mm_actor_track_clone(&candidate, &previous, s->actors.tags))
+    if (!stage_event_table(&pending->record->track, owner, s->actors.tags))
     {
         undo->release(undo->context, pending->handle);
         return 0;
     }
     pending->frame = runtime->state.frame;
     pending->record->actor_id = runtime->actor;
-    mm_actor_track_revision_take(&pending->record->track, &previous, s->actors.tags,
-                                 runtime->first, runtime->last, runtime->life_dirty);
-    owner->track.events = candidate.events;
     return 1;
 }
 
@@ -148,20 +155,23 @@ static int register_event_edit(const EventEdit *pending, const MMActorUndoCreate
     return 1;
 }
 
+static void restore_event_table(MMActorOwner *owner, MMActorTrackRevision *revision)
+{
+    MMActorEventTable *discarded = owner->track.events;
+    owner->track.events = revision->track.events;
+    revision->track.events = discarded;
+    owner->runtime.first = revision->first;
+    owner->runtime.last = revision->last;
+    owner->runtime.life_dirty = revision->life_dirty;
+}
+
 static void restore_event_edit(const EventEdit *pending, MMActorOwner *owner, const MMActorSubrouteEditServices *edit)
 {
     MMActorTrackRevision *revision = &pending->record->track;
     if (edit)
         mm_actor_owner_restore_track(owner, revision, pending->frame, edit);
     else
-    {
-        MMActorEventTable *discarded = owner->track.events;
-        owner->track.events = revision->track.events;
-        revision->track.events = discarded;
-        owner->runtime.first = revision->first;
-        owner->runtime.last = revision->last;
-        owner->runtime.life_dirty = revision->life_dirty;
-    }
+        restore_event_table(owner, revision);
 }
 
 int mm_actor_transaction_sound(void *actor, const MMTag *tag, MMI32 loop, MMI32 queue, int motion_match,
@@ -216,6 +226,63 @@ int mm_actor_transaction_sound(void *actor, const MMTag *tag, MMI32 loop, MMI32 
     mm_actor_sounds_dispose(&previous_motion);
     undo->release(undo->context, pending.handle);
     return registered;
+}
+
+int mm_actor_transaction_sound_levels(MMActorOwner *owner, const MMSoundLevelEdit *changes, MMU32 count,
+    const MMActorSoundEditServices *sound, const MMTagServices *tags)
+{
+    MMActorTrackRevision saved;
+    MMActorSounds previous_motion;
+    MMActorSoundEditServices edit = *sound;
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    MMActorState state = owner->runtime.state;
+    MMU32 i;
+    int removed = 0;
+    if (!count)
+        return 1;
+    if (!mm_actor_sounds_init(&previous_motion, &owner->sounds.storage.allocator))
+        return 0;
+    if (!mm_actor_sounds_clone(&previous_motion, &owner->sounds) || !stage_event_table(&saved, owner, tags))
+    {
+        mm_actor_sounds_dispose(&previous_motion);
+        return 0;
+    }
+    edit.edits.tables = mm_actor_edit_tables(owner->track.events, tags);
+    /* Defer notifications until the entire batch has been accepted. */
+    edit.edits.publish = NULL;
+    edit.edits.scene_frame = NULL;
+    edit.dirty = NULL;
+    for (i = 0; i < count; ++i)
+    {
+        const MMSoundLevelEdit *change = &changes[i];
+        int ok;
+        if (change->remove)
+        {
+            ok = mm_actor_sound_delete(&state, &owner->sounds, owner->track.events, change->style,
+                                       change->motion_match, &motion, &edit);
+            removed = 1;
+        }
+        else
+            ok = mm_actor_sound_volume(&state, &owner->sounds, owner->track.events, change->style,
+                                       change->motion_match, change->volume, &motion, &edit);
+        if (!ok)
+            break;
+    }
+    if (i == count)
+    {
+        owner->runtime.state = state;
+        if (removed && sound->edits.update_sound_frame)
+            sound->edits.update_sound_frame(sound->edits.context);
+        sound->dirty(sound->context);
+    }
+    else
+    {
+        mm_actor_sounds_swap(&owner->sounds, &previous_motion);
+        restore_event_table(owner, &saved);
+    }
+    mm_actor_sounds_dispose(&previous_motion);
+    mm_actor_track_revision_dispose(&saved);
+    return i == count;
 }
 
 int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,

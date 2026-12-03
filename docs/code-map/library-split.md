@@ -2718,6 +2718,12 @@ original event table, motion-cue cache and pending audio if the edit or
 history registration fails. Undo and redo evaluate the restored events
 at the authoring frame and play the resulting preview queue.
 
+The Listener submits volume changes and deletions together to the C89
+movie editor. Actor edits stage the event table and motion bindings and
+publish notifications after the full batch succeeds. Scene edits check
+that each requested style has an event on the current frame before
+applying the changes. Acceptance uses the movie's existing history clear.
+
 The route-recording gesture prepares a revision with both tables before
 reapplying the action. It adds that revision to movie history only after
 the final splice succeeds. Cancellation restores the track, starting

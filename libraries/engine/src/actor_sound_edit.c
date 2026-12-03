@@ -78,7 +78,8 @@ int mm_actor_sound_volume(MMActorState *state, MMActorSounds *list, void *events
             record.sound.volume = volume;
             mm_actor_sounds_put(list, j, &record);
         }
-    s->dirty(s->context);
+    if (s->dirty)
+        s->dirty(s->context);
     return 1;
 }
 static int append(void *query, MMActorSound *sound, MMActorSoundQuery *out,
@@ -165,7 +166,8 @@ int mm_actor_sound_delete(MMActorState *state, MMActorSounds *list, void *events
             else ++j;
         }
     }
-    s->dirty(s->context);
+    if (s->dirty)
+        s->dirty(s->context);
     return 1;
 }
 int mm_actor_sound_in_frame(const MMActorState *state, void *events, MMI32 scene_frame,

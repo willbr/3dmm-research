@@ -26790,3 +26790,24 @@ canvases in suite `20261203T230537Z-c9458823`. Its mixed PCM also differed
 from retail, and four timestamps exceeded tolerance. Marcus request
 observation, marker timing and continuous-image alignment remained
 inconclusive.
+
+## Studio Listener level edits (3 December 2026)
+
+Live Studio set the motion-attached actor cue at frame 2 to volume 16384.
+At frame 3 the Listener removed both queued actor cues, set the scene
+speech volume to 32768 and removed a scene effect. The accepted edit
+cleared undo history. The reopened movie preserved those changes, and
+the native save matched the previous Studio build byte for byte. The
+x64 and x86 edit checks covered recovery after a partially staged actor
+batch and a stale scene cue.
+
+Suite `20261203T231540Z-f4b79552` matched all nine authored frames in SDL
+and Marcus. SDL matched both retail sound requests, including their
+authored frames and levels. Both ports differed from retail by three
+seek pixels across two canvases and by mixed PCM. Seven SDL timestamps
+exceeded the 25 ms tolerance. The previous SDL build in suite
+`20261203T231612Z-bed23b38` produced all nine of the same seek canvases
+and matched the same two sound requests. Its mixed PCM also differed
+from retail, and seven timestamps exceeded tolerance. Marcus request
+observation, marker timing and continuous-image alignment remained
+inconclusive.
