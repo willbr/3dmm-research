@@ -5,7 +5,7 @@
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
-#include "caption_quad.h"
+#include "mm/preview_frame.h"
 #include "caption_faces.h"
 #include "caption_raster.h"
 #include "caption_runs.h"
@@ -36,11 +36,6 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
-MMPixelSurface TransitionSurface(PreviewImage &image)
-{
-    return {image.rgba.data(), static_cast<MMI32>(image.width), static_cast<MMI32>(image.height),
-            static_cast<MMI32>(image.width * 4), 32};
-}
 MMGraphicsMoviePaletteSource TransitionPalettes(const Preview &preview)
 {
     return {&preview,
@@ -453,11 +448,14 @@ double MarcusPlayback::FrameSeconds() const
 {
     return mm_polled_playback_frame_seconds(&impl->clock);
 }
-void MarcusPlayback::PresentMovieFrame(int scene, MM::PreviewImage &image)
+void MarcusPlayback::PresentMovieFrame(int scene, MMPreviewOwnedFrame &frame)
 {
-    const auto surface = TransitionSurface(image);
+    auto &image = frame.image;
+    const MMPixelSurface surface{image.rgba, static_cast<MMI32>(image.width), static_cast<MMI32>(image.height),
+                                 static_cast<MMI32>(image.width * 4), 32};
+    const auto indices = frame.indices ? std::size_t(image.width) * image.height : 0;
     if (!mm_graphics_movie_frames_present(&impl->movieFrames, &impl->clock, scene, &surface,
-                                          image.paletteIndices.data(), image.paletteIndices.size()))
+                                          frame.indices, indices))
         throw std::bad_alloc();
 }
 void MarcusPlayback::InvalidateMovieFrame()
@@ -625,16 +623,15 @@ bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
     return status == MARCUS_CAPTION_RASTER_OK;
 }
 
-bool MarcusPlayback::Composite(MM::Preview &preview, bool authored, MM::PreviewImage &image,
+bool MarcusPlayback::Composite(MM::Preview &preview, bool authored, MMPreviewImage &image,
                                MM::Error &error, const std::uint32_t *hiddenCaption, bool editDraft)
 {
     static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
                   "Caption workspace dimensions must agree.");
-    const auto camera = marcus_caption_projection(image.sceneCamera);
-    const auto view = marcus_caption_projection(image.projection);
-    auto covered = static_cast<MMU32>(image.coveredPixels);
-    const MMCaptionOutput output{image.rgba.data(), image.rgba.size(), image.width, image.height,
-                                 &camera, &view, image.depth.data(), image.depth.size(), &covered, authored};
+    const auto pixels = std::size_t(image.width) * image.height;
+    auto covered = image.covered;
+    const MMCaptionOutput output{image.rgba, pixels * 4, image.width, image.height, &image.scene_camera,
+                                 &image.projection, image.depth, image.depth ? pixels : 0, &covered, authored};
     Impl::CaptionFontHost fonts{*impl, nullptr, {}};
     const auto services = fonts.Services();
     const MarcusCaptionScenePaint paint{&services, &impl->captionRasters, &preview,
@@ -643,6 +640,6 @@ bool MarcusPlayback::Composite(MM::Preview &preview, bool authored, MM::PreviewI
                                                   editDraft, &output, &paint);
     fonts.Check();
     if (!authored && !status)
-        image.coveredPixels = covered;
+        image.covered = covered;
     return Impl::CaptionStatus(status, error);
 }

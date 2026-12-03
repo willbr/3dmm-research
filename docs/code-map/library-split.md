@@ -2409,7 +2409,12 @@ Borrowed buffer views and bounds mirror C owners. `preview_render.c` handles
 frame rendering and projection/depth fitting. `libraries/archive/src/preview_frame.c`
 binds that controller to the active C session and BRender. It supplies camera
 scratch storage, stages light overrides and manages the optional triangle sink.
-The C++ facade supplies image storage, diagnostics and rasterizer callbacks.
+The C++ facade supplies diagnostics and rasterizer callbacks. Marcus's ordinary
+frame, camera thumbnails and x86 worker use the frame binding's C-owned RGBA,
+depth and optional index planes. Caption composition and movie transitions use
+those planes in place. Supersampling reduces the frame in place and drops the
+index plane on success. The legacy asset-preview API supplies its own image
+storage through the same frame binding.
 Existing analytic/native renderer tests and exact geometry/image traces cover
 these paths. C-only tests inject storage/SDK/actor/image/cache failures and check
 ownership, rollback, retained prefixes, bounds and LRU behavior. Coverage and
@@ -2431,7 +2436,8 @@ face scans, pivot-plane repair, and texture views and UV transforms. Source
 geometry and textures stay borrowed. `preview_frame.c` binds picking to the
 same frame services as rendering. The C controller checks the host's renderer
 diagnostics after the scene scan, before publishing the result. The C++ Preview
-entry point translates projection values and results for the public API.
+entry point translates results for the public API. Marcus passes the C projection
+to picking and uses it again for caption occlusion.
 
 The headless Scene Preview fixture records per-build original/converted hit,
 distance and error traces across authored/output, orbit, free, axis and

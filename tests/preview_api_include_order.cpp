@@ -1,4 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+#include <mm/preview_frame.h>
 #include <mm/preview.h>
 #include <algorithm>
 #include <functional>

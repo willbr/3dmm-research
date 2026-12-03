@@ -1,9 +1,12 @@
 #include "asm_renderer.h"
 #include "asm_protocol.h"
 #include "live_edits.h"
+#include "preview_frame_owner.h"
 #include <SDL3/SDL.h>
 #include <filesystem>
+#include <new>
 #include <stdexcept>
+#include <utility>
 namespace
 {
 std::string Worker()
@@ -99,7 +102,7 @@ MarcusASMRenderer::MarcusASMRenderer(const std::string &movie, const std::string
         throw std::runtime_error("The x86 ASM renderer helper is outdated or incompatible. Rebuild marcus-asm-worker and Marcus together.");
 }
 MarcusASMRenderer::~MarcusASMRenderer() = default;
-bool MarcusASMRenderer::Render(int scene, int frame, const MM::PreviewView &view, MM::PreviewImage &image,
+bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, MMPreviewOwnedFrame &output,
                                MM::Error &error, const MarcusASM::PropOffset *offsets, std::uint32_t count,
                                std::int32_t firstFrame, std::int32_t lastFrame, const MarcusLiveEdits *edits)
 {
@@ -152,20 +155,26 @@ bool MarcusASMRenderer::Render(int scene, int frame, const MM::PreviewView &view
         }
         if (reply.width != view.width || reply.height != view.height)
             throw std::runtime_error("ASM renderer returned unexpected dimensions.");
-        image = {};
-        image.width = reply.width;
-        image.height = reply.height;
-        image.coveredPixels = reply.covered;
-        image.camera = MarcusASM::Decode(reply.camera);
+        MarcusPreviewFrame received;
+        if (!mm_preview_owned_frame_allocate(&received, reply.width, reply.height, reply.depth))
+            throw std::bad_alloc();
+        auto &image = received.image;
+        image.covered = reply.covered;
+        image.position[0] = reply.camera.x;
+        image.position[1] = reply.camera.y;
+        image.position[2] = reply.camera.z;
+        image.yaw = reply.camera.yaw;
+        image.pitch = reply.camera.pitch;
+        image.roll = reply.camera.roll;
+        image.move_speed = reply.camera.move_speed;
+        image.vertical_fov = reply.camera.vertical_fov;
         image.projection = MarcusASM::Decode(reply.projection);
-        image.sceneCamera = MarcusASM::Decode(reply.scene_camera);
-        image.rgba.resize(std::size_t(reply.width) * reply.height * 4);
-        Transfer(impl->output, image.rgba.data(), image.rgba.size(), false);
-        if (reply.depth)
-        {
-            image.depth.resize(std::size_t(reply.width) * reply.height);
-            Transfer(impl->output, image.depth.data(), image.depth.size() * sizeof(float), false);
-        }
+        image.scene_camera = MarcusASM::Decode(reply.scene_camera);
+        const auto pixels = std::size_t(reply.width) * reply.height;
+        Transfer(impl->output, image.rgba, pixels * 4, false);
+        if (image.depth)
+            Transfer(impl->output, image.depth, pixels * sizeof(float), false);
+        std::swap(output, static_cast<MMPreviewOwnedFrame &>(received));
         if (sendEdits) impl->sentRevision = edits->revision;
         return true;
     }

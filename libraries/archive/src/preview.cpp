@@ -5,7 +5,7 @@
 #include "scene_renderer.h"
 #include "model_renderer.h"
 #include "preview_depth_range.h"
-#include "preview_frame.h"
+#include "mm/preview_frame.h"
 #include "diagnostics.h"
 #include "resource_archive_host.h"
 #include <algorithm>
@@ -714,12 +714,7 @@ bool Preview::ObjectBounds(int object, PreviewBounds &bounds, Error &error)
 }
 bool Preview::Pick(const PreviewProjection &projection, bool authoredCamera, std::uint32_t width, std::uint32_t height,
                    int x, int y, int &object, float &distance, Error &error, bool renderAtOutputResolution)
-try
 {
-    error = {};
-    object = -1;
-    distance = std::numeric_limits<float>::infinity();
-    Internal::ClearDiagnostic();
     MMPreviewProjection p = {};
     p.valid = projection.valid;
     p.orthographic = projection.orthographic;
@@ -729,8 +724,19 @@ try
     p.near_clip = projection.nearClip;
     p.far_clip = projection.farClip;
     p.ortho_height = projection.orthoHeight;
+    return PickFrame(p, authoredCamera, width, height, x, y, object, distance, error, renderAtOutputResolution);
+}
+bool Preview::PickFrame(const MMPreviewProjection &projection, bool authoredCamera,
+                        std::uint32_t width, std::uint32_t height, int x, int y, int &object,
+                        float &distance, Error &error, bool renderAtOutputResolution)
+try
+{
+    error = {};
+    object = -1;
+    distance = std::numeric_limits<float>::infinity();
+    Internal::ClearDiagnostic();
     MMI32 selected;
-    const int result = mm_preview_frame_pick(&_impl->session, &p, authoredCamera, renderAtOutputResolution,
+    const int result = mm_preview_frame_pick(&_impl->session, &projection, authoredCamera, renderAtOutputResolution,
                                              width, height, x, y, &selected, &distance, nullptr,
                                              [](void *) -> int { return !Internal::AssertionFailed(); });
     switch (result)
@@ -1285,29 +1291,14 @@ bool Preview::Render(const PreviewView &view, PreviewImage &image, Error &error)
     return RenderView(view, image, error, -1, nullptr, false);
 }
 
-bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &error, int object,
-                         const float bounds[24], bool crop, const LightInput *lights)
-try
+namespace
 {
-    Impl::RenderHost host = {&view, &image, &error};
-    const auto output = host.Output();
-    const auto native = CoreView(view);
-    MMPreviewFrameLights rig = {};
-    if (lights)
-        rig = {lights->values, lights->count};
-    const MMPreviewFrameOptions options = {
-        view.onlyObject, view.orbitBounds ? view.orbitBounds->corners : nullptr,
-        view.orbitBounds && view.orbitBounds->valid, object, bounds, crop, host.image.contentRect,
-        lights ? &rig : nullptr
-    };
-    MMPreviewImage rendered = {};
-    const int result = mm_preview_frame_render(&_impl->session, &native, &options, &rendered, &output);
-    if (host.exception)
-        std::rethrow_exception(host.exception);
+bool RenderResult(int result, bool background, Error &error)
+{
     switch (result)
     {
     case MM_PREVIEW_OK:
-        break;
+        return true;
     case MM_PREVIEW_LIGHT_RIG_INVALID:
         return Fail(error, ErrorCode::invalid_argument, "A background and at most sixteen lights are required.");
     case MM_PREVIEW_LIGHT_VALUE_INVALID:
@@ -1332,7 +1323,7 @@ try
         return Fail(error, ErrorCode::out_of_memory, "Cannot allocate preview camera.");
     case MM_PREVIEW_LIGHTS:
         return Fail(error, ErrorCode::out_of_memory,
-                    _impl->live.assets.background ? "Cannot allocate scene lighting." : "Cannot allocate preview lighting.");
+                    background ? "Cannot allocate scene lighting." : "Cannot allocate preview lighting.");
     case MM_PREVIEW_MODELS:
         return Fail(error, ErrorCode::out_of_memory, "Cannot allocate preview model instance.");
     case MM_PREVIEW_MESH:
@@ -1344,6 +1335,49 @@ try
     default:
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
     }
+}
+} // namespace
+
+bool Preview::RenderFrame(const MMPreviewView &view, MMPreviewOwnedFrame &frame, Error &error,
+                          bool includeIndices, PreviewRasterizer *rasterizer)
+try
+{
+    Impl::RenderHost host = {rasterizer, &error};
+    const auto callbacks = host.Host();
+    auto native = view;
+    native.rasterizer = rasterizer != nullptr;
+    const int result = mm_preview_frame_render_owned(&_impl->session, &native, &frame, includeIndices, &callbacks);
+    if (host.exception)
+        std::rethrow_exception(host.exception);
+    return RenderResult(result, _impl->live.assets.background != nullptr, error);
+}
+catch (const std::bad_alloc &)
+{
+    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
+}
+
+bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &error, int object,
+                         const float bounds[24], bool crop, const LightInput *lights)
+try
+{
+    Impl::RenderHost host = {view.rasterizer, &error, &image};
+    const auto callbacks = host.Host();
+    const auto output = host.Output(callbacks, view.includePaletteIndices);
+    const auto native = CoreView(view);
+    MMPreviewFrameLights rig = {};
+    if (lights)
+        rig = {lights->values, lights->count};
+    const MMPreviewFrameOptions options = {
+        view.onlyObject, view.orbitBounds ? view.orbitBounds->corners : nullptr,
+        view.orbitBounds && view.orbitBounds->valid, object, bounds, crop, host.image.contentRect,
+        lights ? &rig : nullptr
+    };
+    MMPreviewImage rendered = {};
+    const int result = mm_preview_frame_render(&_impl->session, &native, &options, &rendered, &output);
+    if (host.exception)
+        std::rethrow_exception(host.exception);
+    if (!RenderResult(result, _impl->live.assets.background != nullptr, error))
+        return false;
     auto &out = host.image;
     out.width = rendered.width;
     out.height = rendered.height;

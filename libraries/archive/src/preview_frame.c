@@ -1,4 +1,4 @@
-#include "preview_frame.h"
+#include "mm/preview_frame.h"
 #include "body_renderer.h"
 #include "brender.h"
 #include "mm/background_preview.h"
@@ -8,6 +8,8 @@
 #include "scene_renderer.h"
 #include "zb_capture.h"
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* Match the float overloads previously used by the C++ adapter. */
 #ifdef _MSC_VER
@@ -47,15 +49,15 @@ static void *attach_camera(void *context, void *world, const MMPreviewCamera *so
 
 static void submit_triangle(void *context, const BrRasterTriangle *triangle)
 {
-    const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    output->triangle(output->context, triangle);
+    const MMPreviewFrameHost *host = ((PreviewFrame *)context)->output->host;
+    host->triangle(host->context, triangle);
 }
 
 static int raster_begin(void *context, const MMPreviewProjection *projection, const unsigned char *palette,
                         int opaque, MMU32 width, MMU32 height)
 {
-    const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    if (!output->raster_begin(output->context, projection, palette, opaque, width, height))
+    const MMPreviewFrameHost *host = ((PreviewFrame *)context)->output->host;
+    if (!host->raster_begin(host->context, projection, palette, opaque, width, height))
         return 0;
     BrZbSetTriangleSink(submit_triangle, context);
     return 1;
@@ -70,19 +72,20 @@ static void sink_off(void *context)
 static int healthy(void *context)
 {
     const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    return !output || !output->healthy || output->healthy(output->context);
+    const MMPreviewFrameHost *host = output ? output->host : NULL;
+    return !host || !host->healthy || host->healthy(host->context);
 }
 
 static int raster_end(void *context, const MMPreviewBuffer *buffers)
 {
-    const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    return output->raster_end(output->context, buffers);
+    const MMPreviewFrameHost *host = ((PreviewFrame *)context)->output->host;
+    return host->raster_end(host->context, buffers);
 }
 
 static const unsigned char *raster_rgba(void *context)
 {
-    const MMPreviewFrameOutput *output = ((PreviewFrame *)context)->output;
-    return output->raster_rgba(output->context);
+    const MMPreviewFrameHost *host = ((PreviewFrame *)context)->output->host;
+    return host->raster_rgba(host->context);
 }
 
 static int pixels(void *context, MMU32 width, MMU32 height, int depth, unsigned char **rgba, float **distances)
@@ -129,6 +132,9 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
         services.palette_indices = indices;
     if (view->rasterizer)
     {
+        const MMPreviewFrameHost *host = output->host;
+        if (!host || !host->raster_begin || !host->triangle || !host->raster_end || !host->raster_rgba)
+            return MM_PREVIEW_INVALID;
         services.raster_begin = raster_begin;
         services.raster_end = raster_end;
         services.raster_rgba = raster_rgba;
@@ -141,23 +147,114 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
             return result;
         services.light_override = &rig;
     }
-    output->begin(output->context);
+    if (output->begin)
+        output->begin(output->context);
+    if (output->host && output->host->begin)
+        output->host->begin(output->host->context);
     if (options->isolated_bounds)
         return mm_preview_render_isolated(view, &session->orbit, options->isolated_object, options->isolated_bounds,
                                           options->crop, options->content_rect, image, &services);
     return mm_preview_render(view, &session->orbit, image, &services);
 }
 
+void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *frame)
+{
+    free(frame->image.rgba);
+    free(frame->image.depth);
+    free(frame->indices);
+    memset(frame, 0, sizeof(*frame));
+}
+
+int mm_preview_owned_frame_allocate(MMPreviewOwnedFrame *frame, MMU32 width, MMU32 height, int depth)
+{
+    MMPreviewOwnedFrame candidate = {0};
+    size_t pixels, i;
+    if (!width || !height || width > MM_PREVIEW_MAX_DIMENSION || height > MM_PREVIEW_MAX_DIMENSION)
+        return 0;
+    pixels = (size_t)width * height;
+    candidate.image.rgba = (unsigned char *)calloc(pixels, 4);
+    if (!candidate.image.rgba)
+        return 0;
+    if (depth)
+    {
+        candidate.image.depth = (float *)malloc(pixels * sizeof(float));
+        if (!candidate.image.depth)
+        {
+            mm_preview_owned_frame_clear(&candidate);
+            return 0;
+        }
+        for (i = 0; i < pixels; ++i)
+            candidate.image.depth[i] = (float)HUGE_VAL;
+    }
+    candidate.image.width = width;
+    candidate.image.height = height;
+    mm_preview_owned_frame_clear(frame);
+    *frame = candidate;
+    return 1;
+}
+
+int mm_preview_owned_frame_reduce(MMPreviewOwnedFrame *frame, MMU32 width, MMU32 height, MMU32 scale)
+{
+    size_t pixels = (size_t)frame->image.width * frame->image.height;
+    if (frame->image.width != width || frame->image.height != height ||
+        !mm_preview_reduce_image(&frame->image, pixels * 4, frame->image.depth ? pixels : 0, scale, (float)HUGE_VAL))
+        return 0;
+    free(frame->indices);
+    frame->indices = NULL;
+    return 1;
+}
+
+static int owned_pixels(void *context, MMU32 width, MMU32 height, int depth, unsigned char **rgba, float **distances)
+{
+    MMPreviewOwnedFrame *frame = (MMPreviewOwnedFrame *)context;
+    if (!mm_preview_owned_frame_allocate(frame, width, height, depth))
+        return 0;
+    *rgba = frame->image.rgba;
+    *distances = frame->image.depth;
+    return 1;
+}
+
+static unsigned char *owned_indices(void *context, MMU32 width, MMU32 height)
+{
+    MMPreviewOwnedFrame *frame = (MMPreviewOwnedFrame *)context;
+    frame->indices = (unsigned char *)malloc((size_t)width * height);
+    return frame->indices;
+}
+
+int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
+                                  int include_indices, const MMPreviewFrameHost *host)
+{
+    MMPreviewFrameOptions options = {0};
+    MMPreviewFrameOutput output = {0};
+    MMPreviewImage image = {0};
+    int status;
+    mm_preview_owned_frame_clear(frame);
+    options.only_object = -1;
+    output.host = host;
+    output.context = frame;
+    output.pixels = owned_pixels;
+    if (include_indices)
+        output.indices = owned_indices;
+    status = mm_preview_frame_render(session, view, &options, &image, &output);
+    if (status == MM_PREVIEW_OK)
+        frame->image = image;
+    else
+        mm_preview_owned_frame_clear(frame);
+    return status;
+}
+
 int mm_preview_frame_pick(const MMPreviewSession *session, const MMPreviewProjection *projection, int authored,
                           int output_resolution, MMU32 width, MMU32 height, MMI32 x, MMI32 y, MMI32 *object,
                           float *distance, void *context, int (*renderer_healthy)(void *))
 {
+    MMPreviewFrameHost host = {0};
     MMPreviewFrameOutput output = {0};
     PreviewFrame frame = {0};
     MMPreviewRenderServices render = {0};
     MMPreviewPickServices pick = {0};
-    output.context = context;
-    output.healthy = renderer_healthy;
+    host.context = context;
+    host.healthy = renderer_healthy;
+    output.host = &host;
     frame.output = &output;
     bind_frame(&render, &frame, session);
     pick.render = &render;

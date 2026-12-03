@@ -1197,7 +1197,8 @@ target_link_libraries(mm-brender-resources PUBLIC mm-engine-c89 PRIVATE BRender:
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
   add_test(NAME brender-resources-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
-      -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -isystem "${PROJECT_SOURCE_DIR}/bren/inc"
+      -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/libraries/archive/include"
+      -isystem "${PROJECT_SOURCE_DIR}/bren/inc"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/bren/body_renderer.c"
         "${PROJECT_SOURCE_DIR}/bren/scene_pick.c"
         "${PROJECT_SOURCE_DIR}/bren/scene_renderer.c"
@@ -1375,7 +1376,7 @@ add_library(mm-preview STATIC EXCLUDE_FROM_ALL
 add_library(MM::Preview ALIAS mm-preview)
 set_target_properties(mm-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
-target_link_libraries(mm-preview PUBLIC MM::Archive PRIVATE brender-core mm-brender-resources mm-native-archive-file)
+target_link_libraries(mm-preview PUBLIC MM::Archive mm-engine-c89 PRIVATE brender-core mm-brender-resources mm-native-archive-file)
 add_executable(preview-api-test EXCLUDE_FROM_ALL tests/preview_api_test.cpp tests/preview_api_include_order.cpp)
 target_link_libraries(preview-api-test PRIVATE MM::Preview)
 add_executable(preview-scene-fixture EXCLUDE_FROM_ALL tests/preview_scene_fixture.cpp)

@@ -4,7 +4,7 @@ include(CimguiDependency)
 include(FreeTypeDependency)
 include(EmbedMarcusShaders)
 
-add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.c storyboard_draft.c storyboard_resource.c storyboard_tools.cpp storyboard_export.cpp colour_picker.cpp camera_guide.c camera_controls.c content.cpp playback.cpp movie_input.cpp movie_zip.c scene_edit.cpp caption_edit.cpp sound_edit.cpp sound_recording.cpp caption_quad.cpp gpu_renderer.cpp asm_renderer.cpp renderer_ids.c waveform_core.c waveform.cpp sound_timeline.cpp timing_job.cpp frame_previews.cpp preview_protocol.cpp preview_worker.cpp preview_cache.cpp text_preview.cpp)
+add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.c storyboard_draft.c storyboard_resource.c storyboard_tools.cpp storyboard_export.cpp colour_picker.cpp camera_guide.c camera_controls.c content.cpp playback.cpp movie_input.cpp movie_zip.c scene_edit.cpp caption_edit.cpp sound_edit.cpp sound_recording.cpp gpu_renderer.cpp asm_renderer.cpp renderer_ids.c waveform_core.c waveform.cpp sound_timeline.cpp timing_job.cpp frame_previews.cpp preview_protocol.cpp preview_worker.cpp preview_cache.cpp text_preview.cpp)
 target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_audio.c playback_scene.c
   caption_runs.c caption_raster.c caption_faces.c caption_scene.c caption_catalog.c asm_worker_loop.c preview_wire.c preview_commands.c
@@ -165,7 +165,7 @@ if(BUILD_TESTING)
   add_test(NAME marcus-asm COMMAND marcus-asm-test "${PROJECT_SOURCE_DIR}/movies/stranger1.zip"
     "${PROJECT_SOURCE_DIR}/build/studio-portable-x64/3dmovie/utest.chk" "${PROJECT_SOURCE_DIR}/content-files")
   set_tests_properties(marcus-asm PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
-  add_executable(marcus-caption-quad-test EXCLUDE_FROM_ALL ../../tests/marcus_caption_quad_test.cpp)
+  add_executable(marcus-caption-quad-test EXCLUDE_FROM_ALL ../../tests/marcus_caption_quad_test.cpp caption_quad.cpp)
   target_link_libraries(marcus-caption-quad-test PRIVATE marcus-player MM::Preview)
   add_test(NAME marcus-caption-quad COMMAND marcus-caption-quad-test)
   add_executable(marcus-zip-test EXCLUDE_FROM_ALL ../../tests/marcus_zip_test.cpp)

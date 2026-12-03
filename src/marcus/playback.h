@@ -8,6 +8,8 @@ namespace KauaiFonts { class FontCatalog; }
 struct MMPolledPlayback;
 struct MMGraphicsMovieCapture;
 struct MMPreviewOwnedCaption;
+struct MMPreviewImage;
+struct MMPreviewOwnedFrame;
 class MarcusPlayback
 {
     struct Impl;
@@ -46,12 +48,12 @@ class MarcusPlayback
     // transition remainder. User click-wait time is excluded.
     double FrameSeconds() const;
     int Transition() const;
-    void PresentMovieFrame(int scene, MM::PreviewImage &);
+    void PresentMovieFrame(int scene, MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
     void ForgetMovieFrame();
     void CaptureMovieFrame(int scene, MMGraphicsMovieCapture &, const MM::Preview &);
     void BeginTransition(int kind, MMGraphicsMovieCapture &, const MM::Preview &incoming);
-    bool Composite(MM::Preview &preview, bool authored, MM::PreviewImage &image, MM::Error &error,
+    bool Composite(MM::Preview &preview, bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
     int CaptionAt(const MarcusCaptionList *, int x, int y, const std::uint32_t *hiddenCaption) const;
     bool CaptionDraft(MMPreviewOwnedCaption &, MM::Error &);

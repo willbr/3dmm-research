@@ -34,14 +34,14 @@ int main(int argc, char **argv)
     CHECK(marcus_renderer_from_id("brender-asm") == MARCUS_RENDERER_BRENDER_ASM);
     CHECK(!marcus_renderer_is_gpu(MARCUS_RENDERER_BRENDER_ASM));
     {
-        MM::PreviewView view;
-        view.width=544; view.height=306; view.freeCamera=true; view.authoredCamera=false;
-        view.cameraX=17; view.yaw=31; view.includeDepth=true; view.orbitObject=2;
+        MMPreviewView view{};
+        view.width=544; view.height=306; view.free_camera=true;
+        view.position[0]=17; view.yaw=31; view.depth=true; view.object=2;
         const auto packet=MarcusASM::Encode(3,-5,view);
         const auto decoded=MarcusASM::Decode(packet);
         CHECK(packet.scene==3 && packet.frame==-5 && decoded.width==544 && decoded.height==306);
-        CHECK(decoded.freeCamera && !decoded.authoredCamera && decoded.includeDepth && decoded.orbitObject==2);
-        CHECK(decoded.cameraX==17 && decoded.yaw==31 && decoded.rasterizer==nullptr);
+        CHECK(decoded.free_camera && !decoded.authored && decoded.depth && decoded.object==2);
+        CHECK(decoded.position[0]==17 && decoded.yaw==31 && !decoded.rasterizer);
     }
     CHECK(marcus_renderer_from_id("invalid") == -1 && marcus_renderer_from_id(nullptr) == -1);
     auto player = marcus_create();

@@ -1,12 +1,14 @@
 #ifndef MARCUS_ASM_RENDERER_H
 #define MARCUS_ASM_RENDERER_H
 #include "asm_protocol.h"
+#include "mm/archive.h"
 #include <memory>
 #include <string>
 struct MarcusPlayer;
 struct MarcusLiveEdits;
+struct MMPreviewOwnedFrame;
 // Geometry only: captions, scrolling, audio and transitions stay in the host.
-bool MarcusRenderLocalWorld(MarcusPlayer *, const MM::PreviewView &, MM::PreviewImage &, MM::Error &);
+bool MarcusRenderLocalWorld(MarcusPlayer *, const MMPreviewView &, MMPreviewOwnedFrame &, MM::Error &);
 bool MarcusPrepareEmpty(MarcusPlayer *, const char *resources, const char *content, MM::Error &);
 bool MarcusApplyLiveEdits(MarcusPlayer *, const MarcusASMRequest &, const MMPreviewLiveScene *,
                          const MMPreviewLiveProp *, const MMMovieCameraEdit *, MM::Error &);
@@ -21,7 +23,7 @@ class MarcusASMRenderer
     static bool Available(MM::Error &);
     MarcusASMRenderer(const std::string &movie, const std::string &resources, const std::string &content, const std::string &origin = {});
     ~MarcusASMRenderer();
-    bool Render(int scene, int frame, const MM::PreviewView &, MM::PreviewImage &, MM::Error &,
+    bool Render(int scene, int frame, const MMPreviewView &, MMPreviewOwnedFrame &, MM::Error &,
                 const MarcusASM::PropOffset *, std::uint32_t count, std::int32_t firstFrame, std::int32_t lastFrame,
                 const MarcusLiveEdits *);
 };

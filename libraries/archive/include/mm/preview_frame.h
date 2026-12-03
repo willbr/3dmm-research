@@ -11,20 +11,34 @@ extern "C" {
 struct BrRasterTriangle;
 struct MMPreviewSession;
 
-/* The host owns the image and may provide a rasterizer. Callbacks are
- * synchronous and must report failures without unwinding. */
-typedef struct MMPreviewFrameOutput
+/* Callbacks are synchronous, non-reentrant and report failures without
+ * unwinding. A view requesting a rasterizer requires all raster callbacks. */
+typedef struct MMPreviewFrameHost
 {
     void *context;
     void (*begin)(void *);
     int (*healthy)(void *);
-    int (*pixels)(void *, MMU32 width, MMU32 height, int depth, unsigned char **rgba, float **distances);
-    unsigned char *(*indices)(void *, MMU32 width, MMU32 height);
     int (*raster_begin)(void *, const MMPreviewProjection *, const unsigned char *, int opaque, MMU32, MMU32);
     void (*triangle)(void *, const struct BrRasterTriangle *);
     int (*raster_end)(void *, const MMPreviewBuffer *);
     const unsigned char *(*raster_rgba)(void *);
+} MMPreviewFrameHost;
+
+typedef struct MMPreviewFrameOutput
+{
+    const MMPreviewFrameHost *host;
+    void *context;
+    void (*begin)(void *);
+    int (*pixels)(void *, MMU32 width, MMU32 height, int depth, unsigned char **rgba, float **distances);
+    unsigned char *(*indices)(void *, MMU32 width, MMU32 height);
 } MMPreviewFrameOutput;
+
+/* Initialize to zero. The frame owns its planes until clear or replacement. */
+typedef struct MMPreviewOwnedFrame
+{
+    MMPreviewImage image;
+    unsigned char *indices;
+} MMPreviewOwnedFrame;
 
 typedef struct MMPreviewFrameLights
 {
@@ -44,8 +58,17 @@ typedef struct MMPreviewFrameOptions
     const MMPreviewFrameLights *lights;
 } MMPreviewFrameOptions;
 
+/* Frame operations borrow an initialized session on its renderer thread. */
 int mm_preview_frame_render(struct MMPreviewSession *, const MMPreviewView *, const MMPreviewFrameOptions *,
                             MMPreviewImage *, const MMPreviewFrameOutput *);
+void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *);
+/* On allocation failure the current frame remains available. */
+int mm_preview_owned_frame_allocate(MMPreviewOwnedFrame *, MMU32 width, MMU32 height, int depth);
+/* Downsamples in place and drops the indexed plane on success. */
+int mm_preview_owned_frame_reduce(MMPreviewOwnedFrame *, MMU32 width, MMU32 height, MMU32 scale);
+/* Replaces the current frame. On render failure the frame is empty. */
+int mm_preview_frame_render_owned(struct MMPreviewSession *, const MMPreviewView *, MMPreviewOwnedFrame *,
+                                  int include_indices, const MMPreviewFrameHost *);
 int mm_preview_frame_pick(const struct MMPreviewSession *, const MMPreviewProjection *, int authored,
                           int output_resolution, MMU32 width, MMU32 height, MMI32 x, MMI32 y, MMI32 *object,
                           float *distance, void *context, int (*healthy)(void *));

@@ -3,7 +3,8 @@
 #include "storyboard_draft.h"
 #include "storyboard_tools.h"
 #include "colour_picker.h"
-#include "mm/preview.h"
+#include "asm_renderer.h"
+#include "preview_frame_owner.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -12,8 +13,6 @@
 #include <filesystem>
 #include <limits>
 #include <stdexcept>
-
-extern bool MarcusRenderLocalWorld(MarcusPlayer *, const MM::PreviewView &, MM::PreviewImage &, MM::Error &);
 
 int main(int argc, char **argv)
 {
@@ -494,10 +493,16 @@ int main(int argc, char **argv)
         MarcusProjection projection;
         check(marcus_camera_projection(player.get(), 1, &projection) && std::abs(projection.transform[9] - 7) < .001 &&
             std::abs(projection.transform[7] - std::sin(12 * .01745329252)) < .001 && std::abs(projection.vertical_fov - 62) < .01, "Native camera pose, pitch convention and FOV");
-        MM::PreviewView view; view.width = 544; view.height = 306; view.includeDepth = true; view.renderAtOutputResolution = true;
-        MM::PreviewImage image; MM::Error error;
-        check(MarcusRenderLocalWorld(player.get(), view, image, error), "Render storyboard image");
-        check(image.depth.size() == 544 * 306 && std::all_of(image.depth.begin(), image.depth.end(), [](float d) { return std::isinf(d) && d > 0; }), "Every storyboard depth is infinity");
+        MMPreviewView view{};
+        view.width = 544; view.height = 306; view.depth = true; view.output_resolution = true; view.authored = true;
+        view.zoom = 1; view.vertical_fov = 45; view.object = -1;
+        MarcusPreviewFrame frame;
+        const auto &image = frame.image;
+        MM::Error error;
+        check(MarcusRenderLocalWorld(player.get(), view, frame, error), "Render storyboard image");
+        check(image.width == 544 && image.height == 306 && image.depth &&
+              std::all_of(image.depth, image.depth + 544 * 306, [](float d) { return std::isinf(d) && d > 0; }),
+              "Every storyboard depth is infinity");
         check(marcus_add_frame(player.get(), 1) && marcus_set_scene_camera(player.get(), 1), "Author second camera cut");
         check(marcus_seek(player.get(), 1) && marcus_info(player.get(), &info) && info.camera == 0 &&
             marcus_seek(player.get(), 2) && marcus_info(player.get(), &info) && info.camera == 1, "Camera cut survives seeking");
@@ -540,8 +545,9 @@ int main(int argc, char **argv)
         check(!marcus_board_copy_camera(player.get(), &work), "Reject a stale work projection");
         check(marcus_undo(player.get()) && MarcusGetStoryboard(player.get(), copied) && MarcusEncodeBoard(copied) == bytes,
               "One undo restores the previous authored camera");
-        check(MarcusRenderLocalWorld(player.get(), view, image, error) &&
-            std::any_of(image.depth.begin(), image.depth.end(), [](float d) { return std::isfinite(d); }), "Props render in front of the painting");
+        check(MarcusRenderLocalWorld(player.get(), view, frame, error) && image.depth &&
+            std::any_of(image.depth, image.depth + std::size_t(image.width) * image.height,
+                        [](float d) { return std::isfinite(d); }), "Props render in front of the painting");
         MarcusImage preview;
         std::vector<float> previewDepth;
         check(MarcusRenderStoryboard(player.get(), board, 1, preview, &previewDepth) && preview.projection.valid &&
@@ -649,7 +655,7 @@ int main(int argc, char **argv)
         }
         check(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER), "Restore CPU renderer");
         check(MarcusApplyStoryboard(player.get(), dark, false, 1, argv[1], argv[2]) &&
-            MarcusRenderLocalWorld(player.get(), view, image, error), "Disabled native lights render safely");
+            MarcusRenderLocalWorld(player.get(), view, frame, error), "Disabled native lights render safely");
         check(marcus_undo(player.get()), "Undo disabled lights");
         // Exercise more than one archive payload page, plus mixed-scene snapshots.
         auto many = board; many.angles.resize(8);

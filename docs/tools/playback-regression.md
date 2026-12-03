@@ -26064,3 +26064,33 @@ reproduced all 60 pre-change authored frame positions in each port.
 Whole-run mixed PCM differed from retail in both ports. SDL's frame timing
 verdict remained different and Marcus's remained inconclusive. These
 captures cover one movie and one repetition per mode.
+
+## C89 frame storage in Marcus (3 December 2026)
+
+Marcus renders the movie, work view and camera thumbnails into C-owned
+colour, depth and optional palette-index planes. Caption composition,
+supersampling and movie transitions use those planes directly. Picking uses
+the C projection and a depth sample in a C-owned caption canvas. The x86 ASM
+worker renders into the same image records and retains the ASM6 packet layout.
+
+The 16 selected x64 checks passed, covering strict C89 syntax, content and
+actor previews, Marcus picking, camera thumbnails, playback and storyboard
+save/reopen. The Features movie passed the headless renderer integration
+with both SDL GPU paths. The rebuilt x86 worker passed scene switching,
+deterministic rerendering, work-camera rendering, actor insertion, undo and
+reload through the x64 host.
+
+Fresh-process suite `20261203T152420Z-750efeb0` in
+`tmp/c89-preview-captures/playback.sqlite` completed 18 runs across Actor
+Audio, Dissolve and Scrolling Text. Marcus matched all 180 seek canvases
+from the pre-change build. The Dissolve and Scrolling Text baseline is
+suite `20261203T152216Z-73341ccf`. All 180 camera indices matched retail.
+The 180 authored playback frame positions matched the pre-change Marcus
+build, SDL and retail. Actor Audio replay suite `20261203T153002Z-7e6dbece`
+reproduced the same 60 positions in both ports.
+Actor Audio and Dissolve each differed from retail by two pixels at scene 0,
+frame 4. The pre-change Marcus build also differs from retail on the same
+56 Scrolling Text canvases. Mixed PCM differed from retail on Actor Audio
+and matched on the two silent movies. The frame timing verdict was different
+for SDL and inconclusive for Marcus on all three movies. Continuous image
+comparisons require time alignment. Each mode ran once for each movie.

@@ -7,6 +7,9 @@
 struct MMPreviewLiveDefinitions;
 struct MMPreviewLiveCameraEdits;
 struct MMPreviewLightValues;
+struct MMPreviewView;
+struct MMPreviewOwnedFrame;
+struct MMPreviewProjection;
 struct MMMovieActorEdits;
 struct MMMovieActorPlacement;
 struct MMMoviePlacementDrafts;
@@ -299,6 +302,12 @@ class Preview
     ~Preview();
     Preview(const Preview &) = delete;
     Preview &operator=(const Preview &) = delete;
+    // Native frame planes are owned by the supplied C frame. The optional
+    // rasterizer is borrowed during the call.
+    bool RenderFrame(const MMPreviewView &, MMPreviewOwnedFrame &, Error &, bool includeIndices = false,
+                     PreviewRasterizer * = nullptr);
+    bool PickFrame(const MMPreviewProjection &, bool authored, std::uint32_t width, std::uint32_t height,
+                   int x, int y, int &object, float &distance, Error &, bool outputResolution);
     // resourcesPath supplies TMAP/0 shading and GLCR/0 palette from 3dmovie.chk.
     // Failed Open retains the previous session.
     bool Open(const std::string &archivePath, const std::string &resourcesPath, Error &error);

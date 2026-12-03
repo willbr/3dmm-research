@@ -1,7 +1,7 @@
 #ifndef MARCUS_ASM_PROTOCOL_H
 #define MARCUS_ASM_PROTOCOL_H
 #include "asm_wire.h"
-#include "mm/preview.h"
+#include "mm/preview_render.h"
 #include <algorithm>
 #include <cstdint>
 namespace MarcusASM
@@ -20,7 +20,7 @@ inline std::uint64_t Revision(const Request &request)
 {
     return (std::uint64_t(request.edit_revision_high) << 32) | request.edit_revision_low;
 }
-inline Request Encode(int scene, int frame, const MM::PreviewView &v)
+inline Request Encode(int scene, int frame, const MMPreviewView &v)
 {
     Request r{};
     r.magic = MARCUS_ASM_MAGIC;
@@ -33,80 +33,72 @@ inline Request Encode(int scene, int frame, const MM::PreviewView &v)
     r.pitch = v.pitch;
     r.zoom = v.zoom;
     r.roll = v.roll;
-    r.fov = v.verticalFov;
-    r.near_clip = v.nearClip;
-    r.x = v.cameraX;
-    r.y = v.cameraY;
-    r.z = v.cameraZ;
-    r.orbit_object = v.orbitObject;
-    r.display_mode = v.displayMode;
-    r.axis_view = v.axisView;
-    r.flags = unsigned(v.authoredCamera) | unsigned(v.renderAtOutputResolution) << 1 | unsigned(v.freeCamera) << 2 |
-              unsigned(v.frameSceneCamera) << 3 | unsigned(v.stableOrbit) << 4 | unsigned(v.includeDepth) << 5 |
-              unsigned(v.fitSceneDepth) << 6 | unsigned(v.orthographic) << 7;
+    r.fov = v.vertical_fov;
+    r.near_clip = v.near_clip;
+    r.x = v.position[0];
+    r.y = v.position[1];
+    r.z = v.position[2];
+    r.orbit_object = v.object;
+    r.display_mode = v.display;
+    r.axis_view = v.axis;
+    r.flags = unsigned(v.authored != 0) | unsigned(v.output_resolution != 0) << 1 | unsigned(v.free_camera != 0) << 2 |
+              unsigned(v.frame_camera != 0) << 3 | unsigned(v.stable_orbit != 0) << 4 | unsigned(v.depth != 0) << 5 |
+              unsigned(v.fit_depth != 0) << 6 | unsigned(v.orthographic != 0) << 7;
     return r;
 }
-inline MM::PreviewView Decode(const Request &r)
+inline MMPreviewView Decode(const Request &r)
 {
-    MM::PreviewView v;
+    MMPreviewView v{};
     v.width = r.width;
     v.height = r.height;
     v.yaw = r.yaw;
     v.pitch = r.pitch;
     v.zoom = r.zoom;
     v.roll = r.roll;
-    v.verticalFov = r.fov;
-    v.nearClip = r.near_clip;
-    v.cameraX = r.x;
-    v.cameraY = r.y;
-    v.cameraZ = r.z;
-    v.orbitObject = r.orbit_object;
-    v.displayMode = r.display_mode;
-    v.axisView = r.axis_view;
-    v.authoredCamera = (r.flags & 1) != 0;
-    v.renderAtOutputResolution = (r.flags & 2) != 0;
-    v.freeCamera = (r.flags & 4) != 0;
-    v.frameSceneCamera = (r.flags & 8) != 0;
-    v.stableOrbit = (r.flags & 16) != 0;
-    v.includeDepth = (r.flags & 32) != 0;
-    v.fitSceneDepth = (r.flags & 64) != 0;
+    v.vertical_fov = r.fov;
+    v.near_clip = r.near_clip;
+    v.position[0] = r.x;
+    v.position[1] = r.y;
+    v.position[2] = r.z;
+    v.object = r.orbit_object;
+    v.display = r.display_mode;
+    v.axis = r.axis_view;
+    v.authored = (r.flags & 1) != 0;
+    v.output_resolution = (r.flags & 2) != 0;
+    v.free_camera = (r.flags & 4) != 0;
+    v.frame_camera = (r.flags & 8) != 0;
+    v.stable_orbit = (r.flags & 16) != 0;
+    v.depth = (r.flags & 32) != 0;
+    v.fit_depth = (r.flags & 64) != 0;
     v.orthographic = (r.flags & 128) != 0;
     return v;
 }
-inline MarcusASMCamera Encode(const MM::PreviewCamera &v)
-{
-    return {v.x, v.y, v.z, v.yaw, v.pitch, v.moveSpeed, v.roll, v.verticalFov};
-}
-inline MM::PreviewCamera Decode(const MarcusASMCamera &v)
-{
-    return {v.x, v.y, v.z, v.yaw, v.pitch, v.move_speed, v.roll, v.vertical_fov};
-}
-inline MarcusASMProjection Encode(const MM::PreviewProjection &v)
+inline MarcusASMProjection Encode(const MMPreviewProjection &v)
 {
     MarcusASMProjection out{};
     out.valid = v.valid;
     std::copy_n(v.transform, 12, out.transform);
-    out.vertical_fov = v.verticalFov;
+    out.vertical_fov = v.vertical_fov;
     out.aspect = v.aspect;
-    out.near_clip = v.nearClip;
-    out.far_clip = v.farClip;
-    out.display_depth = v.displayDepth;
+    out.near_clip = v.near_clip;
+    out.far_clip = v.far_clip;
+    out.display_depth = v.display_depth;
     out.orthographic = v.orthographic;
-    out.ortho_height = v.orthoHeight;
+    out.ortho_height = v.ortho_height;
     return out;
 }
-inline MM::PreviewProjection Decode(const MarcusASMProjection &v)
+inline MMPreviewProjection Decode(const MarcusASMProjection &v)
 {
-    MM::PreviewProjection out;
+    MMPreviewProjection out{};
     out.valid = v.valid != 0;
     std::copy_n(v.transform, 12, out.transform);
-    out.verticalFov = v.vertical_fov;
+    out.vertical_fov = v.vertical_fov;
     out.aspect = v.aspect;
-    out.nearClip = v.near_clip;
-    out.farClip = v.far_clip;
-    out.displayDepth = v.display_depth;
+    out.near_clip = v.near_clip;
+    out.far_clip = v.far_clip;
+    out.display_depth = v.display_depth;
     out.orthographic = v.orthographic != 0;
-    out.orthoHeight = v.ortho_height;
+    out.ortho_height = v.ortho_height;
     return out;
 }
 } // namespace MarcusASM

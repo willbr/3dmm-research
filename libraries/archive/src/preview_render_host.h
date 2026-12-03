@@ -3,9 +3,9 @@
 // Marshal image buffers and the optional C++ rasterizer.
 struct Preview::Impl::RenderHost
 {
-    const PreviewView *view;
-    PreviewImage *destination;
+    PreviewRasterizer *rasterizer;
     Error *error;
+    PreviewImage *destination;
     PreviewImage image;
     std::exception_ptr exception;
     static PreviewProjection Projection(const MMPreviewProjection &p)
@@ -22,26 +22,24 @@ struct Preview::Impl::RenderHost
         out.orthoHeight = p.ortho_height;
         return out;
     }
-    MMPreviewFrameOutput Output()
+    MMPreviewFrameHost Host()
     {
-        MMPreviewFrameOutput output = {};
-        output.context = this;
-        output.begin = [](void *v) {
-            auto &h = *static_cast<RenderHost *>(v);
-            *h.destination = {};
-            *h.error = {};
+        MMPreviewFrameHost host = {};
+        host.context = this;
+        host.begin = [](void *v) {
+            *static_cast<RenderHost *>(v)->error = {};
             Internal::ClearDiagnostic();
         };
-        output.healthy = [](void *v) -> int {
+        host.healthy = [](void *v) -> int {
             return !Internal::AssertionFailed() && !static_cast<RenderHost *>(v)->exception;
         };
-        output.raster_begin = [](void *v, const MMPreviewProjection *p, const unsigned char *palette, int opaque,
-                                 MMU32 w, MMU32 height) -> int {
+        host.raster_begin = [](void *v, const MMPreviewProjection *p, const unsigned char *palette, int opaque,
+                               MMU32 w, MMU32 height) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
-                h.view->rasterizer->Frame(Projection(*p), palette, opaque != 0);
-                return h.view->rasterizer->Begin(w, height, *h.error);
+                h.rasterizer->Frame(Projection(*p), palette, opaque != 0);
+                return h.rasterizer->Begin(w, height, *h.error);
             }
             catch (...)
             {
@@ -49,24 +47,24 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        output.triangle = [](void *v, const BrRasterTriangle *triangle) {
+        host.triangle = [](void *v, const BrRasterTriangle *triangle) {
             auto &h = *static_cast<RenderHost *>(v);
             if (h.exception)
                 return;
             try
             {
-                h.view->rasterizer->Triangle(*triangle);
+                h.rasterizer->Triangle(*triangle);
             }
             catch (...)
             {
                 h.exception = std::current_exception();
             }
         };
-        output.raster_end = [](void *v, const MMPreviewBuffer *b) -> int {
+        host.raster_end = [](void *v, const MMPreviewBuffer *b) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
-                return h.view->rasterizer->End(b->colour, b->colour_stride, b->depth, b->depth_stride, *h.error);
+                return h.rasterizer->End(b->colour, b->colour_stride, b->depth, b->depth_stride, *h.error);
             }
             catch (...)
             {
@@ -74,11 +72,11 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        output.raster_rgba = [](void *v) -> const unsigned char * {
+        host.raster_rgba = [](void *v) -> const unsigned char * {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
-                return h.view->rasterizer->RGBA();
+                return h.rasterizer->RGBA();
             }
             catch (...)
             {
@@ -86,8 +84,16 @@ struct Preview::Impl::RenderHost
                 return nullptr;
             }
         };
+        return host;
+    }
+    MMPreviewFrameOutput Output(const MMPreviewFrameHost &host, bool includeIndices)
+    {
+        MMPreviewFrameOutput output = {};
+        output.host = &host;
+        output.context = this;
+        output.begin = [](void *v) { *static_cast<RenderHost *>(v)->destination = {}; };
         output.pixels = [](void *v, MMU32 w, MMU32 height, int depth, unsigned char **rgba,
-                      float **distances) -> int {
+                           float **distances) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
@@ -104,7 +110,7 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        if (view->includePaletteIndices)
+        if (includeIndices)
             output.indices = [](void *v, MMU32 w, MMU32 height) -> unsigned char * {
                 auto &indices = static_cast<RenderHost *>(v)->image.paletteIndices;
                 try

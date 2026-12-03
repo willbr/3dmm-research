@@ -22,6 +22,7 @@
 #include "playback_scene.h"
 #include "render_plan.h"
 #include "gpu_renderer.h"
+#include "preview_frame_owner.h"
 #include "asm_renderer.h"
 #include "waveform.h"
 #include "sound_timeline.h"
@@ -163,7 +164,8 @@ struct MarcusPlayer
     int renderer = MARCUS_RENDERER_BRENDER;
     MarcusRenderOptions renderOptions = {};
     int orbitObject = -1;
-    MM::PreviewImage image;
+    MarcusPreviewFrame frame;
+    MarcusPreviewFrame cameraThumbnail;
     MM::PreviewImage thumbnail;
     MM::PreviewImage costumeImage;
     MM::PreviewBounds actionPreviewBounds;
@@ -700,28 +702,40 @@ MarcusProjection CopyProjection(const MM::PreviewProjection &source)
     result.ortho_height = source.orthoHeight;
     return result;
 }
-MM::PreviewProjection ReadProjection(const MarcusProjection &source)
+MarcusProjection CopyProjection(const MMPreviewProjection &source)
 {
-    MM::PreviewProjection result;
-    result.valid = source.valid != 0;
+    MarcusProjection result = {};
+    result.valid = source.valid;
     std::memcpy(result.transform, source.transform, sizeof(result.transform));
-    result.verticalFov = source.vertical_fov;
+    result.vertical_fov = source.vertical_fov;
     result.aspect = source.aspect;
-    result.nearClip = source.near_clip;
-    result.farClip = source.far_clip;
-    result.displayDepth = source.display_depth;
-    result.orthographic = source.orthographic != 0;
-    result.orthoHeight = source.ortho_height;
+    result.near_clip = source.near_clip;
+    result.far_clip = source.far_clip;
+    result.display_depth = source.display_depth;
+    result.orthographic = source.orthographic;
+    result.ortho_height = source.ortho_height;
     return result;
 }
-bool Render(MarcusPlayer *player, const MM::PreviewView &view, MarcusImage *image, MM::Error &error)
+MMPreviewProjection ReadProjection(const MarcusProjection &source)
 {
-    static_assert(MM::PreviewMaxDimension == MM_PREVIEW_MAX_DIMENSION, "Preview dimension limits must agree.");
-    auto options = view;
-    options.renderAtOutputResolution = true;
-    options.fitSceneDepth = true;
+    MMPreviewProjection result = {};
+    result.valid = source.valid != 0;
+    result.orthographic = source.orthographic != 0;
+    std::memcpy(result.transform, source.transform, sizeof(result.transform));
+    result.vertical_fov = source.vertical_fov;
+    result.aspect = source.aspect;
+    result.near_clip = source.near_clip;
+    result.far_clip = source.far_clip;
+    result.display_depth = source.display_depth;
+    result.ortho_height = source.ortho_height;
+    return result;
+}
+bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Error &error)
+{
+    view.output_resolution = true;
+    view.fit_depth = true;
     const auto &settings = player->renderOptions;
-    const MarcusRenderRequest request{view.width, view.height, player->renderer, view.authoredCamera, view.freeCamera,
+    const MarcusRenderRequest request{view.width, view.height, player->renderer, view.authored, view.free_camera,
         player->playback.PaletteAnimating(), player->playback.Transitioning(),
         player->edits->storyboards->count || player->edits->costumes->count,
         player->placementDrafts.count != 0};
@@ -731,19 +745,18 @@ bool Render(MarcusPlayer *player, const MM::PreviewView &view, MarcusImage *imag
         error.message = "Supersampling exceeds the 4096-pixel render limit. Choose a smaller resolution or turn AA off.";
         return false;
     }
-    options.width = plan.width;
-    options.height = plan.height;
-    options.displayMode = settings.display_mode;
-    options.orthographic = plan.orthographic;
-    options.axisView = plan.axis;
-    if (options.axisView) { options.roll = 0; options.verticalFov = 45; }
-    options.rasterizer = player->rasterizers[player->renderer].get();
-    if (options.rasterizer) MarcusConfigureGPURenderer(options.rasterizer, settings);
-    options.includeDepth = plan.depth;
-    options.includePaletteIndices = plan.palette;
+    view.width = plan.width;
+    view.height = plan.height;
+    view.display = settings.display_mode;
+    view.orthographic = plan.orthographic;
+    view.axis = plan.axis;
+    if (view.axis) { view.roll = 0; view.vertical_fov = 45; }
+    auto *rasterizer = player->rasterizers[player->renderer].get();
+    if (rasterizer) MarcusConfigureGPURenderer(rasterizer, settings);
+    view.depth = plan.depth;
     if (!image || player->selected < 0)
         return false;
-    player->image.paletteIndices.clear();
+    auto &frame = player->frame;
     if (plan.use_worker)
     {
         if (!plan.materialized && player->asmBoardFile) { player->asmRenderer.reset(); player->asmBoardFile.reset(); }
@@ -773,57 +786,39 @@ bool Render(MarcusPlayer *player, const MM::PreviewView &view, MarcusImage *imag
             offsetCount = batch.count;
         }
         const auto &range = player->sceneInfo[player->selected];
-        if (!player->asmRenderer->Render(player->selected, player->preview.Info().currentFrame, options, player->image, error,
+        if (!player->asmRenderer->Render(player->selected, player->preview.Info().currentFrame, view, frame, error,
                                          offsets, offsetCount, range.first_frame, range.last_frame,
                                          plan.materialized ? nullptr : player->edits.get()))
         { player->asmRenderer.reset(); return false; }
     }
-    else if (!player->preview.Render(options, player->image, error)) return false;
+    else if (!player->preview.RenderFrame(view, frame, error, plan.palette != 0, rasterizer)) return false;
+    auto &rendered = frame.image;
     int editing;
     const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->selected, &editing);
-    if (!player->playback.Composite(player->preview, plan.movie, player->image, error, hide, editing != 0))
+    if (!player->playback.Composite(player->preview, plan.movie, rendered, error, hide, editing != 0))
         return false;
-    if (plan.scale > 1)
+    if (plan.scale > 1 && !mm_preview_owned_frame_reduce(&frame, plan.width, plan.height, plan.scale))
     {
-        auto &frame = player->image;
-        MMPreviewImage reduced{};
-        reduced.width = frame.width;
-        reduced.height = frame.height;
-        reduced.rgba = frame.rgba.data();
-        reduced.depth = frame.depth.empty() ? nullptr : frame.depth.data();
-        if (frame.width != plan.width || frame.height != plan.height ||
-            !mm_preview_reduce_image(&reduced, frame.rgba.size(), frame.depth.size(), plan.scale,
-                                     std::numeric_limits<float>::infinity()))
-        {
-            error.message = "Renderer returned an invalid supersampled frame.";
-            return false;
-        }
-        const auto pixels = std::size_t(reduced.width) * reduced.height;
-        frame.rgba.resize(pixels * 4);
-        if (reduced.depth) frame.depth.resize(pixels);
-        frame.paletteIndices.clear();
-        std::fill_n(frame.contentRect, 4, 0);
-        frame.width = reduced.width;
-        frame.height = reduced.height;
-        frame.coveredPixels = reduced.covered;
+        error.message = "Renderer returned an invalid supersampled frame.";
+        return false;
     }
     if (plan.movie)
-        player->playback.PresentMovieFrame(player->selected, player->image);
-    image->width = static_cast<int>(player->image.width);
-    image->height = static_cast<int>(player->image.height);
+        player->playback.PresentMovieFrame(player->selected, frame);
+    image->width = static_cast<int>(rendered.width);
+    image->height = static_cast<int>(rendered.height);
     image->pitch = image->width * 4;
-    image->rgba = player->image.rgba.data();
+    image->rgba = rendered.rgba;
     std::fill(image->content_rect, image->content_rect + 4, 0);
-    const auto &camera = player->image.camera;
-    image->camera = {camera.x, camera.y, camera.z, camera.yaw, camera.pitch, camera.moveSpeed};
-    image->projection = CopyProjection(player->image.projection);
-    image->scene_camera = CopyProjection(player->image.sceneCamera);
+    image->camera = {rendered.position[0], rendered.position[1], rendered.position[2], rendered.yaw, rendered.pitch,
+                     rendered.move_speed};
+    image->projection = CopyProjection(rendered.projection);
+    image->scene_camera = CopyProjection(rendered.scene_camera);
     image->scene = player->selected;
     image->frame = player->preview.Info().currentFrame;
     image->authored_camera = plan.movie;
     image->document = player->document;
-    if (plan.grid && player->image.depth.size() == std::size_t(image->width) * image->height)
-        camera_blend_ground_grid(image, player->image.rgba.data(), player->image.depth.data());
+    if (plan.grid && rendered.depth)
+        camera_blend_ground_grid(image, rendered.rgba, rendered.depth);
     return true;
 }
 template <typename F> int Guard(MarcusPlayer *player, F operation)
@@ -1400,10 +1395,10 @@ bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palett
     for (unsigned i = 0; i < palette.size(); ++i) palette[i] = player->preview.PresentationColour(0xfe000000 | i) & 0xffffff;
     return true;
 }
-bool MarcusRenderLocalWorld(MarcusPlayer *player, const MM::PreviewView &view,
-                            MM::PreviewImage &image, MM::Error &error)
+bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
+                            MMPreviewOwnedFrame &frame, MM::Error &error)
 {
-    return player && player->preview.Render(view, image, error);
+    return player && player->preview.RenderFrame(view, frame, error);
 }
 static MM::PreviewTextMaterial NativeMaterial(const MarcusTextMaterial &m)
 {
@@ -2413,16 +2408,20 @@ extern "C"
                 ~Restore() { MM::Error ignored; preview.SetCamera(camera, ignored, true); }
             } restore{player->preview, previous};
             if (!player->preview.SetCamera(camera, error, true)) return false;
-            MM::PreviewView view;
+            MMPreviewView view = {};
             view.width = 160; view.height = 120;
-            view.renderAtOutputResolution = true;
-            if (!player->preview.Render(view, player->thumbnail, error) ||
-                !player->playback.Composite(player->preview, true, player->thumbnail, error)) return false;
-            image->width = player->thumbnail.width;
-            image->height = player->thumbnail.height;
+            view.zoom = 1; view.vertical_fov = 45;
+            view.authored = true;
+            view.output_resolution = true;
+            view.object = -1;
+            auto &thumbnail = player->cameraThumbnail;
+            if (!player->preview.RenderFrame(view, thumbnail, error) ||
+                !player->playback.Composite(player->preview, true, thumbnail.image, error)) return false;
+            image->width = thumbnail.image.width;
+            image->height = thumbnail.image.height;
             image->pitch = image->width * 4;
-            image->rgba = player->thumbnail.rgba.data();
-            image->scene_camera = CopyProjection(player->thumbnail.sceneCamera);
+            image->rgba = thumbnail.image.rgba;
+            image->scene_camera = CopyProjection(thumbnail.image.scene_camera);
             image->scene = player->selected;
             image->frame = player->preview.Info().currentFrame;
             return true;
@@ -2567,7 +2566,8 @@ extern "C"
             player->soundSheet.Clear();
             player->soundTimeline.Clear();
             player->waveforms.Clear();
-            player->image = {};
+            mm_preview_owned_frame_clear(&player->frame);
+            mm_preview_owned_frame_clear(&player->cameraThumbnail);
             player->playback.ForgetMovieFrame();
             if (!player->preserveEditFraming) player->inspectionMatched = false;
             for (MMU32 i = 0; i < movie.source_count; ++i)
@@ -3221,8 +3221,8 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             MM::PreviewView view;
-            view.width = player->image.width;
-            view.height = player->image.height;
+            view.width = player->frame.image.width;
+            view.height = player->frame.image.height;
             view.yaw = yaw;
             view.pitch = pitch;
             view.zoom = zoom;
@@ -3244,21 +3244,22 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!image || player->selected < 0)
                 return false;
-            MM::PreviewView view;
+            MMPreviewView view = {};
             view.width = width;
             view.height = height;
-            view.authoredCamera = authored != 0;
-            view.frameSceneCamera = !view.authoredCamera;
-            view.stableOrbit = !view.authoredCamera;
-            view.orbitObject = player->orbitObject;
+            view.authored = authored != 0;
+            view.frame_camera = !view.authored;
+            view.stable_orbit = !view.authored;
+            view.object = player->orbitObject;
             view.yaw = yaw;
             view.pitch = pitch;
             view.zoom = zoom;
-            if (!view.authoredCamera && player->inspectionMatched)
+            view.vertical_fov = 45;
+            if (!view.authored && player->inspectionMatched)
             {
                 view.roll = player->inspectionRoll;
-                view.verticalFov = player->inspectionFov;
-                view.nearClip = .1f;
+                view.vertical_fov = player->inspectionFov;
+                view.near_clip = .1f;
             }
             return Render(player, view, image, error);
         });
@@ -3281,26 +3282,22 @@ extern "C"
                 return true;
             float distance;
             const auto projection = ReadProjection(image->projection);
-            if (!player->preview.Pick(projection, image->authored_camera != 0, image->width, image->height, x, y,
-                                      *object_index, distance, error, true))
+            if (!player->preview.PickFrame(projection, image->authored_camera != 0, image->width, image->height, x, y,
+                                           *object_index, distance, error, true))
                 return false;
             if (*object_index < 0)
                 return true;
             // Composite only captions over a transparent canvas, with this hit
             // as its depth sample. Opaque lettering must block selection too.
-            MM::PreviewImage captions;
-            captions.width = image->width;
-            captions.height = image->height;
+            MarcusPreviewFrame canvas;
+            if (!mm_preview_owned_frame_allocate(&canvas, image->width, image->height, !image->authored_camera))
+                throw std::bad_alloc();
+            auto &captions = canvas.image;
             captions.projection = projection;
-            captions.sceneCamera = ReadProjection(image->scene_camera);
-            captions.rgba.assign(std::size_t(image->width) * image->height * 4, 0);
+            captions.scene_camera = ReadProjection(image->scene_camera);
             const auto pixel = std::size_t(y) * image->width + x;
-            if (!image->authored_camera)
-            {
-                captions.depth.assign(std::size_t(image->width) * image->height,
-                                      std::numeric_limits<float>::infinity());
+            if (captions.depth)
                 captions.depth[pixel] = distance;
-            }
             if (!player->playback.Composite(player->preview, image->authored_camera != 0, captions, error))
             {
                 *object_index = -1;
@@ -3320,23 +3317,25 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!camera)
                 return false;
-            MM::PreviewView view;
+            MMPreviewView view = {};
             view.width = width;
             view.height = height;
-            view.authoredCamera = false;
-            view.freeCamera = true;
-            view.frameSceneCamera = true;
-            view.stableOrbit = true;
-            view.cameraX = pose.x;
-            view.cameraY = pose.y;
-            view.cameraZ = pose.z;
+            view.free_camera = true;
+            view.frame_camera = true;
+            view.stable_orbit = true;
+            view.object = -1;
+            view.zoom = 1;
+            view.vertical_fov = 45;
+            view.position[0] = pose.x;
+            view.position[1] = pose.y;
+            view.position[2] = pose.z;
             view.yaw = pose.yaw;
             view.pitch = pose.pitch;
             if (player->inspectionMatched)
             {
                 view.roll = player->inspectionRoll;
-                view.verticalFov = player->inspectionFov;
-                view.nearClip = .1f;
+                view.vertical_fov = player->inspectionFov;
+                view.near_clip = .1f;
             }
             return Render(player, view, image, error);
         });

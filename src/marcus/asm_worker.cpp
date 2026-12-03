@@ -2,6 +2,7 @@
 #include "asm_protocol.h"
 #include "player.h"
 #include "movie_input.h"
+#include "preview_frame_owner.h"
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -18,7 +19,7 @@ struct WorkerHost
 {
     MarcusPlayer *player;
     MM::Error error;
-    MM::PreviewImage image;
+    MarcusPreviewFrame frame;
     char exceptionMessage[1024] = {};
 
     template <class Effect> int Run(Effect effect) noexcept
@@ -65,20 +66,22 @@ int ApplyPlacements(void *context, const MMMovieActorPlacement *offsets, MMU32 c
 int Render(void *context, const MarcusASMRequest *request, MarcusASMOutput *frame) noexcept
 {
     auto &host = *static_cast<WorkerHost *>(context);
-    if (!host.Run([&] { return MarcusRenderLocalWorld(host.player, MarcusASM::Decode(*request), host.image, host.error); }))
+    if (!host.Run([&] { return MarcusRenderLocalWorld(host.player, MarcusASM::Decode(*request), host.frame, host.error); }))
         return 0;
-    const auto &image = host.image;
+    const auto &image = host.frame.image;
     frame->reply.width = image.width;
     frame->reply.height = image.height;
-    frame->reply.covered = image.coveredPixels;
-    frame->reply.depth = !image.depth.empty();
-    frame->reply.camera = MarcusASM::Encode(image.camera);
+    frame->reply.covered = image.covered;
+    frame->reply.depth = image.depth != nullptr;
+    frame->reply.camera = {image.position[0], image.position[1], image.position[2], image.yaw, image.pitch,
+                           image.move_speed, image.roll, image.vertical_fov};
     frame->reply.projection = MarcusASM::Encode(image.projection);
-    frame->reply.scene_camera = MarcusASM::Encode(image.sceneCamera);
-    frame->rgba = image.rgba.data();
-    frame->rgba_bytes = image.rgba.size();
-    frame->depth = image.depth.data();
-    frame->depth_bytes = image.depth.size() * sizeof(float);
+    frame->reply.scene_camera = MarcusASM::Encode(image.scene_camera);
+    const auto pixels = std::size_t(image.width) * image.height;
+    frame->rgba = image.rgba;
+    frame->rgba_bytes = pixels * 4;
+    frame->depth = image.depth;
+    frame->depth_bytes = image.depth ? pixels * sizeof(float) : 0;
     return 1;
 }
 
