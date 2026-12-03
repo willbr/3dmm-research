@@ -11,17 +11,7 @@
 extern "C" {
 #endif
 
-typedef struct MarcusPlaybackPresentation
-{
-    MMPreviewSceneSound *sound;
-    MMCaptionScene *captions;
-} MarcusPlaybackPresentation;
-
-void marcus_playback_presentation_clear(MarcusPlaybackPresentation *);
-MMPreviewOwnedPresentationOutput marcus_playback_presentation_output(MarcusPlaybackPresentation *);
 int marcus_playback_scene_timing_range(const MarcusScene *, MMMovieTimingRange *);
-int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *, const MMCaptionFonts *, MMMovieTimingHolds *);
-
 #ifdef __cplusplus
 }
 #endif

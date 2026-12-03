@@ -2621,6 +2621,13 @@ active scene before looking in the movie. The optional SDL binding in
 mixer as Marcus. The polling clock queries the output for pending one-shot
 voices while a sound wait holds the frame.
 
+When playback starts after a seek, Preview reads authored sound and caption
+timing through the same C presentation collector as Marcus. The movie
+sound schedule is built through the selected scene and cached across seeks.
+The shared resume iterator submits active cues using their source scene,
+queue position and elapsed sample offset. Replacing the font or audio
+binding or mounting content invalidates the cached schedule.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

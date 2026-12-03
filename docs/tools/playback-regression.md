@@ -26297,3 +26297,29 @@ in retail. The C, SDL and Marcus recordings had a dominant frequency
 near 260 Hz during the first 100 ms of audible output. Retail was dominated
 by the 600 Hz WAVE cue in that window. Cue submission and device mix timing
 remain separate checks for the shared seek and resume work.
+
+## Audio resume after a seek in the C-only Preview session (3 December 2026)
+
+The x64 and x86 fixtures seek into two queued Actor Audio clips, seek again
+after the first clip ends, and verify that the remaining clip moves to the
+head of its lane. A second fixture carries looping MIDI and a one-shot WAVE
+tail across a cut. The fixture verifies each clip's offset and originating
+scene, expiry of both one-shot voices, and audible output through the SDL
+mixer after a seek. The sound wait fixture also verifies that seeking past
+the wait leaves the expired voices silent.
+
+Fresh captures under `tmp/c89-seek-audio-oracle` seek to scene 1, frame 4 in
+Actor Audio and to scene 2, frame 2 in the carry fixture. The C session,
+Marcus, retail and SDL matched all 57 and 29 remaining authored positions,
+respectively. The C trace resumed Actor Audio's speech at 8,000 samples and
+queued the second clip at offset zero. In the carry fixture, it resumed
+looping MIDI at 248,000 samples and the two sampled tails at 16,000 and
+8,000 samples. The C and Marcus recordings had the same dominant tones in
+the first 100 ms of audible output on both fixtures. Their PCM16 peaks
+were 2,806 on Actor Audio and 9,102 and 9,104 on the carry fixture. Retail
+and SDL played cues from the seek point forward, with the first audible
+cue in the carry fixture at frame 25.
+
+The 32 selected x64 checks passed, including an isolated rerun of
+`movie-save-load` after its first run failed in the template fixture.
+The x86 Preview fixture and the x86 ASM worker through Marcus passed.

@@ -93,6 +93,8 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     mm_caption_raster_clear(&p->caption_rasters);
     mm_graphics_movie_frames_dispose(&p->playback.frames);
     mm_preview_scene_sound_clear(&p->playback.sound);
+    mm_movie_sound_schedule_destroy(p->playback.schedule);
+    p->playback.schedule = NULL;
     mm_storage_dispose(&p->playback.scenes);
     p->playback.scene_count = 0;
     p->playback.selected = -1;
@@ -322,6 +324,8 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
         goto done;
     }
     p->source_count = array.count;
+    if (p->playback.schedule)
+        mm_movie_sound_schedule_clear(p->playback.schedule);
     return MM_PREVIEW_SESSION_OK;
 done:
     result = report(result, &exceeded, s);

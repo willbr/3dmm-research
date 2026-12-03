@@ -1,8 +1,10 @@
 #ifndef MM_PREVIEW_SCENE_SOUND_H
 #define MM_PREVIEW_SCENE_SOUND_H
 
+#include "caption_scene.h"
 #include "frame_sound.h"
-#include "preview_metadata.h"
+#include "movie_sound_schedule.h"
+#include "preview_media.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +45,24 @@ int mm_preview_scene_sound_enter(MMPreviewSceneSound *, MMI32 frame, int restore
 const MMPreviewCue *mm_preview_scene_sound_cues(const MMPreviewSceneSound *);
 const MMPreviewScenePause *mm_preview_scene_sound_pauses(const MMPreviewSceneSound *);
 void mm_preview_scene_sound_order_cues(MMPreviewSceneSound *, MMU32 scene_type, MMU32 scene);
+
+typedef struct MMPreviewPresentation
+{
+    MMPreviewSceneSound *sound;
+    MMCaptionScene *captions;
+} MMPreviewPresentation;
+
+void mm_preview_presentation_clear(MMPreviewPresentation *);
+MMPreviewOwnedPresentationOutput mm_preview_presentation_output(MMPreviewPresentation *);
+int mm_preview_presentation_timing(const MMPreviewPresentation *, const MMCaptionFonts *, MMMovieTimingHolds *);
+
+void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *);
+MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *);
+/* Emit the active voice prefix in submission order. The callback borrows the
+ * cue and its queue flag reflects the resumed lane. Returns 1 on success,
+ * 0 on rejection or -1 on allocation failure. */
+int mm_preview_sound_resume(const MMMovieSoundSchedule *, size_t scene, double frame, void *,
+                             int (*emit)(void *, const MMPreviewCue *, double seconds));
 
 #ifdef __cplusplus
 }

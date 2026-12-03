@@ -209,12 +209,12 @@ bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MMPreviewSceneSound 
 {
     Impl calculator;
     mm_caption_font_host_catalog(calculator.captionFonts.get(), fonts.get());
-    MarcusPlaybackPresentation input{&sound, &calculator.captionScene};
-    if (!preview.ReadTimingPresentation(scene, marcus_playback_presentation_output(&input), error))
+    MMPreviewPresentation input{&sound, &calculator.captionScene};
+    if (!preview.ReadTimingPresentation(scene, mm_preview_presentation_output(&input), error))
         return false;
     mm_preview_scene_sound_order_cues(&sound, scene.type, scene.number);
     const auto services = mm_caption_font_host_services(calculator.captionFonts.get());
-    const int status = marcus_playback_presentation_timing(&input, &services, &timing);
+    const int status = mm_preview_presentation_timing(&input, &services, &timing);
     mm_caption_font_host_check(calculator.captionFonts.get());
     return Impl::CaptionStatus(status, error);
 }
@@ -241,16 +241,16 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
     mm_caption_scene_clear(&impl->captionScene);
     struct SceneOutput
     {
-        MarcusPlaybackPresentation target;
+        MMPreviewPresentation target;
         bool committed = false;
         ~SceneOutput()
         {
             if (!committed)
-                marcus_playback_presentation_clear(&target);
+                mm_preview_presentation_clear(&target);
         }
     } output{{&impl->scene, &impl->captionScene}};
     mm_caption_raster_clear(&impl->captionRasters);
-    if (!preview.ReadPresentation(marcus_playback_presentation_output(&output.target), error))
+    if (!preview.ReadPresentation(mm_preview_presentation_output(&output.target), error))
         return false;
     const int status = mm_caption_scene_publish(&impl->captionScene, preview.Info().currentFrame);
     if (status)

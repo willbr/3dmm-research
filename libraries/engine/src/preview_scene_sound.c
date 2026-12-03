@@ -1,5 +1,7 @@
 #include "mm/preview_scene_sound.h"
 #include "mm/collections.h"
+#include <stdlib.h>
+#include <string.h>
 
 static int append(MMCollectionStorage *storage, MMU32 width, MMU32 *count, const void *row)
 {
@@ -146,5 +148,166 @@ int mm_preview_scene_sound_enter(MMPreviewSceneSound *scene, MMI32 frame, int re
     reader.pause = read_pause;
     status = mm_frame_sound_enter(frame, restore_music, fps, &reader, wait);
     scene->actor_count = 0;
+    return status;
+}
+
+void mm_preview_presentation_clear(MMPreviewPresentation *presentation)
+{
+    mm_preview_scene_sound_clear(presentation->sound);
+    mm_caption_scene_clear(presentation->captions);
+}
+
+static void reset_presentation(void *p)
+{
+    mm_preview_presentation_clear(p);
+}
+
+static void presentation_transition(void *p, MMI32 kind)
+{
+    ((MMPreviewPresentation *)p)->sound->transition = kind;
+}
+
+static int presentation_caption(void *p, MMPreviewOwnedCaption *caption)
+{
+    return mm_caption_scene_take(((MMPreviewPresentation *)p)->captions, caption);
+}
+
+static int presentation_pause(void *p, MMI32 frame, MMI32 kind, MMI32 duration)
+{
+    return mm_preview_scene_sound_pause(((MMPreviewPresentation *)p)->sound, frame, kind, duration);
+}
+
+static int presentation_cue(void *p, const MMPreviewCue *cue)
+{
+    return mm_preview_scene_sound_cue(((MMPreviewPresentation *)p)->sound, cue);
+}
+
+MMPreviewOwnedPresentationOutput mm_preview_presentation_output(MMPreviewPresentation *presentation)
+{
+    MMPreviewOwnedPresentationOutput out = {
+        NULL, reset_presentation, presentation_transition, presentation_caption, presentation_pause, presentation_cue};
+    out.context = presentation;
+    return out;
+}
+
+typedef struct TimingRead
+{
+    const MMPreviewPresentation *scene;
+    const MMCaptionFonts *fonts;
+    int layout_status;
+} TimingRead;
+
+static void timing_caption(void *p, size_t row, MMMovieTimingCaption *result)
+{
+    const TimingRead *input = p;
+    const MMCaptionSource *caption = &input->scene->captions->rows[row].source;
+    result->first = caption->first;
+    result->top = caption->layout.box.top;
+    result->bottom = caption->layout.box.bottom;
+    result->story = caption->story;
+}
+
+static int timing_height(void *p, size_t row, MMI32 *height)
+{
+    TimingRead *input = p;
+    input->layout_status = mm_caption_scene_measure(&input->scene->captions->rows[row].source, input->fonts, height);
+    return !input->layout_status;
+}
+
+static void timing_pause(void *p, size_t row, MMMovieTimingPause *result)
+{
+    const TimingRead *input = p;
+    const MMPreviewScenePause *pause = mm_preview_scene_sound_pauses(input->scene->sound) + row;
+    result->frame = pause->frame;
+    result->kind = pause->kind;
+    result->milliseconds = pause->milliseconds;
+}
+
+int mm_preview_presentation_timing(const MMPreviewPresentation *scene, const MMCaptionFonts *fonts,
+                                       MMMovieTimingHolds *timing)
+{
+    TimingRead reader;
+    MMMovieTimingPresentation input = {NULL, 0, 0, 0, timing_caption, timing_height, timing_pause};
+    int status;
+    reader.scene = scene;
+    reader.fonts = fonts;
+    reader.layout_status = 0;
+    input.context = &reader;
+    input.transition = scene->sound->transition;
+    input.caption_count = fonts && fonts->face ? scene->captions->count : 0;
+    input.pause_count = scene->sound->pause_count;
+    status = mm_movie_timing_holds_collect(timing, &input);
+    return status == MM_SOUND_COLLECT_MEMORY ? MM_CAPTION_RUNS_MEMORY : reader.layout_status;
+}
+
+void mm_preview_timing_cue(MMMovieTimingCue *out, const MMPreviewCue *cue)
+{
+    memset(out, 0, sizeof(*out));
+    out->frame = cue->frame;
+    out->source = cue->source;
+    out->actor = cue->actor;
+    out->style = cue->style;
+    out->volume = cue->volume;
+    out->sound_type = cue->type;
+    out->sound_number = cue->number;
+    out->scene_type = cue->scene_type;
+    out->scene_number = cue->scene_number;
+    out->child = cue->child;
+    out->motion_cel = cue->motion_cel;
+    out->flags = (cue->actor_sound ? MM_TIMING_ACTOR_SOUND : 0) | (cue->loop ? MM_TIMING_LOOP : 0) |
+                 (cue->queue ? MM_TIMING_QUEUE : 0) | (cue->silent ? MM_TIMING_SILENT : 0) |
+                 (cue->motion ? MM_TIMING_MOTION : 0);
+}
+
+MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *timing)
+{
+    MMPreviewCue cue;
+    cue.frame = timing->frame;
+    cue.source = timing->source;
+    cue.actor = timing->actor;
+    cue.style = timing->style;
+    cue.volume = timing->volume;
+    cue.motion_cel = timing->motion_cel;
+    cue.type = timing->sound_type;
+    cue.number = timing->sound_number;
+    cue.scene_type = timing->scene_type;
+    cue.scene_number = timing->scene_number;
+    cue.child = timing->child;
+    cue.actor_sound = (timing->flags & MM_TIMING_ACTOR_SOUND) != 0;
+    cue.loop = (timing->flags & MM_TIMING_LOOP) != 0;
+    cue.queue = (timing->flags & MM_TIMING_QUEUE) != 0;
+    cue.silent = (timing->flags & MM_TIMING_SILENT) != 0;
+    cue.motion = (timing->flags & MM_TIMING_MOTION) != 0;
+    return cue;
+}
+
+int mm_preview_sound_resume(const MMMovieSoundSchedule *schedule, size_t scene, double frame, void *context,
+                             int (*emit)(void *, const MMPreviewCue *, double))
+{
+    MMScheduledResume *pending;
+    size_t row, count, capacity = mm_movie_sound_schedule_sound_count(schedule, scene);
+    int status = -1;
+    if (!capacity)
+        return 1;
+    if (capacity > (size_t)-1 / sizeof(*pending))
+        return -1;
+    pending = malloc(capacity * sizeof(*pending));
+    if (!pending)
+        return -1;
+    if (mm_movie_sound_schedule_resume(schedule, scene, frame, pending, &count))
+    {
+        status = 1;
+        for (row = 0; row < count && status; ++row)
+        {
+            const MMScheduledResume *sound = pending + row;
+            MMMovieTimingScene source;
+            MMPreviewCue cue;
+            mm_movie_sound_schedule_source(schedule, sound->scene, &source);
+            cue = mm_preview_timing_native_cue(source.cues + sound->source_row);
+            cue.queue = sound->queue;
+            status = emit(context, &cue, sound->seconds) > 0;
+        }
+    }
+    free(pending);
     return status;
 }

@@ -3,6 +3,7 @@ set(movie "${TEST_DIR}/actor.3mm")
 set(waits "${TEST_DIR}/waits.3mm")
 set(dissolve "${TEST_DIR}/dissolve.3mm")
 set(sound "${TEST_DIR}/sound.3mm")
+set(seek_sound "${TEST_DIR}/seek-sound.3mm")
 set(backgrounds "${CONTENT_DIR}/bkgds.3cn")
 set(templates "${CONTENT_DIR}/tmpls.3cn")
 set(fonts "${CONTENT_DIR}/tdfs.3cn")
@@ -26,7 +27,12 @@ execute_process(COMMAND "${FIXTURE_EXE}" "${sound}" "${backgrounds}" "${MAIN_CHK
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "Cannot create the authored audio fixture: ${result}")
 endif()
-execute_process(COMMAND "${FRAME_EXE}" "${MAIN_CHK}" "${backgrounds}" "${templates}" "${fonts}" "${movie}" "${waits}" "${dissolve}" "${sound}"
+execute_process(COMMAND "${FIXTURE_EXE}" "${seek_sound}" "${backgrounds}" "${MAIN_CHK}" "${templates}"
+  --seek-audio RESULT_VARIABLE result TIMEOUT 30)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "Cannot create the seek audio fixture: ${result}")
+endif()
+execute_process(COMMAND "${FRAME_EXE}" "${MAIN_CHK}" "${backgrounds}" "${templates}" "${fonts}" "${movie}" "${waits}" "${dissolve}" "${sound}" "${seek_sound}"
   RESULT_VARIABLE result TIMEOUT 30)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "C89 Preview scene playback failed: ${result}")

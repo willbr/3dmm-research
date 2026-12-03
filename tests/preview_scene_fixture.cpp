@@ -140,7 +140,7 @@ static bool BatchCredits(PChunkyFile file, ChunkNumber *number, bool story = fal
 // Audible regression cues have distinct frequencies and silence between them.
 // Store explicit little-endian PCM bytes rather than host-dependent structs.
 static bool AudioCues(PChunkyFile file, ChunkNumber scene, PGeneralGroup frames,
-                      ChunkNumber *numbers = nullptr, bool sceneCues = true)
+                      ChunkNumber *numbers = nullptr, bool sceneCues = true, int effectFrame = 25)
 {
     for (int cue = 0; cue < 2; ++cue)
     {
@@ -185,7 +185,7 @@ static bool AudioCues(PChunkyFile file, ChunkNumber scene, PGeneralGroup frames,
             numbers[cue] = sound;
         if (!sceneCues)
             continue;
-        SceneEvent event = {cue ? 25 : 1, sevtPlaySnd};
+        SceneEvent event = {cue ? effectFrame : 1, sevtPlaySnd};
         std::int32_t data[] = {0x10000, cue ? 2 : 3, 0, 1, cue, 0, 0, kctgMsnd, static_cast<std::int32_t>(sound)};
         LegacyLong insertion = 0;
         for (; insertion < frames->IvMac(); ++insertion)
@@ -236,7 +236,7 @@ static bool ActorAudioEvents(ActorTrack &track, PChunkyResourceFile resource, co
     return true;
 }
 
-static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup frames)
+static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup frames, bool carry)
 {
     struct
     {
@@ -255,9 +255,9 @@ static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup fram
         return false;
     String name;
     name.SetSzs(PszLit("Regression MIDI piano"));
-    int32_t data[] = {0x10000, styMidi, 0, 1, 2, 0, 0, kctgMsnd, static_cast<int32_t>(sound)};
+    int32_t data[] = {0x10000, styMidi, carry ? 1 : 0, 1, 2, 0, 0, kctgMsnd, static_cast<int32_t>(sound)};
     return file->FSetName(kctgMsnd, sound, &name) && frames->FInsert(0, sizeof(data), data, &event) &&
-           frames->FInsert(1, sizeof(pause), &pause, &wait);
+           (carry || frames->FInsert(1, sizeof(pause), &pause, &wait));
 }
 
 
@@ -269,12 +269,12 @@ int main(int argc, char **argv)
         !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--dissolve") == 0 ||
                         std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
-                        std::strcmp(argv[5], "--preview-audio") == 0 ||
+                        std::strcmp(argv[5], "--preview-audio") == 0 || std::strcmp(argv[5], "--seek-audio") == 0 ||
                         std::strcmp(argv[5], "--actor-audio") == 0 ||
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
-                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--actor-audio|"
+                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|--actor-audio|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
@@ -284,7 +284,8 @@ int main(int argc, char **argv)
     const bool dissolve = dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
     const bool events = argc == 6 && std::strcmp(argv[5], "--events") == 0;
     const bool previewAudio = argc == 6 && std::strcmp(argv[5], "--preview-audio") == 0;
-    const bool audio = previewAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
+    const bool seekAudio = argc == 6 && std::strcmp(argv[5], "--seek-audio") == 0;
+    const bool audio = previewAudio || seekAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
     const bool actorAudio = argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0;
     const bool staticText = argc == 6 && std::strcmp(argv[5], "--static-text") == 0;
     const bool scrollingText = argc == 6 && std::strcmp(argv[5], "--scrolling-text") == 0;
@@ -511,9 +512,9 @@ int main(int argc, char **argv)
              starts->FInsert(starts->IvMac(), sizeof(slot), &slot, &start);
     }
     if (audio)
-        ok = ok && AudioCues(file, sceneNumber, frames);
-    if (previewAudio)
-        ok = ok && PreviewMusic(file, sceneNumber, frames);
+        ok = ok && AudioCues(file, sceneNumber, frames, nullptr, true, seekAudio ? 30 : 25);
+    if (previewAudio || seekAudio)
+        ok = ok && PreviewMusic(file, sceneNumber, frames, seekAudio);
     ok = ok && SceneArchiveFixture::WriteEvents(file, sceneNumber, frames, starts) && file->FSave(kctgMvie);
     // Preview mode compares against a background-only scene. Movie mode keeps
     // the actors and authors a different camera sequence in the second scene.

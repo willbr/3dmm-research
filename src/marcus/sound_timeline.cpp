@@ -18,12 +18,13 @@ bool TimingCue(const MM::PreviewSoundCue &cue, const MarcusWaveformInfo &audio, 
     if (audio.resolved_type > 0xffffffffUL || audio.resolved_chunk > 0xffffffffUL ||
         !FitsFrame(audio.resolved_source))
         return false;
-    const MMU32 flags = (cue.actorSound ? MM_TIMING_ACTOR_SOUND : 0) | (cue.loop ? MM_TIMING_LOOP : 0) |
-                        (cue.queue ? MM_TIMING_QUEUE : 0) | (cue.silent ? MM_TIMING_SILENT : 0) |
-                        (cue.motion ? MM_TIMING_MOTION : 0);
-    out = {cue.frame, cue.source, cue.actor, cue.style, cue.volume, cue.sound.type, cue.sound.number,
-           cue.scene.type, cue.scene.number, cue.child, flags, cue.motionCel, audio.kind,
-           MMU32(audio.resolved_type), MMU32(audio.resolved_chunk), MMI32(audio.resolved_source), audio.seconds};
+    const auto native = cue.Native();
+    mm_preview_timing_cue(&out, &native);
+    out.audio_kind = audio.kind;
+    out.resolved_type = static_cast<MMU32>(audio.resolved_type);
+    out.resolved_chunk = static_cast<MMU32>(audio.resolved_chunk);
+    out.resolved_source = static_cast<MMI32>(audio.resolved_source);
+    out.seconds = audio.seconds;
     return true;
 }
 static_assert(int(MARCUS_WAVEFORM_SAMPLED) == MM_SOUND_CLIP_SAMPLED &&
@@ -67,11 +68,7 @@ MM::PreviewSoundCue PreviewCue(const MMMovieSoundSchedule *schedule, std::size_t
 
 MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &cue)
 {
-    return {cue.frame, cue.source, cue.actor, cue.style, cue.volume,
-            {cue.sound_type, cue.sound_number}, {cue.scene_type, cue.scene_number}, cue.child,
-            bool(cue.flags & MM_TIMING_ACTOR_SOUND), bool(cue.flags & MM_TIMING_LOOP),
-            bool(cue.flags & MM_TIMING_QUEUE), bool(cue.flags & MM_TIMING_SILENT),
-            bool(cue.flags & MM_TIMING_MOTION), cue.motion_cel};
+    return MM::PreviewSoundCue::FromNative(mm_preview_timing_native_cue(&cue));
 }
 
 bool MarcusSoundTimeline::Write(std::ostream &out) const
@@ -219,20 +216,22 @@ bool MarcusSoundTimeline::Locate(double seconds, MMMovieSoundPosition &position)
 
 std::vector<MarcusResumeSound> MarcusSoundTimeline::Resume(std::size_t index, long frame) const
 {
-    std::vector<MMScheduledResume> pending(Scene(index).SoundCount());
-    std::size_t count;
-    if (!mm_movie_sound_schedule_resume(schedule.get(), index, static_cast<double>(frame), pending.data(), &count))
-        throw std::bad_alloc();
-    std::vector<MarcusResumeSound> result;
-    result.reserve(count);
-    for (std::size_t i = 0; i < count; ++i)
+    struct Context
     {
-        const auto &sound = pending[i];
-        auto cue = PreviewCue(schedule.get(), sound.scene, sound.source_row);
-        cue.queue = sound.queue != 0;
-        result.push_back({cue, sound.seconds});
-    }
-    return result;
+        std::vector<MarcusResumeSound> result;
+        std::exception_ptr failure;
+    } output;
+    const int status = mm_preview_sound_resume(schedule.get(), index, static_cast<double>(frame), &output,
+        [](void *p, const MMPreviewCue *cue, double seconds) -> int {
+            auto &host = *static_cast<Context *>(p);
+            try { host.result.push_back({MM::PreviewSoundCue::FromNative(*cue), seconds}); return 1; }
+            catch (...) { host.failure = std::current_exception(); return 0; }
+        });
+    if (output.failure)
+        std::rethrow_exception(output.failure);
+    if (status < 0)
+        throw std::bad_alloc();
+    return std::move(output.result);
 }
 
 bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, const PresentationReader &read,
