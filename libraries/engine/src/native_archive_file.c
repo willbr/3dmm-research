@@ -384,8 +384,8 @@ int mm_native_archive_input_open(MMNativeArchiveInput *input, int mode, const MM
     return selected ? MM_NATIVE_ARCHIVE_INPUT_LIVE_INDEX : MM_NATIVE_ARCHIVE_INPUT_OPEN;
 }
 
-int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
-                                      const MMArchiveReaderOptions *options)
+static int open_input_utf8(MMNativeArchiveInput *input, const char *path, int mode, int expanded,
+                           MMU32 max_name_bytes, const MMArchiveReaderOptions *options)
 {
     MMNativeArchiveInput next = {0};
     int status;
@@ -395,10 +395,22 @@ int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *p
     if (status == MM_ARCHIVE_READ_OK)
         status = mm_native_archive_source_reader(&next.stored, options, &next.reader);
     if (status == MM_ARCHIVE_READ_OK)
-        publish_input(input, &next, MM_NATIVE_ARCHIVE_STORED);
+        publish_input(input, &next, mode);
     else
         mm_native_archive_input_close(&next);
     return status;
+}
+
+int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
+                                      const MMArchiveReaderOptions *options)
+{
+    return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_STORED, expanded, max_name_bytes, options);
+}
+
+int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
+                                        const MMArchiveReaderOptions *options)
+{
+    return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes, options);
 }
 
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *input)

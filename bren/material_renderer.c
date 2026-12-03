@@ -1,8 +1,30 @@
 #include "material_renderer.h"
+#include "asset_resources.h"
 #include "brender.h"
 #include <string.h>
 
 typedef char TextureTransformSize[sizeof(br_matrix23) == 6 * sizeof(MMI32) ? 1 : -1];
+
+static MMMaterialShade shade_table;
+
+const MMMaterialShade *mm_brender_material_shade(void)
+{
+    return &shade_table;
+}
+
+int mm_brender_material_shade_take(MMTextureOwner *texture)
+{
+    MMMaterialServices services = {0};
+    services.texture_objects = mm_texture_owner_services();
+    return mm_material_shade_set(&shade_table, texture, &services);
+}
+
+void mm_brender_material_shade_clear(void)
+{
+    MMMaterialServices services = {0};
+    services.texture_objects = mm_texture_owner_services();
+    mm_material_shade_dispose(&shade_table, &services);
+}
 
 static void *allocate_material(void *context)
 {

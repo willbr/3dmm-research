@@ -90,6 +90,9 @@ int mm_native_archive_input_open(MMNativeArchiveInput *, int mode, const MMArchi
  * Failure leaves the existing input intact. */
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,
                                       const MMArchiveReaderOptions *);
+/* Same stored-file reader with cache creation enabled for a Preview session. */
+int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,
+                                        const MMArchiveReaderOptions *);
 void mm_native_archive_input_close(MMNativeArchiveInput *);
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *);
 MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *, MMI32 budget,

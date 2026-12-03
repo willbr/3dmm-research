@@ -3,8 +3,6 @@
 #include "material_renderer.h"
 #include "texture_renderer.h"
 
-static MMMaterialShade shade;
-
 static int native_big_endian(void)
 {
     const unsigned short one = 1;
@@ -200,16 +198,6 @@ void mm_brender_material_mark(MMMaterialOwner *owner)
         mm_material_owner_services()->mark_memory(owner);
 }
 
-const MMMaterialShade *mm_brender_material_shade(void)
-{
-    return &shade;
-}
-
-int mm_brender_material_shade_take(MMTextureOwner *texture)
-{
-    return mm_material_shade_set(&shade, texture, mm_kauai_material_host()->services);
-}
-
 int mm_brender_material_shade_stream(const MMReadStream *stream)
 {
     return mm_brender_material_shade_take(mm_brender_texture_from_stream(stream));
@@ -226,11 +214,6 @@ int mm_brender_material_shade_chunk(MMResourceCache *cache, MMU32 type, MMU32 nu
     int read;
     return mm_resource_cache_visit_payload(cache, type, number, NULL, NULL,
                                            read_shade, NULL, &read) == MM_CHUNK_OK && read;
-}
-
-void mm_brender_material_shade_clear(void)
-{
-    mm_material_shade_dispose(&shade, mm_kauai_material_host()->services);
 }
 
 int mm_brender_costume_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,

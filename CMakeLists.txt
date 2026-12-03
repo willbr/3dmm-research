@@ -23,6 +23,11 @@ include(TargetChompSources)
 find_package(AudioMan)
 add_subdirectory(bren/lib)
 find_package(BRender REQUIRED)
+add_library(mm-brender-defaults STATIC bren/stderr.c bren/stdfile.c bren/stdmem.c)
+set_target_properties(mm-brender-defaults PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(mm-brender-defaults PRIVATE "${PROJECT_SOURCE_DIR}/bren/inc")
+target_compile_definitions(mm-brender-defaults PRIVATE _CRT_SECURE_NO_WARNINGS $<$<CONFIG:Debug>:DEBUG>)
+target_link_libraries(brender_fw PRIVATE mm-brender-defaults)
 
 # Options
 add_library(kauai-wave-codec STATIC kauai/src/wave_codec.cpp)
@@ -1195,6 +1200,11 @@ set_target_properties(mm-brender-resources PROPERTIES C_STANDARD 90 C_STANDARD_R
 target_include_directories(mm-brender-resources PUBLIC "${PROJECT_SOURCE_DIR}/bren/inc")
 target_link_libraries(mm-brender-resources PUBLIC mm-engine-c89 PRIVATE BRender::Libraries)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
+  add_test(NAME brender-defaults-c89-syntax
+    COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement
+      -DDEBUG -D_CRT_SECURE_NO_WARNINGS -isystem "${PROJECT_SOURCE_DIR}/bren/inc"
+      -fsyntax-only "${PROJECT_SOURCE_DIR}/bren/stderr.c" "${PROJECT_SOURCE_DIR}/bren/stdfile.c"
+        "${PROJECT_SOURCE_DIR}/bren/stdmem.c")
   add_test(NAME brender-resources-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/libraries/archive/include"
@@ -1211,7 +1221,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/bren/texture_runtime.c"
         "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_draft.c"
-        "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_frame.c")
+        "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_frame.c"
+        "${PROJECT_SOURCE_DIR}/tests/preview_frame_c_test.c")
   add_test(NAME kauai-movie-sound-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -isystem "${PROJECT_SOURCE_DIR}/kauai/src"
@@ -1272,15 +1283,11 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
 endif()
 
 # brender-core: BRender wrapper minus the World/PWorld gui binding.
-# Provides _BrDefault{Filesystem,Allocator,Diag} + the texture and
-# ZBMP wrappers + the std{file,err,mem} adapters that BRender::Libraries
-# needs at link time. No kauai-gui link dep -- pulls only kauai-core.
+# Provides the native resource hosts and the texture and ZBMP wrappers.
+# No kauai-gui link dep -- pulls only kauai-core.
 add_library(brender-core)
 target_sources(brender-core
     PRIVATE
-    "${PROJECT_SOURCE_DIR}/bren/stderr.c"
-    "${PROJECT_SOURCE_DIR}/bren/stdfile.c"
-    "${PROJECT_SOURCE_DIR}/bren/stdmem.c"
     "${PROJECT_SOURCE_DIR}/bren/body_host.cpp"
     "${PROJECT_SOURCE_DIR}/bren/asset_resources.c"
     "${PROJECT_SOURCE_DIR}/bren/template_renderer.c"
@@ -1369,16 +1376,23 @@ target_include_directories(mm-archive PUBLIC "${PROJECT_SOURCE_DIR}/libraries/ar
 target_compile_features(mm-archive PUBLIC cxx_std_14)
 target_include_directories(mm-archive PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(mm-archive PRIVATE kauai-core mm-native-archive-file)
+add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_frame.c)
+add_library(MM::PreviewFrame ALIAS mm-preview-frame)
+set_target_properties(mm-preview-frame PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")
+target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file mm-brender-resources BRender::Libraries)
 add_library(mm-preview STATIC EXCLUDE_FROM_ALL
   libraries/archive/src/preview.cpp libraries/archive/src/preview_actor.cpp libraries/archive/src/preview_archive.cpp
-  libraries/archive/src/preview_presentation.cpp libraries/archive/src/preview_draft.c
-  libraries/archive/src/preview_frame.c)
+  libraries/archive/src/preview_presentation.cpp libraries/archive/src/preview_draft.c)
 add_library(MM::Preview ALIAS mm-preview)
 set_target_properties(mm-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
-target_link_libraries(mm-preview PUBLIC MM::Archive mm-engine-c89 PRIVATE brender-core mm-brender-resources mm-native-archive-file)
+target_link_libraries(mm-preview PUBLIC MM::Archive MM::PreviewFrame PRIVATE brender-core mm-brender-resources mm-native-archive-file)
 add_executable(preview-api-test EXCLUDE_FROM_ALL tests/preview_api_test.cpp tests/preview_api_include_order.cpp)
 target_link_libraries(preview-api-test PRIVATE MM::Preview)
+add_executable(preview-frame-c-test EXCLUDE_FROM_ALL tests/preview_frame_c_test.c)
+set_target_properties(preview-frame-c-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
+target_link_libraries(preview-frame-c-test PRIVATE MM::PreviewFrame mm-native-archive-file mm-brender-resources)
 add_executable(preview-scene-fixture EXCLUDE_FROM_ALL tests/preview_scene_fixture.cpp)
 target_link_libraries(preview-scene-fixture PRIVATE studio-tag-host)
 add_executable(preview-scene-test EXCLUDE_FROM_ALL tests/preview_scene_test.cpp)
@@ -1402,7 +1416,7 @@ add_executable(preview-actor-tree-test EXCLUDE_FROM_ALL tests/preview_actor_tree
 target_include_directories(preview-actor-tree-test PRIVATE "${PROJECT_SOURCE_DIR}/libraries/archive/src")
 target_link_libraries(preview-actor-tree-test PRIVATE MM::Preview engine-core)
 add_custom_target(preview-checks DEPENDS preview-api-test preview-scene-test preview-session-test preview-metadata-test preview-media-test text-store-test preview-background-test
-  preview-background-mesh-test preview-actor-tree-test preview-scene-fixture)
+  preview-background-mesh-test preview-actor-tree-test preview-scene-fixture preview-frame-c-test)
 add_executable(mbmp-pixels-test EXCLUDE_FROM_ALL tests/mbmp_pixels_test.cpp)
 add_library(studio-portfolio-data STATIC src/studio/portfolio_data_host.cpp)
 target_include_directories(studio-portfolio-data PUBLIC "${PROJECT_SOURCE_DIR}/inc")
@@ -2242,6 +2256,9 @@ if(BUILD_TESTING)
   set(TEST_CONTENT_DIR "${PROJECT_SOURCE_DIR}/content-files" CACHE PATH "Original 3DMM content fixtures")
   set(TEST_MAIN_CHK "${PROJECT_SOURCE_DIR}/dist/Microsoft Kids/3D Movie Maker/3dmovie.chk"
     CACHE FILEPATH "Main chunky file with shade table for the actor render test")
+  if(EXISTS "${TEST_CONTENT_DIR}/bkgds.3cn" AND EXISTS "${TEST_MAIN_CHK}")
+    add_test(NAME preview-frame-c COMMAND preview-frame-c-test "${TEST_MAIN_CHK}" "${TEST_CONTENT_DIR}/bkgds.3cn")
+  endif()
   if(EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn" AND EXISTS "${TEST_MAIN_CHK}")
     add_test(NAME actor-render COMMAND actor-render-test "${TEST_MAIN_CHK}"
       "${TEST_CONTENT_DIR}/tmpls.3cn" 0x2010 "${PROJECT_BINARY_DIR}/actor-test.pgm")

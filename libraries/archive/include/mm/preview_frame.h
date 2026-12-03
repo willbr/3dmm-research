@@ -10,6 +10,14 @@ extern "C" {
 
 struct BrRasterTriangle;
 struct MMPreviewSession;
+struct MMPreviewSessionServices;
+struct MMTag;
+
+/* Supply BRender startup and shutdown effects for a session host. The host
+ * supplies archive access, shade loading, diagnostics and actor disposal. */
+void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
+/* Use the session's background resolution and camera selection with BRender. */
+int mm_preview_frame_background(struct MMPreviewSession *, const struct MMTag *, int replace);
 
 /* Callbacks are synchronous, non-reentrant and report failures without
  * unwinding. A view requesting a rasterizer requires all raster callbacks. */

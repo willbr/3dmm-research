@@ -83,6 +83,7 @@ struct Preview::Impl::SessionHost
     MMPreviewSessionServices Services()
     {
         MMPreviewSessionServices s = {};
+        mm_preview_frame_session_services(&s);
         s.context = this;
         s.begin = [](void *v) {
             auto &h = *static_cast<SessionHost *>(v);
@@ -106,14 +107,6 @@ struct Preview::Impl::SessionHost
                 auto &h = *static_cast<SessionHost *>(v);
                 h.take(h.input, *out);
             };
-        s.runtime_begin = [](void *) {
-            BrBegin();
-            return 1;
-        };
-        s.depth_begin = [](void *) {
-            BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
-            return 1;
-        };
         s.shade_load = [](void *v, const MMReadStream *stream) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
@@ -135,10 +128,6 @@ struct Preview::Impl::SessionHost
             });
         };
         s.actor_release = mm_brender_preview_actor_release;
-        s.shared_material_release = [](void *) { mm_brender_body_release_highlight(); };
-        s.shade_release = [](void *) { mm_brender_material_shade_clear(); };
-        s.depth_end = [](void *) { BrZbEnd(); };
-        s.runtime_end = [](void *) { BrEnd(); };
         return s;
     }
 };

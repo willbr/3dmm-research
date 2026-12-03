@@ -336,17 +336,6 @@ static void highlight_matrix(void *context, void *actor, const MMBodyBounds *sou
     BrBoundsToMatrix34(&((br_actor *)actor)->t.t.mat, &bounds);
 }
 
-void mm_brender_body_geometry_services(MMBodyGeometryServices *s)
-{
-    s->actor_at = actor_at;
-    s->actor_type = actor_type;
-    s->set_actor_type = set_actor_type;
-    s->local_bounds = local_bounds;
-    s->highlight_matrix = highlight_matrix;
-    s->none_type = BR_ACTOR_NONE;
-    s->model_type = BR_ACTOR_MODEL;
-}
-
 static MMBodyState *body_state(void *context, void *body)
 {
     (void)context;
@@ -357,6 +346,19 @@ static void *body_owner(void *context, void *actor)
 {
     (void)context;
     return mm_brender_body_owner(actor);
+}
+
+void mm_brender_body_geometry_services(MMBodyGeometryServices *s)
+{
+    s->owner = body_owner;
+    s->state = body_state;
+    s->actor_at = actor_at;
+    s->actor_type = actor_type;
+    s->set_actor_type = set_actor_type;
+    s->local_bounds = local_bounds;
+    s->highlight_matrix = highlight_matrix;
+    s->none_type = BR_ACTOR_NONE;
+    s->model_type = BR_ACTOR_MODEL;
 }
 
 static void *create_body(void *context)
@@ -525,8 +527,6 @@ void mm_brender_body_init(MMBRenderBody *renderer, const MMBRenderBodyHost *host
     mm_brender_body_edit_services(&renderer->edit);
     mm_brender_body_geometry_services(geometry);
     geometry->context = renderer;
-    geometry->owner = body_owner;
-    geometry->state = body_state;
     geometry->missing_owner = missing_owner;
 }
 

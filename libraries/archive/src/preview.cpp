@@ -149,9 +149,7 @@ struct Preview::Impl
     }
     int SetSceneBackground(const MMTag *tag, bool replace)
     {
-        MMBackgroundPreviewServices renderer = {};
-        mm_brender_preview_background_services(&renderer);
-        const int result = mm_preview_session_background(&session, tag, replace, &renderer);
+        const int result = mm_preview_frame_background(&session, tag, replace);
         if (result == MM_PREVIEW_LIVE_OK)
             PublishInfo();
         return result;

@@ -1,4 +1,5 @@
 #include "mm/preview_frame.h"
+#include "asset_resources.h"
 #include "body_renderer.h"
 #include "brender.h"
 #include "mm/background_preview.h"
@@ -10,6 +11,61 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+static int runtime_begin(void *context)
+{
+    (void)context;
+    BrBegin();
+    return 1;
+}
+
+static int depth_begin(void *context)
+{
+    (void)context;
+    BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
+    return 1;
+}
+
+static void highlight_end(void *context)
+{
+    (void)context;
+    mm_brender_body_release_highlight();
+}
+
+static void shade_end(void *context)
+{
+    (void)context;
+    mm_brender_material_shade_clear();
+}
+
+static void depth_end(void *context)
+{
+    (void)context;
+    BrZbEnd();
+}
+
+static void runtime_end(void *context)
+{
+    (void)context;
+    BrEnd();
+}
+
+void mm_preview_frame_session_services(MMPreviewSessionServices *services)
+{
+    services->runtime_begin = runtime_begin;
+    services->depth_begin = depth_begin;
+    services->shared_material_release = highlight_end;
+    services->shade_release = shade_end;
+    services->depth_end = depth_end;
+    services->runtime_end = runtime_end;
+}
+
+int mm_preview_frame_background(MMPreviewSession *session, const MMTag *tag, int replace)
+{
+    MMBackgroundPreviewServices renderer = {0};
+    mm_brender_preview_background_services(&renderer);
+    return mm_preview_session_background(session, tag, replace, &renderer);
+}
 
 /* Match the float overloads previously used by the C++ adapter. */
 #ifdef _MSC_VER
@@ -38,6 +94,7 @@ static const MMPreviewMath preview_math = {
 typedef struct PreviewFrame
 {
     const MMPreviewFrameOutput *output;
+    MMBodyGeometryServices geometry;
     br_camera camera;
 } PreviewFrame;
 
@@ -106,7 +163,8 @@ static void bind_frame(MMPreviewRenderServices *services, PreviewFrame *frame, c
     services->context = frame;
     services->movie = mm_archive_reader_movie(session->assets.reader);
     services->live = &session->live;
-    services->body_geometry = &mm_kauai_body_renderer()->geometry;
+    mm_brender_body_geometry_services(&frame->geometry);
+    services->body_geometry = &frame->geometry;
     services->base_palette = session->palette;
     services->only_object = -1;
     services->math = preview_math;

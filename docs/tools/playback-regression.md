@@ -26094,3 +26094,30 @@ frame 4. The pre-change Marcus build also differs from retail on the same
 and matched on the two silent movies. The frame timing verdict was different
 for SDL and inconclusive for Marcus on all three movies. Continuous image
 comparisons require time alignment. Each mode ran once for each movie.
+
+## C-only Preview frame session (3 December 2026)
+
+`MM::PreviewFrame` gets its geometry from the C BRender body binding. The
+same C entry points start and stop BRender and select a background for both
+the Preview facade and a standalone session. The C session opens UTF-8
+archive paths with support for resource caches.
+
+The standalone test links on x64 and x86 using C renderer, archive and
+engine libraries. It opens the retail palette and packed shade table, mounts
+`bkgds.3cn`, checks authored canvas colour against the palette, and draws a
+one-triangle actor with a C-owned body. It picks the actor, checks a miss,
+checks that picking leaves the following render unchanged, and frames an
+orbit around the actor. It releases the body, background and shade table at
+teardown. The 27 selected x64 checks and the x86 ASM worker test also passed.
+Preview session, camera, pick and render fingerprints matched the pre-change
+build.
+
+Actor Audio and Dissolve fresh-process suite `20261203T154405Z-e3e4a89e`
+in `tmp/c89-preview-captures/playback.sqlite` completed all 12 runs. Each
+port matched all 120 pre-change seek canvases and all 120 retail camera
+indices and authored playback frame positions. Both movies retained the
+two-pixel difference from retail at scene 0, frame 4. Mixed PCM matched
+for the silent Dissolve movie and differed for Actor Audio. Frame timing
+differed for SDL and remained inconclusive for Marcus. Actor Audio replay
+suite `20261203T154556Z-48d32475` matched all 60 pre-change authored frame
+positions in both ports. Each mode ran once per movie.

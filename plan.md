@@ -2390,8 +2390,11 @@ overrides and triangle sink registration. Marcus uses the C-owned colour,
 depth and palette-index planes for its main render path and camera thumbnails.
 Picking, captions, transitions and the x86 worker use the same C projection
 and image records. The Preview facade supplies diagnostics and optional GPU
-callbacks. The next cutover is to bind frame geometry directly to the C
-BRender services and verify render and pick from a C-only session consumer.
+callbacks. `MM::PreviewFrame` binds BRender geometry, background selection and
+runtime lifetime in a C-only target. A C session opens the retail palette and
+shade table, mounts a background, renders it and renders and picks an owned
+actor. The next cutover is to load and seek a saved movie actor through this
+C session by supplying C body, template and material resource providers.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

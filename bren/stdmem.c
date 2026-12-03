@@ -13,7 +13,7 @@
 #include "brender.h"
 
 #ifdef DEBUG
-static long _cb = 0; // Total memory allocated by BRender
+static long _cb = 0; /* Total memory allocated by BRender */
 #endif
 
 /*
@@ -26,7 +26,7 @@ static void *BR_CALLBACK BrStdlibAllocate(br_size_t size, br_uint_8 type)
 
 #ifdef DEBUG
     cbAlloc += sizeof(long);
-#endif // DEBUG
+#endif
 
     m = malloc(cbAlloc > 0 ? cbAlloc : 1);
     if (m == NULL)
@@ -48,7 +48,7 @@ static void BR_CALLBACK BrStdlibFree(void *mem)
     long size = *(long *)pmemReal;
     _cb -= size;
     mem = pmemReal;
-#endif // DEBUG
+#endif
     free(mem);
 }
 
