@@ -2,7 +2,6 @@
 #include "asset_resources.h"
 #include "body_renderer.h"
 #include "brender.h"
-#include "mm/actor_archive.h"
 #include "mm/background_preview.h"
 #include "mm/graphics_transition.h"
 #include "mm/native_text.h"
@@ -444,38 +443,37 @@ int mm_preview_frame_place_actor(MMPreviewSession *session, MMU32 index, const f
                                       session, apply_file_scene_edit);
 }
 
-typedef struct FileActionDraft
+typedef struct FileAnimationDraft
 {
     MMPreviewSession *session;
     MMActorTrack track;
     const MMTagServices *tags;
-} FileActionDraft;
+} FileAnimationDraft;
 
-static int capture_action_track(void *context, const MMActorTrack *track, int with_route)
+static int capture_animation_track(void *context, const MMActorTrack *track, int with_route)
 {
-    FileActionDraft *draft = context;
+    FileAnimationDraft *draft = context;
     return with_route ? (mm_actor_track_clone(&draft->track, track, draft->tags) ? 1 : -1) : 0;
 }
 
-static int action_sound_graph(void *context, const MMTag *tag, MMMovieSessionGraph *graph)
+static int animation_sound_graph(void *context, const MMTag *tag, MMMovieSessionGraph *graph)
 {
-    FileActionDraft *draft = context;
+    FileAnimationDraft *draft = context;
     return mm_preview_session_resolve_graph(draft->session, tag->sid, tag->type, tag->number, graph);
 }
 
-int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MMI32 action, MMI32 cel, int freeze)
+int mm_preview_frame_edit_actor_animation(MMPreviewSession *session, MMU32 index, const MMActorAnimation *request)
 {
     MMPreviewLive *live = &session->live;
     MMPreviewActor *actor;
     MMBRenderPreviewActor binding;
     MMPreviewActorServices playback;
     MMPreviewActorEditServices services = {0};
-    MMActorAnimation request = {0};
     MMActorAnimationRange range;
     MMMovieSceneRange bounds;
-    FileActionDraft draft = {0};
+    FileAnimationDraft draft = {0};
     int result;
-    if (!editable_file_scene(session) || index >= live->original_actors)
+    if (!request || !editable_file_scene(session) || index >= live->original_actors)
         return 0;
     actor = mm_preview_live_actor(live, index);
     if (!actor || actor->state.frame != live->publication.frame)
@@ -487,14 +485,10 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     draft.tags = playback.tags;
     services.context = &draft;
     services.playback = &playback;
-    services.write = capture_action_track;
-    services.sound_graph = action_sound_graph;
+    services.write = capture_animation_track;
+    services.sound_graph = animation_sound_graph;
     mm_brender_preview_actor_edit_services(&services, binding.resources);
-    request.kind = MM_ACTOR_ANIMATION_ACTION;
-    request.freeze = freeze != 0;
-    request.action = action;
-    request.cel = cel;
-    result = mm_preview_actor_write_animation(actor, &request, &range, &services);
+    result = mm_preview_actor_write_animation(actor, request, &range, &services);
     if (result <= 0)
         return result;
     bounds.scene = live->status.asset_number;
@@ -502,6 +496,16 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     bounds.last = live->status.last;
     return mm_movie_scene_edits_animate(&session->scene_edits, &bounds, actor->number, &draft.track, draft.tags,
                                         actor->header.last_frame, &range, session, apply_file_scene_edit);
+}
+
+int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MMI32 action, MMI32 cel, int freeze)
+{
+    MMActorAnimation request = {0};
+    request.kind = MM_ACTOR_ANIMATION_ACTION;
+    request.freeze = freeze != 0;
+    request.action = action;
+    request.cel = cel;
+    return mm_preview_frame_edit_actor_animation(session, index, &request);
 }
 
 int mm_preview_frame_set_camera(MMPreviewSession *session, MMU32 camera)

@@ -26405,3 +26405,33 @@ by nine pixels across five canvases. C Preview, retail and SDL issued the same
 nine sound requests by frame, resolved sound and volume. The Marcus capture
 did not expose individual sound requests. Mixed PCM still differed from
 retail in both ports. See suite `20261203T183932Z-073d7b59`.
+
+## Route recording and position tweaks in C89 Preview (3 December 2026)
+
+The C fixture raises a posed actor at frame 4 and records a segment from
+frame 5 that rejoins its original route. It also records a replacement route
+for a second actor. It rejects invalid requests, checks undo and redo while
+switching scenes, and reopens the file to verify both actors' fixed-point
+poses and the timing of sound requests. The long fixture extends the edited
+scene to frame 1055. A second fixture uses a shorter original route so the
+retail capture can play both scenes inside the time budget. For both fixtures,
+the x64 and x86 builds produced byte-identical `.3mm` exports.
+
+The C Preview probe under `tmp/c89-route-edit-oracle` matched all 1,085
+authored canvases before and after Save As. Both actors' 2,170 sampled poses
+and all 126 sound requests also matched across the round trip. Retail seek
+matched both actors' actions, cels and fixed-point root matrices at every
+authored frame. Three of its canvases differed from C Preview. The long
+fixture takes about three minutes of continuous playback. See its seek
+capture in suite `20261203T185047Z-9c9ccdba`.
+
+The shorter fixture under `tmp/c89-route-capture-oracle` matched all 312 C
+Preview canvases, 624 sampled poses and 40 sound requests before and after
+Save As. Retail and SDL matched those poses and sound requests. Retail, SDL
+and Marcus followed the same 312 authored frame positions. SDL and Marcus
+matched every seek canvas. Retail differed by six pixels across three seek
+canvases. Mixed PCM still differed from retail in both ports. See suite
+`20261203T185356Z-280330d0`.
+
+All 48 selected x64 checks passed, including Studio save/load. Both x86
+round trips and the ASM worker through Marcus passed.

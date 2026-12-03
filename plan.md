@@ -2431,13 +2431,14 @@ reopened the edited movies with matching camera and frame positions. Actor
 placement now uses that transaction for translation, rotation and scale.
 Undo restores the exact fixed-point position, and Save As uses Marcus's
 actor writer to update only the edited scene's actor link. Actor action and
-cel edits now use the same history. The transaction stores the edited actor
-track and any scene extension together, and rebuilding seek audio uses the
-edited events. The next editor milestone is to connect route recording and
-position tweaks to that transaction and verify the resulting motion, poses
-and sound cue timing after saving and reopening. Track the remaining body,
-template, resource and object dependencies by the operation that still
-needs them. Retire each temporary backend path when both hosts use its
+cel edits, route recording and frame-local position tweaks now use the same
+history. The transaction stores the edited actor track and any scene extension
+together, and rebuilding seek audio uses the edited events. Recorded routes can
+rejoin the existing motion or replace it from the current frame. The next editor
+milestone is to connect actor costume edits to this transaction and verify the
+materials and accessory geometry after undo, redo and reopen. Track the
+remaining body, template, resource and object dependencies by the operation
+that still needs them. Retire each temporary backend path when both hosts use its
 C89 replacement and the relevant regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for

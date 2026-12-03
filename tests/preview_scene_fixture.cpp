@@ -270,11 +270,12 @@ int main(int argc, char **argv)
                         std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
                         std::strcmp(argv[5], "--preview-audio") == 0 || std::strcmp(argv[5], "--seek-audio") == 0 ||
-                        std::strcmp(argv[5], "--actor-audio") == 0 ||
+                        std::strcmp(argv[5], "--actor-audio") == 0 || std::strcmp(argv[5], "--route-audio") == 0 ||
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
-                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|--actor-audio|"
+                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|"
+                             "--actor-audio|--route-audio|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
@@ -286,7 +287,8 @@ int main(int argc, char **argv)
     const bool previewAudio = argc == 6 && std::strcmp(argv[5], "--preview-audio") == 0;
     const bool seekAudio = argc == 6 && std::strcmp(argv[5], "--seek-audio") == 0;
     const bool audio = previewAudio || seekAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
-    const bool actorAudio = argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0;
+    const bool routeAudio = argc == 6 && std::strcmp(argv[5], "--route-audio") == 0;
+    const bool actorAudio = routeAudio || (argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0);
     const bool staticText = argc == 6 && std::strcmp(argv[5], "--static-text") == 0;
     const bool scrollingText = argc == 6 && std::strcmp(argv[5], "--scrolling-text") == 0;
     const int source = movie ? 2 : 1;
@@ -448,7 +450,8 @@ int main(int argc, char **argv)
             ok = false;
             break;
         }
-        const int distance = movie ? 400 : 40;
+        // Keep the recorded tail short enough to play both scenes in the retail capture.
+        const int distance = routeAudio && actor == 0 ? 96 : movie ? 400 : 40;
         RouteDistancePoint points[] = {{{rZero, rZero, rZero}, BR_SCALAR(distance)},
                                        {{BR_SCALAR(distance), rZero, rZero}, rZero}};
         if (!mm_actor_path_insert(track.Route(), 0, &points[0]) || !mm_actor_path_insert(track.Route(), 1, &points[1]))

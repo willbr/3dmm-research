@@ -13,6 +13,7 @@ extern "C" {
 #endif
 
 struct BrRasterTriangle;
+struct MMActorAnimation;
 struct MMPreviewSession;
 struct MMPreviewSessionServices;
 struct MMCaptionFonts;
@@ -44,6 +45,9 @@ int mm_preview_frame_set_scene_range(struct MMPreviewSession *, MMI32 first, MMI
  * rotation and scale overlay. Both changes form one scene history entry. */
 int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],
                                  const MMPreviewActorShape *);
+/* Commit an action, recorded route or position tweak at the current frame.
+ * The request and its point reader are borrowed for this call. */
+int mm_preview_frame_edit_actor_animation(struct MMPreviewSession *, MMU32 index, const struct MMActorAnimation *);
 /* Author an action at the committed frame, optionally freezing the selected cel. */
 int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
 /* Undo or redo the latest available scene edit. These edit and history

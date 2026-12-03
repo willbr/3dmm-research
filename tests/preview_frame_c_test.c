@@ -1,4 +1,5 @@
 #include "asset_resources.h"
+#include "mm/actor_animation.h"
 #include "mm/background_preview.h"
 #include "mm/body_create.h"
 #include "mm/preview_actor.h"
@@ -1107,6 +1108,161 @@ done:
     return result;
 }
 
+static void read_route_point(const void *points, size_t index, MMActorAnimationPoint *out)
+{
+    *out = ((const MMActorAnimationPoint *)points)[index];
+}
+
+static int route_sound_trace(MMPreviewSession *session, PlaybackSound *sound)
+{
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPolledMovieResult update;
+    unsigned tick;
+    int result = 0;
+    audio.context = sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    for (tick = 0; tick < 32 && session->live.publication.frame < 24; ++tick)
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    result = session->playback.selected == 0 && session->live.publication.frame == 24;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    return result;
+}
+
+static int same_sound_trace(const PlaybackSound *left, const PlaybackSound *right)
+{
+    size_t i;
+    if (left->count != right->count)
+        return 0;
+    for (i = 0; i < left->count; ++i)
+    {
+        const PlayedCue *a = left->requests + i, *b = right->requests + i;
+        if (a->frame != b->frame || a->scene != b->scene || a->number != b->number ||
+            memcmp(&a->cue, &b->cue, sizeof(a->cue)) || mm_audio_count_compare(a->offset, b->offset))
+            return 0;
+    }
+    return 1;
+}
+
+static int route_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
+                                const char *const *resources)
+{
+    static const float move[3] = {12, 0, 0};
+    static const MMPreviewActorShape shape = {{0, 0, -1, 0, 1, 0, 1, 0, 0}, {1.5f, 1, 1}};
+    static const MMActorAnimationPoint tweak = {0, 7, 0}, outside = {FLT_MAX, 0, 0};
+    static const MMActorAnimationPoint samples[] = {{0, 0, 12}, {10, 0, 20}, {22, 0, 24}};
+    MMActorAnimation edit = {MM_ACTOR_ANIMATION_TWEAK, 0, 0, 0, 0, &tweak, 1, read_route_point};
+    PlaybackSound original_sounds = {0}, edited_sounds = {0}, saved_sounds = {0};
+    MMPreviewSession *session;
+    const MMPreviewActor *actor;
+    MMPreviewActorInfo original, untouched, current, routed, second_before, second_routed;
+    MMActorRoutePoint terminal, end;
+    MMActorMatrix root, second_root;
+    MMI32 original_points, recorded_points, second_points, last;
+    int result = 0;
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(route_sound_trace(session, &original_sounds) && original_sounds.count == 6);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &untouched);
+    original_points = mm_actor_path_count(actor->route);
+    CHECK(original_points > 0 && mm_actor_path_get(actor->route, (MMU32)(original_points - 1), &terminal));
+    CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(actor, &original);
+    CHECK(!mm_preview_frame_edit_actor_animation(session, 0, NULL));
+    edit.points = &outside;
+    CHECK(!mm_preview_frame_edit_actor_animation(session, 0, &edit) && !mm_preview_frame_scene_history(session, 0));
+    edit.points = &tweak;
+    CHECK(mm_preview_frame_place_actor(session, 0, move, &shape) == 1);
+    CHECK(mm_preview_frame_edit_actor_animation(session, 0, &edit) == 1);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &current);
+    CHECK(current.position.dyr == original.position.dyr + 7 * 65536L);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(same_actor_frame(&original, &current, 12 * 65536L));
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1);
+
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    edit.kind = MM_ACTOR_ANIMATION_RECORD;
+    edit.points = samples;
+    edit.point_count = 0;
+    CHECK(!mm_preview_frame_edit_actor_animation(session, 0, &edit));
+    edit.point_count = sizeof(samples) / sizeof(samples[0]);
+    CHECK(mm_preview_frame_edit_actor_animation(session, 0, &edit) == 1);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    recorded_points = mm_actor_path_count(actor->route);
+    CHECK(recorded_points > original_points && mm_actor_path_get(actor->route, (MMU32)(recorded_points - 1), &end));
+    CHECK(!memcmp(&end, &terminal, sizeof(end)) && session->live.publication.frame == 5);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(actor, &routed);
+    CHECK(routed.visible && routed.position.dzr != untouched.position.dzr);
+
+    edit.replace = 1;
+    CHECK(mm_preview_frame_edit_actor_animation(session, 0, &edit) == 1);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    CHECK(mm_actor_path_get(actor->route, (MMU32)(mm_actor_path_count(actor->route) - 1), &end));
+    CHECK(memcmp(&end, &terminal, sizeof(end)));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(current.number == original.number && same_actor_frame(&untouched, &current, 0));
+
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 12) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 1), &second_before);
+    edit.freeze = 1;
+    CHECK(mm_preview_frame_edit_actor_animation(session, 1, &edit) == 1);
+    CHECK(mm_preview_frame_seek(session, 20) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 1);
+    mm_preview_actor_info(actor, &second_routed);
+    second_points = mm_actor_path_count(actor->route);
+    second_root = mm_body_owner_state(actor->body)->shape.bindings[0].matrix;
+    CHECK(second_routed.visible && second_routed.position.dzr != second_before.position.dzr && second_points > 2);
+
+    CHECK(route_sound_trace(session, &edited_sounds) && edited_sounds.count >= 3);
+    CHECK(!same_sound_trace(&original_sounds, &edited_sounds));
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &current);
+    CHECK(same_actor_frame(&routed, &current, 0) && actor->shape.scale[0] == 1.5f);
+    root = mm_body_owner_state(actor->body)->shape.bindings[0].matrix;
+    last = session->live.status.last;
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+
+    CHECK(reopen_movie(host, output, resources));
+    session = host->session;
+    CHECK(route_sound_trace(session, &saved_sounds) && same_sound_trace(&edited_sounds, &saved_sounds));
+    CHECK(session->live.status.last == last && mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 0);
+    mm_preview_actor_info(actor, &current);
+    CHECK(current.number != original.number && same_actor_frame(&routed, &current, 0));
+    CHECK(mm_actor_path_count(actor->route) == recorded_points &&
+          !memcmp(&root, &mm_body_owner_state(actor->body)->shape.bindings[0].matrix, sizeof(root)));
+    CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(actor, &current);
+    CHECK(current.position.dyr == original.position.dyr + 7 * 65536L);
+    CHECK(mm_preview_frame_seek(session, 20) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 1);
+    mm_preview_actor_info(actor, &current);
+    CHECK(current.number != second_before.number && same_actor_frame(&second_routed, &current, 0));
+    CHECK(mm_actor_path_count(actor->route) == second_points &&
+          !memcmp(&second_root, &mm_body_owner_state(actor->body)->shape.bindings[0].matrix, sizeof(second_root)));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(current.number == original.number && same_actor_frame(&untouched, &current, 0));
+    CHECK(mm_preview_frame_seek(session, 12) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 1), &current);
+    CHECK(current.number == second_before.number && same_actor_frame(&second_before, &current, 0));
+    result = 1;
+done:
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -1136,7 +1292,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 14)
+    if (argc < 6 || argc > 17 || argc == 16)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -1326,8 +1482,12 @@ int main(int argc, char **argv)
             CHECK(range_edit_roundtrip(&host, argv[5], argv[11], resources));
         if (argc >= 13)
             CHECK(pose_edit_roundtrip(&host, argv[5], argv[12], resources));
-        if (argc == 14)
+        if (argc >= 14)
             CHECK(action_edit_roundtrip(&host, argv[5], argv[13], resources));
+        if (argc >= 15)
+            CHECK(route_edit_roundtrip(&host, argv[5], argv[14], resources));
+        if (argc == 17)
+            CHECK(route_edit_roundtrip(&host, argv[15], argv[16], resources));
     }
     result = 0;
 done:

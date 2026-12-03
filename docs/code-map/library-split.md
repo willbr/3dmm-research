@@ -2642,8 +2642,12 @@ stages a complete copy of the original archive for Save As. The writers used by
 Marcus apply the ranges, copy posed actors into their edited scenes and then
 write the camera cues in the resulting frame groups.
 
-Action and cel edits run through `preview_actor_edit.c`, which also supplies
-Marcus's animation drafts. C Preview retains the edited route and events in
+Action and cel edits, route recordings and position tweaks run through
+`preview_actor_edit.c`, which also supplies Marcus's animation drafts.
+`mm_preview_frame_edit_actor_animation` takes the same request as the Marcus
+editor. Record points are world-axis offsets from the actor's playhead position.
+The shared recorder decides whether to rejoin or replace the old subroute and
+retimes its events. C Preview retains the edited route and events in
 the document journal with the resulting actor lifetime. Any scene extension
 uses the same rule as Marcus and belongs to the same history entry. The live
 frame publishes a freshly evaluated replacement actor after the draft succeeds.
