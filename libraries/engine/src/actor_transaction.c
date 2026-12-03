@@ -181,7 +181,7 @@ int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int 
     {
         if (applied)
             undo->clear(undo->context);
-        mm_actor_owner_exchange_track(owner, &record->track, 0, edit);
+        mm_actor_owner_restore_track(owner, &record->track, runtime->state.frame, edit);
         s->actors.invalidate_views(s->actors.context, runtime->scene);
     }
     undo->release(undo->context, handle);

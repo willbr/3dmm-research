@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_ACTOR_RECORD_H
 #define MM_ENGINE_ACTOR_RECORD_H
 #include "actor_subroute_edit.h"
+#include "actor_track.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -29,7 +30,6 @@ enum
     MM_RECORD_FREEZE_FAILED, MM_RECORD_STEP_FAILED
 };
 enum { MM_RECORD_FREEZE = 1, MM_RECORD_GROUND = 2 };
-struct MMActorOwnerServices;
 struct MMActorTransactionServices;
 struct MMPreviewActor;
 struct MMPreviewActorServices;
@@ -37,10 +37,8 @@ typedef struct MMActorRecordServices
 {
     MMActorSubrouteEditServices subroute;
     MMI32 (*distance)(void *context, const MMActorPoint *);
-    /* Live actor identity and resources for restoring a recording snapshot.
-     * Restoration may swap track tables. Callers return immediately afterward. */
+    /* Borrowed live actor identity for the duration of this call. */
     void *live_actor;
-    const struct MMActorOwnerServices *owners;
     /* Private drafts advance their actor directly and are discarded on failure. */
     struct MMPreviewActor *draft;
     const struct MMPreviewActorServices *draft_playback;
@@ -48,6 +46,8 @@ typedef struct MMActorRecordServices
     /* Optional rollback for callers with borrowed evaluator tables. */
     void (*restore)(void *context, void *undo, MMActorState *, MMActorRecording *);
     int (*seek_scene)(void *context, MMActorState *, MMActorRecording *, MMI32 frame);
+    MMI32 *scene_last;
+    void (*restore_scene)(void *context, MMI32 frame, MMI32 last);
     void (*diagnostic)(void *context, int fault);
     /* Optional authored step for templates whose current cel has zero stride. */
     MMI32 stationary_step;
@@ -81,7 +81,10 @@ int mm_actor_owner_record_end(int replace, void *undo, const MMActorRecordServic
  * route splice. This record owns the gesture's rollback snapshot and cadence. */
 typedef struct MMActorRecordGesture
 {
-    void *restore;
+    MMActorTrackRevision previous;
+    MMActorRecording previous_recording;
+    void *actor, *scene; /* Compared with the current binding before use. */
+    MMI32 actor_id, frame, scene_last;
     MMU32 last_sample;
     MMI32 action;
     int replace, cycling, restore_default;
@@ -98,7 +101,8 @@ enum
     MM_RECORD_GESTURE_IDLE,
     MM_RECORD_GESTURE_CEL,
     MM_RECORD_GESTURE_FRAME,
-    MM_RECORD_GESTURE_POINT
+    MM_RECORD_GESTURE_POINT,
+    MM_RECORD_GESTURE_CANCELLED
 };
 typedef struct MMActorRecordGestureServices
 {
@@ -113,11 +117,12 @@ int mm_actor_record_gesture_start(MMActorRecordGesture *, unsigned modifiers,
 int mm_actor_record_gesture_sample(MMActorRecordGesture *, const MMActorPoint *,
     unsigned modifiers, int ground, MMU32 now, const MMActorRecordServices *,
     const MMActorRecordGestureServices *);
-/* End also restores the default mode after a temporary rerecord. An absent
- * actor still releases the snapshot and restores the mode. */
-void mm_actor_record_gesture_end(MMActorRecordGesture *, const MMActorRecordServices *,
-    const struct MMActorOwnerServices *);
-void mm_actor_record_gesture_discard(MMActorRecordGesture *, const struct MMActorOwnerServices *);
+/* Commit only after the splice finishes. A failure returns to the initial
+ * authored track, playhead and scene end before releasing the draft. */
+int mm_actor_record_gesture_end(MMActorRecordGesture *, const MMActorRecordServices *,
+    const struct MMActorTransactionServices *);
+void mm_actor_record_gesture_cancel(MMActorRecordGesture *, const MMActorRecordServices *);
+void mm_actor_record_gesture_discard(MMActorRecordGesture *);
 void mm_actor_record_gesture_filter_axes(const MMActorRecordGesture *, int recording, MMActorPoint *);
 #ifdef __cplusplus
 }

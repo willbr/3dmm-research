@@ -2705,6 +2705,13 @@ restores the prior live events and keeps the history revision available.
 Preview's scene journal uses the same revision type for events, route
 and lifetime data.
 
+The route-recording gesture prepares a revision with both tables before
+reapplying the action. It adds that revision to movie history only after
+the final splice succeeds. Cancellation restores the track, starting
+frame and prior scene end. If recording extends the scene, the undo entry
+exchanges the scene end along with the track. Both directions evaluate
+at the frame where recording began.
+
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
 Scene selection and undo open the draft through the C resource cache and

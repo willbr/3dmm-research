@@ -26677,3 +26677,23 @@ The previous SDL build also differed in both measures in suite
 `20261203T215746Z-78fa3356`, with 228 frame timestamps outside tolerance
 in each build. Equivalent Marcus timing markers and continuous-image
 alignment remain open.
+
+## Studio route-recording history (3 December 2026)
+
+A live Studio Record gesture extended a one-frame scene to seven frames.
+Undo restored the one-frame scene, and redo restored the seven-frame
+route. The movie saved after redo matched the previous Studio build byte
+for byte. Reopening preserved the actor's action, cel, position and
+appearance at frames 1, 3 and 7. Switching tools during a second
+recording discarded the provisional route and kept the preceding undo
+entry available. The C fixtures covered failed splices, undo reservation
+and registration failure, and a rejected track replay.
+
+Suite `20261203T221141Z-45ea237f` matched all seven retail seek canvases
+and both authored playback sequences. All three captures were silent.
+Four SDL frame timestamps differed from retail, and the previous SDL
+build also differed on four frames in suite `20261203T221245Z-ebf81486`.
+Marcus timing markers and continuous-image alignment remained
+inconclusive. The x64 and x86 recording and undo fixtures passed.
+C Preview's x86 recorded-route export matched the earlier native fixture
+byte for byte.

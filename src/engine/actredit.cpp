@@ -307,6 +307,7 @@ MMActorUndoCreateServices Actor::_UndoCreateServices()
     s.add=[](void *p,void *undo) { return int(static_cast<PActor>(p)->_Scene()->Pmvie()->FAddUndo(static_cast<PActorUndo>(undo))); };
     s.clear=[](void *p) { static_cast<PActor>(p)->_Scene()->Pmvie()->ClearUndo(); };
     s.release=[](void *,void *p) { static_cast<PActorUndo>(p)->Release(); };
+    s.reserve=[](void *p) -> int { return static_cast<PActor>(p)->_Scene()->Pmvie()->FReserveUndo(); };
     return s;
 }
 bool Actor::FCreateUndo(PActor pactrDup, bool fSndUndo, PString pstn)
@@ -478,11 +479,17 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.exchange_track=[](void *, void *p, MMActorTrackRevision *revision) -> int {
         auto actor = static_cast<PActor>(p);
         const auto edit = actor->_SubrouteEditServices();
-        if (!mm_actor_owner_exchange_track(&actor->_owner, revision, 1, &edit))
+        if (!mm_actor_owner_exchange_track(&actor->_owner, revision, &edit))
             return 0;
         actor->_Scene()->MarkDirty();
         actor->_Scene()->UpdateSndFrame();
         return 1;
+    };
+    s.scene_last = [](void *, void *p) -> MMI32 { return static_cast<PScene>(p)->NfrmLast(); };
+    s.set_scene_last = [](void *, void *p, MMI32 last) {
+        auto scene = static_cast<PScene>(p);
+        scene->_owner.data.lastFrame = last;
+        scene->Pmvie()->InvalViewsAndScb();
     };
     return s;
 }

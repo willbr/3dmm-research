@@ -2473,9 +2473,12 @@ save/reopen preserved the native route and event records byte for byte.
 Studio's Action Browser and Preview use the same C89 track revision for
 history. Studio undoes and redoes the action on the live actor, preserving
 its route and sound and costume event locations. The saved movie matched
-the previous Studio build byte for byte. Next, move the recording gesture
-onto route-and-event revisions in the same history. Verify a full recorded
-gesture, a canceled splice and undo/redo across a scene extension.
+the previous Studio build byte for byte. Route recording now commits one
+route-and-event revision at the end of a successful gesture. A rejected
+splice restores the original track and playhead before registering undo.
+Undo restores the original scene end and redo restores the recorded
+extension. Next, move Studio's route paste and subroute deletion onto
+the same track history, preserving later entrances, costumes and cues.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

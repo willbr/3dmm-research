@@ -1443,6 +1443,12 @@ bool Movie::FAddUndo(PMovieUndo pmunb)
     return mm_movie_undo_add(pmunb, &services) != 0;
 }
 
+bool Movie::FReserveUndo()
+{
+    const MMDocumentUndoServices services{};
+    return mm_document_undo_reserve_add(&_undoList, &services) == 1;
+}
+
 /****************************************************
  *
  * Clears out the undo buffer
@@ -3117,7 +3123,7 @@ MovieView::~MovieView(void)
     const auto actors = Actor::_OwnerServices();
     mm_scene_actor_pointer_reset(&_pointerSelection, &actors);
     mm_actor_placement_discard(&_placement, &actors);
-    mm_actor_record_gesture_discard(&_recordGesture, &actors);
+    mm_actor_record_gesture_discard(&_recordGesture);
 }
 
 /***************************************************************************
@@ -4507,7 +4513,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
             _ptmplTool = pactr->Ptmpl();
             const auto recording = _RecordGestureServices();
             const auto transaction = pactr->_TransactionServices();
-            const auto actorRecording = pactr->_RecordServices(&transaction.actors);
+            const auto actorRecording = pactr->_RecordServices();
             if (mm_actor_record_gesture_start(&_recordGesture, RecordGestureModifiers(pcmd->grfcust),
                                               &actorRecording, &transaction, &recording))
                 Pmvie()->Pmcc()->PlayUISound(Tool());
@@ -4782,8 +4788,7 @@ void MovieView::_MouseDrag(CMD_MOUSE *pcmd)
         if (!_FRecordTemplateMatches(pactr))
             break;
         const auto recording = _RecordGestureServices();
-        const auto owners = Actor::_OwnerServices();
-        const auto actorRecording = pactr->_RecordServices(&owners);
+        const auto actorRecording = pactr->_RecordServices();
         const int result = mm_actor_record_gesture_sample(&_recordGesture,
             &world, RecordGestureModifiers(pcmd->grfcust), _fRespectGround, now, &actorRecording, &recording);
         if (result == MM_RECORD_GESTURE_FRAME || result == MM_RECORD_GESTURE_POINT)
@@ -4792,6 +4797,8 @@ void MovieView::_MouseDrag(CMD_MOUSE *pcmd)
             if (result == MM_RECORD_GESTURE_POINT)
                 AdjustCursor(pcmd->xp, pcmd->yp);
         }
+        if (result == MM_RECORD_GESTURE_CANCELLED)
+            Pmvie()->Pmcc()->Recording(false, FRecordDefault());
         if (result != MM_RECORD_GESTURE_IDLE)
             Pmvie()->MarkViews();
     }
@@ -4932,9 +4939,12 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
     case toolRecordSameAction: {
         if (pactr != pvNil && !_FRecordTemplateMatches(pactr))
             break;
-        const auto owners = Actor::_OwnerServices();
-        const auto actorRecording = pactr ? pactr->_RecordServices(&owners) : MMActorRecordServices{};
-        mm_actor_record_gesture_end(&_recordGesture, pactr ? &actorRecording : nullptr, &owners);
+        if (pactr && pactr == _recordGesture.actor)
+        {
+            const auto transaction = pactr->_TransactionServices();
+            const auto actorRecording = pactr->_RecordServices();
+            mm_actor_record_gesture_end(&_recordGesture, &actorRecording, &transaction);
+        }
         if (pvNil != pactr)
         {
             Pmvie()->InvalViewsAndScb();
@@ -4991,6 +5001,15 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
     }
 
 LEndTracking:
+    if (_recordGesture.previous.track.events)
+    {
+        auto scene = pmvie->Pscen();
+        auto actor = scene == _recordGesture.scene ? scene->PactrFromArid(_recordGesture.actor_id) : nullptr;
+        const auto recording = actor ? actor->_RecordServices() : MMActorRecordServices{};
+        mm_actor_record_gesture_cancel(&_recordGesture, actor ? &recording : nullptr);
+        pmvie->Pmcc()->Recording(false, FRecordDefault());
+        vpappb->ShowCurs();
+    }
     _DiscardMoveUndo();
     vpcex->EndMouseTracking();
 
@@ -5424,7 +5443,7 @@ void MovieView::MarkMem(void)
     MarkMemObj(static_cast<PActor>(_pointerSelection.target));
     MarkMemObj(static_cast<PActor>(_placement.actor));
     MarkMemObj(static_cast<PActor>(_placement.snapshot));
-    MarkMemObj(static_cast<PActor>(_recordGesture.restore));
+    Actor::_MarkTrack(_recordGesture.previous.track);
 #ifdef KAUAI_SDL3
     MarkMemObj(_pgptSuperSize);
     MarkMemObj(_pgptSuperSizeIndexed);

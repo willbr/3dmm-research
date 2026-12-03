@@ -70,9 +70,8 @@ int mm_actor_transaction_sound(void *actor,const MMTag *,MMI32 loop,MMI32 queue,
 int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MMU32 external_child,
     void **snapshot,const MMActorMotionServices *,const MMActorActionEditServices *,
     const MMActorTransactionServices *);
-/* Commit an Action Browser edit as an event-track revision. The live route and
- * actor membership are untouched. The recording gesture uses the snapshot
- * transaction above because it also needs a rollback actor during the splice. */
+/* Commit an Action Browser edit as an event-track revision on the live actor.
+ * Route recording prepares its full revision before the first splice. */
 int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,
     const MMActorSubrouteEditServices *, const MMActorTransactionServices *);
 /* Enabled retail BUG1870 deletion policy. Failed deletion/seeks keep partial

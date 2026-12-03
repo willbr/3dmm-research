@@ -829,8 +829,16 @@ class TrackTestActor : public Actor
         const ulong now=_owner.runtime.recording.timestamp+((mode&16)?750:749);
         const ulong flags=((mode&2)?fmafFreeze:0)|((mode&4)?fmafGround:0);
         BRS dx=(mode&2)?rEps:BR_SCALAR(6),dy=(mode&8)?-BR_SCALAR(9):rZero;
-        const auto owners = _OwnerServices();
-        const auto services = _RecordServices(&owners);
+        auto services = _RecordServices();
+        services.restore = [](void *context, void *snapshot, MMActorState *state, MMActorRecording *recording) {
+            auto actor = static_cast<TrackTestActor *>(context);
+            const auto owners = _OwnerServices();
+            const auto timeline = actor->_TimelineServices();
+            const auto playback = actor->_PlaybackEffects();
+            mm_actor_owner_restore_undo(actor, snapshot, &owners, &timeline, &playback);
+            *state = actor->_owner.runtime.state;
+            *recording = actor->_owner.runtime.recording;
+        };
         const MMActorPoint delta{dx, dy, rEps};
         struct Outputs { bool *frame, *route; } outputs{&frame, aliasOutputs ? &frame : &route};
         MMActorRecordResult result{};

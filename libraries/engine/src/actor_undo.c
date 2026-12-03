@@ -50,11 +50,17 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     old=s->find_actor(s->context,scene,state->actor_id);
     if (state->track.track.events)
     {
+        MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
         int applied = old && s->exchange_track(s->context, old, &state->track);
         if (applied)
         {
             s->select_actor(s->context, scene, old);
             s->invalidate_range(s->context, scene);
+            if (state->has_scene_last)
+            {
+                s->set_scene_last(s->context, scene, state->scene_last);
+                state->scene_last = current_last;
+            }
         }
         s->flush(s->context, base.movie);
         return applied;
@@ -106,4 +112,32 @@ int mm_actor_undo_create(void *snapshot,MMI32 id,int sound,const void *name,MMU3
     s->release(s->context,undo);
     mm_actor_owner_reset(snapshot,actors);
     return 1;
+}
+
+int mm_actor_undo_create_track(MMActorTrackRevision *revision, MMI32 actor, MMI32 frame,
+                               const MMI32 *scene_last, const MMActorUndoCreateServices *s)
+{
+    void *handle;
+    MMActorUndoState *state;
+    int registered;
+    if (s->reserve && !s->reserve(s->context))
+        return 0;
+    state = s->create(s->context, &handle);
+    if (!state)
+        return 0;
+    state->actor_id = actor;
+    state->track = *revision;
+    state->has_scene_last = scene_last != NULL;
+    if (scene_last)
+        state->scene_last = *scene_last;
+    registered = s->add(s->context, handle);
+    if (registered)
+    {
+        state->base->frame = frame;
+        mm_actor_track_init(&revision->track);
+    }
+    else
+        mm_actor_track_init(&state->track.track);
+    s->release(s->context, handle);
+    return registered;
 }

@@ -18,13 +18,7 @@ static void diagnostic(const MMActorRecordServices *s,int fault)
 static int restore(MMActorState *state,MMActorRecording *record,void *undo,const MMActorRecordServices *s)
 {
     publish(state,record,s);
-    if (s->owners)
-    {
-        mm_actor_owner_restore_undo(s->live_actor,undo,s->owners,&s->subroute.timeline,&s->subroute.playback);
-        *state=s->subroute.live->runtime.state;
-        *record=s->subroute.live->runtime.recording;
-    }
-    else if (s->restore) s->restore(s->subroute.route.edits.context,undo,state,record);
+    if (undo && s->restore) s->restore(s->subroute.route.edits.context,undo,state,record);
     return 0;
 }
 static int after(const MMActorLocation *a,const MMActorLocation *b)
@@ -299,13 +293,33 @@ int mm_actor_owner_record_end(int replace, void *undo, const MMActorRecordServic
     return ok;
 }
 
-void mm_actor_record_gesture_discard(MMActorRecordGesture *gesture, const MMActorOwnerServices *actors)
+void mm_actor_record_gesture_discard(MMActorRecordGesture *gesture)
 {
-    if (gesture->restore)
+    mm_actor_track_revision_dispose(&gesture->previous);
+    gesture->actor = gesture->scene = NULL;
+    if (gesture->restore_default)
     {
-        actors->release(actors->context, gesture->restore);
-        gesture->restore = NULL;
+        gesture->restore_default = 0;
+        gesture->replace = 1;
     }
+}
+
+static int owns_recording(const MMActorRecordGesture *gesture, const MMActorRecordServices *record)
+{
+    return gesture->previous.track.events && record && gesture->actor == record->live_actor &&
+           gesture->scene == record->subroute.live->runtime.scene;
+}
+
+void mm_actor_record_gesture_cancel(MMActorRecordGesture *gesture, const MMActorRecordServices *record)
+{
+    if (owns_recording(gesture, record))
+    {
+        MMActorOwner *owner = record->subroute.live;
+        owner->runtime.recording = gesture->previous_recording;
+        mm_actor_owner_restore_track(owner, &gesture->previous, gesture->frame, &record->subroute);
+        record->restore_scene(record->subroute.route.edits.context, gesture->frame, gesture->scene_last);
+    }
+    mm_actor_record_gesture_discard(gesture);
 }
 
 int mm_actor_record_gesture_start(MMActorRecordGesture *gesture, unsigned modifiers,
@@ -314,8 +328,14 @@ int mm_actor_record_gesture_start(MMActorRecordGesture *gesture, unsigned modifi
 {
     const MMActorSubrouteEditServices *edit = &record->subroute;
     MMActorRuntime *runtime = &edit->live->runtime;
+    MMActorTrack previous = {NULL, NULL};
     int shift = (modifiers & MM_RECORD_GESTURE_SHIFT) != 0;
     int command = (modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
+    if (gesture->previous.track.events)
+    {
+        mm_actor_record_gesture_cancel(gesture, record);
+        return 0;
+    }
     gesture->action = runtime->state.action;
     gesture->cycling = command;
     if (shift && command && gesture->replace)
@@ -325,14 +345,28 @@ int mm_actor_record_gesture_start(MMActorRecordGesture *gesture, unsigned modifi
         gesture->cycling = 0;
         shift = 0;
     }
-    /* Reapply the action even when it already matches, so the edited route
-     * starts on an action step and has a snapshot for rollback and undo. */
-    mm_actor_record_gesture_discard(gesture, &transaction->actors);
     s->hide_cursor(s->context);
-    if (!mm_actor_transaction_action(record->live_actor, gesture->action, runtime->state.cel,
-                                     shift, 0, &gesture->restore, &edit->timeline.motion,
-                                     &edit->action, transaction))
+    if (!mm_actor_track_clone(&previous, &edit->live->track, transaction->actors.tags))
+    {
+        mm_actor_record_gesture_discard(gesture);
         return 0;
+    }
+    mm_actor_track_revision_take(&gesture->previous, &previous, transaction->actors.tags,
+                                 runtime->first, runtime->last, runtime->life_dirty);
+    gesture->previous_recording = runtime->recording;
+    gesture->actor = record->live_actor;
+    gesture->actor_id = runtime->actor;
+    gesture->scene = runtime->scene;
+    gesture->frame = runtime->state.frame;
+    gesture->scene_last = *record->scene_last;
+    /* Reapply the action even when it matches so the splice starts on an
+     * action step. The prepared track also covers a click without a drag. */
+    if (!mm_actor_owner_set_action(edit->live, gesture->action, runtime->state.cel,
+                                   shift, 0, &edit->timeline.motion, &edit->action))
+    {
+        mm_actor_record_gesture_cancel(gesture, record);
+        return 0;
+    }
     gesture->action = -1;
     gesture->last_sample = s->clock_now(s->context);
     runtime->recording.timestamp = gesture->last_sample;
@@ -349,7 +383,7 @@ int mm_actor_record_gesture_sample(MMActorRecordGesture *gesture, const MMActorP
     const int command = (modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
     const int frozen = !command && (modifiers & MM_RECORD_GESTURE_SHIFT);
     MMU32 flags = (frozen ? MM_RECORD_FREEZE : 0) | (ground ? MM_RECORD_GROUND : 0);
-    if (!gesture->restore)
+    if (!owns_recording(gesture, record))
         return MM_RECORD_GESTURE_IDLE;
     if (gesture->cycling && !command)
     {
@@ -359,8 +393,8 @@ int mm_actor_record_gesture_sample(MMActorRecordGesture *gesture, const MMActorP
     if (!gesture->cycling && !runtime->recording.recording &&
         mm_actor_record_valid(&runtime->recording, delta, now, record))
     {
-        if (!mm_actor_owner_record_begin(gesture->replace, gesture->restore, record))
-            return MM_RECORD_GESTURE_IDLE;
+        if (!mm_actor_owner_record_begin(gesture->replace, NULL, record))
+            goto cancelled;
         if (gesture->replace)
             mm_actor_owner_delete_forward(owner, 0, NULL, -1, &record->subroute.route);
         s->recording_started(s->context, gesture->replace);
@@ -373,28 +407,37 @@ int mm_actor_record_gesture_sample(MMActorRecordGesture *gesture, const MMActorP
         if (mm_actor_owner_set_action(owner, runtime->state.action, mm_fixed_add(runtime->state.cel, 1),
                                       frozen, 0, &record->subroute.timeline.motion, &record->subroute.action))
             return MM_RECORD_GESTURE_CEL;
-        return MM_RECORD_GESTURE_IDLE;
+        goto cancelled;
     }
     if (runtime->recording.recording && (MMU32)(now - gesture->last_sample) >= MM_RECORD_FRAME_TICKS)
     {
         gesture->last_sample = now;
-        if (mm_actor_owner_record_move(delta, flags, now, &result, gesture->restore, record) && result.frame)
+        if (!mm_actor_owner_record_move(delta, flags, now, &result, NULL, record))
+            goto cancelled;
+        if (result.frame)
             return result.route ? MM_RECORD_GESTURE_POINT : MM_RECORD_GESTURE_FRAME;
     }
     return MM_RECORD_GESTURE_IDLE;
+cancelled:
+    mm_actor_record_gesture_cancel(gesture, record);
+    return MM_RECORD_GESTURE_CANCELLED;
 }
 
-void mm_actor_record_gesture_end(MMActorRecordGesture *gesture, const MMActorRecordServices *record,
-    const MMActorOwnerServices *actors)
+int mm_actor_record_gesture_end(MMActorRecordGesture *gesture, const MMActorRecordServices *record,
+    const MMActorTransactionServices *transaction)
 {
-    if (record && gesture->restore)
-        mm_actor_owner_record_end(gesture->replace, gesture->restore, record);
-    mm_actor_record_gesture_discard(gesture, actors);
-    if (gesture->restore_default)
+    if (owns_recording(gesture, record) && mm_actor_owner_record_end(gesture->replace, NULL, record))
     {
-        gesture->restore_default = 0;
-        gesture->replace = 1;
+        const MMI32 *scene_last = gesture->scene_last == *record->scene_last ? NULL : &gesture->scene_last;
+        if (mm_actor_undo_create_track(&gesture->previous, gesture->actor_id, gesture->frame,
+                                       scene_last, &transaction->undo))
+        {
+            mm_actor_record_gesture_discard(gesture);
+            return 1;
+        }
     }
+    mm_actor_record_gesture_cancel(gesture, record);
+    return 0;
 }
 
 static MMI32 wrapped_abs(MMI32 value)

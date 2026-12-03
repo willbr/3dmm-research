@@ -18,7 +18,7 @@ typedef struct Fixture
     MMMovieTitle rollcall;
     int assigned,selected,invalidated,cleared,flushes,plays,retained;
     int create_refs,registered,created,reset;
-    MMI32 sought;
+    MMI32 sought, scene_last;
 } Fixture;
 static void mark(Fixture *f,char c) { CHECK(!f->dead && f->count<126); f->trace[f->count++]=c; f->trace[f->count]=0; }
 static int matches(const MMMovieTitle *name,const void *text,MMU32 count)
@@ -81,6 +81,26 @@ static int invoke(void *p)
     Fixture *f=(Fixture *)p;
     return mm_actor_undo_toggle(&f->state,&f->services);
 }
+static int exchange_track(void *p, void *actor, MMActorTrackRevision *revision)
+{
+    Fixture *f = p;
+    CHECK(actor == f->live && revision == &f->state.track);
+    mark(f, 'T');
+    return !f->fail;
+}
+static MMI32 scene_last(void *p, void *scene)
+{
+    Fixture *f = p;
+    CHECK(scene == f);
+    return f->scene_last;
+}
+static void set_scene_last(void *p, void *scene, MMI32 last)
+{
+    Fixture *f = p;
+    CHECK(scene == f);
+    mark(f, 'B');
+    f->scene_last = last;
+}
 static void init(Fixture *f)
 {
     MMActorUndoServices *s;
@@ -90,6 +110,9 @@ static void init(Fixture *f)
     s->actor_id=id; s->remove_actor=remove_actor; s->add_actor=add;
     s->find_name=find_name; s->rename=rename_actor; s->view=view; s->text_mode=text; s->select_actor=select_actor;
     s->invalidate_range=invalidate; s->reset_actor=reset_actor;
+    s->exchange_track = exchange_track;
+    s->scene_last = scene_last;
+    s->set_scene_last = set_scene_last;
     mm_movie_undo_context_init(&f->base); CHECK(mm_actor_undo_init(&f->state,&f->base,1));
     CHECK(mm_movie_title_init(&f->rollcall,1) && mm_movie_title_set(&f->rollcall,after,sizeof(after)));
     f->old.refs=f->incoming.refs=1; f->old.id=f->incoming.id=7; f->live=&f->old;
@@ -157,6 +180,20 @@ int main(void)
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
     CHECK(!strcmp(f.trace,"SGFLRAVQDIZF") && f.state.actor==&f.old && f.live==&f.incoming);
     CHECK(f.old.refs==1 && f.incoming.refs==1 && f.old.reset==1);
+    init(&f);
+    f.state.actor = NULL;
+    f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);
+    CHECK(f.state.track.track.events);
+    f.state.has_scene_last = 1;
+    f.state.scene_last = 13;
+    f.scene_last = 27;
+    CHECK(mm_actor_undo_toggle(&f.state, &f.services));
+    CHECK(!strcmp(f.trace, "SGFLTQIBF") && f.live == &f.old && f.scene_last == 13 && f.state.scene_last == 27);
+    f.fail = 5;
+    CHECK(!mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 13 && f.state.scene_last == 27);
+    f.fail = 0;
+    CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 27 && f.state.scene_last == 13);
+    mm_actor_undo_dispose(&f.state, &f.services);
     for (mode=0;mode<64;++mode)
     {
         init(&f); f.state.sound=(mode&2)!=0;

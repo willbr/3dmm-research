@@ -154,7 +154,7 @@ class Actor : public Actor_PAR
     MMActorSubrouteEditServices _SubrouteEditServices();
     MMActorStageEditServices _StageEditServices();
     static MMActorStageEditServices _BindStageEdit(void *);
-    MMActorRecordServices _RecordServices(const MMActorOwnerServices *owners);
+    MMActorRecordServices _RecordServices();
     MMActorTransformEditServices _TransformEditServices();
     static MMActorOwnerServices _OwnerServices();
     static MMActorCreateServices _CreateServices();

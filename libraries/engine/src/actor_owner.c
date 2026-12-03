@@ -262,25 +262,26 @@ static int evaluate_track(MMActorOwner *owner, MMI32 frame, const MMActorSubrout
     return mm_actor_owner_seek(owner, frame, NULL, &s->timeline, &s->playback) > 0;
 }
 
-int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *revision, int revert_on_failure,
+int mm_actor_owner_restore_track(MMActorOwner *owner, MMActorTrackRevision *revision, MMI32 frame,
+                                 const MMActorSubrouteEditServices *s)
+{
+    swap_track_revision(owner, revision);
+    return evaluate_track(owner, frame, s);
+}
+
+int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *revision,
                                   const MMActorSubrouteEditServices *s)
 {
     MMI32 frame = owner->runtime.state.frame;
     MMActorTrackRevision candidate;
     MMActorTrack track = {NULL, NULL};
     int applied;
-    if (!revert_on_failure)
-    {
-        swap_track_revision(owner, revision);
-        return evaluate_track(owner, frame, s);
-    }
     /* Frame evaluation can update the cached frame numbers in the event
      * table. Keep the history entry intact until evaluation has succeeded. */
     if (!mm_actor_track_clone(&track, &revision->track, revision->tags))
         return 0;
     mm_actor_track_revision_take(&candidate, &track, revision->tags, revision->first, revision->last, 1);
-    swap_track_revision(owner, &candidate);
-    applied = evaluate_track(owner, frame, s);
+    applied = mm_actor_owner_restore_track(owner, &candidate, frame, s);
     if (applied)
     {
         mm_actor_track_revision_dispose(revision);
@@ -288,9 +289,8 @@ int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *rev
     }
     else
     {
-        swap_track_revision(owner, &candidate);
+        mm_actor_owner_restore_track(owner, &candidate, frame, s);
         mm_actor_track_revision_dispose(&candidate);
-        evaluate_track(owner, frame, s);
     }
     return applied;
 }

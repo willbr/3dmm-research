@@ -121,6 +121,8 @@ struct MMActorGroupTransformServices;
 #define kclsScene 'SCEN'
 class Scene : public Scene_PAR
 {
+    friend class Actor;
+    friend class ActorUndo;
     friend class Movie;
     friend class MovieSceneUndo;
     friend class SceneActorUndo;

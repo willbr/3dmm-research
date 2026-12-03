@@ -929,6 +929,7 @@ class Movie : public Movie_PAR
     //
     PDocumentDisplayGraphicsObject PddgNew(PGraphicsObjectBlock pgcb);    // For creating a view on a movie.
     bool FAddUndo(PMovieUndo pmunb); // Add an item to the undo list
+    bool FReserveUndo();
     void ClearUndo(void);
 
     //

@@ -16,6 +16,8 @@ typedef struct MMActorUndoState
     int sooner_later,sound;
     MMMovieTitle name;
     MMActorTrackRevision track;
+    MMI32 scene_last;
+    int has_scene_last;
 } MMActorUndoState;
 typedef struct MMActorUndoServices
 {
@@ -41,6 +43,8 @@ typedef struct MMActorUndoServices
     void (*invalidate_range)(void *,void *scene);
     void (*reset_actor)(void *,void *actor);
     int (*exchange_track)(void *, void *actor, MMActorTrackRevision *);
+    MMI32 (*scene_last)(void *, void *scene);
+    void (*set_scene_last)(void *, void *scene, MMI32);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.
@@ -67,6 +71,7 @@ typedef struct MMActorUndoCreateServices
     int (*add)(void *,void *undo);
     void (*clear)(void *);
     void (*release)(void *,void *undo);
+    int (*reserve)(void *);
 } MMActorUndoCreateServices;
 /* create returns the initialized state and the owning handle used for register
  * and release. The snapshot must be a live actor. Successful registration
@@ -74,6 +79,10 @@ typedef struct MMActorUndoCreateServices
  * in the state's native units. */
 int mm_actor_undo_create(void *snapshot,MMI32 id,int sound,const void *name,
     MMU32 count,const MMActorOwnerServices *,const MMActorUndoCreateServices *);
+/* Transfer the track only if registration succeeds. Both directions replay
+ * at the original authoring frame. An optional scene end travels with it. */
+int mm_actor_undo_create_track(MMActorTrackRevision *, MMI32 actor, MMI32 frame,
+                               const MMI32 *scene_last, const MMActorUndoCreateServices *);
 #ifdef __cplusplus
 }
 #endif

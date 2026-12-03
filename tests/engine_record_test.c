@@ -191,16 +191,14 @@ static void end_test(void)
 typedef struct GestureFixture
 {
     MMActorRecordGesture gesture;
-    MMActorOwner owner, snapshot;
+    MMActorOwner owner;
     MMActorTransactionServices transaction;
     MMActorUndoState undo;
     MMMovieUndoContext undo_context;
     MMActorRecordServices record;
-    MMActorState saved_state;
-    MMActorRecording saved_record;
     MMU32 now;
-    MMI32 scene_frame;
-    int fail_action, frozen, notifications, restores, snapshot_refs, undo_refs, hides;
+    MMI32 scene_frame, scene_last;
+    int fail_action, fail_undo, frozen, notifications, restores, undo_refs;
 } GestureFixture;
 
 static void *gesture_resize(void *p, void *data, MMU32 old, MMU32 bytes, int priority)
@@ -210,46 +208,13 @@ static void gesture_free(void *p, void *data, MMU32 bytes)
 static MMU32 gesture_clock(void *p)
 {
     GestureFixture *f = p;
-    CHECK(f->gesture.restore == &f->snapshot && !f->snapshot.runtime.scene && f->undo_refs == 1);
+    CHECK(f->gesture.previous.track.events && f->gesture.previous.track.route && !f->undo_refs);
     return f->now;
-}
-static MMActorOwner *gesture_owner(void *p, void *actor)
-{
-    GestureFixture *f = p;
-    CHECK(actor == &f->owner || actor == &f->snapshot);
-    return actor;
-}
-static void *gesture_copy(void *p)
-{
-    GestureFixture *f = p;
-    CHECK(f->hides && !f->snapshot_refs);
-    mm_actor_owner_init(&f->snapshot);
-    f->snapshot_refs = 1;
-    return &f->snapshot;
-}
-static void gesture_retain(void *p, void *actor)
-{
-    GestureFixture *f = p;
-    if (actor)
-    {
-        CHECK(actor == &f->snapshot && f->snapshot_refs > 0);
-        ++f->snapshot_refs;
-    }
-}
-static void gesture_release(void *p, void *actor)
-{
-    GestureFixture *f = p;
-    CHECK(actor == &f->snapshot && f->snapshot_refs > 0);
-    if (!--f->snapshot_refs)
-        mm_actor_owner_dispose(actor, &f->transaction.actors);
 }
 static void gesture_hide_cursor(void *p)
 {
     GestureFixture *f = p;
-    CHECK(!f->gesture.restore);
-    f->saved_state = f->owner.runtime.state;
-    f->saved_record = f->owner.runtime.recording;
-    ++f->hides;
+    CHECK(!f->gesture.previous.track.events && !f->undo_refs);
 }
 static MMActorUndoState *gesture_create_undo(void *p, void **handle)
 {
@@ -262,8 +227,10 @@ static MMActorUndoState *gesture_create_undo(void *p, void **handle)
 static int gesture_add_undo(void *p, void *handle)
 {
     GestureFixture *f = p;
-    CHECK(handle == f && f->undo.actor == &f->snapshot && f->snapshot_refs == 2);
-    CHECK(!f->gesture.restore && f->owner.runtime.recording.timestamp == f->saved_record.timestamp);
+    CHECK(handle == f && !f->undo.actor && f->undo.track.track.events && f->undo.track.track.route);
+    CHECK(!f->owner.runtime.recording.recording);
+    if (f->fail_undo == 1)
+        return 0;
     ++f->undo_refs;
     return 1;
 }
@@ -271,8 +238,10 @@ static void gesture_release_undo(void *p, void *handle)
 {
     GestureFixture *f = p;
     CHECK(handle == f && f->undo_refs > 0);
-    if (!--f->undo_refs) gesture_release(f, f->undo.actor);
+    if (!--f->undo_refs)
+        mm_actor_track_revision_dispose(&f->undo.track);
 }
+static int gesture_reserve_undo(void *p) { return ((GestureFixture *)p)->fail_undo != 2; }
 static void gesture_notify(void *p, int replace)
 {
     GestureFixture *f = p;
@@ -300,6 +269,12 @@ static int gesture_apply(void *p, MMActorState *state, MMI32 index)
         f->frozen = value[0] != 0;
         if (f->fail_action) return 0;
     }
+    if (row.aet == MM_ACTOR_ADD)
+    {
+        state->onStage = 1;
+        state->addEvent = index;
+        return 1;
+    }
     if (row.aet != MM_ACTOR_ACTION)
         return mm_actor_state_apply(state, track->route, track->events, index, &f->owner.runtime.origin,
                                     motion) == MM_ACTOR_APPLIED;
@@ -326,29 +301,24 @@ static int gesture_seek(void *p, MMActorState *state, MMActorRecording *record, 
     GestureFixture *f = p;
     CHECK(frame == f->scene_frame + 1 && record->inserted);
     state->frame = f->scene_frame = frame;
+    if (frame > f->scene_last)
+        f->scene_last = frame;
     return 1;
 }
-static void gesture_restore(void *p, void *snapshot, MMActorState *state, MMActorRecording *record)
+static void gesture_restore_scene(void *p, MMI32 frame, MMI32 last)
 {
     GestureFixture *f = p;
-    CHECK(snapshot == &f->snapshot && f->snapshot_refs == 2 && !f->snapshot.runtime.scene);
-    *state = f->saved_state;
-    *record = f->saved_record;
+    CHECK(!f->owner.runtime.recording.recording && f->owner.runtime.state.frame == frame);
+    f->scene_frame = frame;
+    f->scene_last = last;
     ++f->restores;
 }
 static void gesture_noop(void *p) { (void)p; }
-static void gesture_invalidate(void *p, void *scene) { CHECK(p == scene); }
-static void gesture_copy_life(void *p) { ((MMActorOwner *)p)->runtime.life_dirty = 1; }
-static void gesture_copy_recording(void *p, int recording) { ((MMActorOwner *)p)->runtime.recording.recording = recording; }
-static void gesture_routes(void *p, void *actor, MMActorRouteEditServices *routes)
+static int gesture_pass(void *p) { (void)p; return 1; }
+static int gesture_play_event(void *p, MMI32 row)
 {
     GestureFixture *f = p;
-    CHECK(actor == &f->snapshot);
-    memset(routes, 0, sizeof(*routes));
-    routes->edits.context = actor;
-    routes->hide_body = routes->default_costume = gesture_noop;
-    routes->life_dirty = gesture_copy_life;
-    routes->recording = gesture_copy_recording;
+    return gesture_apply(p, &f->owner.runtime.state, row);
 }
 static void gesture_life(void *p) { ((GestureFixture *)p)->owner.runtime.life_dirty = 1; }
 static int reject_point(void *p, MMI32 index, const MMActorRoutePoint *row)
@@ -371,19 +341,11 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     s.context = f;
     mm_actor_owner_init(&f->owner);
     mm_movie_undo_context_init(&f->undo_context);
-    f->transaction.actors.context = f;
-    f->transaction.actors.owner = gesture_owner;
-    f->transaction.actors.create = gesture_copy;
-    f->transaction.actors.retain = gesture_retain;
-    f->transaction.actors.release = gesture_release;
-    f->transaction.actors.release_template = gesture_release;
-    f->transaction.actors.retain_template = gesture_retain;
-    f->transaction.actors.route_services = gesture_routes;
-    f->transaction.actors.invalidate_views = gesture_invalidate;
     f->transaction.undo.context = f;
     f->transaction.undo.create = gesture_create_undo;
     f->transaction.undo.add = gesture_add_undo;
     f->transaction.undo.release = gesture_release_undo;
+    f->transaction.undo.reserve = gesture_reserve_undo;
     CHECK(mm_actor_track_create(&f->owner.track, &storage, 0, NULL));
     CHECK(mm_actor_path_insert(f->owner.track.route, 0, &first));
     CHECK(mm_actor_path_insert(f->owner.track.route, 1, &last));
@@ -396,7 +358,7 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     runtime = &f->owner.runtime;
     runtime->scene = f;
     runtime->first = f->scene_frame = runtime->state.frame = 1;
-    runtime->last = 2;
+    runtime->last = f->scene_last = 2;
     runtime->state.onStage = 1; runtime->state.addEvent = 0; runtime->state.actionEvent = 1;
     runtime->state.nextEvent = 2; runtime->state.action = 4; runtime->state.cel = 6;
     runtime->state.step = -ONE;
@@ -405,8 +367,16 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     f->record.subroute.timeline = mm_actor_track_timeline_services();
     f->record.subroute.timeline.resolve = gesture_resolve;
     f->record.subroute.lifetime = mm_actor_owner_lifetime(&f->owner);
+    f->record.subroute.playback.context = f;
+    f->record.subroute.playback.reset_costume = gesture_pass;
+    f->record.subroute.playback.apply_event = gesture_play_event;
+    f->record.subroute.playback.suppress_sounds = gesture_pass;
+    f->record.subroute.playback.select_cel = gesture_pass;
+    f->record.subroute.playback.update_pose = gesture_noop;
+    f->record.subroute.playback.position_body = gesture_noop;
     mm_actor_route_edit_bind_tables(&f->record.subroute.route);
     f->record.subroute.route.life_dirty = gesture_life;
+    f->record.subroute.route.hide_body = gesture_noop;
     edit = &f->record.subroute.route.edits;
     edit->context = f;
     edit->tables = mm_actor_edit_tables(f->owner.track.events, NULL);
@@ -417,8 +387,9 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     act->context = f; act->action_flags = gesture_action_flags; act->mark_life_dirty = gesture_life;
     act->sounds.edits = *edit;
     f->record.distance = gesture_distance;
-    f->record.restore = gesture_restore;
     f->record.seek_scene = gesture_seek;
+    f->record.scene_last = &f->scene_last;
+    f->record.restore_scene = gesture_restore_scene;
     f->gesture.replace = 1;
     f->now = 0xffffff00U;
     return s;
@@ -426,7 +397,7 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
 static void gesture_done(GestureFixture *f)
 {
     if (f->undo_refs) gesture_release_undo(f, f);
-    CHECK(!f->undo_refs && !f->snapshot_refs);
+    CHECK(!f->undo_refs && !f->gesture.previous.track.events);
     mm_actor_track_dispose(&f->owner.track, NULL);
     mm_actor_sounds_dispose(&f->owner.sounds);
 }
@@ -452,9 +423,9 @@ static void gesture_test(void)
     MMActorRuntime *runtime = &f.owner.runtime;
     MMActorPoint axes = {ONE, -ONE, -5 * ONE};
     const unsigned shift = MM_RECORD_GESTURE_SHIFT, cmd = MM_RECORD_GESTURE_COMMAND;
+    int fail;
     CHECK(gesture_start(&f, cmd, &s));
-    CHECK(f.gesture.action == -1 && runtime->recording.timestamp == f.now && f.snapshot_refs == 2);
-    CHECK(f.gesture.restore == &f.snapshot && !f.snapshot.runtime.scene && f.snapshot.runtime.state.frame == 2147483647L);
+    CHECK(f.gesture.action == -1 && runtime->recording.timestamp == f.now && !f.undo_refs);
     CHECK(gesture_sample(&f, 497, cmd, 0, &s) == MM_RECORD_GESTURE_IDLE);
     CHECK(gesture_sample(&f, 1, cmd | shift, 0, &s) == MM_RECORD_GESTURE_CEL);
     CHECK(runtime->state.cel == 7);
@@ -466,10 +437,9 @@ static void gesture_test(void)
     mm_actor_record_gesture_filter_axes(&f.gesture, runtime->recording.recording, &axes);
     CHECK(axes.dxr == 0 && axes.dyr == 0 && axes.dzr == -5 * ONE);
     f.record.subroute.route.edits.tables.reserve_events = reject_events;
-    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_IDLE && f.restores == 1);
-    f.record.subroute.route.edits.tables = f.record.subroute.action.sounds.edits.tables;
-    mm_actor_record_gesture_end(&f.gesture, &f.record, &f.transaction.actors);
-    CHECK(!f.gesture.restore && !runtime->recording.recording && f.snapshot_refs == 1);
+    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_CANCELLED && f.restores == 1);
+    CHECK(!runtime->recording.recording && !f.undo_refs && f.scene_frame == 1 && f.scene_last == 2);
+    CHECK(mm_actor_path_count(f.owner.track.route) == 2 && mm_actor_events_count(f.owner.track.events) == 3);
     gesture_done(&f);
 
     s = gesture_init(&f);
@@ -477,25 +447,37 @@ static void gesture_test(void)
     CHECK(gesture_start(&f, shift | cmd, &s));
     CHECK(!f.frozen && !f.gesture.replace && !f.gesture.cycling);
     f.record.subroute.route.insert_point = reject_point;
-    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_IDLE);
-    CHECK(f.restores == 1 && !f.notifications);
-    mm_actor_route_edit_bind_tables(&f.record.subroute.route);
-    CHECK(gesture_sample(&f, 0, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_POINT && f.notifications == 1);
-    mm_actor_record_gesture_end(&f.gesture, &f.record, &f.transaction.actors);
-    CHECK(f.gesture.replace && !f.gesture.restore_default && !runtime->recording.recording && f.snapshot_refs == 1);
+    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_CANCELLED);
+    CHECK(f.restores == 1 && !f.notifications && f.gesture.replace && !f.gesture.restore_default);
     gesture_done(&f);
 
     s = gesture_init(&f);
     f.fail_action = 1;
     CHECK(!gesture_start(&f, shift, &s));
     CHECK(f.frozen && gesture_sample(&f, 200, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_IDLE);
-    mm_actor_record_gesture_end(&f.gesture, &f.record, &f.transaction.actors);
-    CHECK(!f.snapshot_refs && !f.notifications && !runtime->state.frozen && !runtime->recording.timestamp);
-    f.fail_action = 0;
-    CHECK(gesture_start(&f, 0, &s));
-    mm_actor_record_gesture_end(&f.gesture, NULL, &f.transaction.actors);
-    CHECK(!f.gesture.restore && f.snapshot_refs == 1);
+    CHECK(!f.undo_refs && !f.notifications && !runtime->state.frozen && !runtime->recording.timestamp);
     gesture_done(&f);
+
+    s = gesture_init(&f);
+    CHECK(gesture_start(&f, 0, &s));
+    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_POINT);
+    CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_POINT);
+    CHECK(f.scene_frame == 3 && f.scene_last == 3 && !f.undo_refs);
+    CHECK(mm_actor_record_gesture_end(&f.gesture, &f.record, &f.transaction));
+    CHECK(f.undo_refs == 1 && f.undo_context.frame == 1 && f.undo.has_scene_last && f.undo.scene_last == 2);
+    CHECK(!runtime->recording.recording && mm_actor_path_count(f.undo.track.track.route) == 2);
+    gesture_done(&f);
+
+    for (fail = 1; fail <= 2; ++fail)
+    {
+        s = gesture_init(&f);
+        f.fail_undo = fail;
+        CHECK(gesture_start(&f, 0, &s));
+        CHECK(gesture_sample(&f, 166, 0, 4 * ONE, &s) == MM_RECORD_GESTURE_POINT);
+        CHECK(!mm_actor_record_gesture_end(&f.gesture, &f.record, &f.transaction));
+        CHECK(f.restores == 1 && !f.undo_refs && f.scene_frame == 1 && f.scene_last == 2);
+        gesture_done(&f);
+    }
 }
 int main(void)
 {
