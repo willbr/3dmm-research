@@ -17,8 +17,14 @@ build-x64/
 # Local test outputs and scratch files belong here.
 /tmp/
 
+# Python bytecode caches.
+__pycache__/
+
 # Third-party research distributions belong under ignored tmp/.
 /v3dmm/
+
+# Local 3DMM archive.
+/tools/3dmmap2.zip
 
 # BRender reference images are generated locally; keep only their manifest.
 /tests/golden/*.pgm
