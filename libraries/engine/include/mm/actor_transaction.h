@@ -45,8 +45,7 @@ int mm_actor_track_edit_restore(MMActorTrackEdit *, MMActorOwner *, const MMActo
     const MMActorOwnerServices *);
 int mm_actor_transaction_stage(void *actor,int entrance,
     const MMActorStageEditServices *,const MMActorTransactionServices *);
-/* These edits clone the actor first. Failure restores the actor and releases
- * the local snapshot. Sound requests playback on undo. */
+/* Normalization uses event-only history and restores the pose on failure. */
 int mm_actor_transaction_normalize(void *actor,MMU32 flags,
     const MMActorTransformEditServices *,const MMActorTransactionServices *);
 enum
@@ -68,7 +67,7 @@ typedef struct MMActorTransformRequest
     void *appearance_context;
     int (*apply_appearance)(void *, void *actor);
 } MMActorTransformRequest;
-/* Apply the requested world pose and optional appearance as one history entry.
+/* Apply the requested world pose and optional appearance as one event revision.
  * Absolute size preserves any omitted scale/stretch component. A failed edit
  * restores the track and reevaluates the original body pose. The appearance
  * service owns any external resources it needs to restore on failure. */

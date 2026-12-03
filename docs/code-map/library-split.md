@@ -2688,12 +2688,14 @@ before registering undo. Studio saves its live scene through the native
 scene writer. Preview applies its journal to a private archive on Save As.
 
 Studio's direct authoring tools submit movement, world rotation, size and
-appearance together to `mm_actor_transaction_transform`. It captures an
-actor snapshot, applies the native event edits used by the drag tools,
-then registers the snapshot in the movie's edit history. Failed edits
-restore the route, events and evaluated body pose. Studio captures the
-current costume when a request includes a material change. The live
-movie writer and the private archive editor use the same native route
+appearance together to `mm_actor_transaction_transform`. Both that
+command and the rotation and size reset tools stage an event table and
+keep the live route. The original events become a single revision for
+undo and redo. If application or registration fails, C restores the
+original events, evaluated body pose and prior scene end. Undo of an
+accepted edit keeps any scene extension. Studio captures the current
+costume to restore it if a request with a material change fails. The
+live movie writer and the private archive editor use the same route
 payload writer in `actor_path.c`.
 
 Studio's Action Browser records an event-only `MMActorTrackRevision` in

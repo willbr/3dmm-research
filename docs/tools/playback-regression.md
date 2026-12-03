@@ -26811,3 +26811,29 @@ and matched the same two sound requests. Its mixed PCM also differed
 from retail, and seven timestamps exceeded tolerance. Marcus request
 observation, marker timing and continuous-image alignment remained
 inconclusive.
+
+## Studio direct actor transforms and resets (3 December 2026)
+
+Live Studio applied a relative transform to a routed actor before its
+later entrance. The later action and costume survived undo, redo and
+reopening. A prop received an absolute transform and a material edit in
+one undo entry, followed by separate resets with Studio's rotation and
+size tools. The two native saves and their sampled poses matched the
+previous build byte for byte. A separate routed scale edit extended the
+scene from frame 7 to frame 20 on both builds, and the scene still ended
+at frame 20 after undo and redo.
+
+Strict C89, the x64 and x86 actor transaction and transform checks, and
+Studio authoring, rig and save/load passed. The transaction checks
+covered event allocation, a failed appearance callback, failure during a
+multi-event reset and failed undo registration after a scene extension.
+
+Suite `20261203T232756Z-17616430` matched all nine authored frames per
+movie in SDL and Marcus, and all captures were silent. Both ports
+matched every retail seek pixel for the reset movie and differed by
+three pixels on the routed movie. SDL exceeded the 25 ms timing
+tolerance on five reset timestamps and six routed timestamps. Marcus
+marker timing and continuous-image alignment remained inconclusive.
+The previous SDL build in suite `20261203T232911Z-9ee9b077` produced the
+same eighteen seek canvases as both ports and exceeded the timing
+tolerance on the same number of timestamps for each movie.

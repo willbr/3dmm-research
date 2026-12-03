@@ -26,18 +26,6 @@ static int finish_edit(void *actor,void *snapshot,int applied,int sound,void **o
     else s->actors.release(s->actors.context,snapshot);
     return 1;
 }
-int mm_actor_transaction_normalize(void *actor,MMU32 flags,
-    const MMActorTransformEditServices *edit,const MMActorTransactionServices *s)
-{
-    void *copy=capture(actor,s);
-    MMActorOwner *owner;
-    int applied;
-    if (!copy) return 0;
-    owner=s->actors.owner(s->actors.context,actor);
-    applied=mm_actor_owner_normalize(owner,flags,edit);
-    return finish_edit(actor,copy,applied,0,NULL,s);
-}
-
 static int apply_transform(void *actor, MMActorOwner *owner, const MMActorTransformRequest *request,
                            const MMActorTransformEditServices *edit)
 {
@@ -70,33 +58,6 @@ static int apply_transform(void *actor, MMActorOwner *owner, const MMActorTransf
             return 0;
     }
     return !request->apply_appearance || request->apply_appearance(request->appearance_context, actor);
-}
-
-int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *request,
-    const MMActorTransformEditServices *edit, const MMActorTransactionServices *s)
-{
-    void *copy = capture(actor, s);
-    MMActorOwner *owner;
-    MMActorState restored;
-    MMActorMotionServices motion;
-    int applied;
-    if (!copy)
-        return MM_ACTOR_TRANSFORM_NO_SNAPSHOT;
-    owner = s->actors.owner(s->actors.context, actor);
-    applied = apply_transform(actor, owner, request, edit);
-    if (finish_edit(actor, copy, applied, 0, NULL, s))
-        return MM_ACTOR_TRANSFORM_APPLIED;
-    if (request->changes)
-    {
-        /* The duplicate shares the body, so swapping tracks alone leaves its
-         * last provisional pose visible. Evaluate again using the restored track. */
-        restored = owner->runtime.state;
-        motion = mm_actor_track_motion_services();
-        mm_actor_subroute_position_body(&restored, owner->track.route, owner->track.events,
-                                       &restored.position, &motion, &edit->subroute);
-        owner->runtime.state = restored;
-    }
-    return MM_ACTOR_TRANSFORM_FAILED;
 }
 
 int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MMU32 external_child,
@@ -163,6 +124,56 @@ static void restore_event_table(MMActorOwner *owner, MMActorTrackRevision *revis
     owner->runtime.first = revision->first;
     owner->runtime.last = revision->last;
     owner->runtime.life_dirty = revision->life_dirty;
+}
+
+static int transform_edit(void *actor, const MMActorTransformRequest *request, MMU32 normalize,
+                          const MMActorTransformEditServices *services, const MMActorTransactionServices *s)
+{
+    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+    const MMActorState previous = owner->runtime.state;
+    MMActorTransformEditServices edit = *services;
+    MMActorTrackRevision saved;
+    MMI32 last = edit.subroute.scene_last ? *edit.subroute.scene_last : 0;
+    int applied;
+    if (!stage_event_table(&saved, owner, s->actors.tags))
+        return MM_ACTOR_TRANSFORM_NO_SNAPSHOT;
+    edit.subroute.route.edits.tables = mm_actor_edit_tables(owner->track.events, s->actors.tags);
+    edit.fill.edits.tables = edit.subroute.route.edits.tables;
+    edit.reject_add_failure = 1;
+    applied = request ? apply_transform(actor, owner, request, &edit) :
+                        mm_actor_owner_normalize(owner, normalize, &edit);
+    /* Transform undo keeps any scene extension made by the accepted edit. */
+    if (applied && mm_actor_undo_create_track(&saved, owner->runtime.actor, previous.frame, NULL, &s->undo))
+        return MM_ACTOR_TRANSFORM_APPLIED;
+
+    restore_event_table(owner, &saved);
+    mm_actor_track_revision_dispose(&saved);
+    owner->runtime.state = previous;
+    if (!request || request->changes)
+    {
+        const MMActorMotionServices motion = mm_actor_track_motion_services();
+        MMActorState state = previous;
+        mm_actor_subroute_position_body(&state, owner->track.route, owner->track.events,
+                                       &state.position, &motion, &services->subroute);
+        owner->runtime.state = state;
+    }
+    if (edit.subroute.scene_last && *edit.subroute.scene_last != last)
+        edit.subroute.restore_scene(edit.subroute.route.edits.context, previous.frame, last);
+    else if (s->actors.invalidate_views)
+        s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
+    return MM_ACTOR_TRANSFORM_FAILED;
+}
+
+int mm_actor_transaction_normalize(void *actor, MMU32 flags,
+    const MMActorTransformEditServices *edit, const MMActorTransactionServices *s)
+{
+    return transform_edit(actor, NULL, flags, edit, s) == MM_ACTOR_TRANSFORM_APPLIED;
+}
+
+int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *request,
+    const MMActorTransformEditServices *edit, const MMActorTransactionServices *s)
+{
+    return transform_edit(actor, request, 0, edit, s);
 }
 
 static void restore_event_edit(const EventEdit *pending, MMActorOwner *owner, const MMActorSubrouteEditServices *edit)

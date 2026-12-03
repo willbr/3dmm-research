@@ -2501,8 +2501,16 @@ Actor edits stage the events and motion bindings. Scene edits check all
 requested cues before applying the batch. The live workflow changed a
 motion cue and scene speech level, removed queued actor cues and a scene
 effect, and saved the same native bytes as the previous Studio build.
-Next, move Studio's direct actor normalization and transform history
-onto event-track revisions. Verify pose restoration and native save/reopen.
+Studio's direct transform and normalization commands now use event-track
+revisions, including transforms that also change costume. Undo and redo
+restore the authored pose and costume on the live actor. A failed edit
+restores the original events, pose and scene end. An accepted edit that
+extends the scene keeps that extension through undo, as before. The two
+native saves matched the previous Studio build byte for byte.
+Next, convert Studio's actor drag history to C89 revisions. Cover single
+and grouped moves, including whole-scene movement and the actor origins
+it changes. Keep one undo entry per drag, registered on its first
+successful edit.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

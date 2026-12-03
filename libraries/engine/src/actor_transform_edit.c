@@ -25,6 +25,14 @@ static void fill(MMActorState *state,void *events,MMI32 kind,const void *value,M
 static int add(MMActorState *state,MMActorSounds *sounds,void *events,MMI32 actor,MMI32 kind,
     const void *value,MMU32 bytes,const MMActorMotionServices *m,const MMActorTransformEditServices *s)
 { return mm_actor_edit_add_apply(state,sounds,events,actor,kind,bytes,value,m,&s->subroute.route.edits); }
+static int add_reserved(MMActorState *state, MMActorSounds *sounds, void *events, MMI32 actor, MMI32 kind,
+    const void *value, MMU32 bytes, const MMActorMotionServices *m, const MMActorTransformEditServices *s)
+{
+    if (add(state, sounds, events, actor, kind, value, bytes, m, s))
+        return 1;
+    diagnostic(s, MM_TRANSFORM_ADD_FAILED);
+    return !s->reject_add_failure;
+}
 static void position(MMActorState *state,void *route,void *events,const MMActorPoint *point,
     const MMActorMotionServices *m,const MMActorTransformEditServices *s)
 { mm_actor_subroute_position_body(state,route,events,point,m,&s->subroute); }
@@ -58,7 +66,7 @@ int mm_actor_transform_rotate(MMActorState *state,MMActorSounds *sounds,void *ro
         if (z) mm_matrix_rotate(matrix,MM_MATRIX_Z,z,1);
     }
     if (forward) fill(state,events,MM_ACTOR_ROTATE_FORWARD,matrix,48,0,m,s);
-    if (!add(state,sounds,events,actor,kind,matrix,48,m,s)) diagnostic(s,MM_TRANSFORM_ADD_FAILED);
+    if (!add_reserved(state,sounds,events,actor,kind,matrix,48,m,s)) return 0;
     position(state,route,events,&state->position,m,s); return 1;
 }
 int mm_actor_transform_normalize(MMActorState *state,MMActorSounds *sounds,void *route,void *events,
@@ -72,7 +80,8 @@ int mm_actor_transform_normalize(MMActorState *state,MMActorSounds *sounds,void 
     {
         mm_matrix_identity(&state->transform.bmat34Fwd); mm_matrix_identity(&state->transform.bmat34Cur);
         fill(state,events,MM_ACTOR_ROTATE_FORWARD,&state->transform.bmat34Fwd,48,0,m,s);
-        if (!add(state,sounds,events,actor,MM_ACTOR_ROTATE_FORWARD,&state->transform.bmat34Fwd,48,m,s)) diagnostic(s,MM_TRANSFORM_ADD_FAILED);
+        if (!add_reserved(state,sounds,events,actor,MM_ACTOR_ROTATE_FORWARD,&state->transform.bmat34Fwd,48,m,s))
+            return 0;
     }
     if (flags & MM_NORMAL_SIZE)
     {
@@ -80,8 +89,9 @@ int mm_actor_transform_normalize(MMActorState *state,MMActorSounds *sounds,void 
         mask=state->transform.rScaleStep!=65536L?FLAG(MM_ACTOR_TWEAK):0; state->transform.rScaleStep=65536L;
         fill(state,events,MM_ACTOR_STRETCH,&state->transform.aevpull,12,0,m,s);
         fill(state,events,MM_ACTOR_SIZE,&state->transform.rScaleStep,4,mask,m,s);
-        if (!add(state,sounds,events,actor,MM_ACTOR_STRETCH,&state->transform.aevpull,12,m,s)) diagnostic(s,MM_TRANSFORM_ADD_FAILED);
-        if (!add(state,sounds,events,actor,MM_ACTOR_SIZE,&state->transform.rScaleStep,4,m,s)) diagnostic(s,MM_TRANSFORM_ADD_FAILED);
+        if (!add_reserved(state,sounds,events,actor,MM_ACTOR_STRETCH,&state->transform.aevpull,12,m,s) ||
+            !add_reserved(state,sounds,events,actor,MM_ACTOR_SIZE,&state->transform.rScaleStep,4,m,s))
+            return 0;
         if (old>65536L && s->scene_present(s->subroute.route.edits.context) && state->location.irpt<m->route_count(route)-1)
         { *s->subroute.lifetime.dirty=1; s->subroute.route.edits.invalidate_range(s->subroute.route.edits.context); }
     }

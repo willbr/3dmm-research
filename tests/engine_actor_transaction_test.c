@@ -31,7 +31,8 @@ typedef struct Fixture
     int earlier_audio_refs, added_audio_refs;
     MMI32 add_frame;
     MMActorPoint body_translation;
-    int body_locations;
+    int body_locations, event_applications, fail_track_allocation;
+    MMI32 scene_last;
     MMActorEventTable *original_events;
     char trace[96];
     int count;
@@ -49,7 +50,7 @@ static void *resize_track(void *p,void *data,MMU32 old,MMU32 bytes,int priority)
     Fixture *f=(Fixture *)p;
     int fresh=data==NULL;
     (void)old; (void)priority;
-    if (f->fail_duplicate==2 && (f->copy.refs || f->undo_refs))
+    if ((f->fail_duplicate==2 && (f->copy.refs || f->undo_refs)) || f->fail_track_allocation)
         return NULL;
     data=realloc(data,bytes);
     if (data && fresh)
@@ -180,7 +181,7 @@ static int add_undo(void *p,void *handle)
         saved = &f->copy.owner.track;
     }
     else
-        CHECK(!f->undo.actor && !f->copy.refs && (saved->route == NULL) == f->expect_sound);
+        CHECK(!f->undo.actor && !f->copy.refs && (saved->route == NULL) == (f->original_events != NULL));
     CHECK(f->snapshot==f);
     CHECK(f->undo.sound==f->expect_sound && f->undo.actor_id==23);
     CHECK(mm_actor_events_get_fixed(saved->events,0,&event) && event.nfrm==f->add_frame);
@@ -670,43 +671,135 @@ static int transform_appearance(void *p, void *actor)
 
 static void transforms(void)
 {
+    static const char *traces[] = {"FFUJW", "", "FFR", "FFUJWR", "FFUR"};
     Fixture f;
     MMActorTransformEditServices edit = {0};
     MMActorTransformRequest request = {0};
     MMActorEvent event;
+    MMActorPath *route;
     int mode, result;
     request.changes = MM_ACTOR_TRANSFORM_MOVE;
     request.delta.dxr = 65536L;
     request.appearance_context = &f;
     request.apply_appearance = transform_appearance;
-    for (mode = 0; mode < 4; ++mode)
+    for (mode = 0; mode < 5; ++mode)
     {
         init(&f);
         create_track(&f);
+        f.original_events = f.live.owner.track.events;
+        route = f.live.owner.track.route;
         mm_actor_state_init_transform(&f.live.owner.runtime.state);
         edit.subroute = f.deletion.subroute;
         edit.subroute.pose_inputs = transform_pose_inputs;
         edit.subroute.locate_body = locate_transformed_body;
-        f.fail_duplicate = mode == 1;
+        f.fail_track_allocation = mode == 1;
         f.fail_apply = mode == 2;
         f.fail_undo = mode == 3;
+        f.fail_undo_create = mode == 4;
         result = mm_actor_transaction_transform(&f.live, &request, &edit, &f.transaction);
+        CHECK(!strcmp(f.trace, traces[mode]) && f.live.owner.track.route == route);
+        CHECK(!f.copy.refs && f.body_refs == 1 && f.template_refs == 1);
         if (!mode)
         {
             CHECK(result == MM_ACTOR_TRANSFORM_APPLIED && f.registered && !f.restored);
             CHECK(f.body_locations == 1 && f.body_translation.dxr == 65536L);
             CHECK(mm_actor_events_count(f.live.owner.track.events) == 4);
             CHECK(mm_actor_events_get_fixed(f.live.owner.track.events, 3, &event) && event.aet == MM_ACTOR_MOVE);
-            CHECK(mm_actor_events_count(f.copy.owner.track.events) == 3);
+            CHECK(f.undo_context.frame == 10 && f.undo.track.track.events == f.original_events);
+            CHECK(mm_actor_events_count(f.undo.track.track.events) == 3);
         }
         else
         {
             CHECK(result == (mode == 1 ? MM_ACTOR_TRANSFORM_NO_SNAPSHOT : MM_ACTOR_TRANSFORM_FAILED));
             CHECK(!f.registered && f.restored == (mode != 1) && !f.copy.refs);
             CHECK(f.body_locations == (mode == 1 ? 0 : 2) && !f.body_translation.dxr);
-            CHECK(mm_actor_events_count(f.live.owner.track.events) == 3);
+            CHECK(f.live.owner.track.events == f.original_events &&
+                  mm_actor_events_count(f.live.owner.track.events) == 3);
             CHECK(!f.live.owner.runtime.state.subrouteTranslation.dxr);
         }
+        done(&f);
+    }
+}
+
+static void transform_lock(void *events) { mm_actor_events_lock(events); }
+static void transform_unlock(void *events) { mm_actor_events_unlock(events); }
+static const void *transform_payload(void *events, MMI32 index) { return mm_actor_events_payload(events, index, NULL); }
+static int transform_scene_present(void *p) { return ((Fixture *)p)->live.owner.runtime.scene != NULL; }
+
+static void extend_transform_scene(void *p)
+{
+    Fixture *f = p;
+    CHECK(f->live.owner.runtime.state.transform.rScaleStep == 65536L);
+    f->scene_last = 24;
+}
+
+static void restore_transform_scene(void *p, MMI32 frame, MMI32 last)
+{
+    Fixture *f = p;
+    CHECK(frame == 10 && last == 20 && f->body_locations == 2);
+    CHECK(f->live.owner.track.events == f->original_events);
+    f->scene_last = last;
+    ++f->restored;
+}
+
+static int apply_normalization(void *p, MMActorState *state, MMI32 index)
+{
+    Fixture *f = p;
+    MMActorEvent event;
+    (void)state;
+    CHECK(mm_actor_events_get_fixed(f->live.owner.track.events, index, &event));
+    CHECK(event.aet == MM_ACTOR_ROTATE_FORWARD || event.aet == MM_ACTOR_STRETCH || event.aet == MM_ACTOR_SIZE);
+    return ++f->event_applications != f->fail_apply;
+}
+
+static void normalizations(void)
+{
+    Fixture f;
+    MMActorTransformEditServices edit = {0};
+    MMActorEvent tweak = {0}, restored_event;
+    const MMActorPoint value = {65536L, 0, 0};
+    MMActorPath *route;
+    int fail;
+    tweak.aet = MM_ACTOR_TWEAK;
+    tweak.rtel.dnfrm = 2;
+    tweak.nfrm = 11;
+    for (fail = 0; fail <= 4; ++fail)
+    {
+        init(&f);
+        f.second_subroute = 1;
+        create_track(&f);
+        f.original_events = f.live.owner.track.events;
+        route = f.live.owner.track.route;
+        f.scene_last = 20;
+        CHECK(mm_actor_events_insert(f.original_events, 3, sizeof(value), &value, &tweak));
+        mm_actor_state_init_transform(&f.live.owner.runtime.state);
+        f.live.owner.runtime.state.transform.rScaleStep = 2 * 65536L;
+        edit.subroute = f.deletion.subroute;
+        edit.subroute.pose_inputs = transform_pose_inputs;
+        edit.subroute.locate_body = locate_transformed_body;
+        edit.subroute.route.edits.apply_event = apply_normalization;
+        edit.subroute.route.edits.invalidate_range = extend_transform_scene;
+        edit.subroute.scene_last = &f.scene_last;
+        edit.subroute.restore_scene = restore_transform_scene;
+        edit.subroute.lifetime.dirty = &f.live.owner.runtime.life_dirty;
+        edit.fill.edits = edit.subroute.route.edits;
+        edit.fill.lock_events = transform_lock;
+        edit.fill.unlock_events = transform_unlock;
+        edit.fill.payload_view = transform_payload;
+        edit.scene_present = transform_scene_present;
+        f.fail_apply = fail;
+        f.fail_undo = fail == 4;
+        CHECK(mm_actor_transaction_normalize(&f.live, MM_NORMAL_ROTATE | MM_NORMAL_SIZE, &edit, &f.transaction) == !fail);
+        CHECK(f.live.owner.track.route == route && !f.copy.refs && f.body_locations == (fail == 4 ? 2 : 1));
+        CHECK(f.event_applications == (fail > 0 && fail < 4 ? fail : 3) && f.registered == !fail);
+        CHECK(f.live.owner.runtime.state.transform.rScaleStep == (fail ? 2 * 65536L : 65536L));
+        CHECK(mm_actor_events_count(f.live.owner.track.events) == (fail ? 7 : 9));
+        CHECK(f.scene_last == (fail ? 20 : 24));
+        CHECK(mm_actor_events_get_fixed(f.original_events, 3, &restored_event) && restored_event.aet == MM_ACTOR_TWEAK);
+        if (fail)
+            CHECK(f.live.owner.track.events == f.original_events && f.restored);
+        else
+            CHECK(f.undo.track.track.events == f.original_events && !f.undo.track.track.route && !f.undo.has_scene_last);
         done(&f);
     }
 }
@@ -891,6 +984,7 @@ int main(void)
     edits();
     sound_edits();
     transforms();
+    normalizations();
     deletion();
     delete_track();
     owner_seek();

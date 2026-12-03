@@ -20,6 +20,7 @@ typedef struct MMActorTransformEditServices
     int (*seek_scene)(void *,MMActorState *,MMI32 frame);
     void (*scrollbars)(void *);
     void (*diagnostic)(void *,int fault);
+    int reject_add_failure;
 } MMActorTransformEditServices;
 typedef struct MMActorMoveResult
 {
@@ -32,7 +33,8 @@ typedef struct MMActorMoveResult
  * sequencing and cache decisions. Callbacks cannot reenter/mutate the edit;
  * seek_scene is an explicit state transaction and may publish partial failure.
  * Scale/stretch upper bounds are exclusive. Rotation/revert retain native
- * diagnostic-and-continue behavior after a supposedly reserved insertion fails. */
+ * diagnostic-and-continue behavior after a supposedly reserved insertion fails
+ * unless the caller can roll back the whole edit. */
 int mm_actor_transform_rotate(MMActorState *,MMActorSounds *,void *route,void *events,
     MMI32 actor,unsigned short x,unsigned short y,unsigned short z,int forward,int world,
     const MMActorMotionServices *,const MMActorTransformEditServices *);
