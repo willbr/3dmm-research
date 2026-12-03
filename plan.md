@@ -2395,9 +2395,12 @@ runtime lifetime in a C-only target. A C session opens the retail palette and
 shade table, mounts a background, renders it and renders and picks an owned
 actor. It also loads and seeks saved actors backed by ordinary TMPL records.
 The C file provider constructs their bodies and reads actions, models,
-costumes, materials and textures. The Preview facade and the C session share
-the same replay, cel and default-costume bindings. The next cutover is to
-add C font lookup and generated 3D text providers for embedded text actors.
+costumes, materials and textures. It loads embedded 3D text by decoding the
+saved template name and resolving the font and glyphs through the C cache.
+The Preview facade and the C session share generated text actions, replay,
+cel selection and default costumes. Next, let the C session activate a saved
+scene from its start events and seek all its actors and authored cameras
+together. Check forward and backward scene seeks against retail captures.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

@@ -5,6 +5,7 @@
 #include "mm/background_preview.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
+#include "mm/text_resource.h"
 #include "model_renderer.h"
 #include "preview_actor_renderer.h"
 #include "scene_pick.h"
@@ -81,12 +82,19 @@ static MMBRenderPreviewActor file_actor_binding(MMPreviewSession *session, const
     return binding;
 }
 
+static MMFontOwner *file_actor_font(void *context, const MMTag *tag)
+{
+    MMResourceCache *cache = mm_preview_session_resolve_cache(context, tag->sid, tag->type, tag->number);
+    return cache ? mm_brender_preview_file_font(cache, tag->type, tag->number) : NULL;
+}
+
 static const MMPreviewActor *file_actor_view(const void *actor) { return actor; }
 
 int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *index)
 {
     MMMovieSessionGraph graph;
     MMBRenderPreviewActor binding;
+    MMTemplateFontProvider fonts;
     MMPreviewActor *actor = NULL;
     int result;
     if (!session->running || !session->assets.reader || !session->live.status.scene ||
@@ -95,6 +103,9 @@ int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *
         return 0;
     graph = mm_native_archive_input_graph(&session->assets);
     binding = file_actor_binding(session, &graph);
+    fonts.context = session;
+    fonts.fetch = file_actor_font;
+    binding.fonts = &fonts;
     result = mm_brender_preview_actor_open(&actor, number, &session->live.draw_clock, &binding);
     if (result <= 0)
     {

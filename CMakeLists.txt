@@ -2260,7 +2260,8 @@ if(BUILD_TESTING)
   set(TEST_CONTENT_DIR "${PROJECT_SOURCE_DIR}/content-files" CACHE PATH "Original 3DMM content fixtures")
   set(TEST_MAIN_CHK "${PROJECT_SOURCE_DIR}/dist/Microsoft Kids/3D Movie Maker/3dmovie.chk"
     CACHE FILEPATH "Main chunky file with shade table for the actor render test")
-  if(EXISTS "${TEST_CONTENT_DIR}/bkgds.3cn" AND EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn" AND EXISTS "${TEST_MAIN_CHK}")
+  if(EXISTS "${TEST_CONTENT_DIR}/bkgds.3cn" AND EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn"
+      AND EXISTS "${TEST_CONTENT_DIR}/tdfs.3cn" AND EXISTS "${TEST_MAIN_CHK}")
     add_test(NAME preview-frame-c COMMAND ${CMAKE_COMMAND}
       -DFRAME_EXE=$<TARGET_FILE:preview-frame-c-test> -DFIXTURE_EXE=$<TARGET_FILE:preview-scene-fixture>
       -DMAIN_CHK=${TEST_MAIN_CHK} -DCONTENT_DIR=${TEST_CONTENT_DIR}

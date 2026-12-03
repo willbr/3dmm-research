@@ -198,127 +198,24 @@ int mm_brender_text_initialize(MMTemplateOwner *owner, MMResourceCache *cache, M
     return mm_text_read(owner, &source, type, number, block, &services);
 }
 
-static MMTextGenerated *generated_text(void *context, void *object)
+static MMMaterialOwner *new_text_material(void)
 {
-    (void)context;
-    return mm_template_owner_generated(object);
-}
-
-static MMI32 name_byte(const MMStringValue *name, MMI32 index)
-{
-    if (name->unit == 2)
-        return (unsigned char)((const unsigned short *)name->buffer)[index];
-    return ((const unsigned char *)name->buffer)[index];
-}
-
-static MMI32 text_length(void *context, void *object)
-{
-    const MMStringValue name = mm_template_owner_name(object);
-    (void)context;
-    return name_byte(&name, 0);
-}
-
-static MMI32 text_character(void *context, void *object, MMI32 index)
-{
-    const MMStringValue name = mm_template_owner_name(object);
-    (void)context;
-    return name_byte(&name, index + 1);
-}
-
-static MMI32 text_shape(void *context, void *object)
-{
-    (void)context;
-    return mm_template_owner_descriptor(object)->shape;
-}
-
-static void *new_text_material(void *context)
-{
-    (void)context;
     return mm_brender_material_new(-1, -1);
 }
 
-static void retain_material(void *context, void *material)
+static MMFontOwner *fetch_local_font(const MMTag *tag)
 {
-    (void)context;
-    mm_material_owner_retain(material);
-}
-
-static void *fetch_font(void *context, void *object)
-{
-    const MMTemplateFontProvider *provider = mm_template_owner_font(object);
-    const MMTag *tag = &mm_template_owner_descriptor(object)->font;
-    (void)context;
-    if (provider->fetch)
-        return provider->fetch(provider->context, tag);
     return mm_tag_fetch_owned(tag, mm_brender_font_read, mm_font_owner_services(), 0, mm_tag_local_cache_services());
 }
 
-static void release_font(void *context, void *font)
-{
-    (void)context;
-    mm_font_owner_release(font);
-}
-
-static MMI32 font_width(void *context, void *font, MMI32 character)
-{
-    const MMFontResource *metrics = mm_font_owner_metrics(font);
-    (void)context;
-    mm_kauai_font_check_index(character, metrics->count);
-    return mm_font_width(metrics, character);
-}
-
-static MMI32 font_height(void *context, void *font, MMI32 character)
-{
-    const MMFontResource *metrics = mm_font_owner_metrics(font);
-    (void)context;
-    mm_kauai_font_check_index(character, metrics->count);
-    return mm_font_height(metrics, character);
-}
-
-static MMI32 font_maximum(void *context, void *font)
-{
-    (void)context;
-    return mm_font_owner_metrics(font)->maximum_height;
-}
-
-static void *fetch_glyph(void *context, void *font, MMI32 character)
-{
-    (void)context;
-    return mm_brender_font_glyph(font, character);
-}
-
-static int text_body_shape(void *context, void *body, const MMPartIndexView *parents, const MMPartIndexView *sets)
-{
-    (void)context;
-    return mm_body_change_shape(body, parents, sets, &mm_kauai_body_renderer()->edit);
-}
-
-static void text_body_material(void *context, void *body, MMI32 set, void *material)
-{
-    (void)context;
-    mm_body_set_generic(body, set, material, &mm_kauai_body_renderer()->edit.runtime);
-}
+static const MMBRenderTextBinding kauai_text = {
+    mm_kauai_body_renderer, mm_kauai_action_host, new_text_material, fetch_local_font,
+    mm_brender_font_glyph, mm_kauai_font_check_index
+};
 
 void mm_brender_text_generation_services(MMTextGenerationServices *s)
 {
-    s->state = generated_text;
-    s->length = text_length;
-    s->character = text_character;
-    s->shape = text_shape;
-    s->template_state = template_state;
-    s->action_host = mm_kauai_action_host();
-    s->table_allocator = *s->action_host->tables;
-    s->material_new = new_text_material;
-    s->retain_material = retain_material;
-    s->release_material = release_material;
-    s->font = fetch_font;
-    s->release_font = release_font;
-    s->font_width = font_width;
-    s->font_height = font_height;
-    s->font_maximum = font_maximum;
-    s->glyph = fetch_glyph;
-    s->body_shape = text_body_shape;
-    s->body_material = text_body_material;
+    mm_brender_text_bind_generation(s, &kauai_text);
 }
 
 MMTemplateOwner *mm_brender_text_create(const MMStringValue *name, MMI32 shape, const MMTag *font,
@@ -412,7 +309,9 @@ static int default_costume(void *context, void *object, void *body)
 
 static MMBRenderTemplateBinding kauai_binding(void)
 {
-    MMBRenderTemplateBinding binding = {NULL, mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read};
+    MMBRenderTemplateBinding binding = {
+        NULL, mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read, &kauai_text
+    };
     binding.body = mm_kauai_body_renderer();
     return binding;
 }
@@ -444,52 +343,11 @@ int mm_brender_template_default_costume(MMTemplateOwner *owner, MMBodyOwner *bod
     return mm_template_default_costume(owner, body, &services);
 }
 
-static void *generated_action(void *context, void *object, MMI32 id)
-{
-    const MMTemplateProvider *provider = mm_template_owner_provider(object);
-    (void)context;
-    if (mm_template_owner_is_text(object))
-    {
-        MMTextGenerationServices services = {0};
-        mm_brender_text_generation_services(&services);
-        return mm_text_fetch_action(object, id, &services);
-    }
-    return provider->action(provider->context, id);
-}
-
-static void *generated_model(void *context, void *object, MMU32 id, MMMovieAsset *asset)
-{
-    const MMTemplateProvider *provider = mm_template_owner_provider(object);
-    MMModelOwner *model;
-    (void)context;
-    if (mm_template_owner_is_text(object))
-    {
-        MMTextGenerationServices services = {0};
-        mm_brender_text_generation_services(&services);
-        model = mm_text_fetch_model(object, id, &services);
-    }
-    else
-        model = provider->model(provider->context, id);
-    if (model)
-    {
-        asset->source = 0;
-        asset->type = MM_TEMPLATE_BMDL;
-        asset->number = mm_model_owner_binding(model)->number;
-    }
-    return model;
-}
-
 static void runtime_services(MMTemplateRuntimeServices *s, MMTemplateOwner *owner, MMBRenderTemplateBinding *binding)
 {
-    const MMTemplateProvider *provider = mm_template_owner_provider(owner);
-    const int text = mm_template_owner_is_text(owner);
     mm_kauai_template_validate(owner);
     *binding = kauai_binding();
     mm_brender_template_bind_runtime(s, owner, binding);
-    if (text || provider->action)
-        s->generated_action = generated_action;
-    if (text || provider->model)
-        s->generated_model = generated_model;
 }
 
 void mm_brender_actor_effect_renderer(MMActorEffectRenderer *s)

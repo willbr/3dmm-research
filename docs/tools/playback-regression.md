@@ -26149,3 +26149,25 @@ frame timing was different for SDL and inconclusive for Marcus in both
 movies. Actor Audio replay suite `20261203T160302Z-7abae9bc` reproduced all
 60 pre-change authored frame positions in both ports. Each mode ran once
 per movie.
+
+## Embedded 3D text in the C-only Preview session (3 December 2026)
+
+The x64 and x86 C frame tests read the saved `3D` template name, checked
+that a missing retail font preserved the loaded actor list, then loaded the
+same actor after mounting `tdfs.3cn`. Both builds posed two distinct glyph
+models, rendered and picked the text actor, and reproduced its colour and
+depth at the picked pixel after seeking forward and back. The standalone
+session and the Studio and Marcus renderer share the C BRender text
+generation binding. The 30 selected x64 checks passed, including the Studio
+movie save/load fixture. The x86 ASM worker also passed through the x64 host.
+
+Fresh-process suite `20261203T161224Z-1f4ce4c2` in
+`tmp/c89-preview-captures/playback.sqlite` completed 12 Actor Audio and
+Dissolve runs, reusing four retail captures. SDL and Marcus each matched
+all 120 pre-change seek canvases and all 120 retail camera indices and
+authored playback positions. Each movie retained the two-pixel difference
+from retail at scene 0, frame 4. Dissolve's silent PCM matched retail and
+Actor Audio's PCM differed. Frame timing differed for SDL and was
+inconclusive for Marcus. Actor Audio replay suite `20261203T161424Z-91a0da35`
+reproduced the sequence of 60 authored frames in both ports. Each mode ran
+once per movie.

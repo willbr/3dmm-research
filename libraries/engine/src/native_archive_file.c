@@ -1,4 +1,5 @@
 #include "mm/native_archive_file.h"
+#include "mm/chunk_copy.h"
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
 #include <stdlib.h>
@@ -418,14 +419,23 @@ MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *in
     return input->live ? mm_movie_owner_graph(input->live_reader) : mm_archive_reader_graph(input->reader);
 }
 
+static const MMResourceCopyServices *preview_name_codec(void);
+
 MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *input, MMI32 budget,
                                                const MMResourceServices *profile)
 {
     const MMResourceTypedHost *host = profile ? profile->typed : NULL;
+    MMResourceServices services;
     if (input->live)
         return mm_resource_cache_typed_sibling(input->live, budget);
     if (!input->reader || input->mode == MM_NATIVE_ARCHIVE_STORED)
         return NULL;
+    if (profile && input->mode == MM_NATIVE_ARCHIVE_PREVIEW && !profile->copy)
+    {
+        services = *profile;
+        services.copy = preview_name_codec();
+        profile = &services;
+    }
     return mm_native_archive_source_cache(&input->stored, budget, profile,
                                           host ? host->owner : NULL, host ? host->storage : NULL);
 }
@@ -452,6 +462,20 @@ static int name_windows(void *context, const char *name, void *out, MMU32 capaci
 {
     (void)context;
     return mm_string_wire_encode_ansi(NULL, MM_TEXT_WINDOWS, name, out, capacity, written);
+}
+
+static MMI32 convert_preview_name(void *context, const void *input, MMU32 bytes, int encoding,
+                                 void *out, MMU32 capacity)
+{
+    return (MMI32)convert_ansi(context, input, bytes, encoding, out, capacity);
+}
+
+static const MMResourceCopyServices *preview_name_codec(void)
+{
+    static const MMResourceCopyServices codec = {
+        NULL, {NULL, MM_TEXT_WINDOWS, 0, convert_preview_name, NULL, NULL, NULL}, name_windows, 1, NULL
+    };
+    return &codec;
 }
 
 static int name_utf16_be(void *context, const char *name, void *out, MMU32 capacity, MMU32 *written)

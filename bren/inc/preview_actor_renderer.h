@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 struct MMTemplateFontProvider;
+struct MMFontOwner;
 struct MMBRenderBody;
 
 typedef struct MMBRenderPreviewActorResources
@@ -24,6 +25,7 @@ typedef struct MMBRenderPreviewActorResources
 
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
+struct MMFontOwner *mm_brender_preview_file_font(MMResourceCache *, MMU32 type, MMU32 number);
 int mm_brender_preview_file_shade(void *, const MMReadStream *);
 
 /* Borrow the binding for one synchronous actor operation. The renderer

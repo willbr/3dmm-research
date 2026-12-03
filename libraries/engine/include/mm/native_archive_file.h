@@ -95,6 +95,7 @@ int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *, const char *, in
                                         const MMArchiveReaderOptions *);
 void mm_native_archive_input_close(MMNativeArchiveInput *);
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *);
+/* Stored Preview caches default to the Windows counted-name codec. */
 MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *, MMI32 budget,
                                                const MMResourceServices *);
 
