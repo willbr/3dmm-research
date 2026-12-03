@@ -13,11 +13,16 @@ extern "C" {
 struct BrRasterTriangle;
 struct MMPreviewSession;
 struct MMPreviewSessionServices;
+struct MMCaptionFonts;
 struct MMTag;
 
 /* Supply BRender startup, shutdown, shade loading and actor disposal.
  * The session host supplies archive access and diagnostics. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
+/* The optional font provider enables caption painting and scrolling. The
+ * session copies the services and borrows their context through replacement. */
+int mm_preview_frame_caption_fonts(struct MMPreviewSession *, const struct MMCaptionFonts *);
+MMU32 mm_preview_frame_presentation_colour(const struct MMPreviewSession *, MMU32 colour);
 /* Select a saved SCEN by chunk number, load its actors and background, and
  * seek its first frame. Once selection starts, failure clears the scene and
  * retains the missing-resource key. Returns an MM_PREVIEW_ADMIT status. */

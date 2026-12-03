@@ -1,28 +1,28 @@
-#include "caption_faces.h"
+#include "mm/caption_faces.h"
 #include "mm/text.h"
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct MarcusCaptionFaceEntry
+typedef struct MMCaptionFaceEntry
 {
     MMI32 pixels, flags;
     size_t length;
     void *face;
     void (*release)(void *);
-} MarcusCaptionFaceEntry;
+} MMCaptionFaceEntry;
 
-void marcus_caption_faces_clear(MarcusCaptionFaces *cache)
+void mm_caption_faces_clear(MMCaptionFaces *cache)
 {
     while (cache->count)
     {
-        MarcusCaptionFaceEntry *entry = cache->entries[--cache->count];
+        MMCaptionFaceEntry *entry = cache->entries[--cache->count];
         if (entry->face)
             entry->release(entry->face);
         free(entry);
     }
 }
 
-static int compare(const MarcusCaptionFaceEntry *entry, const MMCaptionStyle *style)
+static int compare(const MMCaptionFaceEntry *entry, const MMCaptionStyle *style)
 {
     if (entry->pixels != style->pixels)
         return entry->pixels < style->pixels ? -1 : 1;
@@ -33,7 +33,7 @@ static int compare(const MarcusCaptionFaceEntry *entry, const MMCaptionStyle *st
     return entry->length ? memcmp(entry + 1, style->font.name, entry->length) : 0;
 }
 
-static const MarcusCaptionFaceEntry *find(const MarcusCaptionFaces *cache, const MMCaptionStyle *style, size_t *row)
+static const MMCaptionFaceEntry *find(const MMCaptionFaces *cache, const MMCaptionStyle *style, size_t *row)
 {
     size_t low = 0, high = cache->count, mid;
     int order;
@@ -52,38 +52,38 @@ static const MarcusCaptionFaceEntry *find(const MarcusCaptionFaces *cache, const
     return NULL;
 }
 
-static int installed(const MMCaptionFont *family, const MarcusCaptionFaceOptions *options,
-                     const MarcusCaptionFaceServices *services, void **out)
+static int installed(const MMCaptionFont *family, const MMCaptionFaceOptions *options,
+                     const MMCaptionFaceServices *services, void **out)
 {
     static const char system[] = "System";
     unsigned short scratch[256], *units = scratch;
     size_t count;
-    int status = MARCUS_CAPTION_FACE_MISSING;
+    int status = MM_CAPTION_FACE_MISSING;
     if (family->length > sizeof(scratch) / sizeof(*scratch))
     {
         if (family->length > (size_t)-1 / sizeof(*units))
-            return MARCUS_CAPTION_FACE_MEMORY;
+            return MM_CAPTION_FACE_MEMORY;
         units = malloc(family->length * sizeof(*units));
         if (!units)
-            return MARCUS_CAPTION_FACE_MEMORY;
+            return MM_CAPTION_FACE_MEMORY;
     }
     if (mm_text_read_utf8(family->name, family->length, units, family->length, &count) == 1)
         status = services->installed(services->context, units, count, 1, options, out);
     if (units != scratch)
         free(units);
-    if (status == MARCUS_CAPTION_FACE_MISSING)
+    if (status == MM_CAPTION_FACE_MISSING)
         status = services->installed(services->context, system, sizeof(system) - 1, 0, options, out);
     return status;
 }
 
-int marcus_caption_face_get(MarcusCaptionFaces *cache, const MMCaptionStyle *style,
-                            const MarcusCaptionFaceServices *services, void **out)
+int mm_caption_face_get(MMCaptionFaces *cache, const MMCaptionStyle *style,
+                            const MMCaptionFaceServices *services, void **out)
 {
     static const MMCaptionFont arial = {"Arial", 5};
     const MMCaptionFont *family = style->font.length ? &style->font : &arial;
-    const MarcusCaptionFaceEntry *found;
-    MarcusCaptionFaceOptions options;
-    MarcusCaptionFaceEntry *entry;
+    const MMCaptionFaceEntry *found;
+    MMCaptionFaceOptions options;
+    MMCaptionFaceEntry *entry;
     void *face = NULL;
     size_t row;
     int status;
@@ -92,14 +92,14 @@ int marcus_caption_face_get(MarcusCaptionFaces *cache, const MMCaptionStyle *sty
     {
         if (found->face)
             *out = found->face;
-        return found->face ? MARCUS_CAPTION_FACE_READY : MARCUS_CAPTION_FACE_MISSING;
+        return found->face ? MM_CAPTION_FACE_READY : MM_CAPTION_FACE_MISSING;
     }
     options.pixels = style->pixels;
     options.bold = (style->flags & 1) != 0;
     options.italic = (style->flags & 2) != 0;
     options.underline = (style->flags & 4) != 0;
-    status = services->bundled ? services->bundled(services->context, family, &options, &face) : MARCUS_CAPTION_FACE_MISSING;
-    if (status == MARCUS_CAPTION_FACE_MISSING)
+    status = services->bundled ? services->bundled(services->context, family, &options, &face) : MM_CAPTION_FACE_MISSING;
+    if (status == MM_CAPTION_FACE_MISSING)
         status = installed(family, &options, services, &face);
     if (status < 0)
         return status;
@@ -108,7 +108,7 @@ int marcus_caption_face_get(MarcusCaptionFaces *cache, const MMCaptionStyle *sty
     {
         if (face)
             services->release(face);
-        return MARCUS_CAPTION_FACE_MEMORY;
+        return MM_CAPTION_FACE_MEMORY;
     }
     entry->pixels = style->pixels;
     entry->flags = style->flags;
@@ -117,9 +117,9 @@ int marcus_caption_face_get(MarcusCaptionFaces *cache, const MMCaptionStyle *sty
     entry->release = services->release;
     if (entry->length)
         memcpy(entry + 1, style->font.name, style->font.length);
-    if (cache->count == MARCUS_CAPTION_FACE_LIMIT)
+    if (cache->count == MM_CAPTION_FACE_LIMIT)
     {
-        marcus_caption_faces_clear(cache);
+        mm_caption_faces_clear(cache);
         row = 0;
     }
     memmove(cache->entries + row + 1, cache->entries + row, (cache->count - row) * sizeof(*cache->entries));

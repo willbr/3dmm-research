@@ -2608,8 +2608,16 @@ the committed frame. The clock reuses the authored pause decoder and the
 frame-sound rule for the last wait on a frame. It advances the scene,
 rewinds a loop, or reaches the end through the shared cursor. The standalone
 renderer consumes transition durations and presents the incoming canvas
-during the hold. Caption rendering and audio output still use their existing
-host bindings.
+during the hold. Audio output still uses its existing host bindings.
+
+Saved text boxes enter the C session through its start-event reader. The
+session and Marcus share the C caption scene, styled run masks, scaled
+raster cache and presentation stack. `mm_preview_frame_caption_fonts`
+binds the font callbacks for painting and scrolling. `caption_font_host.cpp`
+supplies the same FreeType metrics and masks through a C interface and
+keeps the SDK face objects within the host. The C session paints captions
+onto the authored canvas or projected work view, advances scroll with the
+playback clock, and resets scroll on seek.
 
 Loading retains header/route/event/resource prefixes on failure, accepts invisible
 roll-call actors after route/event reads, resolves embedded templates only for the

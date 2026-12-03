@@ -4,7 +4,8 @@
 #include "mm/frame_sound.h"
 #include "mm/preview_media.h"
 #include "mm/movie_sound_schedule.h"
-#include "caption_scene.h"
+#include "mm/caption_scene.h"
+#include "player.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,7 +21,7 @@ typedef struct MarcusPlaybackScene
 typedef struct MarcusPlaybackPresentation
 {
     MarcusPlaybackScene *sound;
-    MarcusCaptionScene *captions;
+    MMCaptionScene *captions;
 } MarcusPlaybackPresentation;
 
 void marcus_playback_presentation_clear(MarcusPlaybackPresentation *);
@@ -28,7 +29,7 @@ MMPreviewOwnedPresentationOutput marcus_playback_presentation_output(MarcusPlayb
 void marcus_playback_scene_order_cues(MarcusPlaybackScene *, MMU32 scene_type, MMU32 scene);
 const MMPreviewCue *marcus_playback_scene_cues(const MarcusPlaybackScene *);
 int marcus_playback_scene_timing_range(const MarcusScene *, MMMovieTimingRange *);
-int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *, const MarcusCaptionFonts *, MMMovieTimingHolds *);
+int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *, const MMCaptionFonts *, MMMovieTimingHolds *);
 
 typedef int MarcusPlaybackCueSink(void *, const MMPreviewCue *);
 

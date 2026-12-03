@@ -1,27 +1,27 @@
-#include "caption_raster.h"
+#include "mm/caption_raster.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct MarcusCaptionRasterEntry
+typedef struct MMCaptionRasterEntry
 {
-    MarcusCaptionRaster raster;
+    MMCaptionRaster raster;
     MMCaptionFont font;
     const unsigned short *text;
     size_t length, bytes;
     MMI32 pixels, flags;
-} MarcusCaptionRasterEntry;
+} MMCaptionRasterEntry;
 
 enum { COPY_MASK, ENLARGE_MASK, HALF_MASK };
 
-static void discard(MarcusCaptionRasterCache *cache)
+static void discard(MMCaptionRasterCache *cache)
 {
     while (cache->count)
         free(cache->entries[--cache->count]);
     cache->bytes = 0;
 }
 
-void marcus_caption_raster_clear(MarcusCaptionRasterCache *cache)
+void mm_caption_raster_clear(MMCaptionRasterCache *cache)
 {
     discard(cache);
     free(cache->entries);
@@ -29,7 +29,7 @@ void marcus_caption_raster_clear(MarcusCaptionRasterCache *cache)
     cache->capacity = 0;
 }
 
-static int compare(const MarcusCaptionRasterEntry *entry, const MarcusCaptionRun *run, MMI32 pixels)
+static int compare(const MMCaptionRasterEntry *entry, const MMCaptionRun *run, MMI32 pixels)
 {
     size_t bytes;
     int order;
@@ -48,7 +48,7 @@ static int compare(const MarcusCaptionRasterEntry *entry, const MarcusCaptionRun
     return entry->length ? memcmp(entry->text, run->text, entry->length * sizeof(*entry->text)) : 0;
 }
 
-static const MarcusCaptionRasterEntry *find(const MarcusCaptionRasterCache *cache, const MarcusCaptionRun *run,
+static const MMCaptionRasterEntry *find(const MMCaptionRasterCache *cache, const MMCaptionRun *run,
                                             MMI32 pixels, size_t *row)
 {
     size_t low = 0, high = cache->count, mid;
@@ -68,9 +68,9 @@ static const MarcusCaptionRasterEntry *find(const MarcusCaptionRasterCache *cach
     return NULL;
 }
 
-static int reserve(MarcusCaptionRasterCache *cache)
+static int reserve(MMCaptionRasterCache *cache)
 {
-    MarcusCaptionRasterEntry **new_entries;
+    MMCaptionRasterEntry **new_entries;
     size_t capacity;
     if (cache->count < cache->capacity)
         return 1;
@@ -100,7 +100,7 @@ static int expand(MMCaptionMask *mask, int scale)
     return 1;
 }
 
-static const unsigned char *make_plane(unsigned char **next, const MarcusCaptionRaster *source,
+static const unsigned char *make_plane(unsigned char **next, const MMCaptionRaster *source,
                                        const unsigned char *plane, const MMCaptionMask *output,
                                        size_t bytes, int mode, int scale)
 {
@@ -118,14 +118,14 @@ static const unsigned char *make_plane(unsigned char **next, const MarcusCaption
     return result;
 }
 
-static MarcusCaptionRasterEntry *copy_raster(const MarcusCaptionRun *run, MMI32 pixels,
-                                             const MarcusCaptionRaster *source, const MarcusCaptionRaster *shape,
+static MMCaptionRasterEntry *copy_raster(const MMCaptionRun *run, MMI32 pixels,
+                                             const MMCaptionRaster *source, const MMCaptionRaster *shape,
                                              int mode, int scale)
 {
     const MMCaptionMask *geometry = &shape->geometry;
     size_t text_bytes, plane_bytes, mask_bytes, total;
     const size_t planes = (source->ink != NULL) + (source->paper != NULL);
-    MarcusCaptionRasterEntry *entry;
+    MMCaptionRasterEntry *entry;
     unsigned char *data;
     if (geometry->width < 0 || geometry->height < 0 || geometry->pitch < geometry->width ||
         (geometry->height && (size_t)geometry->pitch > (size_t)-1 / geometry->height) ||
@@ -163,19 +163,19 @@ static MarcusCaptionRasterEntry *copy_raster(const MarcusCaptionRun *run, MMI32 
     return entry;
 }
 
-static int load(const MarcusCaptionRun *run, int scale, MMI32 pixels, size_t budget,
-                 const MarcusCaptionFonts *fonts, MarcusCaptionRasterEntry **out)
+static int load(const MMCaptionRun *run, int scale, MMI32 pixels, size_t budget,
+                 const MMCaptionFonts *fonts, MMCaptionRasterEntry **out)
 {
     MMCaptionStyle style = run->style;
-    MarcusCaptionMaskOwner sampled = {0};
-    const MarcusCaptionRaster *source = &run->mask.raster;
-    MarcusCaptionRaster shape = *source;
-    MarcusCaptionMetrics metrics;
+    MMCaptionMaskOwner sampled = {0};
+    const MMCaptionRaster *source = &run->mask.raster;
+    MMCaptionRaster shape = *source;
+    MMCaptionMetrics metrics;
     double estimate;
     int mode = COPY_MASK;
     style.pixels = pixels;
     if (!fonts->face(fonts->context, &style) || !fonts->measure(fonts->context, run->text, run->length, &metrics))
-        return MARCUS_CAPTION_RASTER_METRICS;
+        return MM_CAPTION_RASTER_METRICS;
     estimate = ((double)metrics.advance + pixels * 2.) * ((double)metrics.cell_height + pixels * 2.) * 2.;
     if (estimate > (double)budget)
     {
@@ -186,7 +186,7 @@ static int load(const MarcusCaptionRun *run, int scale, MMI32 pixels, size_t bud
     else
     {
         if (!fonts->mask(fonts->context, run->text, run->length, &sampled))
-            return MARCUS_CAPTION_RASTER_SOURCE;
+            return MM_CAPTION_RASTER_SOURCE;
         shape.density = (float)scale;
         if (metrics.cell_height < (double)run->height * scale)
         {
@@ -197,7 +197,7 @@ static int load(const MarcusCaptionRun *run, int scale, MMI32 pixels, size_t bud
             {
                 if (sampled.release)
                     sampled.release(sampled.owner);
-                return MARCUS_CAPTION_RASTER_MEMORY;
+                return MM_CAPTION_RASTER_MEMORY;
             }
         }
         else
@@ -211,28 +211,28 @@ static int load(const MarcusCaptionRun *run, int scale, MMI32 pixels, size_t bud
     *out = copy_raster(run, pixels, source, &shape, mode, scale);
     if (sampled.release)
         sampled.release(sampled.owner);
-    return *out ? MARCUS_CAPTION_RASTER_OK : MARCUS_CAPTION_RASTER_MEMORY;
+    return *out ? MM_CAPTION_RASTER_OK : MM_CAPTION_RASTER_MEMORY;
 }
 
-int marcus_caption_raster_get(MarcusCaptionRasterCache *cache, const MarcusCaptionRun *run, int scale,
-                              size_t budget, const MarcusCaptionFonts *fonts, MarcusCaptionRaster *out)
+int mm_caption_raster_get(MMCaptionRasterCache *cache, const MMCaptionRun *run, int scale,
+                              size_t budget, const MMCaptionFonts *fonts, MMCaptionRaster *out)
 {
-    const MarcusCaptionRasterEntry *found;
-    MarcusCaptionRasterEntry *entry;
+    const MMCaptionRasterEntry *found;
+    MMCaptionRasterEntry *entry;
     MMI32 pixels;
     size_t row;
     int status;
     if (scale <= 1 || run->style.pixels <= 0 || run->style.pixels > INT_MAX / scale / 2)
-        return MARCUS_CAPTION_RASTER_METRICS;
+        return MM_CAPTION_RASTER_METRICS;
     pixels = run->style.pixels * scale * 2;
     found = find(cache, run, pixels, &row);
     if (found)
     {
         *out = found->raster;
-        return MARCUS_CAPTION_RASTER_OK;
+        return MM_CAPTION_RASTER_OK;
     }
     status = load(run, scale, pixels, budget, fonts, &entry);
-    if (status != MARCUS_CAPTION_RASTER_OK)
+    if (status != MM_CAPTION_RASTER_OK)
         return status;
     if (cache->bytes > budget || entry->bytes > budget - cache->bytes)
     {
@@ -242,59 +242,12 @@ int marcus_caption_raster_get(MarcusCaptionRasterCache *cache, const MarcusCapti
     if (!reserve(cache))
     {
         free(entry);
-        return MARCUS_CAPTION_RASTER_MEMORY;
+        return MM_CAPTION_RASTER_MEMORY;
     }
     memmove(cache->entries + row + 1, cache->entries + row, (cache->count - row) * sizeof(*cache->entries));
     cache->entries[row] = entry;
     ++cache->count;
     cache->bytes += entry->bytes;
     *out = entry->raster;
-    return MARCUS_CAPTION_RASTER_OK;
-}
-
-int marcus_caption_sample(MarcusCaptionSample *sample, const char *family, void *p, MarcusCaptionSampleRead *read,
-                          MarcusImage *out)
-{
-    static const char text[] = "Aa Bb 123";
-    MMCaptionStyle style = {{NULL, 0}, 20, 0, 0, 0, 0};
-    MarcusCaptionSampleMask mask = {0};
-    MarcusImage image = {0};
-    size_t bytes;
-    int x, y;
-    style.font.name = family;
-    style.font.length = strlen(family);
-    if (!read(p, &style, text, sizeof(text) - 1, &mask) || !mask.coverage ||
-        mask.width <= 0 || mask.height <= 0 || mask.width > 1024 || mask.height > 128 ||
-        mask.pitch < mask.width || (size_t)mask.pitch > mask.bytes / (size_t)mask.height)
-        return MARCUS_CAPTION_RASTER_SOURCE;
-    image.pitch = mask.width * 4;
-    bytes = (size_t)image.pitch * mask.height;
-    if (bytes > sample->capacity)
-    {
-        unsigned char *grown = realloc(sample->rgba, bytes);
-        if (!grown)
-            return MARCUS_CAPTION_RASTER_MEMORY;
-        sample->rgba = grown;
-        sample->capacity = bytes;
-    }
-    memset(sample->rgba, 255, bytes);
-    for (y = 0; y < mask.height; ++y)
-    {
-        unsigned char *alpha = sample->rgba + (size_t)y * image.pitch + 3;
-        const unsigned char *coverage = mask.coverage + (size_t)y * mask.pitch;
-        for (x = 0; x < mask.width; ++x)
-            alpha[x * 4] = coverage[x];
-    }
-    image.width = mask.width;
-    image.height = mask.height;
-    image.rgba = sample->rgba;
-    *out = image;
-    return MARCUS_CAPTION_RASTER_OK;
-}
-
-void marcus_caption_sample_clear(MarcusCaptionSample *sample)
-{
-    free(sample->rgba);
-    sample->rgba = NULL;
-    sample->capacity = 0;
+    return MM_CAPTION_RASTER_OK;
 }

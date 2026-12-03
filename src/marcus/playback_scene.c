@@ -56,7 +56,7 @@ int marcus_playback_scene_pause(MarcusPlaybackScene *scene, MMI32 frame, MMI32 k
 void marcus_playback_presentation_clear(MarcusPlaybackPresentation *presentation)
 {
     marcus_playback_scene_clear(presentation->sound);
-    marcus_caption_scene_clear(presentation->captions);
+    mm_caption_scene_clear(presentation->captions);
 }
 
 static void reset_presentation(void *p)
@@ -71,7 +71,7 @@ static void presentation_transition(void *p, MMI32 kind)
 
 static int presentation_caption(void *p, MMPreviewOwnedCaption *caption)
 {
-    return marcus_caption_scene_take(((MarcusPlaybackPresentation *)p)->captions, caption);
+    return mm_caption_scene_take(((MarcusPlaybackPresentation *)p)->captions, caption);
 }
 
 static int presentation_pause(void *p, MMI32 frame, MMI32 kind, MMI32 duration)
@@ -132,14 +132,14 @@ void marcus_playback_scene_order_cues(MarcusPlaybackScene *scene, MMU32 type, MM
 typedef struct TimingRead
 {
     const MarcusPlaybackPresentation *scene;
-    const MarcusCaptionFonts *fonts;
+    const MMCaptionFonts *fonts;
     int layout_status;
 } TimingRead;
 
 static void timing_caption(void *p, size_t row, MMMovieTimingCaption *result)
 {
     const TimingRead *input = p;
-    const MarcusCaptionSource *caption = &input->scene->captions->rows[row].source;
+    const MMCaptionSource *caption = &input->scene->captions->rows[row].source;
     result->first = caption->first;
     result->top = caption->layout.box.top;
     result->bottom = caption->layout.box.bottom;
@@ -149,7 +149,7 @@ static void timing_caption(void *p, size_t row, MMMovieTimingCaption *result)
 static int timing_height(void *p, size_t row, MMI32 *height)
 {
     TimingRead *input = p;
-    input->layout_status = marcus_caption_scene_measure(&input->scene->captions->rows[row].source, input->fonts, height);
+    input->layout_status = mm_caption_scene_measure(&input->scene->captions->rows[row].source, input->fonts, height);
     return !input->layout_status;
 }
 
@@ -162,7 +162,7 @@ static void timing_pause(void *p, size_t row, MMMovieTimingPause *result)
     result->milliseconds = pause->milliseconds;
 }
 
-int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *scene, const MarcusCaptionFonts *fonts,
+int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *scene, const MMCaptionFonts *fonts,
                                        MMMovieTimingHolds *timing)
 {
     TimingRead reader;
@@ -176,7 +176,7 @@ int marcus_playback_presentation_timing(const MarcusPlaybackPresentation *scene,
     input.caption_count = scene->captions->count;
     input.pause_count = scene->sound->pause_count;
     status = mm_movie_timing_holds_collect(timing, &input);
-    return status == MM_SOUND_COLLECT_MEMORY ? MARCUS_CAPTION_RUNS_MEMORY : reader.layout_status;
+    return status == MM_SOUND_COLLECT_MEMORY ? MM_CAPTION_RUNS_MEMORY : reader.layout_status;
 }
 
 typedef struct FrameEntry

@@ -281,6 +281,87 @@ done:
     return 0;
 }
 
+static int test_face(void *context, const MMCaptionStyle *style)
+{
+    (void)context;
+    return style->pixels > 0;
+}
+
+static int test_measure(void *context, const unsigned short *text, MMI32 length, MMCaptionMetrics *out)
+{
+    (void)context;
+    (void)text;
+    out->advance = length * 5;
+    out->ascent = 12;
+    out->cell_height = 16;
+    out->leading = 0;
+    return 1;
+}
+
+static int test_mask(void *context, const unsigned short *text, MMI32 length, MMCaptionMaskOwner *out)
+{
+    const MMI32 width = length * 5;
+    unsigned char *ink;
+    MMI32 y;
+    (void)context;
+    (void)text;
+    if (!width)
+        return 1;
+    ink = calloc(16, (size_t)width);
+    if (!ink)
+        return 0;
+    for (y = 2; y < 12; ++y)
+        memset(ink + (size_t)y * width, 255, (size_t)width);
+    out->raster.geometry.width = out->raster.geometry.pitch = width;
+    out->raster.geometry.height = 16;
+    out->raster.ink = ink;
+    out->raster.density = 1;
+    out->bytes = (size_t)width * 16;
+    out->owner = ink;
+    out->release = free;
+    return 1;
+}
+
+static int scrolling_caption(MMPreviewSession *session)
+{
+    static const MMCaptionFonts fonts = {NULL, test_face, test_measure, test_mask};
+    MMPolledMovieResult update;
+    MMPreviewView view = {0};
+    MMPreviewOwnedFrame scene = {0}, opening = {0}, current = {0};
+    const MMStoredCaption *caption;
+    size_t bytes;
+    int result = 0;
+    CHECK(mm_preview_frame_seek(session, -2) == MM_PREVIEW_LIVE_OK && session->captions.count == 1);
+    caption = session->captions.rows;
+    CHECK(!caption->source.story && caption->source.layout.font.length == 5 &&
+          !memcmp(caption->source.layout.font.name, "Arial", 5) && caption->source.layout.length > 100);
+    view.width = 544;
+    view.height = 306;
+    view.zoom = 1;
+    view.vertical_fov = 45;
+    view.object = -1;
+    view.authored = view.output_resolution = 1;
+    CHECK(mm_preview_frame_render_owned(session, &view, &scene, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(mm_preview_frame_caption_fonts(session, &fonts));
+    CHECK(mm_preview_frame_render_owned(session, &view, &opening, 0, NULL) == MM_PREVIEW_OK);
+    bytes = (size_t)opening.image.width * opening.image.height * 4;
+    CHECK(bytes == (size_t)scene.image.width * scene.image.height * 4 && memcmp(scene.image.rgba, opening.image.rgba, bytes));
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && update.scrolling);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 84, 0, &update) == 1 && update.scrolling);
+    CHECK(session->live.status.frame == -2 && update.changed);
+    CHECK(mm_preview_frame_render_owned(session, &view, &current, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(opening.image.rgba, current.image.rgba, bytes));
+    CHECK(mm_preview_frame_seek(session, -2) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_render_owned(session, &view, &current, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(opening.image.rgba, current.image.rgba, bytes));
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&current);
+    mm_preview_owned_frame_clear(&opening);
+    mm_preview_owned_frame_clear(&scene);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -449,6 +530,7 @@ int main(int argc, char **argv)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_waits(session));
+        CHECK(scrolling_caption(session));
     }
     result = 0;
 done:

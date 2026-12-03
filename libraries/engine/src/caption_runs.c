@@ -1,34 +1,34 @@
-#include "caption_runs.h"
+#include "mm/caption_runs.h"
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct RunLayout
 {
-    MarcusCaptionRuns *runs;
-    const MarcusCaptionFonts *fonts;
-    const MarcusCaptionInput *input;
+    MMCaptionRuns *runs;
+    const MMCaptionFonts *fonts;
+    const MMCaptionInput *input;
     size_t budget;
     MMCaptionCaretBuilder caret;
 } RunLayout;
 
-static MarcusCaptionRun *rows(const MarcusCaptionRuns *runs)
+static MMCaptionRun *rows(const MMCaptionRuns *runs)
 {
-    return (MarcusCaptionRun *)runs->storage.buffers[0].data;
+    return (MMCaptionRun *)runs->storage.buffers[0].data;
 }
 
-const MarcusCaptionStop *marcus_caption_runs_stops(const MarcusCaptionRuns *runs)
+const MMCaptionCaretStop *mm_caption_runs_stops(const MMCaptionRuns *runs)
 {
-    return (const MarcusCaptionStop *)runs->storage.buffers[1].data;
+    return (const MMCaptionCaretStop *)runs->storage.buffers[1].data;
 }
 
-static void clear_run(MarcusCaptionRun *run)
+static void clear_run(MMCaptionRun *run)
 {
     if (run->mask.release)
         run->mask.release(run->mask.owner);
     free(run->text);
 }
 
-void marcus_caption_runs_clear(MarcusCaptionRuns *runs)
+void mm_caption_runs_clear(MMCaptionRuns *runs)
 {
     size_t i;
     if (runs->scene_bytes)
@@ -54,22 +54,22 @@ static int reserve(MMCollectionStorage *storage, unsigned section, size_t count,
 
 static void read_property(void *p, size_t row, MMCaptionProperty *property)
 {
-    const MarcusCaptionInput *input = ((RunLayout *)p)->input;
+    const MMCaptionInput *input = ((RunLayout *)p)->input;
     input->property(input->property_context, row, property);
 }
 
 static int set_face(void *p, const MMCaptionStyle *style)
 {
-    const MarcusCaptionFonts *fonts = ((RunLayout *)p)->fonts;
-    return fonts->face(fonts->context, style) ? 0 : MARCUS_CAPTION_RUNS_FONT;
+    const MMCaptionFonts *fonts = ((RunLayout *)p)->fonts;
+    return fonts->face(fonts->context, style) ? 0 : MM_CAPTION_RUNS_FONT;
 }
 
 static int measure(void *p, const unsigned short *text, MMI32 length, MMI32 *width, MMI32 *top, MMI32 *bottom)
 {
-    const MarcusCaptionFonts *fonts = ((RunLayout *)p)->fonts;
-    MarcusCaptionMetrics metrics;
+    const MMCaptionFonts *fonts = ((RunLayout *)p)->fonts;
+    MMCaptionMetrics metrics;
     if (!fonts->measure(fonts->context, text, length, &metrics))
-        return MARCUS_CAPTION_RUNS_MEASURE;
+        return MM_CAPTION_RUNS_MEASURE;
     *width = metrics.advance;
     *top = -metrics.ascent;
     *bottom = metrics.cell_height + metrics.leading - metrics.ascent;
@@ -80,27 +80,27 @@ static int emit(void *p, const MMCaptionStyle *style, const unsigned short *text
                 MMI32 x, MMI32 baseline)
 {
     const RunLayout *layout = p;
-    const MarcusCaptionFonts *fonts = layout->fonts;
-    MarcusCaptionRuns *runs = layout->runs;
+    const MMCaptionFonts *fonts = layout->fonts;
+    MMCaptionRuns *runs = layout->runs;
     const size_t text_bytes = (size_t)length * sizeof(*text);
-    MarcusCaptionRun run = {0};
-    MarcusCaptionMetrics metrics;
+    MMCaptionRun run = {0};
+    MMCaptionMetrics metrics;
     char *font;
     if (!fonts->face(fonts->context, style) ||
         !fonts->measure(fonts->context, text, length, &metrics) ||
         !fonts->mask(fonts->context, text, length, &run.mask))
-        return MARCUS_CAPTION_RUNS_RASTER;
+        return MM_CAPTION_RUNS_RASTER;
     if (run.mask.bytes > layout->budget - *runs->scene_bytes)
     {
         clear_run(&run);
-        return MARCUS_CAPTION_RUNS_BUDGET;
+        return MM_CAPTION_RUNS_BUDGET;
     }
     if (style->font.length > (size_t)-1 - text_bytes - 1 ||
         !(run.text = malloc(text_bytes + style->font.length + 1)) ||
         !reserve(&runs->storage, 0, runs->count + 1, sizeof(run)))
     {
         clear_run(&run);
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     }
     memcpy(run.text, text, text_bytes);
     font = (char *)run.text + text_bytes;
@@ -122,29 +122,26 @@ static int emit(void *p, const MMCaptionStyle *style, const unsigned short *text
 
 static int caret_advance(void *p, const unsigned short *text, MMI32 length, MMI32 *advance)
 {
-    const MarcusCaptionFonts *fonts = ((RunLayout *)p)->fonts;
-    MarcusCaptionMetrics metrics;
+    const MMCaptionFonts *fonts = ((RunLayout *)p)->fonts;
+    MMCaptionMetrics metrics;
     if (!fonts->measure(fonts->context, text, length, &metrics))
-        return MARCUS_CAPTION_RUNS_CARET;
+        return MM_CAPTION_RUNS_CARET;
     *advance = metrics.advance;
     return 0;
 }
 
 static int save_caret(void *p, const MMCaptionCaretStop *stop, int replace)
 {
-    MarcusCaptionRuns *runs = ((RunLayout *)p)->runs;
-    MarcusCaptionStop *stored;
+    MMCaptionRuns *runs = ((RunLayout *)p)->runs;
+    MMCaptionCaretStop *stored;
     if (!replace)
     {
         if (!reserve(&runs->storage, 1, runs->stop_count + 1, sizeof(*stored)))
-            return MARCUS_CAPTION_RUNS_MEMORY;
+            return MM_CAPTION_RUNS_MEMORY;
         ++runs->stop_count;
     }
-    stored = (MarcusCaptionStop *)runs->storage.buffers[1].data + runs->stop_count - 1;
-    stored->offset = stop->offset;
-    stored->x = stop->x;
-    stored->y = stop->y;
-    stored->height = stop->height;
+    stored = (MMCaptionCaretStop *)runs->storage.buffers[1].data + runs->stop_count - 1;
+    *stored = *stop;
     return 0;
 }
 
@@ -155,10 +152,10 @@ static int position(void *p, const MMCaptionLayoutRun *run)
     return mm_caption_caret_run(&((RunLayout *)p)->caret, run, &caret);
 }
 
-int marcus_caption_runs_layout(MarcusCaptionRuns *out, const MarcusCaptionInput *input, const MarcusCaptionFonts *fonts,
+int mm_caption_runs_layout(MMCaptionRuns *out, const MMCaptionInput *input, const MMCaptionFonts *fonts,
                                 size_t *scene_bytes, size_t budget, int editing)
 {
-    MarcusCaptionRuns next = {0};
+    MMCaptionRuns next = {0};
     RunLayout layout = {0};
     MMCaptionLayoutInput text;
     MMCaptionLayoutServices services = {NULL, read_property, set_face, measure, emit, NULL};
@@ -168,9 +165,9 @@ int marcus_caption_runs_layout(MarcusCaptionRuns *out, const MarcusCaptionInput 
         return 0;
     text.width = mm_caption_layout_width(&input->box, input->length);
     if (!text.width)
-        return MARCUS_CAPTION_RUNS_BOUNDS;
+        return MM_CAPTION_RUNS_BOUNDS;
     if (*scene_bytes > budget)
-        return MARCUS_CAPTION_RUNS_BUDGET;
+        return MM_CAPTION_RUNS_BUDGET;
     text.text = input->text;
     text.length = (MMI32)input->length;
     text.pixels = input->pixels;
@@ -180,14 +177,14 @@ int marcus_caption_runs_layout(MarcusCaptionRuns *out, const MarcusCaptionInput 
     {
         offsets = malloc((input->length + 1) * sizeof(*offsets));
         if (!offsets)
-            return MARCUS_CAPTION_RUNS_MEMORY;
+            return MM_CAPTION_RUNS_MEMORY;
         mm_caption_caret_offsets(input->text, text.length, offsets);
         services.position = position;
     }
     if (mm_storage_init(&next.storage, NULL) != MM_STORAGE_OK)
     {
         free(offsets);
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     }
     next.scene_bytes = scene_bytes;
     layout.runs = &next;
@@ -203,7 +200,7 @@ int marcus_caption_runs_layout(MarcusCaptionRuns *out, const MarcusCaptionInput 
     status = mm_caption_layout(&text, &services, &next.height);
     free(offsets);
     if (status < 0)
-        marcus_caption_runs_clear(&next);
+        mm_caption_runs_clear(&next);
     else
     {
         next.ready = 1;
@@ -214,30 +211,26 @@ int marcus_caption_runs_layout(MarcusCaptionRuns *out, const MarcusCaptionInput 
 
 static void read_caret(void *p, size_t index, MMCaptionCaretStop *out)
 {
-    const MarcusCaptionStop *stop = marcus_caption_runs_stops(p) + index;
-    out->offset = stop->offset;
-    out->x = stop->x;
-    out->y = stop->y;
-    out->height = stop->height;
+    *out = mm_caption_runs_stops(p)[index];
 }
 
-int marcus_caption_runs_caret(const MarcusCaptionRuns *runs, MMCaptionPresentation *presentation,
+int mm_caption_runs_caret(const MMCaptionRuns *runs, MMCaptionPresentation *presentation,
                              MMI32 offset, MMI32 top, MMI32 bottom)
 {
     return mm_caption_presentation_caret(presentation, offset, runs->height, top, bottom, runs->stop_count,
                                          (void *)runs, read_caret);
 }
 
-int marcus_caption_runs_paint(const MarcusCaptionRuns *runs, MMCaptionCanvas *canvas, const MMTextBoxBounds *box,
-                               MMI32 scroll, MMU32 background, const MarcusCaptionPaintServices *services)
+int mm_caption_runs_paint(const MMCaptionRuns *runs, MMCaptionCanvas *canvas, const MMTextBoxBounds *box,
+                               MMI32 scroll, MMU32 background, const MMCaptionPaintServices *services)
 {
     size_t i;
     mm_caption_box(canvas, box, services->colour(services->context, background));
     for (i = 0; i < runs->count; ++i)
     {
-        const MarcusCaptionRun *row = rows(runs) + i;
+        const MMCaptionRun *row = rows(runs) + i;
         const int scale = mm_caption_raster_scale(canvas, row->style.pixels);
-        MarcusCaptionRaster raster = row->mask.raster;
+        MMCaptionRaster raster = row->mask.raster;
         MMCaptionGlyph glyph;
         if (scale > 1 && !services->raster(services->context, row, scale, &raster))
             return 0;

@@ -612,7 +612,8 @@ target_sources(mm-engine-c89 PRIVATE src/material_resource.c src/custom_material
 target_sources(mm-engine-c89 PRIVATE src/audio_clock.c src/audio_mixer.c src/midi_render.c src/sound_queue.c src/sound_manager.c src/midi_mix.c src/midi_schedule.c)
 target_sources(mm-engine-c89 PRIVATE src/movie_audio.c src/movie_audio_cache.c)
 target_sources(mm-engine-c89 PRIVATE src/frame_sound.c src/movie_timing_snapshot.c src/movie_sound_schedule.c)
-target_sources(mm-engine-c89 PRIVATE src/caption_layout.c src/caption_render.c src/caption_edit.c)
+target_sources(mm-engine-c89 PRIVATE src/caption_layout.c src/caption_render.c src/caption_edit.c
+    src/caption_faces.c src/caption_runs.c src/caption_raster.c src/caption_scene.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_action_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_costume_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_route_edit.c)
@@ -1481,6 +1482,10 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_layout.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_edit.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_render.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_faces.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_runs.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_raster.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_scene.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/midi_render.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/midi_mix.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/midi_schedule.c"

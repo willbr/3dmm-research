@@ -5,6 +5,8 @@
 #include "mm/background_preview.h"
 #include "mm/frame_sound.h"
 #include "mm/graphics_transition.h"
+#include "mm/native_text.h"
+#include "mm/preview_media.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
@@ -67,6 +69,33 @@ void mm_preview_frame_session_services(MMPreviewSessionServices *services)
     services->shade_release = shade_end;
     services->depth_end = depth_end;
     services->runtime_end = runtime_end;
+}
+
+int mm_preview_frame_caption_fonts(MMPreviewSession *session, const MMCaptionFonts *fonts)
+{
+    size_t i;
+    if (fonts && (!fonts->face || !fonts->measure || !fonts->mask))
+        return 0;
+    for (i = 0; i < session->captions.count; ++i)
+        mm_caption_runs_clear(&session->captions.rows[i].runs);
+    mm_caption_raster_clear(&session->caption_rasters);
+    mm_caption_presentation_rewind(&session->captions.presentation);
+    mm_scroll_reset(&session->playback.clock.scroll);
+    if (fonts)
+        session->caption_fonts = *fonts;
+    else
+        memset(&session->caption_fonts, 0, sizeof(session->caption_fonts));
+    return 1;
+}
+
+MMU32 mm_preview_frame_presentation_colour(const MMPreviewSession *session, MMU32 colour)
+{
+    const MMBackgroundPreviewOwner *background = session->live.assets.background;
+    const unsigned char *palette;
+    if ((colour >> 24) != 0xfe)
+        return colour;
+    palette = background ? mm_background_preview_palette(background) : session->palette;
+    return 0x01000000UL | mm_pixel_rgb(palette + (colour & 255) * 4);
 }
 
 int mm_preview_frame_background(MMPreviewSession *session, const MMTag *tag, int replace)
@@ -168,13 +197,17 @@ static int file_scene_camera(void *context, MMU32 camera)
 static int file_seek(MMPreviewSession *session, MMI32 frame)
 {
     MMPreviewLiveServices services = {0};
+    int result;
     if (!session->live.status.scene || session->live.actor_view != file_actor_view)
         return MM_PREVIEW_LIVE_FRAME;
     services.context = session;
     services.movie = mm_archive_reader_movie(session->assets.reader);
     services.actor_seek = file_actor_seek;
     services.camera = file_scene_camera;
-    return mm_preview_live_seek(&session->live, frame, &services);
+    result = mm_preview_live_seek(&session->live, frame, &services);
+    if (result == MM_PREVIEW_LIVE_OK)
+        mm_caption_presentation_observe(&session->captions.presentation, frame);
+    return result;
 }
 
 int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
@@ -183,6 +216,7 @@ int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
     MMPreviewSessionPlayback *playback = &session->playback;
     if (result == MM_PREVIEW_LIVE_OK)
     {
+        mm_caption_presentation_rewind(&session->captions.presentation);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
         mm_polled_movie_reset(&playback->cursor, 0);
     }
@@ -216,6 +250,22 @@ static int file_scene_actor(void *context, MMU32 number, void **out)
     MMPreviewActor *actor = NULL;
     const int result = file_actor_open(context, number, &actor);
     *out = actor;
+    return result;
+}
+
+static int file_scene_caption(void *context, MMU32 number)
+{
+    MMPreviewSession *session = context;
+    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    const MMMovieGraphBytes stored = mm_archive_reader_wire_index(session->assets.reader) ?
+        mm_archive_reader_stored_payload : mm_movie_owner_stored;
+    MMPreviewCaptionText text = {0};
+    const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
+    MMPreviewOwnedCaption caption = {0};
+    int result = mm_preview_caption_graph_owned(&graph, stored, number, &codec, &caption);
+    if (result > 0)
+        result = mm_caption_scene_take(&session->captions, &caption);
+    mm_preview_owned_caption_dispose(&caption);
     return result;
 }
 
@@ -271,6 +321,7 @@ int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int p
     services.clear = file_scene_clear;
     services.background = file_scene_background;
     services.scene = mm_movie_scene_reader(&source);
+    services.caption = file_scene_caption;
     services.pause = file_scene_pause;
     services.actor_load = file_scene_actor;
     services.actor_release = mm_brender_preview_actor_release;
@@ -278,6 +329,8 @@ int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int p
     session->has_missing_resource = 0;
     file_actor_rendering(&session->live);
     result = mm_preview_admit(&admission, preserve_framing, &services);
+    if (result == MM_PREVIEW_ADMIT_OK && mm_caption_scene_publish(&session->captions, session->live.status.frame))
+        result = MM_PREVIEW_ADMIT_MEMORY;
     if (result != MM_PREVIEW_ADMIT_OK)
         file_scene_clear(session, 0);
     return result;
@@ -374,15 +427,25 @@ static int enter_playback_frame(void *context, int restore_music, double fps, MM
 static int playback_inactive_effect(void *context, int *active) { (void)context; *active = 0; return 1; }
 static void playback_transition_ended(void *context) { (void)context; }
 
+static int playback_measure_captions(void *context, int *scroll)
+{
+    MMPreviewSession *session = context;
+    *scroll = 0;
+    return !session->caption_fonts.face || mm_caption_scene_measure_scroll(&session->captions,
+        session->live.publication.frame, &session->caption_fonts, scroll) == 0;
+}
+
 static int poll_playback(void *context, int playing, double elapsed, int click, int *advance)
 {
     MMPreviewSession *session = context;
-    MMPolledPlaybackServices services = {NULL, enter_playback_frame, playback_inactive_effect,
+    MMPolledPlaybackServices services = {NULL, enter_playback_frame, playback_measure_captions,
                                          playback_inactive_effect, playback_transition_ended};
     MMPolledPlaybackUpdate update;
     int result;
     services.context = session;
     result = mm_polled_playback_update(&session->playback.clock, playing, elapsed, click, &services, &update);
+    if (result && update.scroll_step)
+        mm_caption_presentation_scroll(&session->captions.presentation, session->live.publication.frame);
     *advance = update.advance;
     return result;
 }
@@ -410,6 +473,7 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
     case MM_POLLED_MOVIE_REWIND:
         if (file_seek(session, value) != MM_PREVIEW_LIVE_OK)
             return 0;
+        mm_caption_presentation_rewind(&session->captions.presentation);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 1);
         mm_polled_movie_reset(&playback->cursor, 0);
         break;
@@ -562,6 +626,35 @@ static void bind_frame(MMPreviewRenderServices *services, PreviewFrame *frame, c
     services->renderer_ok = healthy;
 }
 
+static MMU32 caption_colour(const void *context, MMU32 colour)
+{
+    return mm_preview_frame_presentation_colour(context, colour);
+}
+
+static int paint_captions(MMPreviewSession *session, const MMPreviewView *view, MMPreviewImage *image)
+{
+    MMCaptionOutput output = {0};
+    MMCaptionScenePaint paint;
+    size_t pixels = (size_t)image->width * image->height;
+    int status;
+    output.rgba = image->rgba;
+    output.rgba_bytes = pixels * 4;
+    output.width = image->width;
+    output.height = image->height;
+    output.camera = &image->scene_camera;
+    output.view = &image->projection;
+    output.depth = image->depth;
+    output.depth_count = image->depth ? pixels : 0;
+    output.covered = &image->covered;
+    output.authored = view->authored;
+    paint.fonts = &session->caption_fonts;
+    paint.rasters = &session->caption_rasters;
+    paint.palette = session;
+    paint.colour = caption_colour;
+    status = mm_caption_scene_paint(&session->captions, session->live.status.frame, NULL, 0, &output, &paint);
+    return !status ? MM_PREVIEW_OK : status == MM_CAPTION_RUNS_MEMORY ? MM_PREVIEW_MEMORY : MM_PREVIEW_HOST;
+}
+
 int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view, const MMPreviewFrameOptions *options,
                             MMPreviewImage *image, const MMPreviewFrameOutput *output)
 {
@@ -601,7 +694,10 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     if (options->isolated_bounds)
         return mm_preview_render_isolated(view, &session->orbit, options->isolated_object, options->isolated_bounds,
                                           options->crop, options->content_rect, image, &services);
-    return mm_preview_render(view, &session->orbit, image, &services);
+    result = mm_preview_render(view, &session->orbit, image, &services);
+    if (result == MM_PREVIEW_OK && options->only_object < 0 && session->captions.count && session->caption_fonts.face)
+        result = paint_captions(session, view, image);
+    return result;
 }
 
 void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *frame)

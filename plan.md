@@ -2410,13 +2410,17 @@ still supplies tracked handles and optional registered codecs.
 The C session advances through saved scenes at the original frame rate using
 the shared playback cursor and the committed frame. It handles scene loops,
 click and timed waits, and transition delays. Its authored frame sequence
-matches retail for Actor Audio and Dissolve. Next, bind saved captions and
-scrolling holds to the C session and verify them against retail captures.
-Bring transition compositing, sound, editing, undo and saving onto the same
-session. Track the remaining body, template, resource and object dependencies
-by the operation that still needs them. Retire each temporary backend path
-when both hosts use its C89 replacement and the relevant regression and
-format checks pass.
+matches retail for Actor Audio and Dissolve. The C session loads saved
+captions and uses the same layout, raster cache and scrolling holds as
+Marcus. The installed-font provider is available through a C interface.
+Retail caption pixels still differ on the tested fixtures. Measured scroll
+holds depend on the host polling interval. Next, bring transition compositing
+onto the C session, using its existing transition clock and committed frames.
+Continue with sound,
+editing, undo and saving. Track the remaining body, template, resource and
+object dependencies by the operation that still needs them. Retire each
+temporary backend path when both hosts use its C89 replacement and the
+relevant regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

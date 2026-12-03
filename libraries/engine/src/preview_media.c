@@ -640,9 +640,27 @@ int mm_preview_caption_body_owned(const MMTextBoxState *box, const MMRichTextSta
     return mm_preview_caption_body(box, body, text, encoding, &services);
 }
 
-typedef struct OwnedPresentation
+int mm_preview_caption_graph_owned(const MMMovieSessionGraph *graph, MMMovieGraphBytes stored, MMU32 chunk,
+                                   const MMPreviewCaptionCodec *codec, MMPreviewOwnedCaption *out)
 {
     MMPreviewCaptionArchive source;
+    OwnedCaptionReader reader;
+    MMPreviewCaptionServices services;
+    source.graph = graph;
+    source.text = stored;
+    source.load_font = owned_load_font;
+    out->chunk = chunk;
+    reader.codec = codec;
+    reader.caption = out;
+    reader.body_font = NULL;
+    services = owned_caption_services(&reader);
+    return mm_preview_caption_graph(chunk, &source, &services);
+}
+
+typedef struct OwnedPresentation
+{
+    const MMMovieSessionGraph *graph;
+    MMMovieGraphBytes stored;
     const MMPreviewCaptionCodec *codec;
     const MMPreviewOwnedPresentationOutput *output;
 } OwnedPresentation;
@@ -662,16 +680,9 @@ static void owned_transition(void *p, MMI32 kind)
 static int owned_caption(void *p, MMU32 chunk)
 {
     const OwnedPresentation *presentation = (const OwnedPresentation *)p;
-    OwnedCaptionReader reader;
     MMPreviewOwnedCaption caption = {0};
-    MMPreviewCaptionServices services;
-    int result;
-    caption.chunk = chunk;
-    reader.codec = presentation->codec;
-    reader.caption = &caption;
-    reader.body_font = NULL;
-    services = owned_caption_services(&reader);
-    result = mm_preview_caption_graph(chunk, &presentation->source, &services);
+    int result = mm_preview_caption_graph_owned(presentation->graph, presentation->stored, chunk,
+                                                 presentation->codec, &caption);
     if (result > 0)
         result = presentation->output->caption(presentation->output->context, &caption);
     mm_preview_owned_caption_dispose(&caption);
@@ -696,9 +707,8 @@ int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMMovieGraph
 {
     OwnedPresentation presentation;
     MMPreviewPresentationServices services = {NULL, owned_reset, owned_transition, owned_caption, owned_pause, owned_cue};
-    presentation.source.graph = graph;
-    presentation.source.text = stored;
-    presentation.source.load_font = owned_load_font;
+    presentation.graph = graph;
+    presentation.stored = stored;
     presentation.codec = codec;
     presentation.output = out;
     services.context = &presentation;

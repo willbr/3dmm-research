@@ -1,11 +1,12 @@
 #include "player.h"
+#include "caption_sample.h"
 #include "camera_guide.h"
 #include "live_document.h"
 #include "sound_sheet.h"
-#include "caption_runs.h"
-#include "caption_raster.h"
-#include "caption_faces.h"
-#include "caption_scene.h"
+#include "mm/caption_runs.h"
+#include "mm/caption_raster.h"
+#include "mm/caption_faces.h"
+#include "mm/caption_scene.h"
 #include "caption_catalog.h"
 #include "playback_scene.h"
 #include "mm/scene_events.h"
@@ -353,7 +354,7 @@ static int caption_run_face(void *p, const MMCaptionStyle *style)
     return style->pixels == 12;
 }
 
-static int caption_run_measure(void *p, const unsigned short *text, MMI32 count, MarcusCaptionMetrics *out)
+static int caption_run_measure(void *p, const unsigned short *text, MMI32 count, MMCaptionMetrics *out)
 {
     (void)p;
     (void)text;
@@ -369,7 +370,7 @@ static void caption_run_release(void *p)
     ++((CaptionRunProbe *)p)->released;
 }
 
-static int caption_run_mask(void *p, const unsigned short *text, MMI32 count, MarcusCaptionMaskOwner *out)
+static int caption_run_mask(void *p, const unsigned short *text, MMI32 count, MMCaptionMaskOwner *out)
 {
     CaptionRunProbe *probe = p;
     (void)text;
@@ -389,35 +390,35 @@ static int caption_run_mask(void *p, const unsigned short *text, MMI32 count, Ma
 static int check_caption_runs(MarcusPlayer *player)
 {
     unsigned short text[] = {'A', '\r', '\n', 'B'};
-    MarcusCaptionInput input = {{2, 4, 200, 36}, NULL, 4, 12, {"Test", 4}, 0, NULL, NULL};
+    MMCaptionInput input = {{2, 4, 200, 36}, NULL, 4, 12, {"Test", 4}, 0, NULL, NULL};
     CaptionRunProbe probe = {255, 0, 0, 0, 0};
-    MarcusCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
-    MarcusCaptionRuns first = {0}, second = {0};
-    const MarcusCaptionRun *runs;
-    const MarcusCaptionStop *stops;
+    MMCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
+    MMCaptionRuns first = {0}, second = {0};
+    const MMCaptionRun *runs;
+    const MMCaptionCaretStop *stops;
     size_t scene_bytes = 0, first_bytes;
     int ok = 0;
     input.text = text;
     fonts.context = &probe;
-    CHECK(marcus_caption_runs_layout(&first, &input, &fonts, &scene_bytes, 32, 1) == 0);
+    CHECK(mm_caption_runs_layout(&first, &input, &fonts, &scene_bytes, 32, 1) == 0);
     CHECK(first.count == 2 && first.height > 12 && scene_bytes == 2 && first.stop_count > 2);
-    runs = (const MarcusCaptionRun *)first.storage.buffers[0].data;
-    stops = marcus_caption_runs_stops(&first);
+    runs = (const MMCaptionRun *)first.storage.buffers[0].data;
+    stops = mm_caption_runs_stops(&first);
     text[0] = 'Z';
     CHECK(runs[0].text[0] == 'A' && !strcmp(runs[0].style.font.name, "Test"));
     CHECK(stops[0].offset == 0 && stops[first.stop_count - 1].offset == 3);
     first_bytes = scene_bytes;
     probe.fail_at = probe.calls + 2;
-    CHECK(marcus_caption_runs_layout(&second, &input, &fonts, &scene_bytes, 32, 0) == MARCUS_CAPTION_RUNS_RASTER);
+    CHECK(mm_caption_runs_layout(&second, &input, &fonts, &scene_bytes, 32, 0) == MM_CAPTION_RUNS_RASTER);
     CHECK(!second.ready && scene_bytes == first_bytes && probe.released == 1);
-    CHECK(marcus_caption_runs_layout(&second, &input, &fonts, &scene_bytes, first_bytes, 0) == MARCUS_CAPTION_RUNS_BUDGET);
+    CHECK(mm_caption_runs_layout(&second, &input, &fonts, &scene_bytes, first_bytes, 0) == MM_CAPTION_RUNS_BUDGET);
     CHECK(!second.ready && scene_bytes == first_bytes && probe.released == 2);
-    CHECK(marcus_caption_runs_layout(&second, &input, &fonts, &scene_bytes, 32, 0) == 0);
+    CHECK(mm_caption_runs_layout(&second, &input, &fonts, &scene_bytes, 32, 0) == 0);
     CHECK(second.count == 2 && !second.stop_count && scene_bytes == 4);
     ok = 1;
 failed:
-    marcus_caption_runs_clear(&second);
-    marcus_caption_runs_clear(&first);
+    mm_caption_runs_clear(&second);
+    mm_caption_runs_clear(&first);
     return ok && scene_bytes == 0 && probe.available == probe.released;
 }
 
@@ -433,7 +434,7 @@ static int caption_raster_face(void *p, const MMCaptionStyle *style)
     return style->pixels == 48;
 }
 
-static int caption_raster_measure(void *p, const unsigned short *text, MMI32 count, MarcusCaptionMetrics *out)
+static int caption_raster_measure(void *p, const unsigned short *text, MMI32 count, MMCaptionMetrics *out)
 {
     const CaptionRasterProbe *probe = p;
     (void)text;
@@ -450,7 +451,7 @@ static void caption_raster_release(void *p)
     ++((CaptionRasterProbe *)p)->released;
 }
 
-static int caption_raster_mask(void *p, const unsigned short *text, MMI32 count, MarcusCaptionMaskOwner *out)
+static int caption_raster_mask(void *p, const unsigned short *text, MMI32 count, MMCaptionMaskOwner *out)
 {
     static const unsigned char coverage[] = {0, 2, 8, 10, 2, 4, 10, 12, 20, 22, 28, 30, 22, 24, 30, 32};
     CaptionRasterProbe *probe = p;
@@ -474,10 +475,10 @@ static int check_caption_rasters(MarcusPlayer *player)
     const unsigned char smoothed[] = {2, 10, 22, 30}, expanded[] = {10, 10, 20, 20, 10, 10, 20, 20};
     const MMCaptionMask native = {-1, -2, 2, 1, 3};
     CaptionRasterProbe probe = {26, 8, 0, 0, 0};
-    MarcusCaptionFonts fonts = {NULL, caption_raster_face, caption_raster_measure, caption_raster_mask};
-    MarcusCaptionRasterCache cache = {0};
-    MarcusCaptionRun run = {0};
-    MarcusCaptionRaster raster;
+    MMCaptionFonts fonts = {NULL, caption_raster_face, caption_raster_measure, caption_raster_mask};
+    MMCaptionRasterCache cache = {0};
+    MMCaptionRun run = {0};
+    MMCaptionRaster raster;
     const unsigned char *previous;
     int ok = 0;
     fonts.context = &probe;
@@ -491,33 +492,33 @@ static int check_caption_rasters(MarcusPlayer *player)
     run.mask.raster.geometry = native;
     run.mask.raster.ink = ink;
     run.mask.raster.paper = paper;
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MARCUS_CAPTION_RASTER_OK);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MM_CAPTION_RASTER_OK);
     CHECK(raster.density == 2.f && raster.ascent == 21 && raster.geometry.width == 2 && raster.geometry.height == 2);
     CHECK(!raster.paper && !memcmp(raster.ink, smoothed, sizeof(smoothed)) && probe.calls == 1 && probe.released == 1);
     text[0] = 'B';
     probe.height = 12;
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MARCUS_CAPTION_RASTER_OK);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MM_CAPTION_RASTER_OK);
     CHECK(raster.density == 2.f && raster.ascent == 36 && raster.geometry.left == -2 && raster.geometry.top == -4);
     CHECK(!memcmp(raster.ink, expanded, sizeof(expanded)) && raster.paper[7] == 150 && probe.released == 2);
     text[0] = 'A';
     probe.fail = 1;
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MARCUS_CAPTION_RASTER_OK);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MM_CAPTION_RASTER_OK);
     CHECK(!memcmp(raster.ink, smoothed, sizeof(smoothed)) && probe.calls == 2);
     previous = raster.ink;
     text[0] = 'C';
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MARCUS_CAPTION_RASTER_SOURCE);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 32768, &fonts, &raster) == MM_CAPTION_RASTER_SOURCE);
     CHECK(raster.ink == previous && cache.count == 2 && probe.released == 2);
-    marcus_caption_raster_clear(&cache);
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 8, &fonts, &raster) == MARCUS_CAPTION_RASTER_OK);
+    mm_caption_raster_clear(&cache);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 8, &fonts, &raster) == MM_CAPTION_RASTER_OK);
     CHECK(raster.density == 1.f && raster.ascent == 18 && raster.geometry.pitch == 3 && probe.calls == 3);
     ink[0] = 0;
     CHECK(raster.ink[0] == 10 && raster.ink[2] == 99);
     text[0] = 'D';
-    CHECK(marcus_caption_raster_get(&cache, &run, 2, 8, &fonts, &raster) == MARCUS_CAPTION_RASTER_OK);
+    CHECK(mm_caption_raster_get(&cache, &run, 2, 8, &fonts, &raster) == MM_CAPTION_RASTER_OK);
     CHECK(!raster.ink[0] && cache.count == 1 && cache.bytes == 6);
     ok = 1;
 failed:
-    marcus_caption_raster_clear(&cache);
+    mm_caption_raster_clear(&cache);
     return ok;
 }
 
@@ -544,11 +545,11 @@ static int check_caption_sample(MarcusPlayer *player)
     const unsigned char *pixels;
     size_t bytes = 6;
     int ok = 0;
-    CHECK(marcus_caption_sample(&sample, "Test", &bytes, caption_sample_mask, &image) == MARCUS_CAPTION_RASTER_OK);
+    CHECK(marcus_caption_sample(&sample, "Test", &bytes, caption_sample_mask, &image) == MM_CAPTION_RASTER_OK);
     CHECK(image.width == 2 && image.height == 2 && image.pitch == 8 && !memcmp(image.rgba, rgba, sizeof(rgba)));
     pixels = image.rgba;
     --bytes;
-    CHECK(marcus_caption_sample(&sample, "Test", &bytes, caption_sample_mask, &image) == MARCUS_CAPTION_RASTER_SOURCE);
+    CHECK(marcus_caption_sample(&sample, "Test", &bytes, caption_sample_mask, &image) == MM_CAPTION_RASTER_SOURCE);
     CHECK(sample.rgba == pixels && image.rgba == pixels && !memcmp(image.rgba, rgba, sizeof(rgba)));
     ok = 1;
 failed:
@@ -563,20 +564,20 @@ typedef struct CaptionFaceProbe
     int saw_arial, saw_unicode;
 } CaptionFaceProbe;
 
-static int caption_face_bundled(void *p, const MMCaptionFont *name, const MarcusCaptionFaceOptions *options, void **out)
+static int caption_face_bundled(void *p, const MMCaptionFont *name, const MMCaptionFaceOptions *options, void **out)
 {
     CaptionFaceProbe *probe = p;
     (void)options;
     ++probe->bundled;
     if (name->length == 5 && !memcmp(name->name, "Arial", 5))
         probe->saw_arial = 1;
-    if (probe->bundle_result == MARCUS_CAPTION_FACE_READY)
+    if (probe->bundle_result == MM_CAPTION_FACE_READY)
         *out = probe;
     return probe->bundle_result;
 }
 
 static int caption_face_installed(void *p, const void *name, size_t units, int utf16,
-                                  const MarcusCaptionFaceOptions *options, void **out)
+                                  const MMCaptionFaceOptions *options, void **out)
 {
     const unsigned short non_ascii[] = {'A', 0xe9, 0xd83d, 0xdcbe};
     CaptionFaceProbe *probe = p;
@@ -586,12 +587,12 @@ static int caption_face_installed(void *p, const void *name, size_t units, int u
         if (units == 4 && !memcmp(name, non_ascii, sizeof(non_ascii)) &&
             options->bold && options->italic && options->underline)
             probe->saw_unicode = 1;
-        return MARCUS_CAPTION_FACE_MISSING;
+        return MM_CAPTION_FACE_MISSING;
     }
     if (units != 6 || memcmp(name, "System", 6))
-        return MARCUS_CAPTION_FACE_FAILED;
+        return MM_CAPTION_FACE_FAILED;
     ++probe->system;
-    if (probe->system_result == MARCUS_CAPTION_FACE_READY)
+    if (probe->system_result == MM_CAPTION_FACE_READY)
         *out = probe;
     return probe->system_result;
 }
@@ -605,64 +606,64 @@ static int check_caption_faces(MarcusPlayer *player)
 {
     const char unicode[] = "A\xc3\xa9\xf0\x9f\x92\xbe";
     CaptionFaceProbe probe = {0};
-    MarcusCaptionFaces cache = {0};
-    MarcusCaptionFaceServices services = {NULL, caption_face_bundled, caption_face_installed, caption_face_release};
+    MMCaptionFaces cache = {0};
+    MMCaptionFaceServices services = {NULL, caption_face_bundled, caption_face_installed, caption_face_release};
     MMCaptionStyle style = {{NULL, 0}, 12, 7, 0, 0, 0};
     void *face = NULL;
     int ok = 0, i;
     services.context = &probe;
 
-    probe.bundle_result = MARCUS_CAPTION_FACE_FAILED;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_FAILED);
+    probe.bundle_result = MM_CAPTION_FACE_FAILED;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_FAILED);
     CHECK(probe.saw_arial && !probe.installed && !probe.system && !face && !cache.count);
-    probe.bundle_result = MARCUS_CAPTION_FACE_READY;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_READY);
+    probe.bundle_result = MM_CAPTION_FACE_READY;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_READY);
     CHECK(face == &probe && cache.count == 1 && probe.bundled == 2);
-    probe.bundle_result = MARCUS_CAPTION_FACE_MISSING;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_READY);
+    probe.bundle_result = MM_CAPTION_FACE_MISSING;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_READY);
     CHECK(probe.bundled == 2);
 
     style.font.name = unicode;
     style.font.length = sizeof(unicode) - 1;
-    probe.system_result = MARCUS_CAPTION_FACE_READY;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_READY);
+    probe.system_result = MM_CAPTION_FACE_READY;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_READY);
     CHECK(face == &probe && probe.saw_unicode && probe.installed == 1 && probe.system == 1);
     style.font.name = "Missing";
     style.font.length = 7;
-    probe.system_result = MARCUS_CAPTION_FACE_MISSING;
+    probe.system_result = MM_CAPTION_FACE_MISSING;
     face = NULL;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_MISSING);
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_MISSING);
     CHECK(!face && cache.count == 3 && probe.installed == 2 && probe.system == 2);
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_MISSING);
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_MISSING);
     CHECK(!face && probe.installed == 2 && probe.system == 2);
-    marcus_caption_faces_clear(&cache);
+    mm_caption_faces_clear(&cache);
     CHECK(probe.released == 2);
 
-    probe.bundle_result = MARCUS_CAPTION_FACE_READY;
-    for (i = 1; i <= MARCUS_CAPTION_FACE_LIMIT; ++i)
+    probe.bundle_result = MM_CAPTION_FACE_READY;
+    for (i = 1; i <= MM_CAPTION_FACE_LIMIT; ++i)
     {
         style.pixels = i;
-        CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_READY);
+        CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_READY);
     }
-    CHECK(cache.count == MARCUS_CAPTION_FACE_LIMIT);
+    CHECK(cache.count == MM_CAPTION_FACE_LIMIT);
     ++style.pixels;
-    probe.bundle_result = MARCUS_CAPTION_FACE_FAILED;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_FAILED);
-    CHECK(cache.count == MARCUS_CAPTION_FACE_LIMIT && probe.released == 2);
-    probe.bundle_result = MARCUS_CAPTION_FACE_READY;
-    CHECK(marcus_caption_face_get(&cache, &style, &services, &face) == MARCUS_CAPTION_FACE_READY);
-    CHECK(cache.count == 1 && probe.released == 2 + MARCUS_CAPTION_FACE_LIMIT);
+    probe.bundle_result = MM_CAPTION_FACE_FAILED;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_FAILED);
+    CHECK(cache.count == MM_CAPTION_FACE_LIMIT && probe.released == 2);
+    probe.bundle_result = MM_CAPTION_FACE_READY;
+    CHECK(mm_caption_face_get(&cache, &style, &services, &face) == MM_CAPTION_FACE_READY);
+    CHECK(cache.count == 1 && probe.released == 2 + MM_CAPTION_FACE_LIMIT);
     ok = 1;
 failed:
-    marcus_caption_faces_clear(&cache);
-    return ok && probe.released == 3 + MARCUS_CAPTION_FACE_LIMIT;
+    mm_caption_faces_clear(&cache);
+    return ok && probe.released == 3 + MM_CAPTION_FACE_LIMIT;
 }
 
-static int caption_scene_source(const void *p, size_t row, MarcusCaptionSource *out)
+static int caption_scene_source(const void *p, size_t row, MMCaptionSource *out)
 {
     if (row)
         return 0;
-    *out = *(const MarcusCaptionSource *)p;
+    *out = *(const MMCaptionSource *)p;
     return 1;
 }
 
@@ -676,13 +677,13 @@ static int check_caption_scene(MarcusPlayer *player)
     unsigned short text[] = {'A', '\r', '\n', 'B'};
     char font[] = "Default", property_font[] = "Selected";
     MMCaptionProperty property = {0, 2, 0, {NULL, 8}};
-    MarcusCaptionSource source = {{{0, 0, 180, 40}, NULL, 4, 12, {NULL, 7}, 1, NULL, caption_scene_property},
+    MMCaptionSource source = {{{0, 0, 180, 40}, NULL, 4, 12, {NULL, 7}, 1, NULL, caption_scene_property},
                                       1, 10, 42, 0xffffffffUL, 1};
     CaptionRunProbe probe = {255, 0, 0, 0, 0};
-    MarcusCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
-    MarcusCaptionScene scene = {0};
+    MMCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
+    MMCaptionScene scene = {0};
     MMPreviewOwnedCaption decoded = {0};
-    const MarcusStoredCaption *original;
+    const MMStoredCaption *original;
     unsigned short *owned_text;
     MMU32 chunk;
     MMI32 height;
@@ -692,26 +693,26 @@ static int check_caption_scene(MarcusPlayer *player)
     source.layout.font.name = font;
     source.layout.property_context = &property;
     fonts.context = &probe;
-    CHECK(marcus_caption_scene_init(&scene));
-    CHECK(marcus_caption_scene_load(&scene, 1, &source, caption_scene_source) == 0);
-    original = marcus_caption_scene_row(&scene, 1);
+    CHECK(mm_caption_scene_init(&scene));
+    CHECK(mm_caption_scene_load(&scene, 1, &source, caption_scene_source) == 0);
+    original = mm_caption_scene_row(&scene, 1);
     text[0] = 'Z';
     font[0] = property_font[0] = 'X';
     CHECK(original->source.layout.text[0] == 'A' && !memcmp(original->source.layout.font.name, "Default", 7));
     CHECK(!memcmp(original->properties[0].font.name, "Selected", 8));
-    CHECK(marcus_caption_scene_load(&scene, 2, &source, caption_scene_source) == MM_CAPTION_LAYOUT_FAILED);
-    CHECK(scene.count == 1 && marcus_caption_scene_row(&scene, 1) == original);
+    CHECK(mm_caption_scene_load(&scene, 2, &source, caption_scene_source) == MM_CAPTION_LAYOUT_FAILED);
+    CHECK(scene.count == 1 && mm_caption_scene_row(&scene, 1) == original);
     mm_caption_presentation_observe(&scene.presentation, 1);
     CHECK(mm_caption_presentation_hit(&scene.presentation, 10, 10, NULL, &chunk) && chunk == 42);
-    CHECK(marcus_caption_scene_measure(&source, &fonts, &height) == 0 && height > 12 && !scene.mask_bytes);
-    CHECK(marcus_caption_scene_layout(&scene, scene.rows, &fonts) == 0 && scene.mask_bytes == 2);
-    CHECK(marcus_caption_scene_draft(&scene, &source, &fonts) == 0);
+    CHECK(mm_caption_scene_measure(&source, &fonts, &height) == 0 && height > 12 && !scene.mask_bytes);
+    CHECK(mm_caption_scene_layout(&scene, scene.rows, &fonts) == 0 && scene.mask_bytes == 2);
+    CHECK(mm_caption_scene_draft(&scene, &source, &fonts) == 0);
     CHECK(scene.draft->runs.stop_count > 2 && scene.mask_bytes == 4);
-    CHECK(marcus_caption_scene_draft(&scene, &scene.draft->source, &fonts) == 0 && scene.mask_bytes == 4);
+    CHECK(mm_caption_scene_draft(&scene, &scene.draft->source, &fonts) == 0 && scene.mask_bytes == 4);
     probe.fail_at = probe.calls + 1;
-    CHECK(marcus_caption_scene_draft(&scene, &source, &fonts) == MARCUS_CAPTION_RUNS_RASTER);
+    CHECK(mm_caption_scene_draft(&scene, &source, &fonts) == MM_CAPTION_RUNS_RASTER);
     CHECK(!scene.draft && scene.count == 1 && scene.rows == original && scene.mask_bytes == 2);
-    marcus_caption_scene_clear(&scene);
+    mm_caption_scene_clear(&scene);
     decoded.text = malloc(sizeof(text));
     CHECK(decoded.text);
     owned_text = decoded.text;
@@ -723,14 +724,14 @@ static int check_caption_scene(MarcusPlayer *player)
     decoded.data.right = 180;
     decoded.data.bottom = 40;
     decoded.data.story = 1;
-    CHECK(marcus_caption_scene_take(&scene, &decoded) == 1 && !decoded.text);
+    CHECK(mm_caption_scene_take(&scene, &decoded) == 1 && !decoded.text);
     CHECK(scene.rows[0].source.layout.text == owned_text && scene.rows[0].source.layout.text[0] == 'Z');
-    CHECK(marcus_caption_scene_publish(&scene, 1) == 0);
+    CHECK(mm_caption_scene_publish(&scene, 1) == 0);
     CHECK(mm_caption_presentation_hit(&scene.presentation, 10, 10, NULL, &chunk) && chunk == 123);
     ok = 1;
 failed:
     mm_preview_owned_caption_dispose(&decoded);
-    marcus_caption_scene_dispose(&scene);
+    mm_caption_scene_dispose(&scene);
     return ok && !scene.mask_bytes && probe.available == probe.released;
 }
 
@@ -743,13 +744,13 @@ static MMU32 caption_identity_colour(const void *p, MMU32 colour)
 static int check_caption_paint(MarcusPlayer *player)
 {
     static const unsigned short text[] = {'A', '\r', 'B'};
-    const MarcusCaptionSource source = {{{0, 0, 180, 20}, text, 3, 12, {"Test", 4}, 0, NULL, NULL},
+    const MMCaptionSource source = {{{0, 0, 180, 20}, text, 3, 12, {"Test", 4}, 0, NULL, NULL},
                                         1, 10, 42, 0x01010203UL, 0};
     CaptionRunProbe probe = {255, 0, 0, 0, 0};
-    MarcusCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
-    MarcusCaptionScene scene = {0};
-    MarcusCaptionRasterCache rasters = {0};
-    MarcusCaptionScenePaint paint = {NULL, NULL, NULL, caption_identity_colour};
+    MMCaptionFonts fonts = {NULL, caption_run_face, caption_run_measure, caption_run_mask};
+    MMCaptionScene scene = {0};
+    MMCaptionRasterCache rasters = {0};
+    MMCaptionScenePaint paint = {NULL, NULL, NULL, caption_identity_colour};
     MMCaptionOutput image = {0};
     const MMU32 hidden = source.chunk;
     const size_t pixel = (8 * MM_CAPTION_WIDTH + 8) * 4;
@@ -762,32 +763,32 @@ static int check_caption_paint(MarcusPlayer *player)
     image.rgba_bytes = (size_t)image.width * image.height * 4;
     image.rgba = calloc(4, image.rgba_bytes);
     image.authored = 1;
-    CHECK(image.rgba && marcus_caption_scene_init(&scene));
-    CHECK(marcus_caption_scene_load(&scene, 1, &source, caption_scene_source) == 0);
-    CHECK(marcus_caption_scene_measure_scroll(&scene, 0, &fonts, &needs_scroll) == 0 && !needs_scroll && !probe.calls);
-    CHECK(marcus_caption_scene_paint(&scene, 1, &hidden, 1, &image, &paint) == 0 && !probe.calls);
+    CHECK(image.rgba && mm_caption_scene_init(&scene));
+    CHECK(mm_caption_scene_load(&scene, 1, &source, caption_scene_source) == 0);
+    CHECK(mm_caption_scene_measure_scroll(&scene, 0, &fonts, &needs_scroll) == 0 && !needs_scroll && !probe.calls);
+    CHECK(mm_caption_scene_paint(&scene, 1, &hidden, 1, &image, &paint) == 0 && !probe.calls);
     probe.fail_at = 1;
-    CHECK(marcus_caption_scene_measure_scroll(&scene, 1, &fonts, &needs_scroll) == MARCUS_CAPTION_RUNS_RASTER);
+    CHECK(mm_caption_scene_measure_scroll(&scene, 1, &fonts, &needs_scroll) == MM_CAPTION_RUNS_RASTER);
     CHECK(!scene.rows[0].runs.ready);
-    CHECK(marcus_caption_scene_measure_scroll(&scene, 1, &fonts, &needs_scroll) == 0 && needs_scroll);
-    CHECK(marcus_caption_scene_paint(&scene, 1, NULL, 0, &image, &paint) == 0);
+    CHECK(mm_caption_scene_measure_scroll(&scene, 1, &fonts, &needs_scroll) == 0 && needs_scroll);
+    CHECK(mm_caption_scene_paint(&scene, 1, NULL, 0, &image, &paint) == 0);
     CHECK(image.rgba[pixel] == 1 && image.rgba[pixel + 1] == 2 && image.rgba[pixel + 2] == 3 &&
           image.rgba[pixel + 3] == 255 && !rasters.count);
-    CHECK(!marcus_caption_scene_stops(&scene, &stops, &scroll) && !stops && !scroll);
-    CHECK(marcus_caption_scene_draft(&scene, &source, &fonts) == 0);
-    CHECK(marcus_caption_scene_stops(&scene, &stops, &scroll) && stops > 1 && !scroll);
-    CHECK(marcus_caption_scene_caret(&scene, 3));
-    CHECK(marcus_caption_scene_stops(&scene, &stops, &scroll) && scroll > 0);
+    CHECK(!mm_caption_scene_stops(&scene, &stops, &scroll) && !stops && !scroll);
+    CHECK(mm_caption_scene_draft(&scene, &source, &fonts) == 0);
+    CHECK(mm_caption_scene_stops(&scene, &stops, &scroll) && stops > 1 && !scroll);
+    CHECK(mm_caption_scene_caret(&scene, 3));
+    CHECK(mm_caption_scene_stops(&scene, &stops, &scroll) && scroll > 0);
     image.width *= 2;
     image.height *= 2;
     image.rgba_bytes *= 4;
-    CHECK(marcus_caption_scene_paint(&scene, 1, &hidden, 1, &image, &paint) == MARCUS_CAPTION_SCENE_RASTER_METRICS);
+    CHECK(mm_caption_scene_paint(&scene, 1, &hidden, 1, &image, &paint) == MM_CAPTION_SCENE_RASTER_METRICS);
     CHECK(!rasters.count);
     ok = 1;
 failed:
     free(image.rgba);
-    marcus_caption_raster_clear(&rasters);
-    marcus_caption_scene_dispose(&scene);
+    mm_caption_raster_clear(&rasters);
+    mm_caption_scene_dispose(&scene);
     return ok && probe.available == probe.released;
 }
 

@@ -150,6 +150,9 @@ extern "C"
      * name on invalid wire text and reports only hard failures. */
     int mm_preview_caption_graph(MMU32 number, const MMPreviewCaptionArchive *, const MMPreviewCaptionServices *);
     void mm_preview_owned_caption_dispose(MMPreviewOwnedCaption *);
+    /* Decode a saved TBOX into a zeroed owner, using the stored TEXT payload. */
+    int mm_preview_caption_graph_owned(const MMMovieSessionGraph *, MMMovieGraphBytes stored, MMU32 chunk,
+                                       const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);
     /* Decode a prepared body into a zeroed owner. Dispose the owner after any result. */
     int mm_preview_caption_body_owned(const MMTextBoxState *, const MMRichTextState *, const MMReadStream *text,
                                       int encoding, const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);

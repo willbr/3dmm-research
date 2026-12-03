@@ -5,6 +5,7 @@
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
 #include "mm/template_runtime.h"
+#include "mm/text_store.h"
 #include <string.h>
 int mm_preview_budget(const MMPreviewBudgetServices *s, MMChunkEntry *failed)
 {
@@ -173,6 +174,17 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
             }
             else if (event.kind == MM_SCENE_CHANGE_CAMERA)
                 live->initial_camera = mm_movie_scene_event_word(&event, 0);
+            else if (s->caption && event.kind == MM_SCENE_ADD_TEXT)
+            {
+                word = mm_movie_scene_event_word(&event, 0);
+                r = reader->child(reader->context, p->number, word, MM_TEXT_BOX, &child) ?
+                        s->caption(s->context, child) : 0;
+                if (r <= 0)
+                {
+                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_CAPTION;
+                    goto done;
+                }
+            }
         }
         reader->close(reader->context, &group);
         if (has_background)

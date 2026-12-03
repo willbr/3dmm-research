@@ -1,6 +1,8 @@
 #ifndef MARCUS_PLAYER_H
 #define MARCUS_PLAYER_H
 
+#include "mm/caption_stop.h"
+
 /* C89 boundary. No engine, C++, SDL or platform types escape this interface.
  * All calls, including destruction, run on the same thread. Only one player
  * may own the renderer. Strings in returned records are copied and terminated.
@@ -358,11 +360,7 @@ extern "C"
     int marcus_caption_at(const MarcusPlayer *player, const MarcusCaptionList *list, int x, int y);
     int marcus_caption_draft(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                              const MarcusCaptionOptions *options, const char *text);
-    typedef struct MarcusCaptionStop
-    {
-        int offset; /* UTF-8 byte offset in the editor. */
-        float x, y, height;
-    } MarcusCaptionStop;
+    typedef MMCaptionCaretStop MarcusCaptionStop;
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll);
     int marcus_caption_caret(MarcusPlayer *player, int offset);
     int marcus_material_count(MarcusPlayer *player, const char *content_directory);

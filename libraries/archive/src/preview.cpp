@@ -895,11 +895,7 @@ catch (const std::bad_alloc &)
 }
 std::uint32_t Preview::PresentationColour(std::uint32_t colour) const
 {
-    if ((colour >> 24) == 0xfe)
-    {
-        return 0x01000000 | mm_pixel_rgb(_impl->Palette() + (colour & 255) * 4);
-    }
-    return colour;
+    return mm_preview_frame_presentation_colour(&_impl->session, colour);
 }
 bool Preview::CopyPresentationPalette(unsigned char bgrx[1024]) const
 {

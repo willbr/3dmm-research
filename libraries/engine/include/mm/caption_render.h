@@ -1,6 +1,7 @@
 #ifndef MM_CAPTION_RENDER_H
 #define MM_CAPTION_RENDER_H
 #include "caption_layout.h"
+#include "caption_stop.h"
 #include "collection_storage.h"
 #include "pixel_raster.h"
 #include "preview_render.h"
@@ -74,12 +75,6 @@ int mm_caption_presentation_measure(MMCaptionPresentation *, MMI32 frame, int *n
 void mm_caption_presentation_scroll(MMCaptionPresentation *, MMI32 frame);
 void mm_caption_presentation_rewind(MMCaptionPresentation *);
 void mm_caption_presentation_draft(MMCaptionPresentation *, MMI32 prior_scroll, MMI32 height, MMI32 top, MMI32 bottom);
-
-typedef struct MMCaptionCaretStop
-{
-    MMI32 offset;
-    float x, y, height;
-} MMCaptionCaretStop;
 
 typedef struct MMCaptionCaretBuilder
 {

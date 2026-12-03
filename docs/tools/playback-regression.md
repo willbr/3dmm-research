@@ -26214,3 +26214,27 @@ frame advanced after 180 ms in Actor Audio and 4,170 ms in Dissolve. This
 checks the four-second dissolve delay in the C session. The probe renders
 the incoming scene canvas during the hold and compares authored frame
 order and canvases with the recorded retail evidence.
+
+## Saved captions in the C-only Preview session (3 December 2026)
+
+The C frame fixture decoded the saved credits, bound a deterministic font
+provider, drew the caption, advanced its scroll by one step while the scene
+frame held, and restored the opening pixels on seek. It passed on x64 and
+x86. All 30 selected x64 checks passed, including Marcus player and playback,
+Studio save/load, and the font-host tests. The x86 ASM worker also passed
+through the x64 host.
+
+The installed-font probe in `tmp/c89-preview-caption-oracle` produced
+identical 544 × 306 canvases on x64 and x86 in both seek directions. All
+120 canvases matched the refreshed Marcus captures in suite
+`20261203T164622Z-7d8742c4`. All 120 camera indices matched retail. The
+retail canvas matches were 16 of 60 for Static Text, from suite
+`20261203T164304Z-3eb3dce6`, and 4 of 60 for Scrolling Text, from suite
+`20261203T152420Z-750efeb0`. The canvas differences occurred while the saved
+captions were visible.
+
+The C session also reproduced all 60 authored frame positions in the retail
+Scrolling Text playback trace from `20261203T152420Z-750efeb0`. The first
+scrolling frame held for 12.22 seconds per scene under deterministic 10 ms
+polling and for 11.42 seconds under 1 ms polling on x64. The retail captures
+held that frame for 11.34 and 11.37 seconds.

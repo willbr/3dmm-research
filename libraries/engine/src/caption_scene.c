@@ -1,5 +1,5 @@
-#include "caption_scene.h"
-#include "caption_raster.h"
+#include "mm/caption_scene.h"
+#include "mm/caption_raster.h"
 #include "mm/preview_media.h"
 #include <stdlib.h>
 #include <string.h>
@@ -7,11 +7,11 @@
 enum { CAPTION_SCENE_BUDGET = 128UL * 1024UL * 1024UL };
 enum { CAPTION_RASTER_BUDGET = 64UL * 1024UL * 1024UL };
 
-static void clear_caption(MarcusStoredCaption *caption)
+static void clear_caption(MMStoredCaption *caption)
 {
-    MarcusCaptionInput *layout = &caption->source.layout;
+    MMCaptionInput *layout = &caption->source.layout;
     size_t i;
-    marcus_caption_runs_clear(&caption->runs);
+    mm_caption_runs_clear(&caption->runs);
     for (i = 0; i < layout->properties; ++i)
         free((void *)caption->properties[i].font.name);
     free(caption->properties);
@@ -19,7 +19,7 @@ static void clear_caption(MarcusStoredCaption *caption)
     free((void *)layout->text);
 }
 
-static void clear_rows(MarcusStoredCaption *rows, size_t count)
+static void clear_rows(MMStoredCaption *rows, size_t count)
 {
     size_t i;
     for (i = 0; i < count; ++i)
@@ -40,10 +40,10 @@ static void read_property(const void *p, size_t row, MMCaptionProperty *out)
     *out = ((const MMCaptionProperty *)p)[row];
 }
 
-static int copy_caption(MarcusStoredCaption *caption, const MarcusCaptionSource *source)
+static int copy_caption(MMStoredCaption *caption, const MMCaptionSource *source)
 {
-    const MarcusCaptionInput *value = &source->layout;
-    MarcusCaptionInput *layout = &caption->source.layout;
+    const MMCaptionInput *value = &source->layout;
+    MMCaptionInput *layout = &caption->source.layout;
     size_t i;
     caption->source = *source;
     layout->font.name = NULL;
@@ -52,16 +52,16 @@ static int copy_caption(MarcusStoredCaption *caption, const MarcusCaptionSource 
     layout->property = read_property;
     layout->property_context = NULL;
     if (value->font.length && !(layout->font.name = copy_bytes(value->font.name, value->font.length)))
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     if (value->length &&
         (value->length > (size_t)-1 / sizeof(*value->text) ||
          !(layout->text = copy_bytes(value->text, value->length * sizeof(*value->text)))))
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     if (value->properties)
     {
         if (value->properties > (size_t)-1 / sizeof(*caption->properties) ||
             !(caption->properties = calloc(value->properties, sizeof(*caption->properties))))
-            return MARCUS_CAPTION_RUNS_MEMORY;
+            return MM_CAPTION_RUNS_MEMORY;
         layout->property_context = caption->properties;
     }
     for (i = 0; i < value->properties; ++i)
@@ -72,7 +72,7 @@ static int copy_caption(MarcusStoredCaption *caption, const MarcusCaptionSource 
         {
             row.font.name = copy_bytes(row.font.name, row.font.length);
             if (!row.font.name)
-                return MARCUS_CAPTION_RUNS_MEMORY;
+                return MM_CAPTION_RUNS_MEMORY;
         }
         else
             row.font.name = NULL;
@@ -83,7 +83,7 @@ static int copy_caption(MarcusStoredCaption *caption, const MarcusCaptionSource 
 
 static void read_row(void *p, size_t i, MMCaptionRowInput *row)
 {
-    const MarcusCaptionSource *source = &((const MarcusStoredCaption *)p)[i].source;
+    const MMCaptionSource *source = &((const MMStoredCaption *)p)[i].source;
     row->first = source->first;
     row->end = source->end;
     row->bounds = source->layout.box;
@@ -91,13 +91,13 @@ static void read_row(void *p, size_t i, MMCaptionRowInput *row)
     row->story = source->story;
 }
 
-int marcus_caption_scene_init(MarcusCaptionScene *scene)
+int mm_caption_scene_init(MMCaptionScene *scene)
 {
     memset(scene, 0, sizeof(*scene));
     return mm_caption_presentation_init(&scene->presentation, NULL);
 }
 
-void marcus_caption_scene_clear_draft(MarcusCaptionScene *scene)
+void mm_caption_scene_clear_draft(MMCaptionScene *scene)
 {
     if (scene->draft)
     {
@@ -108,32 +108,32 @@ void marcus_caption_scene_clear_draft(MarcusCaptionScene *scene)
     scene->presentation.draft_scroll = 0;
 }
 
-void marcus_caption_scene_clear(MarcusCaptionScene *scene)
+void mm_caption_scene_clear(MMCaptionScene *scene)
 {
-    marcus_caption_scene_clear_draft(scene);
+    mm_caption_scene_clear_draft(scene);
     clear_rows(scene->rows, scene->count);
     scene->rows = NULL;
     scene->count = scene->capacity = 0;
     mm_caption_presentation_clear(&scene->presentation);
 }
 
-void marcus_caption_scene_dispose(MarcusCaptionScene *scene)
+void mm_caption_scene_dispose(MMCaptionScene *scene)
 {
-    marcus_caption_scene_clear(scene);
+    mm_caption_scene_clear(scene);
     mm_caption_presentation_dispose(&scene->presentation);
 }
 
-int marcus_caption_scene_load(MarcusCaptionScene *scene, size_t count, const void *p, MarcusCaptionRead *read)
+int mm_caption_scene_load(MMCaptionScene *scene, size_t count, const void *p, MMCaptionRead *read)
 {
-    MarcusStoredCaption *rows = NULL;
+    MMStoredCaption *rows = NULL;
     size_t i;
     int status;
     if (count &&
         (count > (size_t)-1 / sizeof(*rows) || !(rows = calloc(count, sizeof(*rows)))))
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     for (i = 0; i < count; ++i)
     {
-        MarcusCaptionSource source;
+        MMCaptionSource source;
         status = read(p, i, &source) ? copy_caption(rows + i, &source) : MM_CAPTION_LAYOUT_FAILED;
         if (status)
         {
@@ -144,19 +144,19 @@ int marcus_caption_scene_load(MarcusCaptionScene *scene, size_t count, const voi
     if (!mm_caption_presentation_load(&scene->presentation, count, read_row, rows))
     {
         clear_rows(rows, count);
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     }
-    marcus_caption_scene_clear_draft(scene);
+    mm_caption_scene_clear_draft(scene);
     clear_rows(scene->rows, scene->count);
     scene->rows = rows;
     scene->count = scene->capacity = count;
     return 0;
 }
 
-static void take_caption(MarcusStoredCaption *row, MMPreviewOwnedCaption *caption)
+static void take_caption(MMStoredCaption *row, MMPreviewOwnedCaption *caption)
 {
     const MMPreviewCaptionData *data = &caption->data;
-    MarcusCaptionInput *layout;
+    MMCaptionInput *layout;
     row->source.first = data->first;
     row->source.end = data->end;
     row->source.chunk = caption->chunk;
@@ -178,9 +178,9 @@ static void take_caption(MarcusStoredCaption *row, MMPreviewOwnedCaption *captio
     memset(caption, 0, sizeof(*caption));
 }
 
-int marcus_caption_scene_take(MarcusCaptionScene *scene, MMPreviewOwnedCaption *caption)
+int mm_caption_scene_take(MMCaptionScene *scene, MMPreviewOwnedCaption *caption)
 {
-    MarcusStoredCaption *row;
+    MMStoredCaption *row;
     if (scene->count == scene->capacity)
     {
         const size_t limit = (size_t)-1 / sizeof(*scene->rows);
@@ -200,26 +200,26 @@ int marcus_caption_scene_take(MarcusCaptionScene *scene, MMPreviewOwnedCaption *
     return 1;
 }
 
-int marcus_caption_scene_publish(MarcusCaptionScene *scene, MMI32 frame)
+int mm_caption_scene_publish(MMCaptionScene *scene, MMI32 frame)
 {
     if (!mm_caption_presentation_load(&scene->presentation, scene->count, read_row, scene->rows))
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     mm_caption_presentation_observe(&scene->presentation, frame);
     return 0;
 }
 
-static int publish_draft(MarcusCaptionScene *scene, MarcusStoredCaption *draft, int status,
-                         const MarcusCaptionFonts *fonts)
+static int publish_draft(MMCaptionScene *scene, MMStoredCaption *draft, int status,
+                         const MMCaptionFonts *fonts)
 {
     const MMI32 scroll = scene->presentation.draft_scroll;
     const MMTextBoxBounds *box;
-    marcus_caption_scene_clear_draft(scene);
+    mm_caption_scene_clear_draft(scene);
     scene->draft = draft;
     if (!status)
-        status = marcus_caption_runs_layout(&scene->draft->runs, &scene->draft->source.layout, fonts,
+        status = mm_caption_runs_layout(&scene->draft->runs, &scene->draft->source.layout, fonts,
                                             &scene->mask_bytes, CAPTION_SCENE_BUDGET, 1);
     if (status)
-        marcus_caption_scene_clear_draft(scene);
+        mm_caption_scene_clear_draft(scene);
     else
     {
         box = &draft->source.layout.box;
@@ -228,63 +228,63 @@ static int publish_draft(MarcusCaptionScene *scene, MarcusStoredCaption *draft, 
     return status;
 }
 
-int marcus_caption_scene_draft(MarcusCaptionScene *scene, const MarcusCaptionSource *source, const MarcusCaptionFonts *fonts)
+int mm_caption_scene_draft(MMCaptionScene *scene, const MMCaptionSource *source, const MMCaptionFonts *fonts)
 {
-    MarcusStoredCaption *draft = calloc(1, sizeof(*draft));
-    const int status = draft ? copy_caption(draft, source) : MARCUS_CAPTION_RUNS_MEMORY;
+    MMStoredCaption *draft = calloc(1, sizeof(*draft));
+    const int status = draft ? copy_caption(draft, source) : MM_CAPTION_RUNS_MEMORY;
     return publish_draft(scene, draft, status, fonts);
 }
 
-int marcus_caption_scene_draft_owned(MarcusCaptionScene *scene, MMPreviewOwnedCaption *source,
-                                    const MarcusCaptionFonts *fonts)
+int mm_caption_scene_draft_owned(MMCaptionScene *scene, MMPreviewOwnedCaption *source,
+                                    const MMCaptionFonts *fonts)
 {
-    MarcusStoredCaption *draft = calloc(1, sizeof(*draft));
+    MMStoredCaption *draft = calloc(1, sizeof(*draft));
     if (draft)
         take_caption(draft, source);
-    return publish_draft(scene, draft, draft ? 0 : MARCUS_CAPTION_RUNS_MEMORY, fonts);
+    return publish_draft(scene, draft, draft ? 0 : MM_CAPTION_RUNS_MEMORY, fonts);
 }
 
-int marcus_caption_scene_layout(MarcusCaptionScene *scene, MarcusStoredCaption *caption, const MarcusCaptionFonts *fonts)
+int mm_caption_scene_layout(MMCaptionScene *scene, MMStoredCaption *caption, const MMCaptionFonts *fonts)
 {
-    return marcus_caption_runs_layout(&caption->runs, &caption->source.layout, fonts,
+    return mm_caption_runs_layout(&caption->runs, &caption->source.layout, fonts,
                                       &scene->mask_bytes, CAPTION_SCENE_BUDGET, 0);
 }
 
-int marcus_caption_scene_measure(const MarcusCaptionSource *source, const MarcusCaptionFonts *fonts, MMI32 *height)
+int mm_caption_scene_measure(const MMCaptionSource *source, const MMCaptionFonts *fonts, MMI32 *height)
 {
     size_t bytes = 0;
-    MarcusCaptionRuns runs = {0};
-    const int status = marcus_caption_runs_layout(&runs, &source->layout, fonts, &bytes, CAPTION_SCENE_BUDGET, 0);
+    MMCaptionRuns runs = {0};
+    const int status = mm_caption_runs_layout(&runs, &source->layout, fonts, &bytes, CAPTION_SCENE_BUDGET, 0);
     if (!status)
         *height = runs.height;
-    marcus_caption_runs_clear(&runs);
+    mm_caption_runs_clear(&runs);
     return status;
 }
 
-MarcusStoredCaption *marcus_caption_scene_row(MarcusCaptionScene *scene, size_t row)
+MMStoredCaption *mm_caption_scene_row(MMCaptionScene *scene, size_t row)
 {
     return row ? scene->rows + row - 1 : scene->draft;
 }
 
 typedef struct CaptionMeasurePass
 {
-    MarcusCaptionScene *scene;
-    const MarcusCaptionFonts *fonts;
+    MMCaptionScene *scene;
+    const MMCaptionFonts *fonts;
     int status;
 } CaptionMeasurePass;
 
 static int measure_row(void *p, size_t row, MMI32 *height)
 {
     CaptionMeasurePass *pass = p;
-    MarcusStoredCaption *caption = marcus_caption_scene_row(pass->scene, row);
-    pass->status = marcus_caption_scene_layout(pass->scene, caption, pass->fonts);
+    MMStoredCaption *caption = mm_caption_scene_row(pass->scene, row);
+    pass->status = mm_caption_scene_layout(pass->scene, caption, pass->fonts);
     if (pass->status)
         return 0;
     *height = caption->runs.height;
     return 1;
 }
 
-int marcus_caption_scene_measure_scroll(MarcusCaptionScene *scene, MMI32 frame, const MarcusCaptionFonts *fonts,
+int mm_caption_scene_measure_scroll(MMCaptionScene *scene, MMI32 frame, const MMCaptionFonts *fonts,
                                         int *needs_scroll)
 {
     CaptionMeasurePass pass;
@@ -296,45 +296,45 @@ int marcus_caption_scene_measure_scroll(MarcusCaptionScene *scene, MMI32 frame, 
     return 0;
 }
 
-const MarcusCaptionStop *marcus_caption_scene_stops(const MarcusCaptionScene *scene, int *count, int *scroll)
+const MMCaptionCaretStop *mm_caption_scene_stops(const MMCaptionScene *scene, int *count, int *scroll)
 {
-    const MarcusStoredCaption *draft = scene->draft;
+    const MMStoredCaption *draft = scene->draft;
     *scroll = scene->presentation.draft_scroll;
     *count = draft ? (int)draft->runs.stop_count : 0;
-    return *count ? marcus_caption_runs_stops(&draft->runs) : NULL;
+    return *count ? mm_caption_runs_stops(&draft->runs) : NULL;
 }
 
-int marcus_caption_scene_caret(MarcusCaptionScene *scene, MMI32 offset)
+int mm_caption_scene_caret(MMCaptionScene *scene, MMI32 offset)
 {
-    const MarcusStoredCaption *draft = scene->draft;
-    return draft && marcus_caption_runs_caret(&draft->runs, &scene->presentation, offset,
+    const MMStoredCaption *draft = scene->draft;
+    return draft && mm_caption_runs_caret(&draft->runs, &scene->presentation, offset,
                                               draft->source.layout.box.top, draft->source.layout.box.bottom);
 }
 
 typedef struct CaptionPaintPass
 {
-    MarcusCaptionScene *scene;
-    const MarcusCaptionScenePaint *paint;
+    MMCaptionScene *scene;
+    const MMCaptionScenePaint *paint;
     int status;
 } CaptionPaintPass;
 
 static MMU32 paint_colour(void *p, MMU32 colour)
 {
-    const MarcusCaptionScenePaint *paint = ((const CaptionPaintPass *)p)->paint;
+    const MMCaptionScenePaint *paint = ((const CaptionPaintPass *)p)->paint;
     return paint->colour(paint->palette, colour);
 }
 
-static int paint_raster(void *p, const MarcusCaptionRun *run, int scale, MarcusCaptionRaster *out)
+static int paint_raster(void *p, const MMCaptionRun *run, int scale, MMCaptionRaster *out)
 {
     CaptionPaintPass *pass = p;
-    const int status = marcus_caption_raster_get(pass->paint->rasters, run, scale, CAPTION_RASTER_BUDGET,
+    const int status = mm_caption_raster_get(pass->paint->rasters, run, scale, CAPTION_RASTER_BUDGET,
                                                   pass->paint->fonts, out);
     switch (status)
     {
-    case MARCUS_CAPTION_RASTER_OK: return 1;
-    case MARCUS_CAPTION_RASTER_MEMORY: pass->status = MARCUS_CAPTION_RUNS_MEMORY; break;
-    case MARCUS_CAPTION_RASTER_METRICS: pass->status = MARCUS_CAPTION_SCENE_RASTER_METRICS; break;
-    case MARCUS_CAPTION_RASTER_SOURCE: pass->status = MARCUS_CAPTION_SCENE_RASTER_SOURCE; break;
+    case MM_CAPTION_RASTER_OK: return 1;
+    case MM_CAPTION_RASTER_MEMORY: pass->status = MM_CAPTION_RUNS_MEMORY; break;
+    case MM_CAPTION_RASTER_METRICS: pass->status = MM_CAPTION_SCENE_RASTER_METRICS; break;
+    case MM_CAPTION_RASTER_SOURCE: pass->status = MM_CAPTION_SCENE_RASTER_SOURCE; break;
     default: pass->status = MM_CAPTION_LAYOUT_FAILED; break;
     }
     return 0;
@@ -343,20 +343,20 @@ static int paint_raster(void *p, const MarcusCaptionRun *run, int scale, MarcusC
 static int paint_row(void *p, size_t row, MMI32 scroll, MMCaptionCanvas *canvas)
 {
     CaptionPaintPass *pass = p;
-    MarcusStoredCaption *caption = marcus_caption_scene_row(pass->scene, row);
+    MMStoredCaption *caption = mm_caption_scene_row(pass->scene, row);
     const MMTextBoxBounds *box = &caption->source.layout.box;
-    MarcusCaptionPaintServices services = {NULL, paint_colour, paint_raster};
+    MMCaptionPaintServices services = {NULL, paint_colour, paint_raster};
     if (!mm_caption_box_visible(box))
         return 1;
-    pass->status = marcus_caption_scene_layout(pass->scene, caption, pass->paint->fonts);
+    pass->status = mm_caption_scene_layout(pass->scene, caption, pass->paint->fonts);
     if (pass->status)
         return 0;
     services.context = pass;
-    return marcus_caption_runs_paint(&caption->runs, canvas, box, scroll, caption->source.background, &services);
+    return mm_caption_runs_paint(&caption->runs, canvas, box, scroll, caption->source.background, &services);
 }
 
-int marcus_caption_scene_paint(MarcusCaptionScene *scene, MMI32 frame, const MMU32 *hidden, int edit_draft,
-                               const MMCaptionOutput *output, const MarcusCaptionScenePaint *paint)
+int mm_caption_scene_paint(MMCaptionScene *scene, MMI32 frame, const MMU32 *hidden, int edit_draft,
+                               const MMCaptionOutput *output, const MMCaptionScenePaint *paint)
 {
     CaptionPaintPass pass;
     int status;
@@ -366,6 +366,6 @@ int marcus_caption_scene_paint(MarcusCaptionScene *scene, MMI32 frame, const MMU
     status = mm_caption_presentation_paint(&scene->presentation, frame, hidden, edit_draft && scene->draft,
                                           output, &pass, paint_row);
     if (status == MM_CAPTION_PAINT_MEMORY)
-        return MARCUS_CAPTION_RUNS_MEMORY;
+        return MM_CAPTION_RUNS_MEMORY;
     return status == MM_CAPTION_PAINT_OK ? 0 : pass.status;
 }

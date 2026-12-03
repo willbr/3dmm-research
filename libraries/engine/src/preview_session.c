@@ -61,11 +61,14 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     mm_polled_movie_reset(&p->playback.cursor, 0);
     return mm_storage_init(&p->sources, a) == MM_STORAGE_OK &&
            mm_storage_init(&p->playback.scenes, a) == MM_STORAGE_OK &&
-           mm_storage_init(&p->playback.pauses, a) == MM_STORAGE_OK && mm_preview_live_init(&p->live, a);
+           mm_storage_init(&p->playback.pauses, a) == MM_STORAGE_OK && mm_preview_live_init(&p->live, a) &&
+           mm_caption_scene_init(&p->captions);
 }
 void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
 {
     mm_preview_live_clear(&p->live, s);
+    mm_caption_scene_clear(&p->captions);
+    mm_caption_raster_clear(&p->caption_rasters);
     p->playback.selected = -1;
     p->playback.pause_count = 0;
     mm_polled_playback_reset(&p->playback.clock, p->playback.clock.pacer.fps, 0);
@@ -82,6 +85,8 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     live.context = s->context;
     live.actor_release = s->actor_release;
     mm_preview_live_dispose(&p->live, &live);
+    mm_caption_scene_dispose(&p->captions);
+    mm_caption_raster_clear(&p->caption_rasters);
     mm_storage_dispose(&p->playback.pauses);
     mm_storage_dispose(&p->playback.scenes);
     p->playback.pause_count = p->playback.scene_count = 0;
@@ -141,6 +146,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         goto done;
     }
     next = s->state(s->context, candidate);
+    next->caption_fonts = p->caption_fonts;
     if (s->take_assets)
         s->take_assets(s->context, &next->assets);
     r = s->open_archive(s->context, path, path_bytes, &next->resources);

@@ -1,6 +1,8 @@
 /* Preview session replacement, runtime lease and content source ownership. */
 #ifndef MM_ENGINE_PREVIEW_SESSION_H
 #define MM_ENGINE_PREVIEW_SESSION_H
+#include "caption_raster.h"
+#include "caption_scene.h"
 #include "native_archive_file.h"
 #include "playback.h"
 #include "preview_camera.h"
@@ -29,6 +31,9 @@ extern "C"
         MMPreviewOrbit orbit;
         MMPreviewLive live;
         MMPreviewSessionPlayback playback;
+        MMCaptionScene captions;
+        MMCaptionRasterCache caption_rasters;
+        MMCaptionFonts caption_fonts;
         MMTag missing_resource;
         int has_missing_resource;
     } MMPreviewSession;

@@ -6,12 +6,12 @@
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
 #include "mm/preview_frame.h"
-#include "caption_faces.h"
-#include "caption_raster.h"
-#include "caption_runs.h"
-#include "caption_scene.h"
+#include "mm/caption_raster.h"
+#include "mm/caption_runs.h"
+#include "mm/caption_scene.h"
+#include "caption_sample.h"
 #include "caption_catalog.h"
-#include "font_host.h"
+#include "caption_font_host.h"
 #include "font_catalog.h"
 #include "mm/graphics_transition.h"
 #include "mm/text_box_runtime.h"
@@ -79,13 +79,7 @@ bool PlayAudio(MarcusPlaybackAudio *audio, Preview &preview, const MMPreviewCue 
     return status == MM_MOVIE_AUDIO_CACHE_OK;
 }
 
-MarcusCaptionRaster CaptionMask(const KauaiFonts::Mask &mask)
-{
-    return {{mask.left, mask.top, mask.width, mask.height, mask.pitch},
-            mask.coverage.empty() ? nullptr : mask.coverage.data(),
-            mask.background.empty() ? nullptr : mask.background.data(), 0, 1.f};
-}
-MarcusCaptionSource CaptionSource(const PreviewCaption &caption)
+MMCaptionSource CaptionSource(const PreviewCaption &caption)
 {
     return {{ {caption.left, caption.top, caption.right, caption.bottom}, caption.text.data(), caption.text.size(),
               caption.fontSize, {caption.font.data(), caption.font.size()}, caption.properties.size(), &caption,
@@ -99,10 +93,11 @@ MarcusCaptionSource CaptionSource(const PreviewCaption &caption)
 struct MarcusPlayback::Impl
 {
     MarcusPlaybackScene scene;
-    MarcusCaptionScene captionScene{};
-    MarcusCaptionFaces faces{};
+    MMCaptionScene captionScene{};
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
-    MarcusCaptionRasterCache captionRasters{};
+    std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> captionFonts{
+        mm_caption_font_host_create(), mm_caption_font_host_destroy};
+    MMCaptionRasterCache captionRasters{};
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MarcusPlaybackAudio, decltype(&marcus_playback_audio_destroy)> audio{
         nullptr, marcus_playback_audio_destroy};
@@ -110,17 +105,16 @@ struct MarcusPlayback::Impl
     MMGraphicsMovieFrames movieFrames;
     Impl()
     {
-        if (!marcus_caption_scene_init(&captionScene))
+        if (!captionFonts || !mm_caption_scene_init(&captionScene))
             throw std::bad_alloc();
         marcus_playback_scene_init(&scene);
         mm_graphics_movie_frames_init(&movieFrames);
     }
     ~Impl()
     {
-        marcus_caption_faces_clear(&faces);
-        marcus_caption_raster_clear(&captionRasters);
+        mm_caption_raster_clear(&captionRasters);
         marcus_caption_sample_clear(&captionSample);
-        marcus_caption_scene_dispose(&captionScene);
+        mm_caption_scene_dispose(&captionScene);
         marcus_playback_scene_clear(&scene);
         mm_graphics_movie_frames_dispose(&movieFrames);
     }
@@ -136,128 +130,20 @@ struct MarcusPlayback::Impl
         ClearTransition();
         mm_caption_presentation_rewind(&captionScene.presentation);
     }
-    KauaiFonts::Face *Face(const MMCaptionStyle &style)
-    {
-        struct Source
-        {
-            KauaiFonts::FontCatalog *bundle;
-            std::exception_ptr failure;
-        } source{fonts.get(), {}};
-        const MarcusCaptionFaceServices services{
-            &source,
-            fonts ? +[](void *p, const MMCaptionFont *name, const MarcusCaptionFaceOptions *settings, void **out) -> int {
-                auto &source = *static_cast<Source *>(p);
-                try
-                {
-                    const std::string family(name->name, name->length);
-                    KauaiFonts::FreeTypeOptions options;
-                    options.pixels = settings->pixels;
-                    options.bold = settings->bold;
-                    options.italic = settings->italic;
-                    options.underline = settings->underline;
-                    options.legacyCellMetrics = true;
-                    if (!source.bundle->Find(family, options))
-                        return MARCUS_CAPTION_FACE_MISSING;
-                    auto face = source.bundle->Open(family, options);
-                    if (!face)
-                        return MARCUS_CAPTION_FACE_FAILED;
-                    *out = face.release();
-                    return MARCUS_CAPTION_FACE_READY;
-                }
-                catch (...) { source.failure = std::current_exception(); return MARCUS_CAPTION_FACE_FAILED; }
-            } : nullptr,
-            [](void *p, const void *name, std::size_t length, int utf16,
-               const MarcusCaptionFaceOptions *settings, void **out) -> int {
-                auto &source = *static_cast<Source *>(p);
-                try
-                {
-                    const auto encoding = utf16 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes;
-                    auto face = KauaiFonts::CreateStudioFace({name, length, encoding}, settings->pixels,
-                                                            settings->bold, settings->italic, settings->underline);
-                    if (!face)
-                        return MARCUS_CAPTION_FACE_MISSING;
-                    *out = face.release();
-                    return MARCUS_CAPTION_FACE_READY;
-                }
-                catch (...) { source.failure = std::current_exception(); return MARCUS_CAPTION_FACE_FAILED; }
-            },
-            [](void *p) { delete static_cast<KauaiFonts::Face *>(p); }};
-        void *face = nullptr;
-        const int status = marcus_caption_face_get(&faces, &style, &services, &face);
-        if (source.failure)
-            std::rethrow_exception(source.failure);
-        if (status == MARCUS_CAPTION_FACE_MEMORY)
-            throw std::bad_alloc();
-        return static_cast<KauaiFonts::Face *>(face);
-    }
-    struct CaptionFontHost
-    {
-        Impl &host;
-        KauaiFonts::Face *face = nullptr;
-        std::exception_ptr failure;
-
-        template<class Callback> int Read(Callback callback)
-        {
-            try { return callback(); }
-            catch (...) { failure = std::current_exception(); return 0; }
-        }
-
-        MarcusCaptionFonts Services()
-        {
-            return {this,
-                [](void *p, const MMCaptionStyle *style) -> int {
-                    auto &ctx = *static_cast<CaptionFontHost *>(p);
-                    return ctx.Read([&] {
-                        ctx.face = ctx.host.Face(*style);
-                        return ctx.face != nullptr;
-                    });
-                },
-                [](void *p, const unsigned short *chars, MMI32 count, MarcusCaptionMetrics *out) -> int {
-                    auto &ctx = *static_cast<CaptionFontHost *>(p);
-                    return ctx.Read([&] {
-                        KauaiFonts::Metrics metrics;
-                        const KauaiFonts::Text text{chars, static_cast<std::size_t>(count), KauaiFonts::Encoding::utf16};
-                        if (!ctx.face->Measure(text, metrics))
-                            return false;
-                        *out = {metrics.advance, metrics.ascent, metrics.cellHeight, metrics.externalLeading};
-                        return true;
-                    });
-                },
-                [](void *p, const unsigned short *chars, MMI32 count, MarcusCaptionMaskOwner *out) -> int {
-                    auto &ctx = *static_cast<CaptionFontHost *>(p);
-                    return ctx.Read([&] {
-                        auto mask = std::make_unique<KauaiFonts::Mask>();
-                        const KauaiFonts::Text text{chars, static_cast<std::size_t>(count), KauaiFonts::Encoding::utf16};
-                        if (!ctx.face->Rasterize(text, *mask, true))
-                            return false;
-                        *out = {CaptionMask(*mask), mask->coverage.size() + mask->background.size(), mask.get(),
-                                [](void *value) { delete static_cast<KauaiFonts::Mask *>(value); }};
-                        mask.release();
-                        return true;
-                    });
-                }};
-        }
-
-        void Check() const
-        {
-            if (failure)
-                std::rethrow_exception(failure);
-        }
-    };
     static bool CaptionStatus(int status, Error &error)
     {
         switch (status)
         {
         case 0: return true;
-        case MARCUS_CAPTION_RUNS_MEMORY: throw std::bad_alloc();
-        case MARCUS_CAPTION_RUNS_BOUNDS: return Fail(error, "Caption bounds or text exceed the playback layout limits.");
-        case MARCUS_CAPTION_RUNS_FONT: return Fail(error, "Cannot open a movie caption font.");
-        case MARCUS_CAPTION_RUNS_MEASURE: return Fail(error, "Cannot measure a movie caption run.");
-        case MARCUS_CAPTION_RUNS_RASTER: return Fail(error, "Cannot rasterize a movie caption run.");
-        case MARCUS_CAPTION_RUNS_CARET: return Fail(error, "Cannot measure a movie caption caret.");
-        case MARCUS_CAPTION_RUNS_BUDGET: return Fail(error, "Movie caption runs exceed the 128 MiB scene budget.");
-        case MARCUS_CAPTION_SCENE_RASTER_METRICS: return Fail(error, "Cannot render a high-resolution caption glyph.");
-        case MARCUS_CAPTION_SCENE_RASTER_SOURCE: return Fail(error, "Cannot render a high-resolution caption run.");
+        case MM_CAPTION_RUNS_MEMORY: throw std::bad_alloc();
+        case MM_CAPTION_RUNS_BOUNDS: return Fail(error, "Caption bounds or text exceed the playback layout limits.");
+        case MM_CAPTION_RUNS_FONT: return Fail(error, "Cannot open a movie caption font.");
+        case MM_CAPTION_RUNS_MEASURE: return Fail(error, "Cannot measure a movie caption run.");
+        case MM_CAPTION_RUNS_RASTER: return Fail(error, "Cannot rasterize a movie caption run.");
+        case MM_CAPTION_RUNS_CARET: return Fail(error, "Cannot measure a movie caption caret.");
+        case MM_CAPTION_RUNS_BUDGET: return Fail(error, "Movie caption runs exceed the 128 MiB scene budget.");
+        case MM_CAPTION_SCENE_RASTER_METRICS: return Fail(error, "Cannot render a high-resolution caption glyph.");
+        case MM_CAPTION_SCENE_RASTER_SOURCE: return Fail(error, "Cannot render a high-resolution caption run.");
         case MM_CAPTION_LAYOUT_STALLED: return Fail(error, "Caption layout did not advance.");
         default: return false;
         }
@@ -273,15 +159,15 @@ MarcusPlayback::MarcusPlayback() : impl(new Impl)
 MarcusPlayback::~MarcusPlayback() = default;
 void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
 {
-    marcus_caption_faces_clear(&impl->faces);
-    marcus_caption_raster_clear(&impl->captionRasters);
+    mm_caption_raster_clear(&impl->captionRasters);
+    mm_caption_font_host_catalog(impl->captionFonts.get(), fonts.get());
     impl->fonts = std::move(fonts);
 }
 bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovieTimingHolds &timing, Error &error,
                                 const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
 {
     Impl calculator;
-    calculator.fonts = fonts;
+    mm_caption_font_host_catalog(calculator.captionFonts.get(), fonts.get());
     struct Context
     {
         const PreviewPresentation &presentation;
@@ -301,10 +187,9 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
             try
             {
                 const auto source = CaptionSource(h.presentation.captions[row]);
-                Impl::CaptionFontHost fonts{h.calculator, nullptr, {}};
-                const auto services = fonts.Services();
-                const auto status = marcus_caption_scene_measure(&source, &services, height);
-                fonts.Check();
+                const auto services = mm_caption_font_host_services(h.calculator.captionFonts.get());
+                const auto status = mm_caption_scene_measure(&source, &services, height);
+                mm_caption_font_host_check(h.calculator.captionFonts.get());
                 return Impl::CaptionStatus(status, h.error);
             }
             catch (...) { h.failure = std::current_exception(); return 0; }
@@ -323,15 +208,14 @@ bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MarcusPlaybackScene 
                                 Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
 {
     Impl calculator;
-    calculator.fonts = fonts;
+    mm_caption_font_host_catalog(calculator.captionFonts.get(), fonts.get());
     MarcusPlaybackPresentation input{&sound, &calculator.captionScene};
     if (!preview.ReadTimingPresentation(scene, marcus_playback_presentation_output(&input), error))
         return false;
     marcus_playback_scene_order_cues(&sound, scene.type, scene.number);
-    Impl::CaptionFontHost fontHost{calculator, nullptr, {}};
-    const auto services = fontHost.Services();
+    const auto services = mm_caption_font_host_services(calculator.captionFonts.get());
     const int status = marcus_playback_presentation_timing(&input, &services, &timing);
-    fontHost.Check();
+    mm_caption_font_host_check(calculator.captionFonts.get());
     return Impl::CaptionStatus(status, error);
 }
 
@@ -354,7 +238,7 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
     }
     else
         Stop();
-    marcus_caption_scene_clear(&impl->captionScene);
+    mm_caption_scene_clear(&impl->captionScene);
     struct SceneOutput
     {
         MarcusPlaybackPresentation target;
@@ -365,10 +249,10 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
                 marcus_playback_presentation_clear(&target);
         }
     } output{{&impl->scene, &impl->captionScene}};
-    marcus_caption_raster_clear(&impl->captionRasters);
+    mm_caption_raster_clear(&impl->captionRasters);
     if (!preview.ReadPresentation(marcus_playback_presentation_output(&output.target), error))
         return false;
-    const int status = marcus_caption_scene_publish(&impl->captionScene, preview.Info().currentFrame);
+    const int status = mm_caption_scene_publish(&impl->captionScene, preview.Info().currentFrame);
     if (status)
         return Impl::CaptionStatus(status, error);
     output.committed = true;
@@ -537,11 +421,10 @@ bool MarcusPlayback::Update(MM::Preview &preview, bool playing, double elapsed, 
             auto &ctx = *static_cast<Services *>(data);
             try
             {
-                Impl::CaptionFontHost fonts{ctx.host, nullptr, {}};
-                const auto services = fonts.Services();
-                const int status = marcus_caption_scene_measure_scroll(&ctx.host.captionScene, ctx.frame, &services,
+                const auto services = mm_caption_font_host_services(ctx.host.captionFonts.get());
+                const int status = mm_caption_scene_measure_scroll(&ctx.host.captionScene, ctx.frame, &services,
                                                                       needsScroll);
-                fonts.Check();
+                mm_caption_font_host_check(ctx.host.captionFonts.get());
                 return Impl::CaptionStatus(status, ctx.error);
             }
             catch (...) { ctx.failure = std::current_exception(); return false; }
@@ -572,26 +455,25 @@ int MarcusPlayback::CaptionAt(const MarcusCaptionList *list, int x, int y, const
 
 void MarcusPlayback::ClearCaptionDraft()
 {
-    marcus_caption_scene_clear_draft(&impl->captionScene);
+    mm_caption_scene_clear_draft(&impl->captionScene);
 }
 
 bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
 {
-    Impl::CaptionFontHost fonts{*impl, nullptr, {}};
-    const auto services = fonts.Services();
-    const int status = marcus_caption_scene_draft_owned(&impl->captionScene, &data, &services);
-    fonts.Check();
+    const auto services = mm_caption_font_host_services(impl->captionFonts.get());
+    const int status = mm_caption_scene_draft_owned(&impl->captionScene, &data, &services);
+    mm_caption_font_host_check(impl->captionFonts.get());
     return Impl::CaptionStatus(status, error);
 }
 
 const MarcusCaptionStop *MarcusPlayback::CaptionPositions(int &count, int &scroll) const
 {
-    return marcus_caption_scene_stops(&impl->captionScene, &count, &scroll);
+    return mm_caption_scene_stops(&impl->captionScene, &count, &scroll);
 }
 
 bool MarcusPlayback::CaptionCaret(int offset)
 {
-    return marcus_caption_scene_caret(&impl->captionScene, offset) != 0;
+    return mm_caption_scene_caret(&impl->captionScene, offset) != 0;
 }
 
 bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
@@ -607,7 +489,7 @@ bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
             auto &host = *static_cast<SampleHost *>(p);
             try
             {
-                auto *face = host.playback.Face(*style);
+                auto *face = mm_caption_font_host_face(host.playback.captionFonts.get(), *style);
                 auto &mask = host.mask;
                 if (!face || !face->Rasterize({text, length}, mask))
                     return false;
@@ -618,9 +500,9 @@ bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
         }, &image);
     if (host.failure)
         std::rethrow_exception(host.failure);
-    if (status == MARCUS_CAPTION_RASTER_MEMORY)
+    if (status == MM_CAPTION_RASTER_MEMORY)
         throw std::bad_alloc();
-    return status == MARCUS_CAPTION_RASTER_OK;
+    return status == MM_CAPTION_RASTER_OK;
 }
 
 bool MarcusPlayback::Composite(MM::Preview &preview, bool authored, MMPreviewImage &image,
@@ -632,13 +514,12 @@ bool MarcusPlayback::Composite(MM::Preview &preview, bool authored, MMPreviewIma
     auto covered = image.covered;
     const MMCaptionOutput output{image.rgba, pixels * 4, image.width, image.height, &image.scene_camera,
                                  &image.projection, image.depth, image.depth ? pixels : 0, &covered, authored};
-    Impl::CaptionFontHost fonts{*impl, nullptr, {}};
-    const auto services = fonts.Services();
-    const MarcusCaptionScenePaint paint{&services, &impl->captionRasters, &preview,
+    const auto services = mm_caption_font_host_services(impl->captionFonts.get());
+    const MMCaptionScenePaint paint{&services, &impl->captionRasters, &preview,
         [](const void *p, MMU32 colour) -> MMU32 { return static_cast<const Preview *>(p)->PresentationColour(colour); }};
-    const int status = marcus_caption_scene_paint(&impl->captionScene, preview.Info().currentFrame, hiddenCaption,
+    const int status = mm_caption_scene_paint(&impl->captionScene, preview.Info().currentFrame, hiddenCaption,
                                                   editDraft, &output, &paint);
-    fonts.Check();
+    mm_caption_font_host_check(impl->captionFonts.get());
     if (!authored && !status)
         image.covered = covered;
     return Impl::CaptionStatus(status, error);
