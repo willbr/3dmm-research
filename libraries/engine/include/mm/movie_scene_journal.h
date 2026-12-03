@@ -215,12 +215,12 @@ struct MMActorAnimationRange;
 /* Takes the private track on every path. Stage its lifetime and any scene
  * extension in the same history entry. */
 int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *, MMU32 actor,
-                                 MMActorTrack *, const MMTagServices *, MMI32 previous_actor_last,
+                                 MMActorTrack *, const MMTagServices *, MMI32 actor_first, MMI32 previous_actor_last,
                                  const struct MMActorAnimationRange *, void *, MMMovieSceneApply *);
 /* Takes the complete private track. Save may reuse the original route when
  * neither this edit nor an earlier edit changed it. */
 int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, MMActorTrack *,
-                                  const MMTagServices *, MMI32 actor_last, void *, MMMovieSceneApply *);
+                                  const MMTagServices *, MMI32 actor_first, MMI32 actor_last, void *, MMMovieSceneApply *);
 const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
 typedef int MMMovieSceneWriteText(void *, const MMMovieActorTextEdit *, MMU32 actor, int inserted);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *,

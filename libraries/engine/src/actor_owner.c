@@ -233,6 +233,68 @@ void mm_actor_owner_restore_undo(void *actor, void *snapshot, const MMActorOwner
     s->invalidate_views(s->context, live->scene);
 }
 
+static void swap_track_revision(MMActorOwner *owner, MMActorTrackRevision *revision)
+{
+    MMActorRuntime *runtime = &owner->runtime;
+    const MMI32 first = runtime->first, last = runtime->last;
+    const int life_dirty = runtime->life_dirty;
+    if (revision->track.route)
+        mm_actor_track_swap(&owner->track, &revision->track);
+    else
+    {
+        MMActorEventTable *events = owner->track.events;
+        owner->track.events = revision->track.events;
+        revision->track.events = events;
+    }
+    runtime->first = revision->first;
+    runtime->last = revision->last;
+    runtime->life_dirty = revision->life_dirty;
+    revision->first = first;
+    revision->last = last;
+    revision->life_dirty = life_dirty;
+}
+
+static int evaluate_track(MMActorOwner *owner, MMI32 frame, const MMActorSubrouteEditServices *s)
+{
+    mm_actor_route_edit_hide(&owner->runtime.state, &s->route);
+    mm_actor_state_init(&owner->runtime.state);
+    mm_actor_sounds_clear(&owner->sounds);
+    return mm_actor_owner_seek(owner, frame, NULL, &s->timeline, &s->playback) > 0;
+}
+
+int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *revision, int revert_on_failure,
+                                  const MMActorSubrouteEditServices *s)
+{
+    MMI32 frame = owner->runtime.state.frame;
+    MMActorTrackRevision candidate;
+    MMActorTrack track = {NULL, NULL};
+    int applied;
+    if (!revert_on_failure)
+    {
+        swap_track_revision(owner, revision);
+        return evaluate_track(owner, frame, s);
+    }
+    /* Frame evaluation can update the cached frame numbers in the event
+     * table. Keep the history entry intact until evaluation has succeeded. */
+    if (!mm_actor_track_clone(&track, &revision->track, revision->tags))
+        return 0;
+    mm_actor_track_revision_take(&candidate, &track, revision->tags, revision->first, revision->last, 1);
+    swap_track_revision(owner, &candidate);
+    applied = evaluate_track(owner, frame, s);
+    if (applied)
+    {
+        mm_actor_track_revision_dispose(revision);
+        *revision = candidate;
+    }
+    else
+    {
+        swap_track_revision(owner, &candidate);
+        mm_actor_track_revision_dispose(&candidate);
+        evaluate_track(owner, frame, s);
+    }
+    return applied;
+}
+
 void mm_actor_owner_dispose(void *actor, const MMActorOwnerServices *s)
 {
     MMActorOwner *owner = s->owner(s->context, actor);

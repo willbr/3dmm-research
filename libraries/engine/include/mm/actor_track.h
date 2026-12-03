@@ -14,6 +14,13 @@ extern "C"
         MMActorEventTable *events;
         MMActorPath *route;
     } MMActorTrack;
+    typedef struct MMActorTrackRevision
+    {
+        MMActorTrack track;
+        const MMTagServices *tags;
+        MMI32 first, last;
+        int life_dirty;
+    } MMActorTrackRevision;
     /* Unique owning state; tables contain validated ActorData runtime layouts.
      * Opened sid-zero tags transfer one reference into their row. Other tags and
      * custom costumes own no reference. Tag access copies into aligned values.
@@ -35,6 +42,11 @@ extern "C"
     void mm_actor_track_swap(MMActorTrack *, MMActorTrack *);
     int mm_actor_track_create(MMActorTrack *, const MMStorageAllocator *, int trash_unused, const MMTagServices *);
     int mm_actor_track_clone(MMActorTrack *, const MMActorTrack *, const MMTagServices *);
+    /* Transfer the tables into an empty revision. A missing route denotes an
+     * event-only revision and keeps the current route when exchanged. */
+    void mm_actor_track_revision_take(MMActorTrackRevision *, MMActorTrack *, const MMTagServices *,
+                                      MMI32 first, MMI32 last, int life_dirty);
+    void mm_actor_track_revision_dispose(MMActorTrackRevision *);
     /* Adopt transfers the supplied handle without retaining it; replacing a table
      * disposes the old table and its tags. Passing the current handle is a no-op. */
     void mm_actor_track_adopt_events(MMActorTrack *, MMActorEventTable *, const MMTagServices *);

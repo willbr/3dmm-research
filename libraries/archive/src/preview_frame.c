@@ -674,7 +674,8 @@ int mm_preview_frame_edit_actor_animation(MMPreviewSession *session, MMU32 index
     bounds.first = live->status.first;
     bounds.last = live->status.last;
     return mm_movie_scene_edits_animate(&session->scene_edits, &bounds, actor->number, &draft.track, draft.playback.tags,
-                                        actor->header.last_frame, &range, session, apply_file_scene_edit);
+                                        actor->header.first_frame, actor->header.last_frame, &range,
+                                        session, apply_file_scene_edit);
 }
 
 int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MMI32 action, MMI32 cel, int freeze)
@@ -737,7 +738,7 @@ int mm_preview_frame_edit_actor_costumes(MMPreviewSession *session, MMU32 index,
     if (result <= 0 || !edits.count)
         return result;
     return mm_movie_scene_edits_costumes(&session->scene_edits, session->live.status.asset_number, actor->number,
-                                         &draft.track, draft.playback.tags, actor->header.last_frame,
+                                         &draft.track, draft.playback.tags, actor->header.first_frame, actor->header.last_frame,
                                          session, apply_file_scene_edit);
 }
 

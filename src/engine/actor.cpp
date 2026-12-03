@@ -1733,23 +1733,31 @@ void Actor::MarkMem(void)
     AssertThis(0);
 
     Actor_PAR::MarkMem();
-    const auto events = _owner.track.events;
-    MMTag tag;
-    for (MMI32 i = 0; i < mm_actor_events_count(events); ++i)
-        if (mm_actor_track_get_tag(events, i, &tag) && tag.sid == ksidUseCrf && tag.cache)
-            mm_resource_cache_mark(static_cast<MMResourceCache *>(tag.cache));
-    MarkPv(events);
-    MarkPv(events->storage.buffers[0].data);
-    MarkPv(events->storage.buffers[1].data);
-    if (_owner.track.route)
-    {
-        MarkPv(_owner.track.route);
-        MarkPv(_owner.track.route->storage.buffers[0].data);
-    }
+    _MarkTrack(_owner.track);
     mm_kauai_body_mark(_Body());
     mm_kauai_template_mark(_Template());
     if (_owner.runtime.template_tag.sid == ksidUseCrf && _owner.runtime.template_tag.cache)
         mm_resource_cache_mark(static_cast<MMResourceCache *>(_owner.runtime.template_tag.cache));
+}
+
+void Actor::_MarkTrack(const MMActorTrack &track)
+{
+    const auto events = track.events;
+    MMTag tag;
+    if (events)
+    {
+        for (MMI32 i = 0; i < mm_actor_events_count(events); ++i)
+            if (mm_actor_track_get_tag(events, i, &tag) && tag.sid == ksidUseCrf && tag.cache)
+                mm_resource_cache_mark(static_cast<MMResourceCache *>(tag.cache));
+        MarkPv(events);
+        MarkPv(events->storage.buffers[0].data);
+        MarkPv(events->storage.buffers[1].data);
+    }
+    if (track.route)
+    {
+        MarkPv(track.route);
+        MarkPv(track.route->storage.buffers[0].data);
+    }
 }
 
 #endif // DEBUG

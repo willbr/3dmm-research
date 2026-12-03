@@ -86,6 +86,11 @@ void mm_actor_owner_restore(void *actor,void *snapshot,const MMActorOwnerService
  * is deliberately ignored, retaining partial state as in the native engine. */
 void mm_actor_owner_restore_undo(void *actor,void *snapshot,const MMActorOwnerServices *,
                                 const MMActorTimelineServices *,const MMActorPlaybackEffects *);
+/* Exchange the revision with an idle live actor and evaluate its current
+ * frame. History playback reverts the exchange on failure. When restoring
+ * after a rejected edit, keep the original tables even if evaluation fails. */
+int mm_actor_owner_exchange_track(MMActorOwner *, MMActorTrackRevision *, int revert_on_failure,
+                                  const MMActorSubrouteEditServices *);
 /* Close template/event tags, release body, dispose track, release template and
  * dispose motion storage. No wrapper-field destructor is required for ownership. */
 void mm_actor_owner_dispose(void *actor,const MMActorOwnerServices *);

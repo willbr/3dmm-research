@@ -2696,6 +2696,15 @@ current costume when a request includes a material change. The live
 movie writer and the private archive editor use the same native route
 payload writer in `actor_path.c`.
 
+Studio's Action Browser records an event-only `MMActorTrackRevision` in
+the movie undo list. It edits an owned event table while the original
+retains its sound and costume tags. Undo and redo stage and evaluate the
+alternate events on the current actor, then exchange the saved revision.
+The live route is shared across the two versions. A failed evaluation
+restores the prior live events and keeps the history revision available.
+Preview's scene journal uses the same revision type for events, route
+and lifetime data.
+
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
 Scene selection and undo open the draft through the C resource cache and

@@ -26652,3 +26652,28 @@ three seek canvases. The previous SDL build produced all six port
 canvases exactly in suite `20261203T214017Z-c1df95fd`. SDL timing stayed
 within 25 ms. Marcus timing and continuous-image alignment remained
 inconclusive.
+
+## Studio Action Browser track history (3 December 2026)
+
+The live Action Browser changed an animated actor's action at frame 3.
+Undo and redo restored both poses, including when invoked from another
+scene. Save and reopen reproduced the action, cel, position, body
+matrices and appearance at the sampled frames.
+The actor's native route payload and the route locations of its sound
+and costume cues matched the input. The output matched the previous
+Studio build byte for byte, including the cue frame numbers recomputed
+after the action changed. The C fixture rejected a proposed track during
+frame evaluation and verified that the live track and the saved history
+entry could still be exchanged. The x64 and x86 actor checks passed, and
+C Preview's x86 action export matched the earlier fixture byte for byte.
+
+Suite `20261203T215259Z-4f51b35f` captured the edited movie in retail,
+SDL and Marcus. Both ports followed all 231 authored frames. SDL matched
+all nine retail sound requests. Both ports differed from retail by six
+pixels across three seek canvases. The previous SDL build produced all
+231 seek canvases exactly in suite `20261203T215648Z-ae34bb4f`. The
+captures differed from retail in mixed audio and SDL frame timing.
+The previous SDL build also differed in both measures in suite
+`20261203T215746Z-78fa3356`, with 228 frame timestamps outside tolerance
+in each build. Equivalent Marcus timing markers and continuous-image
+alignment remain open.

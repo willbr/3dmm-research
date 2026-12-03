@@ -341,14 +341,24 @@ bool Actor::FSetAction(long anid, long celn, bool fFreeze, PActor *ppactrDup)
 {
     AssertThis(0); AssertNilOrVarMem(ppactrDup); AssertIn(anid,0,klwMax); AssertIn(celn,klwMin,klwMax);
     const auto transaction = _TransactionServices();
-    const auto motion = mm_actor_track_motion_services();
-    const auto edit = _ActionEditServices();
+    const auto edit = _SubrouteEditServices();
     ChildChunkID external=0; TrashVar(&external);
+    if (!ppactrDup)
+    {
+        const bool applied = mm_actor_transaction_action_track(this, anid, celn, fFreeze, external,
+                                                               &edit, &transaction) != 0;
+        if (!applied && _Scene())
+        {
+            _Scene()->UpdateSndFrame();
+            mm_frame_sound_queue_clear(_Scene()->Pmvie()->SoundQueue());
+        }
+        return applied;
+    }
     void *snapshot;
     if (!mm_actor_transaction_action(this,anid,celn,fFreeze,external,
-                                     ppactrDup?&snapshot:nullptr,&motion,&edit,&transaction))
+                                     &snapshot,&edit.timeline.motion,&edit.action,&transaction))
         return false;
-    if (ppactrDup) *ppactrDup=static_cast<PActor>(snapshot);
+    *ppactrDup=static_cast<PActor>(snapshot);
     return true;
 }
 
@@ -465,6 +475,15 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.select_actor=[](void *,void *p,void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
     s.invalidate_range=[](void *,void *p) { static_cast<PScene>(p)->InvalFrmRange(); };
     s.reset_actor=[](void *,void *p) { static_cast<PActor>(p)->Reset(); };
+    s.exchange_track=[](void *, void *p, MMActorTrackRevision *revision) -> int {
+        auto actor = static_cast<PActor>(p);
+        const auto edit = actor->_SubrouteEditServices();
+        if (!mm_actor_owner_exchange_track(&actor->_owner, revision, 1, &edit))
+            return 0;
+        actor->_Scene()->MarkDirty();
+        actor->_Scene()->UpdateSndFrame();
+        return 1;
+    };
     return s;
 }
 
@@ -544,6 +563,7 @@ void ActorUndo::MarkMem(void)
     AssertThis(0);
     ActorUndo_PAR::MarkMem();
     MarkMemObj(static_cast<PActor>(_undoState.actor));
+    Actor::_MarkTrack(_undoState.track.track);
 }
 
 /***************************************************************************

@@ -149,6 +149,45 @@ int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MM
     applied=mm_actor_owner_set_action(owner,action,cel,frozen,external_child,motion,edit);
     return finish_edit(actor,copy,applied,0,snapshot,s);
 }
+int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,
+    const MMActorSubrouteEditServices *edit, const MMActorTransactionServices *s)
+{
+    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+    const MMActorRuntime *runtime = &owner->runtime;
+    const MMActorUndoCreateServices *undo = &s->undo;
+    MMActorTrack candidate = {NULL, NULL}, previous = {NULL, NULL};
+    MMActorActionEditServices action_edit = edit->action;
+    MMActorUndoState *record;
+    void *handle;
+    int applied, registered;
+    previous.events = owner->track.events;
+    record = undo->create(undo->context, &handle);
+    if (!record)
+        return 0;
+    if (!mm_actor_track_clone(&candidate, &previous, s->actors.tags))
+    {
+        undo->release(undo->context, handle);
+        return 0;
+    }
+    record->actor_id = runtime->actor;
+    mm_actor_track_revision_take(&record->track, &previous, s->actors.tags,
+                                 runtime->first, runtime->last, runtime->life_dirty);
+    owner->track.events = candidate.events;
+    action_edit.sounds.edits.tables = mm_actor_edit_tables(candidate.events, s->actors.tags);
+    applied = mm_actor_owner_set_action(owner, action, cel, frozen, external_child, &edit->timeline.motion,
+                                        &action_edit);
+    registered = applied && undo->add(undo->context, handle);
+    if (!registered)
+    {
+        if (applied)
+            undo->clear(undo->context);
+        mm_actor_owner_exchange_track(owner, &record->track, 0, edit);
+        s->actors.invalidate_views(s->actors.context, runtime->scene);
+    }
+    undo->release(undo->context, handle);
+    return registered;
+}
+
 static void alive(MMActorDeleteResult *out,int value,int trashed)
 {
     if (!out) return;

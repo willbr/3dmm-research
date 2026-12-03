@@ -185,6 +185,22 @@ int mm_actor_track_clone(MMActorTrack *t, const MMActorTrack *source, const MMTa
     return 1;
 }
 
+void mm_actor_track_revision_take(MMActorTrackRevision *revision, MMActorTrack *track, const MMTagServices *tags,
+                                  MMI32 first, MMI32 last, int life_dirty)
+{
+    revision->track = *track;
+    revision->tags = tags;
+    revision->first = first;
+    revision->last = last;
+    revision->life_dirty = life_dirty;
+    mm_actor_track_init(track);
+}
+
+void mm_actor_track_revision_dispose(MMActorTrackRevision *revision)
+{
+    mm_actor_track_dispose(&revision->track, revision->tags);
+}
+
 void mm_actor_track_adopt_events(MMActorTrack *t, MMActorEventTable *events, const MMTagServices *s)
 {
     if (events == t->events)

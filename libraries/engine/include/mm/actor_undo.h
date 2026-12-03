@@ -15,6 +15,7 @@ typedef struct MMActorUndoState
     MMI32 last_frame,actor_id;
     int sooner_later,sound;
     MMMovieTitle name;
+    MMActorTrackRevision track;
 } MMActorUndoState;
 typedef struct MMActorUndoServices
 {
@@ -39,6 +40,7 @@ typedef struct MMActorUndoServices
     void (*select_actor)(void *,void *scene,void *actor);
     void (*invalidate_range)(void *,void *scene);
     void (*reset_actor)(void *,void *actor);
+    int (*exchange_track)(void *, void *actor, MMActorTrackRevision *);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.

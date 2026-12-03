@@ -29,6 +29,7 @@ typedef struct Fixture
     MMI32 add_frame;
     MMActorPoint body_translation;
     int body_locations;
+    MMActorEventTable *original_events;
     char trace[96];
     int count;
 } Fixture;
@@ -724,12 +725,54 @@ static void owner_seek(void)
     }
 }
 
+static int track_fault(void *p)
+{
+    const Fixture *f = p;
+    return f->fail_seek && f->original_events != f->live.owner.track.events ? -1 : 0;
+}
+
+static void track_replay(void)
+{
+    Fixture f;
+    MMActorTrackRevision edit = {0};
+    MMActorTrack source = {NULL, NULL}, events = {NULL, NULL};
+    MMActorSubrouteEditServices *services;
+    MMActorPath *route;
+    MMActorEventTable *retained;
+    init(&f);
+    create_track(&f);
+    f.live.owner.runtime.state.frame = 8;
+    services = &f.deletion.subroute;
+    services->playback.context = &f;
+    services->playback.reset_costume = costume_for_seek;
+    services->playback.fault = track_fault;
+    route = f.live.owner.track.route;
+    source.events = f.original_events = f.live.owner.track.events;
+    CHECK(mm_actor_track_clone(&events, &source, NULL));
+    retained = events.events;
+    mm_actor_track_revision_take(&edit, &events, NULL, 9, 24, 0);
+    f.fail_seek = 1;
+    CHECK(!mm_actor_owner_exchange_track(&f.live.owner, &edit, 1, services));
+    CHECK(f.live.owner.track.events == f.original_events && f.live.owner.track.route == route);
+    CHECK(edit.track.events == retained && !edit.track.route);
+    CHECK(f.live.owner.runtime.last == 20 && f.live.owner.runtime.state.frame == 8);
+    f.fail_seek = 0;
+    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, 1, services));
+    CHECK(edit.track.events == f.original_events && !edit.track.route);
+    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 24);
+    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, 1, services));
+    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 20);
+    mm_actor_track_revision_dispose(&edit);
+    done(&f);
+}
+
 int main(void)
 {
     edits();
     transforms();
     deletion();
     owner_seek();
+    track_replay();
     puts("actor edit transaction C89 checks passed");
     return 0;
 }

@@ -304,10 +304,8 @@ typedef struct SceneTransaction
 
 typedef struct SceneActorTrack
 {
-    MMActorTrack track;
-    const MMTagServices *tags;
+    MMActorTrackRevision revision;
     MMU32 references;
-    MMI32 last;
     int with_route;
 } SceneActorTrack;
 
@@ -318,7 +316,7 @@ static void release_actor_track(void *value)
     SceneActorTrack *edit = value;
     if (!--edit->references)
     {
-        mm_actor_track_dispose(&edit->track, edit->tags);
+        mm_actor_track_revision_dispose(&edit->revision);
         free(edit);
     }
 }
@@ -521,7 +519,7 @@ int mm_movie_scene_edits_range(MMMovieSceneEdits *edits, const MMMovieSceneRange
 
 static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor,
                                const MMMovieSceneRange *range, MMActorTrack *track, const MMTagServices *tags,
-                               MMI32 last, int with_route, void *context, MMMovieSceneApply *apply)
+                               MMI32 first, MMI32 last, int with_route, void *context, MMMovieSceneApply *apply)
 {
     SceneActorTrack *edit = malloc(sizeof(*edit));
     SceneUndo *record;
@@ -531,11 +529,8 @@ static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor
         mm_actor_track_dispose(track, tags);
         return -1;
     }
-    edit->track = *track;
-    mm_actor_track_init(track);
-    edit->tags = tags;
+    mm_actor_track_revision_take(&edit->revision, track, tags, first, last, 0);
     edit->references = 1;
-    edit->last = last;
     edit->with_route = with_route;
     record = stage_scene_edit(&edits->journal, scene);
     if (record)
@@ -558,21 +553,22 @@ static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor
 }
 
 int mm_movie_scene_edits_animate(MMMovieSceneEdits *edits, const MMMovieSceneRange *bounds, MMU32 actor,
-                                 MMActorTrack *track, const MMTagServices *tags, MMI32 previous_actor_last,
+                                 MMActorTrack *track, const MMTagServices *tags, MMI32 actor_first, MMI32 previous_actor_last,
                                  const MMActorAnimationRange *computed, void *context, MMMovieSceneApply *apply)
 {
     MMMovieSceneRange range = *bounds;
     range.last = mm_actor_archive_animation_last(bounds->last, previous_actor_last,
                                                  computed->actor_last, computed->edited_last);
     return commit_actor_track(edits, bounds->scene, actor, range.last == bounds->last ? NULL : &range,
-                              track, tags, computed->actor_last, 1, context, apply);
+                              track, tags, actor_first, computed->actor_last, 1, context, apply);
 }
 
 int mm_movie_scene_edits_costumes(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor, MMActorTrack *track,
-                                  const MMTagServices *tags, MMI32 actor_last, void *context, MMMovieSceneApply *apply)
+                                  const MMTagServices *tags, MMI32 actor_first, MMI32 actor_last,
+                                  void *context, MMMovieSceneApply *apply)
 {
     const SceneActorTrack *previous = find_actor_track(&edits->journal, scene, actor);
-    return commit_actor_track(edits, scene, actor, NULL, track, tags, actor_last,
+    return commit_actor_track(edits, scene, actor, NULL, track, tags, actor_first, actor_last,
                               previous && previous->with_route, context, apply);
 }
 
@@ -582,8 +578,8 @@ const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *journa
     if (!edit)
         return NULL;
     if (last)
-        *last = edit->last;
-    return &edit->track;
+        *last = edit->revision.last;
+    return &edit->revision.track;
 }
 
 MMActorMembershipChange mm_actor_membership_change(const MMActorMembership *before, const MMActorMembership *after)
@@ -1383,8 +1379,9 @@ static int write_actor_edits(void *context, MMU32 actor)
 {
     const SceneActorWrite *write = context;
     const SceneActorTrack *edit = write->track;
-    if (edit && !(edit->with_route ? mm_actor_archive_install_track(write->editor, actor, &edit->track, edit->last)
-                                  : mm_actor_archive_install_events(write->editor, actor, edit->track.events)))
+    if (edit && !(edit->with_route ? mm_actor_archive_install_track(write->editor, actor, &edit->revision.track,
+                                                                  edit->revision.last)
+                                  : mm_actor_archive_install_events(write->editor, actor, edit->revision.track.events)))
         return 0;
     return !write->text || (write->write_text && write->write_text(write->context, write->text, actor, write->inserted));
 }

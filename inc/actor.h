@@ -108,6 +108,7 @@ typedef class Actor *PActor;
 class Actor : public Actor_PAR
 {
     friend class ActorClipboard;
+    friend class ActorUndo;
     friend class Movie;
     friend class Scene;
     friend class MovieView;
@@ -118,6 +119,9 @@ class Actor : public Actor_PAR
 
   protected:
     MMActorOwner _owner;
+#ifdef DEBUG
+    static void _MarkTrack(const MMActorTrack &);
+#endif
 
     PTemplate _Template() const { return static_cast<PTemplate>(_owner.runtime.template_object); }
     PBody _Body() const { return static_cast<PBody>(_owner.runtime.body); }

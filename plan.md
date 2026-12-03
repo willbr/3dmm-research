@@ -2470,9 +2470,12 @@ appearance. The transaction registers one undo entry and restores the
 track and evaluated pose after a rejected edit. Studio and the private
 archive editor share the route payload writer. Studio's undo, redo and
 save/reopen preserved the native route and event records byte for byte.
-Next, connect Studio's live action and route edits to the shared C89 track
-history. Start with action changes and verify that undo, redo and native
-save/reopen preserve the route and later sound and costume cues.
+Studio's Action Browser and Preview use the same C89 track revision for
+history. Studio undoes and redoes the action on the live actor, preserving
+its route and sound and costume event locations. The saved movie matched
+the previous Studio build byte for byte. Next, move the recording gesture
+onto route-and-event revisions in the same history. Verify a full recorded
+gesture, a canceled splice and undo/redo across a scene extension.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

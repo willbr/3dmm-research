@@ -19,6 +19,7 @@ void mm_actor_undo_dispose(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     if (state->actor)
     { s->release(s->context,state->actor); state->actor=NULL; }
+    mm_actor_track_revision_dispose(&state->track);
 }
 static void swap_name(MMActorUndoState *state,void *movie,const MMActorUndoServices *s)
 {
@@ -47,6 +48,17 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     s->flush(s->context,base.movie);
     scene=s->current_scene(s->context,base.movie);
     old=s->find_actor(s->context,scene,state->actor_id);
+    if (state->track.track.events)
+    {
+        int applied = old && s->exchange_track(s->context, old, &state->track);
+        if (applied)
+        {
+            s->select_actor(s->context, scene, old);
+            s->invalidate_range(s->context, scene);
+        }
+        s->flush(s->context, base.movie);
+        return applied;
+    }
     if (old) s->retain(s->context,old);
     if (!state->actor)
     { scene=s->current_scene(s->context,base.movie); id=s->actor_id(s->context,old); s->remove_actor(s->context,scene,id); }
