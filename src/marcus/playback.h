@@ -25,7 +25,7 @@ class MarcusPlayback
     bool Auditioning() const;
     static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
-    static bool ReadTiming(MM::Preview &, MM::Id, MarcusPlaybackScene &, MMMovieTimingHolds &,
+    static bool ReadTiming(MM::Preview &, MM::Id, MMPreviewSceneSound &, MMMovieTimingHolds &,
                            MM::Error &, const std::shared_ptr<KauaiFonts::FontCatalog> &);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
     bool RestoreAudio(MM::Preview &preview, const std::vector<MarcusResumeSound> &sounds, MM::Error &error);

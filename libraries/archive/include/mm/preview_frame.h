@@ -16,6 +16,7 @@ struct MMPreviewSession;
 struct MMPreviewSessionServices;
 struct MMCaptionFonts;
 struct MMTag;
+struct MMPreviewPlaybackAudio;
 
 /* Supply BRender startup, shutdown, shade loading and actor disposal.
  * The session host supplies archive access and diagnostics. */
@@ -36,6 +37,9 @@ int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
 /* Select a scene by its zero-based order under the saved movie root. Returns
  * an MM_PREVIEW_ADMIT status and commits the scene's first frame on success. */
 int mm_preview_frame_playback_select(struct MMPreviewSession *, MMI32 scene);
+/* Optional synchronous audio services. The session copies the binding and
+ * borrows its context through replacement until unbound or disposed. */
+void mm_preview_frame_playback_audio(struct MMPreviewSession *, const struct MMPreviewPlaybackAudio *);
 /* Poll original-rate playback from the committed frame of a rooted movie.
  * Each update commits at most one frame. Authored waits and transition timing
  * use the shared clock. A seek or selection rearms playback after its end.

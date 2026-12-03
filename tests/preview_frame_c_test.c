@@ -6,8 +6,13 @@
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
+#include "mm/scene_events.h"
 #include "mm/text_resource.h"
 #include "mm/texture_resource.h"
+#ifdef MM_PREVIEW_TEST_SDL_AUDIO
+#include "sdl_movie_audio.h"
+#include <SDL3/SDL.h>
+#endif
 #include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -445,6 +450,145 @@ done:
     return result;
 }
 
+typedef struct PlayedCue
+{
+    MMPreviewCue cue;
+    MMAudioCounter offset;
+    MMU32 number;
+    MMI32 scene, frame;
+    int midi;
+} PlayedCue;
+
+typedef struct PlaybackSound
+{
+    PlayedCue requests[16];
+    size_t count;
+    int pending, cuts, stops;
+} PlaybackSound;
+
+static int record_sound(void *context, MMPreviewSession *session, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    PlaybackSound *sound = context;
+    MMPreviewOwnedAudio media = {0};
+    PlayedCue *played;
+    int ok = 0;
+    CHECK(sound->count < sizeof(sound->requests) / sizeof(sound->requests[0]));
+    CHECK(mm_preview_session_sound_owned(session, cue, &media) == 1);
+    CHECK(media.source == cue->source && !media.silent);
+    CHECK(media.midi ? media.event_count == 3 : media.wave_bytes > 44 && !memcmp(media.payload.data, "RIFF", 4));
+    played = &sound->requests[sound->count++];
+    played->cue = *cue;
+    played->offset = offset;
+    played->number = media.number;
+    played->midi = media.midi;
+    played->scene = session->playback.selected;
+    played->frame = session->live.publication.frame;
+    ok = 1;
+done:
+    mm_preview_owned_audio_dispose(&media);
+    return ok;
+}
+
+static int pending_sound(void *context) { return ((PlaybackSound *)context)->pending; }
+static void cut_sound(void *context) { ++((PlaybackSound *)context)->cuts; }
+static void stop_sound(void *context) { ++((PlaybackSound *)context)->stops; }
+
+static int actor_playback_sound(MMPreviewSession *session)
+{
+    static const MMI32 frames[] = {2, 3, 3, 4, 20, 22};
+    static const MMU32 children[] = {1, 0, 0, 1, 1, 1};
+    static const MMI32 volumes[] = {65536, 65536, 32768, 24576, 32768, 24576};
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound};
+    MMPolledMovieResult update;
+    int result = 0;
+    unsigned i, tick, rows = sizeof(frames) / sizeof(frames[0]);
+    audio.context = &sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    for (tick = 0; tick < 1000 && update.playing; ++tick)
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(tick < 1000 && sound.count == 2 * rows && sound.cuts == 1 && sound.stops == 2);
+    for (i = 0; i < sound.count; ++i)
+    {
+        const PlayedCue *played = sound.requests + i;
+        unsigned row = i % rows;
+        CHECK(played->scene == (MMI32)(i / rows) && played->frame == frames[row] && !played->midi);
+        CHECK(played->cue.actor_sound && played->cue.child == children[row] && played->cue.volume == volumes[row]);
+        CHECK(played->number == (i < rows ? children[row] : 1 - children[row]));
+        CHECK(!mm_audio_count_compare(played->offset, mm_audio_counter(0, 0)));
+    }
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    return result;
+}
+
+static int scene_playback_sound(MMPreviewSession *session)
+{
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound};
+    MMPolledMovieResult update;
+    int result = 0;
+    audio.context = &sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && sound.count == 0);
+    sound.pending = 1;
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(update.wait == MM_PLAYBACK_WAIT_SOUND && sound.count == 2);
+    CHECK(sound.requests[0].midi && sound.requests[0].cue.style == MM_SCENE_EVENT_MIDI);
+    CHECK(!sound.requests[1].midi && !sound.requests[1].cue.actor_sound);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 1000, 0, &update) == 1);
+    CHECK(update.wait == MM_PLAYBACK_WAIT_SOUND && !update.changed && sound.count == 2);
+    CHECK(mm_preview_frame_playback_update(session, 0, 0, 1000, 0, &update) == 1);
+    CHECK(update.wait == MM_PLAYBACK_WAIT_SOUND && !update.playing && sound.count == 2);
+    sound.pending = 0;
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(update.wait == MM_PLAYBACK_WAIT_NONE && sound.count == 2 && session->live.publication.frame == 1);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+    CHECK(session->live.publication.frame == 2 && sound.count == 2);
+    CHECK(mm_preview_frame_seek(session, 2) == MM_PREVIEW_LIVE_OK && sound.count == 2 && sound.stops == 2);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(sound.count == 3 && sound.requests[2].midi && sound.requests[2].frame == 2);
+    CHECK(!mm_audio_count_compare(sound.requests[2].offset, mm_audio_counter(8000, 0)));
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    return result;
+}
+
+#ifdef MM_PREVIEW_TEST_SDL_AUDIO
+static int sdl_playback_sound(MMPreviewSession *session)
+{
+    MMSdlMovieAudio *audio = mm_sdl_movie_audio_create(MM_PREVIEW_TEST_MIDI_BANK);
+    MMPreviewPlaybackAudio binding;
+    MMMovieAudioStats stats;
+    MMPolledMovieResult update;
+    unsigned poll;
+    int result = 0;
+    CHECK(audio);
+    binding = mm_sdl_movie_audio_preview(audio);
+    mm_preview_frame_playback_audio(session, &binding);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(update.wait == MM_PLAYBACK_WAIT_SOUND && mm_sdl_movie_audio_pending(audio));
+    for (poll = 0; poll < 200 && update.wait == MM_PLAYBACK_WAIT_SOUND; ++poll)
+    {
+        SDL_Delay(15);
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 15, 0, &update) == 1);
+    }
+    CHECK(update.wait == MM_PLAYBACK_WAIT_NONE && session->live.publication.frame == 1);
+    mm_sdl_movie_audio_stats(audio, &stats);
+    CHECK(stats.midi_sounds == 1 && stats.wave_sounds == 1 && stats.audible_frames > 0);
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    mm_sdl_movie_audio_destroy(audio);
+    return result;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -474,7 +618,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 8)
+    if (argc < 6 || argc > 9)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -604,6 +748,7 @@ int main(int argc, char **argv)
     CHECK(frame.image.depth[hit] == saved_depth && !memcmp(frame.image.rgba + 4 * hit, saved_rgba, 4));
     CHECK(whole_scene(session, scenes));
     CHECK(continuous_movie(session, scenes));
+    CHECK(actor_playback_sound(session));
     if (argc >= 7)
     {
         CHECK(open_archive(&host, argv[6], strlen(argv[6]), &host.movie));
@@ -615,7 +760,7 @@ int main(int argc, char **argv)
         CHECK(authored_waits(session));
         CHECK(scrolling_caption(session));
     }
-    if (argc == 8)
+    if (argc >= 8)
     {
         CHECK(mm_preview_frame_caption_fonts(session, NULL));
         CHECK(open_archive(&host, argv[7], strlen(argv[7]), &host.movie));
@@ -625,6 +770,19 @@ int main(int argc, char **argv)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_dissolve(session));
+    }
+    if (argc == 9)
+    {
+        CHECK(open_archive(&host, argv[8], strlen(argv[8]), &host.movie));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        session = host.session;
+        for (mount = 2; mount <= 4; ++mount)
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+                                         services) == MM_PREVIEW_SESSION_OK);
+        CHECK(scene_playback_sound(session));
+#ifdef MM_PREVIEW_TEST_SDL_AUDIO
+        CHECK(sdl_playback_sound(session));
+#endif
     }
     result = 0;
 done:

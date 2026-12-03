@@ -236,6 +236,30 @@ static bool ActorAudioEvents(ActorTrack &track, PChunkyResourceFile resource, co
     return true;
 }
 
+static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup frames)
+{
+    struct
+    {
+        int16_t bo, osk;
+        int32_t style, volume, invalid;
+    } header = {kboCur, koskCur, styMidi, 0x10000, 0};
+    // MIDS delta times are milliseconds. This note spans a seek to frame 2.
+    byte notes[] = {0, 0xc0, 0, 0, 0x90, 60, 110, 0x89, 0x30, 0x80, 60, 0, 0, 0xff, 0x2f, 0};
+    SceneEvent event = {1, sevtPlaySnd}, wait = {1, sevtPause};
+    SceneEventPause pause = {witUntilSnd, 0};
+    ChunkNumber sound, midi;
+    if (!file->FAddPv(&header, sizeof(header), kctgMsnd, &sound) ||
+        !file->FAddPv(notes, sizeof(notes), kctgMidi, &midi) ||
+        !file->FAdoptChild(kctgMsnd, sound, kctgMidi, midi, 0) ||
+        !file->FAdoptChild(kctgScen, scene, kctgMsnd, sound, 2))
+        return false;
+    String name;
+    name.SetSzs(PszLit("Regression MIDI piano"));
+    int32_t data[] = {0x10000, styMidi, 0, 1, 2, 0, 0, kctgMsnd, static_cast<int32_t>(sound)};
+    return file->FSetName(kctgMsnd, sound, &name) && frames->FInsert(0, sizeof(data), data, &event) &&
+           frames->FInsert(1, sizeof(pause), &pause, &wait);
+}
+
 
 #include "textbox_acid_fixture.h"
 
@@ -245,11 +269,12 @@ int main(int argc, char **argv)
         !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--dissolve") == 0 ||
                         std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
+                        std::strcmp(argv[5], "--preview-audio") == 0 ||
                         std::strcmp(argv[5], "--actor-audio") == 0 ||
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
-                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--actor-audio|"
+                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--actor-audio|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
@@ -258,7 +283,8 @@ int main(int argc, char **argv)
     const bool dissolveCameraChange = argc == 6 && std::strcmp(argv[5], "--dissolve-camera-change") == 0;
     const bool dissolve = dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
     const bool events = argc == 6 && std::strcmp(argv[5], "--events") == 0;
-    const bool audio = argc == 6 && std::strcmp(argv[5], "--audio") == 0;
+    const bool previewAudio = argc == 6 && std::strcmp(argv[5], "--preview-audio") == 0;
+    const bool audio = previewAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
     const bool actorAudio = argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0;
     const bool staticText = argc == 6 && std::strcmp(argv[5], "--static-text") == 0;
     const bool scrollingText = argc == 6 && std::strcmp(argv[5], "--scrolling-text") == 0;
@@ -486,6 +512,8 @@ int main(int argc, char **argv)
     }
     if (audio)
         ok = ok && AudioCues(file, sceneNumber, frames);
+    if (previewAudio)
+        ok = ok && PreviewMusic(file, sceneNumber, frames);
     ok = ok && SceneArchiveFixture::WriteEvents(file, sceneNumber, frames, starts) && file->FSave(kctgMvie);
     // Preview mode compares against a background-only scene. Movie mode keeps
     // the actors and authors a different camera sequence in the second scene.

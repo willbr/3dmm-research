@@ -1,5 +1,5 @@
 #include "playback.h"
-#include "playback_audio.h"
+#include "sdl_movie_audio.h"
 #include "playback_scene.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
@@ -61,12 +61,12 @@ int ReadAudioMedia(void *p, MMPreviewOwnedAudio *out)
     catch (...) { ctx.failure = std::current_exception(); return 0; }
 }
 
-bool PlayAudio(MarcusPlaybackAudio *audio, Preview &preview, const MMPreviewCue &cue, MMAudioCounter offset,
+bool PlayAudio(MMSdlMovieAudio *audio, Preview &preview, const MMPreviewCue &cue, MMAudioCounter offset,
                Error &error, bool audition = false)
 {
     AudioDecodeContext ctx{preview, cue, error, {}};
     char message[512];
-    const int status = marcus_playback_audio_play(audio, &cue, preview.Info().asset.number, offset,
+    const int status = mm_sdl_movie_audio_play(audio, &cue, preview.Info().asset.number, offset,
                                                   &ctx, ReadAudioMedia, audition, message, sizeof(message));
     if (ctx.failure)
         std::rethrow_exception(ctx.failure);
@@ -74,7 +74,7 @@ bool PlayAudio(MarcusPlaybackAudio *audio, Preview &preview, const MMPreviewCue 
         return Fail(error, "A decoded movie sound exceeds the 256 MiB audio budget.");
     if (status == MM_MOVIE_AUDIO_CACHE_MEMORY)
         throw std::bad_alloc();
-    if (status == MARCUS_PLAYBACK_AUDIO_DEVICE || (status == MM_MOVIE_AUDIO_CACHE_SOURCE && message[0]))
+    if (status == MM_SDL_MOVIE_AUDIO_DEVICE || (status == MM_MOVIE_AUDIO_CACHE_SOURCE && message[0]))
         return Fail(error, message);
     return status == MM_MOVIE_AUDIO_CACHE_OK;
 }
@@ -92,22 +92,22 @@ MMCaptionSource CaptionSource(const PreviewCaption &caption)
 } // namespace
 struct MarcusPlayback::Impl
 {
-    MarcusPlaybackScene scene;
+    MMPreviewSceneSound scene;
     MMCaptionScene captionScene{};
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> captionFonts{
         mm_caption_font_host_create(), mm_caption_font_host_destroy};
     MMCaptionRasterCache captionRasters{};
     MarcusCaptionSample captionSample{};
-    std::unique_ptr<MarcusPlaybackAudio, decltype(&marcus_playback_audio_destroy)> audio{
-        nullptr, marcus_playback_audio_destroy};
+    std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
+        nullptr, mm_sdl_movie_audio_destroy};
     MMPolledPlayback clock = {};
     MMGraphicsMovieFrames movieFrames;
     Impl()
     {
         if (!captionFonts || !mm_caption_scene_init(&captionScene))
             throw std::bad_alloc();
-        marcus_playback_scene_init(&scene);
+        mm_preview_scene_sound_init(&scene, NULL);
         mm_graphics_movie_frames_init(&movieFrames);
     }
     ~Impl()
@@ -115,7 +115,7 @@ struct MarcusPlayback::Impl
         mm_caption_raster_clear(&captionRasters);
         marcus_caption_sample_clear(&captionSample);
         mm_caption_scene_dispose(&captionScene);
-        marcus_playback_scene_clear(&scene);
+        mm_preview_scene_sound_clear(&scene);
         mm_graphics_movie_frames_dispose(&movieFrames);
     }
     void ClearTransition()
@@ -151,7 +151,7 @@ struct MarcusPlayback::Impl
 };
 MarcusPlayback::MarcusPlayback() : impl(new Impl)
 {
-    impl->audio.reset(marcus_playback_audio_create(MARCUS_MIDI_BANK));
+    impl->audio.reset(mm_sdl_movie_audio_create(MARCUS_MIDI_BANK));
     if (!impl->audio)
         throw std::bad_alloc();
     mm_polled_playback_reset(&impl->clock, -1, 0);
@@ -204,7 +204,7 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
     return status == MM_SOUND_COLLECT_OK;
 }
 
-bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MarcusPlaybackScene &sound, MMMovieTimingHolds &timing,
+bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MMPreviewSceneSound &sound, MMMovieTimingHolds &timing,
                                 Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
 {
     Impl calculator;
@@ -212,7 +212,7 @@ bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MarcusPlaybackScene 
     MarcusPlaybackPresentation input{&sound, &calculator.captionScene};
     if (!preview.ReadTimingPresentation(scene, marcus_playback_presentation_output(&input), error))
         return false;
-    marcus_playback_scene_order_cues(&sound, scene.type, scene.number);
+    mm_preview_scene_sound_order_cues(&sound, scene.type, scene.number);
     const auto services = mm_caption_font_host_services(calculator.captionFonts.get());
     const int status = marcus_playback_presentation_timing(&input, &services, &timing);
     mm_caption_font_host_check(calculator.captionFonts.get());
@@ -221,7 +221,7 @@ bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MarcusPlaybackScene 
 
 bool MarcusPlayback::RestoreAudio(Preview &preview, const std::vector<MarcusResumeSound> &sounds, Error &error)
 {
-    marcus_playback_audio_suspend(impl->audio.get(), 1);
+    mm_sdl_movie_audio_suspend(impl->audio.get(), 1);
     for (const auto &sound : sounds)
         if (!PlayAudio(impl->audio.get(), preview, sound.cue.Native(), mm_frame_sound_resume_samples(sound.seconds), error))
             return false;
@@ -232,7 +232,7 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
 {
     if (preserveAudio)
     {
-        marcus_playback_audio_cut(impl->audio.get());
+        mm_sdl_movie_audio_cut(impl->audio.get());
         impl->ResetTiming();
         impl->clock.was_playing = 1;
     }
@@ -260,7 +260,7 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
 }
 void MarcusPlayback::Stop()
 {
-    marcus_playback_audio_stop(impl->audio.get());
+    mm_sdl_movie_audio_stop(impl->audio.get());
     impl->ResetTiming();
     impl->clock.was_playing = 0;
 }
@@ -271,36 +271,36 @@ bool MarcusPlayback::Audition(Preview &preview, PreviewSoundCue cue, Error &erro
 }
 bool MarcusPlayback::Auditioning() const
 {
-    return marcus_playback_audio_auditioning(impl->audio.get()) != 0;
+    return mm_sdl_movie_audio_auditioning(impl->audio.get()) != 0;
 }
 void MarcusPlayback::Statistics(MarcusAudioStats &out)
 {
     MMMovieAudioStats stats;
-    marcus_playback_audio_stats(impl->audio.get(), &stats);
+    mm_sdl_movie_audio_stats(impl->audio.get(), &stats);
     out = {stats.wave_sounds, stats.midi_sounds, stats.rendered_frames, stats.audible_frames};
 }
 void MarcusPlayback::Mute(bool muted)
 {
-    marcus_playback_audio_mute(impl->audio.get(), muted);
+    mm_sdl_movie_audio_mute(impl->audio.get(), muted);
 }
 void MarcusPlayback::SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo)
 {
     const auto lane = mm_movie_audio_lane(actorSound, static_cast<MMI32>(actor), static_cast<MMI32>(style));
-    if (!marcus_playback_audio_set_mix(impl->audio.get(), lane, muted, solo))
+    if (!mm_sdl_movie_audio_set_mix(impl->audio.get(), lane, muted, solo))
         throw std::bad_alloc();
 }
 void MarcusPlayback::TrackMix(bool actorSound, long actor, long style, int &muted, int &solo, int &audible) const
 {
     const auto lane = mm_movie_audio_lane(actorSound, static_cast<MMI32>(actor), static_cast<MMI32>(style));
-    marcus_playback_audio_track_mix(impl->audio.get(), lane, &muted, &solo, &audible);
+    mm_sdl_movie_audio_track_mix(impl->audio.get(), lane, &muted, &solo, &audible);
 }
 void MarcusPlayback::ResetMix()
 {
-    marcus_playback_audio_reset_mix(impl->audio.get());
+    mm_sdl_movie_audio_reset_mix(impl->audio.get());
 }
 bool MarcusPlayback::MixActive() const
 {
-    return marcus_playback_audio_mix_active(impl->audio.get()) != 0;
+    return mm_sdl_movie_audio_mix_active(impl->audio.get()) != 0;
 }
 void MarcusPlayback::SetRate(double fps)
 {
@@ -308,7 +308,7 @@ void MarcusPlayback::SetRate(double fps)
 }
 void MarcusPlayback::Seek(MM::Preview *preview)
 {
-    marcus_playback_audio_clear(impl->audio.get());
+    mm_sdl_movie_audio_clear(impl->audio.get());
     impl->ResetTiming();
     if (preview) mm_caption_presentation_observe(&impl->captionScene.presentation, preview->Info().currentFrame);
 }
@@ -368,13 +368,13 @@ bool MarcusPlayback::Impl::EnterFrame(Preview &preview, MMI32 frame, int restore
     struct Context
     {
         Preview &preview;
-        MarcusPlaybackAudio *audio;
+        MMSdlMovieAudio *audio;
         Error &error;
         std::exception_ptr failure;
     } context{preview, audio.get(), error, {}};
-    const MarcusPlaybackFrameServices services{
+    const MMPreviewSceneSoundServices services{
         &context,
-        [](void *p, void *out, MarcusPlaybackCueSink *append) -> int {
+        [](void *p, void *out, MMPreviewCueSink *append) -> int {
             auto &ctx = *static_cast<Context *>(p);
             try
             {
@@ -389,7 +389,7 @@ bool MarcusPlayback::Impl::EnterFrame(Preview &preview, MMI32 frame, int restore
             try { return PlayAudio(ctx.audio, ctx.preview, *cue, offset, ctx.error); }
             catch (...) { ctx.failure = std::current_exception(); return 0; }
         }};
-    const bool ok = marcus_playback_scene_enter(&scene, frame, restoreMusic, fps, &services, &wait) != 0;
+    const bool ok = mm_preview_scene_sound_enter(&scene, frame, restoreMusic, fps, &services, &wait) != 0;
     if (context.failure)
         std::rethrow_exception(context.failure);
     return ok;
@@ -400,7 +400,7 @@ bool MarcusPlayback::Update(MM::Preview &preview, bool playing, double elapsed, 
     const auto frame = preview.Info().currentFrame;
     mm_caption_presentation_observe(&impl->captionScene.presentation, frame);
     advance = false;
-    marcus_playback_audio_update(impl->audio.get(), playing);
+    mm_sdl_movie_audio_update(impl->audio.get(), playing);
 
     struct Services
     {
@@ -431,7 +431,7 @@ bool MarcusPlayback::Update(MM::Preview &preview, bool playing, double elapsed, 
         },
         [](void *data, int *pending) -> int {
             auto &ctx = *static_cast<Services *>(data);
-            *pending = marcus_playback_audio_pending(ctx.host.audio.get());
+            *pending = mm_sdl_movie_audio_pending(ctx.host.audio.get());
             return 1;
         },
         [](void *data) { static_cast<Services *>(data)->host.ClearTransition(); }

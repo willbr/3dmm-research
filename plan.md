@@ -2418,11 +2418,14 @@ holds depend on the host polling interval. The C session composites authored
 transitions with the shared movie clock, palette and committed canvases.
 The changed-camera dissolve matches the retail authored frame sequence and
 settled canvas. Intermediate pixels differ between the sampled runs.
-Next, decode and dispatch saved scene and actor sound cues on the C session's
-committed frame. Use the existing C audio services for PCM and MIDI playback,
-then compare cue order, waits and captured audio with retail. Continue with
-editing, undo and saving. Track the remaining body, template, resource and
-object dependencies by the operation that still needs them. Retire each
+The C session now dispatches saved scene and actor sound cues on committed
+frames. It shares the scheduler, archive resolver and SDL PCM/MIDI output
+with Marcus. It observes authored sound waits and restores scene MIDI when
+playback starts after a seek. Next, move Marcus's active-voice seek schedule
+onto the C session so sampled tails, queued cues and carried music resume
+with the same offsets. Continue with editing, undo and saving. Track the
+remaining body, template, resource and object dependencies by the operation
+that still needs them. Retire each
 temporary backend path when both hosts use its C89 replacement and the
 relevant regression and format checks pass.
 

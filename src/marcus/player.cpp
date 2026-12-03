@@ -637,7 +637,7 @@ bool ReadSoundTimeline(MarcusPlayer *player, int index, const MarcusScenes &scen
     if (timeline.Size() >= count)
         return true;
     return timeline.Extend(scenes.Data(), count,
-        [&](std::size_t next, MarcusPlaybackScene &sound, MMMovieTimingHolds &timing) {
+        [&](std::size_t next, MMPreviewSceneSound &sound, MMMovieTimingHolds &timing) {
             return MarcusPlayback::ReadTiming(player->preview, scenes.Id(next), sound, timing, error,
                                               player->timingInput ? player->timingInput->fonts : nullptr);
         },

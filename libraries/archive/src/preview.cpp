@@ -951,32 +951,8 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
 {
     error = {};
     Internal::ClearDiagnostic();
-    struct SoundSource
-    {
-        MMPreviewSession &session;
-        const MMPreviewAudioServices &audio;
-        void (*publishSource)(void *, std::int32_t);
-    } source{_impl->session, audio, publishSource};
-    const MMPreviewSoundServices services{
-        &source,
-        [](void *p, MMI32 sid) {
-            auto &host = *static_cast<SoundSource *>(p);
-            host.publishSource(host.audio.context, sid);
-        },
-        [](void *p, MMI32 sid, MMU32 type, MMU32 number, MMMovieSessionGraph *out) -> int {
-            auto &host = *static_cast<SoundSource *>(p);
-            return mm_preview_session_resolve_graph(&host.session, sid, type, number, out);
-        }};
-    MMChunkAccess chunks;
-    const bool hasMovie = _impl->session.assets.reader != nullptr;
-    if (hasMovie)
-    {
-        const auto graph = mm_native_archive_input_graph(&_impl->session.assets);
-        graph.access(graph.context, &chunks);
-    }
     MMU32 number;
-    const int result = mm_preview_sound(&cue, _impl->live.status.ready, _impl->live.status.asset_number,
-                                        hasMovie ? &chunks : nullptr, &number, &services, &audio);
+    const int result = mm_preview_session_sound(&_impl->session, &cue, &audio, publishSource, &number);
     if (result == -1) throw std::bad_alloc();
     if (result > 0) return true;
     if (result == MM_PREVIEW_SOUND_NOT_READY)

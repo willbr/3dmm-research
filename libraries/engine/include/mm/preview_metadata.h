@@ -54,6 +54,9 @@ extern "C"
         int actor_sound, loop, queue, silent, motion;
     } MMPreviewCue;
     void mm_preview_actor_cue(MMPreviewCue *, const MMActorSound *, MMI32 frame, MMI32 actor);
+    struct MMMovieSceneEvent;
+    /* Decode one authored sound event and emit its tags in queue order. */
+    int mm_preview_scene_sound_event(const struct MMMovieSceneEvent *, void *, int (*)(void *, const MMPreviewCue *));
     struct MMMovieSessionGraph;
     typedef struct MMPreviewPresentationServices
     {

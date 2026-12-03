@@ -62,7 +62,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     mm_graphics_movie_frames_init(&p->playback.frames);
     return mm_storage_init(&p->sources, a) == MM_STORAGE_OK &&
            mm_storage_init(&p->playback.scenes, a) == MM_STORAGE_OK &&
-           mm_storage_init(&p->playback.pauses, a) == MM_STORAGE_OK && mm_preview_live_init(&p->live, a) &&
+           mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&
            mm_caption_scene_init(&p->captions);
 }
 void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
@@ -71,7 +71,7 @@ void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreview
     mm_caption_scene_clear(&p->captions);
     mm_caption_raster_clear(&p->caption_rasters);
     p->playback.selected = -1;
-    p->playback.pause_count = 0;
+    mm_preview_scene_sound_clear(&p->playback.sound);
     mm_polled_playback_reset(&p->playback.clock, p->playback.clock.pacer.fps, 0);
     mm_polled_movie_reset(&p->playback.cursor, 0);
     mm_graphics_movie_frames_dispose(&p->playback.frames);
@@ -84,15 +84,17 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     MMU32 i;
     MMPreviewLiveServices live = {0};
     PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
+    if (p->playback.audio.stop)
+        p->playback.audio.stop(p->playback.audio.context);
     live.context = s->context;
     live.actor_release = s->actor_release;
     mm_preview_live_dispose(&p->live, &live);
     mm_caption_scene_dispose(&p->captions);
     mm_caption_raster_clear(&p->caption_rasters);
     mm_graphics_movie_frames_dispose(&p->playback.frames);
-    mm_storage_dispose(&p->playback.pauses);
+    mm_preview_scene_sound_clear(&p->playback.sound);
     mm_storage_dispose(&p->playback.scenes);
-    p->playback.pause_count = p->playback.scene_count = 0;
+    p->playback.scene_count = 0;
     p->playback.selected = -1;
     for (i = 0; i < p->source_count; ++i)
         close_source(&sources[i]);
@@ -131,6 +133,58 @@ static int load_palette(MMPreviewSession *p)
     mm_display_palette_resolve_identity(p->palette);
     return resource(p->resources.reader, SHADE_TYPE, NULL) == 1 ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_PALETTE;
 }
+
+typedef struct SessionSound
+{
+    MMPreviewSession *session;
+    const MMPreviewAudioServices *audio;
+    void (*source)(void *, MMI32);
+} SessionSound;
+
+static void sound_source(void *context, MMI32 source)
+{
+    const SessionSound *sound = context;
+    sound->source(sound->audio->context, source);
+}
+
+static int resolve_sound(void *context, MMI32 source, MMU32 type, MMU32 number, MMMovieSessionGraph *out)
+{
+    const SessionSound *sound = context;
+    return mm_preview_session_resolve_graph(sound->session, source, type, number, out);
+}
+
+int mm_preview_session_sound(MMPreviewSession *p, const MMPreviewCue *cue, const MMPreviewAudioServices *audio,
+                             void (*source)(void *, MMI32), MMU32 *resolved)
+{
+    SessionSound sound;
+    MMPreviewSoundServices services = {NULL, sound_source, resolve_sound};
+    MMChunkAccess chunks;
+    const MMChunkAccess *movie = NULL;
+    if (p->assets.reader)
+    {
+        const MMMovieSessionGraph graph = mm_native_archive_input_graph(&p->assets);
+        graph.access(graph.context, &chunks);
+        movie = &chunks;
+    }
+    sound.session = p;
+    sound.audio = audio;
+    sound.source = source;
+    services.context = &sound;
+    return mm_preview_sound(cue, p->live.status.ready, p->live.status.asset_number, movie, resolved, &services, audio);
+}
+
+static void owned_sound_source(void *context, MMI32 source)
+{
+    ((MMPreviewOwnedAudio *)context)->source = source;
+}
+
+int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue, MMPreviewOwnedAudio *out)
+{
+    const MMPreviewAudioServices audio = mm_preview_owned_audio_services(out);
+    MMU32 resolved;
+    return mm_preview_session_sound(p, cue, &audio, owned_sound_source, &resolved);
+}
+
 int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_bytes, int require_asset, int preserve,
                             const MMResourceServices *profile, const MMPreviewSessionServices *s)
 {
@@ -206,6 +260,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
     }
     p->running = 0;
     next->running = 1;
+    next->playback.audio = p->playback.audio;
     if (preserve)
         next->orbit = p->orbit;
     s->publish(s->context, &candidate);

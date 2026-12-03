@@ -26268,3 +26268,32 @@ The runner reported SDL timing differences and inconclusive Marcus timing
 because the presentation markers differ. Continuous pixel sequence
 comparisons were inconclusive for both ports because the samples require
 temporal alignment. See suite `20261203T170256Z-2c1e0dd2`.
+
+## Saved audio in the C-only Preview session (3 December 2026)
+
+The C fixture dispatches actor frame and motion cues in both scenes,
+including two queued cues on frame 3. It reads their WAVE payloads and
+checks the scene-local remapping. A separate fixture puts WAVE and MIDI
+on the same frame with a sound wait. The C fixture checks the wait and
+pause/resume, restores MIDI 8,000 samples into the cue after seeking, and
+uses the SDL output with the dummy device to verify audible mixer frames
+and release of the wait. Both fixtures passed on x64 and x86. All 32
+selected x64 checks passed, and the x86 ASM worker passed through Marcus.
+
+The standalone probe in `tmp/c89-preview-audio-oracle` captured SDL disk
+output and compared its cue trace with suite `20261203T173848Z-1da915f2`.
+All 60 authored positions matched retail, SDL and Marcus in each movie.
+Actor Audio matched all 12 retail and SDL requests in scene, frame, payload
+type, resolved chunk, volume and offset. In the first 100 ms of audible
+Actor Audio, the C, SDL and Marcus recordings each peaked at 2,048 in
+PCM16 with a 1,300 Hz dominant tone. Retail peaked at 2,373 with the same
+dominant tone.
+
+For the WAVE/MIDI wait fixture, the C trace contained the same five
+requests as retail and SDL. The C callback submitted MIDI first on the
+opening frame, while the retail and SDL request observers recorded WAVE
+first. The opening frame advanced after 1.47 s in the C run and 1.36 s
+in retail. The C, SDL and Marcus recordings had a dominant frequency
+near 260 Hz during the first 100 ms of audible output. Retail was dominated
+by the 600 Hz WAVE cue in that window. Cue submission and device mix timing
+remain separate checks for the shared seek and resume work.

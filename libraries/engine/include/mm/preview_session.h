@@ -8,16 +8,32 @@
 #include "playback.h"
 #include "preview_camera.h"
 #include "preview_live.h"
+#include "preview_media.h"
+#include "preview_scene_sound.h"
 #include "tag.h"
 #ifdef __cplusplus
 extern "C"
 {
 #endif
+    struct MMPreviewSession;
+    /* Callbacks may be null. play borrows the committed scene and cue and
+     * returns 1 on success or 0 on failure. pending reports an active one-shot. */
+    typedef struct MMPreviewPlaybackAudio
+    {
+        void *context;
+        int (*play)(void *, struct MMPreviewSession *, const MMPreviewCue *, MMAudioCounter offset);
+        void (*update)(void *, int playing);
+        int (*pending)(void *);
+        void (*cut)(void *);
+        void (*stop)(void *);
+    } MMPreviewPlaybackAudio;
     typedef struct MMPreviewSessionPlayback
     {
-        MMCollectionStorage scenes, pauses;
-        MMU32 scene_count, pause_count;
+        MMCollectionStorage scenes;
+        MMU32 scene_count;
         MMI32 selected;
+        MMPreviewSceneSound sound;
+        MMPreviewPlaybackAudio audio;
         MMPolledPlayback clock;
         MMPolledMovie cursor;
         MMGraphicsMovieFrames frames;
@@ -107,6 +123,11 @@ extern "C"
     /* Failure leaves the output unchanged. */
     int mm_preview_session_resolve_graph(MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
                                          MMMovieSessionGraph *out);
+    /* Resolve the cue in its current scene and report the resolved sound
+     * number on failure. source publishes to the receiver after decoding. */
+    int mm_preview_session_sound(MMPreviewSession *, const MMPreviewCue *, const MMPreviewAudioServices *,
+                                 void (*source)(void *, MMI32), MMU32 *resolved);
+    int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *);
     /* A null tag selects the current root asset. A supplied tag resolves an
      * embedded or mounted background by its exact source and chunk key. */
     int mm_preview_session_background(MMPreviewSession *, const MMTag *, int replace,

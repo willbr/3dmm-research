@@ -16,7 +16,7 @@ struct MarcusSoundSpan
     std::size_t scene = 0;
     double start = 0, end = 0; // Seconds on the presentation clock.
 };
-struct MarcusPlaybackScene;
+struct MMPreviewSceneSound;
 MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &);
 class MarcusSoundTimeline;
 struct MarcusSoundScene
@@ -62,7 +62,7 @@ class MarcusSoundTimeline
 
   public:
     using WaveformReader = std::function<MarcusWaveformInfo(const MM::PreviewSoundCue &)>;
-    using PresentationReader = std::function<bool(std::size_t, MarcusPlaybackScene &, MMMovieTimingHolds &)>;
+    using PresentationReader = std::function<bool(std::size_t, MMPreviewSceneSound &, MMMovieTimingHolds &)>;
     MarcusSoundTimeline();
     void Clear();
     void SetRate(double fps);

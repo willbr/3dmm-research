@@ -1,11 +1,11 @@
-#include "playback_audio.h"
+#include "sdl_movie_audio.h"
 #include "midi_synth.h"
 #include "sdl_audio_output.h"
 #include "sdl_wave.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
-struct MarcusPlaybackAudio
+struct MMSdlMovieAudio
 {
     MMMovieAudio *mixer;
     MMMovieAudioCache *clips;
@@ -19,7 +19,7 @@ struct MarcusPlaybackAudio
 
 static void render_output(void *p, float *buffer, size_t frames)
 {
-    MarcusPlaybackAudio *audio = p;
+    MMSdlMovieAudio *audio = p;
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_render(audio->mixer, buffer, frames);
     SDL_UnlockMutex(audio->mutex);
@@ -37,7 +37,7 @@ static void report_device_error(void *p, int initializing, const char *detail)
     SDL_snprintf(error->message, error->capacity, initializing ? "Cannot initialize movie audio: %s"
                                                                 : "Cannot open movie audio output: %s", detail);
 }
-static int open_device(MarcusPlaybackAudio *audio, char *error, size_t capacity)
+static int open_device(MMSdlMovieAudio *audio, char *error, size_t capacity)
 {
     AudioDeviceError report;
     report.message = error;
@@ -45,9 +45,9 @@ static int open_device(MarcusPlaybackAudio *audio, char *error, size_t capacity)
     return mm_sdl_audio_output_open(audio->output, &report, report_device_error);
 }
 
-MarcusPlaybackAudio *marcus_playback_audio_create(const char *fallback_bank)
+MMSdlMovieAudio *mm_sdl_movie_audio_create(const char *fallback_bank)
 {
-    MarcusPlaybackAudio *audio = SDL_calloc(1, sizeof(*audio));
+    MMSdlMovieAudio *audio = SDL_calloc(1, sizeof(*audio));
     if (!audio)
         return NULL;
     audio->fallback_bank = fallback_bank;
@@ -57,13 +57,13 @@ MarcusPlaybackAudio *marcus_playback_audio_create(const char *fallback_bank)
     audio->output = mm_sdl_audio_output_create(audio, render_output, MM_MOVIE_AUDIO_BLOCK_FRAMES);
     if (!audio->mutex || !audio->mixer || !audio->clips || !audio->output)
     {
-        marcus_playback_audio_destroy(audio);
+        mm_sdl_movie_audio_destroy(audio);
         return NULL;
     }
     return audio;
 }
 
-void marcus_playback_audio_destroy(MarcusPlaybackAudio *audio)
+void mm_sdl_movie_audio_destroy(MMSdlMovieAudio *audio)
 {
     if (!audio)
         return;
@@ -75,7 +75,7 @@ void marcus_playback_audio_destroy(MarcusPlaybackAudio *audio)
     SDL_free(audio);
 }
 
-void marcus_playback_audio_clear(MarcusPlaybackAudio *audio)
+void mm_sdl_movie_audio_clear(MMSdlMovieAudio *audio)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_clear(audio->mixer);
@@ -85,32 +85,32 @@ void marcus_playback_audio_clear(MarcusPlaybackAudio *audio)
     mm_movie_audio_cache_clear(audio->clips);
 }
 
-void marcus_playback_audio_cut(MarcusPlaybackAudio *audio)
+void mm_sdl_movie_audio_cut(MMSdlMovieAudio *audio)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_cut(audio->mixer);
     SDL_UnlockMutex(audio->mutex);
 }
 
-void marcus_playback_audio_suspend(MarcusPlaybackAudio *audio, int suspended)
+void mm_sdl_movie_audio_suspend(MMSdlMovieAudio *audio, int suspended)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_suspend(audio->mixer, suspended);
     SDL_UnlockMutex(audio->mutex);
 }
 
-void marcus_playback_audio_stop(MarcusPlaybackAudio *audio)
+void mm_sdl_movie_audio_stop(MMSdlMovieAudio *audio)
 {
     audio->auditioning = 0;
-    marcus_playback_audio_suspend(audio, 1);
-    marcus_playback_audio_clear(audio);
+    mm_sdl_movie_audio_suspend(audio, 1);
+    mm_sdl_movie_audio_clear(audio);
 }
 
-void marcus_playback_audio_update(MarcusPlaybackAudio *audio, int playing)
+void mm_sdl_movie_audio_update(MMSdlMovieAudio *audio, int playing)
 {
     if (playing && audio->auditioning)
     {
-        marcus_playback_audio_clear(audio);
+        mm_sdl_movie_audio_clear(audio);
         audio->auditioning = 0;
     }
     SDL_LockMutex(audio->mutex);
@@ -121,7 +121,7 @@ void marcus_playback_audio_update(MarcusPlaybackAudio *audio, int playing)
     SDL_UnlockMutex(audio->mutex);
 }
 
-int marcus_playback_audio_pending(MarcusPlaybackAudio *audio)
+int mm_sdl_movie_audio_pending(MMSdlMovieAudio *audio)
 {
     int result;
     SDL_LockMutex(audio->mutex);
@@ -130,12 +130,12 @@ int marcus_playback_audio_pending(MarcusPlaybackAudio *audio)
     return result;
 }
 
-int marcus_playback_audio_auditioning(MarcusPlaybackAudio *audio)
+int mm_sdl_movie_audio_auditioning(MMSdlMovieAudio *audio)
 {
-    return audio->auditioning && marcus_playback_audio_pending(audio);
+    return audio->auditioning && mm_sdl_movie_audio_pending(audio);
 }
 
-int marcus_playback_audio_set_mix(MarcusPlaybackAudio *audio, MMAudioCounter lane, int muted, int solo)
+int mm_sdl_movie_audio_set_mix(MMSdlMovieAudio *audio, MMAudioCounter lane, int muted, int solo)
 {
     int result;
     SDL_LockMutex(audio->mutex);
@@ -144,21 +144,21 @@ int marcus_playback_audio_set_mix(MarcusPlaybackAudio *audio, MMAudioCounter lan
     return result;
 }
 
-void marcus_playback_audio_track_mix(MarcusPlaybackAudio *audio, MMAudioCounter lane, int *muted, int *solo, int *audible)
+void mm_sdl_movie_audio_track_mix(MMSdlMovieAudio *audio, MMAudioCounter lane, int *muted, int *solo, int *audible)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_track_mix(audio->mixer, lane, muted, solo, audible);
     SDL_UnlockMutex(audio->mutex);
 }
 
-void marcus_playback_audio_reset_mix(MarcusPlaybackAudio *audio)
+void mm_sdl_movie_audio_reset_mix(MMSdlMovieAudio *audio)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_reset_mix(audio->mixer);
     SDL_UnlockMutex(audio->mutex);
 }
 
-int marcus_playback_audio_mix_active(MarcusPlaybackAudio *audio)
+int mm_sdl_movie_audio_mix_active(MMSdlMovieAudio *audio)
 {
     int result;
     SDL_LockMutex(audio->mutex);
@@ -167,21 +167,21 @@ int marcus_playback_audio_mix_active(MarcusPlaybackAudio *audio)
     return result;
 }
 
-void marcus_playback_audio_mute(MarcusPlaybackAudio *audio, int muted)
+void mm_sdl_movie_audio_mute(MMSdlMovieAudio *audio, int muted)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_mute(audio->mixer, muted);
     SDL_UnlockMutex(audio->mutex);
 }
 
-void marcus_playback_audio_stats(MarcusPlaybackAudio *audio, MMMovieAudioStats *stats)
+void mm_sdl_movie_audio_stats(MMSdlMovieAudio *audio, MMMovieAudioStats *stats)
 {
     SDL_LockMutex(audio->mutex);
     mm_movie_audio_stats(audio->mixer, stats);
     SDL_UnlockMutex(audio->mutex);
 }
 
-static const void *instrument_bank(MarcusPlaybackAudio *audio, size_t *bytes)
+static const void *instrument_bank(MMSdlMovieAudio *audio, size_t *bytes)
 {
     const char *base;
     char *path;
@@ -207,9 +207,9 @@ static const void *instrument_bank(MarcusPlaybackAudio *audio, size_t *bytes)
 
 typedef struct AudioLoad
 {
-    MarcusPlaybackAudio *audio;
+    MMSdlMovieAudio *audio;
     void *source;
-    MarcusPlaybackAudioRead read;
+    MMSdlMovieAudioRead read;
     char *error;
     size_t capacity;
 } AudioLoad;
@@ -265,7 +265,7 @@ static int load_synth(void *p, MMMovieAudioSynth *out)
     AudioLoad *load = p;
     size_t bytes;
     const void *bank = instrument_bank(load->audio, &bytes);
-    MMMidiSynth *synth = mm_midi_synth_load(bank, bytes, MARCUS_PLAYBACK_AUDIO_RATE);
+    MMMidiSynth *synth = mm_midi_synth_load(bank, bytes, MM_AUDIO_MIX_RATE);
     if (!synth)
     {
         SDL_snprintf(load->error, load->capacity, "%s", "Cannot load the General MIDI instrument bank (assets/GeneralUserGS.sf2).");
@@ -279,8 +279,8 @@ static int load_synth(void *p, MMMovieAudioSynth *out)
     return 1;
 }
 
-int marcus_playback_audio_play(MarcusPlaybackAudio *audio, const MMPreviewCue *sound, MMU32 active_scene,
-                               MMAudioCounter offset, void *source, MarcusPlaybackAudioRead read,
+int mm_sdl_movie_audio_play(MMSdlMovieAudio *audio, const MMPreviewCue *sound, MMU32 active_scene,
+                               MMAudioCounter offset, void *source, MMSdlMovieAudioRead read,
                                int audition, char *error, size_t capacity)
 {
     MMMovieAudioKey key;
@@ -308,7 +308,7 @@ int marcus_playback_audio_play(MarcusPlaybackAudio *audio, const MMPreviewCue *s
     if (voice && !open_device(audio, error, capacity))
     {
         mm_movie_audio_voice_destroy(voice);
-        return MARCUS_PLAYBACK_AUDIO_DEVICE;
+        return MM_SDL_MOVIE_AUDIO_DEVICE;
     }
     SDL_LockMutex(audio->mutex);
     submitted = mm_movie_audio_submit(audio->mixer, mm_movie_audio_lane(sound->actor_sound, sound->actor, sound->style),
@@ -320,4 +320,39 @@ int marcus_playback_audio_play(MarcusPlaybackAudio *audio, const MMPreviewCue *s
     }
     SDL_UnlockMutex(audio->mutex);
     return submitted ? MM_MOVIE_AUDIO_CACHE_OK : MM_MOVIE_AUDIO_CACHE_MEMORY;
+}
+
+typedef struct PreviewAudioRead
+{
+    MMPreviewSession *session;
+    const MMPreviewCue *cue;
+} PreviewAudioRead;
+
+static int read_preview_audio(void *context, MMPreviewOwnedAudio *out)
+{
+    const PreviewAudioRead *read = context;
+    return mm_preview_session_sound_owned(read->session, read->cue, out) > 0;
+}
+
+static int play_preview_audio(void *context, MMPreviewSession *session, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    PreviewAudioRead read;
+    char error[256];
+    read.session = session;
+    read.cue = cue;
+    return mm_sdl_movie_audio_play(context, cue, session->live.status.asset_number, offset,
+                                    &read, read_preview_audio, 0, error, sizeof(error)) == MM_MOVIE_AUDIO_CACHE_OK;
+}
+
+static void update_preview_audio(void *context, int playing) { mm_sdl_movie_audio_update(context, playing); }
+static int pending_preview_audio(void *context) { return mm_sdl_movie_audio_pending(context); }
+static void cut_preview_audio(void *context) { mm_sdl_movie_audio_cut(context); }
+static void stop_preview_audio(void *context) { mm_sdl_movie_audio_stop(context); }
+
+MMPreviewPlaybackAudio mm_sdl_movie_audio_preview(MMSdlMovieAudio *audio)
+{
+    MMPreviewPlaybackAudio binding = {NULL, play_preview_audio, update_preview_audio, pending_preview_audio,
+                                      cut_preview_audio, stop_preview_audio};
+    binding.context = audio;
+    return binding;
 }

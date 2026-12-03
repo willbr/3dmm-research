@@ -2610,8 +2610,16 @@ rewinds a loop, or reaches the end through the shared cursor. The standalone
 renderer uses the same C movie-frame compositor and palette source as
 Marcus. It retains the outgoing scene's last committed authored canvas,
 rendering it on demand when the host has skipped it. The renderer composites
-the incoming scene after captions using the transition clock. Audio output
-still uses its existing host bindings.
+the incoming scene after captions using the transition clock.
+
+Saved scene audio enters through the same event decoder as Marcus's
+presentation reader. `preview_scene_sound.c` stores the scene's cues and
+waits, collects the live actors' cues, and calls the shared frame-sound
+evaluator. Preview session audio reads resolve local cue children in the
+active scene before looking in the movie. The optional SDL binding in
+`sdl_movie_audio.c` uses the same PCM decoder, MIDI synthesizer, cache and
+mixer as Marcus. The polling clock queries the output for pending one-shot
+voices while a sound wait holds the frame.
 
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled

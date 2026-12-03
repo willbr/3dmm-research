@@ -272,7 +272,8 @@ static int present_actor(const MMMovieSessionGraph *graph, MMU32 number, const M
     return output.result > 0 ? presentation_status(status) : output.result;
 }
 
-static int present_sound(const MMMovieSceneEvent *event, const MMPreviewPresentationServices *s)
+int mm_preview_scene_sound_event(const MMMovieSceneEvent *event, void *context,
+                                 int (*emit)(void *, const MMPreviewCue *))
 {
     MMPreviewCue cue = {0};
     MMSceneSoundWire sound;
@@ -293,7 +294,7 @@ static int present_sound(const MMMovieSceneEvent *event, const MMPreviewPresenta
         cue.source = tag.sid;
         cue.type = tag.type;
         cue.number = tag.number;
-        result = s->cue(s->context, &cue);
+        result = emit(context, &cue);
         if (result <= 0)
             return result;
     }
@@ -326,7 +327,7 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
             result = s->pause(s->context, event.frame, kind, duration);
         }
         else if (event.kind == MM_SCENE_PLAY_SOUND)
-            result = present_sound(&event, s);
+            result = mm_preview_scene_sound_event(&event, s->context, s->cue);
         else
             continue;
         if (result <= 0)

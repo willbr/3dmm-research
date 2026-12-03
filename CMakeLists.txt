@@ -242,6 +242,11 @@ if(STUDIO_SDL3 OR BUILD_MARCUS)
   set_target_properties(kauai-sdl-wave PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_include_directories(kauai-sdl-wave PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
   target_link_libraries(kauai-sdl-wave PUBLIC kauai-audio-mixer PRIVATE kauai-compressed-wave-decoder SDL3::SDL3-static)
+  add_library(mm-sdl-movie-audio STATIC EXCLUDE_FROM_ALL kauai/src/sdl_movie_audio.c)
+  set_target_properties(mm-sdl-movie-audio PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_include_directories(mm-sdl-movie-audio PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
+  target_link_libraries(mm-sdl-movie-audio PUBLIC mm-engine-c89
+    PRIVATE mm-native-archive-file kauai-sdl-wave kauai-sdl-output kauai-midi-synth SDL3::SDL3-static)
   add_library(kauai-sdl-wave-device STATIC kauai/src/sdl_wave_device.c)
   set_target_properties(kauai-sdl-wave-device PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_include_directories(kauai-sdl-wave-device PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
@@ -1272,6 +1277,12 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         -isystem "${dr_libs_SOURCE_DIR}" -fsyntax-only
         "${PROJECT_SOURCE_DIR}/kauai/src/sdl_wave.c" "${PROJECT_SOURCE_DIR}/kauai/src/compressed_wave_decode.c")
   endif()
+  if(TARGET mm-sdl-movie-audio)
+    add_test(NAME sdl-movie-audio-c89-syntax
+      COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+        -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/kauai/src"
+        -isystem "${PROJECT_SOURCE_DIR}/vendor/SDL3/include" -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/sdl_movie_audio.c")
+  endif()
   if(TARGET kauai-sdl-wave-device)
     add_test(NAME kauai-sdl-wave-device-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
@@ -1398,6 +1409,11 @@ target_link_libraries(preview-api-test PRIVATE MM::Preview)
 add_executable(preview-frame-c-test EXCLUDE_FROM_ALL tests/preview_frame_c_test.c)
 set_target_properties(preview-frame-c-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_link_libraries(preview-frame-c-test PRIVATE MM::PreviewFrame mm-native-archive-file mm-brender-resources)
+if(TARGET mm-sdl-movie-audio)
+  target_compile_definitions(preview-frame-c-test PRIVATE MM_PREVIEW_TEST_SDL_AUDIO
+    MM_PREVIEW_TEST_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}")
+  target_link_libraries(preview-frame-c-test PRIVATE mm-sdl-movie-audio SDL3::SDL3-static)
+endif()
 add_executable(preview-scene-fixture EXCLUDE_FROM_ALL tests/preview_scene_fixture.cpp)
 target_link_libraries(preview-scene-fixture PRIVATE studio-tag-host)
 add_executable(preview-scene-test EXCLUDE_FROM_ALL tests/preview_scene_test.cpp)
@@ -2268,6 +2284,7 @@ if(BUILD_TESTING)
       -DMAIN_CHK=${TEST_MAIN_CHK} -DCONTENT_DIR=${TEST_CONTENT_DIR}
       -DTEST_DIR=${PROJECT_BINARY_DIR}/preview-frame-c-test-data
       -P ${PROJECT_SOURCE_DIR}/tests/check_preview_frame_c.cmake)
+    set_tests_properties(preview-frame-c PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy")
   endif()
   if(EXISTS "${TEST_CONTENT_DIR}/tmpls.3cn" AND EXISTS "${TEST_MAIN_CHK}")
     add_test(NAME actor-render COMMAND actor-render-test "${TEST_MAIN_CHK}"

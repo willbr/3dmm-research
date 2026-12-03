@@ -243,15 +243,15 @@ bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, c
         const MarcusScene *scenes;
         const PresentationReader &read;
         const WaveformReader &audio;
-        MarcusPlaybackScene sound{};
+        MMPreviewSceneSound sound{};
         std::exception_ptr failure;
 
         Analysis(const MarcusScene *scenes, const PresentationReader &read, const WaveformReader &audio)
             : scenes(scenes), read(read), audio(audio)
         {
-            marcus_playback_scene_init(&sound);
+            mm_preview_scene_sound_init(&sound, nullptr);
         }
-        ~Analysis() { marcus_playback_scene_clear(&sound); }
+        ~Analysis() { mm_preview_scene_sound_clear(&sound); }
     } analysis(scenes, read, audio);
     const MMMovieSoundAnalysis input{&analysis,
         [](void *p, std::size_t index, MMMovieTimingRange *range, MMMovieTimingHolds *holds, std::size_t *count) -> int {
@@ -271,7 +271,7 @@ bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, c
             auto &ctx = *static_cast<Analysis *>(p);
             try
             {
-                const auto cue = MM::PreviewSoundCue::FromNative(marcus_playback_scene_cues(&ctx.sound)[index]);
+                const auto cue = MM::PreviewSoundCue::FromNative(mm_preview_scene_sound_cues(&ctx.sound)[index]);
                 return TimingCue(cue, ctx.audio(cue), *out);
             }
             catch (...) { ctx.failure = std::current_exception(); return 0; }
