@@ -31,6 +31,7 @@ extern "C"
     int mm_actor_path_copy(MMActorPath *destination, MMU32 to, const MMActorPath *source, MMU32 first, MMU32 count);
     int mm_actor_path_layout(MMU32 count, int system, MMCollectionHeader *);
     MMU32 mm_actor_path_wire_size(const MMActorPath *);
+    int mm_actor_path_write_rows(const void *points, const MMCollectionHeader *, const MMStorageWriter *);
     int mm_actor_path_write(MMActorPath *, int system, const MMStorageWriter *);
     MMActorRouteReader mm_actor_path_reader(const MMActorPathFactory *);
     MMActorPath *mm_actor_path_read(const MMReadStream *, const MMActorPathFactory *);

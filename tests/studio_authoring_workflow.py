@@ -93,6 +93,7 @@ def main():
         sphere = call("create_actor", template_cno=4131, name="Sphere part #1")[
             "actor_id"
         ]
+        before = call("inspect_actor", actor_id=cube)
         call(
             "transform_actor",
             actor_id=cube,
@@ -109,6 +110,12 @@ def main():
             and abs(matrix[0][1]) > 0.99
             and matrix[2][2] > 0.99
         ), matrix
+        for command, expected_pose in ((133, before), (134, pose)):
+            call("send_command", cid=command)
+            call("wait_ms", ms=150)
+            actual = call("inspect_actor", actor_id=cube)
+            for component in ("position", "rotation_matrix", "scale", "stretch"):
+                assert actual[component] == expected_pose[component], (command, actual)
         pose = call("transform_actor", actor_id=cube, offset=[1, 0, 0], scale=1.5)
         assert pose["position"] == [3, 3, -35] and pose["stretch"] == [1, 2, 1], pose
         call(

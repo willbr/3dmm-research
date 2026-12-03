@@ -26634,3 +26634,21 @@ actor and 3D text seek canvases. The earlier SDL build reproduced both port
 canvases exactly in suite `20261203T213039Z-e1e4b72d`. SDL playback
 timing stayed within 25 ms on both exports. Marcus used different timing
 markers, and continuous-image alignment remained inconclusive.
+
+## Studio actor transform transaction (3 December 2026)
+
+The live Studio authoring workflow exercised combined movement, world
+rotation, scale, stretch and color, then undid and redid the edit. A
+separate six-frame export tested relative and absolute edits at several
+frames and compared the evaluated poses after reopening. Both native
+saves matched their previous-build equivalents byte for byte, including
+their route and event chunks. The C fixture simulated snapshot allocation,
+appearance and undo registration failures. Once the actor had moved, the
+failure restored its original track and body position.
+
+In suite `20261203T213934Z-c89b8001`, SDL and Marcus followed all six
+retail frames and all captures were silent. Six pixels differed across
+three seek canvases. The previous SDL build produced all six port
+canvases exactly in suite `20261203T214017Z-c1df95fd`. SDL timing stayed
+within 25 ms. Marcus timing and continuous-image alignment remained
+inconclusive.

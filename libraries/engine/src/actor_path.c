@@ -114,13 +114,31 @@ MMU32 mm_actor_path_wire_size(const MMActorPath *path)
     return header.header_bytes + header.first_bytes;
 }
 
+int mm_actor_path_write_rows(const void *points, const MMCollectionHeader *header, const MMStorageWriter *writer)
+{
+    unsigned char bytes[12];
+    return writer && writer->write_at && writer->length == header->header_bytes + header->first_bytes &&
+           (!header->first_bytes || points) &&
+           mm_collection_header_write(header, bytes, sizeof(bytes)) == MM_STORAGE_OK &&
+           writer->write_at(writer->context, 0, bytes, header->header_bytes) &&
+           (!header->first_bytes || writer->write_at(writer->context, header->header_bytes, points,
+                                                     header->first_bytes));
+}
+
 int mm_actor_path_write(MMActorPath *path, int system, const MMStorageWriter *writer)
 {
     MMCollectionHeader header;
-    unsigned char bytes[12];
-    return mm_actor_path_layout(path->rows.count, system, &header) &&
-           mm_collection_header_write(&header, bytes, sizeof(bytes)) == MM_STORAGE_OK &&
-           mm_storage_write(&path->storage, writer, bytes, header.header_bytes, header.first_bytes, 0) == MM_STORAGE_OK;
+    int ok;
+    if (!mm_actor_path_layout(path->rows.count, system, &header) ||
+        header.first_bytes > path->storage.buffers[0].capacity)
+        return 0;
+    if (!header.first_bytes)
+        return mm_actor_path_write_rows(NULL, &header, writer);
+    if (mm_storage_lock(&path->storage, 0) != MM_STORAGE_OK)
+        return 0;
+    ok = mm_actor_path_write_rows(path->storage.buffers[0].data, &header, writer);
+    mm_storage_unlock(&path->storage, 0);
+    return ok;
 }
 
 static void *create_read_path(void *context, MMU32 count, void **rows)

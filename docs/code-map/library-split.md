@@ -2687,6 +2687,15 @@ installing the actor. Removal checks the startup event and live actor list
 before registering undo. Studio saves its live scene through the native
 scene writer. Preview applies its journal to a private archive on Save As.
 
+Studio's direct authoring tools submit movement, world rotation, size and
+appearance together to `mm_actor_transaction_transform`. It captures an
+actor snapshot, applies the native event edits used by the drag tools,
+then registers the snapshot in the movie's edit history. Failed edits
+restore the route, events and evaluated body pose. Studio captures the
+current costume when a request includes a material change. The live
+movie writer and the private archive editor use the same native route
+payload writer in `actor_path.c`.
+
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
 Scene selection and undo open the draft through the C resource cache and

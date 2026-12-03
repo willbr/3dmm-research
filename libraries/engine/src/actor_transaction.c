@@ -47,6 +47,68 @@ int mm_actor_transaction_normalize(void *actor,MMU32 flags,
     applied=mm_actor_owner_normalize(owner,flags,edit);
     return finish_edit(actor,copy,applied,0,NULL,s);
 }
+
+static int apply_transform(void *actor, MMActorOwner *owner, const MMActorTransformRequest *request,
+                           const MMActorTransformEditServices *edit)
+{
+    if ((request->changes & MM_ACTOR_TRANSFORM_MOVE) &&
+        !mm_actor_owner_move(owner, &request->delta, 0, NULL, edit))
+        return 0;
+    if (request->changes & MM_ACTOR_TRANSFORM_ROTATE)
+    {
+        unsigned short tool_angles[3];
+        tool_angles[0] = request->angles[2];
+        tool_angles[1] = request->angles[1];
+        tool_angles[2] = request->angles[0];
+        if ((!request->relative && !mm_actor_owner_normalize(owner, MM_NORMAL_ROTATE, edit)) ||
+            !mm_actor_owner_rotate(owner, tool_angles, 0, 1, edit))
+            return 0;
+    }
+    if (request->changes & (MM_ACTOR_TRANSFORM_SCALE | MM_ACTOR_TRANSFORM_STRETCH))
+    {
+        const MMActorTransform *previous = &owner->runtime.state.transform;
+        MMI32 scale = request->relative ? 65536L : previous->rScaleStep;
+        MMActorStretch stretch = {65536L, 65536L, 65536L};
+        if (!request->relative)
+            stretch = previous->aevpull;
+        if (request->changes & MM_ACTOR_TRANSFORM_SCALE)
+            scale = request->scale;
+        if (request->changes & MM_ACTOR_TRANSFORM_STRETCH)
+            stretch = request->stretch;
+        if ((!request->relative && !mm_actor_owner_normalize(owner, MM_NORMAL_SIZE, edit)) ||
+            !mm_actor_owner_scale(owner, scale, edit) || !mm_actor_owner_pull(owner, &stretch, edit))
+            return 0;
+    }
+    return !request->apply_appearance || request->apply_appearance(request->appearance_context, actor);
+}
+
+int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *request,
+    const MMActorTransformEditServices *edit, const MMActorTransactionServices *s)
+{
+    void *copy = capture(actor, s);
+    MMActorOwner *owner;
+    MMActorState restored;
+    MMActorMotionServices motion;
+    int applied;
+    if (!copy)
+        return MM_ACTOR_TRANSFORM_NO_SNAPSHOT;
+    owner = s->actors.owner(s->actors.context, actor);
+    applied = apply_transform(actor, owner, request, edit);
+    if (finish_edit(actor, copy, applied, 0, NULL, s))
+        return MM_ACTOR_TRANSFORM_APPLIED;
+    if (request->changes)
+    {
+        /* The duplicate shares the body, so swapping tracks alone leaves its
+         * last provisional pose visible. Evaluate again using the restored track. */
+        restored = owner->runtime.state;
+        motion = mm_actor_track_motion_services();
+        mm_actor_subroute_position_body(&restored, owner->track.route, owner->track.events,
+                                       &restored.position, &motion, &edit->subroute);
+        owner->runtime.state = restored;
+    }
+    return MM_ACTOR_TRANSFORM_FAILED;
+}
+
 int mm_actor_transaction_costume(void *actor,MMI32 set,const MMTag *tag,MMI32 costume,MMI32 custom,
     const MMActorCostumeEditServices *edit,const MMActorTransactionServices *s)
 {

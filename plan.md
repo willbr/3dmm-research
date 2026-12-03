@@ -2464,11 +2464,15 @@ membership in another scene intact. Marcus now uses the C89 membership
 journal for live actor, prop and generated 3D text insertion, undo and native
 Save Copy. The shared writer updates the scene references and roll call.
 Ten native saves matched the previous build byte for byte, and retail
-reopened both captured exports. Next, move Studio's live actor transforms
-onto the shared C89 edit history, starting with placement and orientation.
-Verify the live tool, undo and redo, and the native route and event records
-after saving and reopening in retail. Then apply the same history to
-actor track and action edits.
+reopened both captured exports. Studio's direct actor transforms now use
+the C89 authoring transaction for movement, orientation, size and
+appearance. The transaction registers one undo entry and restores the
+track and evaluated pose after a rejected edit. Studio and the private
+archive editor share the route payload writer. Studio's undo, redo and
+save/reopen preserved the native route and event records byte for byte.
+Next, connect Studio's live action and route edits to the shared C89 track
+history. Start with action changes and verify that undo, redo and native
+save/reopen preserve the route and later sound and costume cues.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

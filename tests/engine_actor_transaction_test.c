@@ -27,6 +27,8 @@ typedef struct Fixture
     int has_output, seeks, frames[2], sounds, faults, last_fault, hidden;
     int second_subroute, keep_original, detach_on_seek, expect_sound, sound_refs;
     MMI32 add_frame;
+    MMActorPoint body_translation;
+    int body_locations;
     char trace[96];
     int count;
 } Fixture;
@@ -575,6 +577,69 @@ static void edits(void)
     }
 }
 
+static void transform_pose_inputs(void *p, MMActorPoseInputs *inputs)
+{
+    (void)p;
+    memset(inputs, 0, sizeof(*inputs));
+}
+
+static void locate_transformed_body(void *p, const MMActorBodyPose *pose)
+{
+    Fixture *f = (Fixture *)p;
+    f->body_translation = pose->translation;
+    ++f->body_locations;
+}
+
+static int transform_appearance(void *p, void *actor)
+{
+    Fixture *f = (Fixture *)p;
+    CHECK(actor == &f->live && f->body_translation.dxr == 65536L && f->body_locations == 1);
+    return !f->fail_apply;
+}
+
+static void transforms(void)
+{
+    Fixture f;
+    MMActorTransformEditServices edit = {0};
+    MMActorTransformRequest request = {0};
+    MMActorEvent event;
+    int mode, result;
+    request.changes = MM_ACTOR_TRANSFORM_MOVE;
+    request.delta.dxr = 65536L;
+    request.appearance_context = &f;
+    request.apply_appearance = transform_appearance;
+    for (mode = 0; mode < 4; ++mode)
+    {
+        init(&f);
+        create_track(&f);
+        mm_actor_state_init_transform(&f.live.owner.runtime.state);
+        edit.subroute = f.deletion.subroute;
+        edit.subroute.pose_inputs = transform_pose_inputs;
+        edit.subroute.locate_body = locate_transformed_body;
+        f.fail_duplicate = mode == 1;
+        f.fail_apply = mode == 2;
+        f.fail_undo = mode == 3;
+        result = mm_actor_transaction_transform(&f.live, &request, &edit, &f.transaction);
+        if (!mode)
+        {
+            CHECK(result == MM_ACTOR_TRANSFORM_APPLIED && f.registered && !f.restored);
+            CHECK(f.body_locations == 1 && f.body_translation.dxr == 65536L);
+            CHECK(mm_actor_events_count(f.live.owner.track.events) == 4);
+            CHECK(mm_actor_events_get_fixed(f.live.owner.track.events, 3, &event) && event.aet == MM_ACTOR_MOVE);
+            CHECK(mm_actor_events_count(f.copy.owner.track.events) == 3);
+        }
+        else
+        {
+            CHECK(result == (mode == 1 ? MM_ACTOR_TRANSFORM_NO_SNAPSHOT : MM_ACTOR_TRANSFORM_FAILED));
+            CHECK(!f.registered && f.restored == (mode != 1) && !f.copy.refs);
+            CHECK(f.body_locations == (mode == 1 ? 0 : 2) && !f.body_translation.dxr);
+            CHECK(mm_actor_events_count(f.live.owner.track.events) == 3);
+            CHECK(!f.live.owner.runtime.state.subrouteTranslation.dxr);
+        }
+        done(&f);
+    }
+}
+
 static void deletion(void)
 {
     Fixture f;
@@ -662,6 +727,7 @@ static void owner_seek(void)
 int main(void)
 {
     edits();
+    transforms();
     deletion();
     owner_seek();
     puts("actor edit transaction C89 checks passed");

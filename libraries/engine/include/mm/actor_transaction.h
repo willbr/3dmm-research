@@ -35,6 +35,31 @@ int mm_actor_transaction_stage(void *actor,int entrance,
     const MMActorStageEditServices *,const MMActorTransactionServices *);
 int mm_actor_transaction_normalize(void *actor,MMU32 flags,
     const MMActorTransformEditServices *,const MMActorTransactionServices *);
+enum
+{
+    MM_ACTOR_TRANSFORM_MOVE = 1,
+    MM_ACTOR_TRANSFORM_ROTATE = 2,
+    MM_ACTOR_TRANSFORM_SCALE = 4,
+    MM_ACTOR_TRANSFORM_STRETCH = 8
+};
+enum { MM_ACTOR_TRANSFORM_FAILED, MM_ACTOR_TRANSFORM_APPLIED, MM_ACTOR_TRANSFORM_NO_SNAPSHOT };
+typedef struct MMActorTransformRequest
+{
+    unsigned changes;
+    int relative;
+    MMActorPoint delta;
+    unsigned short angles[3]; /* World X, Y, Z. */
+    MMI32 scale;
+    MMActorStretch stretch;
+    void *appearance_context;
+    int (*apply_appearance)(void *, void *actor);
+} MMActorTransformRequest;
+/* Apply the requested world pose and optional appearance as one history entry.
+ * Absolute size preserves any omitted scale/stretch component. A failed edit
+ * restores the track and reevaluates the original body pose. The appearance
+ * service owns any external resources it needs to restore on failure. */
+int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *,
+    const MMActorTransformEditServices *, const MMActorTransactionServices *);
 int mm_actor_transaction_costume(void *actor,MMI32 set,const MMTag *,MMI32 costume,MMI32 custom,
     const MMActorCostumeEditServices *,const MMActorTransactionServices *);
 int mm_actor_transaction_sound(void *actor,const MMTag *,MMI32 loop,MMI32 queue,int motion,

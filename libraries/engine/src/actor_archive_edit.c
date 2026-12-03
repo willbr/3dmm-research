@@ -90,15 +90,11 @@ int mm_actor_archive_write_route(const MMMovieArchiveEditor *editor, MMU32 actor
 {
     MMCollectionHeader header;
     MMStorageWriter writer;
-    unsigned char bytes[12];
     MMChunkChild route = {ROUTE_TYPE, 0, 0};
     return mm_actor_path_layout(count, editor->system, &header) &&
-        mm_collection_header_write(&header, bytes, sizeof(bytes)) == MM_STORAGE_OK &&
         editor->add(editor->context, route.type, header.header_bytes + header.first_bytes, &route.number, &writer) &&
-        writer.length == header.header_bytes + header.first_bytes &&
         mm_chunk_adopt(&editor->edit, ACTOR_TYPE, actor, &route, 1) == MM_CHUNK_OK &&
-        writer.write_at(writer.context, 0, bytes, sizeof(bytes)) &&
-        (!count || writer.write_at(writer.context, sizeof(bytes), points, header.first_bytes));
+        mm_actor_path_write_rows(points, &header, &writer);
 }
 
 int mm_actor_archive_write_stationary(const MMMovieArchiveEditor *editor, MMU32 actor, MMI32 frame,

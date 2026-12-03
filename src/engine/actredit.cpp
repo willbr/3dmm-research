@@ -365,6 +365,13 @@ bool Actor::FNormalize(ulong grfnorm)
     return mm_actor_transaction_normalize(this,grfnorm,&edit,&transaction)!=0;
 }
 
+int Actor::Transform(const MMActorTransformRequest &request)
+{
+    const auto transaction = _TransactionServices();
+    const auto edit = _TransformEditServices();
+    return mm_actor_transaction_transform(this, &request, &edit, &transaction);
+}
+
 /***************************************************************************
 
     Set the Costume for a body part

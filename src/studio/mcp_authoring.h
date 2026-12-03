@@ -573,10 +573,8 @@ static JVal Tool_TransformActor(const JVal &args)
     }
     if (!position && !offset && !rotation && !scale && !stretch && !color)
         return ContentError("No edit was supplied");
-    PActor before = nullptr;
-    if (!actor->FDup(&before))
-        return ContentError("Cannot snapshot the actor");
-    bool ok = true;
+    MMActorTransformRequest request{};
+    request.relative = args.Get("relative") && args.Get("relative")->AsBool();
     if (position || offset)
     {
         if (position)
@@ -586,46 +584,53 @@ static JVal Tool_TransformActor(const JVal &args)
             delta[1] = pos[1] - BrScalarToFloat(origin.dyr);
             delta[2] = pos[2] - BrScalarToFloat(origin.dzr);
         }
-        ok = actor->FMoveRoute(BrFloatToScalar(float(delta[0])), BrFloatToScalar(float(delta[1])),
-                               BrFloatToScalar(float(delta[2])));
+        request.changes |= MM_ACTOR_TRANSFORM_MOVE;
+        request.delta = {BrFloatToScalar(float(delta[0])), BrFloatToScalar(float(delta[1])),
+                         BrFloatToScalar(float(delta[2]))};
     }
-    const bool relative = args.Get("relative") && args.Get("relative")->AsBool();
-    // The UI helper swaps X/Z for its canonical actor tool labels. Swap the
-    // arguments back to expose actual world X, Y, Z rotations over MCP.
-    if (ok && rotation)
-        ok = (relative || actor->FNormalizeCore(fnormRotate)) &&
-             actor->FRotateAroundWorld(BR_ANGLE_DEG(std::fmod(angles[2], 360.0)),
-                                       BR_ANGLE_DEG(std::fmod(angles[1], 360.0)),
-                                       BR_ANGLE_DEG(std::fmod(angles[0], 360.0)), false);
-    if (ok && (scale || stretch))
+    if (rotation)
     {
-        // Absolute size commands preserve whichever component was omitted.
-        const auto saved = actor->EvaluatedFrameState().transform;
-        if (!relative)
-            ok = actor->FNormalizeCore(fnormSize);
-        const auto uniform = scale ? BrFloatToScalar(float(factor)) : relative ? rOne : saved.rScaleStep;
-        if (ok)
-            ok = actor->FScale(uniform);
-        if (ok)
-            ok = actor->FPull(stretch    ? BrFloatToScalar(float(pulls[0]))
-                              : relative ? rOne
-                                         : saved.aevpull.rScaleX,
-                              stretch    ? BrFloatToScalar(float(pulls[1]))
-                              : relative ? rOne
-                                         : saved.aevpull.rScaleY,
-                              stretch    ? BrFloatToScalar(float(pulls[2]))
-                              : relative ? rOne
-                                         : saved.aevpull.rScaleZ);
+        request.changes |= MM_ACTOR_TRANSFORM_ROTATE;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            request.angles[axis] = BR_ANGLE_DEG(std::fmod(angles[axis], 360.0));
     }
-    if (ok && color)
-        ok = AuthorColor(movie, actor, rgb, !shaded || shaded->AsBool());
-    if (ok)
-        ok = actor->FCreateUndo(before);
-    if (!ok)
-        actor->Restore(before);
-    ReleasePpo(&before);
-    if (!ok)
+    if (scale)
+    {
+        request.changes |= MM_ACTOR_TRANSFORM_SCALE;
+        request.scale = BrFloatToScalar(float(factor));
+    }
+    if (stretch)
+    {
+        request.changes |= MM_ACTOR_TRANSFORM_STRETCH;
+        request.stretch = {BrFloatToScalar(float(pulls[0])), BrFloatToScalar(float(pulls[1])),
+                           BrFloatToScalar(float(pulls[2]))};
+    }
+    struct Appearance
+    {
+        PMovie movie;
+        unsigned rgb;
+        bool shaded;
+    } appearance{movie, rgb, !shaded || shaded->AsBool()};
+    ScopedBodyCostume before;
+    if (color)
+    {
+        if (!before.FGet(actor->Pbody()))
+            return ContentError("Cannot snapshot the actor's costume");
+        request.appearance_context = &appearance;
+        request.apply_appearance = [](void *context, void *actor) -> int {
+            const auto &value = *static_cast<Appearance *>(context);
+            return AuthorColor(value.movie, static_cast<PActor>(actor), value.rgb, value.shaded);
+        };
+    }
+    const int result = actor->Transform(request);
+    if (result == MM_ACTOR_TRANSFORM_NO_SNAPSHOT)
+        return ContentError("Cannot snapshot the actor");
+    if (result != MM_ACTOR_TRANSFORM_APPLIED)
+    {
+        if (color)
+            before.Set(actor->Pbody());
         return ContentError("Actor edit failed; the actor was restored");
+    }
     movie->Pscen()->SelectActr(actor);
     AuthorRefresh(movie);
     return _WrapInfoAsContent(AuthorActorInfo(actor));

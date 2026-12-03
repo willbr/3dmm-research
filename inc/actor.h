@@ -365,6 +365,7 @@ class Actor : public Actor_PAR
     // rest orientation (TS): bmat34 := (TS^-1 * R * TS) * bmat34.
     bool FRotateAroundWorld(BRA xa, BRA ya, BRA za, bool fFromHereFwd);
     bool FNormalizeCore(ulong grfnorm);
+    int Transform(const MMActorTransformRequest &);
     void SetAddOrient(BRA xa, BRA ya, BRA za, ulong grfbra, RoutePoint *pdxyz = pvNil);
     bool FScale(BRS rScaleStep);
     bool FPull(BRS rScaleX, BRS rScaleY, BRS rScaleZ);
