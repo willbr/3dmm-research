@@ -63,6 +63,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     return mm_storage_init(&p->sources, a) == MM_STORAGE_OK &&
            mm_storage_init(&p->playback.scenes, a) == MM_STORAGE_OK &&
            mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&
+           mm_movie_camera_edits_init(&p->camera_edits, a) &&
            mm_caption_scene_init(&p->captions);
 }
 void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
@@ -89,6 +90,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     live.context = s->context;
     live.actor_release = s->actor_release;
     mm_preview_live_dispose(&p->live, &live);
+    mm_movie_camera_edits_dispose(&p->camera_edits);
     mm_caption_scene_dispose(&p->captions);
     mm_caption_raster_clear(&p->caption_rasters);
     mm_graphics_movie_frames_dispose(&p->playback.frames);

@@ -36,26 +36,33 @@ void *mm_native_file_open(const MMNativePathChar *path, const MMNativeOpenOption
 {
     return open_file(path, o, sizeof(*path) == sizeof(WCHAR));
 }
-void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
+static WCHAR *wide_path(const char *path)
 {
     int count;
     WCHAR *wide;
-    void *file = NULL;
-    DWORD previous;
-    BOOL changed;
     if (!path || !*path)
         return NULL;
     count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
     if (!count || !(wide = malloc((size_t)count * sizeof(*wide))))
         return NULL;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count) == count)
-    {
-        changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
-                                     &previous);
-        file = open_file(wide, o, 1);
-        if (changed)
-            SetThreadErrorMode(previous, NULL);
-    }
+        return wide;
+    free(wide);
+    return NULL;
+}
+void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
+{
+    WCHAR *wide = wide_path(path);
+    void *file;
+    DWORD previous;
+    BOOL changed;
+    if (!wide)
+        return NULL;
+    changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+                                 &previous);
+    file = open_file(wide, o, 1);
+    if (changed)
+        SetThreadErrorMode(previous, NULL);
     free(wide);
     return file;
 }
@@ -118,6 +125,22 @@ int mm_native_path_rename(const MMNativePathChar *source, const MMNativePathChar
 {
     DWORD bits = GetFileAttributes(native(source));
     return bits != INVALID_FILE_ATTRIBUTES && !(bits & FILE_ATTRIBUTE_READONLY) && MoveFile(native(source),native(destination));
+}
+int mm_native_path_delete_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path);
+    int result = wide && DeleteFileW(wide);
+    free(wide);
+    return result;
+}
+int mm_native_path_rename_utf8(const char *source, const char *destination)
+{
+    WCHAR *from = wide_path(source), *to = wide_path(destination);
+    DWORD bits = from ? GetFileAttributesW(from) : INVALID_FILE_ATTRIBUTES;
+    int result = to && bits != INVALID_FILE_ATTRIBUTES && !(bits & FILE_ATTRIBUTE_READONLY) && MoveFileW(from, to);
+    free(from);
+    free(to);
+    return result;
 }
 int mm_native_make_directory(const MMNativePathChar *path) { return CreateDirectory(native(path),NULL) != 0; }
 int mm_native_delete_directory(const MMNativePathChar *path) { return RemoveDirectory(native(path)) != 0; }

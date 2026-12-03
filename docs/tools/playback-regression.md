@@ -26323,3 +26323,27 @@ cue in the carry fixture at frame 25.
 The 32 selected x64 checks passed, including an isolated rerun of
 `movie-save-load` after its first run failed in the template fixture.
 The x86 Preview fixture and the x86 ASM worker through Marcus passed.
+
+## Authored camera edits and Save As in C89 Preview (3 December 2026)
+
+The headless C fixture adds a cut at frame 6, renders it, then verifies
+undo and redo against the original canvas. It also undoes the cut while a
+different scene is selected and verifies the result when it returns.
+An opening camera edit removes the old thumbnail in the exported movie.
+The fixture saves the result, checks that Save As preserves an existing
+destination and the source movie, and reopens the saved cut at its
+authored frame. The x64 and x86 builds produced byte-identical archives.
+The engine test also checks that a failed view update preserves the
+journal and the undo/redo cursor.
+
+The reopened movie under `tmp/c89-camera-edit-oracle` matched all 60 C89
+Preview camera indices and seek canvases in retail, SDL and Marcus, and
+all three players followed the same 60 authored frame positions in
+continuous playback. Retail produced the same 12 sound requests as the
+unmodified Actor Audio fixture. Audio PCM differed between the ports and
+retail, and continuous pixel comparisons still require temporal alignment.
+See suite `20261203T180356Z-e6c067fe`.
+
+All 38 selected x64 checks passed, including Studio save/load and strict
+C89 syntax checks for both Windows path widths. The x86 round trip and
+ASM worker through Marcus passed.

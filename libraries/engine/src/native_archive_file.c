@@ -548,3 +548,95 @@ MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProf
     return mm_private_archive_open(create_temporary(NULL), MM_PRIVATE_ARCHIVE_CREATE,
                                    &private_files, mm_native_archive_file_blocks(), profile);
 }
+
+int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const char *destination, void *context,
+                                      int (*edit)(void *, const MMMovieArchiveEditor *))
+{
+    static const char suffix[] = ".3mm-save-00";
+    const MMChunkHeader *header;
+    MMNativeOpenOptions options;
+    MMNativeArchiveFile *file;
+    MMPrivateArchive *archive = NULL;
+    char *stage;
+    size_t length;
+    unsigned attempt;
+    int result = MM_NATIVE_ARCHIVE_SAVE_STAGE;
+    if (!input || !input->stored.index || !input->stored.file || !destination || !*destination)
+        return MM_NATIVE_ARCHIVE_SAVE_ARGUMENT;
+    length = strlen(destination);
+    if (length > (size_t)-1 - sizeof(suffix))
+        return MM_NATIVE_ARCHIVE_SAVE_ARGUMENT;
+    stage = malloc(length + sizeof(suffix));
+    file = allocate_file();
+    if (!stage || !file)
+    {
+        result = MM_NATIVE_ARCHIVE_SAVE_MEMORY;
+        goto done;
+    }
+    memcpy(stage, destination, length);
+    memcpy(stage + length, suffix, sizeof(suffix));
+    mm_native_open_options_init(&options);
+    options.write = options.deny_read = 1;
+    options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
+    for (attempt = 0; attempt < 100 && !file->handle; ++attempt)
+    {
+        stage[length + sizeof(suffix) - 3] = (char)('0' + attempt / 10);
+        stage[length + sizeof(suffix) - 2] = (char)('0' + attempt % 10);
+        file->handle = mm_native_file_open_utf8(stage, &options);
+    }
+    if (!file->handle)
+        goto done;
+    result = MM_NATIVE_ARCHIVE_SAVE_COPY;
+    if (!copy_extent(NULL, input->stored.file, 0, file, 0, input->stored.stream.length))
+        goto remove_stage;
+    if (edit)
+    {
+        MMPrivateArchiveProfile profile;
+        header = mm_chunk_index_header(input->stored.index);
+        profile = mm_native_archive_profile(header->system, MM_TEXT_UTF16_LE,
+                                            mm_chunk_index_expanded(input->stored.index), 0);
+        result = MM_NATIVE_ARCHIVE_SAVE_OPEN;
+        if (!profile.unit)
+            goto remove_stage;
+        archive = mm_private_archive_open(file, MM_PRIVATE_ARCHIVE_EDIT, &private_files,
+                                           mm_native_archive_file_blocks(), &profile);
+        file = NULL;
+        if (!archive)
+            goto remove_stage;
+        {
+            const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
+            result = MM_NATIVE_ARCHIVE_SAVE_EDIT;
+            if (edit(context, &editor) != 1)
+                goto remove_stage;
+        }
+        result = MM_NATIVE_ARCHIVE_SAVE_WRITE;
+        if (!mm_private_archive_save(archive, header->creator))
+            goto remove_stage;
+        mm_private_archive_close(archive);
+        archive = NULL;
+    }
+    else
+    {
+        result = MM_NATIVE_ARCHIVE_SAVE_WRITE;
+        if (!mm_native_file_flush(file->handle))
+            goto remove_stage;
+    }
+    mm_native_archive_file_release(file);
+    file = NULL;
+    if (mm_native_path_rename_utf8(stage, destination))
+    {
+        result = MM_NATIVE_ARCHIVE_SAVE_OK;
+        goto done;
+    }
+    result = MM_NATIVE_ARCHIVE_SAVE_PUBLISH;
+remove_stage:
+    if (archive)
+        mm_private_archive_close(archive);
+    mm_native_archive_file_release(file);
+    file = NULL;
+    mm_native_path_delete_utf8(stage);
+done:
+    mm_native_archive_file_release(file);
+    free(stage);
+    return result;
+}

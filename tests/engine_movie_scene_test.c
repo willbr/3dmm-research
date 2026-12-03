@@ -1025,6 +1025,50 @@ static int journal(void)
     return 0;
 }
 
+typedef struct CameraApplyProbe
+{
+    MMU32 current;
+    int fail;
+} CameraApplyProbe;
+
+static int apply_camera_journal(void *context, MMU32 scene, const MMMovieCameraJournal *journal)
+{
+    CameraApplyProbe *probe = context;
+    MMU32 count;
+    const MMMovieCameraEdit *rows = mm_movie_camera_journal_find(journal, scene, &count);
+    if (probe->fail)
+        return probe->fail;
+    probe->current = count ? rows[0].camera : 0;
+    return 1;
+}
+
+static int camera_edit_history(void)
+{
+    MMMovieCameraEdits edits;
+    CameraApplyProbe probe = {0};
+    MMMovieCameraEdit cut = {8, 3, 1};
+    CHECK(mm_movie_camera_edits_init(&edits, NULL));
+    CHECK(mm_movie_camera_edits_set(&edits, &cut, &probe, apply_camera_journal) == 1 && probe.current == 1);
+    cut.camera = 2;
+    CHECK(mm_movie_camera_edits_set(&edits, &cut, &probe, apply_camera_journal) == 1 && probe.current == 2);
+    CHECK(mm_movie_camera_edits_replay(&edits, 0, &probe, apply_camera_journal) == 1 && probe.current == 1);
+    probe.fail = -1;
+    cut.camera = 3;
+    CHECK(mm_movie_camera_edits_set(&edits, &cut, &probe, apply_camera_journal) == -1 && probe.current == 1);
+    CHECK(mm_movie_camera_journal_data(&edits.journal)[0].camera == 1 && edits.history.done == 1);
+    CHECK(mm_movie_camera_edits_replay(&edits, 1, &probe, apply_camera_journal) == -1 && edits.history.done == 1);
+    probe.fail = 0;
+    CHECK(mm_movie_camera_edits_replay(&edits, 1, &probe, apply_camera_journal) == 1 && probe.current == 2);
+    CHECK(mm_movie_camera_edits_replay(&edits, 0, &probe, apply_camera_journal) == 1 && probe.current == 1);
+    CHECK(mm_movie_camera_edits_set(&edits, &cut, &probe, apply_camera_journal) == 1 && probe.current == 3);
+    CHECK(mm_movie_camera_edits_replay(&edits, 1, &probe, apply_camera_journal) == 0);
+    CHECK(mm_movie_camera_edits_replay(&edits, 0, &probe, apply_camera_journal) == 1 && probe.current == 1);
+    CHECK(mm_movie_camera_edits_replay(&edits, 0, &probe, apply_camera_journal) == 1 && !probe.current);
+    CHECK(!edits.journal.count);
+    mm_movie_camera_edits_dispose(&edits);
+    return 0;
+}
+
 typedef struct MaterialGraph
 {
     MMChunkEntry rows[12];
@@ -1752,7 +1796,7 @@ int main(void)
 {
     if (switching() || insertion() || removal() || remove_materials() || undoing() || undo_insertion_ownership() ||
         cursor_operations() ||
-        extending() || journal() || range_journal() || prop_journal() || track_journal() || pose_journal() ||
+        extending() || journal() || camera_edit_history() || range_journal() || prop_journal() || track_journal() || pose_journal() ||
         placement_drafts() || worker_placements() || replay_actor_edits() || text_journal())
         return 1;
     puts("Movie scene ownership, retry, rollback and undo passed");

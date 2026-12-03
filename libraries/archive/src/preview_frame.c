@@ -9,6 +9,7 @@
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
+#include "mm/scene_edit.h"
 #include "mm/scene_events.h"
 #include "mm/text_resource.h"
 #include "model_renderer.h"
@@ -231,20 +232,76 @@ static int file_scene_camera(void *context, MMU32 camera)
     return result == MM_PREVIEW_CAMERA_MEMORY ? -1 : result == MM_PREVIEW_CAMERA_OK;
 }
 
-static int file_seek(MMPreviewSession *session, MMI32 frame)
+static MMPreviewLiveServices file_seek_services(MMPreviewSession *session)
 {
     MMPreviewLiveServices services = {0};
-    int result;
-    if (!session->live.status.scene || session->live.actor_view != file_actor_view)
-        return MM_PREVIEW_LIVE_FRAME;
     services.context = session;
     services.movie = mm_archive_reader_movie(session->assets.reader);
     services.actor_seek = file_actor_seek;
     services.camera = file_scene_camera;
+    return services;
+}
+
+static int file_seek(MMPreviewSession *session, MMI32 frame)
+{
+    MMPreviewLiveServices services;
+    int result;
+    if (!session->live.status.scene || session->live.actor_view != file_actor_view)
+        return MM_PREVIEW_LIVE_FRAME;
+    services = file_seek_services(session);
     result = mm_preview_live_seek(&session->live, frame, &services);
     if (result == MM_PREVIEW_LIVE_OK)
         mm_caption_presentation_observe(&session->captions.presentation, frame);
     return result;
+}
+
+static int apply_file_cameras(void *context, MMU32 scene, const MMMovieCameraJournal *journal)
+{
+    MMPreviewSession *session = context;
+    MMPreviewLive *live = &session->live;
+    MMPreviewLiveCameraEdits edits;
+    MMPreviewLiveServices services;
+    int status;
+    if (!live->status.ready || !live->status.scene || live->actor_view != file_actor_view ||
+        live->status.asset_number != scene)
+        return 1;
+    edits = mm_movie_camera_journal_preview(journal, scene);
+    services = file_seek_services(session);
+    status = mm_preview_live_cameras(live, &edits, &services, &services);
+    if (status != MM_PREVIEW_LIVE_OK)
+        return status == MM_PREVIEW_LIVE_MEMORY || status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : 0;
+    mm_graphics_movie_frames_invalidate(&session->playback.frames);
+    return 1;
+}
+
+int mm_preview_frame_set_camera(MMPreviewSession *session, MMU32 camera)
+{
+    const MMPreviewLiveStatus *live = &session->live.status;
+    MMMovieCameraEdit edit;
+    if (!live->ready || !live->scene || session->live.actor_view != file_actor_view ||
+        camera >= live->camera_count || !session->assets.stored.index)
+        return 0;
+    edit.scene = live->asset_number;
+    edit.frame = mm_scene_camera_key(live->first, live->frame);
+    edit.camera = camera;
+    return mm_movie_camera_edits_set(&session->camera_edits, &edit, session, apply_file_cameras);
+}
+
+int mm_preview_frame_camera_history(MMPreviewSession *session, int redo)
+{
+    return mm_movie_camera_edits_replay(&session->camera_edits, redo, session, apply_file_cameras);
+}
+
+static int save_camera_journal(void *context, const MMMovieArchiveEditor *editor)
+{
+    return mm_movie_camera_journal_store(context, editor) == MM_SCENE_ARCHIVE_EDIT_OK;
+}
+
+int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destination)
+{
+    const MMMovieCameraJournal *journal = &session->camera_edits.journal;
+    return mm_native_archive_save_copy_utf8(&session->assets, destination, (void *)journal,
+                                            journal->count ? save_camera_journal : NULL);
 }
 
 static void stop_playback_audio(MMPreviewSession *session)
@@ -360,6 +417,7 @@ static int file_select_scene(MMPreviewSession *session, MMU32 number, int preser
     MMPreviewAdmission admission = {0};
     MMPreviewAdmissionServices services = {0};
     MMMovieSceneSource source;
+    MMU32 edits;
     int result;
     if (!session->running || !session->assets.reader || !session->cache || !mm_brender_material_shade()->texture)
         return MM_PREVIEW_ADMIT_CACHE;
@@ -384,6 +442,12 @@ static int file_select_scene(MMPreviewSession *session, MMU32 number, int preser
     session->has_missing_resource = 0;
     file_actor_rendering(&session->live);
     result = mm_preview_admit(&admission, preserve_framing, &services);
+    if (result == MM_PREVIEW_ADMIT_OK && mm_movie_camera_journal_find(&session->camera_edits.journal, number, &edits))
+    {
+        const int applied = apply_file_cameras(session, number, &session->camera_edits.journal);
+        if (applied != 1)
+            result = applied < 0 ? MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_FRAME_READ;
+    }
     if (result == MM_PREVIEW_ADMIT_OK && mm_caption_scene_publish(&session->captions, session->live.status.frame))
         result = MM_PREVIEW_ADMIT_MEMORY;
     if (result != MM_PREVIEW_ADMIT_OK)

@@ -707,7 +707,6 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
 {
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
     const MMMovieSceneRange *ranges = mm_movie_range_journal_data(edits->ranges);
-    const MMMovieCameraEdit *cameras = mm_movie_camera_journal_data(edits->cameras);
     MMU32 i;
     int result = append_scenes(&editor, edits->scenes, empty_movie, drafts->text, &out->status);
     if (result != MARCUS_MATERIALIZE_OK)
@@ -728,12 +727,9 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
         return MARCUS_MATERIALIZE_MEMORY;
     if (out->actor.status != MM_ACTOR_EDIT_ARCHIVE_OK)
         return MARCUS_MATERIALIZE_ACTOR;
-    for (i = 0; i < edits->cameras->count; ++i)
-    {
-        out->status = mm_scene_archive_set_camera(&editor, cameras[i].scene, cameras[i].frame, cameras[i].camera);
-        if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
-            return MARCUS_MATERIALIZE_FRAME;
-    }
+    out->status = mm_movie_camera_journal_store(edits->cameras, &editor);
+    if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
+        return MARCUS_MATERIALIZE_FRAME;
     return mm_movie_archive_ensure_empty_rollcall(&editor) ? MARCUS_MATERIALIZE_OK : MARCUS_MATERIALIZE_ROLLCALL;
 }
 

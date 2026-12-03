@@ -2628,6 +2628,15 @@ The shared resume iterator submits active cues using their source scene,
 queue position and elapsed sample offset. Replacing the font or audio
 binding or mounting content invalidates the cached schedule.
 
+The C Preview document uses the camera journal in `movie_scene_journal.c`
+to author cues at the current frame. It evaluates a staged journal with
+`preview_live.c` before retaining the edit in the document undo stack.
+Undo and redo swap journal states, and the scene loader reapplies the
+current journal to newly selected scenes. `native_archive_file.c` stages a
+complete copy of the original archive for Save As. The camera journal
+writer used by Marcus updates scene frame groups in that copy before it
+publishes a new file.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

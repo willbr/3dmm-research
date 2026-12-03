@@ -234,6 +234,11 @@ int mm_native_path_rename(const char *source, const char *destination)
     if (guard >= 0) close(guard);
     return result;
 }
+int mm_native_path_delete_utf8(const char *path) { return mm_native_path_delete(path); }
+int mm_native_path_rename_utf8(const char *source, const char *destination)
+{
+    return mm_native_path_rename(source, destination);
+}
 int mm_native_make_directory(const char *p) { return mkdir(p, 0777) == 0; }
 int mm_native_delete_directory(const char *p) { return rmdir(p) == 0; }
 int mm_native_paths_equal(const char *a, const char *b) { return strcmp(a, b) == 0; }

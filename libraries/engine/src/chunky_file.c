@@ -558,6 +558,7 @@ const MMChunkHeader *mm_chunk_index_header(const MMChunkIndex *index)
 {
     return &index->header;
 }
+int mm_chunk_index_expanded(const MMChunkIndex *index) { return index->stride == 32; }
 int mm_chunk_index_name(const MMChunkIndex *index, MMU32 position, const unsigned char **bytes,
                               MMU32 *count)
 {

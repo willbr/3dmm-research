@@ -695,6 +695,95 @@ done:
 }
 #endif
 
+static int reopen_movie(PreviewHost *host, const char *movie, const char *const *assets)
+{
+    MMResourceServices profile = {0};
+    size_t i;
+    if (!open_archive(host, movie, strlen(movie), &host->movie) ||
+        mm_preview_session_open(host->session, assets[0], strlen(assets[0]), 1, 0, &profile,
+                                &host->services) != MM_PREVIEW_SESSION_OK)
+        return 0;
+    for (i = 1; i < 4; ++i)
+        if (mm_preview_session_add(host->session, MM_MOVIE_RETAIL_SOURCE_ID, assets[i], strlen(assets[i]),
+                                   &profile, &host->services) != MM_PREVIEW_SESSION_OK)
+            return 0;
+    return 1;
+}
+
+static int camera_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
+                                 const char *const *resources)
+{
+    MMPreviewSession *session;
+    MMPreviewOwnedFrame original = {0}, edited = {0}, reopened = {0};
+    MMPreviewView view = {0};
+    MMMovieSessionGraph graph;
+    MMChunkAccess chunks;
+    MMU32 scene, thumbnail;
+    size_t pixels;
+    int result = 0;
+    view.width = 544;
+    view.height = 306;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    scene = session->live.status.asset_number;
+    graph = mm_native_archive_input_graph(&session->assets);
+    graph.access(graph.context, &chunks);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 0, MM_SCENE_THUMBNAIL_CHUNK, &thumbnail) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_render_owned(session, &view, &original, 0, NULL) == MM_PREVIEW_OK);
+    pixels = (size_t)original.image.width * original.image.height;
+    CHECK(pixels == (size_t)view.width * view.height);
+    CHECK(mm_preview_frame_set_camera(session, 1) == 1 && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &edited, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(original.image.rgba, edited.image.rgba, pixels * 4));
+    CHECK(mm_preview_frame_camera_history(session, 0) == 1 && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(original.image.rgba, reopened.image.rgba, pixels * 4));
+    CHECK(!mm_preview_frame_set_camera(session, session->live.status.camera_count));
+    CHECK(mm_preview_frame_camera_history(session, 1) == 1 && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_camera_history(session, 0) == 1 && session->live.status.asset_number != scene);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_camera_history(session, 1) == 1 && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_set_camera(session, 2) == 1 && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+    CHECK(mm_preview_frame_camera_history(session, 0) == 1 && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_PUBLISH);
+    CHECK(mm_preview_frame_save_as(session, source) == MM_NATIVE_ARCHIVE_SAVE_PUBLISH);
+
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.status.current_camera == 0);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0);
+    CHECK(reopen_movie(host, output, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.status.current_camera == 2);
+    CHECK(session->live.status.asset_number == scene && session->live.status.reported_actors == 4);
+    CHECK(!mm_preview_frame_camera_history(session, 0));
+    graph = mm_native_archive_input_graph(&session->assets);
+    graph.access(graph.context, &chunks);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 0, MM_SCENE_THUMBNAIL_CHUNK, &thumbnail) == MM_CHUNK_NOT_FOUND);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(edited.image.rgba, reopened.image.rgba, pixels * 4));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_seek(session, 15) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0);
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&reopened);
+    mm_preview_owned_frame_clear(&edited);
+    mm_preview_owned_frame_clear(&original);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -724,7 +813,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 10)
+    if (argc < 6 || argc > 11)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -891,7 +980,7 @@ int main(int argc, char **argv)
         CHECK(sdl_playback_sound(session));
 #endif
     }
-    if (argc == 10)
+    if (argc >= 10)
     {
         CHECK(open_archive(&host, argv[9], strlen(argv[9]), &host.movie));
         CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
@@ -903,6 +992,13 @@ int main(int argc, char **argv)
 #ifdef MM_PREVIEW_TEST_SDL_AUDIO
         CHECK(sdl_seek_audio(session));
 #endif
+    }
+    if (argc == 11)
+    {
+        const char *resources[4];
+        for (mount = 0; mount < 4; ++mount)
+            resources[mount] = argv[mount + 1];
+        CHECK(camera_edit_roundtrip(&host, argv[5], argv[10], resources));
     }
     result = 0;
 done:

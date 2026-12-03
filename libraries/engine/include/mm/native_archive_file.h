@@ -109,6 +109,18 @@ MMPrivateArchive *mm_native_private_archive_open_utf8(const char *, int mode, co
 /* Own an empty writable archive backed by a private, non-publishable file. */
 MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProfile *);
 
+enum
+{
+    MM_NATIVE_ARCHIVE_SAVE_OK, MM_NATIVE_ARCHIVE_SAVE_ARGUMENT, MM_NATIVE_ARCHIVE_SAVE_MEMORY,
+    MM_NATIVE_ARCHIVE_SAVE_STAGE, MM_NATIVE_ARCHIVE_SAVE_COPY, MM_NATIVE_ARCHIVE_SAVE_OPEN,
+    MM_NATIVE_ARCHIVE_SAVE_EDIT, MM_NATIVE_ARCHIVE_SAVE_WRITE, MM_NATIVE_ARCHIVE_SAVE_PUBLISH
+};
+/* Copy a stored archive and optionally edit the private copy. Publish to a
+ * new UTF-8 path only after the copy is complete. The synchronous edit
+ * callback borrows the private editor and returns 1 on success. */
+int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *, const char *, void *,
+                                      int (*edit)(void *, const MMMovieArchiveEditor *));
+
 #ifdef __cplusplus
 }
 #endif

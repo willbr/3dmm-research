@@ -66,6 +66,9 @@ int mm_native_file_read_stream(void *file, MMReadStream *stream);
 int mm_native_path_info(const MMNativePathChar *, MMNativePathInfo *);
 int mm_native_path_delete(const MMNativePathChar *);
 int mm_native_path_rename(const MMNativePathChar *, const MMNativePathChar *);
+int mm_native_path_delete_utf8(const char *);
+/* Rename without replacing an existing destination. */
+int mm_native_path_rename_utf8(const char *, const char *);
 int mm_native_make_directory(const MMNativePathChar *);
 int mm_native_make_directories(const MMNativePathChar *);
 int mm_native_delete_directory(const MMNativePathChar *);

@@ -2423,12 +2423,15 @@ frames. It shares the scheduler, archive resolver and SDL PCM/MIDI output
 with Marcus. It observes authored sound waits and shares Marcus's
 active-voice seek schedule, including sampled tails, queued cues and
 cross-scene music. Retail and SDL played from the seek point forward in
-the tested cases. Next, connect saved scene editing to the C session,
-starting with an authored camera change that can be undone, saved and
-reopened. Continue with editing, undo and saving. Track the remaining
-body, template, resource and object dependencies by the operation that
-still needs them. Retire each temporary backend path when both hosts use
-its C89 replacement and the relevant regression and format checks pass.
+the tested cases. The C document session now authors camera cues through
+the shared live journal, supports undo and redo, and saves a new archive
+through the scene writer used by Marcus. Retail reopened the edited movie
+with matching camera and frame output. Next, connect authored scene range
+changes to this document path and verify camera placement through undo and
+reopen. Continue with editing, undo and saving. Track the remaining body,
+template, resource and object dependencies by the operation that still
+needs them. Retire each temporary backend path when both hosts use its
+C89 replacement and the relevant regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

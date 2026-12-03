@@ -4,6 +4,7 @@
 #include "caption_raster.h"
 #include "caption_scene.h"
 #include "graphics_transition.h"
+#include "movie_scene_journal.h"
 #include "native_archive_file.h"
 #include "playback.h"
 #include "preview_camera.h"
@@ -53,6 +54,7 @@ extern "C"
         int running;
         MMPreviewOrbit orbit;
         MMPreviewLive live;
+        MMMovieCameraEdits camera_edits;
         MMPreviewSessionPlayback playback;
         MMCaptionScene captions;
         MMCaptionRasterCache caption_rasters;

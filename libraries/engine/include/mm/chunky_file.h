@@ -120,6 +120,7 @@ extern "C"
     void mm_chunk_index_close(MMChunkIndex *index);
     MMChunkAccess mm_chunk_index_access(const MMChunkIndex *index);
     const MMChunkHeader *mm_chunk_index_header(const MMChunkIndex *index);
+    int mm_chunk_index_expanded(const MMChunkIndex *index);
     int mm_chunk_index_name(const MMChunkIndex *index, MMU32 position, const unsigned char **bytes,
                                   MMU32 *count);
     typedef int (*MMChunkIndexWrite)(void *, MMU32 offset, const unsigned char *bytes, MMU32 count);

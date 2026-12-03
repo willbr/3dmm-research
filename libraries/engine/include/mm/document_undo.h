@@ -32,6 +32,9 @@ extern "C"
      * partial storage/reference effects and never start ordinary eviction retry. */
     int mm_document_undo_init(MMDocumentUndo *, const MMStorageAllocator *, int trash);
     int mm_document_undo_prepare(MMDocumentUndo *, const MMDocumentUndoServices *);
+    /* Reserve the next insertion before applying an edit. This leaves the
+     * cursor and records unchanged. The following add can reuse this space. */
+    int mm_document_undo_reserve_add(MMDocumentUndo *, const MMDocumentUndoServices *);
     void *mm_document_undo_get(const MMDocumentUndo *, MMU32 index);
     MMI32 mm_document_undo_redo_count(const MMDocumentUndo *);
     int mm_document_undo_replay(MMDocumentUndo *, int redo, const MMDocumentUndoServices *);

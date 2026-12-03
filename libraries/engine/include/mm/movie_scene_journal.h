@@ -4,6 +4,7 @@
 #include "preview_live.h"
 #include "preview_actor.h"
 #include "text_resource.h"
+#include "document_undo.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -71,6 +72,23 @@ const MMMovieCameraEdit *mm_movie_camera_journal_data(const MMMovieCameraJournal
 int mm_movie_camera_journal_set(MMMovieCameraJournal *, const MMMovieCameraEdit *);
 const MMMovieCameraEdit *mm_movie_camera_journal_find(const MMMovieCameraJournal *, MMU32 scene, MMU32 *count);
 MMPreviewLiveCameraEdits mm_movie_camera_journal_preview(const MMMovieCameraJournal *, MMU32 scene);
+struct MMMovieArchiveEditor;
+/* Apply the journal to a private movie. Return a scene archive edit status. */
+int mm_movie_camera_journal_store(const MMMovieCameraJournal *, const struct MMMovieArchiveEditor *);
+
+typedef struct MMMovieCameraEdits
+{
+    MMMovieCameraJournal journal;
+    MMDocumentUndo history;
+} MMMovieCameraEdits;
+typedef int MMMovieCameraApply(void *, MMU32 scene, const MMMovieCameraJournal *);
+/* Use one document lifetime. The synchronous view callback sees a staged
+ * journal and returns 1 on success, 0 on failure or -1 on allocation failure.
+ * A failed callback preserves the active journal and undo cursor. */
+int mm_movie_camera_edits_init(MMMovieCameraEdits *, const MMStorageAllocator *);
+void mm_movie_camera_edits_dispose(MMMovieCameraEdits *);
+int mm_movie_camera_edits_set(MMMovieCameraEdits *, const MMMovieCameraEdit *, void *, MMMovieCameraApply *);
+int mm_movie_camera_edits_replay(MMMovieCameraEdits *, int redo, void *, MMMovieCameraApply *);
 
 typedef struct MMMovieEditFileServices
 {

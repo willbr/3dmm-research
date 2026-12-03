@@ -39,6 +39,19 @@ int mm_document_undo_prepare(MMDocumentUndo *u, const MMDocumentUndoServices *s)
         u->ready = 1;
     return r;
 }
+int mm_document_undo_reserve_add(MMDocumentUndo *u, const MMDocumentUndoServices *s)
+{
+    MMArray a;
+    int r;
+    if (!u->maximum)
+        return 1;
+    a = array(u);
+    a.count = (MMU32)(u->done < u->maximum ? u->done : u->maximum - 1);
+    r = result(mm_array_reserve(&a, 1, 0), s);
+    if (r > 0)
+        u->ready = 1;
+    return r;
+}
 void *mm_document_undo_get(const MMDocumentUndo *u, MMU32 index)
 {
     void *record;
