@@ -158,7 +158,8 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
                     result = MM_PREVIEW_ADMIT_ACTOR_CHILD;
                     goto done;
                 }
-                if (mm_array_add(&actors, &child, 0) != MM_STORAGE_OK)
+                if ((!s->actor_in_scene || s->actor_in_scene(s->context, p->number, child)) &&
+                    mm_array_add(&actors, &child, 0) != MM_STORAGE_OK)
                 {
                     result = MM_PREVIEW_ADMIT_MEMORY;
                     goto done;

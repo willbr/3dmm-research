@@ -138,6 +138,28 @@ void *mm_preview_live_exchange_actor(MMPreviewLive *p, MMU32 index, void *replac
     return previous;
 }
 
+int mm_preview_live_insert_document_actor(MMPreviewLive *p, MMU32 index, void *actor)
+{
+    MMArray entries = view(&p->actors);
+    if (index > p->original_actors || mm_array_insert(&entries, index, &actor, 1) != MM_STORAGE_OK)
+        return 0;
+    ++p->original_actors;
+    p->status.reported_actors = p->actors.count = entries.count;
+    return 1;
+}
+
+void *mm_preview_live_take_document_actor(MMPreviewLive *p, MMU32 index)
+{
+    void *actor;
+    if (index >= p->original_actors)
+        return NULL;
+    actor = mm_preview_live_actor(p, index);
+    erase(&p->actors, index);
+    --p->original_actors;
+    p->status.reported_actors = p->actors.count;
+    return actor;
+}
+
 const MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *p, MMU32 index)
 {
     const void *handle = mm_preview_live_actor(p, index);

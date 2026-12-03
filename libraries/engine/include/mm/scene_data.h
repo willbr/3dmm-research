@@ -43,6 +43,7 @@ extern "C"
     int mm_scene_decode_header(const MMReadStream *, MMSceneState *);
     struct MMMovieArchiveEditor;
     int mm_scene_archive_read_header(const struct MMMovieArchiveEditor *, MMU32 scene, MMSceneState *);
+    int mm_scene_archive_remove_actor(const struct MMMovieArchiveEditor *, MMU32 scene, MMU32 actor);
     /* Write the SCEN header followed by its counted name. */
     int mm_scene_archive_write(const struct MMMovieArchiveEditor *, MMU32 scene, const MMSceneState *);
     int mm_scene_encode_header(const MMSceneState *, int system, int big_endian, unsigned char bytes[16]);

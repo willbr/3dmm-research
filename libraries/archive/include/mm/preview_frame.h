@@ -55,6 +55,12 @@ int mm_preview_frame_actor_costumes(const struct MMPreviewSession *, MMU32 index
 /* Commit the requested clothing and accessories as one history entry. */
 int mm_preview_frame_edit_actor_costumes(struct MMPreviewSession *, MMU32 index,
                                         const MMPreviewCostumeChoice *, size_t count);
+/* Place a retail template at the committed frame. Return the document actor
+ * index on success when index is supplied. The name is UTF-8. */
+int mm_preview_frame_add_actor(struct MMPreviewSession *, MMU32 template_number, const char *name,
+                               const float point[3], MMU32 *index);
+/* Remove the actor's membership from the selected scene for its whole span. */
+int mm_preview_frame_remove_actor(struct MMPreviewSession *, MMU32 index);
 /* Undo or redo the latest available scene edit. These edit and history
  * operations return 1 for success, 0 for rejection or -1 on allocation failure. */
 int mm_preview_frame_scene_history(struct MMPreviewSession *, int redo);

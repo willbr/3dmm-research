@@ -411,6 +411,16 @@ int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *p
 int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
                                         const MMArchiveReaderOptions *options)
 {
+    if (options && !options->encoding)
+    {
+        const unsigned short order = 1;
+        const int encoding = *(const unsigned char *)&order ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE;
+        const MMPrivateArchiveProfile profile = mm_native_archive_profile(encoding, encoding, expanded, 0);
+        MMArchiveReaderOptions defaults = *options;
+        defaults.encoding = profile.encoding;
+        defaults.convert = profile.convert;
+        return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes, &defaults);
+    }
     return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes, options);
 }
 

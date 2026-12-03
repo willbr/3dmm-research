@@ -332,7 +332,7 @@ static int register_scene(const MMMovieArchiveEditor *editor, const MMActorArchi
 }
 
 static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, const MMActorArchiveName *name,
-                         MMRollCallTable *table, int *replaced)
+                         const MMI32 *remove, MMRollCallTable *table, int *replaced)
 {
     MMRollCallTable input;
     MMReadStream stream;
@@ -357,7 +357,14 @@ static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, con
             !mm_memory_stream_init(&row, bytes, sizeof(bytes)) ||
             mm_movie_read_actor(&row.stream, big, &actor, NULL) != MM_MOVIE_OK)
             goto done;
-        if (name->replace_existing && actor.actor_id == name->actor.actor_id)
+        if (remove && actor.actor_id == *remove)
+        {
+            *replaced = 1;
+            if (actor.reference_count <= 1)
+                continue;
+            --actor.reference_count;
+        }
+        if (name && name->replace_existing && actor.actor_id == name->actor.actor_id)
         {
             MMI32 references = actor.reference_count;
             actor = name->actor;
@@ -379,7 +386,8 @@ done:
     return result;
 }
 
-static int register_name(const MMMovieArchiveEditor *editor, MMU32 movie, const MMActorArchiveName *name)
+static int write_rollcall(const MMMovieArchiveEditor *editor, MMU32 movie, const MMActorArchiveName *name,
+                          const MMI32 *remove)
 {
     MMChunkAccess chunks;
     MMRollCallTable table;
@@ -390,15 +398,19 @@ static int register_name(const MMMovieArchiveEditor *editor, MMU32 movie, const 
     int had_roll, replaced, result;
     chunks = mm_chunk_edit_access(&editor->edit);
     had_roll = mm_chunk_link_number(&chunks, MOVIE_TYPE, movie, roll.slot, roll.type, &roll.number) == MM_CHUNK_OK;
+    if (!had_roll && remove)
+        return MM_ACTOR_REGISTER_OK;
     if (mm_rollcall_table_init(&table, MM_MOVIE_ACTOR_BYTES, editor->text_unit, editor->system, 0, NULL) !=
         MM_STORAGE_OK)
         return MM_ACTOR_REGISTER_MEMORY;
     replaced = 0;
-    result = had_roll ? read_rollcall(editor, roll.number, name, &table, &replaced) : MM_ACTOR_REGISTER_OK;
+    result = had_roll ? read_rollcall(editor, roll.number, name, remove, &table, &replaced) : MM_ACTOR_REGISTER_OK;
     if (result != MM_ACTOR_REGISTER_OK)
         goto done;
     if (!replaced)
     {
+        if (!name)
+            goto done;
         mm_movie_write_actor(&name->actor, bytes, editor->big_endian);
         if (!mm_rollcall_table_add(&table, name->text, name->characters, bytes))
         {
@@ -428,5 +440,14 @@ int mm_actor_archive_register(const MMMovieArchiveEditor *editor, MMU32 movie,
         if (result != MM_ACTOR_REGISTER_OK)
             return result;
     }
-    return register_name(editor, movie, name);
+    return write_rollcall(editor, movie, name, NULL);
+}
+
+int mm_actor_archive_remove(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 actor)
+{
+    MMMovieArchiveRoot root;
+    MMActorHeader header;
+    return mm_movie_archive_ensure_root(editor, &root) == MM_MOVIE_SCENE_ARCHIVE_OK && !root.created &&
+           mm_actor_archive_read_actor(editor, actor, &header) && mm_scene_archive_remove_actor(editor, scene, actor) &&
+           write_rollcall(editor, root.number, NULL, &header.actor_id) == MM_ACTOR_REGISTER_OK;
 }

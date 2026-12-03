@@ -55,6 +55,8 @@ extern "C"
         MMPreviewOrbit orbit;
         MMPreviewLive live;
         MMMovieSceneEdits scene_edits;
+        MMArchiveMovieIds edit_ids;
+        int edit_ids_ready;
         MMPreviewSessionPlayback playback;
         MMCaptionScene captions;
         MMCaptionRasterCache caption_rasters;

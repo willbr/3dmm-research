@@ -1,5 +1,6 @@
 #include "actor_archive_internal.h"
 #include "mm/chunk_ops.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
 
@@ -46,30 +47,24 @@ static int create_actor(const MMMovieArchiveEditor *editor, MMU32 number, const 
     return MM_ACTOR_AUTHOR_OK;
 }
 
-int mm_actor_archive_insert(const MMActorAuthorHost *host, const MMActorInsert *insert, int *detail)
+static int insert_actor(const MMActorAuthorHost *host, const MMActorInsert *insert, const MMTemplateState *tmpl,
+                        int require_current_bounds, int *detail)
 {
-    const MMMovieArchiveEditor *source = host->source, *editor = host->destination;
+    const MMMovieArchiveEditor *editor = host->destination;
     MMSceneState scene;
-    MMTemplateState tmpl;
     MMMovieArchiveRoot root;
     MMActorHeader header = {0};
     MMActorArchivePlacement placement;
     MMChunkChild text = {MM_TMPL, 0, 0};
-    MMReadStream stream;
-    unsigned char bytes[MM_TEMPLATE_HEADER_BYTES];
     unsigned short angles[3];
     MMU32 number, flags, i;
     MMI32 retail;
     int status;
     number = insert->template_number;
-    if (!source->read(source->context, MM_TMPL, number, &stream) ||
-        !mm_read_exact(&stream, 0, bytes, sizeof(bytes)))
-        return MM_ACTOR_AUTHOR_READ_TEMPLATE;
-    if (!mm_template_decode_header(bytes, source->big_endian, &tmpl) ||
-        ((tmpl.flags & MM_TEMPLATE_TEXT) != 0) != (insert->embedded_text != 0))
+    if (((tmpl->flags & MM_TEMPLATE_TEXT) != 0) != (insert->embedded_text != 0))
         return MM_ACTOR_AUTHOR_TEMPLATE;
     if (!mm_scene_archive_read_header(editor, insert->scene, &scene) ||
-        insert->first < scene.firstFrame || insert->first > scene.lastFrame)
+        (require_current_bounds && (insert->first < scene.firstFrame || insert->first > scene.lastFrame)))
         return MM_ACTOR_AUTHOR_FRAME;
     for (i = 0; i < 3; ++i)
     {
@@ -102,17 +97,83 @@ int mm_actor_archive_insert(const MMActorAuthorHost *host, const MMActorInsert *
     text.number = number;
     if (insert->embedded_text && mm_chunk_adopt(&editor->edit, ACTOR_TYPE, insert->number, &text, 1) != MM_CHUNK_OK)
         return MM_ACTOR_AUTHOR_LINK_TEMPLATE;
-    angles[0] = tmpl.x;
-    angles[1] = tmpl.y;
-    angles[2] = tmpl.z;
+    angles[0] = tmpl->x;
+    angles[1] = tmpl->y;
+    angles[2] = tmpl->z;
     if (!mm_actor_archive_write_stationary(editor, insert->number, insert->first, angles))
         return MM_ACTOR_AUTHOR_TRACK;
     placement.scene = insert->scene;
     placement.actor = insert->number;
     placement.first_frame = scene.firstFrame;
     placement.invalidate_thumbnail = insert->first == scene.firstFrame;
-    flags = insert->embedded_text ? 2 : (tmpl.flags & MM_TEMPLATE_PROP) != 0;
+    flags = insert->embedded_text ? 2 : (tmpl->flags & MM_TEMPLATE_PROP) != 0;
     return publish_actor(editor, root.number, &placement, &header, flags, insert->name, insert->characters, detail);
+}
+
+int mm_actor_archive_insert(const MMActorAuthorHost *host, const MMActorInsert *insert, int *detail)
+{
+    const MMMovieArchiveEditor *source = host->source;
+    MMReadStream stream;
+    MMTemplateState tmpl;
+    unsigned char bytes[MM_TEMPLATE_HEADER_BYTES];
+    if (!source->read(source->context, MM_TMPL, insert->template_number, &stream) ||
+        !mm_read_exact(&stream, 0, bytes, sizeof(bytes)))
+        return MM_ACTOR_AUTHOR_READ_TEMPLATE;
+    if (!mm_template_decode_header(bytes, source->big_endian, &tmpl))
+        return MM_ACTOR_AUTHOR_TEMPLATE;
+    return insert_actor(host, insert, &tmpl, 1, detail);
+}
+
+static int store_new_actor(const MMMovieArchiveEditor *editor, const MMTextHost *text,
+                            const MMMovieActorMembership *member)
+{
+    MMActorAuthorHost host = {0};
+    MMActorInsert insert = {0};
+    MMTemplateState tmpl = {0};
+    char ansi[MM_MOVIE_ACTOR_NAME_UNITS];
+    int detail = 0;
+    host.destination = editor;
+    host.text = text;
+    tmpl.flags = member->template_flags;
+    tmpl.x = member->angles[0];
+    tmpl.y = member->angles[1];
+    tmpl.z = member->angles[2];
+    insert.scene = member->actor.scene;
+    insert.number = member->actor.number;
+    insert.template_number = member->actor.template_number;
+    insert.actor_id = member->actor.actor_id;
+    insert.first = member->actor.first;
+    insert.last = member->actor.last;
+    insert.point = member->actor.point;
+    insert.name = member->name;
+    insert.characters = member->name_units;
+    if (editor->text_unit == 1)
+    {
+        size_t count = mm_text_ansi_from_units(text, member->name, member->name_units, ansi, sizeof(ansi), 1);
+        if (!count)
+            return 0;
+        if (editor->system == MM_TEXT_MAC)
+            mm_text_map_bytes(ansi, count, 0);
+        insert.name = ansi;
+        insert.characters = (MMU32)count;
+    }
+    /* The draft validated the entrance frame before later range edits. */
+    return insert_actor(&host, &insert, &tmpl, 0, &detail) == MM_ACTOR_AUTHOR_OK;
+}
+
+int mm_movie_scene_members_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor,
+                                 const MMTextHost *text)
+{
+    const MMMovieActorMembership *items = mm_movie_scene_members(journal);
+    MMU32 i;
+    for (i = 0; i < journal->membership_count; ++i)
+    {
+        if (items[i].added && !items[i].removed && !store_new_actor(editor, text, items + i))
+            return 0;
+        if (!items[i].added && items[i].removed && !mm_actor_archive_remove(editor, items[i].actor.scene, items[i].actor.number))
+            return 0;
+    }
+    return 1;
 }
 
 static int replace_child(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 type, MMU32 number)

@@ -2663,6 +2663,15 @@ distinct costume cues. Save As replaces the event group on a costume-only
 actor and keeps its original route. When the actor already has a route edit,
 the native writer saves the edited route and costume events together.
 
+The document journal also records actor additions and removals by scene and
+actor chunk. C Preview adds a retail template with a fresh movie-wide actor
+ID and a stationary track at the playhead. Scene admission restores the edited
+actor list, and the seek sound collector follows the same membership. The
+writer in `movie_actor_edit.c` applies membership before the actor track and
+pose edits. It shares the native insertion policy with Marcus. Removal
+unlinks the actor and removes its scene-start event. The roll-call writer
+preserves shared actors and drops the row after the last scene reference.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

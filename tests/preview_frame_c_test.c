@@ -1435,6 +1435,187 @@ done:
     return result;
 }
 
+static int membership_rollcall(MMPreviewSession *session, const char *name)
+{
+    MMArchiveReader *reader = session->assets.reader;
+    MMChunkAccess chunks = mm_archive_reader_access(reader);
+    const MMMovieSessionRoot *root = mm_movie_session_root(mm_archive_reader_movie(reader));
+    const MMMovieStringTable *table;
+    MMMovieStringPage page;
+    MMReadStream stream;
+    MMU32 number, position, i;
+    unsigned char order;
+    int result = 0;
+    CHECK(root && mm_chunk_link_number(&chunks, MM_MOVIE_CHUNK, root->number, 0, 0x47535420UL, &number) == MM_CHUNK_OK);
+    CHECK(mm_chunk_find(&chunks, 0x47535420UL, number, &position) == MM_CHUNK_OK);
+    CHECK(mm_archive_reader_payload(reader, position, &stream) == MM_ARCHIVE_READ_OK);
+    CHECK(mm_read_exact(&stream, 0, &order, 1));
+    CHECK(mm_archive_reader_strings(reader, position, &table) == MM_ARCHIVE_READ_OK);
+    mm_movie_string_table_page(table, 0, 0, &page);
+    CHECK(page.total == 4 && page.extra_bytes == MM_MOVIE_ACTOR_BYTES);
+    for (i = 0; i < page.total; ++i)
+    {
+        static const int ids[] = {0, 1, 3, 4};
+        static const int references[] = {1, 2, 2, 1};
+        MMMovieStringRow row;
+        MMMovieActor actor;
+        MMMemoryStream extra;
+        CHECK(mm_movie_string_table_row(table, i, &row));
+        CHECK(mm_memory_stream_init(&extra, row.extra, page.extra_bytes));
+        CHECK(mm_movie_read_actor(&extra.stream, !order, &actor, NULL) == MM_MOVIE_OK);
+        CHECK(actor.actor_id == ids[i] && actor.reference_count == references[i]);
+        if (actor.actor_id == 4)
+        {
+            char utf8[32];
+            size_t bytes;
+            CHECK(mm_text_write_utf8(row.text, row.units, utf8, sizeof(utf8), &bytes) == 1);
+            CHECK(bytes == strlen(name) && !memcmp(utf8, name, bytes));
+        }
+    }
+    result = 1;
+done:
+    return result;
+}
+
+static int membership_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
+                                     const char *const *resources)
+{
+    static const char name[] = "Draft actor \xc3\xa9";
+    static const char suffix[] = ".bounds.3mm";
+    static const MMPreviewCostumeChoice costume = {1, 8};
+    MMPreviewSession *session;
+    const MMPreviewActor *actor;
+    MMPreviewActorInfo original, added, current;
+    MMPreviewOwnedFrame edited = {0}, saved = {0};
+    MMPreviewView view = {0};
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
+                                   measure_fixture_wave};
+    const size_t output_bytes = strlen(output);
+    MMU32 index;
+    float point[3];
+    char *bounds_output = NULL;
+    int result = 0;
+
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.original_actors == 4);
+    audio.context = &sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(audition_action(session) && sound.count == 3);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &original);
+    CHECK(original.actor == 0 && original.visible);
+
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_placement(session, point));
+    point[0] += 16;
+    CHECK(mm_preview_frame_add_actor(session, 0x2010, name, point, &index) == 1 && index == 4);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &added);
+    CHECK(added.actor == 4 && added.visible);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.original_actors == 4);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1 && session->live.original_actors == 5);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &current);
+    CHECK(current.number == added.number && !current.visible);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_edit_actor_costumes(session, index, &costume, 1) == 1);
+    CHECK(mm_preview_frame_add_actor(session, 0x1010, "Temporary", point, &index) == 1 && index == 5);
+    CHECK(mm_preview_frame_remove_actor(session, index) == 1 && session->live.original_actors == 5);
+
+    CHECK(mm_preview_frame_remove_actor(session, 0) == 1 && session->live.original_actors == 4);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(current.actor == 1);
+    sound.count = 0;
+    CHECK(audition_action(session) && sound.count == 0);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.original_actors == 5);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(current.number == original.number && current.actor == original.actor);
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1 && session->live.original_actors == 4);
+    sound.count = 0;
+    CHECK(audition_action(session) && sound.count == 3);
+    CHECK(mm_preview_frame_remove_actor(session, 2) == 1 && session->live.original_actors == 3);
+
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 4);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 1), &current);
+    CHECK(current.actor == 2 && mm_preview_frame_remove_actor(session, 1) == 1 && session->live.original_actors == 3);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    actor = mm_preview_live_actor_view(&session->live, 2);
+    mm_preview_actor_info(actor, &added);
+    CHECK(added.actor == 4 && added.visible);
+    view.width = 192;
+    view.height = 144;
+    view.zoom = 1;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    CHECK(mm_preview_frame_render_owned(session, &view, &edited, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(mm_preview_frame_remove_actor(session, 2) == 1 && session->live.original_actors == 2);
+    CHECK(mm_preview_frame_render_owned(session, &view, &saved, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(memcmp(edited.image.rgba, saved.image.rgba, (size_t)view.width * view.height * 4));
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.original_actors == 3);
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+
+    mm_preview_frame_playback_audio(session, NULL);
+    CHECK(reopen_movie(host, output, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 3);
+    CHECK(membership_rollcall(session, name));
+    mm_preview_frame_playback_audio(session, &audio);
+    sound.count = 0;
+    CHECK(audition_action(session) && sound.count == 0);
+    CHECK(mm_preview_frame_seek(session, 5) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 2), &current);
+    CHECK(current.actor == added.actor && !current.visible);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 2), &current);
+    CHECK(current.actor == added.actor && current.visible);
+    CHECK(mm_preview_frame_seek(session, 8) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 2), &current);
+    CHECK(same_actor_frame(&added, &current, 0));
+    CHECK(mm_preview_frame_render_owned(session, &view, &saved, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(edited.image.rgba, saved.image.rgba, (size_t)view.width * view.height * 4));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 3);
+    sound.count = 0;
+    CHECK(audition_action(session) && sound.count == 3);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, 0), &current);
+    CHECK(current.number == original.number && same_actor_frame(&original, &current, 0));
+
+    bounds_output = malloc(output_bytes + sizeof(suffix));
+    CHECK(bounds_output);
+    memcpy(bounds_output, output, output_bytes);
+    memcpy(bounds_output + output_bytes, suffix, sizeof(suffix));
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_set_scene_range(session, 1, 33) == 1);
+    CHECK(mm_preview_frame_seek(session, 32) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_add_actor(session, 0x1010, "Late actor", point, &index) == 1 && index == 3);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &added);
+    CHECK(added.actor == 5 && added.visible);
+    CHECK(mm_preview_frame_set_scene_range(session, 1, 30) == 1);
+    CHECK(mm_preview_frame_save_as(session, bounds_output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+    mm_preview_frame_playback_audio(session, NULL);
+    CHECK(reopen_movie(host, bounds_output, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.original_actors == 4 && session->live.status.last == 30);
+    CHECK(mm_preview_frame_seek(session, 30) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &current);
+    CHECK(current.actor == added.actor && !current.visible);
+    CHECK(mm_preview_frame_set_scene_range(session, 1, 33) == 1);
+    CHECK(mm_preview_frame_seek(session, 32) == MM_PREVIEW_LIVE_OK);
+    mm_preview_actor_info(mm_preview_live_actor_view(&session->live, index), &current);
+    CHECK(same_actor_frame(&added, &current, 0));
+    result = 1;
+done:
+    free(bounds_output);
+    mm_preview_frame_playback_audio(host->session, NULL);
+    mm_preview_owned_frame_clear(&saved);
+    mm_preview_owned_frame_clear(&edited);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -1464,7 +1645,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 19 || argc == 16 || argc == 18)
+    if (argc < 6 || argc > 20 || argc == 16 || argc == 18)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -1660,8 +1841,10 @@ int main(int argc, char **argv)
             CHECK(route_edit_roundtrip(&host, argv[5], argv[14], resources));
         if (argc >= 17)
             CHECK(route_edit_roundtrip(&host, argv[15], argv[16], resources));
-        if (argc == 19)
+        if (argc >= 19)
             CHECK(costume_edit_roundtrip(&host, argv[5], argv[17], argv[18], resources));
+        if (argc >= 20)
+            CHECK(membership_edit_roundtrip(&host, argv[5], argv[19], resources));
     }
     result = 0;
 done:

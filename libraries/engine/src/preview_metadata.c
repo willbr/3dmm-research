@@ -221,7 +221,8 @@ static int presentation_status(int status)
 
 typedef struct ActorCueOutput
 {
-    const MMPreviewPresentationServices *services;
+    void *context;
+    int (*emit)(void *, const MMPreviewCue *);
     MMI32 actor;
     int result;
 } ActorCueOutput;
@@ -245,9 +246,24 @@ static int insert_actor_cue(void *group, MMU32 row, MMU32 bytes, const void *dat
     if (event.aet == MM_ACTOR_SOUND)
     {
         mm_preview_actor_cue(&cue, (const MMActorSound *)data, event.nfrm, out->actor);
-        out->result = out->services->cue(out->services->context, &cue);
+        out->result = out->emit(out->context, &cue);
     }
     return out->result > 0;
+}
+
+int mm_preview_actor_track_cues(const MMActorEventTable *track, MMI32 actor, void *context,
+                                int (*emit)(void *, const MMPreviewCue *))
+{
+    ActorCueOutput output;
+    const MMU32 count = (MMU32)mm_actor_events_count(track);
+    MMU32 row;
+    output.context = context;
+    output.emit = emit;
+    output.actor = actor;
+    output.result = 1;
+    for (row = 0; row < count && output.result > 0; ++row)
+        insert_actor_cue(&output, row, 0, mm_actor_events_payload(track, row, NULL), mm_actor_events_fixed(track, row));
+    return output.result;
 }
 
 static int present_actor(const MMMovieSessionGraph *graph, MMU32 scene, MMU32 number,
@@ -255,26 +271,25 @@ static int present_actor(const MMMovieSessionGraph *graph, MMU32 scene, MMU32 nu
 {
     ActorCueOutput output;
     MMActorEventServices events = {0};
-    const MMActorEventTable *edited = s->actor_events ? s->actor_events->find(s->actor_events->context, scene, number) : NULL;
+    const MMPreviewActorEventEdits *edits = s->actor_events;
+    const MMActorEventTable *track;
     MMActorHeader header;
     void *sink;
-    int status = mm_movie_actor_header(graph, number, &header);
+    int status;
+    if (edits && edits->actor_in_scene && !edits->actor_in_scene(edits->context, scene, number))
+        return 1;
+    status = mm_movie_actor_header(graph, number, &header);
     if (status != MM_MOVIE_OK)
         return presentation_status(status);
     if (header.first_frame == 2147483647)
         return 1;
-    output.services = s;
+    track = edits && edits->find ? edits->find(edits->context, scene, number) : NULL;
+    if (track)
+        return mm_preview_actor_track_cues(track, header.actor_id, s->context, s->cue);
+    output.context = s->context;
+    output.emit = s->cue;
     output.actor = header.actor_id;
     output.result = 1;
-    if (edited)
-    {
-        const MMU32 count = (MMU32)mm_actor_events_count(edited);
-        MMU32 row;
-        for (row = 0; row < count && output.result > 0; ++row)
-            insert_actor_cue(&output, row, 0, mm_actor_events_payload(edited, row, NULL),
-                             mm_actor_events_fixed(edited, row));
-        return output.result;
-    }
     events.context = &output;
     events.new_group = actor_cue_sink;
     events.insert = insert_actor_cue;

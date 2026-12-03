@@ -139,6 +139,10 @@ extern "C"
     /* Exchange an existing actor with an owned replacement. Return the previous
      * owner, or NULL if the index is invalid and no exchange took place. */
     void *mm_preview_live_exchange_actor(MMPreviewLive *, MMU32, void *replacement);
+    /* Insert into or take from the document prefix, leaving preview-only actors
+     * behind it. A failed insert preserves ownership and order. */
+    int mm_preview_live_insert_document_actor(MMPreviewLive *, MMU32 index, void *);
+    void *mm_preview_live_take_document_actor(MMPreviewLive *, MMU32 index);
     const struct MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *, MMU32);
     /* Borrow the frame cues in actor and emission order. A rejected cue stops
      * the visit. The callback must not mutate the live session or unwind. */

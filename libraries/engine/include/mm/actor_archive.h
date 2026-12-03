@@ -97,6 +97,8 @@ typedef struct MMActorArchiveName
  * reference counts when replace_existing is set. */
 int mm_actor_archive_register(const MMMovieArchiveEditor *, MMU32 movie,
                               const MMActorArchivePlacement *, const MMActorArchiveName *);
+/* Remove one scene's actor link and update its movie roll call in a private archive. */
+int mm_actor_archive_remove(const MMMovieArchiveEditor *, MMU32 scene, MMU32 actor);
 
 enum MMActorAuthorResult
 {

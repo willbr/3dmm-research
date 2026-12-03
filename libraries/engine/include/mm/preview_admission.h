@@ -67,6 +67,7 @@ extern "C"
         int (*sync)(void *), (*seek)(void *, MMI32);
         int (*save_actor_error)(void *);
         void (*stats)(void *);
+        int (*actor_in_scene)(void *, MMU32 scene, MMU32 actor);
     } MMPreviewAdmissionServices;
     enum
     {

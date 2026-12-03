@@ -26463,3 +26463,29 @@ Mixed PCM still differed from retail in both ports. See suite
 All 51 selected x64 checks passed, including Studio save/load and the Marcus
 costume regression. Both x86 round trips and the ASM worker through Marcus
 passed.
+
+## Actor addition and removal in C89 Preview (3 December 2026)
+
+The C fixture adds a retail actor on frame 6, changes its costume and verifies
+its entrance and accented roll-call name after Save As. It also removes a
+shared actor from one scene and checks that undo restores its list position.
+The second scene retains the actor, its original chunk link and its six sound
+requests. Removing another actor from both scenes removes its roll-call row.
+Adding and then removing a temporary actor leaves no row in the saved movie.
+A second export retains an actor whose entrance falls beyond the final scene
+bounds. Re-extending the scene after reopening reveals the actor at its
+authored entrance. Both exports were byte-identical across x64 and x86.
+
+The C Preview probe under `tmp/c89-members-edit-oracle` matched all 60 authored
+canvases, 175 visible actor poses and six sound requests before and after Save
+As. Retail and SDL matched the actor membership, visible actor actions, cels
+and fixed-point root matrices at every sampled frame. Both matched the six
+sound requests by frame, resolved sound and volume. Retail, SDL and Marcus
+followed the same 60 authored frame positions in continuous playback. SDL and
+Marcus matched all 60 C Preview seek canvases. Retail differed by 20 pixels
+across ten canvases. SDL frame timing and mixed PCM differed from retail.
+Marcus also differed in mixed PCM. Its capture lacked equivalent timing
+markers and a sound request observer. See suite `20261203T193844Z-50dd3611`.
+
+All 52 selected x64 checks passed, including Studio save/load. The x86 C
+Preview fixture and the ASM worker through Marcus also passed.

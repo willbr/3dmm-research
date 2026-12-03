@@ -103,12 +103,24 @@ typedef struct MMMoviePoseJournal
     MMU32 count;
 } MMMoviePoseJournal;
 
+enum { MM_MOVIE_ACTOR_NAME_UNITS = 255 };
+typedef struct MMMovieActorMembership
+{
+    MMPreviewLiveProp actor;
+    MMU32 index;
+    int added, removed;
+    MMU32 template_flags, name_units;
+    unsigned short angles[3], name[MM_MOVIE_ACTOR_NAME_UNITS];
+} MMMovieActorMembership;
+
 typedef struct MMMovieSceneJournal
 {
     MMMovieRangeJournal ranges;
     MMMovieCameraJournal cameras;
     MMMoviePoseJournal poses;
     MMMovieActorTrackJournal actor_tracks;
+    MMCollectionStorage membership;
+    MMU32 membership_count;
 } MMMovieSceneJournal;
 
 typedef struct MMMovieSceneEdits
@@ -139,6 +151,10 @@ int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor,
                                   const MMTagServices *, MMI32 actor_last, void *, MMMovieSceneApply *);
 const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
+const MMMovieActorMembership *mm_movie_scene_members(const MMMovieSceneJournal *);
+const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor);
+int mm_movie_scene_edits_membership(MMMovieSceneEdits *, const MMMovieActorMembership *, void *, MMMovieSceneApply *);
+int mm_movie_scene_members_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *, const MMTextHost *);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 
 enum { MM_MOVIE_PROP_NAME_BYTES = 192 };

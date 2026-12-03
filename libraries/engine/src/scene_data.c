@@ -662,7 +662,7 @@ int mm_scene_archive_set_range(const MMMovieArchiveEditor *editor, MMU32 scene, 
     return result == MM_SCENE_RANGE_INVALID ? MM_SCENE_ARCHIVE_EDIT_RANGE : edit.result;
 }
 
-static int open_text_events(const MMMovieArchiveEditor *editor, const MMChunkAccess *chunks, MMU32 parent,
+static int open_start_events(const MMMovieArchiveEditor *editor, const MMChunkAccess *chunks, MMU32 parent,
                             MMChunkChild *previous, MMGroup *group, int *big)
 {
     MMReadStream stream;
@@ -671,6 +671,57 @@ static int open_text_events(const MMMovieArchiveEditor *editor, const MMChunkAcc
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
     return read_archive_events(&stream, 1, group, big) ? MM_SCENE_ARCHIVE_TEXT_OK
                                                       : MM_SCENE_ARCHIVE_TEXT_INVALID_START;
+}
+
+int mm_scene_archive_remove_actor(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 number)
+{
+    MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMCollectionStorage storage;
+    MMGroup group = {0};
+    MMChunkEntry entry;
+    MMChunkChild actor, previous, start, thumb = {THUMB_TYPE, 0, 0};
+    MMU32 parent, i;
+    int big, found = 0, result = 0;
+    if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, scene, &parent) != MM_CHUNK_OK ||
+        mm_chunk_at(&chunks, parent, &entry) != MM_CHUNK_OK)
+        return 0;
+    for (i = 0; i < entry.child_count; ++i)
+    {
+        if (mm_chunk_child_at(&chunks, parent, i, &actor) != MM_CHUNK_OK)
+            return 0;
+        if (actor.type == MM_ACTOR_CHUNK && actor.number == number)
+            break;
+    }
+    if (i == entry.child_count)
+        return 0;
+    mm_storage_init(&storage, NULL);
+    group.storage = &storage;
+    if (open_start_events(editor, &chunks, parent, &previous, &group, &big) != MM_SCENE_ARCHIVE_TEXT_OK)
+        goto done;
+    for (i = group.count; i > 0; --i)
+    {
+        const unsigned char *row = event_record(&group, i - 1, NULL);
+        if (word(row + 4, big) == MM_SCENE_ADD_ACTOR && word(row + MM_SCENE_EVENT_BYTES, big) == actor.slot)
+        {
+            if (mm_group_delete(&group, i - 1) != MM_STORAGE_OK)
+                goto done;
+            found = 1;
+        }
+    }
+    start = previous;
+    if (!found || !write_archive_events(editor, start.type, &group, big, &start.number))
+        goto done;
+    mm_chunk_unlink(&editor->edit, MM_SCENE_CHUNK, scene, &previous);
+    if (mm_chunk_adopt(&editor->edit, MM_SCENE_CHUNK, scene, &start, 1) != MM_CHUNK_OK)
+        goto done;
+    mm_chunk_unlink(&editor->edit, MM_SCENE_CHUNK, scene, &actor);
+    chunks = mm_chunk_edit_access(&editor->edit);
+    if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, thumb.slot, thumb.type, &thumb.number) == MM_CHUNK_OK)
+        mm_chunk_unlink(&editor->edit, MM_SCENE_CHUNK, scene, &thumb);
+    result = 1;
+done:
+    mm_storage_dispose(&storage);
+    return result;
 }
 
 static int text_slot(const MMGroup *group, MMU32 index, int big, MMU32 *slot)
@@ -748,7 +799,7 @@ int mm_scene_archive_list_text(const MMMovieArchiveEditor *editor, MMU32 scene,
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
     mm_storage_init(&storage, NULL);
     group.storage = &storage;
-    result = open_text_events(editor, &chunks, parent, &previous, &group, &big);
+    result = open_start_events(editor, &chunks, parent, &previous, &group, &big);
     if (result == MM_SCENE_ARCHIVE_TEXT_OK)
         result = collect_text_links(&chunks, parent, &group, big, out, count);
     mm_storage_dispose(&storage);
@@ -850,7 +901,7 @@ int mm_scene_archive_edit_text(const MMMovieArchiveEditor *editor, const MMScene
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
     mm_storage_init(&storage, NULL);
     group.storage = &storage;
-    result = open_text_events(editor, &chunks, parent, &previous, &group, &big);
+    result = open_start_events(editor, &chunks, parent, &previous, &group, &big);
     if (result == MM_SCENE_ARCHIVE_TEXT_OK)
         result = publish_text_edit(editor, edit, &chunks, parent, &group, big, &previous);
     mm_storage_dispose(&storage);

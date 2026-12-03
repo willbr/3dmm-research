@@ -2437,8 +2437,13 @@ together, and rebuilding seek audio uses the edited events. Recorded routes can
 rejoin the existing motion or replace it from the current frame. Clothing and
 accessory edits now use the same actor track transaction. The native writer
 keeps the original route for costume-only edits and retains any earlier route
-edit when the costume changes. Next, bring actor addition and removal into
-the document transaction, including the scene and roll-call links. Track the
+edit when the costume changes. Adding a retail actor or prop and removing an
+actor from a scene now use the same history. The native writer updates scene
+start events and roll-call references, preserving actors still used in other
+scenes. Retail reopened the edited fixture with the same actor membership,
+poses and sound requests as C89 Preview. Next, bring generated 3D text actor
+insertion and replacement into the same transaction, including the embedded
+template, font source and material bindings. Track the
 remaining body, template, resource and object dependencies by the operation
 that still needs them. Retire each temporary backend path when both hosts use its
 C89 replacement and the relevant regression and format checks pass.
