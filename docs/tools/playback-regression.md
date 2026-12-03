@@ -26697,3 +26697,25 @@ Marcus timing markers and continuous-image alignment remained
 inconclusive. The x64 and x86 recording and undo fixtures passed.
 C Preview's x86 recorded-route export matched the earlier native fixture
 byte for byte.
+
+## Studio route paste and subroute deletion (3 December 2026)
+
+A live Studio route paste extended the scene from seven to nine frames.
+Undo restored seven frames, and redo restored nine. Cutting midway
+through the route took the actor offstage and preserved the earlier
+motion. Cutting the last subroute removed the actor from the scene.
+Undo and redo restored both the trimmed track and the scene membership
+in their respective edits. The paste, trim and removal saves matched
+the previous Studio build byte for byte. The C fixtures exercised later
+entrance and tag preservation, rejected insertions, terminal cue
+allocation failure and undo registration failure.
+
+Suite `20261203T222235Z-3760d408` replayed the paste and trim in retail,
+SDL and Marcus. Both ports matched all nine authored frames and all
+nine retail seek canvases on each export. All captures were silent.
+Six SDL frame timestamps differed from retail on each export. The
+previous SDL build also differed on six frames per export in suite
+`20261203T222549Z-02ceef31`. Marcus timing markers and continuous-image
+alignment remained inconclusive. The x64 and x86 actor checks passed,
+and C Preview's x86 route export matched the earlier native fixture
+byte for byte.

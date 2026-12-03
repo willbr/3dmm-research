@@ -24,6 +24,8 @@ typedef struct MMActorSubrouteEditServices
     /* Draft actors and borrowed evaluator tables may supply their own seek. */
     int (*seek)(void *,MMActorState *,MMI32 frame);
     void (*diagnostic)(void *,int);
+    const MMI32 *scene_last;
+    void (*restore_scene)(void *, MMI32 frame, MMI32 last);
 } MMActorSubrouteEditServices;
 unsigned short mm_actor_edit_average_angle(unsigned short,unsigned short,MMI32 weight);
 /* NULL distance writes all angles. Otherwise distance is a caller-supplied

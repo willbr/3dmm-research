@@ -559,6 +559,17 @@ MMActorSubrouteEditServices Actor::_SubrouteEditServices()
     s.lifetime = mm_actor_owner_lifetime(&_owner);
     s.live = &_owner;
     s.playback = _PlaybackEffects();
+    if (const auto scene = _Scene())
+        s.scene_last = &scene->_owner.data.lastFrame;
+    s.restore_scene = [](void *p, MMI32 frame, MMI32 last) {
+        auto scene = static_cast<Actor *>(p)->_Scene();
+        auto movie = scene->Pmvie();
+        scene->FGotoFrm(frame);
+        scene->_owner.data.lastFrame = last;
+        mm_frame_sound_queue_clear(movie->SoundQueue());
+        scene->UpdateSndFrame();
+        movie->InvalViewsAndScb();
+    };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {
         case MM_SUBROUTE_BAD_LIFETIME: PushErc(ercSocBadFrameSlider); break;
@@ -1341,20 +1352,10 @@ MMActorRecordServices Actor::_RecordServices()
                   "Actor recording ABI");
     MMActorRecordServices s{}; s.subroute=_SubrouteEditServices();
     s.live_actor=this;
-    s.scene_last = &_Scene()->_owner.data.lastFrame;
     s.distance=[](void *,const MMActorPoint *point) { return MMI32(BR_LENGTH3(point->dxr,point->dyr,point->dzr)); };
     s.seek_scene=[](void *p,MMActorState *state,MMActorRecording *record,MMI32 frame) {
         auto actor=static_cast<Actor *>(p); bool ok=actor->_Scene()->FGotoFrm(frame);
         *state=actor->_owner.runtime.state; *record=actor->_owner.runtime.recording; return int(ok);
-    };
-    s.restore_scene = [](void *p, MMI32 frame, MMI32 last) {
-        auto scene = static_cast<Actor *>(p)->_Scene();
-        auto movie = scene->Pmvie();
-        scene->FGotoFrm(frame);
-        scene->_owner.data.lastFrame = last;
-        mm_frame_sound_queue_clear(movie->SoundQueue());
-        scene->UpdateSndFrame();
-        movie->InvalViewsAndScb();
     };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {

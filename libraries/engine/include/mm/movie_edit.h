@@ -158,9 +158,7 @@ extern "C"
         void (*publish)(void *, void *document), (*release)(void *document);
         int (*scene_sounds_enabled)(void *scene);
         void (*scene_sounds)(void *scene, int enabled);
-        int (*delete_actor)(void *actor, int through_scene_end, int *alive);
-        void (*remove_actor)(void *scene, void *actor);
-        MMActorStageBind stage;
+        int (*delete_actor)(void *actor, int through_scene_end);
         void (*dirty)(void *scene), (*invalidate)(void *);
         void (*paste_actor)(void *, void *document);
         int (*paste_text)(void *scene, void *document);

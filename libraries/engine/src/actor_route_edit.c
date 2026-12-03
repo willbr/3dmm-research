@@ -221,22 +221,37 @@ done:
     }
     if (alive) *alive=1;
 }
-void mm_actor_route_edit_delete_forward(MMActorState *state,MMActorSounds *list,void *route,void *events,
+int mm_actor_route_edit_delete_forward(MMActorState *state,MMActorSounds *list,void *route,void *events,
     MMI32 actor,int all,int *alive,MMI32 current,const MMActorMotionServices *m,
     const MMActorRouteEditServices *s)
 {
-    int living; MMI32 i,frozen=1; MMActorEvent event; MMActorEditRange range;
+    int living, completed=1; MMI32 i,frozen=1; MMActorEvent event; MMActorEditRange range;
     mm_actor_route_edit_delete_forward_core(state,route,events,all,&living,current,m,s);
     s->edits.get_range(s->edits.context,&range);
-    if (living && state->frame>=range.first && mm_actor_edit_reserve(&s->edits,2,8))
+    if (living && state->frame>=range.first)
     {
+        if (!mm_actor_edit_reserve(&s->edits,2,8))
+        {
+            completed = !state->onStage;
+            goto done;
+        }
         if (state->addEvent<0 || !m->event_count(events))
-        { if (s->diagnostic) s->diagnostic(s->edits.context,MM_ROUTE_BAD_ALIVE); goto done; }
+        {
+            if (s->diagnostic) s->diagnostic(s->edits.context,MM_ROUTE_BAD_ALIVE);
+            completed = 0;
+            goto done;
+        }
         if (!state->onStage) goto done;
-        if (!mm_actor_edit_add_apply(state,list,events,actor,MM_ACTOR_FREEZE,4,&frozen,m,&s->edits) && s->diagnostic)
-            s->diagnostic(s->edits.context,MM_ROUTE_FREEZE_FAILED);
-        if (!mm_actor_edit_set_step(state,list,events,actor,0,m,&s->edits) && s->diagnostic)
-            s->diagnostic(s->edits.context,MM_ROUTE_STEP_FAILED);
+        if (!mm_actor_edit_add_apply(state,list,events,actor,MM_ACTOR_FREEZE,4,&frozen,m,&s->edits))
+        {
+            if (s->diagnostic) s->diagnostic(s->edits.context,MM_ROUTE_FREEZE_FAILED);
+            completed = 0;
+        }
+        if (!mm_actor_edit_set_step(state,list,events,actor,0,m,&s->edits))
+        {
+            if (s->diagnostic) s->diagnostic(s->edits.context,MM_ROUTE_STEP_FAILED);
+            completed = 0;
+        }
         for (i=state->nextEvent-1;i>0;--i)
         {
             m->event(events,i,&event);
@@ -247,4 +262,5 @@ void mm_actor_route_edit_delete_forward(MMActorState *state,MMActorSounds *list,
     }
 done:
     if (alive) *alive=living;
+    return completed;
 }

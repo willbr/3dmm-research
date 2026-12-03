@@ -664,7 +664,22 @@ class TrackTestActor : public Actor
             changed = mm_actor_transaction_stage(this, operation == 4, &edit, &transaction) != 0;
             break;
         }
-        case 3: changed=FDelete((mode&4)?nullptr:&alive,(mode&1)!=0); break;
+        case 3:
+        {
+            const auto transaction = _TransactionServices();
+            const auto edit = _DeleteServices();
+            MMActorDeleteResult out{};
+            out.context = &alive;
+            out.publish = [](void *p, int value, int trashed) {
+                if (trashed)
+                    TrashVar(static_cast<bool *>(p));
+                else
+                    *static_cast<bool *>(p) = value != 0;
+            };
+            changed = mm_actor_transaction_delete(this, (mode & 1) != 0,
+                                                   (mode & 4) ? nullptr : &out, &transaction, &edit) != 0;
+            break;
+        }
         }
 #ifdef DEBUG
         vmutxMem.Enter(); vdmglob.dmaglBase.cactFail=0; vmutxMem.Leave();

@@ -374,46 +374,27 @@ int mm_movie_paste_actor(void *actor, const MMMovieEditServices *s)
 int mm_movie_paste_route(void *source, const MMMovieEditServices *s)
 {
     void *actor = s->selected_actor(s->scenes->open);
-    MMActorOwnerResult snapshot = {NULL, NULL, NULL};
-    MMActorUndoCreateServices undo;
+    MMActorTransactionServices transaction;
     MMActorRoutePasteServices paste;
-    MMActorOwner *owner;
     const MMActorOwner *clipboard;
     if (!actor)
     {
         s->diagnostic(s->context, MM_MOVIE_EDIT_NO_ACTOR);
         return 0;
     }
-    if (!mm_actor_owner_duplicate(actor, 0, &snapshot, &s->actors))
-        return 0;
-    actor = s->selected_actor(s->scenes->open);
-    owner = s->actors.owner(s->actors.context, actor);
     clipboard = s->actors.owner(s->actors.context, source);
+    transaction = actor_transaction(actor, s);
     paste = s->route_paste(actor);
-    if (!mm_actor_route_paste(owner, clipboard->track.route, &paste))
-    {
-        s->actors.release(s->actors.context, snapshot.actor);
+    if (!mm_actor_transaction_paste_track(actor, clipboard->track.route, &paste, &transaction))
         return 0;
-    }
-    actor = s->selected_actor(s->scenes->open);
-    owner = s->actors.owner(s->actors.context, actor);
-    undo = s->actor_undo(actor);
-    if (!mm_actor_undo_create(snapshot.actor, owner->runtime.actor, 0, NULL, 0, &s->actors, &undo))
-    {
-        actor = s->selected_actor(s->scenes->open);
-        mm_actor_owner_restore(actor, snapshot.actor, &s->actors);
-        s->actors.release(s->actors.context, snapshot.actor);
-        return 0;
-    }
     changed(1, s);
-    s->actors.release(s->actors.context, snapshot.actor);
     return 1;
 }
 
 static void clipboard_clear_selection(const MMMovieClipboardServices *s)
 {
     void *scene = s->scene(s->context), *actor;
-    int sounds, alive, deleted;
+    int sounds, deleted;
 
     if (!scene)
         return;
@@ -425,15 +406,11 @@ static void clipboard_clear_selection(const MMMovieClipboardServices *s)
     }
     sounds = s->scene_sounds_enabled(scene);
     s->scene_sounds(scene, 0);
-    deleted = s->delete_actor(actor, s->shift(s->context), &alive);
+    deleted = s->delete_actor(actor, s->shift(s->context));
     if (sounds)
         s->scene_sounds(s->scene(s->context), 1);
     if (!deleted)
         return;
-    if (alive)
-        mm_actor_stage_apply(actor, 0, s->stage);
-    else
-        s->remove_actor(s->scene(s->context), actor);
     s->dirty(s->scene(s->context));
     s->invalidate(s->context);
 }

@@ -388,8 +388,8 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     act->sounds.edits = *edit;
     f->record.distance = gesture_distance;
     f->record.seek_scene = gesture_seek;
-    f->record.scene_last = &f->scene_last;
-    f->record.restore_scene = gesture_restore_scene;
+    f->record.subroute.scene_last = &f->scene_last;
+    f->record.subroute.restore_scene = gesture_restore_scene;
     f->gesture.replace = 1;
     f->now = 0xffffff00U;
     return s;

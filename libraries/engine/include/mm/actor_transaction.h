@@ -4,6 +4,7 @@
 #define MM_ENGINE_ACTOR_TRANSACTION_H
 #include "actor_undo.h"
 #include "actor_costume_edit.h"
+#include "actor_route_paste.h"
 #include "actor_stage_edit.h"
 #include "actor_transform_edit.h"
 #ifdef __cplusplus
@@ -27,6 +28,7 @@ typedef struct MMActorDeleteServices
     MMActorSubrouteEditServices subroute;
     void (*sound_frame)(void *);
     void (*diagnostic)(void *,int fault);
+    int (*remove_actor)(void *);
 } MMActorDeleteServices;
 /* Each edit clones the actor first. Failed edits or undo registration restore
  * the actor and release the local snapshot. Sound requests playback on undo.
@@ -83,6 +85,12 @@ int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int 
  * Subroute services must be bound to the supplied actor. */
 int mm_actor_transaction_delete(void *actor,int all,MMActorDeleteResult *,const MMActorTransactionServices *,
     const MMActorDeleteServices *);
+/* Live route edits preserve the actor's identity. A delete that clears the
+ * last subroute restores the original actor before invoking membership undo. */
+int mm_actor_transaction_delete_track(void *actor, int all, const MMActorTransactionServices *,
+    const MMActorDeleteServices *, const MMActorStageEditServices *);
+int mm_actor_transaction_paste_track(void *actor, const MMActorPath *clipboard,
+    const MMActorRoutePasteServices *, const MMActorTransactionServices *);
 #ifdef __cplusplus
 }
 #endif

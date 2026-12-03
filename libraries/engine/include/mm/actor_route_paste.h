@@ -13,6 +13,7 @@ typedef struct MMActorRoutePasteServices
     int legacy_static_mode;
     MMI32 (*distance)(void *,const MMActorPoint *);
     void (*diagnostic)(void *,int fault);
+    int reject_insert_failure;
 } MMActorRoutePasteServices;
 /* Valid independent clipboard and actor tables/cursors are required. The
  * subroute services must be bound to the actor's path and event storage. Preserves
@@ -25,7 +26,8 @@ typedef struct MMActorRoutePasteServices
  * legacy_static_mode selects the optional STATIC build policy: query flags and
  * add floating step only for a static action; normal builds always add it.
  * Reserved point insertion failure diagnoses and continues as native AssertDo
- * did. Other insertion/step failures return immediately with preceding edits. */
+ * did. Transactional callers can reject this failure and restore their track.
+ * Other insertion/step failures return immediately with preceding edits. */
 int mm_actor_route_paste(MMActorOwner *, const MMActorPath *clipboard_route, const MMActorRoutePasteServices *);
 #ifdef __cplusplus
 }

@@ -168,11 +168,19 @@ static MMActorUndoState *create_undo(void *p,void **handle)
 static int add_undo(void *p,void *handle)
 {
     Fixture *f=(Fixture *)p;
+    const MMActorTrack *saved = &f->undo.track.track;
     MMActorEvent event;
-    CHECK(handle==f && f->undo.actor==&f->copy && f->copy.refs==2);
+    CHECK(handle == f);
+    if (!saved->events)
+    {
+        CHECK(f->undo.actor == &f->copy && f->copy.refs == 2);
+        saved = &f->copy.owner.track;
+    }
+    else
+        CHECK(!f->undo.actor && !f->copy.refs && saved->route);
     CHECK(f->snapshot==f);
     CHECK(f->undo.sound==f->expect_sound && f->undo.actor_id==23);
-    CHECK(mm_actor_events_get_fixed(f->copy.owner.track.events,0,&event) && event.nfrm==f->add_frame);
+    CHECK(mm_actor_events_get_fixed(saved->events,0,&event) && event.nfrm==f->add_frame);
     mark(f,'J');
     if (f->fail_undo)
         return 0;
@@ -189,7 +197,11 @@ static void release_undo(void *p,void *handle)
     CHECK(handle==f && f->undo_refs>0);
     mark(f,'W');
     if (!--f->undo_refs)
-        release(p,f->undo.actor);
+    {
+        if (f->undo.actor)
+            release(p,f->undo.actor);
+        mm_actor_track_revision_dispose(&f->undo.track);
+    }
 }
 
 static void publish_alive(void *p,int value,int trashed)
@@ -725,6 +737,56 @@ static void owner_seek(void)
     }
 }
 
+static int deleted_track_unavailable(void *p) { (void)p; return -1; }
+
+static void restore_deleted_scene(void *p, MMI32 frame, MMI32 last)
+{
+    Fixture *f = p;
+    CHECK(frame == 10 && last == 20);
+    CHECK(mm_actor_events_count(f->live.owner.track.events) == 3);
+    CHECK(mm_actor_path_count(f->live.owner.track.route) == 1);
+    ++f->restored;
+}
+
+static int reject_terminal_cues(void *p, MMU32 rows, MMU32 bytes)
+{
+    (void)p;
+    CHECK(rows == 2 && bytes == 8);
+    return 0;
+}
+
+static void delete_track(void)
+{
+    Fixture f;
+    MMActorStageEditServices stage = {0};
+    const MMI32 last = 20;
+    int failure;
+    for (failure = 0; failure < 4; ++failure)
+    {
+        init(&f);
+        create_track(&f);
+        stage.subroute = f.deletion.subroute;
+        stage.subroute.live = &f.live.owner;
+        f.deletion.subroute.scene_last = &last;
+        f.deletion.subroute.restore_scene = restore_deleted_scene;
+        f.deletion.subroute.playback.fault = deleted_track_unavailable;
+        f.fail_seek = failure == 1 ? 2 : 0;
+        f.fail_undo = failure == 2;
+        if (failure == 3)
+        {
+            f.live.owner.runtime.state.onStage = 1;
+            f.deletion.subroute.route.hide_body = hide_for_seek;
+            f.deletion.subroute.route.edits.tables.reserve_events = reject_terminal_cues;
+        }
+        CHECK(mm_actor_transaction_delete_track(&f.live, 0, &f.transaction, &f.deletion, &stage) == !failure);
+        CHECK(!f.copy.refs && f.registered == !failure && f.restored == !!failure);
+        CHECK(mm_actor_events_count(f.live.owner.track.events) == (failure ? 3 : 2));
+        if (!failure)
+            CHECK(f.undo_context.frame == 10 && mm_actor_events_count(f.undo.track.track.events) == 3);
+        done(&f);
+    }
+}
+
 static int track_fault(void *p)
 {
     const Fixture *f = p;
@@ -771,6 +833,7 @@ int main(void)
     edits();
     transforms();
     deletion();
+    delete_track();
     owner_seek();
     track_replay();
     puts("actor edit transaction C89 checks passed");

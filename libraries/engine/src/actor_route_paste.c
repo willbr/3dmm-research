@@ -78,7 +78,11 @@ static int paste_route(MMActorOwner *actor, MMActorState *state, const MMActorPa
         point.xyz.dyr = mm_fixed_add(point.xyz.dyr, delta.dyr);
         point.xyz.dzr = mm_fixed_add(point.xyz.dzr, delta.dzr);
         if (!route_edits->insert_point(route, state->location.irpt + i, &point))
+        {
             s->diagnostic(edits->context, MM_ROUTE_PASTE_INSERT_FAILED);
+            if (s->reject_insert_failure)
+                return 0;
+        }
     }
     mm_actor_path_get(route, state->location.irpt + 1, &point);
     delta.dxr = mm_fixed_sub(point.xyz.dxr, current.xyz.dxr);

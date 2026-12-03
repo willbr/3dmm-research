@@ -342,6 +342,13 @@ static void test_failures(void)
     CHECK(paste(&f, 0) && f.diagnostics == (1 << MM_ROUTE_PASTE_INSERT_FAILED) && f.located == 1);
     dispose(&f);
 
+    init(&f, 3);
+    f.fail_point_at = 1;
+    f.services.reject_insert_failure = 1;
+    CHECK(!paste(&f, 0) && f.diagnostics == (1 << MM_ROUTE_PASTE_INSERT_FAILED));
+    CHECK(!f.event_inserts && !f.located);
+    dispose(&f);
+
     for (i = 1; i <= 3; ++i)
     {
         init(&f, 3);

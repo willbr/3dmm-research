@@ -361,6 +361,7 @@ static int route_paste_flags(void *p, MMI32 action, MMU32 *flags)
         a->test->selected = &a->test->fresh;
     return a->test->fail != FAIL_PASTE;
 }
+static int route_paste_playback_unavailable(void *p) { (void)p; return -1; }
 static MMActorRoutePasteServices bind_route_paste(void *p)
 {
     Actor *a = p;
@@ -369,6 +370,7 @@ static MMActorRoutePasteServices bind_route_paste(void *p)
     s.legacy_static_mode = 1;
     s.subroute.action.context = a;
     s.subroute.action.action_flags = route_paste_flags;
+    s.subroute.playback.fault = route_paste_playback_unavailable;
     s.distance = route_paste_distance;
     s.diagnostic = route_paste_diagnostic;
     return s;
@@ -801,19 +803,25 @@ static void release_actor_undo(void *p, void *object)
 {
     Undo *u = object;
     if (!--u->refs)
-        release_actor_ref(p, u->actor_state.actor);
+    {
+        if (u->actor_state.actor)
+            release_actor_ref(p, u->actor_state.actor);
+        mm_actor_track_revision_dispose(&u->actor_state.track);
+    }
 }
+static int reserve_actor_undo(void *p) { return ((Test *)p)->fail != FAIL_DUP; }
 static MMActorUndoCreateServices bind_actor_undo(void *p)
 {
     Actor *actor = p;
     Test *t = actor->test;
-    MMActorUndoCreateServices services;
+    MMActorUndoCreateServices services = {0};
     t->undoOnFresh = actor == &t->fresh;
     services.context = t;
     services.create = new_actor_undo;
     services.add = commit;
     services.clear = clear_actor_undo;
     services.release = release_actor_undo;
+    services.reserve = reserve_actor_undo;
     return services;
 }
 static int seed_rollcall(Test *t)
@@ -1450,26 +1458,22 @@ static int pasting(void)
     const int failures[] = {0, FAIL_DUP, FAIL_PASTE, FAIL_UNDO, FAIL_COMMIT};
     for (fault = 0; fault < (int)(sizeof(failures) / sizeof(failures[0])); ++fault)
     {
-        int edited = !fault || failures[fault] == FAIL_PASTE;
         init(&t);
         CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
         t.fail = failures[fault];
         CHECK(mm_movie_paste_route(&t.fresh, &t.s) == !fault);
-        CHECK(t.copy.refs == !fault && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
-        CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 + edited);
+        CHECK(!t.copy.refs && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
+        CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == (fault ? 1 : 2));
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault ? 1 : 4));
         CHECK(mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&
               !mm_actor_events_count(t.fresh.stage.owner.track.events));
-        CHECK(t.restore == (fault >= 3) && t.clears == (t.fail == FAIL_COMMIT));
-        if (fault >= 3)
-            CHECK(t.events[t.eventCount - 2] == RESTORE && t.events[t.eventCount - 1] == RELEASE);
+        CHECK(t.restore == !!fault && !t.clears);
         if (!fault)
         {
-            CHECK(t.undo.actor_state.actor == &t.copy && t.undo.actor_state.actor_id == t.actor.id);
-            CHECK(mm_actor_path_count(t.copy.stage.owner.track.route) == 1 &&
-                  mm_actor_events_count(t.copy.stage.owner.track.events) == 1 &&
-                  t.copy.stage.owner.runtime.state.frame == 2147483647L);
-            CHECK(t.events[t.eventCount - 2] == INVALIDATE && t.events[t.eventCount - 1] == RELEASE);
+            const MMActorUndoState *record = &t.undo.actor_state;
+            CHECK(!record->actor && record->actor_id == t.actor.id && record->base->frame == t.frame);
+            CHECK(mm_actor_path_count(record->track.track.route) == 1 &&
+                  mm_actor_events_count(record->track.track.events) == 1);
             release_actor_undo(&t, &t.undo);
         }
         CHECK(!t.copy.refs && !t.undo.refs);
@@ -1494,12 +1498,12 @@ static int pasting(void)
     CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
     t.fresh.stage.owner.runtime.actor = 6;
     t.fresh.stage.owner.runtime.state.cel = 123;
-    CHECK(!mm_movie_paste_route(&t.fresh, &t.s) && t.undoOnFresh && t.undo.actor_state.actor_id == 6 &&
-          t.selectedCalls == 4 && !t.copy.refs && !t.dirty);
-    CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 2 &&
-          mm_actor_events_count(t.actor.stage.owner.track.events) == 4);
-    CHECK(t.fresh.stage.owner.runtime.state.cel == 0 && mm_actor_path_count(t.fresh.stage.owner.track.route) == 1 &&
-          mm_actor_events_count(t.fresh.stage.owner.track.events) == 1);
+    CHECK(!mm_movie_paste_route(&t.fresh, &t.s) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
+          t.selectedCalls == 1 && !t.copy.refs && !t.dirty);
+    CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 &&
+          mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
+    CHECK(t.fresh.stage.owner.runtime.state.cel == 123 && mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&
+          !mm_actor_events_count(t.fresh.stage.owner.track.events));
     stage_fixture_dispose(&t.fresh.stage);
     stage_fixture_dispose(&t.actor.stage);
     return 0;
@@ -1609,16 +1613,11 @@ static void clip_publish(void *p, void *document)
 }
 static int clip_sounds_enabled(void *p) { return ((ClipboardTest *)p)->sounds; }
 static void clip_sounds(void *p, int value) { ((ClipboardTest *)p)->sounds = value; }
-static int clip_delete_survivor(void *p, int through_end, int *alive)
+static int clip_delete_survivor(void *p, int through_end)
 {
     ClipboardTest *t = p;
-    *alive = 1;
-    return !t->sounds && !through_end;
-}
-static MMActorStageEditServices clip_stage(void *p)
-{
-    ClipboardTest *t = p;
-    return stage_fixture_services(&t->stage);
+    const MMActorStageEditServices stage = stage_fixture_services(&t->stage);
+    return !t->sounds && !through_end && mm_actor_owner_stage_edit(&t->stage.owner, 0, &stage);
 }
 static void clip_dirty(void *p) { ++((ClipboardTest *)p)->dirty; }
 static void clip_invalidate(void *p) { ++((ClipboardTest *)p)->invalidated; }
@@ -1643,7 +1642,6 @@ static void clip_init(ClipboardTest *t)
     s->scene_sounds_enabled = clip_sounds_enabled;
     s->scene_sounds = clip_sounds;
     s->delete_actor = clip_delete_survivor;
-    s->stage = clip_stage;
     s->dirty = clip_dirty;
     s->invalidate = clip_invalidate;
     s->paste_actor = clip_paste_actor;
@@ -1703,7 +1701,10 @@ static int clipboard(void)
 
     clip_init(&t);
     CHECK(stage_fixture_init(&t.stage, 1));
-    CHECK(mm_actor_stage_apply(&t, 1, t.services.stage));
+    {
+        const MMActorStageEditServices stage = stage_fixture_services(&t.stage);
+        CHECK(mm_actor_owner_stage_edit(&t.stage.owner, 1, &stage));
+    }
     t.stage.owner.runtime.state.frame = 2;
     t.sounds = 1;
     mm_movie_clipboard_click(MM_MOVIE_CLIP_CUT, 1, &t.services);

@@ -68,9 +68,10 @@ static int record_path(MMPreviewActor *actor, MMActorSounds *sounds, MMActorReco
         !mm_actor_record_begin(state, record, actor->route, actor->events, edit->replace,
                                NULL, &timeline->motion, services))
         return 0;
-    if (edit->replace)
-        mm_actor_route_edit_delete_forward(state, sounds, actor->route, actor->events, id, 0, NULL,
-                                           -1, &timeline->motion, &services->subroute.route);
+    if (edit->replace && !mm_actor_route_edit_delete_forward(state, sounds, actor->route, actor->events, id,
+                                                             0, NULL, -1, &timeline->motion,
+                                                             &services->subroute.route))
+        return 0;
     for (i = 0; i < edit->point_count; ++i)
     {
         MMActorAnimationPoint point;

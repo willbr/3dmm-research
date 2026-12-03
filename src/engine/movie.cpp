@@ -5096,15 +5096,9 @@ MMMovieClipboardServices MovieView::_ClipboardServices(ClipboardHost *host)
         else
             static_cast<PScene>(scene)->Disable(fscenSounds);
     };
-    s.delete_actor = [](void *actor, int throughEnd, int *alive) -> int {
-        bool stillOnScene;
-        if (!static_cast<PActor>(actor)->FDelete(&stillOnScene, throughEnd != 0))
-            return 0;
-        *alive = stillOnScene;
-        return 1;
+    s.delete_actor = [](void *actor, int throughEnd) -> int {
+        return static_cast<PActor>(actor)->FDelete(throughEnd != 0);
     };
-    s.remove_actor = [](void *scene, void *actor) { static_cast<PScene>(scene)->RemActrCore(static_cast<PActor>(actor)->Arid()); };
-    s.stage = Actor::_BindStageEdit;
     s.dirty = [](void *scene) { static_cast<PScene>(scene)->MarkDirty(); };
     s.invalidate = [](void *p) { static_cast<ClipboardHost *>(p)->view->Pmvie()->InvalViews(); };
     s.paste_actor = [](void *p, void *document) {

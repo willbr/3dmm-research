@@ -53,10 +53,11 @@ void mm_actor_route_edit_reset(MMActorState *,void *route,const MMActorMotionSer
  * subroute boundaries, dirty/rewind ordering and absence of range invalidation.
  * Alive is assigned before reset on the dead path. The public operation adds
  * terminating freeze/step only when onstage, then preserves the latest tweak.
+ * It returns zero when the terminal cues could not be completed.
  * Callbacks may observe published state but cannot mutate/re-enter the edit. */
 void mm_actor_route_edit_delete_forward_core(MMActorState *,void *route,void *events,int all,
     int *alive,MMI32 current,const MMActorMotionServices *,const MMActorRouteEditServices *);
-void mm_actor_route_edit_delete_forward(MMActorState *,MMActorSounds *,void *route,void *events,
+int mm_actor_route_edit_delete_forward(MMActorState *,MMActorSounds *,void *route,void *events,
     MMI32 actor,int all,int *alive,MMI32 current,const MMActorMotionServices *,
     const MMActorRouteEditServices *);
 #ifdef __cplusplus

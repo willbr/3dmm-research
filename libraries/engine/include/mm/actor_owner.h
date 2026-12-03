@@ -75,7 +75,7 @@ int mm_actor_owner_seek(MMActorOwner *, MMI32 target, int *sound, const MMActorT
                         const MMActorPlaybackEffects *);
 int mm_actor_owner_set_action(MMActorOwner *, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,
                               const MMActorMotionServices *, const MMActorActionEditServices *);
-void mm_actor_owner_delete_forward(MMActorOwner *,int all,int *alive,MMI32 current,
+int mm_actor_owner_delete_forward(MMActorOwner *,int all,int *alive,MMI32 current,
                                   const MMActorRouteEditServices *);
 int mm_actor_owner_duplicate(void *source,int reset,MMActorOwnerResult *,const MMActorOwnerServices *);
 void mm_actor_owner_rewind(void *actor,const MMActorOwnerServices *);

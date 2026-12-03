@@ -335,6 +335,11 @@ MMActorDeleteServices Actor::_DeleteServices()
     s.subroute=_SubrouteEditServices();
     s.sound_frame=[](void *p) { static_cast<Actor *>(p)->_Scene()->UpdateSndFrame(); };
     s.diagnostic=[](void *,int fault) { PushErc(fault==MM_TRANSACTION_SEEK_FAILED?ercSocGotoFrameFailure:ercSocBadFrameSlider); };
+    s.remove_actor = [](void *p) -> int {
+        auto actor = static_cast<PActor>(p);
+        auto scene = actor->_Scene();
+        return scene->Pmvie()->FReserveUndo() && scene->FRemActr(actor->Arid());
+    };
     return s;
 }
 
@@ -400,24 +405,20 @@ bool Actor::FSetCostume(long ibset, TAG *ptag, long cmid, tribool fCmtl)
 
 /***************************************************************************
 
-    Delete the path and events from this frame and beyond
-    **NOTE:  This does not send the actor offstage. See mm_actor_owner_stage_edit.
-
-    On Input: fDeleteAll specifies full route vs subroute deletion
-    Returns *pfAlive = false if all events and route for this actor
-    have been deleted
+    Delete the route and take the actor offstage at the current frame.
+    A deletion that empties the track removes the actor from the scene.
 
 ***************************************************************************/
-bool Actor::FDelete(bool *pfAlive, bool fDeleteAll)
+bool Actor::FDelete(bool fDeleteAll)
 {
     AssertThis(0);
 #ifndef BUG1870
 #error C89 actor edit transactions require enabled retail BUG1870 policy
 #endif
-    const auto s=_TransactionServices(); const auto d=_DeleteServices();
-    MMActorDeleteResult out{}; out.context=pfAlive;
-    out.publish=[](void *p,int alive,int trashed) { if (trashed) { TrashVar(static_cast<bool *>(p)); } else *static_cast<bool *>(p)=alive!=0; };
-    return mm_actor_transaction_delete(this,fDeleteAll,pfAlive?&out:nullptr,&s,&d)!=0;
+    const auto transaction = _TransactionServices();
+    const auto edit = _DeleteServices();
+    const auto stage = _StageEditServices();
+    return mm_actor_transaction_delete_track(this, fDeleteAll, &transaction, &edit, &stage) != 0;
 }
 
 /****************************************************

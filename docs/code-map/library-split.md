@@ -2712,6 +2712,12 @@ frame and prior scene end. If recording extends the scene, the undo entry
 exchanges the scene end along with the track. Both directions evaluate
 at the frame where recording began.
 
+Studio route paste and clipboard deletion use the same route-and-event
+revision on the original live actor. They restore the staged track and
+scene end if an edit or undo registration fails. When deletion clears
+the last subroute, the transaction restores the original actor and
+records its scene removal through the membership history.
+
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
 Scene selection and undo open the draft through the C resource cache and

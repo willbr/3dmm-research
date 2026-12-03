@@ -317,7 +317,7 @@ void mm_actor_record_gesture_cancel(MMActorRecordGesture *gesture, const MMActor
         MMActorOwner *owner = record->subroute.live;
         owner->runtime.recording = gesture->previous_recording;
         mm_actor_owner_restore_track(owner, &gesture->previous, gesture->frame, &record->subroute);
-        record->restore_scene(record->subroute.route.edits.context, gesture->frame, gesture->scene_last);
+        record->subroute.restore_scene(record->subroute.route.edits.context, gesture->frame, gesture->scene_last);
     }
     mm_actor_record_gesture_discard(gesture);
 }
@@ -358,7 +358,7 @@ int mm_actor_record_gesture_start(MMActorRecordGesture *gesture, unsigned modifi
     gesture->actor_id = runtime->actor;
     gesture->scene = runtime->scene;
     gesture->frame = runtime->state.frame;
-    gesture->scene_last = *record->scene_last;
+    gesture->scene_last = *edit->scene_last;
     /* Reapply the action even when it matches so the splice starts on an
      * action step. The prepared track also covers a click without a drag. */
     if (!mm_actor_owner_set_action(edit->live, gesture->action, runtime->state.cel,
@@ -395,8 +395,8 @@ int mm_actor_record_gesture_sample(MMActorRecordGesture *gesture, const MMActorP
     {
         if (!mm_actor_owner_record_begin(gesture->replace, NULL, record))
             goto cancelled;
-        if (gesture->replace)
-            mm_actor_owner_delete_forward(owner, 0, NULL, -1, &record->subroute.route);
+        if (gesture->replace && !mm_actor_owner_delete_forward(owner, 0, NULL, -1, &record->subroute.route))
+            goto cancelled;
         s->recording_started(s->context, gesture->replace);
     }
     if (gesture->cycling)
@@ -428,7 +428,7 @@ int mm_actor_record_gesture_end(MMActorRecordGesture *gesture, const MMActorReco
 {
     if (owns_recording(gesture, record) && mm_actor_owner_record_end(gesture->replace, NULL, record))
     {
-        const MMI32 *scene_last = gesture->scene_last == *record->scene_last ? NULL : &gesture->scene_last;
+        const MMI32 *scene_last = gesture->scene_last == *record->subroute.scene_last ? NULL : &gesture->scene_last;
         if (mm_actor_undo_create_track(&gesture->previous, gesture->actor_id, gesture->frame,
                                        scene_last, &transaction->undo))
         {

@@ -2477,8 +2477,13 @@ the previous Studio build byte for byte. Route recording now commits one
 route-and-event revision at the end of a successful gesture. A rejected
 splice restores the original track and playhead before registering undo.
 Undo restores the original scene end and redo restores the recorded
-extension. Next, move Studio's route paste and subroute deletion onto
-the same track history, preserving later entrances, costumes and cues.
+extension. Studio route paste and subroute deletion now share that
+track history. Undo restores the prior scene end after paste, and a
+cut that empties the track uses scene-membership undo. The native paste,
+trim and removal saves matched the previous build byte for byte.
+Next, move direct actor entrances and exits onto track revisions. Verify
+that an earlier entrance, later action and costume cues survive replay
+and native save/reopen.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

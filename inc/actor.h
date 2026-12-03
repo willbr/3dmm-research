@@ -388,7 +388,7 @@ class Actor : public Actor_PAR
     bool FCopy(PActor *ppactr, bool fEntireScene = fFalse);    // Duplicate actor from this frame on
     bool FCopyRte(PActor *ppactr, bool fEntireScene = fFalse); // Duplicate path from this frame on
     bool FNormalize(ulong grfnorm);
-    bool FDelete(bool *pfAlive, bool fDeleteAll);
+    bool FDelete(bool fDeleteAll);
 
     // ActrSnd Routines
     bool FSetSnd(PTAG ptag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty);
