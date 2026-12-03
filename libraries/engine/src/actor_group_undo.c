@@ -165,56 +165,49 @@ done:
     return applied;
 }
 
-static MMActorUndoState *capture_time_actor(void *actor, void **undo, const MMActorOwnerServices *actors,
-                                            const MMActorDragUndoServices *s)
+static MMActorUndoState *capture_events(void *actor, void **undo, int include_origin,
+                                       const MMActorOwnerServices *actors, const MMActorDragUndoServices *s)
 {
-    MMActorOwnerResult copy = {NULL, NULL, NULL};
-    MMActorUndoState *state;
-    *undo = NULL;
-    if (!actor)
-        return NULL;
-    state = s->create_actor(s->context, undo);
-    if (!state || !mm_actor_owner_duplicate(actor, 1, &copy, actors))
-        return NULL;
-    state->actor = copy.actor;
-    state->actor_id = actors->owner(actors->context, actor)->runtime.actor;
-    return state;
-}
-
-static void *capture_move(void *actor, const MMActorOwnerServices *actors, const MMActorDragUndoServices *s)
-{
-    void *undo;
     const MMActorOwner *owner;
     MMActorUndoState *state;
     MMActorTrack source = {NULL, NULL}, copy = {NULL, NULL};
+    *undo = NULL;
     if (!actor)
         return NULL;
     owner = actors->owner(actors->context, actor);
     source.events = owner->track.events;
     if (!source.events)
         return NULL;
-    state = s->create_actor(s->context, &undo);
-    if (!state)
+    state = s->create_actor(s->context, undo);
+    if (!state || !mm_actor_track_clone(&copy, &source, actors->tags))
         return NULL;
-    if (!mm_actor_track_clone(&copy, &source, actors->tags))
-    {
-        s->release(s->context, undo);
-        return NULL;
-    }
     mm_actor_track_revision_take(&state->track, &copy, actors->tags,
                                  owner->runtime.first, owner->runtime.last, owner->runtime.life_dirty);
-    state->track.origin = owner->runtime.origin;
-    state->track.has_origin = 1;
+    if (include_origin)
+    {
+        state->track.origin = owner->runtime.origin;
+        state->track.has_origin = 1;
+    }
     state->actor_id = owner->runtime.actor;
     state->select_in_actor_view = 1;
-    return undo;
+    return state;
+}
+
+static void *capture_move(void *actor, const MMActorOwnerServices *actors, const MMActorDragUndoServices *s)
+{
+    void *undo;
+    if (capture_events(actor, &undo, 1, actors, s))
+        return undo;
+    if (undo)
+        s->release(s->context, undo);
+    return NULL;
 }
 
 void mm_actor_time_undo_begin(void *actor, MMI32 frame, const MMActorOwnerServices *actors,
                              const MMActorDragUndoServices *s)
 {
     void *undo;
-    MMActorUndoState *state = capture_time_actor(actor, &undo, actors, s);
+    MMActorUndoState *state = capture_events(actor, &undo, 0, actors, s);
     if (state)
     {
         state->sooner_later = 1;

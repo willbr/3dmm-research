@@ -26860,3 +26860,26 @@ timestamps exceeded the 25 ms tolerance. The previous SDL build in suite
 `20261203T234108Z-db7b78e9` produced the same canvases and also exceeded
 tolerance on seven timestamps. Marcus marker timing and continuous-image
 alignment remained inconclusive.
+
+## Studio Sooner/Later history (3 December 2026)
+
+Live Studio moved a routed actor from frame 3 to frame 5 through mixed
+Sooner and Later steps. Undo returned to frame 3 and redo returned to
+frame 5. In a second edit, four Sooner steps moved the same pose from
+frame 5 to frame 1 and extended the start of the scene to frame -1. Undo
+and redo exercised the active Sooner/Later tool, including redo from
+before the actor's unshifted entrance. The route, action and pose matched
+the previous build at each sampled frame. Both saved movies reopened
+with those poses and matched the previous saves byte for byte.
+
+The C tests covered allocation and registration failure, clearing the
+actor's frozen state after replay, and evaluation at the recorded
+scene frame when the actor's cursor differed.
+
+Suite `20261203T235005Z-cce4955a` matched all 22 retail frame markers and
+seek canvases in SDL and Marcus. All captures were silent. SDL exceeded
+the 25 ms timing tolerance on seven frames of the later edit and ten
+frames of the earlier edit. The previous SDL build in suite
+`20261203T235110Z-3fa76141` produced the same seek canvases and exceeded
+tolerance on the same number of frames for each movie. Marcus marker
+timing and continuous-image alignment remained inconclusive.

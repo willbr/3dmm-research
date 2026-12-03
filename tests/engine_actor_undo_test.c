@@ -18,6 +18,7 @@ typedef struct Fixture
     MMMovieTitle rollcall;
     int assigned,selected,invalidated,cleared,flushes,plays,retained;
     int create_refs,registered,created,reset;
+    int thawed;
     MMI32 sought, scene_last;
 } Fixture;
 static void mark(Fixture *f,char c) { CHECK(!f->dead && f->count<126); f->trace[f->count++]=c; f->trace[f->count]=0; }
@@ -82,12 +83,20 @@ static int invoke(void *p)
     Fixture *f=(Fixture *)p;
     return mm_actor_undo_toggle(&f->state,&f->services);
 }
-static int exchange_track(void *p, void *actor, MMActorTrackRevision *revision)
+static int exchange_track(void *p, void *actor, MMActorTrackRevision *revision, MMI32 frame)
 {
     Fixture *f = p;
-    CHECK(actor == f->live && revision == &f->state.track);
+    CHECK(actor == f->live && revision == &f->state.track && frame == f->sought);
     mark(f, 'T');
     return !f->fail;
+}
+
+static void thaw_actor(void *p, void *actor)
+{
+    Fixture *f = p;
+    CHECK(actor == f->live && f->state.sooner_later);
+    mark(f, 'H');
+    ++f->thawed;
 }
 static MMI32 scene_last(void *p, void *scene)
 {
@@ -112,6 +121,7 @@ static void init(Fixture *f)
     s->find_name=find_name; s->rename=rename_actor; s->view=view; s->text_mode=text; s->select_actor=select_actor;
     s->invalidate_range=invalidate; s->reset_actor=reset_actor;
     s->exchange_track = exchange_track;
+    s->thaw_actor = thaw_actor;
     s->scene_last = scene_last;
     s->set_scene_last = set_scene_last;
     mm_movie_undo_context_init(&f->base); CHECK(mm_actor_undo_init(&f->state,&f->base,1));
@@ -194,6 +204,19 @@ int main(void)
     CHECK(!mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 13 && f.state.scene_last == 27);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 27 && f.state.scene_last == 13);
+    mm_actor_undo_dispose(&f.state, &f.services);
+    init(&f);
+    f.state.actor = NULL;
+    f.state.sooner_later = f.state.select_in_actor_view = 1;
+    f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);
+    CHECK(f.state.track.track.events && mm_actor_undo_toggle(&f.state, &f.services));
+    CHECK(f.sought == 11 && f.thawed == 1 && !strcmp(f.trace, "SGFLTHVQIF"));
+    f.fail = 5;
+    CHECK(!mm_actor_undo_redo(&f.state, &f.services));
+    CHECK(f.sought == 22 && f.base.frame == 11 && f.thawed == 1);
+    f.fail = 0;
+    CHECK(mm_actor_undo_redo(&f.state, &f.services));
+    CHECK(f.sought == 22 && f.base.frame == 11 && f.thawed == 2 && f.live == &f.old);
     mm_actor_undo_dispose(&f.state, &f.services);
     for (mode = 0; mode < 4; ++mode)
     {

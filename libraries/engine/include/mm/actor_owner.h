@@ -86,8 +86,10 @@ void mm_actor_owner_restore(void *actor,void *snapshot,const MMActorOwnerService
  * is deliberately ignored, retaining partial state as in the native engine. */
 void mm_actor_owner_restore_undo(void *actor,void *snapshot,const MMActorOwnerServices *,
                                 const MMActorTimelineServices *,const MMActorPlaybackEffects *);
-/* History playback stages and evaluates a revision before exchanging it. */
-int mm_actor_owner_exchange_track(MMActorOwner *, MMActorTrackRevision *, const MMActorSubrouteEditServices *);
+/* History playback stages and evaluates at the undo entry's scene frame. An
+ * offstage actor's current cursor can differ from that frame. */
+int mm_actor_owner_exchange_track(MMActorOwner *, MMActorTrackRevision *, MMI32 frame,
+                                  const MMActorSubrouteEditServices *);
 /* Roll back a rejected edit. Keep the original tables even if evaluation fails. */
 int mm_actor_owner_restore_track(MMActorOwner *, MMActorTrackRevision *, MMI32 frame,
                                  const MMActorSubrouteEditServices *);

@@ -4951,11 +4951,13 @@ which resolves the target frame and updates the latest Sooner/Later undo's redo
 frame after a successful shift. Missing scene or selection leaves the edit and
 undo history untouched.
 
-The Sooner/Later tool uses the same C snapshot capture as the drag tools. On
-mouse release it registers one reset actor snapshot before the first shift.
-Subsequent shifts reuse that entry. Allocation or registration failure clears
-history, reports the edit as non-undoable and releases any local undo handle.
-Studio controls the buttons and redraws the frozen actor highlight.
+On mouse release the Sooner/Later tool registers one C89 event revision
+before the first shift. Subsequent shifts update that entry's redo frame.
+Undo and redo exchange the events on the live actor and evaluate at the
+recorded scene frame, even if the actor's cursor lagged while it was offstage.
+Successful replay releases the actor's frozen highlight. Allocation or
+registration failure clears history, reports the edit as non-undoable and
+releases any local undo handle. Studio controls the buttons and redraw.
 
 Native callbacks supply BRender distance/normalization primitives, scene/body
 effects, cached-origin writes and host scrollbar notification. BRender remains
@@ -4977,7 +4979,7 @@ partial orientation failure, costume ownership, gap shifting, failed lifetime
 queries and failed seeks. The native-before trace has 1,032,004 bytes across 1,152
 scenarios and matches exactly, including all transformed matrices, event payloads,
 origin caches, frame/range values and results. C actor-owner and movie-edit tests
-cover time snapshot ownership, allocation and registration failure order,
+cover retiming revision ownership, allocation and registration failure order,
 relative stepping at the signed-frame boundaries, and absent scene/selection.
 All 12 actor traces, the Scene-content trace and the 61,552-byte native Movie
 edit trace matched the previous build. All eight Studio group-transform

@@ -35,9 +35,9 @@ static void *track_resize(void *p, void *ptr, MMU32 old, MMU32 size, int priorit
     {
         CHECK(f->published == 1 && f->result.actor == &f->copy && f->tags == 1);
         f->tracks = 1;
-        if (f->fail == 2)
-            return NULL;
     }
+    if (f->fail == 2)
+        return NULL;
     data = realloc(ptr, size);
     if (data && !old)
         ++f->track_blocks;
@@ -367,11 +367,14 @@ static MMActorUndoState *time_create(void *p, void **handle)
 static int time_commit(void *p, void *handle)
 {
     TimeUndoFixture *f = p;
-    Actor *copy = &f->actors.copy;
-    CHECK(handle == &f->undo && f->undo.actor == copy && f->undo.actor_id == 25);
+    MMActorOwner *live = &f->actors.live.owner;
+    MMActorTrackRevision *saved = &f->undo.track;
+    CHECK(handle == &f->undo && !f->undo.actor && f->undo.actor_id == 25);
     CHECK(f->undo.sooner_later && f->undo.last_frame == -2 && !f->undo.sound && !f->undo.name.count);
-    CHECK(copy->ref.count == 1 && !copy->owner.runtime.time_frozen && !copy->owner.runtime.body);
-    check_storage(copy, 11, 22);
+    CHECK(f->undo.select_in_actor_view && !saved->track.route && !saved->has_origin);
+    CHECK(saved->track.events != live->track.events && mm_actor_events_count(saved->track.events) == 1);
+    CHECK(saved->first == -8 && saved->last == 25 && saved->life_dirty);
+    CHECK(f->actors.body.count == 1 && f->actors.template_object.count == 1 && f->actors.tags == 1);
     time_mark(f, 'a');
     if (f->fault == 3)
         return 0;
@@ -384,8 +387,11 @@ static void time_release(void *p, void *handle)
     TimeUndoFixture *f = p;
     CHECK(handle == &f->undo && f->refs > 0);
     time_mark(f, 'r');
-    if (!--f->refs && f->undo.actor)
-        release(&f->actors, f->undo.actor);
+    if (!--f->refs)
+    {
+        CHECK(!f->undo.actor);
+        mm_actor_undo_dispose(&f->undo, NULL);
+    }
 }
 
 static void time_clear(void *p) { time_mark(p, 'c'); }
@@ -410,14 +416,18 @@ static void check_time_undo(void)
         init(&f.actors);
         mm_movie_undo_context_init(&f.base);
         f.actors.live.owner.runtime.actor = 25;
+        f.actors.live.owner.runtime.first = -8;
+        f.actors.live.owner.runtime.last = 25;
+        f.actors.live.owner.runtime.life_dirty = 1;
         f.fault = fault;
-        f.actors.fail = fault == 2;
+        f.actors.fail = fault == 2 ? 2 : 0;
         CHECK(mm_actor_owner_freeze_time(&f.actors.live.owner, 0));
         CHECK(!mm_actor_owner_freeze_time(&f.actors.live.owner, 0));
         CHECK(mm_actor_owner_freeze_time(&f.actors.live.owner, 1));
         mm_actor_time_undo_begin(&f.actors.live, -2, &f.actors.services, &s);
-        CHECK(!strcmp(traces[fault], f.trace) && f.actors.created == (fault != 1));
+        CHECK(!strcmp(traces[fault], f.trace) && !f.actors.created);
         CHECK(f.actors.live.owner.runtime.time_frozen && f.refs == !fault);
+        check_storage(&f.actors.live, 11, 22);
         if (!fault)
             time_release(&f, &f.undo);
         CHECK(!f.actors.copy.ref.count);

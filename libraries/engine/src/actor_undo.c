@@ -55,10 +55,12 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     {
         MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
         int named = old && swap_name(state, base.movie, state->actor_id, s, 1);
-        int applied = named && s->exchange_track(s->context, old, &state->track);
+        int applied = named && s->exchange_track(s->context, old, &state->track, base.frame);
         if (applied)
         {
             int actor_view = state->sound || state->select_in_actor_view;
+            if (state->sooner_later && s->thaw_actor)
+                s->thaw_actor(s->context, old);
             view = actor_view ? s->view(s->context, base.movie) : NULL;
             if (!actor_view || (view && !s->text_mode(s->context, view)))
                 s->select_actor(s->context, scene, old);

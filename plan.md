@@ -2512,8 +2512,14 @@ actor origins. One undo entry is registered on the first accepted edit.
 Grouped replay prepares all actors' revisions before applying any and
 restores the original group if evaluation fails. Whole-scene placement
 of an existing actor includes its origin in the entrance revision.
-Next, move Studio's Sooner/Later history onto C89 revisions. Verify the
-separate undo and redo frames, repeated retiming and native save/reopen.
+Studio's Sooner/Later history uses one C89 event revision for repeated
+shifts. Undo evaluates at the starting scene frame and redo evaluates
+at the final shifted frame, including when an actor was offstage before
+replay. The native workflow covered scene extension to an earlier frame
+and save/reopen in both directions.
+Next, replace the full actor snapshot used to roll back Studio 3D Text
+template changes. Verify material and route preservation, roll-call
+updates, and recovery when the replacement cannot be published.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

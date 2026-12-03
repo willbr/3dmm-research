@@ -276,10 +276,10 @@ int mm_actor_owner_restore_track(MMActorOwner *owner, MMActorTrackRevision *revi
     return evaluate_track(owner, frame, s);
 }
 
-int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *revision,
+int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *revision, MMI32 frame,
                                   const MMActorSubrouteEditServices *s)
 {
-    MMI32 frame = owner->runtime.state.frame;
+    const MMI32 previous = owner->runtime.state.frame;
     MMActorTrackRevision candidate;
     int applied;
     /* Frame evaluation can update the cached frame numbers in the event
@@ -295,7 +295,7 @@ int mm_actor_owner_exchange_track(MMActorOwner *owner, MMActorTrackRevision *rev
     }
     else
     {
-        mm_actor_owner_restore_track(owner, &candidate, frame, s);
+        mm_actor_owner_restore_track(owner, &candidate, previous, s);
         mm_actor_track_revision_dispose(&candidate);
     }
     return applied;

@@ -954,7 +954,7 @@ static void track_replay(void)
     MMActorEventTable *retained;
     init(&f);
     create_track(&f);
-    f.live.owner.runtime.state.frame = 8;
+    f.live.owner.runtime.state.frame = 7;
     services = &f.deletion.subroute;
     services->playback.context = &f;
     services->playback.reset_costume = costume_for_seek;
@@ -965,16 +965,16 @@ static void track_replay(void)
     retained = events.events;
     mm_actor_track_revision_take(&edit, &events, NULL, 9, 24, 0);
     f.fail_seek = 1;
-    CHECK(!mm_actor_owner_exchange_track(&f.live.owner, &edit, services));
+    CHECK(!mm_actor_owner_exchange_track(&f.live.owner, &edit, 8, services));
     CHECK(f.live.owner.track.events == f.original_events && f.live.owner.track.route == route);
     CHECK(edit.track.events == retained && !edit.track.route);
-    CHECK(f.live.owner.runtime.last == 20 && f.live.owner.runtime.state.frame == 8);
+    CHECK(f.live.owner.runtime.last == 20 && f.live.owner.runtime.state.frame == 7);
     f.fail_seek = 0;
-    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, services));
+    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, 8, services));
     CHECK(edit.track.events == f.original_events && !edit.track.route);
-    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 24);
-    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, services));
-    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 20);
+    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 24 && f.live.owner.runtime.state.frame == 8);
+    CHECK(mm_actor_owner_exchange_track(&f.live.owner, &edit, 7, services));
+    CHECK(f.live.owner.track.route == route && f.live.owner.runtime.last == 20 && f.live.owner.runtime.state.frame == 7);
     mm_actor_track_revision_dispose(&edit);
     done(&f);
 }
