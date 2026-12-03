@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_MOVIE_SCENE_JOURNAL_H
 #define MM_ENGINE_MOVIE_SCENE_JOURNAL_H
+#include "actor_membership.h"
 
 #include "preview_live.h"
 #include "preview_actor.h"
@@ -110,7 +111,7 @@ typedef struct MMMovieActorMembership
 {
     MMPreviewLiveProp actor;
     MMU32 index;
-    int added, removed;
+    MMActorMembership membership;
     MMU32 template_flags, name_units;
     unsigned short angles[3], name[MM_MOVIE_ACTOR_NAME_UNITS];
 } MMMovieActorMembership;

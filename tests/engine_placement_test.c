@@ -93,7 +93,7 @@ static MMSceneActorUndo *actor_state(void *p, void *undo)
 static int commit(void *p, void *undo)
 {
     PlaceFixture *f = (PlaceFixture *)p;
-    CHECK(undo == &f->undo && f->undo.operation == MM_SCENE_ACTOR_REPLACE &&
+    CHECK(undo == &f->undo && f->undo.membership == MM_ACTOR_MEMBERSHIP_EXISTING &&
           f->undo.actor == &f->snapshot && f->snapshot.refs == 2 && f->snapshot.id == f->actor.id);
     mark(f, 'U');
     return !f->fail_register;
@@ -125,6 +125,7 @@ static void test_placement_ownership(void)
     actors.retain = retain;
     actors.release = release;
     scene.context = &f;
+    scene.retain = retain;
     scene.actor_id = actor_id;
     scene.set_actor_id = set_id;
     scene.new_undo = new_undo;

@@ -6,16 +6,11 @@
 #include "scene_selection.h"
 #include "actor_paste.h"
 #include "actor_stage_edit.h"
+#include "actor_membership.h"
 #ifdef __cplusplus
 extern "C"
 {
 #endif
-    enum
-    {
-        MM_SCENE_ACTOR_ADD = 1,
-        MM_SCENE_ACTOR_DELETE,
-        MM_SCENE_ACTOR_REPLACE
-    };
     enum
     {
         MM_SCENE_CONTENT_ACTOR_MISSING,
@@ -29,7 +24,7 @@ extern "C"
     typedef struct MMSceneActorUndo
     {
         void *actor;
-        MMI32 operation;
+        MMActorMembership membership;
     } MMSceneActorUndo;
     typedef struct MMSceneTextUndo
     {
@@ -72,12 +67,13 @@ extern "C"
      * frame zero. Actor binding/ID and other completed prefixes survive later
      * failure. Replacement retains/seeks before publishing pointers; selection precedes
      * old actor hide/release. Caption binding precedes insertion. Failed caption play
-     * releases its just-retained reference. Removal clears selection before searches,
-     * hides before release and preserves dirty/notification order. Actor/caption
-     * effects and common undo object/list lifetime are host primitives. */
+     * releases its just-retained reference. Actor removal validates both the
+     * startup event and live actor before committing undo. It hides the actor
+     * before releasing it. Actor and caption effects and undo object ownership
+     * are supplied by the host. */
     int mm_scene_actor_add(void *, const MMSceneContentServices *);
     int mm_scene_actor_add_onstage(void *, const MMSceneContentServices *);
-    void mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *);
+    int mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *);
     int mm_scene_actor_remove_undo(MMI32 id, const MMSceneContentServices *);
     int mm_scene_actor_paste(void *, const MMSceneContentServices *);
     void *mm_scene_actor_find(MMI32 id, const MMSceneContentServices *);
@@ -103,6 +99,10 @@ extern "C"
      * Actor snapshots are copied and reset by the actor owner. Replacement releases
      * its temporary copy on failed installation. Failure flushes
      * before clear, which may destroy the record; no state is accessed afterward. */
+    /* The caller owns the uncommitted undo object. Retain the supplied snapshot
+     * or duplicate the current actor when no snapshot was supplied. */
+    void *mm_scene_actor_prepare_undo(void *actor, void *snapshot, MMActorMembership,
+                                     const MMActorOwnerServices *, const MMSceneContentServices *);
     void mm_scene_actor_undo_dispose(MMSceneActorUndo *, const MMSceneContentServices *);
     void mm_scene_text_undo_dispose(MMSceneTextUndo *, const MMSceneContentServices *);
     int mm_scene_actor_undo(MMSceneActorUndo *, int redo, const MMSceneContentUndoServices *);

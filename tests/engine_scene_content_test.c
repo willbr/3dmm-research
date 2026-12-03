@@ -823,6 +823,14 @@ static void test_public(void)
     clean(&t);
     init(&t);
     a = new_obj(&t, 0);
+    CHECK(mm_scene_actor_add(a, &t.s));
+    mm_scene_member_remove(&t.owner, MM_SCENE_ACTORS, 0);
+    CHECK(!mm_scene_actor_remove_undo(a->id, &t.s) && !t.undo_live &&
+          t.starts->rows.count == 1 && a->roll && t.issues[MM_SCENE_CONTENT_ACTOR_ROLL_MISSING] == 1);
+    release(&t, a);
+    clean(&t);
+    init(&t);
+    a = new_obj(&t, 0);
     b = new_obj(&t, 0);
     CHECK(mm_scene_actor_add(a, &t.s) && mm_scene_actor_add(b, &t.s));
     mm_scene_roll_remove(0, &t.s);
@@ -847,7 +855,7 @@ static void test_actor_undo(void)
     seed_actor_track(a, 1);
     u = (Undo *)new_undo(&t, 0);
     u->actor.actor = a;
-    u->actor.operation = MM_SCENE_ACTOR_ADD;
+    u->actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
     t.active = u;
     CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && ((Obj *)u->actor.actor)->id == 100 &&
           ((Obj *)mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0))->id == 100);
@@ -865,7 +873,7 @@ static void test_actor_undo(void)
         a = new_obj(&t, 0);
         u = (Undo *)new_undo(&t, 0);
         u->actor.actor = a;
-        u->actor.operation = 1;
+        u->actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
         t.active = u;
         t.switch_fail = fail == 0;
         t.seek_fail = fail == 1 ? 1 : 0;
@@ -873,6 +881,7 @@ static void test_actor_undo(void)
         t.dup_fail = fail == 3 ? 1 : 0;
         CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.active && !t.undo_live && t.flushes == 1 &&
               t.log[t.used - 3] == 22 && t.log[t.used - 2] == 20);
+        CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) && !t.starts->rows.count);
         clean(&t);
     }
     init(&t);
@@ -882,7 +891,7 @@ static void test_actor_undo(void)
     saved->id = a->id;
     u = (Undo *)new_undo(&t, 0);
     u->actor.actor = saved;
-    u->actor.operation = 3;
+    u->actor.membership = MM_ACTOR_MEMBERSHIP_EXISTING;
     t.active = u;
     t.seek_actor_fail = 1;
     CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.undo_live && t.live == 1 && a->refs == 2);
@@ -894,7 +903,7 @@ static void test_actor_undo(void)
     a->id = 7;
     u = (Undo *)new_undo(&t, 0);
     u->actor.actor = a;
-    u->actor.operation = 2;
+    u->actor.membership = MM_ACTOR_MEMBERSHIP_REMOVED;
     t.active = u;
     CHECK(mm_scene_actor_undo(&u->actor, 0, &t.us) && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 1 &&
           u->actor.actor == a);

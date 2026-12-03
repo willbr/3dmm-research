@@ -70,7 +70,7 @@ class SceneActorUndo : public SceneActorUndo_PAR
     }
     void SetType(long ut)
     {
-        _content.operation = ut;
+        _content.membership = ut == utRep ? MM_ACTOR_MEMBERSHIP_EXISTING : static_cast<MMActorMembership>(ut);
     }
 
     MMSceneActorUndo *CoreState()
@@ -285,6 +285,7 @@ class Scene : public Scene_PAR
     // Actor functions
     //
     bool FAddActrCore(Actor *pactr); // Adds an actor to the scene at current frame.
+    bool FRecordActrAdd(Actor *actor);
     bool FAddActr(Actor *pactr);     // Adds an actor to the scene at current frame, and undo
     void RemActrCore(long arid);    // Removes an actor from the scene.
     bool FRemActr(long arid);       // Removes an actor from the scene, and undo

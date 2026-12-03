@@ -2672,6 +2672,13 @@ pose edits. It shares the native insertion policy with Marcus. Removal
 unlinks the actor and removes its scene-start event. The roll-call writer
 preserves shared actors and drops the row after the last scene reference.
 
+Studio uses the same C89 membership states and replay rule for actor
+placement, removal and undo. Its native history owns an actor snapshot in
+the global edit order. Redo prepares the replacement snapshot before
+installing the actor. Removal checks the startup event and live actor list
+before registering undo. Studio saves its live scene through the native
+scene writer. Preview applies its journal to a private archive on Save As.
+
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
 Scene selection and undo open the draft through the C resource cache and

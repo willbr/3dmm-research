@@ -418,26 +418,24 @@ static JVal Tool_CreateActor(const JVal &args)
     TAG tag{source ? LegacyLong(source->AsInt()) : 2, nullptr, kctgTmpl, ChunkNumber(number->AsInt())};
     if (!movie->FInsActr(&tag))
         return ContentError("Cannot create the requested actor or prop");
-    auto actor = movie->Pscen()->PactrSelected();
-    if (!movie->FAddToRollCall(actor, name ? &label : nullptr))
-        return ContentError("Cannot register the new actor");
-    if (name && !movie->FNameActr(actor->Arid(), &label))
-        return ContentError("Cannot name the new actor");
-    PActor copy = nullptr;
-    auto undo = SceneActorUndo::PsunaNew();
-    if (!undo || !actor->FDup(&copy, true))
+    auto scene = movie->Pscen();
+    auto actor = scene->PactrSelected();
+    const auto id = actor->Arid();
+    const bool registered = movie->FAddToRollCall(actor, name ? &label : nullptr);
+    const char *error = nullptr;
+    if (!registered)
+        error = "Cannot register the new actor";
+    else if (name && !movie->FNameActr(id, &label))
+        error = "Cannot name the new actor";
+    else if (!scene->FRecordActrAdd(actor))
+        error = "Cannot record actor creation undo";
+    if (error)
     {
-        ReleasePpo(&undo);
-        ReleasePpo(&copy);
-        return ContentError("Cannot record actor creation undo");
+        if (registered)
+            movie->RemFromRollCall(actor);
+        scene->RemActrCore(id);
+        return ContentError(error);
     }
-    copy->SetArid(actor->Arid());
-    undo->SetType(utAdd);
-    undo->SetActr(copy);
-    const bool ok = movie->FAddUndo(undo);
-    ReleasePpo(&undo);
-    if (!ok)
-        return ContentError("Cannot record actor creation undo");
     movie->Pmcc()->EnableActorTools();
     AuthorRefresh(movie);
     return _WrapInfoAsContent(AuthorActorInfo(actor));

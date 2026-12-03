@@ -150,8 +150,6 @@ int mm_actor_placement_finish(MMActorPlacementState *state, const MMActorOwnerSe
                               const MMSceneContentServices *scene, const MMActorPlacementEditServices *edit)
 {
     void *undo, *actor = state->actor;
-    MMActorOwnerResult copy = {NULL, NULL, NULL};
-    MMSceneActorUndo *record;
     if (!actor)
         return 0;
     if (!edit->visible(edit->context, actor))
@@ -162,15 +160,10 @@ int mm_actor_placement_finish(MMActorPlacementState *state, const MMActorOwnerSe
     }
     if (!state->snapshot)
         edit->add_roll(edit->context, actor);
-    undo = scene->new_undo(scene->context, 0);
-    if (undo && (state->snapshot || mm_actor_owner_duplicate(actor, 1, &copy, actors)))
+    undo = mm_scene_actor_prepare_undo(actor, state->snapshot,
+            state->snapshot ? MM_ACTOR_MEMBERSHIP_EXISTING : MM_ACTOR_MEMBERSHIP_ADDED, actors, scene);
+    if (undo)
     {
-        record = scene->actor_state(scene->context, undo);
-        record->operation = state->snapshot ? MM_SCENE_ACTOR_REPLACE : MM_SCENE_ACTOR_ADD;
-        record->actor = state->snapshot ? state->snapshot : copy.actor;
-        scene->set_actor_id(scene->context, record->actor, scene->actor_id(scene->context, actor));
-        if (state->snapshot)
-            actors->retain(actors->context, record->actor);
         if (!scene->commit_undo(scene->context, undo))
         {
             scene->not_undoable(scene->context);

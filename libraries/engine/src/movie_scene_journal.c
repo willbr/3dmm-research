@@ -591,6 +591,17 @@ const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *journa
     return &edit->track;
 }
 
+MMActorMembershipChange mm_actor_membership_change(const MMActorMembership *before, const MMActorMembership *after)
+{
+    const int was_present = before ? !(*before & MM_ACTOR_MEMBERSHIP_REMOVED) :
+                                     !(after && (*after & MM_ACTOR_MEMBERSHIP_ADDED));
+    const int is_present = after ? !(*after & MM_ACTOR_MEMBERSHIP_REMOVED) :
+                                  !(before && (*before & MM_ACTOR_MEMBERSHIP_ADDED));
+    if (was_present == is_present)
+        return MM_ACTOR_MEMBERSHIP_KEEP;
+    return is_present ? MM_ACTOR_MEMBERSHIP_INSERT : MM_ACTOR_MEMBERSHIP_ERASE;
+}
+
 const MMMovieActorMembership *mm_movie_scene_members(const MMMovieSceneJournal *journal)
 {
     return (const MMMovieActorMembership *)journal->membership.buffers[0].data;
@@ -626,7 +637,12 @@ static int set_membership(MMMovieSceneJournal *journal, const MMMovieActorMember
 int mm_movie_scene_edits_membership(MMMovieSceneEdits *edits, const MMMovieActorMembership *member,
                                     void *context, MMMovieSceneApply *apply)
 {
-    SceneUndo *record = stage_scene_edit(&edits->journal, member->actor.scene);
+    const MMMovieActorMembership *before = mm_movie_scene_member(&edits->journal, member->actor.scene,
+                                                                 member->actor.number);
+    SceneUndo *record;
+    if (mm_actor_membership_change(before ? &before->membership : NULL, &member->membership) == MM_ACTOR_MEMBERSHIP_KEEP)
+        return 0;
+    record = stage_scene_edit(&edits->journal, member->actor.scene);
     if (!record)
         return -1;
     record->actor_edit = 1;
@@ -1361,14 +1377,15 @@ int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const M
     {
         const MMMovieActorMembership *member = mm_movie_scene_member(journal, rows[i].scene, rows[i].actor);
         SceneActorWrite write = {0};
-        if (!mm_movie_scene_order_has(&journal->order, rows[i].scene) || (member && member->removed))
+        if (!mm_movie_scene_order_has(&journal->order, rows[i].scene) ||
+            (member && (member->membership & MM_ACTOR_MEMBERSHIP_REMOVED)))
             continue;
         write.editor = editor;
         write.track = find_actor_track(journal, rows[i].scene, rows[i].actor);
         write.text = mm_movie_text_journal_find(&journal->texts, rows[i].scene, rows[i].actor);
         write.context = context;
         write.write_text = write_text;
-        write.inserted = member && member->added;
+        write.inserted = member && member->membership == MM_ACTOR_MEMBERSHIP_ADDED;
         if (write.inserted && write.text && !write.text->custom_material && !write.track &&
             !mm_movie_pose_journal_find(&journal->poses, rows[i].scene, rows[i].actor))
             continue; /* The insertion already wrote the final template and name. */

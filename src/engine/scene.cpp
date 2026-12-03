@@ -1533,6 +1533,17 @@ bool Scene::FAddActrCore(Actor *actor)
     return mm_scene_actor_add(actor, &s) != 0;
 }
 
+bool Scene::FRecordActrAdd(Actor *actor)
+{
+    const auto s = _ContentServices();
+    auto undo = mm_scene_actor_prepare_undo(actor, nullptr, MM_ACTOR_MEMBERSHIP_ADDED, &s.actors, &s);
+    if (!undo)
+        return false;
+    const bool committed = s.commit_undo(s.context, undo) != 0;
+    s.release_undo(s.context, undo);
+    return committed;
+}
+
 /****************************************************
  *
  * This routine adds an actor to the scene at the current frame.

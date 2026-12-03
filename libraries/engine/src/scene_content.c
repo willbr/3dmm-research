@@ -34,17 +34,17 @@ static void remove_extras(MMI32 id, const MMSceneContentServices *s)
             mm_scene_member_remove(owner, MM_SCENE_SELECTION, i);
     }
 }
-void *mm_scene_actor_find(MMI32 id, const MMSceneContentServices *s)
+static MMI32 actor_index(MMI32 id, const MMSceneContentServices *s)
 {
     MMI32 i;
-    void *p;
     for (i = 0; i < mm_scene_member_count(s->events.owner, MM_SCENE_ACTORS); ++i)
-    {
-        p = mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, i);
-        if (s->actor_id(s->context, p) == id)
-            return p;
-    }
-    return NULL;
+        if (s->actor_id(s->context, mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, i)) == id)
+            return i;
+    return -1;
+}
+void *mm_scene_actor_find(MMI32 id, const MMSceneContentServices *s)
+{
+    return mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, actor_index(id, s));
 }
 int mm_scene_actor_add(void *actor, const MMSceneContentServices *s)
 {
@@ -123,73 +123,101 @@ int mm_scene_actor_add_onstage(void *actor, const MMSceneContentServices *s)
     mm_scene_select_actor(actor, &s->selection);
     return 1;
 }
-void mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *s)
+typedef struct ActorRemoval
 {
-    MMSceneOwner *owner = s->events.owner;
-    MMSceneTrack *track = &owner->tracks[MM_SCENE_STARTS];
-    MMI32 i, j;
-    void *actor, *removed;
+    void *actor;
+    MMI32 event, member;
+} ActorRemoval;
+
+static int prepare_removal(MMI32 id, ActorRemoval *removal, const MMSceneContentServices *s)
+{
+    const MMSceneTrack *track = &s->events.owner->tracks[MM_SCENE_STARTS];
+    MMI32 i;
     for (i = 0; (MMU32)i < track->rows.count; ++i)
     {
-        actor = start_object(track, i, MM_SCENE_ADD_ACTOR);
+        void *actor = start_object(track, i, MM_SCENE_ADD_ACTOR);
         if (!actor || s->actor_id(s->context, actor) != id)
             continue;
-        removed = actor;
-        if (mm_group_delete(&track->rows, i) != MM_STORAGE_OK)
-            return;
-        for (j = 0; j < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++j)
+        removal->event = i;
+        removal->member = actor_index(id, s);
+        removal->actor = mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, removal->member);
+        if (removal->actor != actor)
         {
-            actor = mm_scene_member_at(owner, MM_SCENE_ACTORS, j);
-            if (s->actor_id(s->context, actor) != id)
-                continue;
-            mm_scene_member_remove(owner, MM_SCENE_ACTORS, j);
-            if (owner->selected_actor == actor)
-            {
-                owner->selected_actor = NULL;
-                s->end_placement(s->context);
-            }
-            remove_extras(id, s);
-            s->remove_roll(s->context, actor, 0);
-            s->hide_actor(s->context, actor);
-            release(actor, s);
-            s->dirty(s->context);
-            s->indicator(s->context);
-            return;
+            s->diagnostic(s->context, MM_SCENE_CONTENT_ACTOR_ROLL_MISSING);
+            return 0;
         }
-        s->diagnostic(s->context, MM_SCENE_CONTENT_ACTOR_ROLL_MISSING);
-        release(removed, s);
-        s->dirty(s->context);
-        return;
+        return 1;
     }
     s->diagnostic(s->context, MM_SCENE_CONTENT_ACTOR_MISSING);
+    return 0;
 }
+
+static int remove_actor(MMI32 id, const ActorRemoval *removal, const MMSceneContentServices *s)
+{
+    MMSceneOwner *owner = s->events.owner;
+    void *actor = removal->actor;
+    if (mm_group_delete(&owner->tracks[MM_SCENE_STARTS].rows, removal->event) != MM_STORAGE_OK)
+        return 0;
+    mm_scene_member_remove(owner, MM_SCENE_ACTORS, removal->member);
+    if (owner->selected_actor == actor)
+    {
+        owner->selected_actor = NULL;
+        s->end_placement(s->context);
+    }
+    remove_extras(id, s);
+    s->remove_roll(s->context, actor, 0);
+    s->hide_actor(s->context, actor);
+    release(actor, s);
+    s->dirty(s->context);
+    s->indicator(s->context);
+    return 1;
+}
+
+int mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *s)
+{
+    ActorRemoval removal;
+    return prepare_removal(id, &removal, s) && remove_actor(id, &removal, s);
+}
+
+void *mm_scene_actor_prepare_undo(void *actor, void *snapshot, MMActorMembership membership,
+                                 const MMActorOwnerServices *actors, const MMSceneContentServices *s)
+{
+    MMActorOwnerResult copy = {NULL, NULL, NULL};
+    void *u = s->new_undo(s->context, 0);
+    MMSceneActorUndo *record;
+    if (!u)
+        return NULL;
+    if (snapshot)
+        s->retain(s->context, snapshot);
+    else if (!mm_actor_owner_duplicate(actor, 1, &copy, actors))
+    {
+        s->release_undo(s->context, u);
+        return NULL;
+    }
+    record = s->actor_state(s->context, u);
+    record->actor = snapshot ? snapshot : copy.actor;
+    record->membership = membership;
+    if (record->actor != actor)
+        s->set_actor_id(s->context, record->actor, s->actor_id(s->context, actor));
+    return u;
+}
+
 int mm_scene_actor_remove_undo(MMI32 id, const MMSceneContentServices *s)
 {
-    void *actor = mm_scene_actor_find(id, s), *u;
-    MMSceneActorUndo *p;
-    if (!actor)
-    {
-        s->diagnostic(s->context, MM_SCENE_CONTENT_ACTOR_MISSING);
+    ActorRemoval removal;
+    void *u;
+    if (!prepare_removal(id, &removal, s))
         return 0;
-    }
-    s->retain(s->context, actor);
-    u = s->new_undo(s->context, 0);
+    u = mm_scene_actor_prepare_undo(removal.actor, removal.actor, MM_ACTOR_MEMBERSHIP_REMOVED, &s->actors, s);
     if (!u)
-    {
-        release(actor, s);
         return 0;
-    }
-    p = s->actor_state(s->context, u);
-    p->actor = actor;
-    p->operation = MM_SCENE_ACTOR_DELETE;
     if (!s->commit_undo(s->context, u))
     {
         s->release_undo(s->context, u);
         return 0;
     }
     s->release_undo(s->context, u);
-    mm_scene_actor_remove(id, s);
-    return 1;
+    return remove_actor(id, &removal, s);
 }
 int mm_scene_actor_paste(void *actor, const MMSceneContentServices *s)
 {
@@ -379,56 +407,60 @@ int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoS
     MMActorOwnerResult copy = {NULL, NULL, NULL};
     void *actor;
     MMI32 id;
+    const MMActorMembership membership = p->membership;
+    const MMActorMembershipChange change = mm_actor_membership_change(redo ? NULL : &membership,
+                                                                       redo ? &membership : NULL);
     if (!u->switch_scene(u->context) || !u->seek(u->context, u->frame))
         return failed(u);
     s = u->scene(u->context);
+    if (!p->actor || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
+    {
+        s.diagnostic(s.context, MM_SCENE_CONTENT_BAD_UNDO);
+        return failed(u);
+    }
     id = s.actor_id(s.context, p->actor);
-    if ((p->operation == MM_SCENE_ACTOR_ADD && !redo) || (p->operation == MM_SCENE_ACTOR_DELETE && redo))
-        mm_scene_actor_remove(id, &s);
-    else if (p->operation == MM_SCENE_ACTOR_DELETE)
+    if (change == MM_ACTOR_MEMBERSHIP_ERASE)
+    {
+        if (!mm_scene_actor_remove(id, &s))
+            return failed(u);
+    }
+    else if (change == MM_ACTOR_MEMBERSHIP_INSERT)
     {
         if (!mm_actor_owner_duplicate(p->actor, 1, &copy, &s.actors))
             return failed(u);
         s.set_actor_id(s.context, copy.actor, id);
-        if (!mm_scene_actor_add(copy.actor, &s))
+        actor = membership == MM_ACTOR_MEMBERSHIP_ADDED ? p->actor : copy.actor;
+        if (!mm_scene_actor_add(actor, &s))
         {
             release(copy.actor, &s);
             return failed(u);
         }
-        mm_scene_select_actor(copy.actor, &s.selection);
-        release(copy.actor, &s);
+        mm_scene_select_actor(actor, &s.selection);
+        if (membership == MM_ACTOR_MEMBERSHIP_ADDED)
+        {
+            s.set_actor_id(s.context, copy.actor, s.actor_id(s.context, actor));
+            mm_scene_actor_undo_dispose(p, &s);
+            p->actor = copy.actor;
+        }
+        else
+            release(copy.actor, &s);
     }
     else
     {
-        if (p->operation == MM_SCENE_ACTOR_ADD)
+        actor = mm_scene_actor_find(id, &s);
+        if (!actor)
         {
-            if (!mm_scene_actor_add(p->actor, &s))
-                return failed(u);
-            mm_scene_select_actor(p->actor, &s.selection);
-            actor = p->actor;
-        }
-        else
-        {
-            actor = mm_scene_actor_find(id, &s);
-            if (!actor)
-            {
-                s.diagnostic(s.context, MM_SCENE_CONTENT_ACTOR_MISSING);
-                return failed(u);
-            }
+            s.diagnostic(s.context, MM_SCENE_CONTENT_ACTOR_MISSING);
+            return failed(u);
         }
         if (!mm_actor_owner_duplicate(actor, 1, &copy, &s.actors))
             return failed(u);
-        if (p->operation != MM_SCENE_ACTOR_ADD)
+        if (!mm_scene_actor_add(p->actor, &s))
         {
-            if (!mm_scene_actor_add(p->actor, &s))
-            {
-                release(copy.actor, &s);
-                return failed(u);
-            }
-            mm_scene_select_actor(p->actor, &s.selection);
+            release(copy.actor, &s);
+            return failed(u);
         }
-        if (p->operation == MM_SCENE_ACTOR_ADD)
-            id = s.actor_id(s.context, p->actor);
+        mm_scene_select_actor(p->actor, &s.selection);
         s.set_actor_id(s.context, copy.actor, id);
         mm_scene_actor_undo_dispose(p, &s);
         p->actor = copy.actor;

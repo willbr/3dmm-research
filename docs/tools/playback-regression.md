@@ -26594,3 +26594,22 @@ Retail's two Street canvases had different colors from both ports. The
 previous SDL build reproduced all ten current SDL canvases, including that
 retail difference, in suite `20261203T210144Z-161914af`. SDL playback timing
 also differed from retail. The Marcus timing capture used different markers.
+
+## Studio actor membership and replay (3 December 2026)
+
+Studio's Prop Browser placement passed undo and redo. A separate live
+workflow inserted named props, removed one with the actor tool, replayed both
+edits, and saved and reopened the movie. Its archive matched the previous
+build byte for byte. The roll-call workflow placed the same actor ID in two
+scenes, removed it from one, and verified that undo, redo and reopen retained
+the actor in the other. The C fixture also verified that a startup event
+without a matching live actor cannot register a removal and that a failed
+redo snapshot leaves the scene empty.
+
+Suites `20261203T211407Z-61f1e63f` and `20261203T211545Z-98fc6a5d` captured
+the two exports in retail, SDL and Marcus. Both ports matched all 11 retail
+seek canvases and both authored playback sequences. All captures were silent.
+SDL timing differed from retail, and the Marcus capture used different
+timing markers. The 68 selected x64 checks, Studio authoring and save/reopen,
+and the x86 actor, placement and ASM checks passed. The C Preview membership
+export was byte-identical on x64 and x86 to the earlier retail fixture.

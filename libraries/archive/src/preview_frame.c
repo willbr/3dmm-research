@@ -224,7 +224,7 @@ static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 
         if (!binding.text_draft)
             return -1;
     }
-    if (member && member->added)
+    if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED))
     {
         const MMChunkHeader *header = mm_chunk_index_header(session->assets.stored.index);
         *out = mm_brender_preview_actor_new();
@@ -469,7 +469,7 @@ static int file_actor_in_scene(void *context, MMU32 scene, MMU32 actor)
 {
     const MMPreviewSession *session = context;
     const MMMovieActorMembership *member = mm_movie_scene_member(&session->scene_edits.journal, scene, actor);
-    return !member || !member->removed;
+    return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
 }
 
 static int apply_file_membership(MMPreviewSession *session, MMU32 scene, const MMMovieActorMembership *member,
@@ -531,17 +531,18 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
     const MMMovieActorMembership *next = mm_movie_scene_member(journal, scene, number);
     const MMMovieActorTextEdit *old_text = mm_movie_text_journal_find(&before->texts, scene, number);
     const MMMovieActorTextEdit *next_text = mm_movie_text_journal_find(&journal->texts, scene, number);
-    const int was_present = old ? !old->removed : !(next && next->added);
-    const int is_present = next ? !next->removed : !(old && old->added);
+    const MMActorMembershipChange membership = mm_actor_membership_change(old ? &old->membership : NULL,
+                                                                           next ? &next->membership : NULL);
     const int track_changed = mm_movie_scene_actor_track(before, scene, number, NULL) !=
                               mm_movie_scene_actor_track(journal, scene, number, NULL);
     const int text_changed = (old_text ? old_text->file : NULL) != (next_text ? next_text->file : NULL);
     int result = 1;
     MMU32 i;
-    if (was_present != is_present)
+    if (membership != MM_ACTOR_MEMBERSHIP_KEEP)
     {
-        const MMMovieActorMembership *change = is_present && old ? old : next;
-        return apply_file_membership(session, scene, change ? change : old, is_present, journal);
+        const int insert = membership == MM_ACTOR_MEMBERSHIP_INSERT;
+        const MMMovieActorMembership *change = insert && old ? old : next;
+        return apply_file_membership(session, scene, change ? change : old, insert, journal);
     }
     if (live->status.ready && live->status.scene && live->actor_view == file_actor_view &&
         live->status.asset_number == scene)
@@ -761,7 +762,8 @@ int mm_preview_frame_remove_actor(MMPreviewSession *session, MMU32 index)
     member.actor.scene = live->status.asset_number;
     member.actor.number = actor->number;
     member.index = index;
-    member.removed = 1;
+    member.membership = previous && previous->membership == MM_ACTOR_MEMBERSHIP_ADDED ?
+                            MM_ACTOR_MEMBERSHIP_DISCARDED : MM_ACTOR_MEMBERSHIP_REMOVED;
     return mm_movie_scene_edits_membership(&session->scene_edits, &member, session, apply_file_scene_edit);
 }
 
@@ -927,7 +929,7 @@ static int file_scene_added_actors(void *context)
     MMPreviewLive *live = &session->live;
     MMU32 i;
     for (i = 0; i < journal->membership_count; ++i)
-        if (members[i].added && !members[i].removed && members[i].actor.scene == live->status.asset_number)
+        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == live->status.asset_number)
         {
             MMPreviewActor *actor = NULL;
             int result = file_actor_open_edited(session, live->status.asset_number, members[i].actor.number, journal, &actor);
@@ -947,7 +949,7 @@ static int file_scene_includes_actor(void *context, MMU32 scene, MMU32 actor)
 {
     const FileSceneLoad *load = context;
     const MMMovieActorMembership *member = mm_movie_scene_member(load->journal, scene, actor);
-    return !member || !member->removed;
+    return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
 }
 
 static MMMovieGraphBytes file_stored_payload(const MMPreviewSession *session)
@@ -1251,7 +1253,7 @@ static int prepare_new_actor(MMPreviewSession *session, const float point[3], MM
     member->actor.last = live->status.last;
     memcpy(member->actor.point, point, sizeof(member->actor.point));
     member->index = live->original_actors;
-    member->added = 1;
+    member->membership = MM_ACTOR_MEMBERSHIP_ADDED;
     return 1;
 }
 
@@ -1536,7 +1538,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     if (mm_preview_presentation_timing(&analysis->presentation, &session->caption_fonts, holds))
         return 0;
     for (i = 0; i < journal->membership_count; ++i)
-        if (members[i].added && !members[i].removed && members[i].actor.scene == scene->number)
+        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene->number)
         {
             const MMActorEventTable *events = file_edited_events(session, scene->number, members[i].actor.number);
             if (events && mm_preview_actor_track_cues(events, members[i].actor.actor_id, output.context, output.cue) <= 0)
