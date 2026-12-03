@@ -3,6 +3,7 @@
 
 #include "mm/graphics_transition.h"
 #include "mm/playback.h"
+#include "mm/preview_actor.h"
 #include "mm/preview_admission.h"
 #include "mm/preview_camera.h"
 #include "mm/preview_render.h"
@@ -39,6 +40,10 @@ int mm_preview_frame_set_camera(struct MMPreviewSession *, MMU32 camera);
 /* Set the selected scene's bounds, retaining the original frames and any
  * explicit cuts. The opening camera follows the first frame. */
 int mm_preview_frame_set_scene_range(struct MMPreviewSession *, MMI32 first, MMI32 last);
+/* Move a saved actor by a world-space delta and optionally replace its
+ * rotation and scale overlay. Both changes form one scene history entry. */
+int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],
+                                 const MMPreviewActorShape *);
 /* Undo or redo the latest available scene edit. These edit and history
  * operations return 1 for success, 0 for rejection or -1 on allocation failure. */
 int mm_preview_frame_scene_history(struct MMPreviewSession *, int redo);

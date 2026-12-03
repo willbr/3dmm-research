@@ -2629,14 +2629,18 @@ queue position and elapsed sample offset. Editing scene bounds, replacing
 the font or audio binding, and mounting content invalidate the cached
 schedule.
 
-The C Preview document uses the range and camera journals in
-`movie_scene_journal.c`. It evaluates both through `preview_live.c`
-before recording the edit in one document undo stack. Changing the bounds
+The C Preview document uses the range, camera and actor pose journals in
+`movie_scene_journal.c`. It evaluates scene settings through `preview_live.c`
+and actor placement through `preview_actor.c` before recording the edit in one
+document undo stack. Changing the bounds
 moves the opening camera and retains explicit cuts at their authored frame
 numbers. Undo and redo swap journal states, and scene selection reapplies
-the current journal. `native_archive_file.c` stages a complete copy of the
-original archive for Save As. The scene writers used by Marcus apply the
-ranges first and then write the camera cues in the resulting frame groups.
+the current journal. Actor poses are keyed by scene and original `ACTR` chunk
+number. The live evaluator preserves 16.16 translation precision, and the
+native actor writer uses the same coordinate conversion. `native_archive_file.c`
+stages a complete copy of the original archive for Save As. The writers used by
+Marcus apply the ranges, copy posed actors into their edited scenes and then
+write the camera cues in the resulting frame groups.
 
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled

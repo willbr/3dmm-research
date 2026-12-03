@@ -15,6 +15,14 @@ MMI32 mm_fixed_mac3(MMI32 a, MMI32 b, MMI32 c, MMI32 d, MMI32 e, MMI32 f)
                                (MMU32)mm_fixed_mul(c,d) +
                                (MMU32)mm_fixed_mul(e,f));
 }
+int mm_actor_offset_coordinate(MMI32 coordinate, double offset, MMI32 *result)
+{
+    const double value = coordinate + offset * 65536.0;
+    if (!(value >= -32700.0 * 65536.0 && value <= 32700.0 * 65536.0))
+        return 0;
+    *result = (MMI32)value;
+    return 1;
+}
 static MMI32 signed16(MMU32 value)
 {
     value &= 65535U;

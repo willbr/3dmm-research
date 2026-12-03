@@ -26367,3 +26367,21 @@ Mixed PCM still differed between each port and retail. See suite
 
 All 39 selected x64 checks passed, including Studio save/load. The x86
 round trip and ASM worker through Marcus passed.
+
+## Actor placement edits in C89 Preview (3 December 2026)
+
+The C fixture translates, rotates and scales an animated actor in one undo
+entry. It interleaves actor placement with camera and range edits, rejects a
+failed compound edit without moving the actor, and redoes placement while a
+different scene is selected. The shared actor in that other scene retains its
+original pose and `ACTR` link after Save As. The edited actor's evaluated
+root matrix and canvas match after reopening. The x64 and x86 exports were
+byte-identical.
+
+The C Preview probe under `tmp/c89-pose-edit-oracle` matched all 60 sampled
+root matrices for the edited actor against retail and SDL. All 60 camera
+indices and authored frame positions matched in retail, SDL, Marcus and C
+Preview. All 60 seek canvases matched between C Preview, SDL and Marcus.
+Retail differed by 10 pixels across five seek canvases. Its 12 sound requests
+matched the unmodified Actor Audio fixture. Mixed PCM still differed between
+each port and retail. See suite `20261203T182503Z-e5610539`.

@@ -2427,9 +2427,13 @@ the tested cases. The C document session now authors camera cues and scene
 bounds through the shared live journal. Both edits share undo, redo and the
 scene writer used by Marcus. The opening camera follows the first frame,
 and scene range edits rebuild the seek audio schedule when needed. Retail
-reopened the edited movies with matching camera and frame positions. Next,
-connect actor placement edits to the same document transaction and verify
-the evaluated pose through undo and reopen. Track the remaining body,
+reopened the edited movies with matching camera and frame positions. Actor
+placement now uses that transaction for translation, rotation and scale.
+Undo restores the exact fixed-point position, and Save As uses Marcus's
+actor writer to update only the edited scene's actor link. The next editor
+milestone is to bring actor action edits into the same document history and
+verify their evaluated poses and sound cues after saving and reopening.
+Track the remaining body,
 template, resource and object dependencies by the operation that still
 needs them. Retire each temporary backend path when both hosts use its
 C89 replacement and the relevant regression and format checks pass.

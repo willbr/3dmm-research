@@ -8,6 +8,9 @@ extern "C"
     /* 16.16 dot product: accumulate full products before the single arithmetic
      * shift, matching BRender. Arithmetic wraps at the underlying word widths. */
     MMI32 mm_fixed_mac3(MMI32, MMI32, MMI32, MMI32, MMI32, MMI32);
+    /* Apply a world-space displacement while retaining the precision of the
+     * saved 16.16 coordinate. Return 0 outside the actor placement bounds. */
+    int mm_actor_offset_coordinate(MMI32 coordinate, double offset, MMI32 *);
     /* Original BAM lookup/interpolation policy. Zero-angle cosine is 65534;
      * rotations must not be elided merely because their angle is zero. */
     MMI32 mm_angle_sin(unsigned short);

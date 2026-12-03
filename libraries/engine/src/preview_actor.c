@@ -644,7 +644,6 @@ static int move(MMPreviewActor *p, const float delta[3], int offset, const MMPre
 {
     MMI32 origin[3], translation[3], current[3];
     unsigned i;
-    double a, b;
     int changed = 0;
     if (!p->body || !p->tmpl)
         return 0;
@@ -658,13 +657,14 @@ static int move(MMPreviewActor *p, const float delta[3], int offset, const MMPre
     translation[2] = p->state.routeTranslation.dzr;
     for (i = 0; i < 3; ++i)
     {
-        a = (double)s->scalar_float(offset ? p->original[i] : current[i]) + delta[i];
-        b = offset ? (double)s->scalar_float(translation[i]) + a - s->scalar_float(current[i])
-                   : (double)s->scalar_float(translation[i]) + delta[i];
-        if (!(a >= -32700 && a <= 32700 && b >= -32700 && b <= 32700))
+        if (!mm_actor_offset_coordinate(offset ? p->original[i] : current[i], delta[i], &origin[i]))
             return 0;
-        origin[i] = offset && delta[i] == 0 ? p->original[i] : s->scalar((float)a);
-        translation[i] = s->scalar((float)b);
+        /* An authored origin is also applied when seeking into a subroute.
+         * Use the same fixed-point addition when replaying it on a live actor. */
+        if (offset)
+            translation[i] = mm_fixed_add(translation[i], mm_fixed_sub(origin[i], current[i]));
+        else if (!mm_actor_offset_coordinate(translation[i], delta[i], &translation[i]))
+            return 0;
         changed = changed || current[i] != origin[i];
     }
     if (offset && !changed && p->state.routeTranslation.dxr == translation[0] &&

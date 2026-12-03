@@ -543,10 +543,10 @@ int mm_actor_archive_place(const MMMovieArchiveEditor *editor, const MMActorArch
         return MM_ACTOR_EDIT_ARCHIVE_HEADER;
     for (i = 0; i < 3; ++i)
     {
-        double translated = (double)((float)mm_signed_word(header.translation[i]) / 65536.0f) + pose->translation[i];
-        if (!(translated >= -32700.0 && translated <= 32700.0))
+        MMI32 translated;
+        if (!mm_actor_offset_coordinate(mm_signed_word(header.translation[i]), pose->translation[i], &translated))
             return MM_ACTOR_EDIT_ARCHIVE_RANGE;
-        header.translation[i] = (MMU32)(MMI32)((float)translated * 65536.0f);
+        header.translation[i] = (MMU32)translated;
     }
     result = mm_actor_archive_copy_actor(editor, pose->actor, &header, 1, &copy);
     if (result != MM_ACTOR_EDIT_ARCHIVE_OK)

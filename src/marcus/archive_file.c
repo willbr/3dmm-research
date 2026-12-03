@@ -572,20 +572,12 @@ static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *ed
         {
             const MMMovieActorPoseEdit *row = rows + i;
             ActorAppearance appearance;
-            MMActorArchivePose pose;
             appearance.file = file;
             appearance.text = mm_movie_text_journal_find(edits->texts, row->scene, row->actor);
             appearance.costume = mm_movie_track_journal_find(edits->costumes, row->scene, row->actor);
             appearance.drafts = drafts;
             appearance.result = out;
-            pose.scene = row->scene;
-            pose.actor = row->actor;
-            pose.translation = row->offset;
-            pose.rotation = row->shape.rotation;
-            pose.scale = row->shape.scale;
-            pose.context = &appearance;
-            pose.appearance = apply_appearance;
-            out->status = mm_actor_archive_place(&editor, &pose);
+            out->status = mm_movie_actor_pose_store(row, &editor, &appearance, apply_appearance);
             if (out->status != MM_ACTOR_EDIT_ARCHIVE_OK)
                 break;
         }

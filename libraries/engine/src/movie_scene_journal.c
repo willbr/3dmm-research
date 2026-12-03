@@ -1,4 +1,5 @@
 #include "mm/movie_scene_journal.h"
+#include "mm/actor_archive.h"
 #include "mm/movie_placement_batch.h"
 #include "mm/material_resource.h"
 #include "mm/movie_archive_edit.h"
@@ -254,6 +255,8 @@ typedef struct SceneUndo
 {
     MMMovieSceneJournal alternate;
     MMU32 scene;
+    MMU32 actor;
+    int actor_edit;
 } SceneUndo;
 
 typedef struct SceneTransaction
@@ -266,13 +269,15 @@ typedef struct SceneTransaction
 static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAllocator *allocator)
 {
     return mm_movie_camera_journal_init(&journal->cameras, allocator) &&
-           mm_movie_range_journal_init(&journal->ranges, allocator);
+           mm_movie_range_journal_init(&journal->ranges, allocator) &&
+           mm_movie_pose_journal_init(&journal->poses, allocator);
 }
 
 static void dispose_scene_journal(MMMovieSceneJournal *journal)
 {
     mm_movie_camera_journal_dispose(&journal->cameras);
     mm_movie_range_journal_dispose(&journal->ranges);
+    mm_movie_pose_journal_dispose(&journal->poses);
 }
 
 static int replay_scene(void *context, void *value, int redo)
@@ -280,7 +285,8 @@ static int replay_scene(void *context, void *value, int redo)
     SceneTransaction *transaction = context;
     SceneUndo *record = value;
     MMMovieSceneJournal *journal = &transaction->edits->journal;
-    const int result = transaction->apply(transaction->context, record->scene, &record->alternate);
+    const int result = transaction->apply(transaction->context, record->scene,
+                                          record->actor_edit ? &record->actor : NULL, &record->alternate);
     (void)redo;
     if (result > 0)
     {
@@ -344,7 +350,8 @@ static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 sce
     record->scene = scene;
     if (init_scene_journal(&record->alternate, &journal->cameras.storage.allocator) &&
         mm_movie_camera_journal_copy(&record->alternate.cameras, &journal->cameras) &&
-        mm_movie_range_journal_copy(&record->alternate.ranges, &journal->ranges))
+        mm_movie_range_journal_copy(&record->alternate.ranges, &journal->ranges) &&
+        mm_movie_pose_journal_copy(&record->alternate.poses, &journal->poses))
         return record;
     release_scene(NULL, record);
     return NULL;
@@ -910,6 +917,45 @@ failure:
 }
 
 static const MMPreviewActorShape identity_shape = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 1, 1}};
+static int same_shape(const MMPreviewActorShape *, const MMPreviewActorShape *);
+
+int mm_movie_scene_edits_place(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor, const float delta[3],
+                               const MMPreviewActorShape *shape, void *context, MMMovieSceneApply *apply)
+{
+    const MMMovieActorPoseEdit *before = mm_movie_pose_journal_find(&edits->journal.poses, scene, actor);
+    const int moved = delta[0] != 0 || delta[1] != 0 || delta[2] != 0;
+    const int shaped = shape && !same_shape(shape, before ? &before->shape : &identity_shape);
+    SceneUndo *record;
+    float offset[3];
+    if (!moved && !shaped)
+        return 1;
+    record = stage_scene_edit(&edits->journal, scene);
+    if (!record)
+        return -1;
+    record->actor_edit = 1;
+    record->actor = actor;
+    if ((moved && !mm_movie_pose_journal_move(&record->alternate.poses, scene, actor, delta, offset)) ||
+        (shaped && !mm_movie_pose_journal_shape(&record->alternate.poses, scene, actor, shape)))
+    {
+        release_scene(NULL, record);
+        return -1;
+    }
+    return commit_scene_edit(edits, record, context, apply);
+}
+
+int mm_movie_actor_pose_store(const MMMovieActorPoseEdit *row, const MMMovieArchiveEditor *editor,
+                              void *context, int (*appearance)(void *, MMU32))
+{
+    MMActorArchivePose pose;
+    pose.scene = row->scene;
+    pose.actor = row->actor;
+    pose.translation = row->offset;
+    pose.rotation = row->shape.rotation;
+    pose.scale = row->shape.scale;
+    pose.context = context;
+    pose.appearance = appearance;
+    return mm_actor_archive_place(editor, &pose);
+}
 
 static int replay_transform(MMU32 index, const float *offset, const MMPreviewActorShape *shape,
                             const MMMovieActorReplayServices *s)

@@ -77,10 +77,17 @@ MMPreviewLiveCameraEdits mm_movie_camera_journal_preview(const MMMovieCameraJour
 /* Apply the journal to a private movie. Return a scene archive edit status. */
 int mm_movie_camera_journal_store(const MMMovieCameraJournal *, const struct MMMovieArchiveEditor *);
 
+typedef struct MMMoviePoseJournal
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+} MMMoviePoseJournal;
+
 typedef struct MMMovieSceneJournal
 {
     MMMovieRangeJournal ranges;
     MMMovieCameraJournal cameras;
+    MMMoviePoseJournal poses;
 } MMMovieSceneJournal;
 
 typedef struct MMMovieSceneEdits
@@ -88,7 +95,8 @@ typedef struct MMMovieSceneEdits
     MMMovieSceneJournal journal;
     MMDocumentUndo history;
 } MMMovieSceneEdits;
-typedef int MMMovieSceneApply(void *, MMU32 scene, const MMMovieSceneJournal *);
+/* Actor edits supply the original ACTR chunk number. Scene edits pass NULL. */
+typedef int MMMovieSceneApply(void *, MMU32 scene, const MMU32 *actor, const MMMovieSceneJournal *);
 /* Use one document lifetime. The synchronous view callback sees a staged
  * journal and returns 1 on success, 0 on failure or -1 on allocation failure.
  * A failed callback preserves the active journal and undo cursor. */
@@ -96,6 +104,10 @@ int mm_movie_scene_edits_init(MMMovieSceneEdits *, const MMStorageAllocator *);
 void mm_movie_scene_edits_dispose(MMMovieSceneEdits *);
 int mm_movie_scene_edits_camera(MMMovieSceneEdits *, const MMMovieCameraEdit *, void *, MMMovieSceneApply *);
 int mm_movie_scene_edits_range(MMMovieSceneEdits *, const MMMovieSceneRange *, void *, MMMovieSceneApply *);
+int mm_movie_scene_edits_place(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, const float delta[3],
+                               const MMPreviewActorShape *, void *, MMMovieSceneApply *);
+int mm_movie_scene_edits_pose(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, const float delta[3],
+                              const MMPreviewActorShape *, void *, MMMovieSceneApply *);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 
 typedef struct MMMovieEditFileServices
@@ -220,12 +232,6 @@ typedef struct MMMovieActorPoseEdit
     int has_shape;
 } MMMovieActorPoseEdit;
 
-typedef struct MMMoviePoseJournal
-{
-    MMCollectionStorage storage;
-    MMU32 count;
-} MMMoviePoseJournal;
-
 /* Maintain scene/actor order. Undo copies keep their own storage. A missing
  * pose has zero offset and identity shape. Returning to zero removes an
  * offset-only row. Explicit shape edits, including identity, retain a row. */
@@ -237,6 +243,9 @@ const MMMovieActorPoseEdit *mm_movie_pose_journal_find(const MMMoviePoseJournal 
 int mm_movie_pose_journal_has_scene(const MMMoviePoseJournal *, MMU32 scene);
 int mm_movie_pose_journal_move(MMMoviePoseJournal *, MMU32 scene, MMU32 actor, const float delta[3], float offset[3]);
 int mm_movie_pose_journal_shape(MMMoviePoseJournal *, MMU32 scene, MMU32 actor, const MMPreviewActorShape *);
+/* Write a pose to a private movie, optionally modifying the copied actor's appearance. */
+int mm_movie_actor_pose_store(const MMMovieActorPoseEdit *, const struct MMMovieArchiveEditor *,
+                              void *, int (*appearance)(void *, MMU32 actor));
 /* Include an actor with an appearance edit in a private export journal.
  * A preexisting row retains both its offset and its shape. */
 int mm_movie_pose_journal_include(MMMoviePoseJournal *, MMU32 scene, MMU32 actor);
