@@ -2444,10 +2444,12 @@ scenes. Retail reopened the edited fixture with the same actor membership,
 poses and sound requests as C89 Preview. Generated 3D text insertion and
 replacement now use that transaction too. Save As embeds the template and
 material, preserves the font reference, and saves the actor's placement and
-track alongside its text. Next, bring scene creation, removal and ordering
-into the C document session and connect host editing and saving to that
-backend. Track the remaining body, template, resource and object dependencies
-by the operation that still needs them. Retire each temporary backend path
+track alongside its text. Scene insertion, removal and ordering now share
+the document history. Live playback and Save As follow the edited order,
+including camera and actor edits on newly inserted scenes. Next, connect
+Studio and Marcus scene editing and saving to the shared document session.
+Track the remaining body, template, resource and object dependencies by the
+operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and
 format checks pass.
 

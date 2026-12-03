@@ -44,6 +44,9 @@ extern "C"
     struct MMMovieArchiveEditor;
     int mm_scene_archive_read_header(const struct MMMovieArchiveEditor *, MMU32 scene, MMSceneState *);
     int mm_scene_archive_remove_actor(const struct MMMovieArchiveEditor *, MMU32 scene, MMU32 actor);
+    /* Visit actor chunks referenced by the scene's startup events. */
+    int mm_scene_archive_visit_actors(const struct MMMovieArchiveEditor *, MMU32 scene,
+                                       void *, int (*visit)(void *, MMU32 actor));
     /* Write the SCEN header followed by its counted name. */
     int mm_scene_archive_write(const struct MMMovieArchiveEditor *, MMU32 scene, const MMSceneState *);
     int mm_scene_encode_header(const MMSceneState *, int system, int big_endian, unsigned char bytes[16]);

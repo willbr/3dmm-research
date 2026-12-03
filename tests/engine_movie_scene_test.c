@@ -1032,13 +1032,15 @@ typedef struct CameraApplyProbe
     int fail;
 } CameraApplyProbe;
 
-static int apply_camera_journal(void *context, MMU32 scene, const MMU32 *actor, const MMMovieSceneJournal *journal)
+static int apply_camera_journal(void *context, MMU32 scene, const MMU32 *actor, int scene_list,
+                                const MMMovieSceneJournal *journal)
 {
     CameraApplyProbe *probe = context;
     MMU32 count;
     const MMMovieSceneRange *range = mm_movie_range_journal_find(&journal->ranges, scene);
     const MMMovieCameraEdit *rows = mm_movie_camera_journal_find(&journal->cameras, scene, &count);
     (void)actor;
+    (void)scene_list;
     if (probe->fail)
         return probe->fail;
     probe->current = count ? rows[0].camera : 0;

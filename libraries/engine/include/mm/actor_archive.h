@@ -99,6 +99,9 @@ int mm_actor_archive_register(const MMMovieArchiveEditor *, MMU32 movie,
                               const MMActorArchivePlacement *, const MMActorArchiveName *);
 /* Remove one scene's actor link and update its movie roll call in a private archive. */
 int mm_actor_archive_remove(const MMMovieArchiveEditor *, MMU32 scene, MMU32 actor);
+/* Remove a movie's scene link and its roll-call references. Preserve shared
+ * descendants and library assets using the same rules as Studio. */
+int mm_actor_archive_remove_scene(const MMMovieArchiveEditor *, MMU32 movie, const MMChunkChild *scene);
 
 enum MMActorAuthorResult
 {

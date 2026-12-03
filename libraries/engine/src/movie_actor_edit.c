@@ -210,6 +210,8 @@ int mm_movie_scene_members_store(const MMMovieSceneJournal *journal, MMPrivateAr
     {
         const MMMovieActorMembership *item = items + i;
         const MMMovieActorTextEdit *words = mm_movie_text_journal_find(&journal->texts, item->actor.scene, item->actor.number);
+        if (!mm_movie_scene_order_has(&journal->order, item->actor.scene))
+            continue;
         if (item->added && !item->removed && !store_new_actor(archive, &editor, text, item, words))
             return 0;
         if (!item->added && item->removed && !mm_actor_archive_remove(&editor, item->actor.scene, item->actor.number))

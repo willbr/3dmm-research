@@ -2682,6 +2682,17 @@ copies the edited scene's actor link and updates the movie roll-call name.
 The file renderer writes textured materials through the C texture writer,
 including the authored mapping transform.
 
+The scene order journal keeps each scene's native chunk and original movie
+slot. Playback resolves ordinals through that journal, keeping the selected
+scene and frame when a move shifts its position. Insertion uses the existing
+virtual scene admission path and the same native one-frame background writer
+as Marcus. During Save As, `movie_scene_order.c` publishes the dense movie
+child order before saving scene properties and actor edits. Removal updates
+the roll call using the scene's startup actor list. The archive keeps assets
+that other scenes still reference and uses Studio's library preservation rules.
+Undo restores the archived scene and its pending edits through the same
+document history.
+
 Saved text boxes enter the C session through its start-event reader. The
 session and Marcus share the C caption scene, styled run masks, scaled
 raster cache and presentation stack. `mm_preview_frame_caption_fonts`

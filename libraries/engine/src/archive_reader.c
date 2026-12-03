@@ -775,7 +775,8 @@ static int movie_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveD
 }
 
 static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,
-                          const MMArchiveMovieOpenSink *open, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
+                          const MMArchiveMovieOpenSink *open, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error,
+                          int allow_empty)
 {
     MMMovieSessionGraph graph;
     MMMovieSession *movie = reader->movie;
@@ -801,7 +802,8 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
         if (movie)
             status = movie_rollcall(reader, error->root, open, &staged, error);
         if (status == MM_ARCHIVE_DIRECTORY_OK)
-            status = scenes ? movie_ids(reader, &staged, error) : MM_ARCHIVE_DIRECTORY_NO_SCENES;
+            status = (scenes || (allow_empty && movie)) ? movie_ids(reader, &staged, error) :
+                                                           MM_ARCHIVE_DIRECTORY_NO_SCENES;
     }
     if (status == MM_ARCHIVE_DIRECTORY_OK)
     {
@@ -817,13 +819,39 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
 int mm_archive_reader_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,
                                 MMArchiveDirectoryError *error)
 {
-    return read_directory(reader, sink, NULL, NULL, error);
+    return read_directory(reader, sink, NULL, NULL, error, 0);
 }
 
 int mm_archive_reader_movie_open(MMArchiveReader *reader, const MMArchiveMovieOpenSink *sink, MMArchiveMovieIds *ids,
                                  MMArchiveDirectoryError *error)
 {
-    return read_directory(reader, &sink->directory, sink, ids, error);
+    return read_directory(reader, &sink->directory, sink, ids, error, 0);
+}
+
+static int ignore_edit_root(void *context, MMU32 root) { (void)context; (void)root; return 1; }
+static int ignore_edit_source(void *context, const MMMovieSourceName *source) { (void)context; (void)source; return 1; }
+
+static int ignore_edit_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+{
+    (void)context;
+    (void)slot;
+    (void)scene;
+    return 1;
+}
+
+static int ignore_edit_actor(void *context, MMI32 actor, const void *name, MMU32 units)
+{
+    (void)context;
+    (void)actor;
+    (void)name;
+    (void)units;
+    return 1;
+}
+
+int mm_archive_reader_movie_edit_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
+{
+    const MMArchiveMovieOpenSink sink = {{NULL, ignore_edit_root, ignore_edit_scene, ignore_edit_source}, ignore_edit_actor};
+    return read_directory(reader, &sink.directory, &sink, ids, error, 1);
 }
 
 MMMovieSession *mm_archive_reader_movie(const MMArchiveReader *reader)

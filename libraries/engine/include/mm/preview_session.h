@@ -33,8 +33,7 @@ extern "C"
     } MMPreviewPlaybackAudio;
     typedef struct MMPreviewSessionPlayback
     {
-        MMCollectionStorage scenes;
-        MMU32 scene_count;
+        MMMovieSceneOrder directory;
         MMI32 selected;
         MMPreviewSceneSound sound;
         MMPreviewPlaybackAudio audio;

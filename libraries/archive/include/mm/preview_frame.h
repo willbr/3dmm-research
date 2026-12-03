@@ -41,6 +41,13 @@ int mm_preview_frame_set_camera(struct MMPreviewSession *, MMU32 camera);
 /* Set the selected scene's bounds, retaining the original frames and any
  * explicit cuts. The opening camera follows the first frame. */
 int mm_preview_frame_set_scene_range(struct MMPreviewSession *, MMI32 first, MMI32 last);
+/* Read the current document order. Scene indices are zero-based. A move
+ * inserts at the boundary in the old order, so count moves to the end. */
+int mm_preview_frame_scene_count(struct MMPreviewSession *, MMU32 *count);
+int mm_preview_frame_scene_at(struct MMPreviewSession *, MMU32 index, MMMovieSessionScene *);
+int mm_preview_frame_insert_scene(struct MMPreviewSession *, MMU32 before, const MMTag *background, MMU32 *number);
+int mm_preview_frame_remove_scene(struct MMPreviewSession *, MMU32 index);
+int mm_preview_frame_move_scene(struct MMPreviewSession *, MMU32 from, MMU32 before);
 /* Move a saved actor by a world-space delta and optionally replace its
  * rotation and scale overlay. Both changes form one scene history entry. */
 int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],

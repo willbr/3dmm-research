@@ -190,6 +190,8 @@ typedef struct MMArchiveMovieIds
  * Failure leaves IDs and the previously retained movie unchanged. */
 int mm_archive_reader_movie_open(MMArchiveReader *, const MMArchiveMovieOpenSink *, MMArchiveMovieIds *,
                                  MMArchiveDirectoryError *);
+/* Collect edit identities from the index and roll call, including a rooted movie with no scenes. */
+int mm_archive_reader_movie_edit_ids(MMArchiveReader *, MMArchiveMovieIds *, MMArchiveDirectoryError *);
 /* Borrow the retained movie until the reader closes. */
 MMMovieSession *mm_archive_reader_movie(const MMArchiveReader *);
 

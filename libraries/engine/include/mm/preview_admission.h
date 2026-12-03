@@ -68,6 +68,7 @@ extern "C"
         int (*save_actor_error)(void *);
         void (*stats)(void *);
         int (*actor_in_scene)(void *, MMU32 scene, MMU32 actor);
+        const MMPreviewLiveScene *definition; /* Optional authored scene without an original SCEN. */
     } MMPreviewAdmissionServices;
     enum
     {

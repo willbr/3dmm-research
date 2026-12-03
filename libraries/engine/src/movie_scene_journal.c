@@ -150,14 +150,26 @@ int mm_movie_range_journal_set(MMMovieRangeJournal *journal, const MMMovieSceneR
     return 1;
 }
 
-int mm_movie_range_journal_store(const MMMovieRangeJournal *journal, const MMMovieArchiveEditor *editor)
+static int store_ranges(const MMMovieRangeJournal *journal, const MMMovieArchiveEditor *editor,
+                        const MMMovieSceneOrder *order)
 {
     const MMMovieSceneRange *rows = mm_movie_range_journal_data(journal);
     MMU32 i;
     int result = MM_SCENE_ARCHIVE_EDIT_OK;
     for (i = 0; i < journal->count && result == MM_SCENE_ARCHIVE_EDIT_OK; ++i)
-        result = mm_scene_archive_set_range(editor, rows[i].scene, rows[i].first, rows[i].last);
+        if (mm_movie_scene_order_has(order, rows[i].scene))
+            result = mm_scene_archive_set_range(editor, rows[i].scene, rows[i].first, rows[i].last);
     return result;
+}
+
+int mm_movie_range_journal_store(const MMMovieRangeJournal *journal, const MMMovieArchiveEditor *editor)
+{
+    return store_ranges(journal, editor, NULL);
+}
+
+int mm_movie_scene_ranges_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor)
+{
+    return store_ranges(&journal->ranges, editor, &journal->order);
 }
 
 int mm_movie_camera_journal_init(MMMovieCameraJournal *journal, const MMStorageAllocator *allocator)
@@ -243,14 +255,26 @@ MMPreviewLiveCameraEdits mm_movie_camera_journal_preview(const MMMovieCameraJour
     return result;
 }
 
-int mm_movie_camera_journal_store(const MMMovieCameraJournal *journal, const MMMovieArchiveEditor *editor)
+static int store_cameras(const MMMovieCameraJournal *journal, const MMMovieArchiveEditor *editor,
+                         const MMMovieSceneOrder *order)
 {
     const MMMovieCameraEdit *rows = mm_movie_camera_journal_data(journal);
     MMU32 i;
     int result = MM_SCENE_ARCHIVE_EDIT_OK;
     for (i = 0; i < journal->count && result == MM_SCENE_ARCHIVE_EDIT_OK; ++i)
-        result = mm_scene_archive_set_camera(editor, rows[i].scene, rows[i].frame, rows[i].camera);
+        if (mm_movie_scene_order_has(order, rows[i].scene))
+            result = mm_scene_archive_set_camera(editor, rows[i].scene, rows[i].frame, rows[i].camera);
     return result;
+}
+
+int mm_movie_camera_journal_store(const MMMovieCameraJournal *journal, const MMMovieArchiveEditor *editor)
+{
+    return store_cameras(journal, editor, NULL);
+}
+
+int mm_movie_scene_cameras_store(const MMMovieSceneJournal *journal, const MMMovieArchiveEditor *editor)
+{
+    return store_cameras(&journal->cameras, editor, &journal->order);
 }
 
 typedef struct SceneUndo
@@ -258,7 +282,7 @@ typedef struct SceneUndo
     MMMovieSceneJournal alternate;
     MMU32 scene;
     MMU32 actor;
-    int actor_edit;
+    int actor_edit, scene_list;
 } SceneUndo;
 
 typedef struct SceneTransaction
@@ -309,6 +333,8 @@ static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAlloc
            mm_movie_pose_journal_init(&journal->poses, allocator) &&
            mm_movie_track_journal_init(&journal->actor_tracks, allocator, &actor_track_references) &&
            mm_movie_text_journal_init(&journal->texts, allocator, &text_archive_references) &&
+           mm_movie_scene_definitions_init(&journal->added_scenes, allocator) &&
+           mm_movie_scene_order_init(&journal->order, allocator) &&
            mm_storage_init(&journal->membership, allocator) == MM_STORAGE_OK;
 }
 
@@ -319,6 +345,8 @@ static void dispose_scene_journal(MMMovieSceneJournal *journal)
     mm_movie_pose_journal_dispose(&journal->poses);
     mm_movie_track_journal_dispose(&journal->actor_tracks);
     mm_movie_text_journal_dispose(&journal->texts);
+    mm_movie_scene_definitions_dispose(&journal->added_scenes);
+    mm_movie_scene_order_dispose(&journal->order);
     mm_storage_dispose(&journal->membership);
 }
 
@@ -328,7 +356,8 @@ static int replay_scene(void *context, void *value, int redo)
     SceneUndo *record = value;
     MMMovieSceneJournal *journal = &transaction->edits->journal;
     const int result = transaction->apply(transaction->context, record->scene,
-                                          record->actor_edit ? &record->actor : NULL, &record->alternate);
+                                          record->actor_edit ? &record->actor : NULL, record->scene_list,
+                                          &record->alternate);
     (void)redo;
     if (result > 0)
     {
@@ -384,6 +413,16 @@ void mm_movie_scene_edits_dispose(MMMovieSceneEdits *edits)
     dispose_scene_journal(&edits->journal);
 }
 
+static int copy_scene_order(MMMovieSceneOrder *destination, const MMMovieSceneOrder *source)
+{
+    if (mm_storage_copy(&destination->storage, &source->storage, source->count * sizeof(MMMovieSceneSlot), 0) !=
+        MM_STORAGE_OK)
+        return 0;
+    destination->count = source->count;
+    destination->ready = source->ready;
+    return 1;
+}
+
 static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 scene)
 {
     SceneUndo *record = calloc(1, sizeof(*record));
@@ -396,6 +435,8 @@ static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 sce
         mm_movie_pose_journal_copy(&record->alternate.poses, &journal->poses) &&
         mm_movie_track_journal_copy(&record->alternate.actor_tracks, &journal->actor_tracks) &&
         mm_movie_text_journal_copy(&record->alternate.texts, &journal->texts) &&
+        mm_movie_scene_definitions_copy(&record->alternate.added_scenes, &journal->added_scenes) &&
+        copy_scene_order(&record->alternate.order, &journal->order) &&
         mm_storage_copy(&record->alternate.membership, &journal->membership,
                         journal->membership_count * sizeof(MMMovieActorMembership), 0) == MM_STORAGE_OK)
     {
@@ -601,6 +642,127 @@ int mm_movie_scene_edits_text(MMMovieSceneEdits *edits, const MMMovieActorTextEd
         return -1;
     }
     return commit_scene_edit(edits, record, context, apply);
+}
+
+int mm_movie_scene_order_init(MMMovieSceneOrder *order, const MMStorageAllocator *allocator)
+{
+    order->count = 0;
+    order->ready = 0;
+    return mm_storage_init(&order->storage, allocator) == MM_STORAGE_OK;
+}
+
+void mm_movie_scene_order_dispose(MMMovieSceneOrder *order)
+{
+    mm_storage_dispose(&order->storage);
+    order->count = 0;
+    order->ready = 0;
+}
+
+int mm_movie_scene_order_append(MMMovieSceneOrder *order, const MMMovieSceneSlot *slot)
+{
+    MMArray entries = array(&order->storage, sizeof(*slot), order->count);
+    if (mm_array_add(&entries, slot, NULL) != MM_STORAGE_OK)
+        return 0;
+    order->count = entries.count;
+    return 1;
+}
+
+const MMMovieSceneSlot *mm_movie_scene_order_data(const MMMovieSceneOrder *order)
+{
+    return (const MMMovieSceneSlot *)order->storage.buffers[0].data;
+}
+
+const MMMovieSceneOrder *mm_movie_scene_order_view(const MMMovieSceneOrder *edited, const MMMovieSceneOrder *original)
+{
+    return edited->ready ? edited : original;
+}
+
+MMU32 mm_movie_scene_order_index(const MMMovieSceneOrder *order, const MMMovieSceneSlot *slot)
+{
+    const MMMovieSceneSlot *rows = mm_movie_scene_order_data(order);
+    MMU32 i;
+    for (i = 0; i < order->count; ++i)
+        if (rows[i].scene.number == slot->scene.number && rows[i].slot == slot->slot)
+            break;
+    return i;
+}
+
+int mm_movie_scene_order_has(const MMMovieSceneOrder *order, MMU32 scene)
+{
+    const MMMovieSceneSlot *rows;
+    MMU32 i;
+    if (!order || !order->ready)
+        return 1;
+    rows = mm_movie_scene_order_data(order);
+    for (i = 0; i < order->count; ++i)
+        if (rows[i].scene.number == scene)
+            return 1;
+    return 0;
+}
+
+const MMPreviewLiveScene *mm_movie_scene_added(const MMMovieSceneJournal *journal, MMU32 scene)
+{
+    const MMPreviewLiveScene *rows = mm_movie_scene_definitions_data(&journal->added_scenes);
+    MMU32 i;
+    for (i = 0; i < journal->added_scenes.count; ++i)
+        if (rows[i].number == scene)
+            return rows + i;
+    return NULL;
+}
+
+int mm_movie_scene_edits_order(MMMovieSceneEdits *edits, const MMMovieSceneOrder *original,
+                               const MMMovieSceneOrderEdit *request, void *context, MMMovieSceneApply *apply)
+{
+    const MMMovieSceneOrder *before = mm_movie_scene_order_view(&edits->journal.order, original);
+    SceneUndo *record;
+    MMMovieSceneOrder *order;
+    MMArray entries;
+    int status;
+    if (!before->ready || request->action < MM_MOVIE_SCENE_INSERT || request->action > MM_MOVIE_SCENE_MOVE)
+        return 0;
+    if (request->action == MM_MOVIE_SCENE_INSERT)
+    {
+        if (!request->definition || request->before > before->count ||
+            mm_movie_scene_order_has(before, request->definition->number) ||
+            mm_movie_scene_added(&edits->journal, request->definition->number))
+            return 0;
+    }
+    else if (request->index >= before->count ||
+             (request->action == MM_MOVIE_SCENE_MOVE && request->before > before->count))
+        return 0;
+    if (request->action == MM_MOVIE_SCENE_MOVE &&
+        (request->before == request->index || request->before == request->index + 1))
+        return 1;
+    record = stage_scene_edit(&edits->journal, 0);
+    if (!record)
+        return -1;
+    record->scene_list = 1;
+    order = &record->alternate.order;
+    if (!order->ready && !copy_scene_order(order, before))
+        goto failure;
+    entries = array(&order->storage, sizeof(MMMovieSceneSlot), order->count);
+    if (request->action == MM_MOVIE_SCENE_INSERT)
+    {
+        MMMovieSceneSlot slot = {0};
+        slot.scene.number = request->definition->number;
+        slot.scene.first_frame = slot.scene.last_frame = 1;
+        slot.slot = 0xffffffffUL;
+        status = mm_array_insert(&entries, request->before, &slot, 1);
+        if (status == MM_STORAGE_OK &&
+            !mm_movie_scene_definitions_append(&record->alternate.added_scenes, request->definition))
+            status = MM_STORAGE_MEMORY;
+    }
+    else if (request->action == MM_MOVIE_SCENE_REMOVE)
+        status = mm_array_delete(&entries, request->index, 1);
+    else
+        status = mm_array_move(&entries, request->index, request->before);
+    if (status != MM_STORAGE_OK)
+        goto failure;
+    order->count = entries.count;
+    return commit_scene_edit(edits, record, context, apply);
+failure:
+    release_scene(NULL, record);
+    return -1;
 }
 
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *edits, int redo, void *context, MMMovieSceneApply *apply)
@@ -1173,7 +1335,7 @@ int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *journal, const M
     {
         const MMMovieActorMembership *member = mm_movie_scene_member(journal, rows[i].scene, rows[i].actor);
         SceneActorWrite write = {0};
-        if (member && member->removed)
+        if (!mm_movie_scene_order_has(&journal->order, rows[i].scene) || (member && member->removed))
             continue;
         write.editor = editor;
         write.track = find_actor_track(journal, rows[i].scene, rows[i].actor);

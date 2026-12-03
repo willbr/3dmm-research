@@ -6,6 +6,7 @@
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
 #include "mm/wide.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define ACTOR_TYPE 0x41435452UL
@@ -331,15 +332,31 @@ static int register_scene(const MMMovieArchiveEditor *editor, const MMActorArchi
     return MM_ACTOR_REGISTER_OK;
 }
 
+static MMU32 removed_references(const MMI32 *actors, MMU32 count, MMI32 actor)
+{
+    MMU32 low = 0, high = count, end;
+    while (low < high)
+    {
+        const MMU32 middle = low + (high - low) / 2;
+        if (actors[middle] < actor)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    for (end = low; end < count && actors[end] == actor; ++end)
+        ;
+    return end - low;
+}
+
 static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, const MMActorArchiveName *name,
-                         const MMI32 *remove, MMRollCallTable *table, int *replaced)
+                         const MMI32 *remove, MMU32 remove_count, MMRollCallTable *table, int *replaced)
 {
     MMRollCallTable input;
     MMReadStream stream;
     MMMemoryStream row;
     MMMovieActor actor;
     unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
-    MMU32 i, characters;
+    MMU32 i, characters, references_removed;
     const void *text;
     int big, result;
     if (!editor->read(editor->context, ROLLCALL_TYPE, previous, &stream))
@@ -357,12 +374,13 @@ static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, con
             !mm_memory_stream_init(&row, bytes, sizeof(bytes)) ||
             mm_movie_read_actor(&row.stream, big, &actor, NULL) != MM_MOVIE_OK)
             goto done;
-        if (remove && actor.actor_id == *remove)
+        references_removed = removed_references(remove, remove_count, actor.actor_id);
+        if (references_removed)
         {
             *replaced = 1;
-            if (actor.reference_count <= 1)
+            if (actor.reference_count <= 0 || (MMU32)actor.reference_count <= references_removed)
                 continue;
-            --actor.reference_count;
+            actor.reference_count -= (MMI32)references_removed;
         }
         if (name && name->replace_existing && actor.actor_id == name->actor.actor_id)
         {
@@ -387,7 +405,7 @@ done:
 }
 
 static int write_rollcall(const MMMovieArchiveEditor *editor, MMU32 movie, const MMActorArchiveName *name,
-                          const MMI32 *remove)
+                          const MMI32 *remove, MMU32 remove_count)
 {
     MMChunkAccess chunks;
     MMRollCallTable table;
@@ -398,13 +416,14 @@ static int write_rollcall(const MMMovieArchiveEditor *editor, MMU32 movie, const
     int had_roll, replaced, result;
     chunks = mm_chunk_edit_access(&editor->edit);
     had_roll = mm_chunk_link_number(&chunks, MOVIE_TYPE, movie, roll.slot, roll.type, &roll.number) == MM_CHUNK_OK;
-    if (!had_roll && remove)
+    if (!had_roll && !name)
         return MM_ACTOR_REGISTER_OK;
     if (mm_rollcall_table_init(&table, MM_MOVIE_ACTOR_BYTES, editor->text_unit, editor->system, 0, NULL) !=
         MM_STORAGE_OK)
         return MM_ACTOR_REGISTER_MEMORY;
     replaced = 0;
-    result = had_roll ? read_rollcall(editor, roll.number, name, remove, &table, &replaced) : MM_ACTOR_REGISTER_OK;
+    result = had_roll ? read_rollcall(editor, roll.number, name, remove, remove_count, &table, &replaced) :
+                        MM_ACTOR_REGISTER_OK;
     if (result != MM_ACTOR_REGISTER_OK)
         goto done;
     if (!replaced)
@@ -440,7 +459,7 @@ int mm_actor_archive_register(const MMMovieArchiveEditor *editor, MMU32 movie,
         if (result != MM_ACTOR_REGISTER_OK)
             return result;
     }
-    return write_rollcall(editor, movie, name, NULL);
+    return write_rollcall(editor, movie, name, NULL, 0);
 }
 
 int mm_actor_archive_remove(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 actor)
@@ -449,5 +468,53 @@ int mm_actor_archive_remove(const MMMovieArchiveEditor *editor, MMU32 scene, MMU
     MMActorHeader header;
     return mm_movie_archive_ensure_root(editor, &root) == MM_MOVIE_SCENE_ARCHIVE_OK && !root.created &&
            mm_actor_archive_read_actor(editor, actor, &header) && mm_scene_archive_remove_actor(editor, scene, actor) &&
-           write_rollcall(editor, root.number, NULL, &header.actor_id) == MM_ACTOR_REGISTER_OK;
+           write_rollcall(editor, root.number, NULL, &header.actor_id, 1) == MM_ACTOR_REGISTER_OK;
+}
+
+typedef struct SceneActorReferences
+{
+    const MMMovieArchiveEditor *editor;
+    MMArray actors;
+} SceneActorReferences;
+
+static int collect_actor_reference(void *context, MMU32 actor)
+{
+    SceneActorReferences *references = context;
+    MMActorHeader header;
+    return mm_actor_archive_read_actor(references->editor, actor, &header) &&
+           mm_array_add(&references->actors, &header.actor_id, NULL) == MM_STORAGE_OK;
+}
+
+static int compare_actor_ids(const void *left, const void *right)
+{
+    const MMI32 a = *(const MMI32 *)left, b = *(const MMI32 *)right;
+    return (a > b) - (a < b);
+}
+
+int mm_actor_archive_remove_scene(const MMMovieArchiveEditor *editor, MMU32 movie, const MMChunkChild *scene)
+{
+    SceneActorReferences references = {0};
+    MMCollectionStorage storage;
+    int result = 0;
+    if (scene->type != MM_SCENE_CHUNK)
+        return 0;
+    mm_storage_init(&storage, NULL);
+    references.editor = editor;
+    references.actors.storage = &storage;
+    references.actors.width = sizeof(MMI32);
+    references.actors.free_count = -1;
+    if (!mm_scene_archive_visit_actors(editor, scene->number, &references, collect_actor_reference))
+        goto done;
+    if (references.actors.count)
+    {
+        qsort(storage.buffers[0].data, references.actors.count, sizeof(MMI32), compare_actor_ids);
+        if (write_rollcall(editor, movie, NULL, (const MMI32 *)storage.buffers[0].data, references.actors.count) !=
+            MM_ACTOR_REGISTER_OK)
+            goto done;
+    }
+    result = mm_movie_archive_preserve_scene_assets(&editor->edit, scene->number) &&
+             mm_chunk_unlink(&editor->edit, MM_MOVIE_CHUNK, movie, scene) == MM_CHUNK_OK;
+done:
+    mm_storage_dispose(&storage);
+    return result;
 }

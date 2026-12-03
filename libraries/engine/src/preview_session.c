@@ -61,7 +61,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     mm_polled_movie_reset(&p->playback.cursor, 0);
     mm_graphics_movie_frames_init(&p->playback.frames);
     return mm_storage_init(&p->sources, a) == MM_STORAGE_OK &&
-           mm_storage_init(&p->playback.scenes, a) == MM_STORAGE_OK &&
+           mm_movie_scene_order_init(&p->playback.directory, a) &&
            mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&
            mm_movie_scene_edits_init(&p->scene_edits, a) &&
            mm_caption_scene_init(&p->captions);
@@ -97,8 +97,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     mm_preview_scene_sound_clear(&p->playback.sound);
     mm_movie_sound_schedule_destroy(p->playback.schedule);
     p->playback.schedule = NULL;
-    mm_storage_dispose(&p->playback.scenes);
-    p->playback.scene_count = 0;
+    mm_movie_scene_order_dispose(&p->playback.directory);
     p->playback.selected = -1;
     for (i = 0; i < p->source_count; ++i)
         close_source(&sources[i]);

@@ -673,6 +673,35 @@ static int open_start_events(const MMMovieArchiveEditor *editor, const MMChunkAc
                                                       : MM_SCENE_ARCHIVE_TEXT_INVALID_START;
 }
 
+int mm_scene_archive_visit_actors(const MMMovieArchiveEditor *editor, MMU32 scene,
+                                   void *context, int (*visit)(void *, MMU32))
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMCollectionStorage storage;
+    MMGroup group = {0};
+    MMChunkChild start, actor;
+    MMU32 parent, i;
+    int big, result = 0;
+    if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, scene, &parent) != MM_CHUNK_OK)
+        return 0;
+    mm_storage_init(&storage, NULL);
+    group.storage = &storage;
+    if (open_start_events(editor, &chunks, parent, &start, &group, &big) != MM_SCENE_ARCHIVE_TEXT_OK)
+        goto done;
+    for (i = 0; i < group.count; ++i)
+    {
+        const unsigned char *row = event_record(&group, i, NULL);
+        if (word(row + 4, big) == MM_SCENE_ADD_ACTOR &&
+            (mm_chunk_child_exact(&chunks, parent, word(row + MM_SCENE_EVENT_BYTES, big), MM_ACTOR_CHUNK, &actor) !=
+                 MM_CHUNK_OK || !visit(context, actor.number)))
+            goto done;
+    }
+    result = 1;
+done:
+    mm_storage_dispose(&storage);
+    return result;
+}
+
 int mm_scene_archive_remove_actor(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 number)
 {
     MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);

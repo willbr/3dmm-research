@@ -5,6 +5,7 @@
 #include "preview_actor.h"
 #include "text_resource.h"
 #include "document_undo.h"
+#include "movie_session.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -122,6 +123,27 @@ typedef struct MMMovieTextJournal
     const MMMovieEditFileServices *files;
 } MMMovieTextJournal;
 
+typedef struct MMMovieSceneSlot
+{
+    MMMovieSessionScene scene;
+    MMU32 slot; /* Original MVIE child slot. Newly authored scenes have no original link. */
+} MMMovieSceneSlot;
+
+typedef struct MMMovieSceneOrder
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    int ready;
+} MMMovieSceneOrder;
+
+int mm_movie_scene_order_init(MMMovieSceneOrder *, const MMStorageAllocator *);
+void mm_movie_scene_order_dispose(MMMovieSceneOrder *);
+int mm_movie_scene_order_append(MMMovieSceneOrder *, const MMMovieSceneSlot *);
+const MMMovieSceneSlot *mm_movie_scene_order_data(const MMMovieSceneOrder *);
+const MMMovieSceneOrder *mm_movie_scene_order_view(const MMMovieSceneOrder *edited, const MMMovieSceneOrder *original);
+MMU32 mm_movie_scene_order_index(const MMMovieSceneOrder *, const MMMovieSceneSlot *);
+int mm_movie_scene_order_has(const MMMovieSceneOrder *, MMU32 scene);
+
 typedef struct MMMovieSceneJournal
 {
     MMMovieRangeJournal ranges;
@@ -129,6 +151,8 @@ typedef struct MMMovieSceneJournal
     MMMoviePoseJournal poses;
     MMMovieActorTrackJournal actor_tracks;
     MMMovieTextJournal texts;
+    MMMovieSceneOrder order;
+    MMMovieSceneDefinitions added_scenes;
     MMCollectionStorage membership;
     MMU32 membership_count;
 } MMMovieSceneJournal;
@@ -138,8 +162,9 @@ typedef struct MMMovieSceneEdits
     MMMovieSceneJournal journal;
     MMDocumentUndo history;
 } MMMovieSceneEdits;
-/* Actor edits supply the original ACTR chunk number. Scene edits pass NULL. */
-typedef int MMMovieSceneApply(void *, MMU32 scene, const MMU32 *actor, const MMMovieSceneJournal *);
+/* Actor edits supply the original ACTR chunk number. Scene-list edits publish
+ * the prospective order independently of the current scene's property edits. */
+typedef int MMMovieSceneApply(void *, MMU32 scene, const MMU32 *actor, int scene_list, const MMMovieSceneJournal *);
 /* Use one document lifetime. The synchronous view callback sees a staged
  * journal and returns 1 on success, 0 on failure or -1 on allocation failure.
  * A failed callback preserves the active journal and undo cursor. */
@@ -169,6 +194,20 @@ int mm_movie_scene_edits_membership(MMMovieSceneEdits *, const MMMovieActorMembe
 /* An optional membership adds the template and the actor in the same undo entry. */
 int mm_movie_scene_edits_text(MMMovieSceneEdits *, const MMMovieActorTextEdit *, const MMMovieActorMembership *,
                               void *, MMMovieSceneApply *);
+enum MMMovieSceneOrderAction { MM_MOVIE_SCENE_INSERT, MM_MOVIE_SCENE_REMOVE, MM_MOVIE_SCENE_MOVE };
+typedef struct MMMovieSceneOrderEdit
+{
+    int action;
+    MMU32 index, before;
+    const MMPreviewLiveScene *definition;
+} MMMovieSceneOrderEdit;
+int mm_movie_scene_edits_order(MMMovieSceneEdits *, const MMMovieSceneOrder *original, const MMMovieSceneOrderEdit *,
+                               void *, MMMovieSceneApply *);
+const MMPreviewLiveScene *mm_movie_scene_added(const MMMovieSceneJournal *, MMU32 scene);
+int mm_movie_scene_order_store(const MMMovieSceneJournal *, const MMMovieSceneOrder *, struct MMPrivateArchive *,
+                               const MMTextHost *);
+int mm_movie_scene_ranges_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
+int mm_movie_scene_cameras_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_members_store(const MMMovieSceneJournal *, struct MMPrivateArchive *, const MMTextHost *);
 int mm_movie_scene_text_store(struct MMPrivateArchive *, const MMTextHost *, const MMMovieActorTextEdit *,
                                MMU32 actor, int inserted);

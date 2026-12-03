@@ -325,7 +325,9 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
     clear(p, preserve, s);
     p->mark_chunk = 0;
     publish(p, s);
-    definition = p->type == MM_SCENE_CHUNK ? mm_preview_live_scene(p->live, p->number) : 0;
+    definition = s->definition;
+    if (!definition && p->type == MM_SCENE_CHUNK)
+        definition = mm_preview_live_scene(p->live, p->number);
     if (definition)
     {
         tag.source = definition->source;

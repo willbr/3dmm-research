@@ -26511,3 +26511,27 @@ observer. See suite `20261203T200233Z-a8f045a3`.
 
 All 53 selected x64 checks passed, including Studio save/load and Marcus actor
 insertion. The x86 round trip and the ASM worker through Marcus also passed.
+
+## Scene order edits in C89 Preview (3 December 2026)
+
+The C fixture inserts a scene, moves an existing scene across it, and removes
+the first original scene with pending camera and range edits. Moving a scene
+keeps the selected scene and frame. Removing the selected scene moves
+selection to its neighbor. Undo restores the removed scene and its pending
+edits. The fixture checks the inserted scene's camera, frame range and actor,
+and the saved roll-call references for the retained actors. A second export
+reopens an empty movie in C Preview and lets it add its first scene and actor
+again. Both exports were byte-identical across x64 and x86.
+
+The C Preview probe under `tmp/c89-scene-order-oracle` reproduced all 35
+authored canvases, 125 visible actor poses and six sound requests before and
+after Save As. Retail and SDL matched the actor membership, visible poses and
+sound requests. Retail, SDL and Marcus matched all 35 C Preview seek
+canvases and followed the same authored frame sequence. SDL frame timing and
+both ports' mixed PCM differed from retail. The Marcus capture lacked
+equivalent timing markers and a sound request observer. See suite
+`20261203T201841Z-711c7517`.
+
+All 54 selected x64 checks passed, including Studio save/load, the movie
+composition regression and Marcus actor insertion. The x86 round trip and
+the ASM worker through Marcus also passed.
