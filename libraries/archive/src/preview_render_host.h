@@ -1,13 +1,12 @@
 #ifndef MM_PREVIEW_RENDER_HOST_H
 #define MM_PREVIEW_RENDER_HOST_H
-// Preview freezes host data for the C89 frame owner. Included in MM.
+// Marshal image buffers and the optional C++ rasterizer.
 struct Preview::Impl::RenderHost
 {
-    Impl *impl;
     const PreviewView *view;
+    PreviewImage *destination;
     Error *error;
     PreviewImage image;
-    br_camera camera = {};
     std::exception_ptr exception;
     static PreviewProjection Projection(const MMPreviewProjection &p)
     {
@@ -23,59 +22,26 @@ struct Preview::Impl::RenderHost
         out.orthoHeight = p.ortho_height;
         return out;
     }
-    MMPreviewRenderServices Services()
+    MMPreviewFrameOutput Output()
     {
-        MMPreviewRenderServices s = {};
-        mm_brender_preview_services(&s);
-        s.context = this;
-        s.movie = mm_archive_reader_movie(impl->session.assets.reader);
-        s.base_palette = impl->session.palette;
-        s.live = &impl->live;
-        s.body_geometry = &mm_kauai_body_renderer()->geometry;
-        s.only_object = view ? view->onlyObject : -1;
-        if (view && view->orbitBounds)
-        {
-            s.object_corners = view->orbitBounds->corners;
-            s.object_corners_valid = view->orbitBounds->valid;
-        }
-        s.math.sin = [](float x) { return std::sin(x); };
-        s.math.cos = [](float x) { return std::cos(x); };
-        s.math.tan = [](float x) { return std::tan(x); };
-        s.math.sqrt = [](float x) { return std::sqrt(x); };
-        s.math.asin = [](float x) { return std::asin(x); };
-        s.math.atan2 = [](float y, float x) { return std::atan2(y, x); };
-        s.math.fmod = [](float x, float y) { return std::fmod(x, y); };
-        s.math.scalar_float = [](MMI32 x) { return BrScalarToFloat(x); };
-        s.math.scalar = [](float x) -> MMI32 { return BrFloatToScalar(x); };
-        s.math.scalar_double = [](double x) -> MMI32 { return BrFloatToScalar(x); };
-        s.math.angle = [](float x) -> unsigned short { return BR_ANGLE_DEG(x); };
-        s.camera = [](void *v, void *world, const MMPreviewCamera *c) -> void * {
-            return mm_brender_preview_camera(world, &static_cast<RenderHost *>(v)->camera, c);
+        MMPreviewFrameOutput output = {};
+        output.context = this;
+        output.begin = [](void *v) {
+            auto &h = *static_cast<RenderHost *>(v);
+            *h.destination = {};
+            *h.error = {};
+            Internal::ClearDiagnostic();
         };
-        s.raster_begin = [](void *v, const MMPreviewProjection *p, const unsigned char *palette, int opaque,
-                            MMU32 w, MMU32 height) -> int {
+        output.healthy = [](void *v) -> int {
+            return !Internal::AssertionFailed() && !static_cast<RenderHost *>(v)->exception;
+        };
+        output.raster_begin = [](void *v, const MMPreviewProjection *p, const unsigned char *palette, int opaque,
+                                 MMU32 w, MMU32 height) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
                 h.view->rasterizer->Frame(Projection(*p), palette, opaque != 0);
-                if (!h.view->rasterizer->Begin(w, height, *h.error))
-                    return 0;
-                BrZbSetTriangleSink(
-                    [](void *context, const BrRasterTriangle *triangle) {
-                        auto &host = *static_cast<RenderHost *>(context);
-                        if (host.exception)
-                            return;
-                        try
-                        {
-                            host.view->rasterizer->Triangle(*triangle);
-                        }
-                        catch (...)
-                        {
-                            host.exception = std::current_exception();
-                        }
-                    },
-                    &h);
-                return 1;
+                return h.view->rasterizer->Begin(w, height, *h.error);
             }
             catch (...)
             {
@@ -83,11 +49,20 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        s.sink_off = [](void *) { BrZbSetTriangleSink(nullptr, nullptr); };
-        s.renderer_ok = [](void *v) -> int {
-            return !Internal::AssertionFailed() && !static_cast<RenderHost *>(v)->exception;
+        output.triangle = [](void *v, const BrRasterTriangle *triangle) {
+            auto &h = *static_cast<RenderHost *>(v);
+            if (h.exception)
+                return;
+            try
+            {
+                h.view->rasterizer->Triangle(*triangle);
+            }
+            catch (...)
+            {
+                h.exception = std::current_exception();
+            }
         };
-        s.raster_end = [](void *v, const MMPreviewBuffer *b) -> int {
+        output.raster_end = [](void *v, const MMPreviewBuffer *b) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
@@ -99,7 +74,7 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        s.raster_rgba = [](void *v) -> const unsigned char * {
+        output.raster_rgba = [](void *v) -> const unsigned char * {
             auto &h = *static_cast<RenderHost *>(v);
             try
             {
@@ -111,7 +86,7 @@ struct Preview::Impl::RenderHost
                 return nullptr;
             }
         };
-        s.output = [](void *v, MMU32 w, MMU32 height, int depth, unsigned char **rgba,
+        output.pixels = [](void *v, MMU32 w, MMU32 height, int depth, unsigned char **rgba,
                       float **distances) -> int {
             auto &h = *static_cast<RenderHost *>(v);
             try
@@ -129,8 +104,8 @@ struct Preview::Impl::RenderHost
                 return 0;
             }
         };
-        if (view && view->includePaletteIndices)
-            s.palette_indices = [](void *v, MMU32 w, MMU32 height) -> unsigned char * {
+        if (view->includePaletteIndices)
+            output.indices = [](void *v, MMU32 w, MMU32 height) -> unsigned char * {
                 auto &indices = static_cast<RenderHost *>(v)->image.paletteIndices;
                 try
                 {
@@ -142,7 +117,7 @@ struct Preview::Impl::RenderHost
                     return nullptr;
                 }
             };
-        return s;
+        return output;
     }
 };
 

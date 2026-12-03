@@ -2405,10 +2405,11 @@ eviction; hits move to the most recent end. BRender callbacks only allocate,
 register, free, convert scalar representations and assign typed fields.
 
 The remaining native mesh/background classes are temporary service/type adapters.
-Borrowed buffer views and bounds mirror C owners. Preview's broader frame
-rendering and projection/depth fitting now use `preview_render.c`; other native
-engine/host integration still needs conversion. These owners do not establish a
-complete C-only Preview engine.
+Borrowed buffer views and bounds mirror C owners. `preview_render.c` handles
+frame rendering and projection/depth fitting. `libraries/archive/src/preview_frame.c`
+binds that controller to the active C session and BRender. It supplies camera
+scratch storage, stages light overrides and manages the optional triangle sink.
+The C++ facade supplies image storage, diagnostics and rasterizer callbacks.
 Existing analytic/native renderer tests and exact geometry/image traces cover
 these paths. C-only tests inject storage/SDK/actor/image/cache failures and check
 ownership, rollback, retained prefixes, bounds and LRU behavior. Coverage and
@@ -2427,10 +2428,10 @@ exit and publishes no hit after an allocation or SDK failure.
 
 `bren/scene_pick.c` supplies camera inversion, projection, BRender scene and
 face scans, pivot-plane repair, and texture views and UV transforms. Source
-geometry and textures stay borrowed. The C controller checks the host's
-renderer diagnostics after the scene scan, before publishing the result.
-The C++ Preview entry point translates projection values and errors for the
-public API.
+geometry and textures stay borrowed. `preview_frame.c` binds picking to the
+same frame services as rendering. The C controller checks the host's renderer
+diagnostics after the scene scan, before publishing the result. The C++ Preview
+entry point translates projection values and results for the public API.
 
 The headless Scene Preview fixture records per-build original/converted hit,
 distance and error traces across authored/output, orbit, free, axis and
@@ -2455,8 +2456,9 @@ focus/movement-speed fitting, orbit panning and world-limit clipping, reset and
 placement/shape anchor updates. It also owns posed bounds corner accumulation,
 camera index admission, same-camera I/O suppression and camera selection's
 failure/publication order. Native adapters supply typed body bounds, camera and
-bitmap views, reference operations and math primitives. Host math callbacks
-preserve float rounding; bounds accumulate in double before conversion to float.
+bitmap views and reference operations. The C frame binding supplies the math
+primitives for matching, panning and placement and preserves the original float
+rounding. Bounds accumulate in double before conversion to float.
 
 The guide projection cache now uses a persistent C owner for descriptors and
 read statuses. It reads camera headers and colour bitmap bounds without selecting

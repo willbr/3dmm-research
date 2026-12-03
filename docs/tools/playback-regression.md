@@ -26038,3 +26038,29 @@ authored frame positions in both ports. Whole-run mixed PCM still differed
 from retail, and the retail frame timing verdicts stayed the same as in
 the pre-change suite. The captures cover one movie and one repetition per
 mode.
+
+## C89 Preview frame binding (3 December 2026)
+
+The C Preview frame binding sets up BRender for normal and isolated draws,
+picking, camera matching, orbit panning and the authored placement point.
+It owns temporary camera storage, light override validation and triangle
+sink registration. The C++ facade supplies image buffers and reports
+rasterizer failures after frame cleanup.
+
+The 36 selected x64 checks and five standalone x86 engine checks passed.
+The x64 checks included strict C89 syntax for the BRender binding, the
+headless rasterizer failure fixtures and CPU/GPU colour and depth parity.
+Preview render, pick and camera fingerprints matched the pre-change build.
+The session, actor catalogue, actor transforms, isolated actor and lighting
+snapshots matched byte for byte.
+
+Actor Audio suite `20261203T151020Z-6ce8f60d` in
+`tmp/c89-preview-captures/playback.sqlite` reused retail seek and playback
+captures. Each port reproduced all 60 pre-change seek canvases and all 60
+authored playback frame positions. Both matched all retail camera indices
+and 59 of 60 retail seek canvases. The existing two-pixel difference at
+scene 0, frame 4 persisted. Replay suite `20261203T151108Z-1da004b0`
+reproduced all 60 pre-change authored frame positions in each port.
+Whole-run mixed PCM differed from retail in both ports. SDL's frame timing
+verdict remained different and Marcus's remained inconclusive. These
+captures cover one movie and one repetition per mode.

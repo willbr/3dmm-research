@@ -2384,6 +2384,12 @@ The C BRender binding allocates, loads, seeks and releases Preview's live
 actors. The C session resolves their templates, costumes and fonts and records
 failed lookups. The C++ actor view borrows the live actor while translating
 public query and edit arguments.
+The C frame binding connects the session to BRender for drawing, picking,
+camera matching and orbit panning. It owns temporary camera data, light
+overrides and triangle sink registration. The Preview facade supplies image
+storage and the optional rasterizer callbacks. The next cutover is a C entry
+point for Marcus to render and pick from the active Preview session without
+passing through the C++ image and projection types.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

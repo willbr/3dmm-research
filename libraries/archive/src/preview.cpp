@@ -4,13 +4,11 @@
 #include "archive_input.h"
 #include "scene_renderer.h"
 #include "model_renderer.h"
-#include "scene_pick.h"
-#include "zb_capture.h"
 #include "preview_depth_range.h"
+#include "preview_frame.h"
 #include "diagnostics.h"
 #include "resource_archive_host.h"
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -53,6 +51,34 @@ bool Fail(Error &error, ErrorCode code, const char *message)
     if (code == ErrorCode::decode_failed && Internal::AssertionFailed())
         error.message += std::string(" ") + Internal::DiagnosticMessage();
     return false;
+}
+MMPreviewView CoreView(const PreviewView &view)
+{
+    MMPreviewView v = {};
+    v.width = view.width;
+    v.height = view.height;
+    v.yaw = view.yaw;
+    v.pitch = view.pitch;
+    v.roll = view.roll;
+    v.zoom = view.zoom;
+    v.vertical_fov = view.verticalFov;
+    v.near_clip = view.nearClip;
+    v.position[0] = view.cameraX;
+    v.position[1] = view.cameraY;
+    v.position[2] = view.cameraZ;
+    v.authored = view.authoredCamera;
+    v.output_resolution = view.renderAtOutputResolution;
+    v.free_camera = view.freeCamera;
+    v.frame_camera = view.frameSceneCamera;
+    v.stable_orbit = view.stableOrbit;
+    v.object = view.orbitObject;
+    v.depth = view.includeDepth;
+    v.fit_depth = view.fitSceneDepth;
+    v.display = view.displayMode;
+    v.orthographic = view.orthographic;
+    v.axis = view.axisView;
+    v.rasterizer = view.rasterizer != nullptr;
+    return v;
 }
 } // namespace
 struct Preview::Impl
@@ -168,11 +194,8 @@ void Preview::ResetOrbitFraming()
 bool Preview::MatchSceneCamera(float outputAspect, PreviewCamera &camera, Error &error)
 {
     error = {};
-    Impl::RenderHost host = {_impl.get(), nullptr, &error};
-    auto services = host.Services();
     MMPreviewCameraPose pose;
-    auto result = mm_preview_camera_match(outputAspect, &_impl->orbit, &pose, &services,
-                                          [](float v) { return std::atan(v); });
+    const int result = mm_preview_frame_match_camera(&_impl->session, outputAspect, &pose);
     camera = {};
     camera.x = pose.position[0]; camera.y = pose.position[1]; camera.z = pose.position[2];
     camera.yaw = pose.yaw; camera.pitch = pose.pitch; camera.roll = pose.roll;
@@ -184,12 +207,8 @@ bool Preview::MatchSceneCamera(float outputAspect, PreviewCamera &camera, Error 
 bool Preview::PanOrbit(const PreviewView &view, float right, float up, Error &error)
 {
     error = {};
-    Impl::RenderHost host = {_impl.get(), &view, &error};
-    const auto services = host.Services();
-    MMPreviewView v = {};
-    v.width = view.width; v.height = view.height; v.yaw = view.yaw; v.pitch = view.pitch;
-    v.roll = view.roll; v.vertical_fov = view.verticalFov; v.zoom = view.zoom; v.orthographic = view.orthographic;
-    const auto result = mm_preview_orbit_pan(&v, right, up, &_impl->orbit, _impl->live.status.ready, &services.math);
+    const auto native = CoreView(view);
+    const int result = mm_preview_frame_pan(&_impl->session, &native, right, up);
     if (result == MM_PREVIEW_CAMERA_PAN_RANGE)
         return Fail(error, ErrorCode::invalid_argument, "Orbit pan exceeds the camera range.");
     if (result != MM_PREVIEW_CAMERA_OK)
@@ -701,11 +720,6 @@ try
     object = -1;
     distance = std::numeric_limits<float>::infinity();
     Internal::ClearDiagnostic();
-    Impl::RenderHost host = {_impl.get(), nullptr, &error};
-    auto render = host.Services();
-    MMPreviewPickServices services = {};
-    services.render = &render;
-    mm_brender_preview_pick_services(&services);
     MMPreviewProjection p = {};
     p.valid = projection.valid;
     p.orthographic = projection.orthographic;
@@ -716,9 +730,9 @@ try
     p.far_clip = projection.farClip;
     p.ortho_height = projection.orthoHeight;
     MMI32 selected;
-    const auto result = mm_preview_pick(&p, authoredCamera, renderAtOutputResolution, width, height,
-                                        x, y, &selected, &distance, &services);
-    if (host.exception) std::rethrow_exception(host.exception);
+    const int result = mm_preview_frame_pick(&_impl->session, &p, authoredCamera, renderAtOutputResolution,
+                                             width, height, x, y, &selected, &distance, nullptr,
+                                             [](void *) -> int { return !Internal::AssertionFailed(); });
     switch (result)
     {
     case MM_PREVIEW_PICK_OK: object = selected; break;
@@ -1211,16 +1225,7 @@ catch (const std::bad_alloc &)
 }
 bool Preview::PlacementPoint(float point[3]) const
 {
-    MMI32 place[3] = {};
-    const auto *background = _impl->live.assets.background;
-    if (background)
-    {
-        const auto &p = mm_background_preview_state(background)->camera.data.place;
-        place[0] = p.dxr; place[1] = p.dyr; place[2] = p.dzr;
-    }
-    MMPreviewMath math = {};
-    math.scalar_float = [](MMI32 v) { return BrScalarToFloat(v); };
-    return mm_preview_camera_placement(_impl->live.status.ready, background ? place : nullptr, point, &math) != 0;
+    return mm_preview_frame_placement(&_impl->session, point) != 0;
 }
 bool Preview::CameraProjection(std::uint32_t camera, PreviewProjection &projection, Error &error)
 try
@@ -1284,56 +1289,29 @@ bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &er
                          const float bounds[24], bool crop, const LightInput *lights)
 try
 {
-    Impl::RenderHost host = {_impl.get(), &view, &error};
-    auto services = host.Services();
-    MMBackgroundLightRig rig;
+    Impl::RenderHost host = {&view, &image, &error};
+    const auto output = host.Output();
+    const auto native = CoreView(view);
+    MMPreviewFrameLights rig = {};
     if (lights)
-    {
-        const auto result = mm_preview_prepare_lights(lights->values, lights->count, _impl->live.assets.background != nullptr,
-                                                      &rig, &services);
-        if (result == MM_PREVIEW_LIGHT_RIG_INVALID)
-            return Fail(error, ErrorCode::invalid_argument, "A background and at most sixteen lights are required.");
-        if (result != MM_PREVIEW_OK)
-            return Fail(error, ErrorCode::invalid_argument, "Invalid preview light settings.");
-        services.light_override = &rig;
-    }
-    image = {};
-    error = {};
-    Internal::ClearDiagnostic();
-    MMPreviewView v = {};
-    v.width = view.width;
-    v.height = view.height;
-    v.yaw = view.yaw;
-    v.pitch = view.pitch;
-    v.roll = view.roll;
-    v.zoom = view.zoom;
-    v.vertical_fov = view.verticalFov;
-    v.near_clip = view.nearClip;
-    v.position[0] = view.cameraX;
-    v.position[1] = view.cameraY;
-    v.position[2] = view.cameraZ;
-    v.authored = view.authoredCamera;
-    v.output_resolution = view.renderAtOutputResolution;
-    v.free_camera = view.freeCamera;
-    v.frame_camera = view.frameSceneCamera;
-    v.stable_orbit = view.stableOrbit;
-    v.object = view.orbitObject;
-    v.depth = view.includeDepth;
-    v.fit_depth = view.fitSceneDepth;
-    v.display = view.displayMode;
-    v.orthographic = view.orthographic;
-    v.axis = view.axisView;
-    v.rasterizer = view.rasterizer != nullptr;
+        rig = {lights->values, lights->count};
+    const MMPreviewFrameOptions options = {
+        view.onlyObject, view.orbitBounds ? view.orbitBounds->corners : nullptr,
+        view.orbitBounds && view.orbitBounds->valid, object, bounds, crop, host.image.contentRect,
+        lights ? &rig : nullptr
+    };
     MMPreviewImage rendered = {};
-    const auto result = bounds ? mm_preview_render_isolated(&v, &_impl->orbit, object, bounds, crop,
-                                                           host.image.contentRect, &rendered, &services) :
-                                 mm_preview_render(&v, &_impl->orbit, &rendered, &services);
+    const int result = mm_preview_frame_render(&_impl->session, &native, &options, &rendered, &output);
     if (host.exception)
         std::rethrow_exception(host.exception);
     switch (result)
     {
     case MM_PREVIEW_OK:
         break;
+    case MM_PREVIEW_LIGHT_RIG_INVALID:
+        return Fail(error, ErrorCode::invalid_argument, "A background and at most sixteen lights are required.");
+    case MM_PREVIEW_LIGHT_VALUE_INVALID:
+        return Fail(error, ErrorCode::invalid_argument, "Invalid preview light settings.");
     case MM_PREVIEW_NOT_READY:
         return Fail(error, ErrorCode::invalid_argument, "Select an asset to render.");
     case MM_PREVIEW_INVALID:
