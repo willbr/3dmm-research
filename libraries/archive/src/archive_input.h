@@ -21,6 +21,8 @@ public:
     ArchiveInput &operator=(const ArchiveInput &) = delete;
 
     bool Open(const std::string &, Error &, int mode, const Options & = {}, bool checkLiveLinks = true);
+    static bool OpenNative(const char *, size_t, Error &, int mode, const Options &, bool checkLiveLinks,
+                           MMNativeArchiveInput &);
     void Swap(ArchiveInput &) noexcept;
     bool CanPreview() const { return input.reader && input.mode != MM_NATIVE_ARCHIVE_STORED; }
     const std::string &Path() const { return path; }

@@ -72,10 +72,8 @@ struct Preview::Impl::SessionHost
             return 1;
         });
     }
-    static bool WithinBudget(const Internal::ArchiveInput &archive, Error &error)
+    static bool CheckBudget(int result, const MMChunkEntry &failed, Error &error)
     {
-        MMChunkEntry failed;
-        const int result = mm_preview_archive_budget(archive.Reader(), &failed);
         if (result == MM_PREVIEW_BUDGET_HEADER)
             return Fail(error, ErrorCode::decode_failed, "Invalid compressed preview dependency.");
         if (result == MM_PREVIEW_BUDGET_LIMIT)
@@ -125,7 +123,9 @@ struct Preview::Impl::SessionHost
             return h.Guard([&] {
                 auto i = static_cast<Impl *>(p);
                 const auto &a = resource ? i->resources : i->assets;
-                return WithinBudget(a, *h.error);
+                MMChunkEntry failed;
+                const int result = mm_preview_archive_budget(a.Reader(), &failed);
+                return CheckBudget(result, failed, *h.error);
             });
         };
         s.resource = [](void *v, void *p, MMU32 type, MMU32 number, MMReadStream *out) -> int {
@@ -145,7 +145,7 @@ struct Preview::Impl::SessionHost
             BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
             return 1;
         };
-        s.cache_new = [](void *v, void *p, void **out) -> int {
+        s.cache_new = [](void *v, void *p, MMResourceCache **out) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
                 auto i = static_cast<Impl *>(p);
@@ -167,39 +167,13 @@ struct Preview::Impl::SessionHost
             *p = old;
         };
         s.candidate_release = [](void *, void *p) { delete static_cast<Impl *>(p); };
-        s.same_path = [](void *, void *p, const void *path) -> int {
-            return static_cast<Source *>(p)->archive.Path() == *static_cast<const std::string *>(path);
-        };
-        s.source_new = [](void *v, void **out) -> int {
+        s.content_open = [](void *v, const char *path, size_t bytes, MMNativeArchiveInput *out) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
-                *out = new Source;
-                return 1;
+                return Internal::ArchiveInput::OpenNative(path, bytes, *h.error, MM_NATIVE_ARCHIVE_PREVIEW, {}, true,
+                                                          *out);
             });
         };
-        s.source_open = [](void *v, void *p, const void *path) -> int {
-            auto &h = *static_cast<SessionHost *>(v);
-            return h.Guard([&] {
-                return static_cast<Source *>(p)->archive.Open(
-                    *static_cast<const std::string *>(path), *h.error, MM_NATIVE_ARCHIVE_PREVIEW);
-            });
-        };
-        s.source_budget = [](void *v, void *p) -> int {
-            auto &h = *static_cast<SessionHost *>(v);
-            return h.Guard([&] {
-                auto &a = static_cast<Source *>(p)->archive;
-                return WithinBudget(a, *h.error);
-            });
-        };
-        s.source_cache_new = [](void *v, void *p) -> int {
-            auto &h = *static_cast<SessionHost *>(v);
-            return h.Guard([&] {
-                auto i = static_cast<Source *>(p);
-                i->cache = i->archive.NewResourceCache(32L << 20);
-                return i->cache != nullptr;
-            });
-        };
-        s.source_release = [](void *, void *p) { delete static_cast<Source *>(p); };
         s.clear_asset = [](void *v) { static_cast<SessionHost *>(v)->impl->ClearAsset(); };
         s.dispose_live = [](void *v) {
             auto &h = *static_cast<SessionHost *>(v);
@@ -207,9 +181,9 @@ struct Preview::Impl::SessionHost
             live.actor_release = [](void *, void *a) { delete static_cast<Internal::PreviewActor *>(a); };
             mm_preview_live_dispose(&h.impl->live, &live);
         };
-        s.cache_release = [](void *v, void *p) {
+        s.cache_release = [](void *v, MMResourceCache *p) {
             auto &h = *static_cast<SessionHost *>(v);
-            mm_resource_cache_release(static_cast<MMResourceCache *>(p));
+            mm_resource_cache_release(p);
             h.impl->cache = nullptr;
         };
         s.shared_material_release = [](void *) { mm_brender_body_release_highlight(); };
@@ -221,23 +195,15 @@ struct Preview::Impl::SessionHost
 };
 MMResourceCache *Preview::Impl::Resolve(const TAGOnFile &tag)
 {
-    const auto contains = [](void *context, void *source, MMU32 type, MMU32 number) -> int {
-        auto file = source ? static_cast<Source *>(source)->cache : static_cast<Impl *>(context)->cache;
-        return file && mm_resource_cache_contains(file, type, number, 0);
-    };
-    void *source;
-    if (mm_preview_session_resolve(&session, tag.sid, tag.ctg, tag.cno, contains, this, &source))
-        return source ? static_cast<Source *>(source)->cache : cache;
+    if (auto found = mm_preview_session_resolve_cache(&session, tag.sid, tag.ctg, tag.cno))
+        return found;
     DescribeMissingResource(tag);
     return nullptr;
 }
 bool Preview::Impl::ResolveGraph(const TAGOnFile &tag, MMMovieSessionGraph &graph)
 {
-    const auto readGraph = [](void *context, void *source, MMMovieSessionGraph *out) {
-        auto &archive = source ? static_cast<Source *>(source)->archive : static_cast<Impl *>(context)->assets;
-        *out = archive.PlaybackGraph();
-    };
-    if (mm_preview_session_resolve_graph(&session, tag.sid, tag.ctg, tag.cno, readGraph, this, &graph))
+    const auto root = assets.PlaybackGraph();
+    if (mm_preview_session_resolve_graph(&session, tag.sid, tag.ctg, tag.cno, &root, &graph))
         return true;
     DescribeMissingResource(tag);
     return false;

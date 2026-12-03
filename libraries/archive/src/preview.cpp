@@ -8,6 +8,7 @@
 #include "zb_capture.h"
 #include "preview_depth_range.h"
 #include "diagnostics.h"
+#include "resource_archive_host.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -61,16 +62,6 @@ struct Preview::Impl
     struct LiveHost;
     struct AdmissionHost;
     struct SessionHost;
-    struct Source
-    {
-        Internal::ArchiveInput archive;
-        MMResourceCache *cache = nullptr;
-        ~Source()
-        {
-            if (cache)
-                mm_resource_cache_release(cache);
-        }
-    };
     Internal::ArchiveInput assets, resources;
     MMResourceCache *cache = nullptr;
     PreviewInfo info;
@@ -1110,7 +1101,14 @@ try
 {
     Impl::SessionHost host = {this, _impl.get(), nullptr, nullptr, &error};
     auto services = host.Services();
-    return host.Result(mm_preview_session_add(&_impl->session, sourceId, &path, &services), true);
+    const auto profile = Chunky::NativeSourceCacheServices();
+    MMChunkEntry failed;
+    const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile,
+                                              &failed, &services);
+    if (result == MM_PREVIEW_SESSION_CONTENT_HEADER || result == MM_PREVIEW_SESSION_CONTENT_LIMIT)
+        return Impl::SessionHost::CheckBudget(result == MM_PREVIEW_SESSION_CONTENT_LIMIT ? MM_PREVIEW_BUDGET_LIMIT :
+                                              MM_PREVIEW_BUDGET_HEADER, failed, error);
+    return host.Result(result, true);
 }
 catch (const std::bad_alloc &)
 {

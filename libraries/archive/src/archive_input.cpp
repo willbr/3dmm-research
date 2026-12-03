@@ -50,6 +50,22 @@ bool ArchiveCatalogError(int status, const MMChunkEntry &parent, Error &error)
 bool ArchiveInput::Open(const std::string &utf8Path, Error &error, int mode, const Options &options, bool checkLiveLinks)
 try
 {
+    ArchiveInput next;
+    if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input))
+        return false;
+    next.path = utf8Path;
+    Swap(next);
+    return true;
+}
+catch (const std::bad_alloc &)
+{
+    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
+}
+
+bool ArchiveInput::OpenNative(const char *utf8Path, size_t pathBytes, Error &error, int mode,
+                              const Options &options, bool checkLiveLinks, MMNativeArchiveInput &output)
+try
+{
     error = {};
     ClearDiagnostic();
     String pathString;
@@ -60,7 +76,7 @@ try
 #else
     constexpr int ansi = 0;
 #endif
-    switch (mm_native_archive_legacy_path(utf8Path.data(), utf8Path.size(), ansi, mm_native_text_host(), nativePath))
+    switch (mm_native_archive_legacy_path(utf8Path, pathBytes, ansi, mm_native_text_host(), nativePath))
     {
     case MM_ARCHIVE_PATH_OK:
         break;
@@ -121,8 +137,7 @@ try
     }
     if (AssertionFailed())
         return Fail(error, ErrorCode::corrupt_archive, "The legacy reader rejected the archive index.");
-    next.path = utf8Path;
-    Swap(next);
+    std::swap(next.input, output);
     return true;
 }
 catch (const std::bad_alloc &)
@@ -142,9 +157,8 @@ void ArchiveInput::Swap(ArchiveInput &other) noexcept
 
 MMResourceCache *ArchiveInput::NewResourceCache(MMI32 budget) const
 {
-    if (input.live)
-        return mm_resource_cache_typed_sibling(input.live, budget);
-    return CanPreview() ? NewTypedSourceCache(&input.stored, budget) : nullptr;
+    const auto services = Chunky::NativeSourceCacheServices();
+    return mm_native_archive_input_cache(&input, budget, &services);
 }
 
 std::string ArchiveInput::ChunkName(MMU32 type, MMU32 number) const

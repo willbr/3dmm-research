@@ -1,5 +1,5 @@
 #include "mm/preview_session.h"
-#include "mm/movie_session.h"
+#include "mm/native_archive_file.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,13 +7,8 @@
 typedef struct Host Host;
 typedef struct Cache
 {
-    int alive, key;
+    int alive;
 } Cache;
-typedef struct Source
-{
-    int alive, path, serial;
-    Cache cache;
-} Source;
 typedef struct Owner
 {
     MMPreviewSession state;
@@ -25,13 +20,12 @@ typedef struct Owner
 struct Host
 {
     Owner owners[8], *current;
-    Source sources[16];
     unsigned char bytes[1024], palette_wire[1036];
     MMMemoryStream palette_stream, shade_stream;
     int calls, fail_at, failure, input, taken, candidates, published;
     int missing_palette, malformed_palette, short_palette, missing_shade, other_order, unhealthy;
-    int begins, depths, ends, depth_ends, source_count, releases, report, report_failure;
-    int begin_calls, palette_outputs, root_queries, lookups, fail_alloc;
+    int begins, depths, ends, depth_ends, opened_content, releases, report, report_failure;
+    int begin_calls, palette_outputs, fail_alloc;
     char log[256];
     unsigned logged;
 };
@@ -178,7 +172,7 @@ static int depth_begin(void *v)
     ++h->depths;
     return step(h);
 }
-static int cache_new(void *v, void *p, void **out)
+static int cache_new(void *v, void *p, MMResourceCache **out)
 {
     Host *h = host(v);
     Owner *o = (Owner *)p;
@@ -186,8 +180,7 @@ static int cache_new(void *v, void *p, void **out)
     if (r > 0)
     {
         o->cache.alive = 1;
-        o->cache.key = 11;
-        *out = &o->cache;
+        *out = (MMResourceCache *)&o->cache;
     }
     return r;
 }
@@ -210,93 +203,27 @@ static void candidate_release(void *v, void *p)
     o->alive = 0;
     ++o->host->releases;
 }
-static int same_path(void *v, void *p, const void *path)
+static int open_stored(void *v, MMNativeArchiveSource *out)
 {
-    (void)v;
-    return ((Source *)p)->path == *(const int *)path;
+    return mm_native_archive_source_open(out, (const MMNativePathChar *)v, 0, 255);
 }
-static int new_source(void *v, void **out)
+static int open_content(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
 {
     Host *h = host(v);
-    int i, r = step(h);
+    MMNativeArchiveInputHost opener = {0};
+    MMArchiveReaderOptions options = {0};
+    int r = step(h);
+    ++h->opened_content;
     if (r <= 0)
         return r;
-    for (i = 0; i < 16; ++i)
-        if (!h->sources[i].alive)
-        {
-            memset(h->sources + i, 0, sizeof(Source));
-            h->sources[i].alive = 1;
-            h->sources[i].serial = ++h->source_count;
-            *out = h->sources + i;
-            return 1;
-        }
-    assert(0);
-    return 0;
-}
-static int source_open(void *v, void *p, const void *path)
-{
-    ((Source *)p)->path = *(const int *)path;
-    return step(host(v));
-}
-static int source_budget(void *v, void *p)
-{
-    (void)p;
-    return step(host(v));
-}
-static int source_cache_new(void *v, void *p)
-{
-    Source *s = (Source *)p;
-    int r = step(host(v));
-    if (r > 0)
-    {
-        s->cache.alive = 1;
-        s->cache.key = s->path;
-    }
-    return r;
-}
-static Cache *source_cache(void *v, void *source)
-{
-    return source ? &((Source *)source)->cache : &((Owner *)v)->cache;
-}
-static int contains(void *v, void *source, MMU32 type, MMU32 number)
-{
-    Host *h = host(v);
-    const Cache *cache = source_cache(v, source);
-    assert(cache->alive && type == 22);
-    ++h->lookups;
-    if (!source)
-        ++h->root_queries;
-    return number == (MMU32)cache->key;
-}
-static int graph_entry(void *v, MMU32 position, MMChunkEntry *entry)
-{
-    const Cache *cache = (const Cache *)v;
-    assert(cache->alive && position == 0);
-    memset(entry, 0, sizeof(*entry));
-    entry->type = 22;
-    entry->number = (MMU32)cache->key;
-    return 1;
-}
-static void graph_access(void *v, MMChunkAccess *out)
-{
-    out->context = v;
-    out->count = 1;
-    out->entry = graph_entry;
-    out->child = NULL;
-}
-static void source_graph(void *v, void *source, MMMovieSessionGraph *out)
-{
-    memset(out, 0, sizeof(*out));
-    out->context = source_cache(v, source);
-    out->access = graph_access;
-}
-static void source_release(void *v, void *p)
-{
-    Source *s = (Source *)p;
-    Host *h = host(v);
-    assert(s->alive);
-    s->alive = s->cache.alive = 0;
-    log_event(h, (char)('0' + s->serial));
+    assert(strlen(path) == length);
+    opener.context = (void *)path;
+    opener.open_stored = open_stored;
+    options.max_packed_bytes = 64UL * 1024 * 1024;
+    options.max_string_bytes = 64UL * 1024 * 1024;
+    if (mm_native_archive_input_open(out, MM_NATIVE_ARCHIVE_PREVIEW, &options, &opener) != MM_NATIVE_ARCHIVE_INPUT_OK)
+        return 0;
+    return step(h);
 }
 static void clear(void *v)
 {
@@ -308,7 +235,7 @@ static void dispose_live(void *v)
 {
     log_event(host(v), 'L');
 }
-static void release_cache(void *v, void *p)
+static void release_cache(void *v, MMResourceCache *p)
 {
     Cache *c = (Cache *)p;
     assert(c->alive);
@@ -358,12 +285,7 @@ static MMPreviewSessionServices services(Owner *o)
     s.cache_new = cache_new;
     s.publish = publish;
     s.candidate_release = candidate_release;
-    s.same_path = same_path;
-    s.source_new = new_source;
-    s.source_open = source_open;
-    s.source_budget = source_budget;
-    s.source_cache_new = source_cache_new;
-    s.source_release = source_release;
+    s.content_open = open_content;
     s.clear_asset = clear;
     s.dispose_live = dispose_live;
     s.cache_release = release_cache;
@@ -394,8 +316,6 @@ static void dispose(Host *h)
     candidate_release(h->current, h->current);
     for (i = 0; i < 8; ++i)
         assert(!h->owners[i].alive && !h->owners[i].cache.alive);
-    for (i = 0; i < 16; ++i)
-        assert(!h->sources[i].alive);
 }
 static void open_tests(void)
 {
@@ -511,92 +431,118 @@ static void release_storage(void *v, void *p, MMU32 bytes)
     (void)bytes;
     free(p);
 }
-static void source_tests(void)
+static MMChunkEntry fixture_key(const char *path, MMU32 type)
+{
+    MMNativeArchiveInput input = {0};
+    MMArchiveReaderOptions options = {0};
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    MMU32 i;
+    assert(mm_native_archive_input_open_utf8(&input, path, 0, 255, &options) == MM_ARCHIVE_READ_OK);
+    access = mm_archive_reader_access(input.reader);
+    for (i = 0; i < access.count; ++i)
+    {
+        assert(mm_chunk_at(&access, i, &entry) == MM_CHUNK_OK);
+        if (entry.type == type)
+            break;
+    }
+    assert(i < access.count);
+    mm_native_archive_input_close(&input);
+    return entry;
+}
+static int mount(Host *h, MMI32 id, const char *path)
+{
+    MMResourceServices profile = {0};
+    MMPreviewSessionServices s = services(h->current);
+    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &profile, NULL, &s);
+}
+static void source_tests(const char *path, const char *other)
 {
     Host h;
-    MMPreviewSessionServices s;
     MMStorageAllocator a;
-    MMMovieSessionGraph graph;
-    void *source;
-    int path = 101, other = 102, n, i, f, r;
+    MMNativeArchiveInput root = {0};
+    MMResourceServices profile = {0};
+    MMMovieSessionGraph graph, root_graph;
+    MMChunkEntry background, actor;
+    MMResourceCache *first, *second, *saved_cache;
+    MMPreviewSession *session;
+    void *resolved;
+    int f, i, r;
+    background = fixture_key(path, 0x424b4744UL);
+    actor = fixture_key(other, 0x544d504cUL);
     setup(&h);
-    s = services(h.current);
-    assert(mm_preview_session_add(&h.current->state, 1, &path, &s) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
-    dispose(&h);
-    setup(&h);
+    assert(mount(&h, 1, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    s = services(h.current);
-    h.calls = 0;
-    assert(mm_preview_session_add(&h.current->state, 0, &path, &s) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
-    assert(mm_preview_session_add(&h.current->state, 5, &path, &s) == MM_PREVIEW_SESSION_OK);
-    n = h.calls;
-    assert(mm_preview_session_add(&h.current->state, 5, &path, &s) == MM_PREVIEW_SESSION_OK && h.calls == n &&
-           h.source_count == 1);
-    assert(mm_preview_session_add(&h.current->state, 5, &other, &s) == MM_PREVIEW_SESSION_OK);
-    assert(mm_preview_session_resolve(&h.current->state, 0, 22, 11, contains, h.current, &source) &&
-           !source && h.root_queries == 1);
-    assert(mm_preview_session_resolve(&h.current->state, 5, 22, 102, contains, h.current, &source) &&
-           source == &h.sources[1]);
-    assert(!mm_preview_session_resolve(&h.current->state, 6, 22, 101, contains, h.current, &source) &&
-           source == &h.sources[1]);
-    assert(mm_preview_session_resolve_graph(&h.current->state, 0, 22, 11, source_graph, h.current, &graph) &&
-           graph.context == &h.current->cache);
-    assert(mm_preview_session_resolve_graph(&h.current->state, 5, 22, 102, source_graph, h.current, &graph) &&
-           graph.context == &h.sources[1].cache);
-    assert(!mm_preview_session_resolve_graph(&h.current->state, 5, 23, 102, source_graph, h.current, &graph) &&
-           graph.context == &h.sources[1].cache);
-    h.sources[1].cache.key = 101;
-    h.lookups = 0;
-    assert(mm_preview_session_resolve(&h.current->state, 5, 22, 101, contains, h.current, &source) &&
-           source == &h.sources[0] && h.lookups == 1);
-    assert(!mm_preview_session_resolve(&h.current->state, 0, 22, 101, contains, h.current, &source) &&
-           h.lookups == 2 && h.root_queries == 2);
-    assert(mm_preview_session_resolve_graph(&h.current->state, 5, 22, 101, source_graph, h.current, &graph) &&
-           graph.context == &h.sources[0].cache);
-    h.logged = 0;
-    dispose(&h);
-    assert(!memcmp(h.log, "AL12CMHDB", 9));
+    session = &h.current->state;
+    assert(mount(&h, 0, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
+    assert(mount(&h, 5, "missing-preview-content.3cn") == MM_PREVIEW_SESSION_EXTERNAL);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK && h.opened_content == 2 && session->source_count == 1);
+    assert(mount(&h, 5, other) == MM_PREVIEW_SESSION_OK && session->source_count == 2);
+    assert(mount(&h, 6, path) == MM_PREVIEW_SESSION_OK && session->source_count == 3);
+    first = mm_preview_session_resolve_cache(session, 5, background.type, background.number);
+    second = mm_preview_session_resolve_cache(session, 5, actor.type, actor.number);
+    assert(first && second && first != second);
+    assert(mm_preview_session_resolve_cache(session, 6, background.type, background.number) != first);
+    assert(!mm_preview_session_resolve_cache(session, 7, background.type, background.number));
+    assert(mm_preview_session_resolve_graph(session, 5, actor.type, actor.number, NULL, &graph));
+    resolved = graph.context;
+    assert(!mm_preview_session_resolve_graph(session, 7, actor.type, actor.number, NULL, &graph) &&
+           graph.context == resolved);
+    assert(mm_preview_session_resolve_graph(session, 5, background.type, background.number, NULL, &graph) &&
+           graph.context != resolved);
+    assert(open_content(h.current, path, strlen(path), &root) == 1);
+    saved_cache = session->cache;
+    session->cache = mm_native_archive_input_cache(&root, 1024, &profile);
+    assert(session->cache && session->cache != first);
+    assert(mm_preview_session_resolve_cache(session, 0, background.type, background.number) == session->cache);
+    assert(!mm_preview_session_resolve_cache(session, 0, actor.type, actor.number));
+    root_graph = mm_native_archive_input_graph(&root);
+    assert(mm_preview_session_resolve_graph(session, 0, background.type, background.number, &root_graph, &graph) &&
+           graph.context == root_graph.context);
+    assert(!mm_preview_session_resolve_graph(session, 0, actor.type, actor.number, &root_graph, &graph));
+    mm_resource_cache_release(session->cache);
+    session->cache = saved_cache;
+    mm_native_archive_input_close(&root);
     for (f = -2; f <= 0; ++f)
-        for (i = 1; i <= n; ++i)
+        for (i = 1; i <= 2; ++i)
         {
-            setup(&h);
-            assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-            s = services(h.current);
             h.calls = 0;
             h.fail_at = i;
             h.failure = f;
-            r = mm_preview_session_add(&h.current->state, 5, &path, &s);
-            assert(r != MM_PREVIEW_SESSION_OK && !h.current->state.source_count && h.current->state.running);
-            if (f < 0)
-                assert(r == (f == -1 ? MM_PREVIEW_SESSION_MEMORY : MM_PREVIEW_SESSION_EXCEPTION));
-            dispose(&h);
+            r = mount(&h, 8, path);
+            assert(r == (f == -2 ? MM_PREVIEW_SESSION_EXCEPTION :
+                         f == -1 ? MM_PREVIEW_SESSION_MEMORY : MM_PREVIEW_SESSION_EXTERNAL));
+            assert(session->source_count == 3 && session->running);
         }
+    h.fail_at = 0;
+    h.unhealthy = 1;
+    assert(mount(&h, 8, path) == MM_PREVIEW_SESSION_CONTENT_CACHE && session->source_count == 3);
+    h.unhealthy = 0;
+    assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number) == first);
+    dispose(&h);
     setup(&h);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    s = services(h.current);
-    assert(mm_storage_dispose(&h.current->state.sources) == MM_STORAGE_OK);
+    session = &h.current->state;
+    assert(mm_storage_dispose(&session->sources) == MM_STORAGE_OK);
     a.context = &h;
     a.resize = resize;
     a.release = release_storage;
-    assert(mm_storage_init(&h.current->state.sources, &a) == MM_STORAGE_OK);
+    assert(mm_storage_init(&session->sources, &a) == MM_STORAGE_OK);
     h.fail_alloc = 1;
-    assert(mm_preview_session_add(&h.current->state, 5, &path, &s) == MM_PREVIEW_SESSION_MEMORY &&
-           !h.current->state.source_count && !h.sources[0].alive);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_MEMORY && !session->source_count);
     h.fail_alloc = 0;
-    assert(mm_preview_session_add(&h.current->state, 5, &path, &s) == MM_PREVIEW_SESSION_OK);
-    h.fail_at = h.calls + 4;
-    h.failure = -1;
-    assert(mm_preview_session_add(&h.current->state, 5, &other, &s) == MM_PREVIEW_SESSION_MEMORY &&
-           h.current->state.source_count == 1);
-    assert(mm_preview_session_resolve(&h.current->state, 5, 22, 101, contains, h.current, &source) &&
-           source == &h.sources[0]);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK);
+    assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number));
     dispose(&h);
 }
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc != 3)
+        return 2;
     open_tests();
-    source_tests();
-    puts("Preview session: replacement ownership, runtime lease, palettes, prefixes, source lookup and fault cleanup "
-         "passed.");
+    source_tests(argv[1], argv[2]);
+    puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
+         "cleanup passed.");
     return 0;
 }

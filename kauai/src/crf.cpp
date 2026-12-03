@@ -192,12 +192,13 @@ MMResourceCache *NewTypedCache(const MMResourceSource &source, const MMResourceS
     return mm_resource_cache_create(&source, budget, &services, KauaiResourceObjectAllocator(), KauaiCopyAllocator());
 }
 
+}
+
 MMResourceServices NativeSourceCacheServices()
 {
     auto services = TypedCacheServices({});
     services.copy = ResourceCopyProfile(false);
     return services;
-}
 }
 
 int OpenNativeArchiveSource(Filename *filename, MMNativeArchiveSource *out)
@@ -211,13 +212,6 @@ int OpenNativeArchiveSource(Filename *filename, MMNativeArchiveSource *out)
 #endif
     return mm_native_archive_source_open(out, reinterpret_cast<const MMNativePathChar *>(path.Psz()), expanded,
                                           kcbMaxDataStn);
-}
-
-MMResourceCache *NewTypedSourceCache(const MMNativeArchiveSource *source, int budget)
-{
-    const auto services = NativeSourceCacheServices();
-    return mm_native_archive_source_cache(source, budget, &services,
-                                           KauaiResourceObjectAllocator(), KauaiCopyAllocator());
 }
 
 bool ReadResourceName(const MMResourceCache *cache, ChunkTagOrType type, ChunkNumber number, PString name)

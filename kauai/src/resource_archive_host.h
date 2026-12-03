@@ -7,6 +7,7 @@ struct MMChunkOwnerRead;
 struct MMNamedArchiveServices;
 struct MMNativeArchiveSource;
 struct MMResourceCache;
+struct MMResourceServices;
 class Filename;
 
 namespace Chunky
@@ -24,7 +25,7 @@ MMResourceCache *OpenSharedTypedCache(Filename *, bool preferWorking, bool &sele
 
 // Supply the host path and chunk dialect for a C-owned immutable source.
 int OpenNativeArchiveSource(Filename *, MMNativeArchiveSource *);
-MMResourceCache *NewTypedSourceCache(const MMNativeArchiveSource *, int budget);
+MMResourceServices NativeSourceCacheServices();
 MMResourceCache *OpenSourceResourceCache(Filename *, MMI32 budget, bool media);
 }
 

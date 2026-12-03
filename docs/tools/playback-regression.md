@@ -25926,3 +25926,39 @@ embedded MIDI matched the retained port samples in fresh playback and replay.
 
 Evidence is under `tmp/c89-forest-payload`. The playback suites are in
 `tmp/c89-working-archive/capture/playback.sqlite`.
+
+## C89 Preview content mounts (3 December 2026)
+
+Marcus Preview's C89 session now owns the registered source paths, archive
+readers and typed resource caches. C checks each archive's decoded size budget
+before publishing it and resolves cache entries and movie graphs in the same
+registration order. The host supplies legacy path conversion, live archive
+lookup and diagnostics.
+
+The headless session checks exercised root lookup, duplicate registrations,
+fallback to the next archive with the same source ID, and cleanup after a
+failed open, an unhealthy cache or an allocation failure. The 89,578-byte
+Preview session trace matched the pre-change build byte for byte. The 31
+selected x64 CTest checks and four standalone x86 checks passed, including
+strict C89 syntax. SDL Studio and Marcus rebuilt.
+
+The Actor Audio capture compared pre-change suite `20261203T142430Z-21f1c671`
+and candidate suite `20261203T142610Z-9253c19a` in
+`tmp/c89-preview-captures/playback.sqlite`. Both ports matched all 60 seek
+canvases against their previous builds and matched retail frame positions and
+camera indices. Both matched 59 of 60 retail seek canvases. The two pixels at
+scene 0, frame 4 differed in both the pre-change and candidate ports. Both
+ports also matched the 60 authored playback frames. Whole-run PCM still
+differed from retail, and Marcus's timing comparison remained inconclusive
+because it uses a different frame marker. The first retail seek timed out.
+The retry produced the full reference seek and reused the retail playback.
+Replay suites `20261203T142801Z-a7a4f257` and `20261203T142853Z-7ccdc4c7`
+also completed for both ports and reproduced all 60 authored frame positions
+against the pre-change builds.
+
+The separate SDL Studio workflow did not reach save/reopen in this Debug
+setup. The candidate's repeated-seek screenshot included the First control's
+tooltip. Holding the cursor on First in the pre-change build reproduced the
+candidate screenshot pixel for pixel. The baseline workflow without that
+forced hover timed out during multi-scene playback. The headless movie-save
+test passed.

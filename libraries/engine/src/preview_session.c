@@ -1,10 +1,30 @@
 #include "mm/preview_session.h"
-#include "mm/archive_reader.h"
 #include "mm/indexed_display.h"
+#include "mm/native_archive_file.h"
+#include "mm/preview_admission.h"
 #include "mm/resource_lookup.h"
+#include <stdlib.h>
 #include <string.h>
 #define PALETTE_TYPE 0x474c4352UL
 #define SHADE_TYPE 0x544d4150UL
+#define CONTENT_CACHE_BUDGET (32L << 20)
+
+typedef struct PreviewSource
+{
+    MMI32 id;
+    char *path;
+    size_t path_bytes;
+    MMNativeArchiveInput input;
+    MMResourceCache *cache;
+} PreviewSource;
+
+static void close_source(PreviewSource *source)
+{
+    if (source->cache)
+        mm_resource_cache_release(source->cache);
+    mm_native_archive_input_close(&source->input);
+    free(source->path);
+}
 
 int mm_preview_archive_resource(MMArchiveReader *reader, MMU32 type, MMU32 number, MMReadStream *out)
 {
@@ -39,11 +59,11 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
 void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServices *s)
 {
     MMU32 i;
-    MMPreviewSessionSource *sources = (MMPreviewSessionSource *)p->sources.buffers[0].data;
+    PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
     s->clear_asset(s->context);
     s->dispose_live(s->context);
     for (i = 0; i < p->source_count; ++i)
-        s->source_release(s->context, sources[i].owner);
+        close_source(&sources[i]);
     p->source_count = 0;
     mm_storage_dispose(&p->sources);
     if (p->cache)
@@ -182,55 +202,55 @@ done:
         s->candidate_release(s->context, candidate);
     return result;
 }
-int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const void *path, const MMPreviewSessionServices *s)
+int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,
+                            const MMResourceServices *profile, MMChunkEntry *failed, const MMPreviewSessionServices *s)
 {
-    MMPreviewSessionSource entry, *sources = (MMPreviewSessionSource *)p->sources.buffers[0].data;
+    PreviewSource entry = {0};
+    const PreviewSource *sources = (const PreviewSource *)p->sources.buffers[0].data;
+    MMChunkEntry exceeded;
     MMArray array;
     MMU32 i;
-    void *source = 0;
     int r, result;
     s->begin(s->context);
     if (!p->running || id <= 0)
         return report(MM_PREVIEW_SESSION_CONTENT_ARGUMENT, s);
     for (i = 0; i < p->source_count; ++i)
-        if (sources[i].id == id && s->same_path(s->context, sources[i].owner, path))
+        if (sources[i].id == id && sources[i].path_bytes == path_bytes && !memcmp(sources[i].path, path, path_bytes))
             return MM_PREVIEW_SESSION_OK;
-    r = s->source_new(s->context, &source);
-    if (r <= 0)
-    {
-        result = r == 0 ? MM_PREVIEW_SESSION_MEMORY : failure(r);
-        goto done;
-    }
-    r = s->source_open(s->context, source, path);
+    r = s->content_open(s->context, path, path_bytes, &entry.input);
     if (r <= 0)
     {
         result = failure(r);
         goto done;
     }
-    r = s->source_budget(s->context, source);
-    if (r <= 0)
+    r = mm_preview_archive_budget(entry.input.reader, &exceeded);
+    if (r != MM_PREVIEW_BUDGET_OK)
     {
-        result = failure(r);
-        goto done;
+        if (r == MM_PREVIEW_BUDGET_LIMIT && failed)
+            *failed = exceeded;
+        close_source(&entry);
+        return r == MM_PREVIEW_BUDGET_LIMIT ? MM_PREVIEW_SESSION_CONTENT_LIMIT : MM_PREVIEW_SESSION_CONTENT_HEADER;
     }
-    r = s->source_cache_new(s->context, source);
-    if (r < 0)
-    {
-        result = failure(r);
-        goto done;
-    }
-    if (!r || !s->healthy(s->context))
+    entry.cache = mm_native_archive_input_cache(&entry.input, CONTENT_CACHE_BUDGET, profile);
+    if (!entry.cache || !s->healthy(s->context))
     {
         result = MM_PREVIEW_SESSION_CONTENT_CACHE;
         goto done;
     }
+    entry.path = (char *)malloc(path_bytes ? path_bytes : 1);
+    if (!entry.path)
+    {
+        result = MM_PREVIEW_SESSION_MEMORY;
+        goto done;
+    }
+    memcpy(entry.path, path, path_bytes);
+    entry.path_bytes = path_bytes;
+    entry.id = id;
     memset(&array, 0, sizeof(array));
     array.storage = &p->sources;
     array.width = sizeof(entry);
     array.count = p->source_count;
     array.free_count = -1;
-    entry.id = id;
-    entry.owner = source;
     if (mm_array_add(&array, &entry, 0) != MM_STORAGE_OK)
     {
         result = MM_PREVIEW_SESSION_MEMORY;
@@ -240,15 +260,14 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const void *path, cons
     return MM_PREVIEW_SESSION_OK;
 done:
     result = report(result, s);
-    if (source)
-        s->source_release(s->context, source);
+    close_source(&entry);
     return result;
 }
 typedef struct PreviewLookup
 {
     const MMPreviewSession *session;
-    MMPreviewSourceContains contains;
-    void *context;
+    const MMMovieSessionGraph *root;
+    MMMovieSessionGraph *graph;
     MMI32 id;
     MMU32 type, number;
 } PreviewLookup;
@@ -257,8 +276,8 @@ static int next_source(void *context, size_t *cursor, void **out)
 {
     const PreviewLookup *search = (const PreviewLookup *)context;
     const MMPreviewSession *p = search->session;
-    const MMPreviewSessionSource *sources = (const MMPreviewSessionSource *)p->sources.buffers[0].data;
-    const MMPreviewSessionSource *source;
+    PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
+    PreviewSource *source;
     if (search->id == 0)
     {
         if (*cursor != 0 || !p->cache)
@@ -273,7 +292,7 @@ static int next_source(void *context, size_t *cursor, void **out)
         ++*cursor;
         if (source->id == search->id)
         {
-            *out = source->owner;
+            *out = source;
             return MM_RESOURCE_LOOKUP_OK;
         }
     }
@@ -283,57 +302,58 @@ static int next_source(void *context, size_t *cursor, void **out)
 static int probe_source(void *context, void *source, void **out)
 {
     const PreviewLookup *search = (const PreviewLookup *)context;
-    if (!search->contains(search->context, source, search->type, search->number))
+    PreviewSource *mounted = (PreviewSource *)source;
+    MMResourceCache *cache = mounted ? mounted->cache : search->session->cache;
+    if (!mm_resource_cache_contains(cache, search->type, search->number, 0))
         return MM_RESOURCE_LOOKUP_MISSING;
+    *out = cache;
+    return MM_RESOURCE_LOOKUP_OK;
+}
+
+static int probe_graph(void *context, void *source, void **out)
+{
+    const PreviewLookup *search = (const PreviewLookup *)context;
+    PreviewSource *mounted = (PreviewSource *)source;
+    const MMMovieSessionGraph graph = mounted ? mm_native_archive_input_graph(&mounted->input) : *search->root;
+    MMChunkAccess access;
+    MMU32 position;
+    graph.access(graph.context, &access);
+    if (mm_chunk_find(&access, search->type, search->number, &position) != MM_CHUNK_OK)
+        return MM_RESOURCE_LOOKUP_MISSING;
+    *search->graph = graph;
     *out = source;
     return MM_RESOURCE_LOOKUP_OK;
 }
 
-int mm_preview_session_resolve(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
-                                MMPreviewSourceContains contains, void *context, void **source)
+static int resolve(PreviewLookup *search, const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
+                   int (*probe)(void *, void *, void **), void **out)
 {
-    PreviewLookup search;
     MMResourceLookup lookup;
-    search.session = p;
-    search.contains = contains;
-    search.context = context;
-    search.id = id;
-    search.type = type;
-    search.number = number;
-    lookup.context = &search;
+    search->session = p;
+    search->id = id;
+    search->type = type;
+    search->number = number;
+    lookup.context = search;
     lookup.next = next_source;
-    lookup.probe = probe_source;
-    return mm_resource_lookup(&lookup, source) == MM_RESOURCE_LOOKUP_OK;
+    lookup.probe = probe;
+    return mm_resource_lookup(&lookup, out) == MM_RESOURCE_LOOKUP_OK;
 }
 
-typedef struct PreviewGraphLookup
+MMResourceCache *mm_preview_session_resolve_cache(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)
 {
-    MMPreviewSourceGraph graph;
-    void *context;
-    MMMovieSessionGraph *out;
-} PreviewGraphLookup;
-
-static int contains_graph_chunk(void *context, void *source, MMU32 type, MMU32 number)
-{
-    const PreviewGraphLookup *lookup = (const PreviewGraphLookup *)context;
-    MMMovieSessionGraph graph;
-    MMChunkAccess access;
-    MMU32 position;
-    lookup->graph(lookup->context, source, &graph);
-    graph.access(graph.context, &access);
-    if (mm_chunk_find(&access, type, number, &position) != MM_CHUNK_OK)
-        return 0;
-    *lookup->out = graph;
-    return 1;
+    PreviewLookup search;
+    void *cache;
+    return resolve(&search, p, id, type, number, probe_source, &cache) ? (MMResourceCache *)cache : NULL;
 }
 
 int mm_preview_session_resolve_graph(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
-                                     MMPreviewSourceGraph graph, void *context, MMMovieSessionGraph *out)
+                                     const MMMovieSessionGraph *root, MMMovieSessionGraph *out)
 {
-    PreviewGraphLookup lookup;
+    PreviewLookup search;
     void *source;
-    lookup.graph = graph;
-    lookup.context = context;
-    lookup.out = out;
-    return mm_preview_session_resolve(p, id, type, number, contains_graph_chunk, &lookup, &source);
+    if (id == 0 && (!root || !root->access))
+        return 0;
+    search.root = root;
+    search.graph = out;
+    return resolve(&search, p, id, type, number, probe_graph, &source);
 }

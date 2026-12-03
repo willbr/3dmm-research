@@ -92,6 +92,8 @@ int mm_native_archive_input_open_utf8(MMNativeArchiveInput *, const char *, int 
                                       const MMArchiveReaderOptions *);
 void mm_native_archive_input_close(MMNativeArchiveInput *);
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *);
+MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *, MMI32 budget,
+                                               const MMResourceServices *);
 
 /* Select the native code page and the legacy name writer for the wire encoding.
  * The caller supplies its archive dialect and diagnostic mode. */

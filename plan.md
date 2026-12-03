@@ -2368,6 +2368,10 @@ and registered file permissions directly. Studio and private archives share the
 C reader for embedded forest imports. The reader also sizes and writes forest
 exports and owns temporary backing for packed imports.
 Legacy allocation and diagnostics remain host services.
+Marcus Preview mounts external content in the C89 session. It owns each path,
+archive reader and resource cache, checks the decoded size budget before
+mounting, and resolves both cache entries and movie graphs in registration
+order. The host supplies legacy path conversion and live archive access.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

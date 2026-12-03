@@ -406,6 +406,18 @@ MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *in
     return input->live ? mm_movie_owner_graph(input->live_reader) : mm_archive_reader_graph(input->reader);
 }
 
+MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *input, MMI32 budget,
+                                               const MMResourceServices *profile)
+{
+    const MMResourceTypedHost *host = profile ? profile->typed : NULL;
+    if (input->live)
+        return mm_resource_cache_typed_sibling(input->live, budget);
+    if (!input->reader || input->mode == MM_NATIVE_ARCHIVE_STORED)
+        return NULL;
+    return mm_native_archive_source_cache(&input->stored, budget, profile,
+                                          host ? host->owner : NULL, host ? host->storage : NULL);
+}
+
 static size_t convert_ansi(void *context, const void *input, size_t bytes, int encoding, void *out, size_t capacity)
 {
     (void)context;

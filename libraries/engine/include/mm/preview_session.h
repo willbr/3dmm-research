@@ -7,22 +7,21 @@
 extern "C"
 {
 #endif
-    typedef struct MMPreviewSessionSource
-    {
-        MMI32 id;
-        void *owner;
-    } MMPreviewSessionSource;
+    struct MMArchiveReader;
+    struct MMChunkEntry;
+    struct MMMovieSessionGraph;
+    struct MMNativeArchiveInput;
+    struct MMResourceCache;
+    struct MMResourceServices;
     typedef struct MMPreviewSession
     {
         MMCollectionStorage sources;
         MMU32 source_count;
-        void *cache;
+        struct MMResourceCache *cache;
         int running;
         MMPreviewOrbit orbit;
     } MMPreviewSession;
     enum { MM_PREVIEW_RESOURCE_MISSING = 2 };
-    struct MMArchiveReader;
-    struct MMMovieSessionGraph;
     int mm_preview_archive_resource(struct MMArchiveReader *, MMU32 type, MMU32 number, MMReadStream *out);
     typedef struct MMPreviewSessionServices
     {
@@ -44,15 +43,13 @@ extern "C"
         unsigned char *(*palette_output)(void *, void *candidate);
         int (*shade_load)(void *, const MMReadStream *);
         int (*runtime_begin)(void *), (*depth_begin)(void *);
-        int (*cache_new)(void *, void *candidate, void **cache);
+        int (*cache_new)(void *, void *candidate, struct MMResourceCache **cache);
         void (*publish)(void *, void **candidate);
         void (*candidate_release)(void *, void *);
-        int (*same_path)(void *, void *source, const void *path);
-        int (*source_new)(void *, void **);
-        int (*source_open)(void *, void *, const void *path), (*source_budget)(void *, void *);
-        int (*source_cache_new)(void *, void *);
-        void (*source_release)(void *, void *);
-        void (*clear_asset)(void *), (*dispose_live)(void *), (*cache_release)(void *, void *);
+        /* Open using the host's path and live-archive policy. C owns the output. */
+        int (*content_open)(void *, const char *, size_t, struct MMNativeArchiveInput *);
+        void (*clear_asset)(void *), (*dispose_live)(void *);
+        void (*cache_release)(void *, struct MMResourceCache *);
         void (*shared_material_release)(void *), (*shade_release)(void *);
         void (*depth_end)(void *), (*runtime_end)(void *);
     } MMPreviewSessionServices;
@@ -69,10 +66,12 @@ extern "C"
         MM_PREVIEW_SESSION_CACHE,
         MM_PREVIEW_SESSION_SHADE,
         MM_PREVIEW_SESSION_CONTENT_ARGUMENT,
-        MM_PREVIEW_SESSION_CONTENT_CACHE
+        MM_PREVIEW_SESSION_CONTENT_CACHE,
+        MM_PREVIEW_SESSION_CONTENT_HEADER,
+        MM_PREVIEW_SESSION_CONTENT_LIMIT
     };
-    /* Unique owner of source handles and the root cache. Native files, paths and
-     * display palette publication remain with the host. All calls are synchronous, confined to
+    /* Unique owner of mounted archive readers, paths and caches and the root cache.
+     * The host supplies display palette publication. All calls are synchronous, confined to
      * one thread and non-reentrant except candidate_release may dispose that distinct
      * session. Fallible services return 1/0, -1 allocation, -2 other exception.
      * report formats errors before candidate disposal; it does nothing for EXTERNAL.
@@ -82,24 +81,24 @@ extern "C"
      * preserve the old session, without rolling back completed global SDK effects.
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested
-     * chunk does not stop lookup. Returned owners are borrowed until session disposal.
+     * chunk does not stop lookup. Resolved caches and graphs borrow the session.
      * Disposal clears live assets/tables, releases sources forward, root cache, shared
      * material/shade state, depth backend and runtime, in that order. */
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);
     int mm_preview_session_open(MMPreviewSession *, const void *resources_path, int require_asset, int preserve_framing,
                                 const MMPreviewSessionServices *);
-    int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const void *path, const MMPreviewSessionServices *);
-    /* A null source denotes the root archive. Callbacks borrow the owner and
-     * return nonzero on a match. Failure leaves the output unchanged. */
-    typedef int (*MMPreviewSourceContains)(void *, void *source, MMU32 type, MMU32 number);
-    int mm_preview_session_resolve(const MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
-                                    MMPreviewSourceContains, void *context, void **source);
+    /* Budget errors return directly. CONTENT_LIMIT also publishes the failing chunk. */
+    int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
+                               const struct MMResourceServices *, struct MMChunkEntry *failed,
+                               const MMPreviewSessionServices *);
+    struct MMResourceCache *mm_preview_session_resolve_cache(const MMPreviewSession *, MMI32 source_id,
+                                                              MMU32 type, MMU32 number);
     /* Resolve the same ordered sources by their chunk graph, for readers that
      * need the payload and have no use for the renderer's resource cache. */
-    typedef void (*MMPreviewSourceGraph)(void *, void *source, struct MMMovieSessionGraph *);
+    /* Failure leaves the output unchanged. */
     int mm_preview_session_resolve_graph(const MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
-                                          MMPreviewSourceGraph, void *context, struct MMMovieSessionGraph *);
+                                         const struct MMMovieSessionGraph *root, struct MMMovieSessionGraph *out);
 #ifdef __cplusplus
 }
 #endif

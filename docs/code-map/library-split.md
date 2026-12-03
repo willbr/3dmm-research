@@ -2602,12 +2602,11 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 
 ### Preview sessions, runtime lease and content registry
 
-`preview_session.c` owns the process-wide Preview runtime lease, each session's
-running state/root cache, orbit state and ordered opaque content-source handles.
-Native code supplies file and path handling, display palette publication,
-cache and renderer services, and error text. The former native source vector,
-source IDs, runtime flag and replacement, registration and lookup loops are
-removed.
+`preview_session.c` in `mm-native-archive-file` owns the process-wide Preview
+runtime lease, each session's running state, root cache and orbit state, and
+the registered paths, archive inputs and typed caches for content sources.
+The host supplies legacy path conversion, live-archive access, display palette
+publication, renderer services and error text.
 
 Opening first validates transfer input, then prepares a candidate, consumes the
 input archive and checks resources/budgets before touching the active runtime.
@@ -2624,11 +2623,11 @@ release their resources without clearing a different owner's lease. Completed
 global SDK effects are not rolled back.
 
 Source registration validates running/positive ID, suppresses exact ID/path
-duplicates, opens/checks/caches a new source and appends ownership only after C
-storage succeeds. Failure releases the temporary source while retaining the
-registered prefix. Lookup gives root-cache sid zero priority, then searches matching
-registered IDs in insertion order until a requested chunk is found. File/path
-operations and missing-source formatting remain typed services.
+duplicates, and opens, checks and caches a new archive before publishing it.
+A failed mount releases the temporary source and keeps the registered sources
+available. Source ID zero uses the root archive. For other IDs, both cache and
+movie graph lookups search the registered archives in insertion order until a
+matching ID contains the requested chunk.
 
 Disposal clears live assets and tables, releases sources forward, root cache,
 shared material/shade resources, the depth backend and BRender in order. Error
