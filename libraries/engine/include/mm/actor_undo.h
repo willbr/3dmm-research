@@ -36,7 +36,7 @@ typedef struct MMActorUndoServices
     void (*remove_actor)(void *,void *scene,MMI32 id);
     int (*add_actor)(void *,void *scene,void *actor);
     int (*find_name)(void *,void *movie,MMI32 id,const void **text,MMU32 *count);
-    void (*rename)(void *,void *movie,MMI32 id,const void *text,MMU32 count);
+    int (*rename)(void *,void *movie,MMI32 id,const void *text,MMU32 count);
     void *(*view)(void *,void *movie);
     int (*text_mode)(void *,void *view);
     void (*select_actor)(void *,void *scene,void *actor);
@@ -54,7 +54,8 @@ int mm_actor_undo_set_name(MMActorUndoState *, const void *, MMU32 count);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot
  * reenter this controller except invoke_undo (virtual dispatch for redo).
  * find_name borrows native units until the next roll-call mutation. The
- * controller copies them before renaming and saves the copy even if rename fails.
+ * controller copies them before renaming. Track history checks the rename before
+ * exchanging the events. Legacy actor history keeps its original name handling.
  * Failed seek may destroy the owner via clear_undo; toggle returns immediately
  * without accessing that owner again. Redo requires a retained owner through
  * invoke_undo. */

@@ -2705,6 +2705,13 @@ restores the prior live events and keeps the history revision available.
 Preview's scene journal uses the same revision type for events, route
 and lifetime data.
 
+Studio's Costume Changer and the direct costume command use the same
+event-only history. The edit owns a candidate event table and retains the
+materials referenced by the saved table. One history entry covers the
+changed body sets and any roll-call rename. Failed application or history
+registration restores the events and replays the prior appearance. The
+3D Text easel uses this path for material edits to the existing template.
+
 The route-recording gesture prepares a revision with both tables before
 reapplying the action. It adds that revision to movie history only after
 the final splice succeeds. Cancellation restores the track, starting

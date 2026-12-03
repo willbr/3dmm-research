@@ -185,8 +185,14 @@ int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovie
     {
         const MMActorTransactionServices transaction = actor_transaction(actor, s);
         const MMActorCostumeEditServices edit = s->costume(actor);
-        if (!mm_actor_transaction_costume(actor, input->part, input->tag, input->costume, input->custom,
-                                          &edit, &transaction))
+        const MMActorSubrouteEditServices replay = s->subroute(actor);
+        MMActorCostumeChange change = {0};
+        if (input->tag)
+            change.tag = *input->tag;
+        change.body_set = input->part;
+        change.costume = input->costume;
+        change.custom = input->custom;
+        if (!mm_actor_transaction_costume(actor, &change, &edit, &replay, &transaction))
             return 0;
         break;
     }

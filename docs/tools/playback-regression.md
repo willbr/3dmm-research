@@ -26745,3 +26745,26 @@ The broader `studio-movie-workflow` screenshot check failed on both
 builds. Its repeated-seek screenshot included the First Frame tooltip
 over the workspace. The two builds produced identical screenshots before
 and after that tooltip appeared.
+
+## Studio costume event history (3 December 2026)
+
+Live Studio applied a Costume Changer edit before a later action and
+embedded costume cue. A second edit changed the costume and the actor's
+name together. One undo and redo exchanged each edit, and reopening
+preserved appearance and later cues. The 3D Text easel also passed
+undo, redo, and reopen for an existing material change. The three native
+saves matched the previous build byte for byte. The x64 and x86 fixtures
+covered a failed second costume, undo allocation and registration, and
+rename failure. The x86 Preview costume exports matched x64 and their
+previous exports from the same inputs byte for byte.
+
+Suite `20261203T225119Z-7e0d0d20` matched all nine authored frames in
+SDL and Marcus. All captures were silent. Both ports differed from
+retail by three seek pixels, and SDL exceeded the 25 ms timing tolerance
+on seven timestamps. The previous SDL build reproduced all nine port
+seek canvases and exceeded tolerance on seven timestamps in suite
+`20261203T225234Z-ec4c7303`. Marcus timing markers and continuous-image
+alignment remained inconclusive.
+
+Suite `20261203T225349Z-f649528a` sought the 3D Text material export in
+retail, SDL and Marcus. Both ports matched all 231 retail seek canvases.

@@ -15,6 +15,7 @@ typedef struct MMActorCostumeEditServices
     void *(*fetch_custom)(void *, MMI32 costume); /* Owning or NULL. */
     MMI32 (*body_set)(void *, void *custom);
     void (*release)(void *, void *resource);
+    int *write_started; /* Optional. Set before fill or material application. */
 } MMActorCostumeEditServices;
 /* Borrow valid tables/body and incoming costume. Preserve exact custom values,
  * pointer identity (including NULL equality), lookup/release order, transition

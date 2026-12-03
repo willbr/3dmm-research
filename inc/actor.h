@@ -385,6 +385,7 @@ class Actor : public Actor_PAR
     void Reset(void);
     bool FSetAction(long anid, long celn, bool fFreeze, PActor *ppactrDup = pvNil);
     bool FSetCostume(long ibset, TAG *ptag, long cmid, tribool fCustom);
+    bool FSetCostumes(const MMActorCostumeBatch &, String *before, String *after);
     bool FCopy(PActor *ppactr, bool fEntireScene = fFalse);    // Duplicate actor from this frame on
     bool FCopyRte(PActor *ppactr, bool fEntireScene = fFalse); // Duplicate path from this frame on
     bool FNormalize(ulong grfnorm);

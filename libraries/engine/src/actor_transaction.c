@@ -98,17 +98,6 @@ int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *r
     return MM_ACTOR_TRANSFORM_FAILED;
 }
 
-int mm_actor_transaction_costume(void *actor,MMI32 set,const MMTag *tag,MMI32 costume,MMI32 custom,
-    const MMActorCostumeEditServices *edit,const MMActorTransactionServices *s)
-{
-    void *copy=capture(actor,s);
-    MMActorOwner *owner;
-    int applied;
-    if (!copy) return 0;
-    owner=s->actors.owner(s->actors.context,actor);
-    applied=mm_actor_owner_set_costume(owner,set,tag,costume,custom,edit);
-    return finish_edit(actor,copy,applied,0,NULL,s);
-}
 int mm_actor_transaction_sound(void *actor,const MMTag *tag,MMI32 loop,MMI32 queue,int motion_match,
     MMI32 volume,MMI32 style,MMU32 external_child,const MMActorSoundEditServices *edit,
     const MMActorTransactionServices *s)
@@ -138,43 +127,147 @@ int mm_actor_transaction_action(void *actor,MMI32 action,MMI32 cel,int frozen,MM
     applied=mm_actor_owner_set_action(owner,action,cel,frozen,external_child,motion,edit);
     return finish_edit(actor,copy,applied,0,snapshot,s);
 }
+typedef struct EventEdit
+{
+    MMActorUndoState *record;
+    void *handle;
+    MMI32 frame;
+} EventEdit;
+
+static int begin_event_edit(EventEdit *pending, MMActorOwner *owner, const MMActorTransactionServices *s)
+{
+    const MMActorRuntime *runtime = &owner->runtime;
+    const MMActorUndoCreateServices *undo = &s->undo;
+    MMActorTrack candidate = {NULL, NULL}, previous = {NULL, NULL};
+    previous.events = owner->track.events;
+    pending->record = undo->create(undo->context, &pending->handle);
+    if (!pending->record)
+        return 0;
+    if (!mm_actor_track_clone(&candidate, &previous, s->actors.tags))
+    {
+        undo->release(undo->context, pending->handle);
+        return 0;
+    }
+    pending->frame = runtime->state.frame;
+    pending->record->actor_id = runtime->actor;
+    mm_actor_track_revision_take(&pending->record->track, &previous, s->actors.tags,
+                                 runtime->first, runtime->last, runtime->life_dirty);
+    owner->track.events = candidate.events;
+    return 1;
+}
+
+static int register_event_edit(const EventEdit *pending, const MMActorUndoCreateServices *undo)
+{
+    if (!undo->add(undo->context, pending->handle))
+        return 0;
+    pending->record->base->frame = pending->frame;
+    return 1;
+}
+
+static void restore_event_edit(const EventEdit *pending, MMActorOwner *owner, const MMActorSubrouteEditServices *edit)
+{
+    MMActorTrackRevision *revision = &pending->record->track;
+    if (edit)
+        mm_actor_owner_restore_track(owner, revision, pending->frame, edit);
+    else
+    {
+        MMActorEventTable *discarded = owner->track.events;
+        owner->track.events = revision->track.events;
+        revision->track.events = discarded;
+    }
+}
+
 int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int frozen, MMU32 external_child,
     const MMActorSubrouteEditServices *edit, const MMActorTransactionServices *s)
 {
     MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
-    const MMActorRuntime *runtime = &owner->runtime;
     const MMActorUndoCreateServices *undo = &s->undo;
-    MMActorTrack candidate = {NULL, NULL}, previous = {NULL, NULL};
     MMActorActionEditServices action_edit = edit->action;
-    MMActorUndoState *record;
-    void *handle;
+    EventEdit pending;
     int applied, registered;
-    previous.events = owner->track.events;
-    record = undo->create(undo->context, &handle);
-    if (!record)
+    if (!begin_event_edit(&pending, owner, s))
         return 0;
-    if (!mm_actor_track_clone(&candidate, &previous, s->actors.tags))
-    {
-        undo->release(undo->context, handle);
-        return 0;
-    }
-    record->actor_id = runtime->actor;
-    mm_actor_track_revision_take(&record->track, &previous, s->actors.tags,
-                                 runtime->first, runtime->last, runtime->life_dirty);
-    owner->track.events = candidate.events;
-    action_edit.sounds.edits.tables = mm_actor_edit_tables(candidate.events, s->actors.tags);
+    action_edit.sounds.edits.tables = mm_actor_edit_tables(owner->track.events, s->actors.tags);
     applied = mm_actor_owner_set_action(owner, action, cel, frozen, external_child, &edit->timeline.motion,
                                         &action_edit);
-    registered = applied && undo->add(undo->context, handle);
+    registered = applied && register_event_edit(&pending, undo);
     if (!registered)
     {
         if (applied)
             undo->clear(undo->context);
-        mm_actor_owner_restore_track(owner, &record->track, runtime->state.frame, edit);
-        s->actors.invalidate_views(s->actors.context, runtime->scene);
+        restore_event_edit(&pending, owner, edit);
+        s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
     }
-    undo->release(undo->context, handle);
+    undo->release(undo->context, pending.handle);
     return registered;
+}
+
+static int next_costume(const MMActorCostumeBatch *batch, MMI32 *index, MMActorCostumeChange *change)
+{
+    while (*index < batch->count)
+    {
+        MMI32 set = (*index)++;
+        if (batch->read(batch->context, set, change))
+            return 1;
+    }
+    return 0;
+}
+
+int mm_actor_transaction_costume_batch(void *actor, const MMActorCostumeBatch *batch, const MMActorCostumeRename *name,
+    const MMActorCostumeEditServices *costume, const MMActorSubrouteEditServices *replay,
+    const MMActorTransactionServices *s)
+{
+    const MMActorUndoCreateServices *undo = &s->undo;
+    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+    MMActorCostumeEditServices edit = *costume;
+    EventEdit pending;
+    MMActorCostumeChange change;
+    MMI32 index = 0;
+    int available = next_costume(batch, &index, &change);
+    int applied, renamed = 0, touched = 0, registered;
+    if (!available && !name)
+        return 1;
+    if ((undo->reserve && !undo->reserve(undo->context)) || !begin_event_edit(&pending, owner, s))
+        return 0;
+    edit.write_started = &touched;
+    edit.edits.tables = mm_actor_edit_tables(owner->track.events, s->actors.tags);
+    applied = !name || mm_actor_undo_set_name(pending.record, name->before, name->before_count);
+    while (applied && available)
+    {
+        applied = mm_actor_owner_set_costume(owner, change.body_set, &change.tag, change.costume, change.custom, &edit);
+        available = applied && next_costume(batch, &index, &change);
+    }
+    if (applied && name)
+        applied = renamed = name->apply(name->context, name->after, name->after_count);
+    registered = applied && register_event_edit(&pending, undo);
+    if (!registered)
+    {
+        if (renamed)
+            name->apply(name->context, name->before, name->before_count);
+        restore_event_edit(&pending, owner, touched ? replay : NULL);
+        if (touched && replay->scene_last)
+            replay->restore_scene(replay->route.edits.context, pending.frame, *replay->scene_last);
+        else if (touched && s->actors.invalidate_views)
+            s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
+    }
+    undo->release(undo->context, pending.handle);
+    return registered;
+}
+
+static int read_single_costume(void *context, MMI32 index, MMActorCostumeChange *change)
+{
+    (void)index;
+    *change = *(const MMActorCostumeChange *)context;
+    return 1;
+}
+
+int mm_actor_transaction_costume(void *actor, const MMActorCostumeChange *change, const MMActorCostumeEditServices *edit,
+    const MMActorSubrouteEditServices *replay, const MMActorTransactionServices *s)
+{
+    MMActorCostumeChange value = *change;
+    MMActorCostumeBatch batch = {NULL, 1, read_single_costume};
+    batch.context = &value;
+    return mm_actor_transaction_costume_batch(actor, &batch, NULL, edit, replay, s);
 }
 
 static int capture_track(MMActorTrackEdit *edit, const MMActorOwner *owner, const MMActorSubrouteEditServices *s,

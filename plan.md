@@ -2487,8 +2487,13 @@ entrance and its movement together. The live Studio workflow verified
 that an earlier entrance and later action and costume cues survive a new
 entrance and cut, undo and redo, and native save/reopen. Both native saves
 matched the previous Studio build byte for byte.
-Next, move direct Studio costume edits onto event-track revisions and
-verify material ownership, later costume cues and native save/reopen.
+Direct costume changes and the Costume Changer now use shared event-track
+revisions, including one entry for an easel edit that also renames the
+actor. The 3D Text easel uses the same history for material edits. Undo,
+redo and native save/reopen preserved later cues and material references.
+The three native saves matched the previous Studio build byte for byte.
+Next, move Studio actor sound edits onto event-track revisions and verify
+that undo audition, queued cues and motion-attached sounds keep their timing.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

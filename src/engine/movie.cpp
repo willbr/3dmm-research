@@ -554,6 +554,7 @@ MMMovieEditServices Movie::_EditServices()
     s.actors = Actor::_OwnerServices();
     s.actor_undo = [](void *p) { return static_cast<PActor>(p)->_UndoCreateServices(); };
     s.transform = [](void *p) { return static_cast<PActor>(p)->_TransformEditServices(); };
+    s.subroute = [](void *p) { return static_cast<PActor>(p)->_SubrouteEditServices(); };
     s.costume = [](void *p) { return static_cast<PActor>(p)->_CostumeEditServices(); };
     s.actor_sound = [](void *p) { return static_cast<PActor>(p)->_SoundEditServices(); };
     TrashVar(&s.sound_external_child);

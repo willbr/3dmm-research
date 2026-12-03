@@ -81,6 +81,8 @@ int mm_actor_edit_set_costume(MMActorState *state, MMActorSounds *list, void *ev
     memset(&value,0,sizeof(value));
     value.body_set=set; value.tag=*tag; value.costume=costume; value.custom=custom;
     if (!mm_actor_edit_reserve(&s->edits,1,sizeof(value))) return 0;
+    if (s->write_started)
+        *s->write_started = 1;
     mm_actor_edit_costume_fill(state,events,state->nextEvent,&value,m,s);
     return mm_actor_edit_add_apply(state,list,events,actor,MM_ACTOR_COSTUME,sizeof(value),&value,m,&s->edits);
 }

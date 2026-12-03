@@ -33,7 +33,8 @@ enum
     FAIL_NEW_SCENE,
     FAIL_BACKGROUND,
     FAIL_NEW_UNDO,
-    FAIL_SOUND
+    FAIL_SOUND,
+    FAIL_RENAME
 };
 enum
 {
@@ -119,6 +120,8 @@ struct Test
     int archiveSaves, backgroundAttempts, selectedFrame;
     int soundEnabled, played, flushed, soundRefs, volumeCalls, styleCalls;
     int switchSelection, undoOnFresh;
+    int costumeApplies, failCostumeAt, nameChanges;
+    char editedName;
     int events[128], eventCount;
 };
 static void event(Test *t, int e)
@@ -256,10 +259,32 @@ static int apply_actor_resource(void *p, MMActorState *state, MMI32 index)
 {
     Test *t = actor_test(p);
     (void)index;
-    if (t->fail != FAIL_APPLY)
+    if (++t->costumeApplies != t->failCostumeAt && t->fail != FAIL_APPLY)
         return 1;
     state->cel = 555;
     return 0;
+}
+static int replay_costume_event(void *p, MMI32 index)
+{
+    Actor *a = p;
+    return stage_fixture_apply(&a->stage, &a->stage.owner.runtime.state, index);
+}
+static int replay_costume_cel(void *p)
+{
+    ((Actor *)p)->stage.owner.runtime.state.cel = 6;
+    return 1;
+}
+static MMActorSubrouteEditServices bind_costume_replay(void *p)
+{
+    Actor *a = p;
+    MMActorSubrouteEditServices s = stage_fixture_services(&a->stage).subroute;
+    s.playback.context = a;
+    s.playback.reset_costume = stage_reset_costume;
+    s.playback.apply_event = replay_costume_event;
+    s.playback.position_body = stage_fixture_effect;
+    s.playback.select_cel = replay_costume_cel;
+    s.playback.motion_sounds = flag_true;
+    return s;
 }
 static void *current_costume(void *p, MMI32 body_set, int *custom)
 {
@@ -916,6 +941,7 @@ static void init(Test *t)
     s->actors.invalidate_views = restored_actor_views;
     s->actor_undo = bind_actor_undo;
     s->transform = bind_transform;
+    s->subroute = bind_costume_replay;
     s->costume = bind_costume;
     s->actor_sound = bind_actor_sound;
     s->sound_external_child = 42;
@@ -1053,6 +1079,76 @@ static int seed_edit_track(Test *t)
     return mm_actor_path_insert(owner->track.route, 0, &point) &&
            mm_actor_events_insert(owner->track.events, 0, sizeof(entrance), &entrance, &event);
 }
+
+static int read_costume_fixture(void *p, MMI32 index, MMActorCostumeChange *change)
+{
+    Test *t = p;
+    if (index == 1)
+        return 0;
+    change->tag = t->actor.tag;
+    change->tag.number += index;
+    change->body_set = index;
+    change->costume = change->custom = 0;
+    return 1;
+}
+
+static int rename_costume_fixture(void *p, const void *text, MMU32 count)
+{
+    Test *t = p;
+    if (t->fail == FAIL_RENAME || count != 1)
+        return 0;
+    t->editedName = *(const char *)text;
+    ++t->nameChanges;
+    return 1;
+}
+
+static int costume_batch(void)
+{
+    static const int failures[] = {0, FAIL_COMMIT, FAIL_UNDO, FAIL_RENAME};
+    Test t;
+    MMActorCostumeBatch batch = {NULL, 3, read_costume_fixture};
+    MMActorCostumeRename name = {NULL, "A", "B", 1, 1, rename_costume_fixture};
+    int mode;
+    batch.context = name.context = &t;
+    for (mode = 0; mode < 5; ++mode)
+    {
+        MMActorOwner *owner = &t.actor.stage.owner;
+        MMActorTrack original;
+        MMActorTransactionServices transaction;
+        MMActorCostumeEditServices edit;
+        MMActorSubrouteEditServices replay;
+        init(&t);
+        CHECK(seed_edit_track(&t));
+        original = owner->track;
+        t.editedName = 'A';
+        if (mode == 4)
+            t.failCostumeAt = 2;
+        else
+            t.fail = failures[mode];
+        transaction.actors = t.s.actors;
+        transaction.undo = t.s.actor_undo(&t.actor);
+        edit = t.s.costume(&t.actor);
+        replay = t.s.subroute(&t.actor);
+        CHECK(mm_actor_transaction_costume_batch(&t.actor, &batch, &name, &edit, &replay, &transaction) == !mode);
+        CHECK(owner->track.route == original.route && !t.clears && !t.copy.refs);
+        CHECK(t.editedName == (mode ? 'A' : 'B') && t.nameChanges == (mode == 0 ? 1 : mode == 1 ? 2 : 0));
+        CHECK(t.costumeApplies == (mode == 2 ? 0 : 2));
+        CHECK(t.restore == (mode != 0 && mode != 2) && t.commits == (mode < 2));
+        if (mode)
+            CHECK(owner->track.events == original.events && mm_actor_events_count(owner->track.events) == 1);
+        else
+        {
+            const MMActorUndoState *record = &t.undo.actor_state;
+            CHECK(!record->actor && !record->track.track.route && record->track.track.events == original.events);
+            CHECK(record->name.count == 1 && *(const char *)mm_movie_title_text(&record->name) == 'A');
+            CHECK(mm_actor_events_count(owner->track.events) == 3);
+            release_actor_undo(&t, &t.undo);
+        }
+        CHECK(!t.undo.refs);
+        stage_fixture_dispose(&t.actor.stage);
+    }
+    return 0;
+}
 static int actor_edits(void)
 {
     Test t;
@@ -1070,9 +1166,11 @@ static int actor_edits(void)
         {
             MMActorEvent event;
             MMActorOwner *owner = &t.actor.stage.owner;
+            MMActorTrack original;
             const int has_undo = kind == MM_MOVIE_EDIT_COSTUME || kind == MM_MOVIE_EDIT_ACTOR_SOUND;
             init(&t);
             CHECK(seed_edit_track(&t));
+            original = owner->track;
             q.tag = &t.actor.tag;
             if (fail)
                 t.fail = FAIL_APPLY;
@@ -1124,11 +1222,20 @@ static int actor_edits(void)
             }
             if (has_undo && !fail)
             {
-                CHECK(t.undo.actor_state.actor == &t.copy && t.undo.actor_state.actor_id == t.actor.id &&
-                      t.undo.actor_state.sound == (kind == MM_MOVIE_EDIT_ACTOR_SOUND));
-                CHECK(mm_actor_events_count(t.copy.stage.owner.track.events) == 1);
+                const MMActorUndoState *record = &t.undo.actor_state;
+                CHECK(record->actor_id == t.actor.id);
+                if (kind == MM_MOVIE_EDIT_COSTUME)
+                {
+                    CHECK(!record->actor && !record->track.track.route && record->track.track.events == original.events);
+                    CHECK(record->base->frame == t.frame && owner->track.route == original.route);
+                }
+                else
+                    CHECK(record->actor == &t.copy && record->sound &&
+                          mm_actor_events_count(t.copy.stage.owner.track.events) == 1);
                 release_actor_undo(&t, &t.undo);
             }
+            if (kind == MM_MOVIE_EDIT_COSTUME && fail)
+                CHECK(owner->track.events == original.events && owner->track.route == original.route);
             CHECK(!t.undo.refs && !t.copy.refs);
             stage_fixture_dispose(&t.actor.stage);
         }
@@ -1910,7 +2017,7 @@ static int backgrounds(void)
 }
 int main(void)
 {
-    if (registration() || choosing() || actor_edits() || actor_drag() || scene_edits() || pasting() || clipboard() ||
+    if (registration() || choosing() || actor_edits() || costume_batch() || actor_drag() || scene_edits() || pasting() || clipboard() ||
         insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

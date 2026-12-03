@@ -74,8 +74,31 @@ typedef struct MMActorTransformRequest
  * service owns any external resources it needs to restore on failure. */
 int mm_actor_transaction_transform(void *actor, const MMActorTransformRequest *,
     const MMActorTransformEditServices *, const MMActorTransactionServices *);
-int mm_actor_transaction_costume(void *actor,MMI32 set,const MMTag *,MMI32 costume,MMI32 custom,
-    const MMActorCostumeEditServices *,const MMActorTransactionServices *);
+typedef struct MMActorCostumeChange
+{
+    MMTag tag;
+    MMI32 body_set, costume, custom;
+} MMActorCostumeChange;
+typedef struct MMActorCostumeBatch
+{
+    void *context;
+    MMI32 count;
+    /* Return zero for an unchanged body set. Tags are borrowed until return. */
+    int (*read)(void *, MMI32 index, MMActorCostumeChange *);
+} MMActorCostumeBatch;
+typedef struct MMActorCostumeRename
+{
+    void *context;
+    const void *before, *after;
+    MMU32 before_count, after_count;
+    int (*apply)(void *, const void *, MMU32);
+} MMActorCostumeRename;
+/* Event-only history. Commit the changed body sets and optional roll-call name
+ * together, or restore the original event table and evaluated appearance. */
+int mm_actor_transaction_costume(void *actor, const MMActorCostumeChange *, const MMActorCostumeEditServices *,
+    const MMActorSubrouteEditServices *, const MMActorTransactionServices *);
+int mm_actor_transaction_costume_batch(void *actor, const MMActorCostumeBatch *, const MMActorCostumeRename *,
+    const MMActorCostumeEditServices *, const MMActorSubrouteEditServices *, const MMActorTransactionServices *);
 int mm_actor_transaction_sound(void *actor,const MMTag *,MMI32 loop,MMI32 queue,int motion,
     MMI32 volume,MMI32 style,MMU32 external_child,const MMActorSoundEditServices *,
     const MMActorTransactionServices *);

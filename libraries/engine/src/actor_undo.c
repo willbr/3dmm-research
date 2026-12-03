@@ -21,21 +21,24 @@ void mm_actor_undo_dispose(MMActorUndoState *state,const MMActorUndoServices *s)
     { s->release(s->context,state->actor); state->actor=NULL; }
     mm_actor_track_revision_dispose(&state->track);
 }
-static void swap_name(MMActorUndoState *state,void *movie,const MMActorUndoServices *s)
+static int swap_name(MMActorUndoState *state, void *movie, MMI32 id, const MMActorUndoServices *s, int checked)
 {
     MMMovieTitle current;
     const void *text;
     MMU32 count;
-    if (!state->name.count || !s->find_name(s->context,movie,state->actor_id,&text,&count))
-        return;
+    if (!state->name.count)
+        return 1;
+    if (!s->find_name(s->context, movie, state->actor_id, &text, &count))
+        return 0;
     /* Renaming can invalidate the borrowed text even when the actor ID stays
      * the same. Copy the old name before writing to the roll call. */
     mm_movie_title_init(&current,state->name.unit);
     if (!mm_movie_title_set(&current,text,count))
-        return;
-    s->rename(s->context,movie,s->actor_id(s->context,state->actor),
-              mm_movie_title_text(&state->name),state->name.count);
+        return 0;
+    if (!s->rename(s->context, movie, id, mm_movie_title_text(&state->name), state->name.count) && checked)
+        return 0;
     state->name=current;
+    return 1;
 }
 int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
@@ -51,7 +54,8 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     if (state->track.track.events)
     {
         MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
-        int applied = old && s->exchange_track(s->context, old, &state->track);
+        int named = old && swap_name(state, base.movie, state->actor_id, s, 1);
+        int applied = named && s->exchange_track(s->context, old, &state->track);
         if (applied)
         {
             s->select_actor(s->context, scene, old);
@@ -62,6 +66,8 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
                 state->scene_last = current_last;
             }
         }
+        else if (named)
+            swap_name(state, base.movie, state->actor_id, s, 1);
         s->flush(s->context, base.movie);
         return applied;
     }
@@ -70,8 +76,8 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     { scene=s->current_scene(s->context,base.movie); id=s->actor_id(s->context,old); s->remove_actor(s->context,scene,id); }
     else
     {
-        swap_name(state,base.movie,s);
         id=s->actor_id(s->context,state->actor);
+        swap_name(state, base.movie, id, s, 0);
         if (state->actor_id!=id)
         { scene=s->current_scene(s->context,base.movie); s->remove_actor(s->context,scene,state->actor_id); state->actor_id=id; }
         scene=s->current_scene(s->context,base.movie);

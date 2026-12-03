@@ -58,7 +58,7 @@ static int find_name(void *p,void *movie,MMI32 actor,const void **text,MMU32 *co
     *text=mm_movie_title_text(&f->rollcall); *count=f->rollcall.count;
     return 1;
 }
-static void rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 count)
+static int rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 count)
 {
     Fixture *f=(Fixture *)p; CHECK(movie==f && actor==f->incoming.id); mark(f,'W');
     CHECK(matches(&f->state.name,text,count));
@@ -67,6 +67,7 @@ static void rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 
         CHECK(mm_movie_title_set(&f->rollcall,text,count));
         ++f->assigned;
     }
+    return !f->rename_failure;
 }
 static void *view(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'V'); return f->no_view?NULL:f; }
 static int text(void *p,void *v) { CHECK(p==v); return ((Fixture *)p)->text; }
@@ -193,6 +194,23 @@ int main(void)
     CHECK(!mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 13 && f.state.scene_last == 27);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene_last == 27 && f.state.scene_last == 13);
+    mm_actor_undo_dispose(&f.state, &f.services);
+    init(&f);
+    f.state.actor = NULL;
+    f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);
+    CHECK(f.state.track.track.events && mm_actor_undo_set_name(&f.state, before, sizeof(before)));
+    f.rename_failure = 1;
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && !strcmp(f.trace, "SGFLNWF"));
+    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
+    f.rename_failure = 0;
+    f.fail = 5;
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services));
+    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
+    f.fail = 0;
+    CHECK(mm_actor_undo_toggle(&f.state, &f.services));
+    CHECK(matches(&f.state.name, after, sizeof(after)) && matches(&f.rollcall, before, sizeof(before)));
+    CHECK(mm_actor_undo_redo(&f.state, &f.services));
+    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
     mm_actor_undo_dispose(&f.state, &f.services);
     for (mode=0;mode<64;++mode)
     {

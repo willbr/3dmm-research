@@ -397,10 +397,32 @@ int Actor::Transform(const MMActorTransformRequest &request)
 bool Actor::FSetCostume(long ibset, TAG *ptag, long cmid, tribool fCmtl)
 {
     AssertThis(0); Assert(fCmtl || ibset>=0,"Invalid ibset argument"); AssertVarMem(ptag);
-    MMTag tag; std::memcpy(&tag,ptag,sizeof(tag));
+    const MMActorCostumeChange change{TagToCore(*ptag), MMI32(ibset), MMI32(cmid), MMI32(fCmtl)};
     const auto transaction = _TransactionServices();
     const auto edit = _CostumeEditServices();
-    return mm_actor_transaction_costume(this,ibset,&tag,cmid,fCmtl,&edit,&transaction)!=0;
+    const auto replay = _SubrouteEditServices();
+    return mm_actor_transaction_costume(this, &change, &edit, &replay, &transaction) != 0;
+}
+
+bool Actor::FSetCostumes(const MMActorCostumeBatch &batch, String *before, String *after)
+{
+    const auto transaction = _TransactionServices();
+    const auto edit = _CostumeEditServices();
+    const auto replay = _SubrouteEditServices();
+    MMActorCostumeRename name{};
+    if (after)
+    {
+        name.context = this;
+        name.before = before->Prgch();
+        name.after = after->Prgch();
+        name.before_count = before->Cch();
+        name.after_count = after->Cch();
+        name.apply = [](void *p, const void *value, MMU32 count) -> int {
+            auto actor = static_cast<PActor>(p);
+            return actor->_Scene()->Pmvie()->FNameActr(actor->Arid(), static_cast<const achar *>(value), count);
+        };
+    }
+    return mm_actor_transaction_costume_batch(this, &batch, after ? &name : nullptr, &edit, &replay, &transaction) != 0;
 }
 
 /***************************************************************************
@@ -469,8 +491,8 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.find_name=[](void *,void *movie,MMI32 id,const void **text,MMU32 *count) {
         return int(static_cast<PMovie>(movie)->FGetName(id,text,count));
     };
-    s.rename=[](void *,void *movie,MMI32 id,const void *text,MMU32 count) {
-        static_cast<PMovie>(movie)->FNameActr(id,static_cast<const achar *>(text),count);
+    s.rename=[](void *,void *movie,MMI32 id,const void *text,MMU32 count) -> int {
+        return static_cast<PMovie>(movie)->FNameActr(id,static_cast<const achar *>(text),count);
     };
     s.view=[](void *,void *p)->void * { return static_cast<PMovie>(p)->PddgGet(0); };
     s.text_mode=[](void *,void *p) { return int(static_cast<PMovieView>(p)->FTextMode()); };

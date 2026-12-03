@@ -56,6 +56,7 @@ extern "C"
         MMActorOwnerServices actors;
         MMActorUndoCreateServices (*actor_undo)(void *actor);
         MMActorTransformEditServices (*transform)(void *actor);
+        MMActorSubrouteEditServices (*subroute)(void *actor);
         MMActorCostumeEditServices (*costume)(void *actor);
         MMActorSoundEditServices (*actor_sound)(void *actor);
         MMU32 sound_external_child; /* Unused child field for external sound sources. */

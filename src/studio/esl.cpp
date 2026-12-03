@@ -554,6 +554,19 @@ bool EaselText::FTextChanged(PString pstnNew)
     return _pape->FChangeTdt(pstnNew, tdtsNil, pvNil);
 }
 
+static MMActorCostumeBatch PreviewCostumes(ActorPreviewEntity *preview)
+{
+    return {preview, MMI32(preview->Cbset()), [](void *p, MMI32 set, MMActorCostumeChange *change) -> int {
+        tribool material;
+        long costume;
+        TAG tag;
+        if (!static_cast<ActorPreviewEntity *>(p)->FGetMaterial(set, &material, &costume, &tag))
+            return 0;
+        *change = {TagToCore(tag), set, MMI32(costume), !material};
+        return 1;
+    }};
+}
+
 /***************************************************************************
     Make the changes to pactr
 ***************************************************************************/
@@ -565,7 +578,6 @@ bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
     long ich;
     bool fNonSpaceFound = fFalse;
     PActor pactrDup = pvNil;
-    bool fChangesMade = fFalse;
     PThreeDText ptdtOld;
     String stnOld;
     LegacyLong tdtsOld;
@@ -608,7 +620,6 @@ bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
             {
                 if (!_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
                     goto LFail;
-                fChangesMade = fTrue;
             }
         }
         _pmvie->PmvuCur()->StartPlaceActor();
@@ -617,40 +628,31 @@ bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
     {
         ptdtOld = (PThreeDText)_pactr->Ptmpl();
 
-        if (!_pactr->FDup(&pactrDup))
-            goto LFail;
-
-        // first apply ThreeDText changes
         stnOld.SetSt(static_cast<PPascalString>(mm_template_owner_name(ptdtOld).buffer));
         const auto descriptor = mm_template_owner_descriptor(ptdtOld);
         tdtsOld = descriptor->shape;
         TagFromCore(&tagTdfOld, descriptor->font);
         _pape->GetTdtInfo(&stnNew, &tdtsNew, &tagTdfNew);
-        if (!stnOld.FEqual(&stnNew) || tdtsOld != tdtsNew || fcmpEq != TagManager::FcmpCompareTags(&tagTdfOld, &tagTdfNew))
+        if (stnOld.FEqual(&stnNew) && tdtsOld == tdtsNew && fcmpEq == TagManager::FcmpCompareTags(&tagTdfOld, &tagTdfNew))
         {
-            if (!_pmvie->FChangeActrTdt(_pactr, &stnNew, tdtsNew, &tagTdfNew))
+            if (!_pactr->FSetCostumes(PreviewCostumes(_pape), nullptr, nullptr))
                 goto LFail;
-            fChangesMade = fTrue;
         }
-
-        // Now apply costume changes
-        cbset = _pape->Cbset();
-        for (ibset = 0; ibset < cbset; ibset++)
+        else
         {
-            if (_pape->FGetMaterial(ibset, &fMtrl, &cmid, &tagMtrl))
+            if (!_pactr->FDup(&pactrDup) || !_pmvie->FChangeActrTdt(_pactr, &stnNew, tdtsNew, &tagTdfNew))
+                goto LFail;
+            cbset = _pape->Cbset();
+            for (ibset = 0; ibset < cbset; ibset++)
             {
-                if (!_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
+                if (_pape->FGetMaterial(ibset, &fMtrl, &cmid, &tagMtrl) &&
+                    !_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
                     goto LFail;
-                fChangesMade = fTrue;
             }
-        }
-
-        if (fChangesMade)
-        {
             if (!_pactr->FCreateUndo(pactrDup))
                 goto LFail;
+            ReleasePpo(&pactrDup);
         }
-        ReleasePpo(&pactrDup);
     }
     vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, fTrue);
     _pmvie->Pscen()->SelectActr(_pactr);
@@ -966,66 +968,23 @@ bool EaselActor::_FAcceptChanges(bool *pfDismissEasel)
     AssertThis(0);
     AssertVarMem(pfDismissEasel);
 
-    PActor pactrDup;
-    bool fNonSpaceFound;
-    long ich;
-    bool fChangesMade = fFalse;
     String stnOld;
     String stnNew;
-    long cbset;
-    long ibset;
-    tribool fMtrl;
-    long cmid;
-    TAG tagMtrl;
-
-    if (!_pactr->FDup(&pactrDup))
-        return fFalse;
-
     _pactr->GetName(&stnOld);
     _pedsl->GetStn(&stnNew);
+    String *name = nullptr;
     if (!stnOld.FEqual(&stnNew))
     {
-        // Check for empty or "spaces only" string
-        fNonSpaceFound = fFalse;
-        for (ich = 0; ich < stnNew.Cch(); ich++)
+        for (long ich = 0; ich < stnNew.Cch(); ich++)
         {
             if (stnNew.Psz()[ich] != ChLit(' '))
             {
-                fNonSpaceFound = fTrue;
+                name = &stnNew;
                 break;
             }
         }
-        if (fNonSpaceFound)
-        {
-            if (!_pmvie->FNameActr(_pactr->Arid(), &stnNew))
-                goto LFail;
-            fChangesMade = fTrue;
-        }
     }
-
-    // Now apply costume changes
-    cbset = _pape->Cbset();
-    for (ibset = 0; ibset < cbset; ibset++)
-    {
-        if (_pape->FGetMaterial(ibset, &fMtrl, &cmid, &tagMtrl))
-        {
-            if (!_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
-                goto LFail;
-            fChangesMade = fTrue;
-        }
-    }
-
-    if (fChangesMade)
-    {
-        if (!_pactr->FCreateUndo(pactrDup, fFalse, &stnOld))
-            goto LFail;
-    }
-    ReleasePpo(&pactrDup);
-    return fTrue;
-LFail:
-    _pactr->Restore(pactrDup);
-    ReleasePpo(&pactrDup);
-    return fFalse;
+    return _pactr->FSetCostumes(PreviewCostumes(_pape), &stnOld, name);
 }
 
 #ifdef DEBUG
