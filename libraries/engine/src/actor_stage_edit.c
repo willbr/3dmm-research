@@ -62,7 +62,11 @@ int mm_actor_stage_add(MMActorState *state, MMActorSounds *sounds, void *route, 
     state->location.irpt = state->addEvent < 0 ? 0 : state->location.irpt + 1;
     publish(state, e);
     if (!mm_actor_route_edit_insert(route, state->location.irpt, &point, 0, m, &sub->route))
+    {
         s->diagnostic(e->context, MM_STAGE_INSERT_FAILED);
+        if (s->reject_insert_failure)
+            return 0;
+    }
     mm_actor_route_edit_adjust_insert(route, events, state->location.irpt, 0, m, &sub->route);
     mm_actor_route_position(route, &state->location, &state->position, m);
     if (!mm_actor_edit_add_apply(state, sounds, events, actor, MM_ACTOR_ADD, sizeof(add), &add, m, e)) return 0;

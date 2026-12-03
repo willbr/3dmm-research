@@ -16,6 +16,11 @@ typedef struct MMActorTransactionServices
     MMActorOwnerServices actors;
     MMActorUndoCreateServices undo;
 } MMActorTransactionServices;
+typedef struct MMActorTrackEdit
+{
+    MMActorTrackRevision before;
+    MMI32 frame, last;
+} MMActorTrackEdit;
 typedef struct MMActorDeleteResult
 {
     int alive,trashed;
@@ -30,11 +35,18 @@ typedef struct MMActorDeleteServices
     void (*diagnostic)(void *,int fault);
     int (*remove_actor)(void *);
 } MMActorDeleteServices;
-/* Each edit clones the actor first. Failed edits or undo registration restore
- * the actor and release the local snapshot. Sound requests playback on undo.
- * Callbacks cannot reenter. Edit services must be bound to the supplied actor. */
+/* The caller owns a successful staged edit until it transfers the revision to
+ * history, restores it, or disposes it. Services are bound to the live actor. */
+int mm_actor_stage_track_begin(MMActorOwner *, int entrance, const MMActorStageEditServices *,
+    const MMActorOwnerServices *, MMActorTrackEdit *);
+int mm_actor_track_edit_commit(MMActorTrackEdit *, const MMActorOwner *, const MMActorSubrouteEditServices *,
+    const MMActorUndoCreateServices *);
+int mm_actor_track_edit_restore(MMActorTrackEdit *, MMActorOwner *, const MMActorSubrouteEditServices *,
+    const MMActorOwnerServices *);
 int mm_actor_transaction_stage(void *actor,int entrance,
     const MMActorStageEditServices *,const MMActorTransactionServices *);
+/* These edits clone the actor first. Failure restores the actor and releases
+ * the local snapshot. Sound requests playback on undo. */
 int mm_actor_transaction_normalize(void *actor,MMU32 flags,
     const MMActorTransformEditServices *,const MMActorTransactionServices *);
 enum

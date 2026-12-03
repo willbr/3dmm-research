@@ -3,7 +3,7 @@
 typedef struct StageFixture
 {
     SubFixture sub;
-    int point_reserves, fail_points, placements, inserted, fail_event, reveal, fail_seek;
+    int point_reserves, fail_points, placements, inserted, fail_event, reveal, fail_seek, diagnostics;
     MMU32 counts[8], sizes[8];
 } StageFixture;
 static int stage_reserve(void *p, MMU32 count, MMU32 bytes)
@@ -48,6 +48,16 @@ static int stage_seek(void *p, MMActorState *state, MMI32 frame)
     return !f->fail_seek;
 }
 static void stage_diagnostic(void *p, int fault) { (void)p; (void)fault; CHECK(0); }
+static void insert_failed(void *p, int fault)
+{
+    CHECK(fault == MM_STAGE_INSERT_FAILED);
+    ++((StageFixture *)p)->diagnostics;
+}
+static int reject_point(void *p, MMI32 at, const MMActorRoutePoint *point)
+{
+    (void)p; (void)at; (void)point;
+    return 0;
+}
 static int stage_apply(void *p, MMActorState *state, MMI32 i)
 {
     StageFixture *f=(StageFixture *)p;
@@ -119,6 +129,12 @@ static void entrance_test(void)
     CHECK(entrance.translation.dxr==89*ONE && entrance.translation.dyr==-10*ONE && entrance.translation.dzr==-43*ONE);
     CHECK(entrance.x==0 && entrance.y==0x1234 && entrance.z==0);
     CHECK(f.sub.base.events==4 && f.sub.base.state.nextEvent==4);
+    done(&f.sub);
+    s=stage_init(&f); empty(&f);
+    s.reject_insert_failure=1;
+    s.subroute.route.insert_point=reject_point;
+    s.diagnostic=insert_failed;
+    CHECK(!enter(&f,&s) && f.diagnostics==1 && !f.sub.base.events && !f.sub.base.nodes);
     done(&f.sub);
     for (failure=1;failure<=5;++failure)
     {

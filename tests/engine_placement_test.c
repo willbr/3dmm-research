@@ -2,6 +2,7 @@
 #include "mm/actor_math.h"
 #include "mm/actor_owner.h"
 #include "mm/scene_content.h"
+#include "actor_stage_owner_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,15 +24,16 @@ static void camera(void *context, MMActorMatrix *matrix, MMI32 *hither, MMI32 *y
 
 typedef struct PlaceActor
 {
+    StageOwnerFixture stage;
     int refs;
-    MMI32 id;
 } PlaceActor;
 
 typedef struct PlaceFixture
 {
-    PlaceActor actor, snapshot;
-    MMSceneActorUndo undo;
-    int no_undo, fail_register;
+    PlaceActor actor;
+    MMActorUndoState undo;
+    MMMovieUndoContext undo_context;
+    int no_undo, fail_register, outside;
     char calls[24];
     int used;
 } PlaceFixture;
@@ -66,44 +68,53 @@ static void add_roll(void *p, void *actor)
 static int visible(void *p, void *actor)
 {
     CHECK(actor == &((PlaceFixture *)p)->actor);
-    return 1;
+    return !((PlaceFixture *)p)->outside;
 }
-static MMI32 actor_id(void *p, void *actor)
+static MMActorOwner *owner(void *p, void *actor)
 {
     (void)p;
-    return ((PlaceActor *)actor)->id;
+    return &((PlaceActor *)actor)->stage.owner;
 }
-static void set_id(void *p, void *actor, MMI32 id)
+static int reset_costume(void *p) { (void)p; return 1; }
+static MMActorStageEditServices bind_stage(void *actor)
 {
-    (void)p;
-    ((PlaceActor *)actor)->id = id;
+    MMActorStageEditServices stage = stage_fixture_services(&((PlaceActor *)actor)->stage);
+    stage.subroute.playback.reset_costume = reset_costume;
+    return stage;
 }
-static void *new_undo(void *p, int text)
+static MMActorUndoState *create_track_undo(void *p, void **handle)
 {
     PlaceFixture *f = (PlaceFixture *)p;
-    CHECK(!text);
     mark(f, 'N');
-    return f->no_undo ? NULL : &f->undo;
-}
-static MMSceneActorUndo *actor_state(void *p, void *undo)
-{
-    CHECK(undo == &((PlaceFixture *)p)->undo);
-    return (MMSceneActorUndo *)undo;
+    if (f->no_undo)
+        return NULL;
+    *handle = &f->undo;
+    return mm_actor_undo_init(&f->undo, &f->undo_context, 1) ? &f->undo : NULL;
 }
 static int commit(void *p, void *undo)
 {
     PlaceFixture *f = (PlaceFixture *)p;
-    CHECK(undo == &f->undo && f->undo.membership == MM_ACTOR_MEMBERSHIP_EXISTING &&
-          f->undo.actor == &f->snapshot && f->snapshot.refs == 2 && f->snapshot.id == f->actor.id);
+    CHECK(undo == &f->undo && !f->undo.actor && f->undo.actor_id == 7);
+    CHECK(f->undo.track.track.events && !mm_actor_path_count(f->undo.track.track.route));
     mark(f, 'U');
     return !f->fail_register;
 }
 static void release_undo(void *p, void *undo)
 {
     PlaceFixture *f = (PlaceFixture *)p;
-    CHECK(undo == &f->undo && f->snapshot.refs == 1);
+    CHECK(undo == &f->undo);
     mark(f, 'L');
-    release(p, f->undo.actor);
+}
+static void *new_undo(void *p, int text)
+{
+    CHECK(!text);
+    mark((PlaceFixture *)p, 'N');
+    return NULL;
+}
+static void out_of_view(void *p, MMI32 id)
+{
+    CHECK(id == 7);
+    mark((PlaceFixture *)p, 'O');
 }
 static void clear_undo(void *p) { mark((PlaceFixture *)p, 'C'); }
 static void error(void *p) { mark((PlaceFixture *)p, 'E'); }
@@ -111,9 +122,12 @@ static void tools(void *p) { mark((PlaceFixture *)p, 'T'); }
 
 static void test_placement_ownership(void)
 {
-    static const char *expected[] = {"RAN", "+RN+UT--L-", "+RNEC--", "+RN+UECT--L-", "+RA--"};
+    static const char *expected[] = {"+NULT-", "+NE-", "+NULE-", "+-", "+O-", "+RANEC-", "+RA-"};
+    const MMActorRoutePoint point = {{0, 0, 0}, 0};
     MMActorPlacementState state;
+    MMActorTrackEdit entrance;
     MMActorOwnerServices actors;
+    MMActorUndoCreateServices undo;
     MMSceneContentServices scene;
     MMActorPlacementEditServices edit;
     PlaceFixture f;
@@ -121,43 +135,62 @@ static void test_placement_ownership(void)
     memset(&actors, 0, sizeof(actors));
     memset(&scene, 0, sizeof(scene));
     memset(&edit, 0, sizeof(edit));
+    memset(&undo, 0, sizeof(undo));
     actors.context = &f;
+    actors.owner = owner;
     actors.retain = retain;
     actors.release = release;
+    undo.context = &f;
+    undo.create = create_track_undo;
+    undo.add = commit;
+    undo.release = release_undo;
     scene.context = &f;
-    scene.retain = retain;
-    scene.actor_id = actor_id;
-    scene.set_actor_id = set_id;
+    scene.stage = bind_stage;
     scene.new_undo = new_undo;
-    scene.actor_state = actor_state;
-    scene.commit_undo = commit;
-    scene.release_undo = release_undo;
     scene.clear_undo = clear_undo;
     scene.not_undoable = error;
     edit.context = &f;
     edit.remove_roll = remove_roll;
     edit.add_roll = add_roll;
     edit.visible = visible;
+    edit.out_of_view = out_of_view;
     edit.enable_tools = tools;
-    for (mode = 1; mode <= 4; ++mode)
+    for (mode = 0; mode < (int)(sizeof(expected) / sizeof(expected[0])); ++mode)
     {
         memset(&f, 0, sizeof(f));
         memset(&state, 0, sizeof(state));
-        f.actor.refs = f.snapshot.refs = 1;
-        f.actor.id = 7;
-        f.no_undo = mode == 2;
-        f.fail_register = mode == 3;
-        mm_actor_placement_begin(&state, &f.actor, mode, &actors, &edit);
+        memset(&entrance, 0, sizeof(entrance));
+        CHECK(stage_fixture_init(&f.actor.stage, 8));
+        f.actor.stage.owner.runtime.actor = 7;
+        CHECK(mm_actor_path_insert(f.actor.stage.owner.track.route, 0, &point));
+        f.actor.refs = 1;
+        f.no_undo = mode == 1;
+        f.fail_register = mode == 2;
+        f.outside = mode == 4;
+        if (mode < 5)
+        {
+            entrance.frame = 7;
+            entrance.before.first = 8;
+            CHECK(mm_actor_track_create(&entrance.before.track, NULL, 0, NULL));
+        }
+        mm_actor_placement_begin(&state, &f.actor, mode, mode < 5 ? &entrance : NULL, &actors, &edit);
         CHECK(state.actor == &f.actor && state.entire_scene == mode && f.actor.refs == 2);
-        mm_actor_placement_snapshot(&state, &f.snapshot, &actors);
-        if (mode == 4)
+        CHECK(!entrance.before.track.events && !entrance.before.track.route);
+        if (mode == 3 || mode == 6)
             mm_actor_placement_end(&state, &actors, &edit);
         else
-            CHECK(mm_actor_placement_finish(&state, &actors, &scene, &edit));
-        CHECK(!state.actor && !state.snapshot && f.actor.refs == 1 && !f.snapshot.refs);
+            CHECK(mm_actor_placement_finish(&state, &actors, &scene, &edit, &undo) == (mode == 0 || mode == 5));
+        CHECK(!state.actor && !state.entrance.before.track.events && f.actor.refs == 1);
+        CHECK(mm_actor_path_count(f.actor.stage.owner.track.route) == (mode == 0 || mode == 3 || mode >= 5));
+        if (mode == 0)
+        {
+            CHECK(f.undo.base->frame == 7);
+            mm_actor_track_revision_dispose(&f.undo.track);
+        }
         CHECK(!strcmp(f.calls, expected[mode]));
         mm_actor_placement_discard(&state, &actors);
         CHECK(!strcmp(f.calls, expected[mode]));
+        stage_fixture_dispose(&f.actor.stage);
     }
 }
 

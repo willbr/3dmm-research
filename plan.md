@@ -1406,8 +1406,9 @@ Studio's pointer selection also uses C89 for hit precedence, group recall,
 Shift-click tolerance, target lifetime, and refreshing undo when a drag changes
 the selected actor.
 Studio projects and depth-scales drag input in C89. The placement controller
-owns the active actor and replacement snapshot, restores the roll-call
-reference on forced end, and registers add or replacement undo on acceptance.
+retains the active actor. It restores a new actor's roll-call reference on
+forced end and registers membership undo on acceptance. A Roll Call entrance
+for an existing actor holds a track revision until placement is accepted.
 Studio's record gesture keeps its rollback snapshot, frame and cel cadence, and
 temporary rerecord mode in C89. It calls the C89 actor owner directly for
 recording start, route trimming, cel cycling, frame and point samples, and
@@ -2458,9 +2459,9 @@ and canvases. Studio retains the staged insertion through background setup
 and undo registration. Either failure restores the order and playhead before
 publishing the edit. Redo applies the same staging and rollback. Studio actor
 insertion and removal now use the C89 journal's membership states and replay
-rules. Actor placement and Studio authoring both prepare their undo snapshots
-through the same C function. Removing an actor from one scene leaves its
-membership in another scene intact. Marcus now uses the C89 membership
+rules. Placement of a new actor and Studio actor creation both prepare their
+membership undo through the same C function. Removing an actor from one
+scene leaves its membership in another scene intact. Marcus now uses the C89 membership
 journal for live actor, prop and generated 3D text insertion, undo and native
 Save Copy. The shared writer updates the scene references and roll call.
 Ten native saves matched the previous build byte for byte, and retail
@@ -2481,9 +2482,13 @@ extension. Studio route paste and subroute deletion now share that
 track history. Undo restores the prior scene end after paste, and a
 cut that empties the track uses scene-membership undo. The native paste,
 trim and removal saves matched the previous build byte for byte.
-Next, move direct actor entrances and exits onto track revisions. Verify
-that an earlier entrance, later action and costume cues survive replay
-and native save/reopen.
+Direct stage edits use track revisions. Roll Call placement commits the
+entrance and its movement together. The live Studio workflow verified
+that an earlier entrance and later action and costume cues survive a new
+entrance and cut, undo and redo, and native save/reopen. Both native saves
+matched the previous Studio build byte for byte.
+Next, move direct Studio costume edits onto event-track revisions and
+verify material ownership, later costume cues and native save/reopen.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

@@ -1291,11 +1291,12 @@ MMActorPlacementEditServices Scene::_PlacementServices()
     return services;
 }
 
-void Scene::BeginActorPlacement(MMActorPlacementState *state, PActor actor, bool entireScene)
+void Scene::BeginActorPlacement(MMActorPlacementState *state, PActor actor, bool entireScene,
+                                MMActorTrackEdit *entrance)
 {
     const auto actors = Actor::_OwnerServices();
     const auto edit = _PlacementServices();
-    mm_actor_placement_begin(state, actor, entireScene, &actors, &edit);
+    mm_actor_placement_begin(state, actor, entireScene, entrance, &actors, &edit);
 }
 
 void Scene::EndActorPlacement(MMActorPlacementState *state)
@@ -1319,7 +1320,8 @@ bool Scene::FFinishActorPlacement(MMActorPlacementState *state)
     const auto actors = Actor::_OwnerServices();
     const auto content = _ContentServices();
     const auto edit = _PlacementServices();
-    return mm_actor_placement_finish(state, &actors, &content, &edit) != 0;
+    const auto undo = state->actor ? static_cast<PActor>(state->actor)->_UndoCreateServices() : MMActorUndoCreateServices{};
+    return mm_actor_placement_finish(state, &actors, &content, &edit, &undo) != 0;
 }
 
 /****************************************************

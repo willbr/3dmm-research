@@ -569,8 +569,9 @@ MMMovieEditServices Movie::_EditServices()
         auto undo = movie->_PundbGet(movie->_undoList.done - 1);
         return undo->FIs(kclsActorUndo) ? &static_cast<PActorUndo>(undo)->_undoState : nullptr;
     };
-    s.place_actor = [](void *p, int entire) { static_cast<PMovieView>(p)->StartPlaceActor(entire != 0); };
-    s.placement_undo = [](void *p, void *owned) { static_cast<PMovieView>(p)->SetActrUndo(static_cast<PActor>(owned)); };
+    s.place_actor = [](void *p, int entire, MMActorTrackEdit *entrance) {
+        static_cast<PMovieView>(p)->StartPlaceActor(entire != 0, entrance);
+    };
     s.route_paste = [](void *p) { return static_cast<PActor>(p)->_RoutePasteServices(); };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
     s.cache_tag = [](void *, const MMTag *value, int background) -> int {
@@ -592,7 +593,6 @@ MMMovieEditServices Movie::_EditServices()
         switch (issue)
         {
         case MM_MOVIE_EDIT_NO_ACTOR: PushErc(ercSocNoActrSelected); break;
-        case MM_MOVIE_EDIT_ROLLCALL_FAILED: AssertDo(false, "Should never fail"); break;
         case MM_MOVIE_EDIT_BACKGROUND_FAILED: Bug("warning: set background failed."); break;
         }
     };
@@ -3816,7 +3816,7 @@ void MovieView::RestoreKeyboardRepeat(void)
  *  None.
  *
  **************************************************************************/
-void MovieView::StartPlaceActor(bool fEntireScene)
+void MovieView::StartPlaceActor(bool fEntireScene, MMActorTrackEdit *entrance)
 {
     AssertThis(0);
     AssertPo(Pmvie()->Pscen(), 0);
@@ -3829,7 +3829,7 @@ void MovieView::StartPlaceActor(bool fEntireScene)
     WarpCursToCenter();
 
     SetTool(toolPlace);
-    Pmvie()->Pscen()->BeginActorPlacement(&_placement, pactr, fEntireScene);
+    Pmvie()->Pscen()->BeginActorPlacement(&_placement, pactr, fEntireScene, entrance);
     Pmvie()->Pmcc()->NewActor();
     vpcex->TrackMouse(this);
 
@@ -3878,12 +3878,6 @@ void MovieView::EndPlaceActor()
     _fMouseDownSeen = fFalse;
 
     return;
-}
-
-void MovieView::SetActrUndo(PActor actor)
-{
-    const auto actors = Actor::_OwnerServices();
-    mm_actor_placement_snapshot(&_placement, actor, &actors);
 }
 
 /***************************************************************************
@@ -5436,7 +5430,7 @@ void MovieView::MarkMem(void)
     MarkMemObj(static_cast<PUndoBase>(_actorDrag.undo.group));
     MarkMemObj(static_cast<PActor>(_pointerSelection.target));
     MarkMemObj(static_cast<PActor>(_placement.actor));
-    MarkMemObj(static_cast<PActor>(_placement.snapshot));
+    Actor::_MarkTrack(_placement.entrance.before.track);
     Actor::_MarkTrack(_recordGesture.previous.track);
 #ifdef KAUAI_SDL3
     MarkMemObj(_pgptSuperSize);

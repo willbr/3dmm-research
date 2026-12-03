@@ -525,10 +525,10 @@ static void clipboard_select(void *p, void *actor)
     Test *t = p;
     mm_scene_select_actor(actor, &t->s.selection);
 }
-static void clipboard_place(void *p, int entire)
+static void clipboard_place(void *p, int entire, MMActorTrackEdit *entrance)
 {
     Test *t = p;
-    CHECK(entire && t->owner.selected_actor);
+    CHECK(entire && !entrance && t->owner.selected_actor);
     ++t->placement;
 }
 static void clipboard_invalidate(void *p, int bars)

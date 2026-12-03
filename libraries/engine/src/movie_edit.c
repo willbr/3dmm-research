@@ -31,19 +31,13 @@ int mm_movie_choose_actor(MMI32 id, const MMMovieEditServices *s)
     {
         if (!s->actor_visible(actor))
         {
-            MMActorOwnerResult snapshot = {NULL, NULL, NULL};
-            if (!mm_actor_owner_duplicate(actor, 1, &snapshot, &s->actors))
+            MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+            const MMActorStageEditServices stage = s->stage(actor);
+            MMActorTrackEdit entrance;
+            if (!mm_actor_stage_track_begin(owner, 1, &stage, &s->actors, &entrance))
                 return 0;
-            if (!mm_actor_stage_apply(actor, 1, s->stage))
-            {
-                s->actors.release(s->actors.context, snapshot.actor);
-                return 0;
-            }
             s->select_actor(s->scenes->open, actor);
-            if (!mm_movie_rollcall_add(actor, 0, 0, &s->rollcall))
-                s->diagnostic(s->context, MM_MOVIE_EDIT_ROLLCALL_FAILED);
-            s->place_actor(view, 0);
-            s->placement_undo(view, snapshot.actor);
+            s->place_actor(view, 0, &entrance);
         }
         s->select_actor(s->scenes->open, actor);
         s->invalidate(s->context, 0);
@@ -61,7 +55,7 @@ int mm_movie_choose_actor(MMI32 id, const MMMovieEditServices *s)
         s->actors.release(s->actors.context, actor);
         return 0;
     }
-    s->place_actor(view, 0);
+    s->place_actor(view, 0, NULL);
     s->actors.release(s->actors.context, actor);
     return 1;
 }
@@ -367,7 +361,7 @@ int mm_movie_paste_actor(void *actor, const MMMovieEditServices *s)
     if (!(s->paste_scene ? mm_scene_actor_paste(actor, s->paste_scene) : s->paste_actor(s->scenes->open, actor)))
         return 0;
     s->select_actor(s->scenes->open, actor);
-    s->place_actor(view, 1);
+    s->place_actor(view, 1, NULL);
     changed(1, s);
     return 1;
 }

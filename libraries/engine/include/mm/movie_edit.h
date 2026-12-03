@@ -32,7 +32,6 @@ extern "C"
     enum
     {
         MM_MOVIE_EDIT_NO_ACTOR,
-        MM_MOVIE_EDIT_ROLLCALL_FAILED,
         MM_MOVIE_EDIT_BACKGROUND_FAILED
     };
     typedef struct MMMovieEditRequest
@@ -65,7 +64,7 @@ extern "C"
         MMScenePropertyServices (*scene_properties)(void *scene);
         MMI32 (*frame)(void *scene);
         struct MMActorUndoState *(*last_actor_undo)(void *);
-        void (*place_actor)(void *view, int entire_scene), (*placement_undo)(void *view, void *owned_snapshot);
+        void (*place_actor)(void *view, int entire_scene, MMActorTrackEdit *entrance);
         int (*paste_actor)(void *scene, void *actor);
         MMActorRoutePasteServices (*route_paste)(void *actor);
         void (*long_op)(void *, int begin);

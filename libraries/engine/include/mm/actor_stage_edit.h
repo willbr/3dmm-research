@@ -16,6 +16,7 @@ typedef struct MMActorStageEditServices
     void (*placement)(void *context, MMActorPoint *, MMActorPoint *route_origin,
                       unsigned short *camera_yaw);
     void (*diagnostic)(void *context, int fault);
+    int reject_insert_failure; /* A transaction can restore the track. */
 } MMActorStageEditServices;
 /* Bind the live actor and its renderer, scene and template effects at the
  * point an edit runs. Scene admission may change the binding. */

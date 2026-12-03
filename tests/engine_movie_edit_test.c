@@ -43,7 +43,6 @@ enum
     DUP,
     RELEASE,
     PLACE,
-    TRANSFER,
     APPLY,
     FRAME,
     DIRTY,
@@ -106,7 +105,8 @@ struct Test
     MMStorageAllocator archive_allocator;
     MMSceneOwner scene_owner;
     Actor actor, fresh, copy;
-    Actor *selected, *placement;
+    Actor *selected;
+    MMActorTrackEdit placement;
     Undo undo;
     int view, inScene, fail, selectedCalls, selectionCalls, frame, actorBindings, sceneBindings;
     int actorSeeks, actorSoundFrames;
@@ -164,12 +164,15 @@ static int visible(void *p)
 {
     return ((Actor *)p)->visible;
 }
+static int stage_reset_costume(void *p) { (void)p; return 1; }
 static MMActorStageEditServices bind_stage(void *p)
 {
     Actor *a = p;
+    MMActorStageEditServices services = stage_fixture_services(&a->stage);
     a->stage.fail_entrance = a->test->fail == FAIL_STAGE;
     a->stage.owner.runtime.actor = a->id;
-    return stage_fixture_services(&a->stage);
+    services.subroute.playback.reset_costume = stage_reset_costume;
+    return services;
 }
 static void release(void *p)
 {
@@ -323,18 +326,17 @@ static MMActorUndoState *last_actor_undo(void *p)
     ++t->lastUndoCalls;
     return t->undoCount && t->undo.actor ? &t->undo.actor_state : NULL;
 }
-static void place(void *p, int entire)
+static void place(void *p, int entire, MMActorTrackEdit *entrance)
 {
     Test *t = p;
     ++t->placeCalls;
     t->entire = entire;
+    if (entrance)
+    {
+        t->placement = *entrance;
+        mm_actor_track_init(&entrance->before.track);
+    }
     event(t, PLACE);
-}
-static void placement(void *p, void *owned)
-{
-    Test *t = p;
-    t->placement = owned;
-    event(t, TRANSFER);
 }
 static int paste_actor(void *p, void *a)
 {
@@ -924,7 +926,6 @@ static void init(Test *t)
     s->frame = frame;
     s->last_actor_undo = last_actor_undo;
     s->place_actor = place;
-    s->placement_undo = placement;
     s->paste_actor = paste_actor;
     s->route_paste = bind_route_paste;
     s->long_op = long_op;
@@ -991,25 +992,22 @@ static int choosing(void)
         CHECK(seed_rollcall(&t));
         CHECK(stage_fixture_init(&t.actor.stage, t.frame));
         t.fail = fault == 1 ? FAIL_DUP : fault == 2 ? FAIL_STAGE : 0;
-        CHECK(mm_movie_choose_actor(5, &t.s) == !fault);
+        CHECK(mm_movie_choose_actor(5, &t.s) == (fault != 2));
         CHECK(!t.dirty);
-        if (fault)
-            CHECK(!t.copy.refs && !t.selectionCalls && !t.placeCalls && !t.invalidates);
+        if (fault == 2)
+            CHECK(!t.selectionCalls && !t.placeCalls && !t.invalidates && t.restore == 1);
         else
         {
-            CHECK(t.copy.refs == 1 && t.placement == &t.copy && t.selectionCalls == 2 && t.placeCalls == 1 &&
-                  !t.entire);
-            CHECK(t.copy.stage.owner.runtime.state.frame == 2147483647L &&
-                  !mm_actor_events_count(t.copy.stage.owner.track.events));
-            CHECK(mm_rollcall_table_extra(&t.data.actors, 0, &row) && row.data.reference_count == 2 &&
-                  t.rowChanges == 1 && t.invalidates == 1);
-            release(t.placement);
-            CHECK(!t.copy.refs);
+            CHECK(t.selectionCalls == 2 && t.placeCalls == 1 && !t.entire);
+            CHECK(t.placement.frame == t.frame && t.placement.before.track.events &&
+                  !mm_actor_events_count(t.placement.before.track.events));
+            CHECK(mm_rollcall_table_extra(&t.data.actors, 0, &row) && row.data.reference_count == 1 &&
+                  !t.rowChanges && t.invalidates == 1);
+            mm_actor_track_revision_dispose(&t.placement.before);
         }
-        if (fault == 2)
-            CHECK(t.actor.stage.entrances == 1 && mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
-        if (!fault)
-            CHECK(t.actor.stage.owner.runtime.state.onStage && mm_actor_events_count(t.actor.stage.owner.track.events) == 4);
+        CHECK(!t.copy.refs && t.actor.stage.entrances == 1);
+        CHECK(t.actor.stage.owner.runtime.state.onStage == (fault != 2));
+        CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault == 2 ? 0 : 4));
         stage_fixture_dispose(&t.actor.stage);
         CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     }
@@ -1183,11 +1181,12 @@ static int actor_edits(void)
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (type ? 0 : 4));
         if (!type)
         {
-            CHECK(t.undo.refs == 1 && t.copy.refs == 1 && t.undo.actor_state.actor == &t.copy);
-            CHECK(t.copy.stage.owner.runtime.state.frame == 2147483647L && t.undo.actor_state.actor_id == 5);
+            CHECK(t.undo.refs == 1 && !t.undo.actor_state.actor && t.undo.actor_state.actor_id == 5);
+            CHECK(t.undo.base.frame == t.frame && t.undo.actor_state.track.track.events &&
+                  !mm_actor_events_count(t.undo.actor_state.track.track.events));
             release_actor_undo(&t, &t.undo);
         }
-        CHECK(t.clears == (type == 2) && !t.copy.refs && !t.undo.refs);
+        CHECK(!t.clears && t.restore == !!type && !t.copy.refs && !t.undo.refs);
         stage_fixture_dispose(&t.actor.stage);
     }
     return 0;

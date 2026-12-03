@@ -81,16 +81,9 @@ void mm_actor_scale_drag_depth(MMActorPoint *delta, MMI32 actor_z, MMI32 camera_
     delta->dzr = mm_fixed_mul(delta->dzr, scale);
 }
 
-void mm_actor_placement_snapshot(MMActorPlacementState *state, void *snapshot, const MMActorOwnerServices *actors)
-{
-    if (state->snapshot)
-        actors->release(actors->context, state->snapshot);
-    state->snapshot = snapshot;
-}
-
 void mm_actor_placement_discard(MMActorPlacementState *state, const MMActorOwnerServices *actors)
 {
-    mm_actor_placement_snapshot(state, NULL, actors);
+    mm_actor_track_revision_dispose(&state->entrance.before);
     if (state->actor)
     {
         actors->release(actors->context, state->actor);
@@ -101,19 +94,25 @@ void mm_actor_placement_discard(MMActorPlacementState *state, const MMActorOwner
 void mm_actor_placement_end(MMActorPlacementState *state, const MMActorOwnerServices *actors,
                             const MMActorPlacementEditServices *edit)
 {
-    if (state->actor)
+    if (state->actor && !state->entrance.before.track.events)
         edit->add_roll(edit->context, state->actor);
     mm_actor_placement_discard(state, actors);
 }
 
-void mm_actor_placement_begin(MMActorPlacementState *state, void *actor, int entire_scene,
+void mm_actor_placement_begin(MMActorPlacementState *state, void *actor, int entire_scene, MMActorTrackEdit *entrance,
                               const MMActorOwnerServices *actors, const MMActorPlacementEditServices *edit)
 {
     mm_actor_placement_end(state, actors, edit);
     actors->retain(actors->context, actor);
     state->actor = actor;
     state->entire_scene = entire_scene;
-    edit->remove_roll(edit->context, actor);
+    if (entrance)
+    {
+        state->entrance = *entrance;
+        mm_actor_track_init(&entrance->before.track);
+    }
+    else
+        edit->remove_roll(edit->context, actor);
 }
 
 int mm_actor_placement_move(const MMActorPlacementState *state, const MMActorPoint *delta, int ground,
@@ -129,39 +128,50 @@ int mm_actor_placement_move(const MMActorPlacementState *state, const MMActorPoi
            moved.moved;
 }
 
-static void reject_placement(const MMActorPlacementState *state, const MMSceneContentServices *scene,
-                             const MMActorPlacementEditServices *edit)
+static int finish_entrance(MMActorPlacementState *state, const MMActorOwnerServices *actors,
+                           const MMSceneContentServices *scene, const MMActorPlacementEditServices *edit,
+                           const MMActorUndoCreateServices *undo)
 {
     void *actor = state->actor;
-    if (state->snapshot)
-    {
-        actor = state->snapshot;
-        mm_scene_actor_add(actor, scene);
-    }
+    MMActorOwner *owner = actors->owner(actors->context, actor);
+    const MMActorStageEditServices stage = scene->stage(actor);
+    int visible = edit->visible(edit->context, actor);
+    int accepted = visible && mm_actor_track_edit_commit(&state->entrance, owner, &stage.subroute, undo);
+    if (accepted)
+        edit->enable_tools(edit->context);
     else
     {
-        edit->add_roll(edit->context, actor);
-        mm_scene_actor_remove(scene->actor_id(scene->context, actor), scene);
+        mm_actor_track_edit_restore(&state->entrance, owner, &stage.subroute, actors);
+        if (visible)
+            scene->not_undoable(scene->context);
+        else
+            edit->out_of_view(edit->context, owner->runtime.actor);
     }
-    edit->out_of_view(edit->context, scene->actor_id(scene->context, actor));
+    mm_actor_placement_discard(state, actors);
+    return accepted;
 }
 
 int mm_actor_placement_finish(MMActorPlacementState *state, const MMActorOwnerServices *actors,
-                              const MMSceneContentServices *scene, const MMActorPlacementEditServices *edit)
+                              const MMSceneContentServices *scene, const MMActorPlacementEditServices *edit,
+                              const MMActorUndoCreateServices *track_undo)
 {
     void *undo, *actor = state->actor;
+    int visible;
     if (!actor)
         return 0;
-    if (!edit->visible(edit->context, actor))
+    if (state->entrance.before.track.events)
+        return finish_entrance(state, actors, scene, edit, track_undo);
+    visible = edit->visible(edit->context, actor);
+    edit->add_roll(edit->context, actor);
+    if (!visible)
     {
-        reject_placement(state, scene, edit);
+        MMI32 id = scene->actor_id(scene->context, actor);
+        mm_scene_actor_remove(id, scene);
+        edit->out_of_view(edit->context, id);
         mm_actor_placement_discard(state, actors);
         return 0;
     }
-    if (!state->snapshot)
-        edit->add_roll(edit->context, actor);
-    undo = mm_scene_actor_prepare_undo(actor, state->snapshot,
-            state->snapshot ? MM_ACTOR_MEMBERSHIP_EXISTING : MM_ACTOR_MEMBERSHIP_ADDED, actors, scene);
+    undo = mm_scene_actor_prepare_undo(actor, NULL, MM_ACTOR_MEMBERSHIP_ADDED, actors, scene);
     if (undo)
     {
         if (!scene->commit_undo(scene->context, undo))

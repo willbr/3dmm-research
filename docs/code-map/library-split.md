@@ -2680,8 +2680,8 @@ in the live scene before the C snapshot transaction publishes the edit and
 its undo record. Save Copy uses the same native membership writer as Preview
 Save As to embed the template and write the actor, scene start and roll call.
 
-Studio uses the same C89 membership states and replay rule for actor
-placement, removal and undo. Its native history owns an actor snapshot in
+Studio uses the same C89 membership states and replay rule for placement of
+new actors, removal and undo. Its native history owns an actor snapshot in
 the global edit order. Redo prepares the replacement snapshot before
 installing the actor. Removal checks the startup event and live actor list
 before registering undo. Studio saves its live scene through the native
@@ -2717,6 +2717,12 @@ revision on the original live actor. They restore the staged track and
 scene end if an edit or undo registration fails. When deletion clears
 the last subroute, the transaction restores the original actor and
 records its scene removal through the membership history.
+
+Direct stage edits and Roll Call entrances use the same route-and-event
+revision. A Roll Call entrance holds the revision through placement so
+the entrance and subroute movement share one undo entry. A rejected
+placement or failed registration restores the earlier track on the live
+actor. Newly inserted actors use membership undo.
 
 Generated 3D text uses the same private archive writer as Marcus. The C
 document history retains each authored template and optional material draft.
@@ -4742,14 +4748,13 @@ second, applies the recording or editing scale, and applies the existing
 minimum depth multiplier. Placement moves use the C actor owner with the
 appropriate scene or subroute flag, orientation and optional floor clipping.
 
-The placement record retains the active actor and owns any replacement snapshot.
-Begin temporarily removes the actor's roll-call reference. Forced end restores
-that reference using the retained actor after scene selection has been cleared.
-On acceptance, C registers a scene add or replacement undo. A rejected
-placement restores the old snapshot or removes the newly placed actor. Failed
-undo allocation releases the replacement snapshot once. Failed registration
-preserves the accepted edit and clears undo. Studio retains cursor capture,
-tool switches and view notifications.
+The placement record retains the active actor. For a new member it temporarily
+removes the roll-call reference and restores it at the end. Acceptance uses
+scene add undo. A rejected placement removes the new actor. For a Roll Call
+entrance the record owns the previous route and events through the drag.
+Acceptance registers the revision. Rejection or a failed history commit
+restores the track and replays the original pose. Studio retains cursor
+capture, tool switches and view notifications.
 
 `engine-placement-test` checks single-coordinate authored points, camera query
 counts, floor/text policy, the exact 25-unit boundary, fractional midpoint

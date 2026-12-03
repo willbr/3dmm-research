@@ -26719,3 +26719,29 @@ previous SDL build also differed on six frames per export in suite
 alignment remained inconclusive. The x64 and x86 actor checks passed,
 and C Preview's x86 route export matched the earlier native fixture
 byte for byte.
+
+## Studio Roll Call entrance history (3 December 2026)
+
+In live Studio, Roll Call placed a previously offstage actor at frame 6
+between its earlier entrance and its later entrance at frame 8. A cut
+took it offstage at frame 7. Undo, redo and reopening preserved the
+earlier poses and the later action and costume at frame 9. Both saved
+movies matched the previous Studio build byte for byte. The x86 and x64
+stage, placement, scene-content and movie-edit checks passed. The C
+fixtures covered a rejected point insertion, an out-of-view placement
+and failed history allocation and registration.
+
+Suite `20261203T223740Z-800e0a4c` captured both exports in retail, SDL and
+Marcus. Both ports matched all nine authored frames on each export, and
+all captures were silent. SDL and Marcus differed from retail by five
+seek pixels on the entrance and four on the cut. Seven SDL frame
+timestamps per export exceeded the 25 ms tolerance. In suite
+`20261203T223923Z-90d1b0af`, the previous SDL build produced the same
+18 seek canvases as both ports and exceeded tolerance on seven timestamps
+per export. Marcus timing markers and continuous-image alignment remained
+inconclusive.
+
+The broader `studio-movie-workflow` screenshot check failed on both
+builds. Its repeated-seek screenshot included the First Frame tooltip
+over the workspace. The two builds produced identical screenshots before
+and after that tooltip appeared.

@@ -313,7 +313,7 @@ class Scene : public Scene_PAR
     void EditActorSelectionTags(bool strip);
     void CaptureActorDragUndo(MMActorDragUndo *, PActor, bool useGroup, bool freezePivot);
     bool FTransformSelectedActors(const struct MMActorGroupTransform &);
-    void BeginActorPlacement(MMActorPlacementState *, PActor, bool entireScene);
+    void BeginActorPlacement(MMActorPlacementState *, PActor, bool entireScene, MMActorTrackEdit *entrance);
     void EndActorPlacement(MMActorPlacementState *);
     bool FMoveActorPlacement(const MMActorPlacementState &, const MMActorPoint &, bool ground);
     bool FFinishActorPlacement(MMActorPlacementState *);

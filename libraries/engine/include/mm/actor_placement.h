@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_ACTOR_PLACEMENT_H
 #define MM_ENGINE_ACTOR_PLACEMENT_H
 #include "actor_motion.h"
+#include "actor_transaction.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -33,7 +34,8 @@ struct MMActorTransformEditServices;
 struct MMSceneContentServices;
 typedef struct MMActorPlacementState
 {
-    void *actor, *snapshot;
+    void *actor;
+    MMActorTrackEdit entrance;
     int entire_scene;
 } MMActorPlacementState;
 typedef struct MMActorPlacementEditServices
@@ -45,23 +47,22 @@ typedef struct MMActorPlacementEditServices
     void (*out_of_view)(void *, MMI32 actor_id);
     void (*enable_tools)(void *);
 } MMActorPlacementEditServices;
-/* Start with a zero-initialized state. Begin retains the live actor and
- * temporarily removes its roll-call reference. Set snapshot takes ownership.
- * Ending restores the roll-call reference and releases both owners. Discard
- * only releases ownership, for teardown when the movie is being closed. */
-void mm_actor_placement_begin(MMActorPlacementState *, void *actor, int entire_scene,
+/* Begin retains the live actor and consumes the optional entrance revision.
+ * Only new members temporarily give up their roll-call reference. Ending
+ * restores that reference and discards the pending revision. */
+void mm_actor_placement_begin(MMActorPlacementState *, void *actor, int entire_scene, MMActorTrackEdit *entrance,
                               const struct MMActorOwnerServices *, const MMActorPlacementEditServices *);
 void mm_actor_placement_end(MMActorPlacementState *, const struct MMActorOwnerServices *,
                             const MMActorPlacementEditServices *);
-void mm_actor_placement_snapshot(MMActorPlacementState *, void *snapshot, const struct MMActorOwnerServices *);
 void mm_actor_placement_discard(MMActorPlacementState *, const struct MMActorOwnerServices *);
 int mm_actor_placement_move(const MMActorPlacementState *, const MMActorPoint *, int ground,
                             const struct MMActorOwnerServices *, const struct MMActorTransformEditServices *);
-/* Accept an in-view actor and register add/replace undo. Rejecting the actor
- * restores the replacement snapshot or removes a new actor. A failed undo
- * commit keeps an accepted edit and clears the undo list. */
+/* An existing actor's entrance and drag form one track revision. Rejection or
+ * a failed track-history commit restores its prior track. New actors retain
+ * their membership undo and existing behavior on membership history failure. */
 int mm_actor_placement_finish(MMActorPlacementState *, const struct MMActorOwnerServices *,
-                             const struct MMSceneContentServices *, const MMActorPlacementEditServices *);
+                             const struct MMSceneContentServices *, const MMActorPlacementEditServices *,
+                             const MMActorUndoCreateServices *);
 #ifdef __cplusplus
 }
 #endif

@@ -294,7 +294,7 @@ class MovieView : public MovieView_PAR
     {
         _cmidTool = cmid;
     }
-    void StartPlaceActor(bool fEntireScene = fFalse);
+    void StartPlaceActor(bool fEntireScene = fFalse, MMActorTrackEdit *entrance = nullptr);
     void EndPlaceActor(void);
     void WarpCursToCenter(void);
     void WarpCursToActor(PActor pactr);
@@ -336,7 +336,6 @@ class MovieView : public MovieView_PAR
     {
         return _fRespectGround;
     }
-    void SetActrUndo(PActor pactr);
     void SetPaintAcr(AbstractColor acr)
     {
         _acr = acr;

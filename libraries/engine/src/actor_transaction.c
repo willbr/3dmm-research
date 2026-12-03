@@ -25,17 +25,6 @@ static int finish_edit(void *actor,void *snapshot,int applied,int sound,void **o
     else s->actors.release(s->actors.context,snapshot);
     return 1;
 }
-int mm_actor_transaction_stage(void *actor,int entrance,
-    const MMActorStageEditServices *edit,const MMActorTransactionServices *s)
-{
-    void *copy=capture(actor,s);
-    MMActorOwner *owner;
-    int applied;
-    if (!copy) return 0;
-    owner=s->actors.owner(s->actors.context,actor);
-    applied=mm_actor_owner_stage_edit(owner,entrance,edit);
-    return finish_edit(actor,copy,applied,0,NULL,s);
-}
 int mm_actor_transaction_normalize(void *actor,MMU32 flags,
     const MMActorTransformEditServices *edit,const MMActorTransactionServices *s)
 {
@@ -188,13 +177,7 @@ int mm_actor_transaction_action_track(void *actor, MMI32 action, MMI32 cel, int 
     return registered;
 }
 
-typedef struct RouteEdit
-{
-    MMActorTrackRevision before;
-    MMI32 frame, last;
-} RouteEdit;
-
-static int capture_route(RouteEdit *edit, const MMActorOwner *owner, const MMActorSubrouteEditServices *s,
+static int capture_track(MMActorTrackEdit *edit, const MMActorOwner *owner, const MMActorSubrouteEditServices *s,
                          const MMTagServices *tags)
 {
     const MMActorRuntime *runtime = &owner->runtime;
@@ -207,8 +190,8 @@ static int capture_route(RouteEdit *edit, const MMActorOwner *owner, const MMAct
     return 1;
 }
 
-static int restore_route(RouteEdit *edit, MMActorOwner *owner, const MMActorSubrouteEditServices *s,
-                         const MMActorOwnerServices *actors)
+int mm_actor_track_edit_restore(MMActorTrackEdit *edit, MMActorOwner *owner, const MMActorSubrouteEditServices *s,
+                               const MMActorOwnerServices *actors)
 {
     int restored = mm_actor_owner_restore_track(owner, &edit->before, edit->frame, s);
     mm_actor_track_revision_dispose(&edit->before);
@@ -219,11 +202,37 @@ static int restore_route(RouteEdit *edit, MMActorOwner *owner, const MMActorSubr
     return restored;
 }
 
-static int commit_route(RouteEdit *edit, const MMActorOwner *owner, const MMActorSubrouteEditServices *s,
-                        const MMActorUndoCreateServices *undo)
+int mm_actor_track_edit_commit(MMActorTrackEdit *edit, const MMActorOwner *owner, const MMActorSubrouteEditServices *s,
+                              const MMActorUndoCreateServices *undo)
 {
     const MMI32 *last = s->scene_last && *s->scene_last != edit->last ? &edit->last : NULL;
     return mm_actor_undo_create_track(&edit->before, owner->runtime.actor, edit->frame, last, undo);
+}
+
+int mm_actor_stage_track_begin(MMActorOwner *owner, int entrance, const MMActorStageEditServices *edit,
+    const MMActorOwnerServices *actors, MMActorTrackEdit *before)
+{
+    MMActorStageEditServices checked = *edit;
+    if (!capture_track(before, owner, &edit->subroute, actors->tags))
+        return 0;
+    checked.reject_insert_failure = 1;
+    if (mm_actor_owner_stage_edit(owner, entrance, &checked))
+        return 1;
+    mm_actor_track_edit_restore(before, owner, &edit->subroute, actors);
+    return 0;
+}
+
+int mm_actor_transaction_stage(void *actor, int entrance, const MMActorStageEditServices *edit,
+    const MMActorTransactionServices *s)
+{
+    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
+    MMActorTrackEdit before;
+    if (!mm_actor_stage_track_begin(owner, entrance, edit, &s->actors, &before))
+        return 0;
+    if (mm_actor_track_edit_commit(&before, owner, &edit->subroute, &s->undo))
+        return 1;
+    mm_actor_track_edit_restore(&before, owner, &edit->subroute, &s->actors);
+    return 0;
 }
 
 int mm_actor_transaction_paste_track(void *actor, const MMActorPath *clipboard,
@@ -231,15 +240,15 @@ int mm_actor_transaction_paste_track(void *actor, const MMActorPath *clipboard,
 {
     MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
     MMActorRoutePasteServices checked = *edit;
-    RouteEdit before;
+    MMActorTrackEdit before;
     if (!clipboard || clipboard == owner->track.route ||
-        !capture_route(&before, owner, &edit->subroute, s->actors.tags))
+        !capture_track(&before, owner, &edit->subroute, s->actors.tags))
         return 0;
     checked.reject_insert_failure = 1;
     if (mm_actor_route_paste(owner, clipboard, &checked) &&
-        commit_route(&before, owner, &edit->subroute, &s->undo))
+        mm_actor_track_edit_commit(&before, owner, &edit->subroute, &s->undo))
         return 1;
-    restore_route(&before, owner, &edit->subroute, &s->actors);
+    mm_actor_track_edit_restore(&before, owner, &edit->subroute, &s->actors);
     return 0;
 }
 
@@ -306,20 +315,20 @@ int mm_actor_transaction_delete_track(void *actor, int all, const MMActorTransac
     const MMActorDeleteServices *edit, const MMActorStageEditServices *stage)
 {
     MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
-    RouteEdit before;
+    MMActorTrackEdit before;
     int trimmed;
-    if (!capture_route(&before, owner, &edit->subroute, s->actors.tags))
+    if (!capture_track(&before, owner, &edit->subroute, s->actors.tags))
         return 0;
     trimmed = trim_route(owner, all, 1, NULL, edit) &&
               mm_actor_owner_stage_edit(owner, 0, stage);
     if (trimmed && !mm_actor_events_count(owner->track.events))
     {
         /* Membership history must retain the original actor with its track. */
-        return restore_route(&before, owner, &edit->subroute, &s->actors) &&
+        return mm_actor_track_edit_restore(&before, owner, &edit->subroute, &s->actors) &&
                edit->remove_actor && edit->remove_actor(edit->context);
     }
-    if (trimmed && commit_route(&before, owner, &edit->subroute, &s->undo))
+    if (trimmed && mm_actor_track_edit_commit(&before, owner, &edit->subroute, &s->undo))
         return 1;
-    restore_route(&before, owner, &edit->subroute, &s->actors);
+    mm_actor_track_edit_restore(&before, owner, &edit->subroute, &s->actors);
     return 0;
 }
