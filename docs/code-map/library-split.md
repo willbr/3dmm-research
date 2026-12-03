@@ -2593,6 +2593,14 @@ before admission so a missing font leaves the loaded actors intact. The C
 and Kauai hosts share glyph posing, generated actions and default-costume
 bindings with their respective resource and allocation services.
 
+The C frame session uses `preview_admission.c` to select a saved scene by
+chunk number. It reads the start-event actor order and background and records
+authored camera changes from both event groups. `preview_live.c` seeks the
+actors and applies the camera before publishing the frame and refreshing
+geometry. The Preview facade uses the same admission and seek rules. A
+failed C scene selection releases its partial assets and retains the
+missing-resource key for retry diagnostics.
+
 Loading retains header/route/event/resource prefixes on failure, accepts invisible
 roll-call actors after route/event reads, resolves embedded templates only for the
 local source, validates node references after body creation, and computes old-header

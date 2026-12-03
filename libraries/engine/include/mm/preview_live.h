@@ -123,7 +123,8 @@ extern "C"
      * and storage capacity while releasing the adopted actors and selected assets.
      * The actor view and model face-count bindings survive clear. clear_asset
      * lets the host clear its presentation after the C live state is cleared.
-     * publish marshals status; camera publishes its own camera index/error and ready.
+     * Optional publish and stats callbacks marshal state. The camera callback
+     * publishes its own camera index/error and ready.
      * Input getters are immutable and do not alias owner storage. Snapshot
      * preparation failure leaves old records. Assignment publishes scenes before
      * props; allocation failure retains that completed prefix. Ordinary reconciliation

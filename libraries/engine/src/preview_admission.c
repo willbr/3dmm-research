@@ -49,7 +49,8 @@ static void publish(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s)
 {
     p->live->status.asset_type = p->type;
     p->live->status.asset_number = p->number;
-    s->publish(s->context, p);
+    if (s->publish)
+        s->publish(s->context, p);
 }
 static void clear(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissionServices *s)
 {
@@ -234,7 +235,7 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
             result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_ACTOR_LOAD;
             if (!r)
             {
-                r = s->save_actor_error(s->context);
+                r = s->save_actor_error ? s->save_actor_error(s->context) : 1;
                 if (r < 0)
                     result = effect(r);
                 else
@@ -257,7 +258,7 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
         goto done;
     }
     publish(p, s);
-    if (p->type == MM_SCENE_CHUNK)
+    if (p->type == MM_SCENE_CHUNK && s->sync)
     {
         r = s->sync(s->context);
         if (r <= 0)
@@ -288,7 +289,8 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
     const MMPreviewLiveScene *definition;
     MMPreviewAdmissionTag tag;
     int r, result = MM_PREVIEW_ADMIT_OK;
-    s->begin(s->context);
+    if (s->begin)
+        s->begin(s->context);
     clear(p, preserve, s);
     p->mark_chunk = 0;
     publish(p, s);
@@ -309,7 +311,7 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
         p->live->original_first = p->live->original_last = 1;
         p->live->virtual_scene = p->live->status.ready = 1;
         publish(p, s);
-        r = s->sync(s->context);
+        r = s->sync ? s->sync(s->context) : 1;
         if (r > 0)
             r = s->seek(s->context, 1);
         if (r <= 0)
@@ -318,7 +320,8 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
             goto done;
         }
         mm_preview_live_refresh_geometry(p->live);
-        s->stats(s->context);
+        if (s->stats)
+            s->stats(s->context);
         return MM_PREVIEW_ADMIT_OK;
     }
     if (!p->cache)
@@ -343,7 +346,7 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
         result = effect(r);
         goto done;
     }
-    if (!r || !s->healthy(s->context))
+    if (!r || (s->healthy && !s->healthy(s->context)))
     {
         clear(p, 0, s);
         p->mark_chunk = 1;
@@ -352,7 +355,8 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
     p->live->status.ready = 1;
     publish(p, s);
     mm_preview_live_refresh_geometry(p->live);
-    s->stats(s->context);
+    if (s->stats)
+        s->stats(s->context);
 done:
     if (result == MM_PREVIEW_ADMIT_MEMORY)
         clear(p, 0, s);
@@ -363,20 +367,22 @@ int mm_preview_admission_pose(MMPreviewAdmission *p, MMU32 action, MMU32 cel, co
     const MMPreviewAssets *assets = &p->live->assets;
     const MMPreviewLiveAction *entry;
     int r;
-    s->begin(s->context);
+    if (s->begin)
+        s->begin(s->context);
     entry = mm_preview_live_action(p->live, action);
     if (!p->live->status.ready || !assets->tmpl || !entry || cel >= entry->cels)
         return MM_PREVIEW_ADMIT_POSE_RANGE;
     r = s->pose(s->context, assets->tmpl, assets->body, action, cel);
     if (r < 0)
         return effect(r);
-    if (!r || !s->healthy(s->context))
+    if (!r || (s->healthy && !s->healthy(s->context)))
     {
         p->live->status.ready = 0;
         publish(p, s);
         return MM_PREVIEW_ADMIT_POSE;
     }
     mm_preview_live_refresh_geometry(p->live);
-    s->stats(s->context);
+    if (s->stats)
+        s->stats(s->context);
     return MM_PREVIEW_ADMIT_OK;
 }

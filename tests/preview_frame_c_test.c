@@ -94,8 +94,8 @@ static int movie_root(void *context, MMU32 number) { (void)context; (void)number
 
 static int movie_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
 {
-    if (!slot)
-        *(MMMovieSessionScene *)context = *scene;
+    if (slot < 2)
+        ((MMMovieSessionScene *)context)[slot] = *scene;
     return 1;
 }
 
@@ -145,12 +145,82 @@ static MMU32 actor_texture(const MMPreviewActor *actor)
     return (MMU32)-1;
 }
 
+static int whole_scene(MMPreviewSession *session, const MMMovieSessionScene *scenes)
+{
+    MMPreviewOwnedFrame frame = {0};
+    MMPreviewView view = {0};
+    const MMPreviewLive *live = &session->live;
+    const MMPreviewLiveStatus *status = &live->status;
+    const MMPreviewActor *animated, *prop, *text;
+    MMPreviewActorInfo actor_start, text_start, later;
+    unsigned char *opening_pixels = NULL;
+    size_t bytes;
+    MMU32 texture;
+    int result = 0;
+
+    CHECK(mm_preview_frame_select_scene(session, scenes[0].number, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(status->ready && status->scene && status->timeline && status->background && status->reported_actors == 4);
+    CHECK(status->asset_number == scenes[0].number && status->current_camera == 0 && status->camera_count > 1);
+    CHECK(status->first == scenes[0].first_frame && status->last == scenes[0].last_frame && status->frame == 1);
+    CHECK(live->publication.phase == MM_MOVIE_FRAME_COMMITTED && live->publication.frame == 1);
+    CHECK(live->original_actors == 4 && live->cameras.count == 1 && status->parts > 0 && status->triangles > 0);
+    animated = mm_preview_live_actor_view(live, 0);
+    prop = mm_preview_live_actor_view(live, 2);
+    text = mm_preview_live_actor_view(live, 3);
+    CHECK(animated && prop && text);
+    mm_preview_actor_info(animated, &actor_start);
+    mm_preview_actor_info(text, &text_start);
+    texture = actor_texture(prop);
+    CHECK(actor_start.actor == 0 && actor_start.visible && text_start.actor == 3 && text_start.text &&
+          text_start.visible && texture != (MMU32)-1);
+
+    view.width = 192;
+    view.height = 144;
+    view.zoom = 1;
+    view.vertical_fov = 45;
+    view.object = -1;
+    view.authored = view.output_resolution = 1;
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    bytes = (size_t)frame.image.width * frame.image.height * 4;
+    opening_pixels = malloc(bytes);
+    CHECK(opening_pixels);
+    memcpy(opening_pixels, frame.image.rgba, bytes);
+
+    CHECK(mm_preview_frame_seek(session, 14) == MM_PREVIEW_LIVE_OK && status->current_camera == 0);
+    CHECK(mm_preview_frame_seek(session, 15) == MM_PREVIEW_LIVE_OK && status->current_camera == 1 && status->frame == 15);
+    mm_preview_actor_info(animated, &later);
+    CHECK(later.visible && later.position.dxr != actor_start.position.dxr);
+    mm_preview_actor_info(text, &later);
+    CHECK(later.visible && later.position.dxr != text_start.position.dxr);
+    CHECK(actor_texture(prop) != (MMU32)-1 && actor_texture(prop) != texture);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(bytes == (size_t)frame.image.width * frame.image.height * 4 && memcmp(opening_pixels, frame.image.rgba, bytes));
+    CHECK(mm_preview_frame_seek(session, status->last + 1) == MM_PREVIEW_LIVE_FRAME);
+    CHECK(status->ready && status->current_camera == 1 && status->frame == 15);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && status->current_camera == 0 && status->frame == 1);
+    CHECK(actor_texture(prop) == texture);
+    CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(bytes == (size_t)frame.image.width * frame.image.height * 4 && !memcmp(opening_pixels, frame.image.rgba, bytes));
+
+    CHECK(mm_preview_frame_select_scene(session, scenes[1].number, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(status->asset_number == scenes[1].number && status->frame == 1 && status->current_camera == 1);
+    CHECK(status->reported_actors == 4 && live->cameras.count == 2);
+    CHECK(mm_preview_frame_seek(session, 15) == MM_PREVIEW_LIVE_OK && status->current_camera == 0);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && status->current_camera == 1);
+    result = 1;
+done:
+    free(opening_pixels);
+    mm_preview_owned_frame_clear(&frame);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
     MMPreviewSessionServices *services = &host.services;
     MMResourceServices profile = {0};
-    MMMovieSessionScene scene = {0};
+    MMMovieSessionScene scenes[2] = {{0}};
+    const MMMovieSessionScene *scene = scenes;
     MMArchiveDirectorySink directory = {NULL, movie_root, movie_scene, movie_source};
     MMArchiveDirectoryError movie_error;
     MMChunkAccess chunks;
@@ -205,10 +275,14 @@ int main(int argc, char **argv)
     view.authored = view.output_resolution = view.depth = 1;
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_NOT_READY);
     CHECK(!frame.image.rgba && !frame.image.depth && !frame.indices);
-    session->live.status.ready = session->live.status.scene = 1;
-    directory.context = &scene;
+    directory.context = scenes;
     CHECK(mm_archive_reader_directory(session->assets.reader, &directory, &movie_error) == MM_ARCHIVE_DIRECTORY_OK);
-    CHECK(scene.first_frame == 1 && scene.last_frame >= 8);
+    CHECK(scene->first_frame == 1 && scene->last_frame >= 15);
+    CHECK(scenes[1].first_frame == 1 && scenes[1].last_frame >= 15 && scenes[1].number != scene->number);
+    CHECK(mm_preview_frame_select_scene(session, scene->number, 0) == MM_PREVIEW_ADMIT_ACTOR_LOAD);
+    CHECK(session->has_missing_resource && session->missing_resource.type == MM_FONT_TYPE);
+    CHECK(!session->live.status.ready && !session->live.actors.count && !session->live.assets.background);
+    session->live.status.ready = session->live.status.scene = 1;
     chunks = mm_archive_reader_access(session->assets.reader);
     CHECK(mm_preview_frame_background(session, &background_tag, 0) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 1, NULL) == MM_PREVIEW_OK);
@@ -222,11 +296,11 @@ int main(int argc, char **argv)
     CHECK(selected == -1);
 
     CHECK(mm_preview_frame_load_actor(session, (MMU32)-1, &index) == 0 && index == 17);
-    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 0, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene->number, 0, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
     CHECK(mm_preview_frame_load_actor(session, number, &index) == 1 && index == 0);
     actor = mm_preview_live_actor_view(&session->live, index);
     CHECK(actor && actor->body);
-    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene->first_frame) == 1);
     mm_preview_actor_info(actor, &first);
     shape = &mm_body_owner_state(actor->body)->shape;
     CHECK(first.actor == 0 && first.visible && first.template_number == 0x2010 && shape->part_count > 1 &&
@@ -256,21 +330,21 @@ int main(int argc, char **argv)
         if (costume_number(shape, set) != costumes[set])
             ++changed_costumes;
     CHECK(changed_costumes == 1);
-    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene->first_frame) == 1);
     mm_preview_actor_info(actor, &later);
     CHECK(later.position.dxr == first.position.dxr && later.action == first.action && later.cel == first.cel);
     for (set = 0; set < shape->set_count; ++set)
         CHECK(costume_number(shape, set) == costumes[set]);
 
-    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 2, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene->number, 2, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
     CHECK(mm_preview_frame_load_actor(session, number, &index) == 1 && index == 1);
     actor = mm_preview_live_actor_view(&session->live, index);
-    CHECK(actor && actor->body && mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    CHECK(actor && actor->body && mm_preview_frame_seek_actor(session, index, scene->first_frame) == 1);
     texture = actor_texture(actor);
     CHECK(texture != (MMU32)-1);
     CHECK(mm_preview_frame_seek_actor(session, index, 12) == 1);
     CHECK(actor_texture(actor) != (MMU32)-1 && actor_texture(actor) != texture);
-    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 3, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene->number, 3, MM_ACTOR_CHUNK, &number) == MM_CHUNK_OK);
     CHECK(mm_preview_frame_load_actor(session, number, &index) == 0 && index == 1 && session->live.actors.count == 2);
     CHECK(session->has_missing_resource && session->missing_resource.sid == MM_MOVIE_RETAIL_SOURCE_ID &&
           session->missing_resource.type == MM_FONT_TYPE && session->missing_resource.number == 0);
@@ -281,7 +355,7 @@ int main(int argc, char **argv)
     CHECK(actor && actor->body && mm_preview_actor_text(actor, &text));
     shape = &mm_body_owner_state(actor->body)->shape;
     CHECK(text.name.unit == 1 && !memcmp(text.name.buffer, "\0023D", 3) && shape->part_count == 2);
-    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene->first_frame) == 1);
     mm_preview_actor_info(actor, &first);
     CHECK(first.actor == 3 && first.text && first.visible && shape->bindings[2].model_owner &&
           shape->bindings[3].model_owner);
@@ -294,9 +368,10 @@ int main(int argc, char **argv)
     CHECK(mm_preview_frame_seek_actor(session, index, 8) == 1);
     mm_preview_actor_info(actor, &later);
     CHECK(later.visible && later.position.dxr != first.position.dxr);
-    CHECK(mm_preview_frame_seek_actor(session, index, scene.first_frame) == 1);
+    CHECK(mm_preview_frame_seek_actor(session, index, scene->first_frame) == 1);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
     CHECK(frame.image.depth[hit] == saved_depth && !memcmp(frame.image.rgba + 4 * hit, saved_rgba, 4));
+    CHECK(whole_scene(session, scenes));
     result = 0;
 done:
     free(costumes);
@@ -306,6 +381,6 @@ done:
     if (!result && mm_brender_material_shade()->texture)
         return 1;
     if (!result)
-        puts("C89 Preview loaded, sought, rendered and picked saved actors and embedded 3D text.");
+        puts("C89 Preview loaded and sought saved scenes, cameras, actors and embedded 3D text.");
     return result;
 }

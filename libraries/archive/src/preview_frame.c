@@ -5,6 +5,7 @@
 #include "mm/background_preview.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
+#include "mm/scene_data.h"
 #include "mm/text_resource.h"
 #include "model_renderer.h"
 #include "preview_actor_renderer.h"
@@ -90,23 +91,38 @@ static MMFontOwner *file_actor_font(void *context, const MMTag *tag)
 
 static const MMPreviewActor *file_actor_view(const void *actor) { return actor; }
 
+static int file_actor_open(MMPreviewSession *session, MMU32 number, MMPreviewActor **actor)
+{
+    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    MMBRenderPreviewActor binding = file_actor_binding(session, &graph);
+    MMTemplateFontProvider fonts;
+    fonts.context = session;
+    fonts.fetch = file_actor_font;
+    binding.fonts = &fonts;
+    return mm_brender_preview_actor_open(actor, number, &session->live.draw_clock, &binding);
+}
+
+static void file_actor_rendering(MMPreviewLive *live)
+{
+    live->actor_view = file_actor_view;
+    live->model_faces = mm_brender_model_faces;
+}
+
+static int file_actor_seek(void *context, void *actor, MMI32 frame)
+{
+    const MMBRenderPreviewActor binding = file_actor_binding(context, NULL);
+    return mm_brender_preview_actor_seek(actor, frame, &binding);
+}
+
 int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *index)
 {
-    MMMovieSessionGraph graph;
-    MMBRenderPreviewActor binding;
-    MMTemplateFontProvider fonts;
     MMPreviewActor *actor = NULL;
     int result;
     if (!session->running || !session->assets.reader || !session->live.status.scene ||
         !mm_brender_material_shade()->texture ||
         (session->live.actors.count && session->live.actor_view != file_actor_view))
         return 0;
-    graph = mm_native_archive_input_graph(&session->assets);
-    binding = file_actor_binding(session, &graph);
-    fonts.context = session;
-    fonts.fetch = file_actor_font;
-    binding.fonts = &fonts;
-    result = mm_brender_preview_actor_open(&actor, number, &session->live.draw_clock, &binding);
+    result = file_actor_open(session, number, &actor);
     if (result <= 0)
     {
         if (actor)
@@ -119,8 +135,7 @@ int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *
         return -1;
     }
     session->live.status.reported_actors = session->live.actors.count;
-    session->live.actor_view = file_actor_view;
-    session->live.model_faces = mm_brender_model_faces;
+    file_actor_rendering(&session->live);
     *index = session->live.actors.count - 1;
     return 1;
 }
@@ -128,17 +143,102 @@ int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *
 int mm_preview_frame_seek_actor(MMPreviewSession *session, MMU32 index, MMI32 frame)
 {
     MMPreviewActor *actor;
-    MMBRenderPreviewActor binding;
     int result;
     if (session->live.actor_view != file_actor_view)
         return 0;
     actor = mm_preview_live_actor(&session->live, index);
     if (!actor)
         return 0;
-    binding = file_actor_binding(session, NULL);
-    result = mm_brender_preview_actor_seek(actor, frame, &binding);
+    result = file_actor_seek(session, actor, frame);
     if (result > 0)
         mm_preview_live_refresh_geometry(&session->live);
+    return result;
+}
+
+static int file_scene_camera(void *context, MMU32 camera)
+{
+    MMPreviewSession *session = context;
+    const int result = mm_preview_live_select_camera(&session->live, camera, 0, NULL, NULL);
+    return result == MM_PREVIEW_CAMERA_MEMORY ? -1 : result == MM_PREVIEW_CAMERA_OK;
+}
+
+int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
+{
+    MMPreviewLiveServices services = {0};
+    if (!session->live.status.scene || session->live.actor_view != file_actor_view)
+        return MM_PREVIEW_LIVE_FRAME;
+    services.context = session;
+    services.movie = mm_archive_reader_movie(session->assets.reader);
+    services.actor_seek = file_actor_seek;
+    services.camera = file_scene_camera;
+    return mm_preview_live_seek(&session->live, frame, &services);
+}
+
+static void file_scene_clear(void *context, int preserve)
+{
+    MMPreviewSession *session = context;
+    MMPreviewLiveServices services = {0};
+    const int missing = session->has_missing_resource;
+    services.actor_release = mm_brender_preview_actor_release;
+    mm_preview_session_clear(session, preserve, &services);
+    session->has_missing_resource = missing;
+}
+
+static int file_scene_background(void *context, const MMPreviewAdmissionTag *background, int virtual_scene)
+{
+    MMTag tag;
+    int result;
+    tag.sid = background->source;
+    tag.cache = NULL;
+    tag.type = virtual_scene ? MM_BACKGROUND : background->type;
+    tag.number = background->number;
+    result = mm_preview_frame_background(context, &tag, 0);
+    return result == MM_PREVIEW_LIVE_MEMORY ? -1 : result == MM_PREVIEW_LIVE_OK;
+}
+
+static int file_scene_actor(void *context, MMU32 number, void **out)
+{
+    MMPreviewActor *actor = NULL;
+    const int result = file_actor_open(context, number, &actor);
+    *out = actor;
+    return result;
+}
+
+static int file_scene_first_frame(void *context, MMI32 frame)
+{
+    const int result = mm_preview_frame_seek(context, frame);
+    return result == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : result == MM_PREVIEW_LIVE_OK;
+}
+
+int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int preserve_framing)
+{
+    MMPreviewAdmission admission = {0};
+    MMPreviewAdmissionServices services = {0};
+    MMMovieSceneSource source;
+    int result;
+    if (!session->running || !session->assets.reader || !session->cache || !mm_brender_material_shade()->texture)
+        return MM_PREVIEW_ADMIT_CACHE;
+    if (session->live.actors.count && session->live.actor_view != file_actor_view)
+        return MM_PREVIEW_ADMIT_UNSUPPORTED;
+    admission.live = &session->live;
+    admission.type = MM_SCENE_CHUNK;
+    admission.number = number;
+    admission.cache = 1;
+    source.movie = mm_archive_reader_movie(session->assets.reader);
+    source.graph = mm_native_archive_input_graph(&session->assets);
+    services.context = session;
+    services.allocator = &session->live.actors.storage.allocator;
+    services.clear = file_scene_clear;
+    services.background = file_scene_background;
+    services.scene = mm_movie_scene_reader(&source);
+    services.actor_load = file_scene_actor;
+    services.actor_release = mm_brender_preview_actor_release;
+    services.seek = file_scene_first_frame;
+    session->has_missing_resource = 0;
+    file_actor_rendering(&session->live);
+    result = mm_preview_admit(&admission, preserve_framing, &services);
+    if (result != MM_PREVIEW_ADMIT_OK)
+        file_scene_clear(session, 0);
     return result;
 }
 

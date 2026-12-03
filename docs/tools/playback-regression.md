@@ -26171,3 +26171,23 @@ Actor Audio's PCM differed. Frame timing differed for SDL and was
 inconclusive for Marcus. Actor Audio replay suite `20261203T161424Z-91a0da35`
 reproduced the sequence of 60 authored frames in both ports. Each mode ran
 once per movie.
+
+## Whole-scene seek in the C-only Preview session (3 December 2026)
+
+The C frame fixture selected both saved scenes and verified actor order,
+frame publication, camera cuts at frame 15, and the second scene's opening
+camera. A backward seek restored the opening canvas and the prop's original
+texture. Selecting a scene without `tdfs.3cn` released the partially loaded
+actors and background and preserved the font key for diagnostics. The
+fixture passed on x64 and x86. All 32 selected x64 checks passed, including
+Studio movie save/load and Marcus playback. The x86 ASM worker also passed
+through the x64 host.
+
+A local C-only probe in `tmp/c89-preview-scene-oracle` rendered Actor Audio
+and Dissolve at 544 × 306. Each architecture sought 120 authored frames
+forward and the same 120 backward. RGB hashes and camera indices agreed
+between directions and architectures for every frame. The camera indices
+and canvases matched the SDL and Marcus captures from
+`20261203T161224Z-1f4ce4c2`. Against the same suite's retail captures, all
+camera indices and 118 of 120 canvases matched in each direction. Each
+movie retained the two-pixel difference at scene 0, frame 4.

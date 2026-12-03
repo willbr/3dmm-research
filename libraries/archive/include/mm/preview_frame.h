@@ -1,6 +1,7 @@
 #ifndef MM_PREVIEW_FRAME_H
 #define MM_PREVIEW_FRAME_H
 
+#include "mm/preview_admission.h"
 #include "mm/preview_camera.h"
 #include "mm/preview_render.h"
 
@@ -16,6 +17,13 @@ struct MMTag;
 /* Supply BRender startup, shutdown, shade loading and actor disposal.
  * The session host supplies archive access and diagnostics. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
+/* Select a saved SCEN by chunk number, load its actors and background, and
+ * seek its first frame. Once selection starts, failure clears the scene and
+ * retains the missing-resource key. Returns an MM_PREVIEW_ADMIT status. */
+int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing);
+/* Seek every live actor and the authored camera before publishing the frame.
+ * Returns an MM_PREVIEW_LIVE status. */
+int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
 /* Use the session's background resolution and camera selection with BRender. */
 int mm_preview_frame_background(struct MMPreviewSession *, const struct MMTag *, int replace);
 /* Admit a saved ACTR from the active movie into the C session's live scene.

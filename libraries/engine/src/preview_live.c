@@ -760,7 +760,8 @@ static void published_seek(void *context)
     MMPreviewLive *p = seek->live;
     publish(p, s);
     mm_preview_live_refresh_geometry(p);
-    s->stats(s->context);
+    if (s->stats)
+        s->stats(s->context);
 }
 
 int mm_preview_live_seek(MMPreviewLive *p, MMI32 frame, const MMPreviewLiveServices *s)

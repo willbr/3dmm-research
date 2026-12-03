@@ -2398,19 +2398,22 @@ The C file provider constructs their bodies and reads actions, models,
 costumes, materials and textures. It loads embedded 3D text by decoding the
 saved template name and resolving the font and glyphs through the C cache.
 The Preview facade and the C session share generated text actions, replay,
-cel selection and default costumes. Next, let the C session activate a saved
-scene from its start events and seek all its actors and authored cameras
-together. Check forward and backward scene seeks against retail captures.
+cel selection and default costumes. The C session opens a saved scene from
+its start events, loads its background and actors, and seeks all actors and
+the authored camera before publishing the frame. Forward and backward
+seeks are checked against retail captures for Actor Audio and Dissolve.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored
 previews and Studio's default pack and unpack paths. Studio's legacy host
 still supplies tracked handles and optional registered codecs.
-After the first cutover, extend the same session through continuous playback,
-captions, transitions, sound, editing, undo and saving. Track the remaining
-body, template, resource and object dependencies by the operation that still
-needs them. Retire each temporary backend path when both hosts use its C89
-replacement and the relevant regression and format checks pass.
+Next, drive continuous playback from the C session's committed scene and
+frame. Use the shared playback cursor for advancement between saved scenes
+and compare the authored frame sequence with retail. Bring captions,
+transitions, sound, editing, undo and saving onto the same session. Track the
+remaining body, template, resource and object dependencies by the operation
+that still needs them. Retire each temporary backend path when both hosts
+use its C89 replacement and the relevant regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds
