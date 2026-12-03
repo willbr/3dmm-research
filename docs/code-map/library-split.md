@@ -2668,9 +2668,17 @@ actor chunk. C Preview adds a retail template with a fresh movie-wide actor
 ID and a stationary track at the playhead. Scene admission restores the edited
 actor list, and the seek sound collector follows the same membership. The
 writer in `movie_actor_edit.c` applies membership before the actor track and
-pose edits. It shares the native insertion policy with Marcus. Removal
-unlinks the actor and removes its scene-start event. The roll-call writer
-preserves shared actors and drops the row after the last scene reference.
+pose edits. Removal unlinks the actor and removes its scene-start event. The
+roll-call writer preserves shared actors and drops the row after the last
+scene reference.
+
+Marcus records actor, prop and generated 3D text insertion in the same C89
+membership journal. A source draft names a retail template or retains an
+owned generated template archive. The journal supplies the live renderer
+and ASM worker with pending actor definitions. Insertion verifies the actor
+in the live scene before the C snapshot transaction publishes the edit and
+its undo record. Save Copy uses the same native membership writer as Preview
+Save As to embed the template and write the actor, scene start and roll call.
 
 Studio uses the same C89 membership states and replay rule for actor
 placement, removal and undo. Its native history owns an actor snapshot in

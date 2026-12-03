@@ -130,20 +130,21 @@ int marcus_live_document_mount_boards(const MarcusBoardStore *store, const Marcu
 
 static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s)
 {
-    const MMMoviePropEdit *props = mm_movie_prop_journal_data(doc->definitions.props);
+    const MMMovieActorMembership *actors = mm_movie_membership_journal_data(doc->definitions.members);
     const MMMovieActorTextEdit *texts = mm_movie_text_journal_data(doc->texts);
     const MMMovieActorTrackEdit *tracks = mm_movie_track_journal_data(doc->tracks);
     MMU32 i;
     if (!s->resources(s->context))
         return 0;
-    if ((doc->definitions.props->count ||
+    if ((doc->definitions.members->additions ||
          mm_movie_scene_definitions_uses_source(doc->definitions.scenes, doc->retail_source)) &&
         !s->retail(s->context))
         return 0;
     if (!marcus_live_document_mount_boards(doc->boards, s))
         return 0;
-    for (i = 0; i < doc->definitions.props->count; ++i)
-        if (props[i].file && !s->mount(s->context, props[i].definition.source, props[i].file))
+    for (i = 0; i < doc->definitions.members->count; ++i)
+        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind == MM_MOVIE_ACTOR_SOURCE &&
+            actors[i].draft.source.file && !s->mount(s->context, actors[i].actor.source, actors[i].draft.source.file))
             return 0;
     for (i = 0; i < doc->texts->count; ++i)
         if (!s->mount(s->context, texts[i].source, texts[i].file))
@@ -160,7 +161,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
 {
     MMMovieLiveDefinitions definitions = doc->definitions;
     MMPreviewLiveDefinitions preview = mm_movie_definitions_preview(&definitions);
-    const MMMoviePropEdit *props = mm_movie_prop_journal_data(definitions.props);
+    const MMMovieActorMembership *actors = mm_movie_membership_journal_data(definitions.members);
     MMU32 i;
     MarcusActorNames staged;
     int status = MARCUS_LIVE_DOCUMENT_MEMORY;
@@ -170,8 +171,10 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
         return MARCUS_LIVE_DOCUMENT_MEMORY;
     if (!marcus_actor_names_copy(&staged, base_names))
         goto done;
-    for (i = 0; i < definitions.props->count; ++i)
-        if (!marcus_actor_names_set(&staged, props[i].definition.actor_id, props[i].name, strlen(props[i].name)))
+    for (i = 0; i < definitions.members->count; ++i)
+        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind == MM_MOVIE_ACTOR_SOURCE &&
+            !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
+                                    strlen(actors[i].draft.source.name)))
             goto done;
     if (!s->text_names(s->context, doc->texts, &staged))
         status = MARCUS_LIVE_DOCUMENT_FAILED;

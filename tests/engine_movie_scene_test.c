@@ -1184,47 +1184,49 @@ static void material_release(void *p, void *data, MMU32 bytes)
 static void edit_file_retain(void *file) { ++*(int *)file; }
 static void edit_file_release(void *file) { --*(int *)file; }
 
-static int prop_journal(void)
+static int membership_journal(void)
 {
     const MMMovieEditFileServices files = {edit_file_retain, edit_file_release};
     MaterialGraph memory;
     MMStorageAllocator allocator = {NULL, material_resize, material_release};
     MMMovieSceneDefinitions scenes;
-    MMMoviePropJournal live, undo;
+    MMMovieActorMembershipJournal live, undo;
     MMMovieLiveDefinitions definitions;
     MMPreviewLiveScene scene = {9, 2, 18}, selected;
     MMPreviewLiveProp prop = {9, 3, 8, 18, 4, -2, 10, {32700, 0, -32700}}, visible;
     MMPreviewLiveDefinitions view;
     char name[] = "Generated text";
-    char oversized[MM_MOVIE_PROP_NAME_BYTES + 1];
+    char oversized[MM_MOVIE_ACTOR_NAME_BYTES + 1];
     int file = 1;
     memset(&memory, 0, sizeof(memory));
     allocator.context = &memory;
     definitions.scenes = &scenes;
-    definitions.props = &undo;
+    definitions.members = &undo;
     CHECK(mm_movie_scene_definitions_init(&scenes, &allocator) &&
-          mm_movie_prop_journal_init(&live, &allocator, &files) &&
-          mm_movie_prop_journal_init(&undo, &allocator, &files));
+          mm_movie_membership_journal_init(&live, &allocator, &files) &&
+          mm_movie_membership_journal_init(&undo, &allocator, &files));
     CHECK(mm_movie_scene_definitions_append(&scenes, &scene));
     memory.failAt = memory.allocCalls + 1;
-    CHECK(!mm_movie_prop_journal_append(&live, &prop, name, &file) && !live.count && file == 1);
+    CHECK(!mm_movie_membership_journal_add_source(&live, &prop, name, &file) && !live.count && file == 1);
     memory.failAt = 0;
-    CHECK(mm_movie_prop_journal_append(&live, &prop, name, &file) && file == 2);
+    CHECK(mm_movie_membership_journal_add_source(&live, &prop, name, &file) && file == 2);
+    CHECK(!mm_movie_membership_journal_add_source(&live, &prop, "Duplicate", &file) && live.count == 1 &&
+          live.additions == 1 && file == 2);
     name[0] = 'X';
     prop.number = 2;
     prop.first = 12;
-    CHECK(mm_movie_prop_journal_append(&live, &prop, "Shelf", NULL));
+    CHECK(mm_movie_membership_journal_add_source(&live, &prop, "Shelf", NULL));
     memset(oversized, 'X', sizeof(oversized) - 1);
     oversized[sizeof(oversized) - 1] = 0;
-    CHECK(!mm_movie_prop_journal_append(&live, &prop, oversized, &file) && live.count == 2 && file == 2);
+    CHECK(!mm_movie_membership_journal_add_source(&live, &prop, oversized, &file) && live.count == 2 && file == 2);
     memory.failAt = memory.allocCalls + 1;
-    CHECK(!mm_movie_prop_journal_copy(&undo, &live) && !undo.count && file == 2);
+    CHECK(!mm_movie_membership_journal_copy(&undo, &live) && !undo.count && file == 2);
     memory.failAt = 0;
-    CHECK(mm_movie_prop_journal_copy(&undo, &live) && file == 3);
-    mm_movie_prop_journal_dispose(&live);
-    CHECK(file == 2 && !strcmp(mm_movie_prop_journal_data(&undo)[0].name, "Generated text"));
-    CHECK(mm_movie_prop_journal_started(&undo, 9, -2) && !mm_movie_prop_journal_started(&undo, 9, -3) &&
-          !mm_movie_prop_journal_started(&undo, 8, 99));
+    CHECK(mm_movie_membership_journal_copy(&undo, &live) && undo.additions == 2 && file == 3);
+    mm_movie_membership_journal_dispose(&live);
+    CHECK(file == 2 && !strcmp(mm_movie_membership_journal_data(&undo)[0].draft.source.name, "Generated text"));
+    CHECK(mm_movie_membership_journal_started(&undo, 9, -2) && !mm_movie_membership_journal_started(&undo, 9, -3) &&
+          !mm_movie_membership_journal_started(&undo, 8, 99));
     view = mm_movie_definitions_preview(&definitions);
     CHECK(view.scene_count == 1 && view.prop_count == 2);
     view.scene(view.context, 0, &selected);
@@ -1235,7 +1237,7 @@ static int prop_journal(void)
     CHECK(visible.number == 2 && visible.first == 12);
     visible.point[2] = -32701;
     CHECK(!mm_movie_prop_placement_valid(visible.point));
-    mm_movie_prop_journal_dispose(&undo);
+    mm_movie_membership_journal_dispose(&undo);
     mm_movie_scene_definitions_dispose(&scenes);
     CHECK(file == 1 && !memory.liveBlocks);
     return 0;
@@ -1829,7 +1831,7 @@ int main(void)
 {
     if (switching() || insertion() || removal() || remove_materials() || undoing() || undo_insertion_ownership() ||
         cursor_operations() ||
-        extending() || journal() || scene_edit_history() || range_journal() || prop_journal() || track_journal() || pose_journal() ||
+        extending() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||
         placement_drafts() || worker_placements() || replay_actor_edits() || text_journal())
         return 1;
     puts("Movie scene ownership, retry, rollback and undo passed");

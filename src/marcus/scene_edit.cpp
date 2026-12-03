@@ -385,8 +385,8 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     auto result = WorkingCopy(source, std::move(origin));
     const auto profile = KauaiPrivateArchiveProfile();
     const auto workingPath = result->path.u8string();
-    const auto templatePath = edits.props->count ? templates.u8string() : std::string{};
-    const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.props.get(),
+    const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
+    const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),
         &poses, edits.texts.get(), edits.costumes.get(), edits.cameras.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
@@ -406,6 +406,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     case MARCUS_MATERIALIZE_TEXT_OPEN: throw std::runtime_error("Cannot open the 3D text template.");
     case MARCUS_MATERIALIZE_TEXT_NAME: CheckTextName(edit.status); break;
     case MARCUS_MATERIALIZE_INSERT: CheckActorAuthor(edit.status, edit.detail); break;
+    case MARCUS_MATERIALIZE_REMOVE: throw std::runtime_error("Cannot remove an actor from the movie working copy.");
     case MARCUS_MATERIALIZE_MEMORY: throw std::bad_alloc();
     case MARCUS_MATERIALIZE_ACTOR:
         CheckAppearanceEdit(edit.actor);

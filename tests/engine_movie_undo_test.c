@@ -218,6 +218,34 @@ static void test_snapshot_replacement(void)
     mm_movie_snapshot_clear(&stack, release_snapshot);
     CHECK(snapshots_released == 4 && last_released == &older);
 }
+static void test_snapshot_actor_edit(void)
+{
+    MMMovieSnapshotStack stack = {{NULL}, 0, 0};
+    MMMovieSnapshotView prior, replacement;
+    SnapshotFixture f;
+    MMMovieSnapshotServices s = {NULL, describe_snapshot, same_snapshot_file, matches_snapshot_scene,
+                                 snapshot_effect, publish_snapshot, commit_replacement};
+    memset(&f, 0, sizeof(f));
+    f.live.scene = 2;
+    f.live.members = &prior;
+    prior = replacement = f.live;
+    replacement.members = &replacement;
+    s.context = &f;
+    snapshots_released = 0;
+    f.fail = MM_MOVIE_SNAPSHOT_VERIFY;
+    f.fail_recovery = -1;
+    CHECK(!mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(!strcmp(f.trace, "IDYIDTLK") && f.live.members == prior.members && f.live.scene == prior.scene);
+    CHECK(!stack.count && !f.published && snapshots_released == 1 && last_released == &prior);
+
+    f.count = 0;
+    f.fail = -1;
+    CHECK(mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(!strcmp(f.trace, "IDY!") && stack.count == 1 && f.published == &replacement);
+    CHECK(f.live.members == replacement.members && f.live.scene == prior.scene);
+    mm_movie_snapshot_clear(&stack, release_snapshot);
+}
+
 static void test_snapshot_scene_edit(void)
 {
     static const struct
@@ -298,6 +326,7 @@ int main(void)
     test_snapshots();
     test_snapshot_replacement();
     test_snapshot_scene_edit();
+    test_snapshot_actor_edit();
     puts("C89 movie undo publication, sentinel, separate operation index and destruction checks passed");
     return 0;
 }

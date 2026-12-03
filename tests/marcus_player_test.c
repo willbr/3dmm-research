@@ -156,7 +156,7 @@ static int check_live_document(MarcusPlayer *player)
     MMMovieSceneDefinitions definitions = {0};
     MMMovieSceneOrder order = {0};
     MMMovieRangeJournal ranges = {0};
-    MMMoviePropJournal props = {0};
+    MMMovieActorMembershipJournal props = {0};
     MMMovieTextJournal texts = {0};
     MMMovieActorTrackJournal tracks = {0};
     MarcusBoardStore boards = {0};
@@ -182,7 +182,7 @@ static int check_live_document(MarcusPlayer *player)
     CHECK(marcus_actor_names_set(&names, 50, "Previous", 8));
     CHECK(mm_movie_scene_definitions_init(&definitions, NULL) && mm_movie_scene_order_init(&order, NULL) &&
           mm_movie_range_journal_init(&ranges, NULL) &&
-          mm_movie_prop_journal_init(&props, NULL, &files) && mm_movie_text_journal_init(&texts, NULL, &files) &&
+          mm_movie_membership_journal_init(&props, NULL, &files) && mm_movie_text_journal_init(&texts, NULL, &files) &&
           mm_movie_track_journal_init(&tracks, NULL, &files) && marcus_board_store_init(&boards, NULL, &files));
     CHECK(marcus_scene_rows_resize(&base, 1) && marcus_scene_rows_resize(&current, 1));
     *(MarcusScene *)base.storage.buffers[0].data = authored;
@@ -194,11 +194,11 @@ static int check_live_document(MarcusPlayer *player)
     definition.source = 30;
     CHECK(marcus_scene_order_append(&order, &definitions, &base, &definition) == 1);
     CHECK(mm_movie_range_journal_set(&ranges, &range) && mm_movie_range_journal_set(&ranges, &inserted_range));
-    CHECK(mm_movie_prop_journal_append(&props, &prop, "Retail", NULL));
+    CHECK(mm_movie_membership_journal_add_source(&props, &prop, "Retail", NULL));
     prop.number = 42;
     prop.source = 31;
     prop.actor_id = 10;
-    CHECK(mm_movie_prop_journal_append(&props, &prop, "Generated", &file));
+    CHECK(mm_movie_membership_journal_add_source(&props, &prop, "Generated", &file));
     text.scene = 7;
     text.actor = 42;
     text.source = 32;
@@ -215,7 +215,7 @@ static int check_live_document(MarcusPlayer *player)
     CHECK(marcus_board_store_set(&boards, 7, 0, 1, &file, &board));
     doc.retail_source = 2;
     doc.definitions.scenes = &definitions;
-    doc.definitions.props = &props;
+    doc.definitions.members = &props;
     doc.order = &order;
     doc.boards = &boards;
     doc.texts = &texts;
@@ -266,7 +266,7 @@ failed:
     marcus_board_store_dispose(&boards);
     mm_movie_track_journal_dispose(&tracks);
     mm_movie_text_journal_dispose(&texts);
-    mm_movie_prop_journal_dispose(&props);
+    mm_movie_membership_journal_dispose(&props);
     mm_movie_range_journal_dispose(&ranges);
     mm_movie_scene_order_dispose(&order);
     mm_movie_scene_definitions_dispose(&definitions);

@@ -26613,3 +26613,24 @@ SDL timing differed from retail, and the Marcus capture used different
 timing markers. The 68 selected x64 checks, Studio authoring and save/reopen,
 and the x86 actor, placement and ASM checks passed. The C Preview membership
 export was byte-identical on x64 and x86 to the earlier retail fixture.
+
+## Marcus actor membership and Save Copy (3 December 2026)
+
+Marcus actor, prop and generated 3D text insertion use the shared C89
+membership journal through preview, undo and Save Copy. The C snapshot
+fixture rejects a provisional actor after live verification fails and
+restores the previous membership without adding an undo record. The existing
+Marcus fixtures exercised insertion, undo, generated text and material
+edits, actor clipboard, storyboard and native save/reopen. All ten native
+saves matched the previous build byte for byte. The x64 checks and the x86
+membership, snapshot and ASM worker checks passed. C Preview's x86 native
+membership export matched the earlier fixture byte for byte.
+
+Suite `20261203T212815Z-21b3be24` replayed two Marcus exports in retail, SDL
+and Marcus. Both ports matched the authored frame sequences, and all
+captures were silent. The props export matched all three retail seek
+canvases. Both ports differed from retail by three pixels across the two
+actor and 3D text seek canvases. The earlier SDL build reproduced both port
+canvases exactly in suite `20261203T213039Z-e1e4b72d`. SDL playback
+timing stayed within 25 ms on both exports. Marcus used different timing
+markers, and continuous-image alignment remained inconclusive.

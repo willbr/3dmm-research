@@ -70,7 +70,7 @@ static int restore_snapshot(const void *record, SnapshotRestoreMode mode, const 
            (live.file != target.file && (!live.file || !target.file || !s->same_file(live.file, target.file)));
     reload = recovering || base || live.boards != target.boards || live.texts != target.texts ||
              live.costumes != target.costumes;
-    definitions = reload || live.scenes != target.scenes || live.props != target.props;
+    definitions = reload || live.scenes != target.scenes || live.members != target.members;
     /* Opening a replacement already loads timing for its materialized range. */
     timing = !replacing && (definitions || live.ranges != target.ranges);
     if (base && !s->effect(context, MM_MOVIE_SNAPSHOT_OPEN, record, recovering))
@@ -147,6 +147,23 @@ int mm_movie_snapshot_edit_scene(MMMovieSnapshotStack *stack, void *prior, const
         !s->effect(context, MM_MOVIE_SNAPSHOT_DEFINITIONS, replacement, 0) ||
         !s->effect(context, select, replacement, 0) ||
         (seek_frame && !s->effect(context, MM_MOVIE_SNAPSHOT_SEEK, replacement, 0)))
+    {
+        recover_snapshot(prior, s);
+        release(prior);
+        return 0;
+    }
+    mm_movie_snapshot_put(stack, prior, release);
+    s->publish(context, replacement);
+    return 1;
+}
+
+int mm_movie_snapshot_edit_actors(MMMovieSnapshotStack *stack, void *prior, const void *replacement,
+                                  void (*release)(void *), const MMMovieSnapshotServices *s)
+{
+    void *context = s->context;
+    if (!s->effect(context, MM_MOVIE_SNAPSHOT_INSTALL, replacement, 0) ||
+        !s->effect(context, MM_MOVIE_SNAPSHOT_DEFINITIONS, replacement, 0) ||
+        !s->effect(context, MM_MOVIE_SNAPSHOT_VERIFY, replacement, 0))
     {
         recover_snapshot(prior, s);
         release(prior);

@@ -113,22 +113,22 @@ struct MarcusEditedTracks : MMMovieActorTrackJournal
         if (!mm_movie_track_journal_set(this, &edit)) throw std::bad_alloc();
     }
 };
-struct MarcusEditedProps : MMMoviePropJournal
+struct MarcusEditedActors : MMMovieActorMembershipJournal
 {
-    MarcusEditedProps() { mm_movie_prop_journal_init(this, nullptr, MarcusEditFile::Services()); }
-    MarcusEditedProps(const MarcusEditedProps &other) : MarcusEditedProps()
+    MarcusEditedActors() { mm_movie_membership_journal_init(this, nullptr, MarcusEditFile::Services()); }
+    MarcusEditedActors(const MarcusEditedActors &other) : MarcusEditedActors()
     {
-        if (!mm_movie_prop_journal_copy(this, &other)) throw std::bad_alloc();
+        if (!mm_movie_membership_journal_copy(this, &other)) throw std::bad_alloc();
     }
-    MarcusEditedProps &operator=(const MarcusEditedProps &) = delete;
-    ~MarcusEditedProps() { mm_movie_prop_journal_dispose(this); }
-    const MMMoviePropEdit *begin() const { return mm_movie_prop_journal_data(this); }
-    const MMMoviePropEdit *end() const { return count ? begin() + count : begin(); }
+    MarcusEditedActors &operator=(const MarcusEditedActors &) = delete;
+    ~MarcusEditedActors() { mm_movie_membership_journal_dispose(this); }
+    const MMMovieActorMembership *begin() const { return mm_movie_membership_journal_data(this); }
+    const MMMovieActorMembership *end() const { return count ? begin() + count : begin(); }
     void Append(const MMPreviewLiveProp &definition, const char *name,
                 const std::shared_ptr<MarcusMovieFile> &file = {})
     {
         const auto lease = MarcusEditFile::Hold(file);
-        if (!mm_movie_prop_journal_append(this, &definition, name, lease.get())) throw std::bad_alloc();
+        if (!mm_movie_membership_journal_add_source(this, &definition, name, lease.get())) throw std::bad_alloc();
     }
 };
 struct MarcusEditedPoses : MMMoviePoseJournal
@@ -180,11 +180,11 @@ struct MarcusStoryboards : MarcusBoardStore
 struct MarcusLiveEdits
 {
     using Scenes = MarcusEditedScenes;
-    using Props = MarcusEditedProps;
+    using Actors = MarcusEditedActors;
     using Cameras = MarcusEditedCameras;
     using Texts = MarcusEditedTexts;
     std::shared_ptr<const Scenes> scenes = std::make_shared<Scenes>();
-    std::shared_ptr<const Props> props = std::make_shared<Props>();
+    std::shared_ptr<const Actors> members = std::make_shared<Actors>();
     std::shared_ptr<const Cameras> cameras = std::make_shared<Cameras>();
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
     std::shared_ptr<const MarcusEditedTracks> costumes = std::make_shared<MarcusEditedTracks>();

@@ -417,7 +417,7 @@ struct PlacementHost
 std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
 {
     if (!player.poses->count && !player.frameRanges->count && !player.edits->scenes->count &&
-        !player.edits->props->count && !player.edits->cameras->count && !player.edits->texts->count &&
+        !player.edits->members->count && !player.edits->cameras->count && !player.edits->texts->count &&
         !player.edits->costumes->count && !player.edits->storyboards->count) return player.timingInput;
     if (player.materializedPoses == player.poses && player.materializedFrameRanges == player.frameRanges && player.materializedEdits == player.edits &&
         player.materializedFile) return player.materializedFile;
@@ -528,7 +528,7 @@ struct LiveDocumentHost
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
-    const MarcusLiveDocument input{player.retailSource, {edits.scenes.get(), edits.props.get()},
+    const MarcusLiveDocument input{player.retailSource, {edits.scenes.get(), edits.members.get()},
         &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
@@ -580,9 +580,9 @@ bool MarcusApplyLiveEdits(MarcusPlayer *player, const MarcusASMRequest &request,
     auto definitions = std::make_shared<MarcusLiveEdits::Scenes>();
     for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(player->baseSceneInfo, scenes[i]);
     edits->scenes = definitions;
-    auto named = std::make_shared<MarcusLiveEdits::Props>();
+    auto named = std::make_shared<MarcusLiveEdits::Actors>();
     for (MMU32 i = 0; i < request.added_prop_count; ++i) named->Append(props[i], "");
-    edits->props = named;
+    edits->members = named;
     auto changes = std::make_shared<MarcusLiveEdits::Cameras>();
     for (MMU32 i = 0; i < request.camera_count; ++i) changes->Set(cameras[i]);
     edits->cameras = changes;
@@ -1089,9 +1089,10 @@ struct SnapshotHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
-    MMI32 pastedActor = -1;
+    MMI32 actor = -1;
     int *outputObject = nullptr;
     int matchedObject = -1;
+    bool liveInsertion = false, applyAppearance = false;
 
     static int Apply(void *p, MMMovieSnapshotEffect effect, const void *record, int recovering)
     {
@@ -1153,10 +1154,17 @@ struct SnapshotHost
             case MM_MOVIE_SNAPSHOT_VERIFY:
                 if (h.outputObject)
                 {
-                    h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.pastedActor, 0);
+                    if (h.liveInsertion)
+                    {
+                        if (h.applyAppearance && !ApplyPlacements(movie, movie.selected, *movie.poses, error))
+                            return 0;
+                        movie.objects.Capture(movie.preview);
+                    }
+                    h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
                     if (h.matchedObject < 0)
                     {
-                        error.message = "Cannot load the pasted object and its content.";
+                        error.message = h.liveInsertion ? "The new object could not be selected."
+                                                        : "Cannot load the pasted object and its content.";
                         return 0;
                     }
                 }
@@ -1180,7 +1188,7 @@ struct SnapshotHost
                 const auto *snapshot = static_cast<const MarcusPlayer::UndoState *>(record);
                 const auto &edits = *(snapshot ? snapshot->edits : movie.edits);
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
-                        edits.scenes.get(), edits.props.get(), edits.storyboards.get(), edits.texts.get(),
+                        edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
                         edits.costumes.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
                         snapshot ? snapshot->scene : movie.selected};
             },
@@ -1484,13 +1492,13 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
     if (!mm_movie_prop_placement_valid(definition.point))
     { error.message = "The placement point is out of range."; return false; }
     definition.scene = player->sceneInfo.Number(player->selected);
-    definition.number = static_cast<std::uint32_t>(player->nextObject++);
-    definition.actor_id = static_cast<std::int32_t>(player->nextActorId++);
+    definition.number = static_cast<std::uint32_t>(player->nextObject);
+    definition.actor_id = static_cast<std::int32_t>(player->nextActorId);
     definition.first = player->preview.Info().currentFrame;
     definition.last = player->preview.Info().lastFrame;
     auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-    auto props = std::make_shared<MarcusLiveEdits::Props>(*edits->props);
-    props->Append(definition, name, file); edits->props = props; edits->revision = player->nextEditRevision++;
+    auto members = std::make_shared<MarcusLiveEdits::Actors>(*edits->members);
+    members->Append(definition, name, file); edits->members = members; edits->revision = player->nextEditRevision++;
     if (styledText)
     {
         auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
@@ -1500,20 +1508,21 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
         edits->texts = texts;
     }
     EditHistory history(*player);
-    const auto previous = player->edits;
-    player->edits = edits;
-    if (!ApplyDefinitions(*player, error) ||
-        (styledText && !ApplyPlacements(*player, player->selected, *player->poses, error)))
-    {
-        player->edits = previous;
+    auto replacement = history.before;
+    replacement.edits = edits;
+    replacement.modified = true;
+    SnapshotHost host{*player, error, {}, definition.actor_id, &result, -1, true, styledText != nullptr};
+    const auto services = host.Services();
+    const auto applied = mm_movie_snapshot_edit_actors(&player->undo.stack, history.record.release(), &replacement,
+                                                       MarcusPlayer::UndoHistory::Release, &services);
+    if (host.failure)
+        std::rethrow_exception(host.failure);
+    if (!applied)
         return false;
-    }
-    player->objects.Capture(player->preview);
+    ++player->nextObject;
+    ++player->nextActorId;
     player->animations.clear();
-    result = mm_preview_object_rows_find(&player->objects, definition.actor_id, 1);
-    if (result < 0) { error.message = "The new object could not be selected."; return false; }
-    ++player->document; player->playback.InvalidateMovieFrame();
-    history.Commit();
+    result = host.matchedObject;
     placement.committed = true;
     return true;
 }
@@ -1556,7 +1565,7 @@ static int InsertTemplate(MarcusPlayer *player, unsigned long chunk, bool actor)
         { error.message = player->error; return false; }
         const auto found = marcus_asset_catalog_find(&entries, chunk);
         if (!found) { error.message = "The selected object is unavailable."; return false; }
-        static_assert(sizeof(found->name) <= MM_MOVIE_PROP_NAME_BYTES, "catalogue name must fit the insert journal");
+        static_assert(sizeof(found->name) <= MM_MOVIE_ACTOR_NAME_BYTES, "catalogue name must fit the insert journal");
         MMPreviewLiveProp definition{};
         definition.source = player->retailSource;
         definition.template_number = static_cast<MMU32>(chunk);
@@ -2159,7 +2168,7 @@ extern "C"
             MMPreviewLiveProp definition{};
             if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &definition.source))
             { error.message = "No text source IDs are available."; return false; }
-            static_assert(MM_TEXT_NAME_UTF8_BYTES <= MM_MOVIE_PROP_NAME_BYTES,
+            static_assert(MM_TEXT_NAME_UTF8_BYTES <= MM_MOVIE_ACTOR_NAME_BYTES,
                           "validated text must fit the insert journal");
             const auto name = MarcusPrepareTextName(text);
             const auto file = MarcusCreateTextTemplate(name, static_cast<MMU32>(font), player->retailSource, shape);
@@ -2641,7 +2650,7 @@ extern "C"
             if (mm_movie_pose_journal_has_scene(player->poses.get(), player->sceneInfo.Number(index))) return true;
             if (mm_movie_track_journal_has_scene(player->edits->costumes.get(), player->sceneInfo.Number(index))) return true;
             if (static_cast<std::size_t>(index) >= player->baseSceneInfo.size()) return true;
-            if (mm_movie_prop_journal_started(player->edits->props.get(), player->sceneInfo.Number(index),
+            if (mm_movie_membership_journal_started(player->edits->members.get(), player->sceneInfo.Number(index),
                                              player->sceneInfo[index].first_frame)) return true;
             MMU32 count;
             const auto cameras = mm_movie_camera_journal_find(player->edits->cameras.get(), player->sceneInfo.Number(index), &count);

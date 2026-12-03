@@ -2460,9 +2460,15 @@ publishing the edit. Redo applies the same staging and rollback. Studio actor
 insertion and removal now use the C89 journal's membership states and replay
 rules. Actor placement and Studio authoring both prepare their undo snapshots
 through the same C function. Removing an actor from one scene leaves its
-membership in another scene intact. Next, use the shared actor membership
-journal for Marcus's live actor and prop insertion and native Save Copy.
-Verify scene references, roll call, undo, redo and save and reopen in retail.
+membership in another scene intact. Marcus now uses the C89 membership
+journal for live actor, prop and generated 3D text insertion, undo and native
+Save Copy. The shared writer updates the scene references and roll call.
+Ten native saves matched the previous build byte for byte, and retail
+reopened both captured exports. Next, move Studio's live actor transforms
+onto the shared C89 edit history, starting with placement and orientation.
+Verify the live tool, undo and redo, and the native route and event records
+after saving and reopening in retail. Then apply the same history to
+actor track and action edits.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

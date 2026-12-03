@@ -337,7 +337,6 @@ static const SceneActorTrack *find_actor_track(const MMMovieSceneJournal *journa
 
 static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAllocator *allocator)
 {
-    journal->membership_count = 0;
     return mm_movie_camera_journal_init(&journal->cameras, allocator) &&
            mm_movie_range_journal_init(&journal->ranges, allocator) &&
            mm_movie_pose_journal_init(&journal->poses, allocator) &&
@@ -345,7 +344,7 @@ static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAlloc
            mm_movie_text_journal_init(&journal->texts, allocator, &text_archive_references) &&
            mm_movie_scene_definitions_init(&journal->added_scenes, allocator) &&
            mm_movie_scene_order_init(&journal->order, allocator) &&
-           mm_storage_init(&journal->membership, allocator) == MM_STORAGE_OK;
+           mm_movie_membership_journal_init(&journal->members, allocator, NULL);
 }
 
 static void dispose_scene_journal(MMMovieSceneJournal *journal)
@@ -357,7 +356,7 @@ static void dispose_scene_journal(MMMovieSceneJournal *journal)
     mm_movie_text_journal_dispose(&journal->texts);
     mm_movie_scene_definitions_dispose(&journal->added_scenes);
     mm_movie_scene_order_dispose(&journal->order);
-    mm_storage_dispose(&journal->membership);
+    mm_movie_membership_journal_dispose(&journal->members);
 }
 
 static int replay_scene(void *context, void *value, int redo)
@@ -449,12 +448,8 @@ static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 sce
         mm_movie_text_journal_copy(&record->alternate.texts, &journal->texts) &&
         mm_movie_scene_definitions_copy(&record->alternate.added_scenes, &journal->added_scenes) &&
         mm_movie_scene_order_copy(&record->alternate.order, &journal->order) &&
-        mm_storage_copy(&record->alternate.membership, &journal->membership,
-                        journal->membership_count * sizeof(MMMovieActorMembership), 0) == MM_STORAGE_OK)
-    {
-        record->alternate.membership_count = journal->membership_count;
+        mm_movie_membership_journal_copy(&record->alternate.members, &journal->members))
         return record;
-    }
     release_scene(NULL, record);
     return NULL;
 }
@@ -602,35 +597,55 @@ MMActorMembershipChange mm_actor_membership_change(const MMActorMembership *befo
     return is_present ? MM_ACTOR_MEMBERSHIP_INSERT : MM_ACTOR_MEMBERSHIP_ERASE;
 }
 
-const MMMovieActorMembership *mm_movie_scene_members(const MMMovieSceneJournal *journal)
+const MMMovieActorMembership *mm_movie_membership_journal_data(const MMMovieActorMembershipJournal *journal)
 {
-    return (const MMMovieActorMembership *)journal->membership.buffers[0].data;
+    return (const MMMovieActorMembership *)journal->storage.buffers[0].data;
 }
 
-const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor)
+static const MMMovieActorMembership *find_member(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMU32 actor)
 {
-    const MMMovieActorMembership *items = mm_movie_scene_members(journal);
+    const MMMovieActorMembership *items = mm_movie_membership_journal_data(journal);
     MMU32 i;
-    for (i = 0; i < journal->membership_count; ++i)
+    for (i = 0; i < journal->count; ++i)
         if (items[i].actor.scene == scene && items[i].actor.number == actor)
             return items + i;
     return NULL;
 }
 
-static int set_membership(MMMovieSceneJournal *journal, const MMMovieActorMembership *member)
+const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor)
 {
-    const MMMovieActorMembership *previous;
-    MMArray entries;
-    entries = array(&journal->membership, sizeof(*member), journal->membership_count);
-    previous = mm_movie_scene_member(journal, member->actor.scene, member->actor.number);
+    return find_member(&journal->members, scene, actor);
+}
+
+static void *member_file(const MMMovieActorMembership *member)
+{
+    return member->kind == MM_MOVIE_ACTOR_SOURCE ? member->draft.source.file : NULL;
+}
+
+static int set_membership(MMMovieActorMembershipJournal *journal, const MMMovieActorMembership *member)
+{
+    const MMMovieActorMembership *previous = find_member(journal, member->actor.scene, member->actor.number);
+    MMArray entries = array(&journal->storage, sizeof(*member), journal->count);
+    void *file = member_file(member), *old_file = NULL;
+    if (file && !journal->files)
+        return 0;
     if (previous)
     {
-        const MMU32 index = (MMU32)(previous - mm_movie_scene_members(journal));
+        const MMU32 index = (MMU32)(previous - mm_movie_membership_journal_data(journal));
+        old_file = member_file(previous);
+        if (previous->membership == MM_ACTOR_MEMBERSHIP_ADDED)
+            --journal->additions;
         ((MMMovieActorMembership *)entries.storage->buffers[0].data)[index] = *member;
     }
-    else if (mm_array_add(&entries, member, NULL) != MM_STORAGE_OK)
+    else if (!insert(&entries, entries.count, member))
         return 0;
-    journal->membership_count = entries.count;
+    if (file)
+        journal->files->retain(file);
+    if (old_file)
+        journal->files->release(old_file);
+    journal->count = entries.count;
+    if (member->membership == MM_ACTOR_MEMBERSHIP_ADDED)
+        ++journal->additions;
     return 1;
 }
 
@@ -647,7 +662,7 @@ int mm_movie_scene_edits_membership(MMMovieSceneEdits *edits, const MMMovieActor
         return -1;
     record->actor_edit = 1;
     record->actor = member->actor.number;
-    if (!set_membership(&record->alternate, member))
+    if (!set_membership(&record->alternate.members, member))
     {
         release_scene(NULL, record);
         return -1;
@@ -664,7 +679,7 @@ int mm_movie_scene_edits_text(MMMovieSceneEdits *edits, const MMMovieActorTextEd
     record->actor_edit = 1;
     record->actor = text->actor;
     if (!mm_movie_text_journal_set(&record->alternate.texts, text) ||
-        (member && !set_membership(&record->alternate, member)))
+        (member && !set_membership(&record->alternate.members, member)))
     {
         release_scene(NULL, record);
         return -1;
@@ -818,82 +833,81 @@ int mm_movie_scene_edits_replay(MMMovieSceneEdits *edits, int redo, void *contex
     return mm_document_undo_replay(&edits->history, redo, &services);
 }
 
-int mm_movie_prop_journal_init(MMMoviePropJournal *journal, const MMStorageAllocator *allocator,
-                               const MMMovieEditFileServices *files)
+int mm_movie_membership_journal_init(MMMovieActorMembershipJournal *journal, const MMStorageAllocator *allocator,
+                                    const MMMovieEditFileServices *files)
 {
-    journal->count = 0;
+    journal->count = journal->additions = 0;
     journal->files = files;
     return mm_storage_init(&journal->storage, allocator) == MM_STORAGE_OK;
 }
 
-const MMMoviePropEdit *mm_movie_prop_journal_data(const MMMoviePropJournal *journal)
+void mm_movie_membership_journal_dispose(MMMovieActorMembershipJournal *journal)
 {
-    return (const MMMoviePropEdit *)journal->storage.buffers[0].data;
-}
-
-void mm_movie_prop_journal_dispose(MMMoviePropJournal *journal)
-{
-    const MMMoviePropEdit *items = mm_movie_prop_journal_data(journal);
+    const MMMovieActorMembership *items = mm_movie_membership_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
-        if (items[i].file)
-            journal->files->release(items[i].file);
+    {
+        void *file = member_file(items + i);
+        if (file)
+            journal->files->release(file);
+    }
     mm_storage_dispose(&journal->storage);
-    journal->count = 0;
+    journal->count = journal->additions = 0;
 }
 
-int mm_movie_prop_journal_copy(MMMoviePropJournal *destination, const MMMoviePropJournal *source)
+int mm_movie_membership_journal_copy(MMMovieActorMembershipJournal *destination,
+                                     const MMMovieActorMembershipJournal *source)
 {
-    MMMoviePropJournal copy, old;
-    const MMMoviePropEdit *items;
+    MMMovieActorMembershipJournal copy, old;
+    const MMMovieActorMembership *items;
     MMU32 i;
     if (destination == source)
         return 1;
     if (destination->files != source->files ||
-        !mm_movie_prop_journal_init(&copy, &destination->storage.allocator, destination->files))
+        !mm_movie_membership_journal_init(&copy, &destination->storage.allocator, destination->files))
         return 0;
     if (mm_storage_copy(&copy.storage, &source->storage, source->count * sizeof(*items), 0) != MM_STORAGE_OK)
     {
-        mm_movie_prop_journal_dispose(&copy);
+        mm_movie_membership_journal_dispose(&copy);
         return 0;
     }
-    items = mm_movie_prop_journal_data(&copy);
+    items = mm_movie_membership_journal_data(&copy);
     for (i = 0; i < source->count; ++i)
-        if (items[i].file)
-            copy.files->retain(items[i].file);
+    {
+        void *file = member_file(items + i);
+        if (file)
+            copy.files->retain(file);
+    }
     copy.count = source->count;
+    copy.additions = source->additions;
     old = *destination;
     *destination = copy;
-    mm_movie_prop_journal_dispose(&old);
+    mm_movie_membership_journal_dispose(&old);
     return 1;
 }
 
-int mm_movie_prop_journal_append(MMMoviePropJournal *journal, const MMPreviewLiveProp *definition,
-                                const char *name, void *file)
+int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *journal, const MMPreviewLiveProp *definition,
+                                           const char *name, void *file)
 {
-    MMMoviePropEdit value;
-    MMArray records = array(&journal->storage, sizeof(value), journal->count);
-    size_t length = strlen(name);
-    if (length >= sizeof(value.name) || (file && !journal->files))
+    MMMovieActorMembership value = {0};
+    const size_t length = strlen(name);
+    if (length >= sizeof(value.draft.source.name) || find_member(journal, definition->scene, definition->number))
         return 0;
-    memset(&value, 0, sizeof(value));
-    value.definition = *definition;
-    value.file = file;
-    memcpy(value.name, name, length + 1);
-    if (!insert(&records, records.count, &value))
-        return 0;
-    if (file)
-        journal->files->retain(file);
-    journal->count = records.count;
-    return 1;
+    value.actor = *definition;
+    value.membership = MM_ACTOR_MEMBERSHIP_ADDED;
+    value.kind = MM_MOVIE_ACTOR_SOURCE;
+    value.draft.source.file = file;
+    memcpy(value.draft.source.name, name, length + 1);
+    return set_membership(journal, &value);
 }
 
-int mm_movie_prop_journal_started(const MMMoviePropJournal *journal, MMU32 scene, MMI32 frame)
+int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMI32 frame)
 {
-    const MMMoviePropEdit *items = mm_movie_prop_journal_data(journal);
+    const MMMovieActorMembership *items = mm_movie_membership_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
-        if (items[i].definition.scene == scene && items[i].definition.first <= frame)
+        if (items[i].membership == MM_ACTOR_MEMBERSHIP_ADDED &&
+            items[i].actor.scene == scene && items[i].actor.first <= frame)
             return 1;
     return 0;
 }
@@ -916,7 +930,20 @@ static void preview_scene(void *context, MMU32 index, MMPreviewLiveScene *out)
 static void preview_prop(void *context, MMU32 index, MMPreviewLiveProp *out)
 {
     const MMMovieLiveDefinitions *definitions = (const MMMovieLiveDefinitions *)context;
-    *out = mm_movie_prop_journal_data(definitions->props)[index].definition;
+    const MMMovieActorMembershipJournal *journal = definitions->members;
+    const MMMovieActorMembership *items = mm_movie_membership_journal_data(journal);
+    MMU32 i;
+    if (journal->additions == journal->count)
+    {
+        *out = items[index].actor;
+        return;
+    }
+    for (i = 0; i < journal->count; ++i)
+        if (items[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && index-- == 0)
+        {
+            *out = items[i].actor;
+            return;
+        }
 }
 
 MMPreviewLiveDefinitions mm_movie_definitions_preview(MMMovieLiveDefinitions *definitions)
@@ -924,7 +951,7 @@ MMPreviewLiveDefinitions mm_movie_definitions_preview(MMMovieLiveDefinitions *de
     MMPreviewLiveDefinitions view;
     view.context = definitions;
     view.scene_count = definitions->scenes->count;
-    view.prop_count = definitions->props->count;
+    view.prop_count = definitions->members->additions;
     view.scene = preview_scene;
     view.prop = preview_prop;
     return view;

@@ -61,7 +61,7 @@ struct MMMovieActorTrackJournal;
 struct MMMovieSceneDefinitions;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
-struct MMMoviePropJournal;
+struct MMMovieActorMembershipJournal;
 struct MMMovieCameraJournal;
 struct MarcusBoardStore;
 enum { MARCUS_ARCHIVE_TEXT_OPEN = -1 };
@@ -85,7 +85,7 @@ typedef struct MarcusArchiveMovieEdits
     const struct MMMovieSceneOrder *order;
     const struct MarcusBoardStore *boards;
     const struct MMMovieRangeJournal *ranges;
-    const struct MMMoviePropJournal *props;
+    const struct MMMovieActorMembershipJournal *members;
     const struct MMMoviePoseJournal *poses;
     const struct MMMovieTextJournal *texts;
     const struct MMMovieActorTrackJournal *costumes;
@@ -97,7 +97,7 @@ enum
     MARCUS_MATERIALIZE_OK, MARCUS_MATERIALIZE_OPEN, MARCUS_MATERIALIZE_SCENE,
     MARCUS_MATERIALIZE_SOURCE, MARCUS_MATERIALIZE_BOARD, MARCUS_MATERIALIZE_FRAME,
     MARCUS_MATERIALIZE_LIBRARY, MARCUS_MATERIALIZE_TEXT_OPEN, MARCUS_MATERIALIZE_TEXT_NAME,
-    MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
+    MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
     MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SAVE
 };
 typedef struct MarcusArchiveMovieResult

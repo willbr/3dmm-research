@@ -118,7 +118,7 @@ bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, 
             request.flags |= MARCUS_ASM_EDIT_DEFINITIONS;
             MarcusASM::SetRevision(request, edits->revision);
             request.scene_count = edits->scenes->count;
-            request.added_prop_count = edits->props->count;
+            request.added_prop_count = edits->members->additions;
             request.camera_count = edits->cameras->count;
         }
         Transfer(impl->input, &request, sizeof(request), true);
@@ -130,9 +130,11 @@ bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, 
                 auto definition = scene;
                 Transfer(impl->input, &definition, sizeof(definition), true);
             }
-            for (const auto &prop : *edits->props)
+            for (const auto &actor : *edits->members)
             {
-                auto definition = prop.definition;
+                if (actor.membership != MM_ACTOR_MEMBERSHIP_ADDED)
+                    continue;
+                auto definition = actor.actor;
                 Transfer(impl->input, &definition, sizeof(definition), true);
             }
             for (const auto &entry : *edits->cameras)

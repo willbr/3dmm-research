@@ -835,7 +835,7 @@ int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destin
     return mm_native_archive_save_copy_utf8(&session->assets, destination, (void *)session,
                                            journal->order.ready || journal->ranges.count ||
                                            journal->cameras.count || journal->poses.count ||
-                                           journal->actor_tracks.count || journal->texts.count || journal->membership_count ?
+                                           journal->actor_tracks.count || journal->texts.count || journal->members.count ?
                                            save_scene_journal : NULL);
 }
 
@@ -925,10 +925,10 @@ static int file_scene_added_actors(void *context)
     const FileSceneLoad *load = context;
     MMPreviewSession *session = load->session;
     const MMMovieSceneJournal *journal = load->journal;
-    const MMMovieActorMembership *members = mm_movie_scene_members(journal);
+    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
     MMPreviewLive *live = &session->live;
     MMU32 i;
-    for (i = 0; i < journal->membership_count; ++i)
+    for (i = 0; i < journal->members.count; ++i)
         if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == live->status.asset_number)
         {
             MMPreviewActor *actor = NULL;
@@ -1222,11 +1222,13 @@ static int file_actor_name(const MMPreviewSession *session, const char *name, MM
     const MMPrivateArchiveProfile profile = mm_native_archive_profile(header->system, MM_TEXT_UTF16_LE, 0, 0);
     size_t units;
     char ansi[MM_MOVIE_ACTOR_NAME_UNITS];
-    if (!name || !*name || mm_text_read_utf8(name, strlen(name), member->name, MM_MOVIE_ACTOR_NAME_UNITS, &units) != 1)
+    if (!name || !*name || mm_text_read_utf8(name, strlen(name), member->draft.captured.name,
+                                            MM_MOVIE_ACTOR_NAME_UNITS, &units) != 1)
         return 0;
-    if (profile.unit == 1 && !mm_text_ansi_from_units(mm_native_text_host(), member->name, units, ansi, sizeof(ansi), 1))
+    if (profile.unit == 1 && !mm_text_ansi_from_units(mm_native_text_host(), member->draft.captured.name,
+                                                      units, ansi, sizeof(ansi), 1))
         return 0;
-    member->name_units = (MMU32)units;
+    member->draft.captured.name_units = (MMU32)units;
     return profile.unit != 0;
 }
 
@@ -1291,12 +1293,12 @@ int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number,
     if (!tmpl)
         return 0;
     state = mm_template_owner_state(tmpl);
-    member.template_flags = state->flags;
-    member.angles[0] = state->x;
-    member.angles[1] = state->y;
-    member.angles[2] = state->z;
+    member.draft.captured.flags = state->flags;
+    member.draft.captured.angles[0] = state->x;
+    member.draft.captured.angles[1] = state->y;
+    member.draft.captured.angles[2] = state->z;
     mm_template_owner_release(tmpl);
-    if (member.template_flags & MM_TEMPLATE_TEXT)
+    if (member.draft.captured.flags & MM_TEMPLATE_TEXT)
         return 0;
     member.actor.template_number = template_number;
     member.actor.source = MM_MOVIE_RETAIL_SOURCE_ID;
@@ -1401,7 +1403,7 @@ int mm_preview_frame_add_text_actor(MMPreviewSession *session, const MMPreviewTe
     text.scene = member.actor.scene;
     text.actor = member.actor.number;
     text.retail_font = 1;
-    member.template_flags = MM_TEMPLATE_TEXT;
+    member.draft.captured.flags = MM_TEMPLATE_TEXT;
     text.file = file_text_draft(session, request, &descriptor, NULL, NULL, &text);
     if (!text.file)
         return 0;
@@ -1523,7 +1525,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
     MMPreviewActorEventEdits actor_events = {NULL, file_edited_events, file_actor_in_scene};
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
-    const MMMovieActorMembership *members = mm_movie_scene_members(journal);
+    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
     MMU32 i;
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
@@ -1537,7 +1539,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
         return 0;
     if (mm_preview_presentation_timing(&analysis->presentation, &session->caption_fonts, holds))
         return 0;
-    for (i = 0; i < journal->membership_count; ++i)
+    for (i = 0; i < journal->members.count; ++i)
         if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene->number)
         {
             const MMActorEventTable *events = file_edited_events(session, scene->number, members[i].actor.number);

@@ -106,15 +106,46 @@ typedef struct MMMoviePoseJournal
     MMU32 count;
 } MMMoviePoseJournal;
 
-enum { MM_MOVIE_ACTOR_NAME_UNITS = 255 };
+enum { MM_MOVIE_ACTOR_NAME_UNITS = 255, MM_MOVIE_ACTOR_NAME_BYTES = 192 };
+enum { MM_MOVIE_ACTOR_CAPTURED, MM_MOVIE_ACTOR_SOURCE };
 typedef struct MMMovieActorMembership
 {
     MMPreviewLiveProp actor;
     MMU32 index;
     MMActorMembership membership;
-    MMU32 template_flags, name_units;
-    unsigned short angles[3], name[MM_MOVIE_ACTOR_NAME_UNITS];
+    int kind;
+    union
+    {
+        struct
+        {
+            MMU32 flags, name_units;
+            unsigned short angles[3], name[MM_MOVIE_ACTOR_NAME_UNITS];
+        } captured;
+        struct
+        {
+            char name[MM_MOVIE_ACTOR_NAME_BYTES];
+            void *file;
+        } source;
+    } draft;
 } MMMovieActorMembership;
+
+typedef struct MMMovieActorMembershipJournal
+{
+    MMCollectionStorage storage;
+    MMU32 count, additions;
+    const MMMovieEditFileServices *files;
+} MMMovieActorMembershipJournal;
+
+/* Keep scene/actor identities in insertion order. Copies hold independent
+ * references to any generated template used by a source draft. */
+int mm_movie_membership_journal_init(MMMovieActorMembershipJournal *, const MMStorageAllocator *,
+                                    const MMMovieEditFileServices *);
+void mm_movie_membership_journal_dispose(MMMovieActorMembershipJournal *);
+int mm_movie_membership_journal_copy(MMMovieActorMembershipJournal *, const MMMovieActorMembershipJournal *);
+const MMMovieActorMembership *mm_movie_membership_journal_data(const MMMovieActorMembershipJournal *);
+int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *, const MMPreviewLiveProp *,
+                                           const char *name, void *file);
+int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *, MMU32 scene, MMI32 frame);
 
 typedef struct MMMovieActorTextEdit MMMovieActorTextEdit;
 struct MMPrivateArchive;
@@ -160,8 +191,7 @@ typedef struct MMMovieSceneJournal
     MMMovieTextJournal texts;
     MMMovieSceneOrder order;
     MMMovieSceneDefinitions added_scenes;
-    MMCollectionStorage membership;
-    MMU32 membership_count;
+    MMMovieActorMembershipJournal members;
 } MMMovieSceneJournal;
 
 typedef struct MMMovieSceneEdits
@@ -195,7 +225,6 @@ const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU3
 typedef int MMMovieSceneWriteText(void *, const MMMovieActorTextEdit *, MMU32 actor, int inserted);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *,
                                      void *, MMMovieSceneWriteText *);
-const MMMovieActorMembership *mm_movie_scene_members(const MMMovieSceneJournal *);
 const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor);
 int mm_movie_scene_edits_membership(MMMovieSceneEdits *, const MMMovieActorMembership *, void *, MMMovieSceneApply *);
 /* An optional membership adds the template and the actor in the same undo entry. */
@@ -223,40 +252,32 @@ int mm_movie_scene_order_store(const MMMovieSceneOrder *, const MMMovieSceneDefi
 int mm_movie_scene_ranges_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_cameras_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_members_store(const MMMovieSceneJournal *, struct MMPrivateArchive *, const MMTextHost *);
+typedef struct MMMovieActorMembershipSource
+{
+    void *context;
+    /* Returns an owned read archive. A null file requests the retail library. */
+    struct MMPrivateArchive *(*open)(void *, const void *file);
+} MMMovieActorMembershipSource;
+enum
+{
+    MM_MOVIE_ACTORS_STORED, MM_MOVIE_ACTORS_LIBRARY, MM_MOVIE_ACTORS_DRAFT,
+    MM_MOVIE_ACTORS_NAME, MM_MOVIE_ACTORS_INSERT, MM_MOVIE_ACTORS_REMOVE
+};
+/* Apply membership before pose and costume edits. Discard the private
+ * archive if the edit fails. Status/detail describe the native writer result. */
+int mm_movie_membership_journal_store(const MMMovieActorMembershipJournal *, const MMMovieSceneOrder *,
+                                      const MMMovieTextJournal *, struct MMPrivateArchive *, const MMTextHost *,
+                                      const MMMovieActorMembershipSource *, int *status, int *detail);
 int mm_movie_scene_text_store(struct MMPrivateArchive *, const MMTextHost *, const MMMovieActorTextEdit *,
                                MMU32 actor, int inserted);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 
-enum { MM_MOVIE_PROP_NAME_BYTES = 192 };
-
-typedef struct MMMoviePropEdit
-{
-    MMPreviewLiveProp definition;
-    void *file;
-    char name[MM_MOVIE_PROP_NAME_BYTES];
-} MMMoviePropEdit;
-
-typedef struct MMMoviePropJournal
-{
-    MMCollectionStorage storage;
-    MMU32 count;
-    const MMMovieEditFileServices *files;
-} MMMoviePropJournal;
-
-/* Preserve insertion order and own the name and an optional generated template
- * reference. Copies use the same file services and retain their own references. */
-int mm_movie_prop_journal_init(MMMoviePropJournal *, const MMStorageAllocator *, const MMMovieEditFileServices *);
-void mm_movie_prop_journal_dispose(MMMoviePropJournal *);
-int mm_movie_prop_journal_copy(MMMoviePropJournal *, const MMMoviePropJournal *);
-const MMMoviePropEdit *mm_movie_prop_journal_data(const MMMoviePropJournal *);
-int mm_movie_prop_journal_append(MMMoviePropJournal *, const MMPreviewLiveProp *, const char *name, void *file);
-int mm_movie_prop_journal_started(const MMMoviePropJournal *, MMU32 scene, MMI32 frame);
 int mm_movie_prop_placement_valid(const float point[3]);
 
 typedef struct MMMovieLiveDefinitions
 {
     const MMMovieSceneDefinitions *scenes;
-    const MMMoviePropJournal *props;
+    const MMMovieActorMembershipJournal *members;
 } MMMovieLiveDefinitions;
 
 /* The definitions and journals must remain alive and unchanged while Preview

@@ -602,72 +602,19 @@ static const char *embed_boards(MMPrivateArchive *file, const MarcusBoardStore *
     return NULL;
 }
 
-static int insert_prop(const MMMovieArchiveEditor *editor, MMPrivateArchive *file, MMPrivateArchive *library,
-                       const MMMoviePropEdit *prop, const MarcusArchiveDrafts *drafts, MarcusArchiveMovieResult *out)
+typedef struct ActorSources
 {
-    const MMPreviewLiveProp *definition = &prop->definition;
-    const char *ansi = prop->name;
-    MMTextAuthorName text_name;
-    unsigned short units[257];
-    ActorArchives archives;
-    MMMovieArchiveEditor source;
-    MMActorAuthorHost host;
-    MMActorInsert request;
-    if (prop->file)
-    {
-        out->status = mm_text_author_prepare_name(prop->name, &text_name);
-        if (out->status != MM_TEXT_NAME_OK)
-            return MARCUS_MATERIALIZE_TEXT_NAME;
-        ansi = text_name.legacy;
-    }
-    archives.source = library;
-    archives.destination = file;
-    source = mm_private_archive_editor(library);
-    host.source = &source;
-    host.destination = editor;
-    host.text = drafts->text;
-    host.context = &archives;
-    host.copy = copy_actor_asset;
-    request.scene = definition->scene;
-    request.number = definition->number;
-    request.template_number = definition->template_number;
-    request.actor_id = definition->actor_id;
-    request.first = definition->first;
-    request.last = definition->last;
-    request.point = definition->point;
-    request.name = (const unsigned char *)units + editor->text_unit;
-    request.characters = actor_name(units, editor->text_unit, drafts->text, ansi);
-    request.embedded_text = prop->file != NULL;
-    out->detail = 0;
-    out->status = mm_actor_archive_insert(&host, &request, &out->detail);
-    return out->status == MM_ACTOR_AUTHOR_OK ? MARCUS_MATERIALIZE_OK : MARCUS_MATERIALIZE_INSERT;
-}
+    const char *templates;
+    const MarcusArchiveDrafts *drafts;
+    const MMPrivateArchiveProfile *profile;
+} ActorSources;
 
-static int insert_props(const MMMovieArchiveEditor *editor, MMPrivateArchive *file, const char *templates,
-                        const MMMoviePropJournal *props, const MarcusArchiveDrafts *drafts,
-                        const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
+static MMPrivateArchive *open_actor_source(void *p, const void *file)
 {
-    const MMMoviePropEdit *rows = mm_movie_prop_journal_data(props);
-    MMPrivateArchive *library;
-    MMU32 i;
-    int result = MARCUS_MATERIALIZE_OK;
-    if (!props->count)
-        return result;
-    library = mm_native_private_archive_open_utf8(templates, MM_PRIVATE_ARCHIVE_READ, profile);
-    if (!library)
-        return MARCUS_MATERIALIZE_LIBRARY;
-    for (i = 0; i < props->count; ++i)
-    {
-        const MMMoviePropEdit *prop = rows + i;
-        MMPrivateArchive *source = prop->file ? drafts->open(drafts->context, prop->file) : library;
-        result = source ? insert_prop(editor, file, source, prop, drafts, out) : MARCUS_MATERIALIZE_TEXT_OPEN;
-        if (prop->file)
-            mm_private_archive_close(source);
-        if (result != MARCUS_MATERIALIZE_OK)
-            break;
-    }
-    mm_private_archive_close(library);
-    return result;
+    const ActorSources *sources = (const ActorSources *)p;
+    if (file)
+        return sources->drafts->open(sources->drafts->context, file);
+    return mm_native_private_archive_open_utf8(sources->templates, MM_PRIVATE_ARCHIVE_READ, sources->profile);
 }
 
 static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const char *templates,
@@ -675,6 +622,8 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
                                const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
 {
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    ActorSources actor_sources;
+    MMMovieActorMembershipSource sources;
     int result = mm_movie_scene_order_store(edits->order, edits->scenes, file, drafts->text,
                                             empty_movie ? MM_MOVIE_RETAIL_SOURCE_ID : 1, &out->status);
     if (result == MM_MOVIE_SCENES_SOURCE)
@@ -689,9 +638,22 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
     out->status = mm_movie_range_journal_store(edits->ranges, &editor);
     if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
         return MARCUS_MATERIALIZE_FRAME;
-    result = insert_props(&editor, file, templates, edits->props, drafts, profile, out);
-    if (result != MARCUS_MATERIALIZE_OK)
-        return result;
+    actor_sources.templates = templates;
+    actor_sources.drafts = drafts;
+    actor_sources.profile = profile;
+    sources.context = &actor_sources;
+    sources.open = open_actor_source;
+    result = mm_movie_membership_journal_store(edits->members, edits->order, NULL, file, drafts->text, &sources,
+                                               &out->status, &out->detail);
+    switch (result)
+    {
+    case MM_MOVIE_ACTORS_STORED: break;
+    case MM_MOVIE_ACTORS_LIBRARY: return MARCUS_MATERIALIZE_LIBRARY;
+    case MM_MOVIE_ACTORS_DRAFT: return MARCUS_MATERIALIZE_TEXT_OPEN;
+    case MM_MOVIE_ACTORS_NAME: return MARCUS_MATERIALIZE_TEXT_NAME;
+    case MM_MOVIE_ACTORS_REMOVE: return MARCUS_MATERIALIZE_REMOVE;
+    default: return MARCUS_MATERIALIZE_INSERT;
+    }
     if (!place_edits(file, edits, drafts, &out->actor))
         return MARCUS_MATERIALIZE_MEMORY;
     if (out->actor.status != MM_ACTOR_EDIT_ARCHIVE_OK)
