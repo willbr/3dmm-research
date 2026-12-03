@@ -25988,3 +25988,28 @@ seek canvases, with the prior two-pixel difference at scene 0, frame 4.
 Replay suite `20261203T144319Z-ca269149` matched the pre-change replay frame
 sequences in both ports. These comparisons cover one movie and one
 repetition per mode.
+
+## C89 Preview live scenes and backgrounds (3 December 2026)
+
+The C89 Preview session now initializes, clears and disposes its live scene.
+It resolves scene background tags against the movie or mounted source and
+keeps the active background while opening a replacement and selecting its
+camera. The C live scene also applies permanent and temporary camera changes.
+
+The C fixture used graph-backed images to check a failed replacement camera,
+a missing background, allocation failure and clamping from two cameras to one.
+It verified that the previous background and live frame survive failure and
+that teardown releases the image owners. The 35 selected x64 checks included
+strict C89 syntax, headless Preview and Marcus editing and playback. Six
+standalone x86 checks also passed. The session, actor catalogue, actor
+transforms, isolated actor and lighting snapshots matched the pre-change
+build byte for byte.
+
+Actor Audio suite `20261203T145124Z-087164e4` in
+`tmp/c89-preview-captures/playback.sqlite` reused the retail reference. SDL
+Studio and Marcus matched every pre-change seek canvas and all 60 authored
+playback frames. Both matched all retail camera indices and 59 of 60 retail
+seek canvases, with the same two pixels differing at scene 0, frame 4.
+Replay suite `20261203T145210Z-108bc0e7` also reproduced all 60 pre-change
+authored frame positions in both ports. The captures cover one movie and
+one repetition per mode.

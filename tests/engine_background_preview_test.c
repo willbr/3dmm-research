@@ -1,4 +1,5 @@
 #include "mm/background_preview.h"
+#include "mm/preview_live.h"
 #include "mm/masked_bitmap.h"
 #include "mm/movie_session.h"
 #include "mm/preview_camera.h"
@@ -352,6 +353,7 @@ typedef struct GraphFixture
     const MMMaskedBitmap *bitmap;
     unsigned char root[8], palette[16], lights[12], camera[88], depth[20];
     int camera_reads;
+    MMU32 bad_camera;
 } GraphFixture;
 
 static void graph_access(void *p, MMChunkAccess *out)
@@ -373,6 +375,8 @@ static int graph_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes
     case MM_BACKGROUND_LIGHTS: bytes = graph->lights; size = sizeof(graph->lights); break;
     case MM_BACKGROUND_CAMERA:
         ++graph->camera_reads;
+        if (entry->number == graph->bad_camera)
+            return MM_MOVIE_BAD_FILE;
         bytes = graph->camera;
         size = sizeof(graph->camera);
         break;
@@ -398,6 +402,9 @@ static void graph_owner(void)
     MMStorageAllocator allocator = {NULL, resize, free_memory};
     MMBackgroundPreviewServices renderer = {0};
     MMBackgroundPreviewOwner *owner = NULL, *previous;
+    MMPreviewLive live;
+    MMPreviewLiveServices live_services = {0};
+    MMPreviewLiveStatus status;
     const MMBackgroundPreview *view;
     const unsigned char *palette;
     MMPreviewProjection projection;
@@ -468,6 +475,40 @@ static void graph_owner(void)
     CHECK(!mm_background_preview_open(&owner, &source, 99, colours, &renderer, &allocator));
     CHECK(owner == previous && allocation.live_memory == allocations);
     mm_background_preview_close(owner);
+    CHECK(!allocation.live_memory);
+
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 10, MM_BACKGROUND_COLORS, 2, 0);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 10, MM_BACKGROUND_LIGHTS, 3, 0);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 10, MM_BACKGROUND_CAMERA, 4, 0);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 10, MM_BACKGROUND_CAMERA, 7, 1);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND_CAMERA, 7, 0x4d424d50UL, 5, 0);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND_CAMERA, 7, 0x5a424d50UL, 6, 0);
+    CHECK(mm_preview_live_init(&live, &allocator));
+    CHECK(mm_preview_live_set_background(&live, &source, 10, colours, &renderer, 1) == MM_PREVIEW_LIVE_SCENE);
+    CHECK(!live.assets.background && !allocation.live_memory);
+    CHECK(mm_preview_live_set_background(&live, &source, 10, colours, &renderer, 0) == MM_PREVIEW_LIVE_OK);
+    CHECK(live.status.camera_count == 2 && !live.status.current_camera);
+    live.status.ready = live.status.scene = 1;
+    live.status.frame = 11;
+    CHECK(mm_preview_live_select_camera(&live, 1, 0, NULL, NULL) == MM_PREVIEW_CAMERA_OK);
+    CHECK(live.status.current_camera == 1);
+    previous = live.assets.background;
+    status = live.status;
+    allocations = allocation.live_memory;
+    graph.bad_camera = 7;
+    CHECK(mm_preview_live_set_background(&live, &source, 10, colours, &renderer, 1) == MM_PREVIEW_LIVE_CAMERA);
+    CHECK(live.assets.background == previous && !memcmp(&live.status, &status, sizeof(status)));
+    CHECK(allocation.live_memory == allocations);
+    CHECK(mm_preview_live_set_background(&live, &source, 99, colours, &renderer, 1) == MM_PREVIEW_LIVE_BACKGROUND);
+    allocation.fail_allocation = allocation.allocations + 1;
+    CHECK(mm_preview_live_set_background(&live, &source, 1, colours, &renderer, 1) == MM_PREVIEW_LIVE_MEMORY);
+    CHECK(live.assets.background == previous && !memcmp(&live.status, &status, sizeof(status)));
+    CHECK(allocation.live_memory == allocations);
+    allocation.fail_allocation = 0;
+    CHECK(mm_preview_live_set_background(&live, &source, 1, colours, &renderer, 1) == MM_PREVIEW_LIVE_OK);
+    CHECK(live.assets.background != previous && live.status.camera_count == 1 && !live.status.current_camera);
+    CHECK(live.status.ready && live.status.scene && live.status.frame == 11);
+    mm_preview_live_dispose(&live, &live_services);
     CHECK(!allocation.live_memory);
     mm_masked_owner_release(bitmap);
 }

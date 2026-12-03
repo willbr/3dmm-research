@@ -487,66 +487,6 @@ static void camera_tests(void)
     assert(h.live.original_actors == 3 && h.live.original_cameras.count == 3 && h.actor_live == 3);
     dispose(&h);
 }
-typedef struct Background
-{
-    MMU32 count, selected;
-    int loads, selections, commits, load_result, select_result;
-} Background;
-
-static int load_background(void *context, MMU32 *count)
-{
-    Background *b = (Background *)context;
-    ++b->loads;
-    *count = b->count;
-    return b->load_result;
-}
-
-static int select_background_camera(void *context, MMU32 camera)
-{
-    Background *b = (Background *)context;
-    ++b->selections;
-    b->selected = camera;
-    return b->select_result;
-}
-
-static void commit_background(void *context)
-{
-    ++((Background *)context)->commits;
-}
-
-static void background_tests(void)
-{
-    Host h;
-    Background b = {0};
-    MMPreviewLiveBackgroundServices s;
-    MMPreviewLiveStatus old;
-    init(&h);
-    s.context = &b;
-    s.load = load_background;
-    s.select = select_background_camera;
-    s.commit = commit_background;
-    h.live.status.ready = 0;
-    assert(mm_preview_live_replace_background(&h.live, &s) == MM_PREVIEW_LIVE_SCENE && !b.loads);
-
-    h.live.status.ready = 1;
-    mm_preview_live_background_loaded(&h.live, 4, 3);
-    old = h.live.status;
-    assert(mm_preview_live_replace_background(&h.live, &s) == MM_PREVIEW_LIVE_BACKGROUND && b.loads == 1);
-    assert(!b.selections && !b.commits && !memcmp(&old, &h.live.status, sizeof(old)));
-
-    b.count = 2;
-    b.load_result = 1;
-    b.select_result = -2;
-    assert(mm_preview_live_replace_background(&h.live, &s) == MM_PREVIEW_LIVE_EXCEPTION && b.selected == 1);
-    assert(b.selections == 1 && !b.commits && !memcmp(&old, &h.live.status, sizeof(old)));
-
-    b.select_result = 1;
-    assert(mm_preview_live_replace_background(&h.live, &s) == MM_PREVIEW_LIVE_OK);
-    assert(b.commits == 1 && b.selections == 2 && h.live.status.camera_count == 2 && h.live.status.current_camera == 1);
-    assert(h.live.status.ready && h.live.status.frame == old.frame);
-    dispose(&h);
-}
-
 static const MMPreviewActor *object_view(const void *actor)
 {
     return (const MMPreviewActor *)actor;
@@ -610,7 +550,6 @@ int main(void)
     reconciliation_tests();
     seek_tests();
     camera_tests();
-    background_tests();
     object_snapshot_tests();
     puts("C89 live Preview: definitions/actor ownership, retained prefixes, cue edits, seek failures and allocation "
          "recovery passed.");

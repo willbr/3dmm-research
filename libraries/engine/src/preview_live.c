@@ -4,6 +4,7 @@
 #include "mm/model_resource.h"
 #include "mm/movie_session.h"
 #include "mm/preview_actor.h"
+#include "mm/preview_camera.h"
 #include "mm/preview_metadata.h"
 #include "mm/preview_objects.h"
 #include "mm/scene_runtime.h"
@@ -257,13 +258,6 @@ int mm_preview_live_action_add(MMPreviewLive *p, const MMPreviewLiveAction *acti
     return result;
 }
 
-MMBackgroundPreviewOwner *mm_preview_live_exchange_background(MMPreviewLive *p, MMBackgroundPreviewOwner *next)
-{
-    MMBackgroundPreviewOwner *previous = p->assets.background;
-    p->assets.background = next;
-    return previous;
-}
-
 static void count_body(MMPreviewLive *p, MMBodyOwner *owner)
 {
     const MMBodyShape *shape;
@@ -329,29 +323,71 @@ int mm_preview_live_seal(MMPreviewLive *p)
     p->original_actors = p->actors.count;
     return copy(&p->original_cameras, &p->cameras) ? MM_PREVIEW_LIVE_OK : MM_PREVIEW_LIVE_MEMORY;
 }
-void mm_preview_live_background_loaded(MMPreviewLive *p, MMU32 count, MMU32 camera)
+int mm_preview_live_set_background(MMPreviewLive *p, const MMMovieSessionGraph *graph, MMU32 number,
+                                   const unsigned char palette[1024], const MMBackgroundPreviewServices *renderer,
+                                   int replace)
 {
+    MMBackgroundPreviewOwner *next = NULL, *previous;
+    MMU32 count, camera = 0;
+    int result;
+    if (replace && (!p->status.ready || !p->status.scene))
+        return MM_PREVIEW_LIVE_SCENE;
+    if (!graph || !graph->access)
+        return MM_PREVIEW_LIVE_BACKGROUND_MISSING;
+    result = mm_background_preview_open(&next, graph, number, palette, renderer, &p->actors.storage.allocator);
+    if (result <= 0)
+        return result < 0 ? MM_PREVIEW_LIVE_MEMORY : MM_PREVIEW_LIVE_BACKGROUND;
+    count = mm_background_preview_state(next)->camera_count;
+    if (replace)
+    {
+        if (!count)
+        {
+            mm_background_preview_close(next);
+            return MM_PREVIEW_LIVE_BACKGROUND;
+        }
+        camera = p->status.current_camera < count ? p->status.current_camera : count - 1;
+        result = mm_background_preview_set_camera(next, camera, 1);
+        if (result <= 0)
+        {
+            mm_background_preview_close(next);
+            return result < 0 ? MM_PREVIEW_LIVE_MEMORY : MM_PREVIEW_LIVE_CAMERA;
+        }
+    }
+    previous = p->assets.background;
+    p->assets.background = next;
     p->status.background = 1;
     p->status.camera_count = count;
     p->status.current_camera = camera;
+    mm_background_preview_close(previous);
+    return MM_PREVIEW_LIVE_OK;
 }
 
-int mm_preview_live_replace_background(MMPreviewLive *p, const MMPreviewLiveBackgroundServices *s)
+typedef struct PreviewCameraSelection
 {
-    MMU32 count = 0, camera;
-    int result;
-    if (!p->status.ready || !p->status.scene)
-        return MM_PREVIEW_LIVE_SCENE;
-    result = s->load(s->context, &count);
-    if (result <= 0 || !count)
-        return result == -1 ? MM_PREVIEW_LIVE_MEMORY : result < 0 ? MM_PREVIEW_LIVE_EXCEPTION : MM_PREVIEW_LIVE_BACKGROUND;
-    camera = p->status.current_camera < count ? p->status.current_camera : count - 1;
-    result = s->select(s->context, camera);
-    if (result <= 0)
-        return result == -1 ? MM_PREVIEW_LIVE_MEMORY : result < 0 ? MM_PREVIEW_LIVE_EXCEPTION : MM_PREVIEW_LIVE_CAMERA;
-    s->commit(s->context);
-    mm_preview_live_background_loaded(p, count, camera);
-    return MM_PREVIEW_LIVE_OK;
+    MMBackgroundPreviewOwner *background;
+    void *context;
+    int (*healthy)(void *);
+    int temporary;
+} PreviewCameraSelection;
+
+static int select_camera(void *context, MMU32 camera)
+{
+    const PreviewCameraSelection *s = (const PreviewCameraSelection *)context;
+    const int result = mm_background_preview_set_camera(s->background, camera, !s->temporary);
+    return result <= 0 || !s->healthy ? result : s->healthy(s->context);
+}
+
+int mm_preview_live_select_camera(MMPreviewLive *p, MMU32 camera, int temporary, void *context,
+                                 int (*healthy)(void *))
+{
+    PreviewCameraSelection selection;
+    MMPreviewLiveStatus *status = &p->status;
+    selection.background = p->assets.background;
+    selection.context = context;
+    selection.healthy = healthy;
+    selection.temporary = temporary;
+    return mm_preview_camera_select(&status->ready, &status->current_camera, status->background,
+                                    status->camera_count, camera, &selection, select_camera);
 }
 
 int mm_preview_live_sync(MMPreviewLive *p, const MMPreviewLiveServices *s)

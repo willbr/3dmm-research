@@ -44,6 +44,8 @@ extern "C"
     } MMPreviewLiveStatus;
     struct MMPreviewActor;
     struct MMBackgroundPreviewOwner;
+    struct MMBackgroundPreviewServices;
+    struct MMMovieSessionGraph;
     struct MMBodyOwner;
     struct MMModelOwner;
     struct MMTemplateOwner;
@@ -97,13 +99,6 @@ extern "C"
         int (*healthy)(void *);
         void (*publish)(void *, const MMPreviewLive *), (*stats)(void *), (*clear_asset)(void *);
     } MMPreviewLiveServices;
-    typedef struct MMPreviewLiveBackgroundServices
-    {
-        void *context;
-        int (*load)(void *, MMU32 *camera_count);
-        int (*select)(void *, MMU32 camera);
-        void (*commit)(void *);
-    } MMPreviewLiveBackgroundServices;
     enum
     {
         MM_PREVIEW_LIVE_OK,
@@ -117,7 +112,8 @@ extern "C"
         MM_PREVIEW_LIVE_CAMERA_INDEX,
         MM_PREVIEW_LIVE_EXCEPTION,
         MM_PREVIEW_LIVE_SEEK_MEMORY,
-        MM_PREVIEW_LIVE_BACKGROUND
+        MM_PREVIEW_LIVE_BACKGROUND,
+        MM_PREVIEW_LIVE_BACKGROUND_MISSING
     };
     /* Unique C owner, never copied. Services are synchronous, non-reentrant and
      * never throw; effects return 1, 0, -1 (allocation exception), -2 (other exception).
@@ -148,20 +144,20 @@ extern "C"
      * action and retains the preceding prefix. Allocation failure returns -1. */
     int mm_preview_live_action_add(MMPreviewLive *, const MMPreviewLiveAction *, void *, MMPreviewActionPublish *);
     void mm_preview_live_refresh_geometry(MMPreviewLive *);
-    /* Take the prepared background and transfer the previous reference to the caller. */
-    struct MMBackgroundPreviewOwner *mm_preview_live_exchange_background(MMPreviewLive *,
-                                                                          struct MMBackgroundPreviewOwner *);
     const MMPreviewLiveScene *mm_preview_live_scene(const MMPreviewLive *, MMU32 number);
     int mm_preview_live_adopt(MMPreviewLive *, void *actor);
     int mm_preview_live_camera_add(MMPreviewLive *, MMI32 frame, MMU32 camera);
     int mm_preview_live_seal(MMPreviewLive *);
-    /* Install the camera state of an already loaded background. */
-    void mm_preview_live_background_loaded(MMPreviewLive *, MMU32 count, MMU32 camera);
-    /* Prepare a new background and select its camera before installing it.
-     * Camera indices beyond the replacement count clamp to its last camera.
-     * Failure preserves the live background status. The caller owns the
-     * uncommitted candidate. Effects have the same status contract as above. */
-    int mm_preview_live_replace_background(MMPreviewLive *, const MMPreviewLiveBackgroundServices *);
+    /* Install a background with camera zero selected. Replacing a live scene
+     * preserves its camera index when possible and clamps to the last camera
+     * otherwise. The live record owns the candidate on success and keeps the
+     * previous background and camera state on failure. */
+    int mm_preview_live_set_background(MMPreviewLive *, const struct MMMovieSessionGraph *, MMU32 number,
+                                       const unsigned char palette[1024], const struct MMBackgroundPreviewServices *,
+                                       int replace);
+    /* Temporary camera inspection preserves the placement cursor. */
+    int mm_preview_live_select_camera(MMPreviewLive *, MMU32 camera, int temporary, void *context,
+                                      int (*healthy)(void *));
     int mm_preview_live_sync(MMPreviewLive *, const MMPreviewLiveServices *);
     int mm_preview_live_definitions(MMPreviewLive *, const MMPreviewLiveDefinitions *, const MMPreviewLiveServices *);
     int mm_preview_live_range(MMPreviewLive *, MMI32 first, MMI32 last);

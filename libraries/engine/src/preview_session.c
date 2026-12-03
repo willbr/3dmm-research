@@ -1,4 +1,5 @@
 #include "mm/preview_session.h"
+#include "mm/background_preview.h"
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
 #include "mm/preview_admission.h"
@@ -55,14 +56,22 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
 {
     memset(p, 0, sizeof(*p));
     mm_preview_orbit_reset(&p->orbit);
-    return mm_storage_init(&p->sources, a) == MM_STORAGE_OK;
+    return mm_storage_init(&p->sources, a) == MM_STORAGE_OK && mm_preview_live_init(&p->live, a);
+}
+void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
+{
+    mm_preview_live_clear(&p->live, s);
+    if (!preserve)
+        mm_preview_orbit_reset(&p->orbit);
 }
 void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServices *s)
 {
     MMU32 i;
+    MMPreviewLiveServices live = {0};
     PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
-    s->clear_asset(s->context);
-    s->dispose_live(s->context);
+    live.context = s->context;
+    live.actor_release = s->actor_release;
+    mm_preview_live_dispose(&p->live, &live);
     for (i = 0; i < p->source_count; ++i)
         close_source(&sources[i]);
     p->source_count = 0;
@@ -331,4 +340,27 @@ int mm_preview_session_resolve_graph(const MMPreviewSession *p, MMI32 id, MMU32 
     void *source;
     search.graph = out;
     return resolve(&search, p, id, type, number, probe_graph, &source);
+}
+
+int mm_preview_session_background(MMPreviewSession *p, const MMTag *tag, int replace,
+                                  const MMBackgroundPreviewServices *renderer)
+{
+    MMMovieSessionGraph graph;
+    MMU32 number;
+    if (replace && (!p->live.status.ready || !p->live.status.scene))
+        return MM_PREVIEW_LIVE_SCENE;
+    if (tag)
+    {
+        number = tag->number;
+        if (!mm_preview_session_resolve_graph(p, tag->sid, tag->type, number, &graph))
+            return MM_PREVIEW_LIVE_BACKGROUND_MISSING;
+    }
+    else
+    {
+        if (!p->cache)
+            return MM_PREVIEW_LIVE_BACKGROUND_MISSING;
+        number = p->live.status.asset_number;
+        graph = mm_native_archive_input_graph(&p->assets);
+    }
+    return mm_preview_live_set_background(&p->live, &graph, number, p->palette, renderer, replace);
 }

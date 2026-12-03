@@ -2376,6 +2376,10 @@ The same session owns the movie and common resource inputs, decoded palette
 and root cache. A candidate consumes the prepared reader and checks both
 archives before publication. Failure leaves the active session available
 with its existing movie and resources.
+The C89 session also owns the live scene and its background. It resolves
+background references through the mounted archives and holds the replacement
+background until its selected camera has loaded. Scene teardown releases
+actors and live assets before releasing their archives.
 Stored preview caches and native private archives use the shared C heap
 handles and KCDC/KCD2 decoder. Resource readers use the decoder paired with
 the handle owner. The shared C registry selects KCDC/KCD2 for both stored

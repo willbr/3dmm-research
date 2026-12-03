@@ -65,7 +65,7 @@ struct Preview::Impl
     PreviewInfo info;
     MMPreviewSession session = {};
     MMPreviewOrbit &orbit = session.orbit;
-    MMPreviewLive live = {};
+    MMPreviewLive &live = session.live;
     struct ActorView
     {
         MMPreviewLive *live;
@@ -75,7 +75,7 @@ struct Preview::Impl
     } actors = {&live};
     Impl()
     {
-        if (!mm_preview_live_init(&live, nullptr) || !mm_preview_session_init(&session, nullptr))
+        if (!mm_preview_session_init(&session, nullptr))
             throw std::bad_alloc();
         live.actor_view = Internal::PreviewActor::View;
         live.model_faces = mm_brender_model_faces;
@@ -115,35 +115,21 @@ struct Preview::Impl
     {
         return mm_brender_template_font_provider(&fontSource);
     }
-    struct BackgroundDeleter
-    {
-        void operator()(MMBackgroundPreviewOwner *owner) const { mm_background_preview_close(owner); }
-    };
-    using Background = std::unique_ptr<MMBackgroundPreviewOwner, BackgroundDeleter>;
     const unsigned char *Palette() const
     {
         const auto *background = live.assets.background;
         return background ? mm_background_preview_palette(background) : session.palette;
     }
-    Background OpenBackground(const MMMovieSessionGraph &source, ChunkNumber number) const
+    int SetSceneBackground(const MMTag *tag, bool replace)
     {
         MMBackgroundPreviewServices renderer = {};
         mm_brender_preview_background_services(&renderer);
-        MMBackgroundPreviewOwner *owner = nullptr;
-        if (mm_background_preview_open(&owner, &source, number, session.palette, &renderer, nullptr) < 0)
-            throw std::bad_alloc();
-        return Background(owner);
-    }
-    bool LoadBackground(const MMMovieSessionGraph &source, ChunkNumber number)
-    {
-        auto loaded = OpenBackground(source, number);
-        if (!loaded)
-            return false;
-        const auto count = mm_background_preview_state(loaded.get())->camera_count;
-        loaded.reset(mm_preview_live_exchange_background(&live, loaded.release()));
-        mm_preview_live_background_loaded(&live, count, 0);
-        PublishInfo();
-        return true;
+        const int result = mm_preview_session_background(&session, tag, replace, &renderer);
+        if (result == MM_PREVIEW_LIVE_BACKGROUND_MISSING && tag)
+            DescribeMissingResource({tag->sid, 0, tag->type, tag->number});
+        if (result == MM_PREVIEW_LIVE_OK)
+            PublishInfo();
+        return result;
     }
     MMResourceCache *Resolve(const TAGOnFile &tag);
     bool ResolveGraph(const TAGOnFile &tag, MMMovieSessionGraph &graph);
@@ -163,13 +149,12 @@ struct Preview::Impl
         info.parts = live.status.parts;
         info.triangles = live.status.triangles;
     }
+    static void ReleaseActor(void *, void *actor) { delete static_cast<Internal::PreviewActor *>(actor); }
     void ClearAsset(bool preserveFraming = false)
     {
         MMPreviewLiveServices services = {};
-        services.actor_release = [](void *, void *a) { delete static_cast<Internal::PreviewActor *>(a); };
-        mm_preview_live_clear(&live, &services);
-        if (!preserveFraming)
-            mm_preview_orbit_reset(&orbit);
+        services.actor_release = ReleaseActor;
+        mm_preview_session_clear(&session, preserveFraming, &services);
         resolveError.clear();
         info = {};
     }
@@ -1039,7 +1024,7 @@ bool Preview::OpenCore(void *input, TakeArchive take, const std::string &resourc
                        Error &error, bool preserveFraming, bool requireAsset)
 try
 {
-    Impl::SessionHost host = {this, _impl.get(), input, take, &error};
+    Impl::SessionHost host = {this, input, take, &error};
     auto services = host.Services();
     const auto profile = Chunky::NativeSourceCacheServices();
     return host.Result(mm_preview_session_open(&_impl->session, resourcesPath.data(), resourcesPath.size(),
@@ -1098,7 +1083,7 @@ catch (const std::bad_alloc &)
 bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error)
 try
 {
-    Impl::SessionHost host = {this, _impl.get(), nullptr, nullptr, &error};
+    Impl::SessionHost host = {this, nullptr, nullptr, &error};
     auto services = host.Services();
     const auto profile = Chunky::NativeSourceCacheServices();
     return host.Result(mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile,
@@ -1170,54 +1155,16 @@ bool Preview::SetBackground(std::int32_t source, std::uint32_t background, Error
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::LiveHost runtime = {this, _impl.get(), &error};
-    struct Host
-    {
-        Impl::LiveHost &runtime;
-        MMI32 source;
-        MMU32 number;
-        Impl::Background candidate;
-    } host = {runtime, source, background, nullptr};
-    MMPreviewLiveBackgroundServices services = {};
-    services.context = &host;
-    services.load = [](void *p, MMU32 *count) -> int {
-        auto &h = *static_cast<Host *>(p);
-        try
-        {
-            TAGOnFile tag = {h.source, 0, kctgBkgd, h.number};
-            auto impl = h.runtime.impl;
-            MMMovieSessionGraph graph;
-            if (!impl->ResolveGraph(tag, graph))
-                return 0;
-            h.candidate = impl->OpenBackground(graph, h.number);
-            if (!h.candidate)
-                return 0;
-            *count = mm_background_preview_state(h.candidate.get())->camera_count;
-            return 1;
-        }
-        catch (...)
-        {
-            return h.runtime.Exception();
-        }
-    };
-    services.select = [](void *p, MMU32 camera) -> int {
-        auto &h = *static_cast<Host *>(p);
-        return mm_background_preview_set_camera(h.candidate.get(), camera, 1);
-    };
-    services.commit = [](void *p) {
-        auto &h = *static_cast<Host *>(p);
-        h.candidate.reset(mm_preview_live_exchange_background(&h.runtime.impl->live, h.candidate.release()));
-    };
-    const int result = mm_preview_live_replace_background(&_impl->live, &services);
-    runtime.Rethrow(result);
+    const MMTag tag = {source, nullptr, kctgBkgd, background};
+    const int result = _impl->SetSceneBackground(&tag, true);
+    if (result == MM_PREVIEW_LIVE_MEMORY)
+        throw std::bad_alloc();
     if (result == MM_PREVIEW_LIVE_SCENE)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before replacing its background.");
-    if (result == MM_PREVIEW_LIVE_BACKGROUND)
-        return Fail(error, ErrorCode::decode_failed, "Cannot load the replacement scene background.");
     if (result == MM_PREVIEW_LIVE_CAMERA)
         return Fail(error, ErrorCode::decode_failed, "Cannot load the replacement camera image.");
-    _impl->PublishInfo();
-    return true;
+    return result == MM_PREVIEW_LIVE_OK ||
+           Fail(error, ErrorCode::decode_failed, "Cannot load the replacement scene background.");
 }
 bool Preview::RenderWithLights(const PreviewView &view, const std::vector<PreviewLight> &lights, PreviewImage &image, Error &error)
 {
@@ -1340,21 +1287,9 @@ try
 {
     error = {};
     Internal::ClearDiagnostic();
-    struct Host { Impl *impl; std::exception_ptr exception; bool temporary; } host = {_impl.get(), {}, temporary};
-    auto &status = _impl->live.status;
-    const auto result = mm_preview_camera_select(
-        &status.ready, &status.current_camera, status.background, status.camera_count, camera, &host,
-        [](void *v, MMU32 index) -> int {
-            auto &h = *static_cast<Host *>(v);
-            try
-            {
-                const int result = mm_background_preview_set_camera(h.impl->live.assets.background, index, !h.temporary);
-                return result <= 0 ? result : !Internal::AssertionFailed();
-            }
-            catch (...) { h.exception = std::current_exception(); return -1; }
-        });
+    const int result = mm_preview_live_select_camera(&_impl->live, camera, temporary, nullptr,
+                                                      [](void *) -> int { return !Internal::AssertionFailed(); });
     _impl->PublishInfo();
-    if (host.exception) std::rethrow_exception(host.exception);
     if (result == MM_PREVIEW_CAMERA_INVALID)
         return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
     if (result == MM_PREVIEW_CAMERA_MEMORY)

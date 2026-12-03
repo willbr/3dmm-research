@@ -3,6 +3,8 @@
 #define MM_ENGINE_PREVIEW_SESSION_H
 #include "native_archive_file.h"
 #include "preview_camera.h"
+#include "preview_live.h"
+#include "tag.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -16,6 +18,7 @@ extern "C"
         unsigned char palette[1024];
         int running;
         MMPreviewOrbit orbit;
+        MMPreviewLive live;
     } MMPreviewSession;
     typedef struct MMPreviewSessionServices
     {
@@ -33,7 +36,7 @@ extern "C"
         int (*runtime_begin)(void *), (*depth_begin)(void *);
         void (*publish)(void *, void **candidate);
         void (*candidate_release)(void *, void *);
-        void (*clear_asset)(void *), (*dispose_live)(void *);
+        void (*actor_release)(void *, void *);
         void (*shared_material_release)(void *), (*shade_release)(void *);
         void (*depth_end)(void *), (*runtime_end)(void *);
     } MMPreviewSessionServices;
@@ -70,6 +73,7 @@ extern "C"
      * material/shade state, depth backend, runtime and main archives in that order. */
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);
+    void mm_preview_session_clear(MMPreviewSession *, int preserve_framing, const MMPreviewLiveServices *);
     int mm_preview_session_open(MMPreviewSession *, const char *resources_path, size_t path_bytes, int require_asset,
                                 int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
@@ -81,6 +85,10 @@ extern "C"
     /* Failure leaves the output unchanged. */
     int mm_preview_session_resolve_graph(const MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
                                          MMMovieSessionGraph *out);
+    /* A null tag selects the current root asset. A supplied tag resolves an
+     * embedded or mounted background by its exact source and chunk key. */
+    int mm_preview_session_background(MMPreviewSession *, const MMTag *, int replace,
+                                      const struct MMBackgroundPreviewServices *);
 #ifdef __cplusplus
 }
 #endif

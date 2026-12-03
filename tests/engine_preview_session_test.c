@@ -211,15 +211,10 @@ static int open_archive(void *v, const char *path, size_t length, MMNativeArchiv
     assert(strlen(path) == length);
     return open_input(h, path, out) ? step(h) : 0;
 }
-static void clear(void *v)
+static void release_actor(void *v, void *actor)
 {
-    Owner *o = (Owner *)v;
-    log_event(o->host, 'A');
-    mm_preview_orbit_reset(&o->state.orbit);
-}
-static void dispose_live(void *v)
-{
-    log_event(host(v), 'L');
+    assert(v == actor);
+    log_event(host(v), 'A');
 }
 static void release_material(void *v)
 {
@@ -258,8 +253,7 @@ static MMPreviewSessionServices services(Owner *o)
     s.depth_begin = depth_begin;
     s.publish = publish;
     s.candidate_release = candidate_release;
-    s.clear_asset = clear;
-    s.dispose_live = dispose_live;
+    s.actor_release = release_actor;
     s.shared_material_release = release_material;
     s.shade_release = release_shade;
     s.depth_end = depth_end;
@@ -322,6 +316,7 @@ static void open_tests(const char *path)
     Owner *old;
     MMPreviewOrbit orbit;
     MMArchiveReader *old_assets, *old_resources;
+    MMPreviewLiveServices live = {0};
     int n, i, f, r;
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
@@ -330,8 +325,17 @@ static void open_tests(const char *path)
     assert(h.current->state.palette[0] == 0 && h.current->state.palette[1020] == 255 &&
            h.current->state.palette[40] == 40 && h.current->state.palette[41] == 41 &&
            h.current->state.palette[42] == 42 && h.current->state.palette[43] == 0);
+    live.context = h.current;
+    live.actor_release = release_actor;
+    h.current->state.orbit.framed = 1;
+    assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
+    mm_preview_session_clear(&h.current->state, 1, &live);
+    assert(h.current->state.orbit.framed && !h.current->state.live.actors.count);
+    mm_preview_session_clear(&h.current->state, 0, &live);
+    assert(!h.current->state.orbit.framed);
+    assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
     dispose(&h);
-    assert(h.ends == 1 && h.depth_ends == 1 && !memcmp(h.log + h.logged - 6, "ALMHDB", 6));
+    assert(h.ends == 1 && h.depth_ends == 1 && h.logged == 6 && !memcmp(h.log, "AAMHDB", 6));
     for (f = -2; f <= 0; ++f)
         for (i = 1; i <= n; ++i)
         {
@@ -353,12 +357,12 @@ static void open_tests(const char *path)
     setup(&h, path);
     h.missing_palette = 1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE_MISSING && !h.begins);
-    assert(h.logged == 3 && !memcmp(h.log, "EAL", 3));
+    assert(h.logged == 1 && h.log[0] == 'E');
     dispose(&h);
     setup(&h, path);
     h.malformed_palette = 1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_PALETTE);
-    assert(h.logged == 3 && !memcmp(h.log, "EAL", 3));
+    assert(h.logged == 1 && h.log[0] == 'E');
     dispose(&h);
     setup(&h, path);
     h.short_palette = 1;

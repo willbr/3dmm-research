@@ -4,7 +4,6 @@
 struct Preview::Impl::SessionHost
 {
     Preview *preview;
-    Impl *impl;
     void *input = nullptr;
     TakeArchive take = nullptr;
     Error *error = nullptr;
@@ -135,13 +134,7 @@ struct Preview::Impl::SessionHost
                                                           *out);
             });
         };
-        s.clear_asset = [](void *v) { static_cast<SessionHost *>(v)->impl->ClearAsset(); };
-        s.dispose_live = [](void *v) {
-            auto &h = *static_cast<SessionHost *>(v);
-            MMPreviewLiveServices live = {};
-            live.actor_release = [](void *, void *a) { delete static_cast<Internal::PreviewActor *>(a); };
-            mm_preview_live_dispose(&h.impl->live, &live);
-        };
+        s.actor_release = Impl::ReleaseActor;
         s.shared_material_release = [](void *) { mm_brender_body_release_highlight(); };
         s.shade_release = [](void *) { mm_brender_material_shade_clear(); };
         s.depth_end = [](void *) { BrZbEnd(); };
@@ -170,7 +163,7 @@ void Preview::Impl::DescribeMissingResource(const TAGOnFile &tag)
 }
 Preview::Impl::~Impl()
 {
-    SessionHost host = {nullptr, this};
+    SessionHost host = {};
     auto services = host.Services();
     mm_preview_session_dispose(&session, &services);
 }

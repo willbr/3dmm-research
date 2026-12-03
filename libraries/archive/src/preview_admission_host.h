@@ -161,18 +161,12 @@ struct Preview::Impl::AdmissionHost
         s.background = [](void *v, const MMPreviewAdmissionTag *t, int virtualScene) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                auto graph = h.sceneSource.graph;
+                MMTag tag = {};
                 if (t)
-                {
-                    TAGOnFile tag = {t->source, 0, virtualScene ? kctgBkgd : t->type, t->number};
-                    if (!h.impl->ResolveGraph(tag, graph))
-                    {
-                        h.missingBackground = true;
-                        return false;
-                    }
-                }
-                h.missingBackground = !graph.access;
-                return graph.access && h.impl->LoadBackground(graph, t ? t->number : h.impl->live.status.asset_number);
+                    tag = {t->source, nullptr, virtualScene ? kctgBkgd : t->type, t->number};
+                const int result = h.impl->SetSceneBackground(t ? &tag : nullptr, false);
+                h.missingBackground = result == MM_PREVIEW_LIVE_BACKGROUND_MISSING;
+                return result == MM_PREVIEW_LIVE_MEMORY ? -1 : int(result == MM_PREVIEW_LIVE_OK);
             });
         };
         if (impl->session.cache)
@@ -203,7 +197,7 @@ struct Preview::Impl::AdmissionHost
                 return ok;
             });
         };
-        s.actor_release = [](void *, void *a) { delete static_cast<Internal::PreviewActor *>(a); };
+        s.actor_release = Impl::ReleaseActor;
         s.actor_range = [](void *, void *a, MMI32 *first, MMI32 *last) {
             auto actor = static_cast<Internal::PreviewActor *>(a);
             *first = actor->FirstFrame();

@@ -2603,10 +2603,10 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 ### Preview sessions, runtime lease and content registry
 
 `preview_session.c` in `mm-native-archive-file` owns the process-wide Preview
-runtime lease, each session's movie and common resource archives, root cache
-and palette, and the registered paths, archive inputs and typed caches for
-content sources. The host supplies archive transfer, legacy path conversion,
-live-archive access, renderer services and error text.
+runtime lease, each session's movie and common resource archives, root cache,
+palette and live scene state, and the registered paths, archive inputs and
+typed caches for content sources. The host supplies archive transfer, legacy
+path conversion, live-archive access, renderer services and error text.
 
 Opening first validates transfer input, then prepares a candidate, consumes the
 input archive and checks resource budgets before touching the active runtime.
@@ -2629,6 +2629,13 @@ A failed mount releases the temporary source and keeps the registered sources
 available. Source ID zero uses the root archive. For other IDs, both cache and
 movie graph lookups search the registered archives in insertion order until a
 matching ID contains the requested chunk.
+
+Scene admission and background replacement resolve their background graph
+through the C session. The live scene owns the background candidate and its
+decoded colour and depth images. Replacement keeps the current camera when
+available and clamps to the last camera of a shorter background. C commits the
+selection after the replacement images load, then releases the previous
+background. Temporary camera inspection preserves the placement cursor.
 
 Disposal clears live assets and tables, releases content sources in registration
 order, and then releases the root cache, shared material and shade resources,
