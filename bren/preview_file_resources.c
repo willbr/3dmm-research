@@ -352,11 +352,18 @@ static int action_flags(MMTemplateOwner *owner, MMI32 action, void *out)
     return mm_template_action_flags(owner, action, out, &s);
 }
 
+static int template_sound(MMTemplateOwner *owner, MMI32 action, MMI32 cel, int *exists, MMTag *tag)
+{
+    MMTemplateRuntimeServices s = {0};
+    mm_brender_template_bind_runtime(&s, owner, &file_templates);
+    return mm_template_sound(owner, action, cel, exists, tag, &s);
+}
+
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
 {
     static const MMBRenderPreviewActorResources resources = {
         &file_body, fetch_template, fetch_material, create_body, adjust_text_body, distance,
-        {&file_body.edit.runtime, pose, cel_count, action_flags, defaults, fetch_costume, rest}
+        {&file_body.edit.runtime, pose, cel_count, action_flags, defaults, fetch_costume, rest}, template_sound
     };
     static const MMBRenderBodyHost body = {NULL, MM_STORAGE_LIMIT, allocate, release, NULL, NULL, NULL};
     const unsigned short endian = 1;

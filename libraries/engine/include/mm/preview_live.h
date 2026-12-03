@@ -136,6 +136,9 @@ extern "C"
     void mm_preview_live_clear(MMPreviewLive *, const MMPreviewLiveServices *);
     void mm_preview_live_dispose(MMPreviewLive *, const MMPreviewLiveServices *);
     void *mm_preview_live_actor(const MMPreviewLive *, MMU32);
+    /* Exchange an existing actor with an owned replacement. Return the previous
+     * owner, or NULL if the index is invalid and no exchange took place. */
+    void *mm_preview_live_exchange_actor(MMPreviewLive *, MMU32, void *replacement);
     const struct MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *, MMU32);
     /* Borrow the frame cues in actor and emission order. A rejected cue stops
      * the visit. The callback must not mutate the live session or unwind. */

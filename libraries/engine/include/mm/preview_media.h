@@ -95,6 +95,7 @@ extern "C"
         int (*caption)(void *, MMPreviewOwnedCaption *);
         int (*pause)(void *, MMI32, MMI32, MMI32);
         int (*cue)(void *, const MMPreviewCue *);
+        const MMPreviewActorEventEdits *actor_events;
     } MMPreviewOwnedPresentationOutput;
     typedef struct MMPreviewAudioServices
     {

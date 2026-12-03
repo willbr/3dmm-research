@@ -77,6 +77,26 @@ MMPreviewLiveCameraEdits mm_movie_camera_journal_preview(const MMMovieCameraJour
 /* Apply the journal to a private movie. Return a scene archive edit status. */
 int mm_movie_camera_journal_store(const MMMovieCameraJournal *, const struct MMMovieArchiveEditor *);
 
+typedef struct MMMovieEditFileServices
+{
+    void (*retain)(void *file);
+    void (*release)(void *file);
+} MMMovieEditFileServices;
+
+typedef struct MMMovieActorTrackEdit
+{
+    MMU32 scene, actor;
+    MMI32 source;
+    void *file;
+} MMMovieActorTrackEdit;
+
+typedef struct MMMovieActorTrackJournal
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    const MMMovieEditFileServices *files;
+} MMMovieActorTrackJournal;
+
 typedef struct MMMoviePoseJournal
 {
     MMCollectionStorage storage;
@@ -88,6 +108,7 @@ typedef struct MMMovieSceneJournal
     MMMovieRangeJournal ranges;
     MMMovieCameraJournal cameras;
     MMMoviePoseJournal poses;
+    MMMovieActorTrackJournal animations;
 } MMMovieSceneJournal;
 
 typedef struct MMMovieSceneEdits
@@ -106,15 +127,15 @@ int mm_movie_scene_edits_camera(MMMovieSceneEdits *, const MMMovieCameraEdit *, 
 int mm_movie_scene_edits_range(MMMovieSceneEdits *, const MMMovieSceneRange *, void *, MMMovieSceneApply *);
 int mm_movie_scene_edits_place(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, const float delta[3],
                                const MMPreviewActorShape *, void *, MMMovieSceneApply *);
-int mm_movie_scene_edits_pose(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, const float delta[3],
-                              const MMPreviewActorShape *, void *, MMMovieSceneApply *);
+struct MMActorAnimationRange;
+/* Takes the private track on every path. Stage its lifetime and any scene
+ * extension in the same history entry. */
+int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *, MMU32 actor,
+                                 MMActorTrack *, const MMTagServices *, MMI32 previous_actor_last,
+                                 const struct MMActorAnimationRange *, void *, MMMovieSceneApply *);
+const MMActorTrack *mm_movie_scene_animation(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
+int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *);
 int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
-
-typedef struct MMMovieEditFileServices
-{
-    void (*retain)(void *file);
-    void (*release)(void *file);
-} MMMovieEditFileServices;
 
 enum { MM_MOVIE_PROP_NAME_BYTES = 192 };
 
@@ -152,22 +173,8 @@ typedef struct MMMovieLiveDefinitions
  * reads this view. */
 MMPreviewLiveDefinitions mm_movie_definitions_preview(MMMovieLiveDefinitions *);
 
-typedef struct MMMovieActorTrackEdit
-{
-    MMU32 scene, actor;
-    MMI32 source;
-    void *file;
-} MMMovieActorTrackEdit;
-
-typedef struct MMMovieActorTrackJournal
-{
-    MMCollectionStorage storage;
-    MMU32 count;
-    const MMMovieEditFileServices *files;
-} MMMovieActorTrackJournal;
-
-/* Own one file reference per immutable event track, in scene/actor order.
- * Copies use the same file services and retain independent references for undo.
+/* Own one reference per immutable track draft, in scene/actor order.
+ * Copies use the same services and retain independent references for undo.
  * Failed copies or insertions preserve the destination and all references.
  * Callbacks are synchronous and do not reenter the journal. */
 int mm_movie_track_journal_init(MMMovieActorTrackJournal *, const MMStorageAllocator *,

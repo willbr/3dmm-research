@@ -21,6 +21,7 @@ typedef struct MMBRenderPreviewActorResources
     int (*adjust_text_body)(struct MMTemplateOwner *, struct MMBodyOwner *);
     MMActorTemplateDistance *distance;
     MMActorEffectRenderer renderer;
+    int (*template_sound)(struct MMTemplateOwner *, MMI32 action, MMI32 cel, int *exists, MMTag *);
 } MMBRenderPreviewActorResources;
 
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
@@ -58,7 +59,7 @@ int mm_brender_preview_prop_create(MMPreviewActor *, const struct MMPreviewLiveP
 int mm_brender_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMBRenderPreviewActor *);
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *, MMActorEffectRenderer *,
                                           MMPreviewTimelineServices *);
-void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *);
+void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *, const MMBRenderPreviewActorResources *);
 MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(void);
 int mm_brender_preview_actor_replace_events(MMPreviewActor *, MMI32 source, MMBlockTransform,
                                             const MMPreviewActorServices *);

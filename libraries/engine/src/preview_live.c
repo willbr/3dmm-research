@@ -130,6 +130,14 @@ void *mm_preview_live_actor(const MMPreviewLive *p, MMU32 index)
     return index < p->actors.count ? ((void **)data(&p->actors))[index] : 0;
 }
 
+void *mm_preview_live_exchange_actor(MMPreviewLive *p, MMU32 index, void *replacement)
+{
+    void *previous = mm_preview_live_actor(p, index);
+    if (previous)
+        ((void **)data(&p->actors))[index] = replacement;
+    return previous;
+}
+
 const MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *p, MMU32 index)
 {
     const void *handle = mm_preview_live_actor(p, index);

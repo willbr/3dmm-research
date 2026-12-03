@@ -201,6 +201,26 @@ static int file_actor_pose(MMPreviewSession *session, MMPreviewActor *actor, con
     return result < 0 ? result : result == MM_PREVIEW_SHAPE_OK;
 }
 
+static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 number,
+                                  const MMMovieSceneJournal *journal, MMPreviewActor **out)
+{
+    const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&journal->poses, scene, number);
+    MMI32 last;
+    const MMActorTrack *track = mm_movie_scene_animation(journal, scene, number, &last);
+    int result = file_actor_open(session, number, out);
+    if (result > 0 && track)
+    {
+        MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+        MMPreviewActorServices services;
+        binding.actor = *out;
+        mm_brender_preview_actor_services(&binding, &services);
+        result = mm_preview_actor_load_animation(*out, track, last, &services);
+    }
+    if (result > 0 && pose)
+        result = file_actor_pose(session, *out, pose, NULL, 0);
+    return result;
+}
+
 int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *index)
 {
     MMPreviewActor *actor = NULL;
@@ -305,35 +325,88 @@ static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovi
     return 1;
 }
 
-static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 number,
-                                 const MMMoviePoseJournal *poses)
+static int apply_file_animation(MMPreviewSession *session, MMU32 scene, MMU32 i, MMU32 number,
+                                const MMMovieSceneJournal *journal)
 {
     MMPreviewLive *live = &session->live;
-    MMU32 i;
-    if (!live->status.ready || !live->status.scene || live->actor_view != file_actor_view ||
-        live->status.asset_number != scene)
-        return 1;
-    for (i = 0; i < live->original_actors; ++i)
+    const MMMovieSceneRange *range = mm_movie_range_journal_find(&journal->ranges, scene);
+    const MMI32 first = range ? range->first : live->original_first;
+    const MMI32 last = range ? range->last : live->original_last;
+    const int bounds_changed = first != live->status.first || last != live->status.last;
+    const MMWide old_clock = live->draw_clock;
+    MMI32 frame = live->status.frame;
+    MMPreviewActor *replacement = NULL;
+    MMPreviewActor *previous;
+    int result = file_actor_open_edited(session, scene, number, journal, &replacement);
+    if (frame < first)
+        frame = first;
+    if (frame > last)
+        frame = last;
+    if (result > 0)
+        result = file_actor_seek(session, replacement, frame);
+    if (result > 0)
     {
-        MMPreviewActor *actor = mm_preview_live_actor(live, i);
-        if (actor->number == number)
+        previous = mm_preview_live_exchange_actor(live, i, replacement);
+        if (frame == live->status.frame && previous->state.onStage && replacement->state.onStage)
         {
-            const MMMovieActorPoseEdit *after = mm_movie_pose_journal_find(poses, scene, number);
+            replacement->draw_order = previous->draw_order;
+            live->draw_clock = old_clock;
+        }
+        if (bounds_changed)
+            result = apply_file_scene(session, scene, journal, 0);
+        else
+            reset_file_playback(session);
+        if (result <= 0)
+            mm_preview_live_exchange_actor(live, i, previous);
+        else
+            replacement = previous;
+        mm_preview_live_refresh_geometry(live);
+    }
+    if (result <= 0)
+        live->draw_clock = old_clock;
+    if (replacement)
+        mm_brender_preview_actor_release(NULL, replacement);
+    return result;
+}
+
+static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 number,
+                                 const MMMovieSceneJournal *journal)
+{
+    MMPreviewLive *live = &session->live;
+    const MMMovieSceneJournal *before = &session->scene_edits.journal;
+    const int animation_changed = mm_movie_scene_animation(before, scene, number, NULL) !=
+                                  mm_movie_scene_animation(journal, scene, number, NULL);
+    int result = 1;
+    MMU32 i;
+    if (live->status.ready && live->status.scene && live->actor_view == file_actor_view &&
+        live->status.asset_number == scene)
+    {
+        for (i = 0; i < live->original_actors; ++i)
+            if (((const MMPreviewActor *)mm_preview_live_actor(live, i))->number == number)
+                break;
+        if (i == live->original_actors)
+            return 0;
+        if (animation_changed)
+            result = apply_file_animation(session, scene, i, number, journal);
+        else
+        {
+            MMPreviewActor *actor = mm_preview_live_actor(live, i);
+            const MMMovieActorPoseEdit *after = mm_movie_pose_journal_find(&journal->poses, scene, number);
             const MMPreviewOrbit orbit = session->orbit;
-            const int result = file_actor_pose(session, actor, after, &session->orbit, (MMI32)i);
+            result = file_actor_pose(session, actor, after, &session->orbit, (MMI32)i);
             if (result <= 0)
             {
-                const MMMovieActorPoseEdit *before =
-                    mm_movie_pose_journal_find(&session->scene_edits.journal.poses, scene, number);
+                const MMMovieActorPoseEdit *previous = mm_movie_pose_journal_find(&before->poses, scene, number);
                 session->orbit = orbit;
-                if (file_actor_pose(session, actor, before, NULL, (MMI32)i) <= 0)
+                if (file_actor_pose(session, actor, previous, NULL, (MMI32)i) <= 0)
                     file_scene_clear(session, 1);
             }
             mm_graphics_movie_frames_invalidate(&session->playback.frames);
-            return result;
         }
     }
-    return 0;
+    if (animation_changed && result > 0 && session->playback.schedule)
+        mm_movie_sound_schedule_clear(session->playback.schedule);
+    return result;
 }
 
 static int apply_file_scene_edit(void *context, MMU32 scene, const MMU32 *actor, const MMMovieSceneJournal *journal)
@@ -343,7 +416,7 @@ static int apply_file_scene_edit(void *context, MMU32 scene, const MMU32 *actor,
     const MMMovieSceneRange *after = mm_movie_range_journal_find(&journal->ranges, scene);
     int result;
     if (actor)
-        return apply_file_actor_edit(session, scene, *actor, &journal->poses);
+        return apply_file_actor_edit(session, scene, *actor, journal);
     result = apply_file_scene(session, scene, journal, 0);
     if (result > 0 && session->playback.schedule && (before || after) &&
         (!before || !after || before->first != after->first || before->last != after->last))
@@ -369,6 +442,66 @@ int mm_preview_frame_place_actor(MMPreviewSession *session, MMU32 index, const f
         return 0;
     return mm_movie_scene_edits_place(&session->scene_edits, live->status.asset_number, actor->number, delta, shape,
                                       session, apply_file_scene_edit);
+}
+
+typedef struct FileActionDraft
+{
+    MMPreviewSession *session;
+    MMActorTrack track;
+    const MMTagServices *tags;
+} FileActionDraft;
+
+static int capture_action_track(void *context, const MMActorTrack *track, int with_route)
+{
+    FileActionDraft *draft = context;
+    return with_route ? (mm_actor_track_clone(&draft->track, track, draft->tags) ? 1 : -1) : 0;
+}
+
+static int action_sound_graph(void *context, const MMTag *tag, MMMovieSessionGraph *graph)
+{
+    FileActionDraft *draft = context;
+    return mm_preview_session_resolve_graph(draft->session, tag->sid, tag->type, tag->number, graph);
+}
+
+int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MMI32 action, MMI32 cel, int freeze)
+{
+    MMPreviewLive *live = &session->live;
+    MMPreviewActor *actor;
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices playback;
+    MMPreviewActorEditServices services = {0};
+    MMActorAnimation request = {0};
+    MMActorAnimationRange range;
+    MMMovieSceneRange bounds;
+    FileActionDraft draft = {0};
+    int result;
+    if (!editable_file_scene(session) || index >= live->original_actors)
+        return 0;
+    actor = mm_preview_live_actor(live, index);
+    if (!actor || actor->state.frame != live->publication.frame)
+        return 0;
+    binding = file_actor_binding(session, NULL);
+    binding.actor = actor;
+    mm_brender_preview_actor_services(&binding, &playback);
+    draft.session = session;
+    draft.tags = playback.tags;
+    services.context = &draft;
+    services.playback = &playback;
+    services.write = capture_action_track;
+    services.sound_graph = action_sound_graph;
+    mm_brender_preview_actor_edit_services(&services, binding.resources);
+    request.kind = MM_ACTOR_ANIMATION_ACTION;
+    request.freeze = freeze != 0;
+    request.action = action;
+    request.cel = cel;
+    result = mm_preview_actor_write_animation(actor, &request, &range, &services);
+    if (result <= 0)
+        return result;
+    bounds.scene = live->status.asset_number;
+    bounds.first = live->status.first;
+    bounds.last = live->status.last;
+    return mm_movie_scene_edits_animate(&session->scene_edits, &bounds, actor->number, &draft.track, draft.tags,
+                                        actor->header.last_frame, &range, session, apply_file_scene_edit);
 }
 
 int mm_preview_frame_set_camera(MMPreviewSession *session, MMU32 camera)
@@ -416,21 +549,17 @@ int mm_preview_frame_camera_history(MMPreviewSession *session, int redo)
 static int save_scene_journal(void *context, const MMMovieArchiveEditor *editor)
 {
     const MMMovieSceneJournal *journal = context;
-    const MMMovieActorPoseEdit *rows = mm_movie_pose_journal_data(&journal->poses);
-    MMU32 i;
-    if (mm_movie_range_journal_store(&journal->ranges, editor) != MM_SCENE_ARCHIVE_EDIT_OK)
-        return 0;
-    for (i = 0; i < journal->poses.count; ++i)
-        if (mm_movie_actor_pose_store(rows + i, editor, NULL, NULL) != MM_ACTOR_EDIT_ARCHIVE_OK)
-            return 0;
-    return mm_movie_camera_journal_store(&journal->cameras, editor) == MM_SCENE_ARCHIVE_EDIT_OK;
+    return mm_movie_range_journal_store(&journal->ranges, editor) == MM_SCENE_ARCHIVE_EDIT_OK &&
+           mm_movie_scene_actor_edits_store(journal, editor) &&
+           mm_movie_camera_journal_store(&journal->cameras, editor) == MM_SCENE_ARCHIVE_EDIT_OK;
 }
 
 int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destination)
 {
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
     return mm_native_archive_save_copy_utf8(&session->assets, destination, (void *)journal,
-                                           journal->ranges.count || journal->cameras.count || journal->poses.count ?
+                                           journal->ranges.count || journal->cameras.count || journal->poses.count ||
+                                           journal->animations.count ?
                                            save_scene_journal : NULL);
 }
 
@@ -496,12 +625,9 @@ static int file_scene_background(void *context, const MMPreviewAdmissionTag *bac
 static int file_scene_actor(void *context, MMU32 number, void **out)
 {
     MMPreviewSession *session = context;
-    const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&session->scene_edits.journal.poses,
-                                                                session->live.status.asset_number, number);
     MMPreviewActor *actor = NULL;
-    int result = file_actor_open(session, number, &actor);
-    if (result > 0 && pose)
-        result = file_actor_pose(session, actor, pose, NULL, 0);
+    const int result = file_actor_open_edited(session, session->live.status.asset_number, number,
+                                              &session->scene_edits.journal, &actor);
     *out = actor;
     return result;
 }
@@ -696,6 +822,13 @@ typedef struct FileSoundAnalysis
     MMPreviewPresentation presentation;
 } FileSoundAnalysis;
 
+static const MMActorEventTable *file_edited_events(void *context, MMU32 scene, MMU32 actor)
+{
+    const MMPreviewSession *session = context;
+    const MMActorTrack *track = mm_movie_scene_animation(&session->scene_edits.journal, scene, actor, NULL);
+    return track ? track->events : NULL;
+}
+
 static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range, MMMovieTimingHolds *holds,
                            size_t *count)
 {
@@ -704,9 +837,12 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     const MMMovieSessionScene *scene = playback_scenes(&session->playback) + index;
     const MMMovieSceneRange *edited = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
     const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    MMPreviewActorEventEdits actor_events = {NULL, file_edited_events};
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
     MMPreviewOwnedPresentationOutput output = mm_preview_presentation_output(&analysis->presentation);
+    actor_events.context = session;
+    output.actor_events = &actor_events;
     if (mm_preview_presentation_owned(&graph, file_stored_payload(session), scene->number, 1,
                                       session->caption_fonts.face != NULL, &codec, &output) <= 0 ||
         mm_preview_presentation_timing(&analysis->presentation, &session->caption_fonts, holds))

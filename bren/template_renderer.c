@@ -371,18 +371,8 @@ MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void)
     result.adjust_text_body = mm_brender_text_adjust_body;
     result.distance = mm_brender_template_distance;
     mm_brender_actor_effect_renderer(&result.renderer);
+    result.template_sound = mm_brender_template_sound;
     return result;
-}
-
-static MMI32 edit_distance(const MMActorPoint *point)
-{
-    return BR_LENGTH3(point->dxr, point->dyr, point->dzr);
-}
-
-void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services)
-{
-    services->template_sound = mm_brender_template_sound;
-    services->distance = edit_distance;
 }
 
 MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(void)

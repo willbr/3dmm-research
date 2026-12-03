@@ -597,6 +597,31 @@ static int install_animation_track(void *context, MMU32 actor)
         (!edit->appearance || edit->appearance(edit->context, track->candidate, actor));
 }
 
+int mm_actor_archive_install_track(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorTrack *track,
+                                   MMI32 last)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMChunkChild route = {ROUTE_TYPE, 0, 0};
+    MMActorHeader header;
+    MMU32 events;
+    if (!mm_actor_archive_read_actor(editor, actor, &header) ||
+        mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, route.slot, route.type, &route.number) != MM_CHUNK_OK ||
+        !mm_actor_archive_write_event_group(editor, track->events, &events, NULL))
+        return 0;
+    mm_chunk_unlink(&editor->edit, ACTOR_TYPE, actor, &route);
+    header.last_frame = last;
+    return mm_actor_archive_write_route(editor, actor, track->route->storage.buffers[0].data, track->route->rows.count) &&
+        link_events(editor, actor, events) == MM_ACTOR_EDIT_ARCHIVE_OK &&
+        editor->put(editor->context, ACTOR_TYPE, actor, &header, sizeof(header));
+}
+
+MMI32 mm_actor_archive_animation_last(MMI32 scene_last, MMI32 previous_actor_last, MMI32 actor_last, MMI32 edited_last)
+{
+    if (previous_actor_last <= scene_last && actor_last > edited_last)
+        edited_last = actor_last;
+    return edited_last > scene_last ? edited_last : scene_last;
+}
+
 int mm_actor_archive_animate(MMPrivateArchive *candidate, MMPrivateArchive *source,
                              const MMActorArchiveAnimation *edit, int *scene_result)
 {
@@ -629,9 +654,7 @@ int mm_actor_archive_animate(MMPrivateArchive *candidate, MMPrivateArchive *sour
         *scene_result = MM_SCENE_ARCHIVE_EDIT_READ_SCENE;
         return result;
     }
-    last = edit->edited_last;
-    if (edit->previous_actor_last <= range.lastFrame && edit->actor_last > last)
-        last = edit->actor_last;
+    last = mm_actor_archive_animation_last(range.lastFrame, edit->previous_actor_last, edit->actor_last, edit->edited_last);
     *scene_result = last > range.lastFrame
         ? mm_scene_archive_set_range(&editor, edit->scene, range.firstFrame, last)
         : MM_SCENE_ARCHIVE_EDIT_OK;

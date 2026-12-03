@@ -192,6 +192,9 @@ extern "C"
                                      const MMPreviewActorServices *);
     int mm_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMPreviewActorServices *);
     int mm_preview_actor_replay_track(MMPreviewActor *, MMI32 frame, const MMPreviewActorServices *);
+    /* Install a cloned animation on a freshly opened actor before seeking. */
+    int mm_preview_actor_load_animation(MMPreviewActor *, const MMActorTrack *, MMI32 last,
+                                       const MMPreviewActorServices *);
     int mm_preview_actor_position(MMPreviewActor *, int select_cel, const MMPreviewActorServices *);
     struct MMPreviewOrbit;
     /* A placement edit moves the tracked anchor while preserving the camera fit. */

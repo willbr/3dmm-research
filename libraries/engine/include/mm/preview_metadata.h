@@ -58,6 +58,12 @@ extern "C"
     /* Decode one authored sound event and emit its tags in queue order. */
     int mm_preview_scene_sound_event(const struct MMMovieSceneEvent *, void *, int (*)(void *, const MMPreviewCue *));
     struct MMMovieSessionGraph;
+    typedef struct MMPreviewActorEventEdits
+    {
+        void *context;
+        /* Borrow the replacement events for this scene link, or use the saved track on NULL. */
+        const MMActorEventTable *(*find)(void *, MMU32 scene, MMU32 actor);
+    } MMPreviewActorEventEdits;
     typedef struct MMPreviewPresentationServices
     {
         void *context;
@@ -65,6 +71,7 @@ extern "C"
         int (*caption)(void *, MMU32);
         int (*pause)(void *, MMI32 frame, MMI32 kind, MMI32 milliseconds);
         int (*cue)(void *, const MMPreviewCue *);
+        const MMPreviewActorEventEdits *actor_events;
     } MMPreviewPresentationServices;
     typedef struct MMPreviewCueOrder
     {

@@ -185,7 +185,7 @@ static int presentation_cue(void *p, const MMPreviewCue *cue)
 MMPreviewOwnedPresentationOutput mm_preview_presentation_output(MMPreviewPresentation *presentation)
 {
     MMPreviewOwnedPresentationOutput out = {
-        NULL, reset_presentation, presentation_transition, presentation_caption, presentation_pause, presentation_cue};
+        NULL, reset_presentation, presentation_transition, presentation_caption, presentation_pause, presentation_cue, NULL};
     out.context = presentation;
     return out;
 }

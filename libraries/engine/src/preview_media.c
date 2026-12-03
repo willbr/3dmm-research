@@ -706,12 +706,14 @@ int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMMovieGraph
                                   const MMPreviewOwnedPresentationOutput *out)
 {
     OwnedPresentation presentation;
-    MMPreviewPresentationServices services = {NULL, owned_reset, owned_transition, owned_caption, owned_pause, owned_cue};
+    MMPreviewPresentationServices services = {NULL, owned_reset, owned_transition, owned_caption, owned_pause,
+                                               owned_cue, NULL};
     presentation.graph = graph;
     presentation.stored = stored;
     presentation.codec = codec;
     presentation.output = out;
     services.context = &presentation;
+    services.actor_events = out->actor_events;
     return mm_preview_presentation(graph, scene, sound_sheet, include_captions, &services);
 }
 

@@ -12,6 +12,18 @@
 
 typedef char PreviewScalarSize[BASED_FIXED && sizeof(br_scalar) == sizeof(MMI32) ? 1 : -1];
 
+static MMI32 edit_distance(const MMActorPoint *point)
+{
+    return BR_LENGTH3(point->dxr, point->dyr, point->dzr);
+}
+
+void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services,
+                                            const MMBRenderPreviewActorResources *resources)
+{
+    services->template_sound = resources->template_sound;
+    services->distance = edit_distance;
+}
+
 static int fault(void *p)
 {
     const MMBRenderPreviewActor *binding = p;

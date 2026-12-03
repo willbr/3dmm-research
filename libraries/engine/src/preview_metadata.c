@@ -250,10 +250,12 @@ static int insert_actor_cue(void *group, MMU32 row, MMU32 bytes, const void *dat
     return out->result > 0;
 }
 
-static int present_actor(const MMMovieSessionGraph *graph, MMU32 number, const MMPreviewPresentationServices *s)
+static int present_actor(const MMMovieSessionGraph *graph, MMU32 scene, MMU32 number,
+                          const MMPreviewPresentationServices *s)
 {
     ActorCueOutput output;
     MMActorEventServices events = {0};
+    const MMActorEventTable *edited = s->actor_events ? s->actor_events->find(s->actor_events->context, scene, number) : NULL;
     MMActorHeader header;
     void *sink;
     int status = mm_movie_actor_header(graph, number, &header);
@@ -264,6 +266,15 @@ static int present_actor(const MMMovieSessionGraph *graph, MMU32 number, const M
     output.services = s;
     output.actor = header.actor_id;
     output.result = 1;
+    if (edited)
+    {
+        const MMU32 count = (MMU32)mm_actor_events_count(edited);
+        MMU32 row;
+        for (row = 0; row < count && output.result > 0; ++row)
+            insert_actor_cue(&output, row, 0, mm_actor_events_payload(edited, row, NULL),
+                             mm_actor_events_fixed(edited, row));
+        return output.result;
+    }
     events.context = &output;
     events.new_group = actor_cue_sink;
     events.insert = insert_actor_cue;
@@ -318,7 +329,7 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
             slot = mm_movie_scene_event_word(&event, 0);
             if (!reader->child(reader->context, scene, slot, actor ? MM_SCENE_ACTOR_CHUNK : MM_TEXT_BOX, &child))
                 return 0;
-            result = actor ? present_actor(graph, child, s) : s->caption(s->context, child);
+            result = actor ? present_actor(graph, scene, child, s) : s->caption(s->context, child);
         }
         else if (event.kind == MM_SCENE_PAUSE)
         {

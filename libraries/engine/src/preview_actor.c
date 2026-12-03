@@ -299,6 +299,19 @@ int mm_preview_actor_replay_track(MMPreviewActor *p, MMI32 frame, const MMPrevie
     if (r <= 0) return r;
     return seek_actor(p, frame, s);
 }
+
+int mm_preview_actor_load_animation(MMPreviewActor *p, const MMActorTrack *track, MMI32 last,
+                                    const MMPreviewActorServices *s)
+{
+    MMActorTrack replacement = {0};
+    if (!mm_actor_track_clone(&replacement, track, s->tags))
+        return -1;
+    release_track(p, s->tags);
+    install_track(p, &replacement);
+    p->header.last_frame = last;
+    mm_actor_state_rewind(&p->state, p->route, &s->timeline.motion);
+    return 1;
+}
 static void remember_origin(MMPreviewActor *p)
 {
     unsigned i;

@@ -191,7 +191,7 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
                 auto &h = *static_cast<DraftHost *>(p);
                 return mm_preview_session_resolve_graph(&h.actor->session, tag->sid, tag->type, tag->number, out);
             };
-        mm_brender_preview_actor_edit_services(&s);
+        mm_brender_preview_actor_edit_services(&s, binding.resources);
         return s;
     }
 };

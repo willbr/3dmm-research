@@ -26385,3 +26385,23 @@ Preview. All 60 seek canvases matched between C Preview, SDL and Marcus.
 Retail differed by 10 pixels across five seek canvases. Its 12 sound requests
 matched the unmodified Actor Audio fixture. Mixed PCM still differed between
 each port and retail. See suite `20261203T182503Z-e5610539`.
+
+## Actor action edits in C89 Preview (3 December 2026)
+
+The C fixture freezes an animated actor at action 0, cel 0, on frame 4 and
+extends the scene from frame 30 to 201. It verifies undo and redo with the
+actor's translation, rotation and scale already edited. A second action edit
+can be undone back to the first. The fixture also rebuilds the cached seek
+schedule, checks that the two queued frame-3 sound cues resume correctly, and
+verifies that the unrelated scene still uses the original shared actor. The
+x64 and x86 exports were byte-identical.
+
+The C Preview probe under `tmp/c89-action-edit-oracle` matched all 231 frame
+positions, camera indices, actor actions, cels, root matrices and authored canvases
+before and after saving. Retail and SDL matched all 231 action, cel and root
+matrix samples. Retail, SDL and Marcus followed the same authored frame
+sequence. SDL and Marcus matched all 231 C Preview canvases. Retail differed
+by nine pixels across five canvases. C Preview, retail and SDL issued the same
+nine sound requests by frame, resolved sound and volume. The Marcus capture
+did not expose individual sound requests. Mixed PCM still differed from
+retail in both ports. See suite `20261203T183932Z-073d7b59`.

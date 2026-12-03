@@ -1,6 +1,7 @@
 #ifndef MM_ENGINE_ACTOR_ARCHIVE_H
 #define MM_ENGINE_ACTOR_ARCHIVE_H
 #include "actor_data.h"
+#include "actor_track.h"
 #include "movie_archive_edit.h"
 #include "movie_data.h"
 #ifdef __cplusplus
@@ -200,6 +201,9 @@ typedef struct MMActorArchiveAnimation
  * scene edit status. Discard the candidate on failure in either stage. */
 int mm_actor_archive_animate(struct MMPrivateArchive *candidate, struct MMPrivateArchive *track,
                              const MMActorArchiveAnimation *, int *scene_result);
+/* Install a validated runtime draft into the private copy of an actor. */
+int mm_actor_archive_install_track(const MMMovieArchiveEditor *, MMU32 actor, const MMActorTrack *, MMI32 last);
+MMI32 mm_actor_archive_animation_last(MMI32 scene_last, MMI32 previous_actor_last, MMI32 actor_last, MMI32 edited_last);
 
 #ifdef __cplusplus
 }

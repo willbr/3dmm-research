@@ -2430,10 +2430,12 @@ and scene range edits rebuild the seek audio schedule when needed. Retail
 reopened the edited movies with matching camera and frame positions. Actor
 placement now uses that transaction for translation, rotation and scale.
 Undo restores the exact fixed-point position, and Save As uses Marcus's
-actor writer to update only the edited scene's actor link. The next editor
-milestone is to bring actor action edits into the same document history and
-verify their evaluated poses and sound cues after saving and reopening.
-Track the remaining body,
+actor writer to update only the edited scene's actor link. Actor action and
+cel edits now use the same history. The transaction stores the edited actor
+track and any scene extension together, and rebuilding seek audio uses the
+edited events. The next editor milestone is to connect route recording and
+position tweaks to that transaction and verify the resulting motion, poses
+and sound cue timing after saving and reopening. Track the remaining body,
 template, resource and object dependencies by the operation that still
 needs them. Retire each temporary backend path when both hosts use its
 C89 replacement and the relevant regression and format checks pass.

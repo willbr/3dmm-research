@@ -44,6 +44,8 @@ int mm_preview_frame_set_scene_range(struct MMPreviewSession *, MMI32 first, MMI
  * rotation and scale overlay. Both changes form one scene history entry. */
 int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],
                                  const MMPreviewActorShape *);
+/* Author an action at the committed frame, optionally freezing the selected cel. */
+int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
 /* Undo or redo the latest available scene edit. These edit and history
  * operations return 1 for success, 0 for rejection or -1 on allocation failure. */
 int mm_preview_frame_scene_history(struct MMPreviewSession *, int redo);
