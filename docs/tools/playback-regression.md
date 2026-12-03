@@ -26347,3 +26347,23 @@ See suite `20261203T180356Z-e6c067fe`.
 All 38 selected x64 checks passed, including Studio save/load and strict
 C89 syntax checks for both Windows path widths. The x86 round trip and
 ASM worker through Marcus passed.
+
+## Scene range edits in C89 Preview (3 December 2026)
+
+The C fixture extends both ends of two saved scenes to frames −2 through 33
+and 0 through 31. It verifies that authored and previously edited opening
+cameras move to the new first frame, while an explicit cut at frame 1
+stays there. It alternates camera and range edits through one undo history,
+checks the frame clamp when undo shortens the scene, and checks that bounds
+changes rebuild the seek audio schedule. It plays all 68 frames before and
+after saving and reopening. The x64 and x86 exports were byte-identical.
+
+The reopened export under `tmp/c89-range-edit-oracle` matched all 68 camera
+indices and seek canvases in C89 Preview, retail, SDL and Marcus. All four
+followed the same authored frame sequence in continuous playback. Retail
+also retained all 12 sound requests from the original Actor Audio fixture.
+Mixed PCM still differed between each port and retail. See suite
+`20261203T181409Z-dfd1c577`.
+
+All 39 selected x64 checks passed, including Studio save/load. The x86
+round trip and ASM worker through Marcus passed.

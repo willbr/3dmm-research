@@ -34,10 +34,15 @@ int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int p
 /* Seek every live actor and the authored camera before publishing the frame.
  * Returns an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
-/* Author a camera at the current frame of the selected saved scene.
- * Undo or redo replays the matching edit in the document. Returns 1 for
- * success, 0 if unavailable or rejected, or -1 on allocation failure. */
+/* Author a camera at the current frame of the selected saved scene. */
 int mm_preview_frame_set_camera(struct MMPreviewSession *, MMU32 camera);
+/* Set the selected scene's bounds, retaining the original frames and any
+ * explicit cuts. The opening camera follows the first frame. */
+int mm_preview_frame_set_scene_range(struct MMPreviewSession *, MMI32 first, MMI32 last);
+/* Undo or redo the latest available scene edit. These edit and history
+ * operations return 1 for success, 0 for rejection or -1 on allocation failure. */
+int mm_preview_frame_scene_history(struct MMPreviewSession *, int redo);
+/* Compatibility entry point for the scene edit history. */
 int mm_preview_frame_camera_history(struct MMPreviewSession *, int redo);
 /* Save a complete movie at a new UTF-8 path with the current authored edits.
  * Returns an MM_NATIVE_ARCHIVE_SAVE status. */

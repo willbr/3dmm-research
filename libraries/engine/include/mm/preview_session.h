@@ -54,7 +54,7 @@ extern "C"
         int running;
         MMPreviewOrbit orbit;
         MMPreviewLive live;
-        MMMovieCameraEdits camera_edits;
+        MMMovieSceneEdits scene_edits;
         MMPreviewSessionPlayback playback;
         MMCaptionScene captions;
         MMCaptionRasterCache caption_rasters;

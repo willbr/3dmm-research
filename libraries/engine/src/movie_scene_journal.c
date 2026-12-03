@@ -147,6 +147,16 @@ int mm_movie_range_journal_set(MMMovieRangeJournal *journal, const MMMovieSceneR
     return 1;
 }
 
+int mm_movie_range_journal_store(const MMMovieRangeJournal *journal, const MMMovieArchiveEditor *editor)
+{
+    const MMMovieSceneRange *rows = mm_movie_range_journal_data(journal);
+    MMU32 i;
+    int result = MM_SCENE_ARCHIVE_EDIT_OK;
+    for (i = 0; i < journal->count && result == MM_SCENE_ARCHIVE_EDIT_OK; ++i)
+        result = mm_scene_archive_set_range(editor, rows[i].scene, rows[i].first, rows[i].last);
+    return result;
+}
+
 int mm_movie_camera_journal_init(MMMovieCameraJournal *journal, const MMStorageAllocator *allocator)
 {
     journal->count = 0;
@@ -240,36 +250,48 @@ int mm_movie_camera_journal_store(const MMMovieCameraJournal *journal, const MMM
     return result;
 }
 
-typedef struct CameraUndo
+typedef struct SceneUndo
 {
-    MMMovieCameraJournal alternate;
+    MMMovieSceneJournal alternate;
     MMU32 scene;
-} CameraUndo;
+} SceneUndo;
 
-typedef struct CameraTransaction
+typedef struct SceneTransaction
 {
-    MMMovieCameraEdits *edits;
+    MMMovieSceneEdits *edits;
     void *context;
-    MMMovieCameraApply *apply;
-} CameraTransaction;
+    MMMovieSceneApply *apply;
+} SceneTransaction;
 
-static int replay_camera(void *context, void *value, int redo)
+static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAllocator *allocator)
 {
-    CameraTransaction *transaction = context;
-    CameraUndo *record = value;
-    MMMovieCameraJournal *journal = &transaction->edits->journal;
+    return mm_movie_camera_journal_init(&journal->cameras, allocator) &&
+           mm_movie_range_journal_init(&journal->ranges, allocator);
+}
+
+static void dispose_scene_journal(MMMovieSceneJournal *journal)
+{
+    mm_movie_camera_journal_dispose(&journal->cameras);
+    mm_movie_range_journal_dispose(&journal->ranges);
+}
+
+static int replay_scene(void *context, void *value, int redo)
+{
+    SceneTransaction *transaction = context;
+    SceneUndo *record = value;
+    MMMovieSceneJournal *journal = &transaction->edits->journal;
     const int result = transaction->apply(transaction->context, record->scene, &record->alternate);
     (void)redo;
     if (result > 0)
     {
-        const MMMovieCameraJournal previous = *journal;
+        const MMMovieSceneJournal previous = *journal;
         *journal = record->alternate;
         record->alternate = previous;
     }
     return result;
 }
 
-static int retain_camera(void *context, void *value)
+static int retain_scene(void *context, void *value)
 {
     /* After insertion the stack owns the caller's record. */
     (void)context;
@@ -277,91 +299,130 @@ static int retain_camera(void *context, void *value)
     return 1;
 }
 
-static int release_camera(void *context, void *value)
+static int release_scene(void *context, void *value)
 {
-    CameraUndo *record = value;
+    SceneUndo *record = value;
     (void)context;
-    mm_movie_camera_journal_dispose(&record->alternate);
+    dispose_scene_journal(&record->alternate);
     free(record);
     return 1;
 }
 
-static MMDocumentUndoServices camera_history(CameraTransaction *);
-static int clear_camera_redo(void *context)
+static int clear_scene_redo(void *context)
 {
-    CameraTransaction *transaction = context;
-    const MMDocumentUndoServices services = camera_history(transaction);
+    SceneTransaction *transaction = context;
+    MMDocumentUndoServices services = {0};
+    services.release = release_scene;
     return mm_document_undo_clear_redo(&transaction->edits->history, &services);
 }
 
-static MMDocumentUndoServices camera_history(CameraTransaction *transaction)
+static MMDocumentUndoServices scene_history(SceneTransaction *transaction)
 {
-    MMDocumentUndoServices services = {NULL, replay_camera, retain_camera, release_camera, clear_camera_redo,
+    MMDocumentUndoServices services = {NULL, replay_scene, retain_scene, release_scene, clear_scene_redo,
                                        NULL, NULL, NULL};
     services.context = transaction;
     return services;
 }
 
-int mm_movie_camera_edits_init(MMMovieCameraEdits *edits, const MMStorageAllocator *allocator)
+int mm_movie_scene_edits_init(MMMovieSceneEdits *edits, const MMStorageAllocator *allocator)
 {
-    return mm_movie_camera_journal_init(&edits->journal, allocator) &&
-           mm_document_undo_init(&edits->history, allocator, 0);
+    return init_scene_journal(&edits->journal, allocator) && mm_document_undo_init(&edits->history, allocator, 0);
 }
 
-void mm_movie_camera_edits_dispose(MMMovieCameraEdits *edits)
+void mm_movie_scene_edits_dispose(MMMovieSceneEdits *edits)
 {
-    const MMDocumentUndoServices services = camera_history(NULL);
+    const MMDocumentUndoServices services = scene_history(NULL);
     mm_document_undo_dispose(&edits->history, &services);
-    mm_movie_camera_journal_dispose(&edits->journal);
+    dispose_scene_journal(&edits->journal);
 }
 
-int mm_movie_camera_edits_set(MMMovieCameraEdits *edits, const MMMovieCameraEdit *edit, void *context,
-                              MMMovieCameraApply *apply)
+static SceneUndo *stage_scene_edit(const MMMovieSceneJournal *journal, MMU32 scene)
 {
-    const MMMovieCameraJournal *journal = &edits->journal;
-    const MMU32 row = lower(journal, edit->scene, edit->frame);
-    const MMMovieCameraEdit *items = mm_movie_camera_journal_data(journal);
-    CameraUndo *record;
-    CameraTransaction transaction;
+    SceneUndo *record = calloc(1, sizeof(*record));
+    if (!record)
+        return NULL;
+    record->scene = scene;
+    if (init_scene_journal(&record->alternate, &journal->cameras.storage.allocator) &&
+        mm_movie_camera_journal_copy(&record->alternate.cameras, &journal->cameras) &&
+        mm_movie_range_journal_copy(&record->alternate.ranges, &journal->ranges))
+        return record;
+    release_scene(NULL, record);
+    return NULL;
+}
+
+static int commit_scene_edit(MMMovieSceneEdits *edits, SceneUndo *record, void *context, MMMovieSceneApply *apply)
+{
+    SceneTransaction transaction = {0};
     MMDocumentUndoServices services;
     int result = -1;
-    if (row < journal->count && items[row].scene == edit->scene && items[row].frame == edit->frame &&
-        items[row].camera == edit->camera)
-        return 1;
-    record = calloc(1, sizeof(*record));
-    if (!record)
-        return -1;
-    record->scene = edit->scene;
     transaction.edits = edits;
     transaction.context = context;
     transaction.apply = apply;
-    services = camera_history(&transaction);
-    if (mm_movie_camera_journal_init(&record->alternate, &journal->storage.allocator) &&
-        mm_movie_camera_journal_copy(&record->alternate, journal) &&
-        mm_movie_camera_journal_set(&record->alternate, edit) &&
-        mm_document_undo_reserve_add(&edits->history, &services) == 1)
+    services = scene_history(&transaction);
+    if (mm_document_undo_reserve_add(&edits->history, &services) == 1)
     {
-        result = replay_camera(&transaction, record, 0);
+        result = replay_scene(&transaction, record, 0);
         if (result > 0 && edits->history.maximum)
         {
             if (mm_document_undo_add(&edits->history, record, &services) == 1)
                 return 1;
-            replay_camera(&transaction, record, 1);
+            replay_scene(&transaction, record, 1);
             result = -1;
         }
     }
-    release_camera(NULL, record);
+    release_scene(NULL, record);
     return result;
 }
 
-int mm_movie_camera_edits_replay(MMMovieCameraEdits *edits, int redo, void *context, MMMovieCameraApply *apply)
+int mm_movie_scene_edits_camera(MMMovieSceneEdits *edits, const MMMovieCameraEdit *edit, void *context,
+                                MMMovieSceneApply *apply)
 {
-    CameraTransaction transaction;
+    const MMMovieCameraJournal *cameras = &edits->journal.cameras;
+    const MMU32 row = lower(cameras, edit->scene, edit->frame);
+    const MMMovieCameraEdit *items = mm_movie_camera_journal_data(cameras);
+    SceneUndo *record;
+    if (row < cameras->count && items[row].scene == edit->scene && items[row].frame == edit->frame &&
+        items[row].camera == edit->camera)
+        return 1;
+    record = stage_scene_edit(&edits->journal, edit->scene);
+    if (!record)
+        return -1;
+    if (!mm_movie_camera_journal_set(&record->alternate.cameras, edit))
+    {
+        release_scene(NULL, record);
+        return -1;
+    }
+    return commit_scene_edit(edits, record, context, apply);
+}
+
+int mm_movie_scene_edits_range(MMMovieSceneEdits *edits, const MMMovieSceneRange *range, void *context,
+                               MMMovieSceneApply *apply)
+{
+    const MMMovieSceneRange *previous = mm_movie_range_journal_find(&edits->journal.ranges, range->scene);
+    SceneUndo *record;
+    if (range->first > range->last)
+        return 0;
+    if (previous && previous->first == range->first && previous->last == range->last)
+        return 1;
+    record = stage_scene_edit(&edits->journal, range->scene);
+    if (!record)
+        return -1;
+    if (!mm_movie_range_journal_set(&record->alternate.ranges, range))
+    {
+        release_scene(NULL, record);
+        return -1;
+    }
+    return commit_scene_edit(edits, record, context, apply);
+}
+
+int mm_movie_scene_edits_replay(MMMovieSceneEdits *edits, int redo, void *context, MMMovieSceneApply *apply)
+{
+    SceneTransaction transaction = {0};
     MMDocumentUndoServices services;
     transaction.edits = edits;
     transaction.context = context;
     transaction.apply = apply;
-    services = camera_history(&transaction);
+    services = scene_history(&transaction);
     return mm_document_undo_replay(&edits->history, redo, &services);
 }
 

@@ -5,7 +5,8 @@ set(dissolve "${TEST_DIR}/dissolve.3mm")
 set(sound "${TEST_DIR}/sound.3mm")
 set(seek_sound "${TEST_DIR}/seek-sound.3mm")
 set(edited "${TEST_DIR}/camera-edited.3mm")
-file(REMOVE "${edited}")
+set(range_edited "${TEST_DIR}/range-edited.3mm")
+file(REMOVE "${edited}" "${range_edited}")
 set(backgrounds "${CONTENT_DIR}/bkgds.3cn")
 set(templates "${CONTENT_DIR}/tmpls.3cn")
 set(fonts "${CONTENT_DIR}/tdfs.3cn")
@@ -34,7 +35,7 @@ execute_process(COMMAND "${FIXTURE_EXE}" "${seek_sound}" "${backgrounds}" "${MAI
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "Cannot create the seek audio fixture: ${result}")
 endif()
-execute_process(COMMAND "${FRAME_EXE}" "${MAIN_CHK}" "${backgrounds}" "${templates}" "${fonts}" "${movie}" "${waits}" "${dissolve}" "${sound}" "${seek_sound}" "${edited}"
+execute_process(COMMAND "${FRAME_EXE}" "${MAIN_CHK}" "${backgrounds}" "${templates}" "${fonts}" "${movie}" "${waits}" "${dissolve}" "${sound}" "${seek_sound}" "${edited}" "${range_edited}"
   RESULT_VARIABLE result TIMEOUT 30)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "C89 Preview scene playback failed: ${result}")

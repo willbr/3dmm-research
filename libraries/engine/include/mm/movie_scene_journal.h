@@ -62,6 +62,8 @@ int mm_movie_range_journal_copy(MMMovieRangeJournal *, const MMMovieRangeJournal
 const MMMovieSceneRange *mm_movie_range_journal_data(const MMMovieRangeJournal *);
 const MMMovieSceneRange *mm_movie_range_journal_find(const MMMovieRangeJournal *, MMU32 scene);
 int mm_movie_range_journal_set(MMMovieRangeJournal *, const MMMovieSceneRange *);
+struct MMMovieArchiveEditor;
+int mm_movie_range_journal_store(const MMMovieRangeJournal *, const struct MMMovieArchiveEditor *);
 
 int mm_movie_camera_journal_init(MMMovieCameraJournal *, const MMStorageAllocator *);
 void mm_movie_camera_journal_dispose(MMMovieCameraJournal *);
@@ -72,23 +74,29 @@ const MMMovieCameraEdit *mm_movie_camera_journal_data(const MMMovieCameraJournal
 int mm_movie_camera_journal_set(MMMovieCameraJournal *, const MMMovieCameraEdit *);
 const MMMovieCameraEdit *mm_movie_camera_journal_find(const MMMovieCameraJournal *, MMU32 scene, MMU32 *count);
 MMPreviewLiveCameraEdits mm_movie_camera_journal_preview(const MMMovieCameraJournal *, MMU32 scene);
-struct MMMovieArchiveEditor;
 /* Apply the journal to a private movie. Return a scene archive edit status. */
 int mm_movie_camera_journal_store(const MMMovieCameraJournal *, const struct MMMovieArchiveEditor *);
 
-typedef struct MMMovieCameraEdits
+typedef struct MMMovieSceneJournal
 {
-    MMMovieCameraJournal journal;
+    MMMovieRangeJournal ranges;
+    MMMovieCameraJournal cameras;
+} MMMovieSceneJournal;
+
+typedef struct MMMovieSceneEdits
+{
+    MMMovieSceneJournal journal;
     MMDocumentUndo history;
-} MMMovieCameraEdits;
-typedef int MMMovieCameraApply(void *, MMU32 scene, const MMMovieCameraJournal *);
+} MMMovieSceneEdits;
+typedef int MMMovieSceneApply(void *, MMU32 scene, const MMMovieSceneJournal *);
 /* Use one document lifetime. The synchronous view callback sees a staged
  * journal and returns 1 on success, 0 on failure or -1 on allocation failure.
  * A failed callback preserves the active journal and undo cursor. */
-int mm_movie_camera_edits_init(MMMovieCameraEdits *, const MMStorageAllocator *);
-void mm_movie_camera_edits_dispose(MMMovieCameraEdits *);
-int mm_movie_camera_edits_set(MMMovieCameraEdits *, const MMMovieCameraEdit *, void *, MMMovieCameraApply *);
-int mm_movie_camera_edits_replay(MMMovieCameraEdits *, int redo, void *, MMMovieCameraApply *);
+int mm_movie_scene_edits_init(MMMovieSceneEdits *, const MMStorageAllocator *);
+void mm_movie_scene_edits_dispose(MMMovieSceneEdits *);
+int mm_movie_scene_edits_camera(MMMovieSceneEdits *, const MMMovieCameraEdit *, void *, MMMovieSceneApply *);
+int mm_movie_scene_edits_range(MMMovieSceneEdits *, const MMMovieSceneRange *, void *, MMMovieSceneApply *);
+int mm_movie_scene_edits_replay(MMMovieSceneEdits *, int redo, void *, MMMovieSceneApply *);
 
 typedef struct MMMovieEditFileServices
 {

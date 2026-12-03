@@ -784,6 +784,135 @@ done:
     return result;
 }
 
+static int check_range_schedule(MMPreviewSession *session)
+{
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMMovieTimingRange timing;
+    MMPolledMovieResult update;
+    int result = 0;
+    audio.context = &sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
+          timing.first == -2 && timing.last == 33);
+    CHECK(mm_preview_frame_set_scene_range(session, -3, 34) == 1);
+    CHECK(mm_movie_sound_schedule_size(session->playback.schedule) == 0);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
+          timing.first == -3 && timing.last == 34);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(mm_movie_sound_schedule_size(session->playback.schedule) == 0);
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    return result;
+}
+
+static int range_movie_sequence(MMPreviewSession *session)
+{
+    MMPolledMovieResult update;
+    MMI32 previous_scene = 0, previous_frame = -2;
+    unsigned poll, frames = 1;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.publication.frame == -2);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    for (poll = 0; poll < 150 && update.playing; ++poll)
+    {
+        const MMI32 scene = session->playback.selected, frame = session->live.publication.frame;
+        CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
+        if (scene == session->playback.selected && frame == session->live.publication.frame)
+            continue;
+        if (session->playback.selected != previous_scene)
+            CHECK(previous_scene == 0 && previous_frame == 33 && session->live.publication.frame == 0);
+        else
+            CHECK(session->live.publication.frame == previous_frame + 1);
+        previous_scene = session->playback.selected;
+        previous_frame = session->live.publication.frame;
+        ++frames;
+    }
+    CHECK(!update.playing && frames == 68 && previous_scene == 1 && previous_frame == 31);
+    return 1;
+done:
+    return 0;
+}
+
+static int range_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
+                                const char *const *resources)
+{
+    MMPreviewSession *session;
+    MMPreviewOwnedFrame opening = {0}, cut = {0}, reopened = {0};
+    MMPreviewView view = {0};
+    const MMPreviewLiveCamera *cameras;
+    MMU32 second_camera;
+    size_t bytes;
+    int result = 0;
+    view.width = 544;
+    view.height = 306;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    view.authored = view.output_resolution = view.fit_depth = 1;
+    bytes = (size_t)view.width * view.height * 4;
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_set_camera(session, 2) == 1);
+    CHECK(!mm_preview_frame_set_scene_range(session, 2, 33));
+    CHECK(!mm_preview_frame_set_scene_range(session, -2, 29));
+    CHECK(mm_preview_frame_set_scene_range(session, -2, 33) == 1);
+    CHECK(session->live.status.first == -2 && session->live.status.last == 33 && session->live.publication.frame == 1);
+    CHECK(mm_preview_frame_set_camera(session, 1) == 1);
+    CHECK(mm_preview_frame_seek(session, 33) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
+    CHECK(session->live.status.first == 1 && session->live.status.last == 30 && session->live.publication.frame == 30);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1);
+    CHECK(mm_preview_frame_seek(session, -1) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_set_camera(session, 0) == 1);
+    CHECK(!mm_preview_frame_set_scene_range(session, 0, 33) && session->live.status.first == -2);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.status.current_camera == 2);
+    CHECK(check_range_schedule(session));
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.publication.frame == -2 && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_render_owned(session, &view, &opening, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &cut, 0, NULL) == MM_PREVIEW_OK);
+
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK);
+    second_camera = session->live.status.current_camera;
+    CHECK(mm_preview_frame_set_scene_range(session, 0, 31) == 1);
+    CHECK(mm_preview_frame_seek(session, 0) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == second_camera);
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.status.first == -2);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1 && session->live.status.first == -2);
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.status.first == 1);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1 && session->live.status.first == 0);
+    CHECK(range_movie_sequence(session));
+    CHECK(mm_preview_frame_save_as(session, output) == MM_NATIVE_ARCHIVE_SAVE_OK);
+    CHECK(reopen_movie(host, output, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.status.last == 33 && session->live.publication.frame == -2 && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(opening.image.rgba, reopened.image.rgba, bytes));
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(cut.image.rgba, reopened.image.rgba, bytes));
+    CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && session->live.status.last == 31);
+    cameras = (const MMPreviewLiveCamera *)session->live.original_cameras.storage.buffers[0].data;
+    CHECK(session->live.original_cameras.count == 2 && cameras[0].frame == 0 && cameras[0].camera == second_camera &&
+          cameras[1].frame == 15);
+    CHECK(range_movie_sequence(session));
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&reopened);
+    mm_preview_owned_frame_clear(&cut);
+    mm_preview_owned_frame_clear(&opening);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     PreviewHost host = {0};
@@ -813,7 +942,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 11)
+    if (argc < 6 || argc > 12)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -993,12 +1122,14 @@ int main(int argc, char **argv)
         CHECK(sdl_seek_audio(session));
 #endif
     }
-    if (argc == 11)
+    if (argc >= 11)
     {
         const char *resources[4];
         for (mount = 0; mount < 4; ++mount)
             resources[mount] = argv[mount + 1];
         CHECK(camera_edit_roundtrip(&host, argv[5], argv[10], resources));
+        if (argc == 12)
+            CHECK(range_edit_roundtrip(&host, argv[5], argv[11], resources));
     }
     result = 0;
 done:

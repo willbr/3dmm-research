@@ -620,15 +620,15 @@ static int insert_camera(void *v, MMI32 index, MMI32 frame, MMU32 camera)
     a->count = list.count;
     return status == MM_STORAGE_OK;
 }
-int mm_preview_live_cameras(MMPreviewLive *p, const MMPreviewLiveCameraEdits *edits,
-                            const MMPreviewLiveServices *s, const MMPreviewLiveServices *recovery)
+int mm_preview_live_scene_edits(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32 frame,
+                               const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *s,
+                               const MMPreviewLiveServices *recovery)
 {
-    const MMI32 first = p->status.first, last = p->status.last, old_frame = p->status.frame;
+    const MMI32 old_first = p->status.first, old_last = p->status.last, old_frame = p->status.frame;
     const MMU32 old_camera = p->status.current_camera;
     MMPreviewLiveCamera edit;
     MMPreviewLiveArray candidate;
     MMSceneCameraEvents events = {NULL, camera_count, camera_event, erase_camera, insert_camera};
-    MMI32 frame;
     MMU32 i;
     int result = MM_PREVIEW_LIVE_MEMORY;
     if (!p->status.ready || !p->status.scene)
@@ -653,15 +653,20 @@ int mm_preview_live_cameras(MMPreviewLive *p, const MMPreviewLiveCameraEdits *ed
             goto done;
     }
     sort_cameras(&candidate);
-    frame = old_frame < last ? old_frame : last;
+    if (frame > last)
+        frame = last;
     if (frame < first)
         frame = first;
+    p->status.first = first;
+    p->status.last = last;
     swap(&candidate, &p->cameras);
     result = mm_preview_live_seek(p, frame, s);
     if (result != MM_PREVIEW_LIVE_OK)
     {
         swap(&candidate, &p->cameras);
-        if (p->status.ready || result == MM_PREVIEW_LIVE_CAMERA)
+        p->status.first = old_first;
+        p->status.last = old_last;
+        if (p->status.ready || result == MM_PREVIEW_LIVE_CAMERA || (first != old_first || last != old_last))
         {
             p->status.ready = 1;
             /* A camera read can replace part of the view before failing. */
@@ -678,6 +683,12 @@ int mm_preview_live_cameras(MMPreviewLive *p, const MMPreviewLiveCameraEdits *ed
 done:
     mm_storage_dispose(&candidate.storage);
     return result;
+}
+
+int mm_preview_live_cameras(MMPreviewLive *p, const MMPreviewLiveCameraEdits *edits,
+                            const MMPreviewLiveServices *s, const MMPreviewLiveServices *recovery)
+{
+    return mm_preview_live_scene_edits(p, p->status.first, p->status.last, p->status.frame, edits, s, recovery);
 }
 typedef struct PreviewSeek
 {

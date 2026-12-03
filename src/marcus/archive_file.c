@@ -706,20 +706,15 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
                                const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
 {
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
-    const MMMovieSceneRange *ranges = mm_movie_range_journal_data(edits->ranges);
-    MMU32 i;
     int result = append_scenes(&editor, edits->scenes, empty_movie, drafts->text, &out->status);
     if (result != MARCUS_MATERIALIZE_OK)
         return result;
     out->board_error = embed_boards(file, edits->boards, drafts);
     if (out->board_error)
         return MARCUS_MATERIALIZE_BOARD;
-    for (i = 0; i < edits->ranges->count; ++i)
-    {
-        out->status = mm_scene_archive_set_range(&editor, ranges[i].scene, ranges[i].first, ranges[i].last);
-        if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
-            return MARCUS_MATERIALIZE_FRAME;
-    }
+    out->status = mm_movie_range_journal_store(edits->ranges, &editor);
+    if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
+        return MARCUS_MATERIALIZE_FRAME;
     result = insert_props(&editor, file, templates, edits->props, drafts, profile, out);
     if (result != MARCUS_MATERIALIZE_OK)
         return result;
