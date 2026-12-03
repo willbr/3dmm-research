@@ -3,9 +3,9 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
+#include "mm/sha256.h"
 #include <nlohmann/json.hpp>
 #include <miniz.h>
-#include <algorithm>
 #include <fstream>
 #include <map>
 #include <random>
@@ -129,9 +129,12 @@ bool Digest(const Json &value)
 {
     if (!value.is_string())
         return false;
-    auto text = value.get<std::string>();
-    return text.size() == 64 && std::all_of(text.begin(), text.end(),
-                                            [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    const auto &text = value.get_ref<const std::string &>();
+    return mm_sha256_text_valid(text.data(), text.size());
+}
+bool MatchesDigest(const Bytes &bytes, const Json &value)
+{
+    return mm_sha256_matches(bytes.data(), bytes.size(), value.get_ref<const std::string &>().c_str());
 }
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
@@ -217,10 +220,10 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         auto size = row.at("size").get<std::size_t>();
         if (row.contains("mode"))
         {
-            if (Hash(image.data(), image.size()) != row.at("source_sha256"))
+            if (!MatchesDigest(image, row.at("source_sha256")))
                 throw std::runtime_error("Image predictor does not match the fixups");
             auto delta = zip.Get("images/" + name, size);
-            if (delta.size() != size || Hash(delta.data(), delta.size()) != row.at("delta_sha256"))
+            if (delta.size() != size || !MatchesDigest(delta, row.at("delta_sha256")))
                 throw std::runtime_error("Damaged image residual");
             image.resize(size, 0);
             const bool xorMode = row.at("mode") == "xor";
@@ -228,7 +231,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
                 image[i] = xorMode ? image[i] ^ delta[i] : image[i] + delta[i];
             Write(root / "corrections" / name, image);
         }
-        if (image.size() != size || Hash(image.data(), image.size()) != row.at("sha256"))
+        if (image.size() != size || !MatchesDigest(image, row.at("sha256")))
             throw std::runtime_error("Historical image verification failed");
     }
     Require(MM::ReplaceNickImages((root / "baseline").string(), (root / "corrections").string(),

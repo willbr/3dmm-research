@@ -23,6 +23,7 @@ set_target_properties(mm-movie-content PROPERTIES C_STANDARD 90 C_STANDARD_REQUI
 target_sources(mm-engine-c89 PRIVATE src/settings.c src/settings_paths.c)
 target_sources(mm-engine-c89 PRIVATE src/runtime_math.c)
 target_sources(mm-engine-c89 PRIVATE src/random.c)
+target_sources(mm-engine-c89 PRIVATE src/sha256.c)
 target_sources(mm-engine-c89 PRIVATE src/vmm_wire.c src/vxp_package.c src/vmm_dependencies.c)
 if(WIN32)
   set(native_runtime_source src/native_runtime_win.c)
@@ -41,6 +42,10 @@ add_executable(engine-runtime-math-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE
 target_link_libraries(engine-runtime-math-test PRIVATE mm-engine-c89)
 set_target_properties(engine-runtime-math-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-runtime-math COMMAND engine-runtime-math-test)
+add_executable(engine-sha256-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_sha256_test.c")
+target_link_libraries(engine-sha256-test PRIVATE mm-engine-c89)
+set_target_properties(engine-sha256-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+add_test(NAME engine-sha256 COMMAND engine-sha256-test)
 add_executable(engine-native-runtime-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_runtime_c_test.c")
 target_link_libraries(engine-native-runtime-test PRIVATE mm-native-runtime)
 set_target_properties(engine-native-runtime-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
@@ -1262,6 +1267,7 @@ if(ENGINE_C89_COMPILER)
     -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror -fsyntax-only
     "-I${CMAKE_CURRENT_SOURCE_DIR}/include"
     "-I${CMAKE_CURRENT_SOURCE_DIR}/../content/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/sha256.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_sha256_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_file_stream.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_native_chunky_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_archive_file.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_named_file.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_actor.c"
