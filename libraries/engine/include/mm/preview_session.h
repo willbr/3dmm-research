@@ -133,7 +133,11 @@ extern "C"
         /* Optional transfer of a prepared archive into an empty input. */
         void (*take_assets)(void *, MMNativeArchiveInput *);
         MMPreviewArchiveProvider archives;
-        int (*shade_load)(void *, const MMReadStream *);
+        /* Stage a decoded shade without changing state on failure. The
+         * replacement's previous shade is returned as an owned handle.
+         * A first open passes NULL and lets the runtime own the new shade. */
+        int (*shade_stage)(void *, const MMReadStream *, void **previous);
+        void (*shade_finish)(void *, void *previous, int published);
         /* Start the whole renderer or unwind a partial start. Zero means busy. */
         int (*runtime_begin)(void *);
         void (*publish)(void *, void **candidate);
@@ -175,7 +179,9 @@ extern "C"
      * Candidates are released on every failure. publish swaps
      * the candidate with the previous owner, then C releases that previous owner.
      * Runtime ownership transfers only after cache/shade setup and admission.
-     * The host manages any shared renderer state changed during admission.
+     * On replacement, C finishes the staged shade after disposing the
+     * rejected candidate or the replaced session. The service context must
+     * stay live through both callbacks.
      * Failed replacements keep the old session.
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested

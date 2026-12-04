@@ -2800,9 +2800,13 @@ Studio and Preview now share the C89 BRender runtime owner. It starts the
 indexed renderer once, preserves host diagnostics and releases the shared
 highlight and shade before shutting down the SDK. Preview transfers the
 runtime to a replacement only after admission.
-Next, move Preview's replacement shade-table transaction into the C89
-renderer binding. Use it for stored and live-aware opens so a rejected
-candidate restores the current shade and leaves the current scene usable.
+Preview now stages each replacement shade table through the C89 renderer
+binding. Stored and live-aware opens use the same transaction. It holds the
+old shade through admission and candidate disposal, restores it on failure,
+and releases it after a successful replacement.
+Next, share Preview's prepared archive transfer and session candidate
+ownership in C89. Preserve live archive precedence, prepared and staged open
+callbacks, and diagnostic mapping at the facade.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

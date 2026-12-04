@@ -208,9 +208,25 @@ const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
     return &resources;
 }
 
-int mm_brender_preview_file_shade(void *context, const MMReadStream *stream)
+int mm_brender_preview_shade_stage(void *context, const MMReadStream *stream, void **previous)
 {
+    MMTextureOwner *texture;
     (void)context;
     mm_brender_preview_file_resources();
-    return mm_brender_material_shade_take(mm_texture_read_stream(stream, &textures.owner));
+    texture = mm_texture_read_stream(stream, &textures.owner);
+    if (!texture)
+        return 0;
+    if (!previous)
+        return mm_brender_material_shade_take(texture);
+    *previous = mm_brender_material_shade_exchange(texture);
+    return 1;
+}
+
+void mm_brender_preview_shade_finish(void *context, void *previous, int published)
+{
+    MMTextureOwner *discarded = previous;
+    (void)context;
+    if (!published)
+        discarded = mm_brender_material_shade_exchange(discarded);
+    mm_texture_owner_release(discarded);
 }

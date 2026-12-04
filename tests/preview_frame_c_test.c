@@ -33,6 +33,8 @@ typedef struct PreviewHost
     MMPreviewSession *session;
     MMPreviewSessionServices services;
     MMNativeArchiveInput movie;
+    const void *current_shade;
+    int saw_staged_shade;
 } PreviewHost;
 
 static int candidate_new(void *context, void **out)
@@ -164,12 +166,22 @@ static int select_sample_asset(MMPreviewSession *session, MMU32 type)
     return 0;
 }
 
+static int reject_staged_shade(void *context, void *candidate)
+{
+    PreviewHost *host = context;
+    const MMPreviewSession *next = candidate;
+    const void *staged = mm_brender_material_shade()->texture;
+    host->saw_staged_shade = next->running && staged && staged != host->current_shade;
+    return 0;
+}
+
 static int owned_file_asset(const char *archive, const char *resources)
 {
     MMPreviewSession *session = NULL, *previous;
+    PreviewHost host = {0};
     MMPreviewOwnedFrame before = {0}, after = {0};
     MMPreviewView view = {0};
-    int result = 0;
+    int result = 0, status;
     view.width = 160;
     view.height = 120;
     view.vertical_fov = 45;
@@ -178,6 +190,27 @@ static int owned_file_asset(const char *archive, const char *resources)
     CHECK(mm_preview_frame_file_open(archive, resources, &session) == MM_PREVIEW_SESSION_OK);
     CHECK(select_sample_asset(session, MM_TMPL) && session->live.actions.count);
     CHECK(mm_preview_frame_render_owned(session, &view, &before, 0, NULL) == MM_PREVIEW_OK && before.image.covered);
+    host.session = session;
+    host.current_shade = mm_brender_material_shade()->texture;
+    CHECK(host.current_shade);
+    mm_preview_frame_session_services(&host.services);
+    host.services.context = &host;
+    host.services.begin = begin;
+    host.services.healthy = healthy;
+    host.services.report = report;
+    host.services.candidate_new = candidate_new;
+    host.services.state = state;
+    host.services.publish = publish;
+    host.services.candidate_release = candidate_release;
+    host.services.admit = reject_staged_shade;
+    previous = session;
+    status = mm_preview_session_open(session, resources, strlen(resources), 0, 0, &host.services);
+    session = host.session;
+    CHECK(status == MM_PREVIEW_SESSION_EXTERNAL);
+    CHECK(session == previous && session->running && host.saw_staged_shade &&
+          mm_brender_material_shade()->texture == host.current_shade);
+    CHECK(mm_preview_frame_render_owned(session, &view, &after, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(before.image.rgba, after.image.rgba, view.width * view.height * 4));
     previous = session;
     CHECK(mm_preview_frame_file_replace(&session, archive, "") == MM_PREVIEW_SESSION_ARCHIVE_PATH && session == previous);
     CHECK(mm_preview_frame_render_owned(session, &view, &after, 0, NULL) == MM_PREVIEW_OK);

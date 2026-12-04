@@ -9,14 +9,6 @@ struct Preview::Impl::SessionHost
     Error *error = nullptr;
     const OpenStage *staging = nullptr;
     std::exception_ptr exception;
-    MMMaterialShade previousShade{};
-    bool shadeStaged = false, published = false;
-    ~SessionHost()
-    {
-        if (shadeStaged && !published)
-            mm_brender_material_shade_swap(&previousShade);
-        mm_brender_material_shade_dispose(&previousShade);
-    }
     template <class F> int Guard(F f)
     {
         try
@@ -142,17 +134,6 @@ struct Preview::Impl::SessionHost
                 auto &h = *static_cast<SessionHost *>(v);
                 h.take(h.input, *out);
             };
-        s.shade_load = [](void *v, const MMReadStream *stream) -> int {
-            auto &h = *static_cast<SessionHost *>(v);
-            return h.Guard([&] {
-                if (h.preview->_impl->session.running)
-                {
-                    mm_brender_material_shade_swap(&h.previousShade);
-                    h.shadeStaged = true;
-                }
-                return mm_brender_preview_file_shade(nullptr, stream);
-            });
-        };
         if (staging)
             s.admit = [](void *v, void *p) {
                 auto &h = *static_cast<SessionHost *>(v);
@@ -168,7 +149,6 @@ struct Preview::Impl::SessionHost
             auto &h = *static_cast<SessionHost *>(v);
             auto old = h.preview->_impl.release();
             h.preview->_impl.reset(static_cast<Impl *>(*p));
-            h.published = true;
             *p = old;
         };
         s.candidate_release = [](void *, void *p) { delete static_cast<Impl *>(p); };

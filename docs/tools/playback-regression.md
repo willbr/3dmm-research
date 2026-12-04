@@ -28599,3 +28599,35 @@ The final rebuild repeated dissolve in suite `20261204T153451Z-d479304d`
 and the background-insertion movie in suite `20261204T153559Z-2216f256`.
 All 140 seek canvases, 36 comparison statuses and the retail frame and SDL
 sound traces matched the initial runs.
+
+## Preview shade-table replacement (4 December 2026)
+
+Stored and live-aware Preview opens now stage the candidate shade table in
+the C89 renderer binding. On rejection the transaction disposes the
+candidate, restores the previous table and then releases the staged table.
+On success it releases the retired session before releasing its shade.
+
+The C session fixture verified both cleanup orders and shade-load failure.
+The native renderer fixture verified that a rejected candidate had loaded
+a distinct shade table, then checked that Preview restored the previous
+table and pixel output. The live-aware staged scene rollback test passed
+with the same session trace. Seven live Studio screenshots during a camera
+cut, rewind and save and reopen matched the preceding build.
+
+All 82 x64 checks passed, including V3dmm and strict C89 syntax. Seventeen
+focused x86 checks, the standalone x86 renderer, 15 Classic checks and
+nine AddressSanitizer checks passed. Both Studio save/load builds matched
+the reference template trace.
+
+Suite `20261204T154203Z-9c7f42df` completed 20 fresh SDL and Marcus runs
+against 10 retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T152811Z-33c83bcc`
+byte for byte. All 90 comparison statuses matched the preceding suite,
+including 36 differences and 23 inconclusive results.
+
+The background-insertion suite `20261204T154738Z-79952141` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T153559Z-2216f256`, with six differences and five inconclusive
+results against retail.

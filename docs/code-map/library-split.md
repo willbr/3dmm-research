@@ -3193,6 +3193,11 @@ publishes a replacement session. The owning host closes its objects and
 caches before the runtime releases the highlight, shade, depth renderer and
 SDK in that order. Studio's diagnostic adapter stays installed through
 shutdown, then the runtime restores the incoming handler.
+Preview's C89 open transaction holds the previous shade while the renderer
+decodes and installs the candidate table. On rejection the session disposes
+the candidate before restoring the previous shade and releasing the staged
+table. On success the session releases the old scene and then its shade.
+The file and live-aware providers use the same shade callbacks.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

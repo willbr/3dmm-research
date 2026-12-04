@@ -1967,10 +1967,12 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
                             const MMPreviewSessionServices *s)
 {
     void *candidate = 0;
+    void *previous_shade = NULL;
     MMPreviewSession *next;
     MMReadStream shade;
     MMChunkEntry exceeded;
-    int r, result, borrowed_runtime = 0;
+    int r, result, shade_staged = 0;
+    const int replacing = p->running;
     if (require_asset && !s->take_assets)
         return report(MM_PREVIEW_SESSION_TRANSFER, NULL, s);
     s->begin(s->context);
@@ -1999,12 +2001,12 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
     result = load_palette(next);
     if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    if (runtime_owned && !p->running)
+    if (runtime_owned && !replacing)
     {
         result = MM_PREVIEW_SESSION_RUNTIME;
         goto done;
     }
-    if (!p->running)
+    if (!replacing)
     {
         r = s->runtime_begin(s->context);
         if (r <= 0)
@@ -2021,22 +2023,24 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         result = MM_PREVIEW_SESSION_CACHE;
         goto done;
     }
-    r = resource(next->resources.reader, SHADE_TYPE, &shade) == 1 ? s->shade_load(s->context, &shade) : 0;
+    r = resource(next->resources.reader, SHADE_TYPE, &shade) == 1
+            ? s->shade_stage(s->context, &shade, replacing ? &previous_shade : NULL)
+            : 0;
     if (r <= 0)
     {
         result = r < 0 ? failure(r) : MM_PREVIEW_SESSION_SHADE;
         goto done;
     }
+    shade_staged = replacing;
     if (preserve)
         next->orbit = p->orbit;
     if (s->admit)
     {
-        borrowed_runtime = p->running;
         next->running = 1;
         r = s->admit(s->context, candidate);
         if (r <= 0)
         {
-            if (borrowed_runtime)
+            if (replacing)
                 next->running = 0;
             result = failure(r);
             goto done;
@@ -2052,6 +2056,8 @@ done:
         result = report(result, &exceeded, s);
     if (candidate)
         s->candidate_release(s->context, candidate);
+    if (shade_staged)
+        s->shade_finish(s->context, previous_shade, result == MM_PREVIEW_SESSION_OK);
     return result;
 }
 int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,

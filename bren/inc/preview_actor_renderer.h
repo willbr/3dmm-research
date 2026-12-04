@@ -23,7 +23,8 @@ typedef struct MMBRenderPreviewActorResources
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
 struct MMModelOwner *mm_brender_preview_file_model(MMResourceCache *, MMU32 type, MMU32 number);
 struct MMMaterialOwner *mm_brender_preview_file_text_material(void);
-int mm_brender_preview_file_shade(void *, const MMReadStream *);
+int mm_brender_preview_shade_stage(void *, const MMReadStream *, void **previous);
+void mm_brender_preview_shade_finish(void *, void *previous, int published);
 
 /* Borrow the binding for one synchronous actor operation. The renderer
  * provides the track, template, material and body effects. The host resolves

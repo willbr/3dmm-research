@@ -46,7 +46,8 @@ static void runtime_end(void *context)
 void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
     services->runtime_begin = runtime_begin;
-    services->shade_load = mm_brender_preview_file_shade;
+    services->shade_stage = mm_brender_preview_shade_stage;
+    services->shade_finish = mm_brender_preview_shade_finish;
     services->actor_release = mm_brender_preview_actor_release;
     services->runtime_end = runtime_end;
 }
@@ -113,8 +114,9 @@ static void file_take_movie(void *context, MMNativeArchiveInput *out)
 static void file_publish(void *context, void **candidate)
 {
     PreviewFileOpen *open = context;
+    MMPreviewSession *previous = open->session;
     open->session = *candidate;
-    *candidate = NULL;
+    *candidate = previous;
 }
 
 int mm_preview_frame_file_replace(MMPreviewSession **slot, const char *movie, const char *resources)
@@ -138,12 +140,15 @@ int mm_preview_frame_file_replace(MMPreviewSession **slot, const char *movie, co
     if (!initial && file_candidate(&open, &initial) < 0)
         status = MM_PREVIEW_SESSION_MEMORY;
     else
+    {
+        open.session = initial;
         status = mm_preview_session_open(initial, resources, strlen(resources), *movie != 0, 0, &open.services);
+    }
     mm_native_archive_input_close(&open.movie);
-    if (initial && (!*slot || status == MM_PREVIEW_SESSION_OK))
-        file_release(&open, initial);
     if (status == MM_PREVIEW_SESSION_OK)
         *slot = open.session;
+    else if (initial && !*slot)
+        file_release(&open, initial);
     return status;
 }
 
