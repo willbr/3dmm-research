@@ -27173,3 +27173,20 @@ saves and sampled poses matched the previous build byte for byte.
 SDL and Marcus matched all 211 retail seek frame markers and canvases
 per player in suite `20261204T024250Z-1d4f8715`. Their images matched the
 preceding captures in suite `20261204T023425Z-7c2114cc`.
+
+## Stored caption text through the shared C89 graph (4 December 2026)
+
+The caption fixture read the original counted TEXT bytes from both a live
+graph and a stored archive with the packed flag set. A graph that only
+offered decoded payloads reported the caption as unreadable.
+
+Ten x64 checks, five x86 checks and three AddressSanitizer checks passed,
+including strict C89 syntax checks on x64 and x86. Classic Windows scene
+editing and save/load passed. Four live Studio caption copy and cut saves
+and the sampled clipboard state matched the recorded fixture byte for byte.
+
+In suite `20261204T025043Z-fd52de9e`, SDL and Marcus each matched all 120
+retail seek frame markers across the static and scrolling caption movies.
+All 120 canvases per player matched the pre-change suite
+`20261204T025158Z-0aef2803` byte for byte. Both builds showed the same pixel
+differences against retail on these movies.

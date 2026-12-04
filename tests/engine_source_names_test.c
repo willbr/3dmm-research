@@ -230,7 +230,7 @@ static void movie_names(void)
     const unsigned short wide[] = {'C', 'a', 'f', 0xe9};
     const unsigned short one = 1;
     SourceMovie movie;
-    MMMovieSessionGraph graph = {NULL, source_access, NULL, source_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, source_access, NULL, source_payload, NULL, NULL};
     MMChunkEdit edit;
     MMChunkChild link = {0x47535420UL, 0, 0};
     MMSourceNames wire, names;

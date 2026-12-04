@@ -115,7 +115,7 @@ static int graph_read(void *context, void *request, MMU32 position, const MMChun
 }
 static void session_graph(void *resources, MMMovieSessionGraph *out)
 {
-    MMMovieSessionGraph graph = {NULL, graph_access, graph_read, NULL, NULL};
+    MMMovieSessionGraph graph = {NULL, graph_access, graph_read, NULL, NULL, NULL};
     graph.context = ((Resource *)resources)->host;
     *out = graph;
 }
@@ -875,7 +875,7 @@ static void merge_sources(void *p, MMU32 root)
 }
 static MMMovieSessionGraph runtime_graph(void *p)
 {
-    MMMovieSessionGraph graph = {NULL, graph_access, graph_read, NULL, NULL};
+    MMMovieSessionGraph graph = {NULL, graph_access, graph_read, NULL, NULL, NULL};
     graph.context = ((Resource *)p)->host;
     return graph;
 }

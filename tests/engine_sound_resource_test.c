@@ -105,7 +105,7 @@ static int graph_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes
 }
 static void graph(void *p, void *file, MMMovieSessionGraph *out)
 {
-    MMMovieSessionGraph source = {NULL, graph_access, NULL, graph_payload, NULL};
+    MMMovieSessionGraph source = {NULL, graph_access, NULL, graph_payload, NULL, NULL};
     assert(p == file);
     source.context = p;
     *out = source;

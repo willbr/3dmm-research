@@ -107,19 +107,19 @@ PreviewPresentationOutput PresentationCollector(PreviewPresentation &out)
         }};
 }
 
-bool ReadPresentation(const MMMovieSessionGraph &graph, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
                       const MMPreviewOwnedPresentationOutput &out, bool soundSheet, bool includeCaptions)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
     CaptionCodec host;
     const auto codec = host.Services();
-    const int result = mm_preview_presentation_owned(&graph, stored, scene, soundSheet, includeCaptions, &codec, &out);
+    const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &out);
     if (host.exception) std::rethrow_exception(host.exception);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
 }
 
-bool ReadPresentation(const MMMovieSessionGraph &graph, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
                       const PreviewPresentationOutput &out, bool soundSheet, bool includeCaptions)
 {
     PresentationAdapter output{out, {}};
@@ -148,18 +148,18 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, MMMovieGraphBytes stored
             auto &host = *static_cast<PresentationAdapter *>(p);
             return StoreCaption(host.exception, [&] { return host.output.cue(host.output.context, cue); });
         }};
-    const bool result = ReadPresentation(graph, stored, scene, services, soundSheet, includeCaptions);
+    const bool result = ReadPresentation(graph, scene, services, soundSheet, includeCaptions);
     if (output.exception) std::rethrow_exception(output.exception);
     return result;
 }
-bool ReadPresentation(const MMMovieSessionGraph &graph, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
                       PreviewPresentation &out, bool soundSheet, bool includeCaptions)
 {
-    return ReadPresentation(graph, stored, scene, PresentationCollector(out), soundSheet, includeCaptions);
+    return ReadPresentation(graph, scene, PresentationCollector(out), soundSheet, includeCaptions);
 }
 bool ReadPresentation(PChunkyFile file, ChunkNumber scene, PreviewPresentation &out, bool soundSheet, bool includeCaptions)
 {
-    return ReadPresentation(EngineMovieGraph::FromFile(file), mm_movie_owner_stored, scene, out, soundSheet, includeCaptions);
+    return ReadPresentation(EngineMovieGraph::FromFile(file), scene, out, soundSheet, includeCaptions);
 }
 bool ReadAudio(PChunkyFile file, ChunkTagOrType type, ChunkNumber number, PreviewAudio &out)
 {

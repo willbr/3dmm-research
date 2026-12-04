@@ -581,7 +581,7 @@ static void source_tests(const char *path, const char *other)
     mm_tag_dup(&tag, &tags);
     assert(mm_preview_session_resolve_graph(session, 5, actor.type, actor.number, &graph));
     assert(graph.payload(graph.context, &actor, header_prefix, mounted_bytes) == MM_MOVIE_OK);
-    assert(mm_archive_reader_stored_payload(graph.context, &actor, header_prefix, stored_bytes) == MM_MOVIE_OK);
+    assert(graph.stored(graph.context, &actor, header_prefix, stored_bytes) == MM_MOVIE_OK);
     dispose(&h);
     assert(mm_resource_cache_contains(second, actor.type, actor.number, 0));
     graph = mm_movie_cache_graph(second);
@@ -593,7 +593,7 @@ static void source_tests(const char *path, const char *other)
     graph = mm_movie_cache_graph(sibling);
     assert(graph.payload(graph.context, &actor, header_prefix, retained_bytes) == MM_MOVIE_OK);
     assert(!memcmp(mounted_bytes, retained_bytes, sizeof(mounted_bytes)));
-    assert(mm_archive_reader_stored_payload(graph.context, &actor, header_prefix, retained_bytes) == MM_MOVIE_OK);
+    assert(graph.stored(graph.context, &actor, header_prefix, retained_bytes) == MM_MOVIE_OK);
     assert(!memcmp(stored_bytes, retained_bytes, sizeof(stored_bytes)));
     mm_resource_cache_release(sibling);
     setup(&h, path);

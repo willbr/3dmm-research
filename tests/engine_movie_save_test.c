@@ -668,7 +668,7 @@ static int tag_graph_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveB
 
 static MMMovieSessionGraph tag_graph(void *p)
 {
-    MMMovieSessionGraph graph = {NULL, tag_graph_access, NULL, tag_graph_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, tag_graph_access, NULL, tag_graph_payload, NULL, NULL};
     graph.context = p;
     return graph;
 }

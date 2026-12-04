@@ -653,7 +653,7 @@ static int midi_event(void *v, MMU32 timestamp, MMU32 message)
 static void au_setup(Audio *h, int midi)
 {
     MMPreviewAudioServices *s = &h->services;
-    const MMMovieSessionGraph graph = {NULL, audio_access, NULL, audio_payload, NULL};
+    const MMMovieSessionGraph graph = {NULL, audio_access, NULL, audio_payload, NULL, NULL};
     const unsigned char notes[] = {0, 0x90, 60,   100,  5, 61,   90, 0,    0xff, 0x51,
                                    3, 7,    0xa1, 0x20, 0, 0xf8, 5,  0x80, 60,   0};
     memset(h, 0, sizeof(*h));

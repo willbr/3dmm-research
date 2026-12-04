@@ -243,7 +243,7 @@ static int graph_payload(void *file, const MMChunkEntry *entry, MMMovieReceiveBy
 }
 static void compose_graph(void *file, MMMovieSessionGraph *out)
 {
-    MMMovieSessionGraph graph = {NULL, graph_access, NULL, graph_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, graph_access, NULL, graph_payload, NULL, NULL};
     graph.context = file;
     *out = graph;
 }

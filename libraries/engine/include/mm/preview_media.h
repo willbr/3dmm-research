@@ -43,12 +43,6 @@ extern "C"
         MMU32 (*position)(void *, MMU32 index);
         void (*swap)(void *, MMU32, MMU32);
     } MMPreviewCaptionServices;
-    typedef struct MMPreviewCaptionArchive
-    {
-        const MMMovieSessionGraph *graph;
-        MMMovieGraphBytes text; /* TEXT uses the stored extent, even when flagged packed. */
-        int (*load_font)(void *, const MMReadStream *, MMU32 offset);
-    } MMPreviewCaptionArchive;
     typedef struct MMPreviewOwnedCaption
     {
         MMPreviewCaptionData data;
@@ -147,19 +141,17 @@ extern "C"
      * original encoded stream or a draft UTF-16 view. */
     int mm_preview_caption_body(const MMTextBoxState *, const MMRichTextState *, const MMReadStream *text,
                                 int encoding, const MMPreviewCaptionServices *);
-    /* The archive supplies input callbacks. load_font falls back to an empty
-     * name on invalid wire text and reports only hard failures. */
-    int mm_preview_caption_graph(MMU32 number, const MMPreviewCaptionArchive *, const MMPreviewCaptionServices *);
     void mm_preview_owned_caption_dispose(MMPreviewOwnedCaption *);
-    /* Decode a saved TBOX into a zeroed owner, using the stored TEXT payload. */
-    int mm_preview_caption_graph_owned(const MMMovieSessionGraph *, MMMovieGraphBytes stored, MMU32 chunk,
+    /* Decode a saved TBOX into a zeroed owner. The graph supplies stored TEXT
+     * bytes even when the entry is flagged packed. */
+    int mm_preview_caption_graph_owned(const MMMovieSessionGraph *, MMU32 chunk,
                                        const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);
     /* Decode a prepared body into a zeroed owner. Dispose the owner after any result. */
     int mm_preview_caption_body_owned(const MMTextBoxState *, const MMRichTextState *, const MMReadStream *text,
                                       int encoding, const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);
     /* Decode the authored scene through C-owned caption storage. The codec
      * and output callbacks must not throw or re-enter. */
-    int mm_preview_presentation_owned(const MMMovieSessionGraph *, MMMovieGraphBytes stored, MMU32 scene,
+    int mm_preview_presentation_owned(const MMMovieSessionGraph *, MMU32 scene,
                                       int sound_sheet, int include_captions, const MMPreviewCaptionCodec *,
                                       const MMPreviewOwnedPresentationOutput *);
     int mm_preview_audio(const MMMovieSessionGraph *, MMU32 type, MMU32 number, const MMPreviewAudioServices *);

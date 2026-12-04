@@ -323,7 +323,7 @@ typedef struct CaptionGroup
 
 typedef struct StoredCaption
 {
-    const MMPreviewCaptionArchive *source;
+    int (*load_font)(void *, const MMReadStream *, MMU32 offset);
     MMMovieArchive archive;
     MMPreviewCaptionServices services;
     MMTextBoxState box;
@@ -349,7 +349,7 @@ static int read_root(void *context, const MMReadStream *stream)
     StoredCaption *caption = (StoredCaption *)context;
     if (!mm_rich_text_decode(stream, &caption->defaults))
         return MM_MOVIE_BAD_FILE;
-    caption->result = caption->source->load_font(caption->services.context, stream, 16);
+    caption->result = caption->load_font(caption->services.context, stream, 16);
     return MM_MOVIE_OK;
 }
 
@@ -449,14 +449,16 @@ static int read_stored_text(void *context, const MMReadStream *stream)
     return MM_MOVIE_OK;
 }
 
-int mm_preview_caption_graph(MMU32 number, const MMPreviewCaptionArchive *source, const MMPreviewCaptionServices *s)
+static int read_caption_graph(const MMMovieSessionGraph *graph, MMU32 number,
+                              int (*load_font)(void *, const MMReadStream *, MMU32), const MMPreviewCaptionServices *s)
 {
     StoredCaption caption = {0};
-    const MMMovieSessionGraph *graph = source->graph;
     MMChunkEntry entry;
     MMU32 box, position;
     int status;
-    caption.source = source;
+    if (!graph->stored)
+        return 0;
+    caption.load_font = load_font;
     caption.services = *s;
     caption.services.input = &caption;
     caption.services.read_text = stored_read_text;
@@ -482,7 +484,7 @@ int mm_preview_caption_graph(MMU32 number, const MMPreviewCaptionArchive *source
     if (mm_session_child(&caption.archive.access, caption.root, 0, MM_TEXT_BYTES, &entry, &position) != MM_CHUNK_OK)
         return 0;
     caption.result = 0;
-    status = source->text(graph->context, &entry, read_stored_text, &caption);
+    status = graph->stored(graph->context, &entry, read_stored_text, &caption);
     free(caption.properties.payload.decoded);
     free(caption.arguments.payload.decoded);
     return status == MM_MOVIE_OK ? caption.result : preview_read_failure(status);
@@ -640,27 +642,22 @@ int mm_preview_caption_body_owned(const MMTextBoxState *box, const MMRichTextSta
     return mm_preview_caption_body(box, body, text, encoding, &services);
 }
 
-int mm_preview_caption_graph_owned(const MMMovieSessionGraph *graph, MMMovieGraphBytes stored, MMU32 chunk,
+int mm_preview_caption_graph_owned(const MMMovieSessionGraph *graph, MMU32 chunk,
                                    const MMPreviewCaptionCodec *codec, MMPreviewOwnedCaption *out)
 {
-    MMPreviewCaptionArchive source;
     OwnedCaptionReader reader;
     MMPreviewCaptionServices services;
-    source.graph = graph;
-    source.text = stored;
-    source.load_font = owned_load_font;
     out->chunk = chunk;
     reader.codec = codec;
     reader.caption = out;
     reader.body_font = NULL;
     services = owned_caption_services(&reader);
-    return mm_preview_caption_graph(chunk, &source, &services);
+    return read_caption_graph(graph, chunk, owned_load_font, &services);
 }
 
 typedef struct OwnedPresentation
 {
     const MMMovieSessionGraph *graph;
-    MMMovieGraphBytes stored;
     const MMPreviewCaptionCodec *codec;
     const MMPreviewOwnedPresentationOutput *output;
 } OwnedPresentation;
@@ -681,7 +678,7 @@ static int owned_caption(void *p, MMU32 chunk)
 {
     const OwnedPresentation *presentation = (const OwnedPresentation *)p;
     MMPreviewOwnedCaption caption = {0};
-    int result = mm_preview_caption_graph_owned(presentation->graph, presentation->stored, chunk,
+    int result = mm_preview_caption_graph_owned(presentation->graph, chunk,
                                                  presentation->codec, &caption);
     if (result > 0)
         result = presentation->output->caption(presentation->output->context, &caption);
@@ -701,7 +698,7 @@ static int owned_cue(void *p, const MMPreviewCue *cue)
     return out->cue(out->context, cue);
 }
 
-int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMMovieGraphBytes stored, MMU32 scene,
+int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMU32 scene,
                                   int sound_sheet, int include_captions, const MMPreviewCaptionCodec *codec,
                                   const MMPreviewOwnedPresentationOutput *out)
 {
@@ -709,7 +706,6 @@ int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMMovieGraph
     MMPreviewPresentationServices services = {NULL, owned_reset, owned_transition, owned_caption, owned_pause,
                                                owned_cue, NULL};
     presentation.graph = graph;
-    presentation.stored = stored;
     presentation.codec = codec;
     presentation.output = out;
     services.context = &presentation;

@@ -398,7 +398,7 @@ static void graph_owner(void)
 {
     Host allocation = {0};
     GraphFixture graph = {0};
-    MMMovieSessionGraph source = {NULL, graph_access, NULL, graph_payload, NULL};
+    MMMovieSessionGraph source = {NULL, graph_access, NULL, graph_payload, NULL, NULL};
     MMStorageAllocator allocator = {NULL, resize, free_memory};
     MMBackgroundPreviewServices renderer = {0};
     MMBackgroundPreviewOwner *owner = NULL, *previous;

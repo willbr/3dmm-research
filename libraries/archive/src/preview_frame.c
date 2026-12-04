@@ -953,12 +953,6 @@ static int file_scene_includes_actor(void *context, MMU32 scene, MMU32 actor)
     return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
 }
 
-static MMMovieGraphBytes file_stored_payload(const MMPreviewSession *session)
-{
-    return mm_archive_reader_wire_index(session->assets.reader) ?
-           mm_archive_reader_stored_payload : mm_movie_owner_stored;
-}
-
 static int file_scene_caption(void *context, MMU32 number)
 {
     MMPreviewSession *session = ((FileSceneLoad *)context)->session;
@@ -966,7 +960,7 @@ static int file_scene_caption(void *context, MMU32 number)
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
     MMPreviewOwnedCaption caption = {0};
-    int result = mm_preview_caption_graph_owned(&graph, file_stored_payload(session), number, &codec, &caption);
+    int result = mm_preview_caption_graph_owned(&graph, number, &codec, &caption);
     if (result > 0)
         result = mm_caption_scene_take(&session->captions, &caption);
     mm_preview_owned_caption_dispose(&caption);
@@ -1531,7 +1525,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     output.actor_events = &actor_events;
     if (mm_movie_scene_added(journal, scene->number))
         output.reset(output.context);
-    else if (mm_preview_presentation_owned(&graph, file_stored_payload(session), scene->number, 1,
+    else if (mm_preview_presentation_owned(&graph, scene->number, 1,
                                            session->caption_fonts.face != NULL, &codec, &output) <= 0)
         return 0;
     if (mm_preview_presentation_timing(&analysis->presentation, &session->caption_fonts, holds))

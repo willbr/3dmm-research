@@ -8,11 +8,11 @@ namespace MM
 namespace Internal
 {
 PreviewPresentationOutput PresentationCollector(PreviewPresentation &);
-bool ReadPresentation(const MMMovieSessionGraph &, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
                       const MMPreviewOwnedPresentationOutput &output, bool soundSheet = false, bool includeCaptions = false);
-bool ReadPresentation(const MMMovieSessionGraph &, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
                       const PreviewPresentationOutput &output, bool soundSheet = false, bool includeCaptions = false);
-bool ReadPresentation(const MMMovieSessionGraph &, MMMovieGraphBytes stored, ChunkNumber scene,
+bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
                       PreviewPresentation &output, bool soundSheet = false, bool includeCaptions = false);
 bool ReadPresentation(PChunkyFile file, ChunkNumber scene, PreviewPresentation &output, bool soundSheet = false,
                       bool includeCaptions = false);

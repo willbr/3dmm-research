@@ -504,7 +504,7 @@ static void pr_setup(Presentation *h, int big)
                                  {MM_SCENE_CHANGE_CAMERA, 4, 1, {0}}};
     const WireEvent actor_events[] = {{MM_ACTOR_SOUND, 3, 11, {0, 2, 0, 0xffffffffU, 0, 2, 1, 3, 0, 22, 60}},
                                       {MM_ACTOR_SOUND, 7, 11, {0, 0, 0, 3, 0, 1, 2, 4, 0, 22, 61}}};
-    const MMMovieSessionGraph graph = {NULL, graph_access, graph_read, graph_payload, NULL};
+    const MMMovieSessionGraph graph = {NULL, graph_access, graph_read, graph_payload, NULL, NULL};
     const MMPreviewPresentationServices services = {NULL, reset, transition, caption, pause_emit, cue, NULL};
     MMSceneState scene;
     unsigned char *header;

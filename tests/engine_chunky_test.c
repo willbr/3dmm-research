@@ -582,7 +582,7 @@ static void movie_actor_tags(void)
     MMMemoryStream memory;
     MMChunkIndex *index;
     MMMovieChunkView view;
-    MMMovieSessionGraph graph = {NULL, graph_access, graph_record, graph_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, graph_access, graph_record, graph_payload, NULL, NULL};
     ActorTagTrace trace;
     int big, scenario, index_offset, status;
     MMU32 size;
@@ -689,6 +689,7 @@ static void movie_directory(void)
     graph.read = graph_record;
     graph.payload = NULL;
     graph.name = NULL;
+    graph.stored = NULL;
     memory.stream.length = size;
     root = 7;
     CHECK(mm_movie_session_open_graph(&graph, &reads, &root, &session) == MM_MOVIE_OK && reads == 1);
@@ -1328,6 +1329,7 @@ static void movie_camera(void)
     graph.read = graph_record;
     graph.payload = graph_payload;
     graph.name = NULL;
+    graph.stored = NULL;
     graph_camera(&graph);
     source.movie = NULL;
     source.graph = graph;

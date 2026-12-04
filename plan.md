@@ -2568,9 +2568,14 @@ both cache and graph reads. Stored native caches retain a graph reader
 with its read limits and name codec. Live caches borrow their owner
 graph. Preview releases the opening input after registering a mount
 and uses the catalogue's cache for graph reads.
-Next, move raw stored payload access for captions and presentation
-onto the same graph interface so callers can use the retained backing
-directly for both decoded and stored bytes.
+Preview caption and presentation reads now use the retained graph for
+both stored and decoded payloads. Caption TEXT keeps its original bytes,
+including when its packed flag is set. Caption headers, properties and
+arguments continue to use decoded chunks.
+Next, move the remaining Preview caption font-name conversion into C89
+and share it between the C and C++ entry points. Check counted font names
+and malformed UTF-16 against the current behavior, including its read
+diagnostics. Keep native code-page conversion at the host boundary.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

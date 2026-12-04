@@ -28,7 +28,7 @@ static int fixture_scene_root(void *p, void *request, MMU32 position, const MMCh
 }
 static MMMovieSessionGraph fixture_scene_graph(ChunkIndexFixture *f)
 {
-    MMMovieSessionGraph graph = {NULL, fixture_scene_access, fixture_scene_root, NULL, NULL};
+    MMMovieSessionGraph graph = {NULL, fixture_scene_access, fixture_scene_root, NULL, NULL, NULL};
     graph.context = f;
     return graph;
 }

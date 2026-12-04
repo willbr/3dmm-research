@@ -1212,7 +1212,7 @@ static void init_imported_sounds(ImportedSounds *f, int big)
 static void link_imported_sounds(void)
 {
     ImportedSounds f;
-    MMMovieSessionGraph graph = {NULL, import_sound_access, NULL, import_sound_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, import_sound_access, NULL, import_sound_payload, NULL, NULL};
     const MMChunkEdit edit = fixture_chunk_edit(&f.index);
     MMChunkAccess chunks;
     MMChunkEntry entry;

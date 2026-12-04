@@ -2929,7 +2929,10 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 
 `preview_media.c` owns caption input/scratch lifetime, text limits and conversion
 sequencing, UTF-16 property validation, font-argument admission and stable property
-ordering. Typed native services supply rich-text/text-box persistence, serialized
+ordering. The retained movie graph supplies stored TEXT bytes and decoded
+caption headers, properties and arguments. Stored TEXT access bypasses the
+packed flag and keeps the extent valid during nested decoded reads. Typed
+native services supply rich-text/text-box persistence, serialized
 font-name decoding, UTF-16 conversion and public descriptor storage. The C controller
 releases scratch before the input owner on every exit, then the facade rethrows
 native exceptions. Failures retain completed output prefixes. Sort scratch failure

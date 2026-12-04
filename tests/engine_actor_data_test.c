@@ -100,7 +100,7 @@ static void headers(void)
     HeaderIO h;
     ChunkWriterFixture fixture;
     MMArchiveWriter writer;
-    MMMovieSessionGraph graph = {NULL, header_access, NULL, read_header_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, header_access, NULL, read_header_payload, NULL, NULL};
     MMActorHeader original, out, before;
     MMReadStream s;
     unsigned char legacy[40];
@@ -1183,7 +1183,7 @@ static void load_diagnostic(void *p, int diagnostic)
 static void load_actor(ActorStore *saved)
 {
     ActorLoad load;
-    MMMovieSessionGraph graph = {NULL, load_access, NULL, load_payload, NULL};
+    MMMovieSessionGraph graph = {NULL, load_access, NULL, load_payload, NULL, NULL};
     MMActorLoadServices s = {NULL, &load_tags, NULL, 0, create_loaded_actor, release_loaded_actor,
                             load_template, load_timeline, load_diagnostic};
     int run;

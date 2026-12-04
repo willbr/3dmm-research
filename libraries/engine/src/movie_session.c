@@ -72,6 +72,14 @@ static int owner_payload(void *context, const MMChunkEntry *entry, MMMovieReceiv
     return mm_movie_block_payload(&reader->payloads, context, entry, receive, out);
 }
 
+static int owner_stored(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    const MMChunkOwnerRead *reader = context;
+    int result;
+    return mm_chunk_visit_stored(&reader->payloads, context, entry->type, entry->number,
+                                  receive, out, &result) == MM_CHUNK_OK ? result : MM_MOVIE_BAD_FILE;
+}
+
 static int owner_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
 {
     unsigned char bytes[MM_CHUNK_NAME_WIRE_BYTES];
@@ -85,7 +93,7 @@ static int owner_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBy
 
 MMMovieSessionGraph mm_movie_owner_graph(MMChunkOwnerRead *reader)
 {
-    MMMovieSessionGraph graph = {NULL, owner_access, owner_read, owner_payload, owner_name};
+    MMMovieSessionGraph graph = {NULL, owner_access, owner_read, owner_payload, owner_name, owner_stored};
     graph.context = reader;
     return graph;
 }
@@ -97,14 +105,6 @@ MMMovieSessionGraph mm_movie_cache_graph(const MMResourceCache *cache)
     if (cache && cache->wire_reader)
         return mm_archive_reader_graph(cache->wire_reader);
     return reader ? mm_movie_owner_graph(reader) : empty;
-}
-
-int mm_movie_owner_stored(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
-{
-    const MMChunkOwnerRead *reader = context;
-    int result;
-    return mm_chunk_visit_stored(&reader->payloads, context, entry->type, entry->number,
-                                  receive, out, &result) == MM_CHUNK_OK ? result : MM_MOVIE_BAD_FILE;
 }
 
 static int movie_chunk_status(int status)

@@ -65,6 +65,9 @@ typedef struct MMMovieSessionGraph
     void (*access)(void *, MMChunkAccess *);
     int (*read)(void *, void *request, MMU32 position, const MMChunkEntry *, void *bytes, MMU32 size);
     MMMovieGraphBytes payload, name;
+    /* Optional undecoded extent. Its receiver may read other chunks through
+     * this graph while the extent is borrowed. */
+    MMMovieGraphBytes stored;
 } MMMovieSessionGraph;
 
 struct MMChunkOwnerRead;
@@ -74,7 +77,6 @@ MMMovieSessionGraph mm_movie_owner_graph(struct MMChunkOwnerRead *);
 /* Borrow the live owner or the stored reader retained by the cache.
  * Unsupported caches return an empty graph. */
 MMMovieSessionGraph mm_movie_cache_graph(const struct MMResourceCache *);
-int mm_movie_owner_stored(void *, const MMChunkEntry *, MMMovieReceiveBytes, void *out);
 
 /* Read an ACTR and the PATH/GGAE children at slot zero from their owning
  * graph. Header storage follows mm_actor_read_header. Track outputs transfer

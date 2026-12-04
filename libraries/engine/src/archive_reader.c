@@ -433,7 +433,7 @@ static int graph_payload(void *context, const MMChunkEntry *entry, MMMovieReceiv
     return receive(out, &stream);
 }
 
-int mm_archive_reader_stored_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+static int graph_stored(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
 {
     const MMArchiveReader *reader = (const MMArchiveReader *)context;
     MMReadSlice slice;
@@ -577,6 +577,7 @@ MMMovieSessionGraph mm_archive_reader_graph(MMArchiveReader *reader)
     graph.read = graph_read;
     graph.payload = graph_payload;
     graph.name = graph_name;
+    graph.stored = graph_stored;
     return graph;
 }
 

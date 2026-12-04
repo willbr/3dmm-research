@@ -777,8 +777,7 @@ bool Preview::Impl::StoredPresentation(ChunkNumber scene, const Output &out, boo
     }
     Internal::ClearDiagnostic();
     const auto graph = mm_movie_cache_graph(session.cache);
-    const auto stored = mm_archive_reader_wire_index(reader) ? mm_archive_reader_stored_payload : mm_movie_owner_stored;
-    return Internal::ReadPresentation(graph, stored, scene, out, soundSheet, includeCaptions);
+    return Internal::ReadPresentation(graph, scene, out, soundSheet, includeCaptions);
 }
 bool Preview::ReadPresentation(PreviewPresentation &presentation, Error &error)
 {

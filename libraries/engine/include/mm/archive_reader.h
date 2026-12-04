@@ -88,9 +88,6 @@ MMArchiveReader *mm_archive_reader_retain(MMArchiveReader *);
 void mm_archive_reader_close(MMArchiveReader *);
 MMChunkAccess mm_archive_reader_access(const MMArchiveReader *);
 int mm_archive_reader_read_stored(const MMArchiveReader *, const MMChunkEntry *, void *bytes, MMU32 count);
-/* Graph-compatible stored read. The receiver borrows an independent extent
- * through the call and can consume decoded chunks through the same reader. */
-int mm_archive_reader_stored_payload(void *, const MMChunkEntry *, MMReadReceiver, void *out);
 int mm_archive_reader_name(MMArchiveReader *, MMU32 position, MMReadReceiver, void *out);
 /* Decode the legacy name at an index position into an initialized native title. Missing
  * or malformed names return 0. */

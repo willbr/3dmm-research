@@ -313,8 +313,13 @@ int main(int argc, char **argv)
     {
         const auto graph = mm_archive_reader_graph(reader);
         MM::PreviewPresentation presentation;
-        ok = MM::Internal::ReadPresentation(graph, mm_archive_reader_stored_payload, rawTextScene, presentation) &&
-             presentation.captions.size() == 1 && presentation.captions.front().text == rawText.captions.front().text;
+        MM::PreviewPresentation missingStored;
+        auto decodedOnly = graph;
+        decodedOnly.stored = nullptr;
+        ok = MM::Internal::ReadPresentation(graph, rawTextScene, presentation) &&
+             presentation.captions.size() == 1 && presentation.captions.front().text == rawText.captions.front().text &&
+             !MM::Internal::ReadPresentation(decodedOnly, rawTextScene, missingStored) &&
+             missingStored.captions.empty();
     }
     else
         ok = false;
