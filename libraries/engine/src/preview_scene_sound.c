@@ -1,5 +1,6 @@
 #include "mm/preview_scene_sound.h"
 #include "mm/collections.h"
+#include "mm/scene_data.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -69,12 +70,12 @@ static void order_write(void *p, MMU32 index, const MMPreviewCue *cue)
     ((MMPreviewCue *)p)[index] = *cue;
 }
 
-void mm_preview_scene_sound_order_cues(MMPreviewSceneSound *scene, MMU32 type, MMU32 number)
+static void order_scene_cues(MMPreviewSceneSound *scene, MMU32 number)
 {
     MMPreviewCueOrder order = {NULL, 0, NULL, order_read, order_write};
     order.context = scene->cues.buffers[0].data;
     order.count = scene->cue_count;
-    mm_preview_cues_sort(type, number, &order);
+    mm_preview_cues_sort(MM_SCENE_CHUNK, number, &order);
 }
 
 typedef struct FrameEntry
@@ -223,8 +224,8 @@ static void timing_pause(void *p, size_t row, MMMovieTimingPause *result)
     result->milliseconds = pause->milliseconds;
 }
 
-int mm_preview_presentation_timing(const MMPreviewPresentation *scene, const MMCaptionFonts *fonts,
-                                       MMMovieTimingHolds *timing)
+static int presentation_timing(const MMPreviewPresentation *scene, const MMCaptionFonts *fonts,
+                               MMMovieTimingHolds *timing)
 {
     TimingRead reader;
     MMMovieTimingPresentation input = {NULL, 0, 0, 0, timing_caption, timing_height, timing_pause};
@@ -238,6 +239,63 @@ int mm_preview_presentation_timing(const MMPreviewPresentation *scene, const MMC
     input.pause_count = scene->sound->pause_count;
     status = mm_movie_timing_holds_collect(timing, &input);
     return status == MM_SOUND_COLLECT_MEMORY ? MM_CAPTION_RUNS_MEMORY : reader.layout_status;
+}
+
+typedef struct ScheduleRead
+{
+    const MMPreviewSoundAnalysis *source;
+    MMPreviewPresentation presentation;
+    int layout_status;
+} ScheduleRead;
+
+static int schedule_scene(void *p, size_t index, MMMovieTimingRange *range, MMMovieTimingHolds *holds, size_t *count)
+{
+    ScheduleRead *reader = p;
+    const MMPreviewSoundAnalysis *source = reader->source;
+    MMPreviewOwnedPresentationOutput output = mm_preview_presentation_output(&reader->presentation);
+    output.reset(output.context);
+    if (source->scene(source->context, index, range, &output) <= 0)
+        return 0;
+    reader->layout_status = presentation_timing(&reader->presentation, source->fonts, holds);
+    if (reader->layout_status)
+        return 0;
+    order_scene_cues(reader->presentation.sound, range->chunk);
+    *count = reader->presentation.sound->cue_count;
+    return 1;
+}
+
+static int schedule_cue(void *p, size_t index, MMMovieTimingCue *out)
+{
+    const ScheduleRead *reader = p;
+    const MMPreviewSoundAnalysis *source = reader->source;
+    const MMPreviewCue *cue = mm_preview_scene_sound_cues(reader->presentation.sound) + index;
+    return source->cue(source->context, cue, out) > 0;
+}
+
+int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *schedule, size_t count,
+                                     const MMPreviewSoundAnalysis *source, int *layout_status)
+{
+    MMPreviewSceneSound sound = {0};
+    MMCaptionScene captions = {0};
+    ScheduleRead reader;
+    MMMovieSoundAnalysis input = {NULL, schedule_scene, schedule_cue};
+    int status = MM_SOUND_COLLECT_MEMORY;
+    if (layout_status)
+        *layout_status = 0;
+    if (mm_movie_sound_schedule_size(schedule) >= count)
+        return MM_SOUND_COLLECT_OK;
+    reader.source = source;
+    reader.presentation.sound = &sound;
+    reader.presentation.captions = &captions;
+    reader.layout_status = 0;
+    input.context = &reader;
+    if (mm_preview_scene_sound_init(&sound, NULL) && mm_caption_scene_init(&captions))
+        status = mm_movie_sound_schedule_extend(schedule, count, &input);
+    mm_preview_scene_sound_clear(&sound);
+    mm_caption_scene_dispose(&captions);
+    if (layout_status)
+        *layout_status = reader.layout_status;
+    return status;
 }
 
 void mm_preview_timing_cue(MMMovieTimingCue *out, const MMPreviewCue *cue)

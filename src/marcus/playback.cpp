@@ -1,11 +1,14 @@
 #include "playback.h"
 #include "sdl_movie_audio.h"
 #include "playback_scene.h"
+#include "sound_timeline.h"
+#include "waveform.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
 #include "mm/preview_frame.h"
+#include "mm/scene_data.h"
 #include "mm/caption_raster.h"
 #include "mm/caption_runs.h"
 #include "mm/caption_scene.h"
@@ -112,6 +115,16 @@ struct PlaybackSoundHost
     }
 };
 
+auto OpenTimingFonts(KauaiFonts::FontCatalog *catalog)
+{
+    std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> fonts{
+        mm_caption_font_host_create(), mm_caption_font_host_destroy};
+    if (!fonts)
+        throw std::bad_alloc();
+    mm_caption_font_host_catalog(fonts.get(), catalog);
+    return fonts;
+}
+
 MMCaptionSource CaptionSource(const PreviewCaption &caption)
 {
     return {{ {caption.left, caption.top, caption.right, caption.bottom}, caption.text.data(), caption.text.size(),
@@ -199,15 +212,14 @@ void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
 bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovieTimingHolds &timing, Error &error,
                                 const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
 {
-    Impl calculator;
-    mm_caption_font_host_catalog(calculator.captionFonts.get(), fonts.get());
+    const auto timingFonts = OpenTimingFonts(fonts.get());
     struct Context
     {
         const PreviewPresentation &presentation;
-        Impl &calculator;
+        MMCaptionFontHost *fonts;
         Error &error;
         std::exception_ptr failure;
-    } context{presentation, calculator, error, {}};
+    } context{presentation, timingFonts.get(), error, {}};
     // Supply the playback layout's actual font metrics and wrapping.
     const MMMovieTimingPresentation input{&context, presentation.transition,
         presentation.captions.size(), presentation.pauses.size(),
@@ -220,9 +232,9 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
             try
             {
                 const auto source = CaptionSource(h.presentation.captions[row]);
-                const auto services = mm_caption_font_host_services(h.calculator.captionFonts.get());
+                const auto services = mm_caption_font_host_services(h.fonts);
                 const auto status = mm_caption_scene_measure(&source, &services, height);
-                mm_caption_font_host_check(h.calculator.captionFonts.get());
+                mm_caption_font_host_check(h.fonts);
                 return Impl::CaptionStatus(status, h.error);
             }
             catch (...) { h.failure = std::current_exception(); return 0; }
@@ -237,19 +249,48 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
     return status == MM_SOUND_COLLECT_OK;
 }
 
-bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MMPreviewSceneSound &sound, MMMovieTimingHolds &timing,
-                                Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
+bool MarcusPlayback::ExtendTiming(MarcusSoundTimeline &timeline, Preview &preview, const MarcusScene *scenes,
+                                  std::size_t count, MarcusWaveformCache &waveforms, KauaiFonts::FontCatalog *fonts,
+                                  Error &error)
 {
-    Impl calculator;
-    mm_caption_font_host_catalog(calculator.captionFonts.get(), fonts.get());
-    MMPreviewPresentation input{&sound, &calculator.captionScene};
-    if (!preview.ReadTimingPresentation(scene, mm_preview_presentation_output(&input), error))
-        return false;
-    mm_preview_scene_sound_order_cues(&sound, scene.type, scene.number);
-    const auto services = mm_caption_font_host_services(calculator.captionFonts.get());
-    const int status = mm_preview_presentation_timing(&input, &services, &timing);
-    mm_caption_font_host_check(calculator.captionFonts.get());
-    return Impl::CaptionStatus(status, error);
+    const auto timingFonts = OpenTimingFonts(fonts);
+    const auto captionServices = mm_caption_font_host_services(timingFonts.get());
+    struct Context
+    {
+        Preview &preview;
+        const MarcusScene *scenes;
+        MarcusWaveformCache &waveforms;
+        Error &error;
+        std::exception_ptr failure;
+    } context{preview, scenes, waveforms, error, {}};
+    const MMPreviewSoundAnalysis input{&context, &captionServices,
+        [](void *p, std::size_t index, MMMovieTimingRange *range, const MMPreviewOwnedPresentationOutput *output) -> int {
+            auto &host = *static_cast<Context *>(p);
+            try
+            {
+                if (!marcus_playback_scene_timing_range(host.scenes + index, range))
+                    throw std::out_of_range("Movie sound scene is outside the native range.");
+                return host.preview.ReadTimingPresentation({MM_SCENE_CHUNK, range->chunk}, *output, host.error);
+            }
+            catch (...) { host.failure = std::current_exception(); return 0; }
+        },
+        [](void *p, const MMPreviewCue *cue, MMMovieTimingCue *out) -> int {
+            auto &host = *static_cast<Context *>(p);
+            try
+            {
+                const auto info = host.waveforms.Length(host.preview, *cue);
+                return marcus_waveform_timing_cue(cue, &info, out);
+            }
+            catch (...) { host.failure = std::current_exception(); return 0; }
+        }};
+    int layoutStatus;
+    const int status = mm_preview_sound_schedule_extend(timeline.schedule.get(), count, &input, &layoutStatus);
+    mm_caption_font_host_check(timingFonts.get());
+    if (context.failure) std::rethrow_exception(context.failure);
+    if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
+    if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
+    if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");
+    return status == MM_SOUND_COLLECT_OK;
 }
 
 bool MarcusPlayback::RestoreAudio(Preview &preview, const MMMovieSoundSchedule *schedule, std::size_t scene, Error &error)

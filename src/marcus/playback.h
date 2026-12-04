@@ -7,7 +7,8 @@ namespace KauaiFonts { class FontCatalog; }
 struct MMPolledPlayback;
 struct MMMovieSoundSchedule;
 struct MMMovieTimingHolds;
-struct MMPreviewSceneSound;
+class MarcusSoundTimeline;
+class MarcusWaveformCache;
 struct MMGraphicsMovieCapture;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
@@ -27,8 +28,8 @@ class MarcusPlayback
     bool Auditioning() const;
     static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
-    static bool ReadTiming(MM::Preview &, MM::Id, MMPreviewSceneSound &, MMMovieTimingHolds &,
-                           MM::Error &, const std::shared_ptr<KauaiFonts::FontCatalog> &);
+    static bool ExtendTiming(MarcusSoundTimeline &, MM::Preview &, const MarcusScene *, std::size_t count,
+                             MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
     bool RestoreAudio(MM::Preview &, const MMMovieSoundSchedule *, std::size_t scene, MM::Error &);
     void Statistics(MarcusAudioStats &stats);

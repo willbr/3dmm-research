@@ -45,7 +45,6 @@ int mm_preview_scene_sound_enter(MMPreviewSceneSound *, MMI32 frame, int restore
 
 const MMPreviewCue *mm_preview_scene_sound_cues(const MMPreviewSceneSound *);
 const MMPreviewScenePause *mm_preview_scene_sound_pauses(const MMPreviewSceneSound *);
-void mm_preview_scene_sound_order_cues(MMPreviewSceneSound *, MMU32 scene_type, MMU32 scene);
 
 typedef struct MMPreviewPresentation
 {
@@ -55,7 +54,21 @@ typedef struct MMPreviewPresentation
 
 void mm_preview_presentation_clear(MMPreviewPresentation *);
 MMPreviewOwnedPresentationOutput mm_preview_presentation_output(MMPreviewPresentation *);
-int mm_preview_presentation_timing(const MMPreviewPresentation *, const MMCaptionFonts *, MMMovieTimingHolds *);
+
+typedef struct MMPreviewSoundAnalysis
+{
+    void *context;
+    const MMCaptionFonts *fonts;
+    int (*scene)(void *, size_t, MMMovieTimingRange *, const MMPreviewOwnedPresentationOutput *);
+    int (*cue)(void *, const MMPreviewCue *, MMMovieTimingCue *);
+} MMPreviewSoundAnalysis;
+/* Build the remaining scenes from a synchronous presentation reader and a
+ * media timing reader. Both return positive on success and borrow their
+ * arguments for the call. The builder owns presentation scratch, calculates
+ * holds and orders cues with their origin scene. Failure leaves the completed
+ * scene prefix. Optional layout_status receives the caption error or zero. */
+int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *, size_t count, const MMPreviewSoundAnalysis *,
+                                     int *layout_status);
 
 void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *);
 MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *);

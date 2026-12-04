@@ -2609,9 +2609,12 @@ resume callback, with the original scene identity and rounded PCM offset.
 SDL Preview seek analysis and Marcus's timing cache now use the same C89
 sound classification and duration reader. Each host keeps its missing
 media reporting and cache lifetime.
-Next, give the shared C89 schedule builder ownership of scene sound and
-caption analysis scratch, with both hosts supplying the scene data and
-font services needed for authored holds and edited cues.
+The shared C89 schedule builder owns temporary scene sound and caption data,
+computes authored holds, and assigns cue order and origin scenes. Marcus
+supplies one font binding per analysis pass. Both hosts provide scene data
+and sound duration through callbacks.
+Next, share native timing presentation loading between the SDL and Marcus
+callbacks, including virtual scenes and actor sound overlays from live edits.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

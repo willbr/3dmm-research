@@ -4,6 +4,8 @@
 #include "mm/movie_timing_snapshot.h"
 #include "mm/movie_sound_schedule.h"
 #include "mm/graphics_transition.h"
+#include "mm/preview_scene_sound.h"
+#include "mm/scene_data.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -731,6 +733,84 @@ static void check_timing_input(void)
     mm_movie_sound_schedule_destroy(schedule);
 }
 
+typedef struct PreviewTimingInput
+{
+    int scenes, cues, bad_caption;
+} PreviewTimingInput;
+
+static int read_preview_timing_scene(void *p, size_t index, MMMovieTimingRange *range,
+                                     const MMPreviewOwnedPresentationOutput *output)
+{
+    PreviewTimingInput *input = p;
+    MMPreviewCue cue = {0};
+    ++input->scenes;
+    range->chunk = 20 + (MMU32)index;
+    range->first = -2;
+    range->last = 5;
+    if (index == 2 && input->bad_caption)
+    {
+        MMPreviewOwnedCaption caption = {0};
+        caption.text = malloc(sizeof(*caption.text));
+        CHECK(caption.text != NULL);
+        caption.text[0] = 'A';
+        caption.length = 1;
+        CHECK(output->caption(output->context, &caption) == 1 && !caption.text);
+    }
+    if (index != 0)
+        return 1;
+    output->transition(output->context, MM_GRAPHICS_MOVIE_DISSOLVE);
+    CHECK(output->pause(output->context, 2, 3, 400) == 1);
+    cue.frame = 1;
+    cue.actor_sound = 1;
+    cue.number = 5;
+    CHECK(output->cue(output->context, &cue) == 1);
+    cue.actor_sound = 0;
+    cue.number = 6;
+    CHECK(output->cue(output->context, &cue) == 1);
+    return 1;
+}
+
+static int read_preview_timing_cue(void *p, const MMPreviewCue *cue, MMMovieTimingCue *out)
+{
+    PreviewTimingInput *input = p;
+    ++input->cues;
+    CHECK(cue->scene_type == MM_SCENE_CHUNK && cue->scene_number == 20);
+    mm_preview_timing_cue(out, cue);
+    return 1;
+}
+
+static int unused_timing_face(void *p, const MMCaptionStyle *style)
+{
+    (void)p;
+    (void)style;
+    return 0;
+}
+
+static void check_preview_timing_input(void)
+{
+    PreviewTimingInput host = {0, 0, 1};
+    const MMCaptionFonts fonts = {NULL, unused_timing_face, NULL, NULL};
+    MMPreviewSoundAnalysis input = {NULL, NULL, read_preview_timing_scene, read_preview_timing_cue};
+    MMMovieSoundSchedule *schedule = mm_movie_sound_schedule_create(.125);
+    MMMovieTimingScene scene;
+    int layout_status;
+    CHECK(schedule != NULL);
+    input.context = &host;
+    input.fonts = &fonts;
+    CHECK(mm_preview_sound_schedule_extend(schedule, 3, &input, &layout_status) == MM_SOUND_COLLECT_SCENE);
+    CHECK(layout_status == MM_CAPTION_RUNS_BOUNDS && mm_movie_sound_schedule_size(schedule) == 2);
+    CHECK(host.scenes == 3 && host.cues == 2);
+    mm_movie_sound_schedule_source(schedule, 0, &scene);
+    CHECK(scene.range.chunk == 20 && scene.transition == 4 && scene.pause_count == 1 && scene.cue_count == 2);
+    CHECK(scene.pauses[0].milliseconds == 400 && scene.cues[0].sound_number == 6 && scene.cues[1].sound_number == 5);
+    mm_movie_sound_schedule_source(schedule, 1, &scene);
+    CHECK(scene.range.chunk == 21 && !scene.transition && !scene.pause_count && !scene.cue_count);
+    host.bad_caption = 0;
+    CHECK(mm_preview_sound_schedule_extend(schedule, 3, &input, &layout_status) == MM_SOUND_COLLECT_OK);
+    CHECK(!layout_status && mm_movie_sound_schedule_size(schedule) == 3 && host.scenes == 4 && host.cues == 2);
+    mm_movie_sound_schedule_destroy(schedule);
+}
+
 static void check_timing_snapshot(void)
 {
     TimingBytes data = {0};
@@ -1256,6 +1336,7 @@ int main(void)
     check_caption_render();
     check_caption_owner();
     check_timing_input();
+    check_preview_timing_input();
     check_timing_snapshot();
     check_sound_schedule_sources();
     check_sound_sheet_order();

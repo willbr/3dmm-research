@@ -27405,3 +27405,23 @@ normal playback across actor-audio and sampled-audio in suite
 `20261204T035917Z-fdb9c80a` byte for byte. SDL matched all 16 observed retail
 sound requests. Marcus request comparisons remained inconclusive and the mixed
 PCM in both players differed from retail.
+
+## Shared C89 scene timing collection (4 December 2026)
+
+The native fixture fed scene and actor cues in reverse order and checked that
+both carried the authored scene identity after sorting. An empty scene inherited
+none of the previous scene's rows. A caption layout error left the completed
+scenes intact, and retry resumed at the failed scene. The same fixture ran under
+AddressSanitizer.
+
+Nineteen x64 checks, eight x86 checks and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched all 240 retail frame markers in seek mode and
+all 240 in normal playback in suite `20261204T041320Z-932dcc2a`. The seek
+canvases matched the earlier audio suite `20261204T040620Z-dc54e9ec` and
+caption suite `20261204T032602Z-3454fb9f` byte for byte. SDL matched all 16
+observed retail sound requests in the audio cases. Both caption cases were
+silent. Mixed PCM in the audio cases differed from retail for both players.

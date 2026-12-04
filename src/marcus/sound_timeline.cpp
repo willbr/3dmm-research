@@ -172,51 +172,6 @@ bool MarcusSoundTimeline::Locate(double seconds, MMMovieSoundPosition &position)
     return mm_movie_sound_schedule_locate(schedule.get(), seconds, &position) != 0;
 }
 
-bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, const PresentationReader &read,
-                                const WaveformReader &audio)
-{
-    struct Analysis
-    {
-        const MarcusScene *scenes;
-        const PresentationReader &read;
-        const WaveformReader &audio;
-        MMPreviewSceneSound sound{};
-        std::exception_ptr failure;
-
-        Analysis(const MarcusScene *scenes, const PresentationReader &read, const WaveformReader &audio)
-            : scenes(scenes), read(read), audio(audio)
-        {
-            mm_preview_scene_sound_init(&sound, nullptr);
-        }
-        ~Analysis() { mm_preview_scene_sound_clear(&sound); }
-    } analysis(scenes, read, audio);
-    const MMMovieSoundAnalysis input{&analysis,
-        [](void *p, std::size_t index, MMMovieTimingRange *range, MMMovieTimingHolds *holds, std::size_t *count) -> int {
-            auto &ctx = *static_cast<Analysis *>(p);
-            try
-            {
-                if (!ctx.read(index, ctx.sound, *holds))
-                    return 0;
-                if (!marcus_playback_scene_timing_range(ctx.scenes + index, range))
-                    throw std::out_of_range("Movie sound scene is outside the native range.");
-                *count = ctx.sound.cue_count;
-                return 1;
-            }
-            catch (...) { ctx.failure = std::current_exception(); return 0; }
-        },
-        [](void *p, std::size_t index, MMMovieTimingCue *out) -> int {
-            auto &ctx = *static_cast<Analysis *>(p);
-            try
-            {
-                const auto &cue = mm_preview_scene_sound_cues(&ctx.sound)[index];
-                const auto info = ctx.audio(cue);
-                return marcus_waveform_timing_cue(&cue, &info, out);
-            }
-            catch (...) { ctx.failure = std::current_exception(); return 0; }
-        }};
-    return CollectedTiming(mm_movie_sound_schedule_extend(schedule.get(), count, &input), analysis.failure);
-}
-
 void MarcusSoundTimeline::Append(const MarcusScene &info, const std::vector<MM::PreviewSoundCue> &cues,
                                 const WaveformReader &read, const MMMovieTimingHolds &timing)
 {

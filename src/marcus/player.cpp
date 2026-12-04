@@ -641,14 +641,8 @@ bool ReadSoundTimeline(MarcusPlayer *player, int index, const MarcusScenes &scen
     const auto count = static_cast<std::size_t>(index) + 1;
     if (timeline.Size() >= count)
         return true;
-    return timeline.Extend(scenes.Data(), count,
-        [&](std::size_t next, MMPreviewSceneSound &sound, MMMovieTimingHolds &timing) {
-            return MarcusPlayback::ReadTiming(player->preview, scenes.Id(next), sound, timing, error,
-                                              player->timingInput ? player->timingInput->fonts : nullptr);
-        },
-        [&](const MMPreviewCue &cue) {
-            return player->waveforms.Length(player->preview, cue);
-        });
+    return MarcusPlayback::ExtendTiming(timeline, player->preview, scenes.Data(), count, player->waveforms,
+                                        player->timingInput ? player->timingInput->fonts.get() : nullptr, error);
 }
 bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
 {

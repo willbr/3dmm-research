@@ -10,7 +10,6 @@
 #include <vector>
 #include <iosfwd>
 
-struct MMPreviewSceneSound;
 class MarcusSoundTimeline;
 struct MarcusSoundScene
 {
@@ -44,11 +43,11 @@ class MarcusSoundTimeline
     explicit MarcusSoundTimeline(Schedule);
     friend struct MarcusSoundScene;
     friend class MarcusTimingJob;
+    friend class MarcusPlayback;
     Schedule schedule;
 
   public:
     using WaveformReader = std::function<MarcusWaveformInfo(const MMPreviewCue &)>;
-    using PresentationReader = std::function<bool(std::size_t, MMPreviewSceneSound &, MMMovieTimingHolds &)>;
     MarcusSoundTimeline();
     void Clear();
     void SetRate(double fps);
@@ -63,7 +62,6 @@ class MarcusSoundTimeline
     const MMMovieSoundSchedule *NativeSchedule() const { return schedule.get(); }
     MarcusSoundScene Scene(std::size_t index) const { return MarcusSoundScene(*this, index); }
     bool Locate(double seconds, MMMovieSoundPosition &) const;
-    bool Extend(const MarcusScene *scenes, std::size_t count, const PresentationReader &, const WaveformReader &);
     void Append(const MarcusScene &scene, const std::vector<MM::PreviewSoundCue> &cues,
                 const WaveformReader &read, const MMMovieTimingHolds &timing = {});
 };

@@ -2978,6 +2978,10 @@ Marcus sound sheet naming and audition keep the native cue through the
 archive adapter. The shared C89 resume dispatcher submits each cue with its
 origin scene, queue flag and 48 kHz offset. Both Marcus and SDL Preview use
 their usual frame-audio callback for resume submissions.
+The C89 schedule builder now collects temporary caption and sound rows for
+both hosts. It measures authored holds, sorts cues with their scene origins,
+and releases temporary rows after success or failure. A retry starts at the
+first scene without a published schedule.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

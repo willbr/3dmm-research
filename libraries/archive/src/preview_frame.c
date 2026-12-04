@@ -1493,12 +1493,6 @@ static int play_frame_cue(void *context, const MMPreviewCue *cue, MMAudioCounter
     return audio->play(audio->context, session, cue, offset);
 }
 
-typedef struct FileSoundAnalysis
-{
-    MMPreviewSession *session;
-    MMPreviewPresentation presentation;
-} FileSoundAnalysis;
-
 static const MMActorEventTable *file_edited_events(void *context, MMU32 scene, MMU32 actor)
 {
     const MMPreviewSession *session = context;
@@ -1506,11 +1500,10 @@ static const MMActorEventTable *file_edited_events(void *context, MMU32 scene, M
     return track ? track->events : NULL;
 }
 
-static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range, MMMovieTimingHolds *holds,
-                           size_t *count)
+static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
+                           const MMPreviewOwnedPresentationOutput *sink)
 {
-    FileSoundAnalysis *analysis = context;
-    MMPreviewSession *session = analysis->session;
+    MMPreviewSession *session = context;
     const MMMovieSessionScene *scene = playback_scene_at(session, index);
     const MMMovieSceneRange *edited = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
     const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
@@ -1520,15 +1513,12 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     MMU32 i;
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-    MMPreviewOwnedPresentationOutput output = mm_preview_presentation_output(&analysis->presentation);
+    MMPreviewOwnedPresentationOutput output = *sink;
     actor_events.context = session;
     output.actor_events = &actor_events;
-    if (mm_movie_scene_added(journal, scene->number))
-        output.reset(output.context);
-    else if (mm_preview_presentation_owned(&graph, scene->number, 1,
-                                           session->caption_fonts.face != NULL, &codec, &output) <= 0)
-        return 0;
-    if (mm_preview_presentation_timing(&analysis->presentation, &session->caption_fonts, holds))
+    if (!mm_movie_scene_added(journal, scene->number) &&
+        mm_preview_presentation_owned(&graph, scene->number, 1,
+                                      session->caption_fonts.face != NULL, &codec, &output) <= 0)
         return 0;
     for (i = 0; i < journal->members.count; ++i)
         if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene->number)
@@ -1537,20 +1527,16 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
             if (events && mm_preview_actor_track_cues(events, members[i].actor.actor_id, output.context, output.cue) <= 0)
                 return 0;
         }
-    mm_preview_scene_sound_order_cues(analysis->presentation.sound, MM_SCENE_CHUNK, scene->number);
     range->chunk = scene->number;
     range->first = edited ? edited->first : scene->first_frame;
     range->last = edited ? edited->last : scene->last_frame;
-    *count = analysis->presentation.sound->cue_count;
     return 1;
 }
 
-static int read_seek_cue(void *context, size_t row, MMMovieTimingCue *out)
+static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieTimingCue *out)
 {
-    const FileSoundAnalysis *analysis = context;
-    MMPreviewSession *session = analysis->session;
+    MMPreviewSession *session = context;
     const MMPreviewPlaybackAudio *audio = &session->playback.audio;
-    const MMPreviewCue *cue = mm_preview_scene_sound_cues(analysis->presentation.sound) + row;
     MMPreviewOwnedAudio media = {0};
     int status, kind;
     mm_preview_timing_cue(out, cue);
@@ -1589,21 +1575,11 @@ static int restore_playback_audio(MMPreviewSession *session)
     {
         const MMTag missing = session->missing_resource;
         const int had_missing = session->has_missing_resource;
-        MMPreviewSceneSound sound = {0};
-        MMCaptionScene captions = {0};
-        FileSoundAnalysis analysis;
-        MMMovieSoundAnalysis input = {NULL, read_seek_scene, read_seek_cue};
+        MMPreviewSoundAnalysis input = {NULL, NULL, read_seek_scene, read_seek_cue};
         int status;
-        analysis.session = session;
-        analysis.presentation.sound = &sound;
-        analysis.presentation.captions = &captions;
-        input.context = &analysis;
-        mm_preview_scene_sound_init(&sound, NULL);
-        if (!mm_caption_scene_init(&captions))
-            return 0;
-        status = mm_movie_sound_schedule_extend(playback->schedule, through, &input);
-        mm_preview_scene_sound_clear(&sound);
-        mm_caption_scene_dispose(&captions);
+        input.context = session;
+        input.fonts = &session->caption_fonts;
+        status = mm_preview_sound_schedule_extend(playback->schedule, through, &input, NULL);
         session->missing_resource = missing;
         session->has_missing_resource = had_missing;
         if (status != MM_SOUND_COLLECT_OK)
