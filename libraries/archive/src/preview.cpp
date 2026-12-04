@@ -30,6 +30,7 @@
 #include "mm/preview_media.h"
 #include "mm/scene_data.h"
 #include "mm/chunk_copy.h"
+#include "mm/string_value.h"
 #include "preview_actor.h"
 #include "preview_draft_host.h"
 #include "mm/movie_scene_journal.h"
@@ -283,18 +284,13 @@ bool Preview::ObjectText(int object, PreviewObjectText &text, Error &error) cons
 bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 {
     out.clear();
-    auto cache = mm_preview_session_resolve_cache(&_impl->session, cue.source, kctgMsnd, cue.sound.number);
-    if (!cache) return false;
-    MMU32 number = cue.sound.number;
-    if (!cue.source)
-    {
-        const auto graph = mm_resource_cache_chunks(cache);
-        const auto scene = cue.scene.type ? cue.scene.number : _impl->live.status.asset_number;
-        mm_chunk_link_number(&graph, kctgScen, scene, cue.child, kctgMsnd, &number);
-    }
+    const auto native = cue.Native();
     String name;
-    if (!ReadResourceName(cache, kctgMsnd, number, &name)) return false;
-    out.assign(name.Psz(), name.Cch()); return true;
+    const MMStringValue value{name.Pst(), sizeof(achar)};
+    if (!mm_preview_session_sound_name(&_impl->session, &native, &value))
+        return false;
+    out.assign(name.Psz(), name.Cch());
+    return true;
 }
 bool Preview::ObjectCostumes(int object, std::vector<PreviewCostume> &out, Error &error) const
 {

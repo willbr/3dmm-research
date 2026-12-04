@@ -126,6 +126,38 @@ struct MetadataTrace : AdmissionTrace
         return true;
     }
 };
+static bool CheckSoundNames(MM::Preview &preview, const char *archive, MM::Error &error)
+{
+    const char *speech = "Regression speech 600 Hz";
+    const char *effect = "Regression effect 1300 Hz";
+    const auto selected = preview.Info().asset;
+    const auto frame = preview.Info().currentFrame;
+    MM::PreviewSoundCue cue;
+    cue.sound = {0x4d534e44, 0};
+    cue.scene = {0x5343454e, 0};
+    std::string name;
+    if (!preview.SoundName(cue, name) || name != speech)
+        return false;
+    cue.scene.number = 1;
+    if (!preview.SoundName(cue, name) || name != effect)
+        return false;
+    cue.scene = {};
+    if (selected.number != 1 || !preview.SoundName(cue, name) || name != effect)
+        return false;
+    cue.scene = selected;
+    cue.child = 0xffffffffU;
+    if (!preview.SoundName(cue, name) || name != speech)
+        return false;
+    cue.child = 0;
+    cue.sound.number = 0xffffffffU;
+    if (preview.SoundName(cue, name) || !name.empty() || !preview.AddContent(3, archive, error))
+        return false;
+    cue.source = 3;
+    cue.sound.number = 0;
+    return preview.SoundName(cue, name) && name == speech && preview.Info().asset == selected &&
+           preview.Info().currentFrame == frame;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 6)
@@ -204,6 +236,11 @@ int main(int argc, char **argv)
                     before.rgba != after.rgba)
                     return 1;
             }
+        }
+        if (std::strstr(argv[file], "metadata-actor-audio.3mm") && !CheckSoundNames(preview, argv[file], error))
+        {
+            std::fprintf(stderr, "Preview sound names did not match the scene and mounted archive.\n");
+            return 1;
         }
     }
     if (!trace.Finish("metadata", 1045462, 0x0BD333B2U))

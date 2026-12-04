@@ -27288,3 +27288,24 @@ static caption, scrolling caption and actor-audio cases in suite
 `20261204T032602Z-3454fb9f`. All canvases matched the pre-change suite
 `20261204T032018Z-6db55c9b` byte for byte. The pixel differences against
 retail were the same in both builds.
+
+## Preview sound names through the C89 session (4 December 2026)
+
+The metadata fixture checked display names for the same cue in two scenes
+with swapped sound links, the current-scene fallback, and a missing child
+that keeps the original cue number. A missing sound cleared a previously
+filled name. A mounted copy of the archive read its own sound name even
+when the cue carried a scene origin. The reads preserved the selected scene
+and playhead.
+
+Sixteen x64 checks, seven x86 checks and four AddressSanitizer checks passed.
+The x64 checks included Marcus sound editing, playback and the player API.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 120 retail seek frame markers in the
+actor-audio and sampled-audio cases in suite `20261204T033108Z-8d6d2bc5`.
+All canvases matched pre-change suites `20261204T032602Z-3454fb9f` and
+`20261204T033149Z-e4de0393` byte for byte. The pixel differences against
+retail were the same in both builds.

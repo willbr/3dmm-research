@@ -2958,6 +2958,11 @@ budgets precede channel filtering; events at exactly 24 hours remain valid. MIDI
 scratch exhaustion retains decode failure, while caption scratch exhaustion keeps
 the former vector allocation exception classification.
 
+The Preview session reads stored sound names through the source cache's
+counted-string codec. A local scene child can override the cue number.
+A missing child keeps the original number. The host adapts the counted
+name for display.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

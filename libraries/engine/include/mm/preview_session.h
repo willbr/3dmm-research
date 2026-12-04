@@ -159,6 +159,9 @@ extern "C"
     int mm_preview_session_sound(MMPreviewSession *, const MMPreviewCue *, const MMPreviewAudioServices *,
                                  void (*source)(void *, MMI32), MMU32 *resolved);
     int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *);
+    /* Read a counted MSND name through the selected cache's native codec.
+     * A local scene child overrides the cue number. Missing names clear out. */
+    int mm_preview_session_sound_name(MMPreviewSession *, const MMPreviewCue *, const struct MMStringValue *out);
     /* A null tag selects the current root asset. A supplied tag resolves an
      * embedded or mounted background by its exact source and chunk key. */
     int mm_preview_session_background(MMPreviewSession *, const MMTag *, int replace,

@@ -5,6 +5,7 @@
 #include "mm/native_text.h"
 #include "mm/preview_admission.h"
 #include "mm/scene_data.h"
+#include "mm/sound_resource.h"
 #include <stdlib.h>
 #include <string.h>
 #define PALETTE_TYPE 0x474c4352UL
@@ -235,6 +236,19 @@ int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue,
     const MMPreviewAudioServices audio = mm_preview_owned_audio_services(out);
     MMU32 resolved;
     return mm_preview_session_sound(p, cue, &audio, owned_sound_source, &resolved);
+}
+
+int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)
+{
+    MMU32 number = cue->number;
+    const MMResourceCache *cache = mm_preview_session_resolve_cache(p, cue->source, MM_SOUND_TYPE, number);
+    if (cache && !cue->source)
+    {
+        const MMU32 scene = cue->scene_type ? cue->scene_number : p->live.status.asset_number;
+        const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
+        mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, cue->child, MM_SOUND_TYPE, &number);
+    }
+    return mm_resource_cache_name_value(cache, MM_SOUND_TYPE, number, out);
 }
 
 int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_bytes, int require_asset, int preserve,

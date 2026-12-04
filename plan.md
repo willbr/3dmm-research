@@ -2590,9 +2590,13 @@ retained archive without changing the selected scene or playhead.
 Saved scene thumbnail reads now use the C89 Preview session's virtual-scene
 admission and retained archive and palette. Marcus checks edit journals in
 C89 before reusing a saved thumbnail. The host supplies the image buffer.
-Next, move Preview sound name lookup into the C89 session, including the
-scene-local child lookup. Keep native display conversion at the host
-boundary and verify the names shown for local and mounted sounds.
+The C89 Preview session now reads sound names from the selected cache.
+Scene-local links can select a different name for the same cue across
+scenes. Mounted sounds use their source archive's counted names, and the
+host converts the counted result for display.
+Next, move Marcus waveform request setup and owned WAVE and MIDI metadata
+extraction into C89. Reuse the session audio reader and the existing C89
+waveform cache, with SDL supplying decoding services.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
