@@ -234,13 +234,13 @@ static void test_snapshot_actor_edit(void)
     snapshots_released = 0;
     f.fail = MM_MOVIE_SNAPSHOT_VERIFY;
     f.fail_recovery = -1;
-    CHECK(!mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(!mm_movie_snapshot_edit_live(&stack, &prior, &replacement, release_snapshot, &s));
     CHECK(!strcmp(f.trace, "IDYIDTLK") && f.live.members == prior.members && f.live.scene == prior.scene);
     CHECK(!stack.count && !f.published && snapshots_released == 1 && last_released == &prior);
 
     f.count = 0;
     f.fail = -1;
-    CHECK(mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(mm_movie_snapshot_edit_live(&stack, &prior, &replacement, release_snapshot, &s));
     CHECK(!strcmp(f.trace, "IDY!") && stack.count == 1 && f.published == &replacement);
     CHECK(f.live.members == replacement.members && f.live.scene == prior.scene);
     mm_movie_snapshot_clear(&stack, release_snapshot);
@@ -251,12 +251,12 @@ static void test_snapshot_actor_edit(void)
     replacement.costumes = &replacement;
     f.count = 0;
     f.fail = MM_MOVIE_SNAPSHOT_VERIFY;
-    CHECK(!mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(!mm_movie_snapshot_edit_live(&stack, &prior, &replacement, release_snapshot, &s));
     CHECK(!strcmp(f.trace, "IDYIDTVSK") && f.live.costumes == prior.costumes && !stack.count);
 
     f.count = 0;
     f.fail = -1;
-    CHECK(mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(mm_movie_snapshot_edit_live(&stack, &prior, &replacement, release_snapshot, &s));
     f.count = 0;
     CHECK(mm_movie_snapshot_undo(&stack, &replacement, release_snapshot, &s));
     CHECK(!strcmp(f.trace, "CIDTVSK!") && f.live.costumes == prior.costumes && !stack.count);

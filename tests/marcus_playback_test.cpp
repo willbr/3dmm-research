@@ -674,6 +674,73 @@ void CaptionStacking(const char *path, const char *resources, const char *conten
     marcus_destroy(player); player = nullptr;
     CHECK(std::remove(exported.c_str()) == 0);
 }
+
+void LiveCaptionDrafts(const char *path, const char *resources, const char *content)
+{
+    player = marcus_create();
+    CHECK(player && marcus_add_scene(player, 11, resources, content));
+    MarcusProp actor;
+    CHECK(marcus_actor_count(player, content) > 0 && marcus_actor(player, 0, &actor) && marcus_add_actor(player, actor.chunk) == 0);
+    MarcusObject original, current;
+    CHECK(marcus_object(player, 0, &original));
+    const auto read = [&] {
+        std::unique_ptr<MarcusCaptionList, decltype(&marcus_captions_destroy)> result(marcus_captions(player), marcus_captions_destroy);
+        CHECK(result != nullptr);
+        return result;
+    };
+
+    auto list = read();
+    CHECK(marcus_caption_count(list.get()) == 0 && marcus_caption_font_count(player, list.get()) > 0);
+    MarcusCaptionOptions story;
+    CHECK(marcus_caption(list.get(), -1, &story));
+    story.x = 24; story.y = 24; story.width = 200; story.height = 60;
+    story.bold = 1;
+    const char *storyText = u8"Live caption \u03a9";
+    CHECK(marcus_caption_draft(player, list.get(), -1, &story, storyText));
+    CHECK(marcus_edit_caption(player, list.get(), -1, &story, storyText));
+    CHECK(marcus_object(player, 0, &current) && current.actor_id == original.actor_id && current.chunk == original.chunk);
+    CHECK(marcus_sound_asset_count(player) > 0);
+    MarcusSoundOptions soundOptions = {1, 22000, MARCUS_SOUND_EFFECT, 0, 0};
+    CHECK(marcus_add_sound_asset(player, 0, &soundOptions) >= 0);
+
+    CHECK(marcus_add_scene(player, 11, resources, content));
+    list = read();
+    MarcusCaptionOptions credits;
+    CHECK(marcus_caption(list.get(), -1, &credits));
+    credits.x = 25; credits.y = 40; credits.width = 240; credits.height = 32;
+    credits.scrolling = 1;
+    const char *creditText = "First line\nSecond line\nThird line\nFourth line\nFifth line";
+    CHECK(marcus_edit_caption(player, list.get(), -1, &credits, creditText));
+
+    CHECK(marcus_select_scene(player, 0));
+    list = read();
+    const char *currentText = marcus_caption(list.get(), 0, &story);
+    CHECK(currentText && !std::strcmp(currentText, storyText));
+    CHECK(marcus_edit_caption(player, list.get(), 0, &story, "Revised live caption"));
+    BackgroundTiming();
+    MarcusSceneTime scrolling, reopened;
+    CHECK(marcus_scene_time(player, 1, &scrolling) && scrolling.end_seconds - scrolling.start_seconds > 1.0);
+    CHECK(marcus_save_copy(player, path) && marcus_undo(player));
+    list = read();
+    currentText = marcus_caption(list.get(), 0, &story);
+    CHECK(currentText && !std::strcmp(currentText, storyText));
+    CHECK(marcus_object(player, 0, &current) && current.chunk == original.chunk);
+
+    CHECK(marcus_open(player, path, resources, content));
+    list = read();
+    currentText = marcus_caption(list.get(), 0, &story);
+    CHECK(currentText && !std::strcmp(currentText, "Revised live caption") && story.bold);
+    MarcusSound sound;
+    CHECK(marcus_object(player, 0, &current) && marcus_sound(player, 0, &sound) && sound.volume == 22000 && sound.source_id == 0);
+    CHECK(marcus_select_scene(player, 1) && marcus_scene_time(player, 1, &reopened));
+    CHECK(std::abs(reopened.end_seconds - scrolling.end_seconds) < 1e-6);
+    list = read();
+    currentText = marcus_caption(list.get(), 0, &credits);
+    CHECK(currentText && !std::strcmp(currentText, creditText) && credits.scrolling && credits.through_end);
+    marcus_destroy(player);
+    player = nullptr;
+}
+
 void SceneSound(PGeneralGroup events, int frame, ChunkNumber sound, int slot, bool midi, bool loop = false,
                 bool queued = false, int style = styNil)
 {
@@ -1682,6 +1749,7 @@ int main(int argc, char **argv)
     CHECK(Bytes(argv[1]) == movieBefore && Bytes(argv[2]) == resourcesBefore);
     CarryIntegration((std::string(argv[1]) + ".carry.3mm").c_str(), argv[2], argv[3]);
     CaptionStacking((std::string(argv[1]) + ".stack.3mm").c_str(), argv[2], argv[3]);
+    LiveCaptionDrafts((std::string(argv[1]) + ".caption-draft.3mm").c_str(), argv[2], argv[3]);
     std::puts(
         "Headless playback: caption visibility/rewind, Unicode, scrolling, click/time/sound waits, MIDI/WAVE audio,");
     std::puts("queued clips, outgoing scene transitions, looping, pause/resume, and unchanged input files.");

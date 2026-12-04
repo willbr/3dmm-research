@@ -352,7 +352,7 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
     {
         reader->event(reader->context, group, row, &event);
         actor = sound_sheet && event.kind == MM_SCENE_ADD_ACTOR;
-        if (actor || ((!sound_sheet || include_captions) && event.kind == MM_SCENE_ADD_TEXT))
+        if (actor || (s->caption && (!sound_sheet || include_captions) && event.kind == MM_SCENE_ADD_TEXT))
         {
             slot = mm_movie_scene_event_word(&event, 0);
             if (!reader->child(reader->context, scene, slot, actor ? MM_SCENE_ACTOR_CHUNK : MM_TEXT_BOX, &child))

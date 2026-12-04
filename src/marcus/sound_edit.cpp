@@ -53,8 +53,8 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareSound(const char *path, int style)
     Require(!error, error);
     return result;
 }
-std::shared_ptr<MarcusMovieFile> MarcusEditSceneSound(const char *base, const MMMovieSceneSoundEdit *prior,
-    MMMovieSceneSoundEdit &draft, const MarcusSoundEditPlan &plan, const char *importPath, const char *libraryPath, MMU32 libraryChunk)
+std::shared_ptr<MarcusMovieFile> MarcusEditSceneSound(const char *base, const MMMovieSceneArchiveEdit *prior,
+    MMMovieSceneArchiveEdit &draft, const MarcusSoundEditPlan &plan, const char *importPath, const char *libraryPath, MMU32 libraryChunk)
 {
     auto result = prior ? MarcusCopyMovie(MarcusEditFile::File(prior->file)->path, nullptr) : MarcusCreateEventFile();
     const auto profile = KauaiPrivateArchiveProfile();

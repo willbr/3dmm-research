@@ -176,7 +176,7 @@ const char *marcus_sound_edit_error(int status)
 }
 
 const char *marcus_scene_sound_draft_write(const char *candidate, const char *base_path, const MMPrivateArchiveProfile *profile,
-    const MMMovieSceneSoundEdit *prior, MMMovieSceneSoundEdit *draft, const MarcusSoundEditPlan *plan,
+    const MMMovieSceneArchiveEdit *prior, MMMovieSceneArchiveEdit *draft, const MarcusSoundEditPlan *plan,
     const MarcusSoundImport *audio, const char *library_path, MMU32 library_chunk)
 {
     MMPrivateArchive *file = mm_native_private_archive_open_utf8(candidate,
@@ -209,7 +209,7 @@ const char *marcus_scene_sound_draft_write(const char *candidate, const char *ba
         edit.cue = plan->existing ? &plan->cue : NULL;
         edit.added = audio || library_path ? &added : NULL;
         error = marcus_sound_edit_error(mm_scene_sound_draft_write(&editor, base ? &saved : NULL, plan->scene,
-            prior ? &prior->group : NULL, prior ? prior->source : 0, draft->source, &edit, &draft->group));
+            prior ? &prior->chunk : NULL, prior ? prior->source : 0, draft->source, &edit, &draft->chunk));
     }
     if (!error && !mm_private_archive_save(file, MM_SOUND_CREATOR))
         error = "Cannot save sound edits.";

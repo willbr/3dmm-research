@@ -111,7 +111,8 @@ typedef struct MarcusArchiveMovieEdits
     const struct MMMovieTextJournal *texts;
     const struct MMMovieActorTrackJournal *tracks;
     const struct MMMovieCameraJournal *cameras;
-    const struct MMMovieSceneSoundJournal *sounds;
+    const struct MMMovieSceneArchiveJournal *sounds;
+    const struct MMMovieSceneArchiveJournal *captions;
 } MarcusArchiveMovieEdits;
 
 enum
@@ -120,7 +121,7 @@ enum
     MARCUS_MATERIALIZE_SOURCE, MARCUS_MATERIALIZE_BOARD, MARCUS_MATERIALIZE_FRAME,
     MARCUS_MATERIALIZE_LIBRARY, MARCUS_MATERIALIZE_TEXT_OPEN, MARCUS_MATERIALIZE_TEXT_NAME,
     MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_PASTE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
-    MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SAVE, MARCUS_MATERIALIZE_SCENE_SOUND
+    MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SAVE, MARCUS_MATERIALIZE_SCENE_SOUND, MARCUS_MATERIALIZE_CAPTIONS
 };
 typedef struct MarcusArchiveMovieResult
 {

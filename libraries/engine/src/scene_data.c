@@ -3,6 +3,7 @@
 #include "mm/scene_data.h"
 #include "mm/scene_track.h"
 #include "mm/background_resource.h"
+#include "mm/caption_edit.h"
 #include "mm/chunk_storage.h"
 #include "mm/collections.h"
 #include "mm/movie_archive_edit.h"
@@ -936,6 +937,103 @@ int mm_scene_archive_edit_text(const MMMovieArchiveEditor *editor, const MMScene
         result = publish_text_edit(editor, edit, &chunks, parent, &group, big, &previous);
     mm_storage_dispose(&storage);
     return result;
+}
+
+static int copy_scene_text_boxes(MMPrivateArchive *source, MMPrivateArchive *destination,
+                                 const MMChunkAccess *input, MMU32 input_row,
+                                 const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 output_row)
+{
+    MMChunkAccess output = mm_chunk_edit_access(&editor->edit);
+    MMChunkEntry original, target;
+    MMChunkChild box;
+    MMU32 i;
+    if (mm_chunk_at(input, input_row, &original) != MM_CHUNK_OK ||
+        mm_chunk_at(&output, output_row, &target) != MM_CHUNK_OK)
+        return 0;
+    for (i = target.child_count; i > 0;)
+    {
+        if (mm_chunk_child_at(&output, output_row, --i, &box) != MM_CHUNK_OK)
+            return 0;
+        if (box.type == MM_TEXT_BOX)
+        {
+            if (mm_chunk_unlink(&editor->edit, MM_SCENE_CHUNK, scene, &box) != MM_CHUNK_OK)
+                return 0;
+            output = mm_chunk_edit_access(&editor->edit);
+            if (mm_chunk_find(&output, MM_SCENE_CHUNK, scene, &output_row) != MM_CHUNK_OK)
+                return 0;
+        }
+    }
+    for (i = 0; i < original.child_count; ++i)
+    {
+        if (mm_chunk_child_at(input, input_row, i, &box) != MM_CHUNK_OK)
+            return 0;
+        if (box.type == MM_TEXT_BOX &&
+            (!mm_private_archive_copy(source, destination, box.type, box.number, 0, &box.number) ||
+             mm_chunk_adopt(&editor->edit, MM_SCENE_CHUNK, scene, &box, 1) != MM_CHUNK_OK))
+            return 0;
+    }
+    return 1;
+}
+
+static int merge_text_starts(const MMGroup *source, int source_big, MMGroup *target, int target_big)
+{
+    unsigned char fixed[MM_SCENE_EVENT_BYTES], payload[4];
+    MMU32 i, slot, insert_at = target->count;
+    for (i = target->count; i > 0;)
+        if (text_slot(target, --i, target_big, &slot))
+        {
+            if (mm_group_delete(target, i) != MM_STORAGE_OK)
+                return 0;
+            insert_at = i;
+        }
+    put(fixed + 4, MM_SCENE_ADD_TEXT, 4, target_big);
+    for (i = 0; i < source->count; ++i)
+        if (text_slot(source, i, source_big, &slot))
+        {
+            put(fixed, word(event_record(source, i, NULL), source_big), 4, target_big);
+            put(payload, slot, 4, target_big);
+            if (mm_group_insert(target, insert_at++, sizeof(payload), payload, fixed) != MM_STORAGE_OK)
+                return 0;
+        }
+    return 1;
+}
+
+int mm_scene_caption_copy(MMPrivateArchive *source, MMU32 source_scene,
+                          MMPrivateArchive *destination, MMU32 scene)
+{
+    const MMMovieArchiveEditor input = mm_private_archive_editor(source);
+    const MMMovieArchiveEditor output = mm_private_archive_editor(destination);
+    const MMChunkAccess from = mm_chunk_edit_access(&input.edit), to = mm_chunk_edit_access(&output.edit);
+    MMCollectionStorage input_storage, output_storage;
+    MMGroup input_group = {0}, output_group = {0};
+    MMChunkChild previous, start;
+    MMU32 input_row, output_row;
+    int input_big, output_big, status;
+    if (mm_chunk_find(&from, MM_SCENE_CHUNK, source_scene, &input_row) != MM_CHUNK_OK ||
+        mm_chunk_find(&to, MM_SCENE_CHUNK, scene, &output_row) != MM_CHUNK_OK)
+        return MM_SCENE_ARCHIVE_TEXT_READ_START;
+    mm_storage_init(&input_storage, NULL);
+    mm_storage_init(&output_storage, NULL);
+    input_group.storage = &input_storage;
+    output_group.storage = &output_storage;
+    status = open_start_events(&input, &from, input_row, &start, &input_group, &input_big);
+    if (status == MM_SCENE_ARCHIVE_TEXT_OK)
+        status = open_start_events(&output, &to, output_row, &previous, &output_group, &output_big);
+    if (status == MM_SCENE_ARCHIVE_TEXT_OK)
+    {
+        start = previous;
+        if (!merge_text_starts(&input_group, input_big, &output_group, output_big))
+            status = MM_SCENE_ARCHIVE_TEXT_MEMORY;
+        else if (!copy_scene_text_boxes(source, destination, &from, input_row, &output, scene, output_row))
+            status = MM_SCENE_ARCHIVE_TEXT_LINK;
+        else if (!write_archive_events(&output, start.type, &output_group, output_big, &start.number) ||
+                 mm_chunk_adopt(&output.edit, MM_SCENE_CHUNK, scene, &start, 1) != MM_CHUNK_OK ||
+                 mm_chunk_unlink(&output.edit, MM_SCENE_CHUNK, scene, &previous) != MM_CHUNK_OK)
+            status = MM_SCENE_ARCHIVE_TEXT_WRITE_START;
+    }
+    mm_storage_dispose(&input_storage);
+    mm_storage_dispose(&output_storage);
+    return status;
 }
 
 static void *allocate_packet(void *context, MMI32 bytes)

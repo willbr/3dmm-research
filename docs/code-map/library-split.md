@@ -2731,6 +2731,14 @@ unsaved scenes. On save, the writer embeds referenced imports, remaps their
 tags to the destination scene and movie bank, then applies range and camera
 edits to the stored group.
 
+Marcus 2D text uses the same C89 archive journal. The private scene contains
+the native text box subtrees and their ordered startup events. Catalog reads
+and transient previews use the effective archive and retain its formatting.
+The live session prepares owned caption rows and their stack before publishing
+them at the current frame, and the timing helper measures the same credits
+without selecting a rendered scene. Materializing a native save copies the
+caption subtrees and merges their startup events with the other scene events.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

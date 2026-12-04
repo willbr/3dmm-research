@@ -71,7 +71,7 @@ static int restore_snapshot(const void *record, SnapshotRestoreMode mode, const 
     appearance = live.texts != target.texts || live.costumes != target.costumes;
     reload = base || live.boards != target.boards || (!target.actor_edit && (recovering || appearance));
     definitions = recovering || reload || appearance || live.scenes != target.scenes || live.members != target.members ||
-                  live.sounds != target.sounds;
+                  live.sounds != target.sounds || live.captions != target.captions;
     /* Opening a replacement already loads timing for its materialized range. */
     timing = !replacing && (definitions || live.ranges != target.ranges);
     if (base && !s->effect(context, MM_MOVIE_SNAPSHOT_OPEN, record, recovering))
@@ -158,7 +158,7 @@ int mm_movie_snapshot_edit_scene(MMMovieSnapshotStack *stack, void *prior, const
     return 1;
 }
 
-int mm_movie_snapshot_edit_actors(MMMovieSnapshotStack *stack, void *prior, const void *replacement,
+int mm_movie_snapshot_edit_live(MMMovieSnapshotStack *stack, void *prior, const void *replacement,
                                   void (*release)(void *), const MMMovieSnapshotServices *s)
 {
     void *context = s->context;

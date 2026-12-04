@@ -45,7 +45,7 @@ typedef struct MMMovieSnapshotView
     const void *file, *scenes, *members, *boards, *texts, *costumes, *ranges;
     MMI32 scene;
     int actor_edit; /* The host can apply the edit to the matched live scene. */
-    const void *sounds;
+    const void *sounds, *captions;
 } MMMovieSnapshotView;
 typedef enum MMMovieSnapshotEffect
 {
@@ -96,9 +96,9 @@ int mm_movie_snapshot_replace(MMMovieSnapshotStack *, void *prior, const void *r
 int mm_movie_snapshot_edit_scene(MMMovieSnapshotStack *, void *prior, const void *replacement,
                                  int keep_framing, int seek_frame, void (*release)(void *),
                                  const MMMovieSnapshotServices *);
-/* Install and verify the actor membership on the current scene before
+/* Install and verify a live edit on the current scene before
  * publishing. Owns the prior record and restores it on failure. */
-int mm_movie_snapshot_edit_actors(MMMovieSnapshotStack *, void *prior, const void *replacement,
+int mm_movie_snapshot_edit_live(MMMovieSnapshotStack *, void *prior, const void *replacement,
                                   void (*release)(void *), const MMMovieSnapshotServices *);
 #ifdef __cplusplus
 }

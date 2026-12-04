@@ -2698,8 +2698,14 @@ The scene draft retains native sound packets and their queue order. Playback
 and background timing read the same frame events. Save embeds imported clips
 and writes native scene and movie links. Undo restores the authored cue from
 the current playhead, including when its sound carries across a cut.
-Next, move Marcus 2D text catalog, preview, and commit onto the live C89
-journal. Preserve formatting, story time, scroll layout, save, and undo.
+Marcus now reads, previews, and commits 2D text through the live C89 journal.
+Native text boxes retain their formatting, authored frame ranges, and layer
+order. Playback and background timing read the same caption draft, including
+credits in unsaved scenes. Save merges the captions into the native scene's
+start events, and undo restores the prior caption at the recorded playhead.
+Next, move Marcus frame and camera preview jobs onto the live C89 journal.
+Send the scene and its mounted drafts to the isolated renderer while preserving
+authored pixels, framing, cancellation, and the active movie state.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -159,6 +159,8 @@ extern "C"
     /* Decode and offer one stored caption to a presentation sink. */
     int mm_preview_presentation_caption(const MMMovieSessionGraph *, MMU32 chunk, const MMPreviewCaptionCodec *,
                                          const MMPreviewOwnedPresentationOutput *);
+    int mm_preview_scene_captions(const MMMovieSessionGraph *, MMU32 scene, const MMPreviewCaptionCodec *,
+                                  const MMPreviewOwnedPresentationOutput *);
     /* Decode a prepared body into a zeroed owner. Dispose the owner after any result. */
     int mm_preview_caption_body_owned(const MMTextBoxState *, const MMRichTextState *, const MMReadStream *text,
                                       int encoding, const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);

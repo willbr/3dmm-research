@@ -170,6 +170,11 @@ typedef struct MMCaptionArchiveChange
 struct MMPrivateArchive;
 int mm_caption_edit_private_archive(struct MMPrivateArchive *, const MMCaptionArchiveChange *, int *caption_status);
 
+/* Copy only a scene's native 2D text boxes and their ordered start events.
+ * Both archives are borrowed. The caller discards the destination on error. */
+int mm_scene_caption_copy(struct MMPrivateArchive *source, MMU32 source_scene,
+                          struct MMPrivateArchive *destination, MMU32 destination_scene);
+
 #ifdef __cplusplus
 }
 #endif

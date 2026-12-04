@@ -40,7 +40,8 @@ MarcusCaptionList *marcus_caption_catalog_create(unsigned long document, MMU32 s
 typedef MMU32 MarcusCaptionColour(const void *, MMU32);
 /* Publish all editor rows together. The palette provider may borrow the
  * current scene for the synchronous load. Failure retains the existing list. */
-int marcus_caption_catalog_load(MarcusCaptionList *, struct MMPrivateArchive *, const MMTextHost *, int native_system,
+int marcus_caption_catalog_load(MarcusCaptionList *, struct MMPrivateArchive *, MMU32 archive_scene,
+                                const MMTextHost *, int native_system,
                                 const void *, MarcusCaptionColour *, int *detail);
 const MarcusCaptionEntry *marcus_caption_catalog_entry(const MarcusCaptionList *, int index);
 
@@ -90,16 +91,18 @@ int marcus_caption_catalog_draft(const MarcusCaptionList *, int index, const Mar
 typedef struct MarcusCaptionSaveHost
 {
     void *context;
-    /* Open a new private working copy and transfer its archive reference. */
-    struct MMPrivateArchive *(*copy)(void *);
+    struct MMPrivateArchive *(*open)(void *);
+    const char *base;
+    const struct MMPrivateArchiveProfile *profile;
+    const MMU32 *prior_scene;
     const MMTextHost *encoding;
     MMU32 creator;
 } MarcusCaptionSaveHost;
 
-/* Validate and plan the edit before requesting a copy. The host keeps the
- * working file lease and publishes the file only after this returns OK. */
+/* Validate the edit, then update a private scene containing only captions.
+ * The host owns the draft file and publishes it only after this returns OK. */
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
-                                const char *text, const MarcusCaptionSaveHost *, int *detail);
+                                const char *text, const MarcusCaptionSaveHost *, MMU32 *draft_scene, int *detail);
 
 typedef const char *MarcusCaptionFontRead(const void *, size_t index, size_t *bytes);
 /* Borrow candidate names while filtering and sorting. The last spelling of

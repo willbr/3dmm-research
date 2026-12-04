@@ -113,12 +113,24 @@ int marcus_live_document_mount_boards(const MarcusBoardStore *store, const Marcu
     return 1;
 }
 
+static int mount_scene_archives(const MMMovieSceneArchiveJournal *journal, const MarcusLiveDocumentServices *s)
+{
+    const MMMovieSceneArchiveEdit *edits;
+    MMU32 i;
+    if (!journal)
+        return 1;
+    edits = mm_movie_scene_archive_journal_data(journal);
+    for (i = 0; i < journal->count; ++i)
+        if (!s->mount(s->context, edits[i].source, edits[i].file))
+            return 0;
+    return 1;
+}
+
 static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s)
 {
     const MMMovieActorMembership *actors = mm_movie_membership_journal_data(doc->definitions.members);
     const MMMovieActorTextEdit *texts = mm_movie_text_journal_data(doc->texts);
     const MMMovieActorTrackEdit *tracks = mm_movie_track_journal_data(doc->tracks);
-    const MMMovieSceneSoundEdit *sounds = doc->sounds ? mm_movie_scene_sound_journal_data(doc->sounds) : NULL;
     MMU32 i;
     if (!s->resources(s->context))
         return 0;
@@ -138,10 +150,7 @@ static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDoc
     for (i = 0; i < doc->tracks->count; ++i)
         if (!s->mount(s->context, tracks[i].source, tracks[i].file))
             return 0;
-    for (i = 0; doc->sounds && i < doc->sounds->count; ++i)
-        if (!s->mount(s->context, sounds[i].source, sounds[i].file))
-            return 0;
-    return 1;
+    return mount_scene_archives(doc->sounds, s) && mount_scene_archives(doc->captions, s);
 }
 
 int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s,

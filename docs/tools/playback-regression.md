@@ -27883,3 +27883,30 @@ playback. SDL matched all 16 retail sound requests. Both hosts' seek canvases
 were byte-identical to suite `20261204T085348Z-9105b2db`. All 90 comparison
 statuses matched that baseline, including 36 differences and 23 inconclusive
 results.
+
+## Marcus 2D text through the C89 journal (4 December 2026)
+
+The headless playback fixture compares draft and committed pixels for new and
+existing text boxes. It checks caption stacking, Unicode text, geometry,
+alignment, colour, visibility windows, save and reopen, and delete and undo.
+A second fixture adds captions to unsaved scenes alongside an actor and an
+imported sound. The background helper measures the later scene's credits,
+and the reopened movie has the same scroll duration. A single undo restores
+the original text and leaves the live actor at the same identity.
+
+Twenty-six x64 checks, fifteen x86 checks, four AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The headless insert
+fixture also passed with the rebuilt 32-bit assembly renderer.
+
+The retail-only export capture `20261204T092924Z-e207db8d` committed both
+authored frames with an empty error stack and played the retained scene
+sound at volume 22,000. Retail recorded 99 distinct presentations while
+the second scene's credits scrolled on its single authored frame.
+
+Suite `20261204T092648Z-ea1d40d3` repeated the five saved-movie playback cases.
+SDL and Marcus each matched 300 retail frame markers in seek mode and 300 in
+normal playback. SDL matched 16 retail sound requests, and both hosts' seek
+canvases were byte-identical to suite `20261204T091129Z-f36f30c9`. All 90
+comparison statuses matched that baseline, including 36 differences and 23
+inconclusive results. The headless playback test verified the live caption
+stack after the final refresh change.

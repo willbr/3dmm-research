@@ -1131,7 +1131,7 @@ MMPreviewLiveDefinitions mm_movie_definitions_preview(MMMovieLiveDefinitions *de
     return view;
 }
 
-int mm_movie_scene_sound_journal_init(MMMovieSceneSoundJournal *journal, const MMStorageAllocator *allocator,
+int mm_movie_scene_archive_journal_init(MMMovieSceneArchiveJournal *journal, const MMStorageAllocator *allocator,
                                      const MMMovieEditFileServices *files)
 {
     journal->count = 0;
@@ -1139,14 +1139,14 @@ int mm_movie_scene_sound_journal_init(MMMovieSceneSoundJournal *journal, const M
     return mm_storage_init(&journal->storage, allocator) == MM_STORAGE_OK;
 }
 
-const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_data(const MMMovieSceneSoundJournal *journal)
+const MMMovieSceneArchiveEdit *mm_movie_scene_archive_journal_data(const MMMovieSceneArchiveJournal *journal)
 {
-    return (const MMMovieSceneSoundEdit *)journal->storage.buffers[0].data;
+    return (const MMMovieSceneArchiveEdit *)journal->storage.buffers[0].data;
 }
 
-const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_find(const MMMovieSceneSoundJournal *journal, MMU32 scene)
+const MMMovieSceneArchiveEdit *mm_movie_scene_archive_journal_find(const MMMovieSceneArchiveJournal *journal, MMU32 scene)
 {
-    const MMMovieSceneSoundEdit *items = mm_movie_scene_sound_journal_data(journal);
+    const MMMovieSceneArchiveEdit *items = mm_movie_scene_archive_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
         if (items[i].scene == scene)
@@ -1154,9 +1154,9 @@ const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_find(const MMMovieScen
     return NULL;
 }
 
-void mm_movie_scene_sound_journal_dispose(MMMovieSceneSoundJournal *journal)
+void mm_movie_scene_archive_journal_dispose(MMMovieSceneArchiveJournal *journal)
 {
-    const MMMovieSceneSoundEdit *items = mm_movie_scene_sound_journal_data(journal);
+    const MMMovieSceneArchiveEdit *items = mm_movie_scene_archive_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
         if (items[i].file)
@@ -1165,21 +1165,21 @@ void mm_movie_scene_sound_journal_dispose(MMMovieSceneSoundJournal *journal)
     journal->count = 0;
 }
 
-int mm_movie_scene_sound_journal_copy(MMMovieSceneSoundJournal *destination, const MMMovieSceneSoundJournal *source)
+int mm_movie_scene_archive_journal_copy(MMMovieSceneArchiveJournal *destination, const MMMovieSceneArchiveJournal *source)
 {
-    MMMovieSceneSoundJournal copy, old;
-    MMMovieSceneSoundEdit *items;
+    MMMovieSceneArchiveJournal copy, old;
+    MMMovieSceneArchiveEdit *items;
     MMU32 i;
     if (destination == source)
         return 1;
-    if (!mm_movie_scene_sound_journal_init(&copy, &destination->storage.allocator, destination->files))
+    if (!mm_movie_scene_archive_journal_init(&copy, &destination->storage.allocator, destination->files))
         return 0;
     if (mm_storage_copy(&copy.storage, &source->storage, source->count * sizeof(*items), 0) != MM_STORAGE_OK)
     {
-        mm_movie_scene_sound_journal_dispose(&copy);
+        mm_movie_scene_archive_journal_dispose(&copy);
         return 0;
     }
-    items = (MMMovieSceneSoundEdit *)copy.storage.buffers[0].data;
+    items = (MMMovieSceneArchiveEdit *)copy.storage.buffers[0].data;
     for (i = 0; i < source->count; ++i)
         if (!copy.files)
             items[i].file = NULL;
@@ -1188,14 +1188,14 @@ int mm_movie_scene_sound_journal_copy(MMMovieSceneSoundJournal *destination, con
     copy.count = source->count;
     old = *destination;
     *destination = copy;
-    mm_movie_scene_sound_journal_dispose(&old);
+    mm_movie_scene_archive_journal_dispose(&old);
     return 1;
 }
 
-int mm_movie_scene_sound_journal_set(MMMovieSceneSoundJournal *journal, const MMMovieSceneSoundEdit *input)
+int mm_movie_scene_archive_journal_set(MMMovieSceneArchiveJournal *journal, const MMMovieSceneArchiveEdit *input)
 {
-    MMMovieSceneSoundEdit value = *input;
-    MMMovieSceneSoundEdit *existing = (MMMovieSceneSoundEdit *)mm_movie_scene_sound_journal_find(journal, value.scene);
+    MMMovieSceneArchiveEdit value = *input;
+    MMMovieSceneArchiveEdit *existing = (MMMovieSceneArchiveEdit *)mm_movie_scene_archive_journal_find(journal, value.scene);
     MMArray records = array(&journal->storage, sizeof(value), journal->count);
     if (value.file && !journal->files)
         return 0;

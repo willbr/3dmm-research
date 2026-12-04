@@ -1,6 +1,7 @@
 #include "caption_edit.h"
 #include "scene_edit.h"
 #include "archive_file.h"
+#include "live_edits.h"
 #include "mm/preview.h"
 #include "platform_text.h"
 #include "private_archive_host.h"
@@ -27,7 +28,9 @@ MarcusArchive Open(const std::filesystem::path &path, int mode)
     return file;
 }
 
-void CheckTextArchive(int status)
+}
+
+void MarcusCheckTextArchive(int status)
 {
     static const char *const messages[] = {
         nullptr,
@@ -44,6 +47,8 @@ void CheckTextArchive(int status)
     Require(status == MM_SCENE_ARCHIVE_TEXT_OK, messages[status]);
 }
 
+namespace
+{
 void CheckCaptionEdit(int status)
 {
     static const char *const messages[] = {
@@ -99,11 +104,12 @@ void MarcusReadCaptionFonts(MarcusCaptionList &list, const KauaiFonts::FontCatal
         throw std::bad_alloc();
 }
 
-void MarcusReadCaptions(const std::filesystem::path &path, const MM::Preview &preview, MarcusCaptionList &list)
+void MarcusReadCaptions(const std::filesystem::path &path, MMU32 archiveScene, const MM::Preview &preview, MarcusCaptionList &list)
 {
+    if (path.empty()) return;
     auto file = Open(path, MM_PRIVATE_ARCHIVE_READ);
     int detail;
-    const int status = marcus_caption_catalog_load(&list, file.get(), KauaiText::Services(), koskCur, &preview,
+    const int status = marcus_caption_catalog_load(&list, file.get(), archiveScene, KauaiText::Services(), koskCur, &preview,
         [](const void *p, MMU32 colour) -> MMU32 {
             return static_cast<const MM::Preview *>(p)->PresentationColour(colour);
         },
@@ -111,7 +117,7 @@ void MarcusReadCaptions(const std::filesystem::path &path, const MM::Preview &pr
     switch (status)
     {
     case MARCUS_CAPTION_CATALOG_OK: return;
-    case MARCUS_CAPTION_CATALOG_ARCHIVE: CheckTextArchive(detail); return;
+    case MARCUS_CAPTION_CATALOG_ARCHIVE: MarcusCheckTextArchive(detail); return;
     case MARCUS_CAPTION_CATALOG_EDIT: CheckCaptionEdit(detail); return;
     case MARCUS_CAPTION_CATALOG_MEMORY: throw std::bad_alloc();
     case MARCUS_CAPTION_CATALOG_UTF8: throw std::runtime_error("Cannot encode the 2D text as UTF-8.");
@@ -139,32 +145,32 @@ void MarcusDraftCaption(const std::filesystem::path &path, const MarcusCaptionLi
     }
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusWriteCaption(const std::filesystem::path &path,
-    const std::shared_ptr<MarcusMovieFile> &origin, const MarcusCaptionList &list, int index,
-    const MarcusCaptionOptions *options, const char *text)
+std::shared_ptr<MarcusMovieFile> MarcusWriteCaption(const std::filesystem::path &base, const MMMovieSceneArchiveEdit *prior,
+    MMU32 &draftScene, const MarcusCaptionList &list, int index, const MarcusCaptionOptions *options, const char *text)
 {
+    const auto profile = KauaiPrivateArchiveProfile();
+    const auto basePath = base.u8string();
     struct Copy
     {
-        const std::filesystem::path &path;
-        const std::shared_ptr<MarcusMovieFile> &origin;
+        const MMMovieSceneArchiveEdit *prior;
         std::shared_ptr<MarcusMovieFile> file;
         std::exception_ptr failure;
-    } copy{path, origin, {}, {}};
+    } copy{prior, {}, {}};
     const MarcusCaptionSaveHost host{&copy, [](void *p) -> MMPrivateArchive * {
         auto &copy = *static_cast<Copy *>(p);
         try
         {
-            copy.file = MarcusCopyMovie(copy.path, copy.origin);
-            return MarcusOpenArchive(copy.file->path, MM_PRIVATE_ARCHIVE_EDIT).release();
+            copy.file = copy.prior ? MarcusCopyMovie(MarcusEditFile::File(copy.prior->file)->path, nullptr) : MarcusCreateEventFile();
+            return MarcusOpenArchive(copy.file->path, copy.prior ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE).release();
         }
         catch (...)
         {
             copy.failure = std::current_exception();
             return nullptr;
         }
-    }, KauaiText::Services(), kctgSoc};
+    }, base.empty() ? nullptr : basePath.c_str(), &profile, prior ? &prior->chunk : nullptr, KauaiText::Services(), kctgSoc};
     int detail;
-    const int status = marcus_caption_catalog_save(&list, index, options, text, &host, &detail);
+    const int status = marcus_caption_catalog_save(&list, index, options, text, &host, &draftScene, &detail);
     if (copy.failure)
         std::rethrow_exception(copy.failure);
     switch (status)
@@ -172,7 +178,7 @@ std::shared_ptr<MarcusMovieFile> MarcusWriteCaption(const std::filesystem::path 
     case MARCUS_CAPTION_CATALOG_OK: return copy.file;
     case MARCUS_CAPTION_CATALOG_NO_CHANGE: return {};
     case MARCUS_CAPTION_CATALOG_EDIT: CheckCaptionEdit(detail); return {};
-    case MARCUS_CAPTION_CATALOG_ARCHIVE: CheckTextArchive(detail); return {};
+    case MARCUS_CAPTION_CATALOG_ARCHIVE: MarcusCheckTextArchive(detail); return {};
     case MARCUS_CAPTION_CATALOG_OPEN: throw std::runtime_error("Cannot open the movie's 2D text.");
     case MARCUS_CAPTION_CATALOG_SAVE: throw std::runtime_error("Cannot save the 2D text working copy.");
     default: throw std::runtime_error("Choose a valid 2D text box.");

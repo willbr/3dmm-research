@@ -64,7 +64,8 @@ bool WriteTimingSnapshot(char **argv)
         return false;
     bool changed;
     if (!preview.SetTimingActorEdits(snapshot.members, snapshot.tracks, changed, error) ||
-        !preview.SetSceneSoundEdits(snapshot.sounds, changed, error))
+        !preview.SetSceneSoundEdits(snapshot.sounds, changed, error) ||
+        !preview.SetSceneCaptionEdits(snapshot.captions, changed, error))
         return false;
     preview.SetSeekScheduleRate(mm_playback_fps(rate, modifier));
     MarcusMovieFile fontSource({});

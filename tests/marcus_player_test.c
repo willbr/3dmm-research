@@ -822,7 +822,8 @@ static int check_caption_catalog(MarcusPlayer *player)
     MarcusCaptionOptions defaults;
     MarcusCaptionList active = {0};
     MarcusCaptionEntry entry = {0};
-    MarcusCaptionSaveHost host = {NULL, caption_unavailable_copy, NULL, 0};
+    MarcusCaptionSaveHost host = {0};
+    MMU32 draft = 77;
     char text[] = "Original";
     int copies = 0, detail, ok = 0;
     CHECK(list && marcus_caption_count(list) == 0);
@@ -839,14 +840,16 @@ static int check_caption_catalog(MarcusPlayer *player)
     active.entries = &entry;
     active.count = 1;
     host.context = &copies;
-    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &host, &detail) == MARCUS_CAPTION_CATALOG_NO_CHANGE);
-    CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &host, &detail) == MARCUS_CAPTION_CATALOG_EDIT);
+    host.open = caption_unavailable_copy;
+    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &host, &draft, &detail) == MARCUS_CAPTION_CATALOG_NO_CHANGE);
+    CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &host, &draft, &detail) == MARCUS_CAPTION_CATALOG_EDIT);
     CHECK(detail == MM_CAPTION_EDIT_TEXT_LIMIT && !copies);
-    CHECK(marcus_caption_catalog_save(&active, -1, NULL, NULL, &host, &detail) == MARCUS_CAPTION_CATALOG_INPUT);
+    CHECK(marcus_caption_catalog_save(&active, -1, NULL, NULL, &host, &draft, &detail) == MARCUS_CAPTION_CATALOG_INPUT);
     memset(defaults.font, 'x', sizeof(defaults.font));
-    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &host, &detail) == MARCUS_CAPTION_CATALOG_INPUT);
+    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &host, &draft, &detail) == MARCUS_CAPTION_CATALOG_INPUT);
     CHECK(!copies && !marcus_caption_catalog_valid_edit(&active, 0, NULL, NULL, 0));
-    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &host, &detail) == MARCUS_CAPTION_CATALOG_OPEN && copies == 1);
+    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &host, &draft, &detail) == MARCUS_CAPTION_CATALOG_OPEN &&
+          copies == 1 && draft == 77);
     ok = 1;
 failed:
     marcus_captions_destroy(list);

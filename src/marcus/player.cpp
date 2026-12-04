@@ -447,7 +447,8 @@ std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
 {
     if (!player.poses->count && !player.frameRanges->count && !player.edits->scenes->count &&
         !player.edits->members->count && !player.edits->cameras->count && !player.edits->texts->count &&
-        !player.edits->tracks->count && !player.edits->storyboards->count && !player.edits->sounds->count) return player.timingInput;
+        !player.edits->tracks->count && !player.edits->storyboards->count && !player.edits->sounds->count &&
+        !player.edits->captions->count) return player.timingInput;
     if (player.materializedPoses == player.poses && player.materializedFrameRanges == player.frameRanges && player.materializedEdits == player.edits &&
         player.materializedFile) return player.materializedFile;
     auto file = MarcusMaterializeEdits(player.content ? player.content->movie : std::filesystem::path{}, player.timingInput,
@@ -543,6 +544,7 @@ struct LiveDocumentHost
     std::exception_ptr failure;
     bool actorTimingChanged = false;
     bool soundTimingChanged = false;
+    bool captionTimingChanged = false;
 
     template <class Effect> static int Run(void *p, Effect effect)
     {
@@ -565,7 +567,8 @@ struct LiveDocumentHost
                     auto &movie = h.movie;
                     return movie.preview.ApplyMovieActorMembership(SceneJournal(movie), *movie.edits->tracks,
                                movie.orbitObject, h.actorTimingChanged, h.error) &&
-                           movie.preview.SetSceneSoundEdits(*movie.edits->sounds, h.soundTimingChanged, h.error);
+                           movie.preview.SetSceneSoundEdits(*movie.edits->sounds, h.soundTimingChanged, h.error) &&
+                           movie.preview.SetSceneCaptionEdits(*movie.edits->captions, h.captionTimingChanged, h.error);
                 });
             },
             [](void *p, const MMMovieTextJournal *texts, MarcusActorNames *names) {
@@ -603,14 +606,16 @@ bool HasPastedActors(const MarcusLiveEdits &edits)
 bool HasTimingOverrides(const MarcusPlayer &player)
 {
     const auto &edits = *player.edits;
-    return edits.sounds->count || edits.tracks->count || edits.members->count != edits.members->additions || HasPastedActors(edits);
+    return edits.sounds->count || edits.captions->count || edits.tracks->count ||
+           edits.members->count != edits.members->additions || HasPastedActors(edits);
 }
 
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
     const MarcusLiveDocument input{player.retailSource, {edits.scenes.get(), edits.members.get()},
-        &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.tracks.get(), player.frameRanges.get(), edits.sounds.get()};
+        &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.tracks.get(), player.frameRanges.get(),
+        edits.sounds.get(), edits.captions.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
@@ -618,10 +623,10 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
                                                &player.names, &player.baseNames)) ||
         !UpdateSeekSchedule(player))
         return false;
-    if (host.actorTimingChanged || host.soundTimingChanged)
+    if (host.actorTimingChanged || host.soundTimingChanged || host.captionTimingChanged)
         player.ResetTimingJob();
     const auto selected = static_cast<std::size_t>(player.selected);
-    if ((host.soundTimingChanged || selected < cached) && selected < player.sceneInfo.size() &&
+    if ((host.soundTimingChanged || host.captionTimingChanged || selected < cached) && selected < player.sceneInfo.size() &&
         player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
         mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
         return ReadSoundSheet(&player, player.selected, error, false);
@@ -1302,7 +1307,8 @@ struct SnapshotHost
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
                         edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
                         edits.tracks.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
-                        snapshot ? snapshot->scene : movie.selected, snapshot && snapshot->actorEdit ? 1 : 0, edits.sounds.get()};
+                        snapshot ? snapshot->scene : movie.selected, snapshot && snapshot->actorEdit ? 1 : 0,
+                        edits.sounds.get(), edits.captions.get()};
             },
             [](const void *left, const void *right) {
                 return int(static_cast<const MarcusMovieFile *>(left)->path ==
@@ -1352,7 +1358,7 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     replacement.modified = true;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
-    const auto applied = mm_movie_snapshot_edit_actors(&movie.undo.stack, history.record.release(), &replacement,
+    const auto applied = mm_movie_snapshot_edit_live(&movie.undo.stack, history.record.release(), &replacement,
                                                        MarcusPlayer::UndoHistory::Release, &services);
     if (host.failure)
         std::rethrow_exception(host.failure);
@@ -1381,22 +1387,38 @@ bool CommitActorTrack(MarcusPlayer &movie, MMU32 scene, MMU32 number, const std:
     return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance, scene}, std::move(edits), error, range);
 }
 
-bool ReplaceEditedMovie(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile> &file, MM::Error &error,
-                        std::int32_t actorId = -1, int *newObject = nullptr)
+bool CommitPresentationEdit(MarcusPlayer &movie, const MMMovieSceneArchiveEdit &draft,
+                            const std::shared_ptr<MarcusMovieFile> &file, bool caption, MM::Error &error)
 {
-    EditHistory history(*player);
-    auto edits = std::make_shared<MarcusLiveEdits>();
-    edits->storyboards = player->edits->storyboards;
-    edits->revision = player->nextEditRevision++;
-    const MarcusPlayer::UndoState replacement{std::move(edits), std::make_shared<MarcusEditedPoses>(),
-        std::make_shared<MarcusPlayer::FrameRanges>(), history.before.scene, history.before.frame, true, file};
-    SnapshotHost host{*player, error, {}, actorId, newObject};
+    auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
+    auto &journal = caption ? edits->captions : edits->sounds;
+    auto updated = std::make_shared<MarcusEditedSceneArchives>(*journal);
+    updated->Set(draft, file);
+    journal = std::move(updated);
+    edits->revision = movie.nextEditRevision++;
+    EditHistory history(movie);
+    auto replacement = history.before;
+    replacement.edits = std::move(edits);
+    replacement.modified = true;
+    SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
-    const int installed = mm_movie_snapshot_replace(&player->undo.stack, history.record.release(), &replacement,
-                                                     MarcusPlayer::UndoHistory::Release, &services);
+    const auto installed = mm_movie_snapshot_edit_live(&movie.undo.stack, history.record.release(), &replacement,
+                                                       MarcusPlayer::UndoHistory::Release, &services);
     if (host.failure)
         std::rethrow_exception(host.failure);
+    if (installed)
+        movie.playback.Seek();
     return installed != 0;
+}
+
+std::filesystem::path StoredScenePath(const MarcusPlayer &player, MMU32 scene)
+{
+    return mm_movie_scene_definitions_find(player.edits->scenes.get(), scene) ? std::filesystem::path{} : player.content->movie;
+}
+
+std::filesystem::path CaptionPath(const MarcusPlayer &player, MMU32 scene, const MMMovieSceneArchiveEdit *draft)
+{
+    return draft ? MarcusEditFile::File(draft->file)->path : StoredScenePath(player, scene);
 }
 bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> edits, MMI32 scene, MMI32 frame,
                     bool keepFraming, bool seekFrame, MM::Error &error)
@@ -1463,34 +1485,16 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
         player->playback.Seek();
         return true;
     }
-    MMMovieSceneSoundEdit draft{};
+    MMMovieSceneArchiveEdit draft{};
     draft.scene = plan.scene;
     if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &draft.source))
     { error.message = "No scene sound source IDs are available."; return false; }
-    const auto prior = mm_movie_scene_sound_journal_find(player->edits->sounds.get(), plan.scene);
-    const auto base = prior || mm_movie_scene_definitions_find(player->edits->scenes.get(), plan.scene) ?
-        std::string{} : player->content->movie.u8string();
+    const auto prior = mm_movie_scene_archive_journal_find(player->edits->sounds.get(), plan.scene);
+    const auto base = prior ? std::string{} : StoredScenePath(*player, plan.scene).u8string();
     const auto library = asset ? (std::filesystem::u8path(player->timingContent) / "snds.3cn").u8string() : std::string{};
     auto file = MarcusEditSceneSound(base.empty() ? nullptr : base.c_str(), prior, draft, plan, path,
                                     asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
-    auto sounds = std::make_shared<MarcusEditedSounds>(*player->edits->sounds);
-    sounds->Set(draft, file);
-    auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-    edits->sounds = std::move(sounds);
-    edits->revision = player->nextEditRevision++;
-    EditHistory history(*player);
-    auto replacement = history.before;
-    replacement.edits = std::move(edits);
-    replacement.modified = true;
-    SnapshotHost host{*player, error, {}};
-    const auto services = host.Services();
-    const auto installed = mm_movie_snapshot_edit_actors(&player->undo.stack, history.record.release(), &replacement,
-                                                        MarcusPlayer::UndoHistory::Release, &services);
-    if (host.failure)
-        std::rethrow_exception(host.failure);
-    if (installed)
-        player->playback.Seek();
-    return installed != 0;
+    return CommitPresentationEdit(*player, draft, file, false, error);
 }
 } // namespace
 const MarcusBoardWire *MarcusGetStoryboardView(const MarcusPlayer *player)
@@ -1694,7 +1698,7 @@ static bool CommitActorMembership(MarcusPlayer *player, const MMPreviewLiveProp 
     replacement.modified = true;
     SnapshotHost host{*player, error, {}, actor.actor_id, &result, -1, true};
     const auto services = host.Services();
-    const auto applied = mm_movie_snapshot_edit_actors(&player->undo.stack, history.record.release(), &replacement,
+    const auto applied = mm_movie_snapshot_edit_live(&player->undo.stack, history.record.release(), &replacement,
                                                        MarcusPlayer::UndoHistory::Release, &services);
     if (host.failure)
         std::rethrow_exception(host.failure);
@@ -2170,13 +2174,12 @@ extern "C"
             if (std::int64_t(info.lastFrame) - info.firstFrame >= std::numeric_limits<int>::max())
             { error.message = "The scene has too many frames for the 2D text editor."; return false; }
             if (!CancelPropPreviews(player, error)) return false;
-            const auto movie = MaterializedMovie(*player);
-            const auto &path = movie == player->timingInput ? player->content->movie : movie->path;
             decltype(result) list(marcus_caption_catalog_create(player->document,
                 player->sceneInfo.Number(player->selected), info.firstFrame, info.lastFrame, info.currentFrame),
                 marcus_captions_destroy);
             if (!list) throw std::bad_alloc();
-            MarcusReadCaptions(path, player->preview, *list);
+            const auto draft = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
+            MarcusReadCaptions(CaptionPath(*player, list->scene, draft), draft ? draft->chunk : list->scene, player->preview, *list);
             result = std::move(list);
             return true;
         });
@@ -2190,7 +2193,7 @@ extern "C"
     {
         if (!Guard(player, [&](MM::Error &) {
             if (!CurrentCaptions(player, list)) return false;
-            MarcusReadCaptionFonts(*list, player->timingInput->fonts.get());
+            MarcusReadCaptionFonts(*list, player->timingInput ? player->timingInput->fonts.get() : nullptr);
             return true;
         })) return 0;
         return list->font_count;
@@ -2222,12 +2225,11 @@ extern "C"
                 error.message = "Choose a valid 2D text box.";
                 return false;
             }
-            const auto movie = MaterializedMovie(*player);
-            const auto &path = movie == player->timingInput ? player->content->movie : movie->path;
+            const auto prior = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
             MMPreviewOwnedCaption draft{};
             const std::unique_ptr<MMPreviewOwnedCaption, decltype(&mm_preview_owned_caption_dispose)>
                 owner(&draft, mm_preview_owned_caption_dispose);
-            MarcusDraftCaption(path, *list, index, *options, text, draft);
+            MarcusDraftCaption(CaptionPath(*player, list->scene, prior), *list, index, *options, text, draft);
             if (!player->playback.CaptionDraft(draft, error))
                 return false;
             marcus_caption_target_set(&player->captionTarget, list, index, player->document, &player->sceneInfo,
@@ -2261,10 +2263,15 @@ extern "C"
             if (!marcus_caption_catalog_valid_edit(list, index, options, text, 1))
             { error.message = "Choose a valid 2D text box."; return false; }
             if (!CancelPropPreviews(player, error)) return false;
-            const auto movie = MaterializedMovie(*player);
-            const auto &path = movie == player->timingInput ? player->content->movie : movie->path;
-            const auto file = MarcusWriteCaption(path, movie, *list, index, options, text);
-            return !file || ReplaceEditedMovie(player, file, error);
+            const auto prior = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
+            MMMovieSceneArchiveEdit draft{};
+            draft.scene = list->scene;
+            const auto file = MarcusWriteCaption(prior ? std::filesystem::path{} : StoredScenePath(*player, list->scene),
+                                                 prior, draft.chunk, *list, index, options, text);
+            if (!file) return true;
+            if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &draft.source))
+            { error.message = "No caption source IDs are available."; return false; }
+            return CommitPresentationEdit(*player, draft, file, true, error);
         });
     }
     int marcus_costume_count(MarcusPlayer *player, int object)

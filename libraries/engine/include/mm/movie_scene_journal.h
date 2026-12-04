@@ -86,27 +86,27 @@ typedef struct MMMovieEditFileServices
     void (*release)(void *file);
 } MMMovieEditFileServices;
 
-typedef struct MMMovieSceneSoundEdit
+typedef struct MMMovieSceneArchiveEdit
 {
-    MMU32 scene, group;
+    MMU32 scene, chunk;
     MMI32 source;
     void *file;
-} MMMovieSceneSoundEdit;
+} MMMovieSceneArchiveEdit;
 
-typedef struct MMMovieSceneSoundJournal
+typedef struct MMMovieSceneArchiveJournal
 {
     MMCollectionStorage storage;
     MMU32 count;
     const MMMovieEditFileServices *files;
-} MMMovieSceneSoundJournal;
+} MMMovieSceneArchiveJournal;
 
-int mm_movie_scene_sound_journal_init(MMMovieSceneSoundJournal *, const MMStorageAllocator *, const MMMovieEditFileServices *);
-void mm_movie_scene_sound_journal_dispose(MMMovieSceneSoundJournal *);
+int mm_movie_scene_archive_journal_init(MMMovieSceneArchiveJournal *, const MMStorageAllocator *, const MMMovieEditFileServices *);
+void mm_movie_scene_archive_journal_dispose(MMMovieSceneArchiveJournal *);
 /* Applications retain the draft files. A mounted view can copy just their keys. */
-int mm_movie_scene_sound_journal_copy(MMMovieSceneSoundJournal *, const MMMovieSceneSoundJournal *);
-int mm_movie_scene_sound_journal_set(MMMovieSceneSoundJournal *, const MMMovieSceneSoundEdit *);
-const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_data(const MMMovieSceneSoundJournal *);
-const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_find(const MMMovieSceneSoundJournal *, MMU32 scene);
+int mm_movie_scene_archive_journal_copy(MMMovieSceneArchiveJournal *, const MMMovieSceneArchiveJournal *);
+int mm_movie_scene_archive_journal_set(MMMovieSceneArchiveJournal *, const MMMovieSceneArchiveEdit *);
+const MMMovieSceneArchiveEdit *mm_movie_scene_archive_journal_data(const MMMovieSceneArchiveJournal *);
+const MMMovieSceneArchiveEdit *mm_movie_scene_archive_journal_find(const MMMovieSceneArchiveJournal *, MMU32 scene);
 
 typedef struct MMMovieActorTrackEdit
 {

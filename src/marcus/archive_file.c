@@ -2,6 +2,7 @@
 #include "player.h"
 #include "storyboard_store.h"
 #include "mm/actor_archive.h"
+#include "mm/caption_edit.h"
 #include "mm/chunk_ops.h"
 #include "mm/collections.h"
 #include "mm/movie_scene_journal.h"
@@ -842,10 +843,10 @@ done:
     return result;
 }
 
-static int store_scene_sounds(MMPrivateArchive *file, const MMMovieSceneSoundJournal *sounds, const MMMovieSceneOrder *order,
+static int store_scene_sounds(MMPrivateArchive *file, const MMMovieSceneArchiveJournal *sounds, const MMMovieSceneOrder *order,
                               const MarcusArchiveDrafts *drafts)
 {
-    const MMMovieSceneSoundEdit *rows = mm_movie_scene_sound_journal_data(sounds);
+    const MMMovieSceneArchiveEdit *rows = mm_movie_scene_archive_journal_data(sounds);
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
     const MMMovieSessionGraph graph = mm_movie_owner_graph(mm_private_archive_reader(file));
     MMMovieArchiveRoot root;
@@ -861,12 +862,32 @@ static int store_scene_sounds(MMPrivateArchive *file, const MMMovieSceneSoundJou
             MMPrivateArchive *draft = drafts->open(drafts->context, rows[i].file);
             if (!draft)
                 return MM_SOUND_ARCHIVE_READ_FRAMES;
-            status = mm_scene_sound_draft_store(file, rows[i].scene, draft, rows[i].source, rows[i].group);
+            status = mm_scene_sound_draft_store(file, rows[i].scene, draft, rows[i].source, rows[i].chunk);
             mm_private_archive_close(draft);
             if (status != MM_SOUND_ARCHIVE_OK)
                 return status;
         }
     return MM_SOUND_ARCHIVE_OK;
+}
+
+static int store_scene_captions(MMPrivateArchive *file, const MMMovieSceneArchiveJournal *captions,
+                                const MMMovieSceneOrder *order, const MarcusArchiveDrafts *drafts)
+{
+    const MMMovieSceneArchiveEdit *rows = mm_movie_scene_archive_journal_data(captions);
+    MMU32 i;
+    for (i = 0; i < captions->count; ++i)
+        if (mm_movie_scene_order_has(order, rows[i].scene))
+        {
+            MMPrivateArchive *draft = drafts->open(drafts->context, rows[i].file);
+            int status;
+            if (!draft)
+                return MM_SCENE_ARCHIVE_TEXT_READ_START;
+            status = mm_scene_caption_copy(draft, rows[i].chunk, file, rows[i].scene);
+            mm_private_archive_close(draft);
+            if (status != MM_SCENE_ARCHIVE_TEXT_OK)
+                return status;
+        }
+    return MM_SCENE_ARCHIVE_TEXT_OK;
 }
 
 static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const char *templates,
@@ -893,6 +914,12 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
     out->board_error = embed_boards(file, edits->boards, drafts);
     if (out->board_error)
         return MARCUS_MATERIALIZE_BOARD;
+    if (edits->captions && edits->captions->count)
+    {
+        out->status = store_scene_captions(file, edits->captions, edits->order, drafts);
+        if (out->status != MM_SCENE_ARCHIVE_TEXT_OK)
+            return MARCUS_MATERIALIZE_CAPTIONS;
+    }
     out->status = mm_movie_range_journal_store(edits->ranges, &editor);
     if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
         return MARCUS_MATERIALIZE_FRAME;

@@ -31,7 +31,7 @@ struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
 struct MMMovieActorTrackJournal;
-struct MMMovieSceneSoundJournal;
+struct MMMovieSceneArchiveJournal;
 struct MMMovieSceneJournal;
 struct MMTag;
 struct MMActorAnimation;
@@ -436,7 +436,8 @@ class Preview
     int StageSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &, MMMovieSoundSchedule **out) const;
     int UpdateSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &);
     bool SetTimingActorEdits(const MMMovieActorMembershipJournal &, const MMMovieActorTrackJournal &, bool &changed, Error &);
-    bool SetSceneSoundEdits(const MMMovieSceneSoundJournal &, bool &changed, Error &);
+    bool SetSceneSoundEdits(const MMMovieSceneArchiveJournal &, bool &changed, Error &);
+    bool SetSceneCaptionEdits(const MMMovieSceneArchiveJournal &, bool &changed, Error &);
     // Saved scene thumbnail; no scene selection, rendering or playback changes.
     // Missing thumbnails succeed with an empty image.
     bool ReadSceneThumbnail(Id scene, PreviewImage &image, Error &error);

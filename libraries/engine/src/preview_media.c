@@ -1,5 +1,6 @@
 #include "mm/preview_media.h"
 #include "movie_session_internal.h"
+#include "mm/scene_data.h"
 #include "mm/text_store.h"
 #include <stdlib.h>
 #include <string.h>
@@ -691,6 +692,35 @@ static int owned_caption(void *p, MMU32 chunk)
     return mm_preview_presentation_caption(presentation->graph, chunk, presentation->codec, presentation->output);
 }
 
+int mm_preview_scene_captions(const MMMovieSessionGraph *graph, MMU32 scene, const MMPreviewCaptionCodec *codec,
+                              const MMPreviewOwnedPresentationOutput *out)
+{
+    MMMovieSceneSource source;
+    MMMovieSceneReader reader;
+    MMMovieSceneGroup group;
+    MMMovieSceneEvent event;
+    MMU32 row, chunk;
+    int status;
+    if (!out->caption)
+        return 1;
+    source.movie = NULL;
+    source.graph = *graph;
+    reader = mm_movie_scene_reader(&source);
+    status = reader.group(reader.context, scene, 1, &group);
+    if (status != MM_MOVIE_OK)
+        return status == MM_MOVIE_MEMORY ? -1 : 0;
+    status = 1;
+    for (row = 0; row < group.count && status > 0; ++row)
+    {
+        reader.event(reader.context, &group, row, &event);
+        if (event.kind == MM_SCENE_ADD_TEXT)
+            status = reader.child(reader.context, scene, mm_movie_scene_event_word(&event, 0), MM_TEXT_BOX, &chunk) ?
+                mm_preview_presentation_caption(graph, chunk, codec, out) : 0;
+    }
+    reader.close(reader.context, &group);
+    return status;
+}
+
 static int owned_pause(void *p, MMI32 frame, MMI32 kind, MMI32 duration)
 {
     const MMPreviewOwnedPresentationOutput *out = ((OwnedPresentation *)p)->output;
@@ -716,6 +746,8 @@ int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMU32 scene,
     presentation.output = out;
     services.context = &presentation;
     services.actor_events = out->actor_events;
+    if (!out->caption)
+        services.caption = NULL;
     return mm_preview_presentation_frames(graph, scene, sound_sheet, include_captions, frames, group, &services);
 }
 

@@ -20,7 +20,8 @@ typedef struct MarcusTimingRequest
     const MMMovieSceneDefinitions *added;
     const MMMovieActorMembershipJournal *members;
     const MMMovieActorTrackJournal *tracks;
-    const MMMovieSceneSoundJournal *sounds;
+    const MMMovieSceneArchiveJournal *sounds;
+    const MMMovieSceneArchiveJournal *captions;
     const MarcusTimingMount *mounts;
     MMU32 mount_count;
 } MarcusTimingRequest;
@@ -31,7 +32,8 @@ typedef struct MarcusTimingSceneSnapshot
     MMMovieSceneDefinitions added;
     MMMovieActorMembershipJournal members;
     MMMovieActorTrackJournal tracks;
-    MMMovieSceneSoundJournal sounds;
+    MMMovieSceneArchiveJournal sounds;
+    MMMovieSceneArchiveJournal captions;
 } MarcusTimingSceneSnapshot;
 
 int marcus_timing_request_write(const char *path, const MarcusTimingRequest *);
