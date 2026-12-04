@@ -111,6 +111,7 @@ class Actor : public Actor_PAR
     friend class ActorUndo;
     friend class Movie;
     friend class Scene;
+    friend class SceneActorUndo;
     friend class MovieView;
 
     RTCLASS_DEC

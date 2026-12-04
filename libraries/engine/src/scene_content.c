@@ -205,26 +205,21 @@ void mm_scene_actor_replayed(void *actor, const MMSceneContentServices *s)
     s->indicator(s->context);
 }
 
-void *mm_scene_actor_prepare_undo(void *actor, void *snapshot, MMActorMembership membership,
-                                 const MMActorOwnerServices *actors, const MMSceneContentServices *s)
+void *mm_scene_actor_prepare_undo(void *actor, MMActorMembership membership, const MMSceneContentServices *s)
 {
-    MMActorOwnerResult copy = {NULL, NULL, NULL};
+    const MMActorOwnerServices *actors = &s->actors;
     void *u = s->new_undo(s->context, 0);
     MMSceneActorUndo *record;
     if (!u)
         return NULL;
-    if (snapshot)
-        s->retain(s->context, snapshot);
-    else if (!mm_actor_owner_duplicate(actor, 1, &copy, actors))
+    record = s->actor_state(s->context, u);
+    if (!mm_actor_membership_capture(&record->actor, actors->owner(actors->context, actor), actors))
     {
         s->release_undo(s->context, u);
         return NULL;
     }
-    record = s->actor_state(s->context, u);
-    record->actor = snapshot ? snapshot : copy.actor;
+    record->actor_id = s->actor_id(s->context, actor);
     record->membership = membership;
-    if (record->actor != actor)
-        s->set_actor_id(s->context, record->actor, s->actor_id(s->context, actor));
     return u;
 }
 
@@ -234,7 +229,7 @@ int mm_scene_actor_remove_undo(MMI32 id, const MMSceneContentServices *s)
     void *u;
     if (!prepare_removal(id, &removal, s))
         return 0;
-    u = mm_scene_actor_prepare_undo(removal.actor, removal.actor, MM_ACTOR_MEMBERSHIP_REMOVED, &s->actors, s);
+    u = mm_scene_actor_prepare_undo(removal.actor, MM_ACTOR_MEMBERSHIP_REMOVED, s);
     if (!u)
         return 0;
     if (!s->commit_undo(s->context, u))
@@ -405,13 +400,9 @@ int mm_scene_text_remove_undo(void *text, const MMSceneContentServices *s)
     }
     return 1;
 }
-void mm_scene_actor_undo_dispose(MMSceneActorUndo *p, const MMSceneContentServices *s)
+void mm_scene_actor_undo_dispose(MMSceneActorUndo *p, const MMActorOwnerServices *s)
 {
-    if (p->actor)
-    {
-        release(p->actor, s);
-        p->actor = NULL;
-    }
+    mm_actor_membership_dispose(&p->actor, s);
 }
 void mm_scene_text_undo_dispose(MMSceneTextUndo *p, const MMSceneContentServices *s)
 {
@@ -427,69 +418,67 @@ static int failed(const MMSceneContentUndoServices *s)
     s->clear(s->context);
     return 0;
 }
+
+static int install_actor_revision(MMSceneActorUndo *record, const MMSceneContentServices *s)
+{
+    void *actor = mm_actor_membership_rebuild(&record->actor, &s->actors);
+    int installed;
+    if (!actor)
+        return 0;
+    s->set_actor_id(s->context, actor, record->actor_id);
+    installed = mm_scene_actor_add(actor, s);
+    if (installed)
+    {
+        record->actor_id = s->actor_id(s->context, actor);
+        mm_scene_select_actor(actor, &s->selection);
+    }
+    release(actor, s);
+    return installed;
+}
+
 int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoServices *u)
 {
     MMSceneContentServices s;
-    MMActorOwnerResult copy = {NULL, NULL, NULL};
-    void *actor;
-    MMI32 id;
     const MMActorMembership membership = p->membership;
     const MMActorMembershipChange change = mm_actor_membership_change(redo ? NULL : &membership,
                                                                        redo ? &membership : NULL);
     if (!u->switch_scene(u->context) || !u->seek(u->context, u->frame))
         return failed(u);
     s = u->scene(u->context);
-    if (!p->actor || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
+    if (!p->actor.track.events || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
     {
         s.diagnostic(s.context, MM_SCENE_CONTENT_BAD_UNDO);
         return failed(u);
     }
-    id = s.actor_id(s.context, p->actor);
     if (change == MM_ACTOR_MEMBERSHIP_ERASE)
     {
-        if (!mm_scene_actor_remove(id, &s))
+        if (!mm_scene_actor_remove(p->actor_id, &s))
             return failed(u);
     }
     else if (change == MM_ACTOR_MEMBERSHIP_INSERT)
     {
-        if (!mm_actor_owner_duplicate(p->actor, 1, &copy, &s.actors))
+        if (!install_actor_revision(p, &s))
             return failed(u);
-        s.set_actor_id(s.context, copy.actor, id);
-        actor = membership == MM_ACTOR_MEMBERSHIP_ADDED ? p->actor : copy.actor;
-        if (!mm_scene_actor_add(actor, &s))
-        {
-            release(copy.actor, &s);
-            return failed(u);
-        }
-        mm_scene_select_actor(actor, &s.selection);
-        if (membership == MM_ACTOR_MEMBERSHIP_ADDED)
-        {
-            s.set_actor_id(s.context, copy.actor, s.actor_id(s.context, actor));
-            mm_scene_actor_undo_dispose(p, &s);
-            p->actor = copy.actor;
-        }
-        else
-            release(copy.actor, &s);
     }
     else
     {
-        actor = mm_scene_actor_find(id, &s);
+        const MMActorOwnerServices *actors = &s.actors;
+        void *actor = mm_scene_actor_find(p->actor_id, &s);
+        MMActorMembershipRevision outgoing = {0};
         if (!actor)
         {
             s.diagnostic(s.context, MM_SCENE_CONTENT_ACTOR_MISSING);
             return failed(u);
         }
-        if (!mm_actor_owner_duplicate(actor, 1, &copy, &s.actors))
+        if (!mm_actor_membership_capture(&outgoing, actors->owner(actors->context, actor), actors))
             return failed(u);
-        if (!mm_scene_actor_add(p->actor, &s))
+        if (!install_actor_revision(p, &s))
         {
-            release(copy.actor, &s);
+            mm_actor_membership_dispose(&outgoing, actors);
             return failed(u);
         }
-        mm_scene_select_actor(p->actor, &s.selection);
-        s.set_actor_id(s.context, copy.actor, id);
-        mm_scene_actor_undo_dispose(p, &s);
-        p->actor = copy.actor;
+        mm_actor_membership_dispose(&p->actor, actors);
+        p->actor = outgoing;
     }
     u->flush(u->context);
     u->update_roll(u->context);

@@ -540,7 +540,7 @@ int mm_actor_transaction_delete_track(void *actor, int all, const MMActorTransac
               mm_actor_owner_stage_edit(owner, 0, stage);
     if (trimmed && !mm_actor_events_count(owner->track.events))
     {
-        /* Membership history must retain the original actor with its track. */
+        /* Capture membership from the original track before removing the actor. */
         return mm_actor_track_edit_restore(&before, owner, &edit->subroute, &s->actors) &&
                edit->remove_actor && edit->remove_actor(edit->context);
     }

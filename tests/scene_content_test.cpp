@@ -277,6 +277,13 @@ class TrackTestTemplate
 class ContentActor : public Actor
 {
   public:
+    bool CaptureMembership(MMSceneActorUndo *record, MMActorMembership membership)
+    {
+        const auto services = _OwnerServices();
+        record->actor_id = Arid();
+        record->membership = membership;
+        return mm_actor_membership_capture(&record->actor, &_owner, &services) != 0;
+    }
     bool PrepareBody(PScene scene)
     {
         SetPscen(scene);
@@ -915,9 +922,7 @@ int main()
     undo->SetPmvie(movie);
     undo->SetIscen(0);
     undo->SetNfrm(1);
-    actor->AddRef();
-    undo->SetActr(actor);
-    undo->SetType(utRep);
+    CHECK(actor->CaptureMembership(undo->CoreState(), MM_ACTOR_MEMBERSHIP_EXISTING));
     for (int i = 0; i < 4; ++i)
     {
         Value(i % 2 ? undo->FUndo(movie) : undo->FDo(movie));
@@ -934,13 +939,16 @@ int main()
     addUndo->SetPmvie(movie);
     addUndo->SetIscen(0);
     addUndo->SetNfrm(1);
-    addUndo->SetActr(actor);
-    addUndo->SetType(utAdd);
-    actor->AddRef();
+    CHECK(actor->CaptureMembership(addUndo->CoreState(), MM_ACTOR_MEMBERSHIP_ADDED));
     for (int i = 0; i < 4; ++i)
     {
         Value(i % 2 ? addUndo->FUndo(movie) : addUndo->FDo(movie));
         Access::State(scene);
+        if (!(i % 2))
+        {
+            auto restored = scene->PactrFromArid(addUndo->CoreState()->actor_id);
+            CHECK(restored && restored != actor && restored->CactRef() == 1);
+        }
     }
     ReleasePpo(&addUndo);
     ReleasePpo(&actor);
@@ -1177,5 +1185,5 @@ int main()
     std::printf("Scene content: bytes=%u fingerprint=%08X\n", recorded, hash);
     const unsigned short one = 1;
     if (*reinterpret_cast<const byte *>(&one) && sizeof(void *) == 8 && sizeof(achar) == 1)
-        CHECK(recorded == 31048 && hash == 0x5E56C170U);
+        CHECK(recorded == 31048 && hash == 0xEEE6236AU);
 }

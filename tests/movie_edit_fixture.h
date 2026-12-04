@@ -195,7 +195,8 @@ static bool TestMovieEdit()
         for (size_t i = 0; i < count; ++i)
             hash = (hash ^ buffer[i]) * 16777619U;
     }
-    ok = ok && !std::ferror(snapshot) && bytes == 61552 && hash == 0x85c0c7b5U;
+    // Removal history owns one template tag alongside this fixture's retained actor.
+    ok = ok && !std::ferror(snapshot) && bytes == 61552 && hash == 0xb5aaa835U;
 #endif
     ok = std::fclose(snapshot) == 0 && ok;
     return ok;

@@ -176,6 +176,62 @@ int mm_actor_owner_duplicate(void *source, int reset, MMActorOwnerResult *out, c
     return 1;
 }
 
+int mm_actor_membership_capture(MMActorMembershipRevision *revision, const MMActorOwner *owner,
+                                const MMActorOwnerServices *s)
+{
+    const MMActorRuntime *runtime = &owner->runtime;
+    if (!owner->track.events || !mm_actor_track_clone(&revision->track, &owner->track, s->tags))
+        return 0;
+    revision->template_object = runtime->template_object;
+    revision->template_tag = runtime->template_tag;
+    revision->origin = runtime->origin;
+    revision->first = runtime->first;
+    revision->last = runtime->last;
+    if (revision->template_object)
+        s->retain_template(s->context, revision->template_object);
+    mm_tag_dup(&revision->template_tag, s->tags);
+    return 1;
+}
+
+void *mm_actor_membership_rebuild(const MMActorMembershipRevision *revision, const MMActorOwnerServices *s)
+{
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    void *actor = s->create(s->context);
+    MMActorOwner *owner;
+    MMActorRuntime *runtime;
+    if (!actor)
+        return NULL;
+    owner = s->owner(s->context, actor);
+    if (!mm_actor_track_clone(&owner->track, &revision->track, s->tags))
+    {
+        s->release(s->context, actor);
+        return NULL;
+    }
+    runtime = &owner->runtime;
+    runtime->template_object = revision->template_object;
+    runtime->template_tag = revision->template_tag;
+    runtime->origin = revision->origin;
+    runtime->first = revision->first;
+    runtime->last = revision->last;
+    runtime->life_dirty = 1;
+    if (runtime->template_object)
+        s->retain_template(s->context, runtime->template_object);
+    mm_tag_dup(&runtime->template_tag, s->tags);
+    mm_actor_state_rewind(&runtime->state, owner->track.route, &motion);
+    return actor;
+}
+
+void mm_actor_membership_dispose(MMActorMembershipRevision *revision, const MMActorOwnerServices *s)
+{
+    if (!revision->track.events)
+        return;
+    mm_actor_track_dispose(&revision->track, s->tags);
+    mm_tag_close(&revision->template_tag, s->tags);
+    if (revision->template_object)
+        s->release_template(s->context, revision->template_object);
+    revision->template_object = NULL;
+}
+
 void mm_actor_owner_rewind(void *actor, const MMActorOwnerServices *s)
 {
     MMActorOwner *owner = s->owner(s->context, actor);

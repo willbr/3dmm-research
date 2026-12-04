@@ -2681,10 +2681,10 @@ its undo record. Save Copy uses the same native membership writer as Preview
 Save As to embed the template and write the actor, scene start and roll call.
 
 Studio uses the same C89 membership states and replay rule for placement of
-new actors, removal and undo. Its native history owns an actor snapshot in
-the global edit order. Redo prepares the replacement snapshot before
-installing the actor. Removal checks the startup event and live actor list
-before registering undo. Studio saves its live scene through the native
+new actors, removal and undo. Its history owns the actor's template, origin,
+lifetime and route and event tables. Replay creates a fresh scene actor and
+evaluates it at the recorded frame before keeping the insertion. Removal checks
+the startup event and live actor list before registering undo. Studio saves its live scene through the native
 scene writer. Preview applies its journal to a private archive on Save As.
 
 Studio's direct authoring tools submit movement, world rotation, size and

@@ -42,8 +42,6 @@ struct Test
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, hide_text, issues[7];
     int log[512], used;
-    MMSceneActorUndo cleared_actor;
-    MMSceneTextUndo cleared_text;
     void **release_observer;
 };
 static void note(Test *t, int n)
@@ -341,7 +339,7 @@ static void release_undo(void *p, void *value)
         if (u->istext)
             mm_scene_text_undo_dispose(&u->text, &t->s);
         else
-            mm_scene_actor_undo_dispose(&u->actor, &t->s);
+            mm_scene_actor_undo_dispose(&u->actor, &t->s.actors);
         --t->undo_live;
         free(u);
     }
@@ -365,11 +363,7 @@ static void clear(void *p)
     t->active = NULL;
     note(t, 20);
     if (u)
-    {
-        t->cleared_actor = u->actor;
-        t->cleared_text = u->text;
         release_undo(t, u);
-    }
 }
 static void not_undoable(void *p)
 {
@@ -810,12 +804,27 @@ static void test_public(void)
 {
     Test t;
     Obj *a, *b;
+    MMStorageAllocator allocator;
     init(&t);
     a = new_obj(&t, 0);
+    seed_actor_track(a, 1);
     CHECK(mm_scene_actor_add(a, &t.s));
     t.commit_fail = 1;
     CHECK(!mm_scene_actor_remove_undo(a->id, &t.s) && a->refs == 2 && !t.undo_live &&
           mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 1);
+    release(&t, a);
+    clean(&t);
+    init(&t);
+    a = new_obj(&t, 0);
+    seed_actor_track(a, 1);
+    CHECK(mm_scene_actor_add(a, &t.s));
+    allocator = a->stage.owner.track.route->storage.allocator;
+    a->stage.owner.track.route->storage.allocator.context = &t;
+    a->stage.owner.track.route->storage.allocator.resize = resize_starts;
+    t.insert_fail = 1;
+    CHECK(!mm_scene_actor_remove_undo(a->id, &t.s) && !t.undo_live && a->refs == 2 &&
+          mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0) == a && t.starts->rows.count == 1);
+    a->stage.owner.track.route->storage.allocator = allocator;
     release(&t, a);
     clean(&t);
     init(&t);
@@ -847,51 +856,59 @@ static void test_public(void)
 static void test_actor_undo(void)
 {
     Test t;
-    Obj *a, *saved;
+    Obj *a, *restored, *other;
     Undo *u;
     int fail;
     init(&t);
     a = new_obj(&t, 0);
     seed_actor_track(a, 1);
-    u = (Undo *)new_undo(&t, 0);
-    u->actor.actor = a;
-    u->actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
+    a->stage.owner.runtime.origin.dxr = 17;
+    u = mm_scene_actor_prepare_undo(a, MM_ACTOR_MEMBERSHIP_ADDED, &t.s);
+    CHECK(u && a->refs == 1 && t.dups == 0 &&
+          u->actor.actor.track.events != a->stage.owner.track.events &&
+          u->actor.actor.track.route != a->stage.owner.track.route);
+    release(&t, a);
     t.active = u;
-    CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && ((Obj *)u->actor.actor)->id == 100 &&
-          ((Obj *)mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0))->id == 100);
-    saved = u->actor.actor;
-    CHECK(saved != a && !saved->stage.owner.runtime.scene && !saved->stage.owner.runtime.body &&
-          saved->stage.owner.runtime.state.frame == 2147483647L &&
-          mm_actor_path_count(saved->stage.owner.track.route) == 1 &&
-          mm_actor_events_count(saved->stage.owner.track.events) == 1);
+    CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && u->actor.actor_id == 100 && t.live == 1);
+    restored = mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0);
+    CHECK(restored && restored->id == 100 && restored->refs == 1 &&
+          restored->stage.owner.runtime.scene == &t && restored->stage.owner.runtime.body == &t.owner &&
+          restored->stage.owner.runtime.origin.dxr == 17 &&
+          mm_actor_path_count(restored->stage.owner.track.route) == 1 &&
+          mm_actor_events_count(restored->stage.owner.track.events) == 1);
     CHECK(mm_scene_actor_undo(&u->actor, 0, &t.us) && !mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) &&
-          t.flushes == 2 && t.updated == 2);
+          t.flushes == 2 && t.updated == 2 && !t.live);
     clean(&t);
-    for (fail = 0; fail < 4; ++fail)
+    for (fail = 0; fail < 6; ++fail)
     {
         init(&t);
         a = new_obj(&t, 0);
-        u = (Undo *)new_undo(&t, 0);
-        u->actor.actor = a;
-        u->actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
+        seed_actor_track(a, 1);
+        u = mm_scene_actor_prepare_undo(a, MM_ACTOR_MEMBERSHIP_ADDED, &t.s);
+        CHECK(u);
+        release(&t, a);
         t.active = u;
         t.switch_fail = fail == 0;
         t.seek_fail = fail == 1 ? 1 : 0;
         t.insert_fail = fail == 2;
         t.dup_fail = fail == 3 ? 1 : 0;
+        t.roll_fail = fail == 4 ? 1 : 0;
+        t.seek_actor_fail = fail == 5;
         CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.active && !t.undo_live && t.flushes == 1 &&
-              t.log[t.used - 3] == 22 && t.log[t.used - 2] == 20);
-        CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) && !t.starts->rows.count);
+              t.log[t.used - 2] == 22 && t.log[t.used - 1] == 20);
+        CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) && !t.starts->rows.count && !t.live);
         clean(&t);
     }
     init(&t);
     a = new_obj(&t, 0);
+    seed_actor_track(a, 1);
     CHECK(mm_scene_actor_add(a, &t.s));
-    saved = new_obj(&t, 0);
-    saved->id = a->id;
-    u = (Undo *)new_undo(&t, 0);
-    u->actor.actor = saved;
-    u->actor.membership = MM_ACTOR_MEMBERSHIP_EXISTING;
+    restored = new_obj(&t, 0);
+    seed_actor_track(restored, 1);
+    restored->id = a->id;
+    u = mm_scene_actor_prepare_undo(restored, MM_ACTOR_MEMBERSHIP_EXISTING, &t.s);
+    CHECK(u);
+    release(&t, restored);
     t.active = u;
     t.seek_actor_fail = 1;
     CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.undo_live && t.live == 1 && a->refs == 2);
@@ -901,18 +918,21 @@ static void test_actor_undo(void)
     a = new_obj(&t, 0);
     seed_actor_track(a, 1);
     a->id = 7;
-    u = (Undo *)new_undo(&t, 0);
-    u->actor.actor = a;
-    u->actor.membership = MM_ACTOR_MEMBERSHIP_REMOVED;
-    t.active = u;
-    CHECK(mm_scene_actor_undo(&u->actor, 0, &t.us) && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 1 &&
-          u->actor.actor == a);
-    saved = mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0);
-    CHECK(saved != a && saved->id == 7 && saved->stage.owner.runtime.scene == &t &&
-          mm_actor_path_count(saved->stage.owner.track.route) == 1 &&
-          mm_actor_events_count(saved->stage.owner.track.events) == 1);
-    CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && !mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) &&
-          u->actor.actor == a && t.live == 1);
+    other = new_obj(&t, 0);
+    CHECK(mm_scene_actor_add(a, &t.s) && mm_scene_actor_add(other, &t.s));
+    release(&t, a);
+    release(&t, other);
+    CHECK(mm_scene_actor_remove_undo(7, &t.s) && t.live == 1 && t.dups == 0);
+    u = t.active;
+    CHECK(mm_scene_actor_undo(&u->actor, 0, &t.us) && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 2);
+    restored = mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 1);
+    CHECK(restored && restored->id == 7 && restored->stage.owner.runtime.scene == &t &&
+          mm_actor_path_count(restored->stage.owner.track.route) == 1 &&
+          mm_actor_events_count(restored->stage.owner.track.events) == 1);
+    CHECK(mm_scene_track_get_object(t.starts, 0, (void **)&a) && a == restored &&
+          mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0) == other);
+    CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 1 &&
+          mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0) == other && t.live == 1);
     clean(&t);
 }
 static void test_text_undo(void)
@@ -997,13 +1017,8 @@ static void test_text_undo(void)
 static void test_dispose(void)
 {
     Test t;
-    MMSceneActorUndo a;
     MMSceneTextUndo b;
     init(&t);
-    a.actor = new_obj(&t, 0);
-    t.release_observer = &a.actor;
-    mm_scene_actor_undo_dispose(&a, &t.s);
-    CHECK(!a.actor);
     b.text = new_obj(&t, 1);
     t.release_observer = &b.text;
     mm_scene_text_undo_dispose(&b, &t.s);

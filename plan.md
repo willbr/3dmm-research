@@ -2526,9 +2526,14 @@ Successful 3D Text replacements now record the prior template, event
 table and Roll Call ID in C89 history. Undo and redo rebuild the body and
 reevaluate route and costume events at the authoring frame. Each replay
 keeps the same route and exchanges the two Roll Call references.
-Next, move Studio actor placement and removal history from native actor
-copies to C89-owned membership records. Preserve scene startup order,
-actor routes and the reference counts of actors shared across scenes.
+Studio actor placement and removal now retain C89 membership revisions.
+Replay builds the actor from its route, events, template, origin and
+lifetime, then runs the same scene insertion path as placement. Undo
+and redo preserve startup order and the Roll Call references of actors
+shared across scenes.
+Next, migrate the Studio actor clipboard payload and paste staging from
+native actor copies to C89-owned actor data. Preserve copied route
+intervals, costume and sound references, and cross-movie tag handling.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

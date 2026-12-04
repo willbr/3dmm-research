@@ -23,7 +23,8 @@ extern "C"
     };
     typedef struct MMSceneActorUndo
     {
-        void *actor;
+        MMActorMembershipRevision actor;
+        MMI32 actor_id;
         MMActorMembership membership;
     } MMSceneActorUndo;
     typedef struct MMSceneTextUndo
@@ -93,18 +94,16 @@ extern "C"
         MMSceneContentServices (*scene)(void *);
         void (*flush)(void *), (*clear)(void *), (*update_roll)(void *);
     } MMSceneContentUndoServices;
-    /* Undo records own actor/text references. set payload transfers ownership; dispose
+    /* Undo records own actor data and text references. Text dispose
      * releases before publishing NULL. Captions rebind identity by saved list index
      * after scene changes. Redo-add failure seeks back; undo-delete-add failure does not.
      * A failed final seek after a caption add remains nonfatal and keeps the old index.
-     * Actor snapshots are copied and reset by the actor owner. Replacement releases
-     * its temporary copy on failed installation. Failure flushes
+     * Actor replay rebuilds an unbound actor from the stored scene revision.
+     * Replacement releases its prepared actor on failed installation. Failure flushes
      * before clear, which may destroy the record; no state is accessed afterward. */
-    /* The caller owns the uncommitted undo object. Retain the supplied snapshot
-     * or duplicate the current actor when no snapshot was supplied. */
-    void *mm_scene_actor_prepare_undo(void *actor, void *snapshot, MMActorMembership,
-                                     const MMActorOwnerServices *, const MMSceneContentServices *);
-    void mm_scene_actor_undo_dispose(MMSceneActorUndo *, const MMSceneContentServices *);
+    /* The caller owns the uncommitted undo object. */
+    void *mm_scene_actor_prepare_undo(void *actor, MMActorMembership, const MMSceneContentServices *);
+    void mm_scene_actor_undo_dispose(MMSceneActorUndo *, const MMActorOwnerServices *);
     void mm_scene_text_undo_dispose(MMSceneTextUndo *, const MMSceneContentServices *);
     int mm_scene_actor_undo(MMSceneActorUndo *, int redo, const MMSceneContentUndoServices *);
     int mm_scene_text_undo(MMSceneTextUndo *, int redo, const MMSceneContentUndoServices *);

@@ -26923,3 +26923,22 @@ movie with the retained retail capture. SDL and Marcus matched all 231
 retail seek frame markers and reproduced all 231 canvases from the
 preceding build. Both retained the one-pixel difference from retail in
 scene 0, frame 9.
+
+## Studio actor membership history in C89 (4 December 2026)
+
+Live Studio passed Prop Browser placement, undo and redo. Four native
+saves matched the previous build byte for byte. The cases covered
+named prop creation and removal, removal from one of two scenes that
+shared the actor ID, repeated restore in the shared scene with material
+and pose changes, and restore of a recorded route. Reopening confirmed
+the expected scene membership, frame poses and action cels.
+
+The C checks covered allocation, startup insertion, Roll Call insertion
+and seek failure. The native scene-content and movie-edit traces were
+compared against a build of the previous commit. Their only changes were
+the actor and resource reference counts from storing C89 revisions and
+rebuilding live actors. The 11 focused x64 checks and seven x86 checks
+passed.
+
+Suite `20261204T002817Z-41bb2fa4` matched all 28 retail seek frame
+markers and canvases in SDL and Marcus across the four exports.

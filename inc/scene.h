@@ -39,14 +39,6 @@ typedef class SceneActorUndo *PSceneActorUndo;
 
 #define SceneActorUndo_PAR MovieUndo
 
-// Undo types
-enum
-{
-    utAdd = 0x1,
-    utDel,
-    utRep,
-};
-
 #define kclsSceneActorUndo 'SUNA'
 class SceneActorUndo : public SceneActorUndo_PAR
 {
@@ -63,15 +55,6 @@ class SceneActorUndo : public SceneActorUndo_PAR
   public:
     static PSceneActorUndo PsunaNew(void);
     ~SceneActorUndo(void);
-
-    void SetActr(PActor pactr)
-    {
-        _content.actor = pactr;
-    }
-    void SetType(long ut)
-    {
-        _content.membership = ut == utRep ? MM_ACTOR_MEMBERSHIP_EXISTING : static_cast<MMActorMembership>(ut);
-    }
 
     MMSceneActorUndo *CoreState()
     {

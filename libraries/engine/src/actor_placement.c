@@ -171,7 +171,7 @@ int mm_actor_placement_finish(MMActorPlacementState *state, const MMActorOwnerSe
         mm_actor_placement_discard(state, actors);
         return 0;
     }
-    undo = mm_scene_actor_prepare_undo(actor, NULL, MM_ACTOR_MEMBERSHIP_ADDED, actors, scene);
+    undo = mm_scene_actor_prepare_undo(actor, MM_ACTOR_MEMBERSHIP_ADDED, scene);
     if (undo)
     {
         if (!scene->commit_undo(scene->context, undo))

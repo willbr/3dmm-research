@@ -25,6 +25,15 @@ typedef struct MMActorOwner
     MMActorTrack track;
     MMActorSounds sounds;
 } MMActorOwner;
+/* Authored actor data retained when a scene edit can remove the live actor. */
+typedef struct MMActorMembershipRevision
+{
+    MMActorTrack track;
+    void *template_object;
+    MMTag template_tag;
+    MMActorPoint origin;
+    MMI32 first, last;
+} MMActorMembershipRevision;
 typedef struct MMActorOwnerResult
 {
     void *actor,*context;
@@ -78,6 +87,11 @@ int mm_actor_owner_set_action(MMActorOwner *, MMI32 action, MMI32 cel, int froze
 int mm_actor_owner_delete_forward(MMActorOwner *,int all,int *alive,MMI32 current,
                                   const MMActorRouteEditServices *);
 int mm_actor_owner_duplicate(void *source,int reset,MMActorOwnerResult *,const MMActorOwnerServices *);
+/* Capture into an empty revision. A failed capture leaves it empty. Rebuild
+ * returns an owned, unbound actor ready for scene insertion and evaluation. */
+int mm_actor_membership_capture(MMActorMembershipRevision *, const MMActorOwner *, const MMActorOwnerServices *);
+void *mm_actor_membership_rebuild(const MMActorMembershipRevision *, const MMActorOwnerServices *);
+void mm_actor_membership_dispose(MMActorMembershipRevision *, const MMActorOwnerServices *);
 void mm_actor_owner_rewind(void *actor,const MMActorOwnerServices *);
 void mm_actor_owner_reset(void *actor,const MMActorOwnerServices *);
 void mm_actor_owner_restore(void *actor,void *snapshot,const MMActorOwnerServices *);

@@ -715,7 +715,10 @@ MMSceneEventServices Scene::_EventServices()
     s.set_transition = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->SetTrans(static_cast<TRANS>(value)); };
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
     s.seek = [](void *, int text, void *object, MMI32 frame) -> int {
-        return text ? static_cast<PTBOX>(object)->FGotoFrame(frame) : static_cast<PActor>(object)->FGotoFrame(frame);
+        if (text)
+            return static_cast<PTBOX>(object)->FGotoFrame(frame);
+        auto actor = static_cast<PActor>(object);
+        return actor->Pbody() && actor->FGotoFrame(frame);
     };
     s.pause_type = [](void *p, int reason) {
         static_cast<PScene>(p)->Pmvie()->Pmcc()->PauseType(static_cast<WaitReason>(reason));
@@ -1538,7 +1541,7 @@ bool Scene::FAddActrCore(Actor *actor)
 bool Scene::FRecordActrAdd(Actor *actor)
 {
     const auto s = _ContentServices();
-    auto undo = mm_scene_actor_prepare_undo(actor, nullptr, MM_ACTOR_MEMBERSHIP_ADDED, &s.actors, &s);
+    auto undo = mm_scene_actor_prepare_undo(actor, MM_ACTOR_MEMBERSHIP_ADDED, &s);
     if (!undo)
         return false;
     const bool committed = s.commit_undo(s.context, undo) != 0;
@@ -2944,7 +2947,7 @@ static MMSceneContentUndoServices SceneContentUndoServices(SceneContentUndoHost 
 SceneActorUndo::~SceneActorUndo(void)
 {
     AssertBaseThis(0);
-    auto s = SceneContentReleaseServices();
+    const auto s = Actor::_OwnerServices();
     mm_scene_actor_undo_dispose(&_content, &s);
 }
 
@@ -3003,7 +3006,11 @@ void SceneActorUndo::MarkMem(void)
 {
     AssertThis(0);
     SceneActorUndo_PAR::MarkMem();
-    MarkMemObj(static_cast<PActor>(_content.actor));
+    Actor::_MarkTrack(_content.actor.track);
+    mm_kauai_template_mark(static_cast<PTemplate>(_content.actor.template_object));
+    const auto &tag = _content.actor.template_tag;
+    if (tag.sid == ksidUseCrf && tag.cache)
+        mm_resource_cache_mark(static_cast<MMResourceCache *>(tag.cache));
 }
 
 /***************************************************************************
@@ -3011,7 +3018,7 @@ void SceneActorUndo::MarkMem(void)
 ***************************************************************************/
 void SceneActorUndo::AssertValid(LegacyUlong grf)
 {
-    AssertPo(static_cast<PActor>(_content.actor), 0);
+    Assert(_content.actor.track.events && _content.actor.template_object, "Missing actor revision");
 }
 #endif
 
