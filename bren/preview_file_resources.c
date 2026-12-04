@@ -79,6 +79,12 @@ static int read_model(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedB
     return mm_model_fetch(block, out, bytes, &models);
 }
 
+MMModelOwner *mm_brender_preview_file_model(MMResourceCache *cache, MMU32 type, MMU32 number)
+{
+    mm_brender_preview_file_resources();
+    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read_model, mm_model_owner_services());
+}
+
 static int read_texture(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
                         void **out, MMI32 *bytes)
 {

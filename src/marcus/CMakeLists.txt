@@ -41,7 +41,7 @@ foreach(capture_target IN ITEMS marcus-regression marcus-capture)
   kauai_copy_midi_assets(${capture_target})
 endforeach()
 
-add_executable(marcus-preview preview_helper.cpp browser_preview.cpp browser_poster.c timing_snapshot.c)
+add_executable(marcus-preview preview_helper.cpp asset_preview.c browser_preview.cpp browser_poster.c timing_snapshot.c)
 target_compile_features(marcus-preview PRIVATE cxx_std_17)
 set_target_properties(marcus-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_link_libraries(marcus-preview PRIVATE marcus-player MM::Archive MM::PreviewFrame kauai-core kauai-sdl-wave SDL3::SDL3-static)

@@ -28185,3 +28185,28 @@ Suite `20261204T122205Z-b03e74cd` completed all 30 runs. Each host matched
 retail sound requests. All 600 seek canvases matched suite
 `20261204T120436Z-2c6ad280` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Native Marcus asset previews (4 December 2026)
+
+Gallery models, one-shot prop thumbnails and 3D Words previews now use the
+C89 Preview file owner and native asset readers. Live text preview can replace
+its archive on the existing renderer. The prior asset remains available after
+an unsuccessful open, including for subsequent camera requests.
+
+Seven successful gallery and prop requests matched the previous helper byte
+for byte. Two one-shot and four live 3D Words frames matched on x64 and x86,
+including a high-resolution camera view and a UTF-8 replacement path. The
+gallery continued after unavailable model IDs. The standalone renderer tested
+template and raw BMDL admission and verified that failed file replacement
+preserves the previous render.
+
+All 43 x64 checks passed, including strict C89 syntax and live text archive
+replacement. The standalone renderer passed on x86. Classic scene editing
+passed, and Classic save/load passed on retry after a template construction
+failure.
+
+Suite `20261204T123732Z-b69f08b6` completed all 30 runs. Each host matched
+300 retail frame markers in seek mode and 300 in playback. SDL matched all 16
+retail sound requests. All 600 seek canvases matched suite
+`20261204T122205Z-b03e74cd` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

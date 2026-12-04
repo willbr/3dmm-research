@@ -3120,6 +3120,12 @@ scene order, range, camera, actor, caption and background journals. Frame and
 camera thumbnails composite captions in the helper. The assembly worker sends
 geometry and depth back to the live player for composition. Absolute actor
 placements pass through the shared C replay policy.
+Model galleries, prop thumbnails and 3D Words previews now use the native
+Preview file owner for stored templates and model resources. The native
+binding enumerates actions, applies the rest pose, and resolves text fonts
+and preview materials through the session cache. Live 3D Words previews
+replace the archive on the existing renderer. A failed open preserves the
+previous selection so subsequent camera requests can still render it.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

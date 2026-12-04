@@ -1,6 +1,7 @@
 // Headless insertion/native round-trip checks; no application window or UI input.
 #include "player.h"
 #include "storyboard.h"
+#include "preview_process.h"
 #include "preview_worker.h"
 #include "text_preview.h"
 #include <SDL3/SDL.h>
@@ -9,7 +10,9 @@
 #include <cstring>
 #include <filesystem>
 #include <cmath>
+#include <iomanip>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -298,6 +301,32 @@ int main(int argc, char **argv)
         const auto preview = RunPreviewWorker(previewPath, argv[1], [] { return false; }, "20 -10 1",
             false, {}, false, false, true);
         require(preview.error.empty() && preview.width == 480 && preview.height == 360 && !preview.rgba.empty(), "Text preview renders existing font and material independently");
+        {
+            const auto folder = std::filesystem::u8path(argv[3]).parent_path();
+            const auto utf8Path = folder / std::filesystem::u8path("text preview - Caf\xc3\xa9.chk");
+            std::filesystem::copy_file(previewFile->path, utf8Path, std::filesystem::copy_options::overwrite_existing);
+            const std::unique_ptr<char, decltype(&SDL_free)> executable(marcus_preview_executable(), SDL_free);
+            require(bool(executable), "Find the text preview helper");
+            const char *args[]{executable.get(), previewPath.c_str(), argv[1], "--text-live", nullptr};
+            const std::unique_ptr<SDL_Process, decltype(&marcus_preview_process_close)> worker(
+                marcus_preview_process_start(args, 1, 1), marcus_preview_process_close);
+            require(bool(worker), "Launch the native text preview session");
+            const auto ask = [&](const std::string &command) {
+                return RequestPreviewWorker(worker.get(), command, true, [] { return false; });
+            };
+            const auto load = [&](const std::filesystem::path &path) {
+                std::ostringstream command;
+                command << "load " << std::quoted(path.u8string()) << " 20 -10 1 480 360\n";
+                return ask(command.str());
+            };
+            const auto missing = load(folder / "unavailable-preview-asset.chk");
+            require(!missing.error.empty(), "A missing replacement reports a local error");
+            const auto retained = ask("view 20 -10 1 480 360\n");
+            const auto reloaded = load(utf8Path);
+            require(retained.error.empty() && retained.rgba == preview.rgba && reloaded.error.empty() &&
+                    reloaded.rgba == preview.rgba && marcus_document(player.get()) == previewDocument,
+                    "Failed replacement retains the prior text and a UTF-8 replacement renders the same pixels");
+        }
         {
             auto inherited = settings;
             inherited.appearance = {};

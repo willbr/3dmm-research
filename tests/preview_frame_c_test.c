@@ -11,6 +11,7 @@
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
 #include "mm/scene_events.h"
+#include "mm/template_runtime.h"
 #include "mm/text_resource.h"
 #include "mm/texture_resource.h"
 #ifdef MM_PREVIEW_TEST_SDL_AUDIO
@@ -129,6 +130,47 @@ static int owned_file_session(const char *movie, const char *resources, const ch
     result = 1;
 done:
     mm_preview_frame_file_close(other);
+    mm_preview_frame_file_close(session);
+    return result;
+}
+
+static int select_sample_asset(MMPreviewSession *session, MMU32 type)
+{
+    const MMChunkAccess chunks = mm_archive_reader_access(session->assets.reader);
+    MMChunkEntry entry;
+    MMU32 index, position;
+    for (index = 0; mm_chunk_type_at(&chunks, type, index, &entry, &position) == MM_CHUNK_OK; ++index)
+        if (mm_preview_frame_select_asset(session, type, entry.number) == MM_PREVIEW_ADMIT_OK &&
+            session->live.status.triangles)
+            return 1;
+    return 0;
+}
+
+static int owned_file_asset(const char *archive, const char *resources)
+{
+    MMPreviewSession *session = NULL, *previous;
+    MMPreviewOwnedFrame before = {0}, after = {0};
+    MMPreviewView view = {0};
+    int result = 0;
+    view.width = 160;
+    view.height = 120;
+    view.vertical_fov = 45;
+    view.zoom = 1;
+    view.object = -1;
+    CHECK(mm_preview_frame_file_open(archive, resources, &session) == MM_PREVIEW_SESSION_OK);
+    CHECK(select_sample_asset(session, MM_TMPL) && session->live.actions.count);
+    CHECK(mm_preview_frame_render_owned(session, &view, &before, 0, NULL) == MM_PREVIEW_OK && before.image.covered);
+    previous = session;
+    CHECK(mm_preview_frame_file_replace(&session, archive, "") == MM_PREVIEW_SESSION_ARCHIVE_PATH && session == previous);
+    CHECK(mm_preview_frame_render_owned(session, &view, &after, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(before.image.rgba, after.image.rgba, view.width * view.height * 4));
+    CHECK(select_sample_asset(session, MM_TEMPLATE_BMDL) && session->live.assets.model && !session->live.assets.body);
+    CHECK(mm_preview_frame_render_owned(session, &view, &after, 0, NULL) == MM_PREVIEW_OK && after.image.covered);
+    CHECK(mm_preview_frame_file_replace(&session, "", resources) == MM_PREVIEW_SESSION_OK && !session->live.status.ready);
+    result = 1;
+done:
+    mm_preview_owned_frame_clear(&after);
+    mm_preview_owned_frame_clear(&before);
     mm_preview_frame_file_close(session);
     return result;
 }
@@ -2309,6 +2351,7 @@ int main(int argc, char **argv)
         return 2;
     CHECK(counted_archive_path(argv[5]));
     CHECK(owned_file_session(argv[5], argv[1], argv[2]));
+    CHECK(owned_file_asset(argv[3], argv[1]));
     mm_preview_frame_session_services(services);
     services->context = &host;
     services->begin = begin;

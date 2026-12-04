@@ -1,7 +1,21 @@
 #include "template_binding.h"
 #include "body_renderer.h"
+#include "brender.h"
 #include "preview_actor_renderer.h"
 #include "mm/movie_session.h"
+#include <string.h>
+
+void mm_brender_template_locate_rest(MMTemplateOwner *owner, MMBodyOwner *body, const MMBodyRuntimeServices *services)
+{
+    const MMTemplateState *template_state = mm_template_owner_state(owner);
+    br_matrix34 matrix;
+    MMActorBodyPose pose = {0};
+    BrMatrix34RotateX(&matrix, template_state->x);
+    BrMatrix34PostRotateY(&matrix, template_state->y);
+    BrMatrix34PostRotateZ(&matrix, template_state->z);
+    memcpy(&pose.orientation, &matrix, sizeof(pose.orientation));
+    mm_body_locate(body, &pose, services);
+}
 
 static MMTemplateState *state(void *context, void *object)
 {

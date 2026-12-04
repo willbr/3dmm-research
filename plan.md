@@ -2753,8 +2753,12 @@ Bundled fonts use the same host loader as the live player.
 Marcus frame, camera and x86 assembly preview workers now use the native
 Preview file session to admit their snapshots and apply the geometry or
 presentation journals they receive.
-Next, move stored model and text asset admission into the native Preview
-session so the remaining thumbnail workers can use the same file owner.
+Gallery models, prop thumbnails and 3D Words previews now admit stored assets
+through the C89 Preview file session. Live 3D Words previews replace their
+archive on the existing renderer and keep the current view if opening fails.
+Next, route the Archive Preview facade's stored template selection and action
+poses through this native admission path while preserving named action rows
+and load diagnostics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 struct MMBRenderBody;
+struct MMBodyRuntimeServices;
 
 typedef struct MMBRenderTextBinding
 {
@@ -55,6 +56,7 @@ MMTemplateOwner *mm_brender_template_fetch_cached(MMResourceCache *, MMU32, MMU3
 void mm_brender_template_bind_runtime(MMTemplateRuntimeServices *, MMTemplateOwner *, const MMBRenderTemplateBinding *);
 struct MMBodyOwner *mm_brender_template_make_body(MMTemplateOwner *, const MMBRenderTemplateBinding *);
 int mm_brender_template_apply_defaults(MMTemplateOwner *, struct MMBodyOwner *, const MMBRenderTemplateBinding *);
+void mm_brender_template_locate_rest(MMTemplateOwner *, struct MMBodyOwner *, const struct MMBodyRuntimeServices *);
 MMMaterialOwner *mm_brender_template_fetch_costume(MMTemplateOwner *, MMI32, MMResourceBlockReader);
 void mm_brender_text_bind_generation(MMTextGenerationServices *, const MMBRenderTextBinding *);
 

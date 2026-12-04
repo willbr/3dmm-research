@@ -27,6 +27,7 @@ typedef struct MMBRenderPreviewActorResources
 
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
+struct MMModelOwner *mm_brender_preview_file_model(MMResourceCache *, MMU32 type, MMU32 number);
 struct MMMaterialOwner *mm_brender_preview_file_text_material(void);
 int mm_brender_preview_file_shade(void *, const MMReadStream *);
 

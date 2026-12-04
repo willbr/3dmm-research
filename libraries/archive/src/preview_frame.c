@@ -20,6 +20,7 @@
 #include "preview_actor_renderer.h"
 #include "scene_pick.h"
 #include "scene_renderer.h"
+#include "template_binding.h"
 #include "zb_capture.h"
 #include <math.h>
 #include <stdlib.h>
@@ -141,12 +142,11 @@ static void file_publish(void *context, void **candidate)
     *candidate = NULL;
 }
 
-int mm_preview_frame_file_open(const char *movie, const char *resources, MMPreviewSession **out)
+int mm_preview_frame_file_replace(MMPreviewSession **slot, const char *movie, const char *resources)
 {
     PreviewFileOpen open = {0};
-    MMPreviewSession *empty;
-    void *initial = NULL;
-    int status;
+    void *initial = *slot;
+    int status = MM_PREVIEW_SESSION_OK;
     file_services(&open.services);
     open.services.context = &open;
     open.services.candidate_new = file_candidate;
@@ -160,17 +160,24 @@ int mm_preview_frame_file_open(const char *movie, const char *resources, MMPrevi
         if (status != MM_PREVIEW_SESSION_OK)
             return status;
     }
-    if (file_candidate(&open, &initial) < 0)
+    if (!initial && file_candidate(&open, &initial) < 0)
         status = MM_PREVIEW_SESSION_MEMORY;
     else
-    {
-        empty = initial;
-        status = mm_preview_session_open(empty, resources, strlen(resources), *movie != 0, 0, &open.services);
-        file_release(&open, empty);
-    }
+        status = mm_preview_session_open(initial, resources, strlen(resources), *movie != 0, 0, &open.services);
     mm_native_archive_input_close(&open.movie);
+    if (initial && (!*slot || status == MM_PREVIEW_SESSION_OK))
+        file_release(&open, initial);
     if (status == MM_PREVIEW_SESSION_OK)
-        *out = open.session;
+        *slot = open.session;
+    return status;
+}
+
+int mm_preview_frame_file_open(const char *movie, const char *resources, MMPreviewSession **out)
+{
+    MMPreviewSession *session = NULL;
+    const int status = mm_preview_frame_file_replace(&session, movie, resources);
+    if (status == MM_PREVIEW_SESSION_OK)
+        *out = session;
     return status;
 }
 
@@ -798,6 +805,115 @@ static void file_scene_clear(MMPreviewSession *session, int preserve)
     MMPreviewLiveServices services = {0};
     services.actor_release = mm_brender_preview_actor_release;
     mm_preview_session_clear_scene(session, preserve, &services);
+}
+
+static void clear_file_asset(void *context, int preserve)
+{
+    file_scene_clear(context, preserve);
+}
+
+static int fetch_file_template(void *context, MMU32 type, MMU32 number, MMTemplateOwner **out)
+{
+    MMPreviewSession *session = context;
+    *out = mm_brender_template_fetch_cached(session->cache, type, number,
+                                            mm_brender_preview_file_resources()->read_template, NULL);
+    return *out != NULL;
+}
+
+static int bind_file_template(void *context, void *tmpl)
+{
+    MMTemplateFontProvider fonts = {NULL, file_actor_font};
+    fonts.context = context;
+    mm_template_owner_bind_font(tmpl, &fonts, 1);
+    return 1;
+}
+
+static int create_file_body(void *context, MMTemplateOwner *tmpl, MMBodyOwner **out)
+{
+    (void)context;
+    *out = mm_brender_preview_file_resources()->create_body(tmpl);
+    return *out != NULL;
+}
+
+static int file_template_is_prop(void *context, void *tmpl)
+{
+    (void)context;
+    return mm_template_owner_has_flag(tmpl, MM_TEMPLATE_PROP);
+}
+
+static MMI32 file_template_actions(void *context, void *tmpl)
+{
+    (void)context;
+    return mm_template_owner_state(tmpl)->action_count;
+}
+
+static int file_template_cels(void *context, void *tmpl, MMU32 action, MMI32 *out)
+{
+    (void)context;
+    return mm_brender_preview_file_resources()->renderer.cel_count(tmpl, (MMI32)action, out);
+}
+
+static int pose_file_template(void *context, void *tmpl, void *body, MMU32 action, MMU32 cel)
+{
+    (void)context;
+    return mm_brender_preview_file_resources()->renderer.pose(tmpl, body, (MMI32)action, (MMI32)cel, NULL);
+}
+
+static void rest_file_template(void *context, MMTemplateOwner *tmpl, MMBodyOwner *body)
+{
+    (void)context;
+    mm_brender_template_locate_rest(tmpl, body, mm_brender_preview_file_resources()->renderer.body);
+}
+
+static int fetch_file_model(void *context, MMU32 type, MMU32 number, MMModelOwner **out)
+{
+    MMPreviewSession *session = context;
+    *out = mm_brender_preview_file_model(session->cache, type, number);
+    return *out != NULL;
+}
+
+int mm_preview_frame_select_asset(MMPreviewSession *session, MMU32 type, MMU32 number)
+{
+    MMPreviewAdmission asset = {0};
+    MMPreviewAdmissionServices services = {0};
+    if (!session->running || !session->assets.reader || !session->cache || !mm_brender_material_shade()->texture)
+        return MM_PREVIEW_ADMIT_CACHE;
+    if (type != MM_TMPL && type != MM_TEMPLATE_BMDL)
+        return MM_PREVIEW_ADMIT_UNSUPPORTED;
+    file_actor_rendering(&session->live);
+    asset.live = &session->live;
+    asset.type = type;
+    asset.number = number;
+    asset.cache = 1;
+    services.context = session;
+    services.clear = clear_file_asset;
+    services.template_fetch = fetch_file_template;
+    services.template_bind = bind_file_template;
+    services.body_create = create_file_body;
+    services.prop = file_template_is_prop;
+    services.actions = file_template_actions;
+    services.cels = file_template_cels;
+    services.pose = pose_file_template;
+    services.rest_pose = rest_file_template;
+    services.model_fetch = fetch_file_model;
+    services.action_chunks = mm_archive_reader_access(session->assets.reader);
+    return mm_preview_admit(&asset, 0, &services);
+}
+
+int mm_preview_frame_text_preview_material(MMPreviewSession *session)
+{
+    const MMBRenderPreviewActorResources *resources = mm_brender_preview_file_resources();
+    const MMPreviewAssets *assets = &session->live.assets;
+    MMMaterialOwner *material;
+    if (!session->live.status.ready || !assets->body || !mm_template_owner_is_text(assets->tmpl))
+        return 0;
+    material = mm_resource_cache_fetch_owned_chunk(session->cache, MM_MATERIAL_CHUNK, 0, resources->read_material,
+                                                   mm_material_owner_services());
+    if (!material)
+        return 0;
+    mm_body_set_generic(assets->body, 0, material, resources->renderer.body);
+    mm_material_owner_release(material);
+    return 1;
 }
 
 static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal,

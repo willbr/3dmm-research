@@ -1,12 +1,10 @@
 #include "preview_worker.h"
 #include "preview_commands.h"
+#include "asset_preview.h"
 #include "scene_preview.h"
 #include "player.h"
 #include "timing_job.h"
 #include "timing_snapshot.h"
-#include "playback.h"
-#include "mm/playback.h"
-#include "mm/preview.h"
 #include <SDL3/SDL_main.h>
 #include <fstream>
 #include <filesystem>
@@ -100,63 +98,25 @@ int FramePreviews(char **argv, const char *fonts, const char *argument, bool cam
     catch (const std::exception &e) { return FrameError(e.what()); }
 }
 
-struct ThumbnailRenderer
+struct ThumbnailCommands
 {
-    const char *resources;
-    MM::Preview renderer;
-    MM::Error error;
-    MM::PreviewImage image;
+    std::unique_ptr<MarcusAssetPreview, decltype(&marcus_asset_preview_destroy)> renderer;
     std::string path;
     std::exception_ptr exception;
-    char failure[MARCUS_PREVIEW_MAX_TEXT + 2] = {};
-    bool hasFailure = false;
 
-    explicit ThumbnailRenderer(const char *resources) : resources(resources) {}
-
-    template <class Effect> int Run(Effect effect) noexcept
-    {
-        try { return effect(); }
-        catch (const std::exception &e) { std::snprintf(failure, sizeof(failure), "%s", e.what()); }
-        catch (...) { std::snprintf(failure, sizeof(failure), "Preview renderer raised an unknown exception."); }
-        hasFailure = true;
-        return -1;
-    }
-
-    bool LoadText(const char *file)
-    {
-        return renderer.Open(file, resources, error) && renderer.Select({0x544d504c, 0}, error) &&
-            renderer.UseTextPreviewMaterial(error);
-    }
-
-    bool Render(const MarcusThumbnailView &camera, MarcusPreviewPacket &packet)
-    {
-        MM::PreviewView view;
-        view.width = camera.width;
-        view.height = camera.height;
-        view.yaw = camera.yaw;
-        view.pitch = camera.pitch;
-        view.zoom = camera.zoom;
-        view.authoredCamera = false;
-        if (!renderer.Render(view, image, error))
-            return false;
-        packet.width = image.width;
-        packet.height = image.height;
-        packet.pitch = std::size_t(image.width) * 4;
-        packet.rgba = {image.rgba.data(), image.rgba.size()};
-        return true;
-    }
+    explicit ThumbnailCommands(const char *resources)
+        : renderer(marcus_asset_preview_create(resources), marcus_asset_preview_destroy)
+    {}
 
     static const char *Error(void *context) noexcept
     {
-        const auto &host = *static_cast<ThumbnailRenderer *>(context);
-        return host.hasFailure ? host.failure : host.error.message.c_str();
+        const auto &host = *static_cast<ThumbnailCommands *>(context);
+        return host.renderer ? marcus_asset_preview_error(host.renderer.get()) : "Cannot initialize the preview renderer.";
     }
 };
-
 int ReadModel(void *context, MMU32 *chunk, int *fits) noexcept
 {
-    auto &host = *static_cast<ThumbnailRenderer *>(context);
-    host.hasFailure = false;
+    auto &host = *static_cast<ThumbnailCommands *>(context);
     try
     {
         int slot;
@@ -172,18 +132,18 @@ int ReadModel(void *context, MMU32 *chunk, int *fits) noexcept
 
 int RenderModel(void *context, MMU32 chunk, const MarcusThumbnailView *view, MarcusPreviewPacket *packet) noexcept
 {
-    auto &host = *static_cast<ThumbnailRenderer *>(context);
-    return host.Run([&] { return host.renderer.Select({0x544d504c, chunk}, host.error) && host.Render(*view, *packet); });
+    auto &host = *static_cast<ThumbnailCommands *>(context);
+    return marcus_asset_preview_model(host.renderer.get(), chunk, view, packet);
 }
 
 int ModelPreviews(char **argv)
 {
     try
     {
-        ThumbnailRenderer host(argv[2]);
-        if (!host.renderer.Open(argv[1], host.resources, host.error))
-            throw std::runtime_error(host.error.message);
-        const MarcusPreviewModelServices services{&host, ReadModel, RenderModel, ThumbnailRenderer::Error};
+        ThumbnailCommands host(argv[2]);
+        if (!host.renderer || !marcus_asset_preview_open(host.renderer.get(), argv[1], 0))
+            return FrameError(ThumbnailCommands::Error(&host));
+        const MarcusPreviewModelServices services{&host, ReadModel, RenderModel, ThumbnailCommands::Error};
         const int status = marcus_preview_run_models(stdout, &services);
         if (!status && host.exception) std::rethrow_exception(host.exception);
         return status;
@@ -193,15 +153,13 @@ int ModelPreviews(char **argv)
 
 int ReadText(void *context, MarcusPreviewTextRequest *request) noexcept
 {
-    auto &host = *static_cast<ThumbnailRenderer *>(context);
+    auto &host = *static_cast<ThumbnailCommands *>(context);
     try
     {
         std::string command;
         if (!(std::cin >> command))
             return MARCUS_PREVIEW_END;
-        host.hasFailure = false;
-        host.error.message.clear();
-        request->load_path = nullptr;
+            request->load_path = nullptr;
         if (command == "load")
         {
             if (!(std::cin >> std::quoted(host.path)))
@@ -219,29 +177,49 @@ int ReadText(void *context, MarcusPreviewTextRequest *request) noexcept
 
 int LoadText(void *context, const char *path) noexcept
 {
-    auto &host = *static_cast<ThumbnailRenderer *>(context);
-    return host.Run([&] { return host.LoadText(path); });
+    auto &host = *static_cast<ThumbnailCommands *>(context);
+    return marcus_asset_preview_open(host.renderer.get(), path, 1);
 }
 
 int RenderText(void *context, const MarcusThumbnailView *view, MarcusPreviewPacket *packet) noexcept
 {
-    auto &host = *static_cast<ThumbnailRenderer *>(context);
-    return host.Run([&] { return host.Render(*view, *packet); });
+    auto &host = *static_cast<ThumbnailCommands *>(context);
+    return marcus_asset_preview_render(host.renderer.get(), view, packet);
 }
 
 int TextPreviews(char **argv)
 {
     try
     {
-        ThumbnailRenderer host(argv[2]);
-        if (!host.LoadText(argv[1]))
-            throw std::runtime_error(host.error.message);
-        const MarcusPreviewTextServices services{&host, ReadText, LoadText, RenderText, ThumbnailRenderer::Error};
+        ThumbnailCommands host(argv[2]);
+        if (!host.renderer || !marcus_asset_preview_open(host.renderer.get(), argv[1], 1))
+            return FrameError(ThumbnailCommands::Error(&host));
+        const MarcusPreviewTextServices services{&host, ReadText, LoadText, RenderText, ThumbnailCommands::Error};
         const int status = marcus_preview_run_text(stdout, &services);
         if (!status && host.exception) std::rethrow_exception(host.exception);
         return status;
     }
     catch (const std::exception &e) { return FrameError(e.what()); }
+}
+
+BrowserPreview AssetThumbnail(const char *archive, const char *resources, MMU32 chunk, const MarcusThumbnailView &view,
+                              bool text)
+{
+    ThumbnailCommands host(resources);
+    BrowserPreview result;
+    MarcusPreviewPacket packet{};
+    if (!host.renderer || !marcus_asset_preview_open(host.renderer.get(), archive, text) ||
+        !(text ? marcus_asset_preview_render(host.renderer.get(), &view, &packet)
+               : marcus_asset_preview_model(host.renderer.get(), chunk, &view, &packet)))
+        result.error = ThumbnailCommands::Error(&host);
+    else
+    {
+        const auto *pixels = static_cast<const unsigned char *>(packet.rgba.data);
+        result.width = packet.width;
+        result.height = packet.height;
+        result.rgba.assign(pixels, pixels + packet.rgba.size);
+    }
+    return result;
 }
 } // namespace
 
@@ -275,34 +253,22 @@ int main(int argc, char **argv)
     {
         if (text)
         {
-            MM::Preview renderer; MM::Error error; MM::PreviewView view; MM::PreviewImage image;
-            view.width = 480; view.height = 360; view.authoredCamera = false;
+            MarcusThumbnailView view{0, 0, 1, 480, 360};
             std::istringstream settings(argv[4]);
             settings >> view.yaw >> view.pitch >> view.zoom;
-            if (!settings || !renderer.Open(argv[1], argv[2], error) || !renderer.Select({0x544d504c, 0}, error) ||
-                !renderer.UseTextPreviewMaterial(error) || !renderer.Render(view, image, error)) preview.error = error.message.empty() ? "Cannot preview this text." : error.message;
-            else { preview.width = image.width; preview.height = image.height; preview.rgba = std::move(image.rgba); }
+            if (settings) preview = AssetThumbnail(argv[1], argv[2], 0, view, true);
+            else preview.error = "Cannot preview this text.";
         }
         else if (prop)
         {
             std::size_t end;
             const auto chunk = std::stoul(argv[1], &end);
-            MM::Preview renderer;
-            MM::Error error;
-            MM::PreviewView view;
-            MM::PreviewImage image;
-            view.width = 480; view.height = 270;
-            view.authoredCamera = false;
-            view.yaw = 25; view.pitch = -10;
-            if (argv[1][end] || chunk > 0xffffffffUL ||
-                !renderer.Open((std::filesystem::u8path(argv[4]) / "tmpls.3cn").u8string(), argv[2], error) ||
-                !renderer.Select({0x544d504c, static_cast<std::uint32_t>(chunk)}, error) ||
-                !renderer.Render(view, image, error))
-                preview.error = error.message.empty() ? "Cannot preview the selected object." : error.message;
+            if (argv[1][end] || chunk > 0xffffffffUL)
+                preview.error = "Cannot preview the selected object.";
             else
             {
-                preview.width = image.width; preview.height = image.height;
-                preview.rgba = std::move(image.rgba);
+                const auto library = (std::filesystem::u8path(argv[4]) / "tmpls.3cn").u8string();
+                preview = AssetThumbnail(library.c_str(), argv[2], static_cast<MMU32>(chunk), {25, -10, 1, 480, 270}, false);
             }
         }
         else if (background)

@@ -254,15 +254,8 @@ void mm_brender_template_rest(MMTemplateOwner *owner, unsigned short *x, unsigne
 
 void mm_brender_template_rest_pose(MMTemplateOwner *owner, MMBodyOwner *body)
 {
-    unsigned short x, y, z;
-    br_matrix34 matrix;
-    MMActorBodyPose pose = {0};
-    mm_brender_template_rest(owner, &x, &y, &z);
-    BrMatrix34RotateX(&matrix, x);
-    BrMatrix34PostRotateY(&matrix, y);
-    BrMatrix34PostRotateZ(&matrix, z);
-    memcpy(&pose.orientation, &matrix, sizeof(pose.orientation));
-    mm_body_locate(body, &pose, &mm_kauai_body_renderer()->edit.runtime);
+    mm_kauai_template_validate(owner);
+    mm_brender_template_locate_rest(owner, body, &mm_kauai_body_renderer()->edit.runtime);
 }
 
 int mm_brender_template_action_name(MMTemplateOwner *owner, MMI32 id, const MMStringValue *name)

@@ -30,8 +30,16 @@ void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
  * opens only the common resources. Open leaves the output untouched on
  * failure. Open and mount return MM_PREVIEW_SESSION results. */
 int mm_preview_frame_file_open(const char *movie, const char *resources, struct MMPreviewSession **out);
+/* Replace an existing file session, or open one if *session is null.
+ * A failed open leaves the caller's previous session owned and available. */
+int mm_preview_frame_file_replace(struct MMPreviewSession **session, const char *archive, const char *resources);
 int mm_preview_frame_file_mount(struct MMPreviewSession *, MMI32 source, const char *path);
 void mm_preview_frame_file_close(struct MMPreviewSession *);
+/* Select a stored TMPL or BMDL using the file session's native caches.
+ * Returns MM_PREVIEW_ADMIT. A successful selection resets inspection framing. */
+int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number);
+/* Apply the material stored in MTRL 0 to a selected text template. */
+int mm_preview_frame_text_preview_material(struct MMPreviewSession *);
 /* The optional font provider enables caption painting and scrolling. The
  * session copies the services and borrows their context through replacement. */
 int mm_preview_frame_caption_fonts(struct MMPreviewSession *, const struct MMCaptionFonts *);
