@@ -29,6 +29,8 @@ enum
     MARCUS_PREVIEW_TRANSFER_LIMIT, MARCUS_PREVIEW_TRANSFER_EXIT, MARCUS_PREVIEW_TRANSFER_MEMORY,
     MARCUS_PREVIEW_TRANSFER_HEADER, MARCUS_PREVIEW_TRANSFER_PACKET
 };
+enum { MARCUS_PREVIEW_BROWSER, MARCUS_PREVIEW_FRAME, MARCUS_PREVIEW_TEXT };
+const char *marcus_preview_transfer_error(int status, int kind);
 
 /* Supply an initially zeroed reply. A successful transfer replaces it and
  * publishes packet views into the owned bytes. Failure preserves the reply.

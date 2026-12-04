@@ -5,9 +5,80 @@
 #include <vector>
 #include <memory>
 #include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <algorithm>
+
+namespace
+{
+template <typename Check>
+void QueueReplacement(Check check)
+{
+    using Semaphore = std::unique_ptr<SDL_Semaphore, decltype(&SDL_DestroySemaphore)>;
+    Semaphore entered(SDL_CreateSemaphore(0), SDL_DestroySemaphore), resume(SDL_CreateSemaphore(0), SDL_DestroySemaphore);
+    check(entered && resume, "Create frame queue test gates");
+    struct Cache
+    {
+        SDL_Semaphore *entered, *resume;
+        bool released = false;
+    } cache{entered.get(), resume.get()};
+    const MarcusFramePreviewSource source{"", "", "", "", "", 0, 0, 0, 1};
+    const MarcusFramePreviewHost host{&cache, [](void *p, MMU32 chunk, MarcusPreviewReply *reply) -> int {
+        auto &cache = *static_cast<Cache *>(p);
+        SDL_SignalSemaphore(cache.entered);
+        if (!SDL_WaitSemaphoreTimeout(cache.resume, 3000)) return 0;
+        const std::size_t size = 240 * 180 * 4;
+        reply->bytes = static_cast<unsigned char *>(std::calloc(size, 1));
+        if (!reply->bytes) return 0;
+        reply->bytes[0] = static_cast<unsigned char>(chunk);
+        reply->packet.width = 240;
+        reply->packet.height = 180;
+        reply->packet.pitch = 240 * 4;
+        reply->packet.rgba = {reply->bytes, size};
+        return 1;
+    }, nullptr, [](void *p) { static_cast<Cache *>(p)->released = true; }};
+    std::unique_ptr<MarcusFramePreviews, decltype(&marcus_frame_previews_destroy)> worker(
+        marcus_frame_preview_worker_start(&source, &host), marcus_frame_previews_destroy);
+    check(bool(worker), "Start native frame queue");
+    const MarcusFramePosition first{5, 20}, second{8, 20}, third{8, 22}, discarded{8, 23};
+    const auto submit = [&](std::initializer_list<MarcusFramePosition> positions) {
+        check(marcus_frame_previews_request_positions(worker.get(), positions.begin(), int(positions.size())),
+              "Replace frame requests");
+    };
+    const auto wait = [&] { check(SDL_WaitSemaphoreTimeout(entered.get(), 3000), "Start next frame request"); };
+    const auto take = [&](MarcusFramePosition expected) {
+        MarcusImage image{};
+        int status;
+        const auto until = SDL_GetTicks() + 3000;
+        while (!(status = marcus_frame_previews_take(worker.get(), &image, nullptr, 0)) && SDL_GetTicks() < until)
+            SDL_Delay(1);
+        check(status == 1 && image.scene == expected.scene && image.frame == expected.frame &&
+              image.rgba && image.rgba[0] == expected.frame, "Take the expected queued frame exactly once");
+    };
+    submit({first, discarded});
+    wait();
+    submit({first, second, second});
+    SDL_SignalSemaphore(resume.get());
+    wait();
+    submit({first, second, third, third, discarded});
+    SDL_SignalSemaphore(resume.get());
+    take(first);
+    wait();
+    take(second);
+    check(marcus_frame_previews_request_positions(worker.get(), nullptr, 0), "Clear only pending frame requests");
+    SDL_SignalSemaphore(resume.get());
+    take(third);
+    check(!SDL_WaitSemaphoreTimeout(entered.get(), 100), "Cleared frame never started");
+    submit({first});
+    wait();
+    SDL_SignalSemaphore(resume.get());
+    take(first);
+    worker.reset();
+    check(cache.released, "Destroy joins the frame worker before releasing its files");
+}
+}
 
 int main(int argc, char **argv)
 {
@@ -20,6 +91,7 @@ int main(int argc, char **argv)
     };
     try
     {
+        QueueReplacement(check);
         check(!marcus_frame_previews_create(player.get()), "Unopened player must reject frame previews");
         check(marcus_open(player.get(), argv[1], argv[2], argv[3]), "Open fixture");
         const std::array<long, 3> frames = {1, 15, 30};
@@ -252,7 +324,7 @@ int main(int argc, char **argv)
         auto library = std::make_shared<MarcusMovieFile>(std::filesystem::u8path(argv[3]) / "tmpls.3cn");
         const auto cacheDirectory = std::filesystem::u8path(argv[1]).parent_path() / "model-previews";
         const MarcusPreviewCache cache(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
-        previews.reset(new MarcusFramePreviews(library, argv[2], argv[3], 0, false, true, cache));
+        previews.reset(MarcusStartFramePreviews(library, argv[2], argv[3], 0, false, true, cache));
         const MarcusFramePosition modelRequests[] = {{0, long(actor.chunk)}, {1, -1}, {2, long(prop.chunk)}};
         marcus_frame_previews_request_positions(previews.get(), modelRequests, 3);
         int modelCount = 0;
@@ -284,7 +356,7 @@ int main(int argc, char **argv)
         const MarcusPreviewCache reopened(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
         // A bad archive path forces a render to fail. The cache lookup still uses the verified source identity.
         auto missing = std::make_shared<MarcusMovieFile>(cacheDirectory / "missing.3cn");
-        previews.reset(new MarcusFramePreviews(missing, argv[2], argv[3], 0, false, true, reopened));
+        previews.reset(MarcusStartFramePreviews(missing, argv[2], argv[3], 0, false, true, reopened));
         const MarcusFramePosition warmRequest = {13, long(prop.chunk)};
         marcus_frame_previews_request_positions(previews.get(), &warmRequest, 1);
         int warmStatus = 0;

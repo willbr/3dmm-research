@@ -29071,3 +29071,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T184640Z-96c1e1c2`, including six differences and five inconclusive
 results against retail.
+
+## C89 thumbnail worker queue (4 December 2026)
+
+The headless Marcus check gated model cache replies to verify replacement of
+pending requests and deduplication against active and unread results. It
+also checked clearing a pending batch, queueing the same thumbnail after
+delivery, and release of the host files after the worker joined. A standalone
+AddressSanitizer fixture checked backpressure at 32 results, FIFO delivery
+across queue wraparound, and cleanup with unread results.
+
+All 108 focused x64 checks passed, including the strict C89, asset preview,
+frame, camera and model checks. Twenty-one x86 tests, the standalone x86
+renderer, 19 Classic tests and 13 engine AddressSanitizer tests passed.
+Classic save/load passed on retry after a template construction failure.
+The successful Classic and SDL runs matched the reference save/load trace.
+Seven Studio screenshots matched byte for byte, and all eight V3dmm workflow
+checks passed. Marcus matched the previous frame for the embedded VMM package
+and the installed default package.
+
+Suite `20261204T190624Z-b4448cb1` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T185403Z-3293bd44`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T191202Z-84fce252` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T185941Z-2aa60033`, including six differences and five inconclusive
+results against retail.

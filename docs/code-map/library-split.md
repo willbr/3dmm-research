@@ -3215,6 +3215,14 @@ its copy of the order and expected ranges through completion. The render
 request writer drops poses, sound edits and caption edits for the assembly
 worker because the live player supplies poses per frame and handles
 presentation. The host adapters supply immutable journal and file leases.
+`frame_preview_worker.c` owns the bounded frame, camera and model queues,
+the helper process, and the decoded packets returned through `MarcusImage`.
+New batches replace pending requests and deduplicate active and unread
+work by scene and frame. The worker drains queued images before reporting
+a terminal error. Model errors belong to their individual results.
+`frame_preview_host.cpp` retains movie and snapshot leases and supplies
+model cache access. The helper and the cache both use the native preview
+packet reader.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

@@ -1564,7 +1564,7 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
 }
 MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
 {
-    return new MarcusFramePreviews(player.timingInput, player.timingResources, player.timingContent, player.Selected(),
+    return MarcusStartFramePreviews(player.timingInput, player.timingResources, player.timingContent, player.Selected(),
                                    cameras, false, {}, CaptureSceneSnapshot(player, false));
 }
 bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> edits, MMI32 scene, MMI32 frame,

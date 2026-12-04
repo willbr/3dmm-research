@@ -7,9 +7,11 @@
 
 // Bounded binary protocol between the browser worker and its isolated decoder.
 bool WritePreview(std::ostream &output, const BrowserPreview &preview);
+bool WritePreview(std::ostream &output, const MarcusPreviewPacket &packet);
 bool WritePreview(FILE *output, const BrowserPreview &preview);
 BrowserPreview ReadPreview(const std::vector<std::uint8_t> &bytes);
 BrowserPreview PreviewFromPacket(const MarcusPreviewPacket &);
+MarcusPreviewPacket PreviewPacketView(const BrowserPreview &);
 struct SDL_Process;
 BrowserPreview RequestPreviewWorker(SDL_Process *, const std::string &request, bool text,
                                     const std::function<bool()> &cancelled);

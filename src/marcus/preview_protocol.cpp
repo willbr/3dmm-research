@@ -3,25 +3,21 @@
 #include <ostream>
 #include <stdexcept>
 
-namespace
-{
-MarcusPreviewPacket Packet(const BrowserPreview &preview)
+MarcusPreviewPacket PreviewPacketView(const BrowserPreview &preview)
 {
     return {static_cast<MMU32>(preview.width), static_cast<MMU32>(preview.height),
             {preview.title.data(), preview.title.size()}, {preview.details.data(), preview.details.size()},
             {preview.error.data(), preview.error.size()}, {preview.rgba.data(), preview.rgba.size()},
             std::size_t(preview.width) * 4};
 }
-}
 
-bool WritePreview(std::ostream &output, const BrowserPreview &preview)
+bool WritePreview(std::ostream &output, const MarcusPreviewPacket &packet)
 {
     struct Stream
     {
         std::ostream &output;
         std::exception_ptr exception;
     } stream{output, {}};
-    const auto packet = Packet(preview);
     const int result = marcus_preview_wire_write(&packet, 0, &stream,
         [](void *context, const void *bytes, std::size_t size) -> int {
             auto &stream = *static_cast<Stream *>(context);
@@ -33,9 +29,14 @@ bool WritePreview(std::ostream &output, const BrowserPreview &preview)
     return result != 0;
 }
 
+bool WritePreview(std::ostream &output, const BrowserPreview &preview)
+{
+    return WritePreview(output, PreviewPacketView(preview));
+}
+
 bool WritePreview(FILE *output, const BrowserPreview &preview)
 {
-    const auto packet = Packet(preview);
+    const auto packet = PreviewPacketView(preview);
     return marcus_preview_wire_write_file(&packet, 0, output) != 0;
 }
 

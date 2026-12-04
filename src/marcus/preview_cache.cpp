@@ -1,9 +1,12 @@
 #include "preview_cache.h"
+#include "preview_process.h"
 #include "preview_worker.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 
 MarcusPreviewCache::MarcusPreviewCache(const std::filesystem::path &directory,
@@ -38,21 +41,33 @@ std::filesystem::path MarcusPreviewCache::File(unsigned long chunk) const
 
 bool MarcusPreviewCache::Load(unsigned long chunk, BrowserPreview &preview) const
 {
+    MarcusPreviewReply reply{};
+    const std::unique_ptr<MarcusPreviewReply, decltype(&marcus_preview_reply_dispose)> owner(&reply,
+                                                                                           marcus_preview_reply_dispose);
+    if (!Load(chunk, reply)) return false;
+    try { preview = PreviewFromPacket(reply.packet); }
+    catch (const std::exception &) { return false; }
+    return true;
+}
+
+bool MarcusPreviewCache::Load(unsigned long chunk, MarcusPreviewReply &reply) const
+{
     if (!available) return false;
     std::ifstream input(File(chunk), std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
     if (size < MARCUS_PREVIEW_HEADER_BYTES || size > 5 * 1024 * 1024) return false;
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    const auto length = static_cast<std::size_t>(size);
+    std::unique_ptr<unsigned char, decltype(&std::free)> bytes(static_cast<unsigned char *>(std::malloc(length)), std::free);
+    if (!bytes) return false;
     input.seekg(0);
-    if (!input.read(reinterpret_cast<char *>(bytes.data()), bytes.size())) return false;
-    try
-    {
-        auto result = ReadPreview(bytes);
-        if (!result.error.empty() || result.rgba.empty()) return false;
-        preview = std::move(result);
-        return true;
-    }
-    catch (const std::exception &) { return false; }
+    if (!input.read(reinterpret_cast<char *>(bytes.get()), length)) return false;
+    MarcusPreviewPacket packet;
+    if (marcus_preview_wire_read(bytes.get(), length, &packet) != MARCUS_PREVIEW_WIRE_OK ||
+        packet.error.size || !packet.rgba.size) return false;
+    marcus_preview_reply_dispose(&reply);
+    reply.bytes = bytes.release();
+    reply.packet = packet;
+    return true;
 }
 
 void MarcusPreviewCache::Trim(const std::filesystem::path &newest) const
@@ -77,7 +92,12 @@ void MarcusPreviewCache::Trim(const std::filesystem::path &newest) const
 
 void MarcusPreviewCache::Store(unsigned long chunk, const BrowserPreview &preview) const
 {
-    if (!available || !preview.error.empty() || preview.rgba.empty()) return;
+    Store(chunk, PreviewPacketView(preview));
+}
+
+void MarcusPreviewCache::Store(unsigned long chunk, const MarcusPreviewPacket &packet) const
+{
+    if (!available || packet.error.size || !packet.rgba.size) return;
     std::error_code ec;
     std::filesystem::create_directories(directory, ec);
     if (ec) return;
@@ -86,7 +106,7 @@ void MarcusPreviewCache::Store(unsigned long chunk, const BrowserPreview &previe
     bool written = false;
     {
         std::ofstream output(std::filesystem::u8path(temporary), std::ios::binary | std::ios::trunc);
-        if (output && WritePreview(output, preview)) { output.close(); written = bool(output); }
+        if (output && WritePreview(output, packet)) { output.close(); written = bool(output); }
     }
     if (written && SDL_RenamePath(temporary.c_str(), destination.u8string().c_str()))
     {

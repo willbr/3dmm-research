@@ -119,8 +119,8 @@ try
 {
     const auto path = std::filesystem::u8path(content) / "tmpls.3cn";
     auto cache = ContentPreviewCache("model-previews", path, resources, 256);
-    return new MarcusFramePreviews(std::make_shared<MarcusMovieFile>(path), resources, content, 0, false, true,
-                                  std::move(cache));
+    return MarcusStartFramePreviews(std::make_shared<MarcusMovieFile>(path), resources, content, 0, false, true,
+                                    std::move(cache));
 }
 catch (const std::exception &e)
 {

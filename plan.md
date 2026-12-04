@@ -2881,10 +2881,16 @@ requests keep the visual and presentation edits. Assembly requests keep
 the geometry inputs and receive absolute poses per frame, while the live
 host presents sound and captions. The worker file formats are unchanged.
 
-Next, move the frame and camera thumbnail worker's request queue and
-completion state into C89. Preserve replacement of pending requests,
-deduplication of active and completed requests, and cancellation when the
-movie changes. Keep file and cache services behind host interfaces.
+C89 now owns the frame, camera and model thumbnail worker. It replaces the
+pending list, skips duplicates among active and unread results, and bounds
+the completed queue. It cancels and joins before releasing the files. The
+model cache and file leases are host services. Successful thumbnails retain
+the decoded packet through the next delivery.
+
+Next, move live 3D Words preview scheduling into C89. Preserve generation
+changes, cancellation of superseded work, and reuse of the helper when the
+resources are the same. Keep template preparation and file leases behind
+the host interface.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

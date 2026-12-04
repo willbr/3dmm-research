@@ -4,6 +4,35 @@
 
 enum { PREVIEW_REPLY_LIMIT = 5 * 1024 * 1024, FRAME_REPLY_LIMIT = 256 * 1024 };
 
+const char *marcus_preview_transfer_error(int status, int kind)
+{
+    switch (status)
+    {
+    case MARCUS_PREVIEW_TRANSFER_START: return "Cannot launch marcus-preview. Keep it beside Marcus.";
+    case MARCUS_PREVIEW_TRANSFER_IO:
+        if (kind == MARCUS_PREVIEW_BROWSER) return "Cannot read the preview helper output.";
+        return kind == MARCUS_PREVIEW_TEXT ? "Cannot communicate with the text preview helper."
+                                           : "Cannot communicate with the frame preview helper.";
+    case MARCUS_PREVIEW_TRANSFER_CANCELLED:
+        if (kind == MARCUS_PREVIEW_BROWSER) return "Preview cancelled or timed out.";
+        return kind == MARCUS_PREVIEW_TEXT ? "Text preview cancelled or timed out." : "Frame preview cancelled or timed out.";
+    case MARCUS_PREVIEW_TRANSFER_WRITE:
+        if (kind == MARCUS_PREVIEW_FRAME) return "Cannot request a frame thumbnail.";
+        return "The text preview helper stopped unexpectedly.";
+    case MARCUS_PREVIEW_TRANSFER_STOPPED:
+        return kind == MARCUS_PREVIEW_TEXT ? "The text preview helper stopped unexpectedly."
+                                           : "The frame preview helper stopped unexpectedly.";
+    case MARCUS_PREVIEW_TRANSFER_LIMIT:
+        if (kind == MARCUS_PREVIEW_BROWSER) return "Preview helper output exceeds its limit.";
+        return kind == MARCUS_PREVIEW_TEXT ? "Text preview response exceeds its limit."
+                                           : "Frame preview response exceeds its limit.";
+    case MARCUS_PREVIEW_TRANSFER_EXIT: return "The movie preview could not be decoded.";
+    case MARCUS_PREVIEW_TRANSFER_MEMORY: return "Cannot allocate the preview helper response.";
+    case MARCUS_PREVIEW_TRANSFER_PACKET: return "Preview helper response exceeds its limits.";
+    default: return "Invalid preview helper response.";
+    }
+}
+
 char *marcus_preview_executable(void)
 {
     const char *base = SDL_GetBasePath();
