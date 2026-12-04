@@ -175,6 +175,11 @@ extern "C"
     /* Reuse or extend seek timing for the committed frame, then restore its
      * active voices. Analysis preserves the session's missing-resource report. */
     int mm_preview_session_restore_audio(MMPreviewSession *);
+    /* Submit the selected scene and live actor cues and report the authored
+     * frame wait. A null play callback evaluates waits alone. Return 1 on
+     * success, 0 on submission failure or -1 on actor cue allocation failure. */
+    int mm_preview_session_enter_playback_frame(MMPreviewSession *, MMI32 frame, int restore_music, double fps,
+                                                 void *, MMPreviewSoundPlay *, MMPolledFrameWait *);
     int mm_preview_session_open(MMPreviewSession *, const char *resources_path, size_t path_bytes, int require_asset,
                                 int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
@@ -209,6 +214,10 @@ extern "C"
     int mm_preview_session_presentation(const MMPreviewSession *, MMU32 type, MMU32 number, int mode,
                                          const MMPreviewSessionPresentationHost *,
                                          const MMPreviewOwnedPresentationOutput *);
+    /* Load and publish the selected scene's owned playback captions and cues.
+     * Failure clears playback presentation. Return 1, 0 on decode failure,
+     * or -1 on allocation failure. */
+    int mm_preview_session_load_playback_presentation(MMPreviewSession *, const MMPreviewSessionPresentationHost *);
     /* Read a saved thumbnail without changing selection or the playhead.
      * Virtual scenes and missing THUM links succeed without calling image.
      * An absent archive or non-scene type returns MM_SCENE_THUMBNAIL_ARGUMENT. */

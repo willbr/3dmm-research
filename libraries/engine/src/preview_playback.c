@@ -19,6 +19,15 @@ void mm_preview_playback_reset(MMPreviewPlayback *state, MMCaptionScene *caption
     mm_caption_presentation_rewind(&captions->presentation);
 }
 
+int mm_preview_playback_restore_audio(MMPreviewPlayback *state, const MMMovieSoundSchedule *schedule, size_t scene,
+                                      double frame, void *context, MMPreviewSoundPlay *play)
+{
+    const int status = mm_preview_sound_resume(schedule, scene, frame, context, play);
+    if (status > 0)
+        state->clock.restore_music = 0;
+    return status;
+}
+
 typedef struct FramePoll
 {
     MMPreviewPlayback *state;

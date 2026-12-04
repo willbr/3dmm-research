@@ -27565,3 +27565,25 @@ suite `20261204T051219Z-ea1c9102` byte for byte. SDL matched all 12 observed
 retail sound requests. All 72 comparison statuses matched the previous suite,
 including the existing differences in retail pixels, frame timing, and mixed
 actor audio.
+
+## Shared C89 scene presentation and seek audio (4 December 2026)
+
+The Preview session fixture loads captions into the active scene, clears the
+presentation after a failed read, and reloads it. The sound schedule fixture
+checks the carried cue and its exact 48 kHz offset. Rejection preserves the
+music restart flag, and a successful restore clears it. The SDL and Marcus
+playback fixtures also cover authored waits, scrolling, queued and carried
+voices, scene transitions, and time-based seeks.
+
+Twenty-five x64 checks, eleven x86 checks, and six AddressSanitizer checks
+passed. Classic scene editing and save/load passed. The four live Studio
+caption copy and cut saves and sampled clipboard state matched the previous
+build byte for byte.
+
+In suite `20261204T053539Z-bf155de0`, each player matched 300 recorded retail
+frame markers in seek mode and 300 in normal playback. SDL matched all 16
+observed retail sound requests. Seek canvases matched the previous suite
+`20261204T052327Z-fc02562d` and the sampled-audio baseline
+`20261204T045126Z-cf04f274` byte for byte. Comparison statuses matched their
+respective baselines, including differences in retail pixels, frame timing,
+and mixed audio.

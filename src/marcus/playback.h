@@ -20,19 +20,19 @@ class MarcusPlayback
     std::unique_ptr<Impl> impl;
 
   public:
-    MarcusPlayback();
+    explicit MarcusPlayback(MM::Preview &);
     ~MarcusPlayback();
-    bool Select(MM::Preview &preview, MM::Error &error, bool preserveAudio = false);
-    void Seek(MM::Preview *preview = nullptr);
+    bool Select(MM::Error &error, bool preserveAudio = false);
+    void Seek();
     void Stop();
-    bool Audition(MM::Preview &, const MMPreviewCue &, MM::Error &);
+    bool Audition(const MMPreviewCue &, MM::Error &);
     bool Auditioning() const;
     static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
     static bool ExtendTiming(MarcusSoundTimeline &, MM::Preview &, const MarcusScene *, std::size_t count,
                              MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
-    bool RestoreAudio(MM::Preview &, const MMMovieSoundSchedule *, std::size_t scene, MM::Error &);
+    bool RestoreAudio(const MMMovieSoundSchedule *, std::size_t scene, MM::Error &);
     void Statistics(MarcusAudioStats &stats);
     void Mute(bool muted);
     void SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo);
@@ -43,8 +43,8 @@ class MarcusPlayback
     // Advance one displayed frame only after its sounds, scrolling and waits
     // have been serviced. The host supplies elapsed milliseconds, so backend
     // timing can be exercised without an application window or UI events.
-    bool PollFrame(MM::Preview &, int playing, double elapsed, int click, int &advance, MM::Error &);
-    int PollMovie(const MM::Preview &, int scene, int playing, int loop, double elapsed, int click,
+    bool PollFrame(int playing, double elapsed, int click, int &advance, MM::Error &);
+    int PollMovie(int scene, int playing, int loop, double elapsed, int click,
                   const MMPolledMovieServices &, MMPolledMovieResult *);
     MMPolledMovie &Cursor();
     bool Transitioning() const;
@@ -56,7 +56,7 @@ class MarcusPlayback
     void PresentMovieFrame(int scene, MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
     void ForgetMovieFrame();
-    bool Composite(MM::Preview &preview, bool authored, MMPreviewImage &image, MM::Error &error,
+    bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
     int CaptionAt(const MarcusCaptionList *, int x, int y, const std::uint32_t *hiddenCaption) const;
     bool CaptionDraft(MMPreviewOwnedCaption &, MM::Error &);

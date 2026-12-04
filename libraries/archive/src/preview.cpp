@@ -776,6 +776,27 @@ bool Preview::ReadPresentation(const MMPreviewOwnedPresentationOutput &output, E
 {
     return _impl->ReadScenePresentation(_impl->Asset(), output, error);
 }
+bool Preview::LoadPlaybackPresentation(Error &error)
+{
+    error = {};
+    const int status = Internal::LoadSessionPlaybackPresentation(_impl->session);
+    if (status == -1)
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for movie presentation.");
+    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
+}
+MMCaptionScene &Preview::PlaybackCaptions()
+{
+    return _impl->session.captions;
+}
+int Preview::PlaybackTransition() const
+{
+    return _impl->session.playback.sound.transition;
+}
+int Preview::EnterPlaybackFrame(std::int32_t frame, int restoreMusic, double fps, void *context,
+                                MMPreviewSoundPlay *play, MMPolledFrameWait &wait)
+{
+    return mm_preview_session_enter_playback_frame(&_impl->session, frame, restoreMusic, fps, context, play, &wait);
+}
 template <class Output>
 bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error &error)
 try
@@ -1148,7 +1169,7 @@ try
     error = {};
     Impl::LiveHost host = {this, _impl.get(), &error};
     auto services = host.Services();
-    const auto result = mm_preview_live_seek(&_impl->live, frame, &services);
+    const auto result = mm_preview_session_seek_frame(&_impl->session, frame, &services);
     _impl->PublishInfo();
     return host.FrameResult(result);
 }

@@ -11,6 +11,7 @@ namespace Internal
 PreviewPresentationOutput PresentationCollector(PreviewPresentation &);
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const MMPreviewOwnedPresentationOutput &);
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const PreviewPresentationOutput &);
+int LoadSessionPlaybackPresentation(MMPreviewSession &);
 bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
                       PreviewPresentation &output, bool soundSheet = false, bool includeCaptions = false);
 bool ReadPresentation(PChunkyFile file, ChunkNumber scene, PreviewPresentation &output, bool soundSheet = false,

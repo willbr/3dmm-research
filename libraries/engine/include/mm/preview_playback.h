@@ -4,6 +4,7 @@
 #include "caption_scene.h"
 #include "graphics_transition.h"
 #include "playback.h"
+#include "preview_scene_sound.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -38,6 +39,10 @@ void mm_preview_playback_dispose(MMPreviewPlayback *);
 /* Reset timing, active transitions and caption scrolling. The caller owns
  * audio reset and the movie cursor's restart policy. */
 void mm_preview_playback_reset(MMPreviewPlayback *, MMCaptionScene *, int playing);
+/* Restore scheduled voices before entering the frame. On success the
+ * schedule has handled music restoration for this entry. */
+int mm_preview_playback_restore_audio(MMPreviewPlayback *, const MMMovieSoundSchedule *, size_t scene, double frame,
+                                      void *, MMPreviewSoundPlay *);
 int mm_preview_playback_poll_frame(MMPreviewPlayback *, MMCaptionScene *, MMI32 frame, int playing,
                                    double elapsed, int click, const MMPreviewFramePollServices *, MMPolledPlaybackUpdate *);
 /* The driver handles capture and transition effects. If prepare_outgoing is

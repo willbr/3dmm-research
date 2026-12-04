@@ -3017,6 +3017,12 @@ Studio supplies an on-demand renderer for outgoing frames. Marcus uses the
 already-presented frame and supplies the transition seed. Audio output, scene
 loading, and editor side effects run through host callbacks.
 
+The Preview session owns both hosts' active caption, cue, pause, and transition
+data. Studio collects it during scene admission and Marcus loads it after
+applying the scene's edits. Both use the same C89 caption and event decoders
+and frame cue collector. The playback driver restores scheduled voices and
+updates the music restart flag only when restoration succeeds.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

@@ -57,6 +57,10 @@ extern "C"
     struct MMMovieSceneEvent;
     /* Decode one authored sound event and emit its tags in queue order. */
     int mm_preview_scene_sound_event(const struct MMMovieSceneEvent *, void *, int (*)(void *, const MMPreviewCue *));
+    /* Dispatch an authored pause or sound event. Other events leave the sink untouched. */
+    int mm_preview_presentation_sound_event(const struct MMMovieSceneEvent *, void *,
+                                            int (*pause)(void *, MMI32, MMI32, MMI32),
+                                            int (*cue)(void *, const MMPreviewCue *));
     struct MMMovieSessionGraph;
     typedef struct MMPreviewActorEventEdits
     {

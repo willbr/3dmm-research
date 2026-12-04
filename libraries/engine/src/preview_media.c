@@ -674,16 +674,21 @@ static void owned_transition(void *p, MMI32 kind)
     out->transition(out->context, kind);
 }
 
-static int owned_caption(void *p, MMU32 chunk)
+int mm_preview_presentation_caption(const MMMovieSessionGraph *graph, MMU32 chunk, const MMPreviewCaptionCodec *codec,
+                                     const MMPreviewOwnedPresentationOutput *out)
 {
-    const OwnedPresentation *presentation = (const OwnedPresentation *)p;
     MMPreviewOwnedCaption caption = {0};
-    int result = mm_preview_caption_graph_owned(presentation->graph, chunk,
-                                                 presentation->codec, &caption);
+    int result = mm_preview_caption_graph_owned(graph, chunk, codec, &caption);
     if (result > 0)
-        result = presentation->output->caption(presentation->output->context, &caption);
+        result = out->caption(out->context, &caption);
     mm_preview_owned_caption_dispose(&caption);
     return result;
+}
+
+static int owned_caption(void *p, MMU32 chunk)
+{
+    const OwnedPresentation *presentation = p;
+    return mm_preview_presentation_caption(presentation->graph, chunk, presentation->codec, presentation->output);
 }
 
 static int owned_pause(void *p, MMI32 frame, MMI32 kind, MMI32 duration)

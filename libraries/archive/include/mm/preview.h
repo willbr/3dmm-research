@@ -22,6 +22,9 @@ struct MMPreviewOwnedAudio;
 struct MMPreviewActorInfo;
 struct MMPreviewObjectRows;
 struct MMPreviewOwnedPresentationOutput;
+struct MMCaptionScene;
+struct MMPolledFrameWait;
+struct MMAudioCounter;
 struct MMActorAnimation;
 
 namespace MM
@@ -394,6 +397,12 @@ class Preview
     bool ReadPresentation(Id scene, PreviewPresentation &presentation, Error &error);
     bool ReadPresentation(const PreviewPresentationOutput &output, Error &error);
     bool ReadPresentation(const MMPreviewOwnedPresentationOutput &output, Error &error);
+    bool LoadPlaybackPresentation(Error &error);
+    // Borrowed until the current preview session is replaced.
+    MMCaptionScene &PlaybackCaptions();
+    int PlaybackTransition() const;
+    int EnterPlaybackFrame(std::int32_t frame, int restoreMusic, double fps, void *,
+                           int (*play)(void *, const MMPreviewCue *, MMAudioCounter), MMPolledFrameWait &);
     // Saved scene thumbnail; no scene selection, rendering or playback changes.
     // Missing thumbnails succeed with an empty image.
     bool ReadSceneThumbnail(Id scene, PreviewImage &image, Error &error);

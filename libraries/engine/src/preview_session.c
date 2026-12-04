@@ -272,6 +272,19 @@ static int timing_actor_present(const void *context, MMU32 scene, MMU32 actor)
     return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
 }
 
+static MMPreviewPresentation playback_presentation(MMPreviewSession *p)
+{
+    MMPreviewPresentation presentation;
+    presentation.sound = &p->playback.sound;
+    presentation.captions = &p->captions;
+    return presentation;
+}
+
+static int publish_playback_presentation(MMPreviewSession *p)
+{
+    return mm_caption_scene_publish(&p->captions, p->live.status.frame) == 0 ? 1 : -1;
+}
+
 int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPreviewLiveServices *services)
 {
     const int status = mm_preview_live_seek(&p->live, frame, services);
@@ -310,6 +323,7 @@ typedef struct SessionSceneLoad
     const MMMovieSceneJournal *journal;
     const MMPreviewSceneHost *host;
     MMMovieSceneSource source;
+    MMPreviewOwnedPresentationOutput presentation;
 } SessionSceneLoad;
 
 static void clear_admitted_scene(void *context, int preserve)
@@ -379,12 +393,7 @@ static int admit_scene_caption(void *context, MMU32 number)
     const SessionSceneLoad *load = context;
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-    MMPreviewOwnedCaption caption = {0};
-    int status = mm_preview_caption_graph_owned(&load->source.graph, number, &codec, &caption);
-    if (status > 0)
-        status = mm_caption_scene_take(&load->session->captions, &caption);
-    mm_preview_owned_caption_dispose(&caption);
-    return status;
+    return mm_preview_presentation_caption(&load->source.graph, number, &codec, &load->presentation);
 }
 
 static int admit_first_frame(void *context, MMI32 frame)
@@ -394,22 +403,17 @@ static int admit_first_frame(void *context, MMI32 frame)
     return status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : status == MM_PREVIEW_LIVE_OK;
 }
 
-static int store_scene_cue(void *context, const MMPreviewCue *cue)
+static void admit_scene_transition(void *context, MMI32 kind)
 {
-    return mm_preview_scene_sound_cue(context, cue);
+    const SessionSceneLoad *load = context;
+    load->presentation.transition(load->presentation.context, kind);
 }
 
 static int admit_scene_presentation(void *context, const MMMovieSceneEvent *event)
 {
     const SessionSceneLoad *load = context;
-    MMPreviewSceneSound *sound = &load->session->playback.sound;
-    MMI32 kind, milliseconds;
-    if (event->kind == MM_SCENE_PLAY_SOUND)
-        return mm_preview_scene_sound_event(event, sound, store_scene_cue);
-    if (event->kind == MM_SCENE_PAUSE)
-        return mm_movie_scene_event_pause(event, &kind, &milliseconds) ?
-            mm_preview_scene_sound_pause(sound, event->frame, kind, milliseconds) : 0;
-    return 1;
+    const MMPreviewOwnedPresentationOutput *out = &load->presentation;
+    return mm_preview_presentation_sound_event(event, out->context, out->pause, out->cue);
 }
 
 int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preserve,
@@ -417,6 +421,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
 {
     MMPreviewAdmission admission = {0};
     MMPreviewAdmissionServices services = {0};
+    MMPreviewPresentation presentation = playback_presentation(p);
     SessionSceneLoad load;
     MMU32 edits;
     int status;
@@ -434,11 +439,13 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     load.journal = journal;
     load.host = host;
     load.source = mm_preview_session_scene_source(p);
+    load.presentation = mm_preview_presentation_output(&presentation);
     services.context = &load;
     services.allocator = &p->live.actors.storage.allocator;
     services.clear = clear_admitted_scene;
     services.background = admit_scene_background;
     services.scene = mm_movie_scene_reader(&load.source);
+    services.transition = admit_scene_transition;
     services.caption = admit_scene_caption;
     services.presentation = admit_scene_presentation;
     services.actor_load = admit_scene_actor;
@@ -459,7 +466,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
         if (applied != 1)
             status = applied < 0 ? MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_FRAME_READ;
     }
-    if (status == MM_PREVIEW_ADMIT_OK && mm_caption_scene_publish(&p->captions, p->live.status.frame))
+    if (status == MM_PREVIEW_ADMIT_OK && publish_playback_presentation(p) < 0)
         status = MM_PREVIEW_ADMIT_MEMORY;
     if (status != MM_PREVIEW_ADMIT_OK)
         mm_preview_session_clear_scene(p, 0, host->live);
@@ -525,6 +532,21 @@ int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32
     status = mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
                                            mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, &output);
     return status > 0 && use_journal ? timing_added_actors(journal, number, out) : status;
+}
+
+int mm_preview_session_load_playback_presentation(MMPreviewSession *p, const MMPreviewSessionPresentationHost *host)
+{
+    MMPreviewPresentation presentation = playback_presentation(p);
+    const MMPreviewOwnedPresentationOutput out = mm_preview_presentation_output(&presentation);
+    const MMPreviewLiveStatus *view = &p->live.status;
+    int status = mm_preview_session_presentation(p, view->asset_type, view->asset_number,
+                                                 MM_PREVIEW_PRESENTATION_SCENE, host, &out);
+    mm_caption_raster_clear(&p->caption_rasters);
+    if (status > 0)
+        status = publish_playback_presentation(p);
+    if (status <= 0)
+        mm_preview_presentation_clear(&presentation);
+    return status;
 }
 
 int mm_preview_session_thumbnail(const MMPreviewSession *p, MMU32 type, MMU32 number, void (*begin)(void),
@@ -612,10 +634,44 @@ int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue
     return status != -1 && status != -2;
 }
 
+typedef struct SessionFrameEntry
+{
+    const MMPreviewSession *session;
+    void *context;
+    MMPreviewSoundPlay *play;
+    int actor_failure;
+} SessionFrameEntry;
+
 static int collect_frame_actor_cues(void *context, void *output, MMPreviewCueSink *cue)
 {
-    const MMPreviewSession *p = context;
-    return mm_preview_live_visit_cues(&p->live, output, cue);
+    SessionFrameEntry *entry = context;
+    entry->actor_failure = !mm_preview_live_visit_cues(&entry->session->live, output, cue);
+    return !entry->actor_failure;
+}
+
+static int play_frame_cue(void *context, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    const SessionFrameEntry *entry = context;
+    return entry->play(entry->context, cue, offset);
+}
+
+int mm_preview_session_enter_playback_frame(MMPreviewSession *p, MMI32 frame, int restore_music, double fps,
+                                             void *context, MMPreviewSoundPlay *play, MMPolledFrameWait *wait)
+{
+    SessionFrameEntry entry = {0};
+    MMPreviewSceneSoundServices services = {0};
+    int status;
+    entry.session = p;
+    entry.context = context;
+    entry.play = play;
+    services.context = &entry;
+    if (play)
+    {
+        services.actors = collect_frame_actor_cues;
+        services.play = play_frame_cue;
+    }
+    status = mm_preview_scene_sound_enter(&p->playback.sound, frame, restore_music, fps, &services, wait);
+    return entry.actor_failure ? -1 : status;
 }
 
 static int play_session_cue(void *context, const MMPreviewCue *cue, MMAudioCounter offset)
@@ -628,29 +684,22 @@ static int play_session_cue(void *context, const MMPreviewCue *cue, MMAudioCount
 static int enter_playback_frame(void *context, MMI32 frame, int restore_music, double fps, MMPolledFrameWait *wait)
 {
     MMPreviewSession *p = context;
-    MMPreviewSceneSoundServices services = {0};
-    services.context = p;
-    if (p->playback.audio.play)
-    {
-        services.actors = collect_frame_actor_cues;
-        services.play = play_session_cue;
-    }
-    return mm_preview_scene_sound_enter(&p->playback.sound, frame, restore_music, fps, &services, wait);
+    return mm_preview_session_enter_playback_frame(p, frame, restore_music, fps, p,
+        p->playback.audio.play ? play_session_cue : 0, wait) > 0;
 }
 
 static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
                            const MMPreviewOwnedPresentationOutput *sink)
 {
     const MMPreviewSession *p = context;
-    const MMMovieSceneSlot *rows = mm_movie_scene_order_data(mm_preview_session_playback_order(p));
-    const MMMovieSessionScene *scene = &rows[index].scene;
-    const MMMovieSceneRange *edited = mm_movie_range_journal_find(&p->scene_edits.journal.ranges, scene->number);
+    MMMovieSessionScene scene;
     const int mode = p->caption_fonts.face ? MM_PREVIEW_PRESENTATION_TIMING : MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
-    if (mm_preview_session_presentation(p, MM_SCENE_CHUNK, scene->number, mode, NULL, sink) <= 0)
+    if (!mm_movie_scene_order_at(mm_preview_session_playback_order(p), &p->scene_edits.journal.ranges, (MMU32)index,
+                                 &scene) || mm_preview_session_presentation(p, MM_SCENE_CHUNK, scene.number, mode, NULL, sink) <= 0)
         return 0;
-    range->chunk = scene->number;
-    range->first = edited ? edited->first : scene->first_frame;
-    range->last = edited ? edited->last : scene->last_frame;
+    range->chunk = scene.number;
+    range->first = scene.first_frame;
+    range->last = scene.last_frame;
     return 1;
 }
 
@@ -692,8 +741,8 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
         if (status != MM_SOUND_COLLECT_OK)
             return 0;
     }
-    playback->presentation.clock.restore_music = 0;
-    return mm_preview_sound_resume(playback->schedule, scene, frame, p, play_session_cue) == 1;
+    return mm_preview_playback_restore_audio(&playback->presentation, playback->schedule, scene, frame,
+                                             p, play_session_cue) == 1;
 }
 
 static int select_playback_scene(MMPreviewSession *p, MMI32 index, int continuing,

@@ -28,6 +28,7 @@ void BadCaptionString(void *)
     PushErc(ercStnRead);
     Warn("bad String data");
 }
+const MMPreviewSessionPresentationHost presentationHost{ClearDiagnostic, BadCaptionString};
 
 PreviewCaption PublicCaption(const MMPreviewOwnedCaption &source)
 {
@@ -89,10 +90,14 @@ bool ReadSessionPresentation(const MMPreviewSession &session, Id scene, int mode
                              const MMPreviewOwnedPresentationOutput &out)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
-    const MMPreviewSessionPresentationHost host{ClearDiagnostic, BadCaptionString};
-    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &host, &out);
+    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &presentationHost, &out);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
+}
+
+int LoadSessionPlaybackPresentation(MMPreviewSession &session)
+{
+    return mm_preview_session_load_playback_presentation(&session, &presentationHost);
 }
 
 template <class Read> bool ReadPublicPresentation(const PreviewPresentationOutput &out, Read read)

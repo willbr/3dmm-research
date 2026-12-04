@@ -135,6 +135,8 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
         live->status.scene = 1;
         live->original_first = live->status.first = header.first_frame;
         live->original_last = live->status.last = header.last_frame;
+        if (s->transition)
+            s->transition(s->context, header.transition);
         publish(p, s);
         r = reader->group(reader->context, p->number, 1, &group);
         if (r != MM_MOVIE_OK)

@@ -327,13 +327,24 @@ int mm_preview_scene_sound_event(const MMMovieSceneEvent *event, void *context,
     return 1;
 }
 
+int mm_preview_presentation_sound_event(const MMMovieSceneEvent *event, void *context,
+                                        int (*pause)(void *, MMI32, MMI32, MMI32),
+                                        int (*cue)(void *, const MMPreviewCue *))
+{
+    MMI32 kind, duration;
+    if (event->kind == MM_SCENE_PLAY_SOUND)
+        return mm_preview_scene_sound_event(event, context, cue);
+    if (event->kind == MM_SCENE_PAUSE)
+        return mm_movie_scene_event_pause(event, &kind, &duration) ? pause(context, event->frame, kind, duration) : 0;
+    return 1;
+}
+
 static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
                          const MMMovieSceneReader *reader, const MMMovieSceneGroup *group, int sound_sheet,
                          int include_captions, const MMPreviewPresentationServices *s)
 {
     MMMovieSceneEvent event;
     MMU32 row, slot, child;
-    MMI32 kind, duration;
     int actor, result;
     for (row = 0; row < group->count; ++row)
     {
@@ -346,16 +357,8 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
                 return 0;
             result = actor ? present_actor(graph, scene, child, s) : s->caption(s->context, child);
         }
-        else if (event.kind == MM_SCENE_PAUSE)
-        {
-            if (!mm_movie_scene_event_pause(&event, &kind, &duration))
-                return 0;
-            result = s->pause(s->context, event.frame, kind, duration);
-        }
-        else if (event.kind == MM_SCENE_PLAY_SOUND)
-            result = mm_preview_scene_sound_event(&event, s->context, s->cue);
         else
-            continue;
+            result = mm_preview_presentation_sound_event(&event, s->context, s->pause, s->cue);
         if (result <= 0)
             return result;
     }

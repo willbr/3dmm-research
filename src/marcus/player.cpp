@@ -183,7 +183,7 @@ struct MarcusPlayer
     MM::PreviewImage costumeImage;
     MM::PreviewBounds actionPreviewBounds;
     std::tuple<unsigned long, int, std::int32_t, int, int> actionPreviewKey{};
-    MarcusPlayback playback;
+    MarcusPlayback playback{preview};
     MarcusSceneOrder baseSceneOrder;
     MarcusScenes sceneInfo, baseSceneInfo;
     struct AssetCatalog : MarcusAssetCatalog
@@ -803,7 +803,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
     auto &rendered = frame.image;
     int editing;
     const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->selected, &editing);
-    if (!player->playback.Composite(player->preview, plan.movie, rendered, error, hide, editing != 0))
+    if (!player->playback.Composite(plan.movie, rendered, error, hide, editing != 0))
         return false;
     if (plan.scale > 1 && !mm_preview_owned_frame_reduce(&frame, plan.width, plan.height, plan.scale))
     {
@@ -899,7 +899,7 @@ struct RangeEditHost
             case MM_MOVIE_RANGE_SET_FRAME: return movie.preview.SetFrame(edit->frame, error);
             case MM_MOVIE_RANGE_PREPARE_FRAME:
                 h.objects.Capture(movie.preview);
-                movie.playback.Seek(&movie.preview);
+                movie.playback.Seek();
                 break;
             case MM_MOVIE_RANGE_ABANDON:
                 movie.objects.clear();
@@ -999,7 +999,7 @@ struct SceneCursorHost
                 movie.inspectionMatched = false;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
-                return movie.playback.Select(movie.preview, host.error, request->keep_audio != 0);
+                return movie.playback.Select(host.error, request->keep_audio != 0);
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
                 movie.objects.Capture(movie.preview);
                 break;
@@ -1008,7 +1008,7 @@ struct SceneCursorHost
             case MM_MOVIE_SCENE_CANCEL_PREVIEWS:
                 return CancelPropPreviews(&movie, host.error);
             case MM_MOVIE_SCENE_SEEK_PLAYBACK:
-                movie.playback.Seek(&movie.preview);
+                movie.playback.Seek();
                 break;
             }
             return 1;
@@ -2442,7 +2442,7 @@ extern "C"
             view.object = -1;
             auto &thumbnail = player->cameraThumbnail;
             if (!player->preview.RenderFrame(view, thumbnail, error) ||
-                !player->playback.Composite(player->preview, true, thumbnail.image, error)) return false;
+                !player->playback.Composite(true, thumbnail.image, error)) return false;
             image->width = thumbnail.image.width;
             image->height = thumbnail.image.height;
             image->pitch = image->width * 4;
@@ -2873,7 +2873,7 @@ extern "C"
             MMPreviewCue cue;
             if (volume < 0 || volume > 65536 || !SoundAssetCue(player, index, cue, error)) return false;
             cue.volume = static_cast<MMI32>(volume);
-            return player->playback.Audition(player->preview, cue, error);
+            return player->playback.Audition(cue, error);
         });
     }
     int marcus_sound_asset_waveform(MarcusPlayer *player, int index, int count, MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
@@ -2903,7 +2903,7 @@ extern "C"
             if (!row || volume < 0 || volume > 65536) return false;
             auto cue = mm_preview_timing_native_cue(&row->source);
             cue.volume = static_cast<MMI32>(volume);
-            return player->playback.Audition(player->preview, cue, error);
+            return player->playback.Audition(cue, error);
         });
     }
     int marcus_audition_sound_file(MarcusPlayer *player, const char *path, int style, long volume)
@@ -2921,7 +2921,7 @@ extern "C"
             cue.volume = static_cast<MMI32>(volume);
             cue.style = style;
             cue.motion_cel = -1;
-            return player->playback.Audition(player->preview, cue, error);
+            return player->playback.Audition(cue, error);
         });
     }
     void marcus_stop_sound_preview(MarcusPlayer *player) { if (player) player->playback.Stop(); }
@@ -3120,7 +3120,7 @@ extern "C"
                     auto &h = *static_cast<Host *>(p);
                     try
                     {
-                        return h.movie.playback.PollFrame(h.movie.preview, playing, elapsed, click, *advance, h.error);
+                        return h.movie.playback.PollFrame(playing, elapsed, click, *advance, h.error);
                     }
                     catch (...) { h.failure = std::current_exception(); return 0; }
                 },
@@ -3141,7 +3141,7 @@ extern "C"
                         case MM_POLLED_MOVIE_CANCEL_PREVIEWS:
                             return CancelPropPreviews(&movie, h.error);
                         case MM_POLLED_MOVIE_RESTORE_AUDIO:
-                            return movie.playback.RestoreAudio(movie.preview, movie.soundTimeline.NativeSchedule(),
+                            return movie.playback.RestoreAudio(movie.soundTimeline.NativeSchedule(),
                                                                movie.selected, h.error);
                         case MM_POLLED_MOVIE_SET_FRAME:
                             if (!movie.preview.SetFrame(value, h.error))
@@ -3178,7 +3178,7 @@ extern "C"
                     }
                 }};
             MMPolledMovieResult result;
-            const int status = player->playback.PollMovie(player->preview, player->selected, playing, loop, elapsed,
+            const int status = player->playback.PollMovie(player->selected, playing, loop, elapsed,
                                                            click, services, state ? &result : nullptr);
             if (context.failure)
                 std::rethrow_exception(context.failure);
@@ -3315,7 +3315,7 @@ extern "C"
             const auto pixel = std::size_t(y) * image->width + x;
             if (captions.depth)
                 captions.depth[pixel] = distance;
-            if (!player->playback.Composite(player->preview, image->authored_camera != 0, captions, error))
+            if (!player->playback.Composite(image->authored_camera != 0, captions, error))
             {
                 *object_index = -1;
                 return false;

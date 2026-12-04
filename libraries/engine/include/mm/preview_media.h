@@ -156,6 +156,9 @@ extern "C"
      * bytes even when the entry is flagged packed. */
     int mm_preview_caption_graph_owned(const MMMovieSessionGraph *, MMU32 chunk,
                                        const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);
+    /* Decode and offer one stored caption to a presentation sink. */
+    int mm_preview_presentation_caption(const MMMovieSessionGraph *, MMU32 chunk, const MMPreviewCaptionCodec *,
+                                         const MMPreviewOwnedPresentationOutput *);
     /* Decode a prepared body into a zeroed owner. Dispose the owner after any result. */
     int mm_preview_caption_body_owned(const MMTextBoxState *, const MMRichTextState *, const MMReadStream *text,
                                       int encoding, const MMPreviewCaptionCodec *, MMPreviewOwnedCaption *);

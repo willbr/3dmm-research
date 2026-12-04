@@ -2,6 +2,7 @@
 #include "mm/native_text.h"
 #include "mm/preview_admission.h"
 #include "mm/private_archive_cache.h"
+#include "mm/scene_data.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -788,6 +789,20 @@ static void playback_directory_tests(const char *content, const char *movie)
     h.fail_alloc = 1;
     assert(mm_preview_session_load_playback_order(p) == MM_PREVIEW_ADMIT_OK);
     assert(mm_preview_session_scene_at(p, p->playback.directory.count, &actual) == MM_PREVIEW_ADMIT_SCENE_HEADER);
+    h.fail_alloc = 0;
+    p->live.status.ready = p->live.status.scene = 1;
+    p->live.status.asset_type = MM_SCENE_CHUNK;
+    p->live.status.asset_number = expected.number;
+    p->live.status.frame = expected.first_frame;
+    assert(mm_preview_session_load_playback_presentation(p, NULL) == 1);
+    assert(p->captions.count && p->captions.presentation.count == p->captions.count);
+    assert(p->playback.sound.transition == expected.transition);
+    p->live.status.asset_number = 0xffffffffUL;
+    assert(mm_preview_session_load_playback_presentation(p, NULL) == 0);
+    assert(!p->captions.count && !p->captions.presentation.count && !p->playback.sound.cue_count &&
+           !p->playback.sound.pause_count);
+    p->live.status.asset_number = expected.number;
+    assert(mm_preview_session_load_playback_presentation(p, NULL) == 1 && p->captions.count);
     dispose(&h);
 }
 

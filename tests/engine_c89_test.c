@@ -908,6 +908,13 @@ static void check_timing_snapshot(void)
     CHECK(!mm_movie_timing_snapshot_read(&reader, 1, &frame_seconds) && !data.scenes);
 }
 
+static int restore_carried_sound(void *p, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    const int *accept = p;
+    CHECK(cue->number == 3 && cue->frame == 1 && offset.low == 84000 && !offset.high);
+    return *accept;
+}
+
 static void check_sound_schedule_sources(void)
 {
     MMMovieTimingCue cues[2] = {{0}, {0}};
@@ -919,8 +926,10 @@ static void check_sound_schedule_sources(void)
     MMMovieSoundSchedule *schedule, *reframed = NULL;
     MMScheduledSound sound;
     MMScheduledResume resume[1];
+    MMPreviewPlayback playback;
     double start, end, duration, elapsed;
     size_t count;
+    int accept = 0;
     schedule = mm_movie_sound_schedule_create(.25);
     CHECK(schedule != NULL);
     source.range = range;
@@ -971,6 +980,13 @@ static void check_sound_schedule_sources(void)
           sheet.cues[0].timeline_frame == -7 && sheet.cues[0].end_frame == 1);
     CHECK(mm_movie_sound_schedule_resume(schedule, 1, 0, resume, &count) && count == 1 &&
           resume[0].scene == 0 && resume[0].source_row == 0 && resume[0].seconds == 1.75);
+    mm_preview_playback_init(&playback, 4);
+    CHECK(mm_preview_playback_restore_audio(&playback, schedule, 1, 0, &accept, restore_carried_sound) == 0 &&
+          playback.clock.restore_music);
+    accept = 1;
+    CHECK(mm_preview_playback_restore_audio(&playback, schedule, 1, 0, &accept, restore_carried_sound) == 1 &&
+          !playback.clock.restore_music);
+    mm_preview_playback_dispose(&playback);
     ++range.chunk;
     CHECK(mm_movie_sound_schedule_reframe(schedule, &range, 1, &reframed) == MM_SOUND_REFRAME_MISMATCH &&
           reframed == NULL && mm_movie_sound_schedule_size(schedule) == 2);

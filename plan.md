@@ -2638,8 +2638,12 @@ Studio and Marcus now use the same C89 Preview playback state and driver for
 frame polling, caption scrolling, cursor advancement, and transition capture.
 Studio can render an outgoing frame on demand. Marcus uses the frame already
 presented and supplies its transition seed.
-Next, share scene presentation and seek-audio setup so both hosts populate and
-restore the same native caption and cue state at scene entry and on seek.
+Studio and Marcus now keep their active captions, scene cues, authored waits,
+and transition metadata in the native Preview session. They use the same C89
+caption and event decoders, submit scene and actor cues through the session,
+and restore scheduled voices through the playback driver after a seek.
+Next, share ownership and invalidation of the seek schedule so live scene and
+range edits update the timing used by playback and Marcus's sound sheet.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

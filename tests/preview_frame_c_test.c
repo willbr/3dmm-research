@@ -398,6 +398,7 @@ static int authored_dissolve(MMPreviewSession *session)
     pixels = (size_t)incoming.image.width * incoming.image.height;
     CHECK(incoming.indices && pixels == (size_t)view.width * view.height);
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->playback.sound.transition == MM_GRAPHICS_MOVIE_DISSOLVE);
     last = status->last;
     CHECK(mm_preview_frame_seek(session, last) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_render_owned(session, &view, &outgoing, 0, NULL) == MM_PREVIEW_OK);

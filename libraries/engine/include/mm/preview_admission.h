@@ -69,6 +69,7 @@ extern "C"
         void (*stats)(void *);
         int (*actor_in_scene)(void *, MMU32 scene, MMU32 actor);
         const MMPreviewLiveScene *definition; /* Optional authored scene without an original SCEN. */
+        void (*transition)(void *, MMI32 kind);
     } MMPreviewAdmissionServices;
     enum
     {
@@ -104,7 +105,7 @@ extern "C"
      * prefixes, and final dependency failure clears and marks the selected chunk.
      * Other exceptions retain asset prefixes and are rethrown by the typed host.
      * Pose exceptions retain state; ordinary pose-effect failure clears ready.
-     * begin, healthy, publish, stats, sync, caption, presentation and save_actor_error are optional.
+     * begin, healthy, publish, stats, sync, transition, caption, presentation and save_actor_error are optional.
      * Admission is a transient borrowed record, not a second asset owner. */
     int mm_preview_admit(MMPreviewAdmission *, int preserve_framing, const MMPreviewAdmissionServices *);
     int mm_preview_admission_pose(MMPreviewAdmission *, MMU32 action, MMU32 cel, const MMPreviewAdmissionServices *);
