@@ -29750,3 +29750,36 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T225227Z-b2cbf66d`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 FreeType glyph bitmap preparation (4 December 2026)
+
+The C fixture checked packed mono samples, signed row pitch, grayscale
+normalization, bitmap enlargement, and overlapping italic and bold
+effects, including the dimensions of empty styled bitmaps. Invalid
+formats, short pitch and overflowing dimensions left the current mask intact.
+The prior and C89 implementations produced identical coverage bytes and
+dimensions in 15,120 cases. The source and C fixture compiled in strict
+C89 for x86 and x64 Linux and ARM64 macOS.
+
+All 119 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. SDL produced the
+reference save/load trace on the first run. Classic encountered the
+intermittent template-construction failure, then produced a previously
+recorded trace variation on its first passing run. A repeat matched the
+reference trace byte for byte. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, seven Studio screenshots and three Marcus
+fixture frames matched the prior run byte for byte.
+
+Suite `20261204T230740Z-27c5275f` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T225634Z-0c1af695`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T231317Z-313f767c` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T230256Z-a3d968c0`, including six differences and five inconclusive
+results against retail.

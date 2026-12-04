@@ -2992,9 +2992,13 @@ charmaps combine pairs and replace unpaired surrogates. WinFNT byte
 charmaps keep original ANSI bytes and use the same code-page conversion
 for UTF-16 input.
 
-Next, move FreeType glyph bitmap preparation into C89. Preserve mono
-and grayscale coverage, bitmap enlargement, and the synthesized styles
-used by legacy captions.
+C89 now prepares FreeType glyph bitmaps, including mono and grayscale
+coverage, bitmap enlargement, row skew and legacy bold overstrike.
+FreeType supplies the glyph bitmap and the adapter keeps its position
+and advance.
+
+Next, move glyph-mask composition into C89. Preserve run bounds,
+per-pixel coverage overlap, the opaque cell area and underline placement.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

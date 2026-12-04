@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
+#include "mm/glyph_bitmap.h"
 #include "platform_text.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -9,8 +10,8 @@
 #include FT_WINFONTS_H
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
 #include <limits>
+#include <utility>
 namespace KauaiFonts
 {
 namespace
@@ -121,8 +122,17 @@ bool DeviceMetrics(FT_Face face, std::int32_t pixels, std::int32_t &ascent, std:
 }
 struct Glyph
 {
-    std::int32_t x = 0, y = 0, width = 0, height = 0;
-    std::vector<std::uint8_t> pixels;
+    std::int32_t x = 0, y = 0;
+    MMGlyphMask mask{};
+
+    Glyph() = default;
+    Glyph(Glyph &&other) noexcept : x(other.x), y(other.y), mask(std::exchange(other.mask, {}))
+    {
+    }
+    ~Glyph()
+    {
+        mm_glyph_mask_clear(&mask);
+    }
 };
 using NativeFontData = std::unique_ptr<unsigned char, decltype(&std::free)>;
 
@@ -184,9 +194,11 @@ class FreeTypeFace final : public Face
             if (glyphs)
             {
                 const auto &bitmap = slot->bitmap;
-                if (bitmap.width > INT32_MAX || bitmap.rows > INT32_MAX ||
-                    (bitmap.pixel_mode != FT_PIXEL_MODE_MONO && bitmap.pixel_mode != FT_PIXEL_MODE_GRAY))
-                    return false;
+                const unsigned mode = bitmap.pixel_mode == FT_PIXEL_MODE_MONO ? MM_GLYPH_BITMAP_MONO :
+                                      bitmap.pixel_mode == FT_PIXEL_MODE_GRAY ? MM_GLYPH_BITMAP_GRAY : 0;
+                const MMGlyphBitmap input{bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, mode, bitmap.num_grays};
+                const bool slantBitmap = options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) &&
+                                         !FT_IS_SCALABLE(face);
                 const auto gx = pen + std::int64_t(slot->bitmap_left) * factor,
                            gy = std::int64_t(cell.ascent) - std::int64_t(slot->bitmap_top) * factor;
                 if (gx < INT32_MIN || gx > INT32_MAX || gy < INT32_MIN || gy > INT32_MAX)
@@ -194,63 +206,8 @@ class FreeTypeFace final : public Face
                 Glyph glyph;
                 glyph.x = static_cast<std::int32_t>(gx);
                 glyph.y = static_cast<std::int32_t>(gy);
-                if (std::uint64_t(bitmap.width) * factor > INT32_MAX || std::uint64_t(bitmap.rows) * factor > INT32_MAX)
+                if (!mm_glyph_bitmap_prepare(&input, factor, slantBitmap, legacyBold, &glyph.mask))
                     return false;
-                glyph.width = static_cast<std::int32_t>(bitmap.width * factor);
-                glyph.height = static_cast<std::int32_t>(bitmap.rows * factor);
-                const auto count = std::size_t(glyph.width) * glyph.height;
-                if (count > glyph.pixels.max_size())
-                    return false;
-                glyph.pixels.resize(count);
-                for (std::int32_t y = 0; y < glyph.height; ++y)
-                {
-                    const auto row = bitmap.pitch >= 0 ? bitmap.buffer + std::size_t(y / factor) * bitmap.pitch
-                                                       : bitmap.buffer + std::size_t(bitmap.rows - 1 - y / factor) *
-                                                                             std::size_t(-std::int64_t(bitmap.pitch));
-                    for (std::int32_t x = 0; x < glyph.width; ++x)
-                        glyph.pixels[std::size_t(y) * glyph.width + x] =
-                            bitmap.pixel_mode == FT_PIXEL_MODE_MONO
-                                ? (row[x / factor / 8] & (0x80 >> ((x / factor) & 7)) ? 255 : 0)
-                                : static_cast<std::uint8_t>(bitmap.num_grays > 1 ? unsigned(row[x / factor]) * 255 /
-                                                                                       (bitmap.num_grays - 1)
-                                                                                 : 0);
-                }
-                // Bitmap faces cannot use FreeType's outline-only obliquer.
-                if (options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) && !FT_IS_SCALABLE(face) &&
-                    glyph.height)
-                {
-                    const auto skew = (glyph.height - 1) / 4;
-                    const auto width = std::int64_t(glyph.width) + skew;
-                    if (width > INT32_MAX || std::uint64_t(width) * glyph.height > glyph.pixels.max_size())
-                        return false;
-                    std::vector<std::uint8_t> slanted(static_cast<std::size_t>(width) * glyph.height, 0);
-                    for (std::int32_t y = 0; y < glyph.height; ++y)
-                        std::memcpy(slanted.data() + std::size_t(y) * width + (glyph.height - 1 - y) / 4,
-                                    glyph.pixels.data() + std::size_t(y) * glyph.width, glyph.width);
-                    glyph.width = static_cast<std::int32_t>(width);
-                    glyph.pixels.swap(slanted);
-                }
-                if (legacyBold && glyph.width && glyph.height)
-                {
-                    // GDI synthesizes bold as a one-pixel horizontal
-                    // overstrike, independent of outline point size. FT's
-                    // em-based emboldener also grows vertically and changes
-                    // advances by several pixels at large sizes, causing
-                    // native captions to wrap differently.
-                    const auto width = std::int64_t(glyph.width) + legacyBold;
-                    if (width > INT32_MAX || std::uint64_t(width) * glyph.height > glyph.pixels.max_size())
-                        return false;
-                    std::vector<std::uint8_t> bold(std::size_t(width) * glyph.height, 0);
-                    for (std::int32_t y = 0; y < glyph.height; ++y)
-                        for (std::int32_t x = 0; x < glyph.width; ++x)
-                            for (int offset = 0; offset <= legacyBold; ++offset)
-                            {
-                                auto &pixel = bold[std::size_t(y) * width + x + offset];
-                                pixel = std::max(pixel, glyph.pixels[std::size_t(y) * glyph.width + x]);
-                            }
-                    glyph.width = static_cast<std::int32_t>(width);
-                    glyph.pixels.swap(bold);
-                }
                 glyphs->push_back(std::move(glyph));
             }
             pen += ((std::int64_t(slot->advance.x) + 32) / 64) * factor + legacyBold;
@@ -394,8 +351,8 @@ class FreeTypeFace final : public Face
             {
                 left = std::min<std::int64_t>(left, glyph.x);
                 top = std::min<std::int64_t>(top, glyph.y);
-                right = std::max<std::int64_t>(right, std::int64_t(glyph.x) + glyph.width);
-                bottom = std::max<std::int64_t>(bottom, std::int64_t(glyph.y) + glyph.height);
+                right = std::max<std::int64_t>(right, std::int64_t(glyph.x) + glyph.mask.width);
+                bottom = std::max<std::int64_t>(bottom, std::int64_t(glyph.y) + glyph.mask.height);
             }
             if (options.underline && metrics.advance)
             {
@@ -419,11 +376,11 @@ class FreeTypeFace final : public Face
                     std::fill_n(mask.background.data() + std::size_t(y - top) * width - left, metrics.advance, 255);
             }
             for (const auto &glyph : glyphs)
-                for (std::int32_t y = 0; y < glyph.height; ++y)
-                    for (std::int32_t x = 0; x < glyph.width; ++x)
+                for (std::int32_t y = 0; y < glyph.mask.height; ++y)
+                    for (std::int32_t x = 0; x < glyph.mask.width; ++x)
                     {
                         auto &pixel = mask.coverage[std::size_t(glyph.y + y - top) * width + glyph.x + x - left];
-                        pixel = std::max(pixel, glyph.pixels[std::size_t(y) * glyph.width + x]);
+                        pixel = std::max(pixel, glyph.mask.coverage[std::size_t(y) * glyph.mask.width + x]);
                     }
             if (options.underline && metrics.advance)
                 std::fill_n(mask.coverage.data() + std::size_t(cell.ascent + 1 - top) * width - left, metrics.advance,

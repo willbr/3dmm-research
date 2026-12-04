@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/font_catalog.h"
+#include "mm/glyph_bitmap.h"
 #include "mm/text.h"
 #include <assert.h>
 #include <string.h>
@@ -217,6 +218,74 @@ static void check_font_names(void)
     assert(!mm_text_name_from_utf8(NULL, long_name, sizeof(long_name), 1, &native, write_text));
 }
 
+static void check_glyph_bitmaps(void)
+{
+    static const unsigned char mono[] = {0xa0, 0xcc, 0x40, 0xdd};
+    static const unsigned char reversed[] = {0x40, 0xdd, 0xa0, 0xcc};
+    static const unsigned char expanded[] = {
+        255, 255, 0, 0, 255, 255, 255, 255, 0, 0, 255, 255,
+        0, 0, 255, 255, 0, 0, 0, 0, 255, 255, 0, 0
+    };
+    static const unsigned char gray[] = {1, 3, 2, 1, 0, 0, 3, 2, 2, 1};
+    static const unsigned char styled[] = {
+        0, 85, 255, 255, 170, 170, 85, 0, 0, 0, 0, 0, 255, 255, 170, 0, 170, 170, 85, 0
+    };
+    MMGlyphBitmap bitmap = {mono, 3, 2, 2, MM_GLYPH_BITMAP_MONO, 2};
+    MMGlyphMask mask = {0};
+    unsigned char *previous;
+    size_t i;
+
+    assert(mm_glyph_bitmap_prepare(&bitmap, 2, 0, 0, &mask));
+    assert(mask.width == 6 && mask.height == 4 && !memcmp(mask.coverage, expanded, sizeof(expanded)));
+    bitmap.pixels = reversed;
+    bitmap.pitch = -2;
+    assert(mm_glyph_bitmap_prepare(&bitmap, 2, 0, 0, &mask));
+    assert(mask.width == 6 && mask.height == 4 && !memcmp(mask.coverage, expanded, sizeof(expanded)));
+
+    bitmap.pixels = gray;
+    bitmap.width = 2;
+    bitmap.rows = 5;
+    bitmap.pitch = 2;
+    bitmap.mode = MM_GLYPH_BITMAP_GRAY;
+    bitmap.grays = 4;
+    assert(mm_glyph_bitmap_prepare(&bitmap, 1, 1, 1, &mask));
+    assert(mask.width == 4 && mask.height == 5 && !memcmp(mask.coverage, styled, sizeof(styled)));
+    previous = mask.coverage;
+    bitmap.pitch = 1;
+    assert(!mm_glyph_bitmap_prepare(&bitmap, 1, 0, 0, &mask));
+    bitmap.pitch = 2;
+    assert(!mm_glyph_bitmap_prepare(&bitmap, 0, 0, 0, &mask));
+    assert(!mm_glyph_bitmap_prepare(&bitmap, 1, 0, 2147483647L, &mask));
+    bitmap.width = 2147483647UL;
+    assert(!mm_glyph_bitmap_prepare(&bitmap, 2, 0, 0, &mask));
+    bitmap.width = 2;
+    bitmap.mode = 0;
+    assert(!mm_glyph_bitmap_prepare(&bitmap, 1, 0, 0, &mask));
+    assert(mask.coverage == previous && mask.width == 4 && mask.height == 5);
+    assert(!memcmp(mask.coverage, styled, sizeof(styled)));
+
+    bitmap.mode = MM_GLYPH_BITMAP_GRAY;
+    bitmap.grays = 1;
+    assert(mm_glyph_bitmap_prepare(&bitmap, 1, 0, 0, &mask));
+    assert(mask.width == 2 && mask.height == 5);
+    for (i = 0; i < 10; ++i)
+        assert(!mask.coverage[i]);
+    bitmap.pixels = NULL;
+    bitmap.width = 0;
+    assert(mm_glyph_bitmap_prepare(&bitmap, 1, 1, 1, &mask));
+    assert(mask.width == 2 && mask.height == 5);
+    for (i = 0; i < 10; ++i)
+        assert(!mask.coverage[i]);
+    assert(mm_glyph_bitmap_prepare(&bitmap, 1, 0, 1, &mask));
+    assert(!mask.coverage && !mask.width && mask.height == 5);
+    bitmap.width = 3;
+    bitmap.rows = 0;
+    assert(mm_glyph_bitmap_prepare(&bitmap, 2, 1, 1, &mask));
+    assert(!mask.coverage && mask.width == 6 && !mask.height);
+    mm_glyph_mask_clear(&mask);
+    assert(!mask.coverage && !mask.width && !mask.height);
+}
+
 int main(void)
 {
     static const size_t all[] = {13, 9, 15, 4, 10, 11};
@@ -249,5 +318,6 @@ int main(void)
     assert(check.visited == 1);
     check_font_names();
     check_font_characters();
+    check_glyph_bitmaps();
     return 0;
 }

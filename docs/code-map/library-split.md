@@ -3328,6 +3328,10 @@ The same C89 text service decodes FreeType runs for Unicode and WinFNT
 byte charmaps. It keeps embedded zeros as character codes and replaces
 unpaired surrogates in Unicode runs. FreeType supplies the charmap kind
 and still loads each glyph, including its symbol-font index lookup.
+`glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
+coverage, applying integer enlargement, bitmap italic skew and legacy
+bold overstrike. The FreeType adapter supplies the bitmap and its pitch
+and retains the resulting mask through composition.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts
