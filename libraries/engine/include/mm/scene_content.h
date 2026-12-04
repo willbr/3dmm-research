@@ -74,6 +74,7 @@ extern "C"
     int mm_scene_actor_add(void *, const MMSceneContentServices *);
     int mm_scene_actor_add_onstage(void *, const MMSceneContentServices *);
     int mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *);
+    void mm_scene_actor_replayed(void *actor, const MMSceneContentServices *);
     int mm_scene_actor_remove_undo(MMI32 id, const MMSceneContentServices *);
     int mm_scene_actor_paste(void *, const MMSceneContentServices *);
     void *mm_scene_actor_find(MMI32 id, const MMSceneContentServices *);

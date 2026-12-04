@@ -501,6 +501,12 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
         const auto edit = actor->_SubrouteEditServices();
         return mm_actor_owner_restore_track(&actor->_owner, revision, frame, &edit);
     };
+    s.exchange_text = [](void *, void *movie, void *actor, MMActorTextRevision *revision, MMMovieTitle *name,
+                         MMI32 frame) {
+        const auto edit = static_cast<PMovie>(movie)->_ContentServices();
+        return mm_movie_exchange_text(actor, revision, name, frame, &edit);
+    };
+    s.release_template = [](void *, void *owner) { mm_template_owner_release(static_cast<PTemplate>(owner)); };
     s.tracks_changed = [](void *, void *p) {
         auto scene = static_cast<PScene>(p);
         scene->MarkDirty();
@@ -595,6 +601,14 @@ void ActorUndo::MarkMem(void)
     ActorUndo_PAR::MarkMem();
     MarkMemObj(static_cast<PActor>(_undoState.actor));
     Actor::_MarkTrack(_undoState.track.track);
+    Actor::_MarkTrack(_undoState.text.events.track);
+    if (_undoState.text.template_object)
+    {
+        mm_kauai_template_mark(static_cast<PTemplate>(_undoState.text.template_object));
+        const auto &tag = _undoState.text.template_tag;
+        if (tag.sid == ksidUseCrf && tag.cache)
+            mm_resource_cache_mark(static_cast<MMResourceCache *>(tag.cache));
+    }
 }
 
 /***************************************************************************

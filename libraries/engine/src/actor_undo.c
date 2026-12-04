@@ -20,6 +20,13 @@ void mm_actor_undo_dispose(MMActorUndoState *state,const MMActorUndoServices *s)
     if (state->actor)
     { s->release(s->context,state->actor); state->actor=NULL; }
     mm_actor_track_revision_dispose(&state->track);
+    if (state->text.template_object)
+    {
+        s->release_template(s->context, state->text.template_object);
+        mm_tag_close(&state->text.template_tag, state->text.events.tags);
+        mm_actor_track_revision_dispose(&state->text.events);
+        state->text.template_object = NULL;
+    }
 }
 static int swap_name(MMActorUndoState *state, void *movie, MMI32 id, const MMActorUndoServices *s, int checked)
 {
@@ -51,6 +58,21 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     s->flush(s->context,base.movie);
     scene=s->current_scene(s->context,base.movie);
     old=s->find_actor(s->context,scene,state->actor_id);
+    if (state->text.template_object)
+    {
+        MMI32 id = state->text.actor;
+        int applied = old && s->exchange_text(s->context, base.movie, old, &state->text, &state->name, base.frame);
+        if (applied)
+        {
+            state->actor_id = id;
+            view = s->view(s->context, base.movie);
+            if (view && !s->text_mode(s->context, view))
+                s->select_actor(s->context, scene, old);
+            s->invalidate_range(s->context, scene);
+        }
+        s->flush(s->context, base.movie);
+        return applied;
+    }
     if (state->track.track.events)
     {
         MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
@@ -152,6 +174,30 @@ int mm_actor_undo_create_track(MMActorTrackRevision *revision, MMI32 actor, MMI3
     }
     else
         mm_actor_track_init(&state->track.track);
+    s->release(s->context, handle);
+    return registered;
+}
+
+int mm_actor_undo_create_text(MMActorTextRevision *revision, MMI32 actor, const MMMovieTitle *name,
+                              const MMActorUndoCreateServices *s)
+{
+    void *handle;
+    MMActorUndoState *state;
+    int registered;
+    if (s->reserve && !s->reserve(s->context))
+        return 0;
+    state = s->create(s->context, &handle);
+    if (!state)
+        return 0;
+    state->actor_id = actor;
+    state->name = *name;
+    registered = s->add(s->context, handle);
+    if (registered)
+    {
+        state->text = *revision;
+        revision->template_object = NULL;
+        mm_actor_track_init(&revision->events.track);
+    }
     s->release(s->context, handle);
     return registered;
 }

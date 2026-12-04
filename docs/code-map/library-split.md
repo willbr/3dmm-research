@@ -4080,9 +4080,9 @@ Preview still reuses an existing live Kauai graph for in-process edits.
 
 `movie_content.c` owns material insertion, 3-D text authoring/insertion and selected
 actor template replacement, caption insertion/removal/hiding and indexed caption
-selection. It reuses `movie_edit.c` for actor insertion/removal and snapshot
-services, and `movie_rollcall.c` for the new/old actor-ID handoff. Native services
-marshal strings, tags and caption bounds and provide C-backed resource/template/
+selection. It reuses `movie_edit.c` for actor insertion and removal,
+`actor_undo.c` for template history, and `movie_rollcall.c` for the actor-ID
+handoff. Native services marshal strings, tags and caption bounds and provide C-backed resource/template/
 Actor/Scene primitives, the client default font and interactive mouse attachment.
 
 Material insertion publishes its tag only after writing succeeds, including the
@@ -4102,8 +4102,15 @@ are shared. Once the fresh Roll Call row and the optional easel undo entry
 succeed, the actor publishes the adjusted body through its original body handle
 and releases the old Roll Call reference. Failed preparation, material application
 or registration restores the previous events and actor ID and releases the staged
-resources. A failed insertion keeps the consumed Movie ID limit. The easel
-retains a native actor record for undoing a successful replacement.
+resources. A failed insertion keeps the consumed Movie ID limit.
+
+The easel's undo entry owns the alternate template, tag, event table and
+Roll Call ID. Undo and redo evaluate a fresh renderer body and the stored
+events on the live route at the authoring frame. The Roll Call swaps one
+scene reference between the two IDs, keeping any references from other
+scenes. The start event keeps the legacy order and frame value. A failed
+replay leaves the original body, event table, motion sounds and history
+entry available for retry.
 
 Caption insertion releases its factory reference after add/select/attach. Failed
 add now returns immediately after release, fixing the original subsequent null
@@ -5406,8 +5413,8 @@ the live text body, selects the current cel, and repositions with the old
 template before publishing the new reference and tag. Costume rows for
 removed body sets are deleted in reverse order through the shared event
 editor so tag references and cursors stay consistent. A failed adjustment
-discards the candidate. Failed cel selection retains the adjusted body and
-candidate reference, following the original Studio ownership behavior.
+or cel selection releases the candidate template. Movie content staging
+keeps the live body available if the replacement fails.
 
 Marcus preview's C actor owns its template and body handles. Text replacement
 in `preview_actor.c` binds a fetched text template, adjusts a duplicate

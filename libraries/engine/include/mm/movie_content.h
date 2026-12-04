@@ -21,6 +21,9 @@ extern "C"
         int (*change_template)(void *actor, const MMTag *);
         void *(*clone_text_body)(void *body);
         void (*install_text_body)(void *body, void *candidate);
+        void *(*new_text_body)(void *template_object);
+        void (*publish_text_body)(void *scene, void *previous, void *body);
+        void (*text_replayed)(void *scene, void *actor);
         void *(*new_caption)(void *scene, const void *bounds, int story);
         MMI32 (*default_font)(void *);
         void (*caption_font)(void *caption, MMI32);
@@ -57,6 +60,10 @@ extern "C"
                                    const MMMovieContentServices *);
     int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
                               const MMActorCostumeBatch *, const MMMovieContentServices *);
+    /* Exchange a 3D Text revision in place. On failure the live actor and
+     * revision retain their original ownership and Roll Call counts. */
+    int mm_movie_exchange_text(void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame,
+                                const MMMovieContentServices *);
     int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *);
     int mm_movie_remove_caption(int hide, const MMMovieContentServices *);
     void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *);

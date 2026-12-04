@@ -1165,6 +1165,25 @@ MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save, 
     s.install_text_body = [](void *body, void *candidate) {
         mm_body_restore(body, candidate, &mm_kauai_body_renderer()->edit);
     };
+    s.new_text_body = [](void *object) -> void * {
+        return mm_brender_template_body(static_cast<PTemplate>(object));
+    };
+    s.publish_text_body = [](void *scene, void *previous, void *body) {
+        const auto &renderer = mm_kauai_body_renderer()->edit.runtime;
+        if (!mm_body_owner_state(static_cast<PBody>(previous))->shape.hidden)
+            mm_body_hide(previous, &renderer);
+        auto staged = static_cast<PBody>(body);
+        const bool visible = !mm_body_owner_state(staged)->shape.hidden;
+        if (visible)
+            mm_body_hide(staged, &renderer);
+        static_cast<PScene>(scene)->Pmvie()->Pbwld()->BindBody(staged);
+        if (visible)
+            mm_body_show(staged, &renderer);
+    };
+    s.text_replayed = [](void *scene, void *actor) {
+        const auto content = static_cast<PScene>(scene)->_ContentServices();
+        mm_scene_actor_replayed(actor, &content);
+    };
     s.new_caption = [](void *scene, const void *bounds, int story) -> void * {
         return TextBox::PtboxNew(static_cast<PScene>(scene), const_cast<RC *>(static_cast<const RC *>(bounds)), story != 0);
     };

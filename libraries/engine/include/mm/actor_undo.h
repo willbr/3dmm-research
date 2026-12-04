@@ -8,6 +8,13 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+typedef struct MMActorTextRevision
+{
+    MMActorTrackRevision events; /* Event-only revision. The scene actor keeps its route. */
+    void *template_object;
+    MMTag template_tag;
+    MMI32 actor;
+} MMActorTextRevision;
 typedef struct MMActorUndoState
 {
     MMMovieUndoContext *base;
@@ -16,6 +23,7 @@ typedef struct MMActorUndoState
     int sooner_later,sound;
     MMMovieTitle name;
     MMActorTrackRevision track;
+    MMActorTextRevision text;
     MMI32 scene_last;
     int has_scene_last, select_in_actor_view;
 } MMActorUndoState;
@@ -50,6 +58,8 @@ typedef struct MMActorUndoServices
     int (*restore_track)(void *, void *actor, MMActorTrackRevision *, MMI32 frame);
     void (*tracks_changed)(void *, void *scene);
     void (*thaw_actor)(void *, void *actor);
+    int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
+    void (*release_template)(void *, void *template_object);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.
@@ -89,6 +99,10 @@ int mm_actor_undo_create(void *snapshot,MMI32 id,int sound,const void *name,
  * at the original authoring frame. An optional scene end travels with it. */
 int mm_actor_undo_create_track(MMActorTrackRevision *, MMI32 actor, MMI32 frame,
                                const MMI32 *scene_last, const MMActorUndoCreateServices *);
+/* Transfer the alternate template, tag and event table only on registration.
+ * The stored name is used if a save has pruned the alternate Roll Call row. */
+int mm_actor_undo_create_text(MMActorTextRevision *, MMI32 actor, const MMMovieTitle *,
+                              const MMActorUndoCreateServices *);
 #ifdef __cplusplus
 }
 #endif

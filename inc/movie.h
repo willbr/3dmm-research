@@ -564,6 +564,7 @@ struct MoviePlaybackTestProgress
 class Movie : public Movie_PAR
 {
     friend class ActorClipboard;
+    friend class ActorUndo;
     friend class MovieSaveProbe;
     friend class MovieSceneUndo;
     friend class MovieView;

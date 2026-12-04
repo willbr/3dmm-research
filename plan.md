@@ -2522,9 +2522,13 @@ events. The same C89 transaction stages easel materials before it
 publishes the new body and Roll Call ID. Failure restores the original
 actor state and discards the staged resources. Both the text and shape
 edit and the combined material edit matched the previous native saves.
-Next, put successful 3D Text replacements into C89 undo history.
-Preserve both Roll Call IDs and their references, and reevaluate the
-route and costume events in both directions.
+Successful 3D Text replacements now record the prior template, event
+table and Roll Call ID in C89 history. Undo and redo rebuild the body and
+reevaluate route and costume events at the authoring frame. Each replay
+keeps the same route and exchanges the two Roll Call references.
+Next, move Studio actor placement and removal history from native actor
+copies to C89-owned membership records. Preserve scene startup order,
+actor routes and the reference counts of actors shared across scenes.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

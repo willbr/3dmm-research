@@ -179,6 +179,32 @@ int mm_scene_actor_remove(MMI32 id, const MMSceneContentServices *s)
     return prepare_removal(id, &removal, s) && remove_actor(id, &removal, s);
 }
 
+void mm_scene_actor_replayed(void *actor, const MMSceneContentServices *s)
+{
+    MMSceneOwner *owner = s->events.owner;
+    MMSceneTrack *track = &owner->tracks[MM_SCENE_STARTS];
+    MMI32 id = s->actor_id(s->context, actor);
+    MMSceneTrackEvent event;
+    ActorRemoval current;
+    if (!prepare_removal(id, &current, s))
+        return;
+    /* Keep the old remove-and-reinsert ordering for serialization and traversal. */
+    event.frame = 0;
+    event.kind = MM_SCENE_ADD_ACTOR;
+    mm_scene_track_set(track, current.event, &event);
+    mm_group_move(&track->rows, (MMU32)current.event, 0);
+    mm_scene_member_move(owner, MM_SCENE_ACTORS, current.member, mm_scene_member_count(owner, MM_SCENE_ACTORS));
+    if (owner->selected_actor == actor)
+    {
+        owner->selected_actor = NULL;
+        s->end_placement(s->context);
+    }
+    remove_extras(id, s);
+    s->invalidate(s->context);
+    s->dirty(s->context);
+    s->indicator(s->context);
+}
+
 void *mm_scene_actor_prepare_undo(void *actor, void *snapshot, MMActorMembership membership,
                                  const MMActorOwnerServices *actors, const MMSceneContentServices *s)
 {

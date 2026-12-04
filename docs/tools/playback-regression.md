@@ -26903,3 +26903,23 @@ markers in SDL and Marcus. Both players differed from retail by one
 pixel in scene 0, frame 9, at canvas coordinates (364, 286). All 231
 seek canvases in both players matched the previous SDL build byte for
 byte in suite `20261204T000710Z-7ab688f0`.
+
+### C89 template undo and redo
+
+Live Studio verified a replacement at frame 3 and two successive
+replacements at frames 3 and 7 with different shapes and materials.
+Undo and redo returned to each edit frame and restored the expected
+Roll Call ID, appearance and poses. The previous and current builds
+produced byte-identical native saves and sampled pose traces in both
+workflows. Both movies reopened with the expected appearance and route.
+
+The C fixtures covered undo registration failure, replay body and seek
+failure, and re-creating a pruned Roll Call row with its saved ID and
+name. They checked that both IDs retained the expected scene reference
+counts after each exchange.
+
+Suite `20261204T001647Z-4e9dd4b3` compared the single-replacement
+movie with the retained retail capture. SDL and Marcus matched all 231
+retail seek frame markers and reproduced all 231 canvases from the
+preceding build. Both retained the one-pixel difference from retail in
+scene 0, frame 9.

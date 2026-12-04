@@ -60,6 +60,11 @@ void mm_scene_member_remove(MMSceneOwner *w, int list, MMI32 index)
     if (mm_array_delete(&array, (MMU32)index, 1) == MM_STORAGE_OK)
         members->count = array.count;
 }
+void mm_scene_member_move(MMSceneOwner *w, int list, MMI32 index, MMI32 target)
+{
+    MMArray array = member_array(&w->members[list]);
+    mm_array_move(&array, (MMU32)index, (MMU32)target);
+}
 void mm_scene_member_clear(MMSceneOwner *w, int list)
 {
     w->members[list].count = 0;

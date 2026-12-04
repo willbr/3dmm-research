@@ -114,6 +114,7 @@ extern "C"
     void *mm_scene_member_at(const MMSceneOwner *, int list, MMI32 index);
     int mm_scene_member_append(MMSceneOwner *, int list, void *);
     void mm_scene_member_replace(MMSceneOwner *, int list, MMI32 index, void *);
+    void mm_scene_member_move(MMSceneOwner *, int list, MMI32 index, MMI32 target);
     void mm_scene_member_remove(MMSceneOwner *, int list, MMI32 index);
     void mm_scene_member_clear(MMSceneOwner *, int list);
     /* Owned background/undo SSEs close only opened tags, then free and publish

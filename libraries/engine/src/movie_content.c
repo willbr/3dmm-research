@@ -90,7 +90,7 @@ static int stage_text_actor(MMActorOwner *owner, const MMMovieContentServices *s
 }
 
 static void finish_text_actor(MMActorOwner *owner, const MMActorRuntime *previous, MMActorEventTable *events,
-                              int publish, const MMMovieContentServices *s)
+                              int publish, int recorded, const MMMovieContentServices *s)
 {
     const MMActorOwnerServices *actors = &s->edit.actors;
     void *body = owner->runtime.body;
@@ -100,9 +100,12 @@ static void finish_text_actor(MMActorOwner *owner, const MMActorRuntime *previou
         MMTag tag = previous->template_tag;
         s->install_text_body(previous->body, body);
         owner->runtime.body = previous->body;
-        actors->release_template(actors->context, previous->template_object);
-        mm_tag_close(&tag, actors->tags);
-        discarded.events = events;
+        if (!recorded)
+        {
+            actors->release_template(actors->context, previous->template_object);
+            mm_tag_close(&tag, actors->tags);
+            discarded.events = events;
+        }
     }
     else
     {
@@ -117,6 +120,34 @@ static void finish_text_actor(MMActorOwner *owner, const MMActorRuntime *previou
 }
 
 static void defer_text_notification(void *context) { (void)context; }
+
+static int text_name(MMMovieTitle *name, MMI32 actor, const MMMovieRollCallServices *s)
+{
+    const void *text;
+    MMU32 count;
+    return mm_movie_rollcall_name(&s->data->actors, actor, &text, &count) &&
+           mm_movie_title_set(name, text, count);
+}
+
+static int record_text(void *actor, const MMActorRuntime *previous, MMActorEventTable *events, unsigned unit,
+                       const MMMovieContentServices *s)
+{
+    const MMActorUndoCreateServices undo = s->edit.actor_undo(actor);
+    const MMMovieRollCallServices *rollcall = &s->edit.rollcall;
+    MMActorTrack track = {NULL, NULL};
+    MMActorTextRevision revision;
+    MMMovieTitle name;
+    mm_movie_title_init(&name, unit);
+    if (!text_name(&name, previous->actor, rollcall))
+        return 0;
+    track.events = events;
+    mm_actor_track_revision_take(&revision.events, &track, s->edit.actors.tags,
+                                 previous->first, previous->last, previous->life_dirty);
+    revision.template_object = previous->template_object;
+    revision.template_tag = previous->template_tag;
+    revision.actor = previous->actor;
+    return mm_actor_undo_create_text(&revision, rollcall->actor_id(actor), &name, &undo);
+}
 
 static int stage_text_costumes(void *actor, MMActorOwner *owner, const MMActorCostumeBatch *batch,
                                int *changed, const MMMovieEditServices *s)
@@ -146,7 +177,6 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
     MMU32 i, character, count;
     MMTag tag;
     MMMovieEditRequest request = {0};
-    MMActorOwnerResult history = {NULL, NULL, NULL};
     const MMActorOwnerServices *actors = &s->edit.actors;
     MMMovieRollCallServices rollcall = s->edit.rollcall;
     MMActorOwner *owner;
@@ -165,8 +195,6 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
         return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &request, &s->edit);
     if (!author(name, shape, font, &tag, s))
         return 0;
-    if (costumes && !mm_actor_owner_duplicate(actor, 0, &history, actors))
-        goto done;
     owner = actors->owner(actors->context, actor);
     previous = owner->runtime;
     events = owner->track.events;
@@ -178,17 +206,12 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
         rollcall.set_actor_id(actor, -1);
         if (mm_movie_rollcall_add(actor, units, count, &rollcall))
         {
-            ok = 1;
-            if (history.actor)
-            {
-                const MMActorUndoCreateServices undo = s->edit.actor_undo(actor);
-                ok = mm_actor_undo_create(history.actor, rollcall.actor_id(actor), 0, NULL, 0, actors, &undo);
-            }
+            ok = !costumes || record_text(actor, &previous, events, name->unit, s);
             if (!ok)
                 mm_movie_rollcall_remove(actor, 1, &rollcall);
         }
     }
-    finish_text_actor(owner, &previous, events, ok, s);
+    finish_text_actor(owner, &previous, events, ok, costumes != NULL, s);
     if (ok)
     {
         s->edit.rollcall.changed(rollcall.context);
@@ -202,12 +225,75 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
         }
     }
 done:
-    if (history.actor)
-        actors->release(actors->context, history.actor);
     mm_tag_close(&tag, s->tags);
     if (ok)
         s->edit.dirty(s->edit.context);
     return ok;
+}
+
+int mm_movie_exchange_text(void *actor, MMActorTextRevision *revision, MMMovieTitle *name, MMI32 frame,
+                           const MMMovieContentServices *s)
+{
+    const MMActorOwnerServices *actors = &s->edit.actors;
+    MMMovieRollCallServices rollcall = s->edit.rollcall;
+    MMActorOwner *owner = actors->owner(actors->context, actor);
+    const MMActorRuntime previous = owner->runtime;
+    const MMActorSubrouteEditServices edit = s->edit.subroute(actor);
+    MMActorTrackRevision events;
+    MMActorSounds sounds;
+    MMMovieTitle outgoing = *name;
+    void *body;
+    int applied;
+    if (!previous.body || !text_name(&outgoing, previous.actor, &rollcall) ||
+        !mm_actor_track_revision_clone(&events, &revision->events))
+        return 0;
+    body = s->new_text_body(revision->template_object);
+    if (!body)
+    {
+        mm_actor_track_revision_dispose(&events);
+        return 0;
+    }
+    /* Evaluate the cloned events into an unbound body and a fresh motion-sound
+     * list. The old body can stay in the world until the Roll Call accepts it. */
+    mm_actor_sounds_init(&sounds, &owner->sounds.storage.allocator);
+    mm_actor_sounds_swap(&owner->sounds, &sounds);
+    owner->runtime.body = body;
+    owner->runtime.template_object = revision->template_object;
+    owner->runtime.template_tag = revision->template_tag;
+    owner->runtime.actor = revision->actor;
+    owner->runtime.time_frozen = 0;
+    owner->runtime.prerendered = 0;
+    owner->runtime.recording.recording = 0;
+    mm_actor_state_init(&owner->runtime.state);
+    rollcall.changed = defer_text_notification;
+    applied = mm_actor_owner_restore_track(owner, &events, frame, &edit) &&
+              mm_movie_rollcall_add(actor, mm_movie_title_text(name), name->count, &rollcall);
+    if (applied)
+    {
+        mm_actor_track_revision_dispose(&revision->events);
+        revision->events = events;
+        revision->template_object = previous.template_object;
+        revision->template_tag = previous.template_tag;
+        revision->actor = previous.actor;
+        *name = outgoing;
+        s->publish_text_body(previous.scene, previous.body, body);
+        actors->release_body(actors->context, previous.body);
+        mm_movie_rollcall_remove_id(previous.actor, 0, &s->edit.rollcall);
+        s->edit.rollcall.changed(rollcall.context);
+        s->text_replayed(previous.scene, actor);
+    }
+    else
+    {
+        MMActorEventTable *discarded = owner->track.events;
+        owner->track.events = events.track.events;
+        events.track.events = discarded;
+        owner->runtime = previous;
+        mm_actor_sounds_swap(&owner->sounds, &sounds);
+        actors->release_body(actors->context, body);
+        mm_actor_track_revision_dispose(&events);
+    }
+    mm_actor_sounds_dispose(&sounds);
+    return applied;
 }
 static void select_caption(void *caption, const MMMovieContentServices *s)
 {
