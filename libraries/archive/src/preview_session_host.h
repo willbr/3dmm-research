@@ -85,15 +85,41 @@ struct Preview::Impl::SessionHost
                 Fail(*error, ErrorCode::resource_limit,
                      "Preview archives are limited to 64 MiB per chunk and 512 MiB of decoded dependencies.");
                 break;
+            case MM_PREVIEW_SESSION_ARCHIVE_PATH:
+                Fail(*error, ErrorCode::invalid_path, "Enter a file path.");
+                break;
+            case MM_PREVIEW_SESSION_ARCHIVE_OPEN:
+                Fail(*error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
+                break;
             }
             return 1;
         });
+    }
+    MMPreviewArchiveProvider Archives()
+    {
+        MMPreviewArchiveProvider archives = {};
+        if (preview && preview->_impl->storedArchives)
+            archives.encoding = MM_TEXT_WINDOWS;
+        else if (preview)
+        {
+            archives.context = this;
+            archives.cache = Chunky::NativeSourceCacheServices();
+            archives.open = [](void *v, const char *path, size_t bytes, MMNativeArchiveInput *out) {
+                auto &h = *static_cast<SessionHost *>(v);
+                return h.Guard([&] {
+                    return Internal::ArchiveInput::OpenNative(path, bytes, *h.error, MM_NATIVE_ARCHIVE_PREVIEW,
+                                                              {}, true, *out);
+                });
+            };
+        }
+        return archives;
     }
     MMPreviewSessionServices Services()
     {
         MMPreviewSessionServices s = {};
         mm_preview_frame_session_services(&s);
         s.context = this;
+        s.archives = Archives();
         s.begin = [](void *v) {
             auto &h = *static_cast<SessionHost *>(v);
             *h.error = {};
@@ -146,13 +172,6 @@ struct Preview::Impl::SessionHost
             *p = old;
         };
         s.candidate_release = [](void *, void *p) { delete static_cast<Impl *>(p); };
-        s.open_archive = [](void *v, const char *path, size_t bytes, MMNativeArchiveInput *out) -> int {
-            auto &h = *static_cast<SessionHost *>(v);
-            return h.Guard([&] {
-                return Internal::ArchiveInput::OpenNative(path, bytes, *h.error, MM_NATIVE_ARCHIVE_PREVIEW, {}, true,
-                                                          *out, h.preview->_impl->storedArchives);
-            });
-        };
         s.actor_release = mm_brender_preview_actor_release;
         return s;
     }

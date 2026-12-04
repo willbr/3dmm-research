@@ -330,7 +330,9 @@ static int WireSourceCase(bool native)
               decoded == stored);
         mm_archive_reader_close(reader);
 
-        auto typed = NewTypedSourceCache(&source, 1024);
+        const auto services = NativeSourceCacheServices();
+        auto typed = mm_native_archive_source_cache(&source, 1024, &services, services.typed->owner,
+                                                   services.typed->storage);
         CHECK(typed && typed->wire_index == source.index && typed->wire_file == source.file &&
               typed->services.handles == mm_chunk_handle_services());
         cache = ChunkyResourceFile::PcrfNewIndex(source.index, source.file, *mm_native_archive_file_blocks(),

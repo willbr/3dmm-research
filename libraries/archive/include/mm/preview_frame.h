@@ -21,7 +21,7 @@ struct MMTag;
 struct MMPreviewPlaybackAudio;
 
 /* Supply BRender startup, shutdown, shade loading and actor disposal.
- * The session host supplies archive access and diagnostics. */
+ * A zeroed archive provider uses stored UTF-8 files and native C caches. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
 /* The optional font provider enables caption painting and scrolling. The
  * session copies the services and borrows their context through replacement. */

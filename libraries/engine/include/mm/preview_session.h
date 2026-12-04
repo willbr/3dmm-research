@@ -97,6 +97,19 @@ extern "C"
         MMTag missing_resource;
         int has_missing_resource;
     } MMPreviewSession;
+
+    /* A zero-initialized provider opens stored UTF-8 paths and uses C resource
+     * caches. Studio supplies its live archive lookup and cache services here.
+     * An override returns 1/0, -1 for allocation or -2 for another exception. */
+    typedef struct MMPreviewArchiveProvider
+    {
+        void *context;
+        int (*open)(void *, const char *, size_t, MMNativeArchiveInput *);
+        MMResourceServices cache;
+        /* Zero keeps native UTF-16 for stored movie strings. */
+        int encoding;
+    } MMPreviewArchiveProvider;
+
     typedef struct MMPreviewSessionServices
     {
         void *context;
@@ -107,8 +120,7 @@ extern "C"
         MMPreviewSession *(*state)(void *, void *candidate);
         /* Optional transfer of a prepared archive into an empty input. */
         void (*take_assets)(void *, MMNativeArchiveInput *);
-        /* Open using the host's path and live-archive policy. C owns the output. */
-        int (*open_archive)(void *, const char *, size_t, MMNativeArchiveInput *);
+        MMPreviewArchiveProvider archives;
         int (*shade_load)(void *, const MMReadStream *);
         int (*runtime_begin)(void *), (*depth_begin)(void *);
         void (*publish)(void *, void **candidate);
@@ -135,8 +147,13 @@ extern "C"
         MM_PREVIEW_SESSION_CONTENT_ARGUMENT,
         MM_PREVIEW_SESSION_CONTENT_CACHE,
         MM_PREVIEW_SESSION_BUDGET_HEADER,
-        MM_PREVIEW_SESSION_BUDGET_LIMIT
+        MM_PREVIEW_SESSION_BUDGET_LIMIT,
+        MM_PREVIEW_SESSION_ARCHIVE_PATH,
+        MM_PREVIEW_SESSION_ARCHIVE_OPEN
     };
+    /* Open a movie, resource archive, or content library. The caller owns the
+     * input. A failed stored open leaves it intact. NULL uses the C provider. */
+    int mm_preview_archive_open(const MMPreviewArchiveProvider *, const char *, size_t, MMNativeArchiveInput *);
     /* Owns the movie and resource archives, mounted cache managers and paths.
      * All calls are synchronous, confined to
      * one thread and non-reentrant except candidate_release may dispose that distinct
@@ -249,9 +266,9 @@ extern "C"
     int mm_preview_session_enter_playback_frame(MMPreviewSession *, MMI32 frame, int restore_music, double fps,
                                                  void *, MMPreviewSoundPlay *, MMPolledFrameWait *);
     int mm_preview_session_open(MMPreviewSession *, const char *resources_path, size_t path_bytes, int require_asset,
-                                int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
+                                int preserve_framing, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
-                               const MMResourceServices *, const MMPreviewSessionServices *);
+                               const MMPreviewSessionServices *);
     /* Borrow a mounted path and source ID in lookup order. */
     int mm_preview_session_content_at(const MMPreviewSession *, MMU32 index, MMI32 *source_id,
                                       const char **path, size_t *path_bytes);

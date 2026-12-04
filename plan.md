@@ -2721,9 +2721,13 @@ Marcus movie opening and resource reload now stage their dependencies and
 scene admission in the C89 session before publishing. Failed candidates
 leave the live document, preview and undo history in place. The stored
 archive reader accepts UTF-8 paths in Marcus and its rendering workers.
-Next, unite the stored Preview archive and content-mount services in one
-C89 provider used by Marcus and the standalone C renderer. Preserve Studio's
-live archive access through the explicit archive provider.
+Marcus and the standalone C renderer now open stored movies, common
+resources and content libraries through the same C89 archive provider.
+They share native cache creation and source ordering. Studio keeps its
+live archive access through an explicit provider.
+Next, use the standalone C renderer's scene admission for Marcus movie
+scenes, including the live journal. Preserve the actor and background
+overrides used by the editors and rendering workers.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

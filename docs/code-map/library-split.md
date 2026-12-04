@@ -2913,9 +2913,14 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 `preview_session.c` in `mm-native-archive-file` owns the process-wide Preview
 runtime lease, each session's movie and common resource archives, root cache,
 palette and live scene state, and the registered paths, archive inputs and
-typed caches for content sources. The host supplies archive transfer,
-live-archive access where requested, renderer services and error text.
-Marcus opens stored archives by UTF-8 path through the C native file binding.
+typed caches for content sources. Its default C89 archive provider opens
+counted UTF-8 paths and creates native caches for Marcus and the standalone
+C renderer. The provider reads the movie, common resources and content
+libraries. The reader keeps the caller's string representation, with native
+UTF-16 for the standalone renderer and Windows text for the Marcus adapter.
+Studio supplies its live archive lookup and typed cache allocation through
+the same provider. Hosts still supply any prepared input transfer, renderer
+services and error text.
 
 Opening first validates transfer input, then prepares a candidate, consumes the
 input archive and checks resource budgets before touching the active runtime.

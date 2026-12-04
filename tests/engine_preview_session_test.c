@@ -249,7 +249,8 @@ static MMPreviewSessionServices services(Owner *o)
     s.candidate_new = new_candidate;
     s.state = state;
     s.take_assets = o->host->input ? take : NULL;
-    s.open_archive = open_archive;
+    s.archives.context = o;
+    s.archives.open = open_archive;
     s.shade_load = shade_load;
     s.runtime_begin = runtime_begin;
     s.depth_begin = depth_begin;
@@ -290,14 +291,13 @@ static void setup(Host *h, const char *path)
 static int open_on(Owner *owner, int require, int preserve)
 {
     Host *h = owner->host;
-    MMResourceServices profile = {0};
     MMPreviewSessionServices s = services(owner);
     const char path[] = "resources";
     int result;
     if (h->input)
         assert(open_input(h, h->asset_path, &h->prepared));
-    profile.typed = &h->cache_host;
-    result = mm_preview_session_open(&owner->state, path, sizeof(path) - 1, require, preserve, &profile, &s);
+    s.archives.cache.typed = &h->cache_host;
+    result = mm_preview_session_open(&owner->state, path, sizeof(path) - 1, require, preserve, &s);
     mm_native_archive_input_close(&h->prepared);
     return result;
 }
@@ -466,9 +466,8 @@ static MMChunkEntry fixture_key(const char *path, MMU32 type)
 }
 static int mount(Host *h, MMI32 id, const char *path)
 {
-    MMResourceServices profile = {0};
     MMPreviewSessionServices s = services(h->current);
-    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &profile, &s);
+    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &s);
 }
 
 static char *alias_path(const char *path)

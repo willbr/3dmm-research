@@ -28002,3 +28002,25 @@ statuses carried over, including 36 differences and 23 inconclusive results.
 Suite `20261204T103323Z-1e7a15ca` repeated actor audio and scrolling text with
 the rebuilt SDL player. The SDL seek canvases, retail frame and sound request
 matches, and all 36 comparison statuses carried over.
+
+## Shared C89 Preview archive provider (4 December 2026)
+
+The standalone renderer and Marcus now use one C89 provider for stored
+movies, common resources and ordered content mounts. The standalone check
+opens a counted path without a terminator, rejects an embedded terminator,
+and confirms that invalid paths leave the existing reader intact.
+Marcus reopens a Unicode movie in the main player and both rendering
+workers. Studio retains its live archive provider, including working-file
+selection and the typed cache bindings.
+
+Forty-one x64 checks passed, including the archive API, resource cache,
+standalone renderer and strict C89 syntax gate. Twelve x86 engine checks,
+four AddressSanitizer checks, and the two Classic scene-editing and movie
+save/load checks also passed.
+
+Suite `20261204T104308Z-7848e0b6` completed all 30 runs, with fresh SDL and
+Marcus captures for five saved movies. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched 16 retail sound
+requests. Each host retained all 300 seek canvases byte for byte, and all
+90 comparison statuses carried over from `20261204T102839Z-40dd1f35`,
+including 36 differences and 23 inconclusive results.

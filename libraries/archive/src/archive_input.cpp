@@ -47,12 +47,11 @@ bool ArchiveCatalogError(int status, const MMChunkEntry &parent, Error &error)
     return Fail(error, ErrorCode::corrupt_archive, "Cannot read the chunk index.");
 }
 
-bool ArchiveInput::Open(const std::string &utf8Path, Error &error, int mode, const Options &options, bool checkLiveLinks,
-                         bool storedPath)
+bool ArchiveInput::Open(const std::string &utf8Path, Error &error, int mode, const Options &options, bool checkLiveLinks)
 try
 {
     ArchiveInput next;
-    if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input, storedPath))
+    if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input))
         return false;
     next.path = utf8Path;
     std::swap(input, next.input);
@@ -65,7 +64,7 @@ catch (const std::bad_alloc &)
 }
 
 bool ArchiveInput::OpenNative(const char *utf8Path, size_t pathBytes, Error &error, int mode,
-                              const Options &options, bool checkLiveLinks, MMNativeArchiveInput &output, bool storedPath)
+                              const Options &options, bool checkLiveLinks, MMNativeArchiveInput &output)
 try
 {
     error = {};
@@ -81,18 +80,6 @@ try
         nullptr,
         profile.legacy_name,
     };
-    if (storedPath && mode == MM_NATIVE_ARCHIVE_PREVIEW)
-    {
-        const std::string path(utf8Path, pathBytes);
-        if (path.empty() || path.find('\0') != std::string::npos)
-            return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
-        const int status = mm_native_archive_preview_open_utf8(&output, path.c_str(), profile.expanded,
-                                                                MM_CHUNK_NAME_WIRE_BYTES, &readerOptions);
-        if (status == MM_ARCHIVE_MEMORY)
-            return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
-        return status == MM_ARCHIVE_READ_OK ||
-            Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
-    }
     String pathString;
     Filename filename;
     char nativePath[MM_STRING_MAX + 1];

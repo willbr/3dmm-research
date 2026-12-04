@@ -20,10 +20,9 @@ public:
     ArchiveInput(const ArchiveInput &) = delete;
     ArchiveInput &operator=(const ArchiveInput &) = delete;
 
-    bool Open(const std::string &, Error &, int mode, const Options & = {}, bool checkLiveLinks = true,
-              bool storedPath = false);
+    bool Open(const std::string &, Error &, int mode, const Options & = {}, bool checkLiveLinks = true);
     static bool OpenNative(const char *, size_t, Error &, int mode, const Options &, bool checkLiveLinks,
-                           MMNativeArchiveInput &, bool storedPath = false);
+                           MMNativeArchiveInput &);
     void TransferTo(MMNativeArchiveInput &) noexcept;
     bool CanPreview() const { return input.reader && input.mode != MM_NATIVE_ARCHIVE_STORED; }
     const std::string &Path() const { return path; }

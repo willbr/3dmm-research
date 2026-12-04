@@ -39,6 +39,41 @@ static int failure(int r)
 {
     return r == -1 ? MM_PREVIEW_SESSION_MEMORY : r == -2 ? MM_PREVIEW_SESSION_EXCEPTION : MM_PREVIEW_SESSION_EXTERNAL;
 }
+
+int mm_preview_archive_open(const MMPreviewArchiveProvider *provider, const char *path, size_t bytes,
+                            MMNativeArchiveInput *out)
+{
+    MMArchiveReaderOptions options = {0};
+    char *terminated;
+    int status;
+    if (provider && provider->open)
+    {
+        status = provider->open(provider->context, path, bytes, out);
+        return status > 0 ? MM_PREVIEW_SESSION_OK : failure(status);
+    }
+    if (!path || !bytes || bytes == (size_t)-1 || memchr(path, 0, bytes))
+        return MM_PREVIEW_SESSION_ARCHIVE_PATH;
+    terminated = (char *)malloc(bytes + 1);
+    if (!terminated)
+        return MM_PREVIEW_SESSION_MEMORY;
+    memcpy(terminated, path, bytes);
+    terminated[bytes] = 0;
+    options.max_packed_bytes = 0x7fffffffUL;
+    options.max_string_bytes = 64UL << 20;
+    if (provider && provider->encoding)
+    {
+        const MMPrivateArchiveProfile profile = mm_native_archive_profile(provider->encoding, 0, 0, 0);
+        options.encoding = profile.encoding;
+        options.convert = profile.convert;
+        options.legacy_name = profile.legacy_name;
+    }
+    status = mm_native_archive_preview_open_utf8(out, terminated, 0, MM_CHUNK_NAME_WIRE_BYTES, &options);
+    free(terminated);
+    if (status == MM_ARCHIVE_MEMORY)
+        return MM_PREVIEW_SESSION_MEMORY;
+    return status == MM_ARCHIVE_READ_OK ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_ARCHIVE_OPEN;
+}
+
 static int report(int result, const MMChunkEntry *failed, const MMPreviewSessionServices *s)
 {
     int r;
@@ -1646,7 +1681,7 @@ int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, 
 }
 
 int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_bytes, int require_asset, int preserve,
-                            const MMResourceServices *profile, const MMPreviewSessionServices *s)
+                            const MMPreviewSessionServices *s)
 {
     void *candidate = 0;
     MMPreviewSession *next;
@@ -1666,12 +1701,9 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
     next->caption_fonts = p->caption_fonts;
     if (s->take_assets)
         s->take_assets(s->context, &next->assets);
-    r = s->open_archive(s->context, path, path_bytes, &next->resources);
-    if (r <= 0)
-    {
-        result = failure(r);
+    result = mm_preview_archive_open(&s->archives, path, path_bytes, &next->resources);
+    if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    }
     if (next->assets.reader)
     {
         result = check_budget(&next->assets, &exceeded);
@@ -1707,7 +1739,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         next->running = runtime_owned = 1;
     }
     if (next->assets.reader)
-        next->cache = mm_native_archive_input_cache(&next->assets, CONTENT_CACHE_BUDGET, profile);
+        next->cache = mm_native_archive_input_cache(&next->assets, CONTENT_CACHE_BUDGET, &s->archives.cache);
     if ((next->assets.reader && !next->cache) || !s->healthy(s->context))
     {
         result = MM_PREVIEW_SESSION_CACHE;
@@ -1747,7 +1779,7 @@ done:
     return result;
 }
 int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,
-                            const MMResourceServices *profile, const MMPreviewSessionServices *s)
+                            const MMPreviewSessionServices *s)
 {
     PreviewMount entry = {0};
     const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
@@ -1756,23 +1788,20 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     MMChunkEntry exceeded;
     MMArray array;
     MMU32 i;
-    int r, result;
+    int result;
     s->begin(s->context);
     if (!p->running || id <= 0)
         return report(MM_PREVIEW_SESSION_CONTENT_ARGUMENT, NULL, s);
-    for (i = 0; i < p->mount_count; ++i)
+    for (i = 0; path && i < p->mount_count; ++i)
         if (mounts[i].id == id && mounts[i].path_bytes == path_bytes && !memcmp(mounts[i].path, path, path_bytes))
             return MM_PREVIEW_SESSION_OK;
-    r = s->open_archive(s->context, path, path_bytes, &input);
-    if (r <= 0)
-    {
-        result = failure(r);
+    result = mm_preview_archive_open(&s->archives, path, path_bytes, &input);
+    if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    }
     result = check_budget(&input, &exceeded);
     if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    cache = mm_native_archive_input_cache(&input, CONTENT_CACHE_BUDGET, profile);
+    cache = mm_native_archive_input_cache(&input, CONTENT_CACHE_BUDGET, &s->archives.cache);
     if (!cache || !s->healthy(s->context))
     {
         result = MM_PREVIEW_SESSION_CONTENT_CACHE;

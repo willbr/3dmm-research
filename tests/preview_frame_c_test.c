@@ -83,13 +83,33 @@ static int report(void *context, int code, const MMChunkEntry *entry)
     return 1;
 }
 
-static int open_archive(void *context, const char *path, size_t size, MMNativeArchiveInput *out)
+static int prepare_movie(PreviewHost *host, const char *path)
 {
-    MMArchiveReaderOptions options = {0};
-    (void)context;
-    options.max_packed_bytes = 64UL << 20;
-    options.max_string_bytes = 64UL << 20;
-    return strlen(path) == size && mm_native_archive_preview_open_utf8(out, path, 0, 255, &options) == MM_ARCHIVE_READ_OK;
+    return mm_preview_archive_open(&host->services.archives, path, strlen(path), &host->movie) ==
+           MM_PREVIEW_SESSION_OK;
+}
+
+static int counted_archive_path(const char *path)
+{
+    MMNativeArchiveInput input = {0};
+    MMArchiveReader *reader;
+    const size_t bytes = strlen(path);
+    char *counted = malloc(bytes + 1);
+    int result = 0;
+    CHECK(counted);
+    memcpy(counted, path, bytes);
+    counted[bytes] = '!';
+    CHECK(mm_preview_archive_open(NULL, counted, bytes, &input) == MM_PREVIEW_SESSION_OK);
+    reader = input.reader;
+    CHECK(reader);
+    CHECK(mm_preview_archive_open(NULL, path, bytes + 1, &input) == MM_PREVIEW_SESSION_ARCHIVE_PATH);
+    CHECK(mm_preview_archive_open(NULL, counted, bytes + 1, &input) == MM_PREVIEW_SESSION_ARCHIVE_OPEN);
+    CHECK(input.reader == reader);
+    result = 1;
+done:
+    mm_native_archive_input_close(&input);
+    free(counted);
+    return result;
 }
 
 static void take_movie(void *context, MMNativeArchiveInput *out)
@@ -668,8 +688,7 @@ static int save_timing_archive(void *context)
 
 static void timing_fixture_lease(void *context) { (void)context; }
 
-static int mounted_timing_track(PreviewHost *host, const char *path, const MMResourceServices *profile,
-                                const MMPreviewCue *ordinary)
+static int mounted_timing_track(PreviewHost *host, const char *path, const MMPreviewCue *ordinary)
 {
     const MMMovieEditFileServices lease = {timing_fixture_lease, timing_fixture_lease};
     const MMPrivateArchiveProfile file_profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 1);
@@ -717,7 +736,7 @@ static int mounted_timing_track(PreviewHost *host, const char *path, const MMRes
     CHECK(mm_actor_store_edit_tracks(&track, 0, &draft));
     mm_private_archive_close(file);
     file = NULL;
-    CHECK(mm_preview_session_add(session, row.source, path, strlen(path), profile, &host->services) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_session_add(session, row.source, path, strlen(path), &host->services) == MM_PREVIEW_SESSION_OK);
     CHECK(mm_movie_track_journal_init(&tracks, NULL, &lease) && mm_movie_track_journal_init(&original, NULL, &lease) &&
           mm_movie_membership_journal_init(&members, NULL, NULL) && mm_movie_track_journal_set(&tracks, &row));
     CHECK(mm_preview_session_timing_actors(session, &members, &tracks) == 2);
@@ -960,15 +979,14 @@ done:
 
 static int reopen_movie(PreviewHost *host, const char *movie, const char *const *assets)
 {
-    MMResourceServices profile = {0};
     size_t i;
-    if (!open_archive(host, movie, strlen(movie), &host->movie) ||
-        mm_preview_session_open(host->session, assets[0], strlen(assets[0]), 1, 0, &profile,
+    if (!prepare_movie(host, movie) ||
+        mm_preview_session_open(host->session, assets[0], strlen(assets[0]), 1, 0,
                                 &host->services) != MM_PREVIEW_SESSION_OK)
         return 0;
     for (i = 1; i < 4; ++i)
         if (mm_preview_session_add(host->session, MM_MOVIE_RETAIL_SOURCE_ID, assets[i], strlen(assets[i]),
-                                   &profile, &host->services) != MM_PREVIEW_SESSION_OK)
+                                   &host->services) != MM_PREVIEW_SESSION_OK)
             return 0;
     return 1;
 }
@@ -2147,7 +2165,6 @@ int main(int argc, char **argv)
 {
     PreviewHost host = {0};
     MMPreviewSessionServices *services = &host.services;
-    MMResourceServices profile = {0};
     MMMovieSessionScene scenes[2] = {{0}};
     const MMMovieSessionScene *scene = scenes;
     MMArchiveDirectorySink directory = {NULL, movie_root, movie_scene, movie_source};
@@ -2174,6 +2191,7 @@ int main(int argc, char **argv)
 
     if (argc < 6 || argc > 23 || argc == 16 || argc == 18)
         return 2;
+    CHECK(counted_archive_path(argv[5]));
     mm_preview_frame_session_services(services);
     services->context = &host;
     services->begin = begin;
@@ -2183,17 +2201,16 @@ int main(int argc, char **argv)
     services->state = state;
     services->publish = publish;
     services->candidate_release = candidate_release;
-    services->open_archive = open_archive;
     services->take_assets = take_movie;
     CHECK(candidate_new(&host, &initial));
     host.session = initial;
-    CHECK(open_archive(&host, argv[5], strlen(argv[5]), &host.movie));
-    CHECK(mm_preview_session_open(host.session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+    CHECK(prepare_movie(&host, argv[5]));
+    CHECK(mm_preview_session_open(host.session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
     session = host.session;
     CHECK(session->running && mm_brender_material_shade()->texture);
-    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[2], strlen(argv[2]), &profile,
+    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[2], strlen(argv[2]),
                                  services) == MM_PREVIEW_SESSION_OK);
-    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[3], strlen(argv[3]), &profile,
+    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[3], strlen(argv[3]),
                                  services) == MM_PREVIEW_SESSION_OK);
 
     view.width = 192;
@@ -2277,7 +2294,7 @@ int main(int argc, char **argv)
     CHECK(mm_preview_frame_load_actor(session, number, &index) == 0 && index == 1 && session->live.actors.count == 2);
     CHECK(session->has_missing_resource && session->missing_resource.sid == MM_MOVIE_RETAIL_SOURCE_ID &&
           session->missing_resource.type == MM_FONT_TYPE && session->missing_resource.number == 0);
-    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[4], strlen(argv[4]), &profile,
+    CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[4], strlen(argv[4]),
                                  services) == MM_PREVIEW_SESSION_OK);
     CHECK(mm_preview_frame_load_actor(session, number, &index) == 1 && index == 2);
     actor = mm_preview_live_actor_view(&session->live, index);
@@ -2307,16 +2324,16 @@ int main(int argc, char **argv)
         MMPreviewCue ordinary;
         CHECK(seek_actor_audio(session, &ordinary));
         if (argc >= 23)
-            CHECK(mounted_timing_track(&host, argv[22], &profile, &ordinary));
+            CHECK(mounted_timing_track(&host, argv[22], &ordinary));
     }
     CHECK(timing_scene_edits(session));
     if (argc >= 7)
     {
-        CHECK(open_archive(&host, argv[6], strlen(argv[6]), &host.movie));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(prepare_movie(&host, argv[6]));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
-            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_waits(session));
         CHECK(scrolling_caption(session));
@@ -2325,21 +2342,21 @@ int main(int argc, char **argv)
     if (argc >= 8)
     {
         CHECK(mm_preview_frame_caption_fonts(session, NULL));
-        CHECK(open_archive(&host, argv[7], strlen(argv[7]), &host.movie));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(prepare_movie(&host, argv[7]));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
-            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_dissolve(session));
     }
     if (argc >= 9)
     {
-        CHECK(open_archive(&host, argv[8], strlen(argv[8]), &host.movie));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(prepare_movie(&host, argv[8]));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
-            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(scene_playback_sound(session));
 #ifdef MM_PREVIEW_TEST_SDL_AUDIO
@@ -2348,11 +2365,11 @@ int main(int argc, char **argv)
     }
     if (argc >= 10)
     {
-        CHECK(open_archive(&host, argv[9], strlen(argv[9]), &host.movie));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, &profile, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(prepare_movie(&host, argv[9]));
+        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
-            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]), &profile,
+            CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(seek_carried_audio(session));
 #ifdef MM_PREVIEW_TEST_SDL_AUDIO

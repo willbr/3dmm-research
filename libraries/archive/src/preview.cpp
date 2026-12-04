@@ -1070,12 +1070,23 @@ bool Preview::OpenStaged(const std::string &archivePath, const std::string &reso
 bool Preview::OpenFile(const std::string &archivePath, const std::string &resourcesPath, Error &error,
                        bool preserveFraming, void *context, PrepareArchive prepare, const OpenStage *stage)
 {
-    Internal::ArchiveInput archive;
-    if (!archive.Open(archivePath, error, MM_NATIVE_ARCHIVE_PREVIEW, {}, true, _impl->storedArchives) ||
-        (prepare && !prepare(context, archive.Reader(), error)))
+    error = {};
+    Internal::ClearDiagnostic();
+    Impl::SessionHost host = {this, nullptr, nullptr, &error};
+    const auto archives = host.Archives();
+    MMNativeArchiveInput archive = {};
+    const std::unique_ptr<MMNativeArchiveInput, decltype(&mm_native_archive_input_close)>
+        owner(&archive, mm_native_archive_input_close);
+    const int result = mm_preview_archive_open(&archives, archivePath.data(), archivePath.size(), &archive);
+    if (result != MM_PREVIEW_SESSION_OK)
+    {
+        host.Report(result, nullptr);
+        return host.Result(result);
+    }
+    if (prepare && !prepare(context, archive.reader, error))
         return false;
     return OpenCore(&archive, [](void *p, MMNativeArchiveInput &output) noexcept {
-        static_cast<Internal::ArchiveInput *>(p)->TransferTo(output);
+        output = std::exchange(*static_cast<MMNativeArchiveInput *>(p), MMNativeArchiveInput{});
     }, resourcesPath, error, preserveFraming, true, stage);
 }
 bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
@@ -1089,9 +1100,8 @@ try
 {
     Impl::SessionHost host = {this, input, take, &error, stage};
     auto services = host.Services();
-    const auto profile = Chunky::NativeSourceCacheServices();
     return host.Result(mm_preview_session_open(&_impl->session, resourcesPath.data(), resourcesPath.size(),
-                                               requireAsset, preserveFraming, &profile, &services));
+                                               requireAsset, preserveFraming, &services));
 }
 catch (const std::bad_alloc &)
 {
@@ -1138,9 +1148,8 @@ try
 {
     Impl::SessionHost host = {this, nullptr, nullptr, &error};
     auto services = host.Services();
-    const auto profile = Chunky::NativeSourceCacheServices();
     const auto before = _impl->session.mount_count;
-    const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile, &services);
+    const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &services);
     if (added) *added = before != _impl->session.mount_count;
     return host.Result(result, true);
 }
