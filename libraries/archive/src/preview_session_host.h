@@ -142,7 +142,7 @@ struct Preview::Impl::SessionHost
                 auto &h = *static_cast<SessionHost *>(v);
                 h.take(h.input, *out);
             };
-        s.shade_load = [](void *v, const MMReadStream *stream) -> int {
+        s.shade_load = [](void *v, const MMReadStream *stream, int storedResources) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
                 if (h.preview->_impl->session.running)
@@ -150,7 +150,7 @@ struct Preview::Impl::SessionHost
                     mm_brender_material_shade_swap(&h.previousShade);
                     h.shadeStaged = true;
                 }
-                return h.preview->_impl->storedArchives ? mm_brender_preview_file_shade(nullptr, stream) :
+                return storedResources ? mm_brender_preview_file_shade(nullptr, stream) :
                     mm_brender_material_shade_stream(stream);
             });
         };

@@ -1,6 +1,9 @@
 #include "preview_presentation.h"
 #include "mm/archive_reader.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/native_caption.h"
+#include "mm/preview_frame.h"
+#include "mm/preview_session.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -68,6 +71,45 @@ struct MediaTrace : AdmissionTrace
 static bool Add(PChunkyFile file, ChunkTagOrType type, const std::vector<byte> &bytes, ChunkNumber *number)
 {
     return file->FAddPv(const_cast<byte *>(bytes.data()), LegacyLong(bytes.size()), type, number);
+}
+static bool CheckPreviewProviders(const char *resources, const char *movie, const char *backgrounds,
+                                  const char *templates, const char *definitions, const char *working)
+{
+    MM::Preview preview;
+    MM::Error error;
+    const MM::Id scene{MM_SCENE_CHUNK, 0};
+    const MMMovieSceneJournal journal{};
+    MMMovieSceneJournal emptyOrder{};
+    emptyOrder.order.ready = 1;
+    MM::PreviewView view;
+    view.width = view.height = 64;
+    MM::PreviewImage before, after;
+    const auto fileActors = [&] {
+        return preview.NativeSession().live.actor_view == mm_preview_frame_file_actor_view;
+    };
+    if (!preview.Open(movie, resources, error) || !preview.AddContent(1, backgrounds, error) ||
+        !preview.AddContent(1, templates, error) || !preview.AddContent(1, definitions, error) ||
+        !preview.Select(scene, error) || !fileActors() ||
+        !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || !fileActors() ||
+        !preview.Info().actors || !preview.Render(view, before, error))
+    {
+        std::fprintf(stderr, "Stored files did not use native Preview admission: %s\n", error.message.c_str());
+        return false;
+    }
+    const auto actors = preview.Info().actors;
+    if (!preview.AddContent(9, working, error) || !fileActors() ||
+        preview.SelectMovieScene(scene.number, emptyOrder, nullptr, error, true) || !fileActors() ||
+        !preview.Render(view, after, error) || before.rgba != after.rgba ||
+        !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || fileActors() ||
+        preview.Info().actors != actors || !preview.Render(view, after, error) || before.rgba != after.rgba ||
+        !preview.Select(scene, error) || fileActors() || preview.Info().actors != actors)
+    {
+        std::fprintf(stderr, "Preview did not preserve its scene or use the working mount: %s\n", error.message.c_str());
+        return false;
+    }
+    return preview.Open(working, resources, error) &&
+           !mm_preview_session_uses_file_archives(&preview.NativeSession()) &&
+           preview.Open(movie, resources, error) && mm_preview_session_uses_file_archives(&preview.NativeSession());
 }
 static bool CheckSharedArchive(Filename &filename, const std::string &path, ChunkNumber number,
                                const std::vector<byte> &stored)
@@ -230,7 +272,7 @@ static bool CheckPreparedFont()
 }
 int main(int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2 && argc != 8)
         return 2;
     String path;
     path.SetSzs(argv[1]);
@@ -369,6 +411,20 @@ int main(int argc, char **argv)
     ReleasePpo(&source);
     if (!ok || !CheckSharedArchive(filename, argv[1], wave, raw) || !CheckPreparedFont())
         return 1;
+    if (argc == 8)
+    {
+        Filename mount;
+        path.SetSzs(argv[7]);
+        if (!mount.FBuildFromPath(&path))
+            return 1;
+        auto working = ChunkyResourceFile::PcrfOpenWorking(&mount, false);
+        if (!working)
+            return 1;
+        ok = CheckPreviewProviders(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+        ReleasePpo(&working);
+        if (!ok)
+            return 1;
+    }
     std::puts("Preview media: envelope/MIDI boundaries, malformed tails, caption text/properties and failure prefixes "
               "passed.");
     return 0;

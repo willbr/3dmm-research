@@ -2770,9 +2770,12 @@ C89 Preview file session for all five 3D selection types. The catalogue and
 `3mm dump` open stored files through the native UTF-8 file service and publish
 the existing name conversion and archive diagnostics. Archive and Preview's
 live-aware opens now use the native fallback after checking for a registered
-working archive. Next, route file-backed selections in the live-aware Preview
-through the native renderer while preserving editor bindings for live assets
-and mounted working content.
+working archive. Preview uses the native renderer when its assets, common
+resources and mounted content all come from stored files. A working mount
+keeps the current frame and selects the editor bindings on the next admission.
+Next, make the native actor renderer consume resources from working archives.
+Start with template and body loading through the retained resource graph.
+Verify that Studio previews still see unsaved edits and preserve source order.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -3153,6 +3153,12 @@ Archive and Preview's live-aware opens also use the native file service for
 their stored fallback. The editor adapter resolves registered filenames and
 supplies the live cache and reader when selected. File-backed opens preserve
 the counted archive string profile and Preview cache budget.
+Preview selects the native renderer when the assets, common resources and
+all content mounts use stored archives. Successful working mounts choose the
+editor bindings at the next selection and preserve the displayed frame until
+then. Movie scene admission checks the open session and effective scene order
+before switching actor services.
+Both renderer bindings release actors through the common BRender owner.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

@@ -64,11 +64,17 @@ static void runtime_end(void *context)
     BrEnd();
 }
 
+static int shade_load(void *context, const MMReadStream *stream, int stored_resources)
+{
+    (void)stored_resources;
+    return mm_brender_preview_file_shade(context, stream);
+}
+
 void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
     services->runtime_begin = runtime_begin;
     services->depth_begin = depth_begin;
-    services->shade_load = mm_brender_preview_file_shade;
+    services->shade_load = shade_load;
     services->actor_release = mm_brender_preview_actor_release;
     services->shared_material_release = highlight_end;
     services->shade_release = shade_end;

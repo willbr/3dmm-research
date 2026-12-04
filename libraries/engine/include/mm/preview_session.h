@@ -91,6 +91,7 @@ extern "C"
         MMSourceCatalogue sources;
         MMCollectionStorage mounts;
         MMU32 mount_count;
+        int has_live_mounts;
         MMNativeArchiveInput assets, resources;
         MMResourceCache *cache;
         unsigned char palette[1024];
@@ -133,7 +134,7 @@ extern "C"
         /* Optional transfer of a prepared archive into an empty input. */
         void (*take_assets)(void *, MMNativeArchiveInput *);
         MMPreviewArchiveProvider archives;
-        int (*shade_load)(void *, const MMReadStream *);
+        int (*shade_load)(void *, const MMReadStream *, int stored_resources);
         int (*runtime_begin)(void *), (*depth_begin)(void *);
         void (*publish)(void *, void **candidate);
         void (*candidate_release)(void *, void *);
@@ -190,7 +191,9 @@ extern "C"
     MMMovieSceneSource mm_preview_session_scene_source(const MMPreviewSession *);
     /* Select an original or virtual scene using a committed or staged edit journal.
      * The host loads renderer actors using live->context and returns 1/0 or
-     * -1 for allocation failure. The session collects captions and sound events.
+     * -1 for allocation failure. Its release callback must also accept actors
+     * retained from a previous admission in the session. The session collects
+     * captions and sound events.
      * With no journal, inspect the chunk or live definition directly, retaining
      * partial admission diagnostics and applying preview-only prop definitions. */
     int mm_preview_session_admit_scene(MMPreviewSession *, MMU32 scene, int preserve_framing,
@@ -292,6 +295,8 @@ extern "C"
                                 int preserve_framing, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMPreviewSessionServices *);
+    /* A native file renderer can admit selections when all sources are stored. */
+    int mm_preview_session_uses_file_archives(const MMPreviewSession *);
     /* Borrow a mounted path and source ID in lookup order. */
     int mm_preview_session_content_at(const MMPreviewSession *, MMU32 index, MMI32 *source_id,
                                       const char **path, size_t *path_bytes);

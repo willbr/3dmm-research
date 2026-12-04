@@ -96,9 +96,10 @@ static void take(void *v, MMNativeArchiveInput *out)
     *out = h->prepared;
     memset(&h->prepared, 0, sizeof(h->prepared));
 }
-static int shade_load(void *v, const MMReadStream *stream)
+static int shade_load(void *v, const MMReadStream *stream, int stored_resources)
 {
     unsigned char shade[4];
+    assert(!stored_resources);
     assert(stream->length == sizeof(shade) && mm_read_exact(stream, 0, shade, sizeof(shade)));
     assert(shade[0] == 1 && shade[1] == 2 && shade[2] == 3 && shade[3] == 4);
     return step(host(v));

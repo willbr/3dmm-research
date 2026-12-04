@@ -1237,7 +1237,7 @@ try
 {
     error = {};
     Impl::AdmissionHost host = {this, _impl.get(), &error};
-    if (_impl->storedArchives && !_impl->session.assets.live)
+    if (mm_preview_session_uses_file_archives(&_impl->session))
     {
         Internal::ClearDiagnostic();
         _impl->info = {};
@@ -1275,11 +1275,8 @@ try
     // The session already decoded the mounted actor events for seek timing.
     selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
     int result;
-    if (_impl->storedArchives)
+    if (mm_preview_session_uses_file_archives(&_impl->session))
     {
-        // A transferred live archive can have actors from the legacy renderer.
-        if (_impl->live.actors.count && !_impl->UsesFileActors() && mm_movie_scene_order_has(&selection.order, scene))
-            _impl->ClearAsset(preserveFraming);
         result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection, backgroundOverride,
                                               &Internal::SessionPresentationHost(), &diagnostic);
     }

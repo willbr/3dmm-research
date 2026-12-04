@@ -28341,3 +28341,24 @@ Suite `20261204T133957Z-449e906d` completed 20 fresh Marcus and SDL runs against
 mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T132738Z-365db756` byte for byte. All 90 comparison
 statuses carried over, including 36 differences and 23 inconclusive results.
+
+## Native rendering in live-aware Preview (4 December 2026)
+
+Default Preview uses the native renderer for direct asset selection and movie
+scene admission when the assets, resources and content mounts are stored files.
+When a working archive is present, new selections use the editor bindings.
+Mounting working content and rejecting a scene excluded from the effective
+order preserved the current frame. The next valid selection used the editor
+bindings and rendered the same pixels. A fresh stored session used native
+admission again.
+
+All 45 x64 checks passed, including V3dmm. The focused x86 archive and Preview
+checks, the standalone C renderer and Classic scene editing and save/load
+passed. The x64 actor and prop trace matched the previously recorded SHA-256.
+
+Suite `20261204T135224Z-9bfca99a` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T133957Z-449e906d` byte for byte. The 90 comparison
+statuses matched the prior suite, including 36 differences and 23 inconclusive
+results.

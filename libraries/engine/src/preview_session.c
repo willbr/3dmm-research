@@ -170,6 +170,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     for (i = 0; i < p->mount_count; ++i)
         free(mounts[i].path);
     p->mount_count = 0;
+    p->has_live_mounts = 0;
     mm_storage_dispose(&p->mounts);
     if (p->cache)
         mm_resource_cache_release(p->cache);
@@ -1212,8 +1213,6 @@ static int admit_scene_asset(MMPreviewSession *p, MMU32 type, MMU32 number, int 
     {
         if (!p->running || ((!p->assets.reader || !p->cache) && !definition))
             return MM_PREVIEW_ADMIT_CACHE;
-        if (p->live.actors.count && p->live.actor_view != host->actor_view)
-            return MM_PREVIEW_ADMIT_UNSUPPORTED;
         if (!mm_movie_scene_order_has(&journal->order, number))
             return MM_PREVIEW_ADMIT_SCENE_HEADER;
     }
@@ -2019,7 +2018,8 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         result = MM_PREVIEW_SESSION_CACHE;
         goto done;
     }
-    r = resource(next->resources.reader, SHADE_TYPE, &shade) == 1 ? s->shade_load(s->context, &shade) : 0;
+    r = resource(next->resources.reader, SHADE_TYPE, &shade) == 1 ?
+        s->shade_load(s->context, &shade, !next->resources.live) : 0;
     if (r <= 0)
     {
         result = r < 0 ? failure(r) : MM_PREVIEW_SESSION_SHADE;
@@ -2103,6 +2103,8 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
         goto done;
     }
     p->mount_count = array.count;
+    if (input.live)
+        p->has_live_mounts = 1;
     mm_resource_cache_release(cache);
     mm_native_archive_input_close(&input);
     invalidate_seek_schedule(p);
@@ -2114,6 +2116,11 @@ done:
     mm_native_archive_input_close(&input);
     free(entry.path);
     return result;
+}
+
+int mm_preview_session_uses_file_archives(const MMPreviewSession *p)
+{
+    return !p->assets.live && !p->resources.live && !p->has_live_mounts;
 }
 
 int mm_preview_session_content_at(const MMPreviewSession *p, MMU32 index, MMI32 *id, const char **path, size_t *bytes)
