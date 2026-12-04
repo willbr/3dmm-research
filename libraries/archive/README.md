@@ -151,9 +151,10 @@ operation failures. Existing hosts that define both legacy diagnostic symbols
 can keep their definitions. These symbols and their calling conventions are not
 part of the public header contract.
 
-Paths and decoded text use UTF-8. The existing Windows file backend still needs
-a lossless conversion to its ANSI repertoire, and the core path limit remains
-255 bytes. This boundary isolates that restriction; it does not remove it.
+Paths and decoded text use UTF-8. `OpenForInspection` uses the native file
+service and follows filesystem path limits. Live archive lookup through `Open`
+and `OpenForPreview` still uses the core's 255-byte path limit and requires a
+lossless conversion to ANSI on Windows.
 `nameUnits` and `NameCodeUnitBits()` retain the current legacy reader's name units
 for strict JSON compatibility. They are not a claim to preserve the on-disk name
 encoding before the legacy reader translates it. Presentation escaping belongs

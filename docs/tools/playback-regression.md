@@ -28298,3 +28298,25 @@ The Studio and Marcus executable hashes matched their baseline builds. Suite
 `20261204T131904Z-f9434aea` reused all 30 captures and reproduced all 90
 comparison statuses from `20261204T130849Z-4095b704`, including 36 differences
 and 23 inconclusive results.
+
+## Native UTF-8 archive catalogue opening (4 December 2026)
+
+`Archive::OpenForInspection`, `3mm dump` and the Inspector catalogue now open
+stored archives through the native UTF-8 file service. The same name conversion
+profile serves catalogue rows and JSON. Malformed paths are classified by the
+native file service, and failed opens retain the previous archive.
+
+Fourteen valid inputs matched the previous dump by SHA-256 on Windows x64 and
+x86, including the main retail archive and four retail content libraries. Two
+malformed fixtures retained the same errors and produced no JSON. The CLI dump
+test uses a Unicode path longer than 255 UTF-8 bytes. The Inspector opened and
+rendered a scene from Unicode archive, resource and content paths on both
+architectures. All 45 x64 checks and the focused x86 archive and renderer checks
+passed. Classic scene editing passed, and Classic save/load passed on retry
+after a template construction failure.
+
+Suite `20261204T132738Z-365db756` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T131904Z-f9434aea` byte for byte. All 90 comparison
+statuses carried over, including 36 differences and 23 inconclusive results.

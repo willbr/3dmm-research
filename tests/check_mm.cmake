@@ -70,6 +70,18 @@ execute_process(COMMAND "${DUMP_EXE}" dump --json "${TEST_DIR}/fixture-0.3mm"
 if(NOT result EQUAL 0 OR NOT repeated STREQUAL dump_0)
   message(FATAL_ERROR "Repeated dumps differ")
 endif()
+string(REPEAT "漢" 80 utf8_name)
+set(utf8_fixture "${TEST_DIR}/${utf8_name}.3mm")
+configure_file("${TEST_DIR}/fixture-0.3mm" "${utf8_fixture}" COPYONLY)
+execute_process(COMMAND "${DUMP_EXE}" dump --json "${utf8_fixture}"
+  RESULT_VARIABLE result OUTPUT_VARIABLE utf8_dump ERROR_VARIABLE errors)
+if(NOT result EQUAL 0 OR NOT utf8_dump STREQUAL dump_0)
+  message(FATAL_ERROR "The UTF-8 archive path changed the dump: ${errors}")
+endif()
+file(SHA256 "${utf8_fixture}" utf8_after)
+if(NOT utf8_after STREQUAL hash0)
+  message(FATAL_ERROR "Dump modified the UTF-8 path fixture")
+endif()
 file(WRITE "${TEST_DIR}/truncated.3mm" "not a chunky file")
 foreach(input IN ITEMS "${TEST_DIR}/missing.3mm" "${TEST_DIR}/truncated.3mm")
   execute_process(COMMAND "${DUMP_EXE}" dump --json "${input}"

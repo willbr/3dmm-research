@@ -36,8 +36,9 @@ legacy string reader and its existing encoding policies. The complete
 payload bytes preserve text and unknown record data independently of decoded
 fields. JSON uses ASCII with LF newlines and no locale-sensitive floating values.
 
-Input opens without write permission. Output is staged in a temporary file and
-published to stdout only after all chunks have been read successfully. Errors go
+UTF-8 input paths open through the native file service without write permission.
+Output is staged in a temporary file and published to stdout only after all
+chunks have been read successfully. Errors go
 to stderr; exit status is 0 on success, 1 on read/decode/output failure, and 2 on
 invalid arguments. A failure while publishing stdout can leave partial output;
 always check the exit code. Large archives can produce large JSON files because

@@ -68,12 +68,23 @@ int main(int argc, char **argv)
     Check(error.chunk == archive.Chunks()[scene].id);
     Check(!open(archive, "", error) && archive.Path() == originalPath && archive.Chunks().size() == 6);
     Check(!open(archive, originalPath + std::string("\0ignored", 8), error) && error.code == ErrorCode::invalid_path);
-    Check(!open(archive, std::string(256, 'x'), error) && error.code == ErrorCode::invalid_path);
+    Check(!open(archive, std::string(256, 'x'), error));
+    Check(error.code == ErrorCode::invalid_path || (stream && error.code == ErrorCode::open_failed));
 #ifdef _WIN32
     Check(!open(archive, originalPath + "\xe2\x82", error) && error.code == ErrorCode::unsupported_format);
 #endif
     Check(archive.Path() == originalPath && archive.Chunks().size() == 6);
     Check(archive.ReadRecord(Find(archive, "MVIE"), record, error) && !error && record.kind == RecordKind::movie);
+    if (stream)
+    {
+        const auto name = archive.Chunks()[scene].name;
+        const auto units = archive.Chunks()[scene].nameUnits;
+        const auto utf8Path = originalPath + "-\xe6\xbc\xa2.3mm";
+        Check(open(archive, utf8Path, error) && archive.Path() == utf8Path);
+        Check(archive.Chunks()[scene].name == name && archive.Chunks()[scene].nameUnits == units);
+        Check(!open(archive, utf8Path + "-missing", error) && error.code == ErrorCode::open_failed && !error.hasChunk);
+        Check(archive.Path() == utf8Path && archive.Chunks()[scene].name == name);
+    }
     Check(open(archive, argv[2], error));
     Check(!archive.ReadRecord(Find(archive, "SCEN"), record, error) && error.code == ErrorCode::corrupt_archive &&
           error.hasChunk);

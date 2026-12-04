@@ -84,10 +84,8 @@ available. Other source IDs can be registered through the public library API.
 `--select` uses the four-character type and hexadecimal chunk number. In smoke
 mode an explicit selection must produce a rendered preview, or the check fails.
 
-The UI accepts UTF-8. Preview resources and content folders use native UTF-8
-file access. Opening an archive in the catalogue still uses the core's 255-byte
-path limit and requires a lossless conversion to ANSI on Windows. Names use
-the core's legacy text conversion policies.
+The UI accepts UTF-8. Archive paths, preview resources and content folders use
+native UTF-8 file access. Names use the core's legacy text conversion policies.
 
 `BUILD_INSPECTOR` defaults to `OFF`. Enabling it builds the checked-in SDL
 3.4.8 sources from `vendor/SDL3` and downloads the SHA256-pinned Dear ImGui 1.92.5

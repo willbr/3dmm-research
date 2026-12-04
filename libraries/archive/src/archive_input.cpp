@@ -1,6 +1,7 @@
 #include "archive_input.h"
 #include "diagnostics.h"
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 #include "kauai_core.h"
@@ -80,6 +81,25 @@ try
         nullptr,
         profile.legacy_name,
     };
+    if (mode == MM_NATIVE_ARCHIVE_STORED)
+    {
+        if (!utf8Path || !pathBytes || std::memchr(utf8Path, 0, pathBytes))
+            return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
+        const std::string path(utf8Path, pathBytes);
+        switch (mm_native_archive_input_open_utf8(&output, path.c_str(), profile.expanded, kcbMaxDataStn, &readerOptions))
+        {
+        case MM_ARCHIVE_READ_OK:
+            return true;
+        case MM_ARCHIVE_INVALID_PATH:
+            return Fail(error, ErrorCode::invalid_path, "The file path is invalid for this platform.");
+        case MM_ARCHIVE_INVALID_PATH_ENCODING:
+            return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
+        case MM_ARCHIVE_MEMORY:
+            return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
+        default:
+            return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
+        }
+    }
     String pathString;
     Filename filename;
     char nativePath[MM_STRING_MAX + 1];

@@ -180,7 +180,7 @@ class Archive
     // UTF-8 path; failed Open preserves the previous session. Windows retains
     // the legacy ANSI path repertoire and the core's 255-byte path limit.
     bool Open(const std::string &utf8Path, Error &error);
-    // Index the file's stored bytes for read-only archive inspection.
+    // Index stored bytes through the native UTF-8 file service for read-only inspection.
     bool OpenForInspection(const std::string &utf8Path, Error &error);
     // Open an archive for Preview. Reuse a live archive owner when present.
     // Otherwise serve Preview directly from the validated read-only index.

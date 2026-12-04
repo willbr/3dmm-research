@@ -120,12 +120,37 @@ void *mm_native_file_open(const char *path, const MMNativeOpenOptions *o)
     do { result = flock(fd, (o->write || o->deny_read ? LOCK_EX : LOCK_SH) | LOCK_NB); }
     while (result < 0 && errno == EINTR);
     if (result < 0 || (o->creation == MM_NATIVE_CREATE_ALWAYS && ftruncate(fd, 0) != 0))
-    { close(fd); return NULL; }
+    {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return NULL;
+    }
     return file_handle(fd);
 }
+
+void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
+{
+    void *file = NULL;
+    int status = MM_NATIVE_FILE_OPEN_INVALID_PATH;
+    if (path && *path)
+    {
+        file = mm_native_file_open(path, o);
+        if (file)
+            status = MM_NATIVE_FILE_OPEN_OK;
+        else if (errno == ENOMEM)
+            status = MM_NATIVE_FILE_OPEN_MEMORY;
+        else if (errno != ENAMETOOLONG)
+            status = MM_NATIVE_FILE_OPEN_FAILED;
+    }
+    if (result)
+        *result = status;
+    return file;
+}
+
 void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
 {
-    return path && *path ? mm_native_file_open(path, o) : NULL;
+    return mm_native_file_open_utf8_result(path, o, NULL);
 }
 void *mm_native_file_temporary(void)
 {

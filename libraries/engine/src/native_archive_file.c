@@ -221,21 +221,27 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
 static const MMChunkOwnerFileIO private_files = {NULL, create_temporary, read_stream, size, resize, copy_extent,
                                                  write_at, release, NULL, NULL, NULL, NULL, NULL};
 
-static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode)
+static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)
 {
     MMNativeOpenOptions options;
     MMNativeArchiveFile *file;
+    if (result)
+        *result = MM_NATIVE_FILE_OPEN_INVALID_PATH;
     if (!path)
         return NULL;
     file = allocate_file();
     if (!file)
+    {
+        if (result)
+            *result = MM_NATIVE_FILE_OPEN_MEMORY;
         return NULL;
+    }
     mm_native_open_options_init(&options);
     options.write = mode != MM_PRIVATE_ARCHIVE_READ;
     options.deny_read = utf8 && options.write;
     if (mode == MM_PRIVATE_ARCHIVE_CREATE)
         options.creation = MM_NATIVE_CREATE_ALWAYS;
-    file->handle = utf8 ? mm_native_file_open_utf8(path, &options) : mm_native_file_open(path, &options);
+    file->handle = utf8 ? mm_native_file_open_utf8_result(path, &options, result) : mm_native_file_open(path, &options);
     if (file->handle)
         return file;
     mm_native_archive_file_release(file);
@@ -244,7 +250,7 @@ static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode)
 
 MMNativeArchiveFile *mm_native_archive_file_open(const MMNativePathChar *path)
 {
-    return open_file(path, 0, MM_PRIVATE_ARCHIVE_READ);
+    return open_file(path, 0, MM_PRIVATE_ARCHIVE_READ, NULL);
 }
 
 void mm_native_archive_source_clear(MMNativeArchiveSource *source)
@@ -414,10 +420,22 @@ static int open_input_utf8(MMNativeArchiveInput *input, const char *path, int mo
                            MMU32 max_name_bytes, const MMArchiveReaderOptions *options)
 {
     MMNativeArchiveInput next = {0};
-    int status;
+    MMNativeArchiveFile *file;
+    int status, file_result;
     if (!input || !options)
         return MM_ARCHIVE_INVALID_PAYLOAD;
-    status = open_source(&next.stored, open_file(path, 1, MM_PRIVATE_ARCHIVE_READ), expanded, max_name_bytes);
+    file = open_file(path, 1, MM_PRIVATE_ARCHIVE_READ, &file_result);
+    if (!file)
+    {
+        switch (file_result)
+        {
+        case MM_NATIVE_FILE_OPEN_INVALID_PATH: return MM_ARCHIVE_INVALID_PATH;
+        case MM_NATIVE_FILE_OPEN_ENCODING: return MM_ARCHIVE_INVALID_PATH_ENCODING;
+        case MM_NATIVE_FILE_OPEN_MEMORY: return MM_ARCHIVE_MEMORY;
+        default: return MM_ARCHIVE_INVALID_PAYLOAD;
+        }
+    }
+    status = open_source(&next.stored, file, expanded, max_name_bytes);
     if (status == MM_ARCHIVE_READ_OK)
         status = mm_native_archive_source_reader(&next.stored, options, &next.reader);
     if (status == MM_ARCHIVE_READ_OK)
@@ -563,7 +581,7 @@ static MMPrivateArchive *open_private(const void *path, int utf8, int mode, cons
     MMNativeArchiveFile *file;
     if (mode != MM_PRIVATE_ARCHIVE_CREATE && mode != MM_PRIVATE_ARCHIVE_EDIT && mode != MM_PRIVATE_ARCHIVE_READ)
         return NULL;
-    file = open_file(path, utf8, mode);
+    file = open_file(path, utf8, mode, NULL);
     return mm_private_archive_open(file, mode, &private_files, mm_native_archive_file_blocks(), profile);
 }
 
@@ -631,7 +649,7 @@ int mm_native_archive_write_copy_utf8(const char *source, const char *candidate,
         return MM_NATIVE_ARCHIVE_SAVE_ARGUMENT;
     if (*source)
     {
-        input = open_file(source, 1, MM_PRIVATE_ARCHIVE_READ);
+        input = open_file(source, 1, MM_PRIVATE_ARCHIVE_READ, NULL);
         if (!input || !file_size(input, &length))
         {
             mm_native_archive_file_release(input);

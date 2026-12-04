@@ -3145,6 +3145,10 @@ The Archive Inspector indexes the stored archive and opens its 3D view with
 the native Preview file provider. Its ImGui host still owns selection, preview
 controls and SDL textures. Resources and content folders use native UTF-8
 file access.
+`MM::Archive::OpenForInspection` uses the same native file service for the
+catalogue and `3mm dump`. Its read options still select the legacy name and
+string conversion profile. File-system errors are classified by the native
+provider, and failed opens retain the current archive.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

@@ -36,35 +36,61 @@ void *mm_native_file_open(const MMNativePathChar *path, const MMNativeOpenOption
 {
     return open_file(path, o, sizeof(*path) == sizeof(WCHAR));
 }
-static WCHAR *wide_path(const char *path)
+static WCHAR *wide_path(const char *path, int *result)
 {
     int count;
     WCHAR *wide;
+    if (result)
+        *result = MM_NATIVE_FILE_OPEN_INVALID_PATH;
     if (!path || !*path)
         return NULL;
     count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (result)
+        *result = count ? MM_NATIVE_FILE_OPEN_MEMORY : MM_NATIVE_FILE_OPEN_ENCODING;
     if (!count || !(wide = malloc((size_t)count * sizeof(*wide))))
         return NULL;
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, count) == count)
         return wide;
+    if (result)
+        *result = MM_NATIVE_FILE_OPEN_ENCODING;
     free(wide);
     return NULL;
 }
-void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
+
+void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
 {
-    WCHAR *wide = wide_path(path);
+    WCHAR *wide = wide_path(path, result);
     void *file;
-    DWORD previous;
+    DWORD previous, error;
     BOOL changed;
     if (!wide)
         return NULL;
     changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                  &previous);
     file = open_file(wide, o, 1);
+    if (result)
+    {
+        error = file ? ERROR_SUCCESS : GetLastError();
+        switch (error)
+        {
+        case ERROR_SUCCESS: *result = MM_NATIVE_FILE_OPEN_OK; break;
+        case ERROR_INVALID_NAME:
+        case ERROR_BAD_PATHNAME:
+        case ERROR_FILENAME_EXCED_RANGE: *result = MM_NATIVE_FILE_OPEN_INVALID_PATH; break;
+        case ERROR_NOT_ENOUGH_MEMORY:
+        case ERROR_OUTOFMEMORY: *result = MM_NATIVE_FILE_OPEN_MEMORY; break;
+        default: *result = MM_NATIVE_FILE_OPEN_FAILED; break;
+        }
+    }
     if (changed)
         SetThreadErrorMode(previous, NULL);
     free(wide);
     return file;
+}
+
+void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
+{
+    return mm_native_file_open_utf8_result(path, o, NULL);
 }
 void *mm_native_file_temporary(void)
 {
@@ -128,14 +154,14 @@ int mm_native_path_rename(const MMNativePathChar *source, const MMNativePathChar
 }
 int mm_native_path_delete_utf8(const char *path)
 {
-    WCHAR *wide = wide_path(path);
+    WCHAR *wide = wide_path(path, NULL);
     int result = wide && DeleteFileW(wide);
     free(wide);
     return result;
 }
 int mm_native_path_rename_utf8(const char *source, const char *destination)
 {
-    WCHAR *from = wide_path(source), *to = wide_path(destination);
+    WCHAR *from = wide_path(source, NULL), *to = wide_path(destination, NULL);
     DWORD bits = from ? GetFileAttributesW(from) : INVALID_FILE_ATTRIBUTES;
     int result = to && bits != INVALID_FILE_ATTRIBUTES && !(bits & FILE_ATTRIBUTE_READONLY) && MoveFileW(from, to);
     free(from);
@@ -144,7 +170,7 @@ int mm_native_path_rename_utf8(const char *source, const char *destination)
 }
 int mm_native_path_replace_utf8(const char *source, const char *destination)
 {
-    WCHAR *from = wide_path(source), *to = wide_path(destination);
+    WCHAR *from = wide_path(source, NULL), *to = wide_path(destination, NULL);
     int result = from && to && MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
     free(from);
     free(to);
@@ -152,7 +178,7 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
 }
 int mm_native_directory_create_exclusive_utf8(const char *path)
 {
-    WCHAR *wide = wide_path(path);
+    WCHAR *wide = wide_path(path, NULL);
     DWORD error;
     int result = MM_NATIVE_DIRECTORY_ERROR;
     if (wide)
@@ -171,7 +197,7 @@ int mm_native_directory_create_exclusive_utf8(const char *path)
 }
 int mm_native_directory_remove_utf8(const char *path)
 {
-    WCHAR *wide = wide_path(path);
+    WCHAR *wide = wide_path(path, NULL);
     int result = wide && RemoveDirectoryW(wide);
     free(wide);
     return result;

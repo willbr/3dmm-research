@@ -87,8 +87,8 @@ MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveInputHost *, 
  * Host callbacks run synchronously and must not unwind. */
 int mm_native_archive_input_open(MMNativeArchiveInput *, int mode, const MMArchiveReaderOptions *,
                                  const MMNativeArchiveInputHost *);
-/* Open a stored archive by UTF-8 path. Return a raw MMArchiveReadResult.
- * Failure leaves the existing input intact. */
+/* Open a stored archive by terminated UTF-8 path. Returns MMArchiveReadResult,
+ * including native path errors. Failure leaves the existing input intact. */
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,
                                       const MMArchiveReaderOptions *);
 /* Same stored-file reader with cache creation enabled for a Preview session.

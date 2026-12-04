@@ -496,7 +496,7 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
          mm_read_exact(&stream, 0, prefix, sizeof(prefix)) &&
          memcmp(magic, prefix, sizeof(magic)) == 0;
     ok = ok && mm_native_archive_input_open_utf8(&input, "", 0, MM_CHUNK_NAME_WIRE_BYTES, &options) ==
-                   MM_ARCHIVE_INVALID_PAYLOAD && input.reader == reader &&
+                   MM_ARCHIVE_INVALID_PATH && input.reader == reader &&
          mm_native_archive_input_open_utf8(&input, path, 0, MM_CHUNK_NAME_WIRE_BYTES, &options) == MM_ARCHIVE_READ_OK;
     if (ok)
     {
