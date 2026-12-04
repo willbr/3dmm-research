@@ -162,6 +162,16 @@ static bool TestPreviewLive(MM::Preview &preview)
     MM::PreviewPresentation presentation;
     ok = ok && preview.ReadPresentation(presentation, error) && presentation.captions.empty() &&
          presentation.sounds.empty() && CheckVirtualPresentation(preview, {0x5343454e, 60000}, error);
+    MM::PreviewImage thumbnail;
+    thumbnail.width = thumbnail.height = 1;
+    thumbnail.rgba.assign(4, 255);
+    const auto virtualState = preview.Info();
+    ok = ok && preview.ReadSceneThumbnail(virtualState.asset, thumbnail, error) && !thumbnail.width &&
+         !thumbnail.height && thumbnail.rgba.empty() &&
+         !preview.ReadSceneThumbnail({0x424b4744, virtualState.asset.number}, thumbnail, error) &&
+         error.code == MM::ErrorCode::invalid_argument && thumbnail.rgba.empty() &&
+         preview.ReadSceneThumbnail({0x5343454e, 0}, thumbnail, error) && thumbnail.rgba.empty() &&
+         preview.Info().asset == virtualState.asset && preview.Info().currentFrame == virtualState.currentFrame;
     ok = ok && preview.SetDefinitions({}, {}, error);
     const auto cleared = preview.Info();
     const int clearedFields[] = {cleared.scene, cleared.timeline, int(cleared.actors)};

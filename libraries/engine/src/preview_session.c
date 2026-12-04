@@ -130,13 +130,18 @@ static int load_palette(MMPreviewSession *p)
     return resource(p->resources.reader, SHADE_TYPE, NULL) == 1 ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_PALETTE;
 }
 
+static int is_virtual_scene(const MMPreviewSession *p, MMU32 type, MMU32 number)
+{
+    return type == MM_SCENE_CHUNK && mm_preview_live_scene(&p->live, number) != NULL;
+}
+
 int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
                                      const MMPreviewSessionPresentationHost *host,
                                      const MMPreviewOwnedPresentationOutput *out)
 {
     const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING;
     const int scene = type == MM_SCENE_CHUNK;
-    const int virtual_scene = scene && mm_preview_live_scene(&p->live, number) != NULL;
+    const int virtual_scene = is_virtual_scene(p, type, number);
     MMMovieSessionGraph graph;
     MMPreviewCaptionText text = {0};
     MMPreviewCaptionCodec codec;
@@ -161,6 +166,24 @@ int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32
     codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
     return mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
                                          timing, &codec, out);
+}
+
+int mm_preview_session_thumbnail(const MMPreviewSession *p, MMU32 type, MMU32 number, void (*begin)(void),
+                                  void *context, MMSceneThumbnailImage *image)
+{
+    MMSceneThumbnailPreview preview;
+    if (is_virtual_scene(p, type, number))
+        return MM_SCENE_THUMBNAIL_OK;
+    if (!p->assets.reader || type != MM_SCENE_CHUNK)
+        return MM_SCENE_THUMBNAIL_ARGUMENT;
+    if (begin)
+        begin();
+    preview.archive = p->assets.reader;
+    preview.resources = p->resources.reader;
+    preview.palette = p->palette;
+    preview.context = context;
+    preview.image = image;
+    return mm_scene_thumbnail_preview(number, &preview);
 }
 
 typedef struct SessionSound

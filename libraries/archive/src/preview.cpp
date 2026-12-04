@@ -29,7 +29,6 @@
 #include "mm/preview_session.h"
 #include "mm/preview_media.h"
 #include "mm/scene_data.h"
-#include "mm/scene_thumbnail.h"
 #include "mm/chunk_copy.h"
 #include "preview_actor.h"
 #include "preview_draft_host.h"
@@ -110,8 +109,6 @@ struct Preview::Impl
         live.actor_view = [](const void *actor) { return static_cast<const MMPreviewActor *>(actor); };
         live.model_faces = mm_brender_model_faces;
     }
-    bool IsVirtualScene(Id scene) const
-    { return scene.type == kctgScen && mm_preview_live_scene(&live, scene.number); }
     bool SyncActors(Error &error);
     template <class Output> bool ReadScenePresentation(Id, const Output &, Error &);
     template <class Output> bool ReadSceneTiming(Id, const Output &, Error &);
@@ -974,32 +971,22 @@ try
 {
     image = {};
     error = {};
-    if (_impl->IsVirtualScene(scene)) return true;
-    auto reader = _impl->session.assets.reader;
-    if (!reader || scene.type != kctgScen)
-        return Fail(error, ErrorCode::invalid_argument, "Open a movie before reading scene thumbnails.");
-    Internal::ClearDiagnostic();
-    const MMSceneThumbnailPreview preview = {
-        reader, _impl->session.resources.reader,
-        _impl->session.palette, &image,
+    const int result = mm_preview_session_thumbnail(&_impl->session, scene.type, scene.number,
+                                                     Internal::ClearDiagnostic, &image,
         [](void *out, MMU32 width, MMU32 height) -> unsigned char * {
             auto &result = *static_cast<PreviewImage *>(out);
-            try
-            {
-                result.rgba.resize(static_cast<std::size_t>(width) * height * 4);
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
+            try { result.rgba.resize(static_cast<std::size_t>(width) * height * 4); }
+            catch (const std::bad_alloc &) { return nullptr; }
             result.width = width;
             result.height = height;
             return result.rgba.data();
-        }};
-    switch (mm_scene_thumbnail_preview(scene.number, &preview))
+        });
+    switch (result)
     {
     case MM_SCENE_THUMBNAIL_OK:
         return true;
+    case MM_SCENE_THUMBNAIL_ARGUMENT:
+        return Fail(error, ErrorCode::invalid_argument, "Open a movie before reading scene thumbnails.");
     case MM_SCENE_THUMBNAIL_READ:
         return Fail(error, ErrorCode::decode_failed, "Cannot read the saved scene thumbnail.");
     case MM_SCENE_THUMBNAIL_DIMENSIONS:

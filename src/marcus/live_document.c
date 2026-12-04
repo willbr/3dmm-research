@@ -1,4 +1,5 @@
 #include "live_document.h"
+#include "mm/scene_edit.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -21,6 +22,29 @@ int marcus_scene_rows_resize(MarcusSceneRows *rows, size_t count)
             MM_STORAGE_OK)
         return 0;
     rows->count = count;
+    return 1;
+}
+
+int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *rows, const MarcusSceneRows *base, size_t index,
+                                       const MMMoviePoseJournal *poses, const MMMovieActorTrackJournal *costumes,
+                                       const MMMovieActorMembershipJournal *members, const MMMovieCameraJournal *cameras)
+{
+    const MarcusScene *scenes = (const MarcusScene *)rows->storage.buffers[0].data;
+    const MarcusScene *original = (const MarcusScene *)base->storage.buffers[0].data;
+    const MMMovieCameraEdit *edits;
+    MMU32 scene, i, count;
+    MMI32 first;
+    if (index >= rows->count || index >= base->count || scenes[index].first_frame != original[index].first_frame)
+        return 0;
+    scene = (MMU32)scenes[index].chunk;
+    first = (MMI32)scenes[index].first_frame;
+    if (mm_movie_pose_journal_has_scene(poses, scene) || mm_movie_track_journal_has_scene(costumes, scene) ||
+        mm_movie_membership_journal_started(members, scene, first))
+        return 0;
+    edits = mm_movie_camera_journal_find(cameras, scene, &count);
+    for (i = 0; i < count; ++i)
+        if (mm_scene_camera_frame(first, edits[i].frame) == first)
+            return 0;
     return 1;
 }
 

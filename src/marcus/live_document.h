@@ -20,6 +20,11 @@ void marcus_scene_rows_dispose(MarcusSceneRows *);
 /* Newly added rows must be initialized by the caller. Failed growth
  * preserves the rows and count. */
 int marcus_scene_rows_resize(MarcusSceneRows *, size_t);
+/* An in-range row can reuse a saved thumbnail while its first frame is
+ * still represented by the archive image. */
+int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *, const MarcusSceneRows *base, size_t index,
+                                       const MMMoviePoseJournal *, const MMMovieActorTrackJournal *,
+                                       const MMMovieActorMembershipJournal *, const MMMovieCameraJournal *);
 /* Start the document order from the archive on the first insertion. */
 int marcus_scene_order_append(MMMovieSceneOrder *, MMMovieSceneDefinitions *, const MarcusSceneRows *base,
                                const MMPreviewLiveScene *);

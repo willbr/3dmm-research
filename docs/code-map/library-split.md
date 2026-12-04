@@ -2187,6 +2187,9 @@ it into the C bitmap record held by its native resource object. Marcus uses the
 same decoder and rectangular indexed blit, then expands the pixels to opaque
 RGBA with the saved-thumbnail palette. Missing palettes use the active preview
 palette. The stored-size and dimension limits stay in the preview path.
+The C89 Preview session admits the scene and selects the retained reader
+and palette. Marcus also checks its edit journals in C89 to determine
+whether the saved image still represents the scene's first frame.
 The saved-thumbnail comparison matches metadata and RGBA byte for byte across
 2,289 images. The rectangular blit also matches the previous renderer across
 13,440 combinations of source rows, placement, clipping and mask flags. The

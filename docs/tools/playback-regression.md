@@ -27268,3 +27268,23 @@ static caption, scrolling caption and actor-audio cases in suite
 `20261204T032018Z-6db55c9b`. All canvases matched pre-change suites
 `20261204T031356Z-93f1efb7` and `20261204T032118Z-ddabc672` byte for byte.
 The pixel differences against retail were the same in both builds.
+
+## Saved scene thumbnail dispatch in C89 (4 December 2026)
+
+The Preview fixture checked empty thumbnails for virtual scenes and
+missing links, rejected a non-scene tag and verified that the selected
+scene and playhead stayed in place. The Marcus player test exercised the native saved
+thumbnail, a missing thumbnail, and stale-image rejection after a prop
+move or an opening camera cut. A later camera cut leaves the saved image
+available.
+
+Fourteen x64 checks, six x86 checks and four AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 180 retail seek frame markers across the
+static caption, scrolling caption and actor-audio cases in suite
+`20261204T032602Z-3454fb9f`. All canvases matched the pre-change suite
+`20261204T032018Z-6db55c9b` byte for byte. The pixel differences against
+retail were the same in both builds.

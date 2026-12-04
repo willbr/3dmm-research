@@ -2587,9 +2587,12 @@ page. The mixed-order fixtures exercise default and per-run fonts.
 The C89 Preview session now dispatches scene presentation, timing and
 sound sheet reads. It handles virtual scenes and publishes rows from the
 retained archive without changing the selected scene or playhead.
-Next, move saved scene thumbnail dispatch into the C89 Preview session.
-Use the same virtual-scene admission and retained archive ownership,
-with the host supplying the destination image buffer.
+Saved scene thumbnail reads now use the C89 Preview session's virtual-scene
+admission and retained archive and palette. Marcus checks edit journals in
+C89 before reusing a saved thumbnail. The host supplies the image buffer.
+Next, move Preview sound name lookup into the C89 session, including the
+scene-local child lookup. Keep native display conversion at the host
+boundary and verify the names shown for local and mounted sounds.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

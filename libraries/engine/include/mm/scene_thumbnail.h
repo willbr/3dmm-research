@@ -23,14 +23,16 @@ extern "C"
         MM_SCENE_THUMBNAIL_READ,
         MM_SCENE_THUMBNAIL_DECODE,
         MM_SCENE_THUMBNAIL_DIMENSIONS,
-        MM_SCENE_THUMBNAIL_MEMORY
+        MM_SCENE_THUMBNAIL_MEMORY,
+        MM_SCENE_THUMBNAIL_ARGUMENT
     };
+    typedef unsigned char *MMSceneThumbnailImage(void *, MMU32 width, MMU32 height);
     typedef struct MMSceneThumbnailPreview
     {
         MMArchiveReader *archive, *resources;
         const unsigned char *palette; /* 256 native BGR0 colours used as a fallback. */
         void *context;
-        unsigned char *(*image)(void *, MMU32 width, MMU32 height);
+        MMSceneThumbnailImage *image;
     } MMSceneThumbnailPreview;
     int mm_scene_thumbnail_link(const MMChunkAccess *, MMU32 scene, MMU32 *number);
     /* Find the slot-zero thumbnail of the first movie's slot-zero scene.

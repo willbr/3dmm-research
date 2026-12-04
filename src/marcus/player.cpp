@@ -2647,18 +2647,10 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (index < 0 || static_cast<std::size_t>(index) >= player->sceneInfo.size())
                 return false;
-            if (mm_movie_pose_journal_has_scene(player->poses.get(), player->sceneInfo.Number(index))) return true;
-            if (mm_movie_track_journal_has_scene(player->edits->costumes.get(), player->sceneInfo.Number(index))) return true;
-            if (static_cast<std::size_t>(index) >= player->baseSceneInfo.size()) return true;
-            if (mm_movie_membership_journal_started(player->edits->members.get(), player->sceneInfo.Number(index),
-                                             player->sceneInfo[index].first_frame)) return true;
-            MMU32 count;
-            const auto cameras = mm_movie_camera_journal_find(player->edits->cameras.get(), player->sceneInfo.Number(index), &count);
-            for (MMU32 i = 0; i < count; ++i)
-                if (mm_scene_camera_frame(static_cast<MMI32>(player->sceneInfo[index].first_frame),
-                                          cameras[i].frame) == player->sceneInfo[index].first_frame)
-                    return true;
-            if (player->sceneInfo[index].first_frame != player->baseSceneInfo[index].first_frame) return true;
+            if (!marcus_scene_rows_saved_thumbnail(&player->sceneInfo, &player->baseSceneInfo, index,
+                    player->poses.get(), player->edits->costumes.get(), player->edits->members.get(),
+                    player->edits->cameras.get()))
+                return true;
             if (!player->preview.ReadSceneThumbnail(player->sceneInfo.Id(index), player->thumbnail, error))
                 return false;
             image->width = player->thumbnail.width;

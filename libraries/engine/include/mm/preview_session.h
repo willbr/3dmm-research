@@ -11,6 +11,7 @@
 #include "preview_live.h"
 #include "preview_media.h"
 #include "preview_scene_sound.h"
+#include "scene_thumbnail.h"
 #include "source.h"
 #include "tag.h"
 #ifdef __cplusplus
@@ -148,6 +149,11 @@ extern "C"
     int mm_preview_session_presentation(const MMPreviewSession *, MMU32 type, MMU32 number, int mode,
                                          const MMPreviewSessionPresentationHost *,
                                          const MMPreviewOwnedPresentationOutput *);
+    /* Read a saved thumbnail without changing selection or the playhead.
+     * Virtual scenes and missing THUM links succeed without calling image.
+     * An absent archive or non-scene type returns MM_SCENE_THUMBNAIL_ARGUMENT. */
+    int mm_preview_session_thumbnail(const MMPreviewSession *, MMU32 type, MMU32 number, void (*begin)(void),
+                                      void *context, MMSceneThumbnailImage *image);
     /* Resolve the cue in its current scene and report the resolved sound
      * number on failure. source publishes to the receiver after decoding. */
     int mm_preview_session_sound(MMPreviewSession *, const MMPreviewCue *, const MMPreviewAudioServices *,
