@@ -16,7 +16,8 @@ enum
     MARCUS_BACKGROUND_PREVIEWS_UNCHANGED,
     MARCUS_BACKGROUND_PREVIEWS_CONFIGURED
 };
-/* Reconfiguration cancels the old job when the source identity changes.
+/* Call on the owner thread. Configure before starting a request.
+ * Reconfiguration cancels the old job when the source identity changes.
  * Take returns 1 with borrowed pixels, 0 while pending, or -1 on failure.
  * Pixel storage lasts until the next completion, reconfiguration, or destroy. */
 int marcus_background_previews_configure(MarcusBackgroundPreviews *, const char *resources, const char *content);

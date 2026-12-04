@@ -2893,10 +2893,15 @@ and resources. An idle helper loads new drafts without restarting when the
 resource path is unchanged. C owns the reply buffer and holds file leases
 through process shutdown. The host prepares the draft archive and palette.
 
-Next, move background thumbnail scheduling and cancellation into C89.
-Keep the model gallery's shared cache service, preserve cached background
-results across unchanged configurations, and retire the active request
-before replacing its resource paths.
+C89 now owns background thumbnail scheduling, helper cancellation, and
+reply publication. An unchanged cache identity keeps the active request
+and borrowed image. A changed identity joins the worker before releasing
+its cache or resource paths. The host prepares both background and model
+gallery caches through the same file-backed service.
+
+Next, move the movie browser's listing and media job scheduling into C89.
+Preserve independent cancellation of obsolete listings and media jobs,
+and keep directory enumeration and archive staging behind host services.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

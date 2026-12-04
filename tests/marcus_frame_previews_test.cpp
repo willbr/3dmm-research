@@ -1,5 +1,7 @@
 #include "player.h"
 #include "frame_previews.h"
+#include "background_preview.h"
+#include "preview_worker.h"
 #include <SDL3/SDL.h>
 #include <array>
 #include <vector>
@@ -77,6 +79,45 @@ void QueueReplacement(Check check)
     take(first);
     worker.reset();
     check(cache.released, "Destroy joins the frame worker before releasing its files");
+}
+
+template <typename Check>
+void BackgroundRequests(unsigned long chunk, const char *resources, const char *content, const char *fixture, Check check)
+{
+    const auto expected = RunPreviewWorker(std::to_string(chunk), resources, [] { return false; }, content, false, {}, true);
+    check(expected.error.empty() && !expected.rgba.empty(), "Render a reference background in the helper");
+    std::unique_ptr<MarcusBackgroundPreviews, decltype(&marcus_background_previews_destroy)> worker(
+        marcus_background_previews_create(), marcus_background_previews_destroy);
+    check(bool(worker), "Create background preview worker");
+    const auto configure = [&](const char *path) { return marcus_background_previews_configure(worker.get(), path, content); };
+    check(configure(resources) == MARCUS_BACKGROUND_PREVIEWS_CONFIGURED, "Configure the background worker");
+    MarcusImage image{};
+    char error[256]{};
+    const auto start = [&] { return marcus_background_previews_start(worker.get(), chunk, error, sizeof(error)); };
+    const auto take = [&] { return marcus_background_previews_take(worker.get(), &image, error, sizeof(error)); };
+    const auto await = [&] {
+        int status;
+        const auto until = SDL_GetTicks() + 10000;
+        while (!(status = take()) && SDL_GetTicks() < until) SDL_Delay(1);
+        return status;
+    };
+    const auto matches = [&] {
+        return !error[0] && image.width == expected.width && image.height == expected.height &&
+            image.pitch == expected.width * 4 && image.rgba && std::equal(expected.rgba.begin(), expected.rgba.end(), image.rgba);
+    };
+    check(start() && configure(resources) == MARCUS_BACKGROUND_PREVIEWS_UNCHANGED && !start(),
+          "An unchanged configuration preserves its outstanding background request");
+    check(await() == 1 && matches() && !take(), "Publish the reference pixels only once");
+    check(configure(resources) == MARCUS_BACKGROUND_PREVIEWS_UNCHANGED && matches(),
+          "An unchanged configuration preserves the borrowed thumbnail");
+
+    const auto missing = (std::filesystem::u8path(fixture).parent_path() / "unavailable-background-resources.chk").u8string();
+    const auto started = SDL_GetTicks();
+    check(start() && configure(missing.c_str()) == MARCUS_BACKGROUND_PREVIEWS_CONFIGURED &&
+          !take() && SDL_GetTicks() - started < 5000, "Changing resources promptly retires the old thumbnail");
+    check(start() && await() == 1 && error[0] && !image.rgba, "Background render errors report a diagnostic without pixels");
+    check(configure(resources) == MARCUS_BACKGROUND_PREVIEWS_CONFIGURED && start() && await() == 1 && matches(),
+          "Restore the background configuration and its original pixels");
 }
 }
 
@@ -232,6 +273,7 @@ int main(int argc, char **argv)
         MarcusBackground background = {};
         check(marcus_background_count(player.get(), argv[3]) > 0 && marcus_background(player.get(), 0, &background),
               "List scene backgrounds");
+        BackgroundRequests(background.chunk, argv[2], argv[3], argv[1], check);
         check(marcus_add_scene(player.get(), background.chunk, argv[2], argv[3]), "Append a scene before helper preview");
         previews.reset(marcus_frame_previews_create(player.get()));
         check(bool(previews), "Start edited-movie preview");

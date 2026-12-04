@@ -29135,3 +29135,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T191202Z-84fce252`, including six differences and five inconclusive
 results against retail.
+
+## C89 background thumbnail worker (4 December 2026)
+
+The headless Marcus test compared the background thumbnail with a direct
+helper render. It checked pending work and borrowed pixels across an
+unchanged configuration, retirement of old results on resource changes,
+local error reporting, and recovery with the original resources. A
+separate AddressSanitizer process fixture confirmed cache hits, rollback
+after failed preparation, and cancellation after a helper had started
+when reconfiguring or destroying the worker.
+
+All 108 focused x64 checks passed, including strict C89 and asset previews.
+Twenty-one x86 tests, the standalone x86 renderer, 19 Classic tests and
+13 engine AddressSanitizer tests passed. Classic save/load passed on retry
+after a template construction failure. The successful Classic and SDL runs
+matched the reference save/load trace. Seven Studio screenshots matched byte
+for byte, and all eight V3dmm workflow checks passed. Marcus matched the
+previous frame for the embedded VMM package and the installed default package.
+
+Suite `20261204T192728Z-0752b32f` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T191737Z-19ecc515`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T193258Z-6202bff1` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T192309Z-1e900796`, including six differences and five inconclusive
+results against retail.

@@ -3230,6 +3230,11 @@ replacement or process shutdown. Camera errors on the loaded draft remain
 local. If a combined load and camera request fails, the worker closes the
 helper while both drafts are still leased. `text_preview_host.cpp` prepares
 the archive on the player thread and supplies its UTF-8 path and file lease.
+`background_preview.c` schedules one background thumbnail, checks the
+cache before launching the helper, and owns the decoded reply. It joins
+and discards work before replacing a configuration with a different cache
+key. The background and model gallery share the file cache prepared by
+`background_preview_host.cpp`.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts
