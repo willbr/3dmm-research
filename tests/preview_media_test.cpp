@@ -4,6 +4,7 @@
 #include "mm/native_caption.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_session.h"
+#include "mm/template_create.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -73,11 +74,13 @@ static bool Add(PChunkyFile file, ChunkTagOrType type, const std::vector<byte> &
     return file->FAddPv(const_cast<byte *>(bytes.data()), LegacyLong(bytes.size()), type, number);
 }
 static bool CheckPreviewProviders(const char *resources, const char *movie, const char *backgrounds,
-                                  const char *templates, const char *definitions, const char *working)
+                                  const char *templates, const char *definitions, const char *working,
+                                  ChunkyResourceFile &owner)
 {
     MM::Preview preview;
     MM::Error error;
     const MM::Id scene{MM_SCENE_CHUNK, 0};
+    const MM::Id actorTemplate{kctgTmpl, 0x2010};
     const MMMovieSceneJournal journal{};
     MMMovieSceneJournal emptyOrder{};
     emptyOrder.order.ready = 1;
@@ -87,29 +90,60 @@ static bool CheckPreviewProviders(const char *resources, const char *movie, cons
     const auto fileActors = [&] {
         return preview.NativeSession().live.actor_view == mm_preview_frame_file_actor_view;
     };
-    if (!preview.Open(movie, resources, error) || !preview.AddContent(1, backgrounds, error) ||
-        !preview.AddContent(1, templates, error) || !preview.AddContent(1, definitions, error) ||
+    const auto open = [&] {
+        return preview.Open(movie, resources, error) && preview.AddContent(1, backgrounds, error) &&
+               preview.AddContent(1, definitions, error);
+    };
+    const auto writer = owner.ArchiveWriter();
+    unsigned char header[MM_TEMPLATE_HEADER_BYTES];
+    MMTemplateState original{};
+    int read = 0;
+    if (mm_resource_cache_visit_payload(owner.CoreCache(), actorTemplate.type, actorTemplate.number, nullptr, nullptr,
+        [](void *p, const MMReadStream *stream) {
+            return mm_read_exact(stream, 0, p, MM_TEMPLATE_HEADER_BYTES);
+        }, header, &read) != MM_CHUNK_OK || !read || !mm_template_decode_header(header, writer.big_endian, &original))
+        return false;
+    const auto stage = [&](const MMTemplateState &state) {
+        mm_template_encode_header(header, writer.big_endian, writer.system, &state);
+        return mm_chunk_put_payload(&writer, actorTemplate.type, actorTemplate.number, sizeof(header),
+            [](void *p, const MMStorageWriter *output) {
+                return output->write_at(output->context, 0, p, MM_TEMPLATE_HEADER_BYTES);
+            }, header) == MM_CHUNK_OK;
+    };
+    auto edited = original;
+    edited.flags ^= MM_TEMPLATE_PROP;
+    const auto actorProp = [&](bool prop) {
+        MM::PreviewObject actor;
+        return preview.ObjectAt(0, actor) && actor.templateAsset == actorTemplate && actor.prop == prop;
+    };
+    const bool prop = (original.flags & MM_TEMPLATE_PROP) != 0;
+    if (!open() || !preview.AddContent(1, templates, error) ||
         !preview.Select(scene, error) || !fileActors() ||
         !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || !fileActors() ||
-        !preview.Info().actors || !preview.Render(view, before, error))
+        !actorProp(prop) || !preview.Render(view, before, error))
     {
         std::fprintf(stderr, "Stored files did not use native Preview admission: %s\n", error.message.c_str());
         return false;
     }
-    const auto actors = preview.Info().actors;
-    if (!preview.AddContent(9, working, error) || !fileActors() ||
+    if (!stage(edited) || !preview.AddContent(1, working, error) || !fileActors() ||
         preview.SelectMovieScene(scene.number, emptyOrder, nullptr, error, true) || !fileActors() ||
         !preview.Render(view, after, error) || before.rgba != after.rgba ||
-        !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || fileActors() ||
-        preview.Info().actors != actors || !preview.Render(view, after, error) || before.rgba != after.rgba ||
-        !preview.Select(scene, error) || fileActors() || preview.Info().actors != actors)
+        !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || !fileActors() ||
+        !actorProp(prop) || !preview.Render(view, after, error) || before.rgba != after.rgba)
     {
-        std::fprintf(stderr, "Preview did not preserve its scene or use the working mount: %s\n", error.message.c_str());
+        std::fprintf(stderr, "Preview changed its current frame or content priority: %s\n", error.message.c_str());
         return false;
     }
-    return preview.Open(working, resources, error) &&
-           !mm_preview_session_uses_file_archives(&preview.NativeSession()) &&
-           preview.Open(movie, resources, error) && mm_preview_session_uses_file_archives(&preview.NativeSession());
+    if (!open() || !preview.AddContent(1, working, error) || !preview.AddContent(1, templates, error) ||
+        !preview.SelectMovieScene(scene.number, journal, nullptr, error, true) || !fileActors() || !actorProp(!prop) ||
+        !stage(original) || !preview.Select(scene, error) || !fileActors() || !actorProp(prop) ||
+        !stage(edited) || !preview.Open(working, resources, error) || !preview.Select(actorTemplate, error) ||
+        !fileActors() || preview.Info().prop == prop || !preview.SetPose(0, 0, error) || !preview.Render(view, after, error))
+    {
+        std::fprintf(stderr, "Native Preview did not read the current working template: %s\n", error.message.c_str());
+        return false;
+    }
+    return true;
 }
 static bool CheckSharedArchive(Filename &filename, const std::string &path, ChunkNumber number,
                                const std::vector<byte> &stored)
@@ -420,7 +454,7 @@ int main(int argc, char **argv)
         auto working = ChunkyResourceFile::PcrfOpenWorking(&mount, false);
         if (!working)
             return 1;
-        ok = CheckPreviewProviders(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+        ok = CheckPreviewProviders(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], *working);
         ReleasePpo(&working);
         if (!ok)
             return 1;

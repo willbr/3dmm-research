@@ -5,6 +5,7 @@
 #include "model_renderer.h"
 #include "template_binding.h"
 #include "texture_renderer.h"
+#include "mm/chunk_copy.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +21,7 @@ static MMMaterialOwnerHost materials = {&material_services, NULL, NULL, NULL, NU
 static MMBRenderTextureHost textures;
 static const MMChunkPayloadServices file_payloads = {0};
 static const MMTemplateOwnerHost templates = {NULL, 1, NULL};
+static const MMTemplateOwnerHost wide_templates = {NULL, 2, NULL};
 static const MMActionResourceHost actions = {0};
 
 static int allocate(MMI32 bytes, void **out)
@@ -152,7 +154,8 @@ static int read_template(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwn
                          void **out, MMI32 *bytes)
 {
     MMBRenderTemplateReader reader = {0};
-    reader.owner = &templates;
+    const MMResourceCopyServices *names = cache->services.copy;
+    reader.owner = names && names->text_unit == 2 ? &wide_templates : &templates;
     reader.text = &file_text;
     reader.costume = read_costume;
     reader.tables = file_storage;

@@ -94,8 +94,7 @@ static MMMaterialOwner *text_material(const MMPreviewLive *live, const MMPreview
                                                            resources->read_material, mm_material_owner_services()) : NULL;
     }
     if (source->object < 0 || (MMU32)source->object >= live->actors.count)
-        return resources == mm_brender_preview_file_resources() ? mm_brender_preview_file_text_material() :
-            mm_brender_material_new(-1, -1);
+        return mm_brender_preview_file_text_material();
     actor = mm_preview_live_actor_view(live, (MMU32)source->object);
     if (!actor || !actor->body || !text_template(actor->tmpl))
         return NULL;
@@ -188,17 +187,4 @@ int mm_preview_store_text_preview(const MMPreviewLive *live, const MMPreviewMate
         return MM_PREVIEW_DRAFT_MATERIAL_INVALID;
     status = mm_preview_store_text_material(live, source, appearance, services);
     return status == MM_PREVIEW_DRAFT_OK ? mm_preview_bind_text_font(font_source, font, services) : status;
-}
-
-int mm_preview_use_text_material(const MMPreviewAssets *assets, MMResourceCache *cache)
-{
-    MMMaterialOwner *material;
-    if (!assets->body || !text_template(assets->tmpl))
-        return MM_PREVIEW_DRAFT_NOT_TEXT;
-    material = mm_brender_material_fetch(cache, MM_MATERIAL_CHUNK, 0);
-    if (!material)
-        return MM_PREVIEW_DRAFT_MATERIAL_LOAD;
-    mm_body_set_generic(assets->body, 0, material, &mm_kauai_body_renderer()->edit.runtime);
-    mm_material_owner_release(material);
-    return MM_PREVIEW_DRAFT_OK;
 }

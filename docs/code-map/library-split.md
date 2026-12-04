@@ -3126,21 +3126,20 @@ binding enumerates actions, applies the rest pose, and resolves text fonts
 and preview materials through the session cache. Live 3D Words previews
 replace the archive on the existing renderer. A failed open preserves the
 previous selection so subsequent camera requests can still render it.
-In stored mode the Archive Preview facade uses that same binding for TMPL and
+The Archive Preview facade uses that same binding for TMPL and
 BMDL selection and action poses. The admission result carries the failed chunk
 to the facade. The facade reads each admitted action's name from the archive
-catalogue and publishes it with the cel count. The live archive provider still
-supplies its own resource bindings and sees the editor's working graph.
-Stored SCEN inspection now uses the same native actor, background and camera
+catalogue and publishes it with the cel count.
+SCEN inspection uses the same native actor, background and camera
 services as movie scene admission. Direct selection uses the chunk identity
 and the preview's live definitions. It keeps the partial load information and
 opening-frame diagnostics exposed by the facade. Movie scene admission uses
 the supplied edit journal and prepares playback captions and sound cues.
-Standalone stored ACTR and BKGD selection use the same inspection entry point.
-Actor inspection checks the stored header before loading, seeks through the
+Standalone ACTR and BKGD selection use the same inspection entry point.
+Actor inspection checks the actor header before loading, seeks through the
 evaluated lifetime and retains missing-template diagnostics. Background
 inspection binds its authored cameras, colour and depth through the native
-background reader. The C++ admission provider still handles live archives.
+background reader.
 The Archive Inspector indexes the stored archive and opens its 3D view with
 the native Preview file provider. Its ImGui host still owns selection, preview
 controls and SDL textures. Resources and content folders use native UTF-8
@@ -3153,12 +3152,12 @@ Archive and Preview's live-aware opens also use the native file service for
 their stored fallback. The editor adapter resolves registered filenames and
 supplies the live cache and reader when selected. File-backed opens preserve
 the counted archive string profile and Preview cache budget.
-Preview selects the native renderer when the assets, common resources and
-all content mounts use stored archives. Successful working mounts choose the
-editor bindings at the next selection and preserve the displayed frame until
-then. Movie scene admission checks the open session and effective scene order
-before switching actor services.
-Both renderer bindings release actors through the common BRender owner.
+The native renderer reads stored and working caches through the same resource
+services. It takes the chunk graph, codec and counted name format from the
+resolved cache. Content source order applies when both archive types contain
+the same chunk. Selection releases the old view and discards unused working
+resources before reading the next view. Movie scene admission checks the open
+session and effective scene order before releasing the current frame.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

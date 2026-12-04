@@ -57,17 +57,7 @@ struct Preview::Impl::LiveHost
     {
         auto &impl = *static_cast<LiveHost *>(p)->impl;
         MMPreviewActor *actor = nullptr;
-        int status;
-        if (impl.UsesFileActors())
-            status = mm_preview_frame_open_scene_actor(&impl.session, scene, number, edits, &actor);
-        else
-        {
-            const auto archive = mm_preview_session_scene_source(&impl.session);
-            auto binding = impl.ActorBinding();
-            binding.graph = &archive.graph;
-            status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
-                                                        &impl.live.draw_clock, &binding);
-        }
+        const int status = mm_preview_frame_open_scene_actor(&impl.session, scene, number, edits, &actor);
         *out = actor;
         return status;
     }
@@ -116,14 +106,4 @@ struct Preview::Impl::LiveHost
         return s;
     }
 };
-bool Preview::Impl::SyncActors(Error &error)
-{
-    LiveHost host = {nullptr, this, &error};
-    auto services = host.Services();
-    const auto result = mm_preview_live_sync(&live, &services);
-    PublishInfo();
-    host.Rethrow(result);
-    return result == MM_PREVIEW_LIVE_OK ||
-           Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
-}
 #endif

@@ -44,8 +44,7 @@ enum
     MM_PREVIEW_DRAFT_OK, MM_PREVIEW_DRAFT_MATERIAL_READ, MM_PREVIEW_DRAFT_MATERIAL_INVALID,
     MM_PREVIEW_DRAFT_MATERIAL_FETCH, MM_PREVIEW_DRAFT_MATERIAL_PATH, MM_PREVIEW_DRAFT_MATERIAL_WRITE,
     MM_PREVIEW_DRAFT_MATERIAL_SAVE, MM_PREVIEW_DRAFT_FONT_SOURCE, MM_PREVIEW_DRAFT_FONT_WRITE,
-    MM_PREVIEW_DRAFT_FONT_MISSING, MM_PREVIEW_DRAFT_FONT_SAVE, MM_PREVIEW_DRAFT_NOT_TEXT,
-    MM_PREVIEW_DRAFT_MATERIAL_LOAD
+    MM_PREVIEW_DRAFT_FONT_MISSING, MM_PREVIEW_DRAFT_FONT_SAVE
 };
 
 int mm_preview_read_text_material(const MMPreviewLive *, const MMPreviewMaterialSource *, MMMaterialAppearance *,
@@ -57,7 +56,6 @@ int mm_preview_bind_text_font(MMI32 source, MMU32 font, const MMPreviewDraftServ
  * default appearance. Publish the private file only if both saves succeed. */
 int mm_preview_store_text_preview(const MMPreviewLive *, const MMPreviewMaterialSource *, const MMMaterialAppearance *,
                                   MMI32 font_source, MMU32 font, const MMPreviewDraftServices *);
-int mm_preview_use_text_material(const MMPreviewAssets *, MMResourceCache *);
 
 #ifdef __cplusplus
 }

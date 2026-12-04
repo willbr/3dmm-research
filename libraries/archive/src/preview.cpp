@@ -106,16 +106,14 @@ struct Preview::Impl
             return {*actor, owner->ActorBinding(), owner->session};
         }
     } actors = {this};
-    static const MMPreviewActor *ActorCore(const void *actor) { return static_cast<const MMPreviewActor *>(actor); }
     const bool storedArchives;
     explicit Impl(bool stored) : storedArchives(stored)
     {
         if (!mm_preview_session_init(&session, nullptr))
             throw std::bad_alloc();
-        live.actor_view = ActorCore;
+        live.actor_view = mm_preview_frame_file_actor_view;
         live.model_faces = mm_brender_model_faces;
     }
-    bool SyncActors(Error &error);
     template <class Output> bool ReadScenePresentation(Id, const Output &, Error &);
     template <class Output> bool ReadSceneTiming(Id, const Output &, Error &);
     Id Asset() const
@@ -145,12 +143,9 @@ struct Preview::Impl
         row.celCount = entry.cels;
         info.actions.push_back(std::move(row));
     }
-    MMStorageAllocator actorAllocator = Group::CollectionAllocator();
-    const MMBRenderPreviewActorResources legacyActorResources = mm_brender_preview_kauai_resources();
-    bool UsesFileActors() const { return live.actor_view == mm_preview_frame_file_actor_view; }
     const MMBRenderPreviewActorResources &ActorResources() const
     {
-        return UsesFileActors() ? *mm_brender_preview_file_resources() : legacyActorResources;
+        return *mm_brender_preview_file_resources();
     }
     const MMTemplateFontProvider fonts = {this, [](void *p, const MMTag *tag) {
         auto &host = *static_cast<Impl *>(p);
@@ -159,19 +154,9 @@ struct Preview::Impl
     }};
     MMBRenderPreviewActor ActorBinding()
     {
-        const bool file = UsesFileActors();
-        return {nullptr, nullptr, file ? nullptr : &actorAllocator, file ? 0 : DebugShip(1, 0), &session,
+        return {nullptr, nullptr, nullptr, 0, &session,
                 mm_preview_session_tag_services(&session), &fonts, nullptr, EngineActorTimeline::Diagnostic,
                 &ActorResources(), nullptr};
-    }
-    int LoadStoredActor(const MMMovieSessionGraph &graph, MMU32 number, void **out)
-    {
-        auto binding = ActorBinding();
-        binding.graph = &graph;
-        MMPreviewActor *actor = nullptr;
-        const int result = mm_brender_preview_actor_open(&actor, number, &live.draw_clock, &binding);
-        *out = actor;
-        return result;
     }
     const unsigned char *Palette() const
     {
@@ -599,17 +584,10 @@ bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std
 
 bool Preview::UseTextPreviewMaterial(Error &error)
 {
-    if (_impl->UsesFileActors())
-    {
-        const int status = mm_preview_frame_text_preview_material(&_impl->session);
-        if (status < 0)
-            return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
-        return status > 0;
-    }
-    const int status = mm_preview_use_text_material(&_impl->live.assets, _impl->session.cache);
-    if (status == MM_PREVIEW_DRAFT_MATERIAL_LOAD)
+    const int status = mm_preview_frame_text_preview_material(&_impl->session);
+    if (status < 0)
         return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
-    return status == MM_PREVIEW_DRAFT_OK;
+    return status > 0;
 }
 bool Preview::ReadAnimationTimeline(int object, PreviewAnimationTimeline &timeline, Error &error)
 try
@@ -1236,27 +1214,20 @@ bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try
 {
     error = {};
-    Impl::AdmissionHost host = {this, _impl.get(), &error};
-    if (mm_preview_session_uses_file_archives(&_impl->session))
-    {
-        Internal::ClearDiagnostic();
-        _impl->info = {};
-        MMPreviewAdmission diagnostic{};
-        const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
-                                                        &diagnostic);
-        _impl->PublishInfo();
-        _impl->PublishGeometry();
-        for (MMU32 i = 0; i < _impl->live.actions.count; ++i)
-            _impl->PublishAction(i, *mm_preview_live_action(&_impl->live, i));
-        host.ReadAssetDiagnostics(result);
-        if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
-            return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
-        return host.Result(diagnostic, result);
-    }
-    _impl->live.actor_view = Impl::ActorCore;
-    auto state = host.State(asset);
-    auto services = host.Services();
-    return host.Result(state, mm_preview_admit(&state, preserveFraming, &services));
+    Impl::AdmissionHost host = {_impl.get(), &error};
+    Internal::ClearDiagnostic();
+    _impl->info = {};
+    MMPreviewAdmission diagnostic{};
+    const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
+                                                     &diagnostic);
+    _impl->PublishInfo();
+    _impl->PublishGeometry();
+    for (MMU32 i = 0; i < _impl->live.actions.count; ++i)
+        _impl->PublishAction(i, *mm_preview_live_action(&_impl->live, i));
+    host.ReadAssetDiagnostics(result);
+    if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
+        return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
+    return host.Result(diagnostic, result);
 }
 catch (const std::bad_alloc &)
 {
@@ -1268,41 +1239,15 @@ bool Preview::SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &j
 try
 {
     error = {};
+    Internal::ClearDiagnostic();
     _impl->info = {};
-    Impl::AdmissionHost resultHost{this, _impl.get(), &error};
+    Impl::AdmissionHost resultHost{_impl.get(), &error};
     auto diagnostic = resultHost.State({MM_SCENE_CHUNK, scene});
     auto selection = journal;
     // The session already decoded the mounted actor events for seek timing.
     selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
-    int result;
-    if (mm_preview_session_uses_file_archives(&_impl->session))
-    {
-        result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection, backgroundOverride,
-                                              &Internal::SessionPresentationHost(), &diagnostic);
-    }
-    else
-    {
-        Impl::LiveHost liveHost{this, _impl.get(), &error};
-        const auto live = liveHost.Services();
-        MMBackgroundPreviewServices background{};
-        mm_brender_preview_background_services(&background);
-        MMPreviewAdmissionTag replacement{};
-        MMPreviewSceneHost host{};
-        host.live = &live;
-        host.background = &background;
-        host.actor_view = Impl::ActorCore;
-        host.model_faces = mm_brender_model_faces;
-        host.load_actor = Impl::LiveHost::LoadSceneActor;
-        if (backgroundOverride)
-        {
-            replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
-            host.background_override = &replacement;
-        }
-        host.diagnostic = &diagnostic;
-        host.presentation = &Internal::SessionPresentationHost();
-        result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &selection, &host);
-        resultHost.exception = liveHost.exception;
-    }
+    const int result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection,
+                                                    backgroundOverride, &Internal::SessionPresentationHost(), &diagnostic);
     _impl->PublishInfo();
     _impl->PublishGeometry();
     resultHost.ReadAssetDiagnostics(result);
@@ -1364,20 +1309,12 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {
     error = {};
-    Impl::AdmissionHost host = {this, _impl.get(), &error};
-    auto state = host.State(_impl->Asset());
-    if (_impl->UsesFileActors())
-    {
-        Internal::ClearDiagnostic();
-        const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
-        _impl->PublishInfo();
-        _impl->PublishGeometry();
-        return host.Result(state, result);
-    }
-    auto services = host.Services();
-    const int result = mm_preview_admission_pose(&state, action, cel, &services);
-    if (host.exception) std::rethrow_exception(host.exception);
-    return host.Result(state, result);
+    Internal::ClearDiagnostic();
+    Impl::AdmissionHost host = {_impl.get(), &error};
+    const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
+    _impl->PublishInfo();
+    _impl->PublishGeometry();
+    return host.Result(host.State(_impl->Asset()), result);
 }
 bool Preview::SetDefinitions(const std::vector<PreviewSceneDefinition> &scenes,
                              const std::vector<PreviewPropDefinition> &props, Error &error)
@@ -1459,21 +1396,9 @@ bool Preview::SetCameraEdits(const std::vector<PreviewCameraEdit> &edits, Error 
 bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &error)
 {
     error = {};
+    Internal::ClearDiagnostic();
     Impl::LiveHost host = {this, _impl.get(), &error};
-    int result;
-    if (_impl->UsesFileActors())
-    {
-        Internal::ClearDiagnostic();
-        result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
-    }
-    else
-    {
-        Error ignored;
-        Impl::LiveHost recovery = {this, _impl.get(), &ignored};
-        const auto services = host.Services();
-        const auto recoveryServices = recovery.Services();
-        result = mm_preview_session_apply_camera_edits(&_impl->session, &input, &services, &recoveryServices);
-    }
+    const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
     _impl->PublishInfo();
     _impl->PublishGeometry();
     if (result != MM_PREVIEW_LIVE_SEEK_MEMORY) host.Rethrow(result);
@@ -1497,18 +1422,9 @@ bool Preview::SetFrame(std::int32_t frame, Error &error)
 try
 {
     error = {};
+    Internal::ClearDiagnostic();
     Impl::LiveHost host = {this, _impl.get(), &error};
-    int result;
-    if (_impl->UsesFileActors())
-    {
-        Internal::ClearDiagnostic();
-        result = mm_preview_frame_evaluate(&_impl->session, frame);
-    }
-    else
-    {
-        const auto services = host.Services();
-        result = mm_preview_session_seek_frame(&_impl->session, frame, &services);
-    }
+    const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo();
     _impl->PublishGeometry();
     return host.FrameResult(result);
@@ -1560,9 +1476,7 @@ try
 {
     error = {};
     Internal::ClearDiagnostic();
-    const int result = _impl->UsesFileActors() ? mm_preview_frame_select_camera(&_impl->session, camera, temporary) :
-        mm_preview_live_select_camera(&_impl->live, camera, temporary, nullptr,
-                                      [](void *) -> int { return !Internal::AssertionFailed(); });
+    const int result = mm_preview_frame_select_camera(&_impl->session, camera, temporary);
     _impl->PublishInfo();
     if (result == MM_PREVIEW_CAMERA_INVALID)
         return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");

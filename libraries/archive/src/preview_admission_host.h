@@ -1,35 +1,12 @@
 #ifndef MM_PREVIEW_ADMISSION_HOST_H
 #define MM_PREVIEW_ADMISSION_HOST_H
-// Typed resource, SDK and presentation primitives for C admission.
+// Translate C admission diagnostics into the public Preview error.
 struct Preview::Impl::AdmissionHost
 {
-    static_assert(int(sevtAddActr) == MM_SCENE_ADD_ACTOR && int(sevtSetBkgd) == MM_SCENE_SET_BACKGROUND &&
-                  int(sevtChngCamera) == MM_SCENE_CHANGE_CAMERA, "Admission event kinds");
-    static_assert(knfrmInvalid == 2147483647, "Admission offstage frame");
-    Preview *preview;
     Impl *impl;
     Error *error;
-    std::exception_ptr exception;
     std::string actorError;
     bool missingBackground = false;
-    MMMovieSceneSource sceneSource = {};
-    template <class F> int Guard(F f)
-    {
-        try
-        {
-            return f();
-        }
-        catch (const std::bad_alloc &)
-        {
-            exception = std::current_exception();
-            return -1;
-        }
-        catch (...)
-        {
-            exception = std::current_exception();
-            return -2;
-        }
-    }
     MMPreviewAdmission State(Id asset) const
     {
         MMPreviewAdmission p = {};
@@ -49,8 +26,6 @@ struct Preview::Impl::AdmissionHost
     {
         if (r == MM_PREVIEW_ADMIT_MEMORY)
             return Fail(*error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
-        if (exception)
-            std::rethrow_exception(exception);
         if (p.mark_chunk)
         {
             error->hasChunk = true;
@@ -104,117 +79,6 @@ struct Preview::Impl::AdmissionHost
                                 : Fail(*error, ErrorCode::decode_failed,
                                        "The engine could not load this asset and its pose dependencies.");
         }
-    }
-    MMPreviewAdmissionServices Services()
-    {
-        MMPreviewAdmissionServices s = {};
-        s.context = this;
-        s.begin = [](void *) { Internal::ClearDiagnostic(); };
-        s.healthy = [](void *) -> int { return !Internal::AssertionFailed(); };
-        s.clear = [](void *v, int preserve) { static_cast<AdmissionHost *>(v)->impl->ClearAsset(preserve != 0); };
-        s.publish = [](void *v, const MMPreviewAdmission *) { static_cast<AdmissionHost *>(v)->impl->PublishInfo(); };
-        s.template_fetch = [](void *v, MMU32 type, MMU32 number, PTemplate *out) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                *out = mm_brender_template_fetch(h.impl->session.cache, type, number, nullptr);
-                return *out != nullptr;
-            });
-        };
-        s.template_bind = [](void *v, void *t) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            mm_template_owner_bind_font(static_cast<PTemplate>(t), &h.impl->fonts, 1);
-            return 1;
-        };
-        s.body_create = [](void *v, PTemplate t, PBody *out) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                *out = mm_brender_template_body(t);
-                return *out != nullptr;
-            });
-        };
-        s.prop = [](void *, void *t) -> int { return mm_template_owner_has_flag(static_cast<PTemplate>(t), MM_TEMPLATE_PROP); };
-        s.actions = [](void *, void *t) -> MMI32 { return mm_template_owner_state(static_cast<PTemplate>(t))->action_count; };
-        s.cels = [](void *v, void *t, MMU32 action, MMI32 *out) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                *out = 0;
-                return mm_brender_template_cel_count(static_cast<PTemplate>(t), action, out);
-            });
-        };
-        s.publish_action = [](void *v, MMU32 action, const MMPreviewLiveAction *entry) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                h.impl->PublishAction(action, *entry);
-                return 1;
-            });
-        };
-        s.pose = [](void *v, void *t, void *b, MMU32 action, MMU32 cel) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] { return mm_brender_template_set_cel(static_cast<PTemplate>(t), static_cast<PBody>(b), action, cel, nullptr); });
-        };
-        s.rest_pose = [](void *, PTemplate t, PBody b) {
-            mm_brender_template_rest_pose(t, b);
-        };
-        s.model_fetch = [](void *v, MMU32 type, MMU32 number, PModel *out) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                *out = mm_brender_model_fetch(h.impl->session.cache, type, number);
-                return *out != nullptr;
-            });
-        };
-        s.background = [](void *v, const MMPreviewAdmissionTag *t, int virtualScene) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                MMTag tag = {};
-                if (t)
-                    tag = {t->source, nullptr, virtualScene ? kctgBkgd : t->type, t->number};
-                const int result = h.impl->SetSceneBackground(t ? &tag : nullptr, false);
-                h.missingBackground = result == MM_PREVIEW_LIVE_BACKGROUND_MISSING;
-                return result == MM_PREVIEW_LIVE_MEMORY ? -1 : int(result == MM_PREVIEW_LIVE_OK);
-            });
-        };
-        sceneSource = mm_preview_session_scene_source(&impl->session);
-        if (sceneSource.graph.access)
-            sceneSource.graph.access(sceneSource.graph.context, &s.action_chunks);
-        s.scene = mm_movie_scene_reader(&sceneSource);
-        s.actor_header = [](void *v, MMU32 number, MMI32 *first, MMI32 *last) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                MMActorHeader header;
-                if (mm_movie_actor_header(&h.sceneSource.graph, number, &header) != MM_MOVIE_OK)
-                    return false;
-                *first = header.first_frame;
-                *last = header.last_frame;
-                return true;
-            });
-        };
-        s.actor_load = [](void *v, MMU32 number, void **out) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.impl->LoadStoredActor(h.sceneSource.graph, number, out);
-        };
-        s.actor_release = mm_brender_preview_actor_release;
-        s.actor_range = [](void *, void *a, MMI32 *first, MMI32 *last) {
-            const auto *actor = static_cast<const MMPreviewActor *>(a);
-            *first = actor->header.first_frame;
-            *last = actor->header.last_frame;
-        };
-        s.sync = [](void *v) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] { return h.impl->SyncActors(*h.error); });
-        };
-        s.seek = [](void *v, MMI32 frame) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] { return h.preview->SetFrame(frame, *h.error); });
-        };
-        s.save_actor_error = [](void *v) -> int {
-            auto &h = *static_cast<AdmissionHost *>(v);
-            return h.Guard([&] {
-                h.actorError = h.impl->MissingResource("Cannot load the actor route, events or template.");
-                return 1;
-            });
-        };
-        s.stats = [](void *v) { static_cast<AdmissionHost *>(v)->impl->PublishGeometry(); };
-        return s;
     }
 };
 #endif

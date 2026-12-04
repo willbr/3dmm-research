@@ -91,7 +91,6 @@ extern "C"
         MMSourceCatalogue sources;
         MMCollectionStorage mounts;
         MMU32 mount_count;
-        int has_live_mounts;
         MMNativeArchiveInput assets, resources;
         MMResourceCache *cache;
         unsigned char palette[1024];
@@ -134,7 +133,7 @@ extern "C"
         /* Optional transfer of a prepared archive into an empty input. */
         void (*take_assets)(void *, MMNativeArchiveInput *);
         MMPreviewArchiveProvider archives;
-        int (*shade_load)(void *, const MMReadStream *, int stored_resources);
+        int (*shade_load)(void *, const MMReadStream *);
         int (*runtime_begin)(void *), (*depth_begin)(void *);
         void (*publish)(void *, void **candidate);
         void (*candidate_release)(void *, void *);
@@ -295,8 +294,6 @@ extern "C"
                                 int preserve_framing, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMPreviewSessionServices *);
-    /* A native file renderer can admit selections when all sources are stored. */
-    int mm_preview_session_uses_file_archives(const MMPreviewSession *);
     /* Borrow a mounted path and source ID in lookup order. */
     int mm_preview_session_content_at(const MMPreviewSession *, MMU32 index, MMI32 *source_id,
                                       const char **path, size_t *path_bytes);

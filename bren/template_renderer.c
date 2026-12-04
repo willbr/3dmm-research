@@ -227,22 +227,6 @@ void mm_brender_actor_effect_renderer(MMActorEffectRenderer *s)
     s->rest = mm_brender_template_rest;
 }
 
-MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void)
-{
-    MMBRenderPreviewActorResources result;
-    result.body = mm_kauai_body_renderer();
-    result.read_template = mm_brender_template_read;
-    result.read_material = mm_brender_material_read;
-    result.read_font = mm_brender_font_read;
-    result.create_body = mm_brender_template_body;
-    result.adjust_text_body = mm_brender_text_adjust_body;
-    result.distance = mm_brender_template_distance;
-    mm_brender_actor_effect_renderer(&result.renderer);
-    result.template_sound = mm_brender_template_sound;
-    result.action_name = mm_brender_template_action_name;
-    return result;
-}
-
 void mm_brender_template_rest(MMTemplateOwner *owner, unsigned short *x, unsigned short *y, unsigned short *z)
 {
     const MMTemplateState *state = mm_template_owner_state(owner);

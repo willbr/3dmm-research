@@ -28362,3 +28362,29 @@ mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T133957Z-449e906d` byte for byte. The 90 comparison
 statuses matched the prior suite, including 36 differences and 23 inconclusive
 results.
+
+## Native Archive Preview for working archives (4 December 2026)
+
+Archive Preview now uses the C89 renderer for working and stored sources.
+Its template, model, font and material readers use the resolved cache's live
+graph and codec. On a new selection Preview releases the old view and discards
+unused working resources. This refresh picks up edits made since the last
+selection.
+
+The x64 and x86 fixture mounted a working copy of the template library. With
+both versions mounted, the first source supplied the actor template. Native
+scene admission and direct template selection read the staged header, and a
+reselection picked up a second edit. The file on disk kept its original hash
+on both architectures. A rejected scene selection preserved the frame.
+All 45 x64 checks passed, including V3dmm. The focused x86 archive and Preview
+checks, the standalone C renderer and Classic scene editing and save/load
+passed. Focused Classic costume, actor creation, template and 3D text checks
+also passed. The x64 actor and prop trace and the scene admission trace
+matched the preceding build by SHA-256.
+
+Suite `20261204T140556Z-7b9625b5` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T135224Z-9bfca99a` byte for byte. The 90 comparison
+statuses matched the prior suite, including 36 differences and 23 inconclusive
+results.

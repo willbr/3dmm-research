@@ -64,17 +64,11 @@ static void runtime_end(void *context)
     BrEnd();
 }
 
-static int shade_load(void *context, const MMReadStream *stream, int stored_resources)
-{
-    (void)stored_resources;
-    return mm_brender_preview_file_shade(context, stream);
-}
-
 void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
     services->runtime_begin = runtime_begin;
     services->depth_begin = depth_begin;
-    services->shade_load = shade_load;
+    services->shade_load = mm_brender_preview_file_shade;
     services->actor_release = mm_brender_preview_actor_release;
     services->shared_material_release = highlight_end;
     services->shade_release = shade_end;
@@ -963,7 +957,11 @@ static void *new_file_scene_prop(void *context)
 static int create_file_scene_prop(void *context, void *actor, const MMPreviewLiveProp *prop)
 {
     MMPreviewSession *session = context;
-    const MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    MMTemplateFontProvider fonts;
+    fonts.context = session;
+    fonts.fetch = file_actor_font;
+    binding.fonts = &fonts;
     return mm_brender_preview_prop_create(actor, prop, 1, MM_TEXT_WINDOWS, &session->live.draw_clock, &binding);
 }
 
