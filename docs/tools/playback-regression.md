@@ -27462,3 +27462,23 @@ normal playback in suite `20261204T043354Z-db03f48f`. The seek canvases matched
 the pre-change suite `20261204T042327Z-2498be02` byte for byte. SDL matched all
 16 observed retail sound requests. Mixed PCM differed from retail for both
 players.
+
+## C89 Preview session seek schedule (4 December 2026)
+
+The native session fixture checked that playback at the first frame skips
+schedule construction, camera edits preserve cached rows, and range and
+scene-order edits rebuild timing from the new journal. Font and audio binding
+changes invalidate the cached rows. The frame fixture exercised sampled and
+MIDI cues, queued seek offsets, carried voices and range undo.
+
+Nineteen x64 checks, eight x86 checks and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched all 240 retail frame markers in seek mode and all
+240 in normal playback in suite `20261204T044056Z-c3d8456e`. The seek canvases
+matched the earlier audio suite `20261204T043354Z-db03f48f` and caption suite
+`20261204T042327Z-2498be02` byte for byte. SDL matched all 16 observed retail
+sound requests. Both caption cases were silent. Mixed PCM in the two audio
+cases differed from retail for both players.

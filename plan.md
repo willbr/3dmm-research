@@ -2621,8 +2621,11 @@ The native media reader and Marcus's length cache now supply the same
 fixed-width resolved audio record to the C89 schedule builder. The builder
 combines it with the authored cue and keeps the existing snapshot encoding.
 Waveform display messages stay with the peak cache.
-Next, move SDL Preview's seek schedule creation and invalidation into the
-C89 session so the archive adapter can delegate schedule lifetime and resume.
+The C89 Preview session now creates, reuses and invalidates SDL's seek
+schedule and dispatches its resumed and ordinary frame cues. The archive
+adapter reports successful edits to the session and supplies renderer hooks.
+Next, move SDL Preview's playback polling and wait handling into the C89
+session, with the archive adapter supplying scene selection and rendering.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

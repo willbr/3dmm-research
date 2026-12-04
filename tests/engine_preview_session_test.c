@@ -617,12 +617,100 @@ static void source_tests(const char *path, const char *other)
     assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number));
     dispose(&h);
 }
+static int apply_seek_edit(void *context, MMU32 scene, const MMU32 *actor, int list,
+                          const MMMovieSceneJournal *next)
+{
+    mm_preview_session_scene_edit_applied(context, scene, actor, list, next);
+    return 1;
+}
+
+static int unused_cue(void *context, MMPreviewSession *session, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    (void)context;
+    (void)session;
+    (void)cue;
+    (void)offset;
+    assert(0);
+    return 0;
+}
+
+static int unused_wave(void *context, const unsigned char *bytes, size_t size, double *duration)
+{
+    (void)context;
+    (void)bytes;
+    (void)size;
+    (void)duration;
+    assert(0);
+    return 0;
+}
+
+static void record_stop(void *context)
+{
+    ++*(int *)context;
+}
+
+static void seek_schedule_tests(void)
+{
+    MMPreviewSession p;
+    const MMPreviewSessionServices services = {0};
+    MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave};
+    const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0};
+    const MMMovieCameraEdit camera = {11, 1, 2};
+    const MMMovieSceneRange edit = {11, 1, 5};
+    const MMMovieSceneOrderEdit move = {MM_MOVIE_SCENE_MOVE, 1, 0, NULL};
+    const MMCaptionFonts invalid_fonts = {0};
+    MMMovieTimingRange range;
+    MMMovieSoundSchedule *schedule;
+    int stops = 0;
+    assert(mm_preview_session_init(&p, NULL));
+    audio.context = &stops;
+    assert(mm_preview_session_restore_audio(&p) && !p.playback.schedule);
+    mm_preview_session_playback_audio(&p, &audio);
+    assert(!mm_preview_session_restore_audio(&p) && !p.playback.schedule);
+    p.scene_edits.journal.order.ready = 1;
+    assert(mm_movie_scene_order_insert(&p.scene_edits.journal.order, &p.scene_edits.journal.added_scenes, 0, &first) == 1);
+    assert(mm_movie_scene_order_insert(&p.scene_edits.journal.order, &p.scene_edits.journal.added_scenes, 1, &second) == 1);
+    p.live.status.ready = 1;
+    p.live.status.scene = 1;
+    p.live.status.asset_number = first.number;
+    p.live.status.first = p.live.publication.frame = 1;
+    p.live.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+    p.playback.selected = 0;
+    assert(mm_preview_session_restore_audio(&p) && !p.playback.schedule);
+    p.playback.selected = 1;
+    p.live.status.asset_number = second.number;
+    p.missing_resource.number = 7;
+    p.has_missing_resource = 1;
+    assert(mm_preview_session_restore_audio(&p));
+    schedule = p.playback.schedule;
+    assert(schedule && mm_movie_sound_schedule_size(schedule) == 2);
+    assert(p.has_missing_resource && p.missing_resource.number == 7 && !p.playback.clock.restore_music);
+
+    assert(mm_movie_scene_edits_camera(&p.scene_edits, &camera, &p, apply_seek_edit) == 1);
+    assert(mm_movie_sound_schedule_size(schedule) == 2);
+    assert(mm_movie_scene_edits_range(&p.scene_edits, &edit, &p, apply_seek_edit) == 1);
+    assert(!mm_movie_sound_schedule_size(schedule) && mm_preview_session_restore_audio(&p));
+    assert(mm_movie_sound_schedule_range(schedule, 1, &range) && range.chunk == 11 && range.last == 5);
+    assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &move, &p, apply_seek_edit) == 1);
+    p.live.status.asset_number = first.number;
+    assert(!mm_movie_sound_schedule_size(schedule) && mm_preview_session_restore_audio(&p));
+    assert(mm_movie_sound_schedule_range(schedule, 0, &range) && range.chunk == 11 && range.last == 5);
+
+    assert(!mm_preview_session_caption_fonts(&p, &invalid_fonts) && mm_movie_sound_schedule_size(schedule) == 2);
+    assert(mm_preview_session_caption_fonts(&p, NULL) && !mm_movie_sound_schedule_size(schedule));
+    assert(mm_preview_session_restore_audio(&p) && mm_movie_sound_schedule_size(schedule) == 2);
+    mm_preview_session_playback_audio(&p, NULL);
+    assert(stops == 1 && !mm_movie_sound_schedule_size(schedule));
+    mm_preview_session_dispose(&p, &services);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3)
         return 2;
     open_tests(argv[1]);
     source_tests(argv[1], argv[2]);
+    seek_schedule_tests();
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");
     return 0;

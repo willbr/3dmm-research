@@ -78,8 +78,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     MMU32 i;
     MMPreviewLiveServices live = {0};
     PreviewMount *mounts = (PreviewMount *)p->mounts.buffers[0].data;
-    if (p->playback.audio.stop)
-        p->playback.audio.stop(p->playback.audio.context);
+    mm_preview_session_stop_audio(p);
     live.context = s->context;
     live.actor_release = s->actor_release;
     mm_preview_live_dispose(&p->live, &live);
@@ -110,6 +109,80 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     }
     mm_native_archive_input_close(&p->resources);
     mm_native_archive_input_close(&p->assets);
+}
+
+const MMMovieSceneOrder *mm_preview_session_playback_order(const MMPreviewSession *p)
+{
+    return mm_movie_scene_order_view(&p->scene_edits.journal.order, &p->playback.directory);
+}
+
+static void invalidate_seek_schedule(MMPreviewSession *p)
+{
+    if (p->playback.schedule)
+        mm_movie_sound_schedule_clear(p->playback.schedule);
+}
+
+void mm_preview_session_stop_audio(MMPreviewSession *p)
+{
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    if (audio->stop)
+        audio->stop(audio->context);
+}
+
+void mm_preview_session_playback_audio(MMPreviewSession *p, const MMPreviewPlaybackAudio *audio)
+{
+    mm_preview_session_stop_audio(p);
+    invalidate_seek_schedule(p);
+    if (audio)
+        p->playback.audio = *audio;
+    else
+        memset(&p->playback.audio, 0, sizeof(p->playback.audio));
+}
+
+int mm_preview_session_caption_fonts(MMPreviewSession *p, const MMCaptionFonts *fonts)
+{
+    size_t i;
+    if (fonts && (!fonts->face || !fonts->measure || !fonts->mask))
+        return 0;
+    for (i = 0; i < p->captions.count; ++i)
+        mm_caption_runs_clear(&p->captions.rows[i].runs);
+    mm_caption_raster_clear(&p->caption_rasters);
+    mm_caption_presentation_rewind(&p->captions.presentation);
+    mm_scroll_reset(&p->playback.clock.scroll);
+    mm_graphics_movie_frames_invalidate(&p->playback.frames);
+    invalidate_seek_schedule(p);
+    if (fonts)
+        p->caption_fonts = *fonts;
+    else
+        memset(&p->caption_fonts, 0, sizeof(p->caption_fonts));
+    return 1;
+}
+
+void mm_preview_session_scene_edit_applied(MMPreviewSession *p, MMU32 scene, const MMU32 *actor,
+                                           int scene_list, const MMMovieSceneJournal *next)
+{
+    const MMMovieSceneJournal *current = &p->scene_edits.journal;
+    if (!p->playback.schedule)
+        return;
+    if (scene_list)
+        invalidate_seek_schedule(p);
+    else if (actor)
+    {
+        const MMMovieActorMembership *before = mm_movie_scene_member(current, scene, *actor);
+        const MMMovieActorMembership *after = mm_movie_scene_member(next, scene, *actor);
+        const MMActorMembershipChange change = mm_actor_membership_change(before ? &before->membership : NULL,
+                                                                           after ? &after->membership : NULL);
+        if (change != MM_ACTOR_MEMBERSHIP_KEEP ||
+            mm_movie_scene_actor_track(current, scene, *actor, NULL) != mm_movie_scene_actor_track(next, scene, *actor, NULL))
+            invalidate_seek_schedule(p);
+    }
+    else
+    {
+        const MMMovieSceneRange *before = mm_movie_range_journal_find(&current->ranges, scene);
+        const MMMovieSceneRange *after = mm_movie_range_journal_find(&next->ranges, scene);
+        if ((before || after) && (!before || !after || before->first != after->first || before->last != after->last))
+            invalidate_seek_schedule(p);
+    }
 }
 static int check_budget(const MMNativeArchiveInput *input, MMChunkEntry *failed)
 {
@@ -294,6 +367,89 @@ int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue
     return status != -1 && status != -2;
 }
 
+static int collect_frame_actor_cues(void *context, void *output, MMPreviewCueSink *cue)
+{
+    const MMPreviewSession *p = context;
+    return mm_preview_live_visit_cues(&p->live, output, cue);
+}
+
+static int play_session_cue(void *context, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    MMPreviewSession *p = context;
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    return audio->play(audio->context, p, cue, offset);
+}
+
+int mm_preview_session_enter_frame_sound(MMPreviewSession *p, int restore_music, double fps, MMPolledFrameWait *wait)
+{
+    MMPreviewSceneSoundServices services = {0};
+    services.context = p;
+    if (p->playback.audio.play)
+    {
+        services.actors = collect_frame_actor_cues;
+        services.play = play_session_cue;
+    }
+    return mm_preview_scene_sound_enter(&p->playback.sound, p->live.publication.frame, restore_music, fps, &services, wait);
+}
+
+static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
+                           const MMPreviewOwnedPresentationOutput *sink)
+{
+    const MMPreviewSession *p = context;
+    const MMMovieSceneSlot *rows = mm_movie_scene_order_data(mm_preview_session_playback_order(p));
+    const MMMovieSessionScene *scene = &rows[index].scene;
+    const MMMovieSceneRange *edited = mm_movie_range_journal_find(&p->scene_edits.journal.ranges, scene->number);
+    const int mode = p->caption_fonts.face ? MM_PREVIEW_PRESENTATION_TIMING : MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
+    if (mm_preview_session_presentation(p, MM_SCENE_CHUNK, scene->number, mode, NULL, sink) <= 0)
+        return 0;
+    range->chunk = scene->number;
+    range->first = edited ? edited->first : scene->first_frame;
+    range->last = edited ? edited->last : scene->last_frame;
+    return 1;
+}
+
+static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieAudioTiming *out)
+{
+    MMPreviewSession *p = context;
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    return mm_preview_session_sound_timing(p, cue, audio->context, audio->measure_wave, out);
+}
+
+int mm_preview_session_restore_audio(MMPreviewSession *p)
+{
+    MMPreviewSessionPlayback *playback = &p->playback;
+    const MMI32 frame = p->live.publication.frame;
+    const double fps = playback->clock.pacer.fps;
+    size_t scene;
+    if (!playback->audio.play || !playback->audio.measure_wave)
+        return 1;
+    if (playback->selected < 0 || (MMU32)playback->selected >= mm_preview_session_playback_order(p)->count)
+        return 0;
+    scene = (size_t)playback->selected;
+    if (!scene && frame == p->live.status.first)
+        return 1;
+    if (!playback->schedule)
+        playback->schedule = mm_movie_sound_schedule_create(fps > 0 ? 1.0 / fps : 1.0 / 6);
+    if (!playback->schedule)
+        return 0;
+    if (mm_movie_sound_schedule_size(playback->schedule) <= scene)
+    {
+        const MMTag missing = p->missing_resource;
+        const int had_missing = p->has_missing_resource;
+        MMPreviewSoundAnalysis input = {NULL, NULL, read_seek_scene, read_seek_cue};
+        int status;
+        input.context = p;
+        input.fonts = &p->caption_fonts;
+        status = mm_preview_sound_schedule_extend(playback->schedule, scene + 1, &input, NULL);
+        p->missing_resource = missing;
+        p->has_missing_resource = had_missing;
+        if (status != MM_SOUND_COLLECT_OK)
+            return 0;
+    }
+    playback->clock.restore_music = 0;
+    return mm_preview_sound_resume(playback->schedule, scene, frame, p, play_session_cue) == 1;
+}
+
 int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)
 {
     MMU32 number = cue->number;
@@ -450,8 +606,7 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     p->mount_count = array.count;
     mm_resource_cache_release(cache);
     mm_native_archive_input_close(&input);
-    if (p->playback.schedule)
-        mm_movie_sound_schedule_clear(p->playback.schedule);
+    invalidate_seek_schedule(p);
     return MM_PREVIEW_SESSION_OK;
 done:
     result = report(result, &exceeded, s);

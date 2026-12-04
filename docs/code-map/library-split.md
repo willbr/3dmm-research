@@ -2990,6 +2990,10 @@ The native media reader and Marcus's length cache return a fixed-width record
 with the resolved source, chunk, kind and duration. The shared builder combines
 it with the authored cue for both hosts. Peak reads still supply waveform display
 messages and metadata to Marcus.
+SDL Preview's C89 session owns seek schedule creation, media analysis and
+voice restoration. It clears cached timing when scene order, ranges, actor
+tracks or membership, font bindings, audio bindings, or content mounts
+change. The archive adapter notifies the session after successful edits.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

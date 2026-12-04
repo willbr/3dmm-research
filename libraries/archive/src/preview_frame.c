@@ -78,22 +78,7 @@ void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 
 int mm_preview_frame_caption_fonts(MMPreviewSession *session, const MMCaptionFonts *fonts)
 {
-    size_t i;
-    if (fonts && (!fonts->face || !fonts->measure || !fonts->mask))
-        return 0;
-    for (i = 0; i < session->captions.count; ++i)
-        mm_caption_runs_clear(&session->captions.rows[i].runs);
-    mm_caption_raster_clear(&session->caption_rasters);
-    mm_caption_presentation_rewind(&session->captions.presentation);
-    mm_scroll_reset(&session->playback.clock.scroll);
-    mm_graphics_movie_frames_invalidate(&session->playback.frames);
-    if (session->playback.schedule)
-        mm_movie_sound_schedule_clear(session->playback.schedule);
-    if (fonts)
-        session->caption_fonts = *fonts;
-    else
-        memset(&session->caption_fonts, 0, sizeof(session->caption_fonts));
-    return 1;
+    return mm_preview_session_caption_fonts(session, fonts);
 }
 
 static const unsigned char *presentation_palette(const MMPreviewSession *session)
@@ -330,20 +315,11 @@ static void file_scene_clear(void *context, int preserve);
 static int read_playback_directory(MMPreviewSession *session);
 static int file_select_scene(MMPreviewSession *, MMU32 number, int preserve, const MMMovieSceneJournal *);
 
-static const MMMovieSceneOrder *file_scene_order(const MMPreviewSession *session, const MMMovieSceneJournal *journal)
-{
-    return mm_movie_scene_order_view(&journal->order, &session->playback.directory);
-}
-
-static const MMMovieSceneOrder *playback_order(const MMPreviewSession *session)
-{
-    return file_scene_order(session, &session->scene_edits.journal);
-}
-
 static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal *journal)
 {
     const MMMovieSceneJournal *current = &session->scene_edits.journal;
-    const MMMovieSceneOrder *before = playback_order(session), *after = file_scene_order(session, journal);
+    const MMMovieSceneOrder *before = mm_preview_session_playback_order(session);
+    const MMMovieSceneOrder *after = mm_movie_scene_order_view(&journal->order, &session->playback.directory);
     const MMMovieSceneSlot *old_rows = mm_movie_scene_order_data(before), *rows = mm_movie_scene_order_data(after);
     const MMPreviewLiveStatus *view = &session->live.status;
     MMPreviewSessionPlayback *playback = &session->playback;
@@ -381,8 +357,6 @@ static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal
     }
     playback->selected = next < after->count ? (MMI32)next : -1;
     reset_file_playback(session);
-    if (playback->schedule)
-        mm_movie_sound_schedule_clear(playback->schedule);
     return 1;
 }
 
@@ -510,8 +484,6 @@ static int apply_file_membership(MMPreviewSession *session, MMU32 scene, const M
         mm_preview_live_refresh_geometry(live);
         reset_file_playback(session);
     }
-    if (session->playback.schedule)
-        mm_movie_sound_schedule_clear(session->playback.schedule);
     return 1;
 }
 
@@ -561,8 +533,6 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
             mm_graphics_movie_frames_invalidate(&session->playback.frames);
         }
     }
-    if (track_changed && result > 0 && session->playback.schedule)
-        mm_movie_sound_schedule_clear(session->playback.schedule);
     return result;
 }
 
@@ -570,17 +540,15 @@ static int apply_file_scene_edit(void *context, MMU32 scene, const MMU32 *actor,
                                   const MMMovieSceneJournal *journal)
 {
     MMPreviewSession *session = context;
-    const MMMovieSceneRange *before = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene);
-    const MMMovieSceneRange *after = mm_movie_range_journal_find(&journal->ranges, scene);
     int result;
     if (scene_list)
-        return apply_file_order(session, journal);
-    if (actor)
-        return apply_file_actor_edit(session, scene, *actor, journal);
-    result = apply_file_scene(session, scene, journal, 0);
-    if (result > 0 && session->playback.schedule && (before || after) &&
-        (!before || !after || before->first != after->first || before->last != after->last))
-        mm_movie_sound_schedule_clear(session->playback.schedule);
+        result = apply_file_order(session, journal);
+    else if (actor)
+        result = apply_file_actor_edit(session, scene, *actor, journal);
+    else
+        result = apply_file_scene(session, scene, journal, 0);
+    if (result > 0)
+        mm_preview_session_scene_edit_applied(session, scene, actor, scene_list, journal);
     return result;
 }
 
@@ -833,28 +801,15 @@ int mm_preview_frame_save_as(const MMPreviewSession *session, const char *destin
                                            save_scene_journal : NULL);
 }
 
-static void stop_playback_audio(MMPreviewSession *session)
-{
-    const MMPreviewPlaybackAudio *audio = &session->playback.audio;
-    if (audio->stop)
-        audio->stop(audio->context);
-}
-
 void mm_preview_frame_playback_audio(MMPreviewSession *session, const MMPreviewPlaybackAudio *audio)
 {
-    stop_playback_audio(session);
-    if (session->playback.schedule)
-        mm_movie_sound_schedule_clear(session->playback.schedule);
-    if (audio)
-        session->playback.audio = *audio;
-    else
-        memset(&session->playback.audio, 0, sizeof(session->playback.audio));
+    mm_preview_session_playback_audio(session, audio);
 }
 
 static void reset_file_playback(MMPreviewSession *session)
 {
     MMPreviewSessionPlayback *playback = &session->playback;
-    stop_playback_audio(session);
+    mm_preview_session_stop_audio(session);
     mm_caption_presentation_rewind(&session->captions.presentation);
     mm_graphics_movie_frames_clear(&playback->frames);
     mm_graphics_movie_frames_invalidate(&playback->frames);
@@ -1040,7 +995,7 @@ static int file_select_scene(MMPreviewSession *session, MMU32 number, int preser
 
 int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int preserve_framing)
 {
-    stop_playback_audio(session);
+    mm_preview_session_stop_audio(session);
     return file_select_scene(session, number, preserve_framing, &session->scene_edits.journal);
 }
 
@@ -1102,7 +1057,7 @@ int mm_preview_frame_scene_count(MMPreviewSession *session, MMU32 *count)
 {
     const int result = read_playback_directory(session);
     if (result == MM_PREVIEW_ADMIT_OK)
-        *count = playback_order(session)->count;
+        *count = mm_preview_session_playback_order(session)->count;
     return result;
 }
 
@@ -1115,7 +1070,7 @@ int mm_preview_frame_scene_at(MMPreviewSession *session, MMU32 index, MMMovieSes
         return result;
     if (index >= count)
         return MM_PREVIEW_ADMIT_SCENE_HEADER;
-    *scene = mm_movie_scene_order_data(playback_order(session))[index].scene;
+    *scene = mm_movie_scene_order_data(mm_preview_session_playback_order(session))[index].scene;
     range = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
     if (range)
     {
@@ -1154,7 +1109,7 @@ int mm_preview_frame_insert_scene(MMPreviewSession *session, MMU32 before, const
         return result;
     if (!background || background->type != MM_BACKGROUND ||
         (background->sid != 0 && background->sid != MM_MOVIE_RETAIL_SOURCE_ID) ||
-        before > playback_order(session)->count)
+        before > mm_preview_session_playback_order(session)->count)
         return 0;
     result = read_edit_ids(session);
     if (result <= 0)
@@ -1439,7 +1394,7 @@ int mm_preview_frame_replace_actor_text(MMPreviewSession *session, MMU32 index, 
 
 static const MMMovieSessionScene *playback_scene_at(const MMPreviewSession *session, size_t index)
 {
-    return &mm_movie_scene_order_data(playback_order(session))[index].scene;
+    return &mm_movie_scene_order_data(mm_preview_session_playback_order(session))[index].scene;
 }
 
 static int select_playback_scene(MMPreviewSession *session, MMI32 scene, int continuing)
@@ -1447,7 +1402,7 @@ static int select_playback_scene(MMPreviewSession *session, MMI32 scene, int con
     MMPreviewSessionPlayback *playback = &session->playback;
     const MMPreviewPlaybackAudio *audio = &playback->audio;
     int result;
-    if (scene < 0 || (MMU32)scene >= playback_order(session)->count)
+    if (scene < 0 || (MMU32)scene >= mm_preview_session_playback_order(session)->count)
         return MM_PREVIEW_ADMIT_SCENE_HEADER;
     if (continuing)
     {
@@ -1455,7 +1410,7 @@ static int select_playback_scene(MMPreviewSession *session, MMI32 scene, int con
             audio->cut(audio->context);
     }
     else
-        stop_playback_audio(session);
+        mm_preview_session_stop_audio(session);
     result = file_select_scene(session, playback_scene_at(session, (MMU32)scene)->number,
                                 continuing, &session->scene_edits.journal);
     if (result == MM_PREVIEW_ADMIT_OK)
@@ -1473,85 +1428,9 @@ int mm_preview_frame_playback_select(MMPreviewSession *session, MMI32 scene)
     return result == MM_PREVIEW_ADMIT_OK ? select_playback_scene(session, scene, 0) : result;
 }
 
-static int collect_playback_actor_cues(void *context, void *output, MMPreviewCueSink *cue)
-{
-    const MMPreviewSession *session = context;
-    return mm_preview_live_visit_cues(&session->live, output, cue);
-}
-
-static int play_frame_cue(void *context, const MMPreviewCue *cue, MMAudioCounter offset)
-{
-    MMPreviewSession *session = context;
-    const MMPreviewPlaybackAudio *audio = &session->playback.audio;
-    return audio->play(audio->context, session, cue, offset);
-}
-
-static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
-                           const MMPreviewOwnedPresentationOutput *sink)
-{
-    MMPreviewSession *session = context;
-    const MMMovieSessionScene *scene = playback_scene_at(session, index);
-    const MMMovieSceneRange *edited = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
-    const int mode = session->caption_fonts.face ? MM_PREVIEW_PRESENTATION_TIMING : MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
-    if (mm_preview_session_presentation(session, MM_SCENE_CHUNK, scene->number, mode, NULL, sink) <= 0)
-        return 0;
-    range->chunk = scene->number;
-    range->first = edited ? edited->first : scene->first_frame;
-    range->last = edited ? edited->last : scene->last_frame;
-    return 1;
-}
-
-static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieAudioTiming *out)
-{
-    MMPreviewSession *session = context;
-    const MMPreviewPlaybackAudio *audio = &session->playback.audio;
-    return mm_preview_session_sound_timing(session, cue, audio->context, audio->measure_wave, out);
-}
-
-static int restore_playback_audio(MMPreviewSession *session)
-{
-    MMPreviewSessionPlayback *playback = &session->playback;
-    const MMI32 frame = session->live.publication.frame;
-    const size_t through = (size_t)playback->selected + 1;
-    const double fps = playback->clock.pacer.fps;
-    if (!playback->audio.play || !playback->audio.measure_wave)
-        return 1;
-    if (!playback->selected && frame == session->live.status.first)
-        return 1;
-    if (!playback->schedule)
-        playback->schedule = mm_movie_sound_schedule_create(fps > 0 ? 1.0 / fps : 1.0 / 6);
-    if (!playback->schedule)
-        return 0;
-    if (mm_movie_sound_schedule_size(playback->schedule) < through)
-    {
-        const MMTag missing = session->missing_resource;
-        const int had_missing = session->has_missing_resource;
-        MMPreviewSoundAnalysis input = {NULL, NULL, read_seek_scene, read_seek_cue};
-        int status;
-        input.context = session;
-        input.fonts = &session->caption_fonts;
-        status = mm_preview_sound_schedule_extend(playback->schedule, through, &input, NULL);
-        session->missing_resource = missing;
-        session->has_missing_resource = had_missing;
-        if (status != MM_SOUND_COLLECT_OK)
-            return 0;
-    }
-    playback->clock.restore_music = 0;
-    return mm_preview_sound_resume(playback->schedule, (size_t)playback->selected, frame, session, play_frame_cue) == 1;
-}
-
 static int enter_playback_frame(void *context, int restore_music, double fps, MMPolledFrameWait *wait)
 {
-    MMPreviewSession *session = context;
-    MMPreviewSceneSoundServices services = {0};
-    services.context = session;
-    if (session->playback.audio.play)
-    {
-        services.actors = collect_playback_actor_cues;
-        services.play = play_frame_cue;
-    }
-    return mm_preview_scene_sound_enter(&session->playback.sound, session->live.publication.frame,
-                                        restore_music, fps, &services, wait);
+    return mm_preview_session_enter_frame_sound(context, restore_music, fps, wait);
 }
 
 static int playback_sound_pending(void *context, int *active)
@@ -1608,7 +1487,7 @@ static void playback_position(void *context, MMPlaybackPosition *position, MMI32
     const MMPreviewSession *session = ((const FilePlaybackUpdate *)context)->session;
     const MMPreviewSessionPlayback *playback = &session->playback;
     position->scene = playback->selected;
-    position->sceneCount = (MMI32)playback_order(session)->count;
+    position->sceneCount = (MMI32)mm_preview_session_playback_order(session)->count;
     position->frame = session->live.publication.frame;
     position->lastFrame = session->live.status.last;
     position->transition = playback_scene_at(session, (MMU32)playback->selected)->transition;
@@ -1650,13 +1529,13 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
     switch (effect)
     {
     case MM_POLLED_MOVIE_RESTORE_AUDIO:
-        return restore_playback_audio(session);
+        return mm_preview_session_restore_audio(session);
     case MM_POLLED_MOVIE_SET_FRAME:
         return file_seek(session, value) == MM_PREVIEW_LIVE_OK;
     case MM_POLLED_MOVIE_REWIND:
         if (file_seek(session, value) != MM_PREVIEW_LIVE_OK)
             return 0;
-        stop_playback_audio(session);
+        mm_preview_session_stop_audio(session);
         mm_caption_presentation_rewind(&session->captions.presentation);
         mm_graphics_movie_frames_invalidate(&playback->frames);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 1);
@@ -1675,7 +1554,7 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
         }
         break;
     case MM_POLLED_MOVIE_STOP:
-        stop_playback_audio(session);
+        mm_preview_session_stop_audio(session);
         mm_graphics_movie_frames_clear(&playback->frames);
         mm_polled_playback_reset(&playback->clock, playback->clock.pacer.fps, 0);
         break;
@@ -1703,7 +1582,7 @@ int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int
     {
         if (read_playback_directory(session) != MM_PREVIEW_ADMIT_OK)
             return 0;
-        for (index = 0; index < playback_order(session)->count; ++index)
+        for (index = 0; index < mm_preview_session_playback_order(session)->count; ++index)
             if (playback_scene_at(session, index)->number == session->live.status.asset_number)
             {
                 playback->selected = (MMI32)index;

@@ -121,6 +121,20 @@ extern "C"
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);
     void mm_preview_session_clear(MMPreviewSession *, int preserve_framing, const MMPreviewLiveServices *);
+    const MMMovieSceneOrder *mm_preview_session_playback_order(const MMPreviewSession *);
+    void mm_preview_session_stop_audio(MMPreviewSession *);
+    /* Replace the audio binding after stopping the old output. A null binding
+     * detaches it. Audio and caption font changes invalidate seek timing. */
+    void mm_preview_session_playback_audio(MMPreviewSession *, const MMPreviewPlaybackAudio *);
+    int mm_preview_session_caption_fonts(MMPreviewSession *, const MMCaptionFonts *);
+    /* Notify the session after applying an edit to the view, while the
+     * previous journal is still installed. Failed edits do not call this. */
+    void mm_preview_session_scene_edit_applied(MMPreviewSession *, MMU32 scene, const MMU32 *actor,
+                                               int scene_list, const MMMovieSceneJournal *next);
+    int mm_preview_session_enter_frame_sound(MMPreviewSession *, int restore_music, double fps, MMPolledFrameWait *);
+    /* Reuse or extend seek timing for the committed frame, then restore its
+     * active voices. Analysis preserves the session's missing-resource report. */
+    int mm_preview_session_restore_audio(MMPreviewSession *);
     int mm_preview_session_open(MMPreviewSession *, const char *resources_path, size_t path_bytes, int require_asset,
                                 int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
