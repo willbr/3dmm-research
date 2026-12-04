@@ -112,6 +112,27 @@ done:
     return result;
 }
 
+static int owned_file_session(const char *movie, const char *resources, const char *mount)
+{
+    MMPreviewSession *session = NULL, *other = NULL;
+    int result = 0;
+    CHECK(mm_preview_frame_file_open(movie, "", &session) == MM_PREVIEW_SESSION_ARCHIVE_PATH && !session);
+    CHECK(mm_preview_frame_file_open(movie, resources, &session) == MM_PREVIEW_SESSION_OK);
+    CHECK(session->running && mm_preview_session_load_playback_order(session) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_preview_frame_file_mount(session, MM_MOVIE_RETAIL_SOURCE_ID, mount) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_frame_file_open("", resources, &other) == MM_PREVIEW_SESSION_RUNTIME && !other);
+    CHECK(session->running && mm_brender_material_shade()->texture);
+    mm_preview_frame_file_close(session);
+    session = NULL;
+    CHECK(mm_preview_frame_file_open("", resources, &other) == MM_PREVIEW_SESSION_OK);
+    CHECK(other->running && !other->assets.reader);
+    result = 1;
+done:
+    mm_preview_frame_file_close(other);
+    mm_preview_frame_file_close(session);
+    return result;
+}
+
 static void take_movie(void *context, MMNativeArchiveInput *out)
 {
     PreviewHost *host = context;
@@ -2287,6 +2308,7 @@ int main(int argc, char **argv)
     if (argc < 6 || argc > 23 || argc == 16 || argc == 18)
         return 2;
     CHECK(counted_archive_path(argv[5]));
+    CHECK(owned_file_session(argv[5], argv[1], argv[2]));
     mm_preview_frame_session_services(services);
     services->context = &host;
     services->begin = begin;

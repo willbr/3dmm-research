@@ -28134,3 +28134,29 @@ Suite `20261204T115413Z-a993bdbc` completed all 30 runs. Each host matched
 retail sound requests. All 600 seek canvases were byte-identical to suite
 `20261204T113715Z-f1ff1841`. All 90 comparison statuses carried over, including
 36 differences and 23 inconclusive results.
+
+## Native Marcus timing snapshot generation (4 December 2026)
+
+The isolated helper opens stored archives and mounts content through the C89
+Preview session. It applies the actor, sound and caption journals from the
+request, then writes the timing snapshot with the native serializer. The
+timing reader validates the scene ranges and the complete snapshot before
+publishing the new schedule. Live and background timing share the bundled-font
+loader.
+
+Eleven snapshots matched the previous x64 helper byte for byte on both x64 and
+x86. The comparisons covered audio, caption holds, scene transitions, edited
+scene order and ranges, playback speed, a Unicode font directory and a virtual
+scene in an empty movie. Invalid rates, trailing request bytes, missing mounts
+and missing font directories were rejected before output publication.
+
+All 43 x64 checks passed, including strict C89 syntax, ZIP fonts and playback
+with unsaved edits. The standalone file-session tests passed on x64 and x86.
+Classic scene editing passed. Classic movie save/load passed on retry after a
+template construction failure.
+
+Suite `20261204T120436Z-2c6ad280` completed all 30 runs. Each host matched
+300 retail frame markers in seek mode and 300 in playback. SDL matched all 16
+retail sound requests. All 600 seek canvases matched suite
+`20261204T115413Z-a993bdbc` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

@@ -241,31 +241,6 @@ MarcusMovieInput::MarcusMovieInput() : impl(new Impl)
 {
 }
 MarcusMovieInput::~MarcusMovieInput() = default;
-void MarcusMovieFile::LoadFonts(const fs::path &directory)
-{
-    auto files = std::make_shared<MM::Content::Vfs>();
-    std::vector<MM::Content::File> mounts;
-    for (const auto &entry : fs::directory_iterator(directory))
-        if (!entry.is_symlink() && entry.is_regular_file() && marcus_zip_is_font(entry.path().u8string().c_str()))
-            mounts.push_back({entry.path().filename().u8string(), entry.path()});
-    files->Mount("movie-fonts", mounts);
-    auto catalog = std::make_shared<KauaiFonts::FontCatalog>();
-    for (const auto &entry : files->Entries("movie-fonts"))
-    {
-        if (!marcus_zip_is_font(entry.name.c_str())) continue;
-        auto stream = files->Open("movie-fonts", entry.name);
-        stream.seekg(0, std::ios::end);
-        const auto size = stream.tellg();
-        Require(size > 0 && std::uint64_t(size) <= MARCUS_ZIP_FONT_FILE_BYTES, "Invalid bundled font size: " + entry.name);
-        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-        stream.seekg(0);
-        stream.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        Require(bool(stream) && catalog->AddMemory(std::move(bytes)), "Cannot decode bundled font: " + entry.name);
-    }
-    fontDirectory = directory;
-    fontFiles = std::move(files);
-    fonts = std::move(catalog);
-}
 void MarcusMovieInput::Open(const std::string &path, const std::function<bool()> &cancelled)
 {
     auto opened = std::make_unique<Impl>();

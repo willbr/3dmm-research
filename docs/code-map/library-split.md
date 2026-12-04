@@ -3110,6 +3110,10 @@ The session owns seek schedule creation, media analysis and voice restoration.
 It clears cached timing when the archive graph or audio binding changes. Scene
 order and range edits can reframe the schedule from cached inputs. The archive
 adapter notifies the session after successful edits.
+The isolated Marcus timing helper opens a file-backed Preview session and
+mounts its sources in C89. It applies the request's actor, sound and caption
+journals and writes the C schedule snapshot. A font host supplies the same
+bundled-font catalog and installed-font fallback as the live player.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

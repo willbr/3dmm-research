@@ -1,6 +1,7 @@
 #include "timing_worker.h"
 #include "archive_file.h"
 #include "preview_process.h"
+#include "timing_snapshot.h"
 #include <stdlib.h>
 
 struct MarcusTimingWorker
@@ -64,7 +65,7 @@ static const char *read_output(MarcusTimingWorker *job)
     bytes = SDL_GetIOSize(snapshot.file);
     if (bytes < 0)
         failure = "Cannot read movie timing output.";
-    else if (!bytes || bytes > 64UL * 1024 * 1024)
+    else if (!bytes || bytes > MARCUS_TIMING_SNAPSHOT_LIMIT)
         failure = "Movie timing output exceeds its limit.";
     else
     {

@@ -3,7 +3,7 @@
 #include "scene_render_snapshot.h"
 #include "player.h"
 #include "timing_job.h"
-#include "timing_request.h"
+#include "timing_snapshot.h"
 #include "playback.h"
 #include "mm/playback.h"
 #include "mm/preview.h"
@@ -37,50 +37,6 @@ bool OpenPlayer(MarcusPlayer *player, char **argv, const char *fonts, const char
     return marcus_open_input(player, &input, 0, argv[2], argv[4]) != 0;
 }
 
-bool WriteTimingSnapshot(char **argv)
-{
-    std::size_t rateEnd, modifierEnd;
-    const int rate = std::stoi(argv[6], &rateEnd), modifier = std::stoi(argv[7], &modifierEnd);
-    if (argv[6][rateEnd] || argv[7][modifierEnd] || rate < 0 || rate > 4 || modifier < 0 || modifier > 2)
-        return false;
-    MM::Preview preview;
-    MM::Error error;
-    if (!(*argv[1] ? preview.Open(argv[1], argv[2], error) : preview.OpenEmpty(argv[2], error)))
-        return false;
-    struct Snapshot : MarcusTimingSceneSnapshot
-    {
-        Snapshot() : MarcusTimingSceneSnapshot{} {}
-        ~Snapshot() { marcus_timing_request_dispose(this); }
-    } snapshot;
-    struct MountHost
-    {
-        MM::Preview &preview;
-        MM::Error &error;
-    } host{preview, error};
-    if (!marcus_timing_request_read(argv[4], &snapshot, &host, [](void *p, MMI32 id, const char *path) -> int {
-            auto &host = *static_cast<MountHost *>(p);
-            try { return host.preview.AddContent(id, path, host.error); }
-            catch (...) { return 0; }
-        }))
-        return false;
-    bool changed;
-    if (!preview.SetTimingActorEdits(snapshot.members, snapshot.tracks, changed, error) ||
-        !preview.SetSceneSoundEdits(snapshot.sounds, changed, error) ||
-        !preview.SetSceneCaptionEdits(snapshot.captions, changed, error))
-        return false;
-    preview.SetSeekScheduleRate(mm_playback_fps(rate, modifier));
-    MarcusMovieFile fontSource({});
-    if (*argv[8])
-        fontSource.LoadFonts(std::filesystem::u8path(argv[8]));
-    const MMMovieRangeJournal bakedRanges{};
-    if (!MarcusPlayback::ExtendTiming(nullptr, preview, snapshot.order, bakedRanges, snapshot.order.count,
-                                      fontSource.fonts.get(), error, &snapshot.added))
-        return false;
-    std::ofstream output(std::filesystem::u8path(argv[5]), std::ios::binary);
-    const bool written = MarcusSoundTimeline::Write(output, preview.SeekSchedule());
-    output.close();
-    return written && !output.fail();
-}
 int FrameError(const char *message)
 {
     MarcusPreviewPacket packet;
@@ -279,10 +235,7 @@ int TextPreviews(char **argv)
 int main(int argc, char **argv)
 {
     if (argc == 9 && !std::strcmp(argv[3], "--timing-snapshot"))
-    {
-        try { return WriteTimingSnapshot(argv) ? 0 : 1; }
-        catch (const std::exception &) { return 1; }
-    }
+        return marcus_timing_snapshot_write(argv[1], argv[2], argv[4], argv[5], argv[6], argv[7], argv[8]) ? 0 : 1;
     const bool duration = (argc == 5 || argc == 6) && !std::strcmp(argv[3], "--duration");
     const bool timeline = (argc == 6 || argc == 8 || argc == 9 || argc == 10) && !std::strcmp(argv[3], "--timing");
     const bool sceneCamera = argc == 8 && !std::strcmp(argv[3], "--scene-cameras");

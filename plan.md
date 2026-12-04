@@ -2747,9 +2747,11 @@ sounds through the C session for both playback and one-shot audition.
 SDL Preview, the live Marcus player and its background timing worker now
 build seek schedules through the C session's stored sound reader and duration
 cache. Marcus uses that source for waveform peaks and library clip lengths.
-Next, move timing snapshot preparation and publication into the C worker so
-it can open the stored movie and apply its edit journals directly through
-the native Preview session.
+The isolated Marcus timing helper now opens the stored movie, mounts sources,
+applies the received edit journals and writes its timing snapshot in C89.
+Bundled fonts use the same host loader as the live player.
+Next, move scene-frame preview snapshot admission into the native Preview
+session and reuse its file and content ownership in the rendering helper.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

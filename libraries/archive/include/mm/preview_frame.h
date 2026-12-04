@@ -25,6 +25,12 @@ struct MMPreviewPlaybackAudio;
 /* Supply BRender startup, shutdown, shade loading and actor disposal.
  * A zeroed archive provider uses stored UTF-8 files and native C caches. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
+/* Own a fresh Preview session backed by UTF-8 files. An empty movie path
+ * opens only the common resources. Open leaves the output untouched on
+ * failure. Open and mount return MM_PREVIEW_SESSION results. */
+int mm_preview_frame_file_open(const char *movie, const char *resources, struct MMPreviewSession **out);
+int mm_preview_frame_file_mount(struct MMPreviewSession *, MMI32 source, const char *path);
+void mm_preview_frame_file_close(struct MMPreviewSession *);
 /* The optional font provider enables caption painting and scrolling. The
  * session copies the services and borrows their context through replacement. */
 int mm_preview_frame_caption_fonts(struct MMPreviewSession *, const struct MMCaptionFonts *);
