@@ -2943,9 +2943,14 @@ file output. VXP materialization creates each file exclusively and removes
 the files from a failed extraction. The existing native transactions
 publish closed bundles and the package store publishes completed directories.
 
-Next, move Marcus ZIP movie opening and member extraction onto the shared
-C89 file services. Preserve movie selection, cancellation and private font
-and movie staging.
+Marcus ZIP listing and Miniz extraction now share the same open C89 native
+input. Movie and font writes use native output with size and CRC checks,
+and cancellation removes partial files. Legacy compression uses 7-Zip's
+single-member stream with the same output checks.
+
+Next, move ZIP movie and font staging policy into C89. Share the private
+directory and filename rules while preserving the leases held by playback
+and preview helpers.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

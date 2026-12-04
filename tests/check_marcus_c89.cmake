@@ -33,6 +33,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/movie_browser_bundle.c"
   "${SOURCE}/src/marcus/movie_browser_preferences.c"
   "${SOURCE}/src/marcus/movie_zip.c"
+  "${SOURCE}/src/marcus/movie_zip_file.c"
   "${SOURCE}/src/marcus/scene_organiser.c"
   "${SOURCE}/src/marcus/camera_picker.c"
   "${SOURCE}/src/marcus/background_browser.c"

@@ -1,16 +1,11 @@
 #include "movie_input.h"
 #include "archive_file.h"
 #include "movie_zip.h"
-#include "mm/content_vfs.hpp"
-#include "font_catalog.h"
-#include <SDL3/SDL.h>
 #include <exception>
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <random>
 #include <stdexcept>
 
@@ -75,139 +70,49 @@ struct WorkingFiles
         catch (...) { files.error = std::current_exception(); return 0; }
     }
 };
-struct Sink
-{
-    std::ofstream stream;
-    MMZipOutput output{};
-    const std::function<bool()> &cancelled;
-    std::exception_ptr error;
-    Sink(const fs::path &path, MMU32 expected, const std::function<bool()> &cancelled)
-        : stream(path, std::ios::binary), cancelled(cancelled)
-    {
-        Require(bool(stream), "Cannot create the private movie file.");
-        mm_zip_output_init(&output, expected, Append, this);
-    }
-    static int Append(void *context, const void *bytes, size_t count)
-    {
-        auto &sink = *static_cast<Sink *>(context);
-        try
-        {
-            if (sink.cancelled && sink.cancelled())
-                return 0;
-            return bool(sink.stream.write(static_cast<const char *>(bytes), static_cast<std::streamsize>(count)));
-        }
-        catch (...) { sink.error = std::current_exception(); return 0; }
-    }
-    bool Complete(MMU32 expectedCrc)
-    {
-        stream.close();
-        return bool(stream) && mm_zip_output_complete(&output, expectedCrc);
-    }
-};
-// Legacy ZIP methods (notably Shrink in aacw01.zip) are delegated only to an
-// installed 7-Zip. No shell, installation, archive-wide extraction or filenames
-// from the ZIP are used as filesystem targets. The sink still enforces size/CRC.
-void LegacyExtract(const fs::path &archive, const MarcusZipEntry &member, Sink &sink)
-{
-    const auto path = archive.u8string();
-    SDL_Process *process = nullptr;
-    const char *programs[] = {"7z", "7zz", "C:/Program Files/7-Zip/7z.exe", "C:/Program Files (x86)/7-Zip/7z.exe"};
-    for (const auto *program : programs)
-    {
-        const char *args[] = {program, "x", "-so", "-spd", "-p-", "--", path.c_str(), member.name, nullptr};
-        const auto properties = SDL_CreateProperties();
-        SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char **>(args));
-        SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
-        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-        process = SDL_CreateProcessWithProperties(properties);
-        SDL_DestroyProperties(properties);
-        if (process)
-            break;
-    }
-    Require(process != nullptr, "This ZIP uses legacy compression. Install 7-Zip to open this movie.");
-    const auto destroy = [](SDL_Process *value) {
-        int status;
-        if (!SDL_WaitProcess(value, false, &status))
-        {
-            SDL_KillProcess(value, true);
-            SDL_WaitProcess(value, true, &status);
-        }
-        SDL_DestroyProcess(value);
-    };
-    std::unique_ptr<SDL_Process, decltype(destroy)> owner(process, destroy);
-    auto output = SDL_GetProcessOutput(process);
-    Require(output != nullptr, "Cannot read 7-Zip's movie output.");
-    std::array<unsigned char, 65536> bytes;
-    bool good = true;
-    const auto deadline = SDL_GetTicks() + 60000;
-    for (;;)
-    {
-        if ((sink.cancelled && sink.cancelled()) || SDL_GetTicks() >= deadline)
-        {
-            good = false;
-            SDL_KillProcess(process, true);
-            break;
-        }
-        const auto count = SDL_ReadIO(output, bytes.data(), bytes.size());
-        if (!count)
-        {
-            if (SDL_GetIOStatus(output) == SDL_IO_STATUS_NOT_READY)
-            {
-                SDL_Delay(5);
-                continue;
-            }
-            break;
-        }
-        if (!mm_zip_output_write(&sink.output, {sink.output.written, 0}, bytes.data(), count))
-        {
-            good = false;
-            SDL_KillProcess(process, true);
-            break;
-        }
-    }
-    int status = -1;
-    const bool exited = SDL_WaitProcess(process, true, &status);
-    if (sink.error) std::rethrow_exception(sink.error);
-    Require(exited && status == 0 && good,
-            "7-Zip could not extract this movie, or its size exceeded the ZIP declaration.");
-}
-void Extract(MMZip *zip, const fs::path &archive, const MarcusZipList &list, const MarcusZipEntry &entry,
+void Extract(MarcusZipFile &source, const fs::path &archive, const MarcusZipList &list, const MarcusZipEntry &entry,
              const fs::path &target, const std::function<bool()> &cancelled, bool font)
 {
-    Sink sink(target, entry.member.bytes.low, cancelled);
-    if (entry.member.supported)
+    Cancellation cancellation{cancelled, {}};
+    const auto result = marcus_zip_extract_file(&source, archive.u8string().c_str(), &list, &entry,
+        target.u8string().c_str(), Cancellation::Check, &cancellation);
+    if (cancellation.error) std::rethrow_exception(cancellation.error);
+    switch (result)
     {
-        const auto extracted = mm_zip_extract(zip, entry.slot, mm_zip_output_write, &sink.output);
-        if (sink.error) std::rethrow_exception(sink.error);
-        Require(extracted != 0, font ? std::string("Cannot extract bundled font (data or CRC error): ") + entry.name
-                                     : "Cannot extract the selected ZIP movie (data or CRC error).");
+    case MARCUS_ZIP_EXTRACT_OK:
+        return;
+    case MARCUS_ZIP_EXTRACT_CREATE:
+        throw std::runtime_error("Cannot create the private movie file.");
+    case MARCUS_ZIP_EXTRACT_DATA:
+        throw std::runtime_error(font ? std::string("Cannot extract bundled font (data or CRC error): ") + entry.name
+                                      : "Cannot extract the selected ZIP movie (data or CRC error).");
+    case MARCUS_ZIP_EXTRACT_SIZE_CRC:
+        throw std::runtime_error(font ? std::string("Bundled font does not match its ZIP size or CRC: ") + entry.name
+                                      : "The extracted movie does not match its ZIP size or CRC.");
+    case MARCUS_ZIP_EXTRACT_CANCELLED:
+        throw std::runtime_error("Movie preparation cancelled.");
+    case MARCUS_ZIP_EXTRACT_AMBIGUOUS:
+        throw std::runtime_error(font ? "Legacy-compressed duplicate font names cannot be selected unambiguously."
+                                      : "Legacy-compressed duplicate movie names cannot be selected unambiguously.");
+    case MARCUS_ZIP_EXTRACT_LEGACY_UNAVAILABLE:
+        throw std::runtime_error("This ZIP uses legacy compression. Install 7-Zip to open this movie.");
+    case MARCUS_ZIP_EXTRACT_LEGACY_OUTPUT:
+        throw std::runtime_error("Cannot read 7-Zip's movie output.");
+    case MARCUS_ZIP_EXTRACT_LEGACY_FAILED:
+        throw std::runtime_error("7-Zip could not extract this movie, or its size exceeded the ZIP declaration.");
     }
-    else
-    {
-        Require(marcus_zip_legacy_unambiguous(&list, &entry),
-            font ? "Legacy-compressed duplicate font names cannot be selected unambiguously."
-                 : "Legacy-compressed duplicate movie names cannot be selected unambiguously.");
-        LegacyExtract(archive, entry, sink);
-    }
-    Require(sink.Complete(entry.member.crc), font ? std::string("Bundled font does not match its ZIP size or CRC: ") + entry.name
-                                                  : "The extracted movie does not match its ZIP size or CRC.");
+    throw std::runtime_error("Cannot extract ZIP content.");
 }
 } // namespace
 
 struct MarcusMovieInput::Impl
 {
     fs::path path;
-    std::ifstream stream;
-    MMZip *zip = nullptr;
-    MarcusZipCatalog catalog{};
-    std::uint64_t size = 0;
+    MarcusZipFile source{};
     std::vector<std::weak_ptr<MarcusMovieFile>> extracted;
     ~Impl()
     {
-        marcus_zip_catalog_clear(&catalog);
-        mm_zip_close(zip);
+        marcus_zip_close_file(&source);
     }
 };
 MarcusMovieFile::~MarcusMovieFile()
@@ -246,35 +151,12 @@ void MarcusMovieInput::Open(const std::string &path, const std::function<bool()>
 {
     auto opened = std::make_unique<Impl>();
     opened->path = fs::absolute(fs::u8path(path));
-    opened->stream.open(opened->path, std::ios::binary | std::ios::ate);
-    Require(bool(opened->stream), "Cannot open the movie or ZIP file.");
-    const auto size = opened->stream.tellg();
-    Require(size >= 0, "Cannot determine the movie file size.");
-    opened->size = static_cast<std::uint64_t>(size);
-    opened->stream.seekg(0);
-    char signature[4] = {};
-    opened->stream.read(signature, sizeof(signature));
-    opened->stream.clear();
-    if (marcus_zip_signature(path.c_str(), signature))
-    {
-        const MMZipInput source{&opened->stream, {static_cast<MMU32>(opened->size), static_cast<MMU32>(opened->size >> 32)},
-            [](void *context, MMZipSize offset, void *bytes, size_t count) -> int {
-                try
-                {
-                    auto &input = *static_cast<std::ifstream *>(context);
-                    input.clear();
-                    input.seekg(static_cast<std::streamoff>(ZipSize(offset)));
-                    return bool(input.read(static_cast<char *>(bytes), static_cast<std::streamsize>(count)));
-                }
-                catch (...) { return 0; }
-            }};
-        Require(mm_zip_open(&source, &opened->zip) == MM_ZIP_OK, "Invalid ZIP archive.");
-        Cancellation cancellation{cancelled, {}};
-        const auto error = marcus_zip_catalog_read(opened->zip, Cancellation::Check, &cancellation, &opened->catalog);
-        if (cancellation.error) std::rethrow_exception(cancellation.error);
-        RequireZip(error);
-    }
-    opened->extracted.resize(opened->zip ? opened->catalog.movies.count : 1);
+    Cancellation cancellation{cancelled, {}};
+    const auto error = marcus_zip_open_file(&opened->source, opened->path.u8string().c_str(), Cancellation::Check,
+                                            &cancellation);
+    if (cancellation.error) std::rethrow_exception(cancellation.error);
+    RequireZip(error);
+    opened->extracted.resize(opened->source.zip ? opened->source.catalog.movies.count : 1);
     impl = std::move(opened);
     prepared.reset();
 }
@@ -286,9 +168,9 @@ MarcusMovieEntry MarcusMovieInput::Entry(int index) const
 {
     Require(index >= 0 && index < Count(), "Movie entry is outside the ZIP list.");
     MarcusMovieEntry result = {};
-    if (impl->zip)
+    if (impl->source.zip)
     {
-        const auto &entry = impl->catalog.movies.items[index];
+        const auto &entry = impl->source.catalog.movies.items[index];
         std::memcpy(result.name, entry.name, std::strlen(entry.name) + 1);
         result.bytes = static_cast<double>(ZipSize(entry.member.bytes));
         result.zipped = 1;
@@ -297,7 +179,8 @@ MarcusMovieEntry MarcusMovieInput::Entry(int index) const
     {
         const auto name = impl->path.filename().u8string();
         std::memcpy(result.name, name.data(), std::min(name.size(), sizeof(result.name) - 1));
-        result.bytes = static_cast<double>(impl->size);
+        const auto length = impl->source.input.length;
+        result.bytes = static_cast<double>(ZipSize({length.low, static_cast<MMU32>(length.high)}));
     }
     return result;
 }
@@ -308,10 +191,10 @@ std::shared_ptr<MarcusMovieFile> MarcusMovieInput::Materialize(int index, const 
     auto &cached = impl->extracted[index];
     if (auto existing = cached.lock())
         return existing;
-    auto selected = std::make_shared<MarcusMovieFile>(impl->zip ? fs::path{} : impl->path);
-    if (impl->zip)
+    auto selected = std::make_shared<MarcusMovieFile>(impl->source.zip ? fs::path{} : impl->path);
+    if (impl->source.zip)
     {
-        const auto &movies = impl->catalog.movies;
+        const auto &movies = impl->source.catalog.movies;
         const auto &movie = movies.items[index];
         RequireZip(marcus_zip_check_movie(&movie));
         for (int attempt = 0; attempt < 16 && selected->directory.empty(); ++attempt)
@@ -323,8 +206,8 @@ std::shared_ptr<MarcusMovieFile> MarcusMovieInput::Materialize(int index, const 
         }
         Require(!selected->directory.empty(), "Cannot create a private ZIP movie directory.");
         selected->path = selected->directory / (std::string("movie") + movie.extension);
-        Extract(impl->zip, impl->path, movies, movie, selected->path, cancelled, false);
-        const auto &fonts = impl->catalog.fonts;
+        Extract(impl->source, impl->path, movies, movie, selected->path, cancelled, false);
+        const auto &fonts = impl->source.catalog.fonts;
         Require(marcus_zip_check_fonts(&fonts),
             "Bundled fonts must be unencrypted, at most 16 MiB each and 64 MiB in total.");
         if (fonts.count)
@@ -336,7 +219,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMovieInput::Materialize(int index, const 
                 const auto &font = fonts.items[i];
                 const auto target = selected->fontDirectory / ("font-" + std::to_string(font.slot) + font.extension);
                 selected->ownedFonts.push_back(target);
-                Extract(impl->zip, impl->path, fonts, font, target, cancelled, true);
+                Extract(impl->source, impl->path, fonts, font, target, cancelled, true);
             }
             selected->LoadFonts(selected->fontDirectory);
         }

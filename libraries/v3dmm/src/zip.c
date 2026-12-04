@@ -42,6 +42,24 @@ MMZipResult mm_zip_open(const MMZipInput *input, MMZip **output)
     return MM_ZIP_OK;
 }
 
+static int read_native_range(void *context, MMZipSize offset, void *bytes, size_t count)
+{
+    MMWide position;
+    position.low = offset.low;
+    position.high = mm_signed_word(offset.high);
+    return mm_native_input_read_at(context, position, bytes, count);
+}
+
+MMZipResult mm_zip_open_range(MMNativeInputRange *range, MMZip **output)
+{
+    MMZipInput input;
+    input.context = range;
+    input.length.low = range->length.low;
+    input.length.high = (MMU32)range->length.high;
+    input.read = read_native_range;
+    return mm_zip_open(&input, output);
+}
+
 void mm_zip_close(MMZip *zip)
 {
     if (zip)

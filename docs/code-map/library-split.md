@@ -3280,6 +3280,11 @@ poster staging uses the same native output functions with its cancellation
 callback and lease. `vxp_zip.c` materializes only the selected chunky
 members and removes the files from a failed extraction. Studio's package
 store publishes its completed directory after archive validation.
+Marcus's ZIP adapter in `movie_zip_file.c` reads the signature and catalog
+from the native input and keeps that input for Miniz member extraction.
+Miniz and the legacy 7-Zip stream use the same C89 output checks for size,
+CRC and cancellation. The host retains the movie and font leases through
+preview and playback.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

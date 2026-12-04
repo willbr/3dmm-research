@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ZIP_H
 #define MM_ZIP_H
-#include "mm/types.h"
+#include "mm/native_input.h"
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -26,6 +26,8 @@ typedef struct MMZipMember
 typedef int (*MMZipSink)(void *, MMZipSize offset, const void *, size_t);
 /* A successful open borrows the input context until close. */
 MMZipResult mm_zip_open(const MMZipInput *, MMZip **);
+/* The native range and its open input must outlive the ZIP reader. */
+MMZipResult mm_zip_open_range(MMNativeInputRange *, MMZip **);
 void mm_zip_close(MMZip *);
 MMU32 mm_zip_count(MMZip *);
 int mm_zip_member(MMZip *, MMU32 slot, MMZipMember *);

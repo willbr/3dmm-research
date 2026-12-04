@@ -71,12 +71,9 @@ class RangeInput
     {
         return {&view, view.length, mm_native_input_read_at};
     }
-    MMZipInput ZipReader()
+    MMZipResult OpenZip(MMZip **zip)
     {
-        return {&view, {view.length.low, static_cast<MMU32>(view.length.high)},
-            [](void *context, MMZipSize offset, void *bytes, std::size_t count) {
-                return mm_native_input_read_at(context, {offset.low, mm_signed_word(offset.high)}, bytes, count);
-            }};
+        return mm_zip_open_range(&view, zip);
     }
 };
 
@@ -97,8 +94,7 @@ struct Zip
     MMZip *zip = nullptr;
     explicit Zip(const Range &range) : input(range)
     {
-        const auto source = input.ZipReader();
-        const auto status = mm_zip_open(&source, &zip);
+        const auto status = input.OpenZip(&zip);
         Require(status == MM_ZIP_OK, mm_vxp_error(status == MM_ZIP_MEMORY ? MM_VXP_MEMORY : MM_VXP_ZIP_OPEN));
     }
     ~Zip()

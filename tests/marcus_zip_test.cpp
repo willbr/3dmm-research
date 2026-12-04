@@ -247,10 +247,16 @@ void Tests(const fs::path &root, const fs::path &font)
     std::shared_ptr<MarcusMovieFile> held;
     {
         MarcusMovieInput input;
-        Write(root / "archive-without-zip-suffix.3mm", original);
-        input.Open((root / "archive-without-zip-suffix.3mm").u8string());
+        const auto listed = root / "archive-without-zip-suffix.3mm", moved = root / "renamed-after-listing.zip";
+        Write(listed, original);
+        input.Open(listed.u8string());
         CHECK(input.Count() == 1 && std::string(input.Entry(0).name) == "sub folder/Movie.3MM");
         CHECK(TemporaryMovies() == originalDirectories); // Listing extracts nothing.
+        fs::rename(listed, moved);
+        Zip(listed, {{"replacement.3mm", "CHN2replacement"}});
+        MarcusMovieInput replacement;
+        replacement.Open(listed.u8string());
+        CHECK(std::string(replacement.Entry(0).name) == "replacement.3mm" && Read(moved) == original);
         held = input.Materialize(0);
         directory = held->directory;
         CHECK(Read(held->path) == "CHN2one" && held == input.Materialize(0));
@@ -295,10 +301,17 @@ void Tests(const fs::path &root, const fs::path &font)
         input.Open((root / "cancel.zip").u8string());
         const auto before = TemporaryMovies();
         int polls = 0;
-        bool cancelled = false;
+        std::string cancellation;
         try { input.Materialize(0, [&] { return ++polls > 2; }); }
-        catch (const std::exception &) { cancelled = true; }
-        CHECK(cancelled && polls > 2 && TemporaryMovies() == before);
+        catch (const std::exception &error) { cancellation = error.what(); }
+        CHECK(cancellation == "Movie preparation cancelled." && polls > 2 && TemporaryMovies() == before);
+        polls = 0;
+        try { input.Materialize(0, [&] {
+            if (++polls > 2) throw std::runtime_error("Cancellation provider failed.");
+            return false;
+        }); }
+        catch (const std::exception &error) { cancellation = error.what(); }
+        CHECK(cancellation == "Cancellation provider failed." && polls > 2 && TemporaryMovies() == before);
         input.prepared = input.Materialize(0);
         const auto extracted = input.prepared->path;
         CHECK(Read(extracted).size() == 2 * 1024 * 1024);

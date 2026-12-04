@@ -37,6 +37,39 @@ const char *marcus_zip_check_movie(const MarcusZipEntry *);
 int marcus_zip_check_fonts(const MarcusZipList *);
 int marcus_zip_legacy_unambiguous(const MarcusZipList *, const MarcusZipEntry *);
 
+typedef struct MarcusZipFile
+{
+    MMNativeInput input;
+    MMNativeInputRange range;
+    MMZip *zip;
+    MarcusZipCatalog catalog;
+} MarcusZipFile;
+
+/* Open a movie or ZIP by UTF-8 path. A plain file has no ZIP catalogue.
+ * Pass an empty object and keep it at a fixed address until close. A non-null
+ * diagnostic indicates failure and the object has no open resources. */
+const char *marcus_zip_open_file(MarcusZipFile *, const char *path, int (*cancelled)(void *), void *context);
+void marcus_zip_close_file(MarcusZipFile *);
+
+typedef enum MarcusZipExtractResult
+{
+    MARCUS_ZIP_EXTRACT_OK,
+    MARCUS_ZIP_EXTRACT_CREATE,
+    MARCUS_ZIP_EXTRACT_DATA,
+    MARCUS_ZIP_EXTRACT_SIZE_CRC,
+    MARCUS_ZIP_EXTRACT_CANCELLED,
+    MARCUS_ZIP_EXTRACT_AMBIGUOUS,
+    MARCUS_ZIP_EXTRACT_LEGACY_UNAVAILABLE,
+    MARCUS_ZIP_EXTRACT_LEGACY_OUTPUT,
+    MARCUS_ZIP_EXTRACT_LEGACY_FAILED
+} MarcusZipExtractResult;
+
+/* Extract a validated entry into a new file in caller-owned staging. A failed
+ * extraction removes its own output. The archive path is used for the legacy
+ * decoder, which selects unambiguous member names instead of directory slots. */
+MarcusZipExtractResult marcus_zip_extract_file(MarcusZipFile *, const char *archive, const MarcusZipList *,
+    const MarcusZipEntry *, const char *target, int (*cancelled)(void *), void *context);
+
 #ifdef __cplusplus
 }
 #endif

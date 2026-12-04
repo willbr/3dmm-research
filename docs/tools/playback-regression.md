@@ -29423,3 +29423,39 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T205340Z-4577b247`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 Marcus ZIP input and extraction (4 December 2026)
+
+The ZIP fixture listed an archive, renamed it, put a different ZIP at the
+old path and extracted the selected movie from the original file. It also
+checked cleanup after cancellation and after a cancellation callback threw,
+then retried on the same open archive. The AddressSanitizer fixture checked
+cancellation, cleanup and successful retry through Miniz and 7-Zip.
+
+The archived movie corpus extracted 130 movies from 104 ZIPs with exact
+size and CRC checks, including the Shrink member in `aacw01.zip`. Two ZIPs
+without native movies were skipped. Source files and the set of temporary
+directories matched before and after the run. The ZIP adapters compiled
+in strict C89 for x86 and x64 Linux.
+
+All 111 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-seven x86 checks, the standalone x86 renderer, 24 Classic
+checks and 16 engine AddressSanitizer checks passed. Classic and SDL
+matched the reference save/load trace on the first run. All nine Studio
+V3dmm workflow checks passed, and the six VMM outputs and seven Studio
+screenshots matched the prior run byte for byte. Marcus matched the prior
+frame for the embedded and renamed VMMs and for the ordinary movie using
+an installed VXP.
+
+Suite `20261204T211436Z-ae4cfa59` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T210217Z-90eb170d`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T212019Z-7c280401` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T210804Z-b71b216f`, including six differences and five inconclusive
+results against retail.
