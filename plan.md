@@ -2597,9 +2597,11 @@ host converts the counted result for display.
 Marcus waveform requests now use the native cue directly. C89 owns the
 read audio and SDL-decoded samples, and waveform lengths and seek timing
 share the C89 reader for the last MIDI event timestamp.
-Next, read frame-based waveforms directly from the C89 movie sound
-schedule. Use its stored cue span and frame-to-time mapping through waits
-and scene boundaries.
+Frame-based waveforms now read their cue span and frame-to-time mapping
+directly from the C89 sound schedule. Carried cues keep the archive identity
+of their origin scene and use the displayed scene's waits for their columns.
+Next, pass native cue records through clip-relative waveform reads and
+duration analysis so those paths use the same C89 waveform binding.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

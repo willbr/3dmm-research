@@ -1,5 +1,6 @@
 #include "waveform_core.h"
 #include "mm/preview_media.h"
+#include "mm/preview_scene_sound.h"
 #include "sdl_wave.h"
 
 typedef struct WaveformAudio
@@ -59,5 +60,44 @@ int marcus_waveform_read_cue(MarcusWaveformCacheState *cache, const MMPreviewCue
                         marcus_waveform_cache_length(cache, cue, &services, info);
     mm_audio_sample_release(input.sample);
     mm_preview_owned_audio_dispose(&input.audio);
+    return status;
+}
+
+typedef struct WaveformClock
+{
+    const MMMovieSoundSchedule *schedule;
+    size_t scene;
+} WaveformClock;
+
+static double waveform_time(const void *p, double frame)
+{
+    const WaveformClock *clock = p;
+    return mm_movie_sound_schedule_time_at(clock->schedule, clock->scene, frame);
+}
+
+int marcus_waveform_read_schedule(MarcusWaveformCacheState *cache, const MMMovieSoundSchedule *schedule, size_t scene,
+                                  size_t row, const MarcusWaveformAudioHost *host, double first, double step,
+                                  int count, MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
+{
+    MMScheduledSound span;
+    MMMovieTimingScene source;
+    WaveformClock clock;
+    MMPreviewCue cue;
+    const MarcusWaveform *envelope;
+    int status;
+    if (!schedule || scene >= mm_movie_sound_schedule_size(schedule) ||
+        row >= mm_movie_sound_schedule_sound_count(schedule, scene))
+        return MARCUS_WAVEFORM_OUT_OF_RANGE;
+    span = mm_movie_sound_schedule_sound(schedule, scene, row);
+    mm_movie_sound_schedule_source(schedule, span.scene, &source);
+    cue = mm_preview_timing_native_cue(source.cues + span.source_row);
+    status = marcus_waveform_read_cue(cache, &cue, host, &envelope, info);
+    if (status > 0)
+    {
+        clock.schedule = schedule;
+        clock.scene = scene;
+        marcus_waveform_read_timeline(envelope, span.start, span.end, first, step, count, columns, cue.loop,
+                                      waveform_time, &clock);
+    }
     return status;
 }

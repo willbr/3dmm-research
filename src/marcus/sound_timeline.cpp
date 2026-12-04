@@ -58,12 +58,6 @@ bool CollectedTiming(int status, const std::exception_ptr &failure)
     return status == MM_SOUND_COLLECT_OK;
 }
 
-MM::PreviewSoundCue PreviewCue(const MMMovieSoundSchedule *schedule, std::size_t scene, std::size_t row)
-{
-    MMMovieTimingScene source;
-    mm_movie_sound_schedule_source(schedule, scene, &source);
-    return MarcusPreviewCue(source.cues[row]);
-}
 } // namespace
 
 MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &cue)
@@ -180,17 +174,6 @@ double MarcusSoundScene::TimeAt(double frame) const
 double MarcusSoundScene::FrameAt(double seconds) const
 {
     return mm_movie_sound_schedule_frame_at(owner.schedule.get(), index, seconds);
-}
-
-std::size_t MarcusSoundScene::SoundCount() const
-{
-    return mm_movie_sound_schedule_sound_count(owner.schedule.get(), index);
-}
-
-MarcusSoundSpan MarcusSoundScene::Sound(std::size_t row) const
-{
-    const auto span = mm_movie_sound_schedule_sound(owner.schedule.get(), index, row);
-    return {PreviewCue(owner.schedule.get(), span.scene, span.source_row), span.scene, span.start, span.end};
 }
 
 int MarcusSoundScene::BuildSheet(MarcusSoundSheet &sheet, const MarcusSoundSheetNames &names) const

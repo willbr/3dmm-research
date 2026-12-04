@@ -3,9 +3,6 @@
 #include "waveform_core.h"
 #include "mm/preview.h"
 
-struct MarcusSoundScene;
-struct MarcusSoundSpan;
-
 // A min/max tree preserves short transients when reducing many samples to a
 // screen column. Only peaks survive decoding; no audio device is opened.
 class MarcusWaveformEnvelope
@@ -37,7 +34,7 @@ class MarcusWaveformCache
     MarcusWaveformInfo Length(MM::Preview &preview, const MM::PreviewSoundCue &cue);
     void Read(MM::Preview &preview, const MM::PreviewSoundCue &cue, double first, double step, int count,
               MarcusWaveformColumn *columns, MarcusWaveformInfo &info);
-    void ReadFrames(MM::Preview &, const MarcusSoundScene &, const MarcusSoundSpan &,
+    void ReadFrames(MM::Preview &, const MMMovieSoundSchedule *, std::size_t scene, std::size_t row,
                     double first, double step, int count, MarcusWaveformColumn *, MarcusWaveformInfo &);
 };
 #endif

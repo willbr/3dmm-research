@@ -1,9 +1,9 @@
 #include "waveform.h"
-#include "sound_timeline.h"
 #include "mm/preview_media.h"
 #include <cstdio>
 #include <exception>
 #include <new>
+#include <stdexcept>
 
 namespace
 {
@@ -29,6 +29,16 @@ struct PreviewAudioHost
             host.failure = std::current_exception();
             return -1;
         }
+    }
+
+    void Check(int status) const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+        if (status == MARCUS_WAVEFORM_OUT_OF_RANGE)
+            throw std::out_of_range("Movie sound cue is outside the schedule.");
+        if (status <= 0)
+            throw std::bad_alloc();
     }
 };
 } // namespace
@@ -65,11 +75,7 @@ void MarcusWaveformCache::Load(MM::Preview &preview, const MM::PreviewSoundCue &
     PreviewAudioHost reader{preview};
     const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
     const auto native = cue.Native();
-    const int status = marcus_waveform_read_cue(&cache, &native, &host, wave, &info);
-    if (reader.failure)
-        std::rethrow_exception(reader.failure);
-    if (!status)
-        throw std::bad_alloc();
+    reader.Check(marcus_waveform_read_cue(&cache, &native, &host, wave, &info));
 }
 MarcusWaveformInfo MarcusWaveformCache::Length(MM::Preview &preview, const MM::PreviewSoundCue &cue)
 {
@@ -90,13 +96,11 @@ void MarcusWaveformCache::Read(MM::Preview &preview, const MM::PreviewSoundCue &
     const auto wave = Peaks(preview, cue, info);
     marcus_waveform_read(wave, first, step, count, columns, cue.loop);
 }
-void MarcusWaveformCache::ReadFrames(MM::Preview &preview, const MarcusSoundScene &scene, const MarcusSoundSpan &span,
-                                    double first, double step, int count, MarcusWaveformColumn *columns,
-                                    MarcusWaveformInfo &info)
+void MarcusWaveformCache::ReadFrames(MM::Preview &preview, const MMMovieSoundSchedule *schedule, std::size_t scene,
+                                    std::size_t row, double first, double step, int count,
+                                    MarcusWaveformColumn *columns, MarcusWaveformInfo &info)
 {
-    const auto wave = Peaks(preview, span.cue, info);
-    marcus_waveform_read_timeline(wave, span.start, span.end, first, step, count, columns, span.cue.loop,
-                                  [](const void *p, double frame) {
-                                      return static_cast<const MarcusSoundScene *>(p)->TimeAt(frame);
-                                  }, &scene);
+    PreviewAudioHost reader{preview};
+    const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
+    reader.Check(marcus_waveform_read_schedule(&cache, schedule, scene, row, &host, first, step, count, columns, &info));
 }

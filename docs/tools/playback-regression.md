@@ -27327,3 +27327,22 @@ actor-audio and sampled-audio cases in suite `20261204T033641Z-7a9bb28c`.
 All canvases matched the pre-change suite `20261204T033108Z-8d6d2bc5`
 byte for byte. The pixel differences against retail were the same in
 both builds.
+
+## Frame-based waveforms from the C89 sound schedule (4 December 2026)
+
+The headless playback fixture checked a sampled sound carried across cuts
+into a scene with different frame numbers and a timed wait. The waveform
+still resolved the original scene's sound and stayed silent beyond its
+scheduled end after the wait. The playback API also checked that waveform
+reads neither sought the movie nor started audio.
+
+Seventeen x64 checks, seven x86 checks and four AddressSanitizer checks
+passed. Classic Windows scene editing and save/load passed. Four live
+Studio caption copy and cut saves and the sampled clipboard state matched
+the previous build byte for byte.
+
+SDL and Marcus each matched all 120 retail seek frame markers in the
+actor-audio and sampled-audio cases in suite `20261204T034234Z-f967f180`.
+All canvases matched the pre-change suite `20261204T033641Z-7a9bb28c`
+byte for byte. The pixel differences against retail were the same in
+both builds.

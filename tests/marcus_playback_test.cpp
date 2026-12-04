@@ -216,6 +216,20 @@ ChunkNumber Sound(PChunkyFile file, bool midi, unsigned samples = 4800)
     CHECK(file->FAdoptChild(kctgMsnd, sound, midi ? kctgMidi : kctgWave, child, 0));
     return sound;
 }
+std::size_t SoundCount(const MarcusSoundTimeline &timeline, std::size_t scene)
+{
+    return mm_movie_sound_schedule_sound_count(timeline.NativeSchedule(), scene);
+}
+MMScheduledSound ScheduledSound(const MarcusSoundTimeline &timeline, std::size_t scene, std::size_t row)
+{
+    return mm_movie_sound_schedule_sound(timeline.NativeSchedule(), scene, row);
+}
+const MMMovieTimingCue &SourceCue(const MarcusSoundTimeline &timeline, const MMScheduledSound &span)
+{
+    MMMovieTimingScene source;
+    mm_movie_sound_schedule_source(timeline.NativeSchedule(), span.scene, &source);
+    return source.cues[span.source_row];
+}
 void CarryScheduling()
 {
     MarcusSoundTimeline timeline;
@@ -241,23 +255,23 @@ void CarryScheduling()
     timeline.Append(first, {music, loop, effect, speech}, read);
     music.frame = -3;
     timeline.Append(later, {music}, read);
-    CHECK(timeline.Scene(1).SoundCount() == 4); // Three tails plus the duplicate music marker.
-    CHECK(timeline.Scene(1).Sound(0).scene == 0 && timeline.Scene(1).Sound(0).start == 0);
-    CHECK(std::abs(timeline.Scene(1).start - timeline.Scene(1).Sound(1).start - .5) < 1e-6);
-    CHECK(timeline.Scene(0).Sound(1).end == 1); // Sampled loops stop at the cut.
+    CHECK(SoundCount(timeline, 1) == 4); // Three tails plus the duplicate music marker.
+    CHECK(ScheduledSound(timeline, 1, 0).scene == 0 && ScheduledSound(timeline, 1, 0).start == 0);
+    CHECK(std::abs(timeline.Scene(1).start - ScheduledSound(timeline, 1, 1).start - .5) < 1e-6);
+    CHECK(ScheduledSound(timeline, 0, 1).end == 1); // Sampled loops stop at the cut.
     effect.frame = -5; effect.sound.number = 4;
     speech.frame = -5; speech.sound.number = 5; speech.queue = true;
     timeline.Append(later, {effect, speech}, read);
-    CHECK(timeline.Scene(2).SoundCount() == 4); // Music, speech tail, replacement, queued speech.
-    CHECK(timeline.Scene(0).Sound(2).end == 2); // Replacement truncates the carried effect.
-    CHECK(std::abs(timeline.Scene(2).Sound(3).start - 8.0 / 3) < 1e-6);
+    CHECK(SoundCount(timeline, 2) == 4); // Music, speech tail, replacement, queued speech.
+    CHECK(ScheduledSound(timeline, 0, 2).end == 2); // Replacement truncates the carried effect.
+    CHECK(std::abs(ScheduledSound(timeline, 2, 3).start - 8.0 / 3) < 1e-6);
     const auto queuedResume = timeline.Resume(2, -3);
     CHECK(queuedResume.size() == 3 && queuedResume.back().cue.queue && queuedResume.back().seconds == 0);
     timeline.Append(later, {}, read);
-    CHECK(timeline.Scene(3).SoundCount() == 2); // Only music and the queued speech remain.
+    CHECK(SoundCount(timeline, 3) == 2); // Only music and the queued speech remain.
     music.frame = -5; music.silent = true;
     timeline.Append(later, {music}, read);
-    CHECK(timeline.Scene(4).SoundCount() == 1 && timeline.Scene(4).Sound(0).cue.silent);
+    CHECK(SoundCount(timeline, 4) == 1 && (SourceCue(timeline, ScheduledSound(timeline, 4, 0)).flags & MM_TIMING_SILENT));
     std::ostringstream encoded(std::ios::binary);
     CHECK(timeline.Write(encoded));
     MarcusSoundTimeline imported;
@@ -267,11 +281,11 @@ void CarryScheduling()
     for (std::size_t i = 0; i < imported.Size(); ++i)
     {
         CHECK(imported.Scene(i).start == timeline.Scene(i).start);
-        CHECK(imported.Scene(i).SoundCount() == timeline.Scene(i).SoundCount());
-        for (std::size_t j = 0; j < imported.Scene(i).SoundCount(); ++j)
+        CHECK(SoundCount(imported, i) == SoundCount(timeline, i));
+        for (std::size_t j = 0; j < SoundCount(imported, i); ++j)
         {
-            CHECK(imported.Scene(i).Sound(j).start == timeline.Scene(i).Sound(j).start);
-            CHECK(imported.Scene(i).Sound(j).end == timeline.Scene(i).Sound(j).end);
+            const auto loaded = ScheduledSound(imported, i, j), original = ScheduledSound(timeline, i, j);
+            CHECK(loaded.start == original.start && loaded.end == original.end);
         }
         const auto original = timeline.Resume(i, later.first_frame);
         const auto restored = imported.Resume(i, later.first_frame);
@@ -291,8 +305,10 @@ void CarryScheduling()
     effect = loop; effect.loop = false; effect.queue = true; effect.sound.number = 5;
     timeline.Append(first, {loop, effect}, read);
     timeline.Append(later, {}, read);
-    CHECK(timeline.Scene(1).SoundCount() == 1 && timeline.Scene(1).Sound(0).cue.queue);
-    CHECK(timeline.Scene(1).Sound(0).start == 1 && timeline.Scene(1).Sound(0).end == 2);
+    CHECK(SoundCount(timeline, 1) == 1);
+    const auto carried = ScheduledSound(timeline, 1, 0);
+    CHECK(SourceCue(timeline, carried).flags & MM_TIMING_QUEUE);
+    CHECK(carried.start == 1 && carried.end == 2);
 }
 void RangeScheduling()
 {
@@ -348,17 +364,17 @@ void RangeScheduling()
         for (std::size_t i = 0; i < changed.size(); ++i)
         {
             const auto &actual = cached.Scene(i), &expected = fresh.Scene(i);
-            CHECK(actual.start == expected.start && actual.SoundCount() == expected.SoundCount());
+            CHECK(actual.start == expected.start && SoundCount(cached, i) == SoundCount(fresh, i));
             for (double frame = changed[i].first_frame; frame <= double(changed[i].last_frame) + 1; frame += .5)
             {
                 const double time = actual.TimeAt(frame);
                 CHECK(time == expected.TimeAt(frame) && actual.FrameAt(time) == expected.FrameAt(time));
             }
-            for (std::size_t cue = 0; cue < actual.SoundCount(); ++cue)
+            for (std::size_t cue = 0; cue < SoundCount(cached, i); ++cue)
             {
-                CHECK(actual.Sound(cue).start == expected.Sound(cue).start &&
-                      actual.Sound(cue).end == expected.Sound(cue).end &&
-                      actual.Sound(cue).cue.frame == expected.Sound(cue).cue.frame);
+                const auto actualSpan = ScheduledSound(cached, i, cue), expectedSpan = ScheduledSound(fresh, i, cue);
+                CHECK(actualSpan.start == expectedSpan.start && actualSpan.end == expectedSpan.end &&
+                      SourceCue(cached, actualSpan).frame == SourceCue(fresh, expectedSpan).frame);
             }
             const auto resume = cached.Resume(i, changed[i].first_frame), expectedResume = fresh.Resume(i, changed[i].first_frame);
             CHECK(resume.size() == expectedResume.size());
@@ -807,6 +823,12 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
             SceneSound(frames, 0, longSound + 123, 7, false);
         else if (index == 1)
             SceneSound(frames, first[index], longSound + 123, 7, false, false, false, stySpeech);
+        else if (index == 2)
+        {
+            SceneEvent event = {-8, sevtPause};
+            SceneEventPause pause = {witForTime, 250};
+            CHECK(frames->FInsert(0, sizeof(pause), &pause, &event));
+        }
         CHECK(SceneArchiveFixture::WriteEvents(file, number, frames, starts));
         ReleasePpo(&starts); ReleasePpo(&frames);
     }
@@ -822,14 +844,16 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
     MarcusWaveformColumn columns[4];
     CHECK(marcus_info(player, &info) && info.sound_count == 1 && info.frame == -10);
     CHECK(marcus_sound(player, 0, &sound) && sound.carried && sound.origin_scene == 0 && sound.origin_frame == 3);
-    CHECK(std::abs(sound.timeline_frame + 17) < 1e-6 && std::abs(sound.end_frame + 5) < 1e-6);
+    CHECK(std::abs(sound.timeline_frame + 17) < 1e-6 && std::abs(sound.end_frame + 6.5) < 1e-6);
     CHECK(marcus_sound_waveform(player, 0, 7.0 / 6, .01, 4, columns, &wave));
     CHECK(wave.kind == MARCUS_WAVEFORM_SAMPLED && std::abs(wave.seconds - 2) < 1e-6);
     CHECK(columns[0].minimum < -.2f && columns[0].maximum > .2f);
     CHECK(marcus_sound_waveform_frames(player, 0, -10, .06, 4, columns, &wave));
+    CHECK(wave.resolved_chunk == longSound);
     CHECK(columns[0].minimum < -.2f && columns[0].maximum > .2f);
-    CHECK(marcus_sound_waveform_frames(player, 0, -4, .06, 4, columns, &wave));
-    CHECK(columns[0].minimum == 0 && columns[0].maximum == 0);
+    CHECK(marcus_sound_waveform_frames(player, 0, -6.75, .5, 4, columns, &wave));
+    CHECK(columns[0].minimum < -.2f && columns[0].maximum > .2f);
+    CHECK(columns[1].minimum == 0 && columns[1].maximum == 0);
     CHECK(!marcus_sound_waveform_frames(player, 0, -10, 0, 4, columns, &wave));
     CHECK(marcus_select_scene(player, 3) && marcus_info(player, &info) && info.sound_count == 0);
     CHECK(marcus_select_scene(player, 1) && marcus_info(player, &info) && info.sound_count == 2);
@@ -848,14 +872,14 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
     CHECK(marcus_update(player, 0, 0, 0, 0, &state));
     CHECK(marcus_update(player, 1, 0, 0, 0, &state));
     CHECK(marcus_audio_stats(player, &stats) && stats.wave_sounds == 1); // Pause/resume preserves the voice.
-    CHECK(marcus_select_scene(player, 2) && marcus_seek(player, -6));
+    CHECK(marcus_select_scene(player, 2) && marcus_seek(player, -7));
     const auto audibleBefore = stats.audible_frames;
     CHECK(marcus_update(player, 1, 0, 0, 0, &state));
     SDL_Delay(350);
     CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames > audibleBefore && stats.wave_sounds == 2);
     const auto completed = stats.audible_frames;
     SDL_Delay(200);
-    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames == completed); // Correct offset leaves only 1/6 s.
+    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames == completed); // The carried tail has ended.
     CHECK(marcus_select_scene(player, 0) && marcus_seek(player, 0));
     CHECK(marcus_update(player, 1, 0, 0, 0, &state));
     CHECK(marcus_update(player, 1, 0, 170, 0, &state) && state.scene_changed);

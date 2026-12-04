@@ -2933,9 +2933,8 @@ extern "C"
                 error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
                 return false;
             }
-            const auto &scene = player->soundTimeline.Scene(player->selected);
-            const auto span = scene.Sound(index);
-            player->waveforms.ReadFrames(player->preview, scene, span, first, step, count, columns, *info);
+            player->waveforms.ReadFrames(player->preview, player->soundTimeline.NativeSchedule(), player->selected,
+                                         index, first, step, count, columns, *info);
             return true;
         });
     }

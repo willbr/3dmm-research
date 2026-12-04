@@ -10,12 +10,6 @@
 #include <vector>
 #include <iosfwd>
 
-struct MarcusSoundSpan
-{
-    MM::PreviewSoundCue cue;
-    std::size_t scene = 0;
-    double start = 0, end = 0; // Seconds on the presentation clock.
-};
 struct MMPreviewSceneSound;
 MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &);
 class MarcusSoundTimeline;
@@ -25,8 +19,6 @@ struct MarcusSoundScene
     MMMovieTimingRange range;
     double TimeAt(double frame) const;
     double FrameAt(double seconds) const;
-    std::size_t SoundCount() const;
-    MarcusSoundSpan Sound(std::size_t row) const;
     int BuildSheet(MarcusSoundSheet &, const MarcusSoundSheetNames &) const;
     void ChapterTime(MarcusSceneTime &) const;
     void MovieTime(MMI32 frame, double elapsed, bool finished, MarcusMovieTime &) const;
@@ -74,6 +66,7 @@ class MarcusSoundTimeline
     bool Write(std::ostream &output) const;
     bool Read(std::istream &input, const std::vector<MarcusScene> &expected);
     std::size_t Size() const { return mm_movie_sound_schedule_size(schedule.get()); }
+    const MMMovieSoundSchedule *NativeSchedule() const { return schedule.get(); }
     MarcusSoundScene Scene(std::size_t index) const { return MarcusSoundScene(*this, index); }
     bool Locate(double seconds, MMMovieSoundPosition &) const;
     std::vector<MarcusResumeSound> Resume(std::size_t scene, long frame) const;
