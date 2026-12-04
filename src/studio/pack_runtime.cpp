@@ -189,21 +189,7 @@ void Initialize(const StudioContent::Text &contentRoot)
     if (changed)
         SavePreferences(active);
     filesystem = MM::Content::Vfs{};
-    const fs::path base(contentRoot);
-    if (!contentRoot.empty() && fs::is_directory(base))
-    {
-        if (fs::exists(base / "BKGDS.3CN") || fs::exists(base / "bkgds.3cn"))
-            filesystem.MountDirectory("3dmovie", base);
-        else
-            for (const auto &entry : fs::directory_iterator(base))
-                if (entry.is_directory() &&
-                    MM::Content::SourceKey(entry.path().filename().u8string()) == "3dmovie")
-                {
-                    filesystem.MountDirectory("3dmovie", entry.path());
-                    if (filesystem.Mounted("3dmovie"))
-                        break;
-                }
-    }
+    filesystem.MountRetail(fs::path(contentRoot), MM_STOCK_RETAIL_DISCOVER);
     for (std::size_t i = 0; i < 3; ++i)
     {
         struct CatalogueMount

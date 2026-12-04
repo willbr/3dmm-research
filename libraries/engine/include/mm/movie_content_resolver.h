@@ -28,6 +28,18 @@ void mm_movie_content_close(MMMovieContent *);
  * exact asset in mounted .3cn files in VFS order. */
 int mm_movie_content_source(void *, const MMMovieAsset *, MMReadStream *);
 
+typedef enum MMMovieMountResult
+{
+    MM_MOVIE_MOUNT_EMPTY, MM_MOVIE_MOUNT_OK, MM_MOVIE_MOUNT_FAILED, MM_MOVIE_MOUNT_MEMORY
+} MMMovieMountResult;
+typedef int MMMovieArchiveMount(void *, MMI32 source, const char *path, int *added);
+
+/* Admit only .3cn members in VFS order. Stop on failure and leave mounts
+ * already accepted by the host available for a retry. On success, added
+ * reports whether any archive was new. An empty source needs no host calls. */
+MMMovieMountResult mm_movie_content_mount_source(const MMVfs *, const char *name, MMI32 source,
+                                                  MMMovieArchiveMount *, void *context, int *added);
+
 typedef struct MMMovieSourceDependencies
 {
     void *context;

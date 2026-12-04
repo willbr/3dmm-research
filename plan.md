@@ -2855,9 +2855,16 @@ only the adjacent title for media. Studio searches titles before short
 names for external installations. The host supplies directory inspection
 and VFS publication.
 
-Next, move base retail content discovery and admission into C89. Preserve
-Studio's choice between a direct retail directory and a named child, and
-Marcus's on-demand retail mounts and source readiness.
+C89 now selects Studio's direct retail directory or the first named child
+that mounts files. Marcus uses the same entry point for its explicit
+directory. The C89 movie content resolver mounts archive members for
+authored, generated, and on-demand sources in VFS order. Marcus publishes
+retail readiness after all archives mount and invalidates timing and
+waveform caches at that point. A failed mount can be retried.
+
+Next, move generated source registration into C89. Keep its source-ID
+collision checks, retained archive leases, and dependent actor-source
+mounts in the same sequence.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

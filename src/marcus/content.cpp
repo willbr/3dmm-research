@@ -131,8 +131,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     impl->input = std::move(input);
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const bool media = !base.empty() && fs::is_regular_file(base / ".marcus-media");
-    if (!base.empty() && fs::is_directory(base))
-        files.MountDirectory("3dmovie", base);
+    files.MountRetail(base, MM_STOCK_RETAIL_DIRECT);
     auto settings = fs::u8path(StudioSettings::IniPath());
     const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
     impl->root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";

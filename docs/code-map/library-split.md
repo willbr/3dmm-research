@@ -2990,6 +2990,15 @@ short-name directory first at each root and can try the adjacent root after
 an empty mount. Media uses only the adjacent title directory. Studio chooses
 the external title before the short name, and the host checks its expected
 archives before mounting.
+C89 selects Studio's base retail directory. It checks for the backgrounds
+archive at the root before trying retail aliases in child enumeration order
+and stops after the first child that mounts files. Marcus supplies an
+explicit base directory. The host owns directory iteration and file probes.
+The movie content resolver enumerates only VFS archive members and
+normalizes the source once before mounting. Marcus marks a lazy retail
+source ready after every mount succeeds and clears the timing and waveform
+caches before publishing that state. A partial failure leaves readiness
+unset and Preview can reuse accepted mounts during the retry.
 After root cache and shade setup the C89 admission policy mounts the sources,
 then selects the first scene on open or restore and the live selection on
 reload. It keeps framing on restore. Shared C edit cursors merge authored IDs

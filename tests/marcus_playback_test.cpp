@@ -86,22 +86,82 @@ void MovieOpenPolicy()
             calls.flags = flags;
             return calls.reject ? 0 : 1;
         }};
-    CHECK(marcus_movie_open_admit(&movie, MARCUS_OPEN_MOVIE, 3, 1, &host));
+    movie.retail_source = 7;
+    movie.retail_prepared = 1;
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 1, &host));
     CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    CHECK(staged.resources_ready && staged.retail_prepared && staged.retail_source == 7);
     calls = {};
-    CHECK(marcus_movie_open_admit(&movie, MARCUS_OPEN_MOVIE, 3, 0, &host));
+    movie.retail_prepared = 0;
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 0, &host));
     CHECK(calls.boards == 1 && calls.scene == -1 && !calls.flags);
+    CHECK(!staged.retail_prepared);
     calls = {};
-    CHECK(marcus_movie_open_admit(&movie, MARCUS_RELOAD_MOVIE, 3, 1, &host));
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, 3, 1, &host));
     CHECK(!calls.boards && calls.edits == 1 && calls.scene == 3 && calls.flags == MM_MOVIE_SCENE_INITIAL);
     calls = {};
-    CHECK(marcus_movie_open_admit(&movie, MARCUS_RELOAD_MOVIE, -1, 1, &host));
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, -1, 1, &host));
     CHECK(!calls.boards && calls.edits == 1 && calls.scene == -1 && !calls.flags);
     calls = {};
     calls.reject = true;
-    CHECK(!marcus_movie_open_admit(&movie, MARCUS_RESTORE_BASE, 3, 1, &host));
+    CHECK(!marcus_movie_open_admit(&movie, &staged, MARCUS_RESTORE_BASE, 3, 1, &host));
     CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 &&
           calls.flags == (MM_MOVIE_SCENE_INITIAL | MM_MOVIE_SCENE_KEEP_FRAMING));
+}
+
+void RetailAdmissionPolicy()
+{
+    std::unique_ptr<MMVfs, decltype(&mm_vfs_destroy)> vfs(mm_vfs_create(nullptr), mm_vfs_destroy);
+    CHECK(bool(vfs));
+    const MMVfsMount files[]{{"B.3cn", "b"}, {"A.3CN", "a"}, {"C.3th", "thumbnail"}};
+    CHECK(mm_vfs_mount(vfs.get(), "3dmm", files + 2, 1, 0) == MM_VFS_OK);
+    MarcusMovieState state;
+    marcus_movie_state_init(&state);
+    state.retail_source = 19;
+    MarcusWaveformCacheState waveforms{};
+    waveforms.peak_bytes = 24;
+    struct Calls
+    {
+        MarcusMovieState &state;
+        MMVfs *vfs;
+        char paths[8]{};
+        unsigned count = 0;
+        int opens = 0, retired = 0;
+        bool allowOpen = false, allowSecondArchive = false;
+    } calls{state, vfs.get()};
+    const MarcusRetailServices host{&calls,
+        [](void *p) -> int {
+            auto &calls = *static_cast<Calls *>(p);
+            CHECK(!calls.state.resources_ready);
+            ++calls.opens;
+            return calls.allowOpen;
+        },
+        [](void *p) -> const MMVfs * { return static_cast<Calls *>(p)->vfs; },
+        [](void *p, MMI32 source, const char *path, int *added) -> int {
+            auto &calls = *static_cast<Calls *>(p);
+            CHECK(source == 19 && calls.state.resources_ready && !calls.state.retail_prepared);
+            CHECK(std::strlen(path) == 1 && calls.count < sizeof(calls.paths) - 1);
+            *added = std::strchr(calls.paths, *path) == nullptr;
+            calls.paths[calls.count++] = *path;
+            return std::strcmp(path, "b") || calls.allowSecondArchive;
+        },
+        [](void *p) {
+            auto &calls = *static_cast<Calls *>(p);
+            CHECK(!calls.state.retail_prepared);
+            ++calls.retired;
+        }, &waveforms};
+    CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_FAILED && !state.resources_ready);
+    calls.allowOpen = true;
+    CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_EMPTY && state.resources_ready);
+    CHECK(!calls.count && !calls.retired && !state.retail_prepared && waveforms.peak_bytes == 24);
+    CHECK(mm_vfs_mount(vfs.get(), "3d Movie Maker", files, 2, 0) == MM_VFS_OK);
+    CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_FAILED);
+    CHECK(!std::strcmp(calls.paths, "ab") && !calls.retired && !state.retail_prepared && waveforms.peak_bytes == 24);
+    calls.allowSecondArchive = true;
+    CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_OK);
+    CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_OK);
+    CHECK(calls.opens == 2 && !std::strcmp(calls.paths, "abab") &&
+          calls.retired == 1 && state.retail_prepared && !waveforms.peak_bytes);
 }
 
 void MoviePublicationPolicy()
@@ -1635,6 +1695,7 @@ int main(int argc, char **argv)
     if (argc != 4 && argc != 5)
         return 2;
     MovieOpenPolicy();
+    RetailAdmissionPolicy();
     MoviePublicationPolicy();
     WaveformPeaks();
     FailedTiming();

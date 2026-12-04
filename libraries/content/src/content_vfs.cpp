@@ -1,7 +1,9 @@
 #include "mm/content_vfs.hpp"
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -70,6 +72,22 @@ void Mount(MMVfs *vfs, const std::string &source, const std::vector<File> &files
     if (error != MM_VFS_OK)
         throw std::runtime_error(std::string(mm_vfs_error(error)) + " in " + source);
 }
+
+struct RetailDirectory
+{
+    Vfs &files;
+    const std::filesystem::path &root;
+    std::optional<std::filesystem::directory_iterator> cursor;
+    std::string name;
+    std::exception_ptr error;
+
+    template<class Effect> static int Run(void *context, Effect effect)
+    {
+        auto &host = *static_cast<RetailDirectory *>(context);
+        try { return effect(host); }
+        catch (...) { host.error = std::current_exception(); return -1; }
+    }
+};
 } // namespace
 std::string SourceKey(const std::string &title, const std::string &folder)
 {
@@ -125,6 +143,45 @@ void Vfs::MountDirectory(const std::string &source, const std::filesystem::path 
             files.push_back({entry.path().filename().u8string(), entry.path()});
     }
     Mount(source, files);
+}
+void Vfs::MountRetail(const std::filesystem::path &directory, MMStockRetailLayout layout)
+{
+    RetailDirectory state{*this, directory, {}, {}, {}};
+    const MMStockRetailMount host{&state,
+        [](void *p) {
+            return RetailDirectory::Run(p, [](auto &h) {
+                return !h.root.empty() && std::filesystem::is_directory(h.root);
+            });
+        },
+        [](void *p, const char *name) {
+            return RetailDirectory::Run(p, [&](auto &h) { return std::filesystem::exists(h.root / name); });
+        },
+        [](void *p, const char **name) {
+            return RetailDirectory::Run(p, [&](auto &h) {
+                if (h.cursor)
+                    ++*h.cursor;
+                else
+                    h.cursor.emplace(h.root);
+                auto &entry = *h.cursor;
+                const std::filesystem::directory_iterator end;
+                for (; entry != end; ++entry)
+                    if (entry->is_directory())
+                    {
+                        h.name = entry->path().filename().u8string();
+                        *name = h.name.c_str();
+                        return 1;
+                    }
+                return 0;
+            });
+        },
+        [](void *p, const char *child, const char *source) {
+            return RetailDirectory::Run(p, [&](auto &h) {
+                h.files.MountDirectory(source, child ? (*h.cursor)->path() : h.root);
+                return !child || h.files.Mounted(source);
+            });
+        }};
+    if (!mm_stock_mount_retail(layout, &host))
+        std::rethrow_exception(state.error);
 }
 bool Vfs::Mounted(const std::string &source) const
 {

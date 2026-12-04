@@ -28940,3 +28940,38 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T175657Z-59f0c9b5`, including six differences and five inconclusive
 results against retail.
+
+## C89 base retail discovery and admission (4 December 2026)
+
+C89 now selects the retail directory and walks the VFS archives for movie
+sources. The stock content fixture checked the explicit root, backgrounds
+archive probes, retail child aliases and the fallback past an empty child.
+The headless Marcus fixture rejected the second archive and verified that
+the source stayed unready and left the waveform cache intact. It retried in
+the same archive order, retired the timing request, cleared the waveform
+cache and marked the source ready.
+
+All 107 focused x64 checks passed, including strict C89 and V3dmm. Twenty x86
+checks, the standalone x86 renderer, 18 Classic checks, 12 AddressSanitizer
+checks and the AddressSanitizer VFS fixture passed. The six Studio expansion
+and eight Studio V3dmm workflow checks passed. Seven Studio screenshots
+matched byte for byte, and Marcus reproduced the prior frame using both
+an embedded VMM package and the installed default for its inner 3MM.
+
+Both save/load tests passed. The first passing Classic run produced a
+different template trace. A separate serial rerun matched the SDL and
+reference traces after retrying the intermittent template-construction
+fixture. This Classic executable uses the legacy archive backend.
+
+Suite `20261204T181638Z-93f89110` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T180343Z-060233a0`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T182209Z-22bd4bc9` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T180921Z-35ffd8f7`, including six differences and five inconclusive
+results against retail.

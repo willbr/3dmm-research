@@ -3,6 +3,7 @@
 
 #include "archive_file.h"
 #include "live_document.h"
+#include "mm/movie_content_resolver.h"
 #include "mm/movie_source_ids.h"
 
 #ifdef __cplusplus
@@ -91,6 +92,21 @@ typedef struct MarcusMoviePublication
 
 void marcus_movie_state_init(MarcusMovieState *);
 
+typedef struct MarcusRetailServices
+{
+    void *context;
+    int (*open_resources)(void *);
+    const MMVfs *(*content)(void *);
+    MMMovieArchiveMount *mount;
+    void (*retire_timing)(void *);
+    struct MarcusWaveformCacheState *waveforms;
+} MarcusRetailServices;
+
+int marcus_movie_ensure_resources(MarcusMovieState *, int (*open_resources)(void *), void *context);
+/* Preserve readiness after a successful mount. A missing source or a
+ * failed archive leaves the retail source eligible for a retry. */
+MMMovieMountResult marcus_movie_ensure_retail(MarcusMovieState *, const MarcusRetailServices *);
+
 /* Publish after Preview has admitted the replacement. Staging receives the
  * displaced owners for cleanup. The synchronous host callbacks cannot fail
  * or reenter. The document revision is advanced after all resets. */
@@ -113,7 +129,7 @@ const char *marcus_movie_open_prepare(MarcusMovieOpen *, MMArchiveReader *, Marc
 /* Install required mounts on a private preview. Reload uses the live scene
  * selection; open and restore select the first scene if there is a movie.
  * The caller can publish only after this returns success. */
-int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieOpenMode, MMI32 live_scene, int has_movie,
+int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieState *, MarcusMovieOpenMode, MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *);
 
 void marcus_movie_open_init(MarcusMovieOpen *);

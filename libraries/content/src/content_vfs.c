@@ -121,20 +121,26 @@ int mm_vfs_source_key_counted(const char *title, size_t length, char *output, si
     const char *end = title ? memchr(title, 0, length) : NULL;
     return normalized_source(title, end ? (size_t)(end - title) : length, NULL, 0, output, capacity);
 }
-static char *source_key(const char *source)
+static int source_key(const char *source, char **out)
 {
     char *key;
-    size_t capacity;
-    if (!source || strlen(source) > (size_t)-1 - 32)
-        return NULL;
-    capacity = strlen(source) + 32;
+    size_t length, capacity;
+    if (!source || !*source)
+        return MM_VFS_NAME;
+    length = strlen(source);
+    if (length > (size_t)-1 - 32)
+        return MM_VFS_MEMORY;
+    capacity = length + 32;
     key = (char *)malloc(capacity);
-    if (key && !mm_vfs_source_key(source, NULL, key, capacity))
+    if (!key)
+        return MM_VFS_MEMORY;
+    if (!mm_vfs_source_key(source, NULL, key, capacity))
     {
         free(key);
-        key = NULL;
+        return MM_VFS_NAME;
     }
-    return key;
+    *out = key;
+    return MM_VFS_OK;
 }
 static char *copy(const char *text)
 {
@@ -235,7 +241,7 @@ static int mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t
                  const MMVfsPortableCheck *check)
 {
     Entry *next;
-    char *key;
+    char *key = NULL;
     size_t capacity, used, i, j;
     int error;
     if (!vfs || !source || !source[0] || (count && !files))
@@ -244,10 +250,9 @@ static int mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t
         return MM_VFS_MEMORY;
     capacity = vfs->count + count;
     next = (Entry *)calloc(capacity ? capacity : 1, sizeof(*next));
-    key = source_key(source);
     error = MM_VFS_MEMORY;
     used = 0;
-    if (!next || !key)
+    if (!next || source_key(source, &key) != MM_VFS_OK)
         goto fail;
     for (i = 0; i < vfs->count; ++i)
         if (!replace || strcmp(vfs->entries[i].source, key))
@@ -310,16 +315,10 @@ int mm_vfs_replace_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, c
         return MM_VFS_NAME;
     return mount(vfs, "v3dmm", files, count, 1, check);
 }
-static int next_mount(const MMVfs *vfs, const char *source, const char *extension, size_t *cursor, MMVfsMount *file)
+static int next_by_key(const MMVfs *vfs, const char *key, const char *extension, size_t *cursor, MMVfsMount *file)
 {
-    char *key;
     const Entry *entry;
     const char *suffix;
-    if (!vfs || !cursor || !file)
-        return 0;
-    key = source_key(source);
-    if (!key)
-        return 0;
     while (*cursor < vfs->count)
     {
         entry = &vfs->entries[(*cursor)++];
@@ -333,11 +332,19 @@ static int next_mount(const MMVfs *vfs, const char *source, const char *extensio
         }
         file->name = entry->name;
         file->location = entry->location;
-        free(key);
         return 1;
     }
-    free(key);
     return 0;
+}
+static int next_mount(const MMVfs *vfs, const char *source, const char *extension, size_t *cursor, MMVfsMount *file)
+{
+    char *key;
+    int found;
+    if (!vfs || !cursor || !file || source_key(source, &key) != MM_VFS_OK)
+        return 0;
+    found = next_by_key(vfs, key, extension, cursor, file);
+    free(key);
+    return found;
 }
 int mm_vfs_next(const MMVfs *vfs, const char *source, size_t *cursor, MMVfsMount *file)
 {
@@ -346,6 +353,26 @@ int mm_vfs_next(const MMVfs *vfs, const char *source, size_t *cursor, MMVfsMount
 int mm_vfs_next_extension(const MMVfs *vfs, const char *source, const char *extension, size_t *cursor, MMVfsMount *file)
 {
     return extension && extension[0] == '.' && next_mount(vfs, source, extension, cursor, file);
+}
+int mm_vfs_visit_extension(const MMVfs *vfs, const char *source, const char *extension, MMVfsVisit *visit, void *context)
+{
+    char *key;
+    size_t cursor = 0;
+    MMVfsMount file;
+    int status;
+    if (!vfs || !extension || extension[0] != '.' || !visit)
+        return MM_VFS_NAME;
+    status = source_key(source, &key);
+    if (status != MM_VFS_OK)
+        return status;
+    while (next_by_key(vfs, key, extension, &cursor, &file))
+        if (!visit(context, &file))
+        {
+            status = MM_VFS_IO;
+            break;
+        }
+    free(key);
+    return status;
 }
 int mm_vfs_mounted(const MMVfs *vfs, const char *source)
 {

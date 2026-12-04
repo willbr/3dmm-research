@@ -45,6 +45,29 @@ MMStockStatus mm_stock_find_directory(MMStockProbe, void *, MMStockLocation,
 int mm_stock_mount_expansion(MMStockLayout, int enabled, int remove, const char *title, const char *folder,
                              const MMStockMount *);
 
+typedef enum MMStockRetailLayout
+{
+    MM_STOCK_RETAIL_DIRECT, MM_STOCK_RETAIL_DISCOVER
+} MMStockRetailLayout;
+
+typedef struct MMStockRetailMount
+{
+    void *context;
+    /* Probes and enumeration return positive for a match, zero for absence
+     * or end, and negative on error. Enumeration borrows the next directory
+     * name until the next advance. */
+    int (*root_exists)(void *);
+    int (*file_exists)(void *, const char *name);
+    int (*next_directory)(void *, const char **name);
+    /* A NULL child selects the root. Return the same status as MMStockMount. */
+    int (*mount)(void *, const char *child, const char *source);
+} MMStockRetailMount;
+
+/* Honour an explicit directory, or look for a retail archive in the root
+ * before trying alias-matched children in host order. An empty child can
+ * fall through to the next child. Return zero only for a host failure. */
+int mm_stock_mount_retail(MMStockRetailLayout, const MMStockRetailMount *);
+
 #ifdef __cplusplus
 }
 #endif

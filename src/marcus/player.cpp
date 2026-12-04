@@ -429,32 +429,69 @@ void UpdateSceneRanges(MarcusPlayer &player)
                                   player.frameRanges.get()))
         throw std::bad_alloc();
 }
+struct MovieContentHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::exception_ptr failure;
+
+    template<class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<MovieContentHost *>(p);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+    static int OpenResources(void *p)
+    {
+        return Run(p, [](auto &h) {
+            auto &movie = h.movie;
+            auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
+            auto content = std::make_shared<MarcusContent>(lease, movie.timingContent);
+            if (!movie.preview.OpenEmpty(movie.timingResources, h.error)) return false;
+            movie.preview.SetSeekScheduleRate(mm_playback_fps(movie.playbackRate, movie.playbackModifier));
+            movie.content = std::move(content);
+            return true;
+        });
+    }
+    static int Mount(void *p, MMI32 source, const char *path, int *added)
+    {
+        return Run(p, [&](auto &h) {
+            bool mounted;
+            if (!h.movie.preview.AddContent(source, path, h.error, &mounted)) return false;
+            *added = mounted;
+            return true;
+        });
+    }
+    bool Check(MMMovieMountResult result) const
+    {
+        if (failure) std::rethrow_exception(failure);
+        if (result == MM_MOVIE_MOUNT_MEMORY) throw std::bad_alloc();
+        return result != MM_MOVIE_MOUNT_FAILED;
+    }
+    bool MountSource(MMI32 source, const char *name, int *added = nullptr)
+    {
+        return Check(mm_movie_content_mount_source(movie.content->files.Handle(), name, source, Mount, this, added));
+    }
+};
 bool EnsureResources(MarcusPlayer &player, MM::Error &error)
 {
-    if (!player.resources_ready)
-    {
-        auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
-        auto content = std::make_shared<MarcusContent>(lease, player.timingContent);
-        if (!player.preview.OpenEmpty(player.timingResources, error)) return false;
-        player.preview.SetSeekScheduleRate(mm_playback_fps(player.playbackRate, player.playbackModifier));
-        player.content = std::move(content);
-        player.resources_ready = true;
-    }
-    return true;
+    MovieContentHost host{player, error, {}};
+    const bool ready = marcus_movie_ensure_resources(&player, MovieContentHost::OpenResources, &host) != 0;
+    if (host.failure) std::rethrow_exception(host.failure);
+    return ready;
 }
 bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
 {
-    if (!EnsureResources(player, error)) return false;
-    if (player.retail_prepared) return true;
-    player.content->PrepareSource("3dmovie");
-    const auto paths = player.content->files.Files("3dmovie", ".3cn");
-    if (paths.empty()) { error.message = "The original 3DMM content files are unavailable."; return false; }
-    for (const auto &path : paths)
-        if (!player.preview.AddContent(player.retail_source, path.u8string(), error)) return false;
-    player.ResetTimingJob();
-    marcus_waveform_cache_clear(&player.waveforms);
-    player.retail_prepared = true;
-    return true;
+    MovieContentHost host{player, error, {}};
+    const MarcusRetailServices services{&host, MovieContentHost::OpenResources,
+        [](void *p) -> const MMVfs * { return static_cast<MovieContentHost *>(p)->movie.content->files.Handle(); },
+        MovieContentHost::Mount,
+        [](void *p) { static_cast<MovieContentHost *>(p)->movie.ResetTimingJob(); },
+        &player.waveforms};
+    const auto result = marcus_movie_ensure_retail(&player, &services);
+    if (result == MM_MOVIE_MOUNT_EMPTY)
+        error.message = "The original 3DMM content files are unavailable.";
+    return host.Check(result) && result != MM_MOVIE_MOUNT_EMPTY;
 }
 bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegistry::Archive &file, MM::Error &error)
 {
@@ -476,15 +513,13 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegi
     }
     bool mounted;
     if (!player.preview.AddContent(id, file->path.u8string(), error, &mounted)) return false;
+    MovieContentHost host{player, error, {}};
     for (const auto &source : file->actorSources)
     {
         player.content->PrepareSource(source.name);
-        for (const auto &path : player.content->files.Files(source.name, ".3cn"))
-        {
-            bool added;
-            if (!player.preview.AddContent(source.id, path.u8string(), error, &added)) return false;
-            mounted |= added;
-        }
+        int added;
+        if (!host.MountSource(source.id, source.name.c_str(), &added)) return false;
+        mounted |= added != 0;
     }
     if (mounted)
     {
@@ -1213,18 +1248,12 @@ struct MovieOpening
 
     bool Admit(MM::Error &error)
     {
-        staged.resources_ready = true;
-        staged.retail_prepared = metadata.retail_prepared != 0;
-        staged.retail_source = metadata.retail_source;
         staged.preview.SetSeekScheduleRate(mm_playback_fps(live.playbackRate, live.playbackModifier));
         LiveDocumentHost host{staged, error, {}};
         const MarcusMovieAdmission services{&host,
             [](void *p, const MarcusMovieSource *source) {
                 return LiveDocumentHost::Run(p, [&](auto &h) {
-                    for (const auto &path : h.movie.content->files.Files(std::string(source->name, source->name_bytes), ".3cn"))
-                        if (!h.movie.preview.AddContent(source->id, path.u8string(), h.error))
-                            return false;
-                    return true;
+                    return MovieContentHost{h.movie, h.error, {}}.MountSource(source->id, source->name);
                 });
             },
             [](void *p) {
@@ -1239,7 +1268,7 @@ struct MovieOpening
                     return SceneCursorHost{h.movie, h.error, {}}.Select(scene, flags);
                 });
             }};
-        const int admitted = marcus_movie_open_admit(&metadata, mode, live.Selected(), bool(staged.timingInput), &services);
+        const int admitted = marcus_movie_open_admit(&metadata, &staged, mode, live.Selected(), bool(staged.timingInput), &services);
         if (host.failure) std::rethrow_exception(host.failure);
         if (!admitted && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
         return admitted != 0;

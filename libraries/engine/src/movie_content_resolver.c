@@ -147,6 +147,44 @@ int mm_movie_content_source(void *ctx, const MMMovieAsset *asset, MMReadStream *
     return status == MM_RESOURCE_LOOKUP_MISSING ? MM_MOVIE_ASSET_NOT_FOUND : status;
 }
 
+typedef struct SourceMount
+{
+    MMMovieArchiveMount *mount;
+    void *context;
+    MMI32 source;
+    int found, added;
+} SourceMount;
+
+static int mount_archive(void *context, const MMVfsMount *file)
+{
+    SourceMount *mount = context;
+    int added = 0;
+    if (!mount->mount(mount->context, mount->source, file->location, &added))
+        return 0;
+    mount->found = 1;
+    mount->added |= added != 0;
+    return 1;
+}
+
+MMMovieMountResult mm_movie_content_mount_source(const MMVfs *vfs, const char *name, MMI32 source,
+                                                  MMMovieArchiveMount *install, void *context, int *added)
+{
+    SourceMount mount;
+    int status;
+    mount.mount = install;
+    mount.context = context;
+    mount.source = source;
+    mount.found = mount.added = 0;
+    status = mm_vfs_visit_extension(vfs, name, ".3cn", mount_archive, &mount);
+    if (status == MM_VFS_MEMORY)
+        return MM_MOVIE_MOUNT_MEMORY;
+    if (status != MM_VFS_OK && status != MM_VFS_NAME)
+        return MM_MOVIE_MOUNT_FAILED;
+    if (added)
+        *added = mount.added;
+    return mount.found ? MM_MOVIE_MOUNT_OK : MM_MOVIE_MOUNT_EMPTY;
+}
+
 int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,
                                     const MMMovieSourceDependencies *services)
 {

@@ -203,6 +203,64 @@ static int stock_mounts(void)
     return 0;
 }
 
+typedef struct RetailCase
+{
+    int root, upper, lower, scanned, direct, children, fail_child;
+} RetailCase;
+
+static int retail_root(void *context)
+{
+    return ((RetailCase *)context)->root;
+}
+static int retail_file(void *context, const char *name)
+{
+    RetailCase *test = context;
+    return !strcmp(name, "BKGDS.3CN") ? test->upper : test->lower;
+}
+static int retail_child(void *context, const char **name)
+{
+    static const char *const children[] = {"Expansions", "3D Movie Maker", "3DMovie", "3DMM"};
+    RetailCase *test = context;
+    if (test->scanned == 4)
+        return 0;
+    *name = children[test->scanned++];
+    return 1;
+}
+static int retail_mount(void *context, const char *child, const char *source)
+{
+    RetailCase *test = context;
+    if (strcmp(source, "3dmovie"))
+        return -1;
+    if (!child)
+    {
+        ++test->direct;
+        return 0;
+    }
+    ++test->children;
+    if (test->fail_child)
+        return -1;
+    return !strcmp(child, "3DMovie");
+}
+static int retail_mounts(void)
+{
+    RetailCase test = {0};
+    MMStockRetailMount host = {NULL, retail_root, retail_file, retail_child, retail_mount};
+    host.context = &test;
+    CHECK(mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && !test.direct && !test.scanned);
+    test.root = 1;
+    CHECK(mm_stock_mount_retail(MM_STOCK_RETAIL_DIRECT, &host) && test.direct == 1 && !test.scanned);
+    test.lower = 1;
+    CHECK(mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && test.direct == 2 && !test.scanned);
+    test.upper = -1;
+    CHECK(!mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && test.direct == 2 && !test.scanned);
+    test.upper = test.lower = 0;
+    CHECK(mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && test.scanned == 3 && test.children == 2);
+    test.scanned = test.children = 0;
+    test.fail_child = 1;
+    CHECK(!mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && test.scanned == 2 && test.children == 1);
+    return 0;
+}
+
 int main(void)
 {
     Memory memory;
@@ -274,6 +332,7 @@ int main(void)
     mm_vfs_close(file);
     CHECK(memory.closed == 1);
     CHECK(stock_mounts() == 0);
+    CHECK(retail_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");
     return 0;
 }

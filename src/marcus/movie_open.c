@@ -30,6 +30,32 @@ void marcus_movie_state_init(MarcusMovieState *state)
     state->orbit_object = -1;
 }
 
+int marcus_movie_ensure_resources(MarcusMovieState *state, int (*open_resources)(void *), void *context)
+{
+    if (!state->resources_ready && !open_resources(context))
+        return 0;
+    state->resources_ready = 1;
+    return 1;
+}
+
+MMMovieMountResult marcus_movie_ensure_retail(MarcusMovieState *state, const MarcusRetailServices *host)
+{
+    MMMovieMountResult result;
+    if (!marcus_movie_ensure_resources(state, host->open_resources, host->context))
+        return MM_MOVIE_MOUNT_FAILED;
+    if (state->retail_prepared)
+        return MM_MOVIE_MOUNT_OK;
+    result = mm_movie_content_mount_source(host->content(host->context), MM_MOVIE_RETAIL_SOURCE_NAME,
+                                           state->retail_source, host->mount, host->context, NULL);
+    if (result == MM_MOVIE_MOUNT_OK)
+    {
+        host->retire_timing(host->context);
+        marcus_waveform_cache_clear(host->waveforms);
+        state->retail_prepared = 1;
+    }
+    return result;
+}
+
 static int keep_framing(MarcusMovieOpenMode mode)
 {
     return mode == MARCUS_RESTORE_BASE;
@@ -116,13 +142,17 @@ int marcus_movie_open_begin(MarcusMovieOpenMode mode, const MMArchiveMovieIds *l
     return keep_framing(mode);
 }
 
-int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mode, MMI32 live_scene, int has_movie,
+int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieState *staged, MarcusMovieOpenMode mode,
+                            MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *host)
 {
     const MarcusMovieSource *sources = movie_sources(movie);
     const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live_scene : has_movie ? 0 : -1;
     unsigned flags = MM_MOVIE_SCENE_INITIAL;
     MMU32 i;
+    staged->resources_ready = 1;
+    staged->retail_prepared = movie->retail_prepared != 0;
+    staged->retail_source = movie->retail_source;
     for (i = 0; i < movie->source_count; ++i)
         if (!host->mount(host->context, sources + i))
             return 0;

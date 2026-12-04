@@ -68,6 +68,10 @@ extern "C"
      * Include the leading dot in extension. */
     int mm_vfs_next_extension(const MMVfs *, const char *source, const char *extension,
                               size_t *cursor, MMVfsMount *);
+    /* Normalize the source once before visiting any members. Visitors borrow
+     * entries and must leave the VFS unchanged. Zero stops with MM_VFS_IO. */
+    typedef int MMVfsVisit(void *, const MMVfsMount *);
+    int mm_vfs_visit_extension(const MMVfs *, const char *source, const char *extension, MMVfsVisit *, void *);
     const char *mm_vfs_resolve(const MMVfs *vfs, const char *source, const char *name);
     MMVfsFile *mm_vfs_open(const MMVfs *vfs, const char *source, const char *name);
     /* Open handles survive unmounts and VFS destruction; close each explicitly. */
