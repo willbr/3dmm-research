@@ -74,30 +74,26 @@ static const char *known(const char *text, size_t length)
             return aliases[i][1];
     return NULL;
 }
-int mm_vfs_source_key(const char *title, const char *folder, char *output, size_t capacity)
+static int normalized_source(const char *title, size_t title_length, const char *folder, size_t folder_length,
+                             char *output, size_t capacity)
 {
-    const char *slash, *backslash, *key;
-    size_t title_length, folder_length, length, i;
+    const char *key;
+    size_t length, i;
     if (!title || !output || !capacity)
         return 0;
-    if (!folder)
-        folder = "";
-    title_length = strlen(title);
-    folder_length = strlen(folder);
     if (!folder_length)
     {
-        slash = strrchr(title, '/');
-        backslash = strrchr(title, '\\');
-        if (backslash && (!slash || backslash > slash))
-            slash = backslash;
-        if (slash)
+        i = title_length;
+        while (i && title[i - 1] != '/' && title[i - 1] != '\\')
+            --i;
+        if (i)
         {
-            title_length = (size_t)(slash - title);
-            folder = slash + 1;
-            folder_length = strlen(folder);
+            folder = title + i;
+            folder_length = title_length - i;
+            title_length = i - 1;
         }
     }
-    key = known(folder, folder_length);
+    key = folder_length ? known(folder, folder_length) : NULL;
     if (!key)
         key = known(title, title_length);
     if (key)
@@ -113,6 +109,17 @@ int mm_vfs_source_key(const char *title, const char *folder, char *output, size_
         output[i] = (char)fold((unsigned char)key[i]);
     output[length] = 0;
     return 1;
+}
+
+int mm_vfs_source_key(const char *title, const char *folder, char *output, size_t capacity)
+{
+    return normalized_source(title, title ? strlen(title) : 0, folder, folder ? strlen(folder) : 0, output, capacity);
+}
+
+int mm_vfs_source_key_counted(const char *title, size_t length, char *output, size_t capacity)
+{
+    const char *end = title ? memchr(title, 0, length) : NULL;
+    return normalized_source(title, end ? (size_t)(end - title) : length, NULL, 0, output, capacity);
 }
 static char *source_key(const char *source)
 {

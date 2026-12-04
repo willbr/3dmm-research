@@ -3,6 +3,7 @@
 #include "mm/content_vfs.hpp"
 #include "mm/v3dmm.h"
 #include <memory>
+#include <string_view>
 struct MarcusMovieFile;
 
 class MarcusContent
@@ -17,7 +18,7 @@ class MarcusContent
     MarcusContent(const std::string &input, const std::string &baseDirectory);
     MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory);
     ~MarcusContent();
-    void PrepareSource(const std::string &name);
+    void PrepareSource(std::string_view name);
     std::vector<MM::V3dmm::Dependency> Dependencies() const;
 };
 #endif

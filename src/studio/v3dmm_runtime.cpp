@@ -154,9 +154,7 @@ int Prepare(void *, void *original, void *working, int bundled, MMMovieContainer
         document->previous = active;
         document->previousMounts = StudioPacks::Filesystem().Entries("v3dmm");
         if (!bundled)
-            for (const auto &entry : store->Entries())
-                if (entry.enabled)
-                    document->selection.push_back(store->Resolve(entry.hash));
+            document->selection = DefaultMoviePackages(*store);
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
         for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
@@ -206,11 +204,7 @@ void Initialize()
     auto root = overridePath && *overridePath ? fs::u8path(overridePath)
                                               : fs::u8path(StudioSettings::IniPath()).parent_path() / "content/packs";
     store.reset(new Store(root / "v3dmm"));
-    active.clear();
-    for (const auto &entry : store->Entries())
-        if (entry.enabled)
-            active.push_back(store->Resolve(entry.hash));
-    Activate(active);
+    Activate(DefaultMoviePackages(*store));
     Movie::SetContainerPrepare(Prepare);
 }
 Store &Packages()

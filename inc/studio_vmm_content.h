@@ -26,6 +26,8 @@ MoviePackages ResolveMoviePackages(const MM::V3dmm::Bundle &,
                                   const std::function<Store *()> &openCatalog,
                                   const PrivatePackage &materialize = {});
 
+std::vector<Installation> DefaultMoviePackages(Store &);
+
 // Studio supplies its native filename check. Marcus uses filesystem paths.
 void MountMoviePackages(MM::Content::Vfs &, const std::vector<Installation> &,
                         const std::function<void(const std::filesystem::path &)> &validatePath = {});

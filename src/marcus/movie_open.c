@@ -176,7 +176,7 @@ static int read_source(void *context, const MMMovieSourceName *source, const MMA
         return 0;
     }
     movie->source_count = array.count;
-    if (!movie->retail_prepared && mm_vfs_source_key(row.name, NULL, key, sizeof(key)) &&
+    if (!movie->retail_prepared && mm_vfs_source_key_counted(row.name, row.name_bytes, key, sizeof(key)) &&
         !strcmp(key, MM_MOVIE_RETAIL_SOURCE_NAME))
     {
         movie->retail_prepared = 1;

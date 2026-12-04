@@ -28,6 +28,22 @@ void mm_movie_content_close(MMMovieContent *);
  * exact asset in mounted .3cn files in VFS order. */
 int mm_movie_content_source(void *, const MMMovieAsset *, MMReadStream *);
 
+typedef struct MMMovieSourceDependencies
+{
+    void *context;
+    /* Borrow each kept name until the next mutation. NULL ends enumeration. */
+    const char *(*dependency_name)(void *, size_t slot, size_t *bytes);
+    int (*add_library)(void *, const char *name);
+    int (*load_defaults)(void *);
+} MMMovieSourceDependencies;
+
+/* A bundled movie keeps its own declarations and package selection.
+ * For a plain movie, record canonical stock names once in encounter order
+ * and load the catalogue's defaults on the first portable source. Commit
+ * defaults_loaded only after the host publishes the mounts and declarations. */
+int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,
+                                    const MMMovieSourceDependencies *);
+
 #ifdef __cplusplus
 }
 #endif

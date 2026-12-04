@@ -1,5 +1,6 @@
 #include "mm/movie_content_resolver.h"
 #include "mm/resource_lookup.h"
+#include "mm/vmm_dependencies.h"
 #include "movie_session_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -144,4 +145,37 @@ int mm_movie_content_source(void *ctx, const MMMovieAsset *asset, MMReadStream *
     if (status == MM_RESOURCE_LOOKUP_OK)
         *out = ((Archive *)result)->stream;
     return status == MM_RESOURCE_LOOKUP_MISSING ? MM_MOVIE_ASSET_NOT_FOUND : status;
+}
+
+int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,
+                                    const MMMovieSourceDependencies *services)
+{
+    char key[32], library_key[32];
+    const char *library, *dependency;
+    void *context = services->context;
+    int id;
+    size_t slot, saved_bytes, library_bytes;
+    if (bundled || !mm_vfs_source_key_counted(name, bytes, key, sizeof(key)))
+        return 1;
+    if (!strcmp(key, "v3dmm"))
+    {
+        if (*defaults_loaded)
+            return 1;
+        if (!services->load_defaults(context))
+            return 0;
+        *defaults_loaded = 1;
+        return 1;
+    }
+    for (id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
+    {
+        library = mm_vmm_library_name((MMVmmLibrary)id);
+        if (!mm_vfs_source_key(library, NULL, library_key, sizeof(library_key)) || strcmp(key, library_key))
+            continue;
+        library_bytes = strlen(library);
+        for (slot = 0; (dependency = services->dependency_name(context, slot, &saved_bytes)) != NULL; ++slot)
+            if (saved_bytes == library_bytes && !memcmp(dependency, library, library_bytes))
+                return 1;
+        return services->add_library(context, library);
+    }
+    return 1;
 }

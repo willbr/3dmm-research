@@ -2975,6 +2975,14 @@ with the host. Reload retains the live edit, pose and frame-range journals.
 Open and restore visit the storyboard records in scene chunk order and reserve
 a source ID before each host rebuild. The host regenerates backgrounds from
 editable planes. C attaches the boards only after a complete successful scan.
+The native content resolver normalizes the counted source title through
+the VFS and records canonical stock V3dmm dependencies in encounter order.
+For a plain movie, the first portable source loads the default catalogue
+selection. Studio startup and loose-movie preparation use the same C89
+enabled-package selection in catalogue order. Marcus stages the package
+ranges before replacing the VFS mounts and marks the defaults loaded after
+both are published. Bundles retain the selection resolved from their own
+dependency table.
 After root cache and shade setup the C89 admission policy mounts the sources,
 then selects the first scene on open or restore and the live selection on
 reload. It keeps framing on restore. Shared C edit cursors merge authored IDs

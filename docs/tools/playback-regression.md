@@ -28868,3 +28868,40 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T173143Z-b8e416a3`, including six differences and five inconclusive
 results against retail.
+
+## C89 source dependency selection (4 December 2026)
+
+Marcus keeps canonical stock declarations in the order it encounters their
+source aliases. Its first portable source in a plain movie loads the enabled
+defaults in catalogue order. A missing enabled package leaves mounts and
+declarations intact. The headless check restored the missing file, retried
+successfully, and verified duplicate-source handling, first-package
+precedence, and skipping a disabled package. VMM movie opens retain the
+authored declarations.
+
+Studio passed all eight V3dmm workflow checks with the Police Blimp package
+from the local Batman fixture. It used the installed package in a plain movie
+and preserved the pixels and actor state after reopening a VMM. Marcus
+rendered identical frames from the saved and reapplied VMMs and from the
+inner 3MM with the package installed as a default. Evidence is under
+`tmp/c89-source-dependencies-studio-v3dmm`.
+
+All 107 focused x64 checks passed, including strict C89, the VFS,
+Marcus, and V3dmm. Twenty x86 checks, the standalone x86 renderer,
+18 Classic checks and 12 AddressSanitizer checks passed. Classic and SDL
+save/load matched the reference template trace. Seven Studio screenshots
+and the actor pose hashes matched across camera cuts, rewind, the
+second scene, and save/reopen.
+
+Suite `20261204T175131Z-ae522fb7` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T174016Z-fa25bacd`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T175657Z-59f0c9b5` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T174541Z-5f9d8eec`, including six differences and five inconclusive
+results against retail.

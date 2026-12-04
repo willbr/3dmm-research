@@ -58,6 +58,10 @@ typedef struct MMVmmDependencyServices
 MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *, size_t count, MMVmmCatalogMode,
                                                    const MMVmmDependencyServices *, size_t *failed);
 
+/* Resolve the catalogue's enabled packages in catalogue order. The host
+ * keeps the selection private until every enabled row resolves. */
+int mm_vmm_select_defaults(size_t count, void *context, int (*enabled)(void *, size_t), int (*resolve)(void *, size_t));
+
 typedef enum MMVmmLibrary
 {
     MM_VMM_BASE_LIBRARY,

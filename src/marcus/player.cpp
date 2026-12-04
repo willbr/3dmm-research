@@ -1186,7 +1186,7 @@ struct MovieOpening
         const MarcusMoviePreparation services{&host,
             [](void *p, const MarcusMovieSource *source) {
                 return PreparationHost::Run(p, [&](auto &h) {
-                    h.movie.content->PrepareSource(std::string(source->name, source->name_bytes));
+                    h.movie.content->PrepareSource({source->name, source->name_bytes});
                 });
             },
             [](void *p, MMU32 scene, MMI32 source, const MarcusBoardWire *board) {

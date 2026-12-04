@@ -3,10 +3,11 @@
 #include "studio_packs.h"
 #include "studio_settings.h"
 #include "studio_vmm_content.h"
+#include "mm/movie_content_resolver.h"
 #include "mm/vmm_dependencies.h"
 #include <SDL3/SDL.h>
-#include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <random>
 #include <stdexcept>
@@ -21,7 +22,8 @@ struct MarcusContent::Impl
     std::vector<fs::path> ownedFiles, ownedDirectories;
     std::unique_ptr<StudioV3dmm::Store> packages;
     std::vector<V::Dependency> dependencies{{mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}}};
-    bool catalogRead = false, defaultsRead = false;
+    bool catalogRead = false;
+    int defaultsLoaded = 0;
     ~Impl()
     {
         // Only remove files created by this session, never a shared installation.
@@ -155,30 +157,45 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     if (!impl->input->contentOrigin.empty()) movie = impl->input->path;
 }
 MarcusContent::~MarcusContent() = default;
-void MarcusContent::PrepareSource(const std::string &name)
+void MarcusContent::PrepareSource(std::string_view name)
 {
-    if (!bundled)
+    struct SourcePreparation
     {
-        const auto key = C::SourceKey(name);
-        for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
-        {
-            const auto library = mm_vmm_library_name(static_cast<MMVmmLibrary>(id));
-            if (key == C::SourceKey(library) &&
-                std::none_of(impl->dependencies.begin(), impl->dependencies.end(), [&](const auto &d) { return d.name == library; }))
-                impl->dependencies.push_back({library, {}});
-        }
-    }
-    if (bundled || C::SourceKey(name) != "v3dmm" || impl->defaultsRead)
-        return;
-    impl->Catalog();
-    std::vector<StudioV3dmm::Installation> selection;
-    if (impl->packages)
-        for (const auto &entry : impl->packages->Entries())
-            if (entry.enabled)
-                selection.push_back(impl->packages->Resolve(entry.hash));
-    StudioV3dmm::MountMoviePackages(files, selection);
-    impl->defaultsRead = true;
-    for (const auto &package : selection)
-        impl->dependencies.push_back({package.name, V::WholeFile(package.archive)});
+        Impl &impl;
+        C::Vfs &files;
+        std::exception_ptr error;
+    } preparation{*impl, files, {}};
+    const MMMovieSourceDependencies services{&preparation,
+        [](void *p, std::size_t slot, std::size_t *bytes) -> const char * {
+            const auto &dependencies = static_cast<SourcePreparation *>(p)->impl.dependencies;
+            if (slot >= dependencies.size()) return nullptr;
+            const auto &name = dependencies[slot].name;
+            *bytes = name.size();
+            return name.data();
+        },
+        [](void *p, const char *library) -> int {
+            auto &state = *static_cast<SourcePreparation *>(p);
+            try { state.impl.dependencies.push_back({library, {}}); return 1; }
+            catch (...) { state.error = std::current_exception(); return 0; }
+        },
+        [](void *p) -> int {
+            auto &state = *static_cast<SourcePreparation *>(p);
+            try
+            {
+                auto &impl = state.impl;
+                impl.Catalog();
+                const auto selection = impl.packages ? StudioV3dmm::DefaultMoviePackages(*impl.packages)
+                                                    : std::vector<StudioV3dmm::Installation>{};
+                auto dependencies = impl.dependencies;
+                for (const auto &package : selection)
+                    dependencies.push_back({package.name, V::WholeFile(package.archive)});
+                StudioV3dmm::MountMoviePackages(state.files, selection);
+                impl.dependencies.swap(dependencies);
+                return 1;
+            }
+            catch (...) { state.error = std::current_exception(); return 0; }
+        }};
+    if (!mm_movie_content_prepare_source(name.data(), name.size(), bundled, &impl->defaultsLoaded, &services))
+        std::rethrow_exception(preparation.error);
 }
 std::vector<V::Dependency> MarcusContent::Dependencies() const { return impl->dependencies; }

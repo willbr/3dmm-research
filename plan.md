@@ -2842,9 +2842,16 @@ the live edit, pose and frame-range journals. Open and restore reserve new
 source IDs and regenerate the archived storyboards before scene admission.
 The file and rendering hosts supply source resolution and background generation.
 
-Next, move source dependency policy into C89. Use the counted source keys to
-decide when to record stock V3dmm libraries or resolve the default packages.
-Keep package catalogue access, file materialization and mounting in the host.
+C89 now normalizes counted source titles and records each stock V3dmm
+library at its first encounter. A plain movie loads default packages on
+its first portable source. Studio and Marcus share the ordered enabled-package
+selection. A VMM keeps its authored selection. Marcus commits the default
+dependencies and mounts together after a successful load.
+
+Next, move stock content discovery and mount precedence into C89. Preserve
+Marcus's media directory lookup, the priority of managed installations, and
+the search for loose content beside the retail directory. Keep filesystem
+probes and VFS publication in the host.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

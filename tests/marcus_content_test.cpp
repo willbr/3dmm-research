@@ -86,6 +86,8 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
     {
         MarcusContent content(movie.u8string(), {});
         Check(content.bundled);
+        content.PrepareSource("N3DMM Expansion");
+        content.PrepareSource("Virtual3DMM");
         const auto dependencies = content.Dependencies();
         const auto originalDependencies = V::ReadBundle(movie).dependencies;
         Check(dependencies.size() == originalDependencies.size());
@@ -146,9 +148,35 @@ void Tests(const fs::path &root)
     // swallow the other embedded package. No new imports/catalog edits occur.
     StudioV3dmm::Store store(root / "packs/v3dmm");
     const auto installed = store.Install(first);
-    Package(root / "unused.vxp", "unused", root / "first.3cn", "Unused");
+    Package(root / "unused.vxp", "unused", root / "second.3cn", "Unused");
     const auto unused = store.Install(V::WholeFile(root / "unused.vxp"));
     fs::remove(unused.archive); // An unrelated installed package must not block this VMM.
+    {
+        MarcusContent content((root / "movie.3mm").u8string(), {});
+        Check(!content.files.Mounted("v3dmm") && content.Dependencies().size() == 1);
+        bool failed = false;
+        try { content.PrepareSource("Portable content/Virtual3DMM"); }
+        catch (const std::exception &) { failed = true; }
+        Check(failed && !content.files.Mounted("v3dmm") && content.Dependencies().size() == 1);
+        fs::copy_file(root / "unused.vxp", unused.archive);
+        content.PrepareSource("Virtual3DMM");
+        content.PrepareSource("Localized title/v3dmm");
+        const auto dependencies = content.Dependencies();
+        Check(dependencies.size() == 3 && dependencies[0].name == "3dmm" && dependencies[1].name == installed.name &&
+            dependencies[2].name == unused.name && dependencies[1].archive.length && dependencies[2].archive.length);
+        Check(Read(content.files.Resolve("v3dmm", "shared.3cn")) == Read(root / "first.3cn"));
+        Check(Read(content.files.Resolve("v3dmm", "unused.3cn")) == Read(root / "second.3cn"));
+    }
+    fs::remove(unused.archive);
+    store.SetEnabled(unused.hash, false);
+    {
+        MarcusContent content((root / "movie.3mm").u8string(), {});
+        content.PrepareSource("Virtual3DMM");
+        const auto dependencies = content.Dependencies();
+        Check(dependencies.size() == 2 && dependencies[1].name == installed.name);
+        Check(content.files.Files("v3dmm", ".3cn").size() == 2);
+    }
+    store.SetEnabled(unused.hash, true);
     const auto catalog = Read(root / "packs/v3dmm/catalog.sqlite3");
     const auto archived = Read(installed.archive);
     Open(root / "movie.vmm", root / "first.3cn", root / "second.3cn", Read(root / "first.3cn"),

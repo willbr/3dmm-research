@@ -180,6 +180,31 @@ MoviePackages ResolveMoviePackages(const V::Bundle &bundle,
     return std::move(provider.result);
 }
 
+std::vector<Installation> DefaultMoviePackages(Store &catalog)
+{
+    struct Selection
+    {
+        Store &catalog;
+        std::vector<Installation> packages;
+        std::exception_ptr error;
+    } selection{catalog, {}, {}};
+    if (!mm_vmm_select_defaults(catalog.Entries().size(), &selection,
+        [](void *p, std::size_t slot) -> int {
+            return static_cast<Selection *>(p)->catalog.Entries()[slot].enabled;
+        },
+        [](void *p, std::size_t slot) -> int {
+            auto &state = *static_cast<Selection *>(p);
+            try
+            {
+                state.packages.push_back(state.catalog.Resolve(state.catalog.Entries()[slot].hash));
+                return 1;
+            }
+            catch (...) { state.error = std::current_exception(); return 0; }
+        }))
+        std::rethrow_exception(selection.error);
+    return std::move(selection.packages);
+}
+
 void MountMoviePackages(MM::Content::Vfs &filesystem, const std::vector<Installation> &selection,
                         const std::function<void(const std::filesystem::path &)> &validatePath)
 {

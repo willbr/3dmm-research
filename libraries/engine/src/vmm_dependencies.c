@@ -139,6 +139,15 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *entries, siz
     return status;
 }
 
+int mm_vmm_select_defaults(size_t count, void *context, int (*enabled)(void *, size_t), int (*resolve)(void *, size_t))
+{
+    size_t slot;
+    for (slot = 0; slot < count; ++slot)
+        if (enabled(context, slot) && !resolve(context, slot))
+            return 0;
+    return 1;
+}
+
 static const char *const library_names[] = {"3dmm", "Nickelodeon", "Doraemon", "3DMM Expansion Pack"};
 
 const char *mm_vmm_library_name(MMVmmLibrary library)

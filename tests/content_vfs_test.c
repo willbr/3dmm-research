@@ -124,6 +124,8 @@ int main(void)
     CHECK(mm_vfs_source_key("Localized product/3DMovie", NULL, key, sizeof(key)) && !strcmp(key, "3dmovie"));
     CHECK(mm_vfs_source_key("Nickelodeon", "N3DMMExp", key, sizeof(key)) && !strcmp(key, "n3dmmexp"));
     CHECK(mm_vfs_source_key("Custom package", "CUSTOM", key, sizeof(key)) && !strcmp(key, "custom"));
+    CHECK(mm_vfs_source_key_counted("Localized title\\Virtual3DMMsuffix", sizeof("Localized title\\Virtual3DMM") - 1,
+                                   key, sizeof(key)) && !strcmp(key, "v3dmm"));
     CHECK(!mm_vfs_source_key("3dmm", NULL, key, 4));
     first[0].name = "B.3cn";
     first[0].location = "first";
