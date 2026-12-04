@@ -2546,8 +2546,11 @@ with text and color edits to a caption restored after deletion.
 Inline rich-text undo now owns C89 spans and formatting tables. Adjacent
 typing and deletions combine under the existing rules, and replay restores
 text, formatting and selection through the live editor.
-Next, use C89 spans for Studio's inline rich-text clipboard. Preserve
-formatted paste, plain-text exchange and selection behavior across documents.
+Studio's inline rich-text clipboard now owns C89 spans. Formatted paste
+reuses the rich-copy rules and exports native text through the system
+clipboard. Live copy and cut workflows passed across captions and movies.
+Next, move plain-text selections and system clipboard imports onto
+C89 buffers. Keep the current text encoding, line endings and paste behavior.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

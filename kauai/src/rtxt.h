@@ -209,7 +209,7 @@ typedef class RichTextDocument *PRichTextDocument;
 #define kclsRichTextDocument 'TXRD'
 class RichTextDocument : public RichTextDocument_PAR
 {
-    friend class RichTextUndo;
+    friend class RichTextClipboard;
     RTCLASS_DEC
     ASSERT
     MARKMEM
@@ -373,6 +373,8 @@ class RichTextDocument : public RichTextDocument_PAR
     bool FReplaceTxtb(PTextDocumentBase ptxtbSrc, long cpSrc, long ccpSrc, long cpDst, long ccpDel, PCHP pchp, PPAP ppap = pvNil,
                       ulong grfdoc = fdocUpdate);
     bool FReplaceTxrd(PRichTextDocument ptxrd, long cpSrc, long ccpSrc, long cpDst, long ccpDel, ulong grfdoc = fdocUpdate);
+    bool FCaptureSpan(long first, long count, MMTextCopySnapshot *);
+    bool FReplaceSpan(const MMTextCopySnapshot &, long at, long deleted, ulong flags = fdocUpdate);
 
     bool FFetchObject(long cpMin, long *pcp, void **ppv = pvNil, long *pcb = pvNil);
     virtual bool FInsertObject(void *pv, long cb, long cp, long ccpDel, PCHP pchp = pvNil, ulong grfdoc = fdocUpdate);
@@ -392,6 +394,25 @@ class RichTextDocument : public RichTextDocument_PAR
     virtual bool FSetUndo(long cp1, long cp2, long ccpIns);
     virtual void CancelUndo(void);
     virtual void CommitUndo(void);
+};
+
+// DocumentBase handle for a copied selection carried by the existing clipboard service.
+#define RichTextClipboard_PAR DocumentBase
+#define kclsRichTextClipboard 'RCLP'
+class RichTextClipboard : public RichTextClipboard_PAR
+{
+    RTCLASS_DEC
+
+  private:
+    MMTextCopySnapshot _snapshot = {};
+
+  public:
+    ~RichTextClipboard() override;
+    bool FCapture(PRichTextDocument document, long first, long count);
+    const MMTextCopySnapshot &Snapshot() const { return _snapshot; }
+    PRichTextDocument PtxrdCopy() const;
+    bool FGetFormat(long cls, PDocumentBase *output = nullptr) override;
+    void ExportFormats(PClipboardObject) override;
 };
 
 /***************************************************************************

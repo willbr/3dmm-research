@@ -1,5 +1,6 @@
 #include "mm/clipboard.h"
 #include "mm/piece_table.h"
+#include <string.h>
 
 #define CALL(op) s->call(s->context, op, &q)
 #define TRY(value) do { int status_ = (value); if (status_ < 0) return status_; } while (0)
@@ -402,25 +403,43 @@ int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClip
     return 1;
 }
 
-int mm_clipboard_export_text(const MMClipboardTextExport *s)
+static int export_text(const void *text, MMU32 count, const MMClipboardTextExport *s)
 {
-    MMU32 count, bytes;
+    MMU32 bytes;
     void *buffer = 0;
     int result;
 
-    if (s->unit != 1 && s->unit != 2)
-        return 0;
-    count = s->pieces(s->context)->length / s->unit;
     if (count <= 1)
         return 1;
+    if (count - 1 > 0x7fffffffUL / s->unit)
+        return 0;
     bytes = (count - 1) * s->unit;
     result = s->begin(s->context);
     if (result <= 0)
         return result;
     TRY(s->buffer(s->context, (MMI32)bytes, s->format, &buffer));
     if (buffer)
-        mm_piece_table_read(s->pieces(s->context), 0, buffer, bytes);
+    {
+        if (text)
+            memcpy(buffer, text, bytes);
+        else
+            mm_piece_table_read(s->pieces(s->context), 0, buffer, bytes);
+    }
     return s->end(s->context);
+}
+
+int mm_clipboard_export_text(const MMClipboardTextExport *s)
+{
+    if (s->unit != 1 && s->unit != 2)
+        return 0;
+    return export_text(NULL, s->pieces(s->context)->length / s->unit, s);
+}
+
+int mm_clipboard_export_text_buffer(const void *text, MMU32 characters, const MMClipboardTextExport *s)
+{
+    if ((s->unit != 1 && s->unit != 2) || (!text && characters > 1))
+        return 0;
+    return export_text(text, characters, s);
 }
 
 #undef TRY

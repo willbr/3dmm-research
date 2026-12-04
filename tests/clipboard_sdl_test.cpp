@@ -90,19 +90,42 @@ int main()
     PDocumentBase same = nullptr;
     CHECK(vpclip->FGetFormat(kclsRichTextDocument, &same) && same == document);
     ReleasePpo(&same);
+
+    achar caption[] = {'[', 'C', 'a', 'f', achar(0xe9), '\r', '\n', 'l', 'i', 'n', 'e', ']'};
+    CHP style;
+    document->FetchChp(0, &style);
+    style.dypFont = 27;
+    style.grfont = fontBold;
+    CHECK(document->FReplaceRgch(caption, 12, 0, 9, &style));
+    auto selection = NewObj RichTextClipboard;
+    CHECK(selection && selection->FCapture(document, 1, 10));
+    vpclip->Set(selection);
+    CHECK(vpclip->FDocIsClip(selection) && vpclip->FGetFormat(kclsTextDocumentBase));
+    ReleasePpo(&selection);
+    ReleasePpo(&document);
+    Pump();
+    CHECK(host.GetClipboardText(exported) && exported == "Caf\xC3\xA9\r\nline" && host.OwnsClipboard());
+    vpclip->Import();
+    CHECK(vpclip->FGetFormat(kclsRichTextClipboard, &same) && vpclip->FDocIsClip(same));
+    ReleasePpo(&same);
+    CHECK(vpclip->FGetFormat(kclsRichTextDocument, &same) && same->FIs(kclsRichTextDocument));
+    auto rich = static_cast<PRichTextDocument>(same);
+    rich->FetchChp(0, &style);
+    CHECK(rich->CpMac() == 11 && style.dypFont == 27 && (style.grfont & fontBold));
+    ReleasePpo(&same);
+
     CHECK(External("Caf\xC3\xA9\nsecond\r\nthird"));
+    CHECK(!vpclip->FGetFormat(kclsRichTextClipboard));
     CHECK(Contents("Caf\xE9\rsecond\rthird\r"));
     CHECK(External(std::string(1400, 'x')) && Contents(std::string(1400, 'x') + '\r'));
     CHECK(External("") && !vpclip->FGetFormat(kclsTextDocumentBase));
     vpclip->Set();
-    ReleasePpo(&document);
     ReleasePpo(&app);
 #ifdef WIN
     ReleaseDC(nullptr, vwig.hdcApp);
     vwig.hdcApp = nullptr;
 #endif
     host.Close();
-    std::puts("SDL clipboard: text export, rich document retention, external import, line endings, long text and empty "
-              "replacement passed.");
+    std::puts("SDL clipboard: text export, rich spans, external import, line endings, long text and empty replacement passed.");
     return 0;
 }

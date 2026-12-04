@@ -128,6 +128,8 @@ typedef struct MMClipboardTextExport
  * the native exception immediately with the effects already completed. */
 int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClipboardTextImport *);
 int mm_clipboard_export_text(const MMClipboardTextExport *);
+/* Export native text units from a contiguous buffer, including its final return in the count. */
+int mm_clipboard_export_text_buffer(const void *text, MMU32 characters, const MMClipboardTextExport *);
 
 #ifdef __cplusplus
 }

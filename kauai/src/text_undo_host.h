@@ -88,20 +88,11 @@ struct RichTextUndo::UndoHost : TextDocumentFactoryHost
         s.capture = [](void *v, void *p, MMI32 first, MMI32 count, MMTextCopySnapshot *out) -> int {
             auto &h = *static_cast<UndoHost *>(v);
             auto doc = static_cast<PRichTextDocument>(p);
-            return h.Guard([&] {
-                return mm_text_copy_snapshot_capture_span(out, doc->_pbsf->CorePieces(), doc->_properties,
-                                                          doc->_arguments, sizeof(achar), first, count);
-            });
+            return h.Guard([&] { return doc->FCaptureSpan(first, count, out); });
         };
         s.replace = [](void *v, void *p, MMI32 at, MMI32 deleted, const MMTextCopySnapshot *snapshot) -> int {
             auto &h = *static_cast<UndoHost *>(v);
-            return h.Guard([&] {
-                RichTextDocument::CopyHost copy(static_cast<PRichTextDocument>(p));
-                const auto services = copy.Copy();
-                const int result = mm_text_copy_snapshot_replace(snapshot, at, deleted, fdocUpdate, &services);
-                copy.Rethrow();
-                return result;
-            });
+            return h.Guard([&] { return static_cast<PRichTextDocument>(p)->FReplaceSpan(*snapshot, at, deleted); });
         };
         s.remove = [](void *v, void *p, MMI32 at, MMI32 count) -> int {
             auto &h = *static_cast<UndoHost *>(v);

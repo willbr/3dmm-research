@@ -450,6 +450,10 @@ static void text_documents(void)
     memset(t.buffer, 0xa5, sizeof(t.buffer));
     CHECK(mm_clipboard_export_text(&export) == 1 && !strcmp(t.events, "nbane") && t.requested == 8);
     CHECK(!memcmp(t.buffer, "1\0\0\0\r\nX\0", 8) && t.buffer[8] == 0xa5);
+    t.steps = 0;
+    memset(t.buffer, 0xa5, sizeof(t.buffer));
+    CHECK(mm_clipboard_export_text_buffer("Z\0\0\0\r\0", 3, &export) == 1 && !strcmp(t.events, "bae"));
+    CHECK(t.requested == 4 && !memcmp(t.buffer, "Z\0\0\0", 4) && t.buffer[4] == 0xa5);
     t.switch_source = 0;
     t.steps = 0;
     t.fail = 'a';

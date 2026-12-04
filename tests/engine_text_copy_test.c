@@ -701,7 +701,8 @@ static void objects(unsigned unit)
 typedef struct ClipboardTest
 {
     MMTextClipboardOperation operations[24];
-    int count, fail, refs, rich, acquisitions, formats[2], size;
+    int count, fail, error, refs, rich, span, acquisitions, formats[3], size;
+    MMTextCopySnapshot payload;
     MMI32 anchor, focus, first, inserted, deleted, caret;
     void *published;
 } ClipboardTest;
@@ -711,7 +712,7 @@ static int clipboard_call(void *context, MMTextClipboardOperation operation, MMT
     ClipboardTest *t = context;
     t->operations[t->count++] = operation;
     if ((int)operation == t->fail)
-        return 0;
+        return t->error;
     switch (operation)
     {
     case MM_TEXT_CLIPBOARD_SELECTION:
@@ -720,6 +721,12 @@ static int clipboard_call(void *context, MMTextClipboardOperation operation, MMT
         break;
     case MM_TEXT_CLIPBOARD_ACQUIRE:
         t->formats[t->acquisitions++] = q->format;
+        if (q->format == MM_TEXT_CLIPBOARD_SPAN)
+        {
+            if (!t->span)
+                return 0;
+            q->snapshot = &t->payload;
+        }
         if (q->format == MM_TEXT_CLIPBOARD_RICH && !t->rich)
             return 0;
         /* Fall through to produce the owned handle. */
@@ -737,6 +744,7 @@ static int clipboard_call(void *context, MMTextClipboardOperation operation, MMT
     case MM_TEXT_CLIPBOARD_COPY:
     case MM_TEXT_CLIPBOARD_PASTE_PLAIN:
     case MM_TEXT_CLIPBOARD_PASTE_RICH:
+        CHECK(q->snapshot == (t->span ? &t->payload : NULL));
         t->first = q->first;
         t->inserted = q->inserted;
         t->deleted = q->deleted;
@@ -754,6 +762,7 @@ static void clipboard_init(ClipboardTest *t)
     t->anchor = 9;
     t->focus = 4;
     t->size = 4;
+    t->payload.characters = 4;
 }
 
 static void clipboard(void)
@@ -766,34 +775,63 @@ static void clipboard(void)
     clipboard_init(&t);
     CHECK(mm_text_clipboard_copy(0, &s) == 1 && t.count == 1 && !t.refs);
     t.count = 0;
-    CHECK(mm_text_clipboard_copy(1, &s) == 1 && t.count == 7);
+    CHECK(mm_text_clipboard_copy(1, &s) == 1 && t.count == 5);
     CHECK(t.first == 4 && t.inserted == 5 && t.published == &t && t.refs == 1);
-    CHECK(t.operations[2] == MM_TEXT_CLIPBOARD_SELECTION && t.operations[3] == MM_TEXT_CLIPBOARD_SUSPEND &&
-          t.operations[5] == MM_TEXT_CLIPBOARD_RESUME);
+    CHECK(t.operations[2] == MM_TEXT_CLIPBOARD_SELECTION && t.operations[3] == MM_TEXT_CLIPBOARD_COPY);
+    s.kind = MM_TEXT_CLIPBOARD_PLAIN;
+    clipboard_init(&t);
+    CHECK(mm_text_clipboard_copy(1, &s) == 1 && t.count == 7);
+    CHECK(t.operations[3] == MM_TEXT_CLIPBOARD_SUSPEND && t.operations[5] == MM_TEXT_CLIPBOARD_RESUME);
+    s.kind = MM_TEXT_CLIPBOARD_RICH;
     clipboard_init(&t);
     t.fail = MM_TEXT_CLIPBOARD_COPY;
     t.published = &t;
     CHECK(!mm_text_clipboard_copy(1, &s) && !t.refs && !t.published);
     CHECK(t.operations[t.count - 2] == MM_TEXT_CLIPBOARD_RELEASE);
+    clipboard_init(&t);
+    t.fail = MM_TEXT_CLIPBOARD_COPY;
+    t.error = -2;
+    CHECK(mm_text_clipboard_copy(1, &s) == -2 && !t.refs && !t.published);
+    CHECK(t.operations[t.count - 1] == MM_TEXT_CLIPBOARD_RELEASE);
 
     clipboard_init(&t);
     CHECK(!mm_text_clipboard_paste(0, 1, &s) && !t.count);
     CHECK(mm_text_clipboard_paste(1, 0, &s) == 1 && t.count == 1 && !t.acquisitions);
     t.count = 0;
     CHECK(mm_text_clipboard_paste(1, 1, &s) == 1);
-    CHECK(t.acquisitions == 2 && t.formats[0] == MM_TEXT_CLIPBOARD_RICH && t.formats[1] == MM_TEXT_CLIPBOARD_PLAIN);
+    CHECK(t.acquisitions == 3 && t.formats[0] == MM_TEXT_CLIPBOARD_SPAN &&
+          t.formats[1] == MM_TEXT_CLIPBOARD_RICH && t.formats[2] == MM_TEXT_CLIPBOARD_PLAIN);
     CHECK(t.first == 4 && t.deleted == 5 && t.inserted == 3 && t.caret == 7 && !t.refs);
-    CHECK(t.operations[7] == MM_TEXT_CLIPBOARD_IS_RICH && t.operations[8] == MM_TEXT_CLIPBOARD_PLAIN_STYLE &&
-          t.operations[9] == MM_TEXT_CLIPBOARD_PASTE_PLAIN && t.operations[11] == MM_TEXT_CLIPBOARD_BUMP_UNDO);
+    CHECK(t.operations[8] == MM_TEXT_CLIPBOARD_IS_RICH && t.operations[9] == MM_TEXT_CLIPBOARD_PLAIN_STYLE &&
+          t.operations[10] == MM_TEXT_CLIPBOARD_PASTE_PLAIN && t.operations[12] == MM_TEXT_CLIPBOARD_BUMP_UNDO);
 
     clipboard_init(&t);
     t.rich = 1;
     t.fail = MM_TEXT_CLIPBOARD_PASTE_RICH;
     CHECK(!mm_text_clipboard_paste(1, 1, &s) && !t.refs && !t.caret);
-    CHECK(t.acquisitions == 1 && t.operations[t.count - 1] == MM_TEXT_CLIPBOARD_RELEASE);
+    CHECK(t.acquisitions == 2 && t.operations[t.count - 1] == MM_TEXT_CLIPBOARD_RELEASE);
     clipboard_init(&t);
     t.rich = t.size = 1;
-    CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.count == 4 && !t.refs && !t.caret);
+    CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.count == 5 && !t.refs && !t.caret);
+
+    clipboard_init(&t);
+    t.span = 1;
+    CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.acquisitions == 1 && !t.refs);
+    CHECK(t.first == 4 && t.deleted == 5 && t.inserted == 3 && t.caret == 7);
+    CHECK(t.operations[2] == MM_TEXT_CLIPBOARD_HIDE && t.operations[4] == MM_TEXT_CLIPBOARD_BUMP_UNDO &&
+          t.operations[5] == MM_TEXT_CLIPBOARD_PASTE_RICH && t.operations[7] == MM_TEXT_CLIPBOARD_BUMP_UNDO);
+    clipboard_init(&t);
+    t.span = 1;
+    t.fail = MM_TEXT_CLIPBOARD_PASTE_RICH;
+    t.error = -2;
+    CHECK(mm_text_clipboard_paste(1, 1, &s) == -2 && !t.refs && !t.caret);
+    CHECK(t.operations[t.count - 1] == MM_TEXT_CLIPBOARD_RELEASE);
+    clipboard_init(&t);
+    t.span = 1;
+    s.kind = MM_TEXT_CLIPBOARD_PLAIN;
+    CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.acquisitions == 1 && !t.refs);
+    CHECK(t.first == 4 && t.deleted == 5 && t.inserted == 3 && t.caret == 7);
+    CHECK(t.operations[4] == MM_TEXT_CLIPBOARD_PASTE_PLAIN);
 
 }
 

@@ -772,6 +772,7 @@ int mm_text_object_apply(const void *bytes, MMI32 length, MMI32 cp, MMU32 flags,
 
 #define CLIP(op) s->call(s->context, op, &q)
 #define CLIP_TRY(value) do { int status_ = (value); if (status_ < 0) return status_; } while (0)
+#define CLIP_TRY_OWNED(value) do { int status_ = (value); if (status_ < 0) return clipboard_release(&q, s, status_); } while (0)
 
 static void clipboard_range(MMTextClipboardRequest *q)
 {
@@ -789,12 +790,20 @@ static void clipboard_range(MMTextClipboardRequest *q)
     q->deleted = mm_signed_word((MMU32)end - (MMU32)q->first);
 }
 
+static int clipboard_release(MMTextClipboardRequest *q, const MMTextClipboardServices *s, int result)
+{
+    int released = q->document ? s->call(s->context, MM_TEXT_CLIPBOARD_RELEASE, q) : 1;
+    q->document = NULL;
+    q->snapshot = NULL;
+    return result < 0 || released > 0 ? result : released;
+}
+
 int mm_text_clipboard_copy(int create, const MMTextClipboardServices *s)
 {
     MMTextClipboardRequest q = {0};
     const MMByteTextEditServices *byte = s->byte_edit;
     MMPieceTable *target, *source;
-    int result;
+    int result, published;
 
     CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_SELECTION));
     if (q.anchor == q.focus)
@@ -802,16 +811,16 @@ int mm_text_clipboard_copy(int create, const MMTextClipboardServices *s)
     if (!create)
         return 1;
     result = CLIP(MM_TEXT_CLIPBOARD_ALLOCATE);
-    CLIP_TRY(result);
-    if (result)
+    CLIP_TRY_OWNED(result);
+    if (result > 0)
     {
         if (s->kind != MM_TEXT_CLIPBOARD_STREAM)
-            CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_SELECTION));
+            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_SELECTION));
         clipboard_range(&q);
         q.inserted = q.deleted;
         q.deleted = 0;
-        if (s->kind != MM_TEXT_CLIPBOARD_STREAM)
-            CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_SUSPEND));
+        if (s->kind == MM_TEXT_CLIPBOARD_PLAIN)
+            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_SUSPEND));
         if (s->kind == MM_TEXT_CLIPBOARD_STREAM)
         {
             target = byte->pieces(byte->context, q.document);
@@ -820,16 +829,17 @@ int mm_text_clipboard_copy(int create, const MMTextClipboardServices *s)
         }
         else
             result = CLIP(MM_TEXT_CLIPBOARD_COPY);
-        CLIP_TRY(result);
-        if (!result)
-            CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_RELEASE));
-        else if (s->kind != MM_TEXT_CLIPBOARD_STREAM)
-            CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_RESUME));
+        CLIP_TRY_OWNED(result);
+        if (result > 0 && s->kind == MM_TEXT_CLIPBOARD_PLAIN)
+            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_RESUME));
     }
     if (!result)
-        q.document = 0;
-    CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_PUBLISH));
-    return result;
+    {
+        result = clipboard_release(&q, s, result);
+        CLIP_TRY(result);
+    }
+    published = CLIP(MM_TEXT_CLIPBOARD_PUBLISH);
+    return published > 0 ? result : clipboard_release(&q, s, published);
 }
 
 int mm_text_clipboard_clear(const MMTextClipboardServices *s)
@@ -859,60 +869,65 @@ int mm_text_clipboard_paste(int standard, int apply, const MMTextClipboardServic
     result = CLIP(MM_TEXT_CLIPBOARD_HAS_FORMAT);
     if (result <= 0 || !apply)
         return result;
-    if (s->kind == MM_TEXT_CLIPBOARD_RICH)
+    result = 0;
+    if (s->kind != MM_TEXT_CLIPBOARD_STREAM)
+    {
+        q.format = MM_TEXT_CLIPBOARD_SPAN;
+        result = CLIP(MM_TEXT_CLIPBOARD_ACQUIRE);
+        CLIP_TRY_OWNED(result);
+    }
+    if (!result && s->kind == MM_TEXT_CLIPBOARD_RICH)
     {
         q.format = MM_TEXT_CLIPBOARD_RICH;
         result = CLIP(MM_TEXT_CLIPBOARD_ACQUIRE);
-        CLIP_TRY(result);
-        if (!result)
-        {
-            q.format = MM_TEXT_CLIPBOARD_PLAIN;
-            result = CLIP(MM_TEXT_CLIPBOARD_ACQUIRE);
-        }
+        CLIP_TRY_OWNED(result);
     }
-    else
+    if (!result)
+    {
+        q.format = s->kind == MM_TEXT_CLIPBOARD_STREAM ? MM_TEXT_CLIPBOARD_STREAM : MM_TEXT_CLIPBOARD_PLAIN;
         result = CLIP(MM_TEXT_CLIPBOARD_ACQUIRE);
+    }
     if (result <= 0)
-        return result;
+        return clipboard_release(&q, s, result);
 
     if (s->kind == MM_TEXT_CLIPBOARD_STREAM)
     {
         source = byte->pieces(byte->context, q.document);
         q.inserted = source ? (MMI32)source->length : 0;
     }
+    else if (q.snapshot)
+        q.inserted = q.snapshot->characters - 1;
     else
     {
-        CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_SIZE));
+        CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_SIZE));
         if (q.inserted > 0)
             --q.inserted;
     }
     if (q.inserted <= 0)
-        return CLIP(MM_TEXT_CLIPBOARD_RELEASE);
+        return clipboard_release(&q, s, 1);
 
     if (source)
-        CLIP_TRY(byte->hide(byte->context));
+        CLIP_TRY_OWNED(byte->hide(byte->context));
     else
-        CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_HIDE));
-    CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_SELECTION));
+        CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_HIDE));
+    CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_SELECTION));
     clipboard_range(&q);
     if (s->kind == MM_TEXT_CLIPBOARD_RICH)
     {
-        CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_BUMP_UNDO));
-        rich = CLIP(MM_TEXT_CLIPBOARD_IS_RICH);
-        CLIP_TRY(rich);
+        CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_BUMP_UNDO));
+        rich = q.snapshot ? 1 : CLIP(MM_TEXT_CLIPBOARD_IS_RICH);
+        CLIP_TRY_OWNED(rich);
         if (!rich)
-            CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_PLAIN_STYLE));
+            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_PLAIN_STYLE));
     }
     if (source)
         result = mm_piece_table_replace_table(byte->pieces(byte->context, NULL), q.first, q.deleted, source, 0,
                                               q.inserted) == MM_DATA_OK;
     else
         result = rich ? CLIP(MM_TEXT_CLIPBOARD_PASTE_RICH) : CLIP(MM_TEXT_CLIPBOARD_PASTE_PLAIN);
-    CLIP_TRY(result);
-    CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_RELEASE));
-    q.document = 0;
-    if (!result)
-        return 0;
+    result = clipboard_release(&q, s, result);
+    if (result <= 0)
+        return result;
     if (s->kind == MM_TEXT_CLIPBOARD_RICH)
         CLIP_TRY(CLIP(MM_TEXT_CLIPBOARD_BUMP_UNDO));
     if (s->kind == MM_TEXT_CLIPBOARD_STREAM)
@@ -923,4 +938,5 @@ int mm_text_clipboard_paste(int standard, int apply, const MMTextClipboardServic
 }
 
 #undef CLIP_TRY
+#undef CLIP_TRY_OWNED
 #undef CLIP

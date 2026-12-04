@@ -18,6 +18,7 @@
 #include "frame.h"
 ASSERTNAME
 #include "clipboard_view_host.h"
+#include <memory>
 #ifdef WIN
 static_assert(kclfmUniText == CF_UNICODETEXT && kclfmSbText == CF_TEXT, "clipboard format ABI changed");
 #endif
@@ -148,7 +149,18 @@ struct ClipboardObject::Host : ClipboardViewHost
             case MM_CLIPBOARD_RETAIN: document->AddRef(); break;
             case MM_CLIPBOARD_RELEASE: document->Release(); break;
             case MM_CLIPBOARD_ACTIVATE: document->ActivateDmd(); break;
-            case MM_CLIPBOARD_SHOW: document->PdmdNew(); break;
+            case MM_CLIPBOARD_SHOW:
+                if (document->FIs(kclsRichTextClipboard))
+                {
+                    const auto release = [](PRichTextDocument p) { p->Release(); };
+                    auto span = static_cast<RichTextClipboard *>(document);
+                    std::unique_ptr<RichTextDocument, decltype(release)> editable(span->PtxrdCopy(), release);
+                    if (editable && editable->PdmdNew())
+                        clip->Set(editable.get(), fFalse);
+                }
+                else
+                    document->PdmdNew();
+                break;
             case MM_CLIPBOARD_EXPORT_DOCUMENT: document->ExportFormats(clip); break;
             case MM_CLIPBOARD_IS_FORMAT: return document->FIs(q->format);
             case MM_CLIPBOARD_DOCUMENT_FORMAT: return document->FGetFormat(q->format, host.output);

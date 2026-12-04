@@ -11,6 +11,7 @@
 
 ***************************************************************************/
 #include <exception>
+#include <memory>
 #include <new>
 #include "frame.h"
 #include "clipboard_view_host.h"
@@ -29,6 +30,7 @@ ASSERTNAME
 RTCLASS(TextDocumentBase)
 RTCLASS(PlainTextDocument)
 RTCLASS(RichTextDocument)
+RTCLASS(RichTextClipboard)
 RTCLASS(TextDocumentGraphicsObject)
 RTCLASS(LineTextGraphicsDocument)
 RTCLASS(RichTextDocumentGraphicsObject)
@@ -601,37 +603,47 @@ bool TextDocumentBase::FGetFni(Filename *pfni)
 /***************************************************************************
     Export the text.
 ***************************************************************************/
+struct TextClipboardExportHost : ClipboardViewHost
+{
+    PClipboardObject clipboard;
+    PTextDocumentBase document;
+
+    TextClipboardExportHost(PClipboardObject clipboard, PTextDocumentBase document = nullptr)
+        : clipboard(clipboard), document(document)
+    {
+    }
+
+    static TextClipboardExportHost &Get(void *p) { return *static_cast<TextClipboardExportHost *>(p); }
+
+    MMClipboardTextExport Services()
+    {
+        return {this, kclfmText, sizeof(achar),
+                [](void *p) {
+                    auto pieces = Get(p).document->Pbsf()->CorePieces();
+                    Assert(pieces->length % sizeof(achar) == 0, "stream has a partial character");
+                    return pieces;
+                },
+                [](void *p) {
+                    auto &h = Get(p);
+                    return h.Guard([&] { return h.clipboard->FInitExport(); });
+                },
+                [](void *p, MMI32 bytes, MMI32 format, void **out) {
+                    auto &h = Get(p);
+                    return h.Guard([&] { *out = h.clipboard->PvExport(bytes, format); return *out != nullptr; });
+                },
+                [](void *p) {
+                    auto &h = Get(p);
+                    return h.Guard([&] { h.clipboard->EndExport(); return 1; });
+                }};
+    }
+};
+
 void TextDocumentBase::ExportFormats(PClipboardObject pclip)
 {
     AssertThis(0);
     AssertPo(pclip, 0);
-    struct ExportHost : ClipboardViewHost
-    {
-        PTextDocumentBase document;
-        PClipboardObject clipboard;
-        static ExportHost &Get(void *p) { return *static_cast<ExportHost *>(p); }
-    } host;
-    host.document = this;
-    host.clipboard = pclip;
-    const MMClipboardTextExport services = {
-        &host, kclfmText, sizeof(achar),
-        [](void *p) {
-            auto *pieces = ExportHost::Get(p).document->_pbsf->CorePieces();
-            Assert(pieces->length % sizeof(achar) == 0, "stream has a partial character");
-            return pieces;
-        },
-        [](void *p) {
-            auto &h = ExportHost::Get(p);
-            return h.Guard([&] { return h.clipboard->FInitExport(); });
-        },
-        [](void *p, MMI32 bytes, MMI32 format, void **out) {
-            auto &h = ExportHost::Get(p);
-            return h.Guard([&] { *out = h.clipboard->PvExport(bytes, format); return *out != nullptr; });
-        },
-        [](void *p) {
-            auto &h = ExportHost::Get(p);
-            return h.Guard([&] { h.clipboard->EndExport(); return 1; });
-        }};
+    TextClipboardExportHost host(pclip, this);
+    const auto services = host.Services();
     host.Check(mm_clipboard_export_text(&services));
 }
 
@@ -1679,6 +1691,21 @@ bool RichTextDocument::_FReplaceCopySnapshot(const MMTextCopySnapshot &snapshot)
     return result > 0;
 }
 
+bool RichTextDocument::FCaptureSpan(long first, long count, MMTextCopySnapshot *out)
+{
+    return mm_text_copy_snapshot_capture_span(out, _pbsf->CorePieces(), _properties, _arguments,
+                                             sizeof(achar), first, count) > 0;
+}
+
+bool RichTextDocument::FReplaceSpan(const MMTextCopySnapshot &snapshot, long at, long deleted, ulong flags)
+{
+    CopyHost host(this);
+    const auto services = host.Copy();
+    const int result = mm_text_copy_snapshot_replace(&snapshot, at, deleted, flags, &services);
+    host.Rethrow();
+    return result > 0;
+}
+
 bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
 {
     Assert(PddgGet(0) == nullptr, "Snapshot restore requires a detached document");
@@ -1689,6 +1716,43 @@ bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
     _InvalCache(0, CpMac(), previous);
     _cpMinChp = _cpLimChp = _cpMinPap = _cpLimPap = 0;
     return true;
+}
+
+RichTextClipboard::~RichTextClipboard()
+{
+    mm_text_copy_snapshot_dispose(&_snapshot);
+}
+
+bool RichTextClipboard::FCapture(PRichTextDocument document, long first, long count)
+{
+    return !_snapshot.characters && document->FCaptureSpan(first, count, &_snapshot);
+}
+
+PRichTextDocument RichTextClipboard::PtxrdCopy() const
+{
+    const auto release = [](PRichTextDocument document) { document->Release(); };
+    std::unique_ptr<RichTextDocument, decltype(release)> document(RichTextDocument::PtxrdNew(), release);
+    if (!document || !document->_FRestoreCopySnapshot(_snapshot))
+        return nullptr;
+    document->SetDirty();
+    return document.release();
+}
+
+bool RichTextClipboard::FGetFormat(long cls, PDocumentBase *output)
+{
+    if (!_snapshot.characters || (cls != kclsRichTextDocument && cls != kclsTextDocumentBase))
+        return RichTextClipboard_PAR::FGetFormat(cls, output);
+    if (!output)
+        return true;
+    *output = PtxrdCopy();
+    return *output != nullptr;
+}
+
+void RichTextClipboard::ExportFormats(PClipboardObject clipboard)
+{
+    TextClipboardExportHost host(clipboard);
+    const auto services = host.Services();
+    host.Check(mm_clipboard_export_text_buffer(_snapshot.bytes.buffers[0].data, _snapshot.characters, &services));
 }
 
 /***************************************************************************

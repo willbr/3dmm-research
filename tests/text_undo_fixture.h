@@ -96,7 +96,8 @@ struct UndoRecordProbe : RichTextUndo
 {
     static PRichTextUndo Create(long combine, long at, long inserted, PRichTextDocument source, long first, long count)
     {
-        auto undo = RichTextUndo::PrtunNew(combine, source, first, first + std::max(0L, count), inserted);
+        const long end = first + (count > 0 ? count : 0);
+        auto undo = RichTextUndo::PrtunNew(combine, source, first, end, inserted);
         if (undo)
             (undo->*&UndoRecordProbe::_undo).at = at;
         return undo;

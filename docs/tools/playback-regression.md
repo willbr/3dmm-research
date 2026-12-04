@@ -27047,3 +27047,33 @@ in SDL and Marcus, and every retail seek image in SDL. Marcus differed
 from retail in the five caption frames of each movie. Its 16 seek images
 matched the older Marcus build byte for byte in suite
 `20261204T013258Z-bcd72349`.
+
+## Inline rich-text clipboard spans in C89 (4 December 2026)
+
+Live Studio copied accented Arial text across movies and cut a selection
+between captions in the same scene. Formatted paste carried the source font
+and size while the destination's existing text kept its Courier New font.
+Cut and paste history passed undo and redo, including pasting over a selected
+destination range, and reopening preserved the contents and frame lifetimes.
+The native exports and sampled caption states matched the previous Studio
+build byte for byte.
+
+The SDL clipboard test checked that the copied span survived release of its
+source document and exported accented UTF-8 with the original CR/LF sequence.
+It also checked legacy rich-format acquisition and replacement by external
+plain text. The C tests covered rich and plain paste dispatch, reversed
+selections, terminal-character handling and cleanup after a failed copy or
+paste. Eleven focused SDL x64 checks and five x86 C checks passed, including
+strict C89 syntax. Three clipboard and text checks passed with AddressSanitizer.
+
+Classic Windows Debug save/load passed on rerun. The template-construction
+fixture failed intermittently in both the previous and current builds. Focused
+classic caption runs matched the previous copy and undo traces byte for byte.
+Classic Release compiled the engine. Its save/load fixture requires a Debug-only
+actor accessor. The Show Clipboard window path has build coverage.
+
+Suite `20261204T014324Z-78492aa8` matched all 16 retail seek frame markers
+in SDL and Marcus. SDL differed from retail by 14 pixels per export across
+seven images, and Marcus differed in seven images per export. All 16 seek
+images from both players matched their respective earlier builds byte for byte
+in suite `20261204T014422Z-836d0e77`.

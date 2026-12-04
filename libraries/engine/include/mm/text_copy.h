@@ -100,7 +100,8 @@ extern "C"
     {
         MM_TEXT_CLIPBOARD_PLAIN,
         MM_TEXT_CLIPBOARD_RICH,
-        MM_TEXT_CLIPBOARD_STREAM
+        MM_TEXT_CLIPBOARD_STREAM,
+        MM_TEXT_CLIPBOARD_SPAN
     };
     typedef enum MMTextClipboardOperation
     {
@@ -127,6 +128,7 @@ extern "C"
     typedef struct MMTextClipboardRequest
     {
         void *document;
+        const MMTextCopySnapshot *snapshot;
         MMI32 anchor, focus, first, inserted, deleted;
         int format;
     } MMTextClipboardRequest;
@@ -143,7 +145,8 @@ extern "C"
      * transfers the copy or writes null on ordinary creation failure.
      * SELECTION fills anchor/focus. SIZE fills inserted with the entire
      * source length, including the document's terminal character in text
-     * views. HAS_FORMAT and ACQUIRE receive format. Copy and paste use first
+     * views. HAS_FORMAT and ACQUIRE receive format. A span acquisition also
+     * borrows the snapshot until its clipboard handle is released. Copy and paste use first
      * and inserted/deleted counts; CLEAR uses anchor/focus and CARET uses
      * first. Byte-stream views use the typed edit services for sizing, splicing
      * and edit effects. Results are 1/0 or negative errors with native partial effects. */
