@@ -839,6 +839,15 @@ MMCaptionScene &Preview::PlaybackCaptions()
 {
     return _impl->session.captions;
 }
+void Preview::ClearCaptionRasters()
+{
+    mm_caption_raster_clear(&_impl->session.caption_rasters);
+}
+int Preview::PaintCaptions(MMPreviewImage &image, bool authored, const std::uint32_t *hidden, bool editDraft,
+                           const MMCaptionFonts &fonts)
+{
+    return mm_preview_frame_paint_captions(&_impl->session, &image, authored, hidden, editDraft, &fonts);
+}
 MMPreviewPlayback &Preview::PlaybackState()
 {
     return _impl->session.playback.presentation;
@@ -854,6 +863,10 @@ std::int32_t Preview::PlaybackScene() const
 void Preview::BindPlaybackAudio(const MMPreviewPlaybackAudio *audio)
 {
     mm_preview_session_playback_audio(&_impl->session, audio);
+}
+bool Preview::AuditionPlaybackSound(const MMPreviewCue &cue)
+{
+    return mm_preview_session_audition_sound(&_impl->session, &cue) != 0;
 }
 void Preview::SelectPlaybackView(bool keepAudio)
 {
@@ -1070,9 +1083,11 @@ catch (const std::bad_alloc &)
 bool Preview::ReadSoundCueOwned(const MMPreviewCue &cue, MMPreviewOwnedAudio &audio, Error &error)
 try
 {
-    return ReadSoundCueCore(cue, mm_preview_owned_audio_services(&audio), [](void *p, MMI32 sid) {
-        static_cast<MMPreviewOwnedAudio *>(p)->source = sid;
-    }, error);
+    error = {};
+    Internal::ClearDiagnostic();
+    MMU32 number = cue.number;
+    const int status = mm_preview_session_sound_owned(&_impl->session, &cue, &audio, &number);
+    return status > 0 || ReportSoundCueFailure(status, {cue.type, number}, error);
 }
 catch (const std::bad_alloc &)
 {
@@ -1084,16 +1099,19 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
 {
     error = {};
     Internal::ClearDiagnostic();
-    MMU32 number;
+    MMU32 number = cue.number;
     const int result = mm_preview_session_sound(&_impl->session, &cue, &audio, publishSource, &number);
-    if (result == -1) throw std::bad_alloc();
-    if (result > 0) return true;
-    if (result == MM_PREVIEW_SOUND_NOT_READY)
+    return result > 0 || ReportSoundCueFailure(result, {cue.type, number}, error);
+}
+bool Preview::ReportSoundCueFailure(int status, Id sound, Error &error) const
+{
+    if (status == -1)
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
+    if (status == MM_PREVIEW_SOUND_NOT_READY)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before reading its sounds.");
-    if (result == MM_PREVIEW_SOUND_MISSING)
+    if (status == MM_PREVIEW_SOUND_MISSING)
         return Fail(error, ErrorCode::decode_failed, _impl->MissingResource().c_str());
-    return Fail(error, ErrorCode::decode_failed,
-                ("Cannot decode sound " + Identity({cue.type, number}) + ".").c_str());
+    return Fail(error, ErrorCode::decode_failed, ("Cannot decode sound " + Identity(sound) + ".").c_str());
 }
 bool Preview::Open(const std::string &archivePath, const std::string &resourcesPath, Error &error)
 {

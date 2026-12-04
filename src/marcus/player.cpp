@@ -1041,9 +1041,7 @@ struct SceneCursorHost
                 movie.asmResetOrbit = true;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
-                if (host.polling)
-                    movie.playback.ClearSceneRasters();
-                else
+                if (!host.polling)
                     movie.playback.Select(request->keep_audio != 0);
                 break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:

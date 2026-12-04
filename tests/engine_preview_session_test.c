@@ -654,7 +654,7 @@ static void seek_schedule_tests(void)
 {
     MMPreviewSession p;
     const MMPreviewSessionServices services = {0};
-    MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave, NULL, NULL};
     const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0}, third = {12, 0, 0};
     const MMMovieCameraEdit camera = {11, 1, 2};
     const MMMovieSceneRange edit = {11, 1, 5};

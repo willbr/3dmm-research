@@ -508,7 +508,7 @@ static int record_sound(void *context, MMPreviewSession *session, const MMPrevie
     PlayedCue *played;
     int ok = 0;
     CHECK(sound->count < sizeof(sound->requests) / sizeof(sound->requests[0]));
-    CHECK(mm_preview_session_sound_owned(session, cue, &media) == 1);
+    CHECK(mm_preview_session_sound_owned(session, cue, &media, NULL) == 1);
     CHECK(media.source == cue->source && !media.silent);
     CHECK(media.midi ? media.event_count == 3 : media.wave_bytes > 44 && !memcmp(media.payload.data, "RIFF", 4));
     played = &sound->requests[sound->count++];
@@ -561,7 +561,7 @@ static int seek_caption_fonts(MMPreviewSession *session)
     MMCaptionFonts fonts = {NULL, record_caption_font, test_measure, test_mask};
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                    measure_fixture_wave, NULL};
+                                    measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
     int result = 0;
     fonts.context = &seen;
@@ -586,7 +586,7 @@ static int actor_playback_sound(MMPreviewSession *session)
     static const MMU32 children[] = {1, 0, 0, 1, 1, 1};
     static const MMI32 volumes[] = {65536, 65536, 32768, 24576, 32768, 24576};
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
     int result = 0;
     unsigned i, tick, rows = sizeof(frames) / sizeof(frames[0]);
@@ -615,7 +615,7 @@ done:
 static int seek_actor_audio(MMPreviewSession *session, MMPreviewCue *ordinary)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMMovieAudioTiming timing;
     MMPreviewCue cue;
     MMPolledMovieResult update;
@@ -709,7 +709,7 @@ static int mounted_timing_track(PreviewHost *host, const char *path, const MMPre
     MMMovieActorMembershipJournal members = {0};
     MMMovieActorTrackEdit row = {0};
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     const MMMovieSoundSchedule *schedule;
     const MMPreviewActor *actor;
     MMU32 i, restored = 0;
@@ -863,7 +863,7 @@ done:
 static int scene_playback_sound(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
     int result = 0;
     audio.context = &sound;
@@ -895,7 +895,7 @@ done:
 static int seek_carried_audio(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
     MMU32 previous_scene;
     int result = 0;
@@ -929,6 +929,8 @@ static int sdl_playback_sound(MMPreviewSession *session)
 {
     MMSdlMovieAudio *audio = mm_sdl_movie_audio_create(MM_PREVIEW_TEST_MIDI_BANK);
     MMPreviewPlaybackAudio binding;
+    MMSdlPreviewAudioError error;
+    MMPreviewCue cue = {0};
     MMMovieAudioStats stats;
     MMPolledMovieResult update;
     unsigned poll;
@@ -947,6 +949,27 @@ static int sdl_playback_sound(MMPreviewSession *session)
     CHECK(update.wait == MM_PLAYBACK_WAIT_NONE && session->live.publication.frame == 1);
     mm_sdl_movie_audio_stats(audio, &stats);
     CHECK(stats.midi_sounds == 1 && stats.wave_sounds == 1 && stats.audible_frames > 0);
+    CHECK(!mm_sdl_movie_audio_take_preview_error(audio, &error));
+
+    cue.source = 14001;
+    cue.type = MM_SOUND_TYPE;
+    cue.number = 91;
+    CHECK(!mm_preview_session_audition_sound(session, &cue));
+    CHECK(mm_sdl_movie_audio_take_preview_error(audio, &error) &&
+          error.status == MM_MOVIE_AUDIO_CACHE_SOURCE && error.read_status == MM_PREVIEW_SOUND_MISSING &&
+          error.type == MM_SOUND_TYPE && error.number == 91);
+    CHECK(!mm_sdl_movie_audio_take_preview_error(audio, &error));
+
+    CHECK(session->playback.sound.cue_count >= 2);
+    cue = mm_preview_scene_sound_cues(&session->playback.sound)[1];
+    cue.loop = cue.queue = 1;
+    CHECK(mm_preview_session_audition_sound(session, &cue));
+    mm_sdl_movie_audio_stats(audio, &stats);
+    CHECK(stats.wave_sounds == 2 && !mm_sdl_movie_audio_take_preview_error(audio, &error));
+    for (poll = 0; poll < 200 && mm_sdl_movie_audio_auditioning(audio); ++poll)
+        SDL_Delay(10);
+    CHECK(!mm_sdl_movie_audio_auditioning(audio) && session->playback.selected == 0 &&
+          session->live.publication.frame == 1);
     result = 1;
 done:
     mm_preview_frame_playback_audio(session, NULL);
@@ -1118,7 +1141,7 @@ done:
 static int check_range_schedule(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMMovieTimingRange timing;
     MMPolledMovieResult update;
     int result = 0;
@@ -1364,7 +1387,7 @@ static int action_edit_roundtrip(PreviewHost *host, const char *source, const ch
     MMPreviewActorInfo original, current, changed;
     PlaybackSound edited = {0}, reopened = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave, NULL};
+                                   measure_fixture_wave, NULL, NULL};
     MMActorMatrix root;
     MMI32 last;
     unsigned i;
@@ -1451,7 +1474,7 @@ static void read_route_point(const void *points, size_t index, MMActorAnimationP
 
 static int route_sound_trace(MMPreviewSession *session, PlaybackSound *sound)
 {
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
     unsigned tick;
     int result = 0;
@@ -1830,7 +1853,7 @@ static int membership_edit_roundtrip(PreviewHost *host, const char *source, cons
     MMPreviewView view = {0};
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave, NULL};
+                                   measure_fixture_wave, NULL, NULL};
     const size_t output_bytes = strlen(output);
     MMU32 index;
     float point[3];
@@ -2098,7 +2121,7 @@ static int scene_order_roundtrip(PreviewHost *host, const char *source, const ch
     MMPolledMovieResult update;
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave, NULL};
+                                   measure_fixture_wave, NULL, NULL};
     MMChunkAccess chunks;
     MMU32 count, added, index, position;
     float point[3];

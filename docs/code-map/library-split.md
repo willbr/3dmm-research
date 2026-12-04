@@ -2973,6 +2973,15 @@ captions before handing the finished frame back to the session. A staged
 resource reload transfers the SDL audio binding when it publishes the new
 session, so admission failure preserves active voices and the live cursor.
 
+Both presentation paths use the frame renderer's caption compositor and
+the session's glyph raster cache. Marcus tells the compositor when to draw
+the session's draft and which committed caption to hide. The font catalog
+remains a host service. SDL uses the session's owned sound decoder for
+playback and audition, including scene-child remapping and external source lookup.
+Audition clears the current presentation audio and submits a single voice
+through the same decoded clip cache. SDL reports native read errors and
+device errors back to the host for display.
+
 Disposal clears live assets and tables, releases content sources in registration
 order, and then releases the root cache, shared material and shade resources,
 the depth backend, BRender and the main archive inputs. Error

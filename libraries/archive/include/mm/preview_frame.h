@@ -195,6 +195,10 @@ int mm_preview_owned_frame_reduce(MMPreviewOwnedFrame *, MMU32 width, MMU32 heig
 int mm_preview_frame_render_owned(struct MMPreviewSession *, const MMPreviewView *, MMPreviewOwnedFrame *,
                                   int include_indices, const MMPreviewFrameHost *);
 int mm_preview_frame_present_movie(struct MMPreviewSession *, MMPreviewImage *, const unsigned char *indices);
+/* Composite the active caption scene, including an optional editor draft.
+ * NULL fonts use the session's binding. Returns a caption layout status. */
+int mm_preview_frame_paint_captions(struct MMPreviewSession *, MMPreviewImage *, int authored,
+                                    const MMU32 *hidden, int edit_draft, const struct MMCaptionFonts *);
 int mm_preview_frame_pick(const struct MMPreviewSession *, const MMPreviewProjection *, int authored,
                           int output_resolution, MMU32 width, MMU32 height, MMI32 x, MMI32 y, MMI32 *object,
                           float *distance, void *context, int (*healthy)(void *));

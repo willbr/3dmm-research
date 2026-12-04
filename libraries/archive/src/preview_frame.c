@@ -1199,11 +1199,13 @@ static MMU32 caption_colour(const void *context, MMU32 colour)
     return mm_preview_frame_presentation_colour(context, colour);
 }
 
-static int paint_captions(MMPreviewSession *session, const MMPreviewView *view, MMPreviewImage *image)
+int mm_preview_frame_paint_captions(MMPreviewSession *session, MMPreviewImage *image, int authored,
+                                    const MMU32 *hidden, int edit_draft, const MMCaptionFonts *fonts)
 {
     MMCaptionOutput output = {0};
     MMCaptionScenePaint paint;
-    size_t pixels = (size_t)image->width * image->height;
+    const size_t pixels = (size_t)image->width * image->height;
+    MMU32 covered = image->covered;
     int status;
     output.rgba = image->rgba;
     output.rgba_bytes = pixels * 4;
@@ -1213,14 +1215,16 @@ static int paint_captions(MMPreviewSession *session, const MMPreviewView *view, 
     output.view = &image->projection;
     output.depth = image->depth;
     output.depth_count = image->depth ? pixels : 0;
-    output.covered = &image->covered;
-    output.authored = view->authored;
-    paint.fonts = &session->caption_fonts;
+    output.covered = &covered;
+    output.authored = authored;
+    paint.fonts = fonts ? fonts : &session->caption_fonts;
     paint.rasters = &session->caption_rasters;
     paint.palette = session;
     paint.colour = caption_colour;
-    status = mm_caption_scene_paint(&session->captions, session->live.status.frame, NULL, 0, &output, &paint);
-    return !status ? MM_PREVIEW_OK : status == MM_CAPTION_RUNS_MEMORY ? MM_PREVIEW_MEMORY : MM_PREVIEW_HOST;
+    status = mm_caption_scene_paint(&session->captions, session->live.status.frame, hidden, edit_draft, &output, &paint);
+    if (!authored && !status)
+        image->covered = covered;
+    return status;
 }
 
 static int movie_view(const MMPreviewSession *session, const MMPreviewView *view, const MMPreviewFrameOptions *options)
@@ -1295,7 +1299,11 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     result = mm_preview_render(view, &session->orbit, image, &services);
     if (result == MM_PREVIEW_OK && !deferred && options->only_object < 0 && session->captions.count &&
         session->caption_fonts.face)
-        result = paint_captions(session, view, image);
+    {
+        const int status = mm_preview_frame_paint_captions(session, image, view->authored, NULL, 0, NULL);
+        if (status)
+            result = status == MM_CAPTION_RUNS_MEMORY ? MM_PREVIEW_MEMORY : MM_PREVIEW_HOST;
+    }
     if (result == MM_PREVIEW_OK && movie)
         result = mm_preview_frame_present_movie(session, image, frame.index_plane);
     if (!output->indices)

@@ -31,17 +31,21 @@ int mm_sdl_movie_audio_mix_active(MMSdlMovieAudio *);
 void mm_sdl_movie_audio_mute(MMSdlMovieAudio *, int muted);
 void mm_sdl_movie_audio_stats(MMSdlMovieAudio *, MMMovieAudioStats *);
 
-typedef int (*MMSdlMovieAudioRead)(void *, MMPreviewOwnedAudio *);
 enum { MM_SDL_MOVIE_AUDIO_DEVICE = MM_MOVIE_AUDIO_CACHE_LIMIT + 1 };
-/* Returns a cache status or DEVICE. Local decode failures report a diagnostic.
- * Audition is one-shot. The source callback uses the owned Preview receiver
- * to fill a zeroed output outside the mixer lock and returns nonzero on
- * success. The caller stops the previous presentation before audition. */
-int mm_sdl_movie_audio_play(MMSdlMovieAudio *, const MMPreviewCue *, MMU32 active_scene, MMAudioCounter offset,
-                               void *context, MMSdlMovieAudioRead, int audition, char *error, size_t capacity);
 /* Bind the shared SDL output to a C Preview session. Unbind or dispose the
  * session before destroying the audio owner. */
 MMPreviewPlaybackAudio mm_sdl_movie_audio_preview(MMSdlMovieAudio *);
+
+typedef struct MMSdlPreviewAudioError
+{
+    int status, read_status;
+    MMU32 type, number;
+    char message[512];
+} MMSdlPreviewAudioError;
+
+/* Read and clear the first failure from the native playback or audition binding.
+ * The error is owned by the player thread. */
+int mm_sdl_movie_audio_take_preview_error(MMSdlMovieAudio *, MMSdlPreviewAudioError *);
 
 #ifdef __cplusplus
 }

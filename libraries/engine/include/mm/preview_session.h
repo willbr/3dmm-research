@@ -35,6 +35,7 @@ extern "C"
         MMPreviewWaveMeasure *measure_wave;
         /* Clear queued audio during a seek while retaining the device's run state. */
         void (*clear)(void *);
+        int (*audition)(void *, struct MMPreviewSession *, const MMPreviewCue *);
     } MMPreviewPlaybackAudio;
     typedef struct MMPreviewSeekAnalysis
     {
@@ -221,6 +222,7 @@ extern "C"
     /* Replace the audio binding after stopping the old output. A null binding
      * detaches it. Audio and caption font changes invalidate seek timing. */
     void mm_preview_session_playback_audio(MMPreviewSession *, const MMPreviewPlaybackAudio *);
+    int mm_preview_session_audition_sound(MMPreviewSession *, const MMPreviewCue *);
     int mm_preview_session_caption_fonts(MMPreviewSession *, const MMCaptionFonts *);
     /* Notify the session after applying an edit to the view, while the
      * previous journal is still installed. Failed edits do not call this. */
@@ -330,7 +332,8 @@ extern "C"
      * number on failure. source publishes to the receiver after decoding. */
     int mm_preview_session_sound(MMPreviewSession *, const MMPreviewCue *, const MMPreviewAudioServices *,
                                  void (*source)(void *, MMI32), MMU32 *resolved);
-    int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *);
+    /* Optionally return the resolved native chunk number for diagnostics. */
+    int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *, MMU32 *resolved);
     /* Build seek timing from a temporary owned read. Unplayable clips use
      * MM_SOUND_CLIP_NONE. A read exception returns 0. */
     int mm_preview_session_sound_timing(MMPreviewSession *, const MMPreviewCue *, void *measure_context,

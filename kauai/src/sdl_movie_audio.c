@@ -4,6 +4,7 @@
 #include "sdl_wave.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct MMSdlMovieAudio
 {
@@ -15,6 +16,7 @@ struct MMSdlMovieAudio
     void *bank;
     size_t bank_bytes;
     int auditioning;
+    MMSdlPreviewAudioError preview_error;
 };
 
 static void render_output(void *p, float *buffer, size_t frames)
@@ -208,10 +210,9 @@ static const void *instrument_bank(MMSdlMovieAudio *audio, size_t *bytes)
 typedef struct AudioLoad
 {
     MMSdlMovieAudio *audio;
-    void *source;
-    MMSdlMovieAudioRead read;
-    char *error;
-    size_t capacity;
+    MMPreviewSession *session;
+    const MMPreviewCue *cue;
+    MMSdlPreviewAudioError *error;
 } AudioLoad;
 
 static void release_sample(void *p)
@@ -224,7 +225,9 @@ static int load_media(void *p, MMMovieAudioMedia *out)
     AudioLoad *load = p;
     MMPreviewOwnedAudio input = {0};
     MMAudioSample *sample = NULL;
-    int ok = load->read(load->source, &input);
+    int ok;
+    load->error->read_status = mm_preview_session_sound_owned(load->session, load->cue, &input, &load->error->number);
+    ok = load->error->read_status > 0;
     if (!ok)
         goto done;
     out->clip.source = input.source;
@@ -243,7 +246,7 @@ static int load_media(void *p, MMMovieAudioMedia *out)
     {
         if (!input.silent && !mm_sdl_wave_decode(input.payload.data, input.wave_bytes, &sample))
         {
-            SDL_snprintf(load->error, load->capacity, "Cannot decode movie WAVE audio: %s", SDL_GetError());
+            SDL_snprintf(load->error->message, sizeof(load->error->message), "Cannot decode movie WAVE audio: %s", SDL_GetError());
             ok = 0;
             goto done;
         }
@@ -268,7 +271,7 @@ static int load_synth(void *p, MMMovieAudioSynth *out)
     MMMidiSynth *synth = mm_midi_synth_load(bank, bytes, MM_AUDIO_MIX_RATE);
     if (!synth)
     {
-        SDL_snprintf(load->error, load->capacity, "%s", "Cannot load the General MIDI instrument bank (assets/GeneralUserGS.sf2).");
+        SDL_snprintf(load->error->message, sizeof(load->error->message), "%s", "Cannot load the General MIDI instrument bank (assets/GeneralUserGS.sf2).");
         return 0;
     }
     out->owner = synth;
@@ -279,33 +282,29 @@ static int load_synth(void *p, MMMovieAudioSynth *out)
     return 1;
 }
 
-int mm_sdl_movie_audio_play(MMSdlMovieAudio *audio, const MMPreviewCue *sound, MMU32 active_scene,
-                               MMAudioCounter offset, void *source, MMSdlMovieAudioRead read,
-                               int audition, char *error, size_t capacity)
+static int submit_preview_audio(MMSdlMovieAudio *audio, MMPreviewSession *session, const MMPreviewCue *sound,
+                                MMAudioCounter offset, int audition, MMSdlPreviewAudioError *error)
 {
     MMMovieAudioKey key;
     MMMovieAudioVoice *voice;
     AudioLoad load;
     MMMovieAudioDecode decode = {NULL, load_media, load_synth};
     int submitted, status;
-    if (capacity)
-        error[0] = 0;
     load.audio = audio;
-    load.source = source;
-    load.read = read;
+    load.session = session;
+    load.cue = sound;
     load.error = error;
-    load.capacity = capacity;
     decode.context = &load;
     key.source = sound->source;
     key.type = sound->type;
     key.number = sound->number;
-    key.scene = sound->source == 0 ? (sound->scene_type ? sound->scene_number : active_scene) : 0;
+    key.scene = sound->source == 0 ? (sound->scene_type ? sound->scene_number : session->live.status.asset_number) : 0;
     key.child = sound->child;
     status = mm_movie_audio_cache_voice(audio->clips, sound->silent ? NULL : &key, &decode, offset, sound->volume,
                                        sound->loop && !audition, &voice);
     if (status != MM_MOVIE_AUDIO_CACHE_OK)
         return status;
-    if (voice && !open_device(audio, error, capacity))
+    if (voice && !open_device(audio, error->message, sizeof(error->message)))
     {
         mm_movie_audio_voice_destroy(voice);
         return MM_SDL_MOVIE_AUDIO_DEVICE;
@@ -322,26 +321,35 @@ int mm_sdl_movie_audio_play(MMSdlMovieAudio *audio, const MMPreviewCue *sound, M
     return submitted ? MM_MOVIE_AUDIO_CACHE_OK : MM_MOVIE_AUDIO_CACHE_MEMORY;
 }
 
-typedef struct PreviewAudioRead
+static int preview_audio(MMSdlMovieAudio *audio, MMPreviewSession *session, const MMPreviewCue *cue,
+                          MMAudioCounter offset, int audition)
 {
-    MMPreviewSession *session;
-    const MMPreviewCue *cue;
-} PreviewAudioRead;
-
-static int read_preview_audio(void *context, MMPreviewOwnedAudio *out)
-{
-    const PreviewAudioRead *read = context;
-    return mm_preview_session_sound_owned(read->session, read->cue, out) > 0;
+    MMSdlPreviewAudioError error = {0};
+    error.type = cue->type;
+    error.number = cue->number;
+    error.read_status = 1;
+    error.status = submit_preview_audio(audio, session, cue, offset, audition, &error);
+    if (error.status != MM_MOVIE_AUDIO_CACHE_OK && audio->preview_error.status == MM_MOVIE_AUDIO_CACHE_OK)
+        audio->preview_error = error;
+    return error.status == MM_MOVIE_AUDIO_CACHE_OK;
 }
 
 static int play_preview_audio(void *context, MMPreviewSession *session, const MMPreviewCue *cue, MMAudioCounter offset)
 {
-    PreviewAudioRead read;
-    char error[256];
-    read.session = session;
-    read.cue = cue;
-    return mm_sdl_movie_audio_play(context, cue, session->live.status.asset_number, offset,
-                                    &read, read_preview_audio, 0, error, sizeof(error)) == MM_MOVIE_AUDIO_CACHE_OK;
+    return preview_audio(context, session, cue, offset, 0);
+}
+
+static int audition_preview_audio(void *context, MMPreviewSession *session, const MMPreviewCue *cue)
+{
+    const MMAudioCounter offset = {0};
+    return preview_audio(context, session, cue, offset, 1);
+}
+
+int mm_sdl_movie_audio_take_preview_error(MMSdlMovieAudio *audio, MMSdlPreviewAudioError *error)
+{
+    *error = audio->preview_error;
+    memset(&audio->preview_error, 0, sizeof(audio->preview_error));
+    return error->status != MM_MOVIE_AUDIO_CACHE_OK;
 }
 
 static void update_preview_audio(void *context, int playing) { mm_sdl_movie_audio_update(context, playing); }
@@ -359,7 +367,8 @@ static int measure_preview_wave(void *context, const unsigned char *data, size_t
 MMPreviewPlaybackAudio mm_sdl_movie_audio_preview(MMSdlMovieAudio *audio)
 {
     MMPreviewPlaybackAudio binding = {NULL, play_preview_audio, update_preview_audio, pending_preview_audio,
-                                      cut_preview_audio, stop_preview_audio, measure_preview_wave, clear_preview_audio};
+                                      cut_preview_audio, stop_preview_audio, measure_preview_wave, clear_preview_audio,
+                                      audition_preview_audio};
     binding.context = audio;
     return binding;
 }

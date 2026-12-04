@@ -28094,3 +28094,23 @@ matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
 16 retail sound requests. Both hosts' 600 seek canvases matched suite
 `20261204T111032Z-2bd4c663` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Shared caption compositing and sound decoding (4 December 2026)
+
+Marcus and the standalone renderer use one C caption compositor and the
+session's glyph raster cache. Worker and player checks cover caption
+visibility, draft editing, Unicode text, scrolling and save/reopen.
+The SDL playback and audition paths use the same C session sound decoder.
+The standalone fixture checks the resource identity in a failed audition,
+then confirms a successful audition plays a single voice and preserves
+the committed scene and frame.
+
+Forty-one x64 checks passed, including strict C89 syntax. The standalone
+renderer and twelve engine checks passed on x86. Five AddressSanitizer
+checks and both Classic scene editing and movie save/load checks passed.
+
+Suite `20261204T113715Z-f1ff1841` completed all 30 runs. SDL and Marcus each
+matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
+16 retail sound requests. The 600 seek canvases across both hosts matched suite
+`20261204T112624Z-e671284b` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

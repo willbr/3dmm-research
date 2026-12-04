@@ -2740,8 +2740,12 @@ Marcus now uses the C session's movie clock, selected scene, playback
 cursor and transition buffers. The C poll drives frame evaluation, audio
 restoration, cuts, waits and loop restart. Marcus supplies its effective
 scene order, editor callbacks, font metrics and SDL audio output.
-Next, share caption compositing and stored audio decoding with the C
-renderer while preserving Marcus's caption editing and sound audition.
+Marcus and the standalone renderer now share caption compositing and the
+session's glyph raster cache. Marcus supplies its font provider and the
+caption draft or hidden-caption selection. The SDL runtime reads stored
+sounds through the C session for both playback and one-shot audition.
+Next, share the waveform source and seek timing preparation between the
+live Marcus player and its background timing worker through the C session.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

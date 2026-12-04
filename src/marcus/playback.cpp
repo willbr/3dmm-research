@@ -9,7 +9,6 @@
 #include "mm/preview_playback.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
-#include "mm/caption_raster.h"
 #include "mm/caption_runs.h"
 #include "mm/caption_scene.h"
 #include "caption_sample.h"
@@ -39,39 +38,6 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
-struct AudioDecodeContext
-{
-    Preview &preview;
-    const MMPreviewCue &cue;
-    Error &error;
-    std::exception_ptr failure;
-};
-
-int ReadAudioMedia(void *p, MMPreviewOwnedAudio *out)
-{
-    auto &ctx = *static_cast<AudioDecodeContext *>(p);
-    try { return ctx.preview.ReadSoundCueOwned(ctx.cue, *out, ctx.error); }
-    catch (...) { ctx.failure = std::current_exception(); return 0; }
-}
-
-bool PlayAudio(MMSdlMovieAudio *audio, Preview &preview, const MMPreviewCue &cue, MMAudioCounter offset,
-               Error &error, bool audition = false)
-{
-    AudioDecodeContext ctx{preview, cue, error, {}};
-    char message[512];
-    const int status = mm_sdl_movie_audio_play(audio, &cue, preview.Info().asset.number, offset,
-                                                  &ctx, ReadAudioMedia, audition, message, sizeof(message));
-    if (ctx.failure)
-        std::rethrow_exception(ctx.failure);
-    if (status == MM_MOVIE_AUDIO_CACHE_LIMIT)
-        return Fail(error, "A decoded movie sound exceeds the 256 MiB audio budget.");
-    if (status == MM_MOVIE_AUDIO_CACHE_MEMORY)
-        throw std::bad_alloc();
-    if (status == MM_SDL_MOVIE_AUDIO_DEVICE || (status == MM_MOVIE_AUDIO_CACHE_SOURCE && message[0]))
-        return Fail(error, message);
-    return status == MM_MOVIE_AUDIO_CACHE_OK;
-}
-
 auto OpenTimingFonts(KauaiFonts::FontCatalog *catalog)
 {
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> fonts{
@@ -99,29 +65,25 @@ struct MarcusPlayback::Impl
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> captionFonts{
         mm_caption_font_host_create(), mm_caption_font_host_destroy};
-    MMCaptionRasterCache captionRasters{};
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
         nullptr, mm_sdl_movie_audio_destroy};
-    Error audioError;
-    std::exception_ptr audioFailure;
-
-    void BindAudio()
+    bool AudioStatus(Error &error)
     {
-        const MMPreviewPlaybackAudio binding{
-            this,
-            [](void *context, MMPreviewSession *, const MMPreviewCue *cue, MMAudioCounter offset) -> int {
-                auto &host = *static_cast<Impl *>(context);
-                try { return PlayAudio(host.audio.get(), host.preview, *cue, offset, host.audioError); }
-                catch (...) { host.audioFailure = std::current_exception(); return 0; }
-            },
-            [](void *context, int playing) { mm_sdl_movie_audio_update(static_cast<Impl *>(context)->audio.get(), playing); },
-            [](void *context) { return mm_sdl_movie_audio_pending(static_cast<Impl *>(context)->audio.get()); },
-            [](void *context) { mm_sdl_movie_audio_cut(static_cast<Impl *>(context)->audio.get()); },
-            [](void *context) { mm_sdl_movie_audio_stop(static_cast<Impl *>(context)->audio.get()); },
-            nullptr,
-            [](void *context) { mm_sdl_movie_audio_clear(static_cast<Impl *>(context)->audio.get()); }};
-        preview.BindPlaybackAudio(&binding);
+        MMSdlPreviewAudioError failure;
+        if (!mm_sdl_movie_audio_take_preview_error(audio.get(), &failure))
+            return true;
+        if (failure.status == MM_MOVIE_AUDIO_CACHE_MEMORY)
+            throw std::bad_alloc();
+        if (error)
+            return false;
+        if (failure.status == MM_MOVIE_AUDIO_CACHE_LIMIT)
+            return Fail(error, "A decoded movie sound exceeds the 256 MiB audio budget.");
+        if (failure.message[0])
+            return Fail(error, failure.message);
+        if (failure.read_status <= 0)
+            return preview.ReportSoundCueFailure(failure.read_status, {failure.type, failure.number}, error);
+        return false;
     }
 
     explicit Impl(Preview &owner) : preview(owner)
@@ -131,7 +93,6 @@ struct MarcusPlayback::Impl
     }
     ~Impl()
     {
-        mm_caption_raster_clear(&captionRasters);
         marcus_caption_sample_clear(&captionSample);
         preview.BindPlaybackAudio(nullptr);
     }
@@ -159,12 +120,13 @@ MarcusPlayback::MarcusPlayback(Preview &preview) : impl(new Impl(preview))
     impl->audio.reset(mm_sdl_movie_audio_create(MARCUS_MIDI_BANK));
     if (!impl->audio)
         throw std::bad_alloc();
-    impl->BindAudio();
+    const auto binding = mm_sdl_movie_audio_preview(impl->audio.get());
+    preview.BindPlaybackAudio(&binding);
 }
 MarcusPlayback::~MarcusPlayback() = default;
 void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
 {
-    mm_caption_raster_clear(&impl->captionRasters);
+    impl->preview.ClearCaptionRasters();
     mm_caption_font_host_catalog(impl->captionFonts.get(), fonts.get());
     impl->fonts = std::move(fonts);
 }
@@ -247,11 +209,6 @@ void MarcusPlayback::SuspendAudio()
 void MarcusPlayback::Select(bool preserveAudio)
 {
     impl->preview.SelectPlaybackView(preserveAudio);
-    ClearSceneRasters();
-}
-void MarcusPlayback::ClearSceneRasters()
-{
-    mm_caption_raster_clear(&impl->captionRasters);
 }
 void MarcusPlayback::Stop()
 {
@@ -259,8 +216,8 @@ void MarcusPlayback::Stop()
 }
 bool MarcusPlayback::Audition(const MMPreviewCue &cue, Error &error)
 {
-    Stop();
-    return PlayAudio(impl->audio.get(), impl->preview, cue, {}, error, true);
+    const bool played = impl->preview.AuditionPlaybackSound(cue);
+    return impl->AudioStatus(error) && played;
 }
 bool MarcusPlayback::Auditioning() const
 {
@@ -332,8 +289,6 @@ void MarcusPlayback::ForgetMovieFrame()
 int MarcusPlayback::PollMovie(int playing, int loop, double elapsed, int click,
                               const MMPreviewPlaybackHost &editor, MMPolledMovieResult *result, Error &error)
 {
-    impl->audioError = {};
-    impl->audioFailure = {};
     int captionStatus = 0;
     const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
     auto services = editor;
@@ -341,10 +296,7 @@ int MarcusPlayback::PollMovie(int playing, int loop, double elapsed, int click,
     services.caption_layout_status = &captionStatus;
     services.ticks = []() -> MMU32 { return static_cast<MMU32>(SDL_GetTicks()); };
     const int status = impl->preview.PollPlayback(playing, loop, elapsed, click, services, result);
-    if (impl->audioFailure)
-        std::rethrow_exception(impl->audioFailure);
-    if (!error && impl->audioError)
-        error = std::move(impl->audioError);
+    impl->AudioStatus(error);
     mm_caption_font_host_check(impl->captionFonts.get());
     if (captionStatus)
         Impl::CaptionStatus(captionStatus, error);
@@ -414,18 +366,8 @@ bool MarcusPlayback::Composite(bool authored, MMPreviewImage &image,
 {
     static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
                   "Caption workspace dimensions must agree.");
-    const auto pixels = std::size_t(image.width) * image.height;
-    auto &preview = impl->preview;
-    auto covered = image.covered;
-    const MMCaptionOutput output{image.rgba, pixels * 4, image.width, image.height, &image.scene_camera,
-                                 &image.projection, image.depth, image.depth ? pixels : 0, &covered, authored};
-    const auto services = mm_caption_font_host_services(impl->captionFonts.get());
-    const MMCaptionScenePaint paint{&services, &impl->captionRasters, &preview,
-        [](const void *p, MMU32 colour) -> MMU32 { return static_cast<const Preview *>(p)->PresentationColour(colour); }};
-    const int status = mm_caption_scene_paint(&preview.PlaybackCaptions(), preview.Info().currentFrame, hiddenCaption,
-                                                  editDraft, &output, &paint);
+    const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
+    const int status = impl->preview.PaintCaptions(image, authored, hiddenCaption, editDraft, fonts);
     mm_caption_font_host_check(impl->captionFonts.get());
-    if (!authored && !status)
-        image.covered = covered;
     return Impl::CaptionStatus(status, error);
 }

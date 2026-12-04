@@ -286,6 +286,13 @@ void mm_preview_session_playback_audio(MMPreviewSession *p, const MMPreviewPlayb
         memset(&p->playback.audio, 0, sizeof(p->playback.audio));
 }
 
+int mm_preview_session_audition_sound(MMPreviewSession *p, const MMPreviewCue *cue)
+{
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    mm_preview_session_stop_playback(p);
+    return cue && audio->audition && audio->audition(audio->context, p, cue);
+}
+
 int mm_preview_session_caption_fonts(MMPreviewSession *p, const MMCaptionFonts *fonts)
 {
     size_t i;
@@ -1377,18 +1384,19 @@ static void owned_sound_source(void *context, MMI32 source)
     ((MMPreviewOwnedAudio *)context)->source = source;
 }
 
-int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue, MMPreviewOwnedAudio *out)
+int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue, MMPreviewOwnedAudio *out,
+                                    MMU32 *resolved)
 {
     const MMPreviewAudioServices audio = mm_preview_owned_audio_services(out);
-    MMU32 resolved;
-    return mm_preview_session_sound(p, cue, &audio, owned_sound_source, &resolved);
+    MMU32 number;
+    return mm_preview_session_sound(p, cue, &audio, owned_sound_source, resolved ? resolved : &number);
 }
 
 int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue, void *measure_context,
                                     MMPreviewWaveMeasure *measure, MMMovieAudioTiming *out)
 {
     MMPreviewOwnedAudio audio = {0};
-    const int status = mm_preview_session_sound_owned(p, cue, &audio);
+    const int status = mm_preview_session_sound_owned(p, cue, &audio, NULL);
     memset(out, 0, sizeof(*out));
     if (status > 0 && !audio.silent)
     {

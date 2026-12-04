@@ -9,6 +9,7 @@ struct MMPreviewLiveCameraEdits;
 struct MMPreviewLightValues;
 struct MMPreviewView;
 struct MMPreviewOwnedFrame;
+struct MMPreviewImage;
 struct MMPreviewProjection;
 struct MMMovieActorEdits;
 struct MMMovieActorPlacement;
@@ -23,6 +24,7 @@ struct MMPreviewActorInfo;
 struct MMPreviewObjectRows;
 struct MMPreviewOwnedPresentationOutput;
 struct MMCaptionScene;
+struct MMCaptionFonts;
 struct MMPreviewPlayback;
 struct MMPreviewPlaybackAudio;
 struct MMPreviewPlaybackHost;
@@ -436,10 +438,14 @@ class Preview
     bool LoadPlaybackPresentation(Error &error);
     // Borrowed until the current preview session is replaced.
     MMCaptionScene &PlaybackCaptions();
+    void ClearCaptionRasters();
+    int PaintCaptions(MMPreviewImage &, bool authored, const std::uint32_t *hidden, bool editDraft,
+                     const MMCaptionFonts &);
     MMPreviewPlayback &PlaybackState();
     std::int32_t &PlaybackScene();
     std::int32_t PlaybackScene() const;
     void BindPlaybackAudio(const MMPreviewPlaybackAudio *);
+    bool AuditionPlaybackSound(const MMPreviewCue &);
     void SelectPlaybackView(bool keepAudio);
     void SeekPlayback();
     void StopPlayback();
@@ -478,6 +484,7 @@ class Preview
     bool ReadSoundCue(const MMPreviewCue &cue, PreviewAudio &audio, Error &error);
     // Pass a zeroed or previously used owner and dispose it after use.
     bool ReadSoundCueOwned(const MMPreviewCue &cue, MMPreviewOwnedAudio &audio, Error &error);
+    bool ReportSoundCueFailure(int status, Id sound, Error &error) const;
     // Resolve stored indexed caption colours against the active movie palette.
     std::uint32_t PresentationColour(std::uint32_t colour) const;
     bool CopyPresentationPalette(unsigned char bgrx[1024]) const;
