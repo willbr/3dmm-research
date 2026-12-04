@@ -196,7 +196,7 @@ done:
     mm_actor_track_dispose(&track, s->tags);
     return result;
 }
-void mm_preview_actor_cue(MMPreviewCue *out, const MMActorSound *sound, MMI32 frame, MMI32 actor)
+void mm_preview_actor_cue(MMPreviewCue *out, const MMActorSound *sound, MMI32 frame, MMI32 actor, MMI32 local_source)
 {
     memset(out, 0, sizeof(*out));
     out->frame = frame;
@@ -204,7 +204,7 @@ void mm_preview_actor_cue(MMPreviewCue *out, const MMActorSound *sound, MMI32 fr
     out->actor_sound = 1;
     out->type = sound->tag.type;
     out->number = sound->tag.number;
-    out->source = sound->tag.sid;
+    out->source = sound->tag.sid ? sound->tag.sid : local_source;
     out->child = sound->child;
     out->style = sound->style;
     out->volume = sound->volume;
@@ -223,7 +223,7 @@ typedef struct ActorCueOutput
 {
     void *context;
     int (*emit)(void *, const MMPreviewCue *);
-    MMI32 actor;
+    MMI32 actor, local_source;
     int result;
 } ActorCueOutput;
 
@@ -245,13 +245,13 @@ static int insert_actor_cue(void *group, MMU32 row, MMU32 bytes, const void *dat
     memcpy(&event, fixed, sizeof(event));
     if (event.aet == MM_ACTOR_SOUND)
     {
-        mm_preview_actor_cue(&cue, (const MMActorSound *)data, event.nfrm, out->actor);
+        mm_preview_actor_cue(&cue, (const MMActorSound *)data, event.nfrm, out->actor, out->local_source);
         out->result = out->emit(out->context, &cue);
     }
     return out->result > 0;
 }
 
-int mm_preview_actor_track_cues(const MMActorEventTable *track, MMI32 actor, void *context,
+int mm_preview_actor_track_cues(const MMActorEventTable *track, MMI32 actor, MMI32 local_source, void *context,
                                 int (*emit)(void *, const MMPreviewCue *))
 {
     ActorCueOutput output;
@@ -260,6 +260,7 @@ int mm_preview_actor_track_cues(const MMActorEventTable *track, MMI32 actor, voi
     output.context = context;
     output.emit = emit;
     output.actor = actor;
+    output.local_source = local_source;
     output.result = 1;
     for (row = 0; row < count && output.result > 0; ++row)
         insert_actor_cue(&output, row, 0, mm_actor_events_payload(track, row, NULL), mm_actor_events_fixed(track, row));
@@ -285,10 +286,11 @@ static int present_actor(const MMMovieSessionGraph *graph, MMU32 scene, MMU32 nu
         return 1;
     track = edits && edits->find ? edits->find(edits->context, scene, number) : NULL;
     if (track)
-        return mm_preview_actor_track_cues(track, header.actor_id, s->context, s->cue);
+        return mm_preview_actor_track_cues(track, header.actor_id, 0, s->context, s->cue);
     output.context = s->context;
     output.emit = s->cue;
     output.actor = header.actor_id;
+    output.local_source = 0;
     output.result = 1;
     events.context = &output;
     events.new_group = actor_cue_sink;

@@ -2685,6 +2685,14 @@ in the live scene before the C snapshot transaction publishes the edit and
 its undo record. Save Copy uses the same native membership writer as Preview
 Save As to embed the template and write the actor, scene start and roll call.
 
+Clipboard paste uses the same membership transaction with a mounted actor
+archive. The C89 transfer rebases the copied route and events to the playhead
+and retains local templates, fonts, materials and sounds. The shared BRender
+actor loader and background timing reader resolve resources from the draft.
+When materializing a movie, the native writer remaps the actor's references
+into the destination archive and registers its roll-call entry. The ASM
+worker renders materialized scenes that contain pasted actors.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

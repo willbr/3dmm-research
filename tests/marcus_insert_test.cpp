@@ -5,6 +5,7 @@
 #include "text_preview.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <cmath>
@@ -56,7 +57,19 @@ int main(int argc, char **argv)
             pasted.actor_id != actorObject.actor_id && pasted.template_chunk == actorObject.template_chunk &&
             pasted.x == actorObject.x && pasted.y == actorObject.y && pasted.z == actorObject.z,
             "Paste an independent actor with the same placement and template");
-        require(marcus_undo(player.get()) && marcus_info(player.get(), &after) && after.object_count == 1,
+        if (std::getenv("MARCUS_ASM_WORKER"))
+            require(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM) &&
+                marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image) &&
+                marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER),
+                "Render the live paste through the assembly worker");
+        const auto firstPaste = pasted.actor_id;
+        const auto another = marcus_paste_object(player.get(), actorCopy.get());
+        require(another >= 0 && marcus_object(player.get(), another, &pasted) && pasted.actor_id != firstPaste &&
+            pasted.x == actorObject.x && pasted.y == actorObject.y && pasted.z == actorObject.z,
+            "Reuse the clipboard without changing its track or sharing the new actor's identity");
+        require(marcus_undo(player.get()) && marcus_info(player.get(), &after) && after.object_count == 2 &&
+            marcus_object(player.get(), duplicate, &pasted) && pasted.actor_id == firstPaste &&
+            marcus_undo(player.get()) && marcus_info(player.get(), &after) && after.object_count == 1,
             "Undo removes only the pasted actor");
         require(marcus_add_frame(player.get(), 1), "Append second frame");
         const char *words = "Caf\xc3\xa9";

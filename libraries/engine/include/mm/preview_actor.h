@@ -34,7 +34,7 @@ extern "C"
         void *tmpl, *body, *route, *events, *material_override;
         MMWide draw_order, *draw_clock;
         int inactive, orientation_reset, sound_display;
-        MMI32 event_source;
+        MMI32 event_source, local_source;
         MMPreviewActorCues cues;
         MMActorSounds motion;
     } MMPreviewActor;

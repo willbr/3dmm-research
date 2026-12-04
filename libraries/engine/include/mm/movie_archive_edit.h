@@ -255,6 +255,10 @@ typedef struct MMMovieArchiveSourceMap
  * the earliest input row wins. Register a source only on its first use. */
 void mm_movie_archive_prepare_source_map(MMMovieArchiveSourceMap *);
 int mm_movie_archive_map_source(void *map, MMI32 source, MMI32 *mapped);
+typedef int MMMovieArchiveAssignSource(void *, const char *name, MMI32 *mapped);
+/* Register the source with an ID reserved by the live host. */
+int mm_movie_archive_map_live_source(MMMovieArchiveSourceMap *, MMI32 source, MMI32 *mapped,
+                                     void *, MMMovieArchiveAssignSource *);
 
 #ifdef __cplusplus
 }

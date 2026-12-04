@@ -107,7 +107,7 @@ typedef struct MMMoviePoseJournal
 } MMMoviePoseJournal;
 
 enum { MM_MOVIE_ACTOR_NAME_UNITS = 255, MM_MOVIE_ACTOR_NAME_BYTES = 192 };
-enum { MM_MOVIE_ACTOR_CAPTURED, MM_MOVIE_ACTOR_SOURCE };
+enum { MM_MOVIE_ACTOR_CAPTURED, MM_MOVIE_ACTOR_SOURCE, MM_MOVIE_ACTOR_PASTED };
 typedef struct MMMovieActorMembership
 {
     MMPreviewLiveProp actor;
@@ -125,6 +125,7 @@ typedef struct MMMovieActorMembership
         {
             char name[MM_MOVIE_ACTOR_NAME_BYTES];
             void *file;
+            MMU32 browser_flags;
         } source;
     } draft;
 } MMMovieActorMembership;
@@ -143,9 +144,12 @@ int mm_movie_membership_journal_init(MMMovieActorMembershipJournal *, const MMSt
 void mm_movie_membership_journal_dispose(MMMovieActorMembershipJournal *);
 int mm_movie_membership_journal_copy(MMMovieActorMembershipJournal *, const MMMovieActorMembershipJournal *);
 const MMMovieActorMembership *mm_movie_membership_journal_data(const MMMovieActorMembershipJournal *);
+const MMMovieActorMembership *mm_movie_membership_journal_find(const MMMovieActorMembershipJournal *, MMU32 scene, MMU32 actor);
 int mm_movie_membership_journal_set(MMMovieActorMembershipJournal *, const MMMovieActorMembership *);
 int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *, const MMPreviewLiveProp *,
                                            const char *name, void *file);
+int mm_movie_membership_journal_add_paste(MMMovieActorMembershipJournal *, const MMPreviewLiveProp *,
+                                          const char *name, MMU32 browser_flags, void *file);
 int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *, MMU32 scene, MMI32 frame);
 
 typedef struct MMMovieActorTextEdit MMMovieActorTextEdit;
@@ -270,11 +274,12 @@ typedef struct MMMovieActorMembershipSource
     void *context;
     /* Returns an owned read archive. A null file requests the retail library. */
     struct MMPrivateArchive *(*open)(void *, const void *file);
+    int (*paste)(void *, struct MMPrivateArchive *, const MMMovieActorMembership *);
 } MMMovieActorMembershipSource;
 enum
 {
     MM_MOVIE_ACTORS_STORED, MM_MOVIE_ACTORS_LIBRARY, MM_MOVIE_ACTORS_DRAFT,
-    MM_MOVIE_ACTORS_NAME, MM_MOVIE_ACTORS_INSERT, MM_MOVIE_ACTORS_REMOVE
+    MM_MOVIE_ACTORS_NAME, MM_MOVIE_ACTORS_INSERT, MM_MOVIE_ACTORS_REMOVE, MM_MOVIE_ACTORS_PASTE
 };
 /* Apply membership before pose and costume edits. Discard the private
  * archive if the edit fails. Status/detail describe the native writer result. */

@@ -27744,3 +27744,25 @@ matched 300 frame markers in each of seek and normal playback. SDL matched
 all 16 retail sound requests. Both hosts' seek canvases were byte-identical to
 suite `20261204T072520Z-900864cd`. All 90 comparison statuses matched that suite,
 including 36 differences and 23 inconclusive results.
+
+## Marcus clipboard paste through the C89 journal (4 December 2026)
+
+The headless fixtures paste the same clipboard twice, check independent actor
+identities and matching placement, and undo each paste. They also verify
+custom costumes and textured 3D text in the destination. The sound fixture
+checks ordinary and motion sounds in the live scene, edits a pasted motion cue
+after destination sound links have been assigned, and checks both cues again
+after undo, native bundle save and reopen, and a background timing read.
+
+Twenty x64 checks, twelve x86 checks, three AddressSanitizer checks, and two
+Classic scene editing and save/load checks passed. The headless insert and
+player checks also passed with the rebuilt 32-bit assembly-renderer worker.
+The insert check renders a scene with a live paste using the worker.
+
+Suite `20261204T080251Z-f50e879f` compared dissolve, sampled audio, actor
+audio, static text, and scrolling text against recorded retail captures.
+Each host matched 300 frame markers in seek mode and 300 in normal
+playback. SDL matched all 16 retail sound requests. Both hosts' seek
+canvases were byte-identical to suite `20261204T074004Z-490cf883`. All 90
+comparison statuses matched that suite, including 36 differences and 23
+inconclusive results.

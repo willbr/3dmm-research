@@ -274,6 +274,11 @@ int mm_movie_membership_journal_store(const MMMovieActorMembershipJournal *journ
                 if (*status != MM_ACTOR_AUTHOR_OK)
                     result = MM_MOVIE_ACTORS_INSERT;
             }
+            else if (item->kind == MM_MOVIE_ACTOR_PASTED)
+            {
+                if (!sources || !sources->paste || !sources->paste(sources->context, archive, item))
+                    result = MM_MOVIE_ACTORS_PASTE;
+            }
             else
             {
                 const void *file = item->draft.source.file;
@@ -340,6 +345,14 @@ int mm_actor_archive_replace_text(const MMActorAuthorHost *host, const MMActorTe
         return MM_ACTOR_AUTHOR_FONT;
     if (!mm_actor_archive_read_actor(editor, request->actor, &header))
         return MM_ACTOR_AUTHOR_READ_ACTOR;
+    if (request->retain_actor_font)
+    {
+        const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+        MMU32 previous;
+        if (mm_actor_template_link(&chunks, request->actor, 0, 0, &previous) != MM_CHUNK_OK ||
+            !mm_actor_archive_keep_text_font(editor, previous, number))
+            return MM_ACTOR_AUTHOR_FONT;
+    }
     header.source_id = 0;
     header.wire_pointer_pad = 0;
     header.template_type = MM_TMPL;
@@ -363,7 +376,7 @@ int mm_movie_scene_text_store(MMPrivateArchive *archive, const MMTextHost *text,
     const MMMovieArchiveEditor editor = mm_private_archive_editor(archive);
     SceneTextArchive archives;
     MMActorAuthorHost host = {0};
-    MMActorTextReplacement request;
+    MMActorTextReplacement request = {0};
     unsigned short name[MM_TEXT_NAME_BYTES];
     int detail;
     archives.source = edit->file;

@@ -130,6 +130,13 @@ struct MarcusEditedActors : MMMovieActorMembershipJournal
         const auto lease = MarcusEditFile::Hold(file);
         if (!mm_movie_membership_journal_add_source(this, &definition, name, lease.get())) throw std::bad_alloc();
     }
+    void AppendPaste(const MMMovieActorMembership &member, const std::shared_ptr<MarcusMovieFile> &file)
+    {
+        const auto lease = MarcusEditFile::Hold(file);
+        if (!mm_movie_membership_journal_add_paste(this, &member.actor, member.draft.source.name,
+                                                  member.draft.source.browser_flags, lease.get()))
+            throw std::bad_alloc();
+    }
 };
 struct MarcusEditedPoses : MMMoviePoseJournal
 {

@@ -17,21 +17,31 @@
 #define THUMB_TYPE 0x5448554dUL
 #define MATERIAL_TYPE 0x4d54524cUL
 
-MMActorEventTable *mm_actor_archive_read_event_group(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 *number)
+static MMActorEventTable *read_event_group(const MMMovieArchiveEditor *editor, MMU32 number)
 {
-    MMChunkAccess chunks;
     MMReadStream stream;
-    MMU32 source;
     void *group;
     MMActorEventServices services = mm_actor_events_services(NULL);
-    chunks = mm_chunk_edit_access(&editor->edit);
-    if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, EVENTS_TYPE, &source) != MM_CHUNK_OK ||
-        !editor->read(editor->context, EVENTS_TYPE, source, &stream) ||
-        mm_actor_read_events_stream(&stream, &services, &group) != MM_MOVIE_OK)
+    return editor->read(editor->context, EVENTS_TYPE, number, &stream) &&
+           mm_actor_read_events_stream(&stream, &services, &group) == MM_MOVIE_OK ? group : NULL;
+}
+
+MMActorEventTable *mm_actor_archive_read_event_draft(const MMMovieArchiveEditor *editor)
+{
+    return read_event_group(editor, 0);
+}
+
+MMActorEventTable *mm_actor_archive_read_event_group(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 *number)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMActorEventTable *group;
+    MMU32 source;
+    if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, EVENTS_TYPE, &source) != MM_CHUNK_OK)
         return NULL;
-    if (number)
+    group = read_event_group(editor, source);
+    if (group && number)
         *number = source;
-    return (MMActorEventTable *)group;
+    return group;
 }
 
 typedef struct TrackWrite
@@ -474,23 +484,77 @@ int mm_actor_archive_copy_actor(const MMMovieArchiveEditor *editor, MMU32 actor,
     return copy_actor(editor, actor, header, share_track, NULL, copy);
 }
 
+static int read_bound_sound(MMActorEventTable *group, MMU32 row, const MMMovieSoundArchiveCue *cue, MMActorSound *sound)
+{
+    MMActorEvent event;
+    memcpy(&event, mm_actor_events_fixed(group, row), sizeof(event));
+    if (event.aet != MM_ACTOR_SOUND || event.nfrm != cue->frame)
+        return 0;
+    memcpy(sound, mm_actor_events_payload(group, row, NULL), sizeof(*sound));
+    return sound->style == cue->style && sound->cel == cue->cel && (sound->queue != 0) == (cue->queue != 0);
+}
+
+static int sound_binding_ordinal(MMActorEventTable *track, const MMMovieSoundArchiveCue *cue, MMI32 local_source,
+                                 MMU32 *ordinal)
+{
+    MMActorSound sound;
+    MMU32 row;
+    *ordinal = 0;
+    for (row = 0; row < track->rows.count; ++row)
+        if (read_bound_sound(track, row, cue, &sound))
+        {
+            if (!sound.tag.sid && cue->source == local_source && cue->child == sound.child)
+                return 1;
+            if (mm_sound_archive_match(cue, &sound.tag, sound.child, sound.queue))
+                return 1;
+            ++*ordinal;
+        }
+    return 0;
+}
+
+int mm_movie_archive_rebind_actor_sound(const MMMovieArchiveEditor *movie, MMU32 scene,
+    const MMMovieArchiveEditor *source, MMU32 actor, const MMMovieArchiveEditor *events,
+    MMI32 local_source, MMMovieSoundArchiveCue *cue)
+{
+    MMActorEventTable *track;
+    MMActorSound sound;
+    MMU32 ordinal, row, stored;
+    int found = 0;
+    if (!mm_actor_archive_find(movie, scene, cue->actor, &stored))
+        return 0;
+    track = events ? mm_actor_archive_read_event_draft(events) : mm_actor_archive_read_event_group(source, actor, NULL);
+    if (!track)
+        return 0;
+    found = sound_binding_ordinal(track, cue, local_source, &ordinal);
+    mm_actor_events_release(track);
+    if (!found || !(track = mm_actor_archive_read_event_group(movie, stored, NULL)))
+        return 0;
+    found = 0;
+    for (row = 0; row < track->rows.count; ++row)
+        if (read_bound_sound(track, row, cue, &sound) && ordinal-- == 0)
+        {
+            cue->source = sound.tag.sid;
+            cue->number = sound.tag.number;
+            cue->child = sound.child;
+            found = 1;
+            break;
+        }
+    mm_actor_events_release(track);
+    return found;
+}
+
 static int edit_sound(MMActorEventTable *group, const MMMovieSoundArchiveEdit *edit)
 {
     const MMMovieSoundArchiveCue *cue = edit->cue;
-    MMActorEvent event;
     MMActorSound sound;
     MMU32 row;
     void *data;
     for (row = 0; row < group->rows.count; ++row)
     {
-        memcpy(&event, mm_actor_events_fixed(group, row), sizeof(event));
-        if (event.aet != MM_ACTOR_SOUND || event.nfrm != cue->frame)
-            continue;
-        data = mm_actor_events_payload(group, row, NULL);
-        memcpy(&sound, data, sizeof(sound));
-        if (sound.style != cue->style || sound.cel != cue->cel ||
+        if (!read_bound_sound(group, row, cue, &sound) ||
             !mm_sound_archive_match(cue, &sound.tag, sound.child, sound.queue))
             continue;
+        data = mm_actor_events_payload(group, row, NULL);
         if (edit->remove)
             return mm_actor_events_delete(group, row);
         sound.volume = edit->volume;

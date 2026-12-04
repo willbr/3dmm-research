@@ -51,6 +51,10 @@ typedef struct MMActorArchiveHost
  * keeps external source IDs. Publish the actor and optional header after all writes. */
 int mm_actor_archive_transfer(const MMActorArchiveRequest *, const MMActorArchiveHost *,
                               MMU32 *actor, MMActorHeader *);
+/* A separate mounted edit can supply the GGAE zero before link remapping. */
+int mm_actor_archive_transfer_events(const MMActorArchiveRequest *, const MMActorArchiveHost *,
+                                     const MMMovieArchiveEditor *events, MMU32 *actor, MMActorHeader *);
+int mm_actor_archive_keep_text_font(const MMMovieArchiveEditor *, MMU32 previous_template, MMU32 new_template);
 
 /* Rebind a cloned actor's document materials from the source archive. The
  * material services copy from that archive into the editor's destination.
@@ -148,7 +152,7 @@ typedef struct MMActorTextReplacement
     MMU32 actor;
     const void *name;
     MMU32 characters;
-    int retail_font, custom_material;
+    int retail_font, custom_material, retain_actor_font;
 } MMActorTextReplacement;
 
 /* These operations belong to mm-movie-content. The destination is a private

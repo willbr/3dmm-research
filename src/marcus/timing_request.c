@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* MTR1 followed by little-endian counts and rows. Only the inputs to timing
+/* MTR2 followed by little-endian counts and rows. Only the inputs to timing
  * cross the process boundary. Paths refer to already mounted archives. */
 #define TIMING_REQUEST_LIMIT (64UL * 1024 * 1024)
 
@@ -20,7 +20,7 @@ static int write_rows(SDL_IOStream *file, const MarcusTimingRequest *request)
     const MMMovieActorTrackEdit *tracks = mm_movie_track_journal_data(request->tracks);
     MMU32 i;
     Sint64 end;
-    if (SDL_WriteIO(file, "MTR1", 4) != 4 || !SDL_WriteU32LE(file, request->order->count) ||
+    if (SDL_WriteIO(file, "MTR2", 4) != 4 || !SDL_WriteU32LE(file, request->order->count) ||
         !SDL_WriteU32LE(file, request->members->count) || !SDL_WriteU32LE(file, request->tracks->count) ||
         !SDL_WriteU32LE(file, request->mount_count))
         return 0;
@@ -35,7 +35,8 @@ static int write_rows(SDL_IOStream *file, const MarcusTimingRequest *request)
     }
     for (i = 0; i < request->members->count; ++i)
         if (!SDL_WriteU32LE(file, members[i].actor.scene) || !SDL_WriteU32LE(file, members[i].actor.number) ||
-            !SDL_WriteS32LE(file, members[i].actor.actor_id) || !SDL_WriteU32LE(file, members[i].membership))
+            !SDL_WriteS32LE(file, members[i].actor.actor_id) || !SDL_WriteU32LE(file, members[i].membership) ||
+            !SDL_WriteS32LE(file, members[i].kind == MM_MOVIE_ACTOR_PASTED ? members[i].actor.source : 0))
             return 0;
     for (i = 0; i < request->tracks->count; ++i)
         if (!SDL_WriteU32LE(file, tracks[i].scene) || !SDL_WriteU32LE(file, tracks[i].actor) ||
@@ -78,14 +79,17 @@ static int read_member(SDL_IOStream *file, MMMovieActorMembershipJournal *journa
 {
     MMMovieActorMembership member = {0};
     Uint32 scene, actor, membership;
-    Sint32 actor_id;
+    Sint32 actor_id, paste_source;
     if (!SDL_ReadU32LE(file, &scene) || !SDL_ReadU32LE(file, &actor) || !SDL_ReadS32LE(file, &actor_id) ||
-        !SDL_ReadU32LE(file, &membership) || membership > MM_ACTOR_MEMBERSHIP_DISCARDED)
+        !SDL_ReadU32LE(file, &membership) || membership > MM_ACTOR_MEMBERSHIP_DISCARDED ||
+        !SDL_ReadS32LE(file, &paste_source) || paste_source < 0)
         return 0;
     member.actor.scene = scene;
     member.actor.number = actor;
     member.actor.actor_id = actor_id;
     member.membership = (MMActorMembership)membership;
+    member.kind = paste_source ? MM_MOVIE_ACTOR_PASTED : MM_MOVIE_ACTOR_CAPTURED;
+    member.actor.source = paste_source;
     return mm_movie_membership_journal_set(journal, &member);
 }
 
@@ -130,9 +134,9 @@ static int read_rows(SDL_IOStream *file, MarcusTimingSceneSnapshot *snapshot, vo
     unsigned char signature[4];
     Uint32 scenes, members, tracks, mounts, i;
     if (end < 20 || end > TIMING_REQUEST_LIMIT || SDL_ReadIO(file, signature, 4) != 4 ||
-        memcmp(signature, "MTR1", 4) || !SDL_ReadU32LE(file, &scenes) || !scenes ||
+        memcmp(signature, "MTR2", 4) || !SDL_ReadU32LE(file, &scenes) || !scenes ||
         !SDL_ReadU32LE(file, &members) || !SDL_ReadU32LE(file, &tracks) || !SDL_ReadU32LE(file, &mounts) ||
-        20 + ((Sint64)scenes + members) * 16 + (Sint64)tracks * 12 + (Sint64)mounts * 9 > end)
+        20 + (Sint64)scenes * 16 + (Sint64)members * 20 + (Sint64)tracks * 12 + (Sint64)mounts * 9 > end)
         return 0;
     for (i = 0; i < scenes; ++i)
         if (!read_scene(file, snapshot))

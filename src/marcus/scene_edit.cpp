@@ -242,19 +242,15 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const std::filesystem::p
     return result;
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusPasteObject(const std::filesystem::path &movie,
-    const std::shared_ptr<MarcusMovieFile> &origin, const MarcusObjectClipboard &clipboard,
-    unsigned long sceneNumber, long frame, std::int32_t actorId)
+void MarcusPreparePastedObject(const MarcusMovieFile &draft, const MarcusObjectClipboard &clipboard,
+    MMMovieActorMembership &member, MMI32 frame, MMI32 retailSource, void *context, MMMovieArchiveAssignSource *assign)
 {
-    auto result = WorkingCopy(movie, origin);
     const auto profile = KauaiPrivateArchiveProfile();
-    const auto track = clipboard.file->path.u8string(), path = result->path.u8string();
+    const auto track = clipboard.file->path.u8string(), path = draft.path.u8string();
     MarcusClipboardError error;
-    if (!marcus_archive_paste_object(clipboard.track.get(), track.c_str(), path.c_str(),
-        static_cast<MMU32>(sceneNumber), static_cast<MMI32>(frame), actorId, &profile, KauaiText::Services(),
-        kctgSoc, &error))
+    if (!marcus_archive_prepare_paste(clipboard.track.get(), track.c_str(), path.c_str(), &member, frame,
+                                      retailSource, context, assign, &profile, KauaiText::Services(), kctgSoc, &error))
         CheckClipboard(error);
-    return result;
 }
 
 std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path &movie,
@@ -407,6 +403,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     case MARCUS_MATERIALIZE_TEXT_NAME: CheckTextName(edit.status); break;
     case MARCUS_MATERIALIZE_INSERT: CheckActorAuthor(edit.status, edit.detail); break;
     case MARCUS_MATERIALIZE_REMOVE: throw std::runtime_error("Cannot remove an actor from the movie working copy.");
+    case MARCUS_MATERIALIZE_PASTE: CheckClipboard(edit.paste); break;
     case MARCUS_MATERIALIZE_MEMORY: throw std::bad_alloc();
     case MARCUS_MATERIALIZE_ACTOR:
         CheckAppearanceEdit(edit.actor);

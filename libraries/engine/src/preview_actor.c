@@ -33,7 +33,8 @@ static int publish_sound(void *context, const MMActorSound *sound)
     MMPreviewActorCues *cues = &event->actor->cues;
     MMArray rows = {0};
     MMPreviewCue cue;
-    mm_preview_actor_cue(&cue, sound, event->actor->state.frame, event->actor->header.actor_id);
+    mm_preview_actor_cue(&cue, sound, event->actor->state.frame, event->actor->header.actor_id,
+                         event->actor->local_source);
     rows.storage = &cues->storage;
     rows.width = sizeof(cue);
     rows.count = cues->count;

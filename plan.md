@@ -2671,9 +2671,14 @@ It keeps actors that remain in the scene, stages incoming actors at the current
 frame, and remaps selection by actor identity. Marcus uses the native journal
 for unsaved scene definitions and removes live additions with the same transaction
 on undo.
-Next, use the live actor journal for Marcus clipboard paste. Bring the pasted
-actor and its dependencies into the destination scene while preserving placement,
-roll-call naming, save, and undo.
+Marcus clipboard paste now stages the copied actor and its dependencies in a
+private archive and adds it through the live C89 membership journal. The
+shared actor loader reads its native track. Live rendering and the background
+timing helper use the mounted draft. Save embeds the draft into the destination
+scene and writes the roll call, and undo removes the actor with its cues.
+Next, move Marcus clipboard copy onto the live actor journal. Read the selected
+actor's effective route, events, appearance and sounds into the clipboard
+archive without materializing the rest of the movie.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -72,7 +72,7 @@ static int fetch_actor_resource(void *p, MMI32 source, MMU32 type, MMU32 number,
     const MMBRenderPreviewActor *binding = p;
     MMTag tag;
     MMResourceAccess access;
-    tag.sid = binding->text_draft ? 0 : source;
+    tag.sid = binding->text_draft ? 0 : source ? source : binding->actor->local_source;
     tag.cache = binding->text_draft;
     tag.type = type;
     tag.number = number;
@@ -94,6 +94,13 @@ static int fetch_template(void *p, const MMActorHeader *header, void **out)
 static int bind_template(void *p, void *tmpl)
 {
     const MMBRenderPreviewActor *binding = p;
+    if (binding->actor->local_source && !binding->actor->header.source_id && !binding->text_draft &&
+        mm_template_owner_is_text(tmpl))
+    {
+        MMTag *font = &mm_template_owner_descriptor(tmpl)->font;
+        if (!font->sid)
+            font->sid = binding->actor->local_source;
+    }
     mm_template_owner_bind_font(tmpl, binding->fonts, 1);
     return 1;
 }
@@ -166,7 +173,10 @@ static int pose(void *p, void *tmpl, void *body, MMI32 action, MMI32 cel)
 static MMMaterialOwner *fetch_event_material(void *p, const MMTag *tag)
 {
     const MMBRenderPreviewActor *binding = p;
-    return mm_tag_fetch_owned(tag, binding->resources->read_material, mm_material_owner_services(), 0, &binding->tags);
+    MMTag local = *tag;
+    if (!local.sid && binding->actor->local_source)
+        local.sid = binding->actor->local_source;
+    return mm_tag_fetch_owned(&local, binding->resources->read_material, mm_material_owner_services(), 0, &binding->tags);
 }
 
 static int fetch_material(void *p, MMI32 source, MMU32 number, void **out)
@@ -266,8 +276,8 @@ void mm_brender_preview_actor_release(void *context, void *handle)
     free(actor);
 }
 
-int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *draw_clock,
-                                  const MMBRenderPreviewActor *binding)
+static int open_bound_actor(MMPreviewActor **out, MMU32 number, MMI32 local_source, MMWide *draw_clock,
+                            const MMBRenderPreviewActor *binding)
 {
     MMPreviewActorServices services;
     MMChunkAccess chunks;
@@ -277,6 +287,7 @@ int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *dr
     if (!actor)
         return -1;
     actor->draw_clock = draw_clock;
+    actor->local_source = local_source;
     attached.actor = actor;
     mm_brender_preview_actor_services(&attached, &services);
     attached.graph->access(attached.graph->context, &chunks);
@@ -286,6 +297,12 @@ int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *dr
     else
         *out = actor;
     return result;
+}
+
+int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *draw_clock,
+                                  const MMBRenderPreviewActor *binding)
+{
+    return open_bound_actor(out, number, 0, draw_clock, binding);
 }
 
 int mm_brender_preview_prop_create(MMPreviewActor *actor, const MMPreviewLiveProp *prop, int order, int system,
@@ -353,9 +370,21 @@ int mm_brender_preview_scene_actor_open(MMPreviewActor **out, MMU32 scene, MMU32
     MMI32 last = 0;
     const MMActorTrack *track = mm_movie_scene_actor_track(journal, scene, number, &last);
     MMBRenderPreviewActor attached = *binding;
+    MMMovieSessionGraph actor_graph;
     MMResourceCache *private_text = NULL;
+    MMI32 local_source = 0;
     int result;
 
+    if (member && member->kind == MM_MOVIE_ACTOR_PASTED)
+    {
+        MMResourceCache *cache = NULL;
+        local_source = member->actor.source;
+        result = resolve_cached_chunk(&attached, local_source, MM_ACTOR_CHUNK, number, &cache);
+        if (result <= 0)
+            return result;
+        actor_graph = mm_movie_cache_graph(cache);
+        attached.graph = &actor_graph;
+    }
     if (text && text->source)
     {
         result = resolve_cached_chunk(&attached, text->source, MM_TMPL, 0, &attached.text_draft);
@@ -370,13 +399,13 @@ int mm_brender_preview_scene_actor_open(MMPreviewActor **out, MMU32 scene, MMU32
         attached.text_draft = private_text;
     }
 
-    if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED))
+    if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED) && !local_source)
     {
         *out = mm_brender_preview_actor_new();
         result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, system, draw_clock, &attached) : -1;
     }
     else
-        result = mm_brender_preview_actor_open(out, number, draw_clock, &attached);
+        result = open_bound_actor(out, number, local_source, draw_clock, &attached);
 
     if (result > 0 && (track || text))
     {

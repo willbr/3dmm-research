@@ -53,7 +53,7 @@ extern "C"
         MMU32 type, number, scene_type, scene_number, child;
         int actor_sound, loop, queue, silent, motion;
     } MMPreviewCue;
-    void mm_preview_actor_cue(MMPreviewCue *, const MMActorSound *, MMI32 frame, MMI32 actor);
+    void mm_preview_actor_cue(MMPreviewCue *, const MMActorSound *, MMI32 frame, MMI32 actor, MMI32 local_source);
     struct MMMovieSceneEvent;
     /* Decode one authored sound event and emit its tags in queue order. */
     int mm_preview_scene_sound_event(const struct MMMovieSceneEvent *, void *, int (*)(void *, const MMPreviewCue *));
@@ -69,7 +69,7 @@ extern "C"
         const MMActorEventTable *(*find)(const void *, MMU32 scene, MMU32 actor);
         int (*actor_in_scene)(const void *, MMU32 scene, MMU32 actor);
     } MMPreviewActorEventEdits;
-    int mm_preview_actor_track_cues(const MMActorEventTable *, MMI32 actor, void *,
+    int mm_preview_actor_track_cues(const MMActorEventTable *, MMI32 actor, MMI32 local_source, void *,
                                     int (*emit)(void *, const MMPreviewCue *));
     typedef struct MMPreviewPresentationServices
     {

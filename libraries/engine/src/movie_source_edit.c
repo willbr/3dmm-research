@@ -88,8 +88,8 @@ static int match_source(MMRollCallTable *table, const MMMovieArchiveEditor *edit
     return 1;
 }
 
-int mm_movie_archive_register_source(const MMMovieArchiveEditor *editor, const MMTextHost *host, MMU32 movie,
-                                     MMI32 fallback_retail, const char *name, MMI32 *source_id)
+static int register_source(const MMMovieArchiveEditor *editor, const MMTextHost *host, MMU32 movie,
+                           MMI32 fallback_retail, const char *name, MMI32 reserved, MMI32 *source_id)
 {
     MMChunkAccess chunks;
     MMReadStream stream;
@@ -144,12 +144,17 @@ int mm_movie_archive_register_source(const MMMovieArchiveEditor *editor, const M
     if (id < 0)
     {
         result = MM_MOVIE_SOURCE_EDIT_IDS;
-        if (largest == 0x7fffffffL)
+        if (!reserved && largest == 0x7fffffffL)
             goto done;
-        id = largest + 1;
+        id = reserved ? reserved : largest + 1;
         result = MM_MOVIE_SOURCE_EDIT_MEMORY;
         if (!append_source(&table, host, name, id, editor->big_endian))
             goto done;
+    }
+    if (reserved && reserved != id)
+    {
+        result = MM_MOVIE_SOURCE_EDIT_IDS;
+        goto done;
     }
     result = MM_MOVIE_SOURCE_EDIT_WRITE;
     size = mm_rollcall_table_wire_size(&table);
@@ -167,6 +172,12 @@ done:
     mm_rollcall_table_dispose(&table);
     free(key);
     return result;
+}
+
+int mm_movie_archive_register_source(const MMMovieArchiveEditor *editor, const MMTextHost *host, MMU32 movie,
+                                     MMI32 fallback_retail, const char *name, MMI32 *source_id)
+{
+    return register_source(editor, host, movie, fallback_retail, name, 0, source_id);
 }
 
 static int source_order(const void *a, const void *b)
@@ -191,11 +202,12 @@ void mm_movie_archive_prepare_source_map(MMMovieArchiveSourceMap *map)
     map->result = MM_MOVIE_SOURCE_EDIT_OK;
 }
 
-int mm_movie_archive_map_source(void *context, MMI32 id, MMI32 *out)
+int mm_movie_archive_map_live_source(MMMovieArchiveSourceMap *map, MMI32 id, MMI32 *out, void *context,
+                                     MMMovieArchiveAssignSource *assign)
 {
-    MMMovieArchiveSourceMap *map = (MMMovieArchiveSourceMap *)context;
     MMMovieArchiveSource *source;
     size_t first, end, mid;
+    MMI32 reserved = 0;
     first = 0;
     end = map->count;
     while (first < end)
@@ -212,11 +224,21 @@ int mm_movie_archive_map_source(void *context, MMI32 id, MMI32 *out)
         return 0;
     }
     source = &map->sources[first];
+    if (!source->mapped && assign && (!assign(context, source->name, &reserved) || reserved <= 0))
+    {
+        map->result = MM_MOVIE_SOURCE_EDIT_IDS;
+        return 0;
+    }
     map->result = source->mapped > 0 ? MM_MOVIE_SOURCE_EDIT_OK :
-        mm_movie_archive_register_source(map->destination, map->text, map->movie, map->fallback_retail,
-                                          source->name, &source->mapped);
+        register_source(map->destination, map->text, map->movie, map->fallback_retail, source->name,
+                        reserved, &source->mapped);
     if (map->result != MM_MOVIE_SOURCE_EDIT_OK)
         return 0;
     *out = source->mapped;
     return 1;
+}
+
+int mm_movie_archive_map_source(void *context, MMI32 id, MMI32 *out)
+{
+    return mm_movie_archive_map_live_source(context, id, out, NULL, NULL);
 }

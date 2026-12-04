@@ -595,7 +595,9 @@ const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *journa
 static int same_member(const MMMovieActorMembership *before, const MMMovieActorMembership *after)
 {
     return before->membership == after->membership && before->actor.scene == after->actor.scene &&
-           before->actor.number == after->actor.number && before->actor.actor_id == after->actor.actor_id;
+           before->actor.number == after->actor.number && before->actor.actor_id == after->actor.actor_id &&
+           (before->kind == MM_MOVIE_ACTOR_PASTED) == (after->kind == MM_MOVIE_ACTOR_PASTED) &&
+           (before->kind != MM_MOVIE_ACTOR_PASTED || before->actor.source == after->actor.source);
 }
 
 static int same_timing_tracks(const MMMovieActorTrackJournal *before, const MMMovieActorTrackJournal *sources)
@@ -633,7 +635,7 @@ static const MMMovieActorMembership *next_timing_member(const MMMovieActorMember
     while (*index < members->count)
     {
         const MMMovieActorMembership *row = rows + (*index)++;
-        if (row->membership != MM_ACTOR_MEMBERSHIP_ADDED ||
+        if (row->membership != MM_ACTOR_MEMBERSHIP_ADDED || row->kind == MM_MOVIE_ACTOR_PASTED ||
             mm_movie_track_journal_find(tracks, row->actor.scene, row->actor.number))
             return row;
     }
@@ -743,7 +745,7 @@ const MMMovieActorMembership *mm_movie_membership_journal_data(const MMMovieActo
     return (const MMMovieActorMembership *)journal->storage.buffers[0].data;
 }
 
-static const MMMovieActorMembership *find_member(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMU32 actor)
+const MMMovieActorMembership *mm_movie_membership_journal_find(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMU32 actor)
 {
     const MMMovieActorMembership *items = mm_movie_membership_journal_data(journal);
     MMU32 i;
@@ -755,17 +757,17 @@ static const MMMovieActorMembership *find_member(const MMMovieActorMembershipJou
 
 const MMMovieActorMembership *mm_movie_scene_member(const MMMovieSceneJournal *journal, MMU32 scene, MMU32 actor)
 {
-    return find_member(&journal->members, scene, actor);
+    return mm_movie_membership_journal_find(&journal->members, scene, actor);
 }
 
 static void *member_file(const MMMovieActorMembership *member)
 {
-    return member->kind == MM_MOVIE_ACTOR_SOURCE ? member->draft.source.file : NULL;
+    return member->kind == MM_MOVIE_ACTOR_CAPTURED ? NULL : member->draft.source.file;
 }
 
 int mm_movie_membership_journal_set(MMMovieActorMembershipJournal *journal, const MMMovieActorMembership *member)
 {
-    const MMMovieActorMembership *previous = find_member(journal, member->actor.scene, member->actor.number);
+    const MMMovieActorMembership *previous = mm_movie_membership_journal_find(journal, member->actor.scene, member->actor.number);
     MMArray entries = array(&journal->storage, sizeof(*member), journal->count);
     void *file = member_file(member), *old_file = NULL;
     if (file && !journal->files)
@@ -1043,19 +1045,32 @@ int mm_movie_membership_journal_copy(MMMovieActorMembershipJournal *destination,
     return 1;
 }
 
-int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *journal, const MMPreviewLiveProp *definition,
-                                           const char *name, void *file)
+static int add_source_actor(MMMovieActorMembershipJournal *journal, const MMPreviewLiveProp *definition,
+                            const char *name, void *file, int kind, MMU32 flags)
 {
     MMMovieActorMembership value = {0};
     const size_t length = strlen(name);
-    if (length >= sizeof(value.draft.source.name) || find_member(journal, definition->scene, definition->number))
+    if (length >= sizeof(value.draft.source.name) || mm_movie_membership_journal_find(journal, definition->scene, definition->number))
         return 0;
     value.actor = *definition;
     value.membership = MM_ACTOR_MEMBERSHIP_ADDED;
-    value.kind = MM_MOVIE_ACTOR_SOURCE;
+    value.kind = kind;
     value.draft.source.file = file;
+    value.draft.source.browser_flags = flags;
     memcpy(value.draft.source.name, name, length + 1);
     return mm_movie_membership_journal_set(journal, &value);
+}
+
+int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *journal, const MMPreviewLiveProp *definition,
+                                           const char *name, void *file)
+{
+    return add_source_actor(journal, definition, name, file, MM_MOVIE_ACTOR_SOURCE, 0);
+}
+
+int mm_movie_membership_journal_add_paste(MMMovieActorMembershipJournal *journal, const MMPreviewLiveProp *definition,
+                                          const char *name, MMU32 browser_flags, void *file)
+{
+    return file && add_source_actor(journal, definition, name, file, MM_MOVIE_ACTOR_PASTED, browser_flags);
 }
 
 int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMI32 frame)

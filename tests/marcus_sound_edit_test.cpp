@@ -374,18 +374,32 @@ int main(int argc, char **argv)
         MarcusObject duplicate = {};
         check(pasted >= 0 && marcus_object(p.get(), pasted, &duplicate) && marcus_is_storyboard(p.get()) &&
             marcus_info(p.get(), &info), "Paste actor into a new storyboard scene");
-        int copiedSounds = 0;
-        bool motion = false;
-        for (int i = 0; i < info.sound_count; ++i) {
-            check(marcus_sound(p.get(), i, &sound), "Read pasted actor sound");
-            if (sound.actor_sound && sound.actor_id == duplicate.actor_id) {
-                check(marcus_sound_waveform(p.get(), i, 0, .01, 16, peaks, &audio) &&
-                    audio.kind == MARCUS_WAVEFORM_SAMPLED, "Pasted actor sound resolves the new scene child");
-                motion |= sound.motion != 0;
-                ++copiedSounds;
+        auto pastedCues = [&](MarcusPlayer *player) {
+            MarcusInfo state{};
+            Require(marcus_info(player, &state), "Read the pasted actor's scene", player);
+            int copiedSounds = 0, motionCue = -1;
+            for (int i = 0; i < state.sound_count; ++i) {
+                Require(marcus_sound(player, i, &sound), "Read pasted actor sound", player);
+                if (sound.actor_sound && sound.actor_id == duplicate.actor_id) {
+                    Require(marcus_sound_waveform(player, i, 0, .01, 16, peaks, &audio) &&
+                        audio.kind == MARCUS_WAVEFORM_SAMPLED, "Pasted actor sound resolves the new scene child", player);
+                    if (sound.motion) motionCue = i;
+                    ++copiedSounds;
+                }
             }
-        }
-        check(copiedSounds == 2 && motion && marcus_undo(p.get()), "Paste keeps both actor bindings as one undoable edit");
+            Require(copiedSounds == 2 && motionCue >= 0, "Paste keeps both actor sound bindings", player);
+            return motionCue;
+        };
+        const int liveMotionCue = pastedCues(p.get());
+        const auto pastedBundle = (dir / "pasted-actor-sounds.vmm").u8string();
+        check(marcus_save_copy(p.get(), pastedBundle.c_str()), "Save copied actor sounds in the storyboard bundle");
+        check(marcus_sound(p.get(), liveMotionCue, &sound), "Read the live motion cue for editing");
+        options = {sound.frame, 22222, int(sound.style), 1, int(sound.queue)};
+        check(marcus_set_sound(p.get(), liveMotionCue, &options) && marcus_sound(p.get(), liveMotionCue, &sound) &&
+            sound.volume == 22222 && sound.loop && marcus_undo(p.get()),
+            "Edit a pasted sound after its destination archive assigns new sound links");
+        pastedCues(p.get());
+        check(marcus_undo(p.get()), "Undo the pasted actor and both of its sounds together");
         options = {1, 65536, MARCUS_SOUND_EFFECT, 0, 1};
         check(marcus_add_sound(p.get(), wave.c_str(), &options) >= 0 && marcus_is_storyboard(p.get()), "Storyboard remains editable after sound import");
         MarcusStoryboard restored; check(MarcusGetStoryboard(p.get(), restored) && restored.angles[0].pixels == board.angles[0].pixels, "Retain editable painted pixels");
@@ -393,6 +407,22 @@ int main(int argc, char **argv)
         check(marcus_save_copy(p.get(), bundle.c_str()) && marcus_open(p.get(), bundle.c_str(), argv[1], argv[2]), "Save and reopen sound storyboard bundle");
         check(marcus_select_scene(p.get(), 1) && marcus_is_storyboard(p.get()) && marcus_info(p.get(), &info) && info.sound_count > 0 &&
             MarcusGetStoryboard(p.get(), restored) && restored.angles[0].pixels == board.angles[0].pixels, "Bundled storyboard retains sound and painted pixels");
+        check(marcus_open(p.get(), pastedBundle.c_str(), argv[1], argv[2]) && marcus_select_scene(p.get(), 1),
+            "Reopen the pasted actor's storyboard");
+        pastedCues(p.get());
+        check(marcus_add_scene(p.get(), 11, argv[1], argv[2]) && marcus_select_scene(p.get(), 0),
+            "Leave later scenes for the background timing reader");
+        const int timedPaste = marcus_paste_object(p.get(), copy.get());
+        check(timedPaste >= 0 && marcus_object(p.get(), timedPaste, &duplicate), "Paste into the earlier scene");
+        int timing = marcus_movie_time_async(p.get(), &pending);
+        check(timing == 0, "Start background timing with a live pasted actor");
+        const auto deadline = SDL_GetTicks() + 15000;
+        while (timing == 0 && SDL_GetTicks() < deadline) {
+            SDL_Delay(5);
+            timing = marcus_movie_time_async(p.get(), &pending);
+        }
+        check(timing == 1, "The background timing reader resolves the pasted actor's draft");
+        pastedCues(p.get());
         std::puts("Sound import/edit/queue/remove/audition, native save, actor binding and undo checks passed.");
         return 0;
     } catch (const std::exception &e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }

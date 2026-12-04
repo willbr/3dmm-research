@@ -779,18 +779,35 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     return status;
 }
 
-static int timing_added_actors(const MMMovieSceneJournal *journal, MMU32 scene,
+static int timing_added_actors(const MMPreviewSession *p, MMU32 scene,
                                const MMPreviewOwnedPresentationOutput *out)
 {
+    const MMMovieSceneJournal *journal = &p->scene_edits.journal;
     const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
     MMU32 i;
     int status = 1;
     for (i = 0; i < journal->members.count && status > 0; ++i)
         if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene)
         {
-            const MMActorEventTable *events = timing_actor_events(journal, scene, members[i].actor.number);
+            const MMU32 number = members[i].actor.number;
+            const MMI32 source = members[i].kind == MM_MOVIE_ACTOR_PASTED ? members[i].actor.source : 0;
+            const MMActorEventTable *events = timing_actor_events(journal, scene, number);
+            void *draft = NULL;
+            if (source && !events)
+            {
+                MMResourceManager *manager = mm_source_registered_manager(&p->sources, source);
+                MMResourceCache *cache = manager ? mm_resource_manager_find_file(manager, MM_ACTOR_CHUNK, number, 0) : NULL;
+                const MMMovieSessionGraph graph = mm_movie_cache_graph(cache);
+                MMActorEventServices loader = mm_actor_events_services(NULL);
+                const int read = cache ? mm_movie_actor_events(&graph, number, &loader, &draft) : MM_MOVIE_IO;
+                if (read != MM_MOVIE_OK)
+                    return read == MM_MOVIE_MEMORY ? -1 : 0;
+                events = (const MMActorEventTable *)draft;
+            }
             if (events)
-                status = mm_preview_actor_track_cues(events, members[i].actor.actor_id, out->context, out->cue);
+                status = mm_preview_actor_track_cues(events, members[i].actor.actor_id, source, out->context, out->cue);
+            if (draft)
+                mm_actor_events_release((MMActorEventTable *)draft);
         }
     return status;
 }
@@ -813,7 +830,7 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
     if (timing || virtual_scene || !scene || !p->live.status.ready)
         out->reset(out->context);
     if (virtual_scene)
-        return use_journal ? timing_added_actors(journal, number, out) : 1;
+        return use_journal ? timing_added_actors(p, number, out) : 1;
     if (!scene || (!p->live.status.ready && !unselected))
         return 0;
     graph = mm_movie_cache_graph(p->cache);
@@ -837,7 +854,7 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
     }
     status = mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
                                            mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, &output);
-    return status > 0 && use_journal ? timing_added_actors(journal, number, out) : status;
+    return status > 0 && use_journal ? timing_added_actors(p, number, out) : status;
 }
 
 int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
@@ -1021,7 +1038,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     if (input->added && mm_movie_scene_definitions_find(input->added, scene.number))
     {
         sink->reset(sink->context);
-        read->presentation_status = timing_added_actors(&read->session->scene_edits.journal, scene.number, sink);
+        read->presentation_status = timing_added_actors(read->session, scene.number, sink);
     }
     else
         read->presentation_status = session_presentation(read->session, MM_SCENE_CHUNK, scene.number, mode, 1, NULL, sink);

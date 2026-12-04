@@ -12,9 +12,8 @@ struct MarcusObjectClipboard
 };
 std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const std::filesystem::path &movie, unsigned long scene,
     long frame, const MarcusObject &object);
-std::shared_ptr<MarcusMovieFile> MarcusPasteObject(const std::filesystem::path &movie,
-    const std::shared_ptr<MarcusMovieFile> &origin, const MarcusObjectClipboard &clipboard,
-    unsigned long scene, long frame, std::int32_t actorId);
+void MarcusPreparePastedObject(const MarcusMovieFile &, const MarcusObjectClipboard &,
+    MMMovieActorMembership &, MMI32 frame, MMI32 retailSource, void *, MMMovieArchiveAssignSource *);
 std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path &movie,
     const std::shared_ptr<MarcusMovieFile> &origin, unsigned long scene, long frame,
     const MarcusProjection &work, const MarcusProjection &camera,

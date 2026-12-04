@@ -119,6 +119,31 @@ int mm_actor_archive_set_font_source(const MMMovieArchiveEditor *editor, MMU32 t
     return editor->patch(editor->context, MM_TDT, text, 8, bytes + 8, 4);
 }
 
+int mm_actor_archive_keep_text_font(const MMMovieArchiveEditor *editor, MMU32 previous, MMU32 replacement)
+{
+    MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMChunkChild font;
+    unsigned char before[MM_ACTOR_ARCHIVE_TEXT_BYTES], after[MM_ACTOR_ARCHIVE_TEXT_BYTES];
+    MMU32 old_text, new_text, source;
+    int old_big, new_big;
+    if (mm_chunk_link_number(&chunks, MM_TMPL, previous, 0, MM_TDT, &old_text) != MM_CHUNK_OK ||
+        mm_chunk_link_number(&chunks, MM_TMPL, replacement, 0, MM_TDT, &new_text) != MM_CHUNK_OK ||
+        read_text_descriptor(editor, old_text, before, &old_big) != MM_ACTOR_ARCHIVE_OK ||
+        read_text_descriptor(editor, new_text, after, &new_big) != MM_ACTOR_ARCHIVE_OK)
+        return 0;
+    source = text_word(before + 8, old_big);
+    font.type = text_word(before + 16, old_big);
+    font.number = text_word(before + 20, old_big);
+    if (!source &&
+        (!mm_movie_archive_next_child(&chunks, MM_TMPL, replacement, font.type, &font.slot) ||
+         mm_chunk_adopt(&editor->edit, MM_TMPL, replacement, &font, 0) != MM_CHUNK_OK))
+        return 0;
+    put_text_word(after + 8, source, new_big);
+    put_text_word(after + 16, font.type, new_big);
+    put_text_word(after + 20, font.number, new_big);
+    return editor->put(editor->context, MM_TDT, new_text, after, sizeof(after));
+}
+
 static int retarget_template(const MMActorArchiveHost *host, MMU32 copied, MMActorHeader *header)
 {
     MMChunkAccess chunks;
@@ -232,8 +257,8 @@ static int retarget_events(const MMActorArchiveRequest *request, const MMActorAr
     return MM_ACTOR_ARCHIVE_OK;
 }
 
-int mm_actor_archive_transfer(const MMActorArchiveRequest *request, const MMActorArchiveHost *host,
-                              MMU32 *actor, MMActorHeader *out)
+int mm_actor_archive_transfer_events(const MMActorArchiveRequest *request, const MMActorArchiveHost *host,
+                                     const MMMovieArchiveEditor *draft, MMU32 *actor, MMActorHeader *out)
 {
     MMActorHeader header;
     MMU32 copied;
@@ -255,7 +280,8 @@ int mm_actor_archive_transfer(const MMActorArchiveRequest *request, const MMActo
         return result;
     if (!editor->put(editor->context, ACTOR_TYPE, copied, &header, sizeof(header)))
         return MM_ACTOR_ARCHIVE_WRITE_HEADER;
-    events = mm_actor_archive_read_event_group(host->source, request->actor, NULL);
+    events = draft ? mm_actor_archive_read_event_draft(draft) :
+                     mm_actor_archive_read_event_group(host->source, request->actor, NULL);
     if (!events)
         return MM_ACTOR_ARCHIVE_READ_EVENTS;
     mm_storage_init(&storage, NULL);
@@ -277,6 +303,12 @@ int mm_actor_archive_transfer(const MMActorArchiveRequest *request, const MMActo
     if (out)
         *out = header;
     return MM_ACTOR_ARCHIVE_OK;
+}
+
+int mm_actor_archive_transfer(const MMActorArchiveRequest *request, const MMActorArchiveHost *host,
+                              MMU32 *actor, MMActorHeader *out)
+{
+    return mm_actor_archive_transfer_events(request, host, NULL, actor, out);
 }
 
 typedef struct StartWrite

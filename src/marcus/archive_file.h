@@ -1,5 +1,6 @@
 #ifndef MARCUS_ARCHIVE_FILE_H
 #define MARCUS_ARCHIVE_FILE_H
+#include "mm/movie_archive_edit.h"
 #include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
 #ifdef __cplusplus
@@ -35,6 +36,7 @@ int marcus_archive_source_utf8(const MMMovieSourceName *, const MMPrivateArchive
 const char *marcus_archive_directory_error(int status, int payload);
 
 struct MarcusObject;
+struct MMMovieActorMembership;
 typedef struct MarcusArchiveClipboard MarcusArchiveClipboard;
 typedef struct MarcusClipboardError
 {
@@ -47,11 +49,11 @@ typedef struct MarcusClipboardError
 MarcusArchiveClipboard *marcus_archive_copy_object(const char *movie, const char *candidate,
     MMU32 scene, MMI32 frame, const struct MarcusObject *, const MMPrivateArchiveProfile *,
     const struct MMTextHost *, MMU32 creator, MarcusClipboardError *);
-/* Paste into a disposable working copy. The retained track and source rows
- * are immutable, so the same clipboard can be used in different movies. */
-int marcus_archive_paste_object(const MarcusArchiveClipboard *, const char *track, const char *candidate,
-    MMU32 scene, MMI32 frame, MMI32 id, const MMPrivateArchiveProfile *, const struct MMTextHost *,
-    MMU32 creator, MarcusClipboardError *);
+/* Prepare a mounted actor draft in a fresh archive. The input clipboard stays
+ * reusable. The caller assigns the actor, scene and mounted source in member. */
+int marcus_archive_prepare_paste(const MarcusArchiveClipboard *, const char *track, const char *candidate,
+    struct MMMovieActorMembership *, MMI32 frame, MMI32 retail_source, void *, MMMovieArchiveAssignSource *,
+    const MMPrivateArchiveProfile *, const struct MMTextHost *, MMU32 creator, MarcusClipboardError *);
 void marcus_archive_clipboard_destroy(MarcusArchiveClipboard *);
 
 struct MMMovieActorTextEdit;
@@ -97,7 +99,7 @@ enum
     MARCUS_MATERIALIZE_OK, MARCUS_MATERIALIZE_OPEN, MARCUS_MATERIALIZE_SCENE,
     MARCUS_MATERIALIZE_SOURCE, MARCUS_MATERIALIZE_BOARD, MARCUS_MATERIALIZE_FRAME,
     MARCUS_MATERIALIZE_LIBRARY, MARCUS_MATERIALIZE_TEXT_OPEN, MARCUS_MATERIALIZE_TEXT_NAME,
-    MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
+    MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_PASTE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
     MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SAVE
 };
 typedef struct MarcusArchiveMovieResult
@@ -105,6 +107,7 @@ typedef struct MarcusArchiveMovieResult
     int status, detail;
     const char *board_error;
     MarcusArchiveActorResult actor;
+    MarcusClipboardError paste;
 } MarcusArchiveMovieResult;
 
 /* The path is a private working file. Apply and save all journal edits in

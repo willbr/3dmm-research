@@ -52,6 +52,21 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareSound(const char *path, int style)
     Require(!error, error);
     return result;
 }
+bool MarcusRebindPastedSound(const MarcusMovieFile &movie, const MarcusMovieFile &source,
+    const MarcusMovieFile *events, MMU32 actor, MMI32 localSource, MarcusSoundEditPlan &plan)
+{
+    const auto stored = MarcusOpenArchive(movie.path, MM_PRIVATE_ARCHIVE_READ);
+    const auto draft = MarcusOpenArchive(source.path, MM_PRIVATE_ARCHIVE_READ);
+    const auto track = events ? MarcusOpenArchive(events->path, MM_PRIVATE_ARCHIVE_READ) :
+                                MarcusArchive(nullptr, mm_private_archive_close);
+    if (!stored || !draft || (events && !track)) return false;
+    const auto destination = mm_private_archive_editor(stored.get());
+    const auto original = mm_private_archive_editor(draft.get());
+    MMMovieArchiveEditor overlay{};
+    if (track) overlay = mm_private_archive_editor(track.get());
+    return mm_movie_archive_rebind_actor_sound(&destination, plan.scene, &original, actor,
+                                               track ? &overlay : nullptr, localSource, &plan.cue) != 0;
+}
 std::shared_ptr<MarcusMovieFile> MarcusEditSound(const std::shared_ptr<MarcusMovieFile> &movie,
     const MarcusSoundEditPlan &plan, const char *importPath, const char *libraryPath, MMU32 libraryChunk)
 {

@@ -4,6 +4,7 @@
 #include "mm/actor_events.h"
 
 MMActorEventTable *mm_actor_archive_read_event_group(const MMMovieArchiveEditor *, MMU32 actor, MMU32 *source_number);
+MMActorEventTable *mm_actor_archive_read_event_draft(const MMMovieArchiveEditor *);
 int mm_actor_archive_write_event_group(const MMMovieArchiveEditor *, MMActorEventTable *, MMU32 *number,
                                        const MMU32 *attach_to_actor);
 int mm_actor_archive_replace_event_group(const MMMovieArchiveEditor *, MMU32 actor, MMActorEventTable *);

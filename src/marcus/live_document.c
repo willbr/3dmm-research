@@ -128,7 +128,7 @@ static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDoc
     if (!marcus_live_document_mount_boards(doc->boards, s))
         return 0;
     for (i = 0; i < doc->definitions.members->count; ++i)
-        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind == MM_MOVIE_ACTOR_SOURCE &&
+        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind != MM_MOVIE_ACTOR_CAPTURED &&
             actors[i].draft.source.file && !s->mount(s->context, actors[i].actor.source, actors[i].draft.source.file))
             return 0;
     for (i = 0; i < doc->texts->count; ++i)
@@ -156,7 +156,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
     if (!marcus_actor_names_copy(&staged, base_names))
         goto done;
     for (i = 0; i < members->count; ++i)
-        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind == MM_MOVIE_ACTOR_SOURCE &&
+        if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind != MM_MOVIE_ACTOR_CAPTURED &&
             !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
                                     strlen(actors[i].draft.source.name)))
             goto done;
