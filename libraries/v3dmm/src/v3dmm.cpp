@@ -3,8 +3,6 @@
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_wire.h"
 #include "mm/vxp_zip.h"
-#include <algorithm>
-#include <array>
 #include <exception>
 #include <fstream>
 #include <stdexcept>
@@ -18,6 +16,10 @@ void Require(bool value, const std::string &message)
     if (!value)
         throw std::runtime_error(message);
 }
+std::uint64_t Position(MMWide offset)
+{
+    return (std::uint64_t(offset.high) << 32) | offset.low;
+}
 class Input
 {
   public:
@@ -26,7 +28,8 @@ class Input
     explicit Input(Range source) : range(std::move(source)), stream(range.file, std::ios::binary)
     {
         auto length = fs::file_size(range.file);
-        Require(bool(stream) && range.offset <= length && range.length <= length - range.offset,
+        Require(bool(stream) && range.offset <= length && range.length <= length - range.offset &&
+                range.offset <= INT64_MAX && range.length <= INT64_MAX - range.offset,
                 "Invalid v3dmm file range");
     }
     void Read(std::uint64_t offset, void *output, std::size_t length)
@@ -36,22 +39,29 @@ class Input
         stream.seekg(std::streamoff(range.offset + offset));
         Require(bool(stream.read(static_cast<char *>(output), std::streamsize(length))), "Cannot read v3dmm data");
     }
+    MMVmmReader VmmReader()
+    {
+        return {this, {static_cast<MMU32>(range.length), static_cast<MMI32>(range.length >> 32)},
+            [](void *context, MMWide offset, void *bytes, std::size_t count) -> int {
+                try { static_cast<Input *>(context)->Read(Position(offset), bytes, count); return 1; }
+                catch (...) { return 0; }
+            }};
+    }
 };
-std::uint64_t Position(MMWide offset)
+void Transfer(Input &input, std::ostream &output)
 {
-    return (std::uint64_t(offset.high) << 32) | offset.low;
+    const auto reader = input.VmmReader();
+    const MMVmmTransfer transfer{&output, [](void *context, const void *bytes, std::size_t count) -> int {
+        try { return bool(static_cast<std::ostream *>(context)->write(static_cast<const char *>(bytes), count)); }
+        catch (...) { return 0; }
+    }, nullptr};
+    const auto status = mm_vmm_transfer(&reader, {}, reader.length, &transfer);
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
 }
 void Transfer(const Range &range, std::ostream &output)
 {
     Input input(range);
-    std::array<char, 64 * 1024> buffer;
-    for (std::uint64_t offset = 0; offset < range.length;)
-    {
-        auto count = std::size_t(std::min<std::uint64_t>(buffer.size(), range.length - offset));
-        input.Read(offset, buffer.data(), count);
-        Require(bool(output.write(buffer.data(), count)), "Cannot write v3dmm data");
-        offset += count;
-    }
+    Transfer(input, output);
 }
 
 struct BundleOutput
@@ -193,13 +203,7 @@ Range WholeFile(const std::filesystem::path &path)
 Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
 {
     Input input(WholeFile(path));
-    const auto length = input.range.length;
-    Require(length <= INT64_MAX, "Invalid v3dmm file range");
-    const MMVmmReader reader = {&input, {static_cast<MMU32>(length), static_cast<MMI32>(length >> 32)},
-        [](void *context, MMWide offset, void *bytes, std::size_t count) {
-            try { static_cast<Input *>(context)->Read(Position(offset), bytes, count); return 1; }
-            catch (...) { return 0; }
-        }};
+    const auto reader = input.VmmReader();
     struct Directory
     {
         MMVmmDirectory value{};
@@ -239,12 +243,18 @@ Package ReadPackage(const Range &archive, const Limits &limits)
 }
 void Copy(const Range &range, const std::filesystem::path &output)
 {
-    Require(fs::weakly_canonical(range.file) != fs::weakly_canonical(output), "Cannot overwrite v3dmm source data");
-    std::ofstream stream(output, std::ios::binary | std::ios::trunc);
-    Require(bool(stream), "Cannot create v3dmm output");
-    Transfer(range, stream);
-    stream.close();
-    Require(bool(stream), "Cannot finish v3dmm output");
+    const auto destination = fs::weakly_canonical(output);
+    std::error_code ec;
+    Require(fs::weakly_canonical(range.file) != destination && !fs::equivalent(range.file, destination, ec),
+            "Cannot overwrite v3dmm source data");
+    Input input(range);
+    SaveAtomically(destination, [&](const fs::path &candidate) {
+        std::ofstream stream(candidate, std::ios::binary | std::ios::trunc);
+        Require(bool(stream), "Cannot create v3dmm output");
+        Transfer(input, stream);
+        stream.close();
+        Require(bool(stream), "Cannot finish v3dmm output");
+    });
 }
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits)

@@ -138,6 +138,28 @@ MMVmmResult mm_vmm_read(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirec
     return status;
 }
 
+MMVmmResult mm_vmm_transfer(const MMVmmReader *reader, MMWide offset, MMWide length, const MMVmmTransfer *transfer)
+{
+    unsigned char block[65536];
+    if (offset.high < 0 || length.high < 0 || mm_wide_compare(offset, reader->length) > 0 ||
+        mm_wide_compare(length, mm_wide_subtract(reader->length, offset)) > 0)
+        return MM_VMM_INVALID_RANGE;
+    while (length.high || length.low)
+    {
+        const MMU32 count = !length.high && length.low < sizeof(block) ? length.low : sizeof(block);
+        const MMWide amount = word(count);
+        if (transfer->cancelled && transfer->cancelled(transfer->context))
+            return MM_VMM_CANCELLED;
+        if (!reader->read_at(reader->context, offset, block, count))
+            return MM_VMM_READ_FAILED;
+        if (!transfer->write(transfer->context, block, count))
+            return MM_VMM_WRITE_FAILED;
+        offset = mm_wide_add(offset, amount);
+        length = mm_wide_subtract(length, amount);
+    }
+    return MM_VMM_OK;
+}
+
 MMVmmResult mm_vmm_write(const MMVmmWriter *writer, const MMVmmEntry *entries, size_t count)
 {
     unsigned char header[6];
@@ -188,6 +210,8 @@ const char *mm_vmm_error(MMVmmResult status)
     case MM_VMM_NO_MEMORY: return "Cannot allocate VMM directory";
     case MM_VMM_OUTPUT_COUNT: return "Invalid output dependency count";
     case MM_VMM_OUTPUT_ENTRY: return "VMM output dependency exceeds format limits";
+    case MM_VMM_INVALID_RANGE: return "Invalid v3dmm file range";
+    case MM_VMM_CANCELLED: return "V3dmm transfer cancelled";
     default: return "Cannot write v3dmm data";
     }
 }

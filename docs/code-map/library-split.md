@@ -3256,6 +3256,11 @@ archive materialization and temporary file leases.
 checks the embedded movie's size, and copies the validated range with
 cancellation checks. It releases a partial file on failure and publishes
 the native working-file lease after the output closes successfully.
+`mm_vmm_transfer` in `vmm_wire.c` supplies the same bounded block copy for
+poster staging, Studio and Marcus VMM working files, and bundle output.
+It validates and advances signed 64-bit ranges. The filesystem adapters
+perform exact I/O, and standalone copies use native atomic publication to
+clean up failed candidates.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

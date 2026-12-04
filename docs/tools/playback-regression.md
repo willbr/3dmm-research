@@ -29285,3 +29285,33 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T200613Z-d351e951`, including six differences and five inconclusive
 results against retail.
+
+## Shared C89 VMM range transfer (4 December 2026)
+
+The C89 wire fixture verified wide offsets, exact block content, empty
+ranges, bounds checks, read and write failures, and cancellation after one
+block. A separate sparse-file check confirmed that the production copy
+replaces the destination with the selected bytes across the 4 GiB boundary.
+The V3dmm test verified that invalid input preserves an existing destination
+and failed publication removes staging files. The AddressSanitizer poster
+fixture verified the size limit and cleanup after mid-copy cancellation.
+
+All 109 focused x64 checks passed, including strict C89 and asset previews.
+Twenty-two x86 tests, the standalone x86 renderer, 20 Classic tests and
+14 engine AddressSanitizer tests passed. Classic and SDL matched the
+reference save/load trace. Seven Studio screenshots matched byte for byte,
+and all eight V3dmm workflow checks passed. Marcus matched the previous
+frame for the embedded VMM package and the installed default package.
+
+Suite `20261204T202234Z-d87861cd` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T201105Z-33610a35`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T202805Z-1ae837a3` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T201633Z-5c951bfe`, including six differences and five inconclusive
+results against retail.

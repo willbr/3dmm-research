@@ -68,6 +68,82 @@ static int copy_movie(void *context)
     return write_bytes(context, fixture + MOVIE_START, sizeof(fixture) - MOVIE_START);
 }
 
+typedef struct TransferTrace
+{
+    MMWide start;
+    MMU32 read_bytes, written_bytes;
+    int reads, writes, fail_read, fail_write, stop_after_write;
+} TransferTrace;
+
+static int read_block(void *context, MMWide offset, void *bytes, size_t count)
+{
+    TransferTrace *trace = context;
+    MMWide progress;
+    unsigned char *block = bytes;
+    size_t i;
+    progress.low = trace->read_bytes;
+    progress.high = 0;
+    assert(mm_wide_compare(offset, mm_wide_add(trace->start, progress)) == 0);
+    if (++trace->reads == trace->fail_read)
+        return 0;
+    for (i = 0; i < count; ++i)
+        block[i] = (unsigned char)(offset.low + i);
+    trace->read_bytes += (MMU32)count;
+    return 1;
+}
+
+static int write_block(void *context, const void *bytes, size_t count)
+{
+    TransferTrace *trace = context;
+    const unsigned char *block = bytes;
+    size_t i;
+    if (++trace->writes == trace->fail_write)
+        return 0;
+    for (i = 0; i < count; ++i)
+        assert(block[i] == (unsigned char)(trace->start.low + trace->written_bytes + i));
+    trace->written_bytes += (MMU32)count;
+    return 1;
+}
+
+static int stop_transfer(void *context)
+{
+    const TransferTrace *trace = context;
+    return trace->stop_after_write && trace->writes;
+}
+
+static void range_transfers(void)
+{
+    const MMWide start = {0xfffffff0UL, 1}, amount = {65536UL + 19, 0}, negative = {0, -1}, empty = {0, 0};
+    const MMWide end = mm_wide_add(start, amount);
+    const MMWide too_long = mm_wide_add(amount, mm_wide_i32(1));
+    const TransferTrace initial = {{0xfffffff0UL, 1}, 0, 0, 0, 0, 0, 0, 0};
+    TransferTrace trace = initial;
+    MMVmmReader reader = {NULL, {0, 0}, read_block};
+    MMVmmTransfer transfer = {NULL, write_block, stop_transfer};
+    reader.context = transfer.context = &trace;
+    reader.length = end;
+    assert(mm_vmm_transfer(&reader, start, too_long, &transfer) == MM_VMM_INVALID_RANGE);
+    assert(mm_vmm_transfer(&reader, negative, amount, &transfer) == MM_VMM_INVALID_RANGE);
+    assert(mm_vmm_transfer(&reader, start, negative, &transfer) == MM_VMM_INVALID_RANGE);
+    assert(mm_vmm_transfer(&reader, end, empty, &transfer) == MM_VMM_OK);
+    assert(!trace.reads && !trace.writes);
+    assert(mm_vmm_transfer(&reader, start, amount, &transfer) == MM_VMM_OK);
+    assert(trace.reads == 2 && trace.writes == 2 && trace.written_bytes == amount.low);
+
+    trace = initial;
+    trace.fail_read = 2;
+    assert(mm_vmm_transfer(&reader, start, amount, &transfer) == MM_VMM_READ_FAILED);
+    assert(trace.reads == 2 && trace.writes == 1 && trace.written_bytes == 65536UL);
+    trace = initial;
+    trace.fail_write = 2;
+    assert(mm_vmm_transfer(&reader, start, amount, &transfer) == MM_VMM_WRITE_FAILED);
+    assert(trace.reads == 2 && trace.writes == 2 && trace.written_bytes == 65536UL);
+    trace = initial;
+    trace.stop_after_write = 1;
+    assert(mm_vmm_transfer(&reader, start, amount, &transfer) == MM_VMM_CANCELLED);
+    assert(trace.reads == 1 && trace.writes == 1 && trace.written_bytes == 65536UL);
+}
+
 int main(void)
 {
     unsigned char input[sizeof(fixture)];
@@ -132,6 +208,7 @@ int main(void)
     assert(directory.movie_offset.high == 1 && directory.movie_offset.low == ARCHIVE_START + 1);
     assert(directory.movie_length.high == 0 && directory.movie_length.low == sizeof(fixture) - MOVIE_START);
     mm_vmm_dispose(&directory);
+    range_transfers();
     puts("VMM v1 streaming directory, byte layout, output failure and wide ranges passed.");
     return 0;
 }

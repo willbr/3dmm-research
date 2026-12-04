@@ -24,7 +24,9 @@ typedef enum MMVmmResult
     MM_VMM_NO_MEMORY,
     MM_VMM_OUTPUT_COUNT,
     MM_VMM_OUTPUT_ENTRY,
-    MM_VMM_WRITE_FAILED
+    MM_VMM_WRITE_FAILED,
+    MM_VMM_INVALID_RANGE,
+    MM_VMM_CANCELLED
 } MMVmmResult;
 
 enum { MM_VMM_SIGNATURE_BYTES = 6, MM_VMM_OUTPUT_ENTRY_LIMIT = 10000 };
@@ -57,6 +59,18 @@ typedef struct MMVmmDirectory
  * release it with mm_vmm_dispose. On failure the result is untouched. */
 MMVmmResult mm_vmm_read(const MMVmmReader *, MMU32 max_entries, MMVmmDirectory *);
 void mm_vmm_dispose(MMVmmDirectory *);
+
+typedef struct MMVmmTransfer
+{
+    void *context;
+    int (*write)(void *, const void *bytes, size_t count);
+    int (*cancelled)(void *); /* Optional. Checked between blocks. */
+} MMVmmTransfer;
+
+/* Transfer a signed 64-bit range using exact read and write callbacks. An
+ * invalid range invokes neither callback. The destination host owns any
+ * partial output after an I/O or cancellation failure. */
+MMVmmResult mm_vmm_transfer(const MMVmmReader *, MMWide offset, MMWide length, const MMVmmTransfer *);
 
 typedef struct MMVmmWriter
 {

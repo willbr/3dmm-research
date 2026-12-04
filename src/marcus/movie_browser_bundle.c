@@ -2,7 +2,7 @@
 #include "mm/vmm_wire.h"
 #include <SDL3/SDL.h>
 
-enum { POSTER_MAX_DEPENDENCIES = 10000, POSTER_COPY_BYTES = 65536 };
+enum { POSTER_MAX_DEPENDENCIES = 10000 };
 #define POSTER_MAX_MOVIE_BYTES (512UL * 1024 * 1024)
 
 typedef struct PosterSource
@@ -13,6 +13,12 @@ typedef struct PosterSource
     int interrupted;
 } PosterSource;
 
+typedef struct PosterCopy
+{
+    PosterSource *source;
+    SDL_IOStream *output;
+} PosterCopy;
+
 static int cancelled(PosterSource *source)
 {
     if (source->cancelled(source->context))
@@ -20,42 +26,56 @@ static int cancelled(PosterSource *source)
     return source->interrupted;
 }
 
-static int seek_to(SDL_IOStream *stream, MMWide offset)
+static int read_at(void *p, MMWide offset, void *bytes, size_t count)
 {
+    PosterSource *source = p;
     Sint64 position;
     if (offset.high < 0)
         return 0;
     position = ((Sint64)offset.high << 32) + offset.low;
-    return SDL_SeekIO(stream, position, SDL_IO_SEEK_SET) == position;
+    return SDL_SeekIO(source->stream, position, SDL_IO_SEEK_SET) == position &&
+           SDL_ReadIO(source->stream, bytes, count) == count;
 }
 
-static int read_at(void *p, MMWide offset, void *bytes, size_t count)
+static int read_directory_at(void *p, MMWide offset, void *bytes, size_t count)
 {
     PosterSource *source = p;
-    return !cancelled(source) && seek_to(source->stream, offset) && SDL_ReadIO(source->stream, bytes, count) == count;
+    return !cancelled(source) && read_at(p, offset, bytes, count);
 }
 
-static const char *copy_movie(PosterSource *source, SDL_IOStream *output, MMWide offset, MMU32 remaining)
+static int write_movie(void *p, const void *bytes, size_t count)
 {
-    unsigned char bytes[POSTER_COPY_BYTES];
-    if (!seek_to(source->stream, offset))
-        return "Cannot read the bundled movie preview.";
-    while (remaining)
+    PosterCopy *copy = p;
+    return SDL_WriteIO(copy->output, bytes, count) == count;
+}
+
+static int cancel_copy(void *p)
+{
+    PosterCopy *copy = p;
+    return cancelled(copy->source);
+}
+
+static const char *copy_movie(const MMVmmReader *reader, SDL_IOStream *output, MMWide offset, MMWide length)
+{
+    MMVmmReader input = *reader;
+    PosterCopy copy;
+    MMVmmTransfer transfer = {NULL, write_movie, cancel_copy};
+    copy.source = reader->context;
+    copy.output = output;
+    transfer.context = &copy;
+    input.read_at = read_at;
+    switch (mm_vmm_transfer(&input, offset, length, &transfer))
     {
-        const size_t count = remaining < sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
-        if (cancelled(source))
-            return "Movie preparation cancelled.";
-        if (SDL_ReadIO(source->stream, bytes, count) != count)
-            return "Cannot read the bundled movie preview.";
-        if (SDL_WriteIO(output, bytes, count) != count)
-            return "Cannot write the bundled movie preview.";
-        remaining -= (MMU32)count;
+    case MM_VMM_OK: return NULL;
+    case MM_VMM_CANCELLED: return "Movie preparation cancelled.";
+    case MM_VMM_WRITE_FAILED: return "Cannot write the bundled movie preview.";
+    default: return "Cannot read the bundled movie preview.";
     }
-    return NULL;
 }
 
-static int stage_movie(PosterSource *source, MMWide offset, MMWide length, MarcusBrowserMovieFile *file)
+static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, MarcusBrowserMovieFile *file)
 {
+    PosterSource *source = reader->context;
     MarcusBrowserMovieFile staged = {0};
     SDL_IOStream *output;
     const char *failure;
@@ -70,7 +90,7 @@ static int stage_movie(PosterSource *source, MMWide offset, MMWide length, Marcu
         failure = "Cannot open the bundled movie preview for writing.";
     else
     {
-        failure = copy_movie(source, output, offset, length.low);
+        failure = copy_movie(reader, output, offset, length);
         if (!SDL_CloseIO(output) && !failure)
             failure = "Cannot finish the bundled movie preview.";
     }
@@ -107,10 +127,10 @@ int marcus_browser_stage_preview_bundle(const char *path, void *context, MarcusB
         reader.context = &source;
         reader.length.low = (MMU32)length;
         reader.length.high = (MMI32)(length >> 32);
-        reader.read_at = read_at;
+        reader.read_at = read_directory_at;
         status = mm_vmm_read(&reader, POSTER_MAX_DEPENDENCIES, &directory);
         if (status == MM_VMM_OK)
-            ok = stage_movie(&source, directory.movie_offset, directory.movie_length, file);
+            ok = stage_movie(&reader, directory.movie_offset, directory.movie_length, file);
         else if (status != MM_VMM_SIGNATURE)
             ok = SDL_SetError("%s", source.interrupted ? "Movie preparation cancelled." : mm_vmm_error(status));
     }

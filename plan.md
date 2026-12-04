@@ -2922,9 +2922,14 @@ the directory, enforces the inner-movie size limit, and copies the movie
 with cancellation checks before publishing the lease. The host reserves
 the temporary file through the common working-file service.
 
-Next, move the VMM movie range copy shared by Studio and Marcus into C89.
-Preserve native file offsets, exact transfers, and cleanup of partial
-outputs. The hosts continue to supply the working file destinations.
+Studio and Marcus now share a C89 VMM range transfer for movie copies,
+bundle output, and browser poster staging. It validates 64-bit ranges
+before reading, checks each block, and supports cancellation. Standalone
+copies publish atomically through the native file service.
+
+Next, share VMM input classification between Studio and Marcus. Preserve
+ordinary 3MM opening and the VMM dependency catalogue while binding the
+probe and directory read to the same open input.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

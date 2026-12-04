@@ -51,6 +51,24 @@ void Write(const fs::path &path, const std::string &bytes)
     file.write(bytes.data(), bytes.size());
     Check(bool(file));
 }
+void CopyTests(const fs::path &root)
+{
+    const auto source = root / "copy-source", output = root / "copy-target", blocked = root / "copy-directory";
+    const auto data = std::string(65536, 'a') + std::string(65536, 'b') + "tail";
+    Write(source, data);
+    Write(output, "old output");
+    Reject([&] { V::Copy({source, data.size() - 1, 2}, output); });
+    Check(Read(output) == "old output");
+    const V::Range selection{source, 13, data.size() - 15};
+    V::Copy(selection, output);
+    Check(Read(output) == data.substr(13, data.size() - 15));
+    Reject([&] { V::Copy(selection, source); });
+    Check(Read(source) == data);
+    fs::create_directory(blocked);
+    const auto entries = std::distance(fs::directory_iterator(root), fs::directory_iterator());
+    Reject([&] { V::Copy(selection, blocked); });
+    Check(fs::is_empty(blocked) && std::distance(fs::directory_iterator(root), fs::directory_iterator()) == entries);
+}
 void Fixture(const fs::path &path, bool empty = false, bool packed = false)
 {
     auto absolute = fs::absolute(path).string();
@@ -405,6 +423,7 @@ int main(int argc, char **argv)
         fs::create_directories(parent);
         auto root = parent / ("run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directory(root);
+        CopyTests(root);
         Tests(root);
         CatalogTests(root / "catalog-checks");
         std::cout << "V3DMM format/store tests passed: " << root << '\n';
