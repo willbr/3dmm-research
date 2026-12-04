@@ -104,6 +104,7 @@ typedef struct MMArchiveNameProfile
     const MMChunkTitleIO *titles;
     const MMTextHost *text;
     unsigned unit;
+    int display_encoding; /* Zero uses the native counted-string convention. */
 } MMArchiveNameProfile;
 
 typedef struct MMArchiveName
@@ -166,12 +167,22 @@ int mm_archive_reader_strings(MMArchiveReader *, MMU32 position, const MMMovieSt
  * not read the linked text payload. */
 int mm_archive_decode_record(const MMChunkAccess *, MMU32 position, const MMReadStream *, MMArchiveRecord *);
 
+typedef struct MMArchiveNameView
+{
+    const char *text;
+    size_t bytes;
+} MMArchiveNameView;
+
 typedef struct MMArchiveDirectorySink
 {
     void *context;
     int (*root)(void *, MMU32 number);
-    int (*scene)(void *, MMU32 slot, const MMMovieSessionScene *);
-    int (*source)(void *, const MMMovieSourceName *);
+    int (*scene)(void *, MMU32 slot, const MMMovieSessionScene *, const MMArchiveNameView *);
+    int (*source)(void *, const MMMovieSourceName *, const MMArchiveNameView *);
+    /* Optional display text. Scene titles use the supplied title codec or
+     * borrow the name from a catalogue at the current chunk position. */
+    const MMArchiveNameProfile *names;
+    int (*scene_name_at)(void *, MMU32 position, MMArchiveNameView *);
 } MMArchiveDirectorySink;
 
 enum MMArchiveDirectoryResult
@@ -189,7 +200,9 @@ enum MMArchiveDirectoryResult
     MM_ARCHIVE_DIRECTORY_INDEX,
     MM_ARCHIVE_DIRECTORY_NO_SCENES,
     MM_ARCHIVE_DIRECTORY_ROLLCALL,
-    MM_ARCHIVE_DIRECTORY_ROLLCALL_LIMIT
+    MM_ARCHIVE_DIRECTORY_ROLLCALL_LIMIT,
+    MM_ARCHIVE_DIRECTORY_SCENE_NAME,
+    MM_ARCHIVE_DIRECTORY_TEXT
 };
 
 typedef struct MMArchiveDirectoryError
@@ -200,7 +213,9 @@ typedef struct MMArchiveDirectoryError
 
 /* Visit the movie root, authored scene links and source rows in that order.
  * Rootless archives succeed without calling the sink. Callbacks borrow each
- * row, return positive to continue and must not re-enter. A failing call can
+ * row and counted display name, return positive to continue and must not
+ * re-enter. Raw source and actor names remain available with display text.
+ * A failing call can
  * have visited a prefix, so callers stage their output. The reader retains its
  * movie session only after the whole visit succeeds. error is required. */
 int mm_archive_reader_directory(MMArchiveReader *, const MMArchiveDirectorySink *, MMArchiveDirectoryError *error);
@@ -208,7 +223,7 @@ int mm_archive_reader_directory(MMArchiveReader *, const MMArchiveDirectorySink 
 typedef struct MMArchiveMovieOpenSink
 {
     MMArchiveDirectorySink directory;
-    int (*actor_name)(void *, MMI32 actor, const void *text, MMU32 units);
+    int (*actor_name)(void *, MMI32 actor, const void *text, MMU32 units, const MMArchiveNameView *);
 } MMArchiveMovieOpenSink;
 
 typedef struct MMArchiveMovieIds

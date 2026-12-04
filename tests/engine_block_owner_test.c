@@ -693,17 +693,19 @@ static int directory_root(void *context, MMU32 number)
     return 1;
 }
 
-static int directory_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+static int directory_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene, const MMArchiveNameView *name)
 {
     DirectoryFixture *fixture = (DirectoryFixture *)context;
+    CHECK(!name->bytes);
     CHECK(slot == 4 && scene->number == 12 && scene->first_frame == 2 && scene->last_frame == 9);
     ++fixture->scenes;
     return 1;
 }
 
-static int directory_source(void *context, const MMMovieSourceName *source)
+static int directory_source(void *context, const MMMovieSourceName *source, const MMArchiveNameView *name)
 {
     DirectoryFixture *fixture = (DirectoryFixture *)context;
+    CHECK(!name->bytes);
     if (fixture->fallback)
         CHECK(source->id == MM_MOVIE_RETAIL_SOURCE_ID && source->size == sizeof(MM_MOVIE_RETAIL_SOURCE_NAME) - 1 &&
               !memcmp(source->bytes, MM_MOVIE_RETAIL_SOURCE_NAME, source->size));
@@ -741,9 +743,9 @@ static void archive_directory(void)
     MMChunkAccess chunks = {0, DIRECTORY_ROWS, directory_entry, directory_child};
     MMArchiveReaderOptions options = {1024, 1024, 0, NULL, NULL, NULL, NULL, NULL};
     MMChunkTitleIO titles = {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, NULL, NULL, NULL, bad_catalog_name};
-    MMArchiveNameProfile names = {NULL, NULL, 1};
+    MMArchiveNameProfile names = {NULL, NULL, 1, 0};
     const MMTextHost invalid_display = {NULL, invalid_catalog_display, NULL};
-    MMArchiveDirectorySink sink = {0, directory_root, directory_scene, directory_source};
+    MMArchiveDirectorySink sink = {0, directory_root, directory_scene, directory_source, NULL, NULL};
     MMArchiveReader *reader;
     MMArchiveDirectoryError error;
     MMChunkEntry failed_parent;
@@ -852,30 +854,47 @@ static void archive_directory(void)
     CHECK(!host.files);
 }
 
-static int admission_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+static int authored_scene_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    static const unsigned char wire[] = {3, 3, 4, 'C', 'a', 'f', 0xe9, 0};
+    MMMemoryStream stream;
+    (void)context;
+    if (entry->type != MM_SCENE_CHUNK || entry->number != 12)
+        return MM_MOVIE_BAD_FILE;
+    CHECK(mm_memory_stream_init(&stream, wire, sizeof(wire)));
+    return receive(out, &stream.stream);
+}
+
+static int admission_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene, const MMArchiveNameView *name)
 {
     DirectoryFixture *fixture = (DirectoryFixture *)context;
     CHECK(scene->first_frame == 2 && scene->last_frame == 9 && scene->transition == 1);
     CHECK(slot == (fixture->rootless ? fixture->scenes : 4));
     CHECK(scene->number == (fixture->scenes ? 0xffffffffUL : 12));
+    if (fixture->scenes)
+        CHECK(!name->bytes);
+    else
+        CHECK(name->bytes == 5 && !memcmp(name->text, "Caf\xc3\xa9", 5));
     ++fixture->scenes;
     return 1;
 }
 
-static int admission_source(void *context, const MMMovieSourceName *source)
+static int admission_source(void *context, const MMMovieSourceName *source, const MMArchiveNameView *name)
 {
     DirectoryFixture *fixture = (DirectoryFixture *)context;
     CHECK(source->id == (fixture->rootless ? 1 : MM_MOVIE_RETAIL_SOURCE_ID));
     CHECK(source->size == sizeof(MM_MOVIE_RETAIL_SOURCE_NAME) - 1 &&
           !memcmp(source->bytes, MM_MOVIE_RETAIL_SOURCE_NAME, source->size));
+    CHECK(name->bytes == source->size && !strcmp(name->text, MM_MOVIE_RETAIL_SOURCE_NAME));
     ++fixture->sources;
     return 1;
 }
 
-static int admission_name(void *context, MMI32 id, const void *text, MMU32 units)
+static int admission_name(void *context, MMI32 id, const void *text, MMU32 units, const MMArchiveNameView *name)
 {
     DirectoryFixture *fixture = (DirectoryFixture *)context;
-    CHECK(id == 20 && units == 1 && *(const char *)text == (fixture->names ? 'B' : 'A'));
+    CHECK(id == 20 && units == 1 && *(const unsigned char *)text == (fixture->names ? 0xe9 : 'A'));
+    CHECK(name->bytes == (fixture->names ? 2 : 1) && !strcmp(name->text, fixture->names ? "\xc3\xa9" : "A"));
     ++fixture->names;
     return !fixture->cancel;
 }
@@ -887,7 +906,7 @@ static void movie_admission(void)
         1, 0, 3, 3, 32, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 255, 255, 255, 255, 1, 'A', 0, 0
     };
     unsigned char big[56] = {
-        0, 1, 3, 3, 0, 0, 0, 32, 0, 0, 0, 1, 0, 0, 0, 4, 255, 255, 255, 255, 1, 'B', 0, 0
+        0, 1, 3, 3, 0, 0, 0, 32, 0, 0, 0, 1, 0, 0, 0, 4, 255, 255, 255, 255, 1, 0xe9, 0, 0
     };
     const unsigned char root[] = {1, 0, 3, 3, 2, 0, 2, 0};
     const unsigned char scene[] = {1, 0, 3, 3, 9, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0};
@@ -907,8 +926,10 @@ static void movie_admission(void)
     MMBlockFileServices files;
     MMChunkPayloadServices payload = {0};
     MMChunkAccess chunks = {NULL, ADMISSION_ROWS, directory_entry, directory_child};
-    const MMArchiveReaderOptions options = {1024, 1024, MM_TEXT_WINDOWS, NULL, NULL, NULL, NULL, NULL};
-    MMArchiveMovieOpenSink sink = {{NULL, directory_root, admission_scene, admission_source}, admission_name};
+    const MMArchiveReaderOptions options = {1024, 1024, MM_TEXT_WINDOWS, NULL, NULL, NULL, authored_scene_name, NULL};
+    const MMChunkTitleIO titles = {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, NULL, NULL, NULL, NULL};
+    MMArchiveNameProfile display = {NULL, NULL, 1, MM_TEXT_WINDOWS};
+    MMArchiveMovieOpenSink sink = {{NULL, directory_root, admission_scene, admission_source, NULL, NULL}, admission_name};
     MMArchiveReader *reader;
     MMArchiveDirectoryError error;
     MMArchiveMovieIds ids = {101, 102, 103, 0, 0};
@@ -935,6 +956,8 @@ static void movie_admission(void)
     payload.decode_context = &host;
     payload.decode = transform;
     chunks.context = sink.directory.context = &fixture;
+    display.titles = &titles;
+    sink.directory.names = &display;
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
     fixture.cancel = 1;
     CHECK(mm_archive_reader_scene_order(reader, &sink, &order, &ids, &error) == MM_ARCHIVE_DIRECTORY_CANCELLED);

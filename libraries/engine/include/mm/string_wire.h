@@ -18,6 +18,9 @@ extern "C"
      * malformed UTF-16 or short output. Only success sets written. */
     int mm_string_text_utf8(const MMTextHost *, const void *, size_t count, unsigned unit,
                             char *, size_t capacity, size_t *written);
+    /* The same counted display conversion for an explicit source encoding. */
+    int mm_string_encoded_utf8(const MMTextHost *, const void *, size_t bytes, int encoding,
+                               char *, size_t capacity, size_t *written);
     /* Serialize a legacy zero-terminated ANSI name with the String conversion
      * and truncation rules. Failure leaves the destination and count intact. */
     int mm_string_wire_encode_ansi(const MMTextHost *, int encoding, const char *, void *, MMU32 capacity,

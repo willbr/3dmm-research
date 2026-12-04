@@ -2946,6 +2946,14 @@ and an unreadable child reports its parent. Validation-only callers check
 links without decoding names. The C++ facade adapts these rows to its public
 Archive records and publishes them after the reader accepts the catalogue.
 
+The movie directory reader prepares counted UTF-8 display names alongside
+the authored scene, source table and actor roll-call records. Archive lends
+the scene titles it captured in its catalogue. Marcus reads authored titles
+through the same C89 reader, stages its scene rows through validation, and
+keeps its existing label length and ordinal fallback. Source and actor names
+share the C89 conversion while retaining the original records for lookup and
+editing. Marcus clipboard source discovery uses the prepared text as well.
+
 For a path-based open, C opens and owns the movie reader, then lends it to
 the host for metadata preparation. It closes that input if the provider or
 preparation fails. Once preparation succeeds, the same reader follows the

@@ -4,13 +4,11 @@
 #include "diagnostics.h"
 #include <algorithm>
 #include <exception>
-#include <stdexcept>
 #include "kauai_core.h"
 #include "mm/actor_data.h"
 #include "mm/movie_data.h"
 #include "mm/native_text.h"
 #include "mm/scene_data.h"
-#include "engine_movie_source.h"
 #include "mm/sound_resource.h"
 #undef size
 ASSERTNAME
@@ -293,7 +291,7 @@ bool Archive::OpenCore(const std::string &utf8Path, Error &error, OpenMode mode)
         if (!opened->input.Open(utf8Path, error, kind, opened->options, false))
             return false;
         const auto titles = KauaiChunkTitleIO();
-        const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar)};
+        const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar), 0};
         CatalogHost host{opened->chunks, {}};
         MMChunkEntry failed{};
         const int catalog = mm_archive_reader_catalog(opened->input.Reader(), &names, CatalogHost::Visit, &host, &failed);
@@ -436,7 +434,6 @@ struct DirectoryHost
     MovieDirectory directory;
     MovieOpenInfo *open = nullptr;
     const std::vector<Chunk> *chunks = nullptr;
-    MMChunkAccess access{};
     std::exception_ptr exception;
 
     template <class Write> int Append(Write write)
@@ -453,7 +450,17 @@ struct DirectoryHost
         }
     }
 
-    MMArchiveDirectorySink Sink()
+    static int SceneName(void *context, MMU32 position, MMArchiveNameView *out)
+    {
+        const auto &chunks = *static_cast<DirectoryHost *>(context)->chunks;
+        if (position >= chunks.size())
+            return 0;
+        const auto &name = chunks[position].name;
+        *out = {name.data(), name.size()};
+        return 1;
+    }
+
+    MMArchiveDirectorySink Sink(const MMArchiveNameProfile &names)
     {
         return {
             this,
@@ -463,29 +470,23 @@ struct DirectoryHost
                 out.root = {MM_MOVIE_CHUNK, number};
                 return 1;
             },
-            [](void *context, MMU32 slot, const MMMovieSessionScene *scene) -> int {
+            [](void *context, MMU32 slot, const MMMovieSessionScene *scene, const MMArchiveNameView *name) -> int {
                 auto &host = *static_cast<DirectoryHost *>(context);
                 return host.Append([&] {
                     host.directory.scenes.push_back({{MM_SCENE_CHUNK, scene->number}, slot,
                                                      {scene->first_frame, scene->last_frame, scene->transition}});
                     if (host.open)
-                    {
-                        MMU32 position;
-                        if (mm_chunk_find(&host.access, MM_SCENE_CHUNK, scene->number, &position) != MM_CHUNK_OK)
-                            throw std::runtime_error("Movie scene is missing from the index.");
-                        host.open->sceneNames.push_back((*host.chunks)[position].name);
-                    }
+                        host.open->sceneNames.emplace_back(name->text, name->bytes);
                 });
             },
-            [](void *context, const MMMovieSourceName *row) -> int {
+            [](void *context, const MMMovieSourceName *row, const MMArchiveNameView *name) -> int {
                 auto &host = *static_cast<DirectoryHost *>(context);
                 return host.Append([&] {
-                    achar text[MM_STRING_MAX];
-                    const auto count = mm_movie_source_name_text(row, koskCur, sizeof(achar),
-                        EngineMovieSource::ConvertWidth, nullptr, text, MM_STRING_MAX);
-                    host.directory.sources.push_back({row->id, Internal::ArchiveTextUtf8(text, count)});
+                    host.directory.sources.push_back({row->id, std::string(name->text, name->bytes)});
                 });
             },
+            &names,
+            open ? SceneName : nullptr,
         };
     }
 };
@@ -514,13 +515,14 @@ bool Archive::ReadMovieMetadata(MovieDirectory &directory, MovieOpenInfo *open, 
         DirectoryHost host;
         host.open = open;
         host.chunks = &_impl->chunks;
-        host.access = mm_archive_reader_access(_impl->input.Reader());
-        const auto sink = host.Sink();
+        const MMArchiveNameProfile names = {nullptr, mm_native_text_host(), sizeof(achar), 0};
+        const auto sink = host.Sink(names);
         MMArchiveDirectoryError detail;
         MMArchiveMovieIds ids;
-        const MMArchiveMovieOpenSink movieSink{sink, [](void *context, MMI32 id, const void *text, MMU32 units) {
+        const MMArchiveMovieOpenSink movieSink{sink, [](void *context, MMI32 id, const void *, MMU32,
+                                                       const MMArchiveNameView *name) {
             auto &host = *static_cast<DirectoryHost *>(context);
-            return host.Append([&] { host.open->actorNames.push_back({id, Internal::ArchiveTextUtf8(text, units)}); });
+            return host.Append([&] { host.open->actorNames.push_back({id, std::string(name->text, name->bytes)}); });
         }};
         const int status = open ? mm_archive_reader_movie_open(_impl->input.Reader(), &movieSink, &ids, &detail)
                                 : mm_archive_reader_directory(_impl->input.Reader(), &sink, &detail);

@@ -891,6 +891,13 @@ void Fixture(const char *path)
         scene.firstFrame = -2;
         scene.lastFrame = 4;
         scene.transition = static_cast<TRANS>(index + 1 < transLim ? index + 1 : transCut);
+        if (index == 1)
+        {
+            std::string label(210, 'N');
+            String authored;
+            authored.SetSzs(label.data());
+            CHECK(mm_movie_title_set(&scene.name, authored.Prgch(), authored.Cch()));
+        }
         ChunkNumber number;
         CHECK(SceneArchiveFixture::Create(file, &number, scene));
         CHECK(file->FAdoptChild(kctgMvie, root, kctgScen, number, index));
@@ -1451,6 +1458,9 @@ int main(int argc, char **argv)
     BundledFonts(argv[1], argv[2], argv[3], argc == 5 ? argv[4] : nullptr);
     player = marcus_create();
     CHECK(player && marcus_open(player, argv[1], argv[2], argv[3]));
+    MarcusScene unnamed{}, named{};
+    CHECK(marcus_scene(player, 0, &unnamed) && !std::strcmp(unnamed.name, "Scene 1"));
+    CHECK(marcus_scene(player, 1, &named) && named.name == std::string(sizeof(named.name) - 1, 'N'));
     FrozenTimingRange(argv[1], argv[2], argv[3]);
     // Reopening cancels and joins a pending job before releasing its leases.
     MarcusMovieTime pending;

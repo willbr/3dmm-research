@@ -23,16 +23,11 @@ int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_sour
 struct MMTextHost;
 /* Start with a zeroed input. Failure preserves the current input. */
 int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, const MMPrivateArchiveProfile *);
+MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
  * written. Sound assets retain their historical byte truncation. */
 size_t marcus_archive_name_utf8(MMArchiveReader *, MMU32 position, const MMPrivateArchiveProfile *,
                                 const struct MMTextHost *, char *output, size_t capacity, int whole_characters);
-/* Encode one counted legacy string, terminating the output and truncating at
- * a character boundary. On invalid UTF-16, written stays unchanged. */
-int marcus_archive_text_utf8(const struct MMTextHost *, const void *text, size_t bytes, int encoding,
-                             char *output, size_t capacity, size_t *written);
-int marcus_archive_source_utf8(const MMMovieSourceName *, const MMPrivateArchiveProfile *,
-                               const struct MMTextHost *, char output[MM_MOVIE_SOURCE_NAME_BYTES], size_t *written);
 const char *marcus_archive_directory_error(int status, int payload);
 
 struct MarcusObject;

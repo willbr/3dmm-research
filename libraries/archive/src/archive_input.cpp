@@ -160,7 +160,7 @@ std::string ArchiveChunkName(MMArchiveReader *reader, MMU32 type, MMU32 number)
         return {};
     MMArchiveName name;
     const auto titles = KauaiChunkTitleIO();
-    const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar)};
+    const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar), 0};
     if (!mm_archive_reader_display_name(reader, position, &names, &name))
         throw std::range_error("Archive text cannot be decoded.");
     return std::string(name.utf8, name.utf8_bytes);

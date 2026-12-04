@@ -2822,9 +2822,14 @@ The Archive catalogue now prepares native and UTF-8 names, entries and sorted
 child links in the C89 reader. The facade copies the prepared rows into its
 public records, including links to missing targets. The reader checks host
 acceptance before the facade publishes the catalogue.
-Next, share preparation of scene, source and actor display names for movie
-opening across Archive and Marcus. Preserve the original source and actor
-records and Marcus's default scene labels.
+Archive and Marcus now share scene, source and actor display-name preparation
+through the C89 directory reader. Archive uses its captured catalogue names.
+Marcus keeps bounded scene labels and defaults to the scene's ordinal when a
+title is absent. The reader still supplies the original source and actor
+records alongside the display text.
+Next, move movie-open edit ID reconciliation and initial scene selection for
+open, reload and restore into C89. Preserve saved IDs, exhausted ranges and
+the live selection across a failed replacement.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

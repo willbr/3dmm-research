@@ -53,6 +53,9 @@ int main(int argc, char **argv)
     const std::string sceneName = "Scene \"one\"\\\n";
     Check(archive.Chunks()[scene].name == sceneName);
     Check(archive.Chunks()[scene].nameUnits == std::vector<std::uint16_t>(sceneName.begin(), sceneName.end()));
+    MovieOpenInfo opening;
+    Check(archive.ReadMovieOpenInfo(opening, error) && opening.sceneNames == std::vector<std::string>{sceneName});
+    Check(opening.directory.sources.size() == 1 && opening.directory.sources[0].name == "3dmovie");
     Check(archive.Chunks()[scene].children[0].slot == 1);
     Check(archive.ReadMovieDirectory(directory, error) && directory.hasRoot && directory.scenes.size() == 1);
     Check(directory.root.number == 7 && directory.scenes[0].id == archive.Chunks()[scene].id &&
@@ -90,6 +93,7 @@ int main(int argc, char **argv)
           error.hasChunk);
     Check(record.kind == RecordKind::opaque);
     Check(!archive.ReadMovieDirectory(directory, error) && error.code == ErrorCode::corrupt_archive);
+    Check(!archive.ReadMovieOpenInfo(opening, error) && opening.sceneNames == std::vector<std::string>{sceneName});
     Check(directory.hasRoot && directory.scenes.size() == 1 && directory.scenes[0].header.lastFrame == 12);
     Check(archive.ReadPayload(Find(archive, "SCEN"), 0, 16, payload, error) && payload.bytes.size() == 1 && !error);
     Options limitedOptions;

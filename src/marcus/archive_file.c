@@ -82,6 +82,16 @@ static MMI32 translate_archive_name(void *p, const void *input, MMU32 bytes, int
     return (MMI32)profile->convert(NULL, input, bytes, encoding, output, capacity);
 }
 
+MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *profile)
+{
+    MMChunkTitleIO codec = {0};
+    codec.context = (void *)profile;
+    codec.encoding = profile->encoding;
+    codec.swapped_unicode_encoding = profile->swapped_unicode_encoding;
+    codec.convert = translate_archive_name;
+    return codec;
+}
+
 static int write_archive_name(void *p, const char *bytes, size_t count)
 {
     ArchiveName *name = p;
@@ -110,17 +120,13 @@ size_t marcus_archive_name_utf8(MMArchiveReader *reader, MMU32 position, const M
 {
     ArchiveName name;
     MMMovieTitle title;
-    MMChunkTitleIO codec = {0};
+    const MMChunkTitleIO codec = marcus_archive_title_codec(profile);
     if (!capacity)
         return 0;
     name.text = text;
     name.output = output;
     name.available = capacity - 1;
     name.whole_characters = whole_characters;
-    codec.context = (void *)profile;
-    codec.encoding = profile->encoding;
-    codec.swapped_unicode_encoding = profile->swapped_unicode_encoding;
-    codec.convert = translate_archive_name;
     *output = '\0';
     if (!mm_movie_title_init(&title, profile->unit) || !mm_archive_reader_title(reader, position, &title, &codec) ||
         encode_archive_text(&name, mm_movie_title_text(&title), title.count * title.unit, codec.encoding) != 1)
@@ -131,39 +137,13 @@ size_t marcus_archive_name_utf8(MMArchiveReader *reader, MMU32 position, const M
     return (size_t)(name.output - output);
 }
 
-int marcus_archive_text_utf8(const MMTextHost *host, const void *text, size_t bytes, int encoding,
-                             char *output, size_t capacity, size_t *written)
-{
-    ArchiveName name;
-    if (!capacity)
-        return 0;
-    name.text = host;
-    name.output = output;
-    name.available = capacity - 1;
-    name.whole_characters = 1;
-    *output = '\0';
-    if (encode_archive_text(&name, text, bytes, encoding) != 1)
-        return 0;
-    *written = (size_t)(name.output - output);
-    return 1;
-}
-
-int marcus_archive_source_utf8(const MMMovieSourceName *source, const MMPrivateArchiveProfile *profile,
-                               const MMTextHost *text, char output[MM_MOVIE_SOURCE_NAME_BYTES], size_t *written)
-{
-    unsigned short native[MM_STRING_MAX];
-    const MMU32 units = mm_movie_source_name_text(source, profile->encoding, profile->unit, profile->convert,
-                                                  NULL, native, MM_STRING_MAX);
-    return marcus_archive_text_utf8(text, native, units * profile->unit, profile->encoding,
-                                   output, MM_MOVIE_SOURCE_NAME_BYTES, written);
-}
-
 const char *marcus_archive_directory_error(int status, int payload)
 {
     switch (status)
     {
     case MM_ARCHIVE_DIRECTORY_ROOT: return "Invalid or unsupported record header.";
     case MM_ARCHIVE_DIRECTORY_SCENE: return "The movie has an invalid scene link or header.";
+    case MM_ARCHIVE_DIRECTORY_SCENE_NAME: return "Movie scene is missing from the index.";
     case MM_ARCHIVE_DIRECTORY_SOURCE_LINK: return "The movie has an invalid source table link.";
     case MM_ARCHIVE_DIRECTORY_SOURCE_LIMIT: return "Source table exceeds this session's preview budget.";
     case MM_ARCHIVE_DIRECTORY_SOURCE_TABLE: return "Invalid movie source table.";
@@ -273,34 +253,13 @@ static int clipboard_source_append(MarcusArchiveClipboard *clipboard, MMI32 id, 
 typedef struct ClipboardSourceReader
 {
     MarcusArchiveClipboard *clipboard;
-    const MMPrivateArchiveProfile *profile;
-    const MMTextHost *text;
     int out_of_memory;
 } ClipboardSourceReader;
 
-static int clipboard_root(void *p, MMU32 number)
-{
-    (void)p;
-    (void)number;
-    return 1;
-}
-
-static int clipboard_scene(void *p, MMU32 slot, const MMMovieSessionScene *scene)
-{
-    (void)p;
-    (void)slot;
-    (void)scene;
-    return 1;
-}
-
-static int clipboard_source(void *p, const MMMovieSourceName *source)
+static int clipboard_source(void *p, const MMMovieSourceName *source, const MMArchiveNameView *name)
 {
     ClipboardSourceReader *input = p;
-    char name[MM_MOVIE_SOURCE_NAME_BYTES];
-    size_t count;
-    if (!marcus_archive_source_utf8(source, input->profile, input->text, name, &count))
-        return 0;
-    if (!clipboard_source_append(input->clipboard, source->id, name, count))
+    if (!clipboard_source_append(input->clipboard, source->id, name->text, name->bytes))
     {
         input->out_of_memory = 1;
         return 0;
@@ -313,18 +272,21 @@ static const char *read_clipboard_sources(MarcusArchiveClipboard *clipboard, MMP
 {
     static const char rootless_source[] = "3D Movie Maker/3DMOVIE";
     const MMArchiveReaderOptions options = archive_options(profile);
+    MMArchiveNameProfile display = {0};
     ClipboardSourceReader input;
-    MMArchiveDirectorySink sink = {NULL, clipboard_root, clipboard_scene, clipboard_source};
+    MMArchiveDirectorySink sink = {NULL, NULL, NULL, clipboard_source, NULL, NULL};
     MMArchiveDirectoryError detail;
     MMArchiveReader *reader;
     int status = mm_archive_reader_open_owner(mm_private_archive_reader(archive), &options, &reader);
     if (status != MM_ARCHIVE_READ_OK)
         return status == MM_ARCHIVE_MEMORY ? "Insufficient memory to open archive." : "Cannot read the chunk index.";
     input.clipboard = clipboard;
-    input.profile = profile;
-    input.text = text;
     input.out_of_memory = 0;
+    display.text = text;
+    display.unit = profile->unit;
+    display.display_encoding = profile->encoding;
     sink.context = &input;
+    sink.names = &display;
     status = mm_archive_reader_directory(reader, &sink, &detail);
     if (status == MM_ARCHIVE_DIRECTORY_OK && !mm_archive_reader_movie(reader) &&
         !clipboard_source_append(clipboard, 1, rootless_source, sizeof(rootless_source) - 1))

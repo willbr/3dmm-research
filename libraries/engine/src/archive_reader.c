@@ -496,6 +496,15 @@ int mm_archive_reader_title(MMArchiveReader *reader, MMU32 position, MMMovieTitl
            mm_movie_title_read_wire(title, name.bytes, name.count, codec);
 }
 
+static int display_utf8(const MMArchiveNameProfile *profile, const void *text, size_t units,
+                         char *out, size_t capacity, size_t *written)
+{
+    if (profile->display_encoding)
+        return mm_string_encoded_utf8(profile->text, text, units * profile->unit, profile->display_encoding,
+                                      out, capacity, written);
+    return mm_string_text_utf8(profile->text, text, units, profile->unit, out, capacity, written);
+}
+
 int mm_archive_reader_display_name(MMArchiveReader *reader, MMU32 position, const MMArchiveNameProfile *profile,
                                     MMArchiveName *name)
 {
@@ -504,8 +513,8 @@ int mm_archive_reader_display_name(MMArchiveReader *reader, MMU32 position, cons
     name->utf8_bytes = 0;
     if (!mm_archive_reader_title(reader, position, &name->native, profile->titles))
         return 1;
-    return mm_string_text_utf8(profile->text, mm_movie_title_text(&name->native), name->native.count, name->native.unit,
-                               name->utf8, sizeof(name->utf8), &name->utf8_bytes) >= 0;
+    return display_utf8(profile, mm_movie_title_text(&name->native), name->native.count, name->utf8,
+                         sizeof(name->utf8), &name->utf8_bytes) >= 0;
 }
 
 static int compare_catalog_links(const void *first, const void *second)
@@ -597,14 +606,54 @@ MMMovieSessionGraph mm_archive_reader_graph(MMArchiveReader *reader)
     return graph;
 }
 
-static int default_source(const MMArchiveDirectorySink *sink, MMI32 id)
+static int directory_text(const MMArchiveNameProfile *profile, const void *text, MMU32 units,
+                          char buffer[MM_STRING_UTF8_MAX + 1], MMArchiveNameView *name)
+{
+    name->text = buffer;
+    name->bytes = 0;
+    if (display_utf8(profile, text, units, buffer, MM_STRING_UTF8_MAX, &name->bytes) < 0)
+        return 0;
+    buffer[name->bytes] = '\0';
+    return 1;
+}
+
+static size_t convert_source_name(void *context, const void *text, size_t bytes, int encoding,
+                                  void *out, size_t capacity)
+{
+    const MMChunkTitleIO *titles = context;
+    return titles->convert ? (size_t)titles->convert(titles->context, text, (MMU32)bytes, encoding, out, (MMU32)capacity)
+                           : 0;
+}
+
+static int directory_source(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, const MMMovieSourceName *row)
+{
+    const MMArchiveNameProfile *profile = sink->names;
+    MMArchiveNameView name = {"", 0};
+    unsigned short native[MM_STRING_MAX];
+    char buffer[MM_STRING_UTF8_MAX + 1];
+    if (!sink->source)
+        return MM_ARCHIVE_DIRECTORY_OK;
+    if (profile)
+    {
+        const MMArchiveReaderOptions *options = &reader->options;
+        const MMChunkTitleIO *titles = profile->titles;
+        const MMU32 units = mm_movie_source_name_text(row, titles ? titles->encoding : options->encoding, profile->unit,
+                                                     titles ? convert_source_name : options->convert,
+                                                     titles ? (void *)titles : options->context, native, MM_STRING_MAX);
+        if (!directory_text(profile, native, units, buffer, &name))
+            return MM_ARCHIVE_DIRECTORY_TEXT;
+    }
+    return sink->source(sink->context, row, &name) > 0 ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_CANCELLED;
+}
+
+static int default_source(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMI32 id)
 {
     MMMovieSourceName row = {0};
     row.id = id;
     row.encoding = MM_TEXT_WINDOWS;
     row.size = sizeof(MM_MOVIE_RETAIL_SOURCE_NAME) - 1;
     memcpy(row.bytes, MM_MOVIE_RETAIL_SOURCE_NAME, row.size);
-    return !sink->source || sink->source(sink->context, &row) > 0 ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_CANCELLED;
+    return directory_source(reader, sink, &row);
 }
 
 static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveDirectorySink *sink,
@@ -617,7 +666,7 @@ static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movi
     MMU32 position, i;
     int status = mm_movie_session_source_table(movie, &entry, &position);
     if (status == MM_MOVIE_ASSET_NOT_FOUND)
-        return default_source(sink, MM_MOVIE_RETAIL_SOURCE_ID);
+        return default_source(reader, sink, MM_MOVIE_RETAIL_SOURCE_ID);
     if (status != MM_MOVIE_OK)
         return MM_ARCHIVE_DIRECTORY_SOURCE_LINK;
     status = directory_payload(reader, position, &entry, &stream, error);
@@ -635,15 +684,19 @@ static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movi
     {
         if (mm_movie_source_table_at(&table, i, &row) != MM_MOVIE_OK)
             return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
-        if (sink->source && sink->source(sink->context, &row) <= 0)
-            return MM_ARCHIVE_DIRECTORY_CANCELLED;
+        status = directory_source(reader, sink, &row);
+        if (status != MM_ARCHIVE_DIRECTORY_OK)
+            return status;
     }
     return MM_ARCHIVE_DIRECTORY_OK;
 }
 
-static int directory_scene(const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order,
+static int directory_scene(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order,
                            MMU32 slot, const MMMovieSessionScene *scene)
 {
+    const MMArchiveNameProfile *profile = sink->names;
+    MMArchiveNameView name = {"", 0};
+    MMArchiveName decoded;
     if (order)
     {
         MMMovieSceneSlot row;
@@ -653,8 +706,25 @@ static int directory_scene(const MMArchiveDirectorySink *sink, MMMovieSceneOrder
         if (!mm_movie_scene_order_append(order, &row))
             return MM_ARCHIVE_DIRECTORY_MEMORY;
     }
-    return !sink->scene || sink->scene(sink->context, slot, scene) > 0 ? MM_ARCHIVE_DIRECTORY_OK :
-                                                                       MM_ARCHIVE_DIRECTORY_CANCELLED;
+    if (!sink->scene)
+        return MM_ARCHIVE_DIRECTORY_OK;
+    if (sink->scene_name_at || (profile && profile->titles))
+    {
+        MMU32 position;
+        if (mm_chunk_find(&reader->chunks, MM_SCENE_CHUNK, scene->number, &position) != MM_CHUNK_OK)
+            return MM_ARCHIVE_DIRECTORY_SCENE_NAME;
+        if (sink->scene_name_at)
+        {
+            if (!sink->scene_name_at(sink->context, position, &name))
+                return MM_ARCHIVE_DIRECTORY_SCENE_NAME;
+        }
+        else if (mm_archive_reader_display_name(reader, position, profile, &decoded))
+        {
+            name.text = decoded.utf8;
+            name.bytes = decoded.utf8_bytes;
+        }
+    }
+    return sink->scene(sink->context, slot, scene, &name) > 0 ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_CANCELLED;
 }
 
 static int directory_rows(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveDirectorySink *sink,
@@ -668,7 +738,7 @@ static int directory_rows(MMArchiveReader *reader, const MMMovieSession *movie, 
         return MM_ARCHIVE_DIRECTORY_CANCELLED;
     while ((status = mm_movie_session_next_scene(movie, error, &cursor, &scene, &slot)) == MM_MOVIE_OK)
     {
-        status = directory_scene(sink, order, slot, &scene);
+        status = directory_scene(reader, sink, order, slot, &scene);
         if (status != MM_ARCHIVE_DIRECTORY_OK)
             return status;
         ++*scene_count;
@@ -706,14 +776,14 @@ static int rootless_scenes(MMArchiveReader *reader, const MMArchiveDirectorySink
         scene.first_frame = record.value.scene.first;
         scene.last_frame = record.value.scene.last;
         scene.transition = record.value.scene.transition;
-        status = directory_scene(sink, order, *count, &scene);
+        status = directory_scene(reader, sink, order, *count, &scene);
         if (status != MM_ARCHIVE_DIRECTORY_OK)
             return status;
         ++*count;
     }
     if (status != MM_CHUNK_NOT_FOUND)
         return MM_ARCHIVE_DIRECTORY_INDEX;
-    return default_source(sink, 1);
+    return default_source(reader, sink, 1);
 }
 
 static void advance_actor_id(MMArchiveMovieIds *ids, MMI32 actor)
@@ -755,8 +825,15 @@ static int rollcall_names(MMArchiveReader *reader, MMU32 position, const MMArchi
             mm_movie_read_actor(&extra.stream, !order, &actor, NULL) != MM_MOVIE_OK)
             return MM_ARCHIVE_DIRECTORY_ROLLCALL;
         advance_actor_id(ids, actor.actor_id);
-        if (sink->actor_name && sink->actor_name(sink->directory.context, actor.actor_id, row.text, row.units) <= 0)
-            return MM_ARCHIVE_DIRECTORY_CANCELLED;
+        if (sink->actor_name)
+        {
+            MMArchiveNameView name = {"", 0};
+            char buffer[MM_STRING_UTF8_MAX + 1];
+            if (sink->directory.names && !directory_text(sink->directory.names, row.text, row.units, buffer, &name))
+                return MM_ARCHIVE_DIRECTORY_TEXT;
+            if (sink->actor_name(sink->directory.context, actor.actor_id, row.text, row.units, &name) <= 0)
+                return MM_ARCHIVE_DIRECTORY_CANCELLED;
+        }
     }
     return MM_ARCHIVE_DIRECTORY_OK;
 }

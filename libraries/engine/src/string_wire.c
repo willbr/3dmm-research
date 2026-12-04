@@ -4,21 +4,26 @@
 #include "mm/string_ops.h"
 #include <string.h>
 
+int mm_string_encoded_utf8(const MMTextHost *host, const void *text, size_t bytes, int encoding,
+                           char *out, size_t capacity, size_t *written)
+{
+    unsigned short units[MM_STRING_MAX];
+    const size_t decoded = mm_text_utf16(host, text, bytes, encoding, units, MM_STRING_MAX);
+    if (bytes && !decoded)
+        return 0;
+    return mm_text_write_utf8(units, decoded, out, capacity, written) == 1 ? 1 : -1;
+}
+
 int mm_string_text_utf8(const MMTextHost *host, const void *text, size_t count, unsigned unit,
                         char *out, size_t capacity, size_t *written)
 {
     const unsigned short order = 1;
-    unsigned short units[MM_STRING_MAX];
-    size_t decoded;
     int encoding;
     if ((unit != 1 && unit != 2) || count > MM_STRING_MAX)
         return 0;
     encoding = unit == 1 ? MM_TEXT_WINDOWS :
                (*(const unsigned char *)&order ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE);
-    decoded = mm_text_utf16(host, text, count * unit, encoding, units, MM_STRING_MAX);
-    if (count && !decoded)
-        return 0;
-    return mm_text_write_utf8(units, decoded, out, capacity, written) == 1 ? 1 : -1;
+    return mm_string_encoded_utf8(host, text, count * unit, encoding, out, capacity, written);
 }
 
 static unsigned width(int encoding)

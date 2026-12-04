@@ -182,19 +182,11 @@ done:
     return result;
 }
 
-static int movie_root(void *context, MMU32 number) { (void)context; (void)number; return 1; }
-
-static int movie_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+static int movie_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene, const MMArchiveNameView *name)
 {
+    (void)name;
     if (slot < 2)
         ((MMMovieSessionScene *)context)[slot] = *scene;
-    return 1;
-}
-
-static int movie_source(void *context, const MMMovieSourceName *source)
-{
-    (void)context;
-    (void)source;
     return 1;
 }
 
@@ -2325,7 +2317,7 @@ int main(int argc, char **argv)
     MMPreviewSessionServices *services = &host.services;
     MMMovieSessionScene scenes[2] = {{0}};
     const MMMovieSessionScene *scene = scenes;
-    MMArchiveDirectorySink directory = {NULL, movie_root, movie_scene, movie_source};
+    MMArchiveDirectorySink directory = {NULL, NULL, movie_scene, NULL, NULL, NULL};
     MMArchiveDirectoryError movie_error;
     MMChunkAccess chunks;
     const MMPreviewActor *actor;
