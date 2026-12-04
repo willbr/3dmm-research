@@ -1283,7 +1283,7 @@ int main(int argc, char **argv)
     MarcusWaveformInfo waveform;
     MarcusWaveformColumn peaks[16], repeated[16];
     CHECK(marcus_sound_waveform(player, 0, 0, .01, 16, peaks, &waveform));
-    CHECK(waveform.kind == MARCUS_WAVEFORM_MIDI && waveform.message[0]);
+    CHECK(waveform.kind == MARCUS_WAVEFORM_MIDI && waveform.message[0] && std::abs(waveform.seconds - .1) < 1e-6);
     CHECK(marcus_sound_waveform(player, 1, 0, .01, 16, peaks, &waveform));
     CHECK(waveform.kind == MARCUS_WAVEFORM_SAMPLED && std::abs(waveform.seconds - .1) < 1e-6);
     CHECK(peaks[0].minimum < -.2f && peaks[0].maximum > .2f);

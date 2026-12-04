@@ -2963,6 +2963,11 @@ counted-string codec. A local scene child can override the cue number.
 A missing child keeps the original number. The host adapts the counted
 name for display.
 
+The C89 Marcus waveform reader derives cache keys from the native cue,
+owns archive audio and decoded PCM for the request, and uses SDL to
+measure or decode WAVE data. The waveform and Preview seek timing read
+the last timestamp from the same owned MIDI event format.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

@@ -25,12 +25,8 @@ void marcus_waveform_read_timeline(const MarcusWaveform *, double start, double 
                                    int count, MarcusWaveformColumn *, int repeat,
                                    double (*time_at)(const void *, double), const void *context);
 
-typedef struct MarcusWaveformRequest
-{
-    MMI32 source;
-    MMU32 type, number, child, scene;
-    int silent;
-} MarcusWaveformRequest;
+struct MMPreviewCue;
+struct MMPreviewOwnedAudio;
 typedef struct MarcusWaveformMedia
 {
     MMI32 source;
@@ -57,10 +53,22 @@ typedef struct MarcusWaveformCacheState
  * result (including unavailable media), 0 for allocation failure, or -1
  * for a host exception. A borrowed envelope lasts until the next mutation. */
 void marcus_waveform_cache_clear(MarcusWaveformCacheState *);
-int marcus_waveform_cache_length(MarcusWaveformCacheState *, const MarcusWaveformRequest *,
+int marcus_waveform_cache_length(MarcusWaveformCacheState *, const struct MMPreviewCue *,
                                  const MarcusWaveformServices *, MarcusWaveformInfo *);
-int marcus_waveform_cache_peaks(MarcusWaveformCacheState *, const MarcusWaveformRequest *,
+int marcus_waveform_cache_peaks(MarcusWaveformCacheState *, const struct MMPreviewCue *,
                                 const MarcusWaveformServices *, const MarcusWaveform **, MarcusWaveformInfo *);
+
+typedef struct MarcusWaveformAudioHost
+{
+    void *context;
+    /* The audio owner starts empty. Write a message for unavailable media. */
+    int (*read)(void *, const struct MMPreviewCue *, struct MMPreviewOwnedAudio *, char *, size_t);
+} MarcusWaveformAudioHost;
+
+/* Read length and metadata. A nonnull envelope output also requests sampled
+ * peaks. C disposes audio and decoded samples before returning. */
+int marcus_waveform_read_cue(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+                             const MarcusWaveform **envelope, MarcusWaveformInfo *);
 
 #ifdef __cplusplus
 }

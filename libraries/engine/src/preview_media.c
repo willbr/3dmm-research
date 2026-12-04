@@ -873,6 +873,12 @@ int mm_preview_sound(const MMPreviewCue *cue, int ready, MMU32 scene, const MMCh
     return r;
 }
 
+MMU32 mm_preview_owned_audio_midi_end(const MMPreviewOwnedAudio *audio)
+{
+    const MMMovieAudioEvent *events = (const MMMovieAudioEvent *)audio->payload.data;
+    return audio->event_count ? events[audio->event_count - 1].milliseconds : 0;
+}
+
 void mm_preview_owned_audio_dispose(MMPreviewOwnedAudio *audio)
 {
     mm_wave_buffer_dispose(&audio->payload);

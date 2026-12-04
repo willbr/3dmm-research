@@ -8,7 +8,7 @@ add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.
 target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_scene.c
   caption_sample.c caption_catalog.c asm_worker_loop.c preview_wire.c preview_commands.c
-  preview_process.c timing_worker.c)
+  preview_process.c timing_worker.c waveform_media.c)
 if(WIN32)
   target_compile_definitions(marcus-player PRIVATE MARCUS_ASM_WORKER_PATH="${PROJECT_SOURCE_DIR}/build/marcus-x86/src/marcus/marcus-asm-worker.exe")
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)

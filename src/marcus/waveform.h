@@ -25,6 +25,7 @@ class MarcusWaveformEnvelope
 class MarcusWaveformCache
 {
     MarcusWaveformCacheState cache = {};
+    void Load(MM::Preview &, const MM::PreviewSoundCue &, const MarcusWaveform **, MarcusWaveformInfo &);
     const MarcusWaveform *Peaks(MM::Preview &, const MM::PreviewSoundCue &, MarcusWaveformInfo &);
 
   public:

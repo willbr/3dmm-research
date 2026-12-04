@@ -27309,3 +27309,21 @@ actor-audio and sampled-audio cases in suite `20261204T033108Z-8d6d2bc5`.
 All canvases matched pre-change suites `20261204T032602Z-3454fb9f` and
 `20261204T033149Z-e4de0393` byte for byte. The pixel differences against
 retail were the same in both builds.
+
+## Marcus waveform media in C89 (4 December 2026)
+
+The waveform cache fixture verified that cue frame, actor and volume
+leave the cache key unchanged. The headless player checked sampled
+peaks, shared queued samples and a MIDI cue with a 100 ms last event.
+The C seek timing checks also exercised the shared MIDI timestamp reader.
+
+Seventeen x64 checks, seven x86 checks and four AddressSanitizer checks
+passed. Classic Windows scene editing and save/load passed. Four live
+Studio caption copy and cut saves and the sampled clipboard state matched
+the previous build byte for byte.
+
+SDL and Marcus each matched all 120 retail seek frame markers in the
+actor-audio and sampled-audio cases in suite `20261204T033641Z-7a9bb28c`.
+All canvases matched the pre-change suite `20261204T033108Z-8d6d2bc5`
+byte for byte. The pixel differences against retail were the same in
+both builds.

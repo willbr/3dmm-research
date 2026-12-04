@@ -2594,9 +2594,12 @@ The C89 Preview session now reads sound names from the selected cache.
 Scene-local links can select a different name for the same cue across
 scenes. Mounted sounds use their source archive's counted names, and the
 host converts the counted result for display.
-Next, move Marcus waveform request setup and owned WAVE and MIDI metadata
-extraction into C89. Reuse the session audio reader and the existing C89
-waveform cache, with SDL supplying decoding services.
+Marcus waveform requests now use the native cue directly. C89 owns the
+read audio and SDL-decoded samples, and waveform lengths and seek timing
+share the C89 reader for the last MIDI event timestamp.
+Next, read frame-based waveforms directly from the C89 movie sound
+schedule. Use its stored cue span and frame-to-time mapping through waits
+and scene boundaries.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

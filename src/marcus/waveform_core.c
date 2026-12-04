@@ -1,4 +1,5 @@
 #include "waveform_core.h"
+#include "mm/preview_metadata.h"
 #include <float.h>
 #include <math.h>
 #include <stdlib.h>
@@ -185,14 +186,14 @@ typedef struct MarcusWaveformPeak
     MarcusWaveform envelope;
 } WavePeak;
 
-static WaveKey request_key(const MarcusWaveformRequest *request)
+static WaveKey request_key(const MMPreviewCue *cue)
 {
     WaveKey key;
-    key.source = request->source;
-    key.type = request->type;
-    key.number = request->number;
-    key.child = request->child;
-    key.scene = key.source == 0 ? request->scene : 0;
+    key.source = cue->source;
+    key.type = cue->type;
+    key.number = cue->number;
+    key.child = cue->child;
+    key.scene = key.source == 0 ? cue->scene_number : 0;
     return key;
 }
 
@@ -302,18 +303,18 @@ static int load(const MarcusWaveformServices *services, MarcusWaveform *wave, Ma
     return 1;
 }
 
-int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MarcusWaveformRequest *request,
+int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MMPreviewCue *cue,
                                  const MarcusWaveformServices *services, MarcusWaveformInfo *info)
 {
     WaveLength value, *entry;
     size_t index;
     int status;
-    if (request->silent)
+    if (cue->silent)
     {
         silent_info(info, 0);
         return 1;
     }
-    value.key = request_key(request);
+    value.key = request_key(cue);
     if (cache->length_capacity)
     {
         index = length_index(cache->lengths, cache->length_capacity, &value.key);
@@ -368,20 +369,20 @@ void marcus_waveform_cache_clear(MarcusWaveformCacheState *cache)
     *cache = empty;
 }
 
-int marcus_waveform_cache_peaks(MarcusWaveformCacheState *cache, const MarcusWaveformRequest *request,
+int marcus_waveform_cache_peaks(MarcusWaveformCacheState *cache, const MMPreviewCue *cue,
                                 const MarcusWaveformServices *services, const MarcusWaveform **wave,
                                 MarcusWaveformInfo *info)
 {
     WaveKey key;
     WavePeak *entry, **slot;
     int status;
-    if (request->silent)
+    if (cue->silent)
     {
         silent_info(info, 1);
         *wave = NULL;
         return 1;
     }
-    key = request_key(request);
+    key = request_key(cue);
     for (slot = &cache->peaks; *slot && !same_key(&(*slot)->key, &key); slot = &(*slot)->next)
     {
     }

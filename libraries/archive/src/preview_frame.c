@@ -1562,9 +1562,8 @@ static int read_seek_cue(void *context, size_t row, MMMovieTimingCue *out)
         out->resolved_source = media.source;
         if (media.midi)
         {
-            const MMMovieAudioEvent *events = (const MMMovieAudioEvent *)media.payload.data;
             out->audio_kind = MM_SOUND_CLIP_MIDI;
-            out->seconds = media.event_count ? events[media.event_count - 1].milliseconds / 1000.0 : 0;
+            out->seconds = mm_preview_owned_audio_midi_end(&media) / 1000.0;
         }
         else if (audio->measure_wave(audio->context, media.payload.data, media.wave_bytes, &out->seconds) > 0)
             out->audio_kind = MM_SOUND_CLIP_SAMPLED;

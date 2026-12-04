@@ -113,6 +113,7 @@ extern "C"
     /* Bind a zeroed or previously used owner. Each read replaces its C-heap
      * payload. The descriptor retains a partial result on failure. */
     MMPreviewAudioServices mm_preview_owned_audio_services(MMPreviewOwnedAudio *);
+    MMU32 mm_preview_owned_audio_midi_end(const MMPreviewOwnedAudio *);
     void mm_preview_owned_audio_dispose(MMPreviewOwnedAudio *);
     typedef struct MMPreviewSoundServices
     {

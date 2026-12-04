@@ -1,4 +1,5 @@
 #include "waveform_core.h"
+#include "mm/preview_metadata.h"
 #include <float.h>
 #include <stdio.h>
 #include <string.h>
@@ -52,23 +53,31 @@ static int cache_keys(void)
 {
     Media media = {0, 0, 0, 1, 0, 1};
     MarcusWaveformCacheState cache = {0};
-    MarcusWaveformRequest key = {0, 1, 2, 3, 4, 0};
+    MMPreviewCue key = {0};
     MarcusWaveformServices services = {NULL, open_media, measure, decode};
     MarcusWaveformInfo info;
     const MarcusWaveform *wave;
     MarcusWaveformColumn peak;
     int i;
 
+    key.type = 1;
+    key.number = 2;
+    key.child = 3;
+    key.scene_number = 4;
     services.context = &media;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_SAMPLED && info.seconds == 1.0 / 48000);
     CHECK(info.resolved_source == -4 && info.resolved_type == 5 && info.resolved_chunk == 6);
     CHECK(media.opens == 1 && media.measures == 1 && !media.decodes);
+    key.frame = 25;
+    key.actor = 7;
+    key.volume = 0x8000;
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && media.opens == 1);
     CHECK(marcus_waveform_cache_peaks(&cache, &key, &services, &wave, &info) == 1);
     marcus_waveform_read(wave, 0, 1, 1, &peak, 0);
     CHECK(peak.minimum == -.5f && peak.maximum == .75f && media.opens == 2 && media.decodes == 1);
 
-    ++key.scene;
+    ++key.scene_number;
     media.midi = 1;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_MIDI && info.seconds == .125 && !info.message[0]);
@@ -77,7 +86,7 @@ static int cache_keys(void)
 
     key.source = -1;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
-    ++key.scene;
+    ++key.scene_number;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && media.opens == 5);
     key.silent = 1;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
@@ -114,7 +123,7 @@ static int peak_limits(void)
 {
     Media media = {0, 0, 0, 1, 1, 1};
     MarcusWaveformCacheState cache = {0};
-    MarcusWaveformRequest key = {0, 0, 0, 0, 0, 0};
+    MMPreviewCue key = {0};
     MarcusWaveformServices services = {NULL, open_media, measure, decode};
     MarcusWaveformInfo info;
     const MarcusWaveform *wave;
