@@ -170,7 +170,7 @@ struct Preview::Impl::AdmissionHost
         };
         if (impl->session.cache)
             sceneSource = {mm_archive_reader_movie(impl->session.assets.reader),
-                           mm_native_archive_input_graph(&impl->session.assets)};
+                           mm_movie_cache_graph(impl->session.cache)};
         if (sceneSource.graph.access)
             sceneSource.graph.access(sceneSource.graph.context, &s.action_chunks);
         s.scene = mm_movie_scene_reader(&sceneSource);

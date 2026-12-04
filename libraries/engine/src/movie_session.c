@@ -1,4 +1,5 @@
 #include "movie_session_internal.h"
+#include "mm/archive_reader.h"
 #include "mm/background_resource.h"
 #include "mm/chunk_owner.h"
 #include "mm/scene_data.h"
@@ -93,6 +94,8 @@ MMMovieSessionGraph mm_movie_cache_graph(const MMResourceCache *cache)
 {
     MMMovieSessionGraph empty = {0};
     MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
+    if (cache && cache->wire_reader)
+        return mm_archive_reader_graph(cache->wire_reader);
     return reader ? mm_movie_owner_graph(reader) : empty;
 }
 

@@ -292,9 +292,9 @@ int mm_native_archive_source_reader(const MMNativeArchiveSource *source, const M
                     MM_ARCHIVE_INVALID_PAYLOAD;
 }
 
-MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *source, MMI32 budget,
-                                                 const MMResourceServices *profile,
-                                                 const MMStorageAllocator *owner, const MMStorageAllocator *storage)
+static MMResourceCache *source_cache(const MMNativeArchiveSource *source, MMArchiveReader *reader,
+                                    MMI32 budget, const MMResourceServices *profile,
+                                    const MMStorageAllocator *owner, const MMStorageAllocator *storage)
 {
     MMResourceSource wire = {0};
     MMResourceServices services;
@@ -302,11 +302,36 @@ MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *sou
         return NULL;
     wire.index = source->index;
     wire.backing = source->file;
+    wire.wire_reader = reader;
     services = *profile;
     if (!services.handles)
         services.handles = mm_chunk_handle_services();
     services.block_files = mm_native_archive_file_blocks();
     return mm_resource_cache_create(&wire, budget, &services, owner, storage);
+}
+
+MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *source, MMI32 budget,
+                                                 const MMResourceServices *profile,
+                                                 const MMStorageAllocator *owner, const MMStorageAllocator *storage)
+{
+    MMArchiveReader *reader = NULL;
+    MMArchiveReaderOptions options = {0};
+    MMResourceCache *cache;
+    if (!profile)
+        return NULL;
+    options.max_packed_bytes = options.max_string_bytes = MM_STORAGE_LIMIT;
+    options.encoding = MM_TEXT_WINDOWS;
+    if (profile->copy)
+    {
+        options.encoding = profile->copy->titles.encoding;
+        options.context = profile->copy->titles.context;
+        options.legacy_name = profile->copy->legacy_name;
+    }
+    if (mm_native_archive_source_reader(source, &options, &reader) != MM_ARCHIVE_READ_OK)
+        return NULL;
+    cache = source_cache(source, reader, budget, profile, owner, storage);
+    mm_archive_reader_close(reader);
+    return cache;
 }
 
 static MMResourceCache *open_live_cache(const MMNativeArchiveInputHost *host, int prefer_working,
@@ -446,8 +471,8 @@ MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *input
         services.copy = preview_name_codec();
         profile = &services;
     }
-    return mm_native_archive_source_cache(&input->stored, budget, profile,
-                                          host ? host->owner : NULL, host ? host->storage : NULL);
+    return source_cache(&input->stored, input->reader, budget, profile,
+                        host ? host->owner : NULL, host ? host->storage : NULL);
 }
 
 static size_t convert_ansi(void *context, const void *input, size_t bytes, int encoding, void *out, size_t capacity)

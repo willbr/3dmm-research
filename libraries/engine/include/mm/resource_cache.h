@@ -106,13 +106,16 @@ extern "C"
      * same immutable archive. A live source may bind its stable reader, which
      * must use the cache's block-file services and live through its last retained
      * reference. The reader supplies live lookup, names, extents and writers.
-     * Live sources without a reader use the corresponding service callbacks. */
+     * Live sources without a reader use the corresponding service callbacks.
+     * A stored source can supply a graph reader over the same index and file.
+     * The cache retains it until the backing is released. */
     typedef struct MMResourceSource
     {
         void *live;
         const MMChunkIndex *index;
         void *backing;
         struct MMChunkOwnerRead *reader;
+        struct MMArchiveReader *wire_reader;
     } MMResourceSource;
     struct MMResourceCache
     {
@@ -121,6 +124,7 @@ extern "C"
         void *owner, *file;
         struct MMChunkOwnerRead *reader;
         MMChunkIndex *wire_index;
+        struct MMArchiveReader *wire_reader;
         void *wire_file;
         MMReference *references;
         MMU32 count;

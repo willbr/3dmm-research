@@ -15,15 +15,7 @@ typedef struct PreviewMount
     MMI32 id;
     char *path;
     size_t path_bytes;
-    MMNativeArchiveInput input;
-    MMResourceCache *cache; /* Borrowed from the source catalogue. */
 } PreviewMount;
-
-static void close_mount(PreviewMount *mount)
-{
-    mm_native_archive_input_close(&mount->input);
-    free(mount->path);
-}
 
 static int resource(MMArchiveReader *reader, MMU32 type, MMReadStream *out)
 {
@@ -99,7 +91,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     p->playback.selected = -1;
     mm_source_dispose(&p->sources);
     for (i = 0; i < p->mount_count; ++i)
-        close_mount(&mounts[i]);
+        free(mounts[i].path);
     p->mount_count = 0;
     mm_storage_dispose(&p->mounts);
     if (p->cache)
@@ -164,7 +156,7 @@ int mm_preview_session_sound(MMPreviewSession *p, const MMPreviewCue *cue, const
     const MMChunkAccess *movie = NULL;
     if (p->assets.reader)
     {
-        const MMMovieSessionGraph graph = mm_native_archive_input_graph(&p->assets);
+        const MMMovieSessionGraph graph = mm_movie_cache_graph(p->cache);
         graph.access(graph.context, &chunks);
         movie = &chunks;
     }
@@ -279,6 +271,8 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
 {
     PreviewMount entry = {0};
     const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
+    MMNativeArchiveInput input = {0};
+    MMResourceCache *cache = NULL;
     MMChunkEntry exceeded;
     MMArray array;
     MMU32 i;
@@ -289,17 +283,17 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     for (i = 0; i < p->mount_count; ++i)
         if (mounts[i].id == id && mounts[i].path_bytes == path_bytes && !memcmp(mounts[i].path, path, path_bytes))
             return MM_PREVIEW_SESSION_OK;
-    r = s->open_archive(s->context, path, path_bytes, &entry.input);
+    r = s->open_archive(s->context, path, path_bytes, &input);
     if (r <= 0)
     {
         result = failure(r);
         goto done;
     }
-    result = check_budget(&entry.input, &exceeded);
+    result = check_budget(&input, &exceeded);
     if (result != MM_PREVIEW_SESSION_OK)
         goto done;
-    entry.cache = mm_native_archive_input_cache(&entry.input, CONTENT_CACHE_BUDGET, profile);
-    if (!entry.cache || !s->healthy(s->context))
+    cache = mm_native_archive_input_cache(&input, CONTENT_CACHE_BUDGET, profile);
+    if (!cache || !s->healthy(s->context))
     {
         result = MM_PREVIEW_SESSION_CONTENT_CACHE;
         goto done;
@@ -320,21 +314,23 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     array.free_count = -1;
     /* Publish the staged mount only after the catalogue retains its cache. */
     if (mm_array_add(&array, &entry, NULL) != MM_STORAGE_OK ||
-        mm_source_mount_cache(&p->sources, id, entry.cache) != MM_STORAGE_OK)
+        mm_source_mount_cache(&p->sources, id, cache) != MM_STORAGE_OK)
     {
         result = MM_PREVIEW_SESSION_MEMORY;
         goto done;
     }
     p->mount_count = array.count;
-    mm_resource_cache_release(entry.cache);
+    mm_resource_cache_release(cache);
+    mm_native_archive_input_close(&input);
     if (p->playback.schedule)
         mm_movie_sound_schedule_clear(p->playback.schedule);
     return MM_PREVIEW_SESSION_OK;
 done:
     result = report(result, &exceeded, s);
-    if (entry.cache)
-        mm_resource_cache_release(entry.cache);
-    close_mount(&entry);
+    if (cache)
+        mm_resource_cache_release(cache);
+    mm_native_archive_input_close(&input);
+    free(entry.path);
     return result;
 }
 
@@ -391,24 +387,18 @@ void *mm_preview_session_fetch_resource(MMPreviewSession *session, const MMTag *
 int mm_preview_session_resolve_graph(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
                                      MMMovieSessionGraph *out)
 {
-    const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
     MMResourceCache *cache = mm_preview_session_resolve_cache(p, id, type, number);
-    MMU32 i;
+    MMMovieSessionGraph graph;
     if (!cache)
         return 0;
-    if (id == 0)
+    graph = mm_movie_cache_graph(cache);
+    if (!graph.access)
     {
-        *out = mm_native_archive_input_graph(&p->assets);
-        return 1;
+        missing_resource(p, id, type, number);
+        return 0;
     }
-    for (i = 0; i < p->mount_count; ++i)
-        if (mounts[i].cache == cache)
-        {
-            *out = mm_native_archive_input_graph(&mounts[i].input);
-            return 1;
-        }
-    missing_resource(p, id, type, number);
-    return 0;
+    *out = graph;
+    return 1;
 }
 
 int mm_preview_session_background(MMPreviewSession *p, const MMTag *tag, int replace,
@@ -429,7 +419,7 @@ int mm_preview_session_background(MMPreviewSession *p, const MMTag *tag, int rep
         if (!p->cache)
             return MM_PREVIEW_LIVE_BACKGROUND_MISSING;
         number = p->live.status.asset_number;
-        graph = mm_native_archive_input_graph(&p->assets);
+        graph = mm_movie_cache_graph(p->cache);
     }
     return mm_preview_live_set_background(&p->live, &graph, number, p->palette, renderer, replace);
 }

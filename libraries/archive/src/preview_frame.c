@@ -163,7 +163,7 @@ static const MMPreviewActor *file_actor_view(const void *actor) { return actor; 
 
 static int file_actor_open(MMPreviewSession *session, MMU32 number, MMPreviewActor **actor)
 {
-    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
     MMBRenderPreviewActor binding = file_actor_binding(session, &graph);
     MMTemplateFontProvider fonts;
     fonts.context = session;
@@ -206,7 +206,7 @@ static int file_actor_pose(MMPreviewSession *session, MMPreviewActor *actor, con
 static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 number,
                                   const MMMovieSceneJournal *journal, MMPreviewActor **out)
 {
-    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
     const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&journal->poses, scene, number);
     const MMMovieActorMembership *member = mm_movie_scene_member(journal, scene, number);
     const MMMovieActorTextEdit *text = mm_movie_text_journal_find(&journal->texts, scene, number);
@@ -962,7 +962,7 @@ static MMMovieGraphBytes file_stored_payload(const MMPreviewSession *session)
 static int file_scene_caption(void *context, MMU32 number)
 {
     MMPreviewSession *session = ((FileSceneLoad *)context)->session;
-    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
     MMPreviewOwnedCaption caption = {0};
@@ -1017,7 +1017,7 @@ static int file_select_scene(MMPreviewSession *session, MMU32 number, int preser
     admission.number = number;
     admission.cache = 1;
     source.movie = mm_archive_reader_movie(session->assets.reader);
-    source.graph = mm_native_archive_input_graph(&session->assets);
+    source.graph = mm_movie_cache_graph(session->cache);
     load.session = session;
     load.journal = journal;
     services.context = &load;
@@ -1519,7 +1519,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     MMPreviewSession *session = analysis->session;
     const MMMovieSessionScene *scene = playback_scene_at(session, index);
     const MMMovieSceneRange *edited = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
-    const MMMovieSessionGraph graph = mm_native_archive_input_graph(&session->assets);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
     MMPreviewActorEventEdits actor_events = {NULL, file_edited_events, file_actor_in_scene};
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
     const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);

@@ -44,7 +44,8 @@ int mm_native_archive_source_open(MMNativeArchiveSource *, const MMNativePathCha
                                   int expanded, MMU32 max_name_bytes);
 void mm_native_archive_source_clear(MMNativeArchiveSource *);
 int mm_native_archive_source_reader(const MMNativeArchiveSource *, const MMArchiveReaderOptions *, MMArchiveReader **);
-/* A profile without handle services uses the C archive handle provider. */
+/* A profile without handle services uses the C archive handle provider.
+ * The cache retains a graph reader with the archive's native name codec. */
 MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *, MMI32 budget,
                                                  const MMResourceServices *,
                                                  const MMStorageAllocator *owner, const MMStorageAllocator *storage);
@@ -96,7 +97,8 @@ int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *, const char *, in
                                         const MMArchiveReaderOptions *);
 void mm_native_archive_input_close(MMNativeArchiveInput *);
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *);
-/* Stored Preview caches default to the Windows counted-name codec. */
+/* Stored Preview caches retain the input's graph reader and its read options.
+ * Resource names default to the Windows counted-name codec. */
 MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *, MMI32 budget,
                                                const MMResourceServices *);
 

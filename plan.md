@@ -2564,10 +2564,13 @@ and uses the movie archive for unopened local tags. Embedded tags retain
 their own cache.
 Preview registers mounted archive caches in the C89 source catalogue
 used by Studio. One ordered manager per source selects the archive for
-both cache and graph reads. Preview keeps the path and reader for that
-archive and publishes the mount after the catalogue retains its cache.
-Next, compare the stored and live graph adapters and move graph access
-toward the retained native archive backing shared by both hosts.
+both cache and graph reads. Stored native caches retain a graph reader
+with its read limits and name codec. Live caches borrow their owner
+graph. Preview releases the opening input after registering a mount
+and uses the catalogue's cache for graph reads.
+Next, move raw stored payload access for captions and presentation
+onto the same graph interface so callers can use the retained backing
+directly for both decoded and stored bytes.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

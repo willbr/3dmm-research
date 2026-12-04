@@ -102,7 +102,7 @@ extern "C"
         MM_PREVIEW_SESSION_BUDGET_HEADER,
         MM_PREVIEW_SESSION_BUDGET_LIMIT
     };
-    /* Owns the movie and resource archives, mounted archive readers, paths and caches.
+    /* Owns the movie and resource archives, mounted cache managers and paths.
      * All calls are synchronous, confined to
      * one thread and non-reentrant except candidate_release may dispose that distinct
      * session. Fallible services return 1/0, -1 allocation, -2 other exception.
@@ -114,8 +114,8 @@ extern "C"
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested
      * chunk does not stop lookup. Resolved caches and graphs borrow the session.
-     * Disposal clears live assets/tables, releases source cache managers and mounted
-     * readers, then releases the root cache, shared
+     * Disposal clears live assets/tables, releases source cache managers and mount paths,
+     * then releases the root cache, shared
      * material/shade state, depth backend, runtime and main archives in that order. */
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);

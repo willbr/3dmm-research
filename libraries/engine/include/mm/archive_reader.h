@@ -82,6 +82,9 @@ int mm_archive_reader_open_wire(const MMChunkIndex *, const MMReadStream *,
                                 const MMArchiveReaderOptions *, MMArchiveReader **);
 /* Borrow the validated wire index until close. Live readers have no wire index. */
 const MMChunkIndex *mm_archive_reader_wire_index(const MMArchiveReader *);
+/* Share a reader without changing its backing or options. Each owner must
+ * keep the backing valid and use the reader on the same thread. */
+MMArchiveReader *mm_archive_reader_retain(MMArchiveReader *);
 void mm_archive_reader_close(MMArchiveReader *);
 MMChunkAccess mm_archive_reader_access(const MMArchiveReader *);
 int mm_archive_reader_read_stored(const MMArchiveReader *, const MMChunkEntry *, void *bytes, MMU32 count);

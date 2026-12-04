@@ -7017,9 +7017,11 @@ provider and validates their stored index through the same C reader as
 Preview. The source builder registers the resulting caches in enumeration
 order. Preview adds explicit mounts to the same C89 catalogue without
 directory discovery. The source manager retains each cache and selects
-the first archive containing a requested chunk. Preview's graph lookup
-uses that archive's reader, and the mount is published only after the
-catalogue retains the cache. Repeated source ID and path pairs are
+the first archive containing a requested chunk. Stored native caches
+retain the reader alongside the index and file. Live caches supply the
+graph of their retained owner. Preview resolves the graph directly on
+the selected cache and releases the opening input after the catalogue
+retains the mount. Repeated source ID and path pairs are
 idempotent. Memory clearing visits both stored and live caches, and file clearing
 reopens live archives. Removable media and already-open live graphs use
 the live archive path. AudioMan retains the stored file services for an

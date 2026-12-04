@@ -1,6 +1,7 @@
 /* Resource caching converted from Kauai crf.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/resource_cache.h"
+#include "mm/archive_reader.h"
 #include "mm/chunk_copy.h"
 #include "mm/chunk_owner.h"
 #include "mm/chunk_storage.h"
@@ -141,8 +142,9 @@ int mm_resource_cache_init(MMResourceCache *c, void *owner, MMReference *referen
         mm_owned_block_init(&block, s->handles, s->block_files) != MM_DATA_OK)
         return MM_STORAGE_ARGUMENT;
     if (source->live ?
-            source->index || source->backing || !s->retain_file || !s->release_file :
-            !source->index || !source->backing || source->reader)
+            source->index || source->backing || source->wire_reader || !s->retain_file || !s->release_file :
+            !source->index || !source->backing || source->reader ||
+                (source->wire_reader && mm_archive_reader_wire_index(source->wire_reader) != source->index))
         return MM_STORAGE_ARGUMENT;
     if (source->live && (source->reader ?
             !source->reader->storage || source->reader->payloads.files != s->block_files :
@@ -158,6 +160,17 @@ int mm_resource_cache_init(MMResourceCache *c, void *owner, MMReference *referen
         {
             mm_storage_dispose(&c->storage);
             return MM_STORAGE_MEMORY;
+        }
+        if (source->wire_reader)
+        {
+            c->wire_reader = mm_archive_reader_retain(source->wire_reader);
+            if (!c->wire_reader)
+            {
+                mm_chunk_index_close(c->wire_index);
+                c->wire_index = NULL;
+                mm_storage_dispose(&c->storage);
+                return MM_STORAGE_MEMORY;
+            }
         }
         c->wire_file = source->backing;
         s->block_files->retain(s->block_files->context, c->wire_file);
@@ -233,6 +246,7 @@ MMResourceSource mm_resource_cache_source(const MMResourceCache *c)
     source.index = c->wire_index;
     source.backing = c->wire_file;
     source.reader = c->reader;
+    source.wire_reader = c->wire_reader;
     return source;
 }
 
@@ -922,6 +936,8 @@ int mm_resource_cache_dispose(MMResourceCache *c)
     if (c->wire_index)
     {
         const MMBlockFileServices *files = c->services.block_files;
+        mm_archive_reader_close(c->wire_reader);
+        c->wire_reader = NULL;
         mm_chunk_index_close(c->wire_index);
         files->release(files->context, c->wire_file);
         c->wire_index = NULL;

@@ -18,6 +18,7 @@
 
 struct MMArchiveReader
 {
+    MMU32 references;
     void *archive;
     MMChunkAccess chunks;
     MMArchiveReaderOptions options;
@@ -51,6 +52,7 @@ static MMArchiveReader *allocate_reader(const MMArchiveReaderOptions *options)
     MMArchiveReader *reader = (MMArchiveReader *)calloc(1, sizeof(*reader));
     if (reader)
     {
+        reader->references = 1;
         reader->options = *options;
         reader->string_status = -1;
         reader->decoded_position = 0xffffffffUL;
@@ -154,9 +156,17 @@ const MMChunkIndex *mm_archive_reader_wire_index(const MMArchiveReader *reader)
     return reader->index;
 }
 
+MMArchiveReader *mm_archive_reader_retain(MMArchiveReader *reader)
+{
+    if (!reader || reader->references == 0xffffffffUL)
+        return NULL;
+    ++reader->references;
+    return reader;
+}
+
 void mm_archive_reader_close(MMArchiveReader *reader)
 {
-    if (reader)
+    if (reader && !--reader->references)
     {
         mm_movie_session_close(reader->movie);
         clear_strings(reader);

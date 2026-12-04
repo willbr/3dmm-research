@@ -27156,3 +27156,20 @@ byte for byte.
 SDL and Marcus each matched all 211 retail seek frame markers and
 canvases in suite `20261204T023425Z-7c2114cc`. Their images also
 matched the preceding captures in suite `20261204T022618Z-e7434043`.
+
+## Archive graphs backed by retained C89 caches (4 December 2026)
+
+Preview now uses the selected cache for both stored and live graphs.
+The session fixture read the same template bytes after closing the
+session and after releasing the original cache in favor of a
+sibling. It verified decoded bytes and a fresh read of the stored
+extent through the retained file.
+
+Eleven x64 checks and six x86 checks passed, including strict C89 syntax.
+The cache, Preview session and metadata checks passed with AddressSanitizer.
+Classic Windows scene editing and save/load passed. All six live Studio
+saves and sampled poses matched the previous build byte for byte.
+
+SDL and Marcus matched all 211 retail seek frame markers and canvases
+per player in suite `20261204T024250Z-1d4f8715`. Their images matched the
+preceding captures in suite `20261204T023425Z-7c2114cc`.

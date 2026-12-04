@@ -256,7 +256,7 @@ MMResourceServices PrivateCacheProfile()
 
 MMResourceCache *NewTypedLiveCache(PChunkyFile file, MMI32 budget)
 {
-    const MMResourceSource source = {file, nullptr, nullptr, file ? file->ReadOwner() : nullptr};
+    const MMResourceSource source = {file, nullptr, nullptr, file ? file->ReadOwner() : nullptr, nullptr};
     return NewTypedCache(source, LegacyCacheServices(), budget);
 }
 
