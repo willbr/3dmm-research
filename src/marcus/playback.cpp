@@ -79,6 +79,39 @@ bool PlayAudio(MMSdlMovieAudio *audio, Preview &preview, const MMPreviewCue &cue
     return status == MM_MOVIE_AUDIO_CACHE_OK;
 }
 
+struct PlaybackSoundHost
+{
+    Preview &preview;
+    MMSdlMovieAudio *audio;
+    Error &error;
+    std::exception_ptr failure;
+
+    static int VisitActors(void *p, void *out, MMPreviewCueSink *append)
+    {
+        auto &host = *static_cast<PlaybackSoundHost *>(p);
+        try
+        {
+            if (!host.preview.VisitFrameSounds(out, append))
+                throw std::bad_alloc();
+            return 1;
+        }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
+    static int Play(void *p, const MMPreviewCue *cue, MMAudioCounter offset)
+    {
+        auto &host = *static_cast<PlaybackSoundHost *>(p);
+        try { return PlayAudio(host.audio, host.preview, *cue, offset, host.error); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+};
+
 MMCaptionSource CaptionSource(const PreviewCaption &caption)
 {
     return {{ {caption.left, caption.top, caption.right, caption.bottom}, caption.text.data(), caption.text.size(),
@@ -219,12 +252,16 @@ bool MarcusPlayback::ReadTiming(Preview &preview, Id scene, MMPreviewSceneSound 
     return Impl::CaptionStatus(status, error);
 }
 
-bool MarcusPlayback::RestoreAudio(Preview &preview, const std::vector<MarcusResumeSound> &sounds, Error &error)
+bool MarcusPlayback::RestoreAudio(Preview &preview, const MMMovieSoundSchedule *schedule, std::size_t scene, Error &error)
 {
     mm_sdl_movie_audio_suspend(impl->audio.get(), 1);
-    for (const auto &sound : sounds)
-        if (!PlayAudio(impl->audio.get(), preview, sound.cue.Native(), mm_frame_sound_resume_samples(sound.seconds), error))
-            return false;
+    PlaybackSoundHost host{preview, impl->audio.get(), error, {}};
+    const int status = mm_preview_sound_resume(schedule, scene, preview.Info().currentFrame, &host, PlaybackSoundHost::Play);
+    host.Check();
+    if (status < 0)
+        throw std::bad_alloc();
+    if (!status)
+        return false;
     impl->clock.restore_music = 0;
     return true;
 }
@@ -264,10 +301,10 @@ void MarcusPlayback::Stop()
     impl->ResetTiming();
     impl->clock.was_playing = 0;
 }
-bool MarcusPlayback::Audition(Preview &preview, PreviewSoundCue cue, Error &error)
+bool MarcusPlayback::Audition(Preview &preview, const MMPreviewCue &cue, Error &error)
 {
     Stop();
-    return PlayAudio(impl->audio.get(), preview, cue.Native(), {}, error, true);
+    return PlayAudio(impl->audio.get(), preview, cue, {}, error, true);
 }
 bool MarcusPlayback::Auditioning() const
 {
@@ -365,33 +402,10 @@ void MarcusPlayback::BeginTransition(int kind, MMGraphicsMovieCapture &capture, 
 bool MarcusPlayback::Impl::EnterFrame(Preview &preview, MMI32 frame, int restoreMusic, double fps,
                                       MMPolledFrameWait &wait, Error &error)
 {
-    struct Context
-    {
-        Preview &preview;
-        MMSdlMovieAudio *audio;
-        Error &error;
-        std::exception_ptr failure;
-    } context{preview, audio.get(), error, {}};
-    const MMPreviewSceneSoundServices services{
-        &context,
-        [](void *p, void *out, MMPreviewCueSink *append) -> int {
-            auto &ctx = *static_cast<Context *>(p);
-            try
-            {
-                if (!ctx.preview.VisitFrameSounds(out, append))
-                    throw std::bad_alloc();
-                return 1;
-            }
-            catch (...) { ctx.failure = std::current_exception(); return 0; }
-        },
-        [](void *p, const MMPreviewCue *cue, MMAudioCounter offset) -> int {
-            auto &ctx = *static_cast<Context *>(p);
-            try { return PlayAudio(ctx.audio, ctx.preview, *cue, offset, ctx.error); }
-            catch (...) { ctx.failure = std::current_exception(); return 0; }
-        }};
+    PlaybackSoundHost context{preview, audio.get(), error, {}};
+    const MMPreviewSceneSoundServices services{&context, PlaybackSoundHost::VisitActors, PlaybackSoundHost::Play};
     const bool ok = mm_preview_scene_sound_enter(&scene, frame, restoreMusic, fps, &services, &wait) != 0;
-    if (context.failure)
-        std::rethrow_exception(context.failure);
+    context.Check();
     return ok;
 }
 bool MarcusPlayback::Update(MM::Preview &preview, bool playing, double elapsed, bool click, bool &advance,

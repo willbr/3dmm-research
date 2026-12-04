@@ -14,7 +14,7 @@
 #include "timing_job.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
-#include "mm/preview_metadata.h"
+#include "mm/preview_scene_sound.h"
 #include <miniz.h>
 #include "soc_core.h"
 #include "text_box_archive_fixture.h"
@@ -233,6 +233,22 @@ const MMMovieTimingCue &SourceCue(const MarcusSoundTimeline &timeline, const MMS
     mm_movie_sound_schedule_source(timeline.NativeSchedule(), span.scene, &source);
     return source.cues[span.source_row];
 }
+struct ResumeSound
+{
+    MMPreviewCue cue;
+    MMAudioCounter offset;
+};
+std::vector<ResumeSound> ReadResume(const MarcusSoundTimeline &timeline, std::size_t scene, double frame)
+{
+    std::vector<ResumeSound> sounds;
+    sounds.reserve(SoundCount(timeline, scene));
+    CHECK(mm_preview_sound_resume(timeline.NativeSchedule(), scene, frame, &sounds,
+        [](void *p, const MMPreviewCue *cue, MMAudioCounter offset) -> int {
+            static_cast<std::vector<ResumeSound> *>(p)->push_back({*cue, offset});
+            return 1;
+        }) == 1);
+    return sounds;
+}
 void CarryScheduling()
 {
     MarcusSoundTimeline timeline;
@@ -253,7 +269,7 @@ void CarryScheduling()
     music.frame = 10; music.style = MARCUS_SOUND_MUSIC; music.loop = true; music.sound.number = 100;
     effect.frame = 13; effect.style = MARCUS_SOUND_EFFECT; effect.sound.number = 1;
     speech.frame = 14; speech.style = MARCUS_SOUND_SPEECH; speech.actorSound = true;
-    speech.actor = 7; speech.sound.number = 2;
+    speech.actor = 7; speech.sound.number = 2; speech.scene = {kctgScen, 21};
     loop = effect; loop.frame = 10; loop.loop = true; loop.actorSound = true; loop.actor = 9;
     timeline.Append(first, {music, loop, effect, speech}, read);
     music.frame = -3;
@@ -263,13 +279,21 @@ void CarryScheduling()
     CHECK(std::abs(timeline.Scene(1).start - ScheduledSound(timeline, 1, 1).start - .5) < 1e-6);
     CHECK(ScheduledSound(timeline, 0, 1).end == 1); // Sampled loops stop at the cut.
     effect.frame = -5; effect.sound.number = 4;
-    speech.frame = -5; speech.sound.number = 5; speech.queue = true;
+    speech.frame = -5; speech.sound.number = 5; speech.queue = true; speech.scene.number = 23;
     timeline.Append(later, {effect, speech}, read);
     CHECK(SoundCount(timeline, 2) == 4); // Music, speech tail, replacement, queued speech.
     CHECK(ScheduledSound(timeline, 0, 2).end == 2); // Replacement truncates the carried effect.
     CHECK(std::abs(ScheduledSound(timeline, 2, 3).start - 8.0 / 3) < 1e-6);
-    const auto queuedResume = timeline.Resume(2, -3);
-    CHECK(queuedResume.size() == 3 && queuedResume.back().cue.queue && queuedResume.back().seconds == 0);
+    const auto queuedResume = ReadResume(timeline, 2, -3);
+    CHECK(queuedResume.size() == 3);
+    CHECK(queuedResume[1].cue.scene_number == 21 && !queuedResume[1].cue.queue &&
+          mm_audio_count_compare(queuedResume[1].offset, mm_audio_counter(80000, 0)) == 0);
+    CHECK(queuedResume[2].cue.scene_number == 23 && queuedResume[2].cue.queue &&
+          mm_audio_count_compare(queuedResume[2].offset, mm_audio_counter(0, 0)) == 0);
+    int submissions = 0;
+    CHECK(mm_preview_sound_resume(timeline.NativeSchedule(), 2, -3, &submissions,
+        [](void *p, const MMPreviewCue *, MMAudioCounter) -> int { ++*static_cast<int *>(p); return 0; }) == 0);
+    CHECK(submissions == 1);
     timeline.Append(later, {}, read);
     CHECK(SoundCount(timeline, 3) == 2); // Only music and the queued speech remain.
     music.frame = -5; music.silent = true;
@@ -290,11 +314,12 @@ void CarryScheduling()
             const auto loaded = ScheduledSound(imported, i, j), original = ScheduledSound(timeline, i, j);
             CHECK(loaded.start == original.start && loaded.end == original.end);
         }
-        const auto original = timeline.Resume(i, later.first_frame);
-        const auto restored = imported.Resume(i, later.first_frame);
+        const auto original = ReadResume(timeline, i, later.first_frame);
+        const auto restored = ReadResume(imported, i, later.first_frame);
         CHECK(original.size() == restored.size());
         for (std::size_t j = 0; j < original.size(); ++j)
-            CHECK(original[j].seconds == restored[j].seconds && original[j].cue.queue == restored[j].cue.queue);
+            CHECK(mm_audio_count_compare(original[j].offset, restored[j].offset) == 0 &&
+                  original[j].cue.queue == restored[j].cue.queue);
     }
     for (std::size_t length : {std::size_t(0), std::size_t(7), encoded.str().size() - 1})
     {
@@ -379,10 +404,12 @@ void RangeScheduling()
                 CHECK(actualSpan.start == expectedSpan.start && actualSpan.end == expectedSpan.end &&
                       SourceCue(cached, actualSpan).frame == SourceCue(fresh, expectedSpan).frame);
             }
-            const auto resume = cached.Resume(i, changed[i].first_frame), expectedResume = fresh.Resume(i, changed[i].first_frame);
+            const auto resume = ReadResume(cached, i, changed[i].first_frame);
+            const auto expectedResume = ReadResume(fresh, i, changed[i].first_frame);
             CHECK(resume.size() == expectedResume.size());
             for (std::size_t cue = 0; cue < resume.size(); ++cue)
-                CHECK(resume[cue].seconds == expectedResume[cue].seconds && resume[cue].cue.queue == expectedResume[cue].cue.queue);
+                CHECK(mm_audio_count_compare(resume[cue].offset, expectedResume[cue].offset) == 0 &&
+                      resume[cue].cue.queue == expectedResume[cue].cue.queue);
         }
     }
     auto invalid = ranges;
@@ -412,15 +439,15 @@ void PresentationClock()
     CHECK(std::abs(scene.TimeAt(16) - 3.5) < 1e-6);
     timeline.Append(later, {}, read);
     CHECK(std::abs(timeline.Scene(1).start - 7.5) < 1e-6);
-    const auto resume = timeline.Resume(1, -3);
-    CHECK(resume.size() == 1 && std::abs(resume[0].seconds - 47.0 / 6) < 1e-6);
+    const auto resume = ReadResume(timeline, 1, -3);
+    CHECK(resume.size() == 1 && mm_audio_count_compare(resume[0].offset, mm_audio_counter(376000, 0)) == 0);
     timeline.Clear();
     timing.transition = 0;
     timing.pause_count = 2;
     timeline.Append(first, {cue}, read, timing);
     CHECK(std::abs(timeline.Scene(0).TimeAt(16) - 20.5) < 1e-6);
     timeline.Append(later, {}, read);
-    CHECK(timeline.Resume(1, -5).empty()); // Sound-wait audio has completed.
+    CHECK(ReadResume(timeline, 1, -5).empty()); // Sound-wait audio has completed.
     MM::PreviewPresentation presentation;
     MM::Error error;
     MarcusSoundTiming authored;

@@ -27364,3 +27364,24 @@ actor-audio and sampled-audio cases in suite `20261204T035352Z-9e847903`.
 All canvases matched the pre-change suite `20261204T034234Z-f967f180`
 byte for byte. The pixel differences against retail were the same in both
 builds.
+
+## Native cue names, audition and seek resume (4 December 2026)
+
+The headless playback checks exercised the shared C89 resume callback with
+a carried cue, a queued cue at zero offset, a timed wait and a rejected
+submission. The sound sheet fixture verified that the native name lookup
+preserves the source ID, origin scene and child slot. The sound edit fixture
+exercised audition for built-in, embedded and file sounds.
+
+Nineteen x64 checks, seven x86 checks and four AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio caption
+copy and cut saves and the sampled clipboard state matched the previous build
+byte for byte.
+
+SDL and Marcus each matched all 120 retail frame markers in seek mode and
+all 120 in normal playback across actor-audio and sampled-audio in suite
+`20261204T035917Z-fdb9c80a`. The seek canvases matched the pre-change suite
+`20261204T035352Z-9e847903` byte for byte. SDL's observed sound requests
+matched retail in both playback cases. Marcus has no equivalent request
+observer in this harness. The mixed PCM differed from retail for both
+players in both cases.

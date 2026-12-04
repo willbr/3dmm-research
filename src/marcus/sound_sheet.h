@@ -10,6 +10,7 @@ extern "C" {
 
 struct MarcusSoundSheetTrackName;
 struct MarcusSoundSheetCueNames;
+struct MMPreviewCue;
 typedef struct MarcusSoundSheet
 {
     MMMovieSoundSheet model;
@@ -22,7 +23,7 @@ typedef struct MarcusSoundSheetNames
     void *context;
     const char *(*actor)(void *, MMI32 id);
     /* Return success with a NULL name when the archive has no title. */
-    int (*sound)(void *, const MMMovieTimingCue *, const char **name);
+    int (*sound)(void *, const struct MMPreviewCue *, const char **name);
 } MarcusSoundSheetNames;
 
 enum { MARCUS_SOUND_SHEET_FAILED, MARCUS_SOUND_SHEET_OK, MARCUS_SOUND_SHEET_MEMORY };

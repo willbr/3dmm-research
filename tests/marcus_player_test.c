@@ -284,11 +284,12 @@ static const char *sheet_actor(void *context, MMI32 actor)
     return actor == 4 ? ((SoundSheetProbe *)context)->actor : NULL;
 }
 
-static int sheet_sound(void *context, const MMMovieTimingCue *cue, const char **name)
+static int sheet_sound(void *context, const MMPreviewCue *cue, const char **name)
 {
     SoundSheetProbe *probe = (SoundSheetProbe *)context;
     ++probe->reads;
-    *name = cue->sound_number == 7 ? "Authored sound" : NULL;
+    *name = cue->number == 7 && cue->source == 32 && cue->scene_number == 12 && cue->child == 5
+        ? "Authored sound" : NULL;
     return !probe->reject;
 }
 
@@ -318,6 +319,8 @@ static int check_sound_sheet(MarcusPlayer *player)
     cues[0].motion_cel = 2;
     cues[0].sound_number = 7;
     cues[0].source = 32;
+    cues[0].scene_number = 12;
+    cues[0].child = 5;
     cues[1].frame = -1;
     cues[1].style = MARCUS_SOUND_EFFECT;
     cues[1].sound_number = 8;

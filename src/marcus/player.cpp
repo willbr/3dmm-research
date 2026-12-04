@@ -675,11 +675,11 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, const MarcusScenes &scenes,
             const auto &names = static_cast<Context *>(p)->movie.names;
             return marcus_actor_names_get(&names, actor, nullptr);
         },
-        [](void *p, const MMMovieTimingCue *cue, const char **out) -> int {
+        [](void *p, const MMPreviewCue *cue, const char **out) -> int {
             auto &h = *static_cast<Context *>(p);
             try
             {
-                *out = h.movie.preview.SoundName(MarcusPreviewCue(*cue), h.title) ? h.title.c_str() : nullptr;
+                *out = h.movie.preview.SoundCueName(*cue, h.title) ? h.title.c_str() : nullptr;
                 return 1;
             }
             catch (...) { h.failure = std::current_exception(); return 0; }
@@ -2864,7 +2864,7 @@ extern "C"
             MMPreviewCue cue;
             if (volume < 0 || volume > 65536 || !SoundAssetCue(player, index, cue, error)) return false;
             cue.volume = static_cast<MMI32>(volume);
-            return player->playback.Audition(player->preview, MM::PreviewSoundCue::FromNative(cue), error);
+            return player->playback.Audition(player->preview, cue, error);
         });
     }
     int marcus_sound_asset_waveform(MarcusPlayer *player, int index, int count, MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
@@ -2892,8 +2892,8 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             const auto row = player->soundSheet.Cue(index);
             if (!row || volume < 0 || volume > 65536) return false;
-            auto cue = MarcusPreviewCue(row->source);
-            cue.volume = volume;
+            auto cue = mm_preview_timing_native_cue(&row->source);
+            cue.volume = static_cast<MMI32>(volume);
             return player->playback.Audition(player->preview, cue, error);
         });
     }
@@ -2906,7 +2906,12 @@ extern "C"
             if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &source))
             { error.message = "No sound source IDs are available."; return false; }
             if (!MountGeneratedSource(*player, source, file, error)) return false;
-            MM::PreviewSoundCue cue; cue.source = source; cue.sound = {0x4d534e44, 0}; cue.volume = volume; cue.style = style;
+            MMPreviewCue cue{};
+            cue.source = source;
+            cue.type = MM_SOUND_TYPE;
+            cue.volume = static_cast<MMI32>(volume);
+            cue.style = style;
+            cue.motion_cel = -1;
             return player->playback.Audition(player->preview, cue, error);
         });
     }
@@ -3133,8 +3138,8 @@ extern "C"
                         case MM_POLLED_MOVIE_CANCEL_PREVIEWS:
                             return CancelPropPreviews(&movie, h.error);
                         case MM_POLLED_MOVIE_RESTORE_AUDIO:
-                            return movie.playback.RestoreAudio(movie.preview,
-                                movie.soundTimeline.Resume(movie.selected, movie.preview.Info().currentFrame), h.error);
+                            return movie.playback.RestoreAudio(movie.preview, movie.soundTimeline.NativeSchedule(),
+                                                               movie.selected, h.error);
                         case MM_POLLED_MOVIE_SET_FRAME:
                             if (!movie.preview.SetFrame(value, h.error))
                                 return 0;

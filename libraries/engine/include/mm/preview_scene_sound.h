@@ -23,12 +23,13 @@ typedef struct MMPreviewScenePause
 } MMPreviewScenePause;
 
 typedef int MMPreviewCueSink(void *, const MMPreviewCue *);
+typedef int MMPreviewSoundPlay(void *, const MMPreviewCue *, MMAudioCounter offset);
 
 typedef struct MMPreviewSceneSoundServices
 {
     void *context;
     int (*actors)(void *, void *output, MMPreviewCueSink *);
-    int (*play)(void *, const MMPreviewCue *, MMAudioCounter offset);
+    MMPreviewSoundPlay *play;
 } MMPreviewSceneSoundServices;
 
 int mm_preview_scene_sound_init(MMPreviewSceneSound *, const MMStorageAllocator *);
@@ -58,11 +59,12 @@ int mm_preview_presentation_timing(const MMPreviewPresentation *, const MMCaptio
 
 void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *);
 MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *);
-/* Emit the active voice prefix in submission order. The callback borrows the
- * cue and its queue flag reflects the resumed lane. Returns 1 on success,
- * 0 on rejection or -1 on allocation failure. */
+/* Emit the active voices in submission order with their 48 kHz playback
+ * offsets. The callback borrows the cue and its queue flag reflects the
+ * resumed lane. Returns 1 on success, 0 on rejection or -1 on allocation
+ * failure. A rejected cue stops submission. */
 int mm_preview_sound_resume(const MMMovieSoundSchedule *, size_t scene, double frame, void *,
-                             int (*emit)(void *, const MMPreviewCue *, double seconds));
+                             MMPreviewSoundPlay *);
 
 #ifdef __cplusplus
 }

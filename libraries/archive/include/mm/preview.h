@@ -409,6 +409,7 @@ class Preview
     // Visits the current cues in actor order and stops on rejection.
     bool VisitFrameSounds(void *context, int (*visit)(void *, const MMPreviewCue *)) const;
     bool SoundName(const PreviewSoundCue &, std::string &) const;
+    bool SoundCueName(const MMPreviewCue &, std::string &) const;
     bool ReadSound(const PreviewSoundCue &cue, PreviewAudio &audio, Error &error);
     bool ReadSoundCue(const MMPreviewCue &cue, PreviewAudio &audio, Error &error);
     // Pass a zeroed or previously used owner and dispose it after use.

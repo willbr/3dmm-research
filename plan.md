@@ -2603,9 +2603,12 @@ of their origin scene and use the displayed scene's waits for their columns.
 Clip-relative waveform reads, whole-library-clip previews and duration
 analysis now pass native cue records through the same C89 waveform binding.
 C89 also writes the resolved audio identity and duration into the timing cue.
-Next, pass native cues through sound sheet naming, audition and seek resume.
-Use the C89 schedule's resume callbacks to dispatch carried and queued
-audio, preserving scene origins, resume offsets and failure behavior.
+Marcus sound sheet names and audition now use native cue records. Marcus
+and SDL Preview submit carried and queued sounds through the same C89
+resume callback, with the original scene identity and rounded PCM offset.
+Next, share the media classification and duration logic for SDL Preview
+seek analysis and Marcus's timing cache. Keep each host's reporting of
+missing media and its existing cache lifetimes.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

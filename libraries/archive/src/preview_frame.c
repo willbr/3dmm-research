@@ -1572,11 +1572,6 @@ static int read_seek_cue(void *context, size_t row, MMMovieTimingCue *out)
     return status != -1 && status != -2;
 }
 
-static int resume_cue(void *context, const MMPreviewCue *cue, double seconds)
-{
-    return play_frame_cue(context, cue, mm_frame_sound_resume_samples(seconds));
-}
-
 static int restore_playback_audio(MMPreviewSession *session)
 {
     MMPreviewSessionPlayback *playback = &session->playback;
@@ -1616,7 +1611,7 @@ static int restore_playback_audio(MMPreviewSession *session)
             return 0;
     }
     playback->clock.restore_music = 0;
-    return mm_preview_sound_resume(playback->schedule, (size_t)playback->selected, frame, session, resume_cue) == 1;
+    return mm_preview_sound_resume(playback->schedule, (size_t)playback->selected, frame, session, play_frame_cue) == 1;
 }
 
 static int enter_playback_frame(void *context, int restore_music, double fps, MMPolledFrameWait *wait)

@@ -40,11 +40,6 @@ bool CollectedTiming(int status, const std::exception_ptr &failure)
 
 } // namespace
 
-MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &cue)
-{
-    return MM::PreviewSoundCue::FromNative(mm_preview_timing_native_cue(&cue));
-}
-
 bool MarcusSoundTimeline::Write(std::ostream &out) const
 {
     struct Context
@@ -175,26 +170,6 @@ void MarcusSoundScene::MovieTime(MMI32 frame, double elapsed, bool finished, Mar
 bool MarcusSoundTimeline::Locate(double seconds, MMMovieSoundPosition &position) const
 {
     return mm_movie_sound_schedule_locate(schedule.get(), seconds, &position) != 0;
-}
-
-std::vector<MarcusResumeSound> MarcusSoundTimeline::Resume(std::size_t index, long frame) const
-{
-    struct Context
-    {
-        std::vector<MarcusResumeSound> result;
-        std::exception_ptr failure;
-    } output;
-    const int status = mm_preview_sound_resume(schedule.get(), index, static_cast<double>(frame), &output,
-        [](void *p, const MMPreviewCue *cue, double seconds) -> int {
-            auto &host = *static_cast<Context *>(p);
-            try { host.result.push_back({MM::PreviewSoundCue::FromNative(*cue), seconds}); return 1; }
-            catch (...) { host.failure = std::current_exception(); return 0; }
-        });
-    if (output.failure)
-        std::rethrow_exception(output.failure);
-    if (status < 0)
-        throw std::bad_alloc();
-    return std::move(output.result);
 }
 
 bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, const PresentationReader &read,

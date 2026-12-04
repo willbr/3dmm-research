@@ -283,11 +283,14 @@ bool Preview::ObjectText(int object, PreviewObjectText &text, Error &error) cons
 }
 bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 {
+    return SoundCueName(cue.Native(), out);
+}
+bool Preview::SoundCueName(const MMPreviewCue &cue, std::string &out) const
+{
     out.clear();
-    const auto native = cue.Native();
     String name;
     const MMStringValue value{name.Pst(), sizeof(achar)};
-    if (!mm_preview_session_sound_name(&_impl->session, &native, &value))
+    if (!mm_preview_session_sound_name(&_impl->session, &cue, &value))
         return false;
     out.assign(name.Psz(), name.Cch());
     return true;

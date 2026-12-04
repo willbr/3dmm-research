@@ -1,4 +1,5 @@
 #include "sound_sheet.h"
+#include "mm/preview_scene_sound.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,8 +59,9 @@ static int label_cue(MarcusSoundSheetCueNames *label, const MMMovieTimingCue *cu
     const char *name = "Stop / silence";
     if (!(cue->flags & MM_TIMING_SILENT))
     {
+        const MMPreviewCue native = mm_preview_timing_native_cue(cue);
         name = NULL;
-        if (!names->sound(names->context, cue, &name))
+        if (!names->sound(names->context, &native, &name))
             return 0;
         if (!name)
         {

@@ -11,7 +11,6 @@
 #include <iosfwd>
 
 struct MMPreviewSceneSound;
-MM::PreviewSoundCue MarcusPreviewCue(const MMMovieTimingCue &);
 class MarcusSoundTimeline;
 struct MarcusSoundScene
 {
@@ -35,11 +34,6 @@ struct MarcusSoundTiming : MMMovieTimingHolds
     ~MarcusSoundTiming() { mm_movie_timing_holds_dispose(this); }
     MarcusSoundTiming(const MarcusSoundTiming &) = delete;
     MarcusSoundTiming &operator=(const MarcusSoundTiming &) = delete;
-};
-struct MarcusResumeSound
-{
-    MM::PreviewSoundCue cue;
-    double seconds = 0;
 };
 // Read-only scheduling on the presentation clock. Scene boundaries use the
 // same lifetime policy as playback: sampled loops stop, other voices continue.
@@ -69,7 +63,6 @@ class MarcusSoundTimeline
     const MMMovieSoundSchedule *NativeSchedule() const { return schedule.get(); }
     MarcusSoundScene Scene(std::size_t index) const { return MarcusSoundScene(*this, index); }
     bool Locate(double seconds, MMMovieSoundPosition &) const;
-    std::vector<MarcusResumeSound> Resume(std::size_t scene, long frame) const;
     bool Extend(const MarcusScene *scenes, std::size_t count, const PresentationReader &, const WaveformReader &);
     void Append(const MarcusScene &scene, const std::vector<MM::PreviewSoundCue> &cues,
                 const WaveformReader &read, const MMMovieTimingHolds &timing = {});

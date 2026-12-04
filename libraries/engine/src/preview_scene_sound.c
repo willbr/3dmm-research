@@ -282,7 +282,7 @@ MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *timing)
 }
 
 int mm_preview_sound_resume(const MMMovieSoundSchedule *schedule, size_t scene, double frame, void *context,
-                             int (*emit)(void *, const MMPreviewCue *, double))
+                             MMPreviewSoundPlay *emit)
 {
     MMScheduledResume *pending;
     size_t row, count, capacity = mm_movie_sound_schedule_sound_count(schedule, scene);
@@ -305,7 +305,7 @@ int mm_preview_sound_resume(const MMMovieSoundSchedule *schedule, size_t scene, 
             mm_movie_sound_schedule_source(schedule, sound->scene, &source);
             cue = mm_preview_timing_native_cue(source.cues + sound->source_row);
             cue.queue = sound->queue;
-            status = emit(context, &cue, sound->seconds) > 0;
+            status = emit(context, &cue, mm_frame_sound_resume_samples(sound->seconds)) > 0;
         }
     }
     free(pending);

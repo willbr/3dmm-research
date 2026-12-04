@@ -2,10 +2,12 @@
 #define MARCUS_PLAYBACK_H
 #include "mm/preview.h"
 #include "player.h"
-#include "sound_timeline.h"
 #include <memory>
 namespace KauaiFonts { class FontCatalog; }
 struct MMPolledPlayback;
+struct MMMovieSoundSchedule;
+struct MMMovieTimingHolds;
+struct MMPreviewSceneSound;
 struct MMGraphicsMovieCapture;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
@@ -21,14 +23,14 @@ class MarcusPlayback
     bool Select(MM::Preview &preview, MM::Error &error, bool preserveAudio = false);
     void Seek(MM::Preview *preview = nullptr);
     void Stop();
-    bool Audition(MM::Preview &, MM::PreviewSoundCue, MM::Error &);
+    bool Audition(MM::Preview &, const MMPreviewCue &, MM::Error &);
     bool Auditioning() const;
     static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
     static bool ReadTiming(MM::Preview &, MM::Id, MMPreviewSceneSound &, MMMovieTimingHolds &,
                            MM::Error &, const std::shared_ptr<KauaiFonts::FontCatalog> &);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
-    bool RestoreAudio(MM::Preview &preview, const std::vector<MarcusResumeSound> &sounds, MM::Error &error);
+    bool RestoreAudio(MM::Preview &, const MMMovieSoundSchedule *, std::size_t scene, MM::Error &);
     void Statistics(MarcusAudioStats &stats);
     void Mute(bool muted);
     void SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo);

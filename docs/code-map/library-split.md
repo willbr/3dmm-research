@@ -2973,6 +2973,10 @@ for frame-to-time mapping, including authored holds.
 Clip-relative waveform reads and library previews use the same native cue
 and C89 cache. The C89 binding applies loop behavior, sizes library preview
 columns to the measured clip, and projects measured media into timing cues.
+Marcus sound sheet naming and audition keep the native cue through the
+archive adapter. The shared C89 resume dispatcher submits each cue with its
+origin scene, queue flag and 48 kHz offset. Both Marcus and SDL Preview use
+their usual frame-audio callback for resume submissions.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
