@@ -695,7 +695,7 @@ static int stage_timing_tracks(const MMMovieActorTrackJournal *current, const MM
 
 int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *journal, const MMMovieActorMembershipJournal *members,
                                         const MMMovieActorTrackJournal *sources, void *context,
-                                        MMMovieReadTimingTrack *read)
+                                        MMMovieReadTimingTrack *read, MMMovieApplyTimingActors *apply)
 {
     MMMovieActorMembershipJournal staged_members = {0};
     MMMovieActorTrackJournal staged_tracks = {0};
@@ -703,13 +703,18 @@ int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *journal, const MMM
     int preserve_timing;
     int status = -1;
     if (same_tracks && same_members(&journal->members, members))
-        return 1;
+    {
+        status = apply ? apply(context, &journal->actor_tracks) : 1;
+        return status > 0 ? 1 : status;
+    }
     preserve_timing = same_tracks && same_timing_members(&journal->members, members, sources);
     if (mm_movie_membership_journal_init(&staged_members, &journal->members.storage.allocator, members->files) &&
         mm_movie_membership_journal_copy(&staged_members, members) &&
         mm_movie_track_journal_init(&staged_tracks, &journal->actor_tracks.storage.allocator, &actor_track_references))
         status = stage_timing_tracks(&journal->actor_tracks, sources, &staged_tracks, context, read);
-    if (status == 1)
+    if (status > 0 && apply)
+        status = apply(context, &staged_tracks);
+    if (status > 0)
     {
         mm_movie_membership_journal_dispose(&journal->members);
         mm_movie_track_journal_dispose(&journal->actor_tracks);

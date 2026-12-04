@@ -2666,9 +2666,14 @@ Studio and Marcus now share the C89 live actor transaction. It evaluates
 costume and text replacements at the selected frame before publishing them,
 and rolls back failed pose changes. Marcus applies undo to the same actor
 when the edited scene is still open and restores the recorded frame.
-Next, share live actor insertion and removal across Studio and Marcus.
-Preserve actor order, selection, roll-call names, and undo for stored and
-unsaved scenes.
+The C89 Preview session now reconciles actor membership for Studio and Marcus.
+It keeps actors that remain in the scene, stages incoming actors at the current
+frame, and remaps selection by actor identity. Marcus uses the native journal
+for unsaved scene definitions and removes live additions with the same transaction
+on undo.
+Next, use the live actor journal for Marcus clipboard paste. Bring the pasted
+actor and its dependencies into the destination scene while preserving placement,
+roll-call naming, save, and undo.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

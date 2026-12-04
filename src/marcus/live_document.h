@@ -51,7 +51,7 @@ typedef struct MarcusLiveDocumentServices
     int (*resources)(void *);
     int (*retail)(void *);
     int (*mount)(void *, MMI32 source, const void *file);
-    int (*install)(void *, const MMPreviewLiveDefinitions *);
+    int (*install)(void *);
     int (*text_names)(void *, const MMMovieTextJournal *, MarcusActorNames *);
 } MarcusLiveDocumentServices;
 

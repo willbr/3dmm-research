@@ -144,19 +144,18 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names)
 {
-    MMMovieLiveDefinitions definitions = doc->definitions;
-    MMPreviewLiveDefinitions preview = mm_movie_definitions_preview(&definitions);
-    const MMMovieActorMembership *actors = mm_movie_membership_journal_data(definitions.members);
+    const MMMovieActorMembershipJournal *members = doc->definitions.members;
+    const MMMovieActorMembership *actors = mm_movie_membership_journal_data(members);
     MMU32 i;
     MarcusActorNames staged;
     int status = MARCUS_LIVE_DOCUMENT_MEMORY;
-    if (!mount_edit_sources(doc, s) || !s->install(s->context, &preview))
+    if (!mount_edit_sources(doc, s) || !s->install(s->context))
         return MARCUS_LIVE_DOCUMENT_FAILED;
     if (!marcus_actor_names_init(&staged, &names->storage.allocator))
         return MARCUS_LIVE_DOCUMENT_MEMORY;
     if (!marcus_actor_names_copy(&staged, base_names))
         goto done;
-    for (i = 0; i < definitions.members->count; ++i)
+    for (i = 0; i < members->count; ++i)
         if (actors[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && actors[i].kind == MM_MOVIE_ACTOR_SOURCE &&
             !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
                                     strlen(actors[i].draft.source.name)))

@@ -62,9 +62,6 @@ extern "C"
         const struct MMPreviewAdmissionTag *background_override;
         const struct MMPreviewSessionPresentationHost *presentation;
         struct MMPreviewAdmission *diagnostic;
-        /* The actor loader stages both archived and added actors. Keep additions
-         * in an editable suffix for hosts that synchronize live definitions. */
-        int separate_added_actors;
         int (*pose_actor)(void *, void *actor, const MMMovieActorPoseEdit *, MMPreviewOrbit *, MMI32 object);
     } MMPreviewSceneHost;
     typedef struct MMPreviewSessionPlayback
@@ -165,6 +162,15 @@ extern "C"
      * before exchange. The pose callback commits or rolls back the actor and orbit. */
     int mm_preview_session_edit_actor(MMPreviewSession *, MMU32 scene, MMU32 actor,
                                       const MMMovieSceneJournal *, int replace, const MMPreviewSceneHost *);
+    /* Project the journal's membership onto the current scene, preserving the
+     * current frame. The optional selection is remapped with the native orbit. */
+    int mm_preview_session_sync_actor_membership(MMPreviewSession *, const MMMovieSceneJournal *, MMI32 *selection,
+                                                 const MMPreviewSceneHost *);
+    /* Apply mounted edits and publish document definitions for timing only
+     * after actor reconciliation succeeds. Return 2 if actor timing changed. */
+    int mm_preview_session_apply_actor_membership(MMPreviewSession *, const MMMovieSceneJournal *,
+                                                  const MMMovieActorTrackJournal *, MMI32 *selection,
+                                                  const MMPreviewSceneHost *);
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
     int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
                                              int opening, const MMPreviewLiveServices *);

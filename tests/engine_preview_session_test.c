@@ -898,6 +898,109 @@ static void staged_actor_edit_test(void)
     mm_preview_session_dispose(&session, &dispose);
 }
 
+typedef struct MembershipFixture
+{
+    MMPreviewSession session;
+    MMPreviewActor actors[4];
+    MMU32 failed, released;
+} MembershipFixture;
+
+static int load_member(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
+{
+    MembershipFixture *fixture = context;
+    (void)journal;
+    assert(scene == 7 && number >= 2 && number <= 3);
+    *out = fixture->actors + number - 1;
+    return 1;
+}
+
+static int seek_member(void *context, void *actor, MMI32 frame)
+{
+    MembershipFixture *fixture = context;
+    const MMPreviewActor *staged = actor;
+    assert(frame == 5);
+    fixture->session.live.draw_clock = mm_wide_i32(8);
+    return staged->number == fixture->failed ? -1 : 1;
+}
+
+static void release_member(void *context, void *actor)
+{
+    MembershipFixture *fixture = context;
+    const MMPreviewActor *released = actor;
+    fixture->released |= (MMU32)1 << released->number;
+}
+
+static void staged_membership_test(void)
+{
+    const MMPreviewLiveScene scene = {7, 0, 0};
+    MembershipFixture fixture = {0};
+    MMPreviewSession *session = &fixture.session;
+    MMPreviewSessionServices dispose = {0};
+    MMPreviewLiveServices live = {0};
+    MMPreviewSceneHost host = {0};
+    MMMovieSceneJournal journal = {0};
+    MMMovieActorTrackJournal tracks = {0};
+    MMMovieActorMembership member = {0};
+    MMI32 target = 0;
+    assert(mm_preview_session_init(session, NULL));
+    assert(mm_movie_scene_order_init(&journal.order, NULL));
+    assert(mm_movie_scene_definitions_init(&journal.added_scenes, NULL));
+    assert(mm_movie_membership_journal_init(&journal.members, NULL, NULL));
+    journal.order.ready = 1;
+    assert(mm_movie_scene_order_insert(&journal.order, &journal.added_scenes, 0, &scene));
+    member.actor.scene = 7;
+    member.membership = MM_ACTOR_MEMBERSHIP_ADDED;
+    member.actor.number = 2;
+    assert(mm_movie_membership_journal_set(&journal.members, &member));
+    member.actor.number = 3;
+    assert(mm_movie_membership_journal_set(&journal.members, &member));
+
+    host.live = &live;
+    host.load_actor = load_member;
+    host.actor_view = session->live.actor_view = edit_actor_view;
+    live.context = dispose.context = &fixture;
+    live.actor_release = dispose.actor_release = release_member;
+    live.actor_seek = seek_member;
+    fixture.actors[0].number = 1;
+    fixture.actors[1].number = 2;
+    fixture.actors[2].number = 3;
+    fixture.actors[3].number = 9;
+    assert(mm_preview_live_adopt(&session->live, fixture.actors) == MM_PREVIEW_LIVE_OK);
+    session->live.original_actors = 1;
+    assert(mm_preview_live_adopt(&session->live, fixture.actors + 3) == MM_PREVIEW_LIVE_OK);
+    session->live.status.ready = session->live.status.scene = session->live.virtual_scene = 1;
+    session->live.status.asset_number = 7;
+    session->live.status.frame = 5;
+    session->live.draw_clock = mm_wide_i32(4);
+    session->orbit.object = 0;
+
+    fixture.failed = 3;
+    assert(mm_preview_session_apply_actor_membership(session, &journal, &tracks, &target, &host) == -1);
+    assert(fixture.released == ((1U << 2) | (1U << 3)) && mm_preview_live_actor(&session->live, 0) == fixture.actors);
+    assert(!session->scene_edits.journal.members.count && !session->scene_edits.journal.added_scenes.count);
+    assert(target == 0 && session->orbit.object == 0 && !mm_wide_compare(session->live.draw_clock, mm_wide_i32(4)));
+
+    fixture.failed = fixture.released = 0;
+    assert(mm_preview_session_apply_actor_membership(session, &journal, &tracks, &target, &host) == 1);
+    assert(fixture.released == (1U << 1) && target == -1 && session->orbit.object == -1);
+    assert(session->scene_edits.journal.members.count == 2 && session->scene_edits.journal.added_scenes.count == 1);
+    assert(session->live.original_actors == 2 && mm_preview_live_actor(&session->live, 2) == fixture.actors + 3);
+
+    member.actor.number = 2;
+    member.membership = MM_ACTOR_MEMBERSHIP_DISCARDED;
+    assert(mm_movie_membership_journal_set(&journal.members, &member));
+    fixture.released = 0;
+    target = session->orbit.object = 1;
+    assert(mm_preview_session_apply_actor_membership(session, &journal, &tracks, &target, &host) == 2);
+    assert(fixture.released == (1U << 2) && target == 0 && session->orbit.object == 0);
+    assert(mm_preview_live_actor(&session->live, 0) == fixture.actors + 2 &&
+           mm_preview_live_actor(&session->live, 1) == fixture.actors + 3 && session->live.status.frame == 5);
+    mm_movie_membership_journal_dispose(&journal.members);
+    mm_movie_scene_definitions_dispose(&journal.added_scenes);
+    mm_movie_scene_order_dispose(&journal.order);
+    mm_preview_session_dispose(session, &dispose);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4)
@@ -908,6 +1011,7 @@ int main(int argc, char **argv)
     playback_poll_tests();
     playback_directory_tests(argv[1], argv[3]);
     staged_actor_edit_test();
+    staged_membership_test();
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");
     return 0;

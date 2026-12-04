@@ -138,32 +138,118 @@ void *mm_preview_live_exchange_actor(MMPreviewLive *p, MMU32 index, void *replac
     return previous;
 }
 
-int mm_preview_live_insert_document_actor(MMPreviewLive *p, MMU32 index, void *actor)
-{
-    MMArray entries = view(&p->actors);
-    if (index > p->original_actors || mm_array_insert(&entries, index, &actor, 1) != MM_STORAGE_OK)
-        return 0;
-    ++p->original_actors;
-    p->status.reported_actors = p->actors.count = entries.count;
-    return 1;
-}
-
-void *mm_preview_live_take_document_actor(MMPreviewLive *p, MMU32 index)
-{
-    void *actor;
-    if (index >= p->original_actors)
-        return NULL;
-    actor = mm_preview_live_actor(p, index);
-    erase(&p->actors, index);
-    --p->original_actors;
-    p->status.reported_actors = p->actors.count;
-    return actor;
-}
-
 const MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *p, MMU32 index)
 {
     const void *handle = mm_preview_live_actor(p, index);
     return handle && p->actor_view ? p->actor_view(handle) : NULL;
+}
+
+typedef struct SceneActorSlot
+{
+    void *actor;
+    MMU32 previous;
+} SceneActorSlot;
+
+static int actor_is(const MMPreviewLive *p, MMU32 index, MMU32 number)
+{
+    const MMPreviewActor *actor = mm_preview_live_actor_view(p, index);
+    return actor && actor->number == number;
+}
+
+static MMI32 remap_actor(const SceneActorSlot *slots, MMU32 count, MMU32 old_count, MMU32 total, MMI32 index)
+{
+    MMU32 i;
+    if (index < 0 || (MMU32)index >= total)
+        return -1;
+    if ((MMU32)index >= old_count)
+        return (MMI32)((MMU32)index - old_count + count);
+    for (i = 0; i < count; ++i)
+        if (slots[i].previous == (MMU32)index)
+            return (MMI32)i;
+    return -1;
+}
+
+int mm_preview_live_reconcile_actors(MMPreviewLive *p, const MMU32 *numbers, MMU32 count, MMPreviewOrbit *orbit,
+                                     MMI32 *target, const MMPreviewLiveServices *services, void *context,
+                                     MMPreviewLoadActor *load)
+{
+    const MMU32 old_count = p->original_actors, tail = p->actors.count - old_count;
+    const MMWide clock = p->draw_clock;
+    MMCollectionStorage staging;
+    SceneActorSlot *slots;
+    unsigned char *kept;
+    void **actors;
+    MMU32 i, j, prepared = 0;
+    int result = -1;
+    if (count == old_count)
+    {
+        for (i = 0; i < count && actor_is(p, i, numbers[i]); ++i)
+            ;
+        if (i == count)
+            return 1;
+    }
+    if (count >= MM_STORAGE_LIMIT / sizeof(*slots) || count > (MMU32)-1 - tail ||
+        mm_storage_init(&staging, &p->actors.storage.allocator) != MM_STORAGE_OK)
+        return -1;
+    if (mm_storage_ensure(&staging, count * sizeof(*slots), old_count, 0) != MM_STORAGE_OK)
+        goto done;
+    slots = (SceneActorSlot *)staging.buffers[0].data;
+    kept = (unsigned char *)staging.buffers[1].data;
+    if (old_count)
+        memset(kept, 0, old_count);
+    for (i = 0; i < count; ++i)
+    {
+        SceneActorSlot *slot = slots + i;
+        for (j = 0; j < old_count && (kept[j] || !actor_is(p, j, numbers[i])); ++j)
+            ;
+        slot->previous = j;
+        slot->actor = NULL;
+        ++prepared;
+        if (j < old_count)
+        {
+            kept[j] = 1;
+            slot->actor = mm_preview_live_actor(p, j);
+        }
+        else
+        {
+            result = load(context, numbers[i], &slot->actor);
+            if (result <= 0)
+                goto done;
+        }
+    }
+    result = -1;
+    if (!reserve(&p->actors, count + tail))
+        goto done;
+    actors = (void **)data(&p->actors);
+    if (target)
+        *target = remap_actor(slots, count, old_count, p->actors.count, *target);
+    if (orbit->object >= 0)
+    {
+        orbit->object = remap_actor(slots, count, old_count, p->actors.count, orbit->object);
+        if (orbit->object < 0)
+            mm_preview_orbit_reset(orbit);
+    }
+    for (i = 0; i < old_count; ++i)
+        if (!kept[i])
+            services->actor_release(services->context, actors[i]);
+    if (tail)
+        memmove(actors + count, actors + old_count, tail * sizeof(*actors));
+    for (i = 0; i < count; ++i)
+        actors[i] = slots[i].actor;
+    p->original_actors = count;
+    p->status.reported_actors = p->actors.count = count + tail;
+    result = 2;
+done:
+    if (result <= 0)
+    {
+        slots = (SceneActorSlot *)staging.buffers[0].data;
+        for (i = 0; i < prepared; ++i)
+            if (slots[i].previous == old_count && slots[i].actor)
+                services->actor_release(services->context, slots[i].actor);
+        p->draw_clock = clock;
+    }
+    mm_storage_dispose(&staging);
+    return result;
 }
 
 MMU32 mm_preview_object_count(const MMPreviewLive *live)

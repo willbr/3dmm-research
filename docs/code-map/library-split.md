@@ -3007,9 +3007,15 @@ an unsaved scene with just the resource archives mounted. Both hosts use the
 same C actor loader for archived actors and journal additions. It applies
 costume events, 3D text templates and materials, and poses before evaluating
 the opening frame. Marcus clones its cached, decoded draft events and keeps
-the actor's route and lifetime. Studio can also install a complete edited
-track. Marcus keeps added actors at the editable end of the list for insertion
-and undo.
+the actor's route and lifetime. Studio can also install a complete edited track.
+
+Both hosts reconcile the document actor list through the native Preview session.
+Stored actors follow the scene's start events, and journal additions follow in
+insertion order. The session loads and seeks missing actors before publishing
+the list. It keeps surviving actor handles, remaps the orbit target, and retains
+supplemental preview actors. Marcus commits the unsaved scene definitions and
+decoded timing edits with the same membership change. Undo of a live insertion
+uses the same path when the scene is still open.
 
 The native Preview session also stages live costume and text changes. It opens
 and seeks the candidate to the current frame before replacing the actor at its

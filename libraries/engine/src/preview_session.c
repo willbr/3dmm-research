@@ -277,7 +277,8 @@ static int read_timing_track(void *context, MMI32 source, MMActorEventTable **ou
 int mm_preview_session_timing_actors(MMPreviewSession *p, const MMMovieActorMembershipJournal *members,
                                     const MMMovieActorTrackJournal *tracks)
 {
-    const int result = mm_movie_scene_journal_timing_actors(&p->scene_edits.journal, members, tracks, p, read_timing_track);
+    const int result = mm_movie_scene_journal_timing_actors(&p->scene_edits.journal, members, tracks, p, read_timing_track,
+                                                          NULL);
     if (result == 2)
         invalidate_seek_schedule(p);
     return result;
@@ -304,7 +305,8 @@ static int load_palette(MMPreviewSession *p)
 
 static int is_virtual_scene(const MMPreviewSession *p, MMU32 type, MMU32 number)
 {
-    return type == MM_SCENE_CHUNK && mm_preview_live_scene(&p->live, number) != NULL;
+    return type == MM_SCENE_CHUNK && (mm_movie_scene_added(&p->scene_edits.journal, number) ||
+                                     mm_preview_live_scene(&p->live, number));
 }
 
 MMMovieSceneSource mm_preview_session_scene_source(const MMPreviewSession *p)
@@ -375,6 +377,21 @@ int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const
     return 1;
 }
 
+static int stage_scene_actor(const MMPreviewSceneHost *host, MMU32 scene, MMU32 number,
+                             const MMMovieSceneJournal *journal, MMI32 frame, void **out)
+{
+    const MMPreviewLiveServices *services = host->live;
+    int result;
+    if (services->begin_seek)
+        services->begin_seek(services->context);
+    result = host->load_actor(services->context, scene, number, journal, out);
+    if (result > 0)
+        result = services->actor_seek(services->context, *out, frame);
+    if (result > 0 && services->healthy && !services->healthy(services->context))
+        result = 0;
+    return result;
+}
+
 static int replace_scene_actor(MMPreviewSession *p, MMU32 index, MMU32 number, const MMMovieSceneJournal *journal,
                                const MMPreviewSceneHost *host)
 {
@@ -390,17 +407,11 @@ static int replace_scene_actor(MMPreviewSession *p, MMU32 index, MMU32 number, c
     void *replacement = NULL, *previous;
     int result;
 
-    if (services->begin_seek)
-        services->begin_seek(services->context);
-    result = host->load_actor(services->context, scene, number, journal, &replacement);
     if (frame < first)
         frame = first;
     if (frame > last)
         frame = last;
-    if (result > 0)
-        result = services->actor_seek(services->context, replacement, frame);
-    if (result > 0 && services->healthy && !services->healthy(services->context))
-        result = 0;
+    result = stage_scene_actor(host, scene, number, journal, frame, &replacement);
     if (result > 0)
     {
         MMPreviewActor *next = (MMPreviewActor *)host->actor_view(replacement);
@@ -510,14 +521,8 @@ static int admit_added_actors(void *context)
         {
             void *actor = NULL;
             int status = admit_scene_actor(context, rows[i].actor.number, &actor);
-            if (status > 0)
-            {
-                const int inserted = load->host->separate_added_actors ?
-                    mm_preview_live_adopt(live, actor) == MM_PREVIEW_LIVE_OK :
-                    mm_preview_live_insert_document_actor(live, live->original_actors, actor);
-                if (!inserted)
-                    status = -1;
-            }
+            if (status > 0 && mm_preview_live_adopt(live, actor) != MM_PREVIEW_LIVE_OK)
+                status = -1;
             if (status <= 0)
             {
                 if (actor)
@@ -525,8 +530,148 @@ static int admit_added_actors(void *context)
                 return status;
             }
         }
-    live->status.reported_actors = live->actors.count;
+    live->status.reported_actors = live->original_actors = live->actors.count;
     return 1;
+}
+
+static int stored_scene_actor_numbers(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
+                                      MMArray *numbers)
+{
+    MMMovieSceneSource source = mm_preview_session_scene_source(p);
+    const MMMovieSceneReader reader = mm_movie_scene_reader(&source);
+    MMMovieSceneGroup group = {0};
+    MMU32 i;
+    int status = reader.group(reader.context, scene, 1, &group);
+    if (status != MM_MOVIE_OK)
+        return status == MM_MOVIE_MEMORY ? -1 : 0;
+    status = 1;
+    for (i = 0; i < group.count; ++i)
+    {
+        MMMovieSceneEvent event;
+        MMU32 number;
+        reader.event(reader.context, &group, i, &event);
+        if (event.kind != MM_SCENE_ADD_ACTOR)
+            continue;
+        if (!reader.child(reader.context, scene, mm_movie_scene_event_word(&event, 0), MM_SCENE_ACTOR_CHUNK, &number))
+        {
+            status = 0;
+            break;
+        }
+        if (timing_actor_present(journal, scene, number) && mm_array_add(numbers, &number, 0) != MM_STORAGE_OK)
+        {
+            status = -1;
+            break;
+        }
+    }
+    reader.close(reader.context, &group);
+    return status;
+}
+
+static int load_membership_actor(void *context, MMU32 number, void **out)
+{
+    const SessionSceneLoad *load = (const SessionSceneLoad *)context;
+    const MMPreviewLiveStatus *status = &load->session->live.status;
+    return stage_scene_actor(load->host, status->asset_number, number, load->journal, status->frame, out);
+}
+
+int mm_preview_session_sync_actor_membership(MMPreviewSession *p, const MMMovieSceneJournal *journal, MMI32 *selection,
+                                             const MMPreviewSceneHost *host)
+{
+    MMPreviewLive *live = &p->live;
+    const MMU32 scene = live->status.asset_number;
+    const MMMovieSceneOrder *order = mm_movie_scene_order_view(&journal->order, &p->playback.directory);
+    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
+    SessionSceneLoad load;
+    MMCollectionStorage storage;
+    MMArray numbers = {0};
+    MMU32 i;
+    int status;
+    if (!live->status.ready || !live->status.scene || live->actor_view != host->actor_view)
+        return 1;
+    if (!mm_movie_scene_order_has(order, scene))
+    {
+        mm_preview_session_clear_scene(p, 1, host->live);
+        if (selection)
+            *selection = -1;
+        return 2;
+    }
+    if (mm_storage_init(&storage, &live->actors.storage.allocator) != MM_STORAGE_OK)
+        return -1;
+    numbers.storage = &storage;
+    numbers.width = sizeof(MMU32);
+    numbers.free_count = -1;
+    status = live->virtual_scene ? 1 : stored_scene_actor_numbers(p, scene, journal, &numbers);
+    for (i = 0; status > 0 && i < journal->members.count; ++i)
+        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene &&
+            mm_array_add(&numbers, &members[i].actor.number, 0) != MM_STORAGE_OK)
+            status = -1;
+    if (status > 0)
+    {
+        load.session = p;
+        load.journal = journal;
+        load.host = host;
+        status = mm_preview_live_reconcile_actors(live, (const MMU32 *)storage.buffers[0].data, numbers.count, &p->orbit,
+                                                 selection, host->live, &load, load_membership_actor);
+    }
+    if (status == 2)
+    {
+        mm_preview_live_refresh_geometry(live);
+        mm_preview_session_reset_playback(p);
+    }
+    mm_storage_dispose(&storage);
+    return status;
+}
+
+typedef struct SceneMembershipEdit
+{
+    MMPreviewSession *session;
+    const MMMovieSceneJournal *journal;
+    MMI32 *selection;
+    const MMPreviewSceneHost *host;
+} SceneMembershipEdit;
+
+static int read_membership_track(void *context, MMI32 source, MMActorEventTable **out)
+{
+    return read_timing_track(((const SceneMembershipEdit *)context)->session, source, out);
+}
+
+static int apply_membership_tracks(void *context, const MMMovieActorTrackJournal *tracks)
+{
+    const SceneMembershipEdit *edit = (const SceneMembershipEdit *)context;
+    MMMovieSceneJournal view = *edit->journal;
+    view.actor_tracks = *tracks;
+    return mm_preview_session_sync_actor_membership(edit->session, &view, edit->selection, edit->host);
+}
+
+int mm_preview_session_apply_actor_membership(MMPreviewSession *p, const MMMovieSceneJournal *journal,
+                                              const MMMovieActorTrackJournal *tracks, MMI32 *selection,
+                                              const MMPreviewSceneHost *host)
+{
+    MMMovieSceneDefinitions *active = &p->scene_edits.journal.added_scenes;
+    MMMovieSceneDefinitions staged;
+    SceneMembershipEdit edit;
+    int status = -1;
+    if (!mm_movie_scene_definitions_init(&staged, &active->storage.allocator))
+        return -1;
+    if (mm_movie_scene_definitions_copy(&staged, &journal->added_scenes))
+    {
+        edit.session = p;
+        edit.journal = journal;
+        edit.selection = selection;
+        edit.host = host;
+        status = mm_movie_scene_journal_timing_actors(&p->scene_edits.journal, &journal->members, tracks, &edit,
+                                                    read_membership_track, apply_membership_tracks);
+    }
+    if (status > 0)
+    {
+        const MMMovieSceneDefinitions previous = *active;
+        *active = staged;
+        staged = previous;
+        if (status == 2)
+            invalidate_seek_schedule(p);
+    }
+    mm_movie_scene_definitions_dispose(&staged);
+    return status;
 }
 
 static int admit_scene_actor_present(void *context, MMU32 scene, MMU32 number)
@@ -657,7 +802,7 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
     const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING || mode == MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
     const int scene = type == MM_SCENE_CHUNK;
     const MMMovieSceneJournal *journal = &p->scene_edits.journal;
-    const int virtual_scene = is_virtual_scene(p, type, number) || (timing && scene && mm_movie_scene_added(journal, number));
+    const int virtual_scene = is_virtual_scene(p, type, number);
     const int use_journal = timing && !out->actor_events;
     MMMovieSessionGraph graph;
     MMPreviewCaptionText text = {0};

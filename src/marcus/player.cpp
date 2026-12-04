@@ -246,8 +246,9 @@ struct MarcusPlayer
     std::shared_ptr<MarcusMovieFile> materializedFile;
     struct ActorEdit
     {
+        enum Kind { Pose, Appearance, Membership };
         MMU32 number;
-        bool appearance;
+        Kind kind;
     };
     struct UndoState
     {
@@ -383,7 +384,7 @@ struct PlacementHost
                 {
                     h.poses = std::make_shared<MarcusEditedPoses>(*h.movie.poses);
                     h.history.emplace(h.movie);
-                    h.history->record->actorEdit = MarcusPlayer::ActorEdit{h.actor, false};
+                    h.history->record->actorEdit = MarcusPlayer::ActorEdit{h.actor, MarcusPlayer::ActorEdit::Pose};
                     return h.poses.get();
                 }
                 catch (...) { h.failure = std::current_exception(); return nullptr; }
@@ -520,11 +521,14 @@ int PublishTextActorName(void *context, std::int32_t actor, const char *name)
         throw std::bad_alloc();
     return 1;
 }
+MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie);
+
 struct LiveDocumentHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
+    bool actorTimingChanged = false;
 
     template <class Effect> static int Run(void *p, Effect effect)
     {
@@ -542,8 +546,12 @@ struct LiveDocumentHost
                     return MountGeneratedSource(h.movie, source, MarcusEditFile::File(file), h.error);
                 });
             },
-            [](void *p, const MMPreviewLiveDefinitions *input) {
-                return Run(p, [&](auto &h) { return h.movie.preview.SetLiveDefinitions(*input, h.error); });
+            [](void *p) {
+                return Run(p, [](auto &h) {
+                    auto &movie = h.movie;
+                    return movie.preview.ApplyMovieActorMembership(SceneJournal(movie), *movie.edits->costumes,
+                                                                    movie.orbitObject, h.actorTimingChanged, h.error);
+                });
             },
             [](void *p, const MMMovieTextJournal *texts, MarcusActorNames *names) {
                 return Run(p, [&](auto &h) {
@@ -583,13 +591,11 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
-    bool actorTimingChanged;
     if (!host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
                                                &player.names, &player.baseNames)) ||
-        !player.preview.SetTimingActorEdits(*edits.members, *edits.costumes, actorTimingChanged, error) ||
         !UpdateSeekSchedule(player))
         return false;
-    if (actorTimingChanged)
+    if (host.actorTimingChanged)
         player.ResetTimingJob();
     const auto selected = static_cast<std::size_t>(player.selected);
     if (selected < cached && selected < player.sceneInfo.size() &&
@@ -623,7 +629,8 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
 {
     const auto scene = movie.sceneInfo.Number(movie.selected);
-    if (!movie.preview.EditMovieActor(scene, edit.number, SceneJournal(movie), edit.appearance, error))
+    if (!movie.preview.EditMovieActor(scene, edit.number, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
+                                      error))
         return false;
     movie.objects.Capture(movie.preview);
     movie.animations.clear();
@@ -1217,7 +1224,8 @@ struct SnapshotHost
             case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
             {
                 if (snapshot->actorEdit)
-                    return ApplyActorEdit(movie, *snapshot->actorEdit, error);
+                    return snapshot->actorEdit->kind == MarcusPlayer::ActorEdit::Membership ||
+                           ApplyActorEdit(movie, *snapshot->actorEdit, error);
                 const auto &range = movie.sceneInfo[snapshot->scene];
                 return movie.preview.SetSceneRange(range.first_frame, range.last_frame, error) &&
                        ApplyCameras(movie, snapshot->scene, error);
@@ -1231,11 +1239,12 @@ struct SnapshotHost
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_VERIFY:
-                if (snapshot->actorEdit && !ApplyActorEdit(movie, *snapshot->actorEdit, error))
+                if (snapshot->actorEdit && snapshot->actorEdit->kind != MarcusPlayer::ActorEdit::Membership &&
+                    !ApplyActorEdit(movie, *snapshot->actorEdit, error))
                     return 0;
                 if (h.outputObject)
                 {
-                    if (h.liveInsertion && !snapshot->actorEdit)
+                    if (h.liveInsertion)
                         movie.objects.Capture(movie.preview);
                     h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
                     if (h.matchedObject < 0)
@@ -1301,7 +1310,7 @@ bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<co
                             MM::Error &error)
 {
     EditHistory history(movie);
-    history.record->actorEdit = MarcusPlayer::ActorEdit{number, true};
+    history.record->actorEdit = MarcusPlayer::ActorEdit{number, MarcusPlayer::ActorEdit::Appearance};
     auto replacement = history.before;
     replacement.edits = std::move(edits);
     replacement.modified = true;
@@ -1608,11 +1617,10 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
         edits->texts = texts;
     }
     EditHistory history(*player);
+    history.record->actorEdit = MarcusPlayer::ActorEdit{definition.number, MarcusPlayer::ActorEdit::Membership};
     auto replacement = history.before;
     replacement.edits = edits;
     replacement.modified = true;
-    if (styledText)
-        replacement.actorEdit = MarcusPlayer::ActorEdit{definition.number, true};
     SnapshotHost host{*player, error, {}, definition.actor_id, &result, -1, true};
     const auto services = host.Services();
     const auto applied = mm_movie_snapshot_edit_actors(&player->undo.stack, history.record.release(), &replacement,

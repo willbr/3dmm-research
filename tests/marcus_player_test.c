@@ -109,11 +109,9 @@ static int live_mount(void *p, MMI32 source, const void *file)
     return file && source >= 30 && source <= 33 && live_effect(p, (char)('0' + source - 30)) &&
            source != probe->reject_source;
 }
-static int live_install(void *p, const MMPreviewLiveDefinitions *definitions)
+static int live_install(void *p)
 {
-    MMPreviewLiveScene scene;
-    definitions->scene(definitions->context, 0, &scene);
-    return definitions->scene_count == 2 && definitions->prop_count == 2 && scene.number == 7 && live_effect(p, 'I');
+    return live_effect(p, 'I');
 }
 static int name_is(const MarcusActorNames *names, MMI32 actor, const char *expected)
 {

@@ -141,8 +141,13 @@ extern "C"
     void *mm_preview_live_exchange_actor(MMPreviewLive *, MMU32, void *replacement);
     /* Insert into or take from the document prefix, leaving preview-only actors
      * behind it. A failed insert preserves ownership and order. */
-    int mm_preview_live_insert_document_actor(MMPreviewLive *, MMU32 index, void *);
-    void *mm_preview_live_take_document_actor(MMPreviewLive *, MMU32 index);
+    struct MMPreviewOrbit;
+    typedef int MMPreviewLoadActor(void *, MMU32 number, void **);
+    /* Match the ordered document prefix by actor number. Stage missing actors
+     * before publishing, retaining supplemental actors and remapping targets.
+     * Return 2 for a change, 1 for an identical list, or 0/-1/-2 on failure. */
+    int mm_preview_live_reconcile_actors(MMPreviewLive *, const MMU32 *, MMU32 count, struct MMPreviewOrbit *,
+                                         MMI32 *target, const MMPreviewLiveServices *, void *, MMPreviewLoadActor *);
     const struct MMPreviewActor *mm_preview_live_actor_view(const MMPreviewLive *, MMU32);
     /* Borrow the frame cues in actor and emission order. A rejected cue stops
      * the visit. The callback must not mutate the live session or unwind. */

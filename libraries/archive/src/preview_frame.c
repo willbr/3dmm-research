@@ -315,63 +315,6 @@ static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovi
         mm_preview_session_apply_scene_edits(session, scene, journal, 0, &services);
 }
 
-static MMU32 file_actor_index(const MMPreviewLive *live, MMU32 number)
-{
-    MMU32 i;
-    for (i = 0; i < live->original_actors; ++i)
-        if (((const MMPreviewActor *)mm_preview_live_actor(live, i))->number == number)
-            break;
-    return i;
-}
-
-static int apply_file_membership(MMPreviewSession *session, MMU32 scene, const MMMovieActorMembership *member,
-                                 int present, const MMMovieSceneJournal *journal)
-{
-    MMPreviewLive *live = &session->live;
-    if (live->status.ready && live->status.scene && live->actor_view == file_actor_view &&
-        live->status.asset_number == scene)
-    {
-        const MMU32 number = member->actor.number;
-        MMU32 i;
-        if (present)
-        {
-            const MMWide clock = live->draw_clock;
-            MMPreviewActor *actor = NULL;
-            int result = file_actor_open_edited(session, scene, number, journal, &actor);
-            i = member->index;
-            if (result > 0)
-                result = file_actor_seek(session, actor, live->status.frame);
-            if (result > 0 && !mm_preview_live_insert_document_actor(live, i, actor))
-                result = -1;
-            if (result <= 0)
-            {
-                if (actor)
-                    mm_brender_preview_actor_release(NULL, actor);
-                live->draw_clock = clock;
-                return result;
-            }
-            if (session->orbit.object >= (MMI32)i)
-                ++session->orbit.object;
-        }
-        else
-        {
-            void *actor;
-            i = file_actor_index(live, number);
-            actor = mm_preview_live_take_document_actor(live, i);
-            if (!actor)
-                return 0;
-            mm_brender_preview_actor_release(NULL, actor);
-            if (session->orbit.object == (MMI32)i)
-                mm_preview_orbit_reset(&session->orbit);
-            else if (session->orbit.object > (MMI32)i)
-                --session->orbit.object;
-        }
-        mm_preview_live_refresh_geometry(live);
-        mm_preview_session_reset_playback(session);
-    }
-    return 1;
-}
-
 static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal,
                                  void **out);
 
@@ -389,12 +332,6 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
     const int track_changed = mm_movie_scene_actor_track(before, scene, number, NULL) !=
                               mm_movie_scene_actor_track(journal, scene, number, NULL);
     const int text_changed = (old_text ? old_text->file : NULL) != (next_text ? next_text->file : NULL);
-    if (membership != MM_ACTOR_MEMBERSHIP_KEEP)
-    {
-        const int insert = membership == MM_ACTOR_MEMBERSHIP_INSERT;
-        const MMMovieActorMembership *change = insert && old ? old : next;
-        return apply_file_membership(session, scene, change ? change : old, insert, journal);
-    }
     if (live->status.ready && live->status.scene && live->actor_view == file_actor_view &&
         live->status.asset_number == scene)
     {
@@ -405,6 +342,11 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
         host.actor_view = file_actor_view;
         host.load_actor = load_file_scene_actor;
         host.pose_actor = file_actor_pose;
+        if (membership != MM_ACTOR_MEMBERSHIP_KEEP)
+        {
+            const int result = mm_preview_session_sync_actor_membership(session, journal, NULL, &host);
+            return result > 0 ? 1 : result;
+        }
         return mm_preview_session_edit_actor(session, scene, number, journal, track_changed || text_changed, &host);
     }
     return 1;

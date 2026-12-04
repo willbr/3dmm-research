@@ -27721,3 +27721,26 @@ matched 300 retail frame markers in seek mode and 300 in normal playback. SDL
 matched all 16 retail sound requests. Seek canvases were byte-identical to
 suite `20261204T070938Z-a2ed28ee` for both hosts. All 90 comparison statuses
 matched that suite, including 36 differences and 23 inconclusive results.
+
+## Shared live actor membership (4 December 2026)
+
+The native Preview fixture fails the second incoming actor's seek. It checks
+that both staged actors are released and that the current actor, selection,
+draw clock, and journal survive. It retries the update and removes an earlier
+actor, verifying that the remaining actor and supplemental preview object are
+retained, the orbit target follows the surviving actor, and the frame stays
+the same. Studio's fixture exercises removal and undo in stored scenes and
+insertion in unsaved scenes. The headless Marcus fixture undoes a styled text
+insertion and checks the surviving actor's identity, roll-call name, frame,
+and exact inspection camera.
+
+Twenty-seven x64 checks, thirteen x86 checks, seven AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The headless Marcus
+player also passed with the rebuilt 32-bit assembly-renderer worker enabled.
+
+Suite `20261204T074004Z-490cf883` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. Each host
+matched 300 frame markers in each of seek and normal playback. SDL matched
+all 16 retail sound requests. Both hosts' seek canvases were byte-identical to
+suite `20261204T072520Z-900864cd`. All 90 comparison statuses matched that suite,
+including 36 differences and 23 inconclusive results.

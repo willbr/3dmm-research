@@ -1130,7 +1130,6 @@ try
         replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
         host.background_override = &replacement;
     }
-    host.separate_added_actors = 1;
     host.diagnostic = &diagnostic;
     host.presentation = &Internal::SessionPresentationHost();
     auto selection = journal;
@@ -1173,6 +1172,29 @@ bool Preview::EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMM
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
     return status > 0 || (!error &&
         Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str()));
+}
+bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, const MMMovieActorTrackJournal &tracks,
+                                        int &target, bool &timingChanged, Error &error)
+{
+    error = {};
+    _impl->session.has_missing_resource = 0;
+    Impl::LiveHost liveHost{this, _impl.get(), &error};
+    const auto live = liveHost.Services();
+    MMPreviewSceneHost host{};
+    host.live = &live;
+    host.actor_view = Impl::ActorCore;
+    host.load_actor = Impl::LiveHost::LoadSceneActor;
+    MMI32 updated = target;
+    const int status = mm_preview_session_apply_actor_membership(&_impl->session, &journal, &tracks, &updated, &host);
+    if (status == -1)
+        throw std::bad_alloc();
+    if (status <= 0)
+        return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot load the scene's actors.").c_str());
+    target = updated;
+    timingChanged = status == 2;
+    _impl->PublishInfo();
+    _impl->PublishGeometry();
+    return true;
 }
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {

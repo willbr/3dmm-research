@@ -400,11 +400,21 @@ int main(int argc, char **argv)
             marcus_text(player.get(), editIndex, &readAppearance) && !readAppearance.appearance.textured &&
             readAppearance.appearance.index_base == plain.index_base, "Replacement material survives native reopen");
         auto styledNew = settings; std::strcpy(styledNew.text, "Styled"); styledNew.appearance = plain;
+        MarcusObject retainedText{};
+        require(marcus_object(player.get(), editIndex, &retainedText) && marcus_set_orbit_target(player.get(), editIndex) &&
+            marcus_render(player.get(), 320, 180, 0, 25, -10, 1.2f, &image), "Frame existing text before insertion");
+        const auto heldCamera = image.projection;
         const int styled = marcus_add_text_options(player.get(), &styledNew);
         require(styled >= 0 && marcus_text(player.get(), styled, &readAppearance) && !readAppearance.appearance.textured,
             "Create text with a chosen solid material");
         require(marcus_undo(player.get()) && marcus_info(player.get(), &after) && after.object_count == 3,
             "Creating styled text is one undo step");
+        MarcusObject afterUndo{};
+        require(after.frame == 2 && marcus_object(player.get(), editIndex, &afterUndo) &&
+            afterUndo.actor_id == retainedText.actor_id && std::strcmp(afterUndo.name, retainedText.name) == 0 &&
+            marcus_render(player.get(), 320, 180, 0, 25, -10, 1.2f, &image) &&
+            std::equal(heldCamera.transform, heldCamera.transform + 12, image.projection.transform),
+            "Undo styled insertion retains the existing actor, name, frame and inspection camera");
         const auto styledPath = (std::filesystem::u8path(argv[3]).parent_path() / "styled-new-text.3mm").u8string();
         require(marcus_add_text_options(player.get(), &styledNew) >= 0 && marcus_save_copy(player.get(), styledPath.c_str()) &&
             marcus_open(player.get(), styledPath.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2) &&
