@@ -27679,3 +27679,22 @@ matched 300 frame markers in each of seek and normal playback. SDL matched all
 16 observed retail sound requests. Both hosts' seek canvases were byte-identical
 to suite `20261204T064225Z-b9938d4c`. All 90 comparison statuses matched that
 suite, including 36 differences and 23 inconclusive results.
+
+## Actor edits during scene loading (4 December 2026)
+
+The headless Marcus costume fixture edits the costume on a moved actor's
+opening frame and reselects the unsaved scene. It checks the position, costume,
+and rendered pixels, then undoes the opening costume. The 3D text fixture
+reselects a stored scene with an unsaved text draft and verifies the wording,
+texture placement, and exact rendered pixels. The native Preview scene fixture
+also exercises loading complete edited tracks and private text archives.
+
+Twenty-six x64 checks, twelve x86 checks, six AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed.
+
+Suite `20261204T070938Z-a2ed28ee` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. Each host
+matched 300 frame markers in seek mode and 300 in normal playback. SDL matched
+all 16 observed retail sound requests. Seek canvases were byte-identical to
+suite `20261204T065711Z-0985c58b` for both hosts. All 90 comparison statuses
+matched that suite, including 36 differences and 23 inconclusive results.

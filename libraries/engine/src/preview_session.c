@@ -421,25 +421,19 @@ static int admit_added_actors(void *context)
     const SessionSceneLoad *load = context;
     const MMMovieActorMembershipJournal *members = &load->journal->members;
     const MMMovieActorMembership *rows = mm_movie_membership_journal_data(members);
-    const MMPreviewLiveServices *services = load->host->live;
     MMPreviewLive *live = &load->session->live;
     MMU32 i;
     for (i = 0; i < members->count; ++i)
         if (rows[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && rows[i].actor.scene == live->status.asset_number)
         {
             void *actor = NULL;
-            int status;
-            if (load->host->separate_added_actors)
+            int status = admit_scene_actor(context, rows[i].actor.number, &actor);
+            if (status > 0)
             {
-                actor = services->actor_new(services->context);
-                status = actor ? services->actor_create(services->context, actor, &rows[i].actor) : -1;
-                if (status > 0 && mm_preview_live_adopt(live, actor) != MM_PREVIEW_LIVE_OK)
-                    status = -1;
-            }
-            else
-            {
-                status = admit_scene_actor(context, rows[i].actor.number, &actor);
-                if (status > 0 && !mm_preview_live_insert_document_actor(live, live->original_actors, actor))
+                const int inserted = load->host->separate_added_actors ?
+                    mm_preview_live_adopt(live, actor) == MM_PREVIEW_LIVE_OK :
+                    mm_preview_live_insert_document_actor(live, live->original_actors, actor);
+                if (!inserted)
                     status = -1;
             }
             if (status <= 0)

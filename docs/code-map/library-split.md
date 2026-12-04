@@ -2617,8 +2617,8 @@ Marcus. It retains the outgoing scene's last committed authored canvas,
 rendering it on demand when the host has skipped it. The renderer composites
 the incoming scene after captions using the transition clock.
 
-Saved scene audio enters through the same event decoder as Marcus's
-presentation reader. `preview_scene_sound.c` stores the scene's cues and
+Scene audio enters through the shared event decoder during scene admission.
+`preview_scene_sound.c` stores the scene's cues and
 waits, collects the live actors' cues, and calls the shared frame-sound
 evaluator. Preview session audio reads resolve local cue children in the
 active scene before looking in the movie. The optional SDL binding in
@@ -3003,8 +3003,12 @@ events, and publishes the first frame after applying camera and range edits.
 Studio supplies BRender actor and background services and draws outgoing frames
 on demand. The typed Marcus Preview adapter calls the same scene loader with
 the committed movie journal and any storyboard background override. It can open
-an unsaved scene with just the resource archives mounted. Its live actor factory
-supplies journal additions to the editable end of the actor list for insertion
+an unsaved scene with just the resource archives mounted. Both hosts use the
+same C actor loader for archived actors and journal additions. It applies
+costume events, 3D text templates and materials, and poses before evaluating
+the opening frame. Marcus clones its cached, decoded draft events and keeps
+the actor's route and lifetime. Studio can also install a complete edited
+track. Marcus keeps added actors at the editable end of the list for insertion
 and undo.
 
 The archive reader publishes one native scene order to Studio and Marcus after

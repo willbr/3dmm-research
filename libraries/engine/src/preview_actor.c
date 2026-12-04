@@ -339,15 +339,23 @@ int mm_preview_actor_replay_track(MMPreviewActor *p, MMI32 frame, const MMPrevie
     return seek_actor(p, frame, s);
 }
 
-int mm_preview_actor_load_edited_track(MMPreviewActor *p, const MMActorTrack *track, MMI32 last,
+int mm_preview_actor_load_edited_track(MMPreviewActor *p, const MMActorTrack *track, MMI32 source, MMI32 last,
                                        const MMPreviewActorServices *s)
 {
     MMActorTrack replacement = {0};
+    MMActorTrack original = mm_preview_actor_track(p);
     if (!mm_actor_track_clone(&replacement, track, s->tags))
         return -1;
-    release_track(p, s->tags);
+    if (replacement.route)
+        p->header.last_frame = last;
+    else
+    {
+        replacement.route = original.route;
+        original.route = NULL;
+    }
+    mm_actor_track_dispose(&original, s->tags);
     install_track(p, &replacement);
-    p->header.last_frame = last;
+    p->event_source = source;
     mm_actor_state_rewind(&p->state, p->route, &s->timeline.motion);
     return 1;
 }

@@ -131,7 +131,6 @@ extern "C"
         MM_MOVIE_SCENE_STOP_PLAYBACK,
         MM_MOVIE_SCENE_LOAD,
         MM_MOVIE_SCENE_SET_FRAME,
-        MM_MOVIE_SCENE_APPLY_ACTOR_EDITS,
         MM_MOVIE_SCENE_RESET_FRAMING,
         MM_MOVIE_SCENE_SET_PLAYBACK,
         MM_MOVIE_SCENE_SYNC_OBJECTS,
@@ -154,7 +153,7 @@ extern "C"
     } MMMovieSceneCursorServices;
     /* The preview session supplies typed view and playback effects. Effects
      * return 1/0 or a negative exception status without unwinding through C.
-     * Admission supplies the scene's range, camera and background.
+     * Admission supplies the scene's range, camera, background and actor edits.
      * A switch clears the old selection first and publishes the new index
      * only after playback, objects and sounds are ready. A failed switch
      * retains the effects already applied. Seek cancels temporary previews

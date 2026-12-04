@@ -2659,9 +2659,12 @@ Studio and Marcus now use the same C89 Preview scene loader for stored and
 unsaved scenes, including movies with no saved scene archive. The loader
 applies range, background, and camera edits before evaluating the opening
 frame. It also loads captions, waits, cues, and transitions for both hosts.
-Next, apply Marcus's mounted actor appearance and pose journals during that
-same scene load. Use the existing C89 actor replay and preserve live actor
-insertion, undo, and reopening of edited movies.
+The shared C89 actor loader now installs costume events, 3D text templates
+and materials, and poses before the first seek. Marcus reuses the mounted
+actor events already decoded for seek timing, including for added actors.
+Next, share the native actor edit transaction for costume, text, and pose
+changes in an already open scene. Include undo, preserving the current frame
+and actor selection when an edit fails or is reverted.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

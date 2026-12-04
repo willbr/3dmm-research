@@ -31,11 +31,9 @@ int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, cons
     status = s->effect(s->context, MM_MOVIE_SCENE_LOAD, &request);
     if (status <= 0)
         goto failed_load;
-    if (!initial)
+    if (!initial && !request.keep_framing)
     {
-        status = s->effect(s->context, MM_MOVIE_SCENE_APPLY_ACTOR_EDITS, &request);
-        if (status > 0 && !request.keep_framing)
-            status = s->effect(s->context, MM_MOVIE_SCENE_RESET_FRAMING, &request);
+        status = s->effect(s->context, MM_MOVIE_SCENE_RESET_FRAMING, &request);
         if (status <= 0)
             return status;
     }

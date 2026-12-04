@@ -10,6 +10,8 @@ extern "C" {
 
 struct MMTemplateFontProvider;
 struct MMBRenderBody;
+struct MMMovieActorPoseEdit;
+struct MMMovieSceneJournal;
 
 typedef struct MMBRenderPreviewActorResources
 {
@@ -55,6 +57,12 @@ void mm_brender_preview_actor_release(void *, void *actor);
 int mm_brender_preview_actor_open(MMPreviewActor **out, MMU32 number, MMWide *draw_clock, const MMBRenderPreviewActor *);
 int mm_brender_preview_prop_create(MMPreviewActor *, const struct MMPreviewLiveProp *, int order, int system,
                                   MMWide *draw_clock, const MMBRenderPreviewActor *);
+/* Open an archived or newly added actor and stage its committed edits before seeking. */
+int mm_brender_preview_scene_actor_open(MMPreviewActor **, MMU32 scene, MMU32 number,
+                                        const struct MMMovieSceneJournal *, int system, MMWide *draw_clock,
+                                        const MMBRenderPreviewActor *);
+int mm_brender_preview_actor_pose_edit(MMPreviewActor *, const struct MMMovieActorPoseEdit *,
+                                       struct MMPreviewOrbit *, MMI32 object, const MMBRenderPreviewActor *);
 int mm_brender_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMBRenderPreviewActor *);
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *, MMActorEffectRenderer *,
                                           MMPreviewTimelineServices *);

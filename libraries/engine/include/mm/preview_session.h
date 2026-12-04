@@ -62,8 +62,8 @@ extern "C"
         const struct MMPreviewAdmissionTag *background_override;
         const struct MMPreviewSessionPresentationHost *presentation;
         struct MMPreviewAdmission *diagnostic;
-        /* Live definitions own an editable actor suffix. Their factory creates
-         * additions, and load_actor opens archived actors. */
+        /* The actor loader stages both archived and added actors. Keep additions
+         * in an editable suffix for hosts that synchronize live definitions. */
         int separate_added_actors;
     } MMPreviewSceneHost;
     typedef struct MMPreviewSessionPlayback

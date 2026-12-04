@@ -4,7 +4,9 @@
 #include "mm/text_resource.h"
 #include "mm/actor_persistence.h"
 #include "mm/movie_session.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/preview_live.h"
+#include "mm/private_archive_cache.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -308,6 +310,99 @@ int mm_brender_preview_prop_create(MMPreviewActor *actor, const MMPreviewLivePro
     return mm_preview_actor_create(actor, &definition, &services);
 }
 
+int mm_brender_preview_actor_pose_edit(MMPreviewActor *actor, const MMMovieActorPoseEdit *pose,
+                                       struct MMPreviewOrbit *orbit, MMI32 object, const MMBRenderPreviewActor *binding)
+{
+    static const float zero[3] = {0, 0, 0};
+    static const MMPreviewActorShape identity = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 1, 1}};
+    MMBRenderPreviewActor attached = *binding;
+    MMPreviewActorServices services;
+    MMBodyGeometryServices geometry;
+    int result;
+    attached.actor = actor;
+    mm_brender_preview_actor_services(&attached, &services);
+    result = mm_preview_actor_offset(actor, pose ? pose->offset : zero, orbit, object, &services);
+    if (result <= 0)
+        return result;
+    mm_brender_body_geometry_services(&geometry);
+    result = mm_preview_actor_set_shape(actor, pose ? &pose->shape : &identity, orbit, object, &geometry, &services);
+    return result < 0 ? result : result == MM_PREVIEW_SHAPE_OK;
+}
+
+static int resolve_cached_chunk(void *p, MMI32 source, MMU32 type, MMU32 number, MMResourceCache **out)
+{
+    const MMBRenderPreviewActor *binding = p;
+    MMTag tag = {0};
+    MMResourceAccess access;
+    tag.sid = source;
+    tag.type = type;
+    tag.number = number;
+    access = mm_tag_resource_access(&tag, 0, &binding->tags);
+    if (!access.cache)
+        return fault(p);
+    *out = access.cache;
+    return 1;
+}
+
+int mm_brender_preview_scene_actor_open(MMPreviewActor **out, MMU32 scene, MMU32 number,
+                                        const MMMovieSceneJournal *journal, int system, MMWide *draw_clock,
+                                        const MMBRenderPreviewActor *binding)
+{
+    const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&journal->poses, scene, number);
+    const MMMovieActorMembership *member = mm_movie_scene_member(journal, scene, number);
+    const MMMovieActorTextEdit *text = mm_movie_text_journal_find(&journal->texts, scene, number);
+    const MMMovieActorTrackEdit *track_edit = mm_movie_track_journal_find(&journal->actor_tracks, scene, number);
+    MMI32 last = 0;
+    const MMActorTrack *track = mm_movie_scene_actor_track(journal, scene, number, &last);
+    MMBRenderPreviewActor attached = *binding;
+    MMResourceCache *private_text = NULL;
+    int result;
+
+    if (text && text->source)
+    {
+        result = resolve_cached_chunk(&attached, text->source, MM_TMPL, 0, &attached.text_draft);
+        if (result <= 0)
+            return result;
+    }
+    else if (text)
+    {
+        private_text = mm_private_archive_cache_create(text->file, 0, NULL, NULL, NULL);
+        if (!private_text)
+            return -1;
+        attached.text_draft = private_text;
+    }
+
+    if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED))
+    {
+        *out = mm_brender_preview_actor_new();
+        result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, system, draw_clock, &attached) : -1;
+    }
+    else
+        result = mm_brender_preview_actor_open(out, number, draw_clock, &attached);
+
+    if (result > 0 && (track || text))
+    {
+        MMPreviewActorServices services;
+        MMPreviewActor *actor = *out;
+        attached.actor = actor;
+        mm_brender_preview_actor_services(&attached, &services);
+        if (track)
+            result = mm_preview_actor_load_edited_track(actor, track, track_edit->source, last, &services);
+        if (result > 0 && text && text->source)
+        {
+            actor->header.source_id = text->source;
+            actor->header.template_number = 0;
+        }
+        if (result > 0 && text && text->custom_material)
+            result = mm_preview_actor_set_material(actor, 0, 0, &services);
+    }
+    if (private_text)
+        mm_resource_cache_release(private_text);
+    if (result > 0 && pose)
+        result = mm_brender_preview_actor_pose_edit(*out, pose, NULL, 0, binding);
+    return result;
+}
+
 int mm_brender_preview_actor_seek(MMPreviewActor *actor, MMI32 frame, const MMBRenderPreviewActor *binding)
 {
     MMPreviewActorServices services;
@@ -327,25 +422,10 @@ void mm_brender_preview_timeline_services(MMBRenderPreviewActor *binding, MMActo
     services->renderer = renderer;
 }
 
-static int resolve_event_track(void *p, MMI32 source, MMU32 type, MMU32 number, MMResourceCache **out)
-{
-    const MMBRenderPreviewActor *binding = p;
-    MMTag tag = {0};
-    MMResourceAccess access;
-    tag.sid = source;
-    tag.type = type;
-    tag.number = number;
-    access = mm_tag_resource_access(&tag, 0, &binding->tags);
-    if (!access.cache)
-        return fault(p);
-    *out = access.cache;
-    return 1;
-}
-
 int mm_brender_preview_actor_replace_events(MMPreviewActor *actor, MMI32 source, MMBlockTransform decode,
                                             const MMPreviewActorServices *playback)
 {
-    MMPreviewEventReplacement edit = {NULL, resolve_event_track, NULL, NULL};
+    MMPreviewEventReplacement edit = {NULL, resolve_cached_chunk, NULL, NULL};
     edit.context = playback->context;
     edit.decode = decode;
     return mm_preview_actor_replace_track(actor, source, &edit, playback);

@@ -782,7 +782,7 @@ typedef struct Cursor
 
 static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
 {
-    static const char steps[] = "CSLFAIVOWXH";
+    static const char steps[] = "CSLFIVOWXH";
     Cursor *c = (Cursor *)p;
     if (c->count >= (int)sizeof(c->trace) - 1)
         return -99;
@@ -828,16 +828,16 @@ static int cursor_operations(void)
     CHECK(c.playback.restore_audio && !c.playback.finished);
     cursor_clear_trace(&c);
     CHECK(mm_movie_scene_cursor_select(1, 2, keep, &services) == 1);
-    CHECK(!strcmp(c.trace, "CLAVOW") && c.selected == 1 && c.keep_framing && c.keep_audio);
+    CHECK(!strcmp(c.trace, "CLVOW") && c.selected == 1 && c.keep_framing && c.keep_audio);
     CHECK(!c.playback.restore_audio);
     cursor_clear_trace(&c);
     CHECK(mm_movie_scene_cursor_select(0, 2, 0, &services) == 1);
-    CHECK(!strcmp(c.trace, "CSLAIVOW") && c.selected == 0 && !c.keep_framing && !c.keep_audio);
+    CHECK(!strcmp(c.trace, "CSLIVOW") && c.selected == 0 && !c.keep_framing && !c.keep_audio);
     cursor_clear_trace(&c);
     c.fail = MM_MOVIE_SCENE_READ_SOUNDS;
     c.playback.finished = 1;
     CHECK(!mm_movie_scene_cursor_select(1, 2, keep, &services));
-    CHECK(!strcmp(c.trace, "CLAVOWS") && c.selected == -1 && c.playback.finished);
+    CHECK(!strcmp(c.trace, "CLVOWS") && c.selected == -1 && c.playback.finished);
     cursor_clear_trace(&c);
     c.fail = MM_MOVIE_SCENE_LOAD;
     c.failure = -7;

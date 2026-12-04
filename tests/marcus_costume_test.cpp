@@ -143,6 +143,17 @@ int main(int argc, char **argv)
         require(marcus_seek(player.get(), 3) && marcus_set_costumes(player.get(), object, &earlier, 1), "Edit before later changes");
         require(marcus_seek(player.get(), 6) && selected(object, alternative) &&
             marcus_seek(player.get(), 9) && selected(object, *original), "Later distinct costume changes are retained");
+        MarcusInfo opening = {};
+        MarcusObject editedOpening = {}, reopenedOpening = {};
+        require(marcus_seek(player.get(), 1) && marcus_set_costumes(player.get(), object, &alternative, 1) &&
+            marcus_object(player.get(), object, &editedOpening), "Edit the costume on the moved actor's opening frame");
+        const auto openingPixels = pixels(object, nullptr);
+        require(marcus_select_scene(player.get(), 0) && marcus_info(player.get(), &opening) && opening.frame == 1 &&
+            marcus_object(player.get(), object, &reopenedOpening) && reopenedOpening.x == editedOpening.x &&
+            selected(object, alternative) && pixels(object, nullptr) == openingPixels,
+            "Scene selection restores the opening costume and position");
+        require(marcus_undo(player.get()) && selected(object, *original) && marcus_seek(player.get(), 9),
+            "Undo the opening costume after scene selection");
         require(marcus_prop_count(player.get(), argv[2]) > 0, "Read props");
         int propObject = -1; MarcusCostume propChoice = {};
         for (int i = 0; i < marcus_prop_count(player.get(), argv[2]); ++i)

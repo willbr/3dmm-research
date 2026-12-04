@@ -208,6 +208,12 @@ int main(int argc, char **argv)
         require(marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image), "Render textured text");
         const std::vector<unsigned char> materialPixels(image.rgba, image.rgba + image.pitch * image.height);
         require(materialPixels != editedPixels, "Changing appearance changes the rendered word");
+        require(marcus_select_scene(player.get(), 0) && marcus_seek(player.get(), 2) &&
+            marcus_text(player.get(), editIndex, &readAppearance) && appearanceMatches(readAppearance.appearance) &&
+            std::strcmp(readAppearance.text, appearanceEdit.text) == 0 &&
+            marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image) &&
+            materialPixels == std::vector<unsigned char>(image.rgba, image.rgba + image.pitch * image.height),
+            "Scene selection restores the edited text and transformed pattern");
         const auto materialPath = (std::filesystem::u8path(argv[3]).parent_path() / "material-text.3mm").u8string();
         require(marcus_save_copy(player.get(), materialPath.c_str()), "Save material and texture placement");
         MarcusObject textBefore = {}, textAfter = {};

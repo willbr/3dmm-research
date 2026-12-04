@@ -1124,10 +1124,16 @@ try
     host.background = &background;
     host.actor_view = Impl::ActorCore;
     host.model_faces = mm_brender_model_faces;
-    host.load_actor = [](void *p, MMU32, MMU32 actor, const MMMovieSceneJournal *, void **out) {
+    host.load_actor = [](void *p, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out) {
         auto &impl = *static_cast<Impl::LiveHost *>(p)->impl;
         const auto archive = mm_preview_session_scene_source(&impl.session);
-        return impl.LoadStoredActor(archive.graph, actor, out);
+        auto binding = impl.actorBinding;
+        binding.graph = &archive.graph;
+        MMPreviewActor *actor = nullptr;
+        const int status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
+                                                              &impl.live.draw_clock, &binding);
+        *out = actor;
+        return status;
     };
     if (backgroundOverride)
     {
@@ -1137,7 +1143,10 @@ try
     host.separate_added_actors = 1;
     host.diagnostic = &diagnostic;
     host.presentation = &Internal::SessionPresentationHost();
-    const int result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &journal, &host);
+    auto selection = journal;
+    // The session already decoded the mounted actor events for seek timing.
+    selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
+    const int result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &selection, &host);
     _impl->PublishInfo();
     _impl->PublishGeometry();
     resultHost.exception = liveHost.exception;

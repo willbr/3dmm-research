@@ -171,68 +171,22 @@ static int file_actor_seek(void *context, void *actor, MMI32 frame)
 static int file_actor_pose(MMPreviewSession *session, MMPreviewActor *actor, const MMMovieActorPoseEdit *pose,
                            MMPreviewOrbit *orbit, MMI32 object)
 {
-    static const float zero[3] = {0, 0, 0};
-    static const MMPreviewActorShape identity = {{1, 0, 0, 0, 1, 0, 0, 0, 1}, {1, 1, 1}};
-    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
-    MMPreviewActorServices services;
-    MMBodyGeometryServices geometry;
-    int result;
-    binding.actor = actor;
-    mm_brender_preview_actor_services(&binding, &services);
-    result = mm_preview_actor_offset(actor, pose ? pose->offset : zero, orbit, object, &services);
-    if (result <= 0)
-        return result;
-    mm_brender_body_geometry_services(&geometry);
-    result = mm_preview_actor_set_shape(actor, pose ? &pose->shape : &identity, orbit, object, &geometry, &services);
-    return result < 0 ? result : result == MM_PREVIEW_SHAPE_OK;
+    const MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    return mm_brender_preview_actor_pose_edit(actor, pose, orbit, object, &binding);
 }
 
 static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 number,
                                   const MMMovieSceneJournal *journal, MMPreviewActor **out)
 {
     const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
-    const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(&journal->poses, scene, number);
-    const MMMovieActorMembership *member = mm_movie_scene_member(journal, scene, number);
-    const MMMovieActorTextEdit *text = mm_movie_text_journal_find(&journal->texts, scene, number);
+    const int system = session->assets.stored.index ? mm_chunk_index_header(session->assets.stored.index)->system :
+                                                     MM_TEXT_WINDOWS;
     MMBRenderPreviewActor binding = file_actor_binding(session, &graph);
     MMTemplateFontProvider provider;
-    MMI32 last;
-    const MMActorTrack *track = mm_movie_scene_actor_track(journal, scene, number, &last);
-    int result;
     provider.context = session;
     provider.fetch = file_actor_font;
     binding.fonts = &provider;
-    if (text)
-    {
-        binding.text_draft = mm_private_archive_cache_create(text->file, 0, NULL, NULL, NULL);
-        if (!binding.text_draft)
-            return -1;
-    }
-    if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED))
-    {
-        const int system = session->assets.stored.index ? mm_chunk_index_header(session->assets.stored.index)->system :
-                                                          MM_TEXT_WINDOWS;
-        *out = mm_brender_preview_actor_new();
-        result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, system,
-                                                      &session->live.draw_clock, &binding) : -1;
-    }
-    else
-        result = mm_brender_preview_actor_open(out, number, &session->live.draw_clock, &binding);
-    if (result > 0 && (track || (text && text->custom_material)))
-    {
-        MMPreviewActorServices services;
-        binding.actor = *out;
-        mm_brender_preview_actor_services(&binding, &services);
-        if (track)
-            result = mm_preview_actor_load_edited_track(*out, track, last, &services);
-        if (result > 0 && text && text->custom_material)
-            result = mm_preview_actor_set_material(*out, 0, 0, &services);
-    }
-    if (binding.text_draft)
-        mm_resource_cache_release(binding.text_draft);
-    if (result > 0 && pose)
-        result = file_actor_pose(session, *out, pose, NULL, 0);
-    return result;
+    return mm_brender_preview_scene_actor_open(out, scene, number, journal, system, &session->live.draw_clock, &binding);
 }
 
 int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *index)
