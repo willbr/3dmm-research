@@ -113,7 +113,10 @@ int mm_actor_replace_template(MMActorRuntime *r, MMActorEventTable *events, cons
         return 0;
     }
     if (!s->pose(next, body, r->state.action, r->state.cel, NULL))
+    {
+        mm_template_owner_release(next);
         return 0;
+    }
     s->position(s->context);
     mm_template_owner_release(r->template_object);
     r->template_object = next;

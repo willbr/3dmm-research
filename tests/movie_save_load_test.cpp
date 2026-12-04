@@ -379,16 +379,16 @@ class TrackTestActor : public Actor
         long templateRefs=mm_template_owner_references(_Template()),bodyRefs=_Body()?mm_body_owner_references(_Body()):0,cacheRefs=static_cast<MMResourceCache *>(_owner.runtime.template_tag.cache)->references->count;
         if (copy)
         {
+            const auto owners = _OwnerServices();
             if (reset)
             {
                 if (mode&32) tmpl->FailAfter(1);
-                const auto owners = _OwnerServices();
                 const auto timeline = _TimelineServices();
                 const auto playback = _PlaybackEffects();
                 mm_actor_owner_restore_undo(this, copy, &owners, &timeline, &playback);
                 independent=independent && !copy->Pscen() && !copy->Pbody();
             }
-            else Restore(copy);
+            else mm_actor_owner_restore(this, copy, &owners);
         }
         tmpl->FailAfter(0); vpers->Clear(); ReleasePpo(&copy);
         auto record=[&](const void *p,size_t n) { return !snapshot || std::fwrite(p,1,n,snapshot)==n; };
@@ -1724,7 +1724,8 @@ class TrackTestActor : public Actor
         _owner.runtime.actor = 99;
         _owner.runtime.state.transform.rScaleStep = BR_SCALAR(3);
         const long refs = CactRef();
-        Restore(snapshot);
+        const auto owners = _OwnerServices();
+        mm_actor_owner_restore(this, snapshot, &owners);
         mm_actor_path_get(_owner.track.route, 0, &point);
         return CactRef() == refs && _owner.track.events != changedEvents && _owner.track.route != changedRoute &&
                mm_actor_events_count(_owner.track.events) == 2 && point.xyz.dxr == BR_SCALAR(3) && _owner.runtime.state.frame == 1 && _owner.runtime.actor == 23 &&
@@ -1786,7 +1787,8 @@ class TrackTestActor : public Actor
         if (!FDup(&snapshot, false))
             return false;
         mm_actor_state_init(&_owner.runtime.state);
-        Restore(snapshot);
+        const auto owners = _OwnerServices();
+        mm_actor_owner_restore(this, snapshot, &owners);
         ReleasePpo(&snapshot);
         return _owner.runtime.state.frame == 17 && _owner.runtime.state.routeTranslation.dzr == BR_SCALAR(34) && _owner.runtime.state.frozen &&
                _owner.runtime.state.position.dxr == BR_SCALAR(5) && _owner.runtime.state.location.dnfrm == 3;

@@ -903,7 +903,8 @@ class Movie : public Movie_PAR
     // 3-D Text stuff
     //
     bool FInsTdt(PString pstn, long tdts, PTAG ptagTdf); // Inserts a ThreeDText into this movie.
-    bool FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf);
+    bool FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf,
+                        const MMActorCostumeBatch *costumes = nullptr);
 
     //
     // Marking (overridden DocumentBase methods)

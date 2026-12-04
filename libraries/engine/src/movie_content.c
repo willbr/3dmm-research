@@ -66,15 +66,93 @@ int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *fo
     mm_tag_close(&tag, s->tags);
     return ok;
 }
+static int stage_text_actor(MMActorOwner *owner, const MMMovieContentServices *s)
+{
+    const MMActorOwnerServices *actors = &s->edit.actors;
+    MMActorTrack source = {NULL, NULL}, staged = {NULL, NULL};
+    void *body;
+    source.events = owner->track.events;
+    if (!source.events || !owner->runtime.body || !mm_actor_track_clone(&staged, &source, actors->tags))
+        return 0;
+    body = s->clone_text_body(owner->runtime.body);
+    if (!body)
+    {
+        mm_actor_track_dispose(&staged, actors->tags);
+        return 0;
+    }
+    actors->retain_template(actors->context, owner->runtime.template_object);
+    mm_tag_dup(&owner->runtime.template_tag, actors->tags);
+    /* Native edit services address the actor's current body and event table.
+     * Keep the visible body and its original events available until commit. */
+    owner->runtime.body = body;
+    owner->track.events = staged.events;
+    return 1;
+}
+
+static void finish_text_actor(MMActorOwner *owner, const MMActorRuntime *previous, MMActorEventTable *events,
+                              int publish, const MMMovieContentServices *s)
+{
+    const MMActorOwnerServices *actors = &s->edit.actors;
+    void *body = owner->runtime.body;
+    MMActorTrack discarded = {NULL, NULL};
+    if (publish)
+    {
+        MMTag tag = previous->template_tag;
+        s->install_text_body(previous->body, body);
+        owner->runtime.body = previous->body;
+        actors->release_template(actors->context, previous->template_object);
+        mm_tag_close(&tag, actors->tags);
+        discarded.events = events;
+    }
+    else
+    {
+        actors->release_template(actors->context, owner->runtime.template_object);
+        mm_tag_close(&owner->runtime.template_tag, actors->tags);
+        discarded.events = owner->track.events;
+        owner->runtime = *previous;
+        owner->track.events = events;
+    }
+    actors->release_body(actors->context, body);
+    mm_actor_track_dispose(&discarded, actors->tags);
+}
+
+static void defer_text_notification(void *context) { (void)context; }
+
+static int stage_text_costumes(void *actor, MMActorOwner *owner, const MMActorCostumeBatch *batch,
+                               int *changed, const MMMovieEditServices *s)
+{
+    MMActorCostumeEditServices edit;
+    MMActorCostumeChange change;
+    MMI32 i;
+    if (!batch || !batch->count)
+        return 1;
+    edit = s->costume(actor);
+    edit.edits.dirty = defer_text_notification;
+    edit.edits.invalidate_range = defer_text_notification;
+    for (i = 0; i < batch->count; ++i)
+    {
+        if (!batch->read(batch->context, i, &change))
+            continue;
+        if (!mm_actor_owner_set_costume(owner, change.body_set, &change.tag, change.costume, change.custom, &edit))
+            return 0;
+        *changed = 1;
+    }
+    return 1;
+}
+
 int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
-                               const MMMovieContentServices *s)
+                         const MMActorCostumeBatch *costumes, const MMMovieContentServices *s)
 {
     MMU32 i, character, count;
     MMTag tag;
     MMMovieEditRequest request = {0};
-    MMActorOwnerResult snapshot = {NULL, NULL, NULL};
+    MMActorOwnerResult history = {NULL, NULL, NULL};
     const MMActorOwnerServices *actors = &s->edit.actors;
-    int ok = 0;
+    MMMovieRollCallServices rollcall = s->edit.rollcall;
+    MMActorOwner *owner;
+    MMActorRuntime previous;
+    MMActorEventTable *events;
+    int ok = 0, changed_costume = 0;
     const unsigned char *units = (const unsigned char *)name->buffer + name->unit;
     count = name->unit == 1 ? *(const unsigned char *)name->buffer : *(const unsigned short *)name->buffer;
     for (i = 0; i < count; ++i)
@@ -87,26 +165,45 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
         return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &request, &s->edit);
     if (!author(name, shape, font, &tag, s))
         return 0;
-    if (!mm_actor_owner_duplicate(actor, 0, &snapshot, actors))
+    if (costumes && !mm_actor_owner_duplicate(actor, 0, &history, actors))
+        goto done;
+    owner = actors->owner(actors->context, actor);
+    previous = owner->runtime;
+    events = owner->track.events;
+    if (!stage_text_actor(owner, s))
+        goto done;
+    rollcall.changed = defer_text_notification;
+    if (s->change_template(actor, &tag) && stage_text_costumes(actor, owner, costumes, &changed_costume, &s->edit))
     {
-        mm_tag_close(&tag, s->tags);
-        return 0;
+        rollcall.set_actor_id(actor, -1);
+        if (mm_movie_rollcall_add(actor, units, count, &rollcall))
+        {
+            ok = 1;
+            if (history.actor)
+            {
+                const MMActorUndoCreateServices undo = s->edit.actor_undo(actor);
+                ok = mm_actor_undo_create(history.actor, rollcall.actor_id(actor), 0, NULL, 0, actors, &undo);
+            }
+            if (!ok)
+                mm_movie_rollcall_remove(actor, 1, &rollcall);
+        }
     }
-    if (!s->change_template(actor, &tag))
+    finish_text_actor(owner, &previous, events, ok, s);
+    if (ok)
     {
-        mm_tag_close(&tag, s->tags);
-        actors->release(actors->context, snapshot.actor);
-        return 0;
+        s->edit.rollcall.changed(rollcall.context);
+        mm_movie_rollcall_remove_id(previous.actor, 0, &s->edit.rollcall);
+        if (changed_costume)
+        {
+            const MMActorCostumeEditServices edit = s->edit.costume(actor);
+            edit.edits.dirty(edit.edits.context);
+            if (owner->runtime.first != previous.first || owner->runtime.last != previous.last)
+                edit.edits.invalidate_range(edit.edits.context);
+        }
     }
-    s->edit.rollcall.set_actor_id(actor, -1);
-    if (!mm_movie_rollcall_add(actor, units, count, &s->edit.rollcall))
-        s->restore_template_edit(actor, snapshot.actor);
-    else
-    {
-        mm_movie_rollcall_remove(snapshot.actor, 0, &s->edit.rollcall);
-        ok = 1;
-    }
-    actors->release(actors->context, snapshot.actor);
+done:
+    if (history.actor)
+        actors->release(actors->context, history.actor);
     mm_tag_close(&tag, s->tags);
     if (ok)
         s->edit.dirty(s->edit.context);

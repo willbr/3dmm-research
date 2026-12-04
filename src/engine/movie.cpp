@@ -1159,8 +1159,11 @@ MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save, 
     s.change_template = [](void *p, const MMTag *value) -> int {
         return static_cast<PActor>(p)->FChangeTagTmpl(*value);
     };
-    s.restore_template_edit = [](void *p, void *snapshot) {
-        static_cast<PActor>(p)->Restore(static_cast<PActor>(snapshot));
+    s.clone_text_body = [](void *body) {
+        return mm_body_duplicate(body, &mm_kauai_body_renderer()->edit);
+    };
+    s.install_text_body = [](void *body, void *candidate) {
+        mm_body_restore(body, candidate, &mm_kauai_body_renderer()->edit);
     };
     s.new_caption = [](void *scene, const void *bounds, int story) -> void * {
         return TextBox::PtboxNew(static_cast<PScene>(scene), const_cast<RC *>(static_cast<const RC *>(bounds)), story != 0);
@@ -1245,7 +1248,7 @@ bool Movie::FInsTdt(PString pstn, long tdts, PTAG ptagTdf)
  *  fTrue if success, fFalse if couldn't change the ThreeDText
  *
  ****************************************************/
-bool Movie::FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf)
+bool Movie::FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf, const MMActorCostumeBatch *costumes)
 {
     AssertThis(0); AssertPo(pactr, 0); Assert(mm_template_owner_has_flag(pactr->Ptmpl(), MM_TEMPLATE_TEXT), "actor must be a ThreeDText");
     AssertPo(pstn, 0); AssertIn(tdts, 0, tdtsLim); AssertVarMem(ptagTdf);
@@ -1255,7 +1258,7 @@ bool Movie::FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf)
     const auto services = _ContentServices(&save);
     const MMStringValue name = {pstn->Pst(), sizeof(achar)};
     const auto font = ptagTdf ? TagToCore(*ptagTdf) : MMTag{};
-    return mm_movie_change_text(pactr, &name, tdts, ptagTdf ? &font : nullptr, &services) != 0;
+    return mm_movie_change_text(pactr, &name, tdts, ptagTdf ? &font : nullptr, costumes, &services) != 0;
 }
 
 /****************************************************

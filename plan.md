@@ -2517,9 +2517,14 @@ shifts. Undo evaluates at the starting scene frame and redo evaluates
 at the final shifted frame, including when an actor was offstage before
 replay. The native workflow covered scene extension to an earlier frame
 and save/reopen in both directions.
-Next, replace the full actor snapshot used to roll back Studio 3D Text
-template changes. Verify material and route preservation, roll-call
-updates, and recovery when the replacement cannot be published.
+Studio 3D Text replacement stages the renderer body, template and
+events. The same C89 transaction stages easel materials before it
+publishes the new body and Roll Call ID. Failure restores the original
+actor state and discards the staged resources. Both the text and shape
+edit and the combined material edit matched the previous native saves.
+Next, put successful 3D Text replacements into C89 undo history.
+Preserve both Roll Call IDs and their references, and reevaluate the
+route and costume events in both directions.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

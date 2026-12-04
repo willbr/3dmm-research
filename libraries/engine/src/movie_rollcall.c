@@ -132,12 +132,12 @@ int mm_movie_rollcall_add(void *actor, const void *name, MMU32 count, const MMMo
     s->changed(s->context);
     return 1;
 }
-void mm_movie_rollcall_remove(void *actor, int delete_last, const MMMovieRollCallServices *s)
+void mm_movie_rollcall_remove_id(MMI32 id, int delete_last, const MMMovieRollCallServices *s)
 {
     MMRollCallActor row;
     MMTag tag;
     MMRollCallTable *table = &s->data->actors;
-    MMI32 index = mm_movie_rollcall_find(table, s->actor_id(actor), &row);
+    MMI32 index = mm_movie_rollcall_find(table, id, &row);
     if (index == -1)
     {
         s->diagnostic(s->context, MM_ROLLCALL_BAD_REMOVE);
@@ -156,4 +156,9 @@ void mm_movie_rollcall_remove(void *actor, int delete_last, const MMMovieRollCal
         mm_rollcall_table_set_extra(table, (MMU32)index, &row);
     if (row.data.reference_count == 0)
         s->changed(s->context);
+}
+
+void mm_movie_rollcall_remove(void *actor, int delete_last, const MMMovieRollCallServices *s)
+{
+    mm_movie_rollcall_remove_id(s->actor_id(actor), delete_last, s);
 }

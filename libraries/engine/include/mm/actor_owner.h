@@ -111,8 +111,8 @@ typedef struct MMActorTemplateServices
 
 /* Replace the Studio template and discard costume rows whose body sets no
  * longer exist. Reposition with the old template before publishing the new
- * one. Adjustment failure releases the candidate. A failed cel selection
- * retains the adjusted body and the legacy candidate reference. */
+ * one. Failed adjustment or cel selection releases the candidate template.
+ * The caller stages the body if it needs to discard a failed adjustment. */
 int mm_actor_replace_template(MMActorRuntime *, MMActorEventTable *, const MMTag *,
                               const MMActorTemplateServices *, const MMActorEditServices *);
 #ifdef __cplusplus

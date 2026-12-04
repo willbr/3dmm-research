@@ -577,7 +577,6 @@ bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
 
     long ich;
     bool fNonSpaceFound = fFalse;
-    PActor pactrDup = pvNil;
     PThreeDText ptdtOld;
     String stnOld;
     LegacyLong tdtsOld;
@@ -640,33 +639,18 @@ bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
         }
         else
         {
-            if (!_pactr->FDup(&pactrDup) || !_pmvie->FChangeActrTdt(_pactr, &stnNew, tdtsNew, &tagTdfNew))
+            const auto costumes = PreviewCostumes(_pape);
+            if (!_pmvie->FChangeActrTdt(_pactr, &stnNew, tdtsNew, &tagTdfNew, &costumes))
                 goto LFail;
-            cbset = _pape->Cbset();
-            for (ibset = 0; ibset < cbset; ibset++)
-            {
-                if (_pape->FGetMaterial(ibset, &fMtrl, &cmid, &tagMtrl) &&
-                    !_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
-                    goto LFail;
-            }
-            if (!_pactr->FCreateUndo(pactrDup))
-                goto LFail;
-            ReleasePpo(&pactrDup);
         }
     }
     vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, fTrue);
-    _pmvie->Pscen()->SelectActr(_pactr);
+    if (_pmvie->Pscen()->PactrFromArid(_pactr->Arid()) == _pactr)
+        _pmvie->Pscen()->SelectActr(_pactr);
     return fTrue;
 LFail:
     if (_pactr != pvNil)
-    {
-        if (pvNil != pactrDup)
-        {
-            _pactr->Restore(pactrDup);
-            ReleasePpo(&pactrDup);
-        }
         PushErc(ercSoc3DWordChange);
-    }
     else
         PushErc(ercSoc3DWordCreate);
     return fFalse;

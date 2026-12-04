@@ -308,15 +308,13 @@ static void template_replacement(void)
         CHECK(r.step == (failure ? failure : 4) && r.removed == (failure ? 0 : 2));
         CHECK(mm_body_owner_state(r.body)->shape.set_count == (!failure || failure == 3 ? 2 : 4));
         CHECK(mm_template_owner_references(r.old) == (failure ? 2 : 1));
-        CHECK(mm_template_owner_references(r.next) == (!failure || failure == 3 ? 2 : 1));
+        CHECK(mm_template_owner_references(r.next) == (failure ? 1 : 2));
         CHECK(r.runtime.template_object == (failure ? r.old : r.next));
         CHECK(r.costume_tags == (failure ? 3 : 1));
         CHECK(r.runtime.state.nextEvent == (failure ? 4 : 2));
         CHECK(r.runtime.state.actionEvent == (failure ? 2 : 1));
         mm_tag_close(&r.runtime.template_tag, &replacement_tags);
         mm_template_owner_release(r.runtime.template_object);
-        if (failure == 3)
-            mm_template_owner_release(r.next);
         mm_template_owner_release(r.next);
         mm_template_owner_release(r.old);
         mm_body_owner_release(r.body);

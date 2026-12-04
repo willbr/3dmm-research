@@ -4095,12 +4095,15 @@ resource/temporary-file/write failure, and failed actor insertion closes its ope
 template tag; the original native paths leaked those references.
 
 Changing all-space or empty 3-D text removes the selected actor without reading
-the font input; tabs and other characters remain content. Nonblank replacement
-duplicates the actor, changes its
-template, assigns a fresh actor ID/roll-call row, then removes the old reference
-without deleting its row. Failed row insertion restores the snapshot while keeping
-the consumed Movie ID limit. Template-change failure retains its completed prefix.
-Tag/snapshot cleanup and notification/dirty order follow the original transaction.
+the font input. Tabs and other characters remain content. Nonblank replacement
+stages a copy of the renderer body and event table, then applies the new template
+and any easel materials to that staged state. The live route and motion cues
+are shared. Once the fresh Roll Call row and the optional easel undo entry
+succeed, the actor publishes the adjusted body through its original body handle
+and releases the old Roll Call reference. Failed preparation, material application
+or registration restores the previous events and actor ID and releases the staged
+resources. A failed insertion keeps the consumed Movie ID limit. The easel
+retains a native actor record for undoing a successful replacement.
 
 Caption insertion releases its factory reference after add/select/attach. Failed
 add now returns immediately after release, fixing the original subsequent null

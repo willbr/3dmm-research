@@ -19,7 +19,8 @@ extern "C"
         MMTextGenerationServices text_generation;
         const MMTagServices *tags;
         int (*change_template)(void *actor, const MMTag *);
-        void (*restore_template_edit)(void *actor, void *snapshot); /* Studio template/body checks on rollback. */
+        void *(*clone_text_body)(void *body);
+        void (*install_text_body)(void *body, void *candidate);
         void *(*new_caption)(void *scene, const void *bounds, int story);
         MMI32 (*default_font)(void *);
         void (*caption_font)(void *caption, MMI32);
@@ -40,11 +41,13 @@ extern "C"
      * Material and text use the working save or the alternate preparation
      * callbacks. Both capture the working cache before making it temporary.
      * Failed writes/edits keep their authored chunk prefixes, but
-     * release temporary templates, tags and actor snapshots on every exit.
+     * release staged templates, tags, bodies and events on every exit.
      * Text change requires actor to be selected. Only ASCII spaces count as blank;
      * blank deletion does not inspect the font input.
      * Failed new roll-call insertion restores the actor but keeps the Movie ID
      * limit increment, so the consumed ID is not reused.
+     * An easel supplies its costume batch to commit preview materials and
+     * register one undo entry with the template change.
      * Caption scene edits and selection use the live scene binding when supplied.
      * Indexed caption selection scans visible captions in storage order and leaves
      * selection unchanged for negative/out-of-range indexes. */
@@ -53,7 +56,7 @@ extern "C"
     int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
                                    const MMMovieContentServices *);
     int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
-                                   const MMMovieContentServices *);
+                              const MMActorCostumeBatch *, const MMMovieContentServices *);
     int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *);
     int mm_movie_remove_caption(int hide, const MMMovieContentServices *);
     void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *);

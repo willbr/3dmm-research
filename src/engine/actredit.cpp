@@ -100,18 +100,6 @@ bool Actor::FDup(PActor *ppactr, bool fReset)
 
 /***************************************************************************
 
-    Restore the actor from *ppactr onto *this
-
-***************************************************************************/
-void Actor::Restore(PActor pactr)
-{
-    AssertThis(0); AssertVarMem(pactr);
-    Assert(pactr->_Template()==_Template(),"Restore ptmpl logic error"); Assert(pactr->_Body()==_Body(),"Restore pbody logic error");
-    const auto services=_OwnerServices(); mm_actor_owner_restore(this,pactr,&services);
-}
-
-/***************************************************************************
-
     Duplicate the indicated portion of the route from this frame on
     from actor "this" to actor *ppactr.
     Note **: The point on the route may not land on a node.  If between

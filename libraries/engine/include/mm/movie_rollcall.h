@@ -49,6 +49,7 @@ extern "C"
     void mm_movie_rollcall_change_tag(MMI32 id, const MMTag *, const MMMovieRollCallServices *);
     int mm_movie_rollcall_add(void *actor, const void *name, MMU32 count, const MMMovieRollCallServices *);
     void mm_movie_rollcall_remove(void *actor, int delete_last, const MMMovieRollCallServices *);
+    void mm_movie_rollcall_remove_id(MMI32 id, int delete_last, const MMMovieRollCallServices *);
 #ifdef __cplusplus
 }
 #endif

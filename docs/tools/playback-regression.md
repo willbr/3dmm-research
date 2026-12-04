@@ -26883,3 +26883,23 @@ frames of the earlier edit. The previous SDL build in suite
 `20261203T235110Z-3fa76141` produced the same seek canvases and exceeded
 tolerance on the same number of frames for each movie. Marcus marker
 timing and continuous-image alignment remained inconclusive.
+
+## Studio 3D Text template replacement (4 December 2026)
+
+Live Studio changed the text and shape of an existing 3D Text actor
+with routed movement before and after the edit. A second run also
+selected a distinct easel material. Each edit assigned a fresh Roll
+Call ID. One undo and redo exchanged the old and new IDs, appearance
+and poses, and reopening preserved the resulting timeline. Both native
+saves and their sampled poses matched the previous build byte for byte.
+
+The C checks covered failed body allocation, template application,
+a second preview material, Roll Call insertion and undo registration.
+Each failed replacement retained the original body, route, event table
+and actor ID. The native movie fixture matched its existing trace.
+
+Suite `20261204T000558Z-944d891a` matched all 231 retail seek frame
+markers in SDL and Marcus. Both players differed from retail by one
+pixel in scene 0, frame 9, at canvas coordinates (364, 286). All 231
+seek canvases in both players matched the previous SDL build byte for
+byte in suite `20261204T000710Z-7ab688f0`.

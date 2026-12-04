@@ -379,7 +379,6 @@ class Actor : public Actor_PAR
 
     // ActrEdit Routines
     bool FDup(PActor *ppactr, bool fReset = fFalse); // Duplicate everything
-    void Restore(PActor pactr);
 
     bool FCreateUndo(PActor pactr, bool fSndUndo = fFalse, PString pstn = pvNil); // Create undo object
     void Reset(void);
