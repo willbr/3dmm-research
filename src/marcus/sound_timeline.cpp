@@ -1,7 +1,7 @@
 #include "sound_timeline.h"
 #include "playback_scene.h"
+#include "waveform_core.h"
 #include <exception>
-#include <limits>
 #include <istream>
 #include <new>
 #include <ostream>
@@ -9,27 +9,6 @@
 
 namespace
 {
-bool FitsFrame(long value)
-{
-    return value >= (std::numeric_limits<MMI32>::min)() && value <= (std::numeric_limits<MMI32>::max)();
-}
-bool TimingCue(const MM::PreviewSoundCue &cue, const MarcusWaveformInfo &audio, MMMovieTimingCue &out)
-{
-    if (audio.resolved_type > 0xffffffffUL || audio.resolved_chunk > 0xffffffffUL ||
-        !FitsFrame(audio.resolved_source))
-        return false;
-    const auto native = cue.Native();
-    mm_preview_timing_cue(&out, &native);
-    out.audio_kind = audio.kind;
-    out.resolved_type = static_cast<MMU32>(audio.resolved_type);
-    out.resolved_chunk = static_cast<MMU32>(audio.resolved_chunk);
-    out.resolved_source = static_cast<MMI32>(audio.resolved_source);
-    out.seconds = audio.seconds;
-    return true;
-}
-static_assert(int(MARCUS_WAVEFORM_SAMPLED) == MM_SOUND_CLIP_SAMPLED &&
-              int(MARCUS_WAVEFORM_MIDI) == MM_SOUND_CLIP_MIDI, "schedule audio kinds");
-
 struct TimingCueSource
 {
     const std::vector<MM::PreviewSoundCue> &cues;
@@ -41,8 +20,9 @@ struct TimingCueSource
         auto &source = *static_cast<TimingCueSource *>(p);
         try
         {
-            const auto &cue = source.cues[index];
-            return TimingCue(cue, source.audio(cue), *out);
+            const auto cue = source.cues[index].Native();
+            const auto info = source.audio(cue);
+            return marcus_waveform_timing_cue(&cue, &info, out);
         }
         catch (...) { source.failure = std::current_exception(); return 0; }
     }
@@ -253,8 +233,9 @@ bool MarcusSoundTimeline::Extend(const MarcusScene *scenes, std::size_t count, c
             auto &ctx = *static_cast<Analysis *>(p);
             try
             {
-                const auto cue = MM::PreviewSoundCue::FromNative(mm_preview_scene_sound_cues(&ctx.sound)[index]);
-                return TimingCue(cue, ctx.audio(cue), *out);
+                const auto &cue = mm_preview_scene_sound_cues(&ctx.sound)[index];
+                const auto info = ctx.audio(cue);
+                return marcus_waveform_timing_cue(&cue, &info, out);
             }
             catch (...) { ctx.failure = std::current_exception(); return 0; }
         }};

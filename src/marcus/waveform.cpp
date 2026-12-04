@@ -69,32 +69,27 @@ void MarcusWaveformCache::Clear()
 {
     marcus_waveform_cache_clear(&cache);
 }
-void MarcusWaveformCache::Load(MM::Preview &preview, const MM::PreviewSoundCue &cue, const MarcusWaveform **wave,
-                               MarcusWaveformInfo &info)
+MarcusWaveformInfo MarcusWaveformCache::Length(MM::Preview &preview, const MMPreviewCue &cue)
+{
+    MarcusWaveformInfo info;
+    PreviewAudioHost reader{preview};
+    const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
+    reader.Check(marcus_waveform_length(&cache, &cue, &host, &info));
+    return info;
+}
+void MarcusWaveformCache::Read(MM::Preview &preview, const MMPreviewCue &cue, double first, double step, int count,
+                               MarcusWaveformColumn *columns, MarcusWaveformInfo &info)
 {
     PreviewAudioHost reader{preview};
     const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
-    const auto native = cue.Native();
-    reader.Check(marcus_waveform_read_cue(&cache, &native, &host, wave, &info));
+    reader.Check(marcus_waveform_read_clip(&cache, &cue, &host, first, step, count, columns, &info));
 }
-MarcusWaveformInfo MarcusWaveformCache::Length(MM::Preview &preview, const MM::PreviewSoundCue &cue)
+void MarcusWaveformCache::ReadAsset(MM::Preview &preview, const MMPreviewCue &cue, int count,
+                                    MarcusWaveformColumn *columns, MarcusWaveformInfo &info)
 {
-    MarcusWaveformInfo info;
-    Load(preview, cue, nullptr, info);
-    return info;
-}
-const MarcusWaveform *MarcusWaveformCache::Peaks(MM::Preview &preview, const MM::PreviewSoundCue &cue,
-                                                 MarcusWaveformInfo &info)
-{
-    const MarcusWaveform *wave;
-    Load(preview, cue, &wave, info);
-    return wave;
-}
-void MarcusWaveformCache::Read(MM::Preview &preview, const MM::PreviewSoundCue &cue, double first,
-                               double step, int count, MarcusWaveformColumn *columns, MarcusWaveformInfo &info)
-{
-    const auto wave = Peaks(preview, cue, info);
-    marcus_waveform_read(wave, first, step, count, columns, cue.loop);
+    PreviewAudioHost reader{preview};
+    const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
+    reader.Check(marcus_waveform_read_asset(&cache, &cue, &host, count, columns, &info));
 }
 void MarcusWaveformCache::ReadFrames(MM::Preview &preview, const MMMovieSoundSchedule *schedule, std::size_t scene,
                                     std::size_t row, double first, double step, int count,

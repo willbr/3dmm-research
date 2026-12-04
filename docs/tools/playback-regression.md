@@ -27346,3 +27346,21 @@ actor-audio and sampled-audio cases in suite `20261204T034234Z-f967f180`.
 All canvases matched the pre-change suite `20261204T033641Z-7a9bb28c`
 byte for byte. The pixel differences against retail were the same in
 both builds.
+
+## Native cues for Marcus clip waveforms and duration analysis (4 December 2026)
+
+The headless playback checks covered sampled clip peaks, loop repetition,
+one-shot silence past the clip end, unavailable media, the last MIDI event
+and carried sound timing. The sound edit checks exercised retail library
+waveforms and imported sound waveform reads.
+
+Seventeen x64 checks, seven x86 checks and four AddressSanitizer checks
+passed. Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 120 retail seek frame markers in the
+actor-audio and sampled-audio cases in suite `20261204T035352Z-9e847903`.
+All canvases matched the pre-change suite `20261204T034234Z-f967f180`
+byte for byte. The pixel differences against retail were the same in both
+builds.

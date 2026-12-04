@@ -10,6 +10,7 @@
 #include "mm/movie_source_ids.h"
 #include "mm/movie_undo.h"
 #include "mm/scene_edit.h"
+#include "mm/sound_resource.h"
 #include "mm/playback.h"
 #include "mm/preview_render.h"
 #include "mm/preview_objects.h"
@@ -645,7 +646,7 @@ bool ReadSoundTimeline(MarcusPlayer *player, int index, const MarcusScenes &scen
             return MarcusPlayback::ReadTiming(player->preview, scenes.Id(next), sound, timing, error,
                                               player->timingInput ? player->timingInput->fonts : nullptr);
         },
-        [&](const MM::PreviewSoundCue &cue) {
+        [&](const MMPreviewCue &cue) {
             return player->waveforms.Length(player->preview, cue);
         });
 }
@@ -1254,15 +1255,21 @@ bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> 
         std::rethrow_exception(host.failure);
     return applied != 0;
 }
-bool SoundAssetCue(MarcusPlayer *player, int index, MM::PreviewSoundCue &cue, MM::Error &error)
+bool SoundAssetCue(MarcusPlayer *player, int index, MMPreviewCue &cue, MM::Error &error)
 {
     MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
     const auto asset = marcus_sound_catalog_asset(&player->soundAssets, index);
     if (!asset)
     { error.message = "Choose a built-in sound from the library."; return false; }
     if (!EnsureRetailContent(*player, error)) return false;
-    cue.source = player->retailSource; cue.sound = {0x4d534e44, static_cast<std::uint32_t>(asset->chunk)};
-    cue.style = asset->style; return true;
+    cue = {};
+    cue.source = player->retailSource;
+    cue.type = MM_SOUND_TYPE;
+    cue.number = static_cast<MMU32>(asset->chunk);
+    cue.style = asset->style;
+    cue.volume = 0x10000;
+    cue.motion_cel = -1;
+    return true;
 }
 bool SoundChange(MarcusPlayer *player, int index, const char *path, const MarcusSoundOptions &options, bool remove, MM::Error &error,
     const MarcusSoundAsset *asset = nullptr)
@@ -2854,18 +2861,18 @@ extern "C"
     int marcus_audition_sound_asset(MarcusPlayer *player, int index, long volume)
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewSoundCue cue;
+            MMPreviewCue cue;
             if (volume < 0 || volume > 65536 || !SoundAssetCue(player, index, cue, error)) return false;
-            cue.volume = volume; return player->playback.Audition(player->preview, cue, error);
+            cue.volume = static_cast<MMI32>(volume);
+            return player->playback.Audition(player->preview, MM::PreviewSoundCue::FromNative(cue), error);
         });
     }
     int marcus_sound_asset_waveform(MarcusPlayer *player, int index, int count, MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewSoundCue cue;
+            MMPreviewCue cue;
             if (!columns || !info || count < 1 || count > 4096 || !SoundAssetCue(player, index, cue, error)) return false;
-            auto length = player->waveforms.Length(player->preview, cue);
-            player->waveforms.Read(player->preview, cue, 0, length.seconds > 0 ? length.seconds / count : 1, count, columns, *info);
+            player->waveforms.ReadAsset(player->preview, cue, count, columns, *info);
             return true;
         });
     }
@@ -2918,7 +2925,8 @@ extern "C"
                 error.message = "Waveforms require a sound cue, output columns and a finite clip-relative range.";
                 return false;
             }
-            player->waveforms.Read(player->preview, MarcusPreviewCue(row->source), first, step, count, columns, *info);
+            player->waveforms.Read(player->preview, mm_preview_timing_native_cue(&row->source), first, step, count,
+                                   columns, *info);
             return true;
         });
     }

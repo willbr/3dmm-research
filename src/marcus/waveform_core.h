@@ -28,6 +28,7 @@ void marcus_waveform_read_timeline(const MarcusWaveform *, double start, double 
 struct MMPreviewCue;
 struct MMPreviewOwnedAudio;
 struct MMMovieSoundSchedule;
+struct MMMovieTimingCue;
 typedef struct MarcusWaveformMedia
 {
     MMI32 source;
@@ -66,10 +67,15 @@ typedef struct MarcusWaveformAudioHost
     int (*read)(void *, const struct MMPreviewCue *, struct MMPreviewOwnedAudio *, char *, size_t);
 } MarcusWaveformAudioHost;
 
-/* Read length and metadata. A nonnull envelope output also requests sampled
- * peaks. C disposes audio and decoded samples before returning. */
-int marcus_waveform_read_cue(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
-                             const MarcusWaveform **envelope, MarcusWaveformInfo *);
+/* Read cue metadata or waveform columns. C disposes temporary audio and
+ * decoded samples before returning. The asset read spans one clip iteration. */
+int marcus_waveform_length(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+                           MarcusWaveformInfo *);
+int marcus_waveform_read_clip(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+                              double first, double step, int count, MarcusWaveformColumn *, MarcusWaveformInfo *);
+int marcus_waveform_read_asset(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+                               int count, MarcusWaveformColumn *, MarcusWaveformInfo *);
+int marcus_waveform_timing_cue(const struct MMPreviewCue *, const MarcusWaveformInfo *, struct MMMovieTimingCue *);
 enum { MARCUS_WAVEFORM_OUT_OF_RANGE = -2 };
 /* Read columns from a schedule row in the displayed scene's frame range.
  * A carried row uses its origin scene to resolve the sound and the displayed

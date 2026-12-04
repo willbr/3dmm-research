@@ -22,8 +22,6 @@ class MarcusWaveformEnvelope
 class MarcusWaveformCache
 {
     MarcusWaveformCacheState cache = {};
-    void Load(MM::Preview &, const MM::PreviewSoundCue &, const MarcusWaveform **, MarcusWaveformInfo &);
-    const MarcusWaveform *Peaks(MM::Preview &, const MM::PreviewSoundCue &, MarcusWaveformInfo &);
 
   public:
     MarcusWaveformCache() = default;
@@ -31,9 +29,10 @@ class MarcusWaveformCache
     MarcusWaveformCache(const MarcusWaveformCache &) = delete;
     MarcusWaveformCache &operator=(const MarcusWaveformCache &) = delete;
     void Clear();
-    MarcusWaveformInfo Length(MM::Preview &preview, const MM::PreviewSoundCue &cue);
-    void Read(MM::Preview &preview, const MM::PreviewSoundCue &cue, double first, double step, int count,
-              MarcusWaveformColumn *columns, MarcusWaveformInfo &info);
+    MarcusWaveformInfo Length(MM::Preview &, const MMPreviewCue &);
+    void Read(MM::Preview &, const MMPreviewCue &, double first, double step, int count,
+              MarcusWaveformColumn *, MarcusWaveformInfo &);
+    void ReadAsset(MM::Preview &, const MMPreviewCue &, int count, MarcusWaveformColumn *, MarcusWaveformInfo &);
     void ReadFrames(MM::Preview &, const MMMovieSoundSchedule *, std::size_t scene, std::size_t row,
                     double first, double step, int count, MarcusWaveformColumn *, MarcusWaveformInfo &);
 };

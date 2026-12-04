@@ -14,6 +14,7 @@
 #include "timing_job.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
+#include "mm/preview_metadata.h"
 #include <miniz.h>
 #include "soc_core.h"
 #include "text_box_archive_fixture.h"
@@ -154,7 +155,9 @@ void WaveformPeaks()
         CHECK(column.minimum == 0 && column.maximum == 0);
 
     MM::Preview unopened;
-    MM::PreviewSoundCue cue;
+    MMPreviewCue cue = {};
+    cue.volume = 0x10000;
+    cue.motion_cel = -1;
     MarcusWaveformCache cache;
     MarcusWaveformInfo info;
     cue.silent = true;
@@ -238,12 +241,12 @@ void CarryScheduling()
     first.last_frame = 15;
     later.first_frame = -5;
     later.last_frame = 0;
-    auto read = [](const MM::PreviewSoundCue &cue) {
+    auto read = [](const MMPreviewCue &cue) {
         MarcusWaveformInfo audio = {};
         audio.kind = cue.silent ? MARCUS_WAVEFORM_SILENT : cue.style == MARCUS_SOUND_MUSIC
                      ? MARCUS_WAVEFORM_MIDI : MARCUS_WAVEFORM_SAMPLED;
-        audio.seconds = cue.sound.number == 4 ? .25 : cue.sound.number == 5 ? 1 : 2;
-        audio.resolved_chunk = cue.sound.number;
+        audio.seconds = cue.number == 4 ? .25 : cue.number == 5 ? 1 : 2;
+        audio.resolved_chunk = cue.number;
         return audio;
     };
     MM::PreviewSoundCue music, effect, speech, loop;
@@ -325,12 +328,12 @@ void RangeScheduling()
     const MMMovieTimingPause firstPauses[] = {{12, 2, 0}, {18, 3, 400}}, secondPauses[] = {{-4, 2, 0}};
     const MMMovieTimingHolds timing[] = {{.75, 2, 2, scrolls, firstPauses}, {0, 0, 1, nullptr, secondPauses}};
     int reads = 0;
-    auto read = [&](const MM::PreviewSoundCue &cue) {
+    auto read = [&](const MMPreviewCue &cue) {
         ++reads;
         MarcusWaveformInfo audio = {};
         audio.kind = MARCUS_WAVEFORM_SAMPLED;
-        audio.seconds = cue.sound.number == 2 ? .75 : 2;
-        audio.resolved_chunk = cue.sound.number;
+        audio.seconds = cue.number == 2 ? .75 : 2;
+        audio.resolved_chunk = cue.number;
         return audio;
     };
     auto build = [&](const std::vector<MarcusScene> &info) {
@@ -393,7 +396,7 @@ void PresentationClock()
     later.first_frame = -5; later.last_frame = 0;
     MM::PreviewSoundCue cue;
     cue.frame = 10; cue.style = MARCUS_SOUND_EFFECT;
-    auto read = [](const MM::PreviewSoundCue &) {
+    auto read = [](const MMPreviewCue &) {
         MarcusWaveformInfo audio = {};
         audio.kind = MARCUS_WAVEFORM_SAMPLED; audio.seconds = 20;
         return audio;

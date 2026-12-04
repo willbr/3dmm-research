@@ -2600,8 +2600,12 @@ share the C89 reader for the last MIDI event timestamp.
 Frame-based waveforms now read their cue span and frame-to-time mapping
 directly from the C89 sound schedule. Carried cues keep the archive identity
 of their origin scene and use the displayed scene's waits for their columns.
-Next, pass native cue records through clip-relative waveform reads and
-duration analysis so those paths use the same C89 waveform binding.
+Clip-relative waveform reads, whole-library-clip previews and duration
+analysis now pass native cue records through the same C89 waveform binding.
+C89 also writes the resolved audio identity and duration into the timing cue.
+Next, pass native cues through sound sheet naming, audition and seek resume.
+Use the C89 schedule's resume callbacks to dispatch carried and queued
+audio, preserving scene origins, resume offsets and failure behavior.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

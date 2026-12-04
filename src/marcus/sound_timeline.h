@@ -53,7 +53,7 @@ class MarcusSoundTimeline
     Schedule schedule;
 
   public:
-    using WaveformReader = std::function<MarcusWaveformInfo(const MM::PreviewSoundCue &)>;
+    using WaveformReader = std::function<MarcusWaveformInfo(const MMPreviewCue &)>;
     using PresentationReader = std::function<bool(std::size_t, MMPreviewSceneSound &, MMMovieTimingHolds &)>;
     MarcusSoundTimeline();
     void Clear();
