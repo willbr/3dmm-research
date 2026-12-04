@@ -2808,10 +2808,14 @@ Preview's prepared archive transfer and candidate ownership now live in C89.
 C takes the prepared reader after the facade can present the candidate, then
 publishes the new session only after admission succeeds. The facade keeps live
 archive precedence, borrowed callbacks and diagnostic mapping.
-Next, move Preview's path-based movie opening and preparation into the shared
-C89 transaction. Keep the movie reader available for metadata preparation
-before runtime admission, and use the same cleanup path for rejected
-preparation and failed native opens.
+Preview's path-based movie opening and preparation now use the shared C89
+transaction. C lends the open movie reader to the metadata callback before
+renderer setup, then transfers that reader into the candidate or closes it
+when opening or preparation fails. The native renderer uses the same entry
+point without a metadata callback.
+Next, move the live-aware Archive input policy into C89. Share counted path
+validation, legacy path conversion and live index verification. Keep the
+Kauai lookup for working archives and facade diagnostics at the host boundary.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

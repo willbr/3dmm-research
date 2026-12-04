@@ -6,8 +6,9 @@ struct Preview::Impl::SessionHost
     Preview *preview;
     Error *error = nullptr;
     const OpenStage *staging = nullptr;
-    Archive *source = nullptr;
+    const OpenSource *source = nullptr;
     std::exception_ptr exception;
+    bool preparationThrew = false;
     std::unique_ptr<Impl> candidate;
     template <class F> int Guard(F f)
     {
@@ -121,9 +122,16 @@ struct Preview::Impl::SessionHost
         s.report = [](void *v, int r, const MMChunkEntry *failed) {
             return static_cast<SessionHost *>(v)->Report(r, failed);
         };
-        if (source)
+        if (source && source->prepare)
+            s.prepare_archive = [](void *v, MMArchiveReader *reader) {
+                auto &h = *static_cast<SessionHost *>(v);
+                const int result = h.Guard([&] { return h.source->prepare(h.source->context, reader, *h.error); });
+                h.preparationThrew = result < 0;
+                return result;
+            };
+        if (source && source->archive)
             s.assets_taken = [](void *v) {
-                static_cast<SessionHost *>(v)->source->ClearTransferredPreview();
+                static_cast<SessionHost *>(v)->source->archive->ClearTransferredPreview();
             };
         s.prepare_candidate = [](void *v, MMPreviewSession *session) {
             auto &h = *static_cast<SessionHost *>(v);

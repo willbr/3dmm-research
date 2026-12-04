@@ -3,6 +3,7 @@
 #include "mm/scene_events.h"
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <utility>
 #include "preview_admission_fixture.h"
 int main(int argc, char **argv)
@@ -50,6 +51,20 @@ int main(int argc, char **argv)
             }) || !prepared || error.message != "Preparation rejected the movie." ||
         !first.Render(view, image, error) || image.rgba != before.rgba)
         return 1;
+    const auto prepare = [](void *, MMArchiveReader *, MM::Error &) -> bool { throw std::bad_alloc(); };
+    if (first.OpenPrepared("missing-preview-movie.3mm", argv[1], error, true, nullptr, prepare) ||
+        error.code != MM::ErrorCode::open_failed)
+        return 1;
+    try
+    {
+        first.OpenPrepared(argv[2], argv[1], error, true, nullptr, prepare);
+        return 1;
+    }
+    catch (const std::bad_alloc &)
+    {
+        if (!first.Render(view, image, error) || image.rgba != before.rgba)
+            return 1;
+    }
     MM::Preview candidate;
     const auto *placeholder = &candidate.Info();
     struct Admission

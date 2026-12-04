@@ -12,6 +12,7 @@ typedef struct Host
     MMPreviewSession *current, *candidate_view;
     const char *asset_path;
     MMNativeArchiveInput prepared;
+    MMArchiveReader *path_reader;
     MMChunkEntry rejected;
     MMStorageAllocator cache_allocator;
     MMResourceTypedHost cache_host;
@@ -19,6 +20,7 @@ typedef struct Host
     int missing_palette, malformed_palette, short_palette, missing_shade, other_order, unhealthy;
     int begins, ends, runtime_busy, opened_content, releases, report, report_failure;
     int begin_calls, fail_alloc, fail_cache, bad_budget;
+    int path_preparations, path_result;
     void *active_shade;
     char shade_tables[2];
     int releases_at_stage, expect_actor_release, shade_commits, shade_restores, reject_admission;
@@ -418,6 +420,56 @@ static void open_tests(const char *path)
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     dispose(&h);
 }
+
+static int prepare_path_reader(void *v, MMArchiveReader *reader)
+{
+    Host *h = v;
+    assert(reader && mm_archive_reader_access(reader).count > 0);
+    assert(h->calls == 2 && !h->candidates && !h->begins);
+    ++h->path_preparations;
+    if (h->path_result > 0)
+        h->path_reader = reader;
+    return h->path_result;
+}
+
+static void open_file_tests(const char *path)
+{
+    const char resources[] = "resources";
+    const int failures[] = {MM_PREVIEW_SESSION_EXCEPTION, MM_PREVIEW_SESSION_MEMORY, MM_PREVIEW_SESSION_EXTERNAL};
+    Host h;
+    MMPreviewSession *previous;
+    MMPreviewSessionServices s;
+    int r, status;
+    for (r = -2; r <= 0; ++r)
+    {
+        setup(&h, path);
+        previous = h.current;
+        h.path_result = r;
+        s = services(&h);
+        s.prepare_archive = prepare_path_reader;
+        status = mm_preview_session_open_file(&h.current, path, strlen(path), resources, sizeof(resources) - 1, 0, &s);
+        assert(status == failures[r + 2]);
+        assert(h.current == previous && h.path_preparations == 1 && h.begin_calls == 1 && !h.candidates &&
+               !h.begins && !h.logged);
+        dispose(&h);
+    }
+    setup(&h, path);
+    previous = h.current;
+    s = services(&h);
+    s.prepare_archive = prepare_path_reader;
+    h.fail_at = 2;
+    assert(mm_preview_session_open_file(&h.current, path, strlen(path), resources, sizeof(resources) - 1, 0, &s) ==
+           MM_PREVIEW_SESSION_EXTERNAL);
+    assert(h.current == previous && !h.path_preparations && !h.candidates && !h.begins && h.logged == 1);
+    h.fail_at = h.calls = 0;
+    h.path_result = 1;
+    assert(mm_preview_session_open_file(&h.current, path, strlen(path), resources, sizeof(resources) - 1, 0, &s) ==
+           MM_PREVIEW_SESSION_OK);
+    assert(h.path_preparations == 1 && h.current == h.candidate_view && h.current->assets.reader == h.path_reader &&
+           h.begins == 1 && h.current->running);
+    dispose(&h);
+}
+
 static void *resize(void *v, void *p, MMU32 old, MMU32 bytes, int priority)
 {
     Host *h = (Host *)v;
@@ -1004,6 +1056,7 @@ int main(int argc, char **argv)
     if (argc != 4)
         return 2;
     open_tests(argv[1]);
+    open_file_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     seek_schedule_tests();
     playback_poll_tests();

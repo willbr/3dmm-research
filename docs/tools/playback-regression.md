@@ -28660,3 +28660,33 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T154738Z-79952141`, including six differences and five inconclusive
 results against retail.
+
+## Preview path opening and metadata preparation (4 December 2026)
+
+The native renderer and the C++ facade open movie paths through the same C89
+session entry point. C closes partial opens and rejected preparations before
+renderer setup. A successful preparation passes its reader into admission
+without reopening the movie. The C fixture verified this reader identity and
+fault ordering. The facade fixture verified that a callback rejection or
+exception preserves the active render and that a failed path skips preparation.
+The existing Preview session trace stayed byte-identical.
+
+All 102 focused x64 checks passed, including V3dmm, the `c89-syntax` tests and
+`marcus-c89`. Seventeen x86 checks, the standalone x86 renderer, 15 Classic
+checks and nine AddressSanitizer checks passed. Classic and SDL save/load
+matched the reference template trace. Seven Studio screenshots and the actor
+pose hashes matched across the camera cut, rewind, scene switch and save and
+reopen.
+
+Suite `20261204T161231Z-a6850594` compared 20 fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 retail frame markers in
+seek mode and 300 in playback. SDL matched all 16 retail sound requests. All
+600 seek canvases matched suite `20261204T160231Z-6510efeb` byte for byte.
+All 90 comparison statuses matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T161805Z-c81c2a2a` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T160754Z-7565ac41`, including six differences and five inconclusive
+results against retail.

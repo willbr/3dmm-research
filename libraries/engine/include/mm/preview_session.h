@@ -128,6 +128,8 @@ extern "C"
         void (*begin)(void *);
         int (*healthy)(void *);
         int (*report)(void *, int result, const MMChunkEntry *failed);
+        /* Optional metadata preparation on the borrowed path-opened reader. */
+        int (*prepare_archive)(void *, MMArchiveReader *);
         /* Optional setup of a host view before consuming the prepared archive. */
         int (*prepare_candidate)(void *, MMPreviewSession *);
         /* Optional notification after C takes the prepared archive. */
@@ -302,6 +304,12 @@ extern "C"
     int mm_preview_session_open(MMPreviewSession **, MMNativeArchiveInput *prepared, const char *resources_path,
                                 size_t path_bytes, int require_asset, int preserve_framing,
                                 const MMPreviewSessionServices *);
+    /* Own the path-opened movie for the duration of preparation and admission.
+     * A null movie path opens resources alone. Preparation runs before renderer
+     * setup. The host supplies any diagnostic for a rejected preparation. */
+    int mm_preview_session_open_file(MMPreviewSession **, const char *movie_path, size_t movie_bytes,
+                                     const char *resources_path, size_t resource_bytes, int preserve_framing,
+                                     const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMPreviewSessionServices *);
     /* Borrow a mounted path and source ID in lookup order. */

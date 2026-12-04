@@ -73,19 +73,9 @@ static void file_services(MMPreviewSessionServices *services)
 int mm_preview_frame_file_replace(MMPreviewSession **slot, const char *movie, const char *resources)
 {
     MMPreviewSessionServices services = {0};
-    MMNativeArchiveInput prepared = {0};
-    int status;
     file_services(&services);
-    if (*movie)
-    {
-        status = mm_preview_archive_open(NULL, movie, strlen(movie), &prepared);
-        if (status != MM_PREVIEW_SESSION_OK)
-            return status;
-    }
-    status = mm_preview_session_open(slot, *movie ? &prepared : NULL, resources, strlen(resources), *movie != 0, 0,
-                                     &services);
-    mm_native_archive_input_close(&prepared);
-    return status;
+    return mm_preview_session_open_file(slot, *movie ? movie : NULL, strlen(movie), resources, strlen(resources), 0,
+                                        &services);
 }
 
 int mm_preview_frame_file_open(const char *movie, const char *resources, MMPreviewSession **out)

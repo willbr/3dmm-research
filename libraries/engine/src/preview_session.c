@@ -2092,6 +2092,26 @@ done:
         s->shade_finish(s->context, previous_shade, result == MM_PREVIEW_SESSION_OK);
     return result;
 }
+
+int mm_preview_session_open_file(MMPreviewSession **slot, const char *movie, size_t movie_bytes, const char *resources,
+                                 size_t resource_bytes, int preserve, const MMPreviewSessionServices *s)
+{
+    MMNativeArchiveInput input = {0};
+    int result, r;
+    if (!movie)
+        return mm_preview_session_open(slot, NULL, resources, resource_bytes, 0, preserve, s);
+    s->begin(s->context);
+    result = mm_preview_archive_open(&s->archives, movie, movie_bytes, &input);
+    if (result != MM_PREVIEW_SESSION_OK)
+        result = report(result, NULL, s);
+    else if (s->prepare_archive && (r = s->prepare_archive(s->context, input.reader)) <= 0)
+        result = failure(r);
+    else
+        result = mm_preview_session_open(slot, &input, resources, resource_bytes, 1, preserve, s);
+    mm_native_archive_input_close(&input);
+    return result;
+}
+
 int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,
                             const MMPreviewSessionServices *s)
 {

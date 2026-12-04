@@ -1107,7 +1107,7 @@ bool Preview::Open(const std::string &archivePath, const std::string &resourcesP
 bool Preview::OpenPrepared(const std::string &archivePath, const std::string &resourcesPath, Error &error,
                            bool preserveFraming, void *context, PrepareArchive prepare)
 {
-    return OpenFile(archivePath, resourcesPath, error, preserveFraming, context, prepare, nullptr);
+    return OpenCore({&archivePath, nullptr, context, prepare}, resourcesPath, error, preserveFraming);
 }
 bool Preview::OpenStaged(const std::string &archivePath, const std::string &resourcesPath, Error &error,
                          bool preserveFraming, void *context, PrepareArchive prepare, Preview &staging,
@@ -1116,47 +1116,30 @@ bool Preview::OpenStaged(const std::string &archivePath, const std::string &reso
     if (&staging == this || !admit)
         return Fail(error, ErrorCode::invalid_argument, "A preview candidate needs its own staging preview.");
     const OpenStage stage{staging, context, admit};
-    return archivePath.empty() ? OpenCore(nullptr, nullptr, resourcesPath, error, preserveFraming, false, &stage) :
-        OpenFile(archivePath, resourcesPath, error, preserveFraming, context, prepare, &stage);
-}
-bool Preview::OpenFile(const std::string &archivePath, const std::string &resourcesPath, Error &error,
-                       bool preserveFraming, void *context, PrepareArchive prepare, const OpenStage *stage)
-{
-    error = {};
-    Internal::ClearDiagnostic();
-    Impl::SessionHost host = {this, &error};
-    const auto archives = host.Archives();
-    MMNativeArchiveInput archive = {};
-    const std::unique_ptr<MMNativeArchiveInput, decltype(&mm_native_archive_input_close)>
-        owner(&archive, mm_native_archive_input_close);
-    const int result = mm_preview_archive_open(&archives, archivePath.data(), archivePath.size(), &archive);
-    if (result != MM_PREVIEW_SESSION_OK)
-    {
-        host.Report(result, nullptr);
-        return host.Result(result);
-    }
-    if (prepare && !prepare(context, archive.reader, error))
-        return false;
-    return OpenCore(&archive, nullptr, resourcesPath, error, preserveFraming, true, stage);
+    const OpenSource source{archivePath.empty() ? nullptr : &archivePath, nullptr, context, prepare};
+    return OpenCore(source, resourcesPath, error, preserveFraming, &stage);
 }
 bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
 {
-    return OpenCore(nullptr, nullptr, resourcesPath, error, false, false);
+    return OpenCore({}, resourcesPath, error, false);
 }
 void Preview::ClearScene() { _impl->ClearAsset(); }
-bool Preview::OpenCore(MMNativeArchiveInput *input, Archive *source, const std::string &resourcesPath,
-                       Error &error, bool preserveFraming, bool requireAsset, const OpenStage *stage)
-try
+bool Preview::OpenCore(const OpenSource &source, const std::string &resourcesPath, Error &error,
+                       bool preserveFraming, const OpenStage *stage)
 {
     if (!_impl->owner)
         return Fail(error, ErrorCode::invalid_argument, "This preview is already staging an open.");
-    Impl::SessionHost host = {this, &error, stage, source};
-    auto services = host.Services();
+    Impl::SessionHost host = {this, &error, stage, &source};
+    const auto services = host.Services();
     // C owns the slot during replacement. Adopt its session into the facade
     // that supplied the staged scene and any callback contexts.
     auto session = _impl->owner.release();
-    const int result = mm_preview_session_open(&session, input, resourcesPath.data(), resourcesPath.size(),
-                                               requireAsset, preserveFraming, &services);
+    const int result = source.path
+        ? mm_preview_session_open_file(&session, source.path->data(), source.path->size(), resourcesPath.data(),
+                                        resourcesPath.size(), preserveFraming, &services)
+        : mm_preview_session_open(&session, source.archive ? source.archive->PreviewInput() : nullptr,
+                                   resourcesPath.data(), resourcesPath.size(), source.archive != nullptr,
+                                   preserveFraming, &services);
     if (result == MM_PREVIEW_SESSION_OK)
     {
         host.candidate->owner.reset(session);
@@ -1164,11 +1147,16 @@ try
     }
     else
         _impl->owner.reset(session);
-    return host.Result(result);
-}
-catch (const std::bad_alloc &)
-{
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open preview resources.");
+    if (host.preparationThrew)
+        std::rethrow_exception(host.exception);
+    try
+    {
+        return host.Result(result);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open preview resources.");
+    }
 }
 bool Preview::ReadSceneThumbnail(Id scene, PreviewImage &image, Error &error)
 try

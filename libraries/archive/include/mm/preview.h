@@ -304,9 +304,6 @@ struct PreviewAudio
 // from Studio's renderer. The public boundary contains no native/UI types.
 class Preview
 {
-    struct OpenStage;
-    bool OpenCore(MMNativeArchiveInput *, Archive *, const std::string &, Error &, bool, bool,
-                  const OpenStage * = nullptr);
     bool ReadSoundCueCore(const MMPreviewCue &, const MMPreviewAudioServices &,
                            void (*source)(void *, std::int32_t), Error &);
     struct LightInput
@@ -526,7 +523,15 @@ class Preview
     bool Render(const PreviewView &view, PreviewImage &image, Error &error);
 
   private:
-    bool OpenFile(const std::string &, const std::string &, Error &, bool, void *, PrepareArchive, const OpenStage *);
+    struct OpenStage;
+    struct OpenSource
+    {
+        const std::string *path = nullptr;
+        Archive *archive = nullptr;
+        void *context = nullptr;
+        PrepareArchive prepare = nullptr;
+    };
+    bool OpenCore(const OpenSource &, const std::string &, Error &, bool, const OpenStage * = nullptr);
 };
 } // namespace MM
 #endif
