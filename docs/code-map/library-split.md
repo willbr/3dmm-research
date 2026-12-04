@@ -3332,6 +3332,10 @@ and still loads each glyph, including its symbol-font index lookup.
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch
 and retains the resulting mask through composition.
+`glyph_compose.c` computes the bounds of positioned glyphs, combines
+their coverage by taking the greater value at each overlap, and writes
+the opaque cell and underline into the run. The adapter lends the glyphs
+and allocates the output planes for the C compositor.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

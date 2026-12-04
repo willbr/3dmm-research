@@ -2997,8 +2997,12 @@ coverage, bitmap enlargement, row skew and legacy bold overstrike.
 FreeType supplies the glyph bitmap and the adapter keeps its position
 and advance.
 
-Next, move glyph-mask composition into C89. Preserve run bounds,
-per-pixel coverage overlap, the opaque cell area and underline placement.
+C89 now composes FreeType glyph masks. It calculates run bounds, takes
+the greater coverage at overlaps, and writes the opaque cell area and
+underline into host-provided planes.
+
+Next, move glyph positioning and advance accumulation into C89. Preserve
+26.6 advance rounding, bitmap scaling and the legacy bold advance.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -345,46 +345,38 @@ class FreeTypeFace final : public Face
             std::vector<Glyph> glyphs;
             if (!Run(text, metrics, &glyphs))
                 return false;
-            std::int64_t left = 0, top = 0, right = opaque ? metrics.advance : 0,
-                         bottom = opaque ? metrics.cellHeight : 0;
-            for (const auto &glyph : glyphs)
-            {
-                left = std::min<std::int64_t>(left, glyph.x);
-                top = std::min<std::int64_t>(top, glyph.y);
-                right = std::max<std::int64_t>(right, std::int64_t(glyph.x) + glyph.mask.width);
-                bottom = std::max<std::int64_t>(bottom, std::int64_t(glyph.y) + glyph.mask.height);
-            }
-            if (options.underline && metrics.advance)
-            {
-                right = std::max<std::int64_t>(right, metrics.advance);
-                bottom = std::max<std::int64_t>(bottom, std::int64_t(cell.ascent) + 2);
-            }
-            const auto width = right - left, height = bottom - top;
-            if (width <= 0 || height <= 0)
-                return true;
-            if (width > INT32_MAX || height > INT32_MAX || std::uint64_t(width) * height > mask.coverage.max_size())
-                return false;
-            mask.left = static_cast<std::int32_t>(left);
-            mask.top = static_cast<std::int32_t>(top);
-            mask.width = mask.pitch = static_cast<std::int32_t>(width);
-            mask.height = static_cast<std::int32_t>(height);
-            mask.coverage.assign(static_cast<std::size_t>(width * height), 0);
-            if (opaque)
-            {
-                mask.background.assign(mask.coverage.size(), 0);
-                for (std::int32_t y = 0; y < metrics.cellHeight; ++y)
-                    std::fill_n(mask.background.data() + std::size_t(y - top) * width - left, metrics.advance, 255);
-            }
-            for (const auto &glyph : glyphs)
-                for (std::int32_t y = 0; y < glyph.mask.height; ++y)
-                    for (std::int32_t x = 0; x < glyph.mask.width; ++x)
+            const MMGlyphRun run{metrics.advance, metrics.ascent, metrics.cellHeight, opaque, options.underline,
+                                 glyphs.size(), &glyphs, [](const void *context, std::size_t i, MMPositionedGlyph *out) {
+                const auto &glyph = (*static_cast<const std::vector<Glyph> *>(context))[i];
+                *out = {glyph.x, glyph.y, &glyph.mask};
+            }};
+            MMGlyphBounds bounds{};
+            Mask result;
+            if (!mm_glyph_run_compose(&run, &bounds, &result,
+                                      [](void *context, std::size_t size, int opaque, MMGlyphPlanes *planes) -> int {
+                auto &result = *static_cast<Mask *>(context);
+                try
+                {
+                    result.coverage.resize(size);
+                    planes->coverage = result.coverage.data();
+                    if (opaque)
                     {
-                        auto &pixel = mask.coverage[std::size_t(glyph.y + y - top) * width + glyph.x + x - left];
-                        pixel = std::max(pixel, glyph.mask.coverage[std::size_t(y) * glyph.mask.width + x]);
+                        result.background.resize(size);
+                        planes->background = result.background.data();
                     }
-            if (options.underline && metrics.advance)
-                std::fill_n(mask.coverage.data() + std::size_t(cell.ascent + 1 - top) * width - left, metrics.advance,
-                            255);
+                    return 1;
+                }
+                catch (...)
+                {
+                    return 0;
+                }
+            }))
+                return false;
+            result.left = bounds.left;
+            result.top = bounds.top;
+            result.width = result.pitch = bounds.width;
+            result.height = bounds.height;
+            mask = std::move(result);
             return true;
         }
         catch (const std::bad_alloc &)

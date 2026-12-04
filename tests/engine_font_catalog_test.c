@@ -286,6 +286,97 @@ static void check_glyph_bitmaps(void)
     assert(!mask.coverage && !mask.width && !mask.height);
 }
 
+typedef struct TestGlyphPlanes
+{
+    unsigned char ink[32], paper[32];
+    size_t bytes, calls;
+    int opaque, deny;
+} TestGlyphPlanes;
+
+static void read_glyph_position(const void *context, size_t index, MMPositionedGlyph *out)
+{
+    const MMPositionedGlyph *positions = context;
+    *out = positions[index];
+}
+
+static int allocate_test_planes(void *context, size_t size, int opaque, MMGlyphPlanes *planes)
+{
+    TestGlyphPlanes *test = context;
+    ++test->calls;
+    if (test->deny || size > sizeof(test->ink))
+        return 0;
+    test->bytes = size;
+    test->opaque = opaque;
+    memset(test->ink, 0, size);
+    planes->coverage = test->ink;
+    if (opaque)
+    {
+        memset(test->paper, 0, size);
+        planes->background = test->paper;
+    }
+    return 1;
+}
+
+static void check_glyph_composition(void)
+{
+    static unsigned char first[] = {10, 80, 20, 90, 40, 70};
+    static unsigned char second[] = {120, 30, 15, 55};
+    static const MMGlyphMask shapes[] = {{first, 3, 2}, {second, 2, 2}, {NULL, 0, 0}};
+    static const MMPositionedGlyph original[] = {{-2, -1, &shapes[0]}, {-1, 0, &shapes[1]}, {4, 3, &shapes[2]}};
+    static const unsigned char ink[] = {
+        10, 80, 20, 0, 0, 0,
+        90, 120, 70, 0, 0, 0,
+        0, 15, 55, 0, 0, 0,
+        0, 0, 0, 0, 0, 0,
+        0, 0, 255, 255, 255, 0
+    };
+    static const unsigned char paper[] = {
+        0, 0, 0, 0, 0, 0,
+        0, 0, 255, 255, 255, 0,
+        0, 0, 255, 255, 255, 0,
+        0, 0, 255, 255, 255, 0,
+        0, 0, 0, 0, 0, 0
+    };
+    TestGlyphPlanes planes = {0};
+    MMGlyphBounds bounds = {0};
+    MMPositionedGlyph positions[3];
+    MMGlyphRun run = {3, 2, 3, 1, 1, 3, NULL, read_glyph_position};
+
+    memcpy(positions, original, sizeof(positions));
+    run.context = positions;
+    assert(mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(bounds.left == -2 && bounds.top == -1 && bounds.width == 6 && bounds.height == 5);
+    assert(planes.opaque && planes.bytes == sizeof(ink));
+    assert(!memcmp(planes.ink, ink, sizeof(ink)) && !memcmp(planes.paper, paper, sizeof(paper)));
+
+    run.opaque = run.underline = 0;
+    assert(mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(bounds.left == -2 && bounds.top == -1 && bounds.width == 6 && bounds.height == 4);
+    assert(!planes.opaque && planes.bytes == 24 && !memcmp(planes.ink, ink, 24));
+    planes.deny = 1;
+    assert(!mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(planes.calls == 3 && bounds.left == -2 && bounds.top == -1 && bounds.width == 6 && bounds.height == 4);
+
+    planes.deny = 0;
+    positions[0].x = 2147483647L;
+    assert(!mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    positions[0].x = -2147483647L - 1;
+    assert(!mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(planes.calls == 3 && bounds.width == 6 && bounds.height == 4);
+
+    positions[0].y = 0;
+    positions[0].mask = &shapes[2];
+    run.count = 1;
+    assert(mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(planes.calls == 3 && !bounds.left && !bounds.top && !bounds.width && !bounds.height);
+
+    run.count = 0;
+    run.underline = 1;
+    assert(mm_glyph_run_compose(&run, &bounds, &planes, allocate_test_planes));
+    assert(planes.calls == 4 && !planes.opaque && bounds.width == 3 && bounds.height == 4);
+    assert(!memcmp(planes.ink, "\0\0\0\0\0\0\0\0\0\xff\xff\xff", 12));
+}
+
 int main(void)
 {
     static const size_t all[] = {13, 9, 15, 4, 10, 11};
@@ -319,5 +410,6 @@ int main(void)
     check_font_names();
     check_font_characters();
     check_glyph_bitmaps();
+    check_glyph_composition();
     return 0;
 }

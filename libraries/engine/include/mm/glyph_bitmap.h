@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_GLYPH_BITMAP_H
 #define MM_ENGINE_GLYPH_BITMAP_H
 #include "types.h"
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,6 +32,38 @@ typedef struct MMGlyphMask
  * requested horizontal bold overstrike. Failure leaves the mask intact. */
 int mm_glyph_bitmap_prepare(const MMGlyphBitmap *, MMI32 scale, int italic, MMI32 overstrike, MMGlyphMask *);
 void mm_glyph_mask_clear(MMGlyphMask *);
+
+typedef struct MMPositionedGlyph
+{
+    MMI32 x, y;
+    const MMGlyphMask *mask;
+} MMPositionedGlyph;
+
+typedef struct MMGlyphRun
+{
+    MMI32 advance, ascent, cell_height;
+    int opaque, underline;
+    size_t count;
+    const void *context;
+    void (*glyph)(const void *, size_t, MMPositionedGlyph *);
+} MMGlyphRun;
+
+typedef struct MMGlyphBounds
+{
+    MMI32 left, top, width, height;
+} MMGlyphBounds;
+
+typedef struct MMGlyphPlanes
+{
+    unsigned char *coverage, *background;
+} MMGlyphPlanes;
+
+/* Glyphs lend tightly packed masks and remain stable across both passes.
+ * The allocator provides zeroed width-times-height planes, with a background
+ * plane only for opaque runs. Empty bounds succeed without allocation.
+ * Failure leaves the published bounds intact. Callbacks must not throw. */
+int mm_glyph_run_compose(const MMGlyphRun *, MMGlyphBounds *,
+                         void *, int (*allocate)(void *, size_t bytes, int opaque, MMGlyphPlanes *));
 
 #ifdef __cplusplus
 }
