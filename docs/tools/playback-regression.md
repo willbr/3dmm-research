@@ -27502,3 +27502,24 @@ frame markers and all 240 playback frame markers in suite
 sound requests. Both caption cases were silent. Seek canvases and the audio
 cases' mixed PCM differed from retail, as in the previous suite. All 72
 comparison statuses matched the previous suite.
+
+## C89 Preview scene directory and admission (4 December 2026)
+
+The native session fixture checks a missing movie root, an allocation failure
+before publishing the directory, a successful retry, cached lookup, and
+preservation of the archive slot, frame range, and transition. The SDL frame
+fixture tests original and virtual scene admission, staged order and range edits,
+camera edits, actor membership, and saving and reopening an edited scene list.
+
+Twenty-one x64 checks, ten x86 checks, and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched all 240 retail frame markers in seek mode and all
+240 in playback across dissolve, actor audio, static text, and scrolling text
+in suite `20261204T050107Z-6f9fbeef`. Seek canvases matched the earlier dissolve
+suite `20261203T161224Z-1f4ce4c2` and the other cases in
+`20261204T045126Z-cf04f274` byte for byte. SDL matched all 12 observed retail
+sound requests. Actor-audio mixed PCM and seek pixels differed from retail as
+before. Comparison statuses matched the corresponding baseline cases.

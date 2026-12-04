@@ -37,12 +37,19 @@ extern "C"
     typedef struct MMPreviewPlaybackHost
     {
         void *context;
-        int (*load_order)(void *);
         int (*seek_frame)(void *, MMI32 frame);
         MMPreviewPlaybackSelect *select_scene;
         int (*present_outgoing)(void *);
         MMGraphicsMoviePaletteSource palette;
     } MMPreviewPlaybackHost;
+    typedef struct MMPreviewSceneHost
+    {
+        const MMPreviewLiveServices *live;
+        const struct MMBackgroundPreviewServices *background;
+        MMPreviewActorView *actor_view;
+        MMU32 (*model_faces)(const void *);
+        int (*load_actor)(void *, MMU32 scene, MMU32 actor, const MMMovieSceneJournal *, void **);
+    } MMPreviewSceneHost;
     typedef struct MMPreviewSessionPlayback
     {
         MMMovieSceneOrder directory;
@@ -131,7 +138,22 @@ extern "C"
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);
     void mm_preview_session_clear(MMPreviewSession *, int preserve_framing, const MMPreviewLiveServices *);
+    /* Scene admission keeps the last missing resource available for diagnostics. */
+    void mm_preview_session_clear_scene(MMPreviewSession *, int preserve_framing, const MMPreviewLiveServices *);
+    MMMovieSceneSource mm_preview_session_scene_source(const MMPreviewSession *);
+    /* Select an original or virtual scene using a committed or staged edit journal.
+     * The host loads renderer actors using live->context and returns 1/0 or
+     * -1 for allocation failure. The session collects captions and sound events. */
+    int mm_preview_session_admit_scene(MMPreviewSession *, MMU32 scene, int preserve_framing,
+                                       const MMMovieSceneJournal *, const MMPreviewSceneHost *);
+    int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
+    int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
+                                             int opening, const MMPreviewLiveServices *);
+    /* Load the original movie order, including validation of the source table.
+     * Failure leaves the order unpublished. Return an MM_PREVIEW_ADMIT status. */
+    int mm_preview_session_load_playback_order(MMPreviewSession *);
     const MMMovieSceneOrder *mm_preview_session_playback_order(const MMPreviewSession *);
+    int mm_preview_session_scene_at(MMPreviewSession *, MMU32 index, MMMovieSessionScene *);
     void mm_preview_session_stop_audio(MMPreviewSession *);
     /* Replace the audio binding after stopping the old output. A null binding
      * detaches it. Audio and caption font changes invalidate seek timing. */

@@ -1,5 +1,6 @@
 #include "mm/preview_session.h"
 #include "mm/native_text.h"
+#include "mm/preview_admission.h"
 #include "mm/private_archive_cache.h"
 #include <assert.h>
 #include <stdio.h>
@@ -716,7 +717,7 @@ static void playback_poll_tests(void)
     MMPreviewSession p;
     const MMPreviewSessionServices services = {0};
     const MMPreviewLiveScene scene = {10, 0, 0};
-    MMPreviewPlaybackHost host = {NULL, NULL, commit_test_frame, NULL, NULL, {0}};
+    MMPreviewPlaybackHost host = {NULL, commit_test_frame, NULL, NULL, {0}};
     MMPolledMovieResult update;
     assert(mm_preview_session_init(&p, NULL));
     host.context = &p;
@@ -751,14 +752,54 @@ static void playback_poll_tests(void)
     mm_preview_session_dispose(&p, &services);
 }
 
+static void playback_directory_tests(const char *content, const char *movie)
+{
+    Host h;
+    MMPreviewSession *p;
+    MMStorageAllocator allocator = {0};
+    MMMovieSessionScene expected, actual;
+    MMU32 cursor = 0, slot;
+    setup(&h, content);
+    assert(mm_preview_session_load_playback_order(&h.current->state) == MM_PREVIEW_ADMIT_CACHE);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
+    p = &h.current->state;
+    assert(mm_preview_session_load_playback_order(p) == MM_PREVIEW_ADMIT_SCENE_HEADER);
+    assert(!p->playback.directory.ready && !p->playback.directory.count);
+    dispose(&h);
+
+    setup(&h, movie);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
+    p = &h.current->state;
+    allocator.context = &h;
+    allocator.resize = resize;
+    allocator.release = release_storage;
+    mm_movie_scene_order_dispose(&p->playback.directory);
+    assert(mm_movie_scene_order_init(&p->playback.directory, &allocator));
+    h.fail_alloc = 1;
+    assert(mm_preview_session_load_playback_order(p) == MM_PREVIEW_ADMIT_MEMORY);
+    assert(!p->playback.directory.ready && !p->playback.directory.count);
+    h.fail_alloc = 0;
+    assert(mm_preview_session_scene_at(p, 0, &actual) == MM_PREVIEW_ADMIT_OK);
+    assert(mm_movie_session_next_scene(mm_archive_reader_movie(p->assets.reader), NULL, &cursor, &expected, &slot) ==
+           MM_MOVIE_OK);
+    assert(actual.number == expected.number && actual.first_frame == expected.first_frame &&
+           actual.last_frame == expected.last_frame && actual.transition == expected.transition);
+    assert(mm_movie_scene_order_data(mm_preview_session_playback_order(p))[0].slot == slot);
+    h.fail_alloc = 1;
+    assert(mm_preview_session_load_playback_order(p) == MM_PREVIEW_ADMIT_OK);
+    assert(mm_preview_session_scene_at(p, p->playback.directory.count, &actual) == MM_PREVIEW_ADMIT_SCENE_HEADER);
+    dispose(&h);
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 3)
+    if (argc != 4)
         return 2;
     open_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     seek_schedule_tests();
     playback_poll_tests();
+    playback_directory_tests(argv[1], argv[3]);
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");
     return 0;

@@ -168,9 +168,7 @@ struct Preview::Impl::AdmissionHost
                 return result == MM_PREVIEW_LIVE_MEMORY ? -1 : int(result == MM_PREVIEW_LIVE_OK);
             });
         };
-        if (impl->session.cache)
-            sceneSource = {mm_archive_reader_movie(impl->session.assets.reader),
-                           mm_movie_cache_graph(impl->session.cache)};
+        sceneSource = mm_preview_session_scene_source(&impl->session);
         if (sceneSource.graph.access)
             sceneSource.graph.access(sceneSource.graph.context, &s.action_chunks);
         s.scene = mm_movie_scene_reader(&sceneSource);

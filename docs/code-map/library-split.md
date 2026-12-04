@@ -2996,8 +2996,13 @@ tracks or membership, font bindings, audio bindings, or content mounts
 change. The archive adapter notifies the session after successful edits.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
-transition captures. The archive adapter supplies directory loading, scene
-selection, frame commits, and rendering when a capture needs the current frame.
+transition captures. The session validates and caches the original movie order
+and applies edited order and ranges when callers read scene rows. It admits
+stored and virtual scenes, filters actor membership, loads captions and sound
+events, and publishes the first frame after applying camera and range edits.
+Studio supplies BRender actor and background services and draws outgoing frames
+on demand. The typed Marcus Preview adapter uses the same session binding to the
+retained movie and scene graph.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

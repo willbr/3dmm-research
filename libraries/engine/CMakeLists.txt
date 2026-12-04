@@ -521,7 +521,8 @@ target_link_libraries(engine-preview-session-test PRIVATE mm-native-archive-file
 set_target_properties(engine-preview-session-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-preview-session COMMAND engine-preview-session-test
   "${CMAKE_CURRENT_SOURCE_DIR}/../../content-files/bkgds.3cn"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../content-files/tmpls.3cn")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../content-files/tmpls.3cn"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures/textbox-acid.3mm")
 get_filename_component(engine_preview_actor_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_preview_actor_test.c" ABSOLUTE)
 add_executable(engine-preview-actor-test EXCLUDE_FROM_ALL "${engine_preview_actor_test_source}")
 target_link_libraries(engine-preview-actor-test PRIVATE mm-engine-c89)

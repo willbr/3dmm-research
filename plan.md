@@ -2625,10 +2625,13 @@ The C89 Preview session now creates, reuses and invalidates SDL's seek
 schedule and dispatches its resumed and ordinary frame cues. The archive
 adapter reports successful edits to the session and supplies renderer hooks.
 The C89 Preview session now polls SDL playback, handles authored waits,
-and coordinates frame advances, scene changes, and transitions. The archive
-adapter supplies scene loading, frame commits, and outgoing-frame rendering.
-Next, move SDL Preview's playback directory loading and scene admission into
-the C89 session so the two hosts can share the same scene metadata and order.
+and coordinates frame advances, scene changes, and transitions. It loads the
+playback directory and admits original and virtual Studio scenes, including
+journal edits, captions, and sound cues. The archive adapter supplies BRender
+actor and background services. Marcus Preview and Studio use the same session
+binding to the retained movie and scene graph.
+Next, feed Marcus's movie-open and scene cursor from native scene order while
+preserving its support for rootless archives, scene names, and source registration.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
