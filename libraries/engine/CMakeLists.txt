@@ -327,7 +327,7 @@ target_sources(mm-engine-c89 PRIVATE src/scene_control.c)
 target_sources(mm-engine-c89 PRIVATE src/scene_thumbnail.c src/browser_thumbnail.c src/portfolio.c)
 target_sources(mm-engine-c89 PRIVATE src/background_camera.c)
 target_sources(mm-engine-c89 PRIVATE src/background_resource.c)
-target_sources(mm-engine-c89 PRIVATE src/background_mesh.c)
+target_sources(mm-engine-c89 PRIVATE src/background_image.c src/background_mesh.c)
 target_sources(mm-engine-c89 PRIVATE src/background_preview.c)
 target_sources(mm-engine-c89 PRIVATE src/movie_scene.c src/movie_scene_journal.c)
 target_sources(mm-engine-c89 PRIVATE src/movie_save.c src/movie_publish.c src/movie_runtime.c)
@@ -1364,6 +1364,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/portfolio.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/background_camera.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/background_resource.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/background_image.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/background_mesh.c"
     "${engine_background_mesh_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/background_preview.c"

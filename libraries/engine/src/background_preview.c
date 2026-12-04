@@ -1,8 +1,7 @@
 /* Preview background image ownership and two-entry mesh cache. */
 #include "mm/background_preview.h"
-#include "mm/depth_bitmap.h"
+#include "mm/background_image.h"
 #include "mm/indexed_display.h"
-#include "mm/masked_bitmap.h"
 #include "mm/movie_session.h"
 #include "mm/preview_camera.h"
 #include <stdlib.h>
@@ -40,12 +39,14 @@ static void *fetch_bitmap(void *context, MMU32 number, int depth)
     if (depth)
     {
         MMDepthOwner *owner = NULL;
-        if (mm_background_graph_payload(context, 0x5a424d50UL, number, read_depth, &owner, &decoded) == MM_CHUNK_OK && decoded)
+        if (mm_background_graph_payload(context, MM_BACKGROUND_DEPTH_IMAGE, number, read_depth, &owner, &decoded) ==
+                MM_CHUNK_OK && decoded)
             return owner;
         mm_depth_owner_release(owner);
         return NULL;
     }
-    if (mm_background_graph_payload(context, 0x4d424d50UL, number, read_colour, &colour, &decoded) == MM_CHUNK_OK && decoded)
+    if (mm_background_graph_payload(context, MM_BACKGROUND_COLOUR_IMAGE, number, read_colour, &colour, &decoded) ==
+            MM_CHUNK_OK && decoded)
         return colour;
     mm_masked_owner_release(colour);
     return NULL;
@@ -65,20 +66,17 @@ static void bitmap_bounds(void *context, void *owner, MMI32 out[4])
 static void draw_colour(void *context, void *owner, unsigned char *pixels, MMU32 w, MMU32 h, MMI32 x, MMI32 y)
 {
     MMMaskedRect rect;
-    int big = mm_masked_native_big_endian();
+    const MMMaskedBitmap *bitmap = mm_masked_owner_bitmap((const MMMaskedOwner *)owner);
     (void)context;
-    mm_masked_bounds(mm_masked_owner_bitmap((const MMMaskedOwner *)owner), big, &rect);
-    mm_masked_blit8(mm_masked_owner_bitmap((const MMMaskedOwner *)owner), big, pixels, w, h, rect.left + x, rect.top + y, NULL, NULL);
+    mm_masked_bounds(bitmap, mm_masked_native_big_endian(), &rect);
+    mm_background_draw_colour(bitmap, pixels, (MMI32)w, (MMI32)w, (MMI32)h, rect.left + x, rect.top + y);
 }
 
 static void draw_depth(void *context, void *owner, unsigned short *pixels, MMU32 w, MMU32 h)
 {
-    MMDepthRect clip;
     (void)context;
-    clip.left = clip.top = 0;
-    clip.right = (MMI32)w;
-    clip.bottom = (MMI32)h;
-    mm_depth_draw(mm_depth_owner_bitmap((const MMDepthOwner *)owner), pixels, w * 2, h, 0, 0, &clip, NULL, 0);
+    mm_background_draw_depth(mm_depth_owner_bitmap((const MMDepthOwner *)owner), pixels, (MMI32)(w * 2),
+                             (MMI32)w, (MMI32)h);
 }
 
 static void bind_graph(MMBackgroundPreviewServices *s, MMMovieSessionGraph *graph)

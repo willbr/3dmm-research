@@ -2382,7 +2382,15 @@ load/factory/cache failures, cleanup prefixes, ownership and publication order,
 profile admission and light lifetime. Full validation evidence and coverage
 limits are recorded in `docs/tools/playback-regression.md`.
 
-### Preview background images, geometry and mesh lifetime
+### Background images, Preview geometry and mesh lifetime
+
+`background_image.c` draws native MBMP indices and ZBMP depth spans into
+bounded viewports for Studio and Preview. Both paths use the same clip rules.
+The caller supplies the starting pixels. Studio preserves transparent pixels
+at the current size, samples its native-size intermediate when resizing and
+uses the cached ZBMP directly at native resolution. Preview rebases the MBMP
+bounds, starts with index zero and depth `0xffff`, and passes the prepared depth
+to its mesh builder.
 
 `background_preview.c` owns camera/light metadata buffers, decoded camera and
 image state, RGB/depth buffer replacement, bitmap-reference cleanup and the

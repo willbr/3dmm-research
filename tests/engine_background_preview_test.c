@@ -414,7 +414,8 @@ static void graph_owner(void)
     MMMaskedOwner *bitmap;
     MMMaskedRect bounds = {0, 0, 2, 2};
     unsigned char colours[1024] = {0};
-    const unsigned char pixels[] = {7, 8, 9, 10}, authored[] = {11, 22, 128, 33};
+    const unsigned char pixels[] = {7, 8, 9, 10}, expected_indices[] = {7, 0, 9, 10};
+    const unsigned char authored[] = {11, 22, 128, 33};
     float point[3];
     int i, allocations;
 
@@ -441,7 +442,7 @@ static void graph_owner(void)
     header.width = 56;
     header.count = 0;
     CHECK(mm_collection_header_write(&header, graph.lights, sizeof(graph.lights)) == MM_STORAGE_OK);
-    bitmap = mm_masked_owner_new(pixels, 2, 2, &bounds, 0, 0, 0, 0, 0, NULL);
+    bitmap = mm_masked_owner_new(pixels, 2, 2, &bounds, 17, -11, 8, 0, 0, NULL);
     CHECK(bitmap);
     graph.bitmap = mm_masked_owner_bitmap(bitmap);
     fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 1, MM_BACKGROUND_COLORS, 2, 0);
@@ -460,7 +461,8 @@ static void graph_owner(void)
     CHECK(mm_background_preview_open(&owner, &source, 1, colours, &renderer, &allocator) == 1);
     view = mm_background_preview_state(owner);
     CHECK(view->camera_count == 1 && !view->active && view->width == 2 && view->height == 2);
-    CHECK(view->rgb_count == sizeof(pixels) && !memcmp(view->images.buffers[0].data, pixels, sizeof(pixels)));
+    CHECK(view->rgb_count == sizeof(expected_indices) &&
+          !memcmp(view->images.buffers[0].data, expected_indices, sizeof(expected_indices)));
     palette = mm_background_preview_palette(owner);
     CHECK(palette[42 * 4] == 11 && palette[42 * 4 + 2] == 127 && palette[42 * 4 + 3] == 0);
     mm_background_preview_overlay_palette(owner, colours);

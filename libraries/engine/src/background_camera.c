@@ -5,9 +5,8 @@
 #include <string.h>
 int mm_background_camera_image_link(const MMChunkAccess *access, MMU32 camera, int depth, MMU32 *number)
 {
-    const MMU32 bitmap_type = 0x4d424d50UL, depth_type = 0x5a424d50UL;
     return mm_chunk_link_number(access, MM_BACKGROUND_CAMERA, camera, 0,
-                                depth ? depth_type : bitmap_type, number);
+                                depth ? MM_BACKGROUND_DEPTH_IMAGE : MM_BACKGROUND_COLOUR_IMAGE, number);
 }
 
 static MMU32 word(const unsigned char *p, int big)

@@ -1,5 +1,6 @@
 /* World buffer ownership/control converted from bren/bwld.cpp. */
 #include "mm/world_buffers.h"
+#include "mm/background_image.h"
 #include <string.h>
 static int valid_scale(MMI32 scale)
 {
@@ -132,14 +133,6 @@ int mm_world_copy_rgb(const MMWorldPixels *src, MMI32 sw, MMI32 sh, const MMWorl
     return 1;
 }
 
-static void draw_background_rgb(const MMMaskedBitmap *source, MMI32 width, MMI32 height, const MMWorldPixels *target)
-{
-    MMMaskedRect clip = {0, 0, 0, 0};
-    clip.right = width;
-    clip.bottom = height;
-    mm_masked_blit8(source, mm_masked_native_big_endian(), target->pixels, target->row, height, 0, 0, &clip, NULL);
-}
-
 int mm_world_fill_background_rgb(const MMMaskedBitmap *bitmap, MMI32 width, MMI32 height,
                                  const MMWorldPixels *target, MMI32 target_width, MMI32 target_height)
 {
@@ -152,13 +145,13 @@ int mm_world_fill_background_rgb(const MMMaskedBitmap *bitmap, MMI32 width, MMI3
         return 0;
     if (width == target_width && height == target_height)
     {
-        draw_background_rgb(bitmap, width, height, target);
+        mm_background_draw_colour(bitmap, target->pixels, target->row, width, height, 0, 0);
         return 1;
     }
     if (!mm_pixel_buffer_init(&full, width, height, 8, 4))
         return 0;
     pixels = mm_world_buffer_pixels(&full);
-    draw_background_rgb(bitmap, width, height, &pixels);
+    mm_background_draw_colour(bitmap, pixels.pixels, pixels.row, width, height, 0, 0);
     copied = mm_world_copy_rgb(&pixels, width, height, target, target_width, target_height);
     mm_pixel_buffer_reset(&full);
     return copied;
@@ -172,14 +165,9 @@ int mm_world_depth_valid(const MMDepthBitmap *depth, MMI32 width, MMI32 height)
 
 int mm_world_draw_depth(const MMDepthBitmap *source, const MMDepthBitmap *target, MMI32 width, MMI32 height)
 {
-    MMDepthRect clip = {0, 0, 0, 0};
-
     if (!source || !mm_world_depth_valid(target, width, height))
         return 0;
-    clip.right = width;
-    clip.bottom = height;
-    /* Retain the valid prefix of a short or displaced cached source. */
-    mm_depth_draw(source, target->pixels, target->row_bytes, height, 0, 0, &clip, NULL, 0);
+    mm_background_draw_depth(source, target->pixels, target->row_bytes, width, height);
     return 1;
 }
 

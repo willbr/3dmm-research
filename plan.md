@@ -2784,8 +2784,14 @@ selection. Studio keeps its cache reads and updates images and placement
 before publishing the camera to the world. Background renderer operations
 build in the shared C89 library, with Studio supplying its allocator and
 diagnostics.
-Next, share the selected camera's colour and depth image preparation. Preserve
-Studio's buffer scaling and Preview's depth meshes and indexed colours.
+Studio's world buffers and Preview now use the same C89 code to draw the
+selected camera's indexed colour and depth into a viewport. Studio retains
+its cached depth at native resolution and uses its existing scaling rules.
+Preview supplies its indexed colour and depth fills and builds meshes from
+the prepared images.
+Next, move Studio's camera installation and world invalidation from its C++
+callbacks into the C89 BRender binding. Check camera cuts, rewind, placement
+and bitmap export before reducing the Studio world adapter.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
