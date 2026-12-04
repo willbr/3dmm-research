@@ -3,7 +3,7 @@
 #include "scene_edit.h"
 #include "sdl_recording.h"
 #include "sdl_wave.h"
-#include "waveform.h"
+#include "waveform_core.h"
 #include <SDL3/SDL.h>
 #include <exception>
 #include <string>
@@ -78,9 +78,13 @@ int sound_recording_waveform(MarcusSoundRecording *r, int count, MarcusWaveformC
         MMAudioSample *sample;
         if (!mm_sdl_wave_decode(data, bytes, &sample)) return Fail(r, "Cannot read the recorded audio.");
         const std::unique_ptr<MMAudioSample, decltype(&mm_audio_sample_release)> sound(sample, mm_audio_sample_release);
-        MarcusWaveformEnvelope peaks;
-        peaks.Build(mm_audio_sample_data(sound.get()), mm_audio_sample_frames(sound.get()));
-        *seconds = peaks.Seconds(); peaks.Read(0, *seconds / count, count, columns); return 1;
+        MarcusWaveform peaks{};
+        const std::unique_ptr<MarcusWaveform, decltype(&marcus_waveform_dispose)> owner(&peaks, marcus_waveform_dispose);
+        if (!marcus_waveform_build(&peaks, mm_audio_sample_data(sound.get()), mm_audio_sample_frames(sound.get())))
+            throw std::bad_alloc();
+        *seconds = marcus_waveform_seconds(&peaks);
+        marcus_waveform_read(&peaks, 0, *seconds / count, count, columns, 0);
+        return 1;
     }
     catch (const std::exception &e) { return Fail(r, e.what()); }
 }

@@ -3100,14 +3100,16 @@ The same Preview session reader supplies both timing producers. It reads
 the retained scene, applies actor track replacements and membership edits,
 and emits added actors' sound cues even in virtual scenes. The audio timing
 mode skips caption decoding when the host has no caption font service.
-The native media reader and Marcus's length cache return a fixed-width record
-with the resolved source, chunk, kind and duration. The shared builder combines
-it with the authored cue for both hosts. Peak reads still supply waveform display
-messages and metadata to Marcus.
-SDL Preview's C89 session owns seek schedule creation, media analysis and
-voice restoration. It clears cached timing when scene order, ranges, actor
-tracks or membership, font bindings, audio bindings, or content mounts
-change. The archive adapter notifies the session after successful edits.
+The C89 session owns the sound duration cache used by SDL Preview, the live
+Marcus player and its timing worker. The cache keeps scene-local child links
+separate and uses the resolved source, chunk, kind and duration to build each
+schedule. Library waveforms reuse that metadata for the clip window. Peak
+reads use the same session's sound reader and retain their own bounded cache
+of decoded peaks and display messages.
+The session owns seek schedule creation, media analysis and voice restoration.
+It clears cached timing when the archive graph or audio binding changes. Scene
+order and range edits can reframe the schedule from cached inputs. The archive
+adapter notifies the session after successful edits.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

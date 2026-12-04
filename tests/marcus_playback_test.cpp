@@ -4,10 +4,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <vector>
 #include "player.h"
-#include "waveform.h"
+#include "waveform_core.h"
 #include "sound_timeline.h"
 #include "playback.h"
 #include "storyboard.h"
@@ -17,7 +18,9 @@
 #include "mm/movie_source_ids.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
+#include "mm/preview_admission.h"
 #include "mm/preview_scene_sound.h"
+#include "mm/preview_session.h"
 #include <miniz.h>
 #include "soc_core.h"
 #include "text_box_archive_fixture.h"
@@ -159,30 +162,32 @@ void WaveformPeaks()
     samples[256 * 2] = .75f;
     samples[256 * 2 + 1] = -.5f;
     samples[1024 * 2 + 1] = -1;
-    MarcusWaveformEnvelope envelope;
-    envelope.Build(samples.data(), 1025);
+    MarcusWaveform envelope{};
+    const std::unique_ptr<MarcusWaveform, decltype(&marcus_waveform_dispose)>
+        owner(&envelope, marcus_waveform_dispose);
+    CHECK(marcus_waveform_build(&envelope, samples.data(), 1025));
     MarcusWaveformColumn columns[6];
-    envelope.Read(0, 256.0 / 48000, 6, columns);
+    marcus_waveform_read(&envelope, 0, 256.0 / 48000, 6, columns, 0);
     CHECK(columns[0].minimum == 0 && columns[0].maximum == 0);
     CHECK(columns[1].minimum == -.5f && columns[1].maximum == .75f);
     CHECK(columns[2].minimum == 0 && columns[2].maximum == 0);
     CHECK(columns[4].minimum == -1 && columns[4].maximum == 0);
     CHECK(columns[5].minimum == 0 && columns[5].maximum == 0);
-    envelope.Read(256.0 / 48000, 1.0 / 48000, 1, columns);
+    marcus_waveform_read(&envelope, 256.0 / 48000, 1.0 / 48000, 1, columns, 0);
     CHECK(columns[0].minimum == -.5f && columns[0].maximum == .75f);
-    envelope.Read(0, 1, 1, columns);
+    marcus_waveform_read(&envelope, 0, 1, 1, columns, 0);
     CHECK(columns[0].minimum == -1 && columns[0].maximum == .75f);
-    envelope.Read(envelope.Seconds() * 2, 1, 1, columns, true);
+    marcus_waveform_read(&envelope, marcus_waveform_seconds(&envelope) * 2, 1, 1, columns, 1);
     CHECK(columns[0].minimum == -1 && columns[0].maximum == .75f);
-    CHECK(std::abs(envelope.Seconds() - 1025.0 / 48000) < 1e-9);
+    CHECK(std::abs(marcus_waveform_seconds(&envelope) - 1025.0 / 48000) < 1e-9);
     samples.assign(256 * 2, 0);
     samples[0] = .5f;
     samples.back() = -1;
-    envelope.Build(samples.data(), 256);
-    envelope.Read(255.0 / 48000, 2.0 / 48000, 1, columns, true);
+    CHECK(marcus_waveform_build(&envelope, samples.data(), 256));
+    marcus_waveform_read(&envelope, 255.0 / 48000, 2.0 / 48000, 1, columns, 1);
     CHECK(columns[0].minimum == -1 && columns[0].maximum == .5f);
-    envelope.Build(nullptr, 0);
-    envelope.Read(0, 1, 6, columns);
+    CHECK(marcus_waveform_build(&envelope, nullptr, 0));
+    marcus_waveform_read(&envelope, 0, 1, 6, columns, 0);
     for (const auto &column : columns)
         CHECK(column.minimum == 0 && column.maximum == 0);
 
@@ -190,15 +195,17 @@ void WaveformPeaks()
     MMPreviewCue cue = {};
     cue.volume = 0x10000;
     cue.motion_cel = -1;
-    MarcusWaveformCache cache;
+    MarcusWaveformCacheState cache{};
+    const std::unique_ptr<MarcusWaveformCacheState, decltype(&marcus_waveform_cache_clear)>
+        cacheOwner(&cache, marcus_waveform_cache_clear);
     MarcusWaveformInfo info;
     cue.silent = true;
-    cache.Read(unopened, cue, 0, 1, 6, columns, info);
+    CHECK(marcus_waveform_read_clip(&cache, &unopened.NativeSession(), &cue, 0, 1, 6, columns, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_SILENT);
     cue.silent = false;
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        cache.Read(unopened, cue, 0, 1, 6, columns, info);
+        CHECK(marcus_waveform_read_clip(&cache, &unopened.NativeSession(), &cue, 0, 1, 6, columns, &info) == 1);
         CHECK(info.kind == MARCUS_WAVEFORM_UNAVAILABLE && info.message[0]);
         for (const auto &column : columns)
             CHECK(column.minimum == 0 && column.maximum == 0);
@@ -480,13 +487,12 @@ void PresentationClock()
     CHECK(std::abs(timeline.Scene(0).TimeAt(16) - 20.5) < 1e-6);
     timeline.Append(later, {}, read);
     CHECK(ReadResume(timeline, 1, -5).empty()); // Sound-wait audio has completed.
-    MM::PreviewPresentation presentation;
-    MM::Error error;
+    MMMovieTimingPresentation presentation{};
     MarcusSoundTiming authored;
     for (int transition = 0; transition <= 5; ++transition)
     {
         presentation.transition = transition;
-        CHECK(MarcusPlayback::ReadTiming(presentation, authored, error));
+        CHECK(mm_movie_timing_holds_collect(&authored, &presentation) == MM_SOUND_COLLECT_OK);
         const double expected = transition == 4 ? 1.0 / 6 : transition > 0 && transition < 4 ? 4 : 0;
         CHECK(authored.transition == expected);
     }
@@ -932,26 +938,25 @@ void Fixture(const char *path)
 }
 double FixtureScrollSeconds(const char *path, const char *resources, unsigned char palette[1024])
 {
-    MM::Archive archive;
     MM::Preview preview;
     MM::Error error;
-    CHECK(archive.Open(path, error) && preview.Open(path, resources, error));
-    for (const auto &chunk : archive.Chunks())
-        if (chunk.id.type == kctgScen)
+    CHECK(preview.Open(path, resources, error));
+    auto &session = preview.NativeSession();
+    const MMMovieRangeJournal ranges{};
+    CHECK(mm_preview_session_load_playback_order(&session) == MM_PREVIEW_ADMIT_OK);
+    const auto *order = mm_preview_session_playback_order(&session);
+    MMMovieSessionScene scene;
+    CHECK(mm_movie_scene_order_at(order, &ranges, 0, &scene));
+    CHECK(preview.Select({kctgScen, scene.number}, error));
+    CHECK(preview.CopyPresentationPalette(palette));
+    CHECK(MarcusPlayback::ExtendTiming(nullptr, preview, *order, ranges, 1, nullptr, error));
+    MMMovieTimingScene timing;
+    mm_movie_sound_schedule_source(preview.SeekSchedule(), 0, &timing);
+    for (std::size_t row = 0; row < timing.scroll_count; ++row)
+        if (timing.scrolls[row].frame == 0)
         {
-            CHECK(preview.Select(chunk.id, error));
-            CHECK(preview.CopyPresentationPalette(palette));
-            MM::PreviewPresentation presentation;
-            MarcusSoundTiming timing;
-            CHECK(preview.ReadPresentation(presentation, error));
-            CHECK(MarcusPlayback::ReadTiming(presentation, timing, error));
-            for (std::size_t row = 0; row < timing.scroll_count; ++row)
-                if (timing.scrolls[row].frame == 0)
-                {
-                    CHECK(timing.scrolls[row].seconds > 0);
-                    return timing.scrolls[row].seconds;
-                }
-            break;
+            CHECK(timing.scrolls[row].seconds > 0);
+            return timing.scrolls[row].seconds;
         }
     CHECK(false);
     return 0;

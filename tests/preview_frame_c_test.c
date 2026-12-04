@@ -615,11 +615,12 @@ done:
 static int seek_actor_audio(MMPreviewSession *session, MMPreviewCue *ordinary)
 {
     PlaybackSound sound = {0};
+    PlaybackSound alternate_measure = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMMovieAudioTiming timing;
     MMPreviewCue cue;
     MMPolledMovieResult update;
-    int measures, result = 0;
+    int alias, measures, result = 0;
     audio.context = &sound;
     mm_preview_frame_playback_audio(session, &audio);
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
@@ -641,10 +642,31 @@ static int seek_actor_audio(MMPreviewSession *session, MMPreviewCue *ordinary)
     CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
     CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.type == MM_SOUND_WAVE && timing.source == 0 &&
           timing.number == sound.requests[0].number && timing.seconds > 0);
+    CHECK(sound.measures == measures);
+    cue.frame += 3;
+    cue.volume /= 2;
+    cue.number = 0xffffffffUL;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &alternate_measure, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.number == sound.requests[0].number && alternate_measure.measures == 1);
+    CHECK(mm_preview_session_sound_timing(session, &cue, &alternate_measure, measure_fixture_wave, &timing) == 1);
+    CHECK(alternate_measure.measures == 1);
+    cue.scene_number = 0xffffffffUL;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &alternate_measure, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_UNAVAILABLE && alternate_measure.measures == 1);
+    cue.scene_number = ordinary->scene_number;
+    for (alias = 0; alias < 40; ++alias)
+    {
+        cue.number = 0xff000000UL + alias;
+        CHECK(mm_preview_session_sound_timing(session, &cue, &alternate_measure, measure_fixture_wave, &timing) == 1);
+        CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.number == sound.requests[0].number);
+    }
+    cue.number = 0xffffffffUL;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &alternate_measure, measure_fixture_wave, &timing) == 1);
+    CHECK(alternate_measure.measures == 41);
     cue.silent = 1;
     CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
-    CHECK(timing.kind == MM_SOUND_CLIP_NONE && !timing.type && !timing.source && !timing.number && !timing.seconds);
-    CHECK(sound.measures == measures + 1 && sound.count == 4);
+    CHECK(timing.kind == MM_SOUND_CLIP_SILENT && !timing.type && !timing.source && !timing.number && !timing.seconds);
+    CHECK(sound.measures == measures && sound.count == 4);
     result = 1;
 done:
     mm_preview_frame_playback_audio(session, NULL);

@@ -4,6 +4,12 @@
 #include <SDL3/SDL.h>
 #include <limits.h>
 
+int mm_sdl_wave_measure(void *context, const unsigned char *data, size_t bytes, double *seconds)
+{
+    (void)context;
+    return mm_sdl_wave_seconds(data, bytes, seconds);
+}
+
 typedef struct WavePCM
 {
     SDL_AudioSpec source;

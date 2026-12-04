@@ -171,12 +171,6 @@ typedef struct WaveKey
     MMU32 type, number, child, scene;
 } WaveKey;
 
-typedef struct MarcusWaveformLength
-{
-    WaveKey key;
-    MMMovieAudioTiming audio;
-} WaveLength;
-
 typedef struct MarcusWaveformPeak
 {
     struct MarcusWaveformPeak *next;
@@ -202,59 +196,12 @@ static int same_key(const WaveKey *a, const WaveKey *b)
            a->child == b->child && a->scene == b->scene;
 }
 
-static size_t length_index(WaveLength **table, size_t capacity, const WaveKey *key)
-{
-    MMU32 hash;
-    size_t i, mask;
-    hash = ((MMU32)key->source ^ key->type) * 16777619U;
-    hash = (hash ^ key->number) * 16777619U;
-    hash = (hash ^ key->child) * 16777619U;
-    hash = (hash ^ key->scene) * 16777619U;
-    mask = capacity - 1;
-    i = (hash ^ (hash >> 16)) & mask;
-    while (table[i] && !same_key(&table[i]->key, key))
-        i = (i + 1) & mask;
-    return i;
-}
-
-static int grow_lengths(MarcusWaveformCacheState *cache)
-{
-    WaveLength **grown, *entry;
-    size_t capacity, i;
-    if (cache->length_capacity > (size_t)-1 / (2 * sizeof(*grown)))
-        return 0;
-    capacity = cache->length_capacity ? cache->length_capacity * 2 : 32;
-    grown = (WaveLength **)calloc(capacity, sizeof(*grown));
-    if (!grown)
-        return 0;
-    for (i = 0; i < cache->length_capacity; ++i)
-    {
-        entry = cache->lengths[i];
-        if (entry)
-            grown[length_index(grown, capacity, &entry->key)] = entry;
-    }
-    free(cache->lengths);
-    cache->lengths = grown;
-    cache->length_capacity = capacity;
-    return 1;
-}
-
 static void silent_info(MarcusWaveformInfo *info)
 {
     static const char stop[] = "Stop / silence";
     memset(info, 0, sizeof(*info));
     info->kind = MARCUS_WAVEFORM_SILENT;
     memcpy(info->message, stop, sizeof(stop));
-}
-
-static int describe(const MarcusWaveformServices *services, MMPreviewWaveMeasure *measure, char *message,
-                    size_t capacity, MMMovieAudioTiming *out)
-{
-    const MMPreviewOwnedAudio *audio;
-    const int status = services->open(services->context, &audio, message, capacity);
-    if (status < 0)
-        return status;
-    return mm_preview_owned_audio_timing(audio, status > 0, services->context, measure, out);
 }
 
 typedef char WaveformKinds[(int)MARCUS_WAVEFORM_SAMPLED == MM_SOUND_CLIP_SAMPLED &&
@@ -268,13 +215,15 @@ static int load_peaks(const MarcusWaveformServices *services, MarcusWaveform *wa
     static const char decode_error[] = "Cannot decode sound waveform.";
     static const char over_budget[] = "Sound exceeds the waveform decode budget.";
     MMMovieAudioTiming audio;
+    const MMPreviewOwnedAudio *stored;
     const float *stereo;
     size_t frames;
     int status;
     memset(info, 0, sizeof(*info));
-    status = describe(services, NULL, info->message, sizeof(info->message), &audio);
-    if (status <= 0)
+    status = services->open(services->context, &stored, info->message, sizeof(info->message));
+    if (status < 0)
         return status;
+    mm_preview_owned_audio_timing(stored, status > 0, NULL, NULL, &audio);
     info->kind = audio.kind;
     info->seconds = audio.seconds;
     if (audio.kind == MM_SOUND_CLIP_SILENT)
@@ -305,45 +254,6 @@ static int load_peaks(const MarcusWaveformServices *services, MarcusWaveform *wa
     return 1;
 }
 
-int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MMPreviewCue *cue,
-                                 const MarcusWaveformServices *services, MMMovieAudioTiming *audio)
-{
-    WaveLength value, *entry;
-    size_t index;
-    int status;
-    if (cue->silent)
-    {
-        memset(audio, 0, sizeof(*audio));
-        audio->kind = MM_SOUND_CLIP_SILENT;
-        return 1;
-    }
-    value.key = request_key(cue);
-    if (cache->length_capacity)
-    {
-        index = length_index(cache->lengths, cache->length_capacity, &value.key);
-        entry = cache->lengths[index];
-        if (entry)
-        {
-            *audio = entry->audio;
-            return 1;
-        }
-    }
-    status = describe(services, services->measure, NULL, 0, &value.audio);
-    if (status <= 0)
-        return status;
-    if (cache->length_count == cache->length_capacity / 2 && !grow_lengths(cache))
-        return 0;
-    entry = (WaveLength *)malloc(sizeof(*entry));
-    if (!entry)
-        return 0;
-    *entry = value;
-    index = length_index(cache->lengths, cache->length_capacity, &entry->key);
-    cache->lengths[index] = entry;
-    ++cache->length_count;
-    *audio = entry->audio;
-    return 1;
-}
-
 static size_t peak_bytes(const WavePeak *entry)
 {
     return entry->envelope.leaves * 2 * sizeof(MarcusWaveformColumn);
@@ -363,12 +273,8 @@ static void drop_peak(MarcusWaveformCacheState *cache, WavePeak **slot)
 void marcus_waveform_cache_clear(MarcusWaveformCacheState *cache)
 {
     MarcusWaveformCacheState empty = {0};
-    size_t i;
     while (cache->peaks)
         drop_peak(cache, &cache->peaks);
-    for (i = 0; i < cache->length_capacity; ++i)
-        free(cache->lengths[i]);
-    free(cache->lengths);
     *cache = empty;
 }
 

@@ -1,6 +1,6 @@
 #include "playback.h"
 #include "sdl_movie_audio.h"
-#include "waveform.h"
+#include "sdl_wave.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
@@ -48,16 +48,6 @@ auto OpenTimingFonts(KauaiFonts::FontCatalog *catalog)
     return fonts;
 }
 
-MMCaptionSource CaptionSource(const PreviewCaption &caption)
-{
-    return {{ {caption.left, caption.top, caption.right, caption.bottom}, caption.text.data(), caption.text.size(),
-              caption.fontSize, {caption.font.data(), caption.font.size()}, caption.properties.size(), &caption,
-              [](const void *p, std::size_t index, MMCaptionProperty *out) {
-                  const auto &property = static_cast<const PreviewCaption *>(p)->properties[index];
-                  *out = {property.position, property.kind, property.value, {property.font.data(), property.font.size()}};
-              }},
-            caption.firstFrame, caption.endFrame, caption.chunk, caption.background, caption.story};
-}
 } // namespace
 struct MarcusPlayback::Impl
 {
@@ -130,72 +120,18 @@ void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
     mm_caption_font_host_catalog(impl->captionFonts.get(), fonts.get());
     impl->fonts = std::move(fonts);
 }
-bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovieTimingHolds &timing, Error &error,
-                                const std::shared_ptr<KauaiFonts::FontCatalog> &fonts)
-{
-    const auto timingFonts = OpenTimingFonts(fonts.get());
-    struct Context
-    {
-        const PreviewPresentation &presentation;
-        MMCaptionFontHost *fonts;
-        Error &error;
-        std::exception_ptr failure;
-    } context{presentation, timingFonts.get(), error, {}};
-    // Supply the playback layout's actual font metrics and wrapping.
-    const MMMovieTimingPresentation input{&context, presentation.transition,
-        presentation.captions.size(), presentation.pauses.size(),
-        [](void *p, std::size_t row, MMMovieTimingCaption *out) {
-            const auto &caption = static_cast<Context *>(p)->presentation.captions[row];
-            *out = {caption.firstFrame, caption.top, caption.bottom, caption.story};
-        },
-        [](void *p, std::size_t row, MMI32 *height) -> int {
-            auto &h = *static_cast<Context *>(p);
-            try
-            {
-                const auto source = CaptionSource(h.presentation.captions[row]);
-                const auto services = mm_caption_font_host_services(h.fonts);
-                const auto status = mm_caption_scene_measure(&source, &services, height);
-                mm_caption_font_host_check(h.fonts);
-                return Impl::CaptionStatus(status, h.error);
-            }
-            catch (...) { h.failure = std::current_exception(); return 0; }
-        },
-        [](void *p, std::size_t row, MMMovieTimingPause *out) {
-            const auto &pause = static_cast<Context *>(p)->presentation.pauses[row];
-            *out = {pause.frame, pause.kind, pause.milliseconds};
-        }};
-    const int status = mm_movie_timing_holds_collect(&timing, &input);
-    if (context.failure) std::rethrow_exception(context.failure);
-    if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
-    return status == MM_SOUND_COLLECT_OK;
-}
-
 bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
-                                  const MMMovieRangeJournal &ranges, std::size_t count, MarcusWaveformCache &waveforms,
+                                  const MMMovieRangeJournal &ranges, std::size_t count,
                                   KauaiFonts::FontCatalog *fonts, Error &error, const MMMovieSceneDefinitions *added)
 {
     const auto timingFonts = OpenTimingFonts(fonts);
     const auto captionServices = mm_caption_font_host_services(timingFonts.get());
-    struct Context
-    {
-        Preview &preview;
-        MarcusWaveformCache &waveforms;
-        std::exception_ptr failure;
-    } context{preview, waveforms, {}};
-    const MMPreviewSeekAnalysis input{&order, &ranges, &captionServices, &context,
-        [](void *p, const MMPreviewCue *cue, MMMovieAudioTiming *out) -> int {
-            auto &host = *static_cast<Context *>(p);
-            try
-            {
-                *out = host.waveforms.Length(host.preview, *cue);
-                return 1;
-            }
-            catch (...) { host.failure = std::current_exception(); return 0; }
-        }, added};
+    auto &session = preview.NativeSession();
+    const MMPreviewSeekAnalysis input{&order, &ranges, &captionServices, session.playback.audio.context,
+                                      mm_sdl_wave_measure, added};
     int layoutStatus;
-    const int status = preview.ExtendSeekSchedule(staged, count, input, layoutStatus);
+    const int status = mm_preview_session_extend_seek_schedule(&session, staged, count, &input, &layoutStatus);
     mm_caption_font_host_check(timingFonts.get());
-    if (context.failure) std::rethrow_exception(context.failure);
     if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
     if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
     if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");

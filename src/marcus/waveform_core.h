@@ -26,20 +26,18 @@ void marcus_waveform_read_timeline(const MarcusWaveform *, double start, double 
                                    double (*time_at)(const void *, double), const void *context);
 
 struct MMMovieSoundSchedule;
+struct MMPreviewSession;
 typedef struct MarcusWaveformServices
 {
     void *context;
-    /* Publish a borrowed descriptor on success or unavailable media. An
-     * optional message buffer is supplied when loading waveform peaks. */
+    /* Publish a borrowed descriptor on success or unavailable media. */
     int (*open)(void *, const MMPreviewOwnedAudio **, char *message, size_t capacity);
-    MMPreviewWaveMeasure *measure;
     int (*decode)(void *, const float **stereo, size_t *frames);
 } MarcusWaveformServices;
 typedef struct MarcusWaveformCacheState
 {
     struct MarcusWaveformPeak *peaks;
-    struct MarcusWaveformLength **lengths;
-    size_t peak_count, peak_bytes, length_count, length_capacity;
+    size_t peak_count, peak_bytes;
 } MarcusWaveformCacheState;
 
 /* Services are synchronous and never reenter. They return 1 for success, 0
@@ -49,33 +47,21 @@ typedef struct MarcusWaveformCacheState
  * failure, or -1 for a host exception. A borrowed envelope lasts until the
  * next mutation. */
 void marcus_waveform_cache_clear(MarcusWaveformCacheState *);
-int marcus_waveform_cache_length(MarcusWaveformCacheState *, const struct MMPreviewCue *,
-                                 const MarcusWaveformServices *, MMMovieAudioTiming *);
 int marcus_waveform_cache_peaks(MarcusWaveformCacheState *, const struct MMPreviewCue *,
                                 const MarcusWaveformServices *, const MarcusWaveform **, MarcusWaveformInfo *);
 
-typedef struct MarcusWaveformAudioHost
-{
-    void *context;
-    /* The audio owner starts empty. Write a message for unavailable media
-     * when given a buffer. */
-    int (*read)(void *, const struct MMPreviewCue *, struct MMPreviewOwnedAudio *, char *, size_t);
-} MarcusWaveformAudioHost;
-
-/* Read cue metadata or waveform columns. C disposes temporary audio and
- * decoded samples before returning. The asset read spans one clip iteration. */
-int marcus_waveform_length(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
-                           MMMovieAudioTiming *);
-int marcus_waveform_read_clip(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+/* Read waveform columns with the session's sound source. Temporary audio and
+ * decoded samples are disposed before return. An asset spans one clip iteration. */
+int marcus_waveform_read_clip(MarcusWaveformCacheState *, struct MMPreviewSession *, const struct MMPreviewCue *,
                               double first, double step, int count, MarcusWaveformColumn *, MarcusWaveformInfo *);
-int marcus_waveform_read_asset(MarcusWaveformCacheState *, const struct MMPreviewCue *, const MarcusWaveformAudioHost *,
+int marcus_waveform_read_asset(MarcusWaveformCacheState *, struct MMPreviewSession *, const struct MMPreviewCue *,
                                int count, MarcusWaveformColumn *, MarcusWaveformInfo *);
-enum { MARCUS_WAVEFORM_OUT_OF_RANGE = -2 };
+enum { MARCUS_WAVEFORM_OUT_OF_RANGE = -2, MARCUS_WAVEFORM_SOURCE_FAILURE = -3 };
 /* Read columns from a schedule row in the displayed scene's frame range.
  * A carried row uses its origin scene to resolve the sound and the displayed
  * scene to map column boundaries. An invalid scene or row leaves outputs intact. */
-int marcus_waveform_read_schedule(MarcusWaveformCacheState *, const struct MMMovieSoundSchedule *, size_t scene,
-                                  size_t row, const MarcusWaveformAudioHost *, double first, double step,
+int marcus_waveform_read_schedule(MarcusWaveformCacheState *, struct MMPreviewSession *, size_t scene,
+                                  size_t row, double first, double step,
                                   int count, MarcusWaveformColumn *, MarcusWaveformInfo *);
 
 #ifdef __cplusplus

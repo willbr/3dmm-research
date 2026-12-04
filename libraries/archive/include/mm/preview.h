@@ -19,7 +19,6 @@ struct MMMovieWorkerPlacements;
 struct MMMovieTextJournal;
 struct MMPreviewCue;
 struct MMPreviewAudioServices;
-struct MMPreviewOwnedAudio;
 struct MMPreviewActorInfo;
 struct MMPreviewObjectRows;
 struct MMPreviewOwnedPresentationOutput;
@@ -32,7 +31,7 @@ struct MMPolledMovieResult;
 struct MMPolledFrameWait;
 struct MMAudioCounter;
 struct MMMovieSoundSchedule;
-struct MMPreviewSeekAnalysis;
+struct MMPreviewSession;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
@@ -441,6 +440,8 @@ class Preview
     void ClearCaptionRasters();
     int PaintCaptions(MMPreviewImage &, bool authored, const std::uint32_t *hidden, bool editDraft,
                      const MMCaptionFonts &);
+    // Borrowed until the current preview session is replaced.
+    MMPreviewSession &NativeSession();
     MMPreviewPlayback &PlaybackState();
     std::int32_t &PlaybackScene();
     std::int32_t PlaybackScene() const;
@@ -458,7 +459,6 @@ class Preview
     const MMMovieSoundSchedule *SeekSchedule() const;
     void SetSeekScheduleRate(double fps);
     void InstallSeekSchedule(MMMovieSoundSchedule *);
-    int ExtendSeekSchedule(MMMovieSoundSchedule *, std::size_t count, const MMPreviewSeekAnalysis &, int &layoutStatus);
     int StageSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &, MMMovieSoundSchedule **out) const;
     int UpdateSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &);
     bool SetTimingActorEdits(const MMMovieActorMembershipJournal &, const MMMovieActorTrackJournal &, bool &changed, Error &);
@@ -483,7 +483,6 @@ class Preview
     bool ReadSound(const PreviewSoundCue &cue, PreviewAudio &audio, Error &error);
     bool ReadSoundCue(const MMPreviewCue &cue, PreviewAudio &audio, Error &error);
     // Pass a zeroed or previously used owner and dispose it after use.
-    bool ReadSoundCueOwned(const MMPreviewCue &cue, MMPreviewOwnedAudio &audio, Error &error);
     bool ReportSoundCueFailure(int status, Id sound, Error &error) const;
     // Resolve stored indexed caption colours against the active movie palette.
     std::uint32_t PresentationColour(std::uint32_t colour) const;

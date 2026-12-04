@@ -912,10 +912,9 @@ void Preview::InstallSeekSchedule(MMMovieSoundSchedule *schedule)
 {
     mm_preview_session_install_seek_schedule(&_impl->session, schedule);
 }
-int Preview::ExtendSeekSchedule(MMMovieSoundSchedule *schedule, std::size_t count, const MMPreviewSeekAnalysis &input,
-                                int &layoutStatus)
+MMPreviewSession &Preview::NativeSession()
 {
-    return mm_preview_session_extend_seek_schedule(&_impl->session, schedule, count, &input, &layoutStatus);
+    return _impl->session;
 }
 int Preview::StageSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges,
                                MMMovieSoundSchedule **out) const
@@ -1074,20 +1073,6 @@ try
     }, error);
     if (output.exception) std::rethrow_exception(output.exception);
     return ok;
-}
-catch (const std::bad_alloc &)
-{
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
-}
-
-bool Preview::ReadSoundCueOwned(const MMPreviewCue &cue, MMPreviewOwnedAudio &audio, Error &error)
-try
-{
-    error = {};
-    Internal::ClearDiagnostic();
-    MMU32 number = cue.number;
-    const int status = mm_preview_session_sound_owned(&_impl->session, &cue, &audio, &number);
-    return status > 0 || ReportSoundCueFailure(status, {cue.type, number}, error);
 }
 catch (const std::bad_alloc &)
 {

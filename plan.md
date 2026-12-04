@@ -2744,8 +2744,12 @@ Marcus and the standalone renderer now share caption compositing and the
 session's glyph raster cache. Marcus supplies its font provider and the
 caption draft or hidden-caption selection. The SDL runtime reads stored
 sounds through the C session for both playback and one-shot audition.
-Next, share the waveform source and seek timing preparation between the
-live Marcus player and its background timing worker through the C session.
+SDL Preview, the live Marcus player and its background timing worker now
+build seek schedules through the C session's stored sound reader and duration
+cache. Marcus uses that source for waveform peaks and library clip lengths.
+Next, move timing snapshot preparation and publication into the C worker so
+it can open the stored movie and apply its edit journals directly through
+the native Preview session.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

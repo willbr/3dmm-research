@@ -5,7 +5,6 @@
 #include "timing_job.h"
 #include "timing_request.h"
 #include "playback.h"
-#include "waveform.h"
 #include "mm/playback.h"
 #include "mm/preview.h"
 #include <SDL3/SDL_main.h>
@@ -74,9 +73,8 @@ bool WriteTimingSnapshot(char **argv)
     if (*argv[8])
         fontSource.LoadFonts(std::filesystem::u8path(argv[8]));
     const MMMovieRangeJournal bakedRanges{};
-    MarcusWaveformCache waves;
     if (!MarcusPlayback::ExtendTiming(nullptr, preview, snapshot.order, bakedRanges, snapshot.order.count,
-                                      waves, fontSource.fonts.get(), error, &snapshot.added))
+                                      fontSource.fonts.get(), error, &snapshot.added))
         return false;
     std::ofstream output(std::filesystem::u8path(argv[5]), std::ios::binary);
     const bool written = MarcusSoundTimeline::Write(output, preview.SeekSchedule());

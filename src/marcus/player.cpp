@@ -27,7 +27,7 @@
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
-#include "waveform.h"
+#include "waveform_core.h"
 #include "sound_timeline.h"
 #include "timing_job.h"
 #include "frame_previews.h"
@@ -236,7 +236,11 @@ struct MarcusPlayer
     };
     std::map<int, AnimationCache> animations;
     SoundSheet soundSheet;
-    MarcusWaveformCache waveforms;
+    struct WaveformCache : MarcusWaveformCacheState
+    {
+        WaveformCache() : MarcusWaveformCacheState{} {}
+        ~WaveformCache() { marcus_waveform_cache_clear(this); }
+    } waveforms;
     int playbackRate = 0, playbackModifier = 0;
     bool inspectionMatched = false;
     bool preserveEditFraming = false;
@@ -470,7 +474,7 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
     for (const auto &path : paths)
         if (!player.preview.AddContent(player.retailSource, path.u8string(), error)) return false;
     player.ResetTimingJob();
-    player.waveforms.Clear();
+    marcus_waveform_cache_clear(&player.waveforms);
     player.retailPrepared = true;
     return true;
 }
@@ -507,7 +511,7 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegi
     if (mounted)
     {
         player.ResetTimingJob();
-        player.waveforms.Clear();
+        marcus_waveform_cache_clear(&player.waveforms);
     }
     return true;
 }
@@ -668,6 +672,25 @@ bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
 }
 namespace
 {
+bool CheckWaveform(int status, MM::Error &error)
+{
+    if (status > 0)
+        return true;
+    if (status == MARCUS_WAVEFORM_OUT_OF_RANGE)
+    {
+        error.code = MM::ErrorCode::invalid_argument;
+        error.message = "Movie sound cue is outside the schedule.";
+        return false;
+    }
+    if (status == MARCUS_WAVEFORM_SOURCE_FAILURE)
+    {
+        error.code = MM::ErrorCode::decode_failed;
+        error.message = "Cannot read the movie sound source.";
+        return false;
+    }
+    throw std::bad_alloc();
+}
+
 MarcusPlayer::AnimationCache *Animation(MarcusPlayer *player, int object, MM::Error &error)
 {
     if (object < 0 || static_cast<std::size_t>(object) >= player->objects.size())
@@ -695,7 +718,7 @@ bool ReadSoundTimeline(MarcusPlayer *player, int index, const MMMovieRangeJourna
     const auto count = static_cast<std::size_t>(index) + 1;
     if (mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) >= count)
         return true;
-    return MarcusPlayback::ExtendTiming(staged, player->preview, order, ranges, count, player->waveforms,
+    return MarcusPlayback::ExtendTiming(staged, player->preview, order, ranges, count,
                                         player->timingInput ? player->timingInput->fonts.get() : nullptr, error);
 }
 bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
@@ -1309,7 +1332,7 @@ struct MovieOpening
         live.snapshotWorker = staged.snapshotWorker;
         live.snapshotBackgrounds.reset();
         live.animations.clear();
-        live.waveforms.Clear();
+        marcus_waveform_cache_clear(&live.waveforms);
         mm_movie_placement_clear(&live.placementDrafts);
         mm_preview_owned_frame_clear(&live.frame);
         mm_preview_owned_frame_clear(&live.cameraThumbnail);
@@ -3211,8 +3234,8 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             MMPreviewCue cue;
             if (!columns || !info || count < 1 || count > 4096 || !SoundAssetCue(player, index, cue, error)) return false;
-            player->waveforms.ReadAsset(player->preview, cue, count, columns, *info);
-            return true;
+            return CheckWaveform(marcus_waveform_read_asset(&player->waveforms, &player->preview.NativeSession(),
+                                                           &cue, count, columns, info), error);
         });
     }
     int marcus_remove_sound(MarcusPlayer *player, int index)
@@ -3269,9 +3292,9 @@ extern "C"
                 error.message = "Waveforms require a sound cue, output columns and a finite clip-relative range.";
                 return false;
             }
-            player->waveforms.Read(player->preview, mm_preview_timing_native_cue(&row->source), first, step, count,
-                                   columns, *info);
-            return true;
+            const auto cue = mm_preview_timing_native_cue(&row->source);
+            return CheckWaveform(marcus_waveform_read_clip(&player->waveforms, &player->preview.NativeSession(),
+                                                          &cue, first, step, count, columns, info), error);
         });
     }
     int marcus_sound_waveform_frames(MarcusPlayer *player, int index, double first, double step, int count,
@@ -3292,9 +3315,9 @@ extern "C"
                 error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
                 return false;
             }
-            player->waveforms.ReadFrames(player->preview, player->preview.SeekSchedule(), player->Selected(),
-                                         index, first, step, count, columns, *info);
-            return true;
+            return CheckWaveform(marcus_waveform_read_schedule(&player->waveforms, &player->preview.NativeSession(),
+                                                              player->Selected(), index, first, step, count, columns,
+                                                              info), error);
         });
     }
     int marcus_object(MarcusPlayer *player, int index, MarcusObject *object)

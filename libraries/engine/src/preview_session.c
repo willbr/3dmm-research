@@ -23,6 +23,32 @@ typedef struct PreviewMount
     size_t path_bytes;
 } PreviewMount;
 
+typedef struct SoundTiming
+{
+    MMU32 type, number, child, scene;
+    MMI32 source;
+    MMMovieAudioTiming audio;
+} SoundTiming;
+
+typedef struct MMPreviewSoundTimings
+{
+    MMPreviewWaveMeasure *measure;
+    void *context;
+    SoundTiming *entries;
+    size_t count, capacity;
+} SoundTimings;
+
+static void clear_sound_timings(MMPreviewSession *p)
+{
+    SoundTimings *cache = p->playback.sound_timings;
+    if (cache)
+    {
+        free(cache->entries);
+        free(cache);
+        p->playback.sound_timings = NULL;
+    }
+}
+
 static int resource(MMArchiveReader *reader, MMU32 type, MMReadStream *out)
 {
     const MMChunkAccess access = mm_archive_reader_access(reader);
@@ -136,6 +162,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     mm_preview_scene_sound_clear(&p->playback.sound);
     mm_movie_sound_schedule_destroy(p->playback.schedule);
     p->playback.schedule = NULL;
+    clear_sound_timings(p);
     mm_movie_scene_order_dispose(&p->playback.directory);
     p->playback.selected = -1;
     mm_source_dispose(&p->sources);
@@ -191,6 +218,7 @@ static void invalidate_seek_schedule(MMPreviewSession *p)
 {
     if (p->playback.schedule)
         mm_movie_sound_schedule_clear(p->playback.schedule);
+    clear_sound_timings(p);
 }
 
 const MMMovieSoundSchedule *mm_preview_session_seek_schedule(const MMPreviewSession *p)
@@ -1392,20 +1420,110 @@ int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue,
     return mm_preview_session_sound(p, cue, &audio, owned_sound_source, resolved ? resolved : &number);
 }
 
+static size_t sound_timing_slot(const SoundTiming *entries, size_t capacity, const SoundTiming *key)
+{
+    MMU32 hash = ((MMU32)key->source ^ key->type) * 16777619U;
+    size_t slot, mask = capacity - 1;
+    hash = (hash ^ key->number) * 16777619U;
+    hash = (hash ^ key->child) * 16777619U;
+    hash = (hash ^ key->scene) * 16777619U;
+    slot = (hash ^ (hash >> 16)) & mask;
+    while (entries[slot].type)
+    {
+        const SoundTiming *entry = entries + slot;
+        if (entry->source == key->source && entry->type == key->type && entry->number == key->number &&
+            entry->child == key->child && entry->scene == key->scene)
+            break;
+        slot = (slot + 1) & mask;
+    }
+    return slot;
+}
+
+static int cache_sound_timing(SoundTimings *cache, const SoundTiming *value)
+{
+    size_t slot, i, capacity;
+    SoundTiming *entries;
+    if (cache->count == cache->capacity / 2)
+    {
+        if (cache->capacity > (size_t)-1 / (2 * sizeof(*entries)))
+            return 0;
+        capacity = cache->capacity ? cache->capacity * 2 : 32;
+        entries = (SoundTiming *)calloc(capacity, sizeof(*entries));
+        if (!entries)
+            return 0;
+        for (i = 0; i < cache->capacity; ++i)
+            if (cache->entries[i].type)
+                entries[sound_timing_slot(entries, capacity, cache->entries + i)] = cache->entries[i];
+        free(cache->entries);
+        cache->entries = entries;
+        cache->capacity = capacity;
+    }
+    slot = sound_timing_slot(cache->entries, cache->capacity, value);
+    cache->entries[slot] = *value;
+    ++cache->count;
+    return 1;
+}
+
 int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue, void *measure_context,
                                     MMPreviewWaveMeasure *measure, MMMovieAudioTiming *out)
 {
+    SoundTimings *cache = p->playback.sound_timings;
+    SoundTiming value = {0};
     MMPreviewOwnedAudio audio = {0};
-    const int status = mm_preview_session_sound_owned(p, cue, &audio, NULL);
-    memset(out, 0, sizeof(*out));
-    if (status > 0 && !audio.silent)
+    size_t slot;
+    int read, status;
+    if (cue->silent)
     {
-        mm_preview_owned_audio_timing(&audio, 1, measure_context, measure, out);
-        if (out->kind == MM_SOUND_CLIP_UNAVAILABLE)
-            out->kind = MM_SOUND_CLIP_NONE;
+        memset(out, 0, sizeof(*out));
+        out->kind = MM_SOUND_CLIP_SILENT;
+        return 1;
     }
+    if (cache && (cache->measure != measure || cache->context != measure_context))
+    {
+        clear_sound_timings(p);
+        cache = NULL;
+    }
+    value.source = cue->source;
+    value.type = cue->type;
+    value.number = cue->number;
+    if (!cue->source && p->assets.reader)
+    {
+        value.child = cue->child;
+        value.scene = cue->scene_type == MM_SCENE_CHUNK ? cue->scene_number : p->live.status.asset_number;
+    }
+    if (cache && cache->capacity && value.type &&
+        (p->live.status.ready || (p->running && cue->scene_type == MM_SCENE_CHUNK)))
+    {
+        slot = sound_timing_slot(cache->entries, cache->capacity, &value);
+        if (cache->entries[slot].type)
+        {
+            *out = cache->entries[slot].audio;
+            return 1;
+        }
+    }
+    read = mm_preview_session_sound_owned(p, cue, &audio, NULL);
+    status = mm_preview_owned_audio_timing(&audio, read > 0, measure_context, measure, &value.audio);
     mm_preview_owned_audio_dispose(&audio);
-    return status != -1 && status != -2;
+    if (read == -1 || read == -2)
+        return read;
+    if (status < 0)
+        return status;
+    if (read > 0 && value.type)
+    {
+        if (!cache)
+        {
+            cache = (SoundTimings *)calloc(1, sizeof(*cache));
+            if (!cache)
+                return -1;
+            cache->measure = measure;
+            cache->context = measure_context;
+            p->playback.sound_timings = cache;
+        }
+        if (!cache_sound_timing(cache, &value))
+            return -1;
+    }
+    *out = value.audio;
+    return 1;
 }
 
 typedef struct SessionFrameEntry
@@ -1460,6 +1578,7 @@ typedef struct SeekAnalysis
     MMPreviewSession *session;
     const MMPreviewSeekAnalysis *input;
     int presentation_status;
+    int timing_status;
 } SeekAnalysis;
 
 static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
@@ -1489,8 +1608,10 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
 
 static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieAudioTiming *out)
 {
-    const MMPreviewSeekAnalysis *input = ((SeekAnalysis *)context)->input;
-    return input->cue(input->context, cue, out);
+    SeekAnalysis *read = context;
+    const MMPreviewSeekAnalysis *input = read->input;
+    read->timing_status = mm_preview_session_sound_timing(read->session, cue, input->context, input->measure_wave, out);
+    return read->timing_status;
 }
 
 int mm_preview_session_extend_seek_schedule(MMPreviewSession *p, MMMovieSoundSchedule *schedule, size_t count,
@@ -1514,19 +1635,13 @@ int mm_preview_session_extend_seek_schedule(MMPreviewSession *p, MMMovieSoundSch
     read.session = p;
     read.input = input;
     read.presentation_status = 0;
+    read.timing_status = 0;
     source.context = &read;
     source.fonts = input->fonts;
     status = mm_preview_sound_schedule_extend(schedule, count, &source, layout_status);
     p->missing_resource = missing;
     p->has_missing_resource = had_missing;
-    return read.presentation_status == -1 ? MM_SOUND_COLLECT_MEMORY : status;
-}
-
-static int read_playback_cue(void *context, const MMPreviewCue *cue, MMMovieAudioTiming *out)
-{
-    MMPreviewSession *p = context;
-    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
-    return mm_preview_session_sound_timing(p, cue, audio->context, audio->measure_wave, out);
+    return read.presentation_status == -1 || read.timing_status == -1 ? MM_SOUND_COLLECT_MEMORY : status;
 }
 
 int mm_preview_session_restore_audio(MMPreviewSession *p)
@@ -1543,11 +1658,12 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
         return 1;
     if (mm_movie_sound_schedule_size(playback->schedule) <= scene)
     {
-        MMPreviewSeekAnalysis input = {NULL, NULL, NULL, NULL, read_playback_cue, NULL};
+        MMPreviewSeekAnalysis input = {NULL, NULL, NULL, NULL, NULL, NULL};
         input.order = mm_preview_session_playback_order(p);
         input.ranges = &p->scene_edits.journal.ranges;
         input.fonts = &p->caption_fonts;
-        input.context = p;
+        input.context = playback->audio.context;
+        input.measure_wave = playback->audio.measure_wave;
         if (mm_preview_session_extend_seek_schedule(p, NULL, scene + 1, &input, NULL) != MM_SOUND_COLLECT_OK)
             return 0;
     }

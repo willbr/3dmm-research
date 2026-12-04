@@ -43,7 +43,7 @@ extern "C"
         const MMMovieRangeJournal *ranges;
         const MMCaptionFonts *fonts;
         void *context;
-        int (*cue)(void *, const MMPreviewCue *, MMMovieAudioTiming *);
+        MMPreviewWaveMeasure *measure_wave;
         const MMMovieSceneDefinitions *added;
     } MMPreviewSeekAnalysis;
     typedef int MMPreviewPlaybackSelect(void *, MMI32 index, MMU32 scene, int continuing);
@@ -82,6 +82,7 @@ extern "C"
         MMPreviewSceneSound sound;
         MMPreviewPlaybackAudio audio;
         MMMovieSoundSchedule *schedule;
+        struct MMPreviewSoundTimings *sound_timings;
         MMPreviewPlayback presentation;
         MMI32 presented_frame;
     } MMPreviewSessionPlayback;
@@ -334,8 +335,10 @@ extern "C"
                                  void (*source)(void *, MMI32), MMU32 *resolved);
     /* Optionally return the resolved native chunk number for diagnostics. */
     int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *, MMU32 *resolved);
-    /* Build seek timing from a temporary owned read. Unplayable clips use
-     * MM_SOUND_CLIP_NONE. A read exception returns 0. */
+    /* Describe a cue for schedule and waveform reads. Successful reads share
+     * cached metadata until the archive graph or WAVE measurement service
+     * changes. Unavailable media still publishes a descriptor. Returns 1 on
+     * publication, -1 for allocation failure, or -2 for a provider failure. */
     int mm_preview_session_sound_timing(MMPreviewSession *, const MMPreviewCue *, void *measure_context,
                                         MMPreviewWaveMeasure *, MMMovieAudioTiming *);
     /* Read a counted MSND name through the selected cache's native codec.

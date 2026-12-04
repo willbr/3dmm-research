@@ -28114,3 +28114,23 @@ matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
 16 retail sound requests. The 600 seek canvases across both hosts matched suite
 `20261204T112624Z-e671284b` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Shared waveform reads and seek timing (4 December 2026)
+
+SDL Preview and both Marcus timing paths build seek schedules using the
+session's sound decoder and duration cache. Marcus waveform reads use the same
+stored-sound source. The standalone fixture checks queued seek offsets, cache
+growth and reuse, and scene-local sound links. The Marcus checks exercise
+background timing with unsaved actor and sound edits, carried waveforms, and
+caption holds collected by the native schedule.
+
+All 42 x64 checks passed, including strict C89 syntax. The standalone renderer
+and twelve engine checks passed on x86. Five AddressSanitizer checks and
+Classic scene editing passed. Classic movie save/load passed on retry after a
+template construction failure.
+
+Suite `20261204T115413Z-a993bdbc` completed all 30 runs. Each host matched
+300 retail frame markers in seek mode and 300 in playback. SDL matched all 16
+retail sound requests. All 600 seek canvases were byte-identical to suite
+`20261204T113715Z-f1ff1841`. All 90 comparison statuses carried over, including
+36 differences and 23 inconclusive results.

@@ -8,8 +8,6 @@ struct MMPolledMovie;
 struct MMPreviewPlaybackHost;
 struct MMPolledMovieResult;
 struct MMMovieSoundSchedule;
-struct MMMovieTimingHolds;
-class MarcusWaveformCache;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
 struct MMPreviewOwnedFrame;
@@ -27,11 +25,9 @@ class MarcusPlayback
     void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);
     bool Auditioning() const;
-    static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
-                           MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
     static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MMMovieSceneOrder &,
                              const MMMovieRangeJournal &, std::size_t count,
-                             MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &,
+                             KauaiFonts::FontCatalog *, MM::Error &,
                              const MMMovieSceneDefinitions *added = nullptr);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
     void SuspendAudio();

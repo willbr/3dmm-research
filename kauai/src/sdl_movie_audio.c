@@ -358,16 +358,10 @@ static void cut_preview_audio(void *context) { mm_sdl_movie_audio_cut(context); 
 static void stop_preview_audio(void *context) { mm_sdl_movie_audio_stop(context); }
 static void clear_preview_audio(void *context) { mm_sdl_movie_audio_clear(context); }
 
-static int measure_preview_wave(void *context, const unsigned char *data, size_t bytes, double *seconds)
-{
-    (void)context;
-    return mm_sdl_wave_seconds(data, bytes, seconds);
-}
-
 MMPreviewPlaybackAudio mm_sdl_movie_audio_preview(MMSdlMovieAudio *audio)
 {
     MMPreviewPlaybackAudio binding = {NULL, play_preview_audio, update_preview_audio, pending_preview_audio,
-                                      cut_preview_audio, stop_preview_audio, measure_preview_wave, clear_preview_audio,
+                                      cut_preview_audio, stop_preview_audio, mm_sdl_wave_measure, clear_preview_audio,
                                       audition_preview_audio};
     binding.context = audio;
     return binding;
