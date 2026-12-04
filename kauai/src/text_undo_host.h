@@ -68,23 +68,9 @@ struct RichTextUndo::UndoHost : TextDocumentFactoryHost
             });
         };
         s.record = [](void *, void *p) -> MMTextUndoRecord * { return &static_cast<PRichTextUndo>(p)->_undo; };
-        s.document = [](void *v, void **out) -> int {
-            auto &h = *static_cast<UndoHost *>(v);
-            return h.Guard([&] {
-                *out = RichTextDocument::PtxrdNew();
-                return *out != nullptr;
-            });
-        };
         s.release = [](void *, void *p) { static_cast<BASE *>(p)->Release(); };
         s.characters = [](void *, void *p) -> MMI32 { return static_cast<PRichTextDocument>(p)->CpMac(); };
         s.accept = [](void *, void *p) -> int { return static_cast<PDocumentBase>(p)->FIs(kclsRichTextDocument); };
-        s.internal = [](void *v, void *p) -> int {
-            auto &h = *static_cast<UndoHost *>(v);
-            return h.Guard([&] {
-                static_cast<PRichTextDocument>(p)->SetInternal();
-                return 1;
-            });
-        };
         s.suspend = [](void *v, void *p) -> int {
             auto &h = *static_cast<UndoHost *>(v);
             return h.Guard([&] {
@@ -99,11 +85,22 @@ struct RichTextUndo::UndoHost : TextDocumentFactoryHost
                 return 1;
             });
         };
-        s.copy = [](void *v, void *dst, void *src, MMI32 from, MMI32 count, MMI32 at, MMI32 deleted) -> int {
+        s.capture = [](void *v, void *p, MMI32 first, MMI32 count, MMTextCopySnapshot *out) -> int {
+            auto &h = *static_cast<UndoHost *>(v);
+            auto doc = static_cast<PRichTextDocument>(p);
+            return h.Guard([&] {
+                return mm_text_copy_snapshot_capture_span(out, doc->_pbsf->CorePieces(), doc->_properties,
+                                                          doc->_arguments, sizeof(achar), first, count);
+            });
+        };
+        s.replace = [](void *v, void *p, MMI32 at, MMI32 deleted, const MMTextCopySnapshot *snapshot) -> int {
             auto &h = *static_cast<UndoHost *>(v);
             return h.Guard([&] {
-                return static_cast<PRichTextDocument>(dst)->FReplaceTxrd(static_cast<PRichTextDocument>(src), from,
-                                                                         count, at, deleted);
+                RichTextDocument::CopyHost copy(static_cast<PRichTextDocument>(p));
+                const auto services = copy.Copy();
+                const int result = mm_text_copy_snapshot_replace(snapshot, at, deleted, fdocUpdate, &services);
+                copy.Rethrow();
+                return result;
             });
         };
         s.remove = [](void *v, void *p, MMI32 at, MMI32 count) -> int {
@@ -125,7 +122,6 @@ struct RichTextUndo::UndoHost : TextDocumentFactoryHost
                 return 1;
             });
         };
-        s.check_saved = [](void *, void *p) { AssertPo(static_cast<PRichTextDocument>(p), 0); };
         s.check_range = [](void *, void *p, MMI32 first) {
             AssertIn(first, 0, static_cast<PRichTextDocument>(p)->CpMac());
         };

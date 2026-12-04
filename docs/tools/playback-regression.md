@@ -27024,3 +27024,26 @@ after undo were byte-identical within each player. In both versions, SDL
 differed from retail by one pixel in each of seven images, and Marcus
 differed from retail in seven caption frames. The single-caption Marcus
 capture differed from retail in five caption frames.
+
+## Inline rich-text undo spans in C89 (4 December 2026)
+
+Live Studio combined three keystrokes into one undo action and replayed
+adjacent Backspace and Delete edits on a styled multiline Arial caption.
+A second session reopened that movie, edited the text and replayed its
+paragraph alignment change. Both native saves and the sampled caption
+states matched the previous Studio build byte for byte. Reopening the
+last export verified its text, formatting and frame lifetime.
+
+The native 3,754-byte undo trace retained fingerprint `092FF546`. The
+trace covers replaced ranges, property maps, embedded objects, selection
+events and undo counters. The C checks covered failed capture and replay,
+and merged styled spans containing CR/LF, embedded zero units, paragraph
+changes, and font and object arguments after the source was freed. Nine
+focused x64 checks and four x86 checks passed, including strict C89 syntax.
+The text copy and undo checks also passed with MSVC AddressSanitizer.
+
+Suite `20261204T013136Z-7f11be69` matched all 16 retail seek frame markers
+in SDL and Marcus, and every retail seek image in SDL. Marcus differed
+from retail in the five caption frames of each movie. Its 16 seek images
+matched the older Marcus build byte for byte in suite
+`20261204T013258Z-bcd72349`.

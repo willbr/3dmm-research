@@ -1057,6 +1057,72 @@ static void styled_snapshot(unsigned unit)
     CHECK(!snapshot.characters && !snapshot.properties && !snapshot.arguments);
 }
 
+static MMI32 snapshot_value(const MMTextCopySnapshot *snapshot, unsigned kind, MMI32 cp)
+{
+    MMTextPropertyBinding binding = {0};
+    MMTextPropertyServices properties = {0};
+    MMTextPropertyEntry entry;
+    binding.collection = snapshot->properties;
+    mm_text_collection_property_rows(&properties.rows, &binding);
+    return mm_text_property_find(key(kind, cp), snapshot->characters, &entry, NULL, NULL, &properties) ? entry.value : 0;
+}
+
+static void styled_span_merge(unsigned unit)
+{
+    const unsigned char narrow[] = {'P', 'A', '\r', '\n', 0, 1, 0xe9, '\r'};
+    const unsigned short wide[] = {'P', 'A', '\r', '\n', 0, 1, 0x2030, '\r'};
+    const void *source = unit == 1 ? (const void *)narrow : (const void *)wide;
+    const unsigned char *expected = (const unsigned char *)source + unit;
+    const MMU32 rows[][2] = {{0x01000000UL, 3}, {0x01000004UL, 7}, {0x02000000UL, 1},
+                             {0x80000000UL, 1}, {0x80000004UL, 2}, {0xc0000005UL, 2}};
+    const MMPieceFiles files = {NULL, memory_piece_reference, memory_piece_reference, NULL, NULL, NULL, NULL};
+    MMTextCollection *properties = mm_text_collection_new(MM_TEXT_PROPERTIES, NULL);
+    MMTextCollection *arguments = mm_text_collection_new(MM_TEXT_ARGUMENTS, NULL);
+    MMTextCopySnapshot left[2] = {{0}}, right[2] = {{0}};
+    MMPieceTable pieces;
+    MMU32 row;
+    int i;
+    CHECK(properties && arguments);
+    CHECK(mm_piece_table_init(&pieces, NULL, &files, 0) == MM_DATA_OK);
+    CHECK(mm_piece_table_replace(&pieces, 0, 0, source, 8 * unit) == MM_DATA_OK);
+    CHECK(mm_text_collection_add_argument(arguments, "font", 4, 0x02000001UL, &row) && row == 0);
+    CHECK(mm_text_collection_add_argument(arguments, "object", 6, 0xc0000001UL, &row) && row == 1);
+    for (row = 0; row < sizeof(rows) / sizeof(rows[0]); ++row)
+        CHECK(mm_text_collection_put_property(properties, row, rows[row], 1));
+    for (i = 0; i < 2; ++i)
+    {
+        CHECK(mm_text_copy_snapshot_capture_span(&left[i], &pieces, properties, arguments, unit, 1, 3));
+        CHECK(mm_text_copy_snapshot_capture_span(&right[i], &pieces, properties, arguments, unit, 4, 3));
+    }
+    CHECK(mm_piece_table_dispose(&pieces) == MM_DATA_OK);
+    mm_text_collection_dispose(properties);
+    mm_text_collection_dispose(arguments);
+    CHECK(mm_text_copy_snapshot_insert(&left[0], &right[0], 3));
+    CHECK(mm_text_copy_snapshot_insert(&right[1], &left[1], 0));
+    for (i = 0; i < 2; ++i)
+    {
+        const MMTextCopySnapshot *combined = i ? &right[1] : &left[0];
+        const void *arg;
+        MMI32 ref, bytes;
+        CHECK(combined->characters == 7 && !memcmp(combined->bytes.buffers[0].data, expected, 7 * unit));
+        CHECK(snapshot_value(combined, 1, 0) == 3 && snapshot_value(combined, 1, 3) == 7);
+        CHECK(snapshot_value(combined, 128, 0) == 1 && snapshot_value(combined, 128, 3) == 2);
+        ref = snapshot_value(combined, 2, 4);
+        CHECK(ref > 0);
+        arg = mm_text_collection_argument(combined->arguments, ref - 1, &bytes);
+        CHECK(arg && bytes == 4 && !memcmp(arg, "font", 4));
+        ref = snapshot_value(combined, 192, 4);
+        CHECK(ref > 0 && !snapshot_value(combined, 192, 3));
+        arg = mm_text_collection_argument(combined->arguments, ref - 1, &bytes);
+        CHECK(arg && bytes == 6 && !memcmp(arg, "object", 6));
+    }
+    for (i = 0; i < 2; ++i)
+    {
+        mm_text_copy_snapshot_dispose(&left[i]);
+        mm_text_copy_snapshot_dispose(&right[i]);
+    }
+}
+
 int main(void)
 {
     unsigned unit;
@@ -1067,6 +1133,7 @@ int main(void)
         queries(unit);
         objects(unit);
         styled_snapshot(unit);
+        styled_span_merge(unit);
     }
     clipboard();
     byte_clipboard();

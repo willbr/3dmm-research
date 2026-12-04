@@ -66,6 +66,14 @@ extern "C"
                                       const MMTextCollection *arguments, unsigned unit);
     void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *);
     int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *, MMU32 flags, const MMTextCopyServices *);
+    /* Capture the styled span as an independent snapshot with its own trailing return.
+     * Insert copies another snapshot's span and only publishes a successful merge. */
+    int mm_text_copy_snapshot_capture_span(MMTextCopySnapshot *, MMPieceTable *, const MMTextCollection *properties,
+                                           MMTextCollection *arguments, unsigned unit, MMI32 first, MMI32 count);
+    int mm_text_copy_snapshot_insert(MMTextCopySnapshot *, const MMTextCopySnapshot *, MMI32 at);
+    /* Replace a live span with the saved text, excluding the snapshot's own return. */
+    int mm_text_copy_snapshot_replace(const MMTextCopySnapshot *, MMI32 at, MMI32 deleted, MMU32 flags,
+                                       const MMTextCopyServices *);
     /* Restore a detached document, including the original property and argument indexes. */
     int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *, MMPieceTable *, MMTextCollection **properties,
                                       MMTextCollection **arguments, const MMTextCollectionConfig *);

@@ -1,7 +1,7 @@
 /* Text undo counters, pending transactions and rich snapshot records. */
 #ifndef MM_ENGINE_TEXT_UNDO_H
 #define MM_ENGINE_TEXT_UNDO_H
-#include "types.h"
+#include "text_copy.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -14,7 +14,7 @@ extern "C"
     typedef struct MMTextUndoRecord
     {
         MMI32 combine, at, inserted;
-        void *saved;
+        MMTextCopySnapshot saved;
     } MMTextUndoRecord;
     enum
     {
@@ -46,15 +46,15 @@ extern "C"
         void *context;
         int (*allocate)(void *, void **owned);
         MMTextUndoRecord *(*record)(void *, void *);
-        int (*document)(void *, void **owned);
         void (*release)(void *, void *);
         MMI32 (*characters)(void *, void *);
         int (*accept)(void *, void *);
-        int (*internal)(void *, void *), (*suspend)(void *, void *), (*resume)(void *, void *);
-        int (*copy)(void *, void *destination, void *source, MMI32 from, MMI32 count, MMI32 at, MMI32 deleted);
+        int (*suspend)(void *, void *), (*resume)(void *, void *);
+        int (*capture)(void *, void *document, MMI32 first, MMI32 count, MMTextCopySnapshot *);
+        int (*replace)(void *, void *document, MMI32 at, MMI32 deleted, const MMTextCopySnapshot *);
         int (*remove)(void *, void *, MMI32 at, MMI32 count);
         int (*selection)(void *, void *, int operation, MMI32 first, MMI32 end);
-        void (*check_saved)(void *, void *), (*diagnostic)(void *, int);
+        void (*diagnostic)(void *, int);
         void (*check_range)(void *, void *document, MMI32 first);
     } MMTextUndoRecordServices;
     void mm_text_undo_suspend(MMTextUndoControl *);
@@ -69,18 +69,15 @@ extern "C"
     int mm_text_undo_setup(MMI32 first, MMI32 end, MMI32 inserted, const MMTextUndoTransactionServices *);
     int mm_text_undo_cancel(const MMTextUndoTransactionServices *);
     int mm_text_undo_commit(const MMTextUndoTransactionServices *);
-    /* Factory ranges sort before construction. Saved documents become internal
-     * with undo suspended before copying. Replay snapshots replaced text, applies
-     * the old snapshot, restores selection and only then swaps record ownership.
-     * Ordinary snapshot-copy failure retains the native early resume (even before
-     * target suspension); ordinary document-factory failure does not resume.
-     * Exceptions retain text/counter/record effects without added resume/rollback,
-     * but release private construction/replay owners before native rethrow. */
+    /* Factory ranges sort before capture. Replay captures outgoing text before
+     * suspending the live document and swaps snapshots after selection is restored.
+     * Capture failure leaves the live document and its counters untouched. Failed
+     * deletion merges retain both snapshots and the original record position. */
     int mm_text_undo_record_create(void **owned, MMI32 combine, void *document, MMI32 first, MMI32 end, MMI32 inserted,
                                    const MMTextUndoRecordServices *);
-    void mm_text_undo_record_dispose(MMTextUndoRecord *, const MMTextUndoRecordServices *);
+    void mm_text_undo_record_dispose(MMTextUndoRecord *);
     int mm_text_undo_record_apply(MMTextUndoRecord *, void *document, const MMTextUndoRecordServices *);
-    int mm_text_undo_record_combine(MMTextUndoRecord *, const MMTextUndoRecord *, const MMTextUndoRecordServices *);
+    int mm_text_undo_record_combine(MMTextUndoRecord *, const MMTextUndoRecord *);
 #ifdef __cplusplus
 }
 #endif

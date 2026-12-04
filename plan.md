@@ -2543,9 +2543,11 @@ Studio caption add/remove undo now rebuilds captions from C89 revisions.
 It restores exact rich-text data, defaults, bounds, frame lifetime and
 the caption's original scene position. Chained undo and redo passed
 with text and color edits to a caption restored after deletion.
-Next, remove the retained native rich-text documents from Studio's
-inline text undo. Store the changed span and rich properties in C89
-and preserve edit combining, selection and formatting through replay.
+Inline rich-text undo now owns C89 spans and formatting tables. Adjacent
+typing and deletions combine under the existing rules, and replay restores
+text, formatting and selection through the live editor.
+Next, use C89 spans for Studio's inline rich-text clipboard. Preserve
+formatted paste, plain-text exchange and selection behavior across documents.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

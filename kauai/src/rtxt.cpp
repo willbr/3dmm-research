@@ -1865,9 +1865,7 @@ PRichTextUndo RichTextUndo::PrtunNew(long cactCombine, PRichTextDocument ptxrd, 
 ***************************************************************************/
 RichTextUndo::~RichTextUndo(void)
 {
-    UndoHost host;
-    auto services = host.Services();
-    mm_text_undo_record_dispose(&_undo, &services);
+    mm_text_undo_record_dispose(&_undo);
 }
 
 /***************************************************************************
@@ -1900,11 +1898,7 @@ bool RichTextUndo::FCombine(PRichTextUndo prtun)
 {
     AssertThis(0);
     AssertPo(prtun, 0);
-    UndoHost host;
-    auto services = host.Services();
-    int result = mm_text_undo_record_combine(&_undo, &prtun->_undo, &services);
-    host.Rethrow();
-    return result > 0;
+    return mm_text_undo_record_combine(&_undo, &prtun->_undo) > 0;
 }
 
 #ifdef DEBUG
@@ -1914,19 +1908,8 @@ bool RichTextUndo::FCombine(PRichTextUndo prtun)
 void RichTextUndo::AssertValid(LegacyUlong grf)
 {
     RichTextUndo_PAR::AssertValid(grf);
-    AssertNilOrPo(static_cast<PRichTextDocument>(_undo.saved), 0);
     AssertIn(_undo.at, 0, kcbMax);
     AssertIn(_undo.inserted, 0, kcbMax);
-    Assert(_undo.inserted > 0 || static_cast<PRichTextDocument>(_undo.saved) != pvNil, "empty RichTextUndo");
-}
-
-/***************************************************************************
-    Mark memory for the RichTextUndo.
-***************************************************************************/
-void RichTextUndo::MarkMem(void)
-{
-    AssertThis(fobjAssertFull);
-    RichTextUndo_PAR::MarkMem();
-    MarkMemObj(static_cast<PRichTextDocument>(_undo.saved));
+    Assert(_undo.inserted > 0 || _undo.saved.characters > 1, "empty RichTextUndo");
 }
 #endif // DEBUG

@@ -209,6 +209,7 @@ typedef class RichTextDocument *PRichTextDocument;
 #define kclsRichTextDocument 'TXRD'
 class RichTextDocument : public RichTextDocument_PAR
 {
+    friend class RichTextUndo;
     RTCLASS_DEC
     ASSERT
     MARKMEM
@@ -403,11 +404,10 @@ class RichTextUndo : public RichTextUndo_PAR
 {
     RTCLASS_DEC
     ASSERT
-    MARKMEM
 
   protected:
     struct UndoHost;
-    MMTextUndoRecord _undo;
+    MMTextUndoRecord _undo = {};
 
   public:
     static PRichTextUndo PrtunNew(long cactCombine, PRichTextDocument ptxrd, long cp1, long cp2, long ccpIns);

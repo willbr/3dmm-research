@@ -94,25 +94,22 @@ struct UndoProbe : PropertyProbe
 };
 struct UndoRecordProbe : RichTextUndo
 {
-    bool Init(long combine, long at, long inserted, PRichTextDocument source, long first, long count)
+    static PRichTextUndo Create(long combine, long at, long inserted, PRichTextDocument source, long first, long count)
     {
-        _undo.combine = combine;
-        _undo.at = at;
-        _undo.inserted = inserted;
-        if (!source)
-            return true;
-        _undo.saved = RichTextDocument::PtxrdNew();
-        auto saved = static_cast<PRichTextDocument>(_undo.saved);
-        if (!_undo.saved)
-            return false;
-        saved->SetInternal();
-        saved->SuspendUndo();
-        return saved->FReplaceTxrd(source, first, count, 0, 0, fdocNil);
+        auto undo = RichTextUndo::PrtunNew(combine, source, first, first + std::max(0L, count), inserted);
+        if (undo)
+            (undo->*&UndoRecordProbe::_undo).at = at;
+        return undo;
     }
-    bool Snapshot(LiveTextTrace &t)
+    static bool Snapshot(LiveTextTrace &t, PRichTextUndo undo)
     {
-        return t.Word(_undo.combine) && t.Word(_undo.at) && t.Word(_undo.inserted) && t.Word(_undo.saved != nullptr) &&
-               (!_undo.saved || DocumentStream(t, static_cast<PRichTextDocument>(_undo.saved)));
+        const auto &record = undo->*&UndoRecordProbe::_undo;
+        const auto &saved = record.saved;
+        const auto bytes = saved.characters * saved.unit;
+        // Preserve the trace layout of the saved span, including the old dirty flag.
+        return t.Word(record.combine) && t.Word(record.at) && t.Word(record.inserted) && t.Word(bytes != 0) &&
+               (!bytes || (t.Word(saved.characters) && t.Word(false) && t.Word(bytes) &&
+                           t.Raw(saved.bytes.buffers[0].data, bytes)));
     }
 };
 static bool TestTextUndo()
@@ -132,13 +129,12 @@ static bool TestTextUndo()
                               {1, 2, 1, 0, 2, 1, 2, 0, 3, 2}};
     for (const auto &c : cases)
     {
-        auto a = NewObj UndoRecordProbe;
-        auto b = NewObj UndoRecordProbe;
-        if (!a || !b || !a->Init(c[0], c[1], c[2], c[4] < 0 ? nullptr : source, c[3], c[4]) ||
-            !b->Init(c[5], c[6], c[7], c[9] < 0 ? nullptr : source, c[8], c[9]) || !a->Snapshot(t) || !b->Snapshot(t))
+        auto a = UndoRecordProbe::Create(c[0], c[1], c[2], source, c[3], c[4]);
+        auto b = UndoRecordProbe::Create(c[5], c[6], c[7], source, c[8], c[9]);
+        if (!a || !b || !UndoRecordProbe::Snapshot(t, a) || !UndoRecordProbe::Snapshot(t, b))
             return false;
         bool ok = a->FCombine(b);
-        if (!t.Word(ok) || !a->Snapshot(t) || !b->Snapshot(t))
+        if (!t.Word(ok) || !UndoRecordProbe::Snapshot(t, a) || !UndoRecordProbe::Snapshot(t, b))
             return false;
         ReleasePpo(&a);
         ReleasePpo(&b);

@@ -3385,21 +3385,21 @@ completed rich record, clearing redo on combination; otherwise it adds to the
 generic stack. Ordinary stack-add failure is ignored before releasing pending,
 as in the original. Exception results retain pending and prior stack effects.
 
-Factories sort the replaced range, publish its position/count into the new
-record and create an internal, undo-suspended snapshot before copying. Adjacent
-insertions with the same combine counter extend the earlier inserted count.
-Repeated Delete appends saved text; Backspace prepends it and moves the position
-only after successful copying. Other combinations with inserted text are rejected.
+Factories sort the replaced range and capture its native text units, property
+rows and arguments into a C89 span. `text_copy.c` uses shared rich-copy rules
+for capture and merge, including paragraph boundaries and the trailing return.
+Adjacent insertions with the same combine counter extend the earlier inserted
+count. Repeated Delete appends saved text. Backspace prepends it and moves the
+position after a successful merge.
 
 Replay snapshots the text being replaced, suspends/hides the target selection,
 applies the old saved text or deletes inserted text, resumes and selects/shows/
 collapses the restored range. It swaps snapshot ownership and inserted count only
-after those hooks finish. Ordinary snapshot-copy failure retains the legacy early
-resume, even before target suspension; document-factory failure does not resume.
-Ordinary edit failure releases the private snapshot before resume. Exceptions
-retain prior text/counter/record effects without added resume/rollback, but private
-construction/replay owners release before rethrow. This cleanup boundary does
-not claim equivalence to native exception leaks.
+after those hooks finish. Failed capture leaves the live document and its undo
+suspension count intact. Failed merges keep both saved spans and the original
+record position. Ordinary live edit failure resumes the target and discards the
+outgoing snapshot. Exceptions preserve effects already applied to the live
+document and release the outgoing snapshot.
 
 The headless fixture freezes original native/SDL text, properties, undo/redo
 counts, pending/suspension state and selection events across typing, repeated
