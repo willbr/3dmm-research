@@ -3333,6 +3333,11 @@ size metrics, a host override or the legacy font tables. The C code
 checks VDMX group and record bounds, keeps the OS/2 fallback, and scales
 WinFNT cells. The adapter reads the FreeType fields and borrows the table
 bytes for the calculation.
+`font_catalog.c` selects the nearest fixed bitmap strike and retains the
+first strike on a tie. It also reads the first usable US English Windows
+legacy family name, replaces unpaired UTF-16 surrogates and encodes it with
+the shared UTF-8 writer. FreeType supplies the ordered name records and
+the fallback family.
 `glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch

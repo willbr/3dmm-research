@@ -73,6 +73,80 @@ static int write_utf8(void *context, const char *bytes, size_t count)
     return write_text(context, bytes, count);
 }
 
+static MMI32 strike_height(const void *context, size_t index)
+{
+    const MMI32 *heights = context;
+    return heights[index];
+}
+
+static int read_name_record(void *context, size_t index, MMFontNameRecord *record)
+{
+    const MMFontNameRecord *records = context;
+    *record = records[index];
+    return record->platform != 0;
+}
+
+static int reject_name_write(void *context, const char *bytes, size_t count)
+{
+    size_t *calls = context;
+    (void)bytes;
+    (void)count;
+    ++*calls;
+    return 0;
+}
+
+static void check_freetype_face_selection(void)
+{
+    static const MMI32 strikes[] = {18, 14, 14, -2147483647L - 1, 2147483647L};
+    static const unsigned char one[] = {0, 'A'};
+    static const unsigned char embedded_zero[] = {0, 'X', 0, 0};
+    static const unsigned char qualified[] = {0, 'A', 0xd8, 0, 0xd8, 1, 0xdc, 0, 0xdc, 0, 7, 255, 8, 0};
+    static const char expected[] = "A\xef\xbf\xbd\xf0\x90\x90\x80\xef\xbf\xbd\xdf\xbf\xe0\xa0\x80";
+    MMFontNameRecord records[] = {
+        {0, 1, 0x409, 1, one, 2}, {3, 10, 0x409, 16, one, 2}, {1, 1, 0x409, 1, one, 2},
+        {3, 1, 0x809, 1, one, 2}, {3, 0, 0x409, 1, one, 2}, {3, 1, 0x409, 1, one, 0},
+        {3, 1, 0x409, 1, one, 1}, {3, 1, 0x409, 1, embedded_zero, 4},
+        {3, 10, 0x409, 1, qualified, sizeof(qualified)}, {3, 1, 0x409, 1, one, 2}
+    };
+    MMFontFaceNames names = {NULL, sizeof(records) / sizeof(records[0]), read_name_record, "\x80" "Legacy"};
+    TextBuffer buffer = {0};
+    size_t i, calls = 0;
+    unsigned char long_name[600];
+
+    assert(mm_font_bitmap_strike(16, 5, strikes, strike_height) == 0);
+    assert(mm_font_bitmap_strike(14, 5, strikes, strike_height) == 1);
+    assert(mm_font_bitmap_strike(1, 2, strikes + 3, strike_height) == 1);
+    assert(mm_font_bitmap_strike(12, 0, NULL, NULL) == 0);
+    assert(mm_font_bitmap_strike(0, 5, strikes, strike_height) == 5);
+    assert(mm_font_bitmap_strike(32768, 5, strikes, strike_height) == 5);
+
+    names.context = records;
+    assert(mm_font_legacy_family(&names, &buffer, write_utf8));
+    assert(buffer.count == sizeof(expected) - 1 && !memcmp(buffer.bytes, expected, buffer.count));
+    assert(!mm_font_legacy_family(&names, &calls, reject_name_write) && calls == 1);
+    buffer.count = 0;
+    names.count = 8;
+    assert(mm_font_legacy_family(&names, &buffer, write_utf8));
+    assert(buffer.count == 7 && !memcmp(buffer.bytes, names.fallback, buffer.count));
+    buffer.count = 0;
+    names.fallback = NULL;
+    assert(mm_font_legacy_family(&names, &buffer, write_utf8) && !buffer.count);
+
+    for (i = 0; i < sizeof(long_name); i += 2)
+    {
+        long_name[i] = 0;
+        long_name[i + 1] = 'Z';
+    }
+    names.context = &records[9];
+    names.count = 1;
+    records[9].bytes = long_name;
+    records[9].length = sizeof(long_name);
+    assert(mm_font_legacy_family(&names, &buffer, write_utf8));
+    assert(buffer.count == sizeof(long_name) / 2);
+    for (i = 0; i < buffer.count; ++i)
+        assert(buffer.bytes[i] == 'Z');
+}
+
 static size_t decode_test_page(void *context, const void *bytes, size_t count, int encoding,
                                unsigned short *out, size_t capacity)
 {
@@ -512,6 +586,7 @@ int main(void)
     assert(!mm_font_catalog_families(&source, 0, stop_at_family, &check));
     assert(check.visited == 1);
     check_font_names();
+    check_freetype_face_selection();
     check_font_characters();
     check_glyph_bitmaps();
     check_glyph_layout();

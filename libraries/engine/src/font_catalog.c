@@ -1,6 +1,13 @@
 /* Licensed under the MIT License. */
 #include "mm/font_catalog.h"
+#include "mm/text.h"
 #include <stdlib.h>
+#include <string.h>
+
+static MMU32 pixel_distance(MMI32 actual, MMI32 requested)
+{
+    return actual < requested ? (MMU32)requested - (MMU32)actual : (MMU32)actual - (MMU32)requested;
+}
 
 static unsigned char fold(unsigned char ch)
 {
@@ -47,8 +54,7 @@ int mm_font_catalog_select(const MMFontCatalogSource *source, const char *family
         style = style_penalty(face.bold, bold) + style_penalty(face.italic, italic);
         distance = 0;
         if (face.bitmap_pixels)
-            distance = face.bitmap_pixels < pixels ? (MMU32)pixels - (MMU32)face.bitmap_pixels
-                                                   : (MMU32)face.bitmap_pixels - (MMU32)pixels;
+            distance = pixel_distance(face.bitmap_pixels, pixels);
         score = style * 65536UL + distance;
         if (score < best_score)
         {
@@ -108,4 +114,81 @@ int mm_font_catalog_families(const MMFontCatalogSource *source, int include_bitm
             ok = visit(context, candidates[i].index);
     free(candidates);
     return ok;
+}
+
+size_t mm_font_bitmap_strike(MMI32 pixels, size_t count, const void *context, MMI32 (*height)(const void *, size_t))
+{
+    size_t i, best = count;
+    MMU32 distance, closest = (MMU32)-1;
+    if (pixels < 1 || pixels > 32767)
+        return count;
+    for (i = 0; i < count; ++i)
+    {
+        distance = pixel_distance(height(context, i), pixels);
+        if (distance < closest)
+        {
+            best = i;
+            closest = distance;
+        }
+    }
+    return best;
+}
+
+/* Reject empty or embedded-zero names before sending anything to the sink.
+ * Preserve the legacy replacement rule for individual unpaired surrogates. */
+static int prepare_family_units(unsigned short *units, size_t count)
+{
+    size_t i;
+    for (i = 0; i < count; ++i)
+    {
+        if (!units[i])
+            return 0;
+        if (units[i] >= 0xd800 && units[i] <= 0xdfff)
+        {
+            if (units[i] <= 0xdbff && i + 1 < count && units[i + 1] >= 0xdc00 && units[i + 1] <= 0xdfff)
+                ++i;
+            else
+                units[i] = 0xfffd;
+        }
+    }
+    return 1;
+}
+
+static int emit_family(const MMFontNameRecord *name, void *context, int (*write)(void *, const char *, size_t))
+{
+    unsigned short scratch[128], *units = scratch;
+    const size_t count = mm_text_utf16(NULL, name->bytes, name->length, MM_TEXT_UTF16_BE, NULL, 0);
+    int result = 0;
+    if (!count)
+        return 0;
+    if (count > sizeof(scratch) / sizeof(*scratch))
+    {
+        units = malloc(count * sizeof(*units));
+        if (!units)
+            return -1;
+    }
+    mm_text_utf16(NULL, name->bytes, name->length, MM_TEXT_UTF16_BE, units, count);
+    if (prepare_family_units(units, count))
+        result = mm_text_encode_utf8(units, count, context, write) == 1 ? 1 : -1;
+    if (units != scratch)
+        free(units);
+    return result;
+}
+
+int mm_font_legacy_family(const MMFontFaceNames *source, void *context, int (*write)(void *, const char *, size_t))
+{
+    MMFontNameRecord name;
+    size_t i;
+    int result;
+    /* Name ID 1 keeps distinct legacy families such as Arial Narrow. */
+    for (i = 0; i < source->count; ++i)
+    {
+        if (!source->read(source->context, i, &name) || name.name != 1 || name.platform != 3 ||
+            name.language != 0x409 || (name.encoding != 1 && name.encoding != 10))
+            continue;
+        result = emit_family(&name, context, write);
+        if (result)
+            return result > 0;
+    }
+    return !source->fallback || !source->fallback[0] || write(context, source->fallback, strlen(source->fallback)) > 0;
 }

@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
+#include "mm/font_catalog.h"
 #include "mm/font_metrics.h"
 #include "mm/glyph_bitmap.h"
 #include "platform_text.h"
@@ -9,7 +10,6 @@
 #include FT_TRUETYPE_TABLES_H
 #include FT_SFNT_NAMES_H
 #include FT_WINFONTS_H
-#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <utility>
@@ -35,48 +35,27 @@ struct FontFace
             FT_Done_Face(value);
     }
 };
-std::string LegacyFamily(FT_Face face)
+bool LegacyFamily(FT_Face face, std::string &family)
 {
-    std::string family = face->family_name ? face->family_name : "";
-    // Prefer the English legacy family over typographic grouping (name ID 16),
-    // which would merge families such as Arial Narrow into Arial.
-    for (FT_UInt i = 0; i < FT_Get_Sfnt_Name_Count(face); ++i)
-    {
+    const MMFontFaceNames names{face, FT_Get_Sfnt_Name_Count(face),
+                               [](void *context, std::size_t index, MMFontNameRecord *record) -> int {
         FT_SfntName name = {};
-        if (FT_Get_Sfnt_Name(face, i, &name) || name.name_id != 1 || name.platform_id != 3 ||
-            name.language_id != 0x409 || (name.encoding_id != 1 && name.encoding_id != 10) || name.string_len % 2)
-            continue;
-        std::string result;
-        for (FT_UInt j = 0; j < name.string_len; j += 2)
+        if (FT_Get_Sfnt_Name(static_cast<FT_Face>(context), static_cast<FT_UInt>(index), &name))
+            return 0;
+        *record = {name.platform_id, name.encoding_id, name.language_id, name.name_id, name.string, name.string_len};
+        return 1;
+    }, face->family_name};
+    return mm_font_legacy_family(&names, &family, [](void *context, const char *bytes, std::size_t count) -> int {
+        try
         {
-            std::uint32_t ch = (unsigned(name.string[j]) << 8) | name.string[j + 1];
-            if (ch >= 0xD800 && ch <= 0xDBFF && j + 3 < name.string_len)
-            {
-                const auto low = (unsigned(name.string[j + 2]) << 8) | name.string[j + 3];
-                if (low >= 0xDC00 && low <= 0xDFFF)
-                {
-                    ch = 0x10000 + ((ch - 0xD800) << 10) + low - 0xDC00;
-                    j += 2;
-                }
-            }
-            if (ch >= 0xD800 && ch <= 0xDFFF)
-                ch = 0xFFFD;
-            if (ch < 0x80)
-                result += static_cast<char>(ch);
-            else
-            {
-                if (ch >= 0x10000)
-                    result += static_cast<char>(0xF0 | (ch >> 18));
-                if (ch >= 0x800)
-                    result += static_cast<char>((ch >= 0x10000 ? 0x80 : 0xE0) | ((ch >> 12) & 0x3F));
-                result += static_cast<char>((ch >= 0x800 ? 0x80 : 0xC0) | ((ch >> 6) & 0x3F));
-                result += static_cast<char>(0x80 | (ch & 0x3F));
-            }
+            static_cast<std::string *>(context)->append(bytes, count);
+            return 1;
         }
-        if (!result.empty() && result.find('\0') == std::string::npos)
-            return result;
-    }
-    return family;
+        catch (...)
+        {
+            return 0;
+        }
+    }) != 0;
 }
 std::vector<std::uint8_t> ReadVdmxTable(FT_Face face)
 {
@@ -222,18 +201,12 @@ class FreeTypeFace final : public Face
         {
             if (face->num_fixed_sizes < 1)
                 return false;
-            int chosen = 0;
-            FT_Pos distance = std::numeric_limits<FT_Pos>::max();
-            for (int i = 0; i < face->num_fixed_sizes; ++i)
-            {
-                const auto delta = std::abs(face->available_sizes[i].height - request.pixels);
-                if (delta < distance)
-                {
-                    distance = delta;
-                    chosen = i;
-                }
-            }
-            if (FT_Select_Size(face, chosen))
+            const auto count = static_cast<std::size_t>(face->num_fixed_sizes);
+            const auto chosen = mm_font_bitmap_strike(request.pixels, count, face->available_sizes,
+                                                      [](const void *sizes, std::size_t index) -> MMI32 {
+                return static_cast<const FT_Bitmap_Size *>(sizes)[index].height;
+            });
+            if (chosen == count || FT_Select_Size(face, static_cast<FT_Int>(chosen)))
                 return false;
         }
         if (FT_Select_Charmap(face, FT_ENCODING_UNICODE) && !face->charmap && face->num_charmaps > 0 &&
@@ -365,7 +338,9 @@ int InspectFontSource(const unsigned char *bytes, std::size_t size, int (*report
             FontFace face;
             if (FT_New_Memory_Face(library.value, bytes, static_cast<FT_Long>(size), index, &face.value))
                 return false;
-            const auto family = LegacyFamily(face.value);
+            std::string family;
+            if (!LegacyFamily(face.value, family))
+                return false;
             if (family.empty())
                 continue;
             MMFontSourceInfo info{{family.data(), family.size(), 0, bool(face.value->style_flags & FT_STYLE_FLAG_BOLD),

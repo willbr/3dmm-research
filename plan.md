@@ -3009,9 +3009,14 @@ C89 now normalizes FreeType cell metrics and applies host overrides,
 legacy OS/2 and horizontal-header scaling, VDMX device extents, and
 WinFNT bitmap metrics. FreeType supplies the available source fields.
 
-Next, move fixed bitmap strike selection and OpenType legacy family-name
-selection into C89. Preserve nearest-height ties and the English legacy
-family preference used by the font catalogue.
+C89 now selects fixed bitmap strikes by nearest pixel height, with the
+first strike winning a tie. Font inspection uses the C89 legacy family
+selector, which prefers the first usable US English Windows name ID 1
+before falling back to the family supplied by FreeType.
+
+Next, move FreeType face opening, inspection and glyph loading behind a
+C89 adapter. Keep face and library lifetimes paired and preserve the
+charmap choices and synthesized styles used by both hosts.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

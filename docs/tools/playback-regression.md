@@ -29880,3 +29880,36 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T233309Z-3996ff38`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 FreeType family and strike selection (4 December 2026)
+
+The C fixture checked the nearest bitmap height, first-strike ties and
+extreme height differences. It also checked family record order, malformed
+and embedded-zero names, surrogate replacement, long names, original
+fallback bytes and a rejected sink write. Each policy matched the prior
+behavior in 65,536 synthetic cases. The prior FreeType adapter and the C89
+path chose identical family names for 787 faces from 345 Windows font
+files and identical strikes for 625,664 requests. The shared FreeType
+probe could not open three face slots, which were excluded. The catalog
+source and C fixture compiled in strict C89 for x86 and x64 Linux and
+ARM64 macOS.
+
+All 119 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. SDL and Classic
+matched the reference save/load trace on the first run. All nine Studio
+V3dmm workflow checks passed. Six VMM outputs, nine Studio screenshots
+and three Marcus fixture frames matched the prior bytes.
+
+Suite `20261204T234740Z-103eed5d` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T233751Z-c4c67b67`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T235319Z-461641ad` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T234355Z-0ab1b0ba`, including six differences and five inconclusive
+results against retail.
