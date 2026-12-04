@@ -1,26 +1,32 @@
 #include "movie_browser_host.h"
 #include "movie_input.h"
-#include "preview_worker.h"
 #include "mm/v3dmm.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <fstream>
 #include <random>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-struct MarcusBrowserResult
-{
-    std::string path, error;
-    int row, operation, entry = 0;
-    BrowserPreview preview;
-    std::unique_ptr<MarcusMovieInput> input;
-};
-
 namespace
 {
+struct BrowserFileLease
+{
+    std::shared_ptr<MarcusMovieFile> file;
+    std::string path, fonts;
+};
+
+void PublishFile(std::shared_ptr<MarcusMovieFile> file, MarcusBrowserMovieFile &view)
+{
+    auto lease = std::make_unique<BrowserFileLease>();
+    lease->path = file->path.u8string();
+    lease->fonts = file->fontDirectory.u8string();
+    lease->file = std::move(file);
+    view = {lease->path.c_str(), lease->fonts.c_str(), lease.get(), [](void *p) { delete static_cast<BrowserFileLease *>(p); }};
+    lease.release();
+}
+
 std::shared_ptr<MarcusMovieFile> UnpackPreview(const MarcusMovieFile &file, const std::function<bool()> &cancelled)
 {
     std::ifstream header(file.path, std::ios::binary);
@@ -57,42 +63,6 @@ std::shared_ptr<MarcusMovieFile> UnpackPreview(const MarcusMovieFile &file, cons
     output.close();
     if (!output) throw std::runtime_error("Cannot finish the bundled movie preview.");
     return inner;
-}
-
-std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MarcusBrowserMediaRequest &job,
-                                                  const std::function<bool()> &cancelled)
-{
-    auto result = std::make_unique<MarcusBrowserResult>();
-    result->path = job.path;
-    result->row = job.row;
-    result->operation = job.operation;
-    try
-    {
-        auto input = std::make_unique<MarcusMovieInput>();
-        input->Open(job.path, cancelled);
-        int entry = std::max(0, job.entry);
-        if (*job.member)
-        {
-            for (entry = 0; entry < input->Count(); ++entry)
-                if (!std::strcmp(job.member, input->Entry(entry).name)) break;
-            if (entry == input->Count()) throw std::runtime_error("This movie is no longer in the ZIP.");
-        }
-        result->entry = entry;
-        const auto file = input->Materialize(entry, cancelled);
-        if (job.operation == MARCUS_BROWSER_OPEN)
-        {
-            input->prepared = file;
-            result->input = std::move(input);
-        }
-        else if (!cancelled())
-        {
-            const auto inner = job.operation == MARCUS_BROWSER_PREVIEW ? UnpackPreview(*file, cancelled) : nullptr;
-            result->preview = RunPreviewWorker((inner ? inner->path : file->path).u8string(), job.resources,
-                cancelled, job.content, job.operation == MARCUS_BROWSER_DURATION, file->fontDirectory.u8string());
-        }
-    }
-    catch (const std::exception &e) { result->error = e.what(); }
-    return result;
 }
 }
 
@@ -142,31 +112,42 @@ try
 }
 catch (...) { return 0.0; }
 
-int marcus_browser_host_open_listing(MarcusMovieInput *input, const char *path, void *context,
-                                      MarcusBrowserCancelled *cancelled)
+int marcus_browser_host_open_input(MarcusMovieInput *input, const char *path, void *context,
+                                    MarcusBrowserCancelled *cancelled)
 try
 {
     input->Open(path, [&] { return cancelled(context) != 0; });
     return 1;
 }
 catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
-catch (...) { return SDL_SetError("Cannot read the ZIP movie listing."); }
+catch (...) { return SDL_SetError("Cannot read the movie input."); }
 
-MarcusBrowserResult *marcus_browser_host_prepare(const MarcusBrowserMediaRequest *request, void *context,
-                                                  MarcusBrowserCancelled *cancelled)
-try { return PrepareMedia(*request, [&] { return cancelled(context) != 0; }).release(); }
-catch (...) { return nullptr; }
-
-void marcus_browser_result_destroy(MarcusBrowserResult *result) { delete result; }
-void marcus_browser_result_media(const MarcusBrowserResult *result, MarcusBrowserMedia *media)
+int marcus_browser_host_materialize(MarcusMovieInput *input, int entry, void *context, MarcusBrowserCancelled *cancelled,
+                                     MarcusBrowserMovieFile *view)
+try
 {
-    const auto &preview = result->preview;
-    const auto &error = result->error.empty() ? preview.error : result->error;
-    *media = {result->path.c_str(), preview.title.c_str(), preview.details.c_str(), error.c_str(),
-              preview.rgba.empty() ? nullptr : preview.rgba.data(), result->operation, result->row,
-              result->entry, preview.width, preview.height};
+    PublishFile(input->Materialize(entry, [&] { return cancelled(context) != 0; }), *view);
+    return 1;
 }
-MarcusMovieInput *marcus_browser_result_take_input(MarcusBrowserResult *result) { return result->input.release(); }
+catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
+catch (...) { return SDL_SetError("Cannot prepare the selected movie file."); }
+
+int marcus_browser_host_preview_bundle(const MarcusBrowserMovieFile *source, void *context,
+                                        MarcusBrowserCancelled *cancelled, MarcusBrowserMovieFile *view)
+try
+{
+    const auto &file = static_cast<const BrowserFileLease *>(source->lease)->file;
+    auto inner = UnpackPreview(*file, [&] { return cancelled(context) != 0; });
+    if (inner) PublishFile(std::move(inner), *view);
+    return 1;
+}
+catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
+catch (...) { return SDL_SetError("Cannot prepare the bundled movie preview."); }
+
+void marcus_browser_host_keep_prepared(MarcusMovieInput *input, const MarcusBrowserMovieFile *file)
+{
+    input->prepared = static_cast<const BrowserFileLease *>(file->lease)->file;
+}
 
 char *marcus_browser_path_absolute(const char *path, int normalize)
 try

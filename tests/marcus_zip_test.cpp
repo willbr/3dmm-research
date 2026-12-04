@@ -124,6 +124,7 @@ void BrowserJobs(const fs::path &archive)
     CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
 
     CHECK(marcus_browser_worker_prepare(worker.get(), &missing, 4, MARCUS_BROWSER_OPEN, "", ""));
+    file.entry = 8;
     CHECK(marcus_browser_worker_prepare(worker.get(), &file, 7, MARCUS_BROWSER_OPEN, "", ""));
     owner.reset();
     CHECK(poll([&] { return marcus_browser_worker_take_result(worker.get(), &result); }) == 1);
@@ -136,6 +137,13 @@ void BrowserJobs(const fs::path &archive)
                                                                            marcus_input_destroy);
     CHECK(input && input->prepared && Read(input->prepared->path) == "CHN2one");
     CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
+
+    CHECK(marcus_browser_worker_prepare(worker.get(), &missing, 12, MARCUS_BROWSER_OPEN, "", ""));
+    CHECK(poll([&] { return marcus_browser_worker_take_result(worker.get(), &result); }) == 1);
+    mediaOwner.reset(result);
+    marcus_browser_result_media(result, &media);
+    CHECK(path == media.path && media.row == 12 && std::string(media.error) == "This movie is no longer in the ZIP.");
+    CHECK(!marcus_browser_result_take_input(result));
 }
 
 void BrowserListings(const fs::path &root)

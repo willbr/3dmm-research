@@ -142,7 +142,7 @@ static int read_zip(BrowserListingRead *read, const char *path)
     char *basename;
     if (!zip)
         return 0;
-    if (!marcus_browser_host_open_listing(zip, path, read->context, read->cancelled))
+    if (!marcus_browser_host_open_input(zip, path, read->context, read->cancelled))
     {
         ok = set_error(read->listing, SDL_GetError());
         marcus_input_destroy(zip);
@@ -174,7 +174,7 @@ static int read_zip(BrowserListingRead *read, const char *path)
 static int single_movie(BrowserListingRead *read, const char *path, MarcusMovieEntry *movie)
 {
     MarcusMovieInput *zip = marcus_input_create();
-    const int single = zip && marcus_browser_host_open_listing(zip, path, read->context, read->cancelled) &&
+    const int single = zip && marcus_browser_host_open_input(zip, path, read->context, read->cancelled) &&
         marcus_input_count(zip) == 1 && marcus_input_entry(zip, 0, movie);
     marcus_input_destroy(zip);
     return single;

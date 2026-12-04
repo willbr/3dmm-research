@@ -25,7 +25,7 @@ typedef int MarcusBrowserCancelled(void *);
 /* Borrow the copied request on the worker thread. Null means no result
  * could be constructed. These calls do not unwind. */
 MarcusBrowserListing *marcus_browser_read_listing(const MarcusBrowserListingRequest *, void *, MarcusBrowserCancelled *);
-MarcusBrowserResult *marcus_browser_host_prepare(const MarcusBrowserMediaRequest *, void *, MarcusBrowserCancelled *);
+MarcusBrowserResult *marcus_browser_prepare_media(const MarcusBrowserMediaRequest *, void *, MarcusBrowserCancelled *);
 
 typedef struct MarcusBrowserDirectoryEntry
 {
@@ -41,7 +41,20 @@ int marcus_browser_host_directory(const char *path, void *, MarcusBrowserDirecto
 void marcus_browser_host_metadata(const MarcusBrowserDirectoryEntry *, MarcusBrowserFile *);
 int marcus_browser_host_is_directory(const char *path); /* -1 on error */
 double marcus_browser_host_file_size(const char *path); /* 0 if unavailable */
-int marcus_browser_host_open_listing(MarcusMovieInput *, const char *path, void *, MarcusBrowserCancelled *);
+int marcus_browser_host_open_input(MarcusMovieInput *, const char *path, void *, MarcusBrowserCancelled *);
+
+typedef struct MarcusBrowserMovieFile
+{
+    const char *path, *fonts;
+    void *lease;
+    void (*release)(void *);
+} MarcusBrowserMovieFile;
+
+/* File views borrow the lease. The bundle adapter leaves an empty output
+ * for an ordinary movie. Failures report an SDL error. */
+int marcus_browser_host_materialize(MarcusMovieInput *, int entry, void *, MarcusBrowserCancelled *, MarcusBrowserMovieFile *);
+int marcus_browser_host_preview_bundle(const MarcusBrowserMovieFile *, void *, MarcusBrowserCancelled *, MarcusBrowserMovieFile *);
+void marcus_browser_host_keep_prepared(MarcusMovieInput *, const MarcusBrowserMovieFile *);
 
 #ifdef __cplusplus
 }

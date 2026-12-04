@@ -3246,6 +3246,12 @@ recents, filters unsupported files, stops at the folder row limit, and
 uses the ZIP catalogue to distinguish direct-open rows from archives the
 user can browse. The host supplies filesystem timestamps, paths and ZIP
 metadata, and C preserves enumeration order for the browser's sort.
+`movie_browser_media.c` resolves the selected ZIP member by name against
+the current index and owns the preview and duration reply buffers. Open
+transfers a movie input that retains the extracted file. Only Preview
+requests VMM poster staging. Duration passes the original file and its
+private font directory to the isolated playback helper. The host supplies
+archive materialization and temporary file leases.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

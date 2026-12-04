@@ -29226,3 +29226,32 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T194400Z-f1767155`, including six differences and five inconclusive
 results against retail.
+
+## C89 movie browser media preparation (4 December 2026)
+
+Headless checks verified Open with a stale ZIP ordinal, a diagnostic for
+a removed member, matching 3MM and VMM posters, and Duration against the
+live playback schedule. A separate AddressSanitizer fixture checked that
+the first matching ZIP member wins, cancellation interrupts member lookup,
+the helper receives the correct paths and fonts, and failures release
+both staged files while Open transfers its extraction lease.
+
+All 108 focused x64 checks passed, including strict C89 and asset previews.
+Twenty-one x86 tests, the standalone x86 renderer, 19 Classic tests and
+13 engine AddressSanitizer tests passed. Classic and SDL matched the
+reference save/load trace. Seven Studio screenshots matched byte for byte,
+and all eight V3dmm workflow checks passed. Marcus matched the previous
+frame for the embedded VMM package and the installed default package.
+
+Suite `20261204T200041Z-0029a7cf` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T194934Z-c784ee79`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T200613Z-d351e951` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T195521Z-3b24a7e9`, including six differences and five inconclusive
+results against retail.

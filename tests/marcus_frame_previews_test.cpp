@@ -1,7 +1,10 @@
 #include "player.h"
 #include "frame_previews.h"
 #include "background_preview.h"
+#include "movie_browser_worker.h"
 #include "preview_worker.h"
+#include "archive_file.h"
+#include "mm/v3dmm.h"
 #include <SDL3/SDL.h>
 #include <array>
 #include <vector>
@@ -15,6 +18,54 @@
 
 namespace
 {
+template <typename Check>
+void BrowserMedia(MarcusPlayer *player, const char *movie, const char *resources, const char *content, Check check)
+{
+    const auto poster = RunPreviewWorker(movie, resources, [] { return false; });
+    check(poster.error.empty() && !poster.details.empty(), "Read a reference movie poster");
+    const auto staging = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
+    const auto bundle = staging->directory / "preview.vmm";
+    MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(std::filesystem::u8path(movie)), {{"Uninstalled preview library", {}}}, bundle);
+    std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
+        marcus_browser_worker_create(), marcus_browser_worker_destroy);
+    check(bool(worker), "Start browser media worker");
+    const auto run = [&](const char *path, int operation, int row) {
+        MarcusBrowserFile file{};
+        file.path = path;
+        file.member = "";
+        file.entry = -1;
+        check(marcus_browser_worker_prepare(worker.get(), &file, row, operation, resources, content), "Queue browser media");
+        int status;
+        MarcusBrowserResult *result = nullptr;
+        const auto until = SDL_GetTicks() + 15000;
+        while (!(status = marcus_browser_worker_take_result(worker.get(), &result)) && SDL_GetTicks() < until) SDL_Delay(1);
+        check(status == 1 && result, "Collect browser media");
+        return std::unique_ptr<MarcusBrowserResult, decltype(&marcus_browser_result_destroy)>(result, marcus_browser_result_destroy);
+    };
+    for (const auto &path : {std::string(movie), bundle.u8string()})
+    {
+        const auto result = run(path.c_str(), MARCUS_BROWSER_PREVIEW, 5);
+        MarcusBrowserMedia media{};
+        marcus_browser_result_media(result.get(), &media);
+        check(media.operation == MARCUS_BROWSER_PREVIEW && media.row == 5 && !media.entry && path == media.path &&
+              !*media.error && poster.title == media.title && poster.details == media.detail &&
+              poster.width == media.width && poster.height == media.height, "Plain and bundled posters publish the same metadata");
+        check(poster.rgba.empty() ? !media.rgba : media.rgba && std::equal(poster.rgba.begin(), poster.rgba.end(), media.rgba),
+              "Plain and bundled posters publish the same pixels");
+    }
+    const auto duration = run(movie, MARCUS_BROWSER_DURATION, 8);
+    MarcusBrowserMedia calculated{};
+    marcus_browser_result_media(duration.get(), &calculated);
+    MarcusMovieTime clock{};
+    check(marcus_movie_time(player, &clock), "Measure the reference movie duration");
+    const int seconds = static_cast<int>(clock.duration_seconds + 0.5);
+    char prefix[64];
+    std::snprintf(prefix, sizeof(prefix), "Calculated %d:%02d\n", seconds / 60, seconds % 60);
+    check(calculated.operation == MARCUS_BROWSER_DURATION && calculated.row == 8 && !calculated.entry &&
+          !*calculated.error && std::string(calculated.detail).find(prefix) == 0 && !calculated.rgba,
+          "Browser Duration uses the playback schedule and publishes its text");
+}
+
 template <typename Check>
 void QueueReplacement(Check check)
 {
@@ -135,6 +186,7 @@ int main(int argc, char **argv)
         QueueReplacement(check);
         check(!marcus_frame_previews_create(player.get()), "Unopened player must reject frame previews");
         check(marcus_open(player.get(), argv[1], argv[2], argv[3]), "Open fixture");
+        BrowserMedia(player.get(), argv[1], argv[2], argv[3], check);
         const std::array<long, 3> frames = {1, 15, 30};
         struct Expected { int width, height; std::vector<unsigned char> pixels; };
         std::array<Expected, 3> expected;

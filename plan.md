@@ -2911,9 +2911,15 @@ inside a ZIP to a direct-open row and preserves normal navigation for
 multi-movie ZIPs. Native filesystem metadata and ZIP enumeration remain
 host services.
 
-Next, move browser media preparation policy into C89. Resolve a selected
-ZIP member to its current index and select the preview, duration, or Open
-path in C. Keep file extraction and decoder services behind the host.
+C89 now resolves the selected ZIP member against the current catalogue
+and dispatches Preview, Duration, and Open. Open hands off the retained
+movie input. Preview can use the inner movie from a VMM, and Duration
+sends the original input and its private fonts to the playback helper.
+C89 owns the decoded media and its display strings.
+
+Next, move VMM poster staging into C89 through the shared VMM reader.
+Preserve the bounded inner-movie copy and cancellation during staging.
+Keep the temporary file lease behind the host interface.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -174,7 +174,7 @@ static int SDLCALL browser_thread(void *p)
         else if (kind == BROWSER_LISTING)
             result = marcus_browser_read_listing(&job->request.listing, job, cancelled);
         else
-            result = marcus_browser_host_prepare(&job->request.media, job, cancelled);
+            result = marcus_browser_prepare_media(&job->request.media, job, cancelled);
 
         SDL_LockMutex(worker->mutex);
         if (!cancelled(job))
