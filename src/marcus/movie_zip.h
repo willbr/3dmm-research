@@ -70,6 +70,22 @@ typedef enum MarcusZipExtractResult
 MarcusZipExtractResult marcus_zip_extract_file(MarcusZipFile *, const char *archive, const MarcusZipList *,
     const MarcusZipEntry *, const char *target, int (*cancelled)(void *), void *context);
 
+typedef struct MarcusZipStage
+{
+    char *directory, *movie, *font_directory;
+    char **fonts;
+    MMU32 font_count;
+    int movie_written;
+} MarcusZipStage;
+
+/* Stage a selected movie and its fonts in a newly reserved directory under
+ * the supplied UTF-8 temporary root. Pass an empty result. On failure the
+ * result is untouched and the returned diagnostic may have a borrowed member
+ * name to append. The caller's lease owns the staged files on success. */
+const char *marcus_zip_stage_movie(MarcusZipFile *, const char *archive, MMU32 movie, const char *temporary,
+    int (*cancelled)(void *), void *context, MarcusZipStage *, const char **failed_member);
+void marcus_zip_stage_close(MarcusZipStage *);
+
 #ifdef __cplusplus
 }
 #endif

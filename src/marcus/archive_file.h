@@ -3,21 +3,21 @@
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
+#include "movie_stage.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum { MARCUS_WORKING_MOVIE, MARCUS_WORKING_BOARD, MARCUS_WORKING_TIMING, MARCUS_WORKING_PREVIEW, MARCUS_WORKING_POSTER };
 typedef struct MarcusWorkingFiles
 {
     void *context;
     /* Only OK transfers ownership of the new directory and the candidate path. */
-    MMMovieStageResult (*reserve)(void *, const char *directory, const char *leaf);
+    MarcusStageReserve *reserve;
     int (*copy_writable)(void *);
 } MarcusWorkingFiles;
 
 /* The caller's file lease owns the candidate after reservation, even if copying fails.
- * The stamp is a decimal clock value supplied by the filesystem host. */
+ * A null stamp uses the platform clock. */
 int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *);
 
 struct MMTextHost;

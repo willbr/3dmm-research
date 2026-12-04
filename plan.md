@@ -2948,9 +2948,14 @@ input. Movie and font writes use native output with size and CRC checks,
 and cancellation removes partial files. Legacy compression uses 7-Zip's
 single-member stream with the same output checks.
 
-Next, move ZIP movie and font staging policy into C89. Share the private
-directory and filename rules while preserving the leases held by playback
-and preview helpers.
+ZIP movie and font staging now uses the shared C89 private directory
+reservation policy. The C stage chooses the movie and font filenames,
+rolls back unsuccessful extractions, and owns the files until the last
+preview or playback lease is released.
+
+Next, move bundled font discovery and byte loading onto the shared C89
+file services. Keep the same font limits and catalogue for playback and
+the isolated preview helpers.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

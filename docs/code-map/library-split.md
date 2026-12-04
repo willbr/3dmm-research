@@ -3283,8 +3283,11 @@ store publishes its completed directory after archive validation.
 Marcus's ZIP adapter in `movie_zip_file.c` reads the signature and catalog
 from the native input and keeps that input for Miniz member extraction.
 Miniz and the legacy 7-Zip stream use the same C89 output checks for size,
-CRC and cancellation. The host retains the movie and font leases through
-preview and playback.
+CRC and cancellation. `movie_stage.c` shares directory naming and collision
+retries across ZIP extraction and working files. The ZIP stage chooses a
+flat movie filename and slot-based font filenames. It disposes only the
+files and directories it created. The host holds that stage through the
+movie and font leases used by preview and playback.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

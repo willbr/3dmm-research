@@ -29459,3 +29459,41 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T210804Z-b71b216f`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 Marcus ZIP staging (4 December 2026)
+
+The headless ZIP fixture checked flat `.3mm` and `.vmm` filenames,
+slot-based font filenames, and movie and font leases that outlive the ZIP
+input. A corrupt second font discarded the movie and first font already
+written. The AddressSanitizer fixture covered rollback during movie and
+font extraction, retry, and disposal after the input closed, including
+the legacy 7-Zip path. The staging sources compiled in strict C89 for
+x86 and x64 Linux. The Windows ZIP fixture also passed with a Unicode
+temporary folder and a bundled font.
+
+The archived movie corpus extracted 130 movies from 104 ZIPs with exact
+size and CRC checks. Two ZIPs without native movies were skipped. Source
+bytes and the set of temporary directories matched before and after the run.
+
+All 111 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-seven x86 checks, the standalone x86 renderer, 24 Classic
+checks and 16 engine AddressSanitizer checks passed. Classic and SDL
+matched the reference save/load trace. Classic passed on its fifth
+attempt after the intermittent template-construction failure. All nine
+Studio V3dmm workflow checks passed, and the six VMM outputs and seven
+Studio screenshots matched the prior run byte for byte. Marcus matched
+the prior frame for the embedded and renamed VMMs and for the ordinary
+movie using an installed VXP.
+
+Suite `20261204T212717Z-81a4b169` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T211436Z-ae4cfa59`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T213258Z-f243292e` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T212019Z-7c280401`, including six differences and five inconclusive
+results against retail.

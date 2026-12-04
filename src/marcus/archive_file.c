@@ -18,39 +18,8 @@
 
 int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *files)
 {
-    const char *prefix = "marcus-edit-", *leaf = "movie.3mm";
-    char directory[64];
-    int attempt, length;
-    MMMovieStageResult reserved;
-
-    if (kind == MARCUS_WORKING_BOARD)
-    {
-        prefix = "marcus-board-";
-        leaf = "background.3cn";
-    }
-    else if (kind == MARCUS_WORKING_TIMING)
-    {
-        prefix = "marcus-timing-";
-        leaf = "timing.bin";
-    }
-    else if (kind == MARCUS_WORKING_PREVIEW)
-    {
-        prefix = "marcus-preview-";
-        leaf = "scene.bin";
-    }
-    else if (kind == MARCUS_WORKING_POSTER)
-        prefix = "marcus-movie-";
-
-    for (attempt = 0; attempt < 100; ++attempt)
-    {
-        length = SDL_snprintf(directory, sizeof(directory), "%s%s-%d", prefix, stamp, attempt);
-        if (length < 0 || (size_t)length >= sizeof(directory)) return 0;
-        reserved = files->reserve(files->context, directory, leaf);
-        if (reserved == MM_MOVIE_STAGE_OK)
-            return !copy_source || files->copy_writable(files->context);
-        if (reserved == MM_MOVIE_STAGE_ERROR) return 0;
-    }
-    return 0;
+    return marcus_stage_reserve(kind, stamp, NULL, files->reserve, files->context) &&
+           (!copy_source || files->copy_writable(files->context));
 }
 
 static MMArchiveReaderOptions archive_options(const MMPrivateArchiveProfile *profile)

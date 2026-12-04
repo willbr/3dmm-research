@@ -1,12 +1,9 @@
 #include "movie_input.h"
 #include "archive_file.h"
-#include "movie_zip.h"
 #include <exception>
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <random>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -70,39 +67,6 @@ struct WorkingFiles
         catch (...) { files.error = std::current_exception(); return 0; }
     }
 };
-void Extract(MarcusZipFile &source, const fs::path &archive, const MarcusZipList &list, const MarcusZipEntry &entry,
-             const fs::path &target, const std::function<bool()> &cancelled, bool font)
-{
-    Cancellation cancellation{cancelled, {}};
-    const auto result = marcus_zip_extract_file(&source, archive.u8string().c_str(), &list, &entry,
-        target.u8string().c_str(), Cancellation::Check, &cancellation);
-    if (cancellation.error) std::rethrow_exception(cancellation.error);
-    switch (result)
-    {
-    case MARCUS_ZIP_EXTRACT_OK:
-        return;
-    case MARCUS_ZIP_EXTRACT_CREATE:
-        throw std::runtime_error("Cannot create the private movie file.");
-    case MARCUS_ZIP_EXTRACT_DATA:
-        throw std::runtime_error(font ? std::string("Cannot extract bundled font (data or CRC error): ") + entry.name
-                                      : "Cannot extract the selected ZIP movie (data or CRC error).");
-    case MARCUS_ZIP_EXTRACT_SIZE_CRC:
-        throw std::runtime_error(font ? std::string("Bundled font does not match its ZIP size or CRC: ") + entry.name
-                                      : "The extracted movie does not match its ZIP size or CRC.");
-    case MARCUS_ZIP_EXTRACT_CANCELLED:
-        throw std::runtime_error("Movie preparation cancelled.");
-    case MARCUS_ZIP_EXTRACT_AMBIGUOUS:
-        throw std::runtime_error(font ? "Legacy-compressed duplicate font names cannot be selected unambiguously."
-                                      : "Legacy-compressed duplicate movie names cannot be selected unambiguously.");
-    case MARCUS_ZIP_EXTRACT_LEGACY_UNAVAILABLE:
-        throw std::runtime_error("This ZIP uses legacy compression. Install 7-Zip to open this movie.");
-    case MARCUS_ZIP_EXTRACT_LEGACY_OUTPUT:
-        throw std::runtime_error("Cannot read 7-Zip's movie output.");
-    case MARCUS_ZIP_EXTRACT_LEGACY_FAILED:
-        throw std::runtime_error("7-Zip could not extract this movie, or its size exceeded the ZIP declaration.");
-    }
-    throw std::runtime_error("Cannot extract ZIP content.");
-}
 } // namespace
 
 struct MarcusMovieInput::Impl
@@ -118,12 +82,16 @@ struct MarcusMovieInput::Impl
 MarcusMovieFile::~MarcusMovieFile()
 {
     mm_movie_generated_sources_clear(&actorSources);
-    if (!directory.empty())
+    if (zipStage.directory)
+    {
+        fonts.reset();
+        fontFiles.reset();
+        marcus_zip_stage_close(&zipStage);
+    }
+    else if (!directory.empty())
     {
         std::error_code ignored;
         fonts.reset();
-        for (const auto &font : ownedFonts)
-            fs::remove(font, ignored);
         if (!fontDirectory.empty() && fontDirectory.parent_path() == directory) fs::remove(fontDirectory, ignored);
         fs::remove(path, ignored);
         fs::remove(directory, ignored);
@@ -132,10 +100,9 @@ MarcusMovieFile::~MarcusMovieFile()
 std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const fs::path &source)
 {
     auto file = std::make_shared<MarcusMovieFile>(fs::path{});
-    const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     WorkingFiles state{*file, source, {}};
     const MarcusWorkingFiles services{&state, WorkingFiles::Reserve, WorkingFiles::CopyWritable};
-    const bool staged = marcus_archive_stage_working_file(kind, stamp.c_str(), !source.empty(), &services);
+    const bool staged = marcus_archive_stage_working_file(kind, nullptr, !source.empty(), &services);
     if (state.error) std::rethrow_exception(state.error);
     if (!staged)
         throw std::runtime_error(kind == MARCUS_WORKING_BOARD ? "Cannot create storyboard working directory."
@@ -194,35 +161,18 @@ std::shared_ptr<MarcusMovieFile> MarcusMovieInput::Materialize(int index, const 
     auto selected = std::make_shared<MarcusMovieFile>(impl->source.zip ? fs::path{} : impl->path);
     if (impl->source.zip)
     {
-        const auto &movies = impl->source.catalog.movies;
-        const auto &movie = movies.items[index];
-        RequireZip(marcus_zip_check_movie(&movie));
-        for (int attempt = 0; attempt < 16 && selected->directory.empty(); ++attempt)
-        {
-            const auto candidate =
-                fs::temp_directory_path() / ("marcus-movie-" + std::to_string(std::random_device{}()));
-            if (fs::create_directory(candidate))
-                selected->directory = candidate;
-        }
-        Require(!selected->directory.empty(), "Cannot create a private ZIP movie directory.");
-        selected->path = selected->directory / (std::string("movie") + movie.extension);
-        Extract(impl->source, impl->path, movies, movie, selected->path, cancelled, false);
-        const auto &fonts = impl->source.catalog.fonts;
-        Require(marcus_zip_check_fonts(&fonts),
-            "Bundled fonts must be unencrypted, at most 16 MiB each and 64 MiB in total.");
-        if (fonts.count)
-        {
-            selected->fontDirectory = selected->directory / "fonts";
-            Require(fs::create_directory(selected->fontDirectory), "Cannot create the private font cache.");
-            for (MMU32 i = 0; i < fonts.count; ++i)
-            {
-                const auto &font = fonts.items[i];
-                const auto target = selected->fontDirectory / ("font-" + std::to_string(font.slot) + font.extension);
-                selected->ownedFonts.push_back(target);
-                Extract(impl->source, impl->path, fonts, font, target, cancelled, true);
-            }
-            selected->LoadFonts(selected->fontDirectory);
-        }
+        Cancellation cancellation{cancelled, {}};
+        const char *failedMember = nullptr;
+        const auto temporary = fs::absolute(fs::temp_directory_path()).u8string();
+        auto &stage = selected->zipStage;
+        const auto error = marcus_zip_stage_movie(&impl->source, impl->path.u8string().c_str(), static_cast<MMU32>(index),
+            temporary.c_str(), Cancellation::Check, &cancellation, &stage, &failedMember);
+        if (cancellation.error) std::rethrow_exception(cancellation.error);
+        if (error) throw std::runtime_error(std::string(error) + (failedMember ? failedMember : ""));
+        selected->directory = fs::u8path(stage.directory);
+        selected->path = fs::u8path(stage.movie);
+        if (stage.font_directory)
+            selected->LoadFonts(fs::u8path(stage.font_directory));
     }
     cached = selected;
     return selected;

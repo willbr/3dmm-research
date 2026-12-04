@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "movie_zip.h"
+#include "movie_stage.h"
 #include "mm/native_files.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -176,4 +177,174 @@ MarcusZipExtractResult marcus_zip_extract_file(MarcusZipFile *file, const char *
     if (result != MARCUS_ZIP_EXTRACT_OK)
         mm_native_path_delete_utf8(target);
     return result;
+}
+
+static char *join_path(const char *directory, const char *leaf)
+{
+    const size_t length = strlen(directory);
+    char separator[2] = {0};
+    char *path = NULL;
+    if (length && !mm_native_is_separator(directory[length - 1]))
+        separator[0] = (char)mm_native_separator();
+    if (SDL_asprintf(&path, "%s%s%s", directory, separator, leaf) < 0)
+        return NULL;
+    return path;
+}
+
+void marcus_zip_stage_close(MarcusZipStage *stage)
+{
+    MMU32 i;
+    for (i = 0; i < stage->font_count; ++i)
+    {
+        mm_native_path_delete_utf8(stage->fonts[i]);
+        SDL_free(stage->fonts[i]);
+    }
+    SDL_free(stage->fonts);
+    if (stage->font_directory)
+        mm_native_directory_remove_utf8(stage->font_directory);
+    if (stage->movie_written)
+        mm_native_path_delete_utf8(stage->movie);
+    if (stage->directory)
+        mm_native_directory_remove_utf8(stage->directory);
+    SDL_free(stage->font_directory);
+    SDL_free(stage->movie);
+    SDL_free(stage->directory);
+    memset(stage, 0, sizeof(*stage));
+}
+
+typedef struct ZipStageHost
+{
+    const char *temporary;
+    MarcusZipStage *stage;
+} ZipStageHost;
+
+static MMMovieStageResult reserve_stage(void *context, const char *directory, const char *leaf)
+{
+    ZipStageHost *host = context;
+    char *root = join_path(host->temporary, directory);
+    char *movie;
+    int status;
+    if (!root)
+        return MM_MOVIE_STAGE_ERROR;
+    movie = join_path(root, leaf);
+    status = movie ? mm_native_directory_create_exclusive_utf8(root) : MM_NATIVE_DIRECTORY_ERROR;
+    if (status == MM_NATIVE_DIRECTORY_CREATED)
+    {
+        host->stage->directory = root;
+        host->stage->movie = movie;
+        return MM_MOVIE_STAGE_OK;
+    }
+    SDL_free(movie);
+    SDL_free(root);
+    return status == MM_NATIVE_DIRECTORY_EXISTS ? MM_MOVIE_STAGE_COLLISION : MM_MOVIE_STAGE_ERROR;
+}
+
+static const char *stage_error(MarcusZipExtractResult result, const MarcusZipEntry *font, const char **failed_member)
+{
+    switch (result)
+    {
+    case MARCUS_ZIP_EXTRACT_OK: return NULL;
+    case MARCUS_ZIP_EXTRACT_CREATE: return "Cannot create the private movie file.";
+    case MARCUS_ZIP_EXTRACT_DATA:
+        if (font)
+        {
+            *failed_member = font->name;
+            return "Cannot extract bundled font (data or CRC error): ";
+        }
+        return "Cannot extract the selected ZIP movie (data or CRC error).";
+    case MARCUS_ZIP_EXTRACT_SIZE_CRC:
+        if (font)
+        {
+            *failed_member = font->name;
+            return "Bundled font does not match its ZIP size or CRC: ";
+        }
+        return "The extracted movie does not match its ZIP size or CRC.";
+    case MARCUS_ZIP_EXTRACT_CANCELLED: return "Movie preparation cancelled.";
+    case MARCUS_ZIP_EXTRACT_AMBIGUOUS:
+        return font ? "Legacy-compressed duplicate font names cannot be selected unambiguously."
+                    : "Legacy-compressed duplicate movie names cannot be selected unambiguously.";
+    case MARCUS_ZIP_EXTRACT_LEGACY_UNAVAILABLE: return "This ZIP uses legacy compression. Install 7-Zip to open this movie.";
+    case MARCUS_ZIP_EXTRACT_LEGACY_OUTPUT: return "Cannot read 7-Zip's movie output.";
+    case MARCUS_ZIP_EXTRACT_LEGACY_FAILED:
+        return "7-Zip could not extract this movie, or its size exceeded the ZIP declaration.";
+    }
+    return "Cannot extract ZIP content.";
+}
+
+static const char *stage_fonts(MarcusZipFile *file, const char *archive, int (*check)(void *), void *context,
+                               MarcusZipStage *stage, const char **failed_member)
+{
+    const MarcusZipList *fonts = &file->catalog.fonts;
+    const MarcusZipEntry *font;
+    char leaf[sizeof("font-4294967295.dfont")], *path;
+    const char *error;
+    int length;
+    MMU32 i;
+    if (!fonts->count)
+        return NULL;
+    if (!marcus_zip_check_fonts(fonts))
+        return "Bundled fonts must be unencrypted, at most 16 MiB each and 64 MiB in total.";
+    path = join_path(stage->directory, "fonts");
+    if (!path || mm_native_directory_create_exclusive_utf8(path) != MM_NATIVE_DIRECTORY_CREATED)
+    {
+        SDL_free(path);
+        return "Cannot create the private font cache.";
+    }
+    stage->font_directory = path;
+    stage->fonts = SDL_calloc(fonts->count, sizeof(*stage->fonts));
+    if (!stage->fonts)
+        return "Cannot allocate bundled font paths.";
+    for (i = 0; i < fonts->count; ++i)
+    {
+        font = &fonts->items[i];
+        length = SDL_snprintf(leaf, sizeof(leaf), "font-%lu%s", (unsigned long)font->slot, font->extension);
+        path = length >= 0 && (size_t)length < sizeof(leaf) ? join_path(stage->font_directory, leaf) : NULL;
+        if (!path)
+            return "Cannot create the bundled font path.";
+        error = stage_error(marcus_zip_extract_file(file, archive, fonts, font, path, check, context), font, failed_member);
+        if (error)
+        {
+            SDL_free(path);
+            return error;
+        }
+        stage->fonts[stage->font_count++] = path;
+    }
+    return NULL;
+}
+
+const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU32 index, const char *temporary,
+    int (*check)(void *), void *context, MarcusZipStage *result, const char **failed_member)
+{
+    const MarcusZipList *movies = &file->catalog.movies;
+    const MarcusZipEntry *movie;
+    MarcusZipStage stage = {0};
+    ZipStageHost host;
+    char leaf[sizeof("movie.vmm")];
+    const char *error;
+    int length;
+    *failed_member = NULL;
+    if (index >= movies->count)
+        return "Select a movie from this ZIP before opening it.";
+    movie = &movies->items[index];
+    error = marcus_zip_check_movie(movie);
+    if (error)
+        return error;
+    host.temporary = temporary;
+    host.stage = &stage;
+    length = SDL_snprintf(leaf, sizeof(leaf), "movie%s", movie->extension);
+    if (!temporary || !*temporary || length < 0 || (size_t)length >= sizeof(leaf) ||
+        !marcus_stage_reserve(MARCUS_WORKING_POSTER, NULL, leaf, reserve_stage, &host))
+        return "Cannot create a private ZIP movie directory.";
+    error = stage_error(marcus_zip_extract_file(file, archive, movies, movie, stage.movie, check, context),
+                        NULL, failed_member);
+    if (!error)
+    {
+        stage.movie_written = 1;
+        error = stage_fonts(file, archive, check, context, &stage, failed_member);
+    }
+    if (error)
+        marcus_zip_stage_close(&stage);
+    else
+        *result = stage;
+    return error;
 }

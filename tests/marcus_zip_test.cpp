@@ -271,6 +271,22 @@ void Tests(const fs::path &root, const fs::path &font)
     Rejected(root / "unsafe-font.zip");
     Zip(root / "large-font.zip", {{"movie.3mm", "CHN2"}, {"font.ttf", std::string(16 * 1024 * 1024 + 1, 'x')}});
     Rejected(root / "large-font.zip");
+    const auto lateFont = root / "late-font-error.zip";
+    Zip(lateFont, {{"movie.3mm", "CHN2"}, {"fonts/first.ttf", "first-font"}, {"fonts/last.ttf", "last-font"}}, 0);
+    auto lateFontBytes = Read(lateFont);
+    const auto lastFontData = lateFontBytes.find("last-font");
+    CHECK(lastFontData != std::string::npos);
+    lateFontBytes[lastFontData] ^= 1;
+    Write(lateFont, lateFontBytes);
+    {
+        MarcusMovieInput input;
+        input.Open(lateFont.u8string());
+        std::string diagnostic;
+        try { input.Materialize(0); }
+        catch (const std::exception &error) { diagnostic = error.what(); }
+        CHECK(diagnostic == "Cannot extract bundled font (data or CRC error): fonts/last.ttf");
+        CHECK(TemporaryMovies() == originalDirectories);
+    }
     if (!font.empty())
     {
         const auto fontBytes = Read(font);
@@ -287,7 +303,8 @@ void Tests(const fs::path &root, const fs::path &font)
             CHECK(!held->fonts->AddMemory({0, 1, 2}) && held->fonts->Families().size() == families);
             KauaiFonts::FreeTypeOptions options;
             CHECK(bool(held->fonts->Open(held->fonts->Families()[0].name, options)));
-            CHECK(Read(held->ownedFonts.at(0)) == fontBytes);
+            CHECK(held->fontDirectory == directory / "fonts");
+            CHECK(Read(held->fontDirectory / "font-1.ttf") == fontBytes);
         }
         CHECK(fs::exists(held->fontDirectory)); // Font cache shares the selected movie lease.
         held.reset();
@@ -398,6 +415,7 @@ void Tests(const fs::path &root, const fs::path &font)
         input->Open((root / "bundle.zip").u8string());
         auto file = input->Materialize(0);
         directory = file->directory;
+        CHECK(file->path.filename() == "movie.vmm");
         MarcusContent content(file, {});
         file.reset();
         input.reset();

@@ -1,6 +1,7 @@
 #ifndef MARCUS_MOVIE_INPUT_H
 #define MARCUS_MOVIE_INPUT_H
 #include "player.h"
+#include "movie_zip.h"
 #include "mm/movie_content_resolver.h"
 #include <filesystem>
 #include <cstdint>
@@ -20,7 +21,6 @@ struct MarcusMovieFile
     std::filesystem::path fontDirectory;
     std::filesystem::path contentOrigin;
     std::shared_ptr<MarcusMovieFile> origin; // Retains ZIP/VMM dependencies and fonts for private edits.
-    std::vector<std::filesystem::path> ownedFonts;
     MMMovieGeneratedSources actorSources;
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
     std::shared_ptr<MM::Content::Vfs> fontFiles;
@@ -33,6 +33,10 @@ struct MarcusMovieFile
     MarcusMovieFile(const MarcusMovieFile &) = delete;
     MarcusMovieFile &operator=(const MarcusMovieFile &) = delete;
     ~MarcusMovieFile();
+
+  private:
+    MarcusZipStage zipStage{};
+    friend struct MarcusMovieInput;
 };
 std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {});
 
