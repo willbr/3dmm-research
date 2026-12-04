@@ -2899,9 +2899,15 @@ and borrowed image. A changed identity joins the worker before releasing
 its cache or resource paths. The host prepares both background and model
 gallery caches through the same file-backed service.
 
-Next, move the movie browser's listing and media job scheduling into C89.
-Preserve independent cancellation of obsolete listings and media jobs,
-and keep directory enumeration and archive staging behind host services.
+C89 now owns the movie browser's copied listing and media requests, their
+cancellation, and result delivery. A new listing invalidates both kinds
+of work. Media replacement cancels only media, and pending listings have
+priority. The host still enumerates folders and archives, prepares movie
+inputs, and supplies decoded preview results.
+
+Next, move the browser's listing policy into C89. Preserve recent-entry
+labels, directory filtering, and direct opening for ZIPs with one movie.
+Keep native filesystem and ZIP enumeration behind host interfaces.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

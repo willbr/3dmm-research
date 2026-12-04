@@ -61,41 +61,9 @@ static void copy_error(MarcusBrowser *browser)
     SDL_strlcpy(browser->error, SDL_GetError(), sizeof(browser->error));
 }
 
-static int ascii_fold(int c) { return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c; }
-
 static void lower_ascii(char *text)
 {
-    for (; *text; ++text) *text = (char)ascii_fold((unsigned char)*text);
-}
-
-static int compare_ascii(const char *a, const char *b)
-{
-    int difference;
-    do
-    {
-        difference = ascii_fold((unsigned char)*a) - ascii_fold((unsigned char)*b);
-        if (difference || !*a) return difference;
-        ++a;
-        ++b;
-    } while (1);
-}
-
-int marcus_browser_format(const char *path)
-{
-    const char *base, *separator, *extension;
-    separator = strrchr(path, '/');
-    base = separator ? separator + 1 : path;
-#ifdef _WIN32
-    separator = strrchr(base, '\\');
-    if (separator) base = separator + 1;
-    if (base == path && base[0] && base[1] == ':') base += 2;
-#endif
-    extension = strrchr(base, '.');
-    if (!extension || extension == base) return MARCUS_BROWSER_OTHER;
-    if (!compare_ascii(extension, ".3mm")) return MARCUS_BROWSER_3MM;
-    if (!compare_ascii(extension, ".vmm")) return MARCUS_BROWSER_VMM;
-    if (!compare_ascii(extension, ".zip")) return MARCUS_BROWSER_ZIP;
-    return MARCUS_BROWSER_OTHER;
+    for (; *text; ++text) *text = (char)SDL_tolower((unsigned char)*text);
 }
 
 static int is_directory(const char *path)
@@ -137,7 +105,7 @@ static int compare_names(const void *left, const void *right)
     a = *(BrowserRow *const *)left;
     b = *(BrowserRow *const *)right;
     if (a->file.directory != b->file.directory) return b->file.directory - a->file.directory;
-    order = compare_ascii(a->file.name, b->file.name);
+    order = marcus_browser_compare_ascii(a->file.name, b->file.name);
     return order ? order : a->index - b->index;
 }
 

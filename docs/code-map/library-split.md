@@ -3235,6 +3235,12 @@ cache before launching the helper, and owns the decoded reply. It joins
 and discards work before replacing a configuration with a different cache
 key. The background and model gallery share the file cache prepared by
 `background_preview_host.cpp`.
+`movie_browser_worker.c` copies listing and media requests and schedules
+them on a single thread. Listings have priority and invalidate work for
+the previous location. Media replacement leaves listing work eligible to
+publish. Each active request owns its cancellation flag, and obsolete
+results are disposed before delivery. `movie_browser_host.cpp` supplies
+filesystem enumeration, ZIP and VMM preparation, and decoded media.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

@@ -35,6 +35,7 @@ typedef struct MarcusBrowserMedia
 } MarcusBrowserMedia;
 
 int marcus_browser_format(const char *name);
+int marcus_browser_compare_ascii(const char *, const char *);
 MarcusBrowserWorker *marcus_browser_worker_create(void);
 void marcus_browser_worker_destroy(MarcusBrowserWorker *);
 int marcus_browser_worker_list(MarcusBrowserWorker *, const char *path, const MarcusBrowserRecent *, int count);

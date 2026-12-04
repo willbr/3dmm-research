@@ -1,7 +1,9 @@
 #include "movie_input.h"
+#include "movie_browser_worker.h"
 #include "content.h"
 #include "mm/v3dmm.h"
 #include "font_catalog.h"
+#include <SDL3/SDL.h>
 #include <miniz.h>
 #include <chrono>
 #include <cstdlib>
@@ -83,11 +85,63 @@ void Environment(const char *name, const std::string &value)
     CHECK(setenv(name, value.c_str(), 1) == 0);
 #endif
 }
+
+void BrowserJobs(const fs::path &archive)
+{
+    std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
+        marcus_browser_worker_create(), marcus_browser_worker_destroy);
+    CHECK(bool(worker));
+    const auto poll = [](const auto &take) {
+        int status;
+        const auto deadline = SDL_GetTicks() + 5000;
+        while (!(status = take()) && SDL_GetTicks() < deadline) SDL_Delay(1);
+        return status;
+    };
+    const auto path = archive.u8string();
+    auto recentPath = path;
+    std::string member = "sub folder/Movie.3MM";
+    const MarcusBrowserRecent recent{recentPath.data(), member.data()};
+    CHECK(marcus_browser_worker_list(worker.get(), path.c_str(), nullptr, 0));
+    CHECK(marcus_browser_worker_list(worker.get(), "", &recent, 1));
+    recentPath[0] = member[0] = '!';
+
+    MarcusBrowserFile missing{};
+    missing.path = path.c_str();
+    missing.member = "missing.3mm";
+    CHECK(marcus_browser_worker_prepare(worker.get(), &missing, 1, MARCUS_BROWSER_OPEN, "", ""));
+    marcus_browser_worker_cancel(worker.get(), 0);
+    MarcusBrowserListing *listing = nullptr;
+    CHECK(poll([&] { return marcus_browser_worker_take_listing(worker.get(), &listing); }) == 1);
+    std::unique_ptr<MarcusBrowserListing, decltype(&marcus_browser_listing_destroy)> owner(listing,
+                                                                                           marcus_browser_listing_destroy);
+    CHECK(!*marcus_browser_listing_path(listing) && marcus_browser_listing_count(listing) == 1);
+    MarcusBrowserFile file{};
+    marcus_browser_listing_file(listing, 0, &file);
+    CHECK(path == file.path && std::string(file.member) == "sub folder/Movie.3MM" && file.entry == -1);
+    MarcusBrowserResult *result = nullptr;
+    CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
+
+    CHECK(marcus_browser_worker_prepare(worker.get(), &missing, 4, MARCUS_BROWSER_OPEN, "", ""));
+    CHECK(marcus_browser_worker_prepare(worker.get(), &file, 7, MARCUS_BROWSER_OPEN, "", ""));
+    owner.reset();
+    CHECK(poll([&] { return marcus_browser_worker_take_result(worker.get(), &result); }) == 1);
+    std::unique_ptr<MarcusBrowserResult, decltype(&marcus_browser_result_destroy)> mediaOwner(result,
+                                                                                            marcus_browser_result_destroy);
+    MarcusBrowserMedia media{};
+    marcus_browser_result_media(result, &media);
+    CHECK(path == media.path && media.row == 7 && media.entry == 0 && media.operation == MARCUS_BROWSER_OPEN && !*media.error);
+    std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input(marcus_browser_result_take_input(result),
+                                                                           marcus_input_destroy);
+    CHECK(input && input->prepared && Read(input->prepared->path) == "CHN2one");
+    CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
+}
+
 void Tests(const fs::path &root, const fs::path &font)
 {
     const auto originalDirectories = TemporaryMovies();
     Zip(root / "one.zip",
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});
+    BrowserJobs(root / "one.zip");
     const auto original = Read(root / "one.zip");
     fs::path directory;
     std::shared_ptr<MarcusMovieFile> held;

@@ -9,7 +9,7 @@ target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyb
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_scene.c
   caption_sample.c caption_catalog.c asm_worker_loop.c preview_wire.c preview_commands.c
   preview_process.c preview_mounts.c frame_preview_worker.c text_preview.c background_preview.c background_preview_host.cpp
-  scene_preview.c timing_worker.c timing_request.c waveform_media.c movie_fonts.cpp)
+  scene_preview.c timing_worker.c timing_request.c waveform_media.c movie_fonts.cpp movie_browser_worker.c movie_browser_host.cpp)
 if(WIN32)
   target_compile_definitions(marcus-player PRIVATE MARCUS_ASM_WORKER_PATH="${PROJECT_SOURCE_DIR}/build/marcus-x86/src/marcus/marcus-asm-worker.exe")
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -59,7 +59,7 @@ foreach(name fthm fthms stmb sscl)
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/transport_sprites.h" CONTENT "${transport_sprite_code}" @ONLY)
 
-add_executable(marcus WIN32 main.c media.cpp ribbon.c ui.c settings.c dialog_views.c dialog_widgets.c prop_fields.c storyboard_view.c transport_skin.c prop_gizmo.c transform_gizmo.c imgui_bindings.cpp movie_browser.c movie_browser_preferences.c movie_browser_worker.cpp scene_organiser.c background_browser.c text_dialog.c caption_editor.c animation_dialog.c animation_editor.c costume_dialog.c sound_dialog.c camera_picker.c storyboard_editor.c storyboard_editor_backend.cpp)
+add_executable(marcus WIN32 main.c media.cpp ribbon.c ui.c settings.c dialog_views.c dialog_widgets.c prop_fields.c storyboard_view.c transport_skin.c prop_gizmo.c transform_gizmo.c imgui_bindings.cpp movie_browser.c movie_browser_preferences.c scene_organiser.c background_browser.c text_dialog.c caption_editor.c animation_dialog.c animation_editor.c costume_dialog.c sound_dialog.c camera_picker.c storyboard_editor.c storyboard_editor_backend.cpp)
 add_dependencies(marcus marcus-preview)
 find_package(Threads REQUIRED)
 target_compile_features(marcus PRIVATE cxx_std_17)
@@ -173,7 +173,7 @@ if(BUILD_TESTING)
   target_link_libraries(marcus-caption-quad-test PRIVATE marcus-player MM::Preview)
   add_test(NAME marcus-caption-quad COMMAND marcus-caption-quad-test)
   add_executable(marcus-zip-test EXCLUDE_FROM_ALL ../../tests/marcus_zip_test.cpp)
-  target_link_libraries(marcus-zip-test PRIVATE marcus-player miniz studio-pack-store kauai-font-host)
+  target_link_libraries(marcus-zip-test PRIVATE marcus-player miniz studio-pack-store kauai-font-host SDL3::SDL3-static)
   add_test(NAME marcus-zip COMMAND marcus-zip-test "${PROJECT_SOURCE_DIR}/tmp/marcus-zip" "${marcus_font_fixture}")
   set_tests_properties(marcus-zip PROPERTIES TIMEOUT 30)
   add_executable(marcus-playback-test EXCLUDE_FROM_ALL ../../tests/marcus_playback_test.cpp)

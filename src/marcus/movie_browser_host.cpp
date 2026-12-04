@@ -1,17 +1,14 @@
-#include "movie_browser_worker.h"
+#include "movie_browser_host.h"
 #include "movie_input.h"
 #include "preview_worker.h"
 #include "mm/v3dmm.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <condition_variable>
+#include <cstring>
 #include <fstream>
-#include <mutex>
 #include <random>
 #include <stdexcept>
-#include <thread>
 
 namespace fs = std::filesystem;
 namespace
@@ -23,18 +20,6 @@ struct Item
     fs::file_time_type modified{};
     int entry = -1;
     bool directory = false;
-};
-struct ListingRequest
-{
-    std::string path;
-    std::vector<std::pair<std::string, std::string>> recents;
-    unsigned serial = 0;
-};
-struct MediaRequest
-{
-    std::string path, member, resources, content;
-    int row, operation, entry;
-    unsigned serial = 0;
 };
 }
 
@@ -53,21 +38,22 @@ struct MarcusBrowserResult
 
 namespace
 {
-std::unique_ptr<MarcusBrowserListing> ReadListing(const ListingRequest &job, const std::function<bool()> &cancelled)
+std::unique_ptr<MarcusBrowserListing> ReadListing(const MarcusBrowserListingRequest &job,
+                                                   const std::function<bool()> &cancelled)
 {
     auto result = std::make_unique<MarcusBrowserListing>();
     result->path = job.path;
     try
     {
         const auto path = fs::u8path(job.path);
-        if (job.path.empty())
+        if (!*job.path)
         {
-            for (const auto &recent : job.recents)
+            for (int i = 0; i < job.count && !cancelled(); ++i)
             {
-                if (cancelled()) break;
+                const auto &recent = job.recents[i];
                 Item item;
-                item.path = recent.first;
-                item.member = recent.second;
+                item.path = recent.path;
+                item.member = recent.member;
                 item.basename = fs::u8path(item.path).filename().u8string();
                 item.name = item.member.empty() ? item.basename : item.member + "  |  " + item.basename;
                 std::error_code ec;
@@ -76,7 +62,7 @@ std::unique_ptr<MarcusBrowserListing> ReadListing(const ListingRequest &job, con
                 result->items.push_back(std::move(item));
             }
         }
-        else if (marcus_browser_format(job.path.c_str()) == MARCUS_BROWSER_ZIP && !fs::is_directory(path))
+        else if (marcus_browser_format(job.path) == MARCUS_BROWSER_ZIP && !fs::is_directory(path))
         {
             result->folder = path.parent_path().u8string();
             const auto basename = path.filename().u8string();
@@ -141,11 +127,11 @@ std::unique_ptr<MarcusBrowserListing> ReadListing(const ListingRequest &job, con
         }
     }
     catch (const std::exception &e) { result->error = e.what(); }
-    if (!job.path.empty() && !result->error.empty())
+    if (*job.path && !result->error.empty())
     {
         const auto path = fs::u8path(job.path);
         std::error_code ec;
-        result->folder = fs::is_directory(path, ec) ? job.path : path.parent_path().u8string();
+        result->folder = fs::is_directory(path, ec) ? result->path : path.parent_path().u8string();
     }
     return result;
 }
@@ -188,7 +174,8 @@ std::shared_ptr<MarcusMovieFile> UnpackPreview(const MarcusMovieFile &file, cons
     return inner;
 }
 
-std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MediaRequest &job, const std::function<bool()> &cancelled)
+std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MarcusBrowserMediaRequest &job,
+                                                  const std::function<bool()> &cancelled)
 {
     auto result = std::make_unique<MarcusBrowserResult>();
     result->path = job.path;
@@ -199,10 +186,10 @@ std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MediaRequest &job, const
         auto input = std::make_unique<MarcusMovieInput>();
         input->Open(job.path, cancelled);
         int entry = std::max(0, job.entry);
-        if (!job.member.empty())
+        if (*job.member)
         {
             for (entry = 0; entry < input->Count(); ++entry)
-                if (job.member == input->Entry(entry).name) break;
+                if (!std::strcmp(job.member, input->Entry(entry).name)) break;
             if (entry == input->Count()) throw std::runtime_error("This movie is no longer in the ZIP.");
         }
         result->entry = entry;
@@ -224,167 +211,17 @@ std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MediaRequest &job, const
 }
 }
 
-struct MarcusBrowserWorker
-{
-    std::mutex mutex;
-    std::condition_variable wake;
-    bool stopping = false, listingFailed = false, mediaFailed = false;
-    std::atomic<unsigned> latestListing{0}, latestMedia{0};
-    std::unique_ptr<ListingRequest> listing;
-    std::unique_ptr<MediaRequest> media;
-    std::unique_ptr<MarcusBrowserListing> readyListing;
-    std::unique_ptr<MarcusBrowserResult> readyMedia;
-    std::thread thread;
-
-    MarcusBrowserWorker() : thread([this] { Work(); }) {}
-    ~MarcusBrowserWorker()
-    {
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            stopping = true;
-            ++latestListing;
-            ++latestMedia;
-        }
-        wake.notify_one();
-        thread.join();
-    }
-    void CancelListing()
-    {
-        ++latestListing;
-        listing.reset();
-        readyListing.reset();
-        listingFailed = false;
-    }
-    void CancelMedia()
-    {
-        ++latestMedia;
-        media.reset();
-        readyMedia.reset();
-        mediaFailed = false;
-    }
-    void Work()
-    {
-        for (;;)
-        {
-            std::unique_ptr<ListingRequest> scan;
-            std::unique_ptr<MediaRequest> prepare;
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                wake.wait(lock, [this] { return stopping || listing || media; });
-                if (stopping) return;
-                if (listing) scan = std::move(listing);
-                else prepare = std::move(media);
-            }
-            if (scan)
-            {
-                const auto cancelled = [&] { return latestListing != scan->serial; };
-                std::unique_ptr<MarcusBrowserListing> result;
-                try { result = ReadListing(*scan, cancelled); } catch (...) {}
-                std::lock_guard<std::mutex> lock(mutex);
-                if (!cancelled())
-                {
-                    listingFailed = !result;
-                    readyListing = std::move(result);
-                }
-            }
-            else
-            {
-                const auto cancelled = [&] { return latestMedia != prepare->serial; };
-                std::unique_ptr<MarcusBrowserResult> result;
-                try { result = PrepareMedia(*prepare, cancelled); } catch (...) {}
-                std::lock_guard<std::mutex> lock(mutex);
-                if (!cancelled())
-                {
-                    mediaFailed = !result;
-                    readyMedia = std::move(result);
-                }
-            }
-        }
-    }
-};
-
 extern "C"
 {
-MarcusBrowserWorker *marcus_browser_worker_create(void)
-try { return new MarcusBrowserWorker; }
-catch (...) { SDL_SetError("Cannot start the movie browser worker."); return nullptr; }
+MarcusBrowserListing *marcus_browser_host_list(const MarcusBrowserListingRequest *request, void *context,
+                                               MarcusBrowserCancelled *cancelled)
+try { return ReadListing(*request, [&] { return cancelled(context) != 0; }).release(); }
+catch (...) { return nullptr; }
 
-void marcus_browser_worker_destroy(MarcusBrowserWorker *worker) { delete worker; }
-
-int marcus_browser_worker_list(MarcusBrowserWorker *worker, const char *path, const MarcusBrowserRecent *recent, int count)
-try
-{
-    auto job = std::make_unique<ListingRequest>();
-    job->path = path;
-    if (!*path)
-        for (int i = 0; i < count; ++i) job->recents.emplace_back(recent[i].path, recent[i].member);
-    {
-        std::lock_guard<std::mutex> lock(worker->mutex);
-        worker->CancelListing();
-        worker->CancelMedia();
-        job->serial = worker->latestListing;
-        worker->listing = std::move(job);
-    }
-    worker->wake.notify_one();
-    return 1;
-}
-catch (...) { SDL_SetError("Cannot request the movie listing."); return 0; }
-
-int marcus_browser_worker_prepare(MarcusBrowserWorker *worker, const MarcusBrowserFile *file, int row, int operation,
-                                  const char *resources, const char *content)
-try
-{
-    auto job = std::make_unique<MediaRequest>();
-    job->path = file->path;
-    job->member = file->member;
-    job->entry = file->entry;
-    job->row = row;
-    job->operation = operation;
-    job->resources = resources;
-    job->content = content;
-    {
-        std::lock_guard<std::mutex> lock(worker->mutex);
-        worker->CancelMedia();
-        job->serial = worker->latestMedia;
-        worker->media = std::move(job);
-    }
-    worker->wake.notify_one();
-    return 1;
-}
-catch (...) { SDL_SetError("Cannot queue movie preparation."); return 0; }
-
-void marcus_browser_worker_cancel(MarcusBrowserWorker *worker, int listing)
-try
-{
-    std::lock_guard<std::mutex> lock(worker->mutex);
-    if (listing) worker->CancelListing();
-    worker->CancelMedia();
-}
-catch (...) {}
-
-int marcus_browser_worker_take_listing(MarcusBrowserWorker *worker, MarcusBrowserListing **listing)
-try
-{
-    std::lock_guard<std::mutex> lock(worker->mutex);
-    *listing = worker->readyListing.release();
-    if (!worker->listingFailed) return *listing ? 1 : 0;
-    worker->listingFailed = false;
-    SDL_SetError("Cannot read the movie listing.");
-    return -1;
-}
-catch (...) { SDL_SetError("Cannot collect the movie listing."); return -1; }
-
-int marcus_browser_worker_take_result(MarcusBrowserWorker *worker, MarcusBrowserResult **result)
-try
-{
-    std::lock_guard<std::mutex> lock(worker->mutex);
-    *result = worker->readyMedia.release();
-    if (!worker->mediaFailed) return *result ? 1 : 0;
-    worker->mediaFailed = false;
-    SDL_SetError("Cannot prepare the movie.");
-    return -1;
-}
-catch (...) { SDL_SetError("Cannot collect the movie preparation result."); return -1; }
+MarcusBrowserResult *marcus_browser_host_prepare(const MarcusBrowserMediaRequest *request, void *context,
+                                                  MarcusBrowserCancelled *cancelled)
+try { return PrepareMedia(*request, [&] { return cancelled(context) != 0; }).release(); }
+catch (...) { return nullptr; }
 
 void marcus_browser_listing_destroy(MarcusBrowserListing *listing) { delete listing; }
 const char *marcus_browser_listing_path(const MarcusBrowserListing *listing) { return listing->path.c_str(); }
