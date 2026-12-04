@@ -27523,3 +27523,24 @@ suite `20261203T161224Z-1f4ce4c2` and the other cases in
 `20261204T045126Z-cf04f274` byte for byte. SDL matched all 12 observed retail
 sound requests. Actor-audio mixed PCM and seek pixels differed from retail as
 before. Comparison statuses matched the corresponding baseline cases.
+
+## Shared native scene order for Studio and Marcus (4 December 2026)
+
+The native archive fixture checks that a rejected roll-call read publishes no
+order or edit IDs. It also checks that rooted movies keep their archive slots,
+rootless scenes use index order with the retail source, and malformed actor
+records preserve a previously published order. The Marcus backend fixtures
+exercise standalone and two-scene movies, scene transitions, virtual scenes,
+edited ranges and scene names, and document save/reopen.
+
+Twenty-five x64 checks, eleven x86 checks, and six AddressSanitizer checks
+passed. Classic scene editing and save/load passed. Four live Studio caption
+copy and cut saves and the sampled clipboard state matched the previous build
+byte for byte.
+
+SDL and Marcus each matched 240 retail frame markers in seek mode and 240 in
+normal playback in suite `20261204T051219Z-ea1c9102`. Seek canvases matched
+`20261204T050107Z-6f9fbeef` byte for byte across dissolve, actor audio, static
+text, and scrolling text. SDL matched all 12 observed retail sound requests.
+All 72 comparison statuses matched the previous suite, including existing
+differences in retail pixels, frame timing, and mixed actor audio.

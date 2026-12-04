@@ -18,11 +18,11 @@ int MarcusLoadAssetCatalog(MarcusAssetCatalog &catalog, MarcusAssetKind kind, co
     return marcus_asset_catalog_load(&catalog, kind, directory, path.c_str(), &profile, KauaiText::Services());
 }
 
-const char *MarcusReadMovieOpen(MarcusMovieOpen &movie, MMArchiveReader *reader, MarcusSceneRows &scenes,
+const char *MarcusReadMovieOpen(MarcusMovieOpen &movie, MMArchiveReader *reader, MMMovieSceneOrder &order, MarcusSceneRows &scenes,
                                 MMMovieSourceIds &sourceIds, MarcusActorNames &names)
 {
     const auto profile = KauaiPrivateArchiveProfile();
-    return marcus_movie_open_read(&movie, reader, &scenes, &sourceIds, &profile, KauaiText::Services(), &names);
+    return marcus_movie_open_read(&movie, reader, &order, &scenes, &sourceIds, &profile, KauaiText::Services(), &names);
 }
 
 MMChunkNameValue MarcusArchiveName(String &name, void *wire)

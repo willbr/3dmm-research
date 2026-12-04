@@ -3,6 +3,7 @@
 #include "mm/archive_reader.h"
 #include "mm/actor_data.h"
 #include "mm/chunk_owner.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
 #include "mm/string_wire.h"
@@ -588,7 +589,7 @@ static int default_source(const MMArchiveDirectorySink *sink, MMI32 id)
     row.encoding = MM_TEXT_WINDOWS;
     row.size = sizeof(MM_MOVIE_RETAIL_SOURCE_NAME) - 1;
     memcpy(row.bytes, MM_MOVIE_RETAIL_SOURCE_NAME, row.size);
-    return sink->source(sink->context, &row) > 0 ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_CANCELLED;
+    return !sink->source || sink->source(sink->context, &row) > 0 ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_CANCELLED;
 }
 
 static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveDirectorySink *sink,
@@ -619,25 +620,42 @@ static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movi
     {
         if (mm_movie_source_table_at(&table, i, &row) != MM_MOVIE_OK)
             return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
-        if (sink->source(sink->context, &row) <= 0)
+        if (sink->source && sink->source(sink->context, &row) <= 0)
             return MM_ARCHIVE_DIRECTORY_CANCELLED;
     }
     return MM_ARCHIVE_DIRECTORY_OK;
 }
 
+static int directory_scene(const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order,
+                           MMU32 slot, const MMMovieSessionScene *scene)
+{
+    if (order)
+    {
+        MMMovieSceneSlot row;
+        row.scene = *scene;
+        row.slot = slot;
+        order->storage.min_grow[0] = order->storage.buffers[0].capacity / 2;
+        if (!mm_movie_scene_order_append(order, &row))
+            return MM_ARCHIVE_DIRECTORY_MEMORY;
+    }
+    return !sink->scene || sink->scene(sink->context, slot, scene) > 0 ? MM_ARCHIVE_DIRECTORY_OK :
+                                                                       MM_ARCHIVE_DIRECTORY_CANCELLED;
+}
+
 static int directory_rows(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveDirectorySink *sink,
-                           MMU32 *scene_count, MMArchiveDirectoryError *error)
+                           MMMovieSceneOrder *order, MMU32 *scene_count, MMArchiveDirectoryError *error)
 {
     MMMovieSessionScene scene;
     MMU32 cursor = 0, slot;
     int status;
     error->root = mm_movie_session_root(movie)->number;
-    if (sink->root(sink->context, error->root) <= 0)
+    if (sink->root && sink->root(sink->context, error->root) <= 0)
         return MM_ARCHIVE_DIRECTORY_CANCELLED;
     while ((status = mm_movie_session_next_scene(movie, error, &cursor, &scene, &slot)) == MM_MOVIE_OK)
     {
-        if (sink->scene(sink->context, slot, &scene) <= 0)
-            return MM_ARCHIVE_DIRECTORY_CANCELLED;
+        status = directory_scene(sink, order, slot, &scene);
+        if (status != MM_ARCHIVE_DIRECTORY_OK)
+            return status;
         ++*scene_count;
     }
     if (status == MM_MOVIE_MEMORY)
@@ -656,7 +674,7 @@ static int admission_record_error(MMArchiveDirectoryError *error, MMU32 position
     return MM_ARCHIVE_DIRECTORY_PAYLOAD;
 }
 
-static int rootless_scenes(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMU32 *count,
+static int rootless_scenes(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order, MMU32 *count,
                            MMArchiveDirectoryError *error)
 {
     MMChunkEntry entry;
@@ -673,8 +691,9 @@ static int rootless_scenes(MMArchiveReader *reader, const MMArchiveDirectorySink
         scene.first_frame = record.value.scene.first;
         scene.last_frame = record.value.scene.last;
         scene.transition = record.value.scene.transition;
-        if (sink->scene(sink->context, *count, &scene) <= 0)
-            return MM_ARCHIVE_DIRECTORY_CANCELLED;
+        status = directory_scene(sink, order, *count, &scene);
+        if (status != MM_ARCHIVE_DIRECTORY_OK)
+            return status;
         ++*count;
     }
     if (status != MM_CHUNK_NOT_FOUND)
@@ -721,7 +740,7 @@ static int rollcall_names(MMArchiveReader *reader, MMU32 position, const MMArchi
             mm_movie_read_actor(&extra.stream, !order, &actor, NULL) != MM_MOVIE_OK)
             return MM_ARCHIVE_DIRECTORY_ROLLCALL;
         advance_actor_id(ids, actor.actor_id);
-        if (sink->actor_name(sink->directory.context, actor.actor_id, row.text, row.units) <= 0)
+        if (sink->actor_name && sink->actor_name(sink->directory.context, actor.actor_id, row.text, row.units) <= 0)
             return MM_ARCHIVE_DIRECTORY_CANCELLED;
     }
     return MM_ARCHIVE_DIRECTORY_OK;
@@ -787,7 +806,7 @@ static int movie_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveD
 
 static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,
                           const MMArchiveMovieOpenSink *open, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error,
-                          int allow_empty)
+                          int allow_empty, MMMovieSceneOrder *order)
 {
     MMMovieSessionGraph graph;
     MMMovieSession *movie = reader->movie;
@@ -806,8 +825,12 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
             return error->payload_status == MM_ARCHIVE_READ_OK ? MM_ARCHIVE_DIRECTORY_ROOT :
                                                                 MM_ARCHIVE_DIRECTORY_PAYLOAD;
     }
-    status = movie ? directory_rows(reader, movie, sink, &scenes, error) :
-             open ? rootless_scenes(reader, sink, &scenes, error) : MM_ARCHIVE_DIRECTORY_OK;
+    if (movie)
+        status = directory_rows(reader, movie, sink, order, &scenes, error);
+    else if (open)
+        status = rootless_scenes(reader, sink, order, &scenes, error);
+    else
+        status = order ? MM_ARCHIVE_DIRECTORY_ROOT : MM_ARCHIVE_DIRECTORY_OK;
     if (open && status == MM_ARCHIVE_DIRECTORY_OK)
     {
         if (movie)
@@ -830,39 +853,39 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
 int mm_archive_reader_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,
                                 MMArchiveDirectoryError *error)
 {
-    return read_directory(reader, sink, NULL, NULL, error, 0);
+    return read_directory(reader, sink, NULL, NULL, error, 0, NULL);
 }
 
 int mm_archive_reader_movie_open(MMArchiveReader *reader, const MMArchiveMovieOpenSink *sink, MMArchiveMovieIds *ids,
                                  MMArchiveDirectoryError *error)
 {
-    return read_directory(reader, &sink->directory, sink, ids, error, 0);
+    return read_directory(reader, &sink->directory, sink, ids, error, 0, NULL);
 }
 
-static int ignore_edit_root(void *context, MMU32 root) { (void)context; (void)root; return 1; }
-static int ignore_edit_source(void *context, const MMMovieSourceName *source) { (void)context; (void)source; return 1; }
-
-static int ignore_edit_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
+int mm_archive_reader_scene_order(MMArchiveReader *reader, const MMArchiveMovieOpenSink *open,
+                                  MMMovieSceneOrder *out, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
 {
-    (void)context;
-    (void)slot;
-    (void)scene;
-    return 1;
-}
-
-static int ignore_edit_actor(void *context, MMI32 actor, const void *name, MMU32 units)
-{
-    (void)context;
-    (void)actor;
-    (void)name;
-    (void)units;
-    return 1;
+    const MMArchiveDirectorySink ignore = {0};
+    MMMovieSceneOrder staged;
+    int status;
+    if (!mm_movie_scene_order_init(&staged, &out->storage.allocator))
+        return MM_ARCHIVE_DIRECTORY_MEMORY;
+    status = read_directory(reader, open ? &open->directory : &ignore, open, open ? ids : NULL, error, 0, &staged);
+    if (status == MM_ARCHIVE_DIRECTORY_OK)
+    {
+        const MMMovieSceneOrder previous = *out;
+        staged.ready = 1;
+        *out = staged;
+        staged = previous;
+    }
+    mm_movie_scene_order_dispose(&staged);
+    return status;
 }
 
 int mm_archive_reader_movie_edit_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
 {
-    const MMArchiveMovieOpenSink sink = {{NULL, ignore_edit_root, ignore_edit_scene, ignore_edit_source}, ignore_edit_actor};
-    return read_directory(reader, &sink.directory, &sink, ids, error, 1);
+    const MMArchiveMovieOpenSink sink = {0};
+    return read_directory(reader, &sink.directory, &sink, ids, error, 1, NULL);
 }
 
 MMMovieSession *mm_archive_reader_movie(const MMArchiveReader *reader)

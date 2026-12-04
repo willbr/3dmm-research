@@ -31,12 +31,12 @@ const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *);
 
 /* Read into fresh staging owners. Keep them private until the complete read
  * succeeds. A failure can leave a staged prefix and returns a diagnostic. */
-const char *marcus_movie_open_read(MarcusMovieOpen *, MMArchiveReader *, MarcusSceneRows *, MMMovieSourceIds *,
+const char *marcus_movie_open_read(MarcusMovieOpen *, MMArchiveReader *, MMMovieSceneOrder *, MarcusSceneRows *, MMMovieSourceIds *,
                                    const MMPrivateArchiveProfile *, const struct MMTextHost *, MarcusActorNames *);
 
 #ifdef __cplusplus
 }
-const char *MarcusReadMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MarcusSceneRows &, MMMovieSourceIds &,
+const char *MarcusReadMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MMMovieSceneOrder &, MarcusSceneRows &, MMMovieSourceIds &,
                                 MarcusActorNames &);
 #endif
 #endif

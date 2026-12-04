@@ -105,10 +105,7 @@ struct MarcusScenes : MarcusSceneRows
         {
             Resize(other.size());
             if (count)
-            {
                 std::memcpy(Data(), other.Data(), count * sizeof(MarcusScene));
-                std::memcpy(storage.buffers[1].data, other.storage.buffers[1].data, count * sizeof(MMU32));
-            }
         }
         return *this;
     }
@@ -126,6 +123,18 @@ struct MarcusScenes : MarcusSceneRows
     const MarcusScene &operator[](std::size_t index) const { return Data()[index]; }
     MMU32 Number(std::size_t index) const { return static_cast<MMU32>((*this)[index].chunk); }
     MM::Id Id(std::size_t index) const { return {sceneType, Number(index)}; }
+};
+struct MarcusSceneOrder : MMMovieSceneOrder
+{
+    MarcusSceneOrder() { mm_movie_scene_order_init(this, nullptr); }
+    ~MarcusSceneOrder() { mm_movie_scene_order_dispose(this); }
+    MarcusSceneOrder(const MarcusSceneOrder &) = delete;
+    MarcusSceneOrder &operator=(const MarcusSceneOrder &) = delete;
+    void Clear() { count = 0; ready = 0; }
+    void Swap(MarcusSceneOrder &other)
+    {
+        std::swap(static_cast<MMMovieSceneOrder &>(*this), static_cast<MMMovieSceneOrder &>(other));
+    }
 };
 struct ActorNames : MarcusActorNames
 {
@@ -176,6 +185,7 @@ struct MarcusPlayer
     MM::PreviewBounds actionPreviewBounds;
     std::tuple<unsigned long, int, std::int32_t, int, int> actionPreviewKey{};
     MarcusPlayback playback;
+    MarcusSceneOrder baseSceneOrder;
     MarcusScenes sceneInfo, baseSceneInfo;
     struct AssetCatalog : MarcusAssetCatalog
     {
@@ -228,6 +238,7 @@ struct MarcusPlayer
     std::shared_ptr<const FrameRanges> frameRanges = std::make_shared<FrameRanges>();
     std::shared_ptr<const FrameRanges> materializedFrameRanges;
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
+    const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
     std::shared_ptr<const MarcusLiveEdits> materializedEdits;
     std::uint64_t nextScene = 0, nextObject = 0, nextEditRevision = 1;
     std::int64_t nextActorId = 0;
@@ -432,7 +443,7 @@ std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
 }
 void UpdateSceneRanges(MarcusPlayer &player)
 {
-    if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, &player.edits->scenes->order,
+    if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder, &player.edits->scenes->order,
                                   player.frameRanges.get()))
         throw std::bad_alloc();
 }
@@ -533,7 +544,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
-    return host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo,
+    return host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
                                                   &player.names, &player.baseNames));
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
@@ -579,7 +590,7 @@ bool MarcusApplyLiveEdits(MarcusPlayer *player, const MarcusASMRequest &request,
 {
     auto edits = std::make_shared<MarcusLiveEdits>();
     auto definitions = std::make_shared<MarcusLiveEdits::Scenes>();
-    for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(player->baseSceneInfo, scenes[i]);
+    for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(player->baseSceneOrder, scenes[i]);
     edits->scenes = definitions;
     auto named = std::make_shared<MarcusLiveEdits::Actors>();
     for (MMU32 i = 0; i < request.added_prop_count; ++i) named->Append(props[i], "");
@@ -959,7 +970,10 @@ struct SceneCursorHost
                 movie.playback.Stop();
                 break;
             case MM_MOVIE_SCENE_LOAD:
-                return movie.preview.Select(movie.sceneInfo.Id(request->scene), host.error, request->keep_framing != 0);
+            {
+                const auto &scene = mm_movie_scene_order_data(movie.SceneOrder())[request->scene].scene;
+                return movie.preview.Select({sceneType, scene.number}, host.error, request->keep_framing != 0);
+            }
             case MM_MOVIE_SCENE_BACKGROUND:
             {
                 const auto board = marcus_board_store_find(movie.edits->storyboards.get(), movie.sceneInfo.Number(request->scene));
@@ -1012,7 +1026,7 @@ struct SceneCursorHost
     bool Select(MMI32 scene, unsigned flags)
     {
         const auto services = Services();
-        return Result(mm_movie_scene_cursor_select(scene, movie.sceneInfo.size(), flags, &services));
+        return Result(mm_movie_scene_cursor_select(scene, movie.SceneOrder()->count, flags, &services));
     }
 
     bool Seek(long frame)
@@ -1064,7 +1078,7 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
             player->content = std::make_unique<MarcusContent>(empty, directory);
             player->timingInput.reset(); player->timingJob.reset();
             player->timingStarted = player->timingFailed = false;
-            player->baseSceneInfo.clear(); player->baseNames.Clear(); player->names.Clear();
+            player->baseSceneOrder.Clear(); player->baseSceneInfo.clear(); player->baseNames.Clear(); player->names.Clear();
             player->sceneInfo.clear(); player->objects.clear();
             player->soundTimeline.Clear(); player->waveforms.Clear(); player->playback.Stop();
             player->soundSheet.Clear();
@@ -1328,7 +1342,7 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         edits->storyboards = boards;
         auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
         const MMPreviewLiveScene definition{scene, resource.background, source};
-        if (newScene) scenes->Append(player->baseSceneInfo, definition);
+        if (newScene) scenes->Append(player->baseSceneOrder, definition);
         else mm_movie_scene_definitions_retarget(scenes.get(), &definition);
         edits->scenes = scenes;
         auto cameras = std::make_shared<MarcusLiveEdits::Cameras>(*edits->cameras);
@@ -2463,7 +2477,7 @@ extern "C"
             if (player->nextScene > 0xffffffffULL) { error.message = "No scene IDs are available."; return false; }
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
             auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
-            scenes->Append(player->baseSceneInfo,
+            scenes->Append(player->baseSceneOrder,
                            {static_cast<MMU32>(player->nextScene++), static_cast<MMU32>(background), player->retailSource});
             edits->scenes = scenes; edits->revision = player->nextEditRevision++;
             return ApplySceneEdit(*player, std::move(edits), static_cast<MMI32>(player->sceneInfo.size()), 1, false, false,
@@ -2481,6 +2495,7 @@ extern "C"
             auto materialized = input->Materialize(index);
             auto content = std::make_unique<MarcusContent>(materialized, directory);
             const auto document = content->movie.u8string();
+            MarcusSceneOrder baseSceneOrder;
             MarcusScenes sceneInfo, baseSceneInfo;
             ActorNames baseNames, names;
             struct MovieOpen : MarcusMovieOpen
@@ -2496,7 +2511,7 @@ extern "C"
             std::shared_ptr<MarcusStoryboards> loadedBoards;
             // Stage the authored metadata before transferring the reader to Preview.
             auto prepare = [&](MMArchiveReader *reader, MM::Error &prepareError) {
-                const auto openError = MarcusReadMovieOpen(movie, reader, sceneInfo, sourceIds, baseNames);
+                const auto openError = MarcusReadMovieOpen(movie, reader, baseSceneOrder, sceneInfo, sourceIds, baseNames);
                 if (openError) { prepareError.message = openError; return false; }
                 baseSceneInfo = sceneInfo;
                 if (!marcus_actor_names_copy(&names, &baseNames))
@@ -2557,6 +2572,7 @@ extern "C"
             player->content = std::move(content);
             player->selected = -1;
             player->sceneInfo.clear();
+            player->baseSceneOrder.Clear();
             player->objects.clear();
             mm_movie_placement_clear(&player->placementDrafts);
             player->poses = std::make_shared<MarcusEditedPoses>();
@@ -2593,6 +2609,7 @@ extern "C"
                 }
             player->sceneInfo.swap(sceneInfo);
             player->baseSceneInfo.swap(baseSceneInfo);
+            player->baseSceneOrder.Swap(baseSceneOrder);
             marcus_actor_names_swap(&player->names, &names);
             marcus_actor_names_swap(&player->baseNames, &baseNames);
             LiveDocumentHost host{*player, error, {}};
@@ -3118,7 +3135,7 @@ extern "C"
                 [](void *p, MMPlaybackPosition *out, MMI32 *firstFrame) {
                     auto &movie = static_cast<Host *>(p)->movie;
                     const auto &info = movie.preview.Info();
-                    *out = {movie.selected, static_cast<MMI32>(movie.sceneInfo.size()), info.currentFrame, info.lastFrame,
+                    *out = {movie.selected, static_cast<MMI32>(movie.SceneOrder()->count), info.currentFrame, info.lastFrame,
                             movie.playback.Transition()};
                     *firstFrame = info.firstFrame;
                 },

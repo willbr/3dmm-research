@@ -10,7 +10,6 @@
 typedef struct MovieRead
 {
     MarcusMovieOpen *movie;
-    MarcusSceneRows *scenes;
     MMMovieSourceIds *source_ids;
     const MMPrivateArchiveProfile *profile;
     const struct MMTextHost *text;
@@ -38,36 +37,6 @@ void marcus_movie_open_dispose(MarcusMovieOpen *movie)
         free(sources[i].name);
     mm_storage_dispose(&movie->sources);
     movie->source_count = 0;
-}
-
-static int read_root(void *context, MMU32 number)
-{
-    (void)context;
-    (void)number;
-    return 1;
-}
-
-static int read_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
-{
-    MovieRead *read = context;
-    MarcusScene *rows;
-    MarcusScene *row;
-    const size_t index = read->scenes->count;
-    read->scenes->storage.min_grow[0] = read->scenes->storage.buffers[0].capacity / 2;
-    if (!marcus_scene_rows_resize(read->scenes, index + 1))
-    {
-        read->memory = 1;
-        return 0;
-    }
-    rows = (MarcusScene *)read->scenes->storage.buffers[0].data;
-    row = rows + index;
-    memset(row, 0, sizeof(*row));
-    row->chunk = scene->number;
-    row->first_frame = scene->first_frame;
-    row->last_frame = scene->last_frame;
-    row->transition = scene->transition;
-    ((MMU32 *)read->scenes->storage.buffers[1].data)[index] = slot;
-    return 1;
 }
 
 static int read_source(void *context, const MMMovieSourceName *source)
@@ -124,38 +93,47 @@ static int read_actor(void *context, MMI32 actor, const void *text, MMU32 units)
     return 0;
 }
 
-const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *reader, MarcusSceneRows *scenes,
-                                  MMMovieSourceIds *source_ids, const MMPrivateArchiveProfile *profile,
+const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *reader, MMMovieSceneOrder *order,
+                                  MarcusSceneRows *scenes, MMMovieSourceIds *source_ids, const MMPrivateArchiveProfile *profile,
                                   const struct MMTextHost *text, MarcusActorNames *names)
 {
-    static const MMArchiveMovieOpenSink callbacks = {{NULL, read_root, read_scene, read_source}, read_actor};
+    static const MMArchiveMovieOpenSink callbacks = {{NULL, NULL, NULL, read_source}, read_actor};
     MMArchiveMovieOpenSink sink = callbacks;
     MMArchiveDirectoryError detail;
     const MMChunkAccess chunks = mm_archive_reader_access(reader);
     MovieRead read;
+    const MMMovieSceneSlot *slots;
     MarcusScene *rows;
     MMU32 position;
     size_t i;
     int status;
     read.movie = movie;
-    read.scenes = scenes;
     read.source_ids = source_ids;
     read.profile = profile;
     read.text = text;
     read.names = names;
     read.memory = 0;
     sink.directory.context = &read;
-    status = mm_archive_reader_movie_open(reader, &sink, &movie->ids, &detail);
+    status = mm_archive_reader_scene_order(reader, &sink, order, &movie->ids, &detail);
     if (read.memory || status == MM_ARCHIVE_DIRECTORY_MEMORY)
         return "Insufficient memory to read the movie directory.";
     if (status != MM_ARCHIVE_DIRECTORY_OK)
         return marcus_archive_directory_error(status, detail.payload_status);
     if (!movie->retail_prepared && !mm_movie_source_ids_retail_alias(source_ids, &movie->retail_source))
         return "No retail source ID is available.";
+    if (!marcus_scene_rows_resize(scenes, order->count))
+        return "Insufficient memory to read the movie directory.";
+    slots = mm_movie_scene_order_data(order);
     rows = (MarcusScene *)scenes->storage.buffers[0].data;
     for (i = 0; i < scenes->count; ++i)
     {
-        if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, (MMU32)rows[i].chunk, &position) != MM_CHUNK_OK)
+        const MMMovieSessionScene *scene = &slots[i].scene;
+        memset(rows + i, 0, sizeof(*rows));
+        rows[i].chunk = scene->number;
+        rows[i].first_frame = scene->first_frame;
+        rows[i].last_frame = scene->last_frame;
+        rows[i].transition = scene->transition;
+        if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, scene->number, &position) != MM_CHUNK_OK)
             return "Movie scene is missing from the index.";
         if (!marcus_archive_name_utf8(reader, position, profile, text, rows[i].name, sizeof(rows[i].name), 1))
             sprintf(rows[i].name, "Scene %lu", (unsigned long)(i + 1));

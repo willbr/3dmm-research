@@ -178,6 +178,8 @@ int mm_movie_scene_order_append(MMMovieSceneOrder *, const MMMovieSceneSlot *);
 int mm_movie_scene_order_insert(MMMovieSceneOrder *, MMMovieSceneDefinitions *, MMU32 before,
                                 const MMPreviewLiveScene *);
 const MMMovieSceneSlot *mm_movie_scene_order_data(const MMMovieSceneOrder *);
+/* Read a scene with current range overrides. Leave output untouched for an invalid index. */
+int mm_movie_scene_order_at(const MMMovieSceneOrder *, const MMMovieRangeJournal *, MMU32 index, MMMovieSessionScene *);
 const MMMovieSceneOrder *mm_movie_scene_order_view(const MMMovieSceneOrder *edited, const MMMovieSceneOrder *original);
 MMU32 mm_movie_scene_order_index(const MMMovieSceneOrder *, const MMMovieSceneSlot *);
 int mm_movie_scene_order_has(const MMMovieSceneOrder *, MMU32 scene);

@@ -711,6 +711,22 @@ const MMMovieSceneSlot *mm_movie_scene_order_data(const MMMovieSceneOrder *order
     return (const MMMovieSceneSlot *)order->storage.buffers[0].data;
 }
 
+int mm_movie_scene_order_at(const MMMovieSceneOrder *order, const MMMovieRangeJournal *ranges,
+                            MMU32 index, MMMovieSessionScene *scene)
+{
+    const MMMovieSceneRange *range;
+    if (index >= order->count)
+        return 0;
+    *scene = mm_movie_scene_order_data(order)[index].scene;
+    range = mm_movie_range_journal_find(ranges, scene->number);
+    if (range)
+    {
+        scene->first_frame = range->first;
+        scene->last_frame = range->last;
+    }
+    return 1;
+}
+
 const MMMovieSceneOrder *mm_movie_scene_order_view(const MMMovieSceneOrder *edited, const MMMovieSceneOrder *original)
 {
     return edited->ready ? edited : original;

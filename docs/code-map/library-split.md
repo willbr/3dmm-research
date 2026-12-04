@@ -3004,6 +3004,12 @@ Studio supplies BRender actor and background services and draws outgoing frames
 on demand. The typed Marcus Preview adapter uses the same session binding to the
 retained movie and scene graph.
 
+The archive reader publishes one native scene order to Studio and Marcus after
+directory validation. Marcus's movie-open path also checks roll-call entries and
+edit IDs and supports rootless archives. The Marcus scene cursor and playback use
+the native order, and the edit journal starts from its original archive slots.
+Marcus projects names for display and uses the same native range lookup as Studio.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

@@ -1,6 +1,7 @@
 #include "mm/archive_reader.h"
 #include "mm/block_owner.h"
 #include "mm/codec.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/movie_session.h"
 #include "mm/scene_data.h"
 #include "mm/text.h"
@@ -846,6 +847,8 @@ static void movie_admission(void)
     MMArchiveReader *reader;
     MMArchiveDirectoryError error;
     MMArchiveMovieIds ids = {101, 102, 103, 0, 0};
+    MMMovieSceneOrder order;
+    CHECK(mm_movie_scene_order_init(&order, NULL));
     services(&host, &handles, &files);
     fixture.file = (File *)create_temp(&host);
     CHECK(fixture.file);
@@ -869,12 +872,15 @@ static void movie_admission(void)
     chunks.context = sink.directory.context = &fixture;
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
     fixture.cancel = 1;
-    CHECK(mm_archive_reader_movie_open(reader, &sink, &ids, &error) == MM_ARCHIVE_DIRECTORY_CANCELLED);
+    CHECK(mm_archive_reader_scene_order(reader, &sink, &order, &ids, &error) == MM_ARCHIVE_DIRECTORY_CANCELLED);
     CHECK(fixture.names == 1 && ids.next_actor_id == 103 && !mm_archive_reader_movie(reader));
+    CHECK(!order.ready && !order.count);
     fixture.cancel = fixture.names = fixture.scenes = 0;
-    CHECK(mm_archive_reader_movie_open(reader, &sink, &ids, &error) == MM_ARCHIVE_DIRECTORY_OK);
+    CHECK(mm_archive_reader_scene_order(reader, &sink, &order, &ids, &error) == MM_ARCHIVE_DIRECTORY_OK);
     CHECK(fixture.roots == 2 && fixture.scenes == 1 && fixture.sources == 2 && fixture.names == 2);
     CHECK(ids.next_scene == 13 && ids.scene_exhausted && ids.actor_chunk_exhausted && ids.next_actor_id == 21);
+    CHECK(order.ready && order.count == 1 && mm_movie_scene_order_data(&order)[0].slot == 4 &&
+          mm_movie_scene_order_data(&order)[0].scene.number == 12);
     CHECK(mm_archive_reader_movie(reader));
     mm_archive_reader_close(reader);
 
@@ -883,18 +889,24 @@ static void movie_admission(void)
     memmove(fixture.rows + 3, fixture.rows + 4, 2 * sizeof(*fixture.rows));
     chunks.count = --fixture.count;
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
-    CHECK(mm_archive_reader_movie_open(reader, &sink, &ids, &error) == MM_ARCHIVE_DIRECTORY_OK);
+    CHECK(mm_archive_reader_scene_order(reader, NULL, &order, NULL, &error) == MM_ARCHIVE_DIRECTORY_ROOT);
+    CHECK(order.ready && order.count == 1 && mm_movie_scene_order_data(&order)[0].slot == 4);
+    CHECK(mm_archive_reader_scene_order(reader, &sink, &order, &ids, &error) == MM_ARCHIVE_DIRECTORY_OK);
     CHECK(fixture.scenes == 2 && fixture.sources == 1 && !fixture.names && !mm_archive_reader_movie(reader));
     CHECK(ids.next_actor_id == 11 && ids.scene_exhausted && ids.actor_chunk_exhausted);
+    CHECK(order.ready && order.count == 2 && mm_movie_scene_order_data(&order)[0].slot == 0 &&
+          mm_movie_scene_order_data(&order)[1].slot == 1 && mm_movie_scene_order_data(&order)[1].scene.number == 0xffffffffUL);
     mm_archive_reader_close(reader);
 
     actor[0] = 0;
     CHECK(write_file(&host, fixture.file, rows[0].offset, actor, sizeof(actor)));
     fixture.scenes = 0;
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
-    CHECK(mm_archive_reader_movie_open(reader, &sink, &ids, &error) == MM_ARCHIVE_DIRECTORY_PAYLOAD);
+    CHECK(mm_archive_reader_scene_order(reader, &sink, &order, &ids, &error) == MM_ARCHIVE_DIRECTORY_PAYLOAD);
     CHECK(error.position == 0 && error.payload_status == MM_ARCHIVE_INVALID_RECORD && ids.next_actor_id == 11);
+    CHECK(order.ready && order.count == 2 && mm_movie_scene_order_data(&order)[1].scene.number == 0xffffffffUL);
     mm_archive_reader_close(reader);
+    mm_movie_scene_order_dispose(&order);
     CHECK(fixture.file->refs == 1 && !host.handles && !host.locks);
     release_file(&host, fixture.file);
     CHECK(!host.files);

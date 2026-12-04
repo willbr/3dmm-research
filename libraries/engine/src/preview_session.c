@@ -120,39 +120,19 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     mm_native_archive_input_close(&p->assets);
 }
 
-static int ignore_playback_root(void *context, MMU32 root) { (void)context; (void)root; return 1; }
-static int ignore_playback_source(void *context, const MMMovieSourceName *source) { (void)context; (void)source; return 1; }
-
-static int append_playback_scene(void *context, MMU32 slot, const MMMovieSessionScene *scene)
-{
-    MMMovieSceneSlot row;
-    row.slot = slot;
-    row.scene = *scene;
-    return mm_movie_scene_order_append(context, &row);
-}
-
 int mm_preview_session_load_playback_order(MMPreviewSession *p)
 {
     MMMovieSceneOrder *order = &p->playback.directory;
-    MMArchiveDirectorySink sink = {NULL, ignore_playback_root, append_playback_scene, ignore_playback_source};
     MMArchiveDirectoryError error;
     int status;
     if (!p->running || !p->assets.reader)
         return MM_PREVIEW_ADMIT_CACHE;
     if (order->ready)
         return MM_PREVIEW_ADMIT_OK;
-    sink.context = order;
-    order->count = 0;
-    status = mm_archive_reader_directory(p->assets.reader, &sink, &error);
-    if (status != MM_ARCHIVE_DIRECTORY_OK || !mm_archive_reader_movie(p->assets.reader))
-    {
-        order->count = 0;
-        /* The append callback only cancels when storage cannot grow. */
-        return status == MM_ARCHIVE_DIRECTORY_MEMORY || status == MM_ARCHIVE_DIRECTORY_CANCELLED ?
-            MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_SCENE_HEADER;
-    }
-    order->ready = 1;
-    return MM_PREVIEW_ADMIT_OK;
+    status = mm_archive_reader_scene_order(p->assets.reader, NULL, order, NULL, &error);
+    if (status == MM_ARCHIVE_DIRECTORY_OK)
+        return MM_PREVIEW_ADMIT_OK;
+    return status == MM_ARCHIVE_DIRECTORY_MEMORY ? MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_SCENE_HEADER;
 }
 
 const MMMovieSceneOrder *mm_preview_session_playback_order(const MMPreviewSession *p)
@@ -162,22 +142,11 @@ const MMMovieSceneOrder *mm_preview_session_playback_order(const MMPreviewSessio
 
 int mm_preview_session_scene_at(MMPreviewSession *p, MMU32 index, MMMovieSessionScene *scene)
 {
-    const MMMovieSceneRange *range;
-    const MMMovieSceneOrder *order;
     const int status = mm_preview_session_load_playback_order(p);
     if (status != MM_PREVIEW_ADMIT_OK)
         return status;
-    order = mm_preview_session_playback_order(p);
-    if (index >= order->count)
-        return MM_PREVIEW_ADMIT_SCENE_HEADER;
-    *scene = mm_movie_scene_order_data(order)[index].scene;
-    range = mm_movie_range_journal_find(&p->scene_edits.journal.ranges, scene->number);
-    if (range)
-    {
-        scene->first_frame = range->first;
-        scene->last_frame = range->last;
-    }
-    return MM_PREVIEW_ADMIT_OK;
+    return mm_movie_scene_order_at(mm_preview_session_playback_order(p), &p->scene_edits.journal.ranges, index, scene) ?
+        MM_PREVIEW_ADMIT_OK : MM_PREVIEW_ADMIT_SCENE_HEADER;
 }
 
 static void invalidate_seek_schedule(MMPreviewSession *p)

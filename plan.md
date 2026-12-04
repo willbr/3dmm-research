@@ -2630,8 +2630,13 @@ playback directory and admits original and virtual Studio scenes, including
 journal edits, captions, and sound cues. The archive adapter supplies BRender
 actor and background services. Marcus Preview and Studio use the same session
 binding to the retained movie and scene graph.
-Next, feed Marcus's movie-open and scene cursor from native scene order while
-preserving its support for rootless archives, scene names, and source registration.
+Studio and Marcus now collect archive scene order through the same native reader.
+Marcus uses the original or edited order for scene selection and playback scene
+counts. It projects display names and edited ranges from that order. Rootless
+movies still use index order and register the retail source.
+Next, move Marcus's frame polling and transition handling into the C89 Preview
+session alongside Studio playback, with callbacks for the existing audio output
+and renderer.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

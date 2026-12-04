@@ -11,7 +11,7 @@ extern "C" {
 
 typedef struct MarcusSceneRows
 {
-    MMCollectionStorage storage; /* Scene metadata and its original archive slots. */
+    MMCollectionStorage storage; /* Public scene names and ranges for display and analysis. */
     size_t count;
 } MarcusSceneRows;
 
@@ -26,12 +26,13 @@ int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *, const MarcusScene
                                        const MMMoviePoseJournal *, const MMMovieActorTrackJournal *,
                                        const MMMovieActorMembershipJournal *, const MMMovieCameraJournal *);
 /* Start the document order from the archive on the first insertion. */
-int marcus_scene_order_append(MMMovieSceneOrder *, MMMovieSceneDefinitions *, const MarcusSceneRows *base,
+int marcus_scene_order_append(MMMovieSceneOrder *, MMMovieSceneDefinitions *, const MMMovieSceneOrder *base,
                                const MMPreviewLiveScene *);
 /* Publish the document order with archive labels and current range overrides.
  * The destination and base must be distinct owners. */
 int marcus_scene_rows_rebuild(MarcusSceneRows *destination, const MarcusSceneRows *base,
-                              const MMMovieSceneOrder *, const MMMovieRangeJournal *);
+                              const MMMovieSceneOrder *original, const MMMovieSceneOrder *edited,
+                              const MMMovieRangeJournal *);
 
 typedef struct MarcusLiveDocument
 {
@@ -59,7 +60,7 @@ enum { MARCUS_LIVE_DOCUMENT_FAILED, MARCUS_LIVE_DOCUMENT_OK, MARCUS_LIVE_DOCUMEN
  * sequence and keeps the previous scene rows and actor names. Source and Preview effects that
  * already ran are left for the caller's existing edit recovery. */
 int marcus_live_document_apply(const MarcusLiveDocument *, const MarcusLiveDocumentServices *,
-                               MarcusSceneRows *scenes, const MarcusSceneRows *base,
+                               MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names);
 /* The archive open path mounts regenerated boards before selecting the first
  * scene. It uses the same order and source rules as edit restoration. */

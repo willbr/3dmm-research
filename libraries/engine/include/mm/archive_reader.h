@@ -190,6 +190,13 @@ typedef struct MMArchiveMovieIds
  * Failure leaves IDs and the previously retained movie unchanged. */
 int mm_archive_reader_movie_open(MMArchiveReader *, const MMArchiveMovieOpenSink *, MMArchiveMovieIds *,
                                  MMArchiveDirectoryError *);
+struct MMMovieSceneOrder;
+/* Publish the archive's native scene order after validation. With open set,
+ * also validate edit IDs and visit source and actor names, including rootless
+ * scenes. The callbacks in open may be omitted. Without open, require a
+ * movie root and validate its sources. On failure preserve order and IDs. */
+int mm_archive_reader_scene_order(MMArchiveReader *, const MMArchiveMovieOpenSink *open,
+                                  struct MMMovieSceneOrder *, MMArchiveMovieIds *, MMArchiveDirectoryError *);
 /* Collect edit identities from the index and roll call, including a rooted movie with no scenes. */
 int mm_archive_reader_movie_edit_ids(MMArchiveReader *, MMArchiveMovieIds *, MMArchiveDirectoryError *);
 /* Borrow the retained movie until the reader closes. */
