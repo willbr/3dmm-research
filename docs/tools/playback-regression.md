@@ -27138,3 +27138,21 @@ SDL and Marcus matched all 211 retail seek frame markers and canvases per
 player in suite `20261204T022618Z-e7434043`. The images also matched the
 pre-change captures for the same movie hashes in suite
 `20261204T021232Z-17d3bf1f`.
+
+## Preview archive mounts in the shared C89 catalogue (4 December 2026)
+
+The Preview session fixture checked repeated paths, later archives that
+supply missing chunks, and precedence when two mounts supply the same
+chunk. Cache and graph lookups selected the same mount. Failed
+registration left the source table empty and allowed a retry. An
+embedded tag kept its retained cache usable after the session closed.
+
+Ten x64 checks and five x86 checks passed, including strict C89 syntax.
+The source and Preview session checks passed with AddressSanitizer.
+Classic Windows scene editing and save/load passed. All six live
+Studio saves and the sampled actor state matched the previous build
+byte for byte.
+
+SDL and Marcus each matched all 211 retail seek frame markers and
+canvases in suite `20261204T023425Z-7c2114cc`. Their images also
+matched the preceding captures in suite `20261204T022618Z-e7434043`.

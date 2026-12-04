@@ -3,7 +3,6 @@
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
 #include "mm/preview_admission.h"
-#include "mm/resource_lookup.h"
 #include <stdlib.h>
 #include <string.h>
 #define PALETTE_TYPE 0x474c4352UL
@@ -11,21 +10,19 @@
 #define CONTENT_CACHE_BUDGET (32L << 20)
 enum { RESOURCE_MISSING = 2 };
 
-typedef struct PreviewSource
+typedef struct PreviewMount
 {
     MMI32 id;
     char *path;
     size_t path_bytes;
     MMNativeArchiveInput input;
-    MMResourceCache *cache;
-} PreviewSource;
+    MMResourceCache *cache; /* Borrowed from the source catalogue. */
+} PreviewMount;
 
-static void close_source(PreviewSource *source)
+static void close_mount(PreviewMount *mount)
 {
-    if (source->cache)
-        mm_resource_cache_release(source->cache);
-    mm_native_archive_input_close(&source->input);
-    free(source->path);
+    mm_native_archive_input_close(&mount->input);
+    free(mount->path);
 }
 
 static int resource(MMArchiveReader *reader, MMU32 type, MMReadStream *out)
@@ -60,7 +57,8 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     mm_polled_playback_reset(&p->playback.clock, mm_playback_fps(0, 0), 0);
     mm_polled_movie_reset(&p->playback.cursor, 0);
     mm_graphics_movie_frames_init(&p->playback.frames);
-    return mm_storage_init(&p->sources, a) == MM_STORAGE_OK &&
+    return mm_source_init(&p->sources, NULL, a) == MM_STORAGE_OK &&
+           mm_storage_init(&p->mounts, a) == MM_STORAGE_OK &&
            mm_movie_scene_order_init(&p->playback.directory, a) &&
            mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&
            mm_movie_scene_edits_init(&p->scene_edits, a) &&
@@ -84,7 +82,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
 {
     MMU32 i;
     MMPreviewLiveServices live = {0};
-    PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
+    PreviewMount *mounts = (PreviewMount *)p->mounts.buffers[0].data;
     if (p->playback.audio.stop)
         p->playback.audio.stop(p->playback.audio.context);
     live.context = s->context;
@@ -99,10 +97,11 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     p->playback.schedule = NULL;
     mm_movie_scene_order_dispose(&p->playback.directory);
     p->playback.selected = -1;
-    for (i = 0; i < p->source_count; ++i)
-        close_source(&sources[i]);
-    p->source_count = 0;
-    mm_storage_dispose(&p->sources);
+    mm_source_dispose(&p->sources);
+    for (i = 0; i < p->mount_count; ++i)
+        close_mount(&mounts[i]);
+    p->mount_count = 0;
+    mm_storage_dispose(&p->mounts);
     if (p->cache)
         mm_resource_cache_release(p->cache);
     p->cache = 0;
@@ -278,8 +277,8 @@ done:
 int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size_t path_bytes,
                             const MMResourceServices *profile, const MMPreviewSessionServices *s)
 {
-    PreviewSource entry = {0};
-    const PreviewSource *sources = (const PreviewSource *)p->sources.buffers[0].data;
+    PreviewMount entry = {0};
+    const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
     MMChunkEntry exceeded;
     MMArray array;
     MMU32 i;
@@ -287,8 +286,8 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     s->begin(s->context);
     if (!p->running || id <= 0)
         return report(MM_PREVIEW_SESSION_CONTENT_ARGUMENT, NULL, s);
-    for (i = 0; i < p->source_count; ++i)
-        if (sources[i].id == id && sources[i].path_bytes == path_bytes && !memcmp(sources[i].path, path, path_bytes))
+    for (i = 0; i < p->mount_count; ++i)
+        if (mounts[i].id == id && mounts[i].path_bytes == path_bytes && !memcmp(mounts[i].path, path, path_bytes))
             return MM_PREVIEW_SESSION_OK;
     r = s->open_archive(s->context, path, path_bytes, &entry.input);
     if (r <= 0)
@@ -315,98 +314,28 @@ int mm_preview_session_add(MMPreviewSession *p, MMI32 id, const char *path, size
     entry.path_bytes = path_bytes;
     entry.id = id;
     memset(&array, 0, sizeof(array));
-    array.storage = &p->sources;
+    array.storage = &p->mounts;
     array.width = sizeof(entry);
-    array.count = p->source_count;
+    array.count = p->mount_count;
     array.free_count = -1;
-    if (mm_array_add(&array, &entry, 0) != MM_STORAGE_OK)
+    /* Publish the staged mount only after the catalogue retains its cache. */
+    if (mm_array_add(&array, &entry, NULL) != MM_STORAGE_OK ||
+        mm_source_mount_cache(&p->sources, id, entry.cache) != MM_STORAGE_OK)
     {
         result = MM_PREVIEW_SESSION_MEMORY;
         goto done;
     }
-    p->source_count = array.count;
+    p->mount_count = array.count;
+    mm_resource_cache_release(entry.cache);
     if (p->playback.schedule)
         mm_movie_sound_schedule_clear(p->playback.schedule);
     return MM_PREVIEW_SESSION_OK;
 done:
     result = report(result, &exceeded, s);
-    close_source(&entry);
+    if (entry.cache)
+        mm_resource_cache_release(entry.cache);
+    close_mount(&entry);
     return result;
-}
-typedef struct PreviewLookup
-{
-    const MMPreviewSession *session;
-    MMMovieSessionGraph *graph;
-    MMI32 id;
-    MMU32 type, number;
-} PreviewLookup;
-
-static int next_source(void *context, size_t *cursor, void **out)
-{
-    const PreviewLookup *search = (const PreviewLookup *)context;
-    const MMPreviewSession *p = search->session;
-    PreviewSource *sources = (PreviewSource *)p->sources.buffers[0].data;
-    PreviewSource *source;
-    if (search->id == 0)
-    {
-        if (*cursor != 0 || !p->cache)
-            return MM_RESOURCE_LOOKUP_MISSING;
-        ++*cursor;
-        *out = NULL;
-        return MM_RESOURCE_LOOKUP_OK;
-    }
-    while (*cursor < p->source_count)
-    {
-        source = &sources[*cursor];
-        ++*cursor;
-        if (source->id == search->id)
-        {
-            *out = source;
-            return MM_RESOURCE_LOOKUP_OK;
-        }
-    }
-    return MM_RESOURCE_LOOKUP_MISSING;
-}
-
-static int probe_source(void *context, void *source, void **out)
-{
-    const PreviewLookup *search = (const PreviewLookup *)context;
-    PreviewSource *mounted = (PreviewSource *)source;
-    MMResourceCache *cache = mounted ? mounted->cache : search->session->cache;
-    if (!mm_resource_cache_contains(cache, search->type, search->number, 0))
-        return MM_RESOURCE_LOOKUP_MISSING;
-    *out = cache;
-    return MM_RESOURCE_LOOKUP_OK;
-}
-
-static int probe_graph(void *context, void *source, void **out)
-{
-    const PreviewLookup *search = (const PreviewLookup *)context;
-    PreviewSource *mounted = (PreviewSource *)source;
-    const MMNativeArchiveInput *input = mounted ? &mounted->input : &search->session->assets;
-    const MMMovieSessionGraph graph = mm_native_archive_input_graph(input);
-    MMChunkAccess access;
-    MMU32 position;
-    graph.access(graph.context, &access);
-    if (mm_chunk_find(&access, search->type, search->number, &position) != MM_CHUNK_OK)
-        return MM_RESOURCE_LOOKUP_MISSING;
-    *search->graph = graph;
-    *out = source;
-    return MM_RESOURCE_LOOKUP_OK;
-}
-
-static int resolve(PreviewLookup *search, const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
-                   int (*probe)(void *, void *, void **), void **out)
-{
-    MMResourceLookup lookup;
-    search->session = p;
-    search->id = id;
-    search->type = type;
-    search->number = number;
-    lookup.context = search;
-    lookup.next = next_source;
-    lookup.probe = probe;
-    return mm_resource_lookup(&lookup, out) == MM_RESOURCE_LOOKUP_OK;
 }
 
 static void missing_resource(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)
@@ -420,10 +349,21 @@ static void missing_resource(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 nu
 MMResourceCache *mm_preview_session_resolve_cache(void *context, MMI32 id, MMU32 type, MMU32 number)
 {
     MMPreviewSession *p = (MMPreviewSession *)context;
-    PreviewLookup search;
-    void *cache;
-    if (resolve(&search, p, id, type, number, probe_source, &cache))
-        return (MMResourceCache *)cache;
+    MMResourceManager *manager;
+    MMResourceCache *cache = NULL;
+    if (id == 0)
+    {
+        if (p->cache && mm_resource_cache_contains(p->cache, type, number, 0))
+            cache = p->cache;
+    }
+    else
+    {
+        manager = mm_source_registered_manager(&p->sources, id);
+        if (manager)
+            cache = mm_resource_manager_find_file(manager, type, number, 0);
+    }
+    if (cache)
+        return cache;
     missing_resource(p, id, type, number);
     return NULL;
 }
@@ -451,11 +391,22 @@ void *mm_preview_session_fetch_resource(MMPreviewSession *session, const MMTag *
 int mm_preview_session_resolve_graph(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
                                      MMMovieSessionGraph *out)
 {
-    PreviewLookup search;
-    void *source;
-    search.graph = out;
-    if (resolve(&search, p, id, type, number, probe_graph, &source))
+    const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
+    MMResourceCache *cache = mm_preview_session_resolve_cache(p, id, type, number);
+    MMU32 i;
+    if (!cache)
+        return 0;
+    if (id == 0)
+    {
+        *out = mm_native_archive_input_graph(&p->assets);
         return 1;
+    }
+    for (i = 0; i < p->mount_count; ++i)
+        if (mounts[i].cache == cache)
+        {
+            *out = mm_native_archive_input_graph(&mounts[i].input);
+            return 1;
+        }
     missing_resource(p, id, type, number);
     return 0;
 }

@@ -63,8 +63,9 @@ extern "C"
         int (*find_leaf)(void *);
         void (*clear_output)(void *);
     } MMSourceServices;
-    /* Catalogue uniquely owns paths and managers. Initialized catalogue cannot
-     * move/copy. Work paths are caller-owned scratch in the same path-service domain;
+    /* Catalogue uniquely owns paths and managers. A catalogue initialized with
+     * null path owners accepts explicitly mounted archives. Initialized catalogues
+     * cannot move/copy. Work paths are caller-owned scratch in the same path-service domain;
      * queries copy stored paths to scratch and publish at legacy mutation points.
      * Callbacks may append other sources but, after acquisition, cannot invalidate
      * the active sid. Disposal callbacks cannot re-enter. Returned records/managers
@@ -73,6 +74,10 @@ extern "C"
     int mm_source_init(MMSourceCatalogue *, const MMSourceOwners *, const MMStorageAllocator *);
     int mm_source_dispose(MMSourceCatalogue *);
     int mm_source_at(const MMSourceCatalogue *, MMU32, MMSourceRecord *);
+    /* Register an open archive in a mounted catalogue. Success retains one
+     * cache reference. Failure leaves source and archive order unchanged. */
+    int mm_source_mount_cache(MMSourceCatalogue *, MMI32 sid, MMResourceCache *);
+    MMResourceManager *mm_source_registered_manager(const MMSourceCatalogue *, MMI32 sid);
     int mm_source_invalidate(MMSourceCatalogue *, MMI32 sid);
     MMResourceManager *mm_source_manager(MMSourceCatalogue *, MMI32 sid, int local_only, void *work_paths,
                                          const MMSourceServices *, const MMSourceBuildServices *);

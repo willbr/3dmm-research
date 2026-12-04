@@ -11,6 +11,7 @@
 #include "preview_live.h"
 #include "preview_media.h"
 #include "preview_scene_sound.h"
+#include "source.h"
 #include "tag.h"
 #ifdef __cplusplus
 extern "C"
@@ -45,8 +46,9 @@ extern "C"
     } MMPreviewSessionPlayback;
     typedef struct MMPreviewSession
     {
-        MMCollectionStorage sources;
-        MMU32 source_count;
+        MMSourceCatalogue sources;
+        MMCollectionStorage mounts;
+        MMU32 mount_count;
         MMNativeArchiveInput assets, resources;
         MMResourceCache *cache;
         unsigned char palette[1024];
@@ -112,7 +114,8 @@ extern "C"
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested
      * chunk does not stop lookup. Resolved caches and graphs borrow the session.
-     * Disposal clears live assets/tables, releases sources forward, root cache, shared
+     * Disposal clears live assets/tables, releases source cache managers and mounted
+     * readers, then releases the root cache, shared
      * material/shade state, depth backend, runtime and main archives in that order. */
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);

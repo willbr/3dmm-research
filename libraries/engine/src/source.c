@@ -15,12 +15,13 @@ static MMArray view(MMSourceCatalogue *c)
 int mm_source_init(MMSourceCatalogue *c, const MMSourceOwners *owners,
                          const MMStorageAllocator *allocator)
 {
-    if (!c || !owners || !owners->new_paths || !owners->copy_paths || !owners->release_paths)
+    if (!c || (owners && (!owners->new_paths || !owners->copy_paths || !owners->release_paths)))
         return MM_STORAGE_ARGUMENT;
     memset(c, 0, sizeof(*c));
     if (mm_storage_init(&c->storage, allocator) != MM_STORAGE_OK)
         return MM_STORAGE_ARGUMENT;
-    c->owners = *owners;
+    if (owners)
+        c->owners = *owners;
     c->storage.min_grow[0] = 128;
     return MM_STORAGE_OK;
 }
@@ -35,6 +36,51 @@ static void put(MMSourceCatalogue *c, MMU32 i, const MMSourceRecord *record)
 {
     memcpy(c->storage.buffers[0].data + i * sizeof(*record), record, sizeof(*record));
 }
+static int append(MMSourceCatalogue *c, const MMSourceRecord *record, MMU32 *position)
+{
+    MMArray a = view(c);
+    const int status = mm_array_add(&a, record, position);
+    c->count = a.count;
+    return status;
+}
+static MMU32 find(const MMSourceCatalogue *c, MMI32 sid, MMSourceRecord *record)
+{
+    MMU32 i;
+    for (i = 0; i < c->count; ++i)
+    {
+        mm_source_at(c, i, record);
+        if (record->sid == sid)
+            break;
+    }
+    return i;
+}
+MMResourceManager *mm_source_registered_manager(const MMSourceCatalogue *c, MMI32 sid)
+{
+    MMSourceRecord record;
+    return find(c, sid, &record) < c->count ? record.manager : NULL;
+}
+int mm_source_mount_cache(MMSourceCatalogue *c, MMI32 sid, MMResourceCache *cache)
+{
+    MMSourceRecord record = {0};
+    MMResourceManager *manager;
+    int status;
+    if (!c || c->owners.new_paths || sid <= 0 || !cache)
+        return MM_STORAGE_ARGUMENT;
+    manager = mm_source_registered_manager(c, sid);
+    if (manager)
+        return mm_resource_manager_add_cache(manager, cache, NULL);
+    record.sid = sid;
+    record.local_content = 1;
+    record.manager = mm_resource_manager_create(NULL, &c->storage.allocator);
+    if (!record.manager)
+        return MM_STORAGE_MEMORY;
+    status = mm_resource_manager_add_cache(record.manager, cache, NULL);
+    if (status == MM_STORAGE_OK)
+        status = append(c, &record, NULL);
+    if (status != MM_STORAGE_OK)
+        mm_resource_manager_destroy(record.manager);
+    return status;
+}
 int mm_source_dispose(MMSourceCatalogue *c)
 {
     MMU32 i;
@@ -46,11 +92,12 @@ int mm_source_dispose(MMSourceCatalogue *c)
         mm_source_at(c, i, &record);
         mm_resource_manager_destroy(record.manager);
     }
-    for (i = 0; i < c->count; ++i)
-    {
-        mm_source_at(c, i, &record);
-        c->owners.release_paths(record.paths);
-    }
+    if (c->owners.release_paths)
+        for (i = 0; i < c->count; ++i)
+        {
+            mm_source_at(c, i, &record);
+            c->owners.release_paths(record.paths);
+        }
     c->count = 0;
     return mm_storage_dispose(&c->storage);
 }
@@ -67,7 +114,8 @@ int mm_source_invalidate(MMSourceCatalogue *c, MMI32 sid)
         if (record.sid != sid)
             continue;
         mm_resource_manager_destroy(record.manager);
-        c->owners.release_paths(record.paths);
+        if (c->owners.release_paths)
+            c->owners.release_paths(record.paths);
         a = view(c);
         mm_array_delete(&a, i, 1);
         c->count = a.count;
@@ -77,16 +125,10 @@ int mm_source_invalidate(MMSourceCatalogue *c, MMI32 sid)
 static int acquire(MMSourceCatalogue *c, MMI32 sid, void *paths, MMSourceRecord *work,
                    MMU32 *position)
 {
-    MMU32 i;
     MMSourceRecord record;
-    MMArray a;
-    int result;
-    for (i = 0; i < c->count; ++i)
-    {
-        mm_source_at(c, i, &record);
-        if (record.sid == sid)
-            break;
-    }
+    MMU32 i = find(c, sid, &record);
+    if (!c->owners.new_paths)
+        return 0;
     if (i == c->count)
     {
         memset(&record, 0, sizeof(record));
@@ -95,10 +137,7 @@ static int acquire(MMSourceCatalogue *c, MMI32 sid, void *paths, MMSourceRecord 
         record.paths = c->owners.new_paths(c->owners.context);
         if (!record.paths)
             return 0;
-        a = view(c);
-        result = mm_array_add(&a, &record, &i);
-        c->count = a.count;
-        if (result != MM_STORAGE_OK)
+        if (append(c, &record, &i) != MM_STORAGE_OK)
         {
             c->owners.release_paths(record.paths);
             return 0;

@@ -468,6 +468,23 @@ static int mount(Host *h, MMI32 id, const char *path)
     MMPreviewSessionServices s = services(h->current);
     return mm_preview_session_add(&h->current->state, id, path, strlen(path), &profile, &s);
 }
+
+static char *alias_path(const char *path)
+{
+    const size_t length = strlen(path);
+    const char *leaf = path + length;
+    char *alias = malloc(length + 3);
+    size_t prefix;
+    assert(alias);
+    while (leaf != path && leaf[-1] != '/' && leaf[-1] != '\\')
+        --leaf;
+    prefix = (size_t)(leaf - path);
+    memcpy(alias, path, prefix);
+    memcpy(alias + prefix, "./", 2);
+    memcpy(alias + prefix + 2, leaf, length - prefix + 1);
+    return alias;
+}
+
 static void source_tests(const char *path, const char *other)
 {
     Host h;
@@ -478,6 +495,7 @@ static void source_tests(const char *path, const char *other)
     MMPreviewSession *session;
     MMTagServices tags;
     MMTag tag = {0};
+    char *alias;
     void *resolved;
     int f, i, r;
     background = fixture_key(path, 0x424b4744UL);
@@ -489,9 +507,9 @@ static void source_tests(const char *path, const char *other)
     assert(mount(&h, 0, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
     assert(mount(&h, 5, "missing-preview-content.3cn") == MM_PREVIEW_SESSION_EXTERNAL);
     assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK);
-    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK && h.opened_content == 2 && session->source_count == 1);
-    assert(mount(&h, 5, other) == MM_PREVIEW_SESSION_OK && session->source_count == 2);
-    assert(mount(&h, 6, path) == MM_PREVIEW_SESSION_OK && session->source_count == 3);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK && h.opened_content == 2 && session->mount_count == 1);
+    assert(mount(&h, 5, other) == MM_PREVIEW_SESSION_OK && session->mount_count == 2);
+    assert(mount(&h, 6, path) == MM_PREVIEW_SESSION_OK && session->mount_count == 3);
     first = mm_preview_session_resolve_cache(session, 5, background.type, background.number);
     second = mm_preview_session_resolve_cache(session, 5, actor.type, actor.number);
     assert(first && second && first != second);
@@ -536,24 +554,44 @@ static void source_tests(const char *path, const char *other)
             r = mount(&h, 8, path);
             assert(r == (f == -2 ? MM_PREVIEW_SESSION_EXCEPTION :
                          f == -1 ? MM_PREVIEW_SESSION_MEMORY : MM_PREVIEW_SESSION_EXTERNAL));
-            assert(session->source_count == 3 && session->running);
+            assert(session->mount_count == 3 && session->sources.count == 2 && session->running);
         }
     h.fail_at = 0;
     h.unhealthy = 1;
-    assert(mount(&h, 8, path) == MM_PREVIEW_SESSION_CONTENT_CACHE && session->source_count == 3);
+    assert(mount(&h, 8, path) == MM_PREVIEW_SESSION_CONTENT_CACHE && session->mount_count == 3);
     h.unhealthy = 0;
     assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number) == first);
+    assert(mm_preview_session_resolve_graph(session, 5, background.type, background.number, &root_graph));
+    alias = alias_path(path);
+    assert(mount(&h, 5, alias) == MM_PREVIEW_SESSION_OK && session->mount_count == 4);
+    free(alias);
+    assert(session->sources.count == 2);
+    assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number) == first);
+    assert(mm_preview_session_resolve_graph(session, 5, background.type, background.number, &graph) &&
+           graph.context == root_graph.context);
+    tag.cache = second;
+    tag.type = actor.type;
+    tag.number = actor.number;
+    mm_tag_dup(&tag, &tags);
     dispose(&h);
+    assert(mm_resource_cache_contains(second, actor.type, actor.number, 0));
+    mm_tag_close(&tag, &tags);
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     session = &h.current->state;
-    assert(mm_storage_dispose(&session->sources) == MM_STORAGE_OK);
+    assert(mm_storage_dispose(&session->mounts) == MM_STORAGE_OK);
     a.context = &h;
     a.resize = resize;
     a.release = release_storage;
-    assert(mm_storage_init(&session->sources, &a) == MM_STORAGE_OK);
+    assert(mm_storage_init(&session->mounts, &a) == MM_STORAGE_OK);
     h.fail_alloc = 1;
-    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_MEMORY && !session->source_count);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_MEMORY && !session->mount_count);
+    assert(mm_storage_dispose(&session->mounts) == MM_STORAGE_OK);
+    assert(mm_storage_init(&session->mounts, NULL) == MM_STORAGE_OK);
+    assert(mm_source_dispose(&session->sources) == MM_STORAGE_OK);
+    assert(mm_source_init(&session->sources, NULL, &a) == MM_STORAGE_OK);
+    assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_MEMORY && !session->mount_count && !session->sources.count);
+    assert(!mm_preview_session_resolve_cache(session, 5, background.type, background.number));
     h.fail_alloc = 0;
     assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK);
     assert(mm_preview_session_resolve_cache(session, 5, background.type, background.number));

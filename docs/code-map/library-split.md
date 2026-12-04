@@ -7015,7 +7015,12 @@ manager handles, and reopen files. File caching remains a successful no-op.
 Studio opens local read-only content archives through the native C file
 provider and validates their stored index through the same C reader as
 Preview. The source builder registers the resulting caches in enumeration
-order. Memory clearing visits both stored and live caches, and file clearing
+order. Preview adds explicit mounts to the same C89 catalogue without
+directory discovery. The source manager retains each cache and selects
+the first archive containing a requested chunk. Preview's graph lookup
+uses that archive's reader, and the mount is published only after the
+catalogue retains the cache. Repeated source ID and path pairs are
+idempotent. Memory clearing visits both stored and live caches, and file clearing
 reopens live archives. Removable media and already-open live graphs use
 the live archive path. AudioMan retains the stored file services for an
 unpacked stream and uses its temporary-file services when spilling decoded

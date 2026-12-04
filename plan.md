@@ -2562,9 +2562,12 @@ generated-text fonts and event materials. Studio keeps its ordered source
 manager searches and media access rules. Preview keeps its ordered mounts
 and uses the movie archive for unopened local tags. Embedded tags retain
 their own cache.
-Next, compare Preview's mounted archive registry with Studio's C source
-catalogue. Look for a shared archive registration and lookup path that
-supplies both cache and graph access without changing source precedence.
+Preview registers mounted archive caches in the C89 source catalogue
+used by Studio. One ordered manager per source selects the archive for
+both cache and graph reads. Preview keeps the path and reader for that
+archive and publishes the mount after the catalogue retains its cache.
+Next, compare the stored and live graph adapters and move graph access
+toward the retained native archive backing shared by both hosts.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
