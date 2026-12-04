@@ -40,18 +40,15 @@ static int load_name(void *p, const MMReadStream *stream, MMU32 offset)
 static int title_font(void *p, const MMMovieTitle *title, MMCaptionFont *out)
 {
     MMPreviewCaptionText *text = p;
-    unsigned short units[MM_STRING_MAX];
     size_t bytes = 0;
-    int status;
-    /* Use the same display encoding for counted font names as Preview. */
-    const int system = title->unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE;
-    const size_t count = mm_text_utf16(text->encoding, mm_movie_title_text(title), title->count * title->unit,
-                                       system, units, MM_STRING_MAX);
-    status = mm_text_write_utf8(units, count, text->utf8, sizeof(text->utf8), &bytes);
-    if (!status && text->malformed_font)
-        status = text->malformed_font(text->context, units, count, text->utf8, sizeof(text->utf8), &bytes);
-    if (status <= 0 || bytes > sizeof(text->utf8))
-        return status < 0 ? status : 0;
+    const int status = mm_string_text_utf8(text->encoding, mm_movie_title_text(title), title->count, title->unit,
+                                           text->utf8, sizeof(text->utf8), &bytes);
+    if (status < 0)
+    {
+        bad_name(text);
+        return 0;
+    }
+    /* Keep the empty display name when native code-page conversion is unavailable. */
     out->name = text->utf8;
     out->length = bytes;
     return 1;

@@ -1,6 +1,4 @@
-#include <codecvt>
-#include <cstring>
-#include <locale>
+#include <exception>
 #include <memory>
 #include <utility>
 #include "preview_presentation.h"
@@ -8,8 +6,8 @@
 #include "engine_movie_graph.h"
 #include "mm/caption_edit.h"
 #include "mm/native_caption.h"
+#include "mm/native_text.h"
 #include "mm/preview_media.h"
-#include "platform_text.h"
 #undef size
 #include "preview_cue_view.h"
 ASSERTNAME
@@ -24,32 +22,12 @@ template <class F> int StoreCaption(std::exception_ptr &exception, F effect)
     try { return effect(); }
     catch (...) { exception = std::current_exception(); return -2; }
 }
-struct CaptionCodec
+MMPreviewCaptionCodec CaptionServices(MMPreviewCaptionText &text)
 {
-    MMPreviewCaptionText text{};
-    std::exception_ptr exception;
-
-    MMPreviewCaptionCodec Services()
-    {
-        text.context = this;
-        text.bad_string = [](void *) { PushErc(ercStnRead); Warn("bad String data"); };
-        text.malformed_font = [](void *p, const unsigned short *units, std::size_t count, char *out,
-                                  std::size_t capacity, std::size_t *written) {
-            auto &host = *static_cast<CaptionCodec *>(p);
-            return StoreCaption(host.exception, [&] {
-                const std::u16string name(units, units + count);
-                const auto bytes = std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>().to_bytes(name);
-                if (bytes.size() > capacity)
-                    return 0;
-                std::memcpy(out, bytes.data(), bytes.size());
-                *written = bytes.size();
-                return 1;
-            });
-        };
-        return mm_preview_caption_text_codec(&text, sizeof(achar), koskCur, MacWin(koskUniWin, koskUniMac),
-                                             KauaiText::Services());
-    }
-};
+    text.bad_string = [](void *) { PushErc(ercStnRead); Warn("bad String data"); };
+    return mm_preview_caption_text_codec(&text, sizeof(achar), koskCur, MacWin(koskUniWin, koskUniMac),
+                                         mm_native_text_host());
+}
 
 PreviewCaption PublicCaption(const MMPreviewOwnedCaption &source)
 {
@@ -111,10 +89,9 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
                       const MMPreviewOwnedPresentationOutput &out, bool soundSheet, bool includeCaptions)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
-    CaptionCodec host;
-    const auto codec = host.Services();
+    MMPreviewCaptionText text{};
+    const auto codec = CaptionServices(text);
     const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &out);
-    if (host.exception) std::rethrow_exception(host.exception);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
 }
@@ -175,13 +152,12 @@ bool ReadAudio(PChunkyFile file, ChunkTagOrType type, ChunkNumber number, Previe
 bool ReadCaptionData(const MMTextBoxState &box, const MMRichTextState &text, const MMReadStream &stream, int encoding,
                      MMPreviewOwnedCaption &out)
 {
-    Internal::CaptionCodec host;
+    MMPreviewCaptionText codecText{};
     MMPreviewOwnedCaption caption{};
     const std::unique_ptr<MMPreviewOwnedCaption, decltype(&mm_preview_owned_caption_dispose)>
         owner(&caption, mm_preview_owned_caption_dispose);
-    const auto codec = host.Services();
+    const auto codec = Internal::CaptionServices(codecText);
     const int result = mm_preview_caption_body_owned(&box, &text, &stream, encoding, &codec, &caption);
-    if (host.exception) std::rethrow_exception(host.exception);
     if (result == -1) throw std::bad_alloc();
     if (result <= 0)
         return false;
@@ -206,10 +182,9 @@ bool ReadCaptionData(const MMTextBoxState &box, const MMRichTextState &text, con
 int DraftCaptionData(const MMCaptionDraftSource &source, const MMCaptionEditInput &value,
                      const MMCaptionEditInput *before, MMPreviewOwnedCaption &out)
 {
-    Internal::CaptionCodec host;
-    const auto codec = host.Services();
+    MMPreviewCaptionText text{};
+    const auto codec = Internal::CaptionServices(text);
     const int status = mm_caption_edit_draft(&source, &value, before, &codec, &out);
-    if (host.exception) std::rethrow_exception(host.exception);
     if (status == MM_CAPTION_EDIT_PREVIEW_MEMORY) throw std::bad_alloc();
     return status;
 }

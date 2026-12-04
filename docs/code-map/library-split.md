@@ -2931,11 +2931,12 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 sequencing, UTF-16 property validation, font-argument admission and stable property
 ordering. The retained movie graph supplies stored TEXT bytes and decoded
 caption headers, properties and arguments. Stored TEXT access bypasses the
-packed flag and keeps the extent valid during nested decoded reads. Typed
-native services supply rich-text/text-box persistence, serialized
-font-name decoding, UTF-16 conversion and public descriptor storage. The C controller
-releases scratch before the input owner on every exit, then the facade rethrows
-native exceptions. Failures retain completed output prefixes. Sort scratch failure
+packed flag and keeps the extent valid during nested decoded reads. The
+C89 string codec reads and converts counted font names for both Preview
+entry points. Malformed UTF-16 reports a caption read failure. Native
+services supply code pages, diagnostic reporting and public descriptor
+storage. The C controller releases scratch before the input owner on every
+exit. Failures retain completed output prefixes. Sort scratch failure
 uses a stable in-place merge with bounded recursion; successful sorting moves each
 property together with its formatted font name.
 

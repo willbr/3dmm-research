@@ -27190,3 +27190,26 @@ retail seek frame markers across the static and scrolling caption movies.
 All 120 canvases per player matched the pre-change suite
 `20261204T025158Z-0aef2803` byte for byte. Both builds showed the same pixel
 differences against retail on these movies.
+
+## Shared C89 caption font names (4 December 2026)
+
+The C and C++ Preview fixtures checked counted font names containing a
+supplementary character and an embedded zero. The C fixture checked the
+diagnostic for an isolated high surrogate, a high surrogate before a
+regular character, and an isolated low surrogate. The prepared-caption
+fixture confirmed that a rejected name leaves the previous result intact.
+A probe of the removed Windows C++ codec emitted invalid UTF-8 for the
+isolated surrogates and threw for the high surrogate followed by a regular
+character. These inputs now use Preview's ordinary read failure path.
+
+Ten x64 checks, five x86 checks and three AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 360 retail seek frame markers across the
+static, scrolling and stress caption movies in suite
+`20261204T025850Z-561618d5`. All 360 canvases per player matched their
+pre-change captures in suites `20261204T025043Z-fd52de9e` and
+`20261204T030045Z-142fcd64` byte for byte. The pixel differences against
+retail were the same in both builds.

@@ -2572,10 +2572,13 @@ Preview caption and presentation reads now use the retained graph for
 both stored and decoded payloads. Caption TEXT keeps its original bytes,
 including when its packed flag is set. Caption headers, properties and
 arguments continue to use decoded chunks.
-Next, move the remaining Preview caption font-name conversion into C89
-and share it between the C and C++ entry points. Check counted font names
-and malformed UTF-16 against the current behavior, including its read
-diagnostics. Keep native code-page conversion at the host boundary.
+Both Preview entry points now convert counted caption font names through
+the C89 string codec. Malformed UTF-16 in a counted font name reports a
+caption read failure through the existing diagnostic hook. Native
+code-page conversion stays at the host boundary.
+Next, move Marcus caption draft source preparation into the C89 caption
+catalogue. Bind the shared codec from the archive's text format for new
+and existing captions, then retire the C++ draft bridge.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

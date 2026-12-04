@@ -68,9 +68,8 @@ extern "C"
     {
         const MMTextHost *encoding;
         void *context;
+        /* Reports invalid serialized strings and malformed UTF-16 names. */
         void (*bad_string)(void *);
-        /* Optional fallback for legacy platform behavior on malformed UTF-16. */
-        int (*malformed_font)(void *, const unsigned short *, size_t, char *, size_t, size_t *);
         MMMovieTitle font;
         int system, swapped_unicode;
         char utf8[MM_STRING_UTF8_MAX];

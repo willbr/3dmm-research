@@ -1,5 +1,6 @@
 #include "preview_presentation.h"
 #include "mm/archive_reader.h"
+#include "mm/native_caption.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -192,6 +193,28 @@ static bool Caption(PChunkyFile file, int kind, ChunkNumber *scene)
     ReleasePpo(&frames);
     return ok;
 }
+static bool CheckPreparedFont()
+{
+    const unsigned short name[] = {0xd83d, 0xde00, 0, 'A'};
+    const char captionText[] = "Text";
+    MMTextBoxState box{};
+    MMRichTextState body{};
+    MMMemoryStream stream{};
+    MMTextCollectionConfig config{};
+    MM::PreviewCaption caption;
+    if (!mm_rich_text_init(&body, 2, MM_TEXT_UTF16_LE) ||
+        !mm_memory_stream_init(&stream, captionText, sizeof(captionText) - 1))
+        return false;
+    body.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, &config);
+    const std::string expected("\xf0\x9f\x98\x80\0A", 6);
+    const bool ok = body.properties && mm_movie_title_set(&body.font, name, 4) &&
+                    MM::ReadCaptionData(box, body, stream.stream, MM_TEXT_WINDOWS, caption) &&
+                    caption.font == expected && mm_movie_title_set(&body.font, name, 1) &&
+                    !MM::ReadCaptionData(box, body, stream.stream, MM_TEXT_WINDOWS, caption) &&
+                    caption.font == expected;
+    mm_text_collection_dispose(body.properties);
+    return ok;
+}
 int main(int argc, char **argv)
 {
     if (argc != 2)
@@ -325,7 +348,7 @@ int main(int argc, char **argv)
         ok = false;
     mm_archive_reader_close(reader);
     ReleasePpo(&source);
-    if (!ok || !CheckSharedArchive(filename, argv[1], wave, raw))
+    if (!ok || !CheckSharedArchive(filename, argv[1], wave, raw) || !CheckPreparedFont())
         return 1;
     std::puts("Preview media: envelope/MIDI boundaries, malformed tails, caption text/properties and failure prefixes "
               "passed.");
