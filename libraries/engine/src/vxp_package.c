@@ -98,7 +98,7 @@ static char *copy_text(char *out, const char *text)
 int mm_vxp_materialize(const MMVxpPackage *package, MMVxpMaterializeMember write, void *context)
 {
     size_t i;
-    char filename[sizeof("4294967295.3cn")];
+    char filename[MM_VXP_CONTENT_FILENAME_CAPACITY];
     const char *extension;
     for (i = 0; i < package->member_count; ++i)
     {
@@ -535,6 +535,10 @@ const char *mm_vxp_error(MMVxpResult status)
     case MM_VXP_ZIP_OPEN: return "Invalid VXP ZIP archive";
     case MM_VXP_ZIP_WRITE: return "Cannot write storyboard VXP package";
     case MM_VXP_ZIP_CLOSE: return "Cannot close storyboard VXP package";
+    case MM_VXP_OUTPUT_CREATE: return "Cannot create VXP content file at the extraction target";
+    case MM_VXP_OUTPUT_EXTRACT: return "Cannot extract VXP content (data, CRC or write error)";
+    case MM_VXP_OUTPUT_CLOSE: return "Cannot finish VXP content file";
+    case MM_VXP_OUTPUT_RECORD: return "Cannot record extracted VXP content";
     }
     return "Invalid VXP package";
 }

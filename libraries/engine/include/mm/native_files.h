@@ -56,12 +56,18 @@ void *mm_native_file_open_utf8_result(const char *, const MMNativeOpenOptions *,
 /* Open a private read/write scratch file that is removed automatically. */
 void *mm_native_file_temporary(void);
 void mm_native_file_close(void *);
+/* Consume the handle and report the result. A null handle is already closed. */
+int mm_native_file_close_checked(void *);
 int mm_native_file_flush(void *);
 int mm_native_file_seek(void *, MMU32);
 int mm_native_file_resize(void *, MMU32);
 int mm_native_file_size(void *, MMU32 *);
 int mm_native_file_read(void *, void *, MMU32);
 int mm_native_file_write(void *, const void *, MMU32);
+/* Create a private new output. An existing path is left untouched. */
+void *mm_native_file_create_output(const char *path);
+/* Exact sequential writes, with no 32-bit limit on the file position. */
+int mm_native_file_write_exact(void *, const void *, size_t);
 /* Snapshot the length of a borrowed open file and expose exact positional
  * reads via mm_read_exact. The handle must outlive the stream. Reads change the
  * native file position, so serialize access to the handle. Output is unchanged

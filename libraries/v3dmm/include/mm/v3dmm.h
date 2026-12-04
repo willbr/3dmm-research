@@ -68,7 +68,7 @@ void Copy(const Range &range, const std::filesystem::path &output);
 // Returns original ZIP member names mapped to materialized paths.
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits = {});
-// Writes a complete candidate. Publication/replacement is the caller's job.
+// Writes a complete candidate at an unused path. Publication is the caller's job.
 void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies, const std::filesystem::path &output);
 // Preserve authored dependency order and replace generated storyboard packages.
 void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &dependencies, const Dependency &replacement,

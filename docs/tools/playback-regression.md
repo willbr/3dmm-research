@@ -29388,3 +29388,38 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T203953Z-678f1aa8`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 VMM and VXP output (4 December 2026)
+
+The V3dmm test verified exact bundle output at a UTF-8 path and cleanup
+when reads failed after the first copy block. A pre-existing bundle
+candidate kept its bytes. A VXP extraction removed its first output when
+the second collided and kept the existing file. Corrupt member data also
+left the staging directory empty. The AddressSanitizer poster fixture
+checked bounds, exact output and cleanup after mid-copy cancellation.
+The POSIX output code compiled in strict C89 for x86 and x64 Linux.
+All 111 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-six x86 checks, the standalone x86 renderer, 24 Classic
+checks and 16 engine AddressSanitizer checks passed.
+Classic and SDL passed save/load on the first run and matched the
+reference trace.
+
+All nine Studio V3dmm workflow checks passed. The six VMM outputs, six
+extracted content and thumbnail files, and seven Studio screenshots
+matched the previous run byte for byte. Marcus
+matched the previous frame for the embedded and renamed bundles and for
+the ordinary 3MM using an installed package. The headless Marcus
+storyboard save and reopen check passed.
+
+Suite `20261204T210217Z-90eb170d` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T204805Z-e2aaba5e`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T210804Z-b71b216f` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T205340Z-4577b247`, including six differences and five inconclusive
+results against retail.

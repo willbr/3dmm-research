@@ -3274,6 +3274,12 @@ explicit offsets with overlapped I/O, and POSIX uses `pread`. Range copies
 in the C++ adapter retain the open source through VXP inspection,
 materialization and movie extraction. Windows atomic publication can
 replace a file whose active readers share delete access.
+VMM bundle writing and working copies use `vmm_file.c` to transfer byte
+ranges into exclusively created files and remove partial output. Marcus
+poster staging uses the same native output functions with its cancellation
+callback and lease. `vxp_zip.c` materializes only the selected chunky
+members and removes the files from a failed extraction. Studio's package
+store publishes its completed directory after archive validation.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

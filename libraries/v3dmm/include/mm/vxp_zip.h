@@ -11,6 +11,12 @@ extern "C" {
 
 MMVxpResult mm_vxp_zip_package(MMZip *, const MMVxpLimits *, MMVxpPackage *, MMU32 *failed);
 
+/* Extract the validated package to a caller-owned private directory with an
+ * absolute UTF-8 path. Report each closed file by its leaf name. On failure
+ * remove files created by this extraction and preserve existing files. */
+MMVxpResult mm_vxp_zip_materialize(MMZip *, const MMVxpPackage *, const char *directory,
+                                   MMVxpMaterializeMember report, void *context);
+
 /* Input paths are staged chunky archives. On failure the caller owns any
  * partial output. The dependency name is published after ZIP close succeeds. */
 MMVxpResult mm_vxp_zip_write_storyboard(const char *output, const char *content, const char *thumbnails,

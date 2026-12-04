@@ -1,8 +1,10 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
 #include "mm/native_movie_publish.h"
+#include "mm/vmm_file.h"
 #include "studio_vxp_store.h"
 #include <miniz.h>
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -76,6 +78,30 @@ void CopyTests(const fs::path &root)
     const auto entries = std::distance(fs::directory_iterator(root), fs::directory_iterator());
     Reject([&] { V::Copy(selection, blocked); });
     Check(fs::is_empty(blocked) && std::distance(fs::directory_iterator(root), fs::directory_iterator()) == entries);
+}
+
+void FailedBundleOutputTests(const fs::path &root)
+{
+    unsigned calls = 0;
+    const MMVmmReader reader{&calls, {70000, 0},
+        [](void *context, MMWide offset, void *bytes, std::size_t count) -> int {
+            ++*static_cast<unsigned *>(context);
+            if (offset.high || offset.low)
+                return 0;
+            std::fill_n(static_cast<unsigned char *>(bytes), count, 'A');
+            return 1;
+        }};
+    const auto output = root / "failed-native-output";
+    Check(mm_vmm_copy_file(output.u8string().c_str(), &reader) == MM_VMM_READ_FAILED &&
+          calls == 2 && !fs::exists(output));
+    calls = 0;
+    const MMVmmEntry library{"3dmm", 4, 0, {}};
+    Check(mm_vmm_write_file(output.u8string().c_str(), &reader, &library, nullptr, 1) == MM_VMM_READ_FAILED &&
+          calls == 2 && !fs::exists(output));
+    calls = 0;
+    Write(output, "existing candidate");
+    Check(mm_vmm_write_file(output.u8string().c_str(), &reader, &library, nullptr, 1) == MM_VMM_CREATE_FAILED &&
+          calls == 0 && Read(output) == "existing candidate");
 }
 
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)
@@ -331,6 +357,12 @@ void Tests(const fs::path &root)
     fs::create_directory(root / "extract");
     auto files = V::Materialize(bundle.dependencies[1].archive, root / "extract");
     Check(files.size() == 2 && Read(files.at("fixture.3cn")) == Read(root / "fixture.3mm"));
+    const auto collision = root / fs::u8path(u8"extraction-\u03a9");
+    fs::create_directory(collision);
+    const auto occupied = collision / files.at("fixture.3th").filename();
+    Write(occupied, "existing thumbnails");
+    Reject([&] { V::Materialize(bundle.dependencies[1].archive, collision); });
+    Check(Read(occupied) == "existing thumbnails" && std::distance(fs::directory_iterator(collision), fs::directory_iterator()) == 1);
     auto original = Read(root / "fixture.vmm");
     Check(!V::ProbeBundle(root / "fixture.3mm"));
     Write(root / "bundled.3mm", original);
@@ -392,13 +424,17 @@ void Tests(const fs::path &root)
     Check(central != std::string::npos && central + 16 < damaged.size());
     damaged[central + 16] ^= 1;
     Write(root / "crc.vxp", damaged);
+    fs::create_directory(root / "crc-extract");
+    Reject([&] { V::Materialize(V::WholeFile(root / "crc.vxp"), root / "crc-extract"); });
+    Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");
     Reject([&] { crcStore.Install(V::WholeFile(root / "crc.vxp")); });
     Check(crcStore.Entries().empty());
     for (const auto &file : fs::directory_iterator(root / "crc-store"))
         Check(file.is_regular_file() && file.path().filename().u8string().find("catalog.sqlite3") == 0);
-    V::WriteBundle(bundle.movie, bundle.dependencies, root / "roundtrip.vmm");
-    Check(Read(root / "roundtrip.vmm") == original);
+    const auto roundtrip = root / fs::u8path(u8"roundtrip-\u03a9.vmm");
+    V::WriteBundle(bundle.movie, bundle.dependencies, roundtrip);
+    Check(Read(roundtrip) == original);
     StudioV3dmm::Store store(root / "store");
     auto entry = store.Install(bundle.dependencies[1].archive);
     Check(entry.name == package.name && store.Entries().size() == 1);
@@ -495,6 +531,7 @@ int main(int argc, char **argv)
         auto root = parent / ("run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directory(root);
         CopyTests(root);
+        FailedBundleOutputTests(root);
         Tests(root);
         CatalogTests(root / "catalog-checks");
         std::cout << "V3DMM format/store tests passed: " << root << '\n';

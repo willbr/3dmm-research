@@ -2938,9 +2938,14 @@ file that provided their validated offsets, including offsets above 4 GiB.
 Atomic publication can replace the name while existing readers finish
 reading the old file.
 
-Next, move VMM writing and VXP materialization output onto C89 native
-file services. Preserve private staging, exact transfers and atomic
-publication of finished files.
+VMM bundle writes, working copies and browser posters now use C89 native
+file output. VXP materialization creates each file exclusively and removes
+the files from a failed extraction. The existing native transactions
+publish closed bundles and the package store publishes completed directories.
+
+Next, move Marcus ZIP movie opening and member extraction onto the shared
+C89 file services. Preserve movie selection, cancellation and private font
+and movie staging.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

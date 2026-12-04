@@ -151,7 +151,10 @@ after its original path is renamed or replaced.
 PhysicsFS duplicate selection and Portable CFG parsing. Both metadata reads and
 extraction use the selected central-directory indices. Miniz supplies ZIP
 directory rows, decompression and CRC checks. The host adapters provide
-paths and the installed-pack store. C89 handles input ranges and block copies.
+paths and the installed-pack store. C89 handles input ranges, block copies,
+bundle output and VXP materialization. Materialization uses exclusive output
+files and removes the files it created if a later member fails. The movie
+publisher replaces the destination after the complete candidate closes.
 Studio activates its per-movie portable set in the VFS and uses the same archive
 enumeration for base content, fixed libraries, thumbnails and portable content.
 Marcus uses that mount policy with read-only Studio preference snapshots and

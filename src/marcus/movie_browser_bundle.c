@@ -1,4 +1,5 @@
 #include "movie_browser_host.h"
+#include "mm/native_files.h"
 #include "mm/native_input.h"
 #include "mm/vmm_wire.h"
 #include <SDL3/SDL.h>
@@ -17,7 +18,7 @@ typedef struct PosterSource
 typedef struct PosterCopy
 {
     PosterSource *source;
-    SDL_IOStream *output;
+    void *output;
 } PosterCopy;
 
 static int cancelled(PosterSource *source)
@@ -42,7 +43,7 @@ static int read_directory_at(void *p, MMWide offset, void *bytes, size_t count)
 static int write_movie(void *p, const void *bytes, size_t count)
 {
     PosterCopy *copy = p;
-    return SDL_WriteIO(copy->output, bytes, count) == count;
+    return mm_native_file_write_exact(copy->output, bytes, count);
 }
 
 static int cancel_copy(void *p)
@@ -51,7 +52,7 @@ static int cancel_copy(void *p)
     return cancelled(copy->source);
 }
 
-static const char *copy_movie(const MMVmmReader *reader, SDL_IOStream *output, MMWide offset, MMWide length)
+static const char *copy_movie(const MMVmmReader *reader, void *output, MMWide offset, MMWide length)
 {
     MMVmmReader input = *reader;
     PosterCopy copy;
@@ -73,7 +74,7 @@ static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, 
 {
     PosterSource *source = reader->context;
     MarcusBrowserMovieFile staged = {0};
-    SDL_IOStream *output;
+    void *output;
     const char *failure;
     if (length.high != 0 || length.low > POSTER_MAX_MOVIE_BYTES)
         return SDL_SetError("The bundled movie exceeds the preview size limit.");
@@ -81,13 +82,13 @@ static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, 
         return SDL_SetError("Movie preparation cancelled.");
     if (!marcus_browser_host_reserve_poster(&staged))
         return 0;
-    output = SDL_IOFromFile(staged.path, "wb");
+    output = mm_native_file_create_output(staged.path);
     if (!output)
         failure = "Cannot open the bundled movie preview for writing.";
     else
     {
         failure = copy_movie(reader, output, offset, length);
-        if (!SDL_CloseIO(output) && !failure)
+        if (!mm_native_file_close_checked(output) && !failure)
             failure = "Cannot finish the bundled movie preview.";
     }
     if (!failure && cancelled(source))

@@ -171,7 +171,8 @@ void *mm_native_file_temporary(void)
         SetThreadErrorMode(previous, NULL);
     return file == INVALID_HANDLE_VALUE ? NULL : file;
 }
-void mm_native_file_close(void *handle) { if (handle) CloseHandle(handle); }
+int mm_native_file_close_checked(void *handle) { return !handle || CloseHandle(handle); }
+void mm_native_file_close(void *handle) { (void)mm_native_file_close_checked(handle); }
 int mm_native_file_flush(void *handle) { return FlushFileBuffers(handle) != 0; }
 int mm_native_file_seek(void *handle, MMU32 position)
 { return position <= 0x7fffffffUL && SetFilePointer(handle,position,NULL,FILE_BEGIN) != INVALID_SET_FILE_POINTER; }

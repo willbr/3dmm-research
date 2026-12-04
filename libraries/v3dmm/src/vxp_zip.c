@@ -1,6 +1,9 @@
 /* Licensed under the MIT License. */
 #include "mm/vxp_zip.h"
+#include "mm/native_files.h"
 #include <miniz.h>
+#include <stdlib.h>
+#include <string.h>
 
 static MMVxpResult member_info(void *context, MMU32 slot, char *name, size_t capacity, MMVxpMemberInfo *info)
 {
@@ -34,6 +37,81 @@ MMVxpResult mm_vxp_zip_package(MMZip *zip, const MMVxpLimits *limits, MMVxpPacka
     reader.member = member_info;
     reader.configuration = configuration;
     return mm_vxp_read_package(&reader, limits, output, failed);
+}
+
+typedef struct MaterializeOutput
+{
+    MMZip *zip;
+    char *path, *leaf;
+    MMVxpMaterializeMember report;
+    void *context;
+    size_t created;
+    MMVxpResult result;
+} MaterializeOutput;
+
+static int write_content(void *file, MMZipSize offset, const void *bytes, size_t count)
+{
+    (void)offset;
+    return mm_native_file_write_exact(file, bytes, count);
+}
+
+static int materialize_member(void *context, const MMVxpMember *member, const char *filename)
+{
+    MaterializeOutput *output = context;
+    void *file;
+    int extracted;
+    memcpy(output->leaf, filename, strlen(filename) + 1);
+    file = mm_native_file_create_output(output->path);
+    if (!file)
+    {
+        output->result = MM_VXP_OUTPUT_CREATE;
+        return 0;
+    }
+    ++output->created;
+    extracted = mm_zip_extract(output->zip, member->index, write_content, file);
+    if (!mm_native_file_close_checked(file) && extracted)
+        output->result = MM_VXP_OUTPUT_CLOSE;
+    else if (!extracted)
+        output->result = MM_VXP_OUTPUT_EXTRACT;
+    else if (output->report && !output->report(output->context, member, filename))
+        output->result = MM_VXP_OUTPUT_RECORD;
+    return output->result == MM_VXP_OK;
+}
+
+static int discard_member(void *context, const MMVxpMember *member, const char *filename)
+{
+    MaterializeOutput *output = context;
+    (void)member;
+    if (!output->created)
+        return 0;
+    memcpy(output->leaf, filename, strlen(filename) + 1);
+    mm_native_path_delete_utf8(output->path);
+    --output->created;
+    return 1;
+}
+
+MMVxpResult mm_vxp_zip_materialize(MMZip *zip, const MMVxpPackage *package, const char *directory,
+                                   MMVxpMaterializeMember report, void *context)
+{
+    MaterializeOutput output = {0};
+    size_t length = strlen(directory);
+    output.zip = zip;
+    output.report = report;
+    output.context = context;
+    output.result = MM_VXP_OK;
+    if (length > (size_t)-1 - (MM_VXP_CONTENT_FILENAME_CAPACITY + 1))
+        return MM_VXP_MEMORY;
+    output.path = malloc(length + MM_VXP_CONTENT_FILENAME_CAPACITY + 1);
+    if (!output.path)
+        return MM_VXP_MEMORY;
+    memcpy(output.path, directory, length);
+    if (length && !mm_native_is_separator(directory[length - 1]))
+        output.path[length++] = mm_native_separator();
+    output.leaf = output.path + length;
+    if (!mm_vxp_materialize(package, materialize_member, &output))
+        mm_vxp_materialize(package, discard_member, &output);
+    free(output.path);
+    return output.result;
 }
 
 typedef struct ZipOutput

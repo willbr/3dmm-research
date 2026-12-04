@@ -2,10 +2,9 @@
 #include "mm/v3dmm.h"
 #include "mm/native_input.h"
 #include "mm/vmm_dependencies.h"
-#include "mm/vmm_wire.h"
+#include "mm/vmm_file.h"
 #include "mm/vxp_zip.h"
 #include <exception>
-#include <fstream>
 #include <stdexcept>
 namespace MM::V3dmm
 {
@@ -83,63 +82,6 @@ class RangeInput
 
 namespace
 {
-void Transfer(RangeInput &input, std::ostream &output)
-{
-    const auto reader = input.VmmReader();
-    const MMVmmTransfer transfer{&output, [](void *context, const void *bytes, std::size_t count) -> int {
-        try { return bool(static_cast<std::ostream *>(context)->write(static_cast<const char *>(bytes), count)); }
-        catch (...) { return 0; }
-    }, nullptr};
-    const auto status = mm_vmm_transfer(&reader, {}, reader.length, &transfer);
-    Require(status == MM_VMM_OK, mm_vmm_error(status));
-}
-void Transfer(const Range &range, std::ostream &output)
-{
-    RangeInput input(range);
-    Transfer(input, output);
-}
-
-struct BundleOutput
-{
-    const Range &movie;
-    const std::vector<Dependency> &dependencies;
-    const fs::path &destination;
-    std::ofstream stream;
-    std::exception_ptr error;
-
-    template<class Action> int Attempt(Action action) noexcept
-    {
-        try { action(); return 1; }
-        catch (...) { error = std::current_exception(); return 0; }
-    }
-    static int Begin(void *context)
-    {
-        auto &out = *static_cast<BundleOutput *>(context);
-        return out.Attempt([&] {
-            out.stream.open(out.destination, std::ios::binary | std::ios::trunc);
-            Require(bool(out.stream), "Cannot create VMM output");
-        });
-    }
-    static int Write(void *context, const void *bytes, std::size_t count)
-    {
-        auto &out = *static_cast<BundleOutput *>(context);
-        return out.Attempt([&] {
-            Require(bool(out.stream.write(static_cast<const char *>(bytes), std::streamsize(count))),
-                    "Cannot write v3dmm data");
-        });
-    }
-    static int CopyArchive(void *context, std::size_t entry)
-    {
-        auto &out = *static_cast<BundleOutput *>(context);
-        return out.Attempt([&] { Transfer(out.dependencies[entry].archive, out.stream); });
-    }
-    static int CopyMovie(void *context)
-    {
-        auto &out = *static_cast<BundleOutput *>(context);
-        return out.Attempt([&] { Transfer(out.movie, out.stream); });
-    }
-};
-
 MMVxpSize PackageSize(std::uint64_t bytes)
 {
     return {static_cast<MMU32>(bytes), static_cast<MMU32>(bytes >> 32)};
@@ -298,12 +240,10 @@ void Copy(const Range &range, const std::filesystem::path &output)
     Require(fs::weakly_canonical(range.file) != destination && !fs::equivalent(range.file, destination, ec),
             "Cannot overwrite v3dmm source data");
     RangeInput input(range);
+    const auto reader = input.VmmReader();
     SaveAtomically(destination, [&](const fs::path &candidate) {
-        std::ofstream stream(candidate, std::ios::binary | std::ios::trunc);
-        Require(bool(stream), "Cannot create v3dmm output");
-        Transfer(input, stream);
-        stream.close();
-        Require(bool(stream), "Cannot finish v3dmm output");
+        const auto status = mm_vmm_copy_file(candidate.u8string().c_str(), &reader);
+        Require(status == MM_VMM_OK, mm_vmm_error(status));
     });
 }
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
@@ -313,40 +253,25 @@ std::map<std::string, std::filesystem::path> Materialize(const Range &archive, c
     const PackageContents contents(zip, limits);
     struct Output
     {
-        MMZip *zip;
         const fs::path &directory;
         std::map<std::string, fs::path> result;
         std::exception_ptr error;
-        static int Sink(void *context, MMZipSize, const void *bytes, size_t count)
-        {
-            try
-            {
-                auto &out = *static_cast<std::ofstream *>(context);
-                return bool(out.write(static_cast<const char *>(bytes), std::streamsize(count)));
-            }
-            catch (...) { return 0; }
-        }
-        static int Write(void *context, const MMVxpMember *member, const char *filename)
+        static int Report(void *context, const MMVxpMember *member, const char *filename)
         {
             auto &out = *static_cast<Output *>(context);
             try
             {
-                auto path = out.directory / filename;
-                Require(!fs::exists(path), "VXP extraction target already exists");
-                std::ofstream stream(path, std::ios::binary);
-                Require(bool(stream), "Cannot create VXP content file");
-                Require(mm_zip_extract(out.zip, member->index, Sink, &stream) != 0,
-                        "Cannot extract VXP content (data or CRC error)");
-                stream.close();
-                Require(bool(stream), "Cannot finish VXP content file");
-                out.result.emplace(member->name, path);
+                out.result.emplace(member->name, out.directory / filename);
                 return 1;
             }
             catch (...) { out.error = std::current_exception(); return 0; }
         }
-    } out{zip.zip, directory, {}, {}};
-    if (!mm_vxp_materialize(&contents.value, Output::Write, &out))
+    } out{directory, {}, {}};
+    const auto path = fs::absolute(directory.empty() ? fs::path(".") : directory).u8string();
+    const auto status = mm_vxp_zip_materialize(zip.zip, &contents.value, path.c_str(), Output::Report, &out);
+    if (out.error)
         std::rethrow_exception(out.error);
+    Require(status == MM_VXP_OK, mm_vxp_error(status));
     return std::move(out.result);
 }
 
@@ -358,21 +283,23 @@ void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies
     Require(fs::weakly_canonical(movie.file) != canonical, "Cannot overwrite working movie");
     std::vector<MMVmmEntry> entries;
     entries.reserve(dependencies.size());
-    for (const auto &dependency : dependencies)
+    std::vector<std::optional<RangeInput>> sources(dependencies.size());
+    std::vector<MMVmmReader> archives(dependencies.size());
+    for (std::size_t i = 0; i < dependencies.size(); ++i)
     {
+        const auto &dependency = dependencies[i];
         Require(dependency.archive.length <= UINT32_MAX, mm_vmm_error(MM_VMM_OUTPUT_ENTRY));
         if (dependency.archive.length)
+        {
             Require(fs::weakly_canonical(dependency.archive.file) != canonical, "Cannot overwrite an expansion archive");
+            archives[i] = sources[i].emplace(dependency.archive).VmmReader();
+        }
         entries.push_back({dependency.name.data(), dependency.name.size(), static_cast<MMU32>(dependency.archive.length), {}});
     }
-    BundleOutput writer{movie, dependencies, output, {}, {}};
-    const MMVmmWriter output_stream = {&writer, BundleOutput::Begin, BundleOutput::Write,
-        BundleOutput::CopyArchive, BundleOutput::CopyMovie};
-    const auto status = mm_vmm_write(&output_stream, entries.data(), entries.size());
-    if (writer.error) std::rethrow_exception(writer.error);
+    RangeInput input(movie);
+    const auto reader = input.VmmReader();
+    const auto status = mm_vmm_write_file(output.u8string().c_str(), &reader, entries.data(), archives.data(), entries.size());
     Require(status == MM_VMM_OK, mm_vmm_error(status));
-    writer.stream.close();
-    Require(bool(writer.stream), "Cannot finish VMM output");
 }
 
 void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &dependencies, const Dependency &replacement,

@@ -126,6 +126,8 @@ void *mm_native_file_open(const char *path, const MMNativeOpenOptions *o)
     if (result < 0 || (o->creation == MM_NATIVE_CREATE_ALWAYS && ftruncate(fd, 0) != 0))
     {
         int error = errno;
+        if (o->creation == MM_NATIVE_CREATE_EXCLUSIVE)
+            unlink(path);
         close(fd);
         errno = error;
         return NULL;
@@ -228,7 +230,8 @@ void *mm_native_file_temporary(void)
     free(path);
     return fd < 0 ? NULL : file_handle(fd);
 }
-void mm_native_file_close(void *h) { if (h) close(descriptor(h)); }
+int mm_native_file_close_checked(void *h) { return !h || close(descriptor(h)) == 0; }
+void mm_native_file_close(void *h) { (void)mm_native_file_close_checked(h); }
 int mm_native_file_flush(void *h)
 { int result; do { result = fsync(descriptor(h)); } while (result < 0 && errno == EINTR); return result == 0; }
 int mm_native_file_seek(void *h, MMU32 n)
