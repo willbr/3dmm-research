@@ -29102,3 +29102,36 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T185941Z-2aa60033`, including six differences and five inconclusive
 results against retail.
+
+## C89 live 3D Words preview worker (4 December 2026)
+
+The headless Marcus insertion check verified exact one-shot and persistent
+preview pixels, warm camera reuse, coalescing, cancellation, superseded
+drafts, 960 by 720 previews, and recovery after changing resources or
+rejecting the first camera for a new draft. Gallery previews retained
+the live movie identity. A standalone AddressSanitizer fixture used a
+test helper over the actual process pipes to verify same-resource reuse,
+quoted UTF-8 draft paths, and release of 65 leases through rapid changes
+and shutdown.
+
+All 108 focused x64 checks passed, including strict C89 and asset previews.
+Twenty-one x86 tests, the standalone x86 renderer, 19 Classic tests and
+13 engine AddressSanitizer tests passed. SDL save/load passed on retry
+after a template construction failure. The successful SDL and Classic
+runs matched the reference save/load trace. Seven Studio screenshots
+matched byte for byte, and all eight V3dmm workflow checks passed. Marcus
+matched the previous frame for the embedded VMM package and the installed
+default package.
+
+Suite `20261204T191737Z-19ecc515` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T190624Z-b4448cb1`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T192309Z-1e900796` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T191202Z-84fce252`, including six differences and five inconclusive
+results against retail.

@@ -2887,10 +2887,16 @@ the completed queue. It cancels and joins before releasing the files. The
 model cache and file leases are host services. Successful thumbnails retain
 the decoded packet through the next delivery.
 
-Next, move live 3D Words preview scheduling into C89. Preserve generation
-changes, cancellation of superseded work, and reuse of the helper when the
-resources are the same. Keep template preparation and file leases behind
-the host interface.
+C89 now owns the live 3D Words preview worker. Template changes invalidate
+queued and in-flight results. Camera changes coalesce on the current draft
+and resources. An idle helper loads new drafts without restarting when the
+resource path is unchanged. C owns the reply buffer and holds file leases
+through process shutdown. The host prepares the draft archive and palette.
+
+Next, move background thumbnail scheduling and cancellation into C89.
+Keep the model gallery's shared cache service, preserve cached background
+results across unchanged configurations, and retire the active request
+before replacing its resource paths.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

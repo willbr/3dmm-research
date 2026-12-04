@@ -403,6 +403,18 @@ int main(int argc, char **argv)
             text_preview_start(textPreview.get(), player.get(), editIndex, &settings, argv[1], 20, -10, 1) &&
             waitPreview() == 1 && std::memcmp(previewImage.rgba, preview.rgba.data(), preview.rgba.size()) == 0 &&
             marcus_document(player.get()) == previewDocument, "Replacing a session rejects stale in-flight images");
+        const auto missingResources = (std::filesystem::u8path(argv[3]).parent_path() / "unavailable-preview-resources.chk").u8string();
+        require(text_preview_start(textPreview.get(), player.get(), editIndex, &settings, missingResources.c_str(),
+            20, -10, 1) && waitPreview() == -1 && text_preview_error(textPreview.get())[0],
+            "Changing resources cannot reuse the previous renderer");
+        require(text_preview_start(textPreview.get(), player.get(), editIndex, &settings, argv[1], 20, -10, 1) &&
+            waitPreview() == 1 && std::memcmp(previewImage.rgba, preview.rgba.data(), preview.rgba.size()) == 0,
+            "Valid resources recover after a failed renderer replacement");
+        require(text_preview_start(textPreview.get(), player.get(), editIndex, &settings, argv[1], 20, -10, 0) &&
+            waitPreview() == -1 && text_preview_error(textPreview.get())[0] &&
+            text_preview_view(textPreview.get(), 20, -10, 1) && waitPreview() == 1 &&
+            std::memcmp(previewImage.rgba, preview.rgba.data(), preview.rgba.size()) == 0,
+            "A new draft with a rejected camera remains available for the corrected view");
         // Gallery samples use native font/shape/material variants, never the live object.
         for (int kind = 0; kind < 3; ++kind)
         {
