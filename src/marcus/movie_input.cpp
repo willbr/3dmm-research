@@ -212,6 +212,7 @@ struct MarcusMovieInput::Impl
 };
 MarcusMovieFile::~MarcusMovieFile()
 {
+    mm_movie_generated_sources_clear(&actorSources);
     if (!directory.empty())
     {
         std::error_code ignored;

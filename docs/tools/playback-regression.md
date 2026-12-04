@@ -28975,3 +28975,37 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T180921Z-35ffd8f7`, including six differences and five inconclusive
 results against retail.
+
+## C89 generated archive registration (4 December 2026)
+
+C89 now retains the edit journal's archive lease when it binds a generated
+source ID. The native fixture verified collisions with declared IDs and
+different archives, reuse of the same file on retry, mounting in dependency
+order, and releasing the lease when the registry clears. It also verified
+canonical alias reuse and that a duplicate mount leaves the source caches
+alone. A failed dependent mount kept the binding available for retry and
+left cache invalidation pending until a successful mount added an archive.
+
+The Marcus headless checks exercised object paste, sound audition, storyboard
+reload, and save/reopen with pasted actor timing and sound edits.
+
+All 107 focused x64 checks passed, including strict C89 and V3dmm. Twenty-one
+x86 checks, the standalone x86 renderer, 19 Classic checks and 13
+AddressSanitizer checks passed. Classic and SDL matched the reference
+save/load template trace. Seven Studio screenshots matched byte for byte,
+and Studio passed all eight V3dmm workflow checks. Marcus reproduced the
+prior frame using an embedded VMM package and the installed default for
+the same inner 3MM.
+
+Suite `20261204T183010Z-6ec34b97` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T181638Z-93f89110`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T183550Z-f90e5419` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T182209Z-22bd4bc9`, including six differences and five inconclusive
+results against retail.

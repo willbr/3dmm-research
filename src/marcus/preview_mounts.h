@@ -1,7 +1,7 @@
 #ifndef MARCUS_PREVIEW_MOUNTS_H
 #define MARCUS_PREVIEW_MOUNTS_H
 
-#include "movie_input.h"
+#include "live_edits.h"
 #include "timing_request.h"
 #include "mm/movie_source_ids.h"
 #include "mm/preview.h"
@@ -23,7 +23,7 @@ class MarcusPreviewMounts
         {
             void *lease;
             if (mm_movie_source_ids_find(&ids, id, &lease) && lease)
-                files.push_back(*static_cast<const std::shared_ptr<MarcusMovieFile> *>(lease));
+                files.push_back(MarcusEditFile::File(lease));
             paths.push_back(path);
             mounts.push_back({id, nullptr});
         }

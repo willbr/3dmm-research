@@ -1,4 +1,5 @@
 #include "mm/movie_content_resolver.h"
+#include "mm/collections.h"
 #include "mm/resource_lookup.h"
 #include "mm/vmm_dependencies.h"
 #include "movie_session_internal.h"
@@ -183,6 +184,131 @@ MMMovieMountResult mm_movie_content_mount_source(const MMVfs *vfs, const char *n
     if (added)
         *added = mount.added;
     return mount.found ? MM_MOVIE_MOUNT_OK : MM_MOVIE_MOUNT_EMPTY;
+}
+
+typedef struct GeneratedSource
+{
+    char *name, *key;
+    MMI32 id;
+} GeneratedSource;
+
+static const GeneratedSource *generated_sources(const MMMovieGeneratedSources *sources)
+{
+    return (const GeneratedSource *)sources->storage.buffers[0].data;
+}
+
+int mm_movie_generated_sources_init(MMMovieGeneratedSources *sources, const MMStorageAllocator *allocator)
+{
+    sources->count = 0;
+    return mm_storage_init(&sources->storage, allocator) == MM_STORAGE_OK;
+}
+
+void mm_movie_generated_sources_clear(MMMovieGeneratedSources *sources)
+{
+    const GeneratedSource *rows = generated_sources(sources);
+    MMU32 i;
+    for (i = 0; i < sources->count; ++i)
+    {
+        free(rows[i].name);
+        free(rows[i].key);
+    }
+    mm_storage_dispose(&sources->storage);
+    sources->count = 0;
+}
+
+int mm_movie_generated_source_assign(MMMovieGeneratedSources *sources, MMMovieSourceIds *ids, MMI32 retail,
+                                      const char *name, MMI32 *id)
+{
+    const GeneratedSource *rows = generated_sources(sources);
+    MMArray array = {0};
+    GeneratedSource row;
+    size_t bytes;
+    MMU32 i;
+    int result = -1;
+    if (!name || !*name)
+        return 0;
+    bytes = strlen(name);
+    if (bytes > (size_t)-1 - 32)
+        return -1;
+    row.key = malloc(bytes + 32);
+    if (!row.key)
+        return -1;
+    if (!mm_vfs_source_key(name, NULL, row.key, bytes + 32))
+    {
+        free(row.key);
+        return 0;
+    }
+    if (!strcmp(row.key, MM_MOVIE_RETAIL_SOURCE_NAME))
+    {
+        free(row.key);
+        *id = retail;
+        return 1;
+    }
+    for (i = 0; i < sources->count; ++i)
+        if (!strcmp(row.key, rows[i].key))
+        {
+            free(row.key);
+            *id = rows[i].id;
+            return 1;
+        }
+    row.name = malloc(bytes + 1);
+    if (row.name)
+    {
+        memcpy(row.name, name, bytes + 1);
+        array.storage = &sources->storage;
+        array.count = sources->count;
+        array.width = sizeof(row);
+        array.free_count = -1;
+        sources->storage.min_grow[0] = sources->storage.buffers[0].capacity / 2;
+        result = mm_movie_source_ids_take(ids, retail, &row.id);
+        if (result && mm_array_add(&array, &row, NULL) == MM_STORAGE_OK)
+        {
+            sources->count = array.count;
+            *id = row.id;
+            return 1;
+        }
+        result = result ? -1 : 0;
+    }
+    free(row.name);
+    free(row.key);
+    return result;
+}
+
+MMMovieMountResult mm_movie_content_mount_generated(MMMovieSourceIds *ids, MMI32 source, void *file,
+                                                     const MMMovieGeneratedSources *dependencies,
+                                                     const MMMovieGeneratedMount *host)
+{
+    const GeneratedSource *rows = generated_sources(dependencies);
+    void *previous;
+    const MMVfs *vfs;
+    int changed = 0, added;
+    MMU32 i;
+    MMMovieMountResult result;
+    if (mm_movie_source_ids_find(ids, source, &previous))
+    {
+        if (!previous || (previous != file && !host->same_file(previous, file)))
+            return MM_MOVIE_MOUNT_COLLISION;
+    }
+    else
+    {
+        if (mm_movie_source_ids_add(ids, source, file) != MM_MOVIE_SOURCE_ID_ADDED)
+            return MM_MOVIE_MOUNT_MEMORY;
+        host->retain_file(file);
+    }
+    if (!host->mount_file(host->context, source, file, &changed))
+        return MM_MOVIE_MOUNT_FAILED;
+    for (i = 0; i < dependencies->count; ++i)
+    {
+        if (!host->prepare_source(host->context, rows[i].name, &vfs))
+            return MM_MOVIE_MOUNT_FAILED;
+        result = mm_movie_content_mount_source(vfs, rows[i].name, rows[i].id, host->mount_archive, host->context, &added);
+        if (result != MM_MOVIE_MOUNT_OK && result != MM_MOVIE_MOUNT_EMPTY)
+            return result;
+        changed |= added;
+    }
+    if (changed)
+        host->sources_changed(host->context);
+    return MM_MOVIE_MOUNT_OK;
 }
 
 int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,

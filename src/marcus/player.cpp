@@ -90,12 +90,10 @@ struct SoundSheet : MarcusSoundSheet
 };
 struct MarcusSourceRegistry : MMMovieSourceIds
 {
-    using Archive = std::shared_ptr<MarcusMovieFile>;
     MarcusSourceRegistry() { mm_movie_source_ids_init(this, nullptr); }
     MarcusSourceRegistry(const MarcusSourceRegistry &) = delete;
     MarcusSourceRegistry &operator=(const MarcusSourceRegistry &) = delete;
-    ~MarcusSourceRegistry() { Clear(); }
-    void Clear() { mm_movie_source_ids_clear(this, [](void *archive) { delete static_cast<Archive *>(archive); }); }
+    ~MarcusSourceRegistry() { mm_movie_source_ids_clear(this, MarcusEditFile::Services()->release); }
 };
 struct MarcusScenes : MarcusSceneRows
 {
@@ -453,24 +451,30 @@ struct MovieContentHost
             return true;
         });
     }
+    bool MountPath(MMI32 source, const std::string &path, int *added)
+    {
+        bool mounted;
+        if (!movie.preview.AddContent(source, path, error, &mounted)) return false;
+        *added = mounted;
+        return true;
+    }
     static int Mount(void *p, MMI32 source, const char *path, int *added)
     {
-        return Run(p, [&](auto &h) {
-            bool mounted;
-            if (!h.movie.preview.AddContent(source, path, h.error, &mounted)) return false;
-            *added = mounted;
-            return true;
-        });
+        return Run(p, [&](auto &h) { return h.MountPath(source, path, added); });
+    }
+    static void RetireTiming(void *p)
+    {
+        static_cast<MovieContentHost *>(p)->movie.ResetTimingJob();
     }
     bool Check(MMMovieMountResult result) const
     {
         if (failure) std::rethrow_exception(failure);
         if (result == MM_MOVIE_MOUNT_MEMORY) throw std::bad_alloc();
-        return result != MM_MOVIE_MOUNT_FAILED;
+        return result == MM_MOVIE_MOUNT_OK || result == MM_MOVIE_MOUNT_EMPTY;
     }
-    bool MountSource(MMI32 source, const char *name, int *added = nullptr)
+    bool MountSource(MMI32 source, const char *name)
     {
-        return Check(mm_movie_content_mount_source(movie.content->files.Handle(), name, source, Mount, this, added));
+        return Check(mm_movie_content_mount_source(movie.content->files.Handle(), name, source, Mount, this, nullptr));
     }
 };
 bool EnsureResources(MarcusPlayer &player, MM::Error &error)
@@ -485,48 +489,42 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
     MovieContentHost host{player, error, {}};
     const MarcusRetailServices services{&host, MovieContentHost::OpenResources,
         [](void *p) -> const MMVfs * { return static_cast<MovieContentHost *>(p)->movie.content->files.Handle(); },
-        MovieContentHost::Mount,
-        [](void *p) { static_cast<MovieContentHost *>(p)->movie.ResetTimingJob(); },
-        &player.waveforms};
+        MovieContentHost::Mount, MovieContentHost::RetireTiming, &player.waveforms};
     const auto result = marcus_movie_ensure_retail(&player, &services);
     if (result == MM_MOVIE_MOUNT_EMPTY)
         error.message = "The original 3DMM content files are unavailable.";
     return host.Check(result) && result != MM_MOVIE_MOUNT_EMPTY;
 }
-bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegistry::Archive &file, MM::Error &error)
+bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error &error)
 {
-    void *previous;
-    if (mm_movie_source_ids_find(&player.sourceIds, id, &previous))
-    {
-        if (!previous || (*static_cast<const MarcusSourceRegistry::Archive *>(previous))->path != file->path)
-        {
-            error.message = "The generated content source ID already belongs to another archive.";
-            return false;
-        }
-    }
-    else
-    {
-        auto lease = std::make_unique<MarcusSourceRegistry::Archive>(file);
-        if (mm_movie_source_ids_add(&player.sourceIds, id, lease.get()) != MM_MOVIE_SOURCE_ID_ADDED)
-            throw std::bad_alloc();
-        lease.release();
-    }
-    bool mounted;
-    if (!player.preview.AddContent(id, file->path.u8string(), error, &mounted)) return false;
     MovieContentHost host{player, error, {}};
-    for (const auto &source : file->actorSources)
-    {
-        player.content->PrepareSource(source.name);
-        int added;
-        if (!host.MountSource(source.id, source.name.c_str(), &added)) return false;
-        mounted |= added != 0;
-    }
-    if (mounted)
-    {
-        player.ResetTimingJob();
-        marcus_waveform_cache_clear(&player.waveforms);
-    }
-    return true;
+    const MMMovieGeneratedMount services{&host,
+        [](const void *left, const void *right) -> int {
+            return MarcusEditFile::File(left)->path == MarcusEditFile::File(right)->path;
+        },
+        MarcusEditFile::Services()->retain,
+        [](void *p, MMI32 source, const void *file, int *added) {
+            return MovieContentHost::Run(p, [&](auto &h) {
+                return h.MountPath(source, MarcusEditFile::File(file)->path.u8string(), added);
+            });
+        },
+        [](void *p, const char *name, const MMVfs **vfs) {
+            return MovieContentHost::Run(p, [&](auto &h) {
+                h.movie.content->PrepareSource(name);
+                *vfs = h.movie.content->files.Handle();
+                return true;
+            });
+        },
+        MovieContentHost::Mount,
+        [](void *p) {
+            MovieContentHost::RetireTiming(p);
+            marcus_waveform_cache_clear(&static_cast<MovieContentHost *>(p)->movie.waveforms);
+        }};
+    const auto result = mm_movie_content_mount_generated(&player.sourceIds, id, lease,
+                                                         &MarcusEditFile::File(lease)->actorSources, &services);
+    if (result == MM_MOVIE_MOUNT_COLLISION)
+        error.message = "The generated content source ID already belongs to another archive.";
+    return host.Check(result);
 }
 int PublishTextActorName(void *context, std::int32_t actor, const char *name)
 {
@@ -556,10 +554,8 @@ struct LiveDocumentHost
         return {this,
             [](void *p) { return Run(p, [](auto &h) { return EnsureResources(h.movie, h.error); }); },
             [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
-            [](void *p, MMI32 source, const void *file) {
-                return Run(p, [&](auto &h) {
-                    return MountGeneratedSource(h.movie, source, MarcusEditFile::File(file), h.error);
-                });
+            [](void *p, MMI32 source, void *file) {
+                return Run(p, [&](auto &h) { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
             [](void *p) {
                 return Run(p, [](auto &h) {
@@ -2208,24 +2204,16 @@ extern "C"
             {
                 MarcusPlayer &player;
                 MarcusMovieFile &file;
-                std::exception_ptr failure;
+                bool allocationFailure = false;
                 static int Assign(void *context, const char *name, MMI32 *id)
                 {
                     auto &s = *static_cast<Sources *>(context);
-                    try
-                    {
-                        const auto key = MM::Content::SourceKey(name);
-                        if (key.empty()) return 0;
-                        if (key == "3dmovie") { *id = s.player.retail_source; return 1; }
-                        for (const auto &source : s.file.actorSources)
-                            if (source.key == key) { *id = source.id; return 1; }
-                        if (!mm_movie_source_ids_take(&s.player.sourceIds, s.player.retail_source, id)) return 0;
-                        s.file.actorSources.push_back({*id, name, key});
-                        return 1;
-                    }
-                    catch (...) { s.failure = std::current_exception(); return 0; }
+                    const int result = mm_movie_generated_source_assign(&s.file.actorSources, &s.player.sourceIds,
+                                                                        s.player.retail_source, name, id);
+                    s.allocationFailure = result < 0;
+                    return result > 0;
                 }
-            } sources{*player, *file, {}};
+            } sources{*player, *file};
             try
             {
                 MarcusPreparePastedObject(*file, *clipboard, member, player->preview.Info().currentFrame,
@@ -2233,7 +2221,7 @@ extern "C"
             }
             catch (...)
             {
-                if (sources.failure) std::rethrow_exception(sources.failure);
+                if (sources.allocationFailure) throw std::bad_alloc();
                 throw;
             }
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
@@ -3153,7 +3141,8 @@ extern "C"
             MMI32 source;
             if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &source))
             { error.message = "No sound source IDs are available."; return false; }
-            if (!MountGeneratedSource(*player, source, file, error)) return false;
+            const auto lease = MarcusEditFile::Hold(file);
+            if (!MountGeneratedSource(*player, source, lease.get(), error)) return false;
             MMPreviewCue cue{};
             cue.source = source;
             cue.type = MM_SOUND_TYPE;

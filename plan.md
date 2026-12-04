@@ -2862,9 +2862,15 @@ authored, generated, and on-demand sources in VFS order. Marcus publishes
 retail readiness after all archives mount and invalidates timing and
 waveform caches at that point. A failed mount can be retried.
 
-Next, move generated source registration into C89. Keep its source-ID
-collision checks, retained archive leases, and dependent actor-source
-mounts in the same sequence.
+C89 now binds generated source IDs to the edit journals' retained files.
+It rejects collisions before mounting, keeps accepted bindings available
+for retry, and mounts the generated archive before its dependent sources.
+Pasted actor source names use the same C89 alias rules as playback and
+reuse the ID for the first spelling.
+
+Next, move Preview's mounted-archive capture into C89 for the timing and
+frame workers. Preserve archive order, copied UTF-8 paths, and worker-safe
+ownership of generated files after the live movie reopens.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -1,9 +1,11 @@
 #ifndef MARCUS_MOVIE_INPUT_H
 #define MARCUS_MOVIE_INPUT_H
 #include "player.h"
+#include "mm/movie_content_resolver.h"
 #include <filesystem>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 #include <functional>
@@ -14,24 +16,22 @@ namespace MM { namespace Content { class Vfs; } }
 // it alive through renderer/content teardown and resource reloads.
 struct MarcusMovieFile
 {
-    struct ActorSource
-    {
-        std::int32_t id;
-        std::string name, key;
-    };
     std::filesystem::path path, directory;
     std::filesystem::path fontDirectory;
     std::filesystem::path contentOrigin;
     std::shared_ptr<MarcusMovieFile> origin; // Retains ZIP/VMM dependencies and fonts for private edits.
     std::vector<std::filesystem::path> ownedFonts;
-    std::vector<ActorSource> actorSources;
+    MMMovieGeneratedSources actorSources;
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
     std::shared_ptr<MM::Content::Vfs> fontFiles;
     // Helpers borrow the same private font cache; they never install fonts.
     void LoadFonts(const std::filesystem::path &directory);
     explicit MarcusMovieFile(std::filesystem::path path) : path(std::move(path))
     {
+        if (!mm_movie_generated_sources_init(&actorSources, nullptr)) throw std::bad_alloc();
     }
+    MarcusMovieFile(const MarcusMovieFile &) = delete;
+    MarcusMovieFile &operator=(const MarcusMovieFile &) = delete;
     ~MarcusMovieFile();
 };
 std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {});

@@ -2,6 +2,7 @@
 #define MM_ENGINE_MOVIE_CONTENT_RESOLVER_H
 
 #include "movie_session.h"
+#include "movie_source_ids.h"
 #include "mm/content_vfs.h"
 
 #ifdef __cplusplus
@@ -30,7 +31,7 @@ int mm_movie_content_source(void *, const MMMovieAsset *, MMReadStream *);
 
 typedef enum MMMovieMountResult
 {
-    MM_MOVIE_MOUNT_EMPTY, MM_MOVIE_MOUNT_OK, MM_MOVIE_MOUNT_FAILED, MM_MOVIE_MOUNT_MEMORY
+    MM_MOVIE_MOUNT_EMPTY, MM_MOVIE_MOUNT_OK, MM_MOVIE_MOUNT_FAILED, MM_MOVIE_MOUNT_MEMORY, MM_MOVIE_MOUNT_COLLISION
 } MMMovieMountResult;
 typedef int MMMovieArchiveMount(void *, MMI32 source, const char *path, int *added);
 
@@ -39,6 +40,38 @@ typedef int MMMovieArchiveMount(void *, MMI32 source, const char *path, int *add
  * reports whether any archive was new. An empty source needs no host calls. */
 MMMovieMountResult mm_movie_content_mount_source(const MMVfs *, const char *name, MMI32 source,
                                                   MMMovieArchiveMount *, void *context, int *added);
+
+typedef struct MMMovieGeneratedSources
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+} MMMovieGeneratedSources;
+int mm_movie_generated_sources_init(MMMovieGeneratedSources *, const MMStorageAllocator *);
+void mm_movie_generated_sources_clear(MMMovieGeneratedSources *);
+/* Record the first name for each canonical key and reuse its ID on aliases.
+ * Retail always maps to the caller's retail source. Return 1 on success, 0
+ * for an unusable name or an exhausted cursor, or -1 for allocation failure.
+ * A failure leaves the dependency list and output ID intact. */
+int mm_movie_generated_source_assign(MMMovieGeneratedSources *, MMMovieSourceIds *, MMI32 retail, const char *name,
+                                      MMI32 *id);
+
+typedef struct MMMovieGeneratedMount
+{
+    void *context;
+    int (*same_file)(const void *, const void *);
+    void (*retain_file)(void *);
+    int (*mount_file)(void *, MMI32 source, const void *file, int *added);
+    int (*prepare_source)(void *, const char *name, const MMVfs **);
+    MMMovieArchiveMount *mount_archive;
+    void (*sources_changed)(void *);
+} MMMovieGeneratedMount;
+
+/* Declared IDs and IDs bound to a different file reject mounting. A new
+ * binding retains the same lease used by edit journals. It survives a
+ * failed mount so accepted archives stay alive and the same ID can retry.
+ * Invalidate source caches only when a complete mount adds an archive. */
+MMMovieMountResult mm_movie_content_mount_generated(MMMovieSourceIds *, MMI32 source, void *file,
+                                                     const MMMovieGeneratedSources *, const MMMovieGeneratedMount *);
 
 typedef struct MMMovieSourceDependencies
 {

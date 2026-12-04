@@ -103,7 +103,7 @@ static int live_effect(void *context, char effect)
 
 static int live_resources(void *p) { return live_effect(p, 'R'); }
 static int live_retail(void *p) { return live_effect(p, 'L'); }
-static int live_mount(void *p, MMI32 source, const void *file)
+static int live_mount(void *p, MMI32 source, void *file)
 {
     const LiveDocumentProbe *probe = (const LiveDocumentProbe *)p;
     return file && source >= 30 && source <= 33 && live_effect(p, (char)('0' + source - 30)) &&

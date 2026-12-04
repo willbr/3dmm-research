@@ -2999,6 +2999,13 @@ normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform
 caches before publishing that state. A partial failure leaves readiness
 unset and Preview can reuse accepted mounts during the retry.
+The generated-source path binds IDs to the edit journals' retained archive
+leases and checks conflicts before asking Preview to mount. Actor clipboard
+dependencies keep their first source name and share one ID across canonical
+aliases. C mounts the new archive before walking those dependencies and
+requests cache invalidation after a successful pass that added a mount.
+The binding remains available if a dependent mount fails. Timing and scene
+snapshots use the registry to keep their own leases for generated files.
 After root cache and shade setup the C89 admission policy mounts the sources,
 then selects the first scene on open or restore and the live selection on
 reload. It keeps framing on restore. Shared C edit cursors merge authored IDs

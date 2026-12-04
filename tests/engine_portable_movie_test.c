@@ -2,6 +2,7 @@
 #include "chunk_edit_fixture.h"
 #include "mm/collections.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/movie_content_resolver.h"
 #include "mm/movie_portable.h"
 #include "mm/movie_session.h"
 #include "mm/scene_data.h"
@@ -452,6 +453,114 @@ static void publish_portable_source(void)
     assert(mm_movie_archive_require_portable_source(&editor) == MM_PORTABLE_SOURCE_OK && edit.step == 0);
 }
 
+typedef struct GeneratedFile
+{
+    int identity, references;
+} GeneratedFile;
+
+typedef struct GeneratedMount
+{
+    const MMVfs *vfs;
+    char calls[32];
+    size_t count;
+    int reject_dependency, already_mounted;
+    unsigned mounted_members;
+} GeneratedMount;
+
+static void generated_step(GeneratedMount *mount, char step)
+{
+    assert(mount->count < sizeof(mount->calls) - 1);
+    mount->calls[mount->count++] = step;
+    mount->calls[mount->count] = 0;
+}
+static int same_generated_file(const void *a, const void *b)
+{
+    return ((const GeneratedFile *)a)->identity == ((const GeneratedFile *)b)->identity;
+}
+static void retain_generated(void *file) { ++((GeneratedFile *)file)->references; }
+static void release_generated(void *file) { --((GeneratedFile *)file)->references; }
+static int mount_generated_file(void *context, MMI32 source, const void *file, int *added)
+{
+    GeneratedMount *mount = context;
+    assert(source == 40 && ((const GeneratedFile *)file)->identity == 1);
+    generated_step(mount, 'F');
+    *added = !mount->already_mounted;
+    return 1;
+}
+static int prepare_generated_source(void *context, const char *name, const MMVfs **vfs)
+{
+    GeneratedMount *mount = context;
+    assert(!strcmp(name, "Doraemon Character Kit") || !strcmp(name, "Nickelodeon"));
+    generated_step(mount, *name);
+    *vfs = mount->vfs;
+    return 1;
+}
+static int mount_generated_member(void *context, MMI32 source, const char *path, int *added)
+{
+    GeneratedMount *mount = context;
+    const unsigned bit = source == 39 ? 1 : 2;
+    assert((source == 39 && !strcmp(path, "d")) || (source == 38 && !strcmp(path, "n")));
+    generated_step(mount, *path);
+    if (mount->reject_dependency)
+        return 0;
+    *added = !(mount->mounted_members & bit);
+    mount->mounted_members |= bit;
+    return 1;
+}
+static void generated_changed(void *context) { generated_step(context, 'C'); }
+
+static void generated_sources(void)
+{
+    MMMovieSourceIds ids;
+    MMMovieGeneratedSources dependencies;
+    const MMVfsMount archives[] = {{"PACK.3CN", "d"}, {"IMAGE.3th", "thumb"}, {"PACK.3cn", "n"}};
+    GeneratedFile primary = {1, 1}, same = {1, 1}, other = {2, 1};
+    GeneratedMount mount = {0};
+    const MMMovieGeneratedMount host = {NULL, same_generated_file, retain_generated, mount_generated_file,
+        prepare_generated_source, mount_generated_member, generated_changed};
+    MMMovieGeneratedMount services = host;
+    MMVfs *vfs = mm_vfs_create(NULL);
+    MMI32 source, id;
+    void *saved;
+    assert(vfs && mm_movie_source_ids_init(&ids, NULL) && mm_movie_generated_sources_init(&dependencies, NULL));
+    assert(mm_vfs_mount(vfs, "Doraemon", archives, 2, 0) == MM_VFS_OK);
+    assert(mm_vfs_mount(vfs, "N3DMMExp", archives + 2, 1, 0) == MM_VFS_OK);
+    mm_movie_source_ids_limit(&ids, 40);
+    assert(mm_movie_source_ids_take(&ids, 9, &source) && source == 40);
+    assert(mm_movie_source_ids_add(&ids, 7, NULL) == MM_MOVIE_SOURCE_ID_ADDED);
+    assert(mm_movie_generated_source_assign(&dependencies, &ids, 9, "Localized/3DMovie", &id) == 1 && id == 9);
+    assert(!dependencies.count && ids.next == 39);
+    assert(mm_movie_generated_source_assign(&dependencies, &ids, 9, "Doraemon Character Kit", &id) == 1 && id == 39);
+    assert(mm_movie_generated_source_assign(&dependencies, &ids, 9, "doraemon", &id) == 1 && id == 39);
+    assert(mm_movie_generated_source_assign(&dependencies, &ids, 9, "Nickelodeon", &id) == 1 && id == 38);
+    assert(dependencies.count == 2);
+    assert(mm_movie_generated_source_assign(&dependencies, &ids, 9, "/", &id) == 0 && id == 38 && ids.next == 37);
+
+    services.context = &mount;
+    mount.vfs = vfs;
+    mount.reject_dependency = 1;
+    assert(mm_movie_content_mount_generated(&ids, 7, &primary, &dependencies, &services) == MM_MOVIE_MOUNT_COLLISION);
+    assert(!mount.count && primary.references == 1);
+    assert(mm_movie_content_mount_generated(&ids, source, &primary, &dependencies, &services) == MM_MOVIE_MOUNT_FAILED);
+    assert(!strcmp(mount.calls, "FDd") && primary.references == 2);
+    assert(mm_movie_source_ids_find(&ids, source, &saved) && saved == &primary);
+    assert(mm_movie_content_mount_generated(&ids, source, &other, &dependencies, &services) == MM_MOVIE_MOUNT_COLLISION);
+    assert(!strcmp(mount.calls, "FDd") && other.references == 1);
+
+    mount.count = 0;
+    mount.reject_dependency = 0;
+    mount.already_mounted = 1;
+    assert(mm_movie_content_mount_generated(&ids, source, &same, &dependencies, &services) == MM_MOVIE_MOUNT_OK);
+    assert(!strcmp(mount.calls, "FDdNnC") && same.references == 1 && primary.references == 2);
+    mount.count = 0;
+    assert(mm_movie_content_mount_generated(&ids, source, &primary, &dependencies, &services) == MM_MOVIE_MOUNT_OK);
+    assert(!strcmp(mount.calls, "FDdNn") && primary.references == 2);
+    mm_movie_source_ids_clear(&ids, release_generated);
+    assert(primary.references == 1 && same.references == 1 && other.references == 1);
+    mm_movie_generated_sources_clear(&dependencies);
+    mm_vfs_destroy(vfs);
+}
+
 int main(void)
 {
     start_events(0);
@@ -462,6 +571,7 @@ int main(void)
     register_source();
     map_sources();
     publish_portable_source();
+    generated_sources();
     puts("Portable movie source and background wire edits and link replacement passed.");
     return 0;
 }
