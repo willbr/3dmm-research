@@ -134,7 +134,7 @@ static int template_step(MMTemplateOwner *owner, MMI32 action, MMI32 cel, MMI32 
 
 static void steps_follow_live_template(void)
 {
-    const MMTemplateOwnerHost host = {NULL, 1, NULL};
+    const MMTemplateOwnerHost host = {NULL, 1, NULL, NULL};
     MMTemplateOwner *initial = mm_template_owner_create(&host, 0);
     MMTemplateOwner *replacement = mm_template_owner_create(&host, 0);
     void *slot = NULL;

@@ -12,7 +12,6 @@
 /* Reader identities and their owner hosts stay stable across cached resources.
  * Initialization and use are confined to the Preview renderer thread. */
 static MMBRenderBody file_body;
-static MMBRenderTemplateBinding file_templates;
 static MMStorageAllocator file_storage;
 static MMModelServices model_services;
 static MMModelOwnerHost models = {&model_services, NULL, NULL};
@@ -20,8 +19,6 @@ static MMMaterialServices material_services;
 static MMMaterialOwnerHost materials = {&material_services, NULL, NULL, NULL, NULL, NULL, NULL};
 static MMBRenderTextureHost textures;
 static const MMChunkPayloadServices file_payloads = {0};
-static const MMTemplateOwnerHost templates = {NULL, 1, NULL};
-static const MMTemplateOwnerHost wide_templates = {NULL, 2, NULL};
 static const MMActionResourceHost actions = {0};
 
 static int allocate(MMI32 bytes, void **out)
@@ -149,15 +146,18 @@ MMMaterialOwner *mm_brender_preview_file_text_material(void)
 }
 
 static const MMBRenderTextBinding file_text = {text_body, text_action, text_material, NULL, fetch_glyph, NULL};
+static const MMBRenderTemplateBinding file_templates = {
+    read_action, read_model, read_costume, &file_text, NULL, NULL, NULL, 1, 1
+};
 
 static int read_template(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
                          void **out, MMI32 *bytes)
 {
+    static const MMTemplateOwnerHost templates = {NULL, 1, NULL, &file_templates};
+    static const MMTemplateOwnerHost wide_templates = {NULL, 2, NULL, &file_templates};
     MMBRenderTemplateReader reader = {0};
     const MMResourceCopyServices *names = cache->services.copy;
     reader.owner = names && names->text_unit == 2 ? &wide_templates : &templates;
-    reader.text = &file_text;
-    reader.costume = read_costume;
     reader.tables = file_storage;
     reader.payloads = &file_payloads;
     reader.allow_unnamed_regular = 1;
@@ -165,93 +165,10 @@ static int read_template(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwn
     return mm_brender_template_read_bound(cache, type, number, block, out, bytes, &reader);
 }
 
-static MMMaterialOwner *fetch_costume(MMTemplateOwner *owner, MMI32 id)
-{
-    return mm_brender_template_fetch_costume(owner, id, read_costume);
-}
-
-static int defaults(MMTemplateOwner *owner, MMBodyOwner *body)
-{
-    return mm_brender_template_apply_defaults(owner, body, &file_templates);
-}
-
-static MMBodyOwner *create_body(MMTemplateOwner *owner)
-{
-    if (mm_template_owner_is_text(owner))
-    {
-        /* Resolve the font before publishing an actor that needs it to seek. */
-        const MMTemplateFontProvider *provider = mm_template_owner_font(owner);
-        MMFontOwner *font = provider->fetch ?
-            provider->fetch(provider->context, &mm_template_owner_descriptor(owner)->font) : NULL;
-        if (!font)
-            return NULL;
-        mm_font_owner_release(font);
-    }
-    return mm_brender_template_make_body(owner, &file_templates);
-}
-
-static int adjust_text_body(MMTemplateOwner *owner, MMBodyOwner *body)
-{
-    MMTextGenerationServices generation = {0};
-    mm_brender_text_bind_generation(&generation, &file_text);
-    return mm_text_adjust_body(owner, body, &generation);
-}
-
-static void rest(MMTemplateOwner *owner, unsigned short *x, unsigned short *y, unsigned short *z)
-{
-    const MMTemplateState *state = mm_template_owner_state(owner);
-    *x = state->x;
-    *y = state->y;
-    *z = state->z;
-}
-
-static int pose(MMTemplateOwner *owner, MMBodyOwner *body, MMI32 action, MMI32 cel, void *distance)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_set_cel(owner, body, action, cel, distance, &s);
-}
-
-static int distance(MMTemplateOwner *owner, MMI32 action, MMI32 cel, MMI32 *out)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_distance(owner, action, cel, out, &s);
-}
-
-static int cel_count(MMTemplateOwner *owner, MMI32 action, void *out)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_cel_count(owner, action, out, &s);
-}
-
-static int action_flags(MMTemplateOwner *owner, MMI32 action, void *out)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_action_flags(owner, action, out, &s);
-}
-
-static int template_sound(MMTemplateOwner *owner, MMI32 action, MMI32 cel, int *exists, MMTag *tag)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_sound(owner, action, cel, exists, tag, &s);
-}
-
-static int action_name(MMTemplateOwner *owner, MMI32 action, const MMStringValue *name)
-{
-    MMTemplateRuntimeServices s = {0};
-    mm_brender_template_bind_runtime(&s, owner, &file_templates);
-    return mm_template_action_name(action, (void *)name, &s);
-}
-
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
 {
-    static const MMBRenderPreviewActorResources resources = {
-        &file_body, read_template, read_material, read_font, create_body, adjust_text_body, distance,
-        {&file_body.edit.runtime, pose, cel_count, action_flags, defaults, fetch_costume, rest}, template_sound, action_name
+    static MMBRenderPreviewActorResources resources = {
+        &file_body, read_template, read_material, read_font, {0}
     };
     static const MMBRenderBodyHost body = {NULL, MM_STORAGE_LIMIT, allocate, release, NULL, NULL, NULL};
     const unsigned short endian = 1;
@@ -262,11 +179,7 @@ const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
         mm_storage_init(&storage, NULL);
         file_storage = storage.allocator;
         mm_brender_body_init(&file_body, &body);
-        file_templates.body = &file_body;
-        file_templates.action = read_action;
-        file_templates.model = read_model;
-        file_templates.costume = read_costume;
-        file_templates.text = &file_text;
+        mm_brender_template_effects(&file_body, &resources.renderer);
 
         mm_brender_model_services(&model_services);
         model_services.host_big_endian = *(const unsigned char *)&endian == 0;

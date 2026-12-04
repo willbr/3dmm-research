@@ -1235,7 +1235,7 @@ static void catalogue_views(void)
     MMPreviewActor actor;
     MMPreviewActorInfo info;
     MMPreviewActorText text;
-    const MMTemplateOwnerHost host = {NULL, 1, NULL};
+    const MMTemplateOwnerHost host = {NULL, 1, NULL, NULL};
     MMTemplateOwner *owner = mm_template_owner_create(&host, 1);
     MMStringValue name;
     MMTemplateState *state;

@@ -255,7 +255,7 @@ static void remove_costume(void *p, MMI32 index)
 
 static void template_replacement(void)
 {
-    const MMTemplateOwnerHost host = {NULL, 1, NULL};
+    const MMTemplateOwnerHost host = {NULL, 1, NULL, NULL};
     Replacement r;
     MMBodyCreateServices body_services = {0};
     MMActorTemplateServices s = {NULL, &replacement_tags, fetch_replacement, adjust_replacement,

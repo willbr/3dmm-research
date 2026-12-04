@@ -2773,9 +2773,13 @@ live-aware opens now use the native fallback after checking for a registered
 working archive. Archive Preview uses one C89 renderer for stored files and
 registered working archives. The working graph supplies staged templates and
 their dependencies in content source order. Reselecting reads unsaved edits.
-Next, move Studio's actor template and body loading onto the same resource
-binding. Preserve Studio's editable owners, tag lookup, allocation diagnostics
-and Classic actor creation and restore behavior.
+Studio and Preview now use the same C89 template and body operations through
+the renderer binding carried by each template owner. Template reads, costumes,
+poses, generated text and action queries use the owner's binding. Studio keeps
+its editable objects, tag resolver, allocation diagnostics and localized 3D text
+action names.
+Next, share the background resource and camera binding used by Studio and
+Preview. Preserve Studio's camera editing, world registration and draw order.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

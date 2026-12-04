@@ -859,7 +859,7 @@ static void store_actor(ActorStore *store)
 
 static void store_text_actor(void)
 {
-    const MMTemplateOwnerHost host = {NULL, 1, NULL};
+    const MMTemplateOwnerHost host = {NULL, 1, NULL, NULL};
     const MMActorEventFactory factory = {NULL, 0};
     const MMActorRoutePoint point = {0};
     const MMActorTimelineServices timeline = mm_actor_track_timeline_services();

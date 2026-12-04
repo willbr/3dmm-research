@@ -49,6 +49,11 @@ void mm_brender_text_action_names_clear(void)
     mm_text_names_clear(&text_action_names);
 }
 
+int mm_brender_text_action_name(MMI32 action, const MMStringValue *name)
+{
+    return mm_text_action_name(text_action_names, action, name, mm_kauai_text_action_name_missing, NULL);
+}
+
 MMTemplateOwner *mm_brender_template_fetch(MMResourceCache *cache, MMU32 type, MMU32 number, int *error)
 {
     return mm_brender_template_fetch_cached(cache, type, number, mm_brender_template_read, error);
@@ -75,11 +80,18 @@ static const MMBRenderTextBinding kauai_text = {
     mm_brender_font_glyph, mm_kauai_font_check_index
 };
 
+const MMBRenderTemplateBinding *mm_brender_studio_template_renderer(void)
+{
+    static const MMBRenderTemplateBinding binding = {
+        mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read, &kauai_text,
+        mm_kauai_template_diagnostic, mm_kauai_template_validate, mm_brender_text_action_name, 0, 0
+    };
+    return &binding;
+}
+
 static MMBRenderTemplateReader kauai_reader(void)
 {
     MMBRenderTemplateReader reader = {0};
-    reader.text = &kauai_text;
-    reader.costume = mm_brender_costume_read;
     mm_kauai_template_reader(&reader);
     return reader;
 }
@@ -111,30 +123,6 @@ MMTemplateOwner *mm_brender_text_create(const MMStringValue *name, MMI32 shape, 
     return mm_text_create(mm_kauai_template_host(), name, shape, font, provider, &services);
 }
 
-MMTemplateOwner *mm_brender_text_duplicate(MMTemplateOwner *owner)
-{
-    MMTextGenerationServices services = {0};
-    mm_kauai_template_validate(owner);
-    mm_brender_text_generation_services(&services);
-    return mm_text_duplicate(owner, &services);
-}
-
-int mm_brender_text_change(MMTemplateOwner *owner, const MMStringValue *name, MMI32 shape, const MMTag *font)
-{
-    MMTextGenerationServices services = {0};
-    mm_kauai_template_validate(owner);
-    mm_brender_text_generation_services(&services);
-    return mm_text_change(owner, name, shape, font, &services);
-}
-
-int mm_brender_text_adjust_body(MMTemplateOwner *owner, MMBodyOwner *body)
-{
-    MMTextGenerationServices services = {0};
-    mm_kauai_template_validate(owner);
-    mm_brender_text_generation_services(&services);
-    return mm_text_adjust_body(owner, body, &services);
-}
-
 int mm_brender_text_edit_preview(MMTemplateOwner **owner, MMBodyOwner *body, const MMStringValue *name,
                                  MMI32 shape, const MMTag *font, MMI32 action, MMI32 cel)
 {
@@ -162,15 +150,6 @@ int mm_brender_text_edit_preview(MMTemplateOwner **owner, MMBodyOwner *body, con
     return 1;
 }
 
-MMMaterialOwner *mm_brender_template_costume(MMTemplateOwner *owner, MMI32 id)
-{
-    mm_kauai_template_validate(owner);
-    /* Costume IDs are child slots and can have gaps. */
-    if (mm_template_owner_is_text(owner))
-        return NULL;
-    return mm_brender_template_fetch_costume(owner, id, mm_brender_costume_read);
-}
-
 MMI32 mm_brender_template_costume_count(MMTemplateOwner *owner, MMI32 set)
 {
     mm_kauai_template_validate(owner);
@@ -185,135 +164,9 @@ MMI32 mm_brender_template_costume_id(MMTemplateOwner *owner, MMI32 set, MMI32 in
     return id;
 }
 
-static MMBRenderTemplateBinding kauai_binding(void)
-{
-    MMBRenderTemplateBinding binding = {
-        NULL, mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read, &kauai_text,
-        mm_kauai_template_diagnostic
-    };
-    binding.body = mm_kauai_body_renderer();
-    return binding;
-}
-
-MMBodyOwner *mm_brender_template_body(MMTemplateOwner *owner)
-{
-    const MMBRenderTemplateBinding binding = kauai_binding();
-    mm_kauai_template_validate(owner);
-    return mm_brender_template_make_body(owner, &binding);
-}
-
-int mm_brender_template_default_costume(MMTemplateOwner *owner, MMBodyOwner *body)
-{
-    const MMBRenderTemplateBinding binding = kauai_binding();
-    mm_kauai_template_validate(owner);
-    return mm_brender_template_apply_defaults(owner, body, &binding);
-}
-
-static void runtime_services(MMTemplateRuntimeServices *s, MMTemplateOwner *owner, MMBRenderTemplateBinding *binding)
-{
-    mm_kauai_template_validate(owner);
-    *binding = kauai_binding();
-    mm_brender_template_bind_runtime(s, owner, binding);
-}
-
 void mm_brender_actor_effect_renderer(MMActorEffectRenderer *s)
 {
-    s->body = &mm_kauai_body_renderer()->edit.runtime;
-    s->pose = mm_brender_template_set_cel;
-    s->cel_count = mm_brender_template_cel_count;
-    s->action_flags = mm_brender_template_action_flags;
-    s->default_costume = mm_brender_template_default_costume;
-    s->fetch_custom = mm_brender_template_costume;
-    s->rest = mm_brender_template_rest;
-}
-
-void mm_brender_template_rest(MMTemplateOwner *owner, unsigned short *x, unsigned short *y, unsigned short *z)
-{
-    const MMTemplateState *state = mm_template_owner_state(owner);
-    mm_kauai_template_validate(owner);
-    *x = state->x;
-    *y = state->y;
-    *z = state->z;
-}
-
-void mm_brender_template_rest_pose(MMTemplateOwner *owner, MMBodyOwner *body)
-{
-    mm_kauai_template_validate(owner);
-    mm_brender_template_locate_rest(owner, body, &mm_kauai_body_renderer()->edit.runtime);
-}
-
-int mm_brender_template_action_name(MMTemplateOwner *owner, MMI32 id, const MMStringValue *name)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    if (mm_template_owner_is_text(owner))
-        return mm_text_action_name(text_action_names, id, name, mm_kauai_text_action_name_missing, NULL);
-    runtime_services(&services, owner, &binding);
-    return mm_template_action_name(id, (void *)name, &services);
-}
-
-int mm_brender_template_set_cel(MMTemplateOwner *owner, MMBodyOwner *body, MMI32 id, MMI32 cel, void *distance)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_set_cel(owner, body, id, cel, distance, &services);
-}
-
-int mm_brender_template_distance(MMTemplateOwner *owner, MMI32 id, MMI32 cel, MMI32 *distance)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_distance(owner, id, cel, distance, &services);
-}
-
-int mm_brender_template_cel_count(MMTemplateOwner *owner, MMI32 id, void *count)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_cel_count(owner, id, count, &services);
-}
-
-int mm_brender_template_action_flags(MMTemplateOwner *owner, MMI32 id, void *flags)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_action_flags(owner, id, flags, &services);
-}
-
-int mm_brender_template_sound(MMTemplateOwner *owner, MMI32 id, MMI32 cel, int *exists, MMTag *tag)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_sound(owner, id, cel, exists, tag, &services);
-}
-
-int mm_brender_template_is_accessory(MMTemplateOwner *owner, MMI32 set)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_is_accessory(owner, set, &services);
-}
-
-int mm_brender_template_accessory_set(MMTemplateOwner *owner, MMI32 set, void *out)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_accessory_set(owner, set, out, &services);
-}
-
-int mm_brender_template_same_accessory(MMTemplateOwner *owner, MMI32 first, MMI32 second)
-{
-    MMTemplateRuntimeServices services = {0};
-    MMBRenderTemplateBinding binding;
-    runtime_services(&services, owner, &binding);
-    return mm_template_same_accessory(first, second, &services);
+    mm_brender_template_effects(mm_kauai_body_renderer(), s);
 }
 
 int mm_brender_template_cycle_costume(MMTemplateOwner *owner, MMBodyOwner *body, MMI32 set, int known_id,

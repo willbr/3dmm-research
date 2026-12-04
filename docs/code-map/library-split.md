@@ -3158,6 +3158,12 @@ resolved cache. Content source order applies when both archive types contain
 the same chunk. Selection releases the old view and discards unused working
 resources before reading the next view. Movie scene admission checks the open
 session and effective scene order before releasing the current frame.
+Studio and Preview share the C89 template reader and actor body operations.
+Each template owner carries its renderer binding through loading, editing and
+copying. It supplies the action, model and costume readers and the 3D text
+font and material services. Studio supplies the tracked allocator and
+validation hooks and resolves localized text action names. The Classic and
+Preview entry points invoke the same body, costume, pose and action routines.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

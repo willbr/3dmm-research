@@ -1,6 +1,7 @@
 #include "preview_actor_renderer.h"
 #include "body_renderer.h"
 #include "brender.h"
+#include "template_binding.h"
 #include "mm/text_resource.h"
 #include "mm/actor_persistence.h"
 #include "mm/movie_session.h"
@@ -44,11 +45,10 @@ static void reframe_to_euler(const MMActorMatrix *matrix, MMActorEntrance *entry
     entry->z = angles.c;
 }
 
-void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services,
-                                            const MMBRenderPreviewActorResources *resources)
+void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services)
 {
     static const MMSceneReframeHost reframe = {NULL, NULL, reframe_from_euler, reframe_to_euler};
-    services->template_sound = resources->template_sound;
+    services->template_sound = mm_brender_template_sound;
     services->distance = edit_distance;
     services->reframe = &reframe;
 }
@@ -134,8 +134,8 @@ static int bind_template(void *p, void *tmpl)
 
 static int body_create(void *p, void *tmpl, void **out)
 {
-    const MMBRenderPreviewActor *binding = p;
-    *out = binding->resources->create_body(tmpl);
+    (void)p;
+    *out = mm_brender_template_body(tmpl);
     return *out != NULL;
 }
 
@@ -148,8 +148,8 @@ static int duplicate_body(void *p, void *body, void **out)
 
 static int adjust_text_body(void *p, void *tmpl, void *body)
 {
-    const MMBRenderPreviewActor *binding = p;
-    return binding->resources->adjust_text_body && binding->resources->adjust_text_body(tmpl, body);
+    (void)p;
+    return mm_brender_text_adjust_body(tmpl, body);
 }
 
 static int is_prop(void *p, void *tmpl)
@@ -242,7 +242,7 @@ static void timeline_diagnostic(void *p, int issue)
 static MMActorTimelineServices timeline(MMBRenderPreviewActor *binding)
 {
     MMActorTimelineServices services = mm_actor_template_timeline_services(&binding->actor->tmpl,
-                                                                           binding->resources->distance);
+                                                                           mm_brender_template_distance);
     services.context = binding;
     services.diagnostic = timeline_diagnostic;
     return services;

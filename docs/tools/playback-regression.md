@@ -28388,3 +28388,28 @@ mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T135224Z-9bfca99a` byte for byte. The 90 comparison
 statuses matched the prior suite, including 36 differences and 23 inconclusive
 results.
+
+## Shared template owner renderer binding (4 December 2026)
+
+Studio and Preview now load templates and evaluate bodies through one C89
+renderer binding. Each template owner carries the profile for its resource
+readers, allocator, validation hooks and generated 3D text behavior. The same
+operations read action data and apply poses, default costumes and text edits.
+The Classic path keeps Studio's tracked owners and localized 3D text action
+names.
+
+Live Studio copied the 3D text and sound-bearing actors, undid and redid the
+pastes, then repeated the paste and reopened the exports. The sampled poses
+and all six movie files matched the reference byte for byte. All 57 x64
+checks, including V3dmm and strict C89 syntax, and the focused x86 archive,
+Preview and standalone renderer checks passed. Classic and SDL save/load
+passed after serial reruns of the intermittent template-construction fixture.
+Both matched the 306,720-byte reference template trace by SHA-256. Classic
+scene editing, costume, actor creation, template and 3D text checks passed.
+
+Suite `20261204T142617Z-d28df434` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T140556Z-7b9625b5` byte for byte. The 90 comparison
+statuses matched the prior suite, including 36 differences and 23 inconclusive
+results.

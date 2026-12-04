@@ -588,7 +588,7 @@ static MMPreviewActor *file_actor_draft(MMPreviewSession *session, MMU32 index, 
     draft->edit.playback = &draft->playback;
     draft->edit.write = capture_actor_track;
     draft->edit.sound_graph = animation_sound_graph;
-    mm_brender_preview_actor_edit_services(&draft->edit, draft->binding.resources);
+    mm_brender_preview_actor_edit_services(&draft->edit);
     return actor;
 }
 
@@ -833,7 +833,7 @@ static int bind_file_template(void *context, void *tmpl)
 static int create_file_body(void *context, MMTemplateOwner *tmpl, MMBodyOwner **out)
 {
     (void)context;
-    *out = mm_brender_preview_file_resources()->create_body(tmpl);
+    *out = mm_brender_template_body(tmpl);
     return *out != NULL;
 }
 
@@ -864,7 +864,7 @@ static int pose_file_template(void *context, void *tmpl, void *body, MMU32 actio
 static void rest_file_template(void *context, MMTemplateOwner *tmpl, MMBodyOwner *body)
 {
     (void)context;
-    mm_brender_template_locate_rest(tmpl, body, mm_brender_preview_file_resources()->renderer.body);
+    mm_brender_template_rest_pose(tmpl, body);
 }
 
 static int fetch_file_model(void *context, MMU32 type, MMU32 number, MMModelOwner **out)

@@ -105,9 +105,9 @@ std::string PreviewActorView::ActionName(LegacyLong action) const
     STZ name;
     const MMStringValue counted = {name, sizeof(achar)};
     std::string text;
-    const auto readName = mm_template_owner_is_text(Ptmpl()) ? mm_brender_template_action_name :
-        binding.resources->action_name;
-    if (readName(Ptmpl(), action, &counted) && ArchiveTextUtf8(counted, text) && !text.empty())
+    const bool named = mm_template_owner_is_text(Ptmpl()) ? mm_brender_text_action_name(action, &counted) :
+        mm_brender_template_action_name(Ptmpl(), action, &counted);
+    if (named && ArchiveTextUtf8(counted, text) && !text.empty())
         return text;
     return "Action " + std::to_string(action);
 }
@@ -194,7 +194,7 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
                 auto &h = *static_cast<DraftHost *>(p);
                 return mm_preview_session_resolve_graph(&h.actor->session, tag->sid, tag->type, tag->number, out);
             };
-        mm_brender_preview_actor_edit_services(&s, binding.resources);
+        mm_brender_preview_actor_edit_services(&s);
         return s;
     }
 };

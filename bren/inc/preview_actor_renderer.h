@@ -17,12 +17,7 @@ typedef struct MMBRenderPreviewActorResources
 {
     const struct MMBRenderBody *body;
     MMResourceBlockReader read_template, read_material, read_font;
-    struct MMBodyOwner *(*create_body)(struct MMTemplateOwner *);
-    int (*adjust_text_body)(struct MMTemplateOwner *, struct MMBodyOwner *);
-    MMActorTemplateDistance *distance;
     MMActorEffectRenderer renderer;
-    int (*template_sound)(struct MMTemplateOwner *, MMI32 action, MMI32 cel, int *exists, MMTag *);
-    int (*action_name)(struct MMTemplateOwner *, MMI32 action, const MMStringValue *);
 } MMBRenderPreviewActorResources;
 
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
@@ -67,7 +62,7 @@ int mm_brender_preview_actor_pose_edit(MMPreviewActor *, const struct MMMovieAct
 int mm_brender_preview_actor_seek(MMPreviewActor *, MMI32 frame, const MMBRenderPreviewActor *);
 void mm_brender_preview_timeline_services(MMBRenderPreviewActor *, MMActorEffectRenderer *,
                                           MMPreviewTimelineServices *);
-void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *, const MMBRenderPreviewActorResources *);
+void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *);
 MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreviewActorResources *);
 int mm_brender_preview_actor_replace_events(MMPreviewActor *, MMI32 source, MMBlockTransform,
                                             const MMPreviewActorServices *);

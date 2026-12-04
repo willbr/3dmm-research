@@ -23,10 +23,11 @@ const MMTemplateOwnerHost *mm_kauai_template_host(void)
     static const MMTemplateOwnerHost host = {
         KauaiResourceObjectAllocator(), sizeof(achar),
 #ifdef DEBUG
-        mm_kauai_template_mark
+        mm_kauai_template_mark,
 #else
-        nullptr
+        nullptr,
 #endif
+        mm_brender_studio_template_renderer()
     };
     return &host;
 }

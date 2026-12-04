@@ -5,8 +5,17 @@
 #include "mm/movie_session.h"
 #include <string.h>
 
-void mm_brender_template_locate_rest(MMTemplateOwner *owner, MMBodyOwner *body, const MMBodyRuntimeServices *services)
+static const MMBRenderTemplateBinding *validate_renderer(MMTemplateOwner *owner)
 {
+    const MMBRenderTemplateBinding *renderer = mm_template_owner_renderer(owner);
+    if (renderer->validate)
+        renderer->validate(owner);
+    return renderer;
+}
+
+void mm_brender_template_rest_pose(MMTemplateOwner *owner, MMBodyOwner *body)
+{
+    const MMBRenderTemplateBinding *renderer = validate_renderer(owner);
     const MMTemplateState *template_state = mm_template_owner_state(owner);
     br_matrix34 matrix;
     MMActorBodyPose pose = {0};
@@ -14,7 +23,7 @@ void mm_brender_template_locate_rest(MMTemplateOwner *owner, MMBodyOwner *body, 
     BrMatrix34PostRotateY(&matrix, template_state->y);
     BrMatrix34PostRotateZ(&matrix, template_state->z);
     memcpy(&pose.orientation, &matrix, sizeof(pose.orientation));
-    mm_body_locate(body, &pose, services);
+    mm_body_locate(body, &pose, &renderer->text->body()->edit.runtime);
 }
 
 static MMTemplateState *state(void *context, void *object)
@@ -71,7 +80,7 @@ static void release_cache(void *context, void *cache)
 static void *linked_costume(void *context, void *cache, MMU32 type, MMU32 number)
 {
     const TemplateRead *read = context;
-    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read->binding->costume,
+    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read->binding->owner->renderer->costume,
                                                mm_material_owner_services());
 }
 
@@ -109,7 +118,7 @@ static int read_text(TemplateRead *read, MMTemplateOwner *owner, MMU32 type, MMU
     services.payloads = read->binding->payloads;
     services.bad_order = read->binding->bad_text_order;
     services.read_template = read_text_header;
-    mm_brender_text_bind_generation(&services.generation, read->binding->text);
+    mm_brender_text_bind_generation(&services.generation, read->binding->owner->renderer->text);
     return mm_text_read(owner, &source, type, number, block, &services);
 }
 
@@ -305,26 +314,26 @@ void mm_brender_text_bind_generation(MMTextGenerationServices *s, const MMBRende
 static int allocate(void *context, size_t bytes, void **out)
 {
     const MMBRenderTemplateBinding *binding = context;
-    const MMBRenderBodyHost *host = &binding->body->host;
+    const MMBRenderBodyHost *host = &binding->text->body()->host;
     return bytes <= host->max_bytes && host->allocate((MMI32)bytes, out);
 }
 
 static void release_memory(void *context, void **out)
 {
     const MMBRenderTemplateBinding *binding = context;
-    binding->body->host.free_memory(out);
+    binding->text->body()->host.free_memory(out);
 }
 
 static void set_model(void *context, void *body, MMI32 part, void *model)
 {
     const MMBRenderTemplateBinding *binding = context;
-    mm_body_set_model(body, part, model, &binding->body->edit.runtime);
+    mm_body_set_model(body, part, model, &binding->text->body()->edit.runtime);
 }
 
 static void set_matrix(void *context, void *body, MMI32 part, const MMActorMatrix *matrix)
 {
     const MMBRenderTemplateBinding *binding = context;
-    mm_body_set_matrix(body, part, matrix, &binding->body->edit.runtime);
+    mm_body_set_matrix(body, part, matrix, &binding->text->body()->edit.runtime);
 }
 
 static int action_name(void *context, void *cache, MMU32 type, MMU32 number, void *out)
@@ -390,9 +399,9 @@ static void *generated_model(void *context, void *object, MMU32 id, MMMovieAsset
     return model;
 }
 
-void mm_brender_template_bind_runtime(MMTemplateRuntimeServices *s, MMTemplateOwner *owner,
-                                     const MMBRenderTemplateBinding *binding)
+static void bind_runtime(MMTemplateRuntimeServices *s, MMTemplateOwner *owner)
 {
+    const MMBRenderTemplateBinding *binding = validate_renderer(owner);
     const MMTemplateProvider *provider = mm_template_owner_provider(owner);
     const int text = mm_template_owner_is_text(owner);
     s->storage.context = (void *)binding;
@@ -414,10 +423,76 @@ void mm_brender_template_bind_runtime(MMTemplateRuntimeServices *s, MMTemplateOw
         s->generated_model = generated_model;
 }
 
+int mm_brender_template_action_name(MMTemplateOwner *owner, MMI32 action, const MMStringValue *name)
+{
+    const MMBRenderTemplateBinding *binding = mm_template_owner_renderer(owner);
+    MMTemplateRuntimeServices s = {0};
+    if (mm_template_owner_is_text(owner) && binding->text_action_name)
+        return binding->text_action_name(action, name);
+    bind_runtime(&s, owner);
+    return mm_template_action_name(action, (void *)name, &s);
+}
+
+int mm_brender_template_set_cel(MMTemplateOwner *owner, MMBodyOwner *body, MMI32 action, MMI32 cel, void *distance)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_set_cel(owner, body, action, cel, distance, &s);
+}
+
+int mm_brender_template_distance(MMTemplateOwner *owner, MMI32 action, MMI32 cel, MMI32 *out)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_distance(owner, action, cel, out, &s);
+}
+
+int mm_brender_template_cel_count(MMTemplateOwner *owner, MMI32 action, void *out)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_cel_count(owner, action, out, &s);
+}
+
+int mm_brender_template_action_flags(MMTemplateOwner *owner, MMI32 action, void *out)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_action_flags(owner, action, out, &s);
+}
+
+int mm_brender_template_sound(MMTemplateOwner *owner, MMI32 action, MMI32 cel, int *exists, MMTag *tag)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_sound(owner, action, cel, exists, tag, &s);
+}
+
+int mm_brender_template_is_accessory(MMTemplateOwner *owner, MMI32 set)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_is_accessory(owner, set, &s);
+}
+
+int mm_brender_template_accessory_set(MMTemplateOwner *owner, MMI32 set, void *out)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_accessory_set(owner, set, out, &s);
+}
+
+int mm_brender_template_same_accessory(MMTemplateOwner *owner, MMI32 first, MMI32 second)
+{
+    MMTemplateRuntimeServices s = {0};
+    bind_runtime(&s, owner);
+    return mm_template_same_accessory(first, second, &s);
+}
+
 static void *create_body(void *context, const MMPartIndexView *parents, const MMPartIndexView *sets)
 {
     const MMBRenderTemplateBinding *binding = context;
-    return mm_brender_body_create(binding->body, parents, sets);
+    return mm_brender_body_create(binding->text->body(), parents, sets);
 }
 
 static void release_body(void *context, void *body)
@@ -444,14 +519,6 @@ static MMI32 catalog_costume_id(MMTemplateOwner *owner, MMI32 set, MMI32 index)
     return costume_id(NULL, owner, set, index);
 }
 
-static int costume_accessory(MMTemplateOwner *owner, MMI32 set)
-{
-    MMTemplateRuntimeServices services = {0};
-    services.storage.state = state;
-    services.resource = mm_template_owner_binding(owner);
-    return mm_template_is_accessory(owner, set, &services);
-}
-
 MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreviewActorResources *resources)
 {
     MMPreviewCostumeCatalog catalog;
@@ -459,11 +526,11 @@ MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreview
     catalog.count = costume_count;
     catalog.id = catalog_costume_id;
     catalog.fetch = resources->renderer.fetch_custom;
-    catalog.accessory = costume_accessory;
+    catalog.accessory = mm_brender_template_is_accessory;
     return catalog;
 }
 
-MMMaterialOwner *mm_brender_template_fetch_costume(MMTemplateOwner *owner, MMI32 id, MMResourceBlockReader reader)
+static MMMaterialOwner *fetch_costume(MMTemplateOwner *owner, MMI32 id, MMResourceBlockReader reader)
 {
     if (id < 0)
         return NULL;
@@ -471,16 +538,24 @@ MMMaterialOwner *mm_brender_template_fetch_costume(MMTemplateOwner *owner, MMI32
                                    reader, mm_material_owner_services(), NULL);
 }
 
+MMMaterialOwner *mm_brender_template_costume(MMTemplateOwner *owner, MMI32 id)
+{
+    const MMBRenderTemplateBinding *binding = validate_renderer(owner);
+    if (!binding->allow_text_costumes && mm_template_owner_is_text(owner))
+        return NULL;
+    return fetch_costume(owner, id, binding->costume);
+}
+
 static void *costume(void *context, void *object, MMI32 id)
 {
     const MMBRenderTemplateBinding *binding = context;
-    return mm_brender_template_fetch_costume(object, id, binding->costume);
+    return fetch_costume(object, id, binding->costume);
 }
 
 static int allocate_costumes(void *context, MMI32 count, void **out)
 {
     const MMBRenderTemplateBinding *binding = context;
-    if (count < 0 || (MMU32)count > binding->body->host.max_bytes / sizeof(MMMaterialOwner *))
+    if (count < 0 || (MMU32)count > binding->text->body()->host.max_bytes / sizeof(MMMaterialOwner *))
         return 0;
     return allocate(context, (size_t)count * sizeof(MMMaterialOwner *), out);
 }
@@ -488,7 +563,7 @@ static int allocate_costumes(void *context, MMI32 count, void **out)
 static void apply_custom(void *context, void *body, void *material)
 {
     const MMBRenderTemplateBinding *binding = context;
-    mm_body_set_custom(body, material, &binding->body->edit.runtime);
+    mm_body_set_custom(body, material, &binding->text->body()->edit.runtime);
 }
 
 static void bind_body(MMTemplateCreateServices *s, const MMBRenderTemplateBinding *binding)
@@ -509,19 +584,7 @@ static void bind_body(MMTemplateCreateServices *s, const MMBRenderTemplateBindin
 
 static int apply_defaults(void *context, void *owner, void *body)
 {
-    return mm_brender_template_apply_defaults(owner, body, context);
-}
-
-MMBodyOwner *mm_brender_template_make_body(MMTemplateOwner *owner, const MMBRenderTemplateBinding *binding)
-{
-    MMTemplateCreateServices services = {0};
-    bind_body(&services, binding);
-    services.default_costume = apply_defaults;
-    return mm_template_create_body(owner, &services);
-}
-
-int mm_brender_template_apply_defaults(MMTemplateOwner *owner, MMBodyOwner *body, const MMBRenderTemplateBinding *binding)
-{
+    const MMBRenderTemplateBinding *binding = context;
     MMTemplateCreateServices services = {0};
     if (mm_template_owner_is_text(owner))
     {
@@ -531,4 +594,73 @@ int mm_brender_template_apply_defaults(MMTemplateOwner *owner, MMBodyOwner *body
     }
     bind_body(&services, binding);
     return mm_template_default_costume(owner, body, &services);
+}
+
+MMBodyOwner *mm_brender_template_body(MMTemplateOwner *owner)
+{
+    const MMBRenderTemplateBinding *binding = validate_renderer(owner);
+    MMTemplateCreateServices services = {0};
+    if (binding->require_text_font && mm_template_owner_is_text(owner))
+    {
+        const MMTemplateFontProvider *provider = mm_template_owner_font(owner);
+        MMFontOwner *font = provider->fetch ?
+            provider->fetch(provider->context, &mm_template_owner_descriptor(owner)->font) : NULL;
+        if (!font)
+            return NULL;
+        mm_font_owner_release(font);
+    }
+    bind_body(&services, binding);
+    services.default_costume = apply_defaults;
+    return mm_template_create_body(owner, &services);
+}
+
+int mm_brender_template_default_costume(MMTemplateOwner *owner, MMBodyOwner *body)
+{
+    return apply_defaults((void *)validate_renderer(owner), owner, body);
+}
+
+static void bind_text_owner(MMTextGenerationServices *s, MMTemplateOwner *owner)
+{
+    mm_brender_text_bind_generation(s, validate_renderer(owner)->text);
+}
+
+MMTemplateOwner *mm_brender_text_duplicate(MMTemplateOwner *owner)
+{
+    MMTextGenerationServices s = {0};
+    bind_text_owner(&s, owner);
+    return mm_text_duplicate(owner, &s);
+}
+
+int mm_brender_text_change(MMTemplateOwner *owner, const MMStringValue *name, MMI32 shape, const MMTag *font)
+{
+    MMTextGenerationServices s = {0};
+    bind_text_owner(&s, owner);
+    return mm_text_change(owner, name, shape, font, &s);
+}
+
+int mm_brender_text_adjust_body(MMTemplateOwner *owner, MMBodyOwner *body)
+{
+    MMTextGenerationServices s = {0};
+    bind_text_owner(&s, owner);
+    return mm_text_adjust_body(owner, body, &s);
+}
+
+void mm_brender_template_rest(MMTemplateOwner *owner, unsigned short *x, unsigned short *y, unsigned short *z)
+{
+    const MMTemplateState *state = mm_template_owner_state(owner);
+    validate_renderer(owner);
+    *x = state->x;
+    *y = state->y;
+    *z = state->z;
+}
+
+void mm_brender_template_effects(const MMBRenderBody *body, MMActorEffectRenderer *s)
+{
+    s->body = &body->edit.runtime;
+    s->pose = mm_brender_template_set_cel;
+    s->cel_count = mm_brender_template_cel_count;
+    s->action_flags = mm_brender_template_action_flags;
+    s->default_costume = mm_brender_template_default_costume;
+    s->fetch_custom = mm_brender_template_costume;
+    s->rest = mm_brender_template_rest;
 }

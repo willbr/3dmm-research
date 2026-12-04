@@ -53,6 +53,10 @@ MMTemplateOwner *mm_template_owner_create(const MMTemplateOwnerHost *host, int t
 }
 
 MMTemplateState *mm_template_owner_state(MMTemplateOwner *owner) { return &owner->state; }
+const struct MMTemplateRenderBinding *mm_template_owner_renderer(const MMTemplateOwner *owner)
+{
+    return owner->host->renderer;
+}
 const MMResourceObject *mm_template_owner_binding(const MMTemplateOwner *owner) { return &owner->binding; }
 MMI32 mm_template_owner_references(const MMTemplateOwner *owner) { return owner->references.count; }
 int mm_template_owner_is_text(const MMTemplateOwner *owner) { return owner->text; }
