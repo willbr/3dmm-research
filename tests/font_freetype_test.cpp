@@ -20,6 +20,10 @@ static std::vector<std::uint8_t> Read(const char *path)
     std::ifstream file(path, std::ios::binary);
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), {});
 }
+static std::string Family(const MMFontSource &source)
+{
+    return {source.info.face.family, source.info.face.family_length};
+}
 int main(int argc, char **argv)
 {
     using namespace KauaiFonts;
@@ -33,8 +37,8 @@ int main(int argc, char **argv)
         for (auto ch = argv[source]; *ch; ++ch)
             path += static_cast<KauaiFiles::PathChar>(*ch);
         CHECK(catalog.AddFile(path));
-        auto count = catalog.Sources().size();
-        CHECK(count > 0 && catalog.AddFile(path) && catalog.Sources().size() == count);
+        auto count = catalog.Count();
+        CHECK(count > 0 && catalog.AddFile(path) && catalog.Count() == count);
     }
     CHECK(!catalog.Find("Missing font family", options));
     CHECK(!catalog.Open("Missing font family", options));
@@ -45,17 +49,18 @@ int main(int argc, char **argv)
     for (const auto &family : outlines)
     {
         bool outline = false;
-        for (const auto &source : catalog.Sources())
-            outline |= source.info.family == family.name && source.info.bitmapPixels == 0;
+        for (std::size_t i = 0; i < catalog.Count(); ++i)
+            outline |= Family(catalog.Source(i)) == family.name && catalog.Source(i).info.face.bitmap_pixels == 0;
         CHECK(outline);
     }
     for (const auto &family : allFamilies)
         CHECK(catalog.Find(family.name, options));
-    for (const auto &source : catalog.Sources())
+    for (std::size_t i = 0; i < catalog.Count(); ++i)
     {
-        CHECK(!source.info.family.empty() && source.info.faceIndex >= 0);
+        const auto &source = catalog.Source(i);
+        CHECK(source.info.face.family_length && source.info.face_index >= 0);
         options.legacyCellMetrics = true;
-        auto selected = catalog.Open(source.info.family, options);
+        auto selected = catalog.Open(Family(source), options);
         CHECK(selected);
         Metrics metrics;
         CHECK(selected->Measure({"AV fj", 5}, metrics) && metrics.cellHeight > 0 && metrics.ascent > 0);
@@ -69,18 +74,22 @@ int main(int argc, char **argv)
                                                : fixtureDirectory.substr(0, slash + 1);
     FontCatalog scanned;
     CHECK(scanned.AddDirectory(fixtureDirectory));
-    CHECK(!scanned.Sources().empty());
-    for (const auto &source : scanned.Sources())
+    CHECK(scanned.Count());
+    for (std::size_t i = 0; i < scanned.Count(); ++i)
     {
+        const auto &source = scanned.Source(i);
         FreeTypeOptions style;
-        style.bold = source.info.bold;
-        style.italic = source.info.italic;
-        const auto selected = scanned.Find(source.info.family, style);
-        CHECK(selected && selected->info.bold == style.bold && selected->info.italic == style.italic);
+        style.bold = source.info.face.bold;
+        style.italic = source.info.face.italic;
+        const auto selected = scanned.Find(Family(source), style);
+        CHECK(selected && selected->info.face.bold == style.bold && selected->info.face.italic == style.italic);
     }
-    for (const auto &source : catalog.Sources())
-        if (source.path.find(fixtureDirectory) == 0)
-            CHECK(scanned.Find(source.info.family, options));
+    for (std::size_t i = 0; i < catalog.Count(); ++i)
+    {
+        const auto &source = catalog.Source(i);
+        if (FontPath(source.path).find(fixtureDirectory) == 0)
+            CHECK(scanned.Find(Family(source), options));
+    }
     if (argc == 4)
     {
         std::vector<FontInfo> collection;
@@ -101,6 +110,18 @@ int main(int argc, char **argv)
     const auto regularBytes = Read(argv[1]);
     std::vector<FontInfo> regularInfo;
     CHECK(InspectFreeTypeFont(regularBytes, regularInfo) && !regularInfo.empty());
+    std::unique_ptr<Face> bundledFace;
+    {
+        FontCatalog bundled;
+        MMFontBytes bytes{};
+        CHECK(mm_font_bytes_allocate(&bytes, regularBytes.size()));
+        std::memcpy(bytes.data, regularBytes.data(), bytes.size);
+        CHECK(bundled.AddMemory(bytes) && !bytes.data && bundled.Count() == regularInfo.size());
+        bundledFace = bundled.Open(regularInfo.front().family, options);
+        CHECK(bundledFace);
+    }
+    Metrics bundledMetrics;
+    CHECK(bundledFace->Measure({"AV fj", 5}, bundledMetrics) && bundledMetrics.cellHeight > 0);
     if (!regularInfo.front().bold)
         for (int pixels : {18, 36, 48, 72})
         {

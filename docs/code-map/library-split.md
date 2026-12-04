@@ -3304,6 +3304,12 @@ native directory service. It filters extensions, skips child links, and
 visits each directory's files in native lexical order before descending
 into its sorted subdirectories. The FreeType adapter inspects the files
 in that order and registers their collection faces.
+`font_sources.c` copies native paths and family metadata and retains one
+bundle buffer per collection. FreeType reports metadata in collection
+order. C89 validates duplicate file paths and face indices and publishes
+the new faces only after inspection succeeds. The open path reads files
+through the native service and gives FreeType an independent buffer.
+Marcus's VFS loader fills the C buffer directly before registering it.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

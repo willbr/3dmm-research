@@ -29591,3 +29591,35 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T215639Z-2667035a`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 font source registration (4 December 2026)
+
+The native file fixtures covered exact path and collection-index duplicate
+checks, copied family names, rejection after partial inspection, one
+buffer shared by a collection and independent bytes for an opened face.
+Windows fault injection checked rollback at 11 file and nine bundled
+registration allocation failures. FreeType opened the installed outline,
+bitmap and TTC fixtures, and a bundled face still measured text after
+its catalogue was destroyed. The POSIX source and fixture built in
+strict C89 for x86 and x64 Linux.
+
+All 115 focused Windows x64 checks passed, including the headless ZIP
+fixture, strict C89 and asset previews. Twenty-eight x86 checks, the
+standalone x86 renderer, 25 Classic checks and 19 engine AddressSanitizer
+checks passed. Classic and SDL matched the save/load reference trace on
+their first runs. All nine Studio V3dmm workflow checks passed. Six VMM
+outputs, seven Studio screenshots and three Marcus frames matched the
+prior run byte for byte.
+
+Suite `20261204T221408Z-f13cf39a` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T220155Z-17b24e9d`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T221943Z-9a5f5d57` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T220735Z-b84bb042`, including six differences and five inconclusive
+results against retail.

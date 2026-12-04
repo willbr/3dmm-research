@@ -8,6 +8,7 @@
 #include FT_SFNT_NAMES_H
 #include FT_WINFONTS_H
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 namespace KauaiFonts
@@ -123,9 +124,12 @@ struct Glyph
     std::int32_t x = 0, y = 0, width = 0, height = 0;
     std::vector<std::uint8_t> pixels;
 };
+using NativeFontData = std::unique_ptr<unsigned char, decltype(&std::free)>;
+
 class FreeTypeFace final : public Face
 {
     std::vector<std::uint8_t> bytes;
+    NativeFontData nativeBytes{nullptr, std::free};
     FreeTypeOptions options;
     FT_Library library = nullptr;
     FT_Face face = nullptr;
@@ -318,14 +322,25 @@ class FreeTypeFace final : public Face
     }
     bool Init(std::vector<std::uint8_t> data, const FreeTypeOptions &request)
     {
-        if (data.empty() || data.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
+        bytes = std::move(data);
+        return InitMemory(bytes.data(), bytes.size(), request);
+    }
+    bool Init(NativeFontData data, std::size_t size, const FreeTypeOptions &request)
+    {
+        nativeBytes = std::move(data);
+        return InitMemory(nativeBytes.get(), size, request);
+    }
+
+  private:
+    bool InitMemory(const unsigned char *data, std::size_t size, const FreeTypeOptions &request)
+    {
+        if (!size || size > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
             request.pixels < 1 || request.pixels > 32767 || request.faceIndex < 0 || request.bitmapScale < 1 ||
             request.bitmapScale > 32767)
             return false;
-        bytes = std::move(data);
         options = request;
         if (FT_Init_FreeType(&library) ||
-            FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), request.faceIndex, &face))
+            FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), request.faceIndex, &face))
             return false;
         if (FT_IS_SCALABLE(face))
         {
@@ -474,52 +489,67 @@ class FreeTypeFace final : public Face
     }
 };
 } // namespace
-bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
+int InspectFontSource(const unsigned char *bytes, std::size_t size, int (*report)(void *, const MMFontSourceInfo *),
+                      void *context)
 {
-    faces.clear();
     try
     {
-        if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()))
+        if (!size || size > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()))
             return false;
         FontLibrary library;
         if (FT_Init_FreeType(&library.value))
             return false;
         FontFace probe;
-        if (FT_New_Memory_Face(library.value, bytes.data(), static_cast<FT_Long>(bytes.size()), -1, &probe.value))
+        if (FT_New_Memory_Face(library.value, bytes, static_cast<FT_Long>(size), -1, &probe.value))
             return false;
         const auto count = probe.value->num_faces;
         if (count < 1 || count > INT32_MAX)
             return false;
-        std::vector<FontInfo> result;
+        bool found = false;
         for (FT_Long index = 0; index < count; ++index)
         {
             FontFace face;
-            if (FT_New_Memory_Face(library.value, bytes.data(), static_cast<FT_Long>(bytes.size()), index, &face.value))
+            if (FT_New_Memory_Face(library.value, bytes, static_cast<FT_Long>(size), index, &face.value))
                 return false;
-            FontInfo info;
-            info.family = LegacyFamily(face.value);
-            info.faceIndex = static_cast<std::int32_t>(index);
-            info.bold = (face.value->style_flags & FT_STYLE_FLAG_BOLD) != 0;
-            info.italic = (face.value->style_flags & FT_STYLE_FLAG_ITALIC) != 0;
-            info.fixedPitch = FT_IS_FIXED_WIDTH(face.value) != 0;
+            const auto family = LegacyFamily(face.value);
+            if (family.empty())
+                continue;
+            MMFontSourceInfo info{{family.data(), family.size(), 0, bool(face.value->style_flags & FT_STYLE_FLAG_BOLD),
+                                   bool(face.value->style_flags & FT_STYLE_FLAG_ITALIC)},
+                                  static_cast<std::int32_t>(index), FT_IS_FIXED_WIDTH(face.value) != 0};
             if (!FT_IS_SCALABLE(face.value))
             {
                 FT_WinFNT_HeaderRec header = {};
                 if (!FT_Get_WinFNT_Header(face.value, &header))
-                    info.bitmapPixels = header.pixel_height - header.internal_leading;
+                    info.face.bitmap_pixels = header.pixel_height - header.internal_leading;
                 else if (face.value->num_fixed_sizes > 0)
-                    info.bitmapPixels = face.value->available_sizes[0].height;
+                    info.face.bitmap_pixels = face.value->available_sizes[0].height;
             }
-            if (!info.family.empty())
-                result.push_back(std::move(info));
+            if (!report(context, &info))
+                return false;
+            found = true;
         }
-        faces.swap(result);
-        return !faces.empty();
+        return found;
     }
     catch (const std::bad_alloc &)
     {
         return false;
     }
+}
+bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
+{
+    faces.clear();
+    std::vector<FontInfo> result;
+    if (!InspectFontSource(bytes.data(), bytes.size(), [](void *context, const MMFontSourceInfo *info) -> int {
+        auto &rows = *static_cast<std::vector<FontInfo> *>(context);
+        const auto &face = info->face;
+        rows.push_back({std::string(face.family, face.family_length), info->face_index, face.bitmap_pixels,
+                        !!face.bold, !!face.italic, !!info->fixed_pitch});
+        return 1;
+    }, &result))
+        return false;
+    faces.swap(result);
+    return true;
 }
 std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options)
 {
@@ -527,6 +557,21 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
     {
         std::unique_ptr<FreeTypeFace> face(new FreeTypeFace);
         if (!face->Init(std::move(bytes), options))
+            return nullptr;
+        return face;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return nullptr;
+    }
+}
+std::unique_ptr<Face> CreateNativeFreeTypeFace(MMFontBytes bytes, const FreeTypeOptions &options)
+{
+    NativeFontData data{bytes.data, std::free};
+    try
+    {
+        auto face = std::make_unique<FreeTypeFace>();
+        if (!face->Init(std::move(data), bytes.size, options))
             return nullptr;
         return face;
     }

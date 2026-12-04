@@ -4,7 +4,7 @@
 #include "caption_font_host.h"
 #include "font_catalog.h"
 #include "mm/content_vfs.hpp"
-#include <exception>
+#include <new>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -13,33 +13,38 @@ namespace
 struct FontBytes
 {
     KauaiFonts::FontCatalog &catalog;
-    std::vector<std::uint8_t> bytes;
-    std::exception_ptr error;
+    MMFontBytes bytes{};
+    bool allocationFailed = false;
+
+    ~FontBytes()
+    {
+        mm_font_bytes_clear(&bytes);
+    }
 
     static void *Buffer(void *context, size_t count) noexcept
     {
         auto &state = *static_cast<FontBytes *>(context);
-        try { state.bytes.resize(count); return state.bytes.data(); }
-        catch (...) { state.error = std::current_exception(); return nullptr; }
+        state.allocationFailed = !mm_font_bytes_allocate(&state.bytes, count);
+        return state.allocationFailed ? nullptr : state.bytes.data;
     }
 
     static int Add(void *context) noexcept
     {
         auto &state = *static_cast<FontBytes *>(context);
-        try { return state.catalog.AddMemory(std::move(state.bytes)); }
-        catch (...) { state.error = std::current_exception(); return 0; }
+        return state.catalog.AddMemory(state.bytes);
     }
 };
 
 auto ReadBundledFonts(const fs::path &directory, MM::Content::Vfs &files)
 {
     auto catalog = std::make_shared<KauaiFonts::FontCatalog>();
-    FontBytes state{*catalog, {}, {}};
+    FontBytes state{*catalog};
     const MarcusBundledFontSink sink{&state, FontBytes::Buffer, FontBytes::Add};
     const auto path = fs::absolute(directory).u8string();
     const char *detail = nullptr;
     const auto error = marcus_read_bundled_fonts(path.c_str(), files.Handle(), &sink, &detail);
-    if (state.error) std::rethrow_exception(state.error);
+    if (state.allocationFailed)
+        throw std::bad_alloc();
     if (error) throw std::runtime_error(std::string(error) + (detail ? detail : ""));
     return catalog;
 }

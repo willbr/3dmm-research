@@ -2,6 +2,7 @@
 #ifndef KAUAI_FONT_FREETYPE_H
 #define KAUAI_FONT_FREETYPE_H
 #include "font_services.h"
+#include "mm/font_sources.h"
 #include <memory>
 #include <string>
 namespace KauaiFonts
@@ -28,7 +29,10 @@ struct FontInfo
 };
 // Enumerates all faces in an outline collection or bitmap font resource.
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces);
+int InspectFontSource(const unsigned char *, std::size_t, int (*)(void *, const MMFontSourceInfo *), void *);
 // Owns its font bytes and FreeType state. No SDL, GDI or native font handles.
 std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options);
+// Consumes the supplied native font buffer, including when opening fails.
+std::unique_ptr<Face> CreateNativeFreeTypeFace(MMFontBytes bytes, const FreeTypeOptions &options);
 } // namespace KauaiFonts
 #endif

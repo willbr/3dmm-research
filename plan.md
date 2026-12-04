@@ -2968,9 +2968,14 @@ keeps the host's root precedence, visits sorted files before sorted
 subdirectories, skips links inside each root, and retains the configured
 depth limit.
 
-Next, move catalogue source registration and ownership into C89.
-Preserve file path and collection index duplicate checks, shared ownership
-of bundled font bytes, and the independent lifetime of an opened face.
+The C89 font catalogue now owns registered paths, face metadata and
+bundled font bytes. File registration keeps the first face for each
+exact path and collection index. Registration publishes a collection
+only after inspection succeeds. An opened face owns its own bytes.
+
+Next, move installed-font host selection and the System family alias
+policy into C89. Preserve the explicit bitmap path, ordered outline
+fallback, and the existing host when reconfiguration fails.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

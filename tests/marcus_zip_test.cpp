@@ -348,7 +348,12 @@ void Tests(const fs::path &root, const fs::path &font)
             CHECK(held->fonts && held->fonts->Families().size() > 0);
             CHECK(held->fontFiles && held->fontFiles->Mounted("movie-fonts"));
             const auto families = held->fonts->Families().size();
-            CHECK(!held->fonts->AddMemory({0, 1, 2}) && held->fonts->Families().size() == families);
+            MMFontBytes invalid{};
+            CHECK(mm_font_bytes_allocate(&invalid, 3));
+            invalid.data[0] = 0;
+            invalid.data[1] = 1;
+            invalid.data[2] = 2;
+            CHECK(!held->fonts->AddMemory(invalid) && !invalid.data && held->fonts->Families().size() == families);
             KauaiFonts::FreeTypeOptions options;
             CHECK(bool(held->fonts->Open(held->fonts->Families()[0].name, options)));
             CHECK(held->fontDirectory == directory / "fonts");

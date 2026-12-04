@@ -3,6 +3,7 @@
 #endif
 #include "mm/native_files.h"
 #include "mm/font_files.h"
+#include "mm/font_sources.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,6 +163,55 @@ static void check_font_walk(const MMNativePathChar *parent)
     CHECK(!mm_font_files_visit(path, 0, check_font_path, &walk));
 }
 
+static int inspect_sample(const unsigned char *bytes, size_t size,
+                          int (*report)(void *, const MMFontSourceInfo *), void *context)
+{
+    char name[] = "Sample";
+    MMFontSourceInfo info = {{NULL, sizeof(name) - 1, 0, 0, 0}, 0, 1};
+    info.face.family = name;
+    if (!size || !report(context, &info) || bytes[0] == '?')
+        return 0;
+    name[0] = 'B';
+    info.face.bold = 1;
+    info.face_index = 1;
+    return report(context, &info);
+}
+
+static void check_font_sources(const MMNativePathChar *path)
+{
+    MMFontSources catalogue = {0};
+    MMFontBytes input = {0}, reopened = {0};
+    const MMFontSource *previous;
+    unsigned char *owned;
+
+    CHECK(mm_font_sources_add_file(&catalogue, path, inspect_sample) && catalogue.count == 2);
+    previous = catalogue.faces;
+    CHECK(mm_font_sources_add_file(&catalogue, path, inspect_sample) && catalogue.count == 2);
+    CHECK(catalogue.faces == previous && catalogue.faces[0].info.face_index == 0 &&
+          catalogue.faces[1].info.face_index == 1);
+    CHECK(!strcmp(catalogue.faces[0].info.face.family, "Sample") &&
+          !strcmp(catalogue.faces[1].info.face.family, "Bample"));
+    CHECK(mm_font_source_read(&catalogue.faces[1], &reopened) && reopened.size == 3 &&
+          !memcmp(reopened.data, "abc", 3));
+    CHECK(mm_font_bytes_allocate(&input, 1));
+    input.data[0] = '?';
+    CHECK(!mm_font_sources_add_memory(&catalogue, &input, inspect_sample) &&
+          !input.data && !input.size && catalogue.count == 2 && catalogue.faces == previous);
+    CHECK(mm_font_bytes_allocate(&input, 2));
+    memcpy(input.data, "Hi", 2);
+    owned = input.data;
+    CHECK(mm_font_sources_add_memory(&catalogue, &input, inspect_sample) &&
+          !input.data && !input.size && catalogue.count == 4);
+    CHECK(!catalogue.faces[2].path && !catalogue.faces[3].path &&
+          catalogue.faces[2].asset == catalogue.faces[3].asset);
+    CHECK(mm_font_source_read(&catalogue.faces[3], &reopened) && reopened.data != owned);
+    mm_font_sources_clear(&catalogue);
+    CHECK(!catalogue.count && !catalogue.faces && !catalogue.assets);
+    CHECK(reopened.size == 2 && !memcmp(reopened.data, "Hi", 2));
+    mm_font_bytes_clear(&reopened);
+    mm_font_sources_clear(&catalogue);
+}
+
 int main(void)
 {
     MMNativePathChar temp[2048], root[2048], file[2048], moved[2048], nested[2048], output[2048], saved[2048], entry[1024];
@@ -192,6 +242,7 @@ int main(void)
     CHECK(mm_native_path_rename(file,moved));info.directory=info.hidden=info.system=info.read_only=info.link=17;
     CHECK(mm_native_path_info(file,&info)==MM_NATIVE_MISSING&&info.directory==17&&info.link==17);
     CHECK(mm_native_path_info(moved,&info)==MM_NATIVE_FOUND&&!info.directory&&!info.read_only);
+    check_font_sources(moved);
     CHECK(mm_native_make_directories(nested)&&mm_native_make_directories(nested));CHECK(!mm_native_make_directories(moved));
     text(output,"relative");CHECK(!mm_native_make_directories(output)&&!mm_native_make_directories(NULL));
     CHECK(!mm_native_change_directory(NULL,&error));

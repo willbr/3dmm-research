@@ -90,7 +90,7 @@ bool FileFontHost::Families(std::vector<FamilyInfo> &families) const
         const auto source = (bitmapSystem ? system : fonts).Find(systemFamily, request);
         if (!source)
             return false;
-        result.push_back({"System", source->info.fixedPitch});
+        result.push_back({"System", !!source->info.fixed_pitch});
         families.swap(result);
         return true;
     }

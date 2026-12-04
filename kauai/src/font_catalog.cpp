@@ -1,133 +1,87 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_catalog.h"
-#include "mm/font_catalog.h"
 #include "mm/font_files.h"
-#include <algorithm>
 #include <exception>
 #include <new>
+#include <utility>
+
 namespace KauaiFonts
 {
-namespace
+FontCatalog::~FontCatalog()
 {
-struct File
+    mm_font_sources_clear(&sources);
+}
+
+FontCatalog::FontCatalog(FontCatalog &&other) noexcept : sources(std::exchange(other.sources, {}))
 {
-    KauaiFiles::FileHandle value;
-    ~File()
+}
+
+FontCatalog &FontCatalog::operator=(FontCatalog &&other) noexcept
+{
+    if (this != &other)
     {
-        KauaiFiles::Close(value);
+        mm_font_sources_clear(&sources);
+        sources = std::exchange(other.sources, {});
     }
-};
-bool Read(const FontPath &path, std::vector<std::uint8_t> &bytes)
-{
-    KauaiFiles::OpenOptions options;
-    options.denyWrite = false;
-    File file = {KauaiFiles::Open(path.c_str(), options)};
-    std::uint32_t size = 0;
-    if (!file.value || !KauaiFiles::Size(file.value, &size) || !size || size > INT32_MAX)
-        return false;
-    bytes.resize(size);
-    return KauaiFiles::Read(file.value, bytes.data(), size);
+    return *this;
 }
-MMFontCatalogSource CatalogSource(const std::vector<FontSource> &sources)
-{
-    return {&sources, sources.size(), [](const void *context, std::size_t index, MMFontCatalogFace *out) {
-        const auto &face = (*static_cast<const std::vector<FontSource> *>(context))[index].info;
-        *out = {face.family.data(), face.family.size(), face.bitmapPixels, face.bold, face.italic};
-    }};
-}
-} // namespace
+
 bool FontCatalog::AddFile(const FontPath &path)
 {
-    try
-    {
-        std::vector<std::uint8_t> bytes;
-        std::vector<FontInfo> faces;
-        if (!Read(path, bytes) || !InspectFreeTypeFont(bytes, faces))
-            return false;
-        std::vector<FontSource> additions;
-        for (const auto &face : faces)
-        {
-            const auto duplicate = std::find_if(sources.begin(), sources.end(), [&](const FontSource &source) {
-                return source.path == path && source.info.faceIndex == face.faceIndex;
-            });
-            if (duplicate == sources.end())
-                additions.push_back({path, face});
-        }
-        sources.reserve(sources.size() + additions.size());
-        for (auto &source : additions)
-            sources.push_back(std::move(source));
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+    return mm_font_sources_add_file(&sources, path.c_str(), InspectFontSource) != 0;
 }
-bool FontCatalog::AddMemory(std::vector<std::uint8_t> bytes)
+
+bool FontCatalog::AddMemory(MMFontBytes &bytes)
 {
-    try
-    {
-        std::vector<FontInfo> faces;
-        if (!InspectFreeTypeFont(bytes, faces))
-            return false;
-        auto data = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes));
-        std::vector<FontSource> additions;
-        for (const auto &face : faces)
-            additions.push_back({{}, face, data});
-        sources.reserve(sources.size() + additions.size());
-        for (auto &source : additions)
-            sources.push_back(std::move(source));
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+    return mm_font_sources_add_memory(&sources, &bytes, InspectFontSource) != 0;
 }
+
 bool FontCatalog::AddDirectory(const FontPath &path)
 {
     return AddTree(path, 0);
 }
+
 bool FontCatalog::AddTree(const FontPath &path, unsigned maximumDepth)
 {
     return mm_font_files_visit(path.c_str(), maximumDepth, [](void *context, const MMNativePathChar *file) -> int {
-        try
-        {
-            // An unreadable or unsupported font does not stop discovery.
-            static_cast<FontCatalog *>(context)->AddFile(file);
-            return 1;
-        }
-        catch (const std::bad_alloc &)
-        {
-            return 0;
-        }
-    }, this);
+        // An unreadable or unsupported font does not stop discovery.
+        mm_font_sources_add_file(static_cast<MMFontSources *>(context), file, InspectFontSource);
+        return 1;
+    }, &sources);
 }
-const FontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const
+
+const MMFontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const
 {
-    const auto catalog = CatalogSource(sources);
+    const auto catalog = mm_font_sources_catalog(&sources);
     std::size_t selected;
-    return mm_font_catalog_select(&catalog, family.data(), family.size(), options.pixels, options.bold, options.italic,
-                                  &selected) ? &sources[selected] : nullptr;
+    if (!mm_font_catalog_select(&catalog, family.data(), family.size(), options.pixels, options.bold, options.italic,
+                                &selected))
+        return nullptr;
+    return &sources.faces[selected];
 }
+
 std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
 {
     struct FamiliesView
     {
-        const std::vector<FontSource> &sources;
+        const MMFontSources &sources;
         std::vector<FamilyInfo> result;
         std::exception_ptr error;
     } view{sources, {}, {}};
-    const auto catalog = CatalogSource(sources);
+    const auto catalog = mm_font_sources_catalog(&sources);
     if (!mm_font_catalog_families(&catalog, includeBitmaps, [](void *context, std::size_t index) -> int {
-        auto &view = *static_cast<FamiliesView *>(context);
+        auto &state = *static_cast<FamiliesView *>(context);
+        const auto &info = state.sources.faces[index].info;
         try
         {
-            const auto &face = view.sources[index].info;
-            view.result.push_back({face.family, face.fixedPitch});
+            state.result.push_back({std::string(info.face.family, info.face.family_length), !!info.fixed_pitch});
             return 1;
         }
-        catch (...) { view.error = std::current_exception(); return 0; }
+        catch (...)
+        {
+            state.error = std::current_exception();
+            return 0;
+        }
     }, &view))
     {
         if (view.error)
@@ -136,27 +90,15 @@ std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
     }
     return std::move(view.result);
 }
+
 std::unique_ptr<Face> FontCatalog::Open(const std::string &family, FreeTypeOptions options) const
 {
-    try
-    {
-        const auto source = Find(family, options);
-        std::vector<std::uint8_t> bytes;
-        if (!source)
-            return nullptr;
-        if (source->bytes)
-            bytes = *source->bytes;
-        else if (!Read(source->path, bytes))
-            return nullptr;
-        options.faceIndex = source->info.faceIndex;
-        // Legacy bitmap fonts select a real strike. They do not
-        // multiply the bitmap to approximate an unsupported character height.
-        // Explicit bitmapScale remains available to callers requesting scaling.
-        return CreateFreeTypeFace(std::move(bytes), options);
-    }
-    catch (const std::bad_alloc &)
-    {
+    const auto source = Find(family, options);
+    MMFontBytes bytes{};
+    if (!source || !mm_font_source_read(source, &bytes))
         return nullptr;
-    }
+    options.faceIndex = source->info.face_index;
+    // Explicit bitmapScale controls enlargement of a real bitmap strike.
+    return CreateNativeFreeTypeFace(bytes, options);
 }
 } // namespace KauaiFonts
