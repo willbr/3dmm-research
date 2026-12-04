@@ -4,7 +4,6 @@
 #include "preview_presentation.h"
 #include "preview_audio_output.h"
 #include "engine_movie_graph.h"
-#include "mm/caption_edit.h"
 #include "mm/native_caption.h"
 #include "mm/native_text.h"
 #include "mm/preview_media.h"
@@ -179,13 +178,4 @@ bool ReadCaptionData(const MMTextBoxState &box, const MMRichTextState &text, con
     return true;
 }
 
-int DraftCaptionData(const MMCaptionDraftSource &source, const MMCaptionEditInput &value,
-                     const MMCaptionEditInput *before, MMPreviewOwnedCaption &out)
-{
-    MMPreviewCaptionText text{};
-    const auto codec = Internal::CaptionServices(text);
-    const int status = mm_caption_edit_draft(&source, &value, before, &codec, &out);
-    if (status == MM_CAPTION_EDIT_PREVIEW_MEMORY) throw std::bad_alloc();
-    return status;
-}
 } // namespace MM

@@ -130,15 +130,16 @@ typedef struct MMCaptionDraftSource
     const MMTextHost *encoding;
     MMI32 first, last;
     const MMU32 *original;
+    void (*bad_string)(void *); /* Optional diagnostic, called with a null context. */
 } MMCaptionDraftSource;
 
-struct MMPreviewCaptionCodec;
 struct MMPreviewOwnedCaption;
 /* Read and edit a private text box, then decode its playback record. An
  * existing box supplies both original and before. The output starts empty
- * and receives ownership only when the draft succeeds. */
+ * and receives ownership only when the draft succeeds. The archive format
+ * supplies the font-name encoding for the playback record. */
 int mm_caption_edit_draft(const MMCaptionDraftSource *, const MMCaptionEditInput *, const MMCaptionEditInput *before,
-                          const struct MMPreviewCaptionCodec *, struct MMPreviewOwnedCaption *);
+                          struct MMPreviewOwnedCaption *);
 
 typedef struct MMCaptionArchiveBox
 {

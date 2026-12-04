@@ -2576,9 +2576,13 @@ Both Preview entry points now convert counted caption font names through
 the C89 string codec. Malformed UTF-16 in a counted font name reports a
 caption read failure through the existing diagnostic hook. Native
 code-page conversion stays at the host boundary.
-Next, move Marcus caption draft source preparation into the C89 caption
-catalogue. Bind the shared codec from the archive's text format for new
-and existing captions, then retire the C++ draft bridge.
+The C89 Marcus caption catalogue now prepares drafts. New captions use
+the native text format without opening a file. Existing captions borrow
+an archive opened for reading, and the C89 draft codec uses that archive's
+text format. The C++ draft bridge has been removed.
+Next, give stored Preview caption reads one text-format binding for
+presentation metadata, frame rendering and seek timing. Verify counted
+font records from both byte orders through those entry points.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

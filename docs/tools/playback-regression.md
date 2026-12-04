@@ -27213,3 +27213,20 @@ static, scrolling and stress caption movies in suite
 pre-change captures in suites `20261204T025043Z-fd52de9e` and
 `20261204T030045Z-142fcd64` byte for byte. The pixel differences against
 retail were the same in both builds.
+
+## Marcus caption draft preparation in C89 (4 December 2026)
+
+The headless Marcus playback test exercised a new caption containing
+Unicode and a line break, a geometry-only draft of an existing caption,
+and replacement text with scrolling. Each draft matched the saved render.
+The test also verified authored frame bounds, formatting, undo and export.
+
+Twelve x64 checks, five x86 checks and three AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 120 retail seek frame markers in suite
+`20261204T030632Z-22793be4`. The static and scrolling caption canvases
+matched the pre-change suite `20261204T025850Z-561618d5` byte for byte.
+The pixel differences against retail were the same in both builds.

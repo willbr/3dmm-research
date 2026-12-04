@@ -71,7 +71,21 @@ const MMU32 *marcus_caption_target_resolve(const MarcusCaptionTarget *, unsigned
 
 int marcus_caption_catalog_valid_edit(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                       const char *text, int allow_delete);
-void marcus_caption_catalog_input(MMCaptionEditInput *, const MarcusCaptionOptions *, const char *text);
+
+struct MMPrivateArchiveProfile;
+typedef struct MarcusCaptionDraftHost
+{
+    const char *path;
+    const struct MMPrivateArchiveProfile *profile;
+    const MMTextHost *encoding;
+    void (*bad_string)(void *);
+} MarcusCaptionDraftHost;
+
+/* Open the source for reading when drafting an existing caption. A new
+ * caption needs only the host text format. Success transfers the record. */
+int marcus_caption_catalog_draft(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
+                                 const char *text, const MarcusCaptionDraftHost *, struct MMPreviewOwnedCaption *,
+                                 int *detail);
 
 typedef struct MarcusCaptionSaveHost
 {

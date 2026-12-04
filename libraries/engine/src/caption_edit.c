@@ -509,8 +509,7 @@ int mm_caption_edit_apply(const MMCaptionEditPlan *plan, MMI32 first, MMI32 last
 }
 
 int mm_caption_edit_draft(const MMCaptionDraftSource *draft, const MMCaptionEditInput *value,
-                          const MMCaptionEditInput *before, const MMPreviewCaptionCodec *codec,
-                          MMPreviewOwnedCaption *out)
+                          const MMCaptionEditInput *before, MMPreviewOwnedCaption *out)
 {
     const MMRichTextArchive *archive = draft->archive;
     const MMMovieArchiveEditor *editor = archive->editor;
@@ -519,6 +518,8 @@ int mm_caption_edit_draft(const MMCaptionDraftSource *draft, const MMCaptionEdit
     MMRichTextState body;
     MMCaptionText words = {0};
     MMPreviewOwnedCaption caption = {0};
+    MMPreviewCaptionText caption_text = {0};
+    MMPreviewCaptionCodec codec;
     MMRichTextStream stored;
     MMMemoryStream replacement;
     MMCaptionEditSource source;
@@ -559,7 +560,10 @@ int mm_caption_edit_draft(const MMCaptionDraftSource *draft, const MMCaptionEdit
     }
     else
         mm_rich_text_archive_stream(&stored, archive, &body.text);
-    decoded = mm_preview_caption_body_owned(&box, &body, text, encoding, codec, &caption);
+    caption_text.bad_string = draft->bad_string;
+    codec = mm_preview_caption_text_codec(&caption_text, editor->text_unit, editor->system,
+                                          archive->swapped_unicode_encoding, draft->encoding);
+    decoded = mm_preview_caption_body_owned(&box, &body, text, encoding, &codec, &caption);
     if (decoded > 0)
         *out = caption;
     else

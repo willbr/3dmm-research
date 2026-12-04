@@ -1,7 +1,7 @@
 #include "caption_catalog.h"
 #include "live_document.h"
 #include "mm/caption_render.h"
-#include "mm/private_archive.h"
+#include "mm/native_archive_file.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,7 +152,7 @@ int marcus_caption_catalog_valid_edit(const MarcusCaptionList *list, int index, 
     return options && memchr(options->font, 0, sizeof(options->font));
 }
 
-void marcus_caption_catalog_input(MMCaptionEditInput *out, const MarcusCaptionOptions *value, const char *text)
+static void caption_input(MMCaptionEditInput *out, const MarcusCaptionOptions *value, const char *text)
 {
     MMCaptionEditOptions *options = &out->options;
     options->x = value->x;
@@ -174,6 +174,49 @@ void marcus_caption_catalog_input(MMCaptionEditInput *out, const MarcusCaptionOp
     out->text = text;
 }
 
+int marcus_caption_catalog_draft(const MarcusCaptionList *list, int index, const MarcusCaptionOptions *options,
+                                 const char *text, const MarcusCaptionDraftHost *host, struct MMPreviewOwnedCaption *out,
+                                 int *detail)
+{
+    const MarcusCaptionEntry *entry = marcus_caption_catalog_entry(list, index);
+    const unsigned short order = 1;
+    MMMovieArchiveEditor editor = {0};
+    MMRichTextArchive archive;
+    MMCaptionDraftSource source;
+    MMCaptionEditInput value, before;
+    MMPrivateArchive *file = NULL;
+    if (!marcus_caption_catalog_valid_edit(list, index, options, text, 0))
+        return MARCUS_CAPTION_CATALOG_INPUT;
+    caption_input(&value, options, text);
+    if (entry)
+    {
+        file = mm_native_private_archive_open_utf8(host->path, MM_PRIVATE_ARCHIVE_READ, host->profile);
+        if (!file)
+            return MARCUS_CAPTION_CATALOG_OPEN;
+        editor = mm_private_archive_editor(file);
+        archive = mm_private_archive_rich_text(file, &editor);
+        caption_input(&before, &entry->options, entry->text);
+    }
+    else
+    {
+        editor.text_unit = host->profile->unit;
+        editor.system = host->profile->encoding;
+        editor.big_endian = *(const unsigned char *)&order == 0;
+        archive = mm_rich_text_file_archive(NULL, NULL, &editor, host->profile->swapped_unicode_encoding);
+    }
+    source.archive = &archive;
+    source.encoding = host->encoding;
+    source.first = list->first_frame;
+    source.last = list->last_frame;
+    source.original = entry ? &entry->chunk : NULL;
+    source.bad_string = host->bad_string;
+    *detail = mm_caption_edit_draft(&source, &value, entry ? &before : NULL, out);
+    mm_private_archive_close(file);
+    if (*detail == MM_CAPTION_EDIT_PREVIEW_MEMORY)
+        return MARCUS_CAPTION_CATALOG_MEMORY;
+    return *detail == MM_CAPTION_EDIT_OK ? MARCUS_CAPTION_CATALOG_OK : MARCUS_CAPTION_CATALOG_EDIT;
+}
+
 int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const MarcusCaptionOptions *options,
                                 const char *text, const MarcusCaptionSaveHost *host, int *detail)
 {
@@ -188,9 +231,9 @@ int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const 
         return MARCUS_CAPTION_CATALOG_INPUT;
     if (text)
     {
-        marcus_caption_catalog_input(&value, options, text);
+        caption_input(&value, options, text);
         if (entry)
-            marcus_caption_catalog_input(&before, &entry->options, entry->text);
+            caption_input(&before, &entry->options, entry->text);
         edit = mm_caption_edit_plan(&value, entry ? &before : NULL, MARCUS_CAPTION_UTF8_CAPACITY, &plan);
         if (edit == MM_CAPTION_EDIT_NO_CHANGE)
             return MARCUS_CAPTION_CATALOG_NO_CHANGE;

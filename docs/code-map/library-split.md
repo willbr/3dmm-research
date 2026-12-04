@@ -4084,8 +4084,12 @@ are recorded in
 ### Movie material, 3-D text and caption transactions
 
 Marcus caption listing, drafts and saves use the same private C archive as
-scene authoring. The rich-text adapter retains the stored TEXT extent
-independently of temporary decoded chunk reads. The C caption transaction
+scene authoring. The C89 caption catalogue opens the source of an existing
+draft for reading and uses the native format for a new draft. The shared
+draft reader binds its font codec from the selected text format and stages
+the complete playback record before publishing it. The rich-text adapter
+retains the stored TEXT extent independently of temporary decoded chunk
+reads. The C caption transaction
 clones the selected box, applies the edit, updates the scene links and
 releases the text file and formatting collections. Geometry and formatting
 edits preserve the authored TEXT bytes and encoding.
