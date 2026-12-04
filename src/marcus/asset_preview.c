@@ -39,7 +39,7 @@ static int fail(MarcusAssetPreview *preview, const char *message)
 
 static int select_template(MarcusAssetPreview *preview, MMU32 number)
 {
-    if (mm_preview_frame_select_asset(preview->session, MM_TMPL, number) == MM_PREVIEW_ADMIT_OK)
+    if (mm_preview_frame_select_asset(preview->session, MM_TMPL, number, 0, NULL) == MM_PREVIEW_ADMIT_OK)
         return 1;
     return fail(preview, "Cannot load this template and its pose dependencies.");
 }
@@ -53,7 +53,7 @@ int marcus_asset_preview_open(MarcusAssetPreview *preview, const char *archive, 
         return 1;
     if (!select_template(preview, 0))
         return 0;
-    if (!mm_preview_frame_text_preview_material(preview->session))
+    if (mm_preview_frame_text_preview_material(preview->session) != 1)
         return fail(preview, "Cannot load the preview material.");
     return 1;
 }

@@ -140,7 +140,7 @@ static int select_sample_asset(MMPreviewSession *session, MMU32 type)
     MMChunkEntry entry;
     MMU32 index, position;
     for (index = 0; mm_chunk_type_at(&chunks, type, index, &entry, &position) == MM_CHUNK_OK; ++index)
-        if (mm_preview_frame_select_asset(session, type, entry.number) == MM_PREVIEW_ADMIT_OK &&
+        if (mm_preview_frame_select_asset(session, type, entry.number, 0, NULL) == MM_PREVIEW_ADMIT_OK &&
             session->live.status.triangles)
             return 1;
     return 0;

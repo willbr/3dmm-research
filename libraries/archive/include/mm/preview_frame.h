@@ -36,9 +36,13 @@ int mm_preview_frame_file_replace(struct MMPreviewSession **session, const char 
 int mm_preview_frame_file_mount(struct MMPreviewSession *, MMI32 source, const char *path);
 void mm_preview_frame_file_close(struct MMPreviewSession *);
 /* Select a stored TMPL or BMDL using the file session's native caches.
- * Returns MM_PREVIEW_ADMIT. A successful selection resets inspection framing. */
-int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number);
-/* Apply the material stored in MTRL 0 to a selected text template. */
+ * Returns MM_PREVIEW_ADMIT and optionally reports the failed asset. */
+int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number, int preserve_framing,
+                                  MMPreviewAdmission *diagnostic);
+/* Pose the selected template using its admitted action/cel table. Returns MM_PREVIEW_ADMIT. */
+int mm_preview_frame_pose_asset(struct MMPreviewSession *, MMU32 action, MMU32 cel);
+/* Apply MTRL 0 to a selected text template. Return 1 on success, 0 without
+ * a text template, or -1 if the material could not be loaded. */
 int mm_preview_frame_text_preview_material(struct MMPreviewSession *);
 /* The optional font provider enables caption painting and scrolling. The
  * session copies the services and borrows their context through replacement. */

@@ -136,6 +136,15 @@ struct Preview::Impl
         info.cameraCount = s.camera_count;
         info.currentCamera = s.current_camera;
     }
+    void PublishAction(MMU32 action, const MMPreviewLiveAction &entry)
+    {
+        const auto name = entry.has_chunk ? Internal::ArchiveChunkName(session.assets.reader, kctgActn, entry.chunk_number)
+                                          : std::string();
+        PreviewAction row;
+        row.name = name.empty() ? "Action " + std::to_string(action) : std::to_string(action) + ": " + name;
+        row.celCount = entry.cels;
+        info.actions.push_back(std::move(row));
+    }
     MMStorageAllocator actorAllocator = Group::CollectionAllocator();
     const MMBRenderPreviewActorResources legacyActorResources = mm_brender_preview_kauai_resources();
     bool UsesFileActors() const { return live.actor_view == mm_preview_frame_file_actor_view; }
@@ -590,6 +599,13 @@ bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std
 
 bool Preview::UseTextPreviewMaterial(Error &error)
 {
+    if (_impl->UsesFileActors())
+    {
+        const int status = mm_preview_frame_text_preview_material(&_impl->session);
+        if (status < 0)
+            return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
+        return status > 0;
+    }
     const int status = mm_preview_use_text_material(&_impl->live.assets, _impl->session.cache);
     if (status == MM_PREVIEW_DRAFT_MATERIAL_LOAD)
         return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
@@ -1220,8 +1236,21 @@ bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try
 {
     error = {};
-    _impl->live.actor_view = Impl::ActorCore;
     Impl::AdmissionHost host = {this, _impl.get(), &error};
+    if (_impl->storedArchives && !_impl->session.assets.live && (asset.type == kctgTmpl || asset.type == kctgBmdl))
+    {
+        Internal::ClearDiagnostic();
+        _impl->info = {};
+        MMPreviewAdmission diagnostic{};
+        const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
+                                                        &diagnostic);
+        _impl->PublishInfo();
+        _impl->PublishGeometry();
+        for (MMU32 i = 0; i < _impl->live.actions.count; ++i)
+            _impl->PublishAction(i, *mm_preview_live_action(&_impl->live, i));
+        return host.Result(diagnostic, result);
+    }
+    _impl->live.actor_view = Impl::ActorCore;
     auto state = host.State(asset);
     auto services = host.Services();
     return host.Result(state, mm_preview_admit(&state, preserveFraming, &services));
@@ -1339,6 +1368,14 @@ bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
     error = {};
     Impl::AdmissionHost host = {this, _impl.get(), &error};
     auto state = host.State(_impl->Asset());
+    if (_impl->UsesFileActors())
+    {
+        Internal::ClearDiagnostic();
+        const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
+        _impl->PublishInfo();
+        _impl->PublishGeometry();
+        return host.Result(state, result);
+    }
     auto services = host.Services();
     const int result = mm_preview_admission_pose(&state, action, cel, &services);
     if (host.exception) std::rethrow_exception(host.exception);

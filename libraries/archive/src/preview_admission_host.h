@@ -136,12 +136,7 @@ struct Preview::Impl::AdmissionHost
         s.publish_action = [](void *v, MMU32 action, const MMPreviewLiveAction *entry) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
             return h.Guard([&] {
-                const auto name = entry->has_chunk ?
-                    Internal::ArchiveChunkName(h.impl->session.assets.reader, kctgActn, entry->chunk_number) : std::string();
-                PreviewAction a;
-                a.name = name.empty() ? "Action " + std::to_string(action) : std::to_string(action) + ": " + name;
-                a.celCount = entry->cels;
-                h.impl->info.actions.push_back(std::move(a));
+                h.impl->PublishAction(action, *entry);
                 return 1;
             });
         };

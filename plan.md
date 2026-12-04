@@ -2756,9 +2756,12 @@ presentation journals they receive.
 Gallery models, prop thumbnails and 3D Words previews now admit stored assets
 through the C89 Preview file session. Live 3D Words previews replace their
 archive on the existing renderer and keep the current view if opening fails.
-Next, route the Archive Preview facade's stored template selection and action
-poses through this native admission path while preserving named action rows
-and load diagnostics.
+Archive Preview's stored mode uses the same native path for TMPL and BMDL
+selection, action poses and 3D text preview materials. The facade publishes the
+action names and cel counts from the admitted table and reports the failed chunk.
+Next, move direct SCEN selection in stored mode to the native scene loader.
+Preserve selection by chunk number for archives without a movie directory and
+verify camera, actor and background diagnostics before switching ACTR inspection.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

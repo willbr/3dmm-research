@@ -13,9 +13,21 @@ foreach(input IN LISTS inputs)
   string(SHA256 key "${input}")
   set(before_${key} "${before}")
 endforeach()
-execute_process(COMMAND "${API_EXE}" "${MAIN_CHK}" "${CONTENT_DIR}/tmpls.3cn" "${TEST_DIR}/actor.ppm" RESULT_VARIABLE result TIMEOUT 90)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "MM_PREVIEW_ADMISSION_SNAPSHOT=${TEST_DIR}/actor.trace"
+  "${API_EXE}" "${MAIN_CHK}" "${CONTENT_DIR}/tmpls.3cn" "${TEST_DIR}/actor.ppm" RESULT_VARIABLE result TIMEOUT 90)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "Actor/prop previews failed: ${result}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "MM_PREVIEW_ADMISSION_SNAPSHOT=${TEST_DIR}/actor-stored.trace"
+  "${API_EXE}" "${MAIN_CHK}" "${CONTENT_DIR}/tmpls.3cn" "${TEST_DIR}/actor-stored.ppm" --stored
+  RESULT_VARIABLE result TIMEOUT 90)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "Native stored actor/prop previews failed: ${result}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${TEST_DIR}/actor.trace" "${TEST_DIR}/actor-stored.trace"
+  RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "Native stored preview metadata, diagnostics or pixels differ from the live provider")
 endif()
 execute_process(COMMAND "${FIXTURE_EXE}" "${TEST_DIR}/scene.3mm" "${CONTENT_DIR}/bkgds.3cn" "${MAIN_CHK}" RESULT_VARIABLE result TIMEOUT 30)
 if(NOT result EQUAL 0)

@@ -809,7 +809,9 @@ static void file_scene_clear(MMPreviewSession *session, int preserve)
 
 static void clear_file_asset(void *context, int preserve)
 {
-    file_scene_clear(context, preserve);
+    MMPreviewLiveServices services = {0};
+    services.actor_release = mm_brender_preview_actor_release;
+    mm_preview_session_clear(context, preserve, &services);
 }
 
 static int fetch_file_template(void *context, MMU32 type, MMU32 number, MMTemplateOwner **out)
@@ -872,19 +874,21 @@ static int fetch_file_model(void *context, MMU32 type, MMU32 number, MMModelOwne
     return *out != NULL;
 }
 
-int mm_preview_frame_select_asset(MMPreviewSession *session, MMU32 type, MMU32 number)
+int mm_preview_frame_select_asset(MMPreviewSession *session, MMU32 type, MMU32 number, int preserve,
+                                  MMPreviewAdmission *diagnostic)
 {
     MMPreviewAdmission asset = {0};
     MMPreviewAdmissionServices services = {0};
-    if (!session->running || !session->assets.reader || !session->cache || !mm_brender_material_shade()->texture)
-        return MM_PREVIEW_ADMIT_CACHE;
+    int result;
+    if (diagnostic)
+        *diagnostic = asset;
     if (type != MM_TMPL && type != MM_TEMPLATE_BMDL)
         return MM_PREVIEW_ADMIT_UNSUPPORTED;
     file_actor_rendering(&session->live);
     asset.live = &session->live;
     asset.type = type;
     asset.number = number;
-    asset.cache = 1;
+    asset.cache = session->running && session->assets.reader && session->cache && mm_brender_material_shade()->texture;
     services.context = session;
     services.clear = clear_file_asset;
     services.template_fetch = fetch_file_template;
@@ -896,8 +900,24 @@ int mm_preview_frame_select_asset(MMPreviewSession *session, MMU32 type, MMU32 n
     services.pose = pose_file_template;
     services.rest_pose = rest_file_template;
     services.model_fetch = fetch_file_model;
-    services.action_chunks = mm_archive_reader_access(session->assets.reader);
-    return mm_preview_admit(&asset, 0, &services);
+    if (asset.cache)
+        services.action_chunks = mm_archive_reader_access(session->assets.reader);
+    result = mm_preview_admit(&asset, preserve, &services);
+    if (diagnostic)
+        *diagnostic = asset;
+    return result;
+}
+
+int mm_preview_frame_pose_asset(MMPreviewSession *session, MMU32 action, MMU32 cel)
+{
+    MMPreviewAdmission asset = {0};
+    MMPreviewAdmissionServices services = {0};
+    asset.live = &session->live;
+    asset.type = session->live.status.asset_type;
+    asset.number = session->live.status.asset_number;
+    services.context = session;
+    services.pose = pose_file_template;
+    return mm_preview_admission_pose(&asset, action, cel, &services);
 }
 
 int mm_preview_frame_text_preview_material(MMPreviewSession *session)
@@ -905,12 +925,12 @@ int mm_preview_frame_text_preview_material(MMPreviewSession *session)
     const MMBRenderPreviewActorResources *resources = mm_brender_preview_file_resources();
     const MMPreviewAssets *assets = &session->live.assets;
     MMMaterialOwner *material;
-    if (!session->live.status.ready || !assets->body || !mm_template_owner_is_text(assets->tmpl))
+    if (!assets->body || !mm_template_owner_is_text(assets->tmpl))
         return 0;
     material = mm_resource_cache_fetch_owned_chunk(session->cache, MM_MATERIAL_CHUNK, 0, resources->read_material,
                                                    mm_material_owner_services());
     if (!material)
-        return 0;
+        return -1;
     mm_body_set_generic(assets->body, 0, material, resources->renderer.body);
     mm_material_owner_release(material);
     return 1;

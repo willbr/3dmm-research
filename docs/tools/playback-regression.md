@@ -28210,3 +28210,24 @@ Suite `20261204T123732Z-b69f08b6` completed all 30 runs. Each host matched
 retail sound requests. All 600 seek canvases matched suite
 `20261204T122205Z-b03e74cd` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Native stored asset selection in Archive Preview (4 December 2026)
+
+Archive Preview's stored mode now selects templates and models, applies action
+poses, and binds the 3D text preview material through the C89 file session.
+The facade keeps the action names, cel counts, failed-chunk diagnostics and
+inspection framing from the same admission and pose policy.
+
+The live and stored providers produced byte-identical 17,862,716-byte admission
+traces on x64 and x86. The trace includes 45 actors, 21 props, a raw model,
+initial and changed poses, and rejected selections and poses. The headless
+fixture also verified that rejected poses preserve pixels and that reselecting
+the template can retain or reset the panned orbit. All 43 x64 checks passed,
+along with the standalone x86 renderer and Classic scene editing and save/load.
+
+Suite `20261204T124754Z-01aee57c` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600
+seek canvases matched suite `20261204T123732Z-b69f08b6` byte for byte. All 90
+comparison statuses carried over, including 36 differences and 23 inconclusive
+results.

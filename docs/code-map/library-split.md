@@ -3126,6 +3126,11 @@ binding enumerates actions, applies the rest pose, and resolves text fonts
 and preview materials through the session cache. Live 3D Words previews
 replace the archive on the existing renderer. A failed open preserves the
 previous selection so subsequent camera requests can still render it.
+In stored mode the Archive Preview facade uses that same binding for TMPL and
+BMDL selection and action poses. The admission result carries the failed chunk
+to the facade. The facade reads each admitted action's name from the archive
+catalogue and publishes it with the cel count. The live archive provider still
+supplies its own resource bindings and sees the editor's working graph.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

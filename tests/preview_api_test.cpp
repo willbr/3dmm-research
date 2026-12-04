@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include "mm/preview.h"
 #include "preview_admission_fixture.h"
@@ -25,9 +26,10 @@ static bool Check(bool ok, const char *step, const MM::Error &error)
 }
 int main(int argc, char **argv)
 {
-    if (argc != 4)
+    const bool stored = argc == 5 && std::strcmp(argv[4], "--stored") == 0;
+    if (argc != 4 && !stored)
         return 2;
-    MM::Preview preview;
+    MM::Preview preview(stored);
     MM::Archive archive;
     MM::Error error;
     AdmissionTrace trace;
@@ -87,6 +89,9 @@ int main(int argc, char **argv)
             if (posed || !trace.Error(posed, error, preview)) return 1;
             posed = preview.SetPose(last, info.actions[last].celCount, error);
             if (posed || !trace.Error(posed, error, preview)) return 1;
+            if (!Check(preview.Render(view, image, error), "render after rejected pose", error) ||
+                image.rgba != repeated.rgba)
+                return 1;
         }
     }
     if (!actors || !props)
@@ -135,7 +140,17 @@ int main(int argc, char **argv)
         !Check(preview.Select({0x544d504c, 0x2010}, error), "reselect", error))
         return 1;
     view.zoom = 1;
+    view.authoredCamera = false;
+    view.stableOrbit = true;
     if (!Check(preview.Render(view, image, error), "render after restart", error) || !image.coveredPixels)
+        return 1;
+    const MM::Id actor{0x544d504c, 0x2010};
+    if (!Check(preview.PanOrbit(view, 0.1f, 0, error), "pan", error) ||
+        !Check(preview.Render(view, repeated, error), "render after pan", error) || repeated.rgba == image.rgba ||
+        !Check(preview.Select(actor, error, true), "reselect with existing orbit", error) ||
+        !Check(preview.Render(view, image, error), "render with existing orbit", error) || image.rgba != repeated.rgba ||
+        !Check(preview.Select(actor, error), "reselect with reset orbit", error) ||
+        !Check(preview.Render(view, image, error), "render with reset orbit", error) || image.rgba == repeated.rgba)
         return 1;
     for (MM::Id id : {MM::Id{0x544d504c,0xfffffff0U}, MM::Id{0x424d444c,0xfffffff0U}, MM::Id{0x5343454e,0xfffffff0U}, MM::Id{0x41435452,0xfffffff0U}, MM::Id{0x12345678,0}})
     {
