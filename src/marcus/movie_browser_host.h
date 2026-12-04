@@ -50,11 +50,14 @@ typedef struct MarcusBrowserMovieFile
     void (*release)(void *);
 } MarcusBrowserMovieFile;
 
-/* File views borrow the lease. The bundle adapter leaves an empty output
- * for an ordinary movie. Failures report an SDL error. */
+/* File views borrow the lease. Failures report an SDL error. */
 int marcus_browser_host_materialize(MarcusMovieInput *, int entry, void *, MarcusBrowserCancelled *, MarcusBrowserMovieFile *);
-int marcus_browser_host_preview_bundle(const MarcusBrowserMovieFile *, void *, MarcusBrowserCancelled *, MarcusBrowserMovieFile *);
+int marcus_browser_host_reserve_poster(MarcusBrowserMovieFile *);
 void marcus_browser_host_keep_prepared(MarcusMovieInput *, const MarcusBrowserMovieFile *);
+
+/* Pass an empty output. An ordinary movie leaves it empty, and a VMM
+ * publishes a lease only after closing the complete inner movie. */
+int marcus_browser_stage_preview_bundle(const char *path, void *, MarcusBrowserCancelled *, MarcusBrowserMovieFile *);
 
 #ifdef __cplusplus
 }

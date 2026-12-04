@@ -3252,6 +3252,10 @@ transfers a movie input that retains the extracted file. Only Preview
 requests VMM poster staging. Duration passes the original file and its
 private font directory to the isolated playback helper. The host supplies
 archive materialization and temporary file leases.
+`movie_browser_bundle.c` uses the shared VMM reader on the physical file,
+checks the embedded movie's size, and copies the validated range with
+cancellation checks. It releases a partial file on failure and publishes
+the native working-file lease after the output closes successfully.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

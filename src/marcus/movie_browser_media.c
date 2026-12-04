@@ -135,7 +135,7 @@ static int prepare_media(MarcusBrowserResult *result, const MarcusBrowserMediaRe
     else if (!cancelled(context))
     {
         if (request->operation == MARCUS_BROWSER_PREVIEW &&
-            !marcus_browser_host_preview_bundle(&movie, context, cancelled, &inner))
+            !marcus_browser_stage_preview_bundle(movie.path, context, cancelled, &inner))
             goto finished;
         ok = capture_media(request, inner.path ? inner.path : movie.path, movie.fonts,
                            context, cancelled, &result->preview);

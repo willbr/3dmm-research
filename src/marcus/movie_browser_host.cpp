@@ -1,12 +1,8 @@
 #include "movie_browser_host.h"
+#include "archive_file.h"
 #include "movie_input.h"
-#include "mm/v3dmm.h"
 #include <SDL3/SDL.h>
-#include <algorithm>
-#include <array>
-#include <fstream>
-#include <random>
-#include <stdexcept>
+#include <exception>
 
 namespace fs = std::filesystem;
 namespace
@@ -27,43 +23,6 @@ void PublishFile(std::shared_ptr<MarcusMovieFile> file, MarcusBrowserMovieFile &
     lease.release();
 }
 
-std::shared_ptr<MarcusMovieFile> UnpackPreview(const MarcusMovieFile &file, const std::function<bool()> &cancelled)
-{
-    std::ifstream header(file.path, std::ios::binary);
-    char signature[6] = {};
-    header.read(signature, sizeof(signature));
-    if (header.gcount() != 6 || std::string(signature, 6) != std::string("v3dmm\1", 6)) return {};
-
-    // Stage the bundled movie bytes for the isolated reader. Pack installation
-    // and live archive validation belong to the actual Open command.
-    const auto range = MM::V3dmm::ReadBundle(file.path).movie;
-    if (range.length > 512ull * 1024 * 1024)
-        throw std::runtime_error("The bundled movie exceeds the preview size limit.");
-    auto inner = std::make_shared<MarcusMovieFile>(fs::path{});
-    for (int attempt = 0; attempt < 16 && inner->directory.empty(); ++attempt)
-    {
-        const auto directory = fs::temp_directory_path() / ("marcus-movie-" + std::to_string(std::random_device{}()));
-        if (fs::create_directory(directory)) inner->directory = directory;
-    }
-    if (inner->directory.empty()) throw std::runtime_error("Cannot create a preview directory.");
-    inner->path = inner->directory / "movie.3mm";
-    std::ifstream source(range.file, std::ios::binary);
-    std::ofstream output(inner->path, std::ios::binary);
-    source.seekg(static_cast<std::streamoff>(range.offset));
-    std::array<char, 65536> bytes;
-    for (auto remaining = range.length; remaining;)
-    {
-        if (cancelled()) throw std::runtime_error("Movie preparation cancelled.");
-        const auto count = static_cast<std::streamsize>(std::min<std::uint64_t>(remaining, bytes.size()));
-        source.read(bytes.data(), count);
-        output.write(bytes.data(), count);
-        if (!source || !output) throw std::runtime_error("Cannot read the bundled movie preview.");
-        remaining -= count;
-    }
-    output.close();
-    if (!output) throw std::runtime_error("Cannot finish the bundled movie preview.");
-    return inner;
-}
 }
 
 extern "C"
@@ -132,17 +91,14 @@ try
 catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
 catch (...) { return SDL_SetError("Cannot prepare the selected movie file."); }
 
-int marcus_browser_host_preview_bundle(const MarcusBrowserMovieFile *source, void *context,
-                                        MarcusBrowserCancelled *cancelled, MarcusBrowserMovieFile *view)
+int marcus_browser_host_reserve_poster(MarcusBrowserMovieFile *view)
 try
 {
-    const auto &file = static_cast<const BrowserFileLease *>(source->lease)->file;
-    auto inner = UnpackPreview(*file, [&] { return cancelled(context) != 0; });
-    if (inner) PublishFile(std::move(inner), *view);
+    PublishFile(MarcusCreateWorkingFile(MARCUS_WORKING_POSTER), *view);
     return 1;
 }
 catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
-catch (...) { return SDL_SetError("Cannot prepare the bundled movie preview."); }
+catch (...) { return SDL_SetError("Cannot reserve a bundled movie preview."); }
 
 void marcus_browser_host_keep_prepared(MarcusMovieInput *input, const MarcusBrowserMovieFile *file)
 {

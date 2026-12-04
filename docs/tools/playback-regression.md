@@ -29255,3 +29255,33 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T195521Z-3b24a7e9`, including six differences and five inconclusive
 results against retail.
+
+## C89 VMM poster staging (4 December 2026)
+
+The headless ZIP fixture checked exact copying across multiple blocks,
+plain 3MM handling, truncated VMM diagnostics, and cancellation before file
+reservation. The browser still produced matching posters for a plain 3MM
+and a VMM with the same movie. An AddressSanitizer fixture used a sparse
+oversized bundle to verify the 512 MiB movie limit before reservation.
+It also checked that cancellation after the first copy block removed the
+temporary output.
+
+All 108 focused x64 checks passed, including strict C89 and asset previews.
+Twenty-one x86 tests, the standalone x86 renderer, 19 Classic tests and
+13 engine AddressSanitizer tests passed. Classic and SDL matched the
+reference save/load trace. Seven Studio screenshots matched byte for byte,
+and all eight V3dmm workflow checks passed. Marcus matched the previous
+frame for the embedded VMM package and the installed default package.
+
+Suite `20261204T201105Z-33610a35` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T200041Z-0029a7cf`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T201633Z-5c951bfe` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T200613Z-d351e951`, including six differences and five inconclusive
+results against retail.

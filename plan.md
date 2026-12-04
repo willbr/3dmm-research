@@ -2917,9 +2917,14 @@ movie input. Preview can use the inner movie from a VMM, and Duration
 sends the original input and its private fonts to the playback helper.
 C89 owns the decoded media and its display strings.
 
-Next, move VMM poster staging into C89 through the shared VMM reader.
-Preserve the bounded inner-movie copy and cancellation during staging.
-Keep the temporary file lease behind the host interface.
+C89 now stages VMM posters through the shared VMM reader. It validates
+the directory, enforces the inner-movie size limit, and copies the movie
+with cancellation checks before publishing the lease. The host reserves
+the temporary file through the common working-file service.
+
+Next, move the VMM movie range copy shared by Studio and Marcus into C89.
+Preserve native file offsets, exact transfers, and cleanup of partial
+outputs. The hosts continue to supply the working file destinations.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

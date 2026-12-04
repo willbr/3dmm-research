@@ -27,7 +27,7 @@ typedef enum MMVmmResult
     MM_VMM_WRITE_FAILED
 } MMVmmResult;
 
-enum { MM_VMM_OUTPUT_ENTRY_LIMIT = 10000 };
+enum { MM_VMM_SIGNATURE_BYTES = 6, MM_VMM_OUTPUT_ENTRY_LIMIT = 10000 };
 
 typedef struct MMVmmReader
 {

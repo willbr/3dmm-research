@@ -1,5 +1,6 @@
 #include "movie_input.h"
 #include "movie_browser_worker.h"
+#include "movie_browser_host.h"
 #include "content.h"
 #include "mm/v3dmm.h"
 #include "font_catalog.h"
@@ -210,6 +211,28 @@ void BrowserListings(const fs::path &root)
           (folder / "directory.zip").u8string() == marcus_browser_listing_folder(listing.get()));
 }
 
+void BrowserPosterStaging(const fs::path &root)
+{
+    const auto plain = root / "poster.3mm", bundle = root / "poster.vmm", truncated = root / "poster-truncated.vmm";
+    const auto movie = std::string("CHN2") + std::string(2 * 65536 + 37, 'P');
+    Write(plain, movie);
+    V::WriteBundle(V::WholeFile(plain), {{"External poster library", {}}}, bundle);
+    Write(truncated, "v3dmm\1");
+    const auto before = TemporaryMovies();
+    const auto neverCancel = [](void *) -> int { return 0; };
+    const auto cancel = [](void *) -> int { return 1; };
+    MarcusBrowserMovieFile stage{};
+    CHECK(marcus_browser_stage_preview_bundle(plain.u8string().c_str(), nullptr, neverCancel, &stage) && !stage.lease);
+    CHECK(!marcus_browser_stage_preview_bundle(truncated.u8string().c_str(), nullptr, neverCancel, &stage) && !stage.lease);
+    CHECK(std::string(SDL_GetError()) == "Truncated v3dmm data");
+    CHECK(!marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, cancel, &stage) && !stage.lease);
+    CHECK(std::string(SDL_GetError()) == "Movie preparation cancelled." && TemporaryMovies() == before);
+    CHECK(marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, neverCancel, &stage) && stage.lease);
+    const auto inner = fs::u8path(stage.path);
+    const std::unique_ptr<void, decltype(stage.release)> lease(stage.lease, stage.release);
+    CHECK(inner.filename() == "movie.3mm" && Read(inner) == movie);
+}
+
 void Tests(const fs::path &root, const fs::path &font)
 {
     const auto originalDirectories = TemporaryMovies();
@@ -217,6 +240,8 @@ void Tests(const fs::path &root, const fs::path &font)
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});
     BrowserJobs(root / "one.zip");
     BrowserListings(root);
+    BrowserPosterStaging(root);
+    CHECK(TemporaryMovies() == originalDirectories);
     const auto original = Read(root / "one.zip");
     fs::path directory;
     std::shared_ptr<MarcusMovieFile> held;

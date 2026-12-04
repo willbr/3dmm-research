@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const unsigned char signature[] = {'v', '3', 'd', 'm', 'm', 1};
+static const unsigned char signature[MM_VMM_SIGNATURE_BYTES] = {'v', '3', 'd', 'm', 'm', 1};
 static const unsigned char start_marker[] = {0xf0, 0x0b};
 static const unsigned char end_marker[] = {0xfe, 0xeb};
 

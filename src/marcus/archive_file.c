@@ -38,6 +38,8 @@ int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_sour
         prefix = "marcus-preview-";
         leaf = "scene.bin";
     }
+    else if (kind == MARCUS_WORKING_POSTER)
+        prefix = "marcus-movie-";
 
     for (attempt = 0; attempt < 100; ++attempt)
     {
