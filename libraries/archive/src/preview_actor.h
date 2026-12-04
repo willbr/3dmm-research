@@ -44,6 +44,7 @@ class PreviewActorView
     int RenderCostumes(const std::vector<PreviewCostume> &, MMI32 set, const MMPreviewIsolatedView &);
     bool WriteAnimation(const MMActorAnimation &, const std::string &path, int &lastActorFrame,
                         int &lastEditedFrame);
+    int WriteReframed(MMI32 frame, const MMSceneReframeTransform &, const std::string &path);
     bool WriteCostumes(const std::vector<PreviewCostume> &, const std::string &path, bool withRoute);
     bool SetEventTrack(std::int32_t source);
     bool SetTextMaterial(std::int32_t source, std::uint32_t number);

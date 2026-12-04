@@ -162,6 +162,9 @@ extern "C"
      * before exchange. The pose callback commits or rolls back the actor and orbit. */
     int mm_preview_session_edit_actor(MMPreviewSession *, MMU32 scene, MMU32 actor,
                                       const MMMovieSceneJournal *, int replace, const MMPreviewSceneHost *);
+    /* Stage all scene actors at the current frame, then exchange them together. */
+    int mm_preview_session_replace_scene_actors(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
+                                                const MMPreviewSceneHost *);
     /* Project the journal's membership onto the current scene, preserving the
      * current frame. The optional selection is remapped with the native orbit. */
     int mm_preview_session_sync_actor_membership(MMPreviewSession *, const MMMovieSceneJournal *, MMI32 *selection,

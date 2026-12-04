@@ -7,6 +7,8 @@ extern "C"
 {
 #endif
     struct MMMovieSessionGraph;
+    struct MMSceneReframeHost;
+    struct MMSceneReframeTransform;
     typedef struct MMPreviewActorEditServices
     {
         void *context;
@@ -17,6 +19,7 @@ extern "C"
         int (*sound_graph)(void *, const MMTag *, struct MMMovieSessionGraph *);
         int (*template_sound)(struct MMTemplateOwner *, MMI32 action, MMI32 cel, int *exists, MMTag *);
         MMI32 (*distance)(const MMActorPoint *);
+        const struct MMSceneReframeHost *reframe;
     } MMPreviewActorEditServices;
     /* Edits run on a private body, motion list and track. The writer runs only
      * after a successful edit and the live actor/cues are restored on every
@@ -27,6 +30,10 @@ extern "C"
                                         const MMPreviewCostumeCatalog *, const MMPreviewActorEditServices *);
     int mm_preview_actor_write_animation(MMPreviewActor *, const MMActorAnimation *, MMActorAnimationRange *,
                                          const MMPreviewActorEditServices *);
+    /* Reframe a private route and bake its current shape. The writer borrows
+     * the complete track. Return an MMSceneReframeResult. */
+    int mm_preview_actor_write_reframed(const MMPreviewActor *, MMI32 frame, const struct MMSceneReframeTransform *,
+                                        const MMPreviewActorEditServices *);
 #ifdef __cplusplus
 }
 #endif

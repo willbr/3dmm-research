@@ -34,6 +34,7 @@ struct MMMovieActorTrackJournal;
 struct MMMovieSceneJournal;
 struct MMTag;
 struct MMActorAnimation;
+struct MMSceneReframeTransform;
 
 namespace MM
 {
@@ -356,7 +357,9 @@ class Preview
     bool Select(Id asset, Error &error, bool preserveFraming = false);
     bool SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &, const MMTag *backgroundOverride,
                           Error &, bool preserveFraming = false);
-    bool EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMMovieSceneJournal &, bool replace, Error &);
+    // A null actor stages replacements for every authored actor in the scene.
+    bool EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &, bool replace,
+                         Error &);
     bool ApplyMovieActorMembership(const MMMovieSceneJournal &, const MMMovieActorTrackJournal &,
                                    int &target, bool &timingChanged, Error &);
     const PreviewInfo &Info() const;
@@ -375,6 +378,8 @@ class Preview
                               int &lastActorFrame, int &lastEditedFrame, Error &);
     bool WriteObjectAnimationRequest(int object, const MMActorAnimation &, const std::string &path,
                                      int &lastActorFrame, int &lastEditedFrame, Error &);
+    std::uint32_t SceneActorCount() const;
+    int WriteReframedActor(std::uint32_t object, const MMSceneReframeTransform &, const std::string &path);
     // Write a private costume draft, carrying forward a separately authored route when requested.
     bool WriteObjectCostumes(int object, const std::vector<PreviewCostume> &, const std::string &path, Error &,
                              bool withRoute = false);

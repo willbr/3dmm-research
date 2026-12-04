@@ -27810,3 +27810,26 @@ matched all 16 retail sound requests. Both hosts' seek canvases were
 byte-identical to suite `20261204T081405Z-b8ad46b6`. All 90 comparison
 statuses matched that baseline, including 36 differences and 23 inconclusive
 results.
+
+## Marcus Copy to Camera through the C89 journal (4 December 2026)
+
+The headless camera fixtures compare the projected bounds of visible actors
+and a later entrant with the original Fly view. They cover pending rotation,
+scale, and translation, repeated camera copies, earlier frames, actor
+identity, a rejected out-of-range transform, grouped undo, and native save and
+reopen. The rootless scene fixture also keeps an inactive actor through the
+operation and undo. The C89 session fixture fails the second replacement
+actor's seek and verifies that both drafts are released while the original
+actors, playhead, orbit target, and draw clock survive.
+
+Twenty x64 checks, twelve x86 checks, four AddressSanitizer checks, and two
+Classic scene editing and save/load checks passed. The storyboard fixture
+also renders the transformed scene through the rebuilt 32-bit assembly
+worker, and the headless player suite passed with the worker enabled.
+
+Suite `20261204T084025Z-c9fa1193` repeated the five retail cases. Each host
+matched 300 frame markers in seek mode and 300 in normal playback. SDL
+matched all 16 retail sound requests. Both hosts' seek canvases were
+byte-identical to suite `20261204T082643Z-9b680323`. All 90 comparison
+statuses matched that baseline, including 36 differences and 23 inconclusive
+results.

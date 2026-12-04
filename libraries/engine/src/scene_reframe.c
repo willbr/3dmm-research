@@ -14,17 +14,11 @@
 #define TEXT_TYPE 0x54445420UL
 #define THUMB_TYPE 0x5448554dUL
 
-typedef struct Reframe
-{
-    double linear[3][3], translation[3];
-    MMActorMatrix rotation;
-} Reframe;
-
 typedef struct Track
 {
     MMActorPath *route;
     MMActorEventTable *events;
-    const Reframe *change;
+    const MMSceneReframeTransform *change;
     const MMSceneReframeHost *host;
     const MMSceneReframePose *pose;
     MMActorPoint origin, pivot;
@@ -43,7 +37,8 @@ static int scalar(double value, MMI32 *out)
     return 1;
 }
 
-static int lens_reframe(const MMSceneReframeCamera *work, const MMSceneReframeCamera *camera, Reframe *out)
+int mm_scene_reframe_transform(const MMSceneReframeCamera *work, const MMSceneReframeCamera *camera,
+                               MMSceneReframeTransform *out)
 {
     const double radians = .008726646259971648;
     double magnification, scale[3], rotation, component;
@@ -75,7 +70,7 @@ static int lens_reframe(const MMSceneReframeCamera *work, const MMSceneReframeCa
     return MM_SCENE_REFRAME_OK;
 }
 
-static int point_reframe(const Reframe *change, MMActorPoint *point, const MMActorPoint *anchor)
+static int point_reframe(const MMSceneReframeTransform *change, MMActorPoint *point, const MMActorPoint *anchor)
 {
     float input[3], origin[3];
     MMI32 output[3];
@@ -102,7 +97,7 @@ static int point_reframe(const Reframe *change, MMActorPoint *point, const MMAct
 }
 
 /* World-space displacement at the unchanged route point. */
-static int displacement(const Reframe *change, const MMActorPoint *translation,
+static int displacement(const MMSceneReframeTransform *change, const MMActorPoint *translation,
                         const MMActorPoint *point, MMActorPoint *delta)
 {
     double world[3], value;
@@ -125,7 +120,7 @@ static int displacement(const Reframe *change, const MMActorPoint *translation,
     return 1;
 }
 
-static int matrix_reframe(const Reframe *change, const MMActorMatrix *before, MMActorMatrix *out)
+static int matrix_reframe(const MMSceneReframeTransform *change, const MMActorMatrix *before, MMActorMatrix *out)
 {
     unsigned row, col, i;
     double value;
@@ -425,32 +420,51 @@ static MMActorPath *read_route(const MMMovieArchiveEditor *editor, MMU32 actor)
     return mm_actor_path_read(&stream, &factory);
 }
 
+int mm_scene_reframe_track(MMActorTrack *draft, MMI32 frame, const MMSceneReframeTransform *change,
+                           const MMActorPoint *origin, int fixed_facing, const MMSceneReframePose *pose,
+                           const MMSceneReframeHost *host)
+{
+    Track track = {0};
+    MMU32 row = 0;
+    int result;
+    if (!draft->route || !draft->events)
+        return MM_SCENE_REFRAME_TRACK;
+    track.route = draft->route;
+    track.events = draft->events;
+    track.change = change;
+    track.host = host;
+    track.pose = pose;
+    track.origin = *origin;
+    track.frame = frame;
+    track.fixed_facing = fixed_facing;
+    result = locate_active_entrance(&track);
+    while (result == MM_SCENE_REFRAME_OK && row < track.events->rows.count)
+        result = reframe_subroute(&track, row, &row);
+    return result;
+}
+
 static int reframe_actor(const MMMovieArchiveEditor *editor, MMU32 scene, const MMChunkChild *link,
-                         MMI32 frame, const Reframe *change, const MMSceneReframeHost *host)
+                         MMI32 frame, const MMSceneReframeTransform *change, const MMSceneReframeHost *host)
 {
     MMActorHeader header;
     MMSceneReframePose pose;
     MMChunkAccess chunks;
     MMChunkChild replacement = *link;
-    Track track;
-    MMU32 actor, copy, number, model, text, row;
-    int result;
+    MMActorTrack track = {0};
+    MMActorPoint origin;
+    MMU32 actor, copy, number, model, text;
+    int result, fixed_facing, onstage;
     actor = link->number;
     if (!mm_actor_archive_read_actor(editor, actor, &header))
         return MM_SCENE_REFRAME_ACTOR;
     if (mm_actor_archive_copy_actor(editor, actor, &header, 0, &copy) != MM_ACTOR_EDIT_ARCHIVE_OK)
         return MM_SCENE_REFRAME_COPY;
-    memset(&track, 0, sizeof(track));
-    track.frame = frame;
-    track.change = change;
-    track.host = host;
-    if (host->pose(host->context, header.actor_id, &pose))
-        track.pose = &pose;
-    track.origin.dxr = mm_signed_word(header.translation[0]);
-    track.origin.dyr = mm_signed_word(header.translation[1]);
-    track.origin.dzr = mm_signed_word(header.translation[2]);
+    onstage = host->pose(host->context, header.actor_id, &pose);
+    origin.dxr = mm_signed_word(header.translation[0]);
+    origin.dyr = mm_signed_word(header.translation[1]);
+    origin.dzr = mm_signed_word(header.translation[2]);
     chunks = mm_chunk_edit_access(&editor->edit);
-    track.fixed_facing = header.source_id == 0 &&
+    fixed_facing = header.source_id == 0 &&
         mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, TEMPLATE_TYPE, &model) == MM_CHUNK_OK &&
         mm_chunk_link_number(&chunks, TEMPLATE_TYPE, model, 0, TEXT_TYPE, &text) == MM_CHUNK_OK;
     result = MM_SCENE_REFRAME_TRACK;
@@ -460,9 +474,7 @@ static int reframe_actor(const MMMovieArchiveEditor *editor, MMU32 scene, const 
     track.events = mm_actor_archive_read_event_group(editor, actor, NULL);
     if (!track.events)
         goto done;
-    result = locate_active_entrance(&track);
-    for (row = 0; result == MM_SCENE_REFRAME_OK && row < track.events->rows.count;)
-        result = reframe_subroute(&track, row, &row);
+    result = mm_scene_reframe_track(&track, frame, change, &origin, fixed_facing, onstage ? &pose : NULL, host);
     if (result != MM_SCENE_REFRAME_OK)
         goto done;
     if (!mm_actor_archive_write_route(editor, copy, track.route->storage.buffers[0].data, track.route->rows.count) ||
@@ -476,10 +488,7 @@ static int reframe_actor(const MMMovieArchiveEditor *editor, MMU32 scene, const 
     if (mm_chunk_adopt(&editor->edit, SCENE_TYPE, scene, &replacement, 1) != MM_CHUNK_OK)
         result = MM_SCENE_REFRAME_LINK;
 done:
-    if (track.events)
-        mm_actor_events_release(track.events);
-    if (track.route)
-        mm_actor_path_release(track.route);
+    mm_actor_track_dispose(&track, NULL);
     return result;
 }
 
@@ -487,13 +496,13 @@ int mm_scene_archive_reframe(const MMMovieArchiveEditor *editor, MMU32 scene, MM
                              const MMSceneReframeCamera *work, const MMSceneReframeCamera *camera,
                              const MMSceneReframeHost *host)
 {
-    Reframe change;
+    MMSceneReframeTransform change;
     MMChunkAccess chunks;
     MMChunkEntry entry;
     MMChunkChild child, *actors, thumb = {THUMB_TYPE, 0, 0};
     MMU32 position, i, count;
     int result;
-    result = lens_reframe(work, camera, &change);
+    result = mm_scene_reframe_transform(work, camera, &change);
     if (result != MM_SCENE_REFRAME_OK)
         return result;
     chunks = mm_chunk_edit_access(&editor->edit);

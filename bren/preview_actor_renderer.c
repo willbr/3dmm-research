@@ -6,6 +6,7 @@
 #include "mm/movie_session.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/preview_live.h"
+#include "mm/scene_reframe.h"
 #include "mm/private_archive_cache.h"
 #include <stdlib.h>
 #include <string.h>
@@ -19,11 +20,37 @@ static MMI32 edit_distance(const MMActorPoint *point)
     return BR_LENGTH3(point->dxr, point->dyr, point->dzr);
 }
 
+static void reframe_from_euler(const MMActorEntrance *entry, MMActorMatrix *matrix)
+{
+    br_euler angles;
+    br_matrix34 native;
+    angles.a = entry->x;
+    angles.b = entry->y;
+    angles.c = entry->z;
+    angles.order = BR_EULER_XYZ_S;
+    BrEulerToMatrix34(&native, &angles);
+    memcpy(matrix, &native, sizeof(native));
+}
+
+static void reframe_to_euler(const MMActorMatrix *matrix, MMActorEntrance *entry)
+{
+    br_euler angles;
+    br_matrix34 native;
+    memcpy(&native, matrix, sizeof(native));
+    angles.order = BR_EULER_XYZ_S;
+    BrMatrix34ToEuler(&angles, &native);
+    entry->x = angles.a;
+    entry->y = angles.b;
+    entry->z = angles.c;
+}
+
 void mm_brender_preview_actor_edit_services(MMPreviewActorEditServices *services,
                                             const MMBRenderPreviewActorResources *resources)
 {
+    static const MMSceneReframeHost reframe = {NULL, NULL, reframe_from_euler, reframe_to_euler};
     services->template_sound = resources->template_sound;
     services->distance = edit_distance;
+    services->reframe = &reframe;
 }
 
 static int fault(void *p)

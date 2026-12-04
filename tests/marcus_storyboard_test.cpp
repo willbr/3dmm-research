@@ -686,9 +686,22 @@ int main(int argc, char **argv)
         check(marcus_add_frame(player.get(), 1) && marcus_add_frame(player.get(), 1) &&
               marcus_add_prop(player.get(), prop.chunk) == 2,
             "Add an object entering after the copied frame");
+        MarcusObject sourceActors[3] = {};
+        for (int i = 0; i < 3; ++i)
+            check(marcus_object(player.get(), i, &sourceActors[i]), "Read each authored actor before the batch");
+        MarcusObjectShape pendingShape = {};
+        check(marcus_move_object(player.get(), 0, sourceActors[0].x + .375f, sourceActors[0].y, sourceActors[0].z - .25f) &&
+              marcus_object_shape(player.get(), 0, &pendingShape, nullptr, nullptr),
+            "Keep a pending actor translation in the work scene");
+        pendingShape.scale[0] = 1.125f;
+        pendingShape.scale[1] = .875f;
+        pendingShape.rotation[0] = pendingShape.rotation[8] = std::cos(.2f);
+        pendingShape.rotation[2] = -std::sin(.2f);
+        pendingShape.rotation[6] = std::sin(.2f);
+        check(marcus_set_object_shape(player.get(), 0, &pendingShape), "Keep a pending rotation and scale in the work scene");
         MarcusBounds before[3] = {}, after, earlier;
         check(marcus_object_bounds(player.get(), 2, &before[2]) && before[2].valid && marcus_seek(player.get(), 1) &&
-              marcus_object_bounds(player.get(), 0, &earlier) && earlier.valid && marcus_seek(player.get(), 2),
+              marcus_object_bounds(player.get(), 1, &earlier) && earlier.valid && marcus_seek(player.get(), 2),
             "Capture the later entrance before copying the shot");
         check(marcus_object_bounds(player.get(), 0, &before[0]) && before[0].valid &&
               marcus_object_bounds(player.get(), 1, &before[1]) && before[1].valid, "Read both visible objects");
@@ -696,8 +709,20 @@ int main(int argc, char **argv)
         check(marcus_camera_projection(player.get(), 0, &fixedCamera) && marcus_match_camera(player.get(), 544, 306, &flight),
             "Start from the fixed retail camera");
         flight.x += 2; flight.y += 1; flight.yaw += 13; flight.pitch += 7;
-        check(marcus_render_fly(player.get(), 544, 306, &flight, &work) && marcus_copy_to_camera(player.get(), &work),
-            "Copy from Fly to the fixed black-background camera");
+        check(marcus_render_fly(player.get(), 544, 306, &flight, &work), "Render Fly before copying to the fixed camera");
+        auto invalidWork = work;
+        invalidWork.projection.transform[9] += 100000.0f;
+        const auto beforeCopy = marcus_document(player.get());
+        check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy &&
+              marcus_object_bounds(player.get(), 0, &after) && std::equal(after.corners, after.corners + 24, before[0].corners),
+            "Reject an out-of-range camera transform without changing the scene");
+        check(marcus_copy_to_camera(player.get(), &work), "Copy from Fly to the fixed black-background camera");
+        for (int i = 0; i < 3; ++i)
+        {
+            MarcusObject actor{};
+            check(marcus_object(player.get(), i, &actor) && actor.chunk == sourceActors[i].chunk &&
+                  actor.actor_id == sourceActors[i].actor_id, "Camera copy keeps the identity of each live actor");
+        }
         check(!marcus_copy_to_camera(player.get(), &work), "Reject a stale copy request");
         check(marcus_camera_projection(player.get(), 0, &projection) &&
             std::equal(projection.transform, projection.transform + 12, fixedCamera.transform) &&
@@ -720,7 +745,15 @@ int main(int argc, char **argv)
                       "The fixed camera sees each object as framed in Fly");
         };
         matchesShot(0); matchesShot(1);
-        check(marcus_seek(player.get(), 1) && marcus_object_bounds(player.get(), 0, &after) &&
+        if (std::getenv("MARCUS_ASM_WORKER"))
+        {
+            MarcusImage rendered{};
+            check(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM) &&
+                  marcus_render(player.get(), 544, 306, 1, 0, 0, 1, &rendered) &&
+                  marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER),
+                "Render the live camera copy through the assembly worker");
+        }
+        check(marcus_seek(player.get(), 1) && marcus_object_bounds(player.get(), 1, &after) &&
               std::equal(after.corners, after.corners + 24, earlier.corners), "Earlier frame retains its exact pose");
         check(marcus_seek(player.get(), 3), "Seek past the copied frame");
         matchesShot(2);
@@ -739,8 +772,13 @@ int main(int argc, char **argv)
         matchesShot(2);
         auto reframedPath = ordinaryPath; reframedPath.replace_filename("reframed-black.3mm");
         check(marcus_save_copy(player.get(), reframedPath.u8string().c_str()), "Save transformed objects in a native movie");
-        check(marcus_undo(player.get()) && marcus_object_bounds(player.get(), 0, &after) &&
-            std::equal(after.corners, after.corners + 24, before[0].corners), "One undo restores all original object positions");
+        check(marcus_undo(player.get()), "Undo the entire first camera copy");
+        for (int i = 0; i < 2; ++i)
+            check(marcus_object_bounds(player.get(), i, &after) &&
+                  std::equal(after.corners, after.corners + 24, before[i].corners),
+                "One undo restores both original objects and their pending pose edits");
+        check(marcus_seek(player.get(), 3) && marcus_object_bounds(player.get(), 2, &after) &&
+              std::equal(after.corners, after.corners + 24, before[2].corners), "Undo also restores the later entrant");
         check(marcus_open(player.get(), reframedPath.u8string().c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2),
               "Reopen the transformed native movie");
         matchesShot(0); matchesShot(1);

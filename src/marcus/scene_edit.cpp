@@ -238,48 +238,8 @@ void MarcusPreparePastedObject(const MarcusMovieFile &draft, const MarcusObjectC
         CheckClipboard(error);
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path &movie,
-    const std::shared_ptr<MarcusMovieFile> &origin, unsigned long scene, long frame,
-    const MarcusProjection &work, const MarcusProjection &camera,
-    const std::map<std::int32_t, MM::PreviewTrackPose> &poses)
+void MarcusCheckReframe(int status)
 {
-    auto result = WorkingCopy(movie, origin);
-    auto file = MarcusOpenArchive(result->path, MM_PRIVATE_ARCHIVE_EDIT);
-    Require(bool(file), "Cannot open the camera transform working copy.");
-
-    const auto editor = mm_private_archive_editor(file.get());
-    const MMSceneReframeCamera workCamera{work.transform, work.vertical_fov, work.aspect};
-    const MMSceneReframeCamera fixedCamera{camera.transform, camera.vertical_fov, camera.aspect};
-    static_assert(sizeof(BMAT34) == sizeof(MMActorMatrix), "reframe matrix layout");
-    const MMSceneReframeHost host{
-        const_cast<std::map<std::int32_t, MM::PreviewTrackPose> *>(&poses),
-        [](void *context, MMI32 id, MMSceneReframePose *out) -> int {
-            const auto &tracks = *static_cast<const std::map<std::int32_t, MM::PreviewTrackPose> *>(context);
-            const auto found = tracks.find(id);
-            if (found == tracks.end()) return false;
-            const auto &pose = found->second;
-            out->location = {pose.node, pose.offset, pose.routeFrame};
-            out->position = {pose.position[0], pose.position[1], pose.position[2]};
-            out->translation = {pose.translation[0], pose.translation[1], pose.translation[2]};
-            std::copy(std::begin(pose.rotation), std::end(pose.rotation), out->rotation);
-            return true;
-        },
-        [](const MMActorEntrance *entry, MMActorMatrix *matrix) {
-            br_euler angles = {entry->x, entry->y, entry->z, BR_EULER_XYZ_S};
-            BMAT34 native;
-            BrEulerToMatrix34(&native, &angles);
-            std::memcpy(matrix, &native, sizeof(native));
-        },
-        [](const MMActorMatrix *matrix, MMActorEntrance *entry) {
-            BMAT34 native;
-            std::memcpy(&native, matrix, sizeof(native));
-            br_euler angles = {entry->x, entry->y, entry->z, BR_EULER_XYZ_S};
-            BrMatrix34ToEuler(&angles, &native);
-            entry->x = angles.a;
-            entry->y = angles.b;
-            entry->z = angles.c;
-        }
-    };
     static const char *const messages[] = {
         nullptr,
         "The work and movie cameras need valid perspective lenses.",
@@ -297,11 +257,7 @@ std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path 
         "Cannot link the reframed object."
     };
     static_assert(sizeof(messages) / sizeof(messages[0]) == MM_SCENE_REFRAME_LINK + 1, "reframe diagnostics");
-    const auto status = mm_scene_archive_reframe(&editor, static_cast<MMU32>(scene), static_cast<MMI32>(frame),
-                                                 &workCamera, &fixedCamera, &host);
     Require(status == MM_SCENE_REFRAME_OK, messages[status]);
-    Require(mm_private_archive_save(file.get(), kctgSoc), "Cannot save the reframed movie.");
-    return result;
 }
 
 static void CheckAppearanceEdit(const MarcusArchiveActorResult &edit)

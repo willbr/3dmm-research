@@ -1438,6 +1438,15 @@ static int put_pose(MMMoviePoseJournal *journal, MMU32 index, int present, const
     return 1;
 }
 
+static int erase_pose(MMMoviePoseJournal *journal, MMU32 index)
+{
+    MMArray records = array(&journal->storage, sizeof(MMMovieActorPoseEdit), journal->count);
+    if (mm_array_delete(&records, index, 1) != MM_STORAGE_OK)
+        return 0;
+    journal->count = records.count;
+    return 1;
+}
+
 int mm_movie_pose_journal_move(MMMoviePoseJournal *journal, MMU32 scene, MMU32 actor,
                                const float delta[3], float offset[3])
 {
@@ -1449,13 +1458,8 @@ int mm_movie_pose_journal_move(MMMoviePoseJournal *journal, MMU32 scene, MMU32 a
         pose.offset[axis] += delta[axis];
     if (!pose.has_shape && pose.offset[0] == 0 && pose.offset[1] == 0 && pose.offset[2] == 0)
     {
-        if (existing)
-        {
-            MMArray records = array(&journal->storage, sizeof(pose), journal->count);
-            if (mm_array_delete(&records, index, 1) != MM_STORAGE_OK)
-                return 0;
-            journal->count = records.count;
-        }
+        if (existing && !erase_pose(journal, index))
+            return 0;
     }
     else if (!put_pose(journal, index, existing != NULL, &pose))
         return 0;
@@ -1471,6 +1475,20 @@ int mm_movie_pose_journal_shape(MMMoviePoseJournal *journal, MMU32 scene, MMU32 
     pose.shape = *shape;
     pose.has_shape = 1;
     return put_pose(journal, index, existing != NULL, &pose);
+}
+
+int mm_movie_pose_journal_clear_shape(MMMoviePoseJournal *journal, MMU32 scene, MMU32 actor)
+{
+    const MMU32 index = pose_lower(journal, scene, actor);
+    const MMMovieActorPoseEdit *existing = pose_at(journal, index, scene, actor);
+    MMMovieActorPoseEdit pose;
+    if (!existing || !existing->has_shape)
+        return 1;
+    if (existing->offset[0] == 0 && existing->offset[1] == 0 && existing->offset[2] == 0)
+        return erase_pose(journal, index);
+    pose = identity_pose(scene, actor);
+    memcpy(pose.offset, existing->offset, sizeof(pose.offset));
+    return put_pose(journal, index, 1, &pose);
 }
 
 int mm_movie_pose_journal_include(MMMoviePoseJournal *journal, MMU32 scene, MMU32 actor)

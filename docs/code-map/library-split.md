@@ -2707,6 +2707,13 @@ carry that route forward. The timing helper reads the events and effective
 scene range. Save and clipboard copy write the draft with the actor's pending
 pose and text appearance, and undo restores the previous track and range.
 
+Marcus Copy to Camera uses the C89 reframe transform on the selected scene's
+live routes and events. The transform keeps earlier frames and reframes future
+entrances. It bakes pending size and rotation into the new event tracks and
+retains independent translation. Preview evaluates all replacement actors
+before exchanging them together. The journal keeps actor identity and provides
+one undo record for the whole scene.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

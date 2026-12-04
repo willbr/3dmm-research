@@ -1,4 +1,6 @@
 #include "mm/preview_actor_edit.h"
+#include "mm/actor_archive.h"
+#include "mm/scene_reframe.h"
 #include "mm/actor_costume_edit.h"
 #include "mm/body_runtime.h"
 #include "mm/material_resource.h"
@@ -309,5 +311,52 @@ int mm_preview_actor_write_animation(MMPreviewActor *actor, const MMActorAnimati
     result = finish_draft(&edit, &draft, result, 1);
     if (result > 0)
         *range = computed;
+    return result;
+}
+
+int mm_preview_actor_write_reframed(const MMPreviewActor *actor, MMI32 frame, const MMSceneReframeTransform *change,
+                                    const MMPreviewActorEditServices *s)
+{
+    const MMPreviewActorServices *play = s->playback;
+    const MMActorTrack source = mm_preview_actor_track(actor);
+    MMActorTrack draft = {0};
+    MMSceneReframePose pose, *active = NULL;
+    MMActorPoint origin;
+    int result;
+    if (!actor->tmpl || !source.route || !source.events)
+        return MM_SCENE_REFRAME_TRACK;
+    if (actor->state.onStage)
+    {
+        MMPreviewTrackPose live;
+        if (!mm_preview_actor_track_pose(actor, &live, play))
+            return MM_SCENE_REFRAME_ACTOR;
+        pose.location.irpt = live.node;
+        pose.location.dwrOffset = live.offset;
+        pose.location.dnfrm = live.route_frame;
+        pose.position.dxr = live.position[0];
+        pose.position.dyr = live.position[1];
+        pose.position.dzr = live.position[2];
+        pose.translation.dxr = live.translation[0];
+        pose.translation.dyr = live.translation[1];
+        pose.translation.dzr = live.translation[2];
+        memcpy(pose.rotation, live.rotation, sizeof(pose.rotation));
+        active = &pose;
+    }
+    if (!mm_actor_track_clone(&draft, &source, play->tags))
+        return MM_SCENE_REFRAME_MEMORY;
+    origin.dxr = mm_signed_word(actor->header.translation[0]);
+    origin.dyr = mm_signed_word(actor->header.translation[1]);
+    origin.dzr = mm_signed_word(actor->header.translation[2]);
+    result = mm_actor_archive_bake_shape(draft.events, actor->shape.rotation, actor->shape.scale);
+    if (result == MM_ACTOR_EDIT_ARCHIVE_OK)
+    {
+        result = mm_scene_reframe_track(&draft, frame, change, &origin, play->text(play->context, actor->tmpl),
+                                         active, s->reframe);
+        if (result == MM_SCENE_REFRAME_OK && s->write(s->context, &draft, 1) <= 0)
+            result = MM_SCENE_REFRAME_WRITE;
+    }
+    else
+        result = result == MM_ACTOR_EDIT_ARCHIVE_RANGE ? MM_SCENE_REFRAME_RANGE : MM_SCENE_REFRAME_EVENTS;
+    mm_actor_track_dispose(&draft, play->tags);
     return result;
 }

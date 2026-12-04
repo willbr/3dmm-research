@@ -378,6 +378,8 @@ const MMMovieActorPoseEdit *mm_movie_pose_journal_find(const MMMoviePoseJournal 
 int mm_movie_pose_journal_has_scene(const MMMoviePoseJournal *, MMU32 scene);
 int mm_movie_pose_journal_move(MMMoviePoseJournal *, MMU32 scene, MMU32 actor, const float delta[3], float offset[3]);
 int mm_movie_pose_journal_shape(MMMoviePoseJournal *, MMU32 scene, MMU32 actor, const MMPreviewActorShape *);
+/* Clear a shape baked into the track and keep any independent translation. */
+int mm_movie_pose_journal_clear_shape(MMMoviePoseJournal *, MMU32 scene, MMU32 actor);
 /* Write a pose to a private movie, optionally modifying the copied actor's appearance. */
 int mm_movie_actor_pose_store(const MMMovieActorPoseEdit *, const struct MMMovieArchiveEditor *,
                               void *, int (*appearance)(void *, MMU32 actor));

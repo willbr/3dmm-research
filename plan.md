@@ -2684,9 +2684,14 @@ Marcus action and path edits now use the shared live actor track journal.
 The journal stages the route, events, actor lifetime, and scene extension
 before applying the edit at the selected frame. Costume edits retain the
 edited route, and timing, save, clipboard copy, and undo use the same draft.
-Next, move Marcus's Copy to Camera operation onto the live track journal.
-Apply the affected actor routes and poses as one scene edit using the shared
-C89 camera transform, and preserve the grouped undo and native save.
+Marcus Copy to Camera now reframes live actor track drafts with the shared C89
+camera transform. It stages the whole scene at the playhead, keeps each
+actor's identity, and publishes one undo record. The transform includes future
+entrants, preserves earlier frames and inactive actor tracks, and saves through
+the same native track writer as the other actor edits.
+Next, move actor sound edits and removal in Marcus onto the live track
+journal. Resolve the selected cue in the effective actor events and preserve
+its animation binding, background timing, save, and one-step undo.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

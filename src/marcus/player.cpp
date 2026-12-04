@@ -10,6 +10,7 @@
 #include "mm/movie_source_ids.h"
 #include "mm/movie_undo.h"
 #include "mm/scene_edit.h"
+#include "mm/scene_reframe.h"
 #include "mm/sound_resource.h"
 #include "mm/playback.h"
 #include "mm/preview_render.h"
@@ -246,7 +247,7 @@ struct MarcusPlayer
     std::shared_ptr<MarcusMovieFile> materializedFile;
     struct ActorEdit
     {
-        enum Kind { Pose, Appearance, Membership };
+        enum Kind { Pose, Appearance, Membership, SceneTracks };
         MMU32 number;
         Kind kind;
     };
@@ -647,8 +648,9 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
 {
     const auto scene = movie.sceneInfo.Number(movie.selected);
-    if (!movie.preview.EditMovieActor(scene, edit.number, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
-                                      error))
+    const auto actor = edit.kind == MarcusPlayer::ActorEdit::SceneTracks ? nullptr : &edit.number;
+    if (!movie.preview.EditMovieActors(scene, actor, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
+                                       error))
         return false;
     movie.objects.Capture(movie.preview);
     movie.animations.clear();
@@ -1324,13 +1326,16 @@ struct SnapshotHost
             }};
     }
 };
-bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<const MarcusLiveEdits> edits,
-                            MM::Error &error, const MMMovieSceneRange *range = nullptr)
+bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, std::shared_ptr<const MarcusLiveEdits> edits,
+                      MM::Error &error, const MMMovieSceneRange *range = nullptr,
+                      std::shared_ptr<const MarcusEditedPoses> poses = {})
 {
     EditHistory history(movie);
-    history.record->actorEdit = MarcusPlayer::ActorEdit{number, MarcusPlayer::ActorEdit::Appearance};
+    history.record->actorEdit = edit;
     auto replacement = history.before;
     replacement.edits = std::move(edits);
+    if (poses)
+        replacement.poses = std::move(poses);
     if (range)
     {
         auto ranges = std::make_shared<MarcusEditedRanges>(*replacement.frameRanges);
@@ -1348,18 +1353,26 @@ bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<co
     return applied != 0;
 }
 
-bool CommitActorTrack(MarcusPlayer &movie, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
-                      bool withRoute, MMI32 last, MM::Error &error, const MMMovieSceneRange *range = nullptr)
+bool StageActorTrack(MarcusPlayer &movie, MarcusEditedTracks &tracks, MMU32 number,
+                     const std::shared_ptr<MarcusMovieFile> &file, bool withRoute, MMI32 last, MM::Error &error)
 {
     MMI32 source;
     if (!mm_movie_source_ids_take(&movie.sourceIds, movie.retailSource, &source))
     { error.message = "No actor track source IDs are available."; return false; }
+    tracks.Set(movie.sceneInfo.Number(movie.selected), number, source, file, withRoute, last);
+    return true;
+}
+
+bool CommitActorTrack(MarcusPlayer &movie, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
+                      bool withRoute, MMI32 last, MM::Error &error, const MMMovieSceneRange *range = nullptr)
+{
     auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
     auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
-    tracks->Set(movie.sceneInfo.Number(movie.selected), number, source, file, withRoute, last);
+    if (!StageActorTrack(movie, *tracks, number, file, withRoute, last, error))
+        return false;
     edits->tracks = tracks;
     edits->revision = movie.nextEditRevision++;
-    return CommitActorAppearance(movie, number, std::move(edits), error, range);
+    return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance}, std::move(edits), error, range);
 }
 
 bool ReplaceEditedMovie(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile> &file, MM::Error &error,
@@ -2074,7 +2087,8 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const auto &info = player->preview.Info();
-            if (player->selected < 0 || player->objects.empty())
+            const auto count = player->preview.SceneActorCount();
+            if (player->selected < 0 || !count)
             { error.message = "This scene has no objects to transform."; return false; }
             if (!work || work->scene != player->selected || work->frame != info.currentFrame ||
                 work->document != player->document || work->authored_camera || !work->projection.valid || work->projection.orthographic)
@@ -2083,20 +2097,36 @@ extern "C"
             if (!marcus_camera_projection(player, info.currentCamera, &camera) || !camera.valid || camera.orthographic)
             { error.message = "This scene does not have a perspective movie camera."; return false; }
             if (!CancelPropPreviews(player, error)) return false;
-            std::map<std::int32_t, MM::PreviewTrackPose> poses;
-            for (std::size_t i = 0; i < player->objects.size(); ++i)
+            const MMSceneReframeCamera workCamera{work->projection.transform, work->projection.vertical_fov,
+                                                  work->projection.aspect};
+            const MMSceneReframeCamera fixedCamera{camera.transform, camera.vertical_fov, camera.aspect};
+            MMSceneReframeTransform transform;
+            MarcusCheckReframe(mm_scene_reframe_transform(&workCamera, &fixedCamera, &transform));
+            const auto scene = player->sceneInfo.Number(player->selected);
+            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
+            auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
+            auto poses = std::make_shared<MarcusEditedPoses>(*player->poses);
+            for (MMU32 i = 0; i < count; ++i)
             {
-                MM::PreviewTrackPose pose;
-                if (!player->objects[i].visible) continue;
-                if (!player->preview.ObjectTrackPose(static_cast<int>(i), pose))
-                { error.message = "Cannot read a visible object's track at the current frame."; return false; }
-                poses.emplace(player->objects[i].actor, pose);
+                MMPreviewActorInfo actor{};
+                if (!player->preview.ReadObjectState(static_cast<int>(i), actor))
+                    MarcusCheckReframe(MM_SCENE_REFRAME_ACTOR);
+                if (!actor.has_lifetime)
+                    continue;
+                const auto file = MarcusCreateEventFile();
+                MarcusCheckReframe(player->preview.WriteReframedActor(i, transform, file->path.u8string()));
+                if (!StageActorTrack(*player, *tracks, actor.number, file, true, actor.last, error))
+                    return false;
+                if (!mm_movie_pose_journal_clear_shape(poses.get(), scene, actor.number))
+                    throw std::bad_alloc();
             }
-            const auto movie = MaterializedMovie(*player);
-            const auto &path = movie == player->timingInput ? player->content->movie : movie->path;
-            const auto file = MarcusReframeScene(path, movie, player->sceneInfo.Number(player->selected), info.currentFrame,
-                work->projection, camera, poses);
-            return ReplaceEditedMovie(player, file, error);
+            edits->tracks = tracks;
+            edits->revision = player->nextEditRevision++;
+            if (!CommitActorEdits(*player, {0, MarcusPlayer::ActorEdit::SceneTracks}, std::move(edits), error,
+                                  nullptr, std::move(poses)))
+                return false;
+            player->playback.Seek();
+            return true;
         });
     }
     MarcusCaptionList *marcus_captions(MarcusPlayer *player)
@@ -2458,7 +2488,7 @@ extern "C"
             auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
             texts->Set(change, file);
             edits->texts = texts; edits->revision = player->nextEditRevision++;
-            return CommitActorAppearance(*player, change.actor, std::move(edits), error);
+            return CommitActorEdits(*player, {change.actor, MarcusPlayer::ActorEdit::Appearance}, std::move(edits), error);
         });
     }
     unsigned long marcus_document(const MarcusPlayer *player) { return player ? player->document : 0; }

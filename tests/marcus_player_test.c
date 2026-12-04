@@ -1356,6 +1356,15 @@ int main(int argc, char **argv)
     CHECK(marcus_object(player, 4, &inactive) && !inactive.visible && !inactive.has_lifetime);
     CHECK(marcus_object_bounds(player, 4, &bounds) && !bounds.valid);
     CHECK(marcus_animation_info(player, 4, &animation) && !animation.span_count && !animation.event_count);
+    {
+        MarcusObject dormant;
+        CHECK(marcus_match_camera(player, 480, 360, &camera));
+        camera.x += 1.0f;
+        CHECK(marcus_render_fly(player, 480, 360, &camera, &image) && marcus_copy_to_camera(player, &image));
+        CHECK(marcus_object(player, 4, &dormant) && dormant.chunk == inactive.chunk &&
+              dormant.actor_id == inactive.actor_id && !dormant.visible && !dormant.has_lifetime);
+        CHECK(marcus_undo(player));
+    }
     CHECK(marcus_object(player, 1, &prop) && prop.last_frame > 10);
     CHECK(marcus_render(player, 480, 960, 1, 0, 0, 1, &image));
     CHECK(marcus_pick(player, &image, 240, 0, &picked) && picked == -1); /* Letterbox. */

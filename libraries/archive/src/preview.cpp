@@ -19,6 +19,7 @@
 #include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
+#include "mm/scene_reframe.h"
 #include "mm/background_preview.h"
 #include "mm/movie_placement_batch.h"
 #include "mm/scene_runtime.h"
@@ -340,6 +341,17 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
             _impl->actors[object].WriteAnimation(edit, path, lastActorFrame, lastEditedFrame)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
+}
+std::uint32_t Preview::SceneActorCount() const
+{
+    return _impl->live.status.ready && _impl->live.status.scene ? _impl->live.original_actors : 0;
+}
+int Preview::WriteReframedActor(std::uint32_t object, const MMSceneReframeTransform &change, const std::string &path)
+{
+    if (object >= SceneActorCount() || object >= _impl->actors.size())
+        return MM_SCENE_REFRAME_ACTOR;
+    _impl->session.has_missing_resource = 0;
+    return _impl->actors[object].WriteReframed(_impl->live.status.frame, change, path);
 }
 bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path,
                                  Error &error, bool withRoute)
@@ -1151,8 +1163,8 @@ catch (const std::bad_alloc &)
     _impl->ClearAsset();
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
 }
-bool Preview::EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMMovieSceneJournal &journal,
-                             bool replace, Error &error)
+bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &journal,
+                              bool replace, Error &error)
 {
     error = {};
     _impl->session.has_missing_resource = 0;
@@ -1165,7 +1177,8 @@ bool Preview::EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMM
     host.pose_actor = Impl::LiveHost::PoseSceneActor;
     auto selection = journal;
     selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
-    const int status = mm_preview_session_edit_actor(&_impl->session, scene, actor, &selection, replace, &host);
+    const int status = actor ? mm_preview_session_edit_actor(&_impl->session, scene, *actor, &selection, replace, &host) :
+                               mm_preview_session_replace_scene_actors(&_impl->session, scene, &selection, &host);
     _impl->PublishInfo();
     _impl->PublishGeometry();
     if (liveHost.exception)

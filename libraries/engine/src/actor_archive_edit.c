@@ -366,28 +366,43 @@ static int replace_shape(MMActorEventTable *group, const void *changes)
     return MM_ACTOR_EDIT_ARCHIVE_OK;
 }
 
-static int apply_shape(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorArchivePose *pose)
+static int read_shape(Shape *shape, const float rotation[9], const float scale[3])
 {
-    Shape shape = {0};
     unsigned i;
     for (i = 0; i < 9; ++i)
     {
-        float value = pose->rotation[i];
+        float value = rotation[i];
         if (!(value >= -32768.0f && value < 32768.0f))
-            return MM_ACTOR_EDIT_ARCHIVE_RANGE;
-        shape.rotate |= value != (i % 4 == 0 ? 1.0f : 0.0f);
-        shape.rotation.m[i / 3][i % 3] = (MMI32)(value * 65536.0f);
+            return 0;
+        shape->rotate |= value != (i % 4 == 0 ? 1.0f : 0.0f);
+        shape->rotation.m[i / 3][i % 3] = (MMI32)(value * 65536.0f);
     }
     for (i = 0; i < 3; ++i)
     {
-        float value = pose->scale[i];
+        float value = scale[i];
         if (!(value >= -32768.0f && value < 32768.0f))
-            return MM_ACTOR_EDIT_ARCHIVE_RANGE;
-        shape.resize |= value != 1.0f;
+            return 0;
+        shape->resize |= value != 1.0f;
     }
-    shape.stretch.rScaleX = (MMI32)(pose->scale[0] * 65536.0f);
-    shape.stretch.rScaleY = (MMI32)(pose->scale[1] * 65536.0f);
-    shape.stretch.rScaleZ = (MMI32)(pose->scale[2] * 65536.0f);
+    shape->stretch.rScaleX = (MMI32)(scale[0] * 65536.0f);
+    shape->stretch.rScaleY = (MMI32)(scale[1] * 65536.0f);
+    shape->stretch.rScaleZ = (MMI32)(scale[2] * 65536.0f);
+    return 1;
+}
+
+int mm_actor_archive_bake_shape(MMActorEventTable *events, const float rotation[9], const float scale[3])
+{
+    Shape shape = {0};
+    if (!read_shape(&shape, rotation, scale))
+        return MM_ACTOR_EDIT_ARCHIVE_RANGE;
+    return shape.rotate || shape.resize ? replace_shape(events, &shape) : MM_ACTOR_EDIT_ARCHIVE_OK;
+}
+
+static int apply_shape(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorArchivePose *pose)
+{
+    Shape shape = {0};
+    if (!read_shape(&shape, pose->rotation, pose->scale))
+        return MM_ACTOR_EDIT_ARCHIVE_RANGE;
     return shape.rotate || shape.resize ? rewrite_track(editor, actor, replace_shape, &shape)
                                         : MM_ACTOR_EDIT_ARCHIVE_OK;
 }

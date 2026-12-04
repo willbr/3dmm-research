@@ -829,9 +829,10 @@ static void playback_directory_tests(const char *content, const char *movie)
 typedef struct ActorEditFixture
 {
     MMPreviewLive *live;
-    MMPreviewActor replacement;
-    void *released;
-    int seek_result;
+    MMPreviewActor replacement[2];
+    void *released[4];
+    unsigned release_count;
+    MMU32 failed;
 } ActorEditFixture;
 
 static const MMPreviewActor *edit_actor_view(const void *actor) { return actor; }
@@ -840,22 +841,25 @@ static int load_edit_actor(void *context, MMU32 scene, MMU32 number, const MMMov
 {
     ActorEditFixture *fixture = context;
     (void)edits;
-    assert(scene == 10 && number == 4);
-    *out = &fixture->replacement;
+    assert(scene == 10 && number >= 4 && number <= 5);
+    *out = fixture->replacement + number - 4;
     return 1;
 }
 
 static int seek_edit_actor(void *context, void *actor, MMI32 frame)
 {
     ActorEditFixture *fixture = context;
-    assert(actor == &fixture->replacement && frame == 6);
+    const MMPreviewActor *candidate = actor;
+    assert((candidate == fixture->replacement || candidate == fixture->replacement + 1) && frame == 6);
     fixture->live->draw_clock = mm_wide_i32(8);
-    return fixture->seek_result;
+    return candidate->number == fixture->failed ? -1 : 1;
 }
 
 static void release_edit_actor(void *context, void *actor)
 {
-    ((ActorEditFixture *)context)->released = actor;
+    ActorEditFixture *fixture = context;
+    assert(fixture->release_count < sizeof(fixture->released) / sizeof(*fixture->released));
+    fixture->released[fixture->release_count++] = actor;
 }
 
 static void staged_actor_edit_test(void)
@@ -864,7 +868,7 @@ static void staged_actor_edit_test(void)
     MMPreviewSessionServices dispose = {0};
     MMPreviewLiveServices live = {0};
     MMPreviewSceneHost host = {0};
-    MMPreviewActor original = {0};
+    MMPreviewActor original[2] = {{0}};
     ActorEditFixture fixture = {0};
     assert(mm_preview_session_init(&session, NULL));
     fixture.live = &session.live;
@@ -874,9 +878,12 @@ static void staged_actor_edit_test(void)
     live.context = dispose.context = &fixture;
     live.actor_release = dispose.actor_release = release_edit_actor;
     live.actor_seek = seek_edit_actor;
-    original.number = fixture.replacement.number = 4;
-    original.state.onStage = fixture.replacement.state.onStage = 1;
-    original.draw_order = session.live.draw_clock = mm_wide_i32(3);
+    original[0].number = fixture.replacement[0].number = 4;
+    original[1].number = fixture.replacement[1].number = 5;
+    original[0].state.onStage = fixture.replacement[0].state.onStage = 1;
+    original[1].state.onStage = fixture.replacement[1].state.onStage = 1;
+    original[0].draw_order = mm_wide_i32(3);
+    original[1].draw_order = session.live.draw_clock = mm_wide_i32(4);
     session.live.status.ready = session.live.status.scene = 1;
     session.live.status.asset_number = 10;
     session.live.original_first = session.live.status.first = 1;
@@ -884,16 +891,27 @@ static void staged_actor_edit_test(void)
     session.live.status.frame = 6;
     session.playback.selected = 2;
     session.orbit.object = 0;
-    assert(mm_preview_live_adopt(&session.live, &original) == MM_PREVIEW_LIVE_OK);
+    assert(mm_preview_live_adopt(&session.live, original) == MM_PREVIEW_LIVE_OK);
+    assert(mm_preview_live_adopt(&session.live, original + 1) == MM_PREVIEW_LIVE_OK);
+    session.live.original_actors = 2;
 
-    fixture.seek_result = -1;
+    fixture.failed = 5;
+    assert(mm_preview_session_replace_scene_actors(&session, 10, &session.scene_edits.journal, &host) == -1);
+    assert(mm_preview_live_actor(&session.live, 0) == original && mm_preview_live_actor(&session.live, 1) == original + 1 &&
+           fixture.release_count == 2 && fixture.released[0] == fixture.replacement &&
+           fixture.released[1] == fixture.replacement + 1 && session.live.status.frame == 6 &&
+           session.orbit.object == 0 && !mm_wide_compare(session.live.draw_clock, original[1].draw_order));
+    fixture.release_count = 0;
+    fixture.failed = 4;
     assert(mm_preview_session_edit_actor(&session, 10, 4, &session.scene_edits.journal, 1, &host) == -1);
-    assert(mm_preview_live_actor(&session.live, 0) == &original && fixture.released == &fixture.replacement);
-    assert(!mm_wide_compare(session.live.draw_clock, original.draw_order));
-    fixture.seek_result = 1;
+    assert(mm_preview_live_actor(&session.live, 0) == original && fixture.release_count == 1 &&
+           fixture.released[0] == fixture.replacement);
+    assert(!mm_wide_compare(session.live.draw_clock, original[1].draw_order));
+    fixture.failed = 0;
     assert(mm_preview_session_edit_actor(&session, 10, 4, &session.scene_edits.journal, 1, &host) == 1);
-    assert(mm_preview_live_actor(&session.live, 0) == &fixture.replacement && fixture.released == &original);
-    assert(!mm_wide_compare(fixture.replacement.draw_order, original.draw_order) && session.live.status.frame == 6 &&
+    assert(mm_preview_live_actor(&session.live, 0) == fixture.replacement && fixture.release_count == 2 &&
+           fixture.released[1] == original);
+    assert(!mm_wide_compare(fixture.replacement[0].draw_order, original[0].draw_order) && session.live.status.frame == 6 &&
            session.playback.selected == 2 && session.orbit.object == 0);
     mm_preview_session_dispose(&session, &dispose);
 }

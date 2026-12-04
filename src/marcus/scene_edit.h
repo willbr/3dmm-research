@@ -13,10 +13,7 @@ struct MarcusObjectClipboard
 std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &);
 void MarcusPreparePastedObject(const MarcusMovieFile &, const MarcusObjectClipboard &,
     MMMovieActorMembership &, MMI32 frame, MMI32 retailSource, void *, MMMovieArchiveAssignSource *);
-std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path &movie,
-    const std::shared_ptr<MarcusMovieFile> &origin, unsigned long scene, long frame,
-    const MarcusProjection &work, const MarcusProjection &camera,
-    const std::map<std::int32_t, MM::PreviewTrackPose> &poses);
+void MarcusCheckReframe(int status);
 MMTextAuthorName MarcusPrepareTextName(const char *utf8);
 std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile();
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source);

@@ -190,6 +190,8 @@ typedef struct MMActorArchivePose
 /* Keep the actor's native ID and immutable child chunks. Replace only the
  * selected scene's link, and clear its thumbnail after successful adoption. */
 int mm_actor_archive_place(const MMMovieArchiveEditor *, const MMActorArchivePose *);
+/* Apply a pose overlay to the events of an owned track before reusing it. */
+int mm_actor_archive_bake_shape(MMActorEventTable *, const float rotation[9], const float scale[3]);
 /* Replace the whole-word material after every Add event on the actor track. */
 int mm_actor_archive_set_material(const MMMovieArchiveEditor *, MMU32 actor, MMU32 material);
 struct MMPrivateArchive;

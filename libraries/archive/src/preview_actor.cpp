@@ -220,6 +220,16 @@ bool PreviewActorView::WriteAnimation(const MMActorAnimation &edit, const std::s
     lastEditedFrame = range.edited_last;
     return true;
 }
+int PreviewActorView::WriteReframed(MMI32 frame, const MMSceneReframeTransform &change, const std::string &path)
+{
+    DraftHost host(this, path);
+    const auto playback = host.Services();
+    const auto services = host.EditServices(playback);
+    const int result = mm_preview_actor_write_reframed(&core, frame, &change, &services);
+    if (host.exception)
+        std::rethrow_exception(host.exception);
+    return result;
+}
 bool PreviewActorView::SetEventTrack(std::int32_t source)
 {
     Host host = {this};
