@@ -27,11 +27,11 @@ int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU
         goto done;
     }
     if (s->prepare_container &&
-        !s->prepare_container(s->context, path, s->container_working_path, bundled, &save->state->container))
+        !s->prepare_container(s->context, path, s->container_working_path, &bundled, &save->state->container))
         goto done;
     if (bundled)
     {
-        if (!save->state->container.document)
+        if (!s->container_working_path || !save->state->container.document)
         {
             save->bad_file(save->context);
             goto done;

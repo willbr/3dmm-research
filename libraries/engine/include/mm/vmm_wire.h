@@ -26,7 +26,8 @@ typedef enum MMVmmResult
     MM_VMM_OUTPUT_ENTRY,
     MM_VMM_WRITE_FAILED,
     MM_VMM_INVALID_RANGE,
-    MM_VMM_CANCELLED
+    MM_VMM_CANCELLED,
+    MM_VMM_NOT_BUNDLE
 } MMVmmResult;
 
 enum { MM_VMM_SIGNATURE_BYTES = 6, MM_VMM_OUTPUT_ENTRY_LIMIT = 10000 };
@@ -58,6 +59,10 @@ typedef struct MMVmmDirectory
  * On success the result owns its entries and names. Pass an empty result and
  * release it with mm_vmm_dispose. On failure the result is untouched. */
 MMVmmResult mm_vmm_read(const MMVmmReader *, MMU32 max_entries, MMVmmDirectory *);
+/* Probe an input and read its directory in one pass. A short or unmatched
+ * signature returns MM_VMM_NOT_BUNDLE. A matching signature is followed by
+ * full directory validation, with the same ownership rules as mm_vmm_read. */
+MMVmmResult mm_vmm_read_input(const MMVmmReader *, MMU32 max_entries, MMVmmDirectory *);
 void mm_vmm_dispose(MMVmmDirectory *);
 
 typedef struct MMVmmTransfer

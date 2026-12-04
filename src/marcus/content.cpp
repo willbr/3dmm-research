@@ -9,7 +9,6 @@
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <exception>
-#include <fstream>
 #include <random>
 #include <stdexcept>
 
@@ -154,18 +153,15 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
             std::rethrow_exception(host.error);
     }
     movie = impl->input->contentOrigin.empty() ? impl->input->path : impl->input->contentOrigin;
-    std::ifstream header(movie, std::ios::binary);
-    char signature[6] = {};
-    header.read(signature, sizeof(signature));
-    bundled = header.gcount() == 6 && std::string(signature, 6) == std::string("v3dmm\1", 6);
+    auto bundle = V::ProbeBundle(movie);
+    bundled = bundle.has_value();
     if (!bundled)
     {
         movie = impl->input->path;
         return;
     }
-    auto bundle = V::ReadBundle(movie);
-    impl->dependencies = bundle.dependencies;
-    const auto resolved = StudioV3dmm::ResolveMoviePackages(bundle,
+    impl->dependencies = bundle->dependencies;
+    const auto resolved = StudioV3dmm::ResolveMoviePackages(*bundle,
         [&](const std::string &name) { return files.Mounted(C::SourceKey(name)); },
         [&] { impl->Catalog(); return impl->packages.get(); },
         [&](const V::Dependency &dependency, std::size_t index, const V::Package &metadata) {
@@ -174,7 +170,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     StudioV3dmm::MountMoviePackages(files, resolved.portable);
     movie = impl->Working() / "movie.3mm";
     impl->ownedFiles.push_back(movie);
-    V::Copy(bundle.movie, movie);
+    V::Copy(bundle->movie, movie);
     if (!impl->input->contentOrigin.empty()) movie = impl->input->path;
 }
 MarcusContent::~MarcusContent() = default;

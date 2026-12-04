@@ -3261,6 +3261,12 @@ poster staging, Studio and Marcus VMM working files, and bundle output.
 It validates and advances signed 64-bit ranges. The filesystem adapters
 perform exact I/O, and standalone copies use native atomic publication to
 clean up failed candidates.
+The C89 wire reader also classifies optional VMM inputs and validates the
+dependency directory in one pass. Both hosts use the same open file for
+those reads. Studio requires a valid bundle when the filename is `.vmm`,
+and can also detect one by signature under a `.3mm` filename. The native
+movie runtime uses the staging path for the inner movie and records the
+original path for the title and save name.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

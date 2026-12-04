@@ -2927,9 +2927,14 @@ bundle output, and browser poster staging. It validates 64-bit ranges
 before reading, checks each block, and supports cancellation. Standalone
 copies publish atomically through the native file service.
 
-Next, share VMM input classification between Studio and Marcus. Preserve
-ordinary 3MM opening and the VMM dependency catalogue while binding the
-probe and directory read to the same open input.
+Studio, Marcus and browser poster staging now use the C89 VMM signature
+check and directory reader on a single open input. Ordinary 3MM files
+continue through the native movie loader. SDL Studio also opens a valid
+VMM with a `.3mm` suffix and restores the bundle's per-movie packages.
+
+Next, move VMM and VXP range input onto a shared C89 wide-file adapter.
+Keep dependency inspection and movie extraction tied to the input that
+provided their validated ranges, including offsets above 4 GiB.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

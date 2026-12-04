@@ -14,7 +14,8 @@ extern "C"
         MMAlarmPlayback transport;
         MMFrameSoundQueue sounds;
     } MMMovieRuntime;
-    typedef int (*MMMovieContainerPrepare)(void *context, void *original, void *working, int bundled,
+    /* Bundled starts with the filename type and receives the detected type. */
+    typedef int (*MMMovieContainerPrepare)(void *context, void *original, void *working, int *bundled,
                                            MMMovieContainer *);
     typedef struct MMMovieRuntimeServices
     {

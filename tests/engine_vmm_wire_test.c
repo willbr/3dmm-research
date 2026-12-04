@@ -19,6 +19,17 @@ static int read_fixture(void *context, MMWide offset, void *bytes, size_t count)
     return 1;
 }
 
+static int read_probe(void *context, MMWide offset, void *bytes, size_t count)
+{
+    unsigned *signature_reads = context;
+    if (!offset.high && !offset.low && ++*signature_reads != 1)
+        return 0;
+    if (offset.high || offset.low > sizeof(fixture) || count > sizeof(fixture) - offset.low)
+        return 0;
+    memcpy(bytes, fixture + offset.low, count);
+    return 1;
+}
+
 static int read_sparse(void *context, MMWide offset, void *bytes, size_t count)
 {
     if (offset.high == 0 && offset.low < ARCHIVE_START && count <= ARCHIVE_START - offset.low)
@@ -153,6 +164,7 @@ int main(void)
     Output output = {0};
     MMVmmWriter writer = {NULL, begin, write_bytes, copy_archive, copy_movie};
     MMU32 truncated;
+    unsigned signature_reads = 0;
     writer.context = &output;
     memcpy(input, fixture, sizeof(input));
     reader.context = input;
@@ -177,13 +189,29 @@ int main(void)
     assert(mm_vmm_write(&writer, directory.entries, directory.count) == MM_VMM_WRITE_FAILED);
     assert(output.archives == 2 && output.movies == 1);
     mm_vmm_dispose(&directory);
+    reader.context = &signature_reads;
+    reader.read_at = read_probe;
+    assert(mm_vmm_read_input(&reader, 2, &directory) == MM_VMM_OK && signature_reads == 1);
+    assert(directory.count == 2 && directory.movie_offset.low == MOVIE_START);
+    mm_vmm_dispose(&directory);
+    assert(mm_vmm_read_input(&reader, 2, &directory) == MM_VMM_READ_FAILED && !directory.entries);
+    reader.context = input;
+    reader.read_at = read_fixture;
     for (truncated = 0; truncated < MOVIE_START + 4; ++truncated)
     {
+        MMVmmResult status;
         reader.length.low = truncated;
-        assert(mm_vmm_read(&reader, 2, &directory) != MM_VMM_OK);
+        status = mm_vmm_read(&reader, 2, &directory);
+        assert(status != MM_VMM_OK);
+        assert(mm_vmm_read_input(&reader, 2, &directory) ==
+               (truncated < MM_VMM_SIGNATURE_BYTES ? MM_VMM_NOT_BUNDLE : status));
         assert(!directory.entries && directory.count == 0);
     }
     reader.length.low = sizeof(input);
+    input[5] = 2;
+    assert(mm_vmm_read(&reader, 2, &directory) == MM_VMM_SIGNATURE);
+    assert(mm_vmm_read_input(&reader, 2, &directory) == MM_VMM_NOT_BUNDLE && !directory.entries);
+    input[5] = fixture[5];
     input[27] = 0;
     assert(mm_vmm_read(&reader, 2, &directory) == MM_VMM_INVALID_NAME);
     input[27] = fixture[27];

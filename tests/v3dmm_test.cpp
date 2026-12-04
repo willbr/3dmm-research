@@ -289,8 +289,15 @@ void Tests(const fs::path &root)
     auto files = V::Materialize(bundle.dependencies[1].archive, root / "extract");
     Check(files.size() == 2 && Read(files.at("fixture.3cn")) == Read(root / "fixture.3mm"));
     auto original = Read(root / "fixture.vmm");
+    Check(!V::ProbeBundle(root / "fixture.3mm"));
+    Write(root / "bundled.3mm", original);
+    auto detected = V::ProbeBundle(root / "bundled.3mm");
+    Check(detected && detected->dependencies.size() == bundle.dependencies.size() &&
+          detected->dependencies[1].name == bundle.dependencies[1].name &&
+          detected->movie.offset == bundle.movie.offset && detected->movie.length == bundle.movie.length);
     Write(root / "bad.vmm", original.substr(0, original.size() - bundle.movie.length));
     Reject([&] { V::ReadBundle(root / "bad.vmm"); });
+    Reject([&] { V::ProbeBundle(root / "bad.vmm"); });
     auto corrupt = original;
     corrupt[std::size_t(bundle.dependencies[1].archive.offset) - 2] = 0;
     Write(root / "bad.vmm", corrupt);

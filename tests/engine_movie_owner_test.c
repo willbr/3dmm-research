@@ -770,7 +770,7 @@ struct RuntimeCase
     MMMovieRuntimeServices services;
     RuntimeRef client, world, clock, palette;
     unsigned fail;
-    int working, bundle, busy, discarded, disable_fades, sound_stops, committed;
+    int working, bundle, disguised_bundle, busy, discarded, disable_fades, sound_stops, committed;
     void *container_name, *title_path;
 };
 enum { PREPARE_FAILED = 1, UNDO_FAILED, WORLD_FAILED, SOUNDS_FAILED, BIND_FAILED, CACHE_FAILED };
@@ -789,14 +789,16 @@ static int commit_container(void *context)
     return ++t->committed == 1;
 }
 
-static int prepare_runtime(void *context, void *path, void *working, int bundled, MMMovieContainer *out)
+static int prepare_runtime(void *context, void *path, void *working, int *bundled, MMMovieContainer *out)
 {
     static const MMMovieContainerServices services = {release_container, NULL, NULL, commit_container};
     RuntimeCase *t = context;
-    CHECK(working == &t->working && bundled == (path == &t->bundle));
+    CHECK(working == &t->working && *bundled == (path == &t->bundle));
     event(&t->archive, 'k');
     if (t->fail == PREPARE_FAILED)
         return 0;
+    if (path == &t->disguised_bundle)
+        *bundled = 1;
     out->document = t;
     out->services = &services;
     return 1;
@@ -1045,6 +1047,12 @@ static void runtime_lifecycle(void)
     CHECK(mm_movie_container_commit(&t.saved.container) && !mm_movie_container_commit(&t.saved.container));
     mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
     CHECK(!strcmp(t.archive.log, "kuwq+j-WQJ"));
+
+    runtime_init(&t);
+    CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.disguised_bundle, 7, 1, &t.services));
+    CHECK(t.saved.containerNamed && t.container_name == &t.disguised_bundle && t.title_path == &t.disguised_bundle);
+    CHECK(!strcmp(t.archive.log, "kuwq+[orsvihnsgGymsKTy]"));
+    mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
 
     for (i = 0; i < 3; ++i)
     {

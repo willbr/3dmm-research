@@ -194,6 +194,21 @@ def main():
         studio.quit()
     finally:
         studio.close()
+    renamed = out / 'bundled.3mm'
+    renamed.write_bytes(data)
+    studio = Studio(launch, renamed, 'bundle-by-signature')
+    try:
+        state = studio.state()
+        if state['movie_scene'] != scene:
+            studio.call('select_scene', scene=scene + 1)
+            state = studio.state()
+        assert state['v3dmm_packages'][0]['applied'] and state['scene_actors'] == actors
+        assert studio.capture('after-signature-open') == before
+        studio.quit()
+    finally:
+        studio.close()
+    assert renamed.read_bytes() == data
+    report['bundle_with_3mm_extension_reopens_by_signature'] = True
     studio = Studio(launch, args.blank, 'separate-movie')
     try:
         state = studio.state()

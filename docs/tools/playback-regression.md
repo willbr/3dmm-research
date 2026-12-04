@@ -29315,3 +29315,41 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T201633Z-5c951bfe`, including six differences and five inconclusive
 results against retail.
+
+## Shared C89 VMM input detection (4 December 2026)
+
+The C89 wire fixture checked a single signature read, the ordinary-input
+result for short or unsupported signatures, and distinct errors after a
+supported signature or a failed read. The runtime test verified that a
+bundle detected by its contents opens the inner archive and keeps the
+original title. Native inspection read all 20 Batman dependencies and all
+595 CHASE dependencies, including their 18 and 591 embedded packages.
+The AddressSanitizer poster fixture passed the ordinary-input and truncated
+bundle cases, the size limit, and temporary file cleanup after cancellation.
+
+All 110 focused x64 checks passed, including strict C89, asset previews and
+the assembler-worker check with its x86 worker configured. Twenty-three x86
+checks, the standalone x86 renderer, 21 Classic checks and 15 engine
+AddressSanitizer checks passed. Classic and SDL matched the reference
+save/load trace. SDL passed on retry after the intermittent template
+construction failure.
+
+Seven Studio screenshots matched byte for byte. The nine V3dmm workflow
+checks passed, including a fresh-process reopen of the same bundle with a
+`.3mm` filename and matching actor state, applied packages and viewport
+pixels. All six VMM outputs from that workflow matched the prior run byte
+for byte. Marcus matched the prior rendered frame for the embedded bundle,
+the renamed bundle and the ordinary 3MM using an installed package.
+
+Suite `20261204T203418Z-c28b82a4` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T202234Z-d87861cd`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T203953Z-678f1aa8` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T202805Z-1ae837a3`, including six differences and five inconclusive
+results against retail.

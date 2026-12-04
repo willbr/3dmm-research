@@ -25,6 +25,15 @@ class Input
   public:
     Range range;
     std::ifstream stream;
+    explicit Input(const fs::path &path) : range{fs::absolute(path)}, stream(range.file, std::ios::binary | std::ios::ate)
+    {
+        if (stream)
+        {
+            const std::streamoff end = stream.tellg();
+            Require(end >= 0 && end <= INT64_MAX, "Invalid v3dmm file length");
+            range.length = static_cast<std::uint64_t>(end);
+        }
+    }
     explicit Input(Range source) : range(std::move(source)), stream(range.file, std::ios::binary)
     {
         auto length = fs::file_size(range.file);
@@ -200,16 +209,24 @@ Range WholeFile(const std::filesystem::path &path)
 {
     return {fs::absolute(path), 0, fs::file_size(path)};
 }
-Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
+namespace
 {
-    Input input(WholeFile(path));
+std::optional<Bundle> ReadBundleFile(const std::filesystem::path &path, const Limits &limits, bool required)
+{
+    Input input(path);
+    if (!input.stream && !required)
+        return std::nullopt;
+    Require(bool(input.stream), "Cannot open VMM input");
     const auto reader = input.VmmReader();
     struct Directory
     {
         MMVmmDirectory value{};
         ~Directory() { mm_vmm_dispose(&value); }
     } directory;
-    const auto status = mm_vmm_read(&reader, limits.dependencies, &directory.value);
+    const auto status = required ? mm_vmm_read(&reader, limits.dependencies, &directory.value)
+                                 : mm_vmm_read_input(&reader, limits.dependencies, &directory.value);
+    if (status == MM_VMM_NOT_BUNDLE)
+        return std::nullopt;
     Require(status == MM_VMM_OK, mm_vmm_error(status));
     Bundle bundle;
     bundle.dependencies.reserve(directory.value.count);
@@ -221,6 +238,15 @@ Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
     }
     bundle.movie = {input.range.file, Position(directory.value.movie_offset), Position(directory.value.movie_length)};
     return bundle;
+}
+} // namespace
+Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
+{
+    return ReadBundleFile(path, limits, true).value();
+}
+std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits)
+{
+    return ReadBundleFile(path, limits, false);
 }
 Package ReadPackage(const Range &archive, const Limits &limits)
 {

@@ -115,15 +115,16 @@ static MMVmmResult read_archives(const MMVmmReader *reader, MMWide *offset, MMVm
     return MM_VMM_OK;
 }
 
-MMVmmResult mm_vmm_read(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirectory *result)
+static MMVmmResult read_bundle(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirectory *result, int required)
 {
     MMVmmDirectory directory = {0};
     MMWide offset = {0, 0};
     unsigned char bytes[sizeof(signature)];
     MMVmmResult status;
     status = read_bytes(reader, &offset, bytes, sizeof(signature));
+    if (status == MM_VMM_SHORT_READ && !required) return MM_VMM_NOT_BUNDLE;
     if (status != MM_VMM_OK) return status;
-    if (memcmp(bytes, signature, sizeof(signature))) return MM_VMM_SIGNATURE;
+    if (memcmp(bytes, signature, sizeof(signature))) return required ? MM_VMM_SIGNATURE : MM_VMM_NOT_BUNDLE;
     status = read_entries(reader, &offset, &directory, max_entries);
     if (status == MM_VMM_OK) status = read_archives(reader, &offset, &directory);
     if (status == MM_VMM_OK)
@@ -136,6 +137,16 @@ MMVmmResult mm_vmm_read(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirec
     if (status == MM_VMM_OK) *result = directory;
     else mm_vmm_dispose(&directory);
     return status;
+}
+
+MMVmmResult mm_vmm_read(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirectory *result)
+{
+    return read_bundle(reader, max_entries, result, 1);
+}
+
+MMVmmResult mm_vmm_read_input(const MMVmmReader *reader, MMU32 max_entries, MMVmmDirectory *result)
+{
+    return read_bundle(reader, max_entries, result, 0);
 }
 
 MMVmmResult mm_vmm_transfer(const MMVmmReader *reader, MMWide offset, MMWide length, const MMVmmTransfer *transfer)
@@ -212,6 +223,7 @@ const char *mm_vmm_error(MMVmmResult status)
     case MM_VMM_OUTPUT_ENTRY: return "VMM output dependency exceeds format limits";
     case MM_VMM_INVALID_RANGE: return "Invalid v3dmm file range";
     case MM_VMM_CANCELLED: return "V3dmm transfer cancelled";
+    case MM_VMM_NOT_BUNDLE: return "Input has no supported VMM signature";
     default: return "Cannot write v3dmm data";
     }
 }

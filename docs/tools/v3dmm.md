@@ -8,6 +8,7 @@ See [the investigation](v3dmm-research.md) for the format and Ghidra evidence.
 ## Use
 
 Open a `.vmm` through the movie portfolio or pass its path on the command line.
+Studio can also open a VMM whose filename ends in `.3mm` by reading its signature.
 Missing embedded Portable expansions are installed automatically. Their assets
 appear in the normal browsers under the shared `Virtual3dmm/v3dmm` source,
 source ID **6**. Original unsigned chunk numbers are retained.
@@ -139,9 +140,10 @@ namespaces, independent of a movie's numeric source IDs. Legacy chunky readers
 can still obtain physical paths while using the common mount selection.
 
 Studio and Marcus use `mm/vmm_wire.h` from the C89 engine for VMM v1
-reading and writing. It bounds directory reads, preserves legacy dependency
-names, and validates embedded archive ranges and the inner movie marker. Two
-32-bit words carry offsets across the 4 GiB boundary.
+reading and writing. The reader checks the signature and reads the directory
+from the same open input. It bounds directory reads, preserves legacy
+dependency names, and validates embedded archive ranges and the inner movie
+marker. Two 32-bit words carry offsets across the 4 GiB boundary.
 `mm/vxp_package.h` supplies their shared C89 VXP member validation, budgets,
 PhysicsFS duplicate selection and Portable CFG parsing. Both metadata reads and
 extraction use the selected central-directory indices. Miniz supplies ZIP
@@ -271,7 +273,8 @@ its source is in the [official 1.1.0 archive](https://icculus.org/physfs/downloa
 movie, a local prop/actor VXP and an artifact directory. It uses private settings
 and store directories, authors a source-6 actor, saves through the real movie
 portfolio, compares actor state and viewport pixels after a fresh-process
-reopen, verifies ordinary `.3mm` authoring, and tests standalone import,
+reopen under both `.vmm` and `.3mm` filenames, verifies ordinary `.3mm`
+authoring, and tests standalone import,
 two-list selection, apply/remove, bundled saves and per-movie package sets
 through the actual Options controls and file portfolio.
 

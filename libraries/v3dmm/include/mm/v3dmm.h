@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 namespace MM::V3dmm
@@ -48,6 +49,9 @@ std::string Fold(std::string text);
 std::string Extension(const std::string &name);
 Range WholeFile(const std::filesystem::path &path);
 Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits = {});
+// Empty if the input cannot be opened or lacks a supported VMM signature.
+// A recognized bundle with an invalid directory raises a parse error.
+std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits = {});
 Package ReadPackage(const Range &archive, const Limits &limits = {});
 void Copy(const Range &range, const std::filesystem::path &output);
 // Extract only recognized chunky content members to caller-owned staging.

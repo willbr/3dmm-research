@@ -146,14 +146,20 @@ const MMMovieContainerServices containerServices = {
     },
     [](void *document) -> int { return static_cast<Document *>(document)->Commit(); }};
 
-int Prepare(void *, void *original, void *working, int bundled, MMMovieContainer *result)
+int Prepare(void *, void *original, void *working, int *bundled, MMMovieContainer *result)
 {
     try
     {
+        std::optional<V::Bundle> bundle;
+        if (original)
+        {
+            const auto path = Path(static_cast<PFilename>(original));
+            bundle = *bundled ? std::optional<V::Bundle>(V::ReadBundle(path)) : V::ProbeBundle(path);
+        }
         auto document = std::make_unique<Document>();
         document->previous = active;
         document->previousMounts = StudioPacks::Filesystem().Entries("v3dmm");
-        if (!bundled)
+        if (!bundle)
             document->selection = DefaultMoviePackages(*store);
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
@@ -163,13 +169,14 @@ int Prepare(void *, void *original, void *working, int bundled, MMMovieContainer
             if (LibraryAvailable(name))
                 document->libraries.push_back(name);
         }
-        if (bundled)
+        if (bundle)
         {
+            if (!working)
+                throw std::runtime_error("VMM working path is unavailable");
             document->bundled = true;
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
-            auto bundle = V::ReadBundle(Path(static_cast<PFilename>(original)));
-            auto resolved = ResolveMoviePackages(bundle, LibraryAvailable, [] { return store.get(); });
+            auto resolved = ResolveMoviePackages(*bundle, LibraryAvailable, [] { return store.get(); });
             document->selection = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             auto work = store->Root() / "work";
@@ -177,7 +184,7 @@ int Prepare(void *, void *original, void *working, int bundled, MMMovieContainer
             document->working = work / ("movie-" + std::to_string(std::random_device{}()) + ".3mm");
             if (fs::exists(document->working))
                 throw std::runtime_error("VMM working path already exists");
-            V::Copy(bundle.movie, document->working);
+            V::Copy(bundle->movie, document->working);
             if (!FilenameOf(document->working, static_cast<PFilename>(working)))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
@@ -189,6 +196,7 @@ int Prepare(void *, void *original, void *working, int bundled, MMMovieContainer
         }
         result->services = &containerServices;
         result->document = document.release();
+        *bundled = bundle.has_value();
         return true;
     }
     catch (const std::exception &error)

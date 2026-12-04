@@ -121,17 +121,17 @@ int marcus_browser_stage_preview_bundle(const char *path, void *context, MarcusB
     source.cancelled = cancellation;
     source.interrupted = 0;
     length = SDL_GetIOSize(source.stream);
-    if (length >= MM_VMM_SIGNATURE_BYTES)
+    if (length >= 0)
     {
         MMVmmResult status;
         reader.context = &source;
         reader.length.low = (MMU32)length;
         reader.length.high = (MMI32)(length >> 32);
         reader.read_at = read_directory_at;
-        status = mm_vmm_read(&reader, POSTER_MAX_DEPENDENCIES, &directory);
+        status = mm_vmm_read_input(&reader, POSTER_MAX_DEPENDENCIES, &directory);
         if (status == MM_VMM_OK)
             ok = stage_movie(&reader, directory.movie_offset, directory.movie_length, file);
-        else if (status != MM_VMM_SIGNATURE)
+        else if (status != MM_VMM_NOT_BUNDLE)
             ok = SDL_SetError("%s", source.interrupted ? "Movie preparation cancelled." : mm_vmm_error(status));
     }
     if (!ok)
