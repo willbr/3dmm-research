@@ -102,9 +102,9 @@ if(WIN32)
   foreach(profile IN ITEMS ansi wide)
     add_executable(engine-native-files-${profile}-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
     if(profile STREQUAL "wide")
-      target_link_libraries(engine-native-files-${profile}-test PRIVATE mm-native-files-wide)
+      target_link_libraries(engine-native-files-${profile}-test PRIVATE mm-file-font-host-wide)
     else()
-      target_link_libraries(engine-native-files-${profile}-test PRIVATE mm-native-files)
+      target_link_libraries(engine-native-files-${profile}-test PRIVATE mm-file-font-host)
     endif()
     set_target_properties(engine-native-files-${profile}-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
     add_test(NAME engine-native-files-${profile} COMMAND engine-native-files-${profile}-test)
@@ -115,9 +115,17 @@ if(NOT WIN32)
   target_include_directories(mm-native-files PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
   set_target_properties(mm-native-files PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_executable(engine-native-files-posix-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
-  target_link_libraries(engine-native-files-posix-test PRIVATE mm-native-files)
+  target_link_libraries(engine-native-files-posix-test PRIVATE mm-file-font-host)
   set_target_properties(engine-native-files-posix-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_test(NAME engine-native-files-posix COMMAND engine-native-files-posix-test)
+endif()
+add_library(mm-file-font-host STATIC src/file_font_host.c)
+target_link_libraries(mm-file-font-host PUBLIC mm-native-files mm-engine-c89)
+set_target_properties(mm-file-font-host PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(WIN32)
+  add_library(mm-file-font-host-wide STATIC src/file_font_host.c)
+  target_link_libraries(mm-file-font-host-wide PUBLIC mm-native-files-wide mm-engine-c89)
+  set_target_properties(mm-file-font-host-wide PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 endif()
 add_library(mm-native-input STATIC src/native_input.c)
 target_link_libraries(mm-native-input PUBLIC mm-native-files mm-engine-c89)
@@ -1268,11 +1276,13 @@ if(ENGINE_C89_COMPILER)
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_win.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/font_sources.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/file_font_host.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
     add_test(NAME engine-native-files-wide-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         -DUNICODE -D_UNICODE "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_win.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/font_sources.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/file_font_host.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
   endif()
   if(NOT WIN32)
@@ -1280,6 +1290,7 @@ if(ENGINE_C89_COMPILER)
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_posix.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/font_sources.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/file_font_host.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
   endif()
   add_test(NAME engine-c89-syntax COMMAND "${ENGINE_C89_COMPILER}"

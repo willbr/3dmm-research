@@ -2973,9 +2973,14 @@ bundled font bytes. File registration keeps the first face for each
 exact path and collection index. Registration publishes a collection
 only after inspection succeeds. An opened face owns its own bytes.
 
-Next, move installed-font host selection and the System family alias
-policy into C89. Preserve the explicit bitmap path, ordered outline
-fallback, and the existing host when reconfiguration fails.
+The C89 installed-font host now owns System alias selection, the picker
+family list and transactional reconfiguration. It honors an explicit
+bitmap path and probes named fallbacks in order when no path is supplied.
+FreeType still opens and measures the selected faces.
+
+Next, move platform font location discovery into C89. Preserve the order
+of configured, per-user and system directories, along with each
+platform's explicit bitmap or fallback family defaults.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

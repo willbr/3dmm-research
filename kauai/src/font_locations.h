@@ -2,6 +2,7 @@
 #ifndef KAUAI_FONT_LOCATIONS_H
 #define KAUAI_FONT_LOCATIONS_H
 #include "font_catalog.h"
+#include "mm/file_font_host.h"
 namespace KauaiFonts
 {
 struct FontSearchRoot
@@ -20,11 +21,13 @@ FontLocations DefaultFontLocations();
 // SDK-free policy, independently usable without the global Studio instance.
 class FileFontHost
 {
-    FontCatalog fonts, system;
-    std::string systemFamily;
-    bool bitmapSystem = false;
+    MMFileFontHost host{};
 
   public:
+    FileFontHost() = default;
+    ~FileFontHost();
+    FileFontHost(const FileFontHost &) = delete;
+    FileFontHost &operator=(const FileFontHost &) = delete;
     // Transactional: a failed discovery leaves an existing host usable.
     bool Initialize(const FontLocations &locations);
     bool Families(std::vector<FamilyInfo> &families) const;

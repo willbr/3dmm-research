@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/font_sources.h"
+#include "mm/font_files.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -207,6 +208,28 @@ int mm_font_sources_add_memory(MMFontSources *sources, MMFontBytes *bytes, MMFon
     bytes->data = NULL;
     bytes->size = 0;
     return register_asset(sources, asset, &asset->bytes, inspect);
+}
+
+typedef struct TreeRegistration
+{
+    MMFontSources *sources;
+    MMFontInspect inspect;
+} TreeRegistration;
+
+static int add_tree_file(void *context, const MMNativePathChar *path)
+{
+    const TreeRegistration *tree = context;
+    mm_font_sources_add_file(tree->sources, path, tree->inspect);
+    return 1;
+}
+
+int mm_font_sources_add_tree(MMFontSources *sources, const MMNativePathChar *root, unsigned depth,
+                             MMFontInspect inspect)
+{
+    TreeRegistration tree;
+    tree.sources = sources;
+    tree.inspect = inspect;
+    return mm_font_files_visit(root, depth, add_tree_file, &tree);
 }
 
 static void get_face(const void *context, size_t index, MMFontCatalogFace *out)

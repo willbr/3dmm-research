@@ -3310,6 +3310,11 @@ order. C89 validates duplicate file paths and face indices and publishes
 the new faces only after inspection succeeds. The open path reads files
 through the native service and gives FreeType an independent buffer.
 Marcus's VFS loader fills the C buffer directly before registering it.
+`file_font_host.c` owns the installed and explicit bitmap catalogues.
+It visits roots in the platform's supplied order, selects the System
+alias, publishes the picker family list, and swaps in the replacement
+after successful initialization. The FreeType adapter reports face
+metadata and probes named fallback faces with the legacy metrics.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

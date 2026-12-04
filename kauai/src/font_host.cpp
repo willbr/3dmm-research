@@ -5,7 +5,6 @@
 #ifdef KAUAI_FREETYPE
 #include "font_locations.h"
 #include "font_names.h"
-#include <algorithm>
 #endif
 namespace KauaiFonts
 {
@@ -13,13 +12,6 @@ namespace
 {
 ProviderStats stats; // Studio's UI-thread service, like the graphics ports.
 #ifdef KAUAI_FREETYPE
-bool IsSystem(std::string name)
-{
-    for (auto &ch : name)
-        if (ch >= 'A' && ch <= 'Z')
-            ch += 'a' - 'A';
-    return name == "system";
-}
 FileFontHost &StudioFonts()
 {
     static FileFontHost host;
@@ -30,45 +22,33 @@ FileFontHost &StudioFonts()
 #endif
 } // namespace
 #ifdef KAUAI_FREETYPE
+FileFontHost::~FileFontHost()
+{
+    mm_file_font_host_clear(&host);
+}
+
 bool FileFontHost::Initialize(const FontLocations &locations)
 {
     try
     {
-        FileFontHost replacement;
+        std::vector<MMFileFontRoot> roots;
+        std::vector<MMFileFontName> fallbacks;
+        roots.reserve(locations.roots.size());
         for (const auto &root : locations.roots)
-            if (root.recursive)
-                replacement.fonts.AddTree(root.path);
-            else
-                replacement.fonts.AddDirectory(root.path);
-        if (!locations.systemBitmap.empty())
-        {
-            if (!replacement.system.AddFile(locations.systemBitmap))
-                return false;
-            auto families = replacement.system.Families(true);
-            if (families.empty())
-                return false;
-            replacement.systemFamily = families.front().name;
-            replacement.bitmapSystem = true;
-        }
-        else
-        {
+            roots.push_back({root.path.c_str(), root.recursive});
+        fallbacks.reserve(locations.systemFamilies.size());
+        for (const auto &family : locations.systemFamilies)
+            fallbacks.push_back({family.data(), family.size()});
+        const MMFileFontLocations configuration{roots.data(), roots.size(), locations.systemBitmap.c_str(),
+                                                fallbacks.data(), fallbacks.size()};
+        return mm_file_font_host_configure(&host, &configuration, InspectFontSource, [](const MMFontSource *source) -> int {
             FreeTypeOptions request;
+            request.pixels = MM_FILE_FONT_DEFAULT_PIXELS;
             request.legacyCellMetrics = true;
-            for (const auto &name : locations.systemFamilies)
-            {
-                auto face = replacement.fonts.Open(name, request);
-                Metrics metrics;
-                if (face && face->Measure({"Ag", 2}, metrics) && metrics.cellHeight > 0)
-                {
-                    replacement.systemFamily = name;
-                    break;
-                }
-            }
-            if (replacement.systemFamily.empty())
-                return false;
-        }
-        *this = std::move(replacement);
-        return true;
+            const auto face = OpenFreeTypeSource(source, request);
+            Metrics metrics;
+            return face && face->Measure({"Ag", 2}, metrics) && metrics.cellHeight > 0;
+        }) != 0;
     }
     catch (const std::bad_alloc &)
     {
@@ -78,26 +58,22 @@ bool FileFontHost::Initialize(const FontLocations &locations)
 bool FileFontHost::Families(std::vector<FamilyInfo> &families) const
 {
     families.clear();
-    try
-    {
-        if (systemFamily.empty())
-            return false;
-        auto result = fonts.Families();
-        result.erase(std::remove_if(result.begin(), result.end(),
-                                    [](const FamilyInfo &family) { return IsSystem(family.name); }),
-                     result.end());
-        FreeTypeOptions request;
-        const auto source = (bitmapSystem ? system : fonts).Find(systemFamily, request);
-        if (!source)
-            return false;
-        result.push_back({"System", !!source->info.fixed_pitch});
-        families.swap(result);
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
+    std::vector<FamilyInfo> result;
+    if (!mm_file_font_host_families(&host, [](void *context, const char *name, size_t length, int fixedPitch) -> int {
+        auto &result = *static_cast<std::vector<FamilyInfo> *>(context);
+        try
+        {
+            result.push_back({std::string(name, length), !!fixedPitch});
+            return 1;
+        }
+        catch (const std::bad_alloc &)
+        {
+            return 0;
+        }
+    }, &result))
         return false;
-    }
+    families.swap(result);
+    return true;
 }
 std::unique_ptr<Face> FileFontHost::Open(Text family, std::int32_t pixels, bool bold, bool italic, bool underline) const
 {
@@ -112,9 +88,8 @@ std::unique_ptr<Face> FileFontHost::Open(Text family, std::int32_t pixels, bool 
         request.italic = italic;
         request.underline = underline;
         request.legacyCellMetrics = true;
-        if (IsSystem(name))
-            return systemFamily.empty() ? nullptr : (bitmapSystem ? system : fonts).Open(systemFamily, request);
-        return fonts.Open(name, request);
+        const auto source = mm_file_font_host_find(&host, name.data(), name.size(), pixels, bold, italic);
+        return OpenFreeTypeSource(source, request);
     }
     catch (const std::bad_alloc &)
     {

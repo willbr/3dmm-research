@@ -51,6 +51,9 @@ void mm_font_sources_clear(MMFontSources *);
  * Memory registration consumes the byte buffer, including on failure. */
 int mm_font_sources_add_file(MMFontSources *, const MMNativePathChar *, MMFontInspect);
 int mm_font_sources_add_memory(MMFontSources *, MMFontBytes *, MMFontInspect);
+/* Register readable fonts in native directory order. A file that cannot be
+ * registered does not interrupt the directory walk. */
+int mm_font_sources_add_tree(MMFontSources *, const MMNativePathChar *, unsigned depth, MMFontInspect);
 
 /* The view borrows the catalogue. Rows and family strings remain valid until
  * the next successful registration or until the catalogue is cleared. */

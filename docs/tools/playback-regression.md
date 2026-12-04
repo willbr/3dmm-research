@@ -29623,3 +29623,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T220735Z-b84bb042`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 installed-font host (4 December 2026)
+
+The C fixtures covered missing roots, root precedence, the explicit
+bitmap's first family, ordered named fallback, and case-insensitive
+System lookup. They checked the picker order and pitch, suppression of
+another System spelling, and preservation of the configured host after
+a failed replacement. The FreeType host passed with both a standalone
+outline and a TTC. The POSIX host and fixture built in strict C89 for x86
+and x64 Linux.
+
+All 115 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. Classic and SDL
+matched the reference save/load trace. SDL passed on its fourth attempt
+after the intermittent template-construction failure. All nine Studio
+V3dmm workflow checks passed. Six VMM outputs, seven Studio screenshots
+and three Marcus fixture frames matched the prior run byte for byte.
+
+Suite `20261204T222444Z-37ccaa09` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T221408Z-f13cf39a`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T223043Z-7e194342` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T221943Z-9a5f5d57`, including six differences and five inconclusive
+results against retail.

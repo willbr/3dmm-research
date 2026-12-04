@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "mm/native_files.h"
+#include "mm/file_font_host.h"
 #include "mm/font_files.h"
 #include "mm/font_sources.h"
 #include <stdio.h>
@@ -212,6 +213,123 @@ static void check_font_sources(const MMNativePathChar *path)
     mm_font_sources_clear(&catalogue);
 }
 
+static int report_host_face(int (*report)(void *, const MMFontSourceInfo *), void *context,
+                            const char *family, MMI32 index, int bitmap, int pitch)
+{
+    MMFontSourceInfo info = {0};
+    info.face.family = family;
+    info.face.family_length = strlen(family);
+    info.face.bitmap_pixels = bitmap;
+    info.face_index = index;
+    info.fixed_pitch = pitch;
+    return report(context, &info);
+}
+
+static int inspect_host_font(const unsigned char *bytes, size_t size,
+                             int (*report)(void *, const MMFontSourceInfo *), void *context)
+{
+    if (size != 1)
+        return 0;
+    if (*bytes == 'b')
+        return report_host_face(report, context, "Z bitmap", 0, 16, 0) &&
+               report_host_face(report, context, "A bitmap", 1, 16, 1);
+    return report_host_face(report, context, "Reject", 0, 0, 0) &&
+           report_host_face(report, context, "Next", 1, 0, *bytes == '1') &&
+           report_host_face(report, context, "sYsTeM", 2, 0, 0) &&
+           report_host_face(report, context, "Wide", 3, 0, 0);
+}
+
+static int host_probes;
+
+static int probe_host_font(const MMFontSource *source)
+{
+    ++host_probes;
+    if (host_probes == 1)
+    {
+        CHECK(!strcmp(source->info.face.family, "Reject"));
+        return 0;
+    }
+    CHECK(host_probes == 2 && !strcmp(source->info.face.family, "Next") && source->info.fixed_pitch);
+    return 1;
+}
+
+static int visit_host_family(void *context, const char *name, size_t size, int pitch)
+{
+    static const char *const expected[] = {"Next", "Reject", "Wide", "System"};
+    size_t *index = context;
+    CHECK(*index < sizeof(expected) / sizeof(expected[0]));
+    CHECK(strlen(expected[*index]) == size && !memcmp(name, expected[*index], size));
+    CHECK(!!pitch == (*index == 0 || *index == 3));
+    ++*index;
+    return 1;
+}
+
+static void write_host_font(const MMNativePathChar *path, char value)
+{
+    MMNativeOpenOptions options;
+    void *file;
+    mm_native_open_options_init(&options);
+    options.write = 1;
+    options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
+    file = mm_native_file_open(path, &options);
+    CHECK(file && mm_native_file_write(file, &value, 1) && mm_native_file_close_checked(file));
+}
+
+static void check_file_font_host(const MMNativePathChar *parent)
+{
+    static const MMFileFontName fallback[] = {{"Reject", 6}, {"Missing", 7}, {"nExT", 4}, {"Wide", 4}};
+    MMNativePathChar a[2048], b[2048], first[2048], second[2048], bitmap[2048], missing[2048];
+    MMFileFontRoot roots[3];
+    MMFileFontLocations locations = {0};
+    MMFileFontHost host = {0};
+    const MMFontSource *selected, *direct;
+    size_t visited = 0;
+
+    join(a, parent, "font-first");
+    join(b, parent, "font-second");
+    join(first, a, "faces.ttf");
+    join(second, b, "faces.ttf");
+    join(bitmap, parent, "system.fon");
+    join(missing, parent, "missing-fonts");
+    CHECK(mm_native_make_directory(a) && mm_native_make_directory(b));
+    write_host_font(first, '1');
+    write_host_font(second, '2');
+    write_host_font(bitmap, 'b');
+
+    roots[0].path = missing;
+    roots[0].recursive = 1;
+    roots[1].path = a;
+    roots[1].recursive = 0;
+    roots[2].path = b;
+    roots[2].recursive = 0;
+    locations.roots = roots;
+    locations.root_count = sizeof(roots) / sizeof(roots[0]);
+    locations.system_bitmap = bitmap;
+    locations.system_families = fallback;
+    locations.system_family_count = sizeof(fallback) / sizeof(fallback[0]);
+
+    CHECK(mm_file_font_host_configure(&host, &locations, inspect_host_font, probe_host_font) && !host_probes);
+    selected = mm_file_font_host_find(&host, "sYStEM", 6, 24, 0, 0);
+    CHECK(selected && selected->info.face.bitmap_pixels == 16 && selected->info.face_index == 1);
+    CHECK(!strcmp(selected->info.face.family, "A bitmap"));
+    CHECK(!mm_file_font_host_find(&host, "A bitmap", 8, 24, 0, 0));
+    CHECK(mm_file_font_host_families(&host, visit_host_family, &visited) && visited == 4);
+    locations.system_bitmap = missing;
+    CHECK(!mm_file_font_host_configure(&host, &locations, inspect_host_font, probe_host_font) && !host_probes);
+    CHECK(mm_file_font_host_find(&host, "System", 6, 24, 0, 0) == selected);
+
+    locations.system_bitmap = NULL;
+    CHECK(mm_file_font_host_configure(&host, &locations, inspect_host_font, probe_host_font) && host_probes == 2);
+    selected = mm_file_font_host_find(&host, "System", 6, 16, 1, 1);
+    direct = mm_file_font_host_find(&host, "Next", 4, 16, 1, 1);
+    CHECK(selected && selected == direct && selected->info.fixed_pitch);
+    CHECK(!mm_file_font_host_find(&host, "System\0other", 12, 16, 0, 0));
+    mm_file_font_host_clear(&host);
+    CHECK(!mm_file_font_host_find(&host, "System", 6, 16, 0, 0));
+    CHECK(mm_native_path_delete(bitmap) && mm_native_path_delete(first) && mm_native_path_delete(second));
+    CHECK(mm_native_delete_directory(a) && mm_native_delete_directory(b));
+}
+
 int main(void)
 {
     MMNativePathChar temp[2048], root[2048], file[2048], moved[2048], nested[2048], output[2048], saved[2048], entry[1024];
@@ -275,6 +393,7 @@ int main(void)
     while(status==MM_NATIVE_ENTRY){CHECK(entry[300]=='X');++entries;status=mm_native_directory_next(iterator,entry,&info);}
     CHECK(status==MM_NATIVE_END&&entries>=2);mm_native_directory_close(iterator);mm_native_directory_close(NULL);
     check_font_walk(root);
+    check_file_font_host(root);
     output[0]='X';CHECK(!mm_native_root_path(26,output,2048)&&output[0]=='X');
 #ifdef _WIN32
     CHECK(mm_native_root_path(25,output,4)&&output[0]=='Z');text(output,"");CHECK(mm_native_volume_kinds(output)==2&&mm_native_root_mask());

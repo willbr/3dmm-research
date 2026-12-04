@@ -565,8 +565,12 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
         return nullptr;
     }
 }
-std::unique_ptr<Face> CreateNativeFreeTypeFace(MMFontBytes bytes, const FreeTypeOptions &options)
+std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
 {
+    MMFontBytes bytes{};
+    if (!source || !mm_font_source_read(source, &bytes))
+        return nullptr;
+    options.faceIndex = source->info.face_index;
     NativeFontData data{bytes.data, std::free};
     try
     {

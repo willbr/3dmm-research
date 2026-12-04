@@ -1,6 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_catalog.h"
-#include "mm/font_files.h"
 #include <exception>
 #include <new>
 #include <utility>
@@ -43,11 +42,7 @@ bool FontCatalog::AddDirectory(const FontPath &path)
 
 bool FontCatalog::AddTree(const FontPath &path, unsigned maximumDepth)
 {
-    return mm_font_files_visit(path.c_str(), maximumDepth, [](void *context, const MMNativePathChar *file) -> int {
-        // An unreadable or unsupported font does not stop discovery.
-        mm_font_sources_add_file(static_cast<MMFontSources *>(context), file, InspectFontSource);
-        return 1;
-    }, &sources);
+    return mm_font_sources_add_tree(&sources, path.c_str(), maximumDepth, InspectFontSource) != 0;
 }
 
 const MMFontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const
@@ -93,12 +88,6 @@ std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
 
 std::unique_ptr<Face> FontCatalog::Open(const std::string &family, FreeTypeOptions options) const
 {
-    const auto source = Find(family, options);
-    MMFontBytes bytes{};
-    if (!source || !mm_font_source_read(source, &bytes))
-        return nullptr;
-    options.faceIndex = source->info.face_index;
-    // Explicit bitmapScale controls enlargement of a real bitmap strike.
-    return CreateNativeFreeTypeFace(bytes, options);
+    return OpenFreeTypeSource(Find(family, options), options);
 }
 } // namespace KauaiFonts
