@@ -28280,3 +28280,21 @@ Suite `20261204T130849Z-4095b704` completed 20 fresh Marcus and SDL runs against
 mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T125750Z-47b57601` byte for byte. All 90 comparison
 statuses carried over, including 36 differences and 23 inconclusive results.
+
+## Archive Inspector stored Preview (4 December 2026)
+
+The Inspector indexes the stored archive and uses the C89 file session for
+its 3D view. Six SDL software screenshots matched the previous x64 Inspector
+byte for byte on x64 and x86. The selections covered actor and prop templates,
+a raw model, a standalone actor, a scene and a background. Preview resources
+and content also loaded from a Windows path outside the ANSI repertoire and
+produced the same scene screenshot. The catalogue still uses the legacy path
+converter for the archive path itself.
+
+All 44 x64 checks passed, and the Inspector data and smoke checks passed on
+x86. The scene smoke check exercises the UTF-8 resource path on future runs.
+
+The Studio and Marcus executable hashes matched their baseline builds. Suite
+`20261204T131904Z-f9434aea` reused all 30 captures and reproduced all 90
+comparison statuses from `20261204T130849Z-4095b704`, including 36 differences
+and 23 inconclusive results.

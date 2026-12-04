@@ -2,7 +2,9 @@
 
 A read-only SDL3 / Dear ImGui desktop browser for `.3mm`, `.3cn` and other
 chunky archives. It uses the same archive readers as Studio and `3mm dump`.
-It also renders actors, props, 3D models and scenes through `MM::Preview`.
+The catalogue reads the stored archive index. The 3D view uses the C89 file
+session through `MM::Preview` to render actors, props, models, scenes and
+backgrounds.
 
 Build from an initialized MSVC shell on Windows, or a C/C++ build environment
 on macOS/Linux:
@@ -82,10 +84,10 @@ available. Other source IDs can be registered through the public library API.
 `--select` uses the four-character type and hexadecimal chunk number. In smoke
 mode an explicit selection must produce a rendered preview, or the check fails.
 
-The UI accepts UTF-8. Windows paths are checked for a lossless conversion to
-the core's existing ANSI file API; unsupported paths report an error instead
-of opening a substituted filename. The existing 255-byte core path limit
-still applies. Names use the core's legacy text conversion policies.
+The UI accepts UTF-8. Preview resources and content folders use native UTF-8
+file access. Opening an archive in the catalogue still uses the core's 255-byte
+path limit and requires a lossless conversion to ANSI on Windows. Names use
+the core's legacy text conversion policies.
 
 `BUILD_INSPECTOR` defaults to `OFF`. Enabling it builds the checked-in SDL
 3.4.8 sources from `vendor/SDL3` and downloads the SHA256-pinned Dear ImGui 1.92.5
@@ -111,7 +113,9 @@ input preservation. GitHub workflow files remain disabled locally.
 GST fixtures cover empty/duplicate strings, extra data, entry paging, compressed
 opposite-endian tables, UTF-16 and malformed headers/offsets/strings.
 The SDL dummy video driver and software renderer run eight ImGui frames and
-write a screenshot, so the startup/render path is checked without a display:
+write a screenshot, so the startup/render path is checked without a display.
+When built with the Studio resource archive, the asset preview checks cover
+templates, raw models, actor instances, scenes and backgrounds.
 
 ```console
 3mm-inspector --smoke-test --screenshot preview.bmp movie.3mm

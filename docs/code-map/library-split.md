@@ -3141,6 +3141,10 @@ Actor inspection checks the stored header before loading, seeks through the
 evaluated lifetime and retains missing-template diagnostics. Background
 inspection binds its authored cameras, colour and depth through the native
 background reader. The C++ admission provider still handles live archives.
+The Archive Inspector indexes the stored archive and opens its 3D view with
+the native Preview file provider. Its ImGui host still owns selection, preview
+controls and SDL textures. Resources and content folders use native UTF-8
+file access.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

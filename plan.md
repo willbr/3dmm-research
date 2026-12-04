@@ -2765,8 +2765,10 @@ movie directory and preserves camera, actor and background diagnostics.
 All direct selection in Archive Preview's stored mode now uses C89.
 Standalone ACTR inspection evaluates the actor's lifetime and poses, and
 standalone BKGD inspection uses the same native camera and depth reader as
-scene inspection. Next, switch the Archive Inspector to stored Preview and
-verify its shipped-asset and scene inspection entry points.
+scene inspection. The Archive Inspector uses stored archive indexing and the
+C89 Preview file session for all five 3D selection types. Next, move the
+Archive catalogue's stored-file open onto the native UTF-8 path service used
+by Preview. Keep its public name conversion and archive diagnostics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

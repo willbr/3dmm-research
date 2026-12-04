@@ -42,7 +42,7 @@ bool Archive::Open(const std::string &path, std::string &error)
     {
         std::unique_ptr<Impl> opened(new Impl);
         MM::Error failure;
-        if (!opened->archive.Open(path, failure))
+        if (!opened->archive.OpenForInspection(path, failure))
         {
             error = failure.message;
             return false;

@@ -103,7 +103,7 @@ class App
     int selected = -1;
     SDL_Renderer *renderer = nullptr;
     SDL_Texture *previewTexture = nullptr;
-    MM::Preview preview;
+    MM::Preview preview{true};
     MM::PreviewView previewView;
     std::string previewError, previewArchive, previewResources;
     char resourcesPath[4096] = {}, contentPath[4096] = {};
