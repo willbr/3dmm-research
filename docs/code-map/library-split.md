@@ -2982,6 +2982,10 @@ The C89 schedule builder now collects temporary caption and sound rows for
 both hosts. It measures authored holds, sorts cues with their scene origins,
 and releases temporary rows after success or failure. A retry starts at the
 first scene without a published schedule.
+The same Preview session reader supplies both timing producers. It reads
+the retained scene, applies actor track replacements and membership edits,
+and emits added actors' sound cues even in virtual scenes. The audio timing
+mode skips caption decoding when the host has no caption font service.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

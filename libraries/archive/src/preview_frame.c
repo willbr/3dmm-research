@@ -465,13 +465,6 @@ static MMU32 file_actor_index(const MMPreviewLive *live, MMU32 number)
     return i;
 }
 
-static int file_actor_in_scene(void *context, MMU32 scene, MMU32 actor)
-{
-    const MMPreviewSession *session = context;
-    const MMMovieActorMembership *member = mm_movie_scene_member(&session->scene_edits.journal, scene, actor);
-    return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
-}
-
 static int apply_file_membership(MMPreviewSession *session, MMU32 scene, const MMMovieActorMembership *member,
                                  int present, const MMMovieSceneJournal *journal)
 {
@@ -1493,40 +1486,15 @@ static int play_frame_cue(void *context, const MMPreviewCue *cue, MMAudioCounter
     return audio->play(audio->context, session, cue, offset);
 }
 
-static const MMActorEventTable *file_edited_events(void *context, MMU32 scene, MMU32 actor)
-{
-    const MMPreviewSession *session = context;
-    const MMActorTrack *track = mm_movie_scene_actor_track(&session->scene_edits.journal, scene, actor, NULL);
-    return track ? track->events : NULL;
-}
-
 static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *range,
                            const MMPreviewOwnedPresentationOutput *sink)
 {
     MMPreviewSession *session = context;
     const MMMovieSessionScene *scene = playback_scene_at(session, index);
     const MMMovieSceneRange *edited = mm_movie_range_journal_find(&session->scene_edits.journal.ranges, scene->number);
-    const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
-    MMPreviewActorEventEdits actor_events = {NULL, file_edited_events, file_actor_in_scene};
-    const MMMovieSceneJournal *journal = &session->scene_edits.journal;
-    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
-    MMU32 i;
-    MMPreviewCaptionText text = {0};
-    const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-    MMPreviewOwnedPresentationOutput output = *sink;
-    actor_events.context = session;
-    output.actor_events = &actor_events;
-    if (!mm_movie_scene_added(journal, scene->number) &&
-        mm_preview_presentation_owned(&graph, scene->number, 1,
-                                      session->caption_fonts.face != NULL, &codec, &output) <= 0)
+    const int mode = session->caption_fonts.face ? MM_PREVIEW_PRESENTATION_TIMING : MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
+    if (mm_preview_session_presentation(session, MM_SCENE_CHUNK, scene->number, mode, NULL, sink) <= 0)
         return 0;
-    for (i = 0; i < journal->members.count; ++i)
-        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene->number)
-        {
-            const MMActorEventTable *events = file_edited_events(session, scene->number, members[i].actor.number);
-            if (events && mm_preview_actor_track_cues(events, members[i].actor.actor_id, output.context, output.cue) <= 0)
-                return 0;
-        }
     range->chunk = scene->number;
     range->first = edited ? edited->first : scene->first_frame;
     range->last = edited ? edited->last : scene->last_frame;

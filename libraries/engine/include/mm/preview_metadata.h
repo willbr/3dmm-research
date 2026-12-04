@@ -60,10 +60,10 @@ extern "C"
     struct MMMovieSessionGraph;
     typedef struct MMPreviewActorEventEdits
     {
-        void *context;
+        const void *context;
         /* Borrow the replacement events for this scene link, or use the saved track on NULL. */
-        const MMActorEventTable *(*find)(void *, MMU32 scene, MMU32 actor);
-        int (*actor_in_scene)(void *, MMU32 scene, MMU32 actor);
+        const MMActorEventTable *(*find)(const void *, MMU32 scene, MMU32 actor);
+        int (*actor_in_scene)(const void *, MMU32 scene, MMU32 actor);
     } MMPreviewActorEventEdits;
     int mm_preview_actor_track_cues(const MMActorEventTable *, MMI32 actor, void *,
                                     int (*emit)(void *, const MMPreviewCue *));

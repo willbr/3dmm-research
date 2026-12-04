@@ -136,20 +136,53 @@ static int is_virtual_scene(const MMPreviewSession *p, MMU32 type, MMU32 number)
     return type == MM_SCENE_CHUNK && mm_preview_live_scene(&p->live, number) != NULL;
 }
 
+static const MMActorEventTable *timing_actor_events(const void *context, MMU32 scene, MMU32 actor)
+{
+    const MMActorTrack *track = mm_movie_scene_actor_track(context, scene, actor, NULL);
+    return track ? track->events : NULL;
+}
+
+static int timing_actor_present(const void *context, MMU32 scene, MMU32 actor)
+{
+    const MMMovieActorMembership *member = mm_movie_scene_member(context, scene, actor);
+    return !member || !(member->membership & MM_ACTOR_MEMBERSHIP_REMOVED);
+}
+
+static int timing_added_actors(const MMMovieSceneJournal *journal, MMU32 scene,
+                               const MMPreviewOwnedPresentationOutput *out)
+{
+    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
+    MMU32 i;
+    int status = 1;
+    for (i = 0; i < journal->members.count && status > 0; ++i)
+        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene)
+        {
+            const MMActorEventTable *events = timing_actor_events(journal, scene, members[i].actor.number);
+            if (events)
+                status = mm_preview_actor_track_cues(events, members[i].actor.actor_id, out->context, out->cue);
+        }
+    return status;
+}
+
 int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
                                      const MMPreviewSessionPresentationHost *host,
                                      const MMPreviewOwnedPresentationOutput *out)
 {
-    const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING;
+    const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING || mode == MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
     const int scene = type == MM_SCENE_CHUNK;
-    const int virtual_scene = is_virtual_scene(p, type, number);
+    const MMMovieSceneJournal *journal = &p->scene_edits.journal;
+    const int virtual_scene = is_virtual_scene(p, type, number) || (timing && scene && mm_movie_scene_added(journal, number));
+    const int use_journal = timing && !out->actor_events;
     MMMovieSessionGraph graph;
     MMPreviewCaptionText text = {0};
     MMPreviewCaptionCodec codec;
+    MMPreviewActorEventEdits edits = {NULL, timing_actor_events, timing_actor_present};
+    MMPreviewOwnedPresentationOutput output;
+    int status;
     if (timing || virtual_scene || !scene || !p->live.status.ready)
         out->reset(out->context);
     if (virtual_scene)
-        return 1;
+        return use_journal ? timing_added_actors(journal, number, out) : 1;
     if (!scene || !p->live.status.ready)
         return 0;
     graph = mm_movie_cache_graph(p->cache);
@@ -165,8 +198,15 @@ int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32
         text.bad_string = host->bad_string;
     }
     codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-    return mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
-                                         timing, &codec, out);
+    output = *out;
+    if (use_journal)
+    {
+        edits.context = journal;
+        output.actor_events = &edits;
+    }
+    status = mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
+                                           mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, &output);
+    return status > 0 && use_journal ? timing_added_actors(journal, number, out) : status;
 }
 
 int mm_preview_session_thumbnail(const MMPreviewSession *p, MMU32 type, MMU32 number, void (*begin)(void),

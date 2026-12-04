@@ -27425,3 +27425,21 @@ canvases matched the earlier audio suite `20261204T040620Z-dc54e9ec` and
 caption suite `20261204T032602Z-3454fb9f` byte for byte. SDL matched all 16
 observed retail sound requests in the audio cases. Both caption cases were
 silent. Mixed PCM in the audio cases differed from retail for both players.
+
+## Shared C89 timing presentation loading (4 December 2026)
+
+The native Preview fixture replaced an archived actor's sound track, removed
+that actor from the timing read, and read an added actor's cue from a virtual
+scene. The reads preserved the selected scene and playhead. The seek fixtures
+also exercised both timing modes, including caption fonts and carried audio.
+
+Nineteen x64 checks, eight x86 checks and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched 240 retail frame markers in seek mode and 240 in
+normal playback in suite `20261204T042327Z-2498be02`. The seek canvases matched
+the pre-change suite `20261204T041320Z-932dcc2a` byte for byte. SDL matched all
+16 observed retail sound requests, and both caption cases were silent. Mixed
+PCM in the audio cases differed from retail for both players.

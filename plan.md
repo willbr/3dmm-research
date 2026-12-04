@@ -2613,8 +2613,12 @@ The shared C89 schedule builder owns temporary scene sound and caption data,
 computes authored holds, and assigns cue order and origin scenes. Marcus
 supplies one font binding per analysis pass. Both hosts provide scene data
 and sound duration through callbacks.
-Next, share native timing presentation loading between the SDL and Marcus
-callbacks, including virtual scenes and actor sound overlays from live edits.
+SDL Preview and Marcus now load native timing presentations through the
+same C89 session reader. Timing reads apply actor track and membership edits
+in both stored and virtual scenes. SDL can request audio timing alone when
+its caption font service is unavailable.
+Next, carry fixed-width resolved audio metadata from the native media
+reader and Marcus's waveform cache directly into the schedule builder.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

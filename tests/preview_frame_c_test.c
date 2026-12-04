@@ -612,6 +612,115 @@ done:
     return result;
 }
 
+static int accept_timing_edit(void *p, MMU32 scene, const MMU32 *actor, int list, const MMMovieSceneJournal *journal)
+{
+    (void)p;
+    (void)scene;
+    (void)actor;
+    (void)list;
+    (void)journal;
+    return 1;
+}
+
+static int set_timing_test_track(MMPreviewSession *session, MMU32 scene, MMU32 actor, MMU32 sound_number)
+{
+    MMActorTrack track = {0};
+    MMActorEvent event = {0};
+    MMActorSound sound = {0};
+    int result = 0;
+    event.aet = MM_ACTOR_SOUND;
+    event.nfrm = 3;
+    sound.tag.type = MM_SOUND_TYPE;
+    sound.tag.number = sound_number;
+    sound.cel = -1;
+    sound.volume = 32768;
+    CHECK(mm_actor_track_create(&track, NULL, 0, NULL));
+    CHECK(mm_actor_events_insert(track.events, 0, sizeof(sound), &sound, &event));
+    result = mm_movie_scene_edits_costumes(&session->scene_edits, scene, actor, &track, NULL,
+                                           0, 30, NULL, accept_timing_edit) == 1;
+done:
+    mm_actor_track_dispose(&track, NULL);
+    return result;
+}
+
+static int timing_scene_edits(MMPreviewSession *session)
+{
+    const MMPreviewLiveScene added = {1000, 0, 0};
+    const MMU32 scene = session->live.status.asset_number;
+    const MMI32 frame = session->live.publication.frame;
+    MMPreviewSceneSound sound = {0};
+    MMCaptionScene captions = {0};
+    MMPreviewPresentation presentation;
+    MMPreviewOwnedPresentationOutput sink;
+    MMMovieActorMembership member = {0};
+    const MMPreviewCue *cues;
+    const MMPreviewActor *actor;
+    MMI32 actor_id;
+    MMU32 i, found = 0;
+    int result = 0;
+    CHECK(mm_preview_scene_sound_init(&sound, NULL) && mm_caption_scene_init(&captions));
+    presentation.sound = &sound;
+    presentation.captions = &captions;
+    sink = mm_preview_presentation_output(&presentation);
+    CHECK(mm_preview_session_presentation(session, MM_SCENE_CHUNK, scene, MM_PREVIEW_PRESENTATION_AUDIO_TIMING,
+                                           NULL, &sink) == 1 && sound.cue_count);
+    cues = mm_preview_scene_sound_cues(&sound);
+    for (i = 0; i < sound.cue_count && !cues[i].actor_sound; ++i)
+    {
+    }
+    CHECK(i < sound.cue_count);
+    actor_id = cues[i].actor;
+    for (i = 0; i < session->live.original_actors; ++i)
+    {
+        MMPreviewActorInfo info;
+        actor = mm_preview_live_actor_view(&session->live, i);
+        mm_preview_actor_info(actor, &info);
+        if (info.actor == actor_id)
+            break;
+    }
+    CHECK(i < session->live.original_actors);
+    member.actor.scene = scene;
+    member.actor.number = actor->number;
+    member.actor.actor_id = actor_id;
+    CHECK(set_timing_test_track(session, scene, actor->number, 1001));
+    CHECK(mm_preview_session_presentation(session, MM_SCENE_CHUNK, scene, MM_PREVIEW_PRESENTATION_TIMING,
+                                           NULL, &sink) == 1);
+    cues = mm_preview_scene_sound_cues(&sound);
+    for (i = 0; i < sound.cue_count; ++i)
+        if (cues[i].actor_sound && cues[i].actor == actor_id)
+        {
+            CHECK(cues[i].number == 1001 && cues[i].volume == 32768);
+            ++found;
+        }
+    CHECK(found == 1);
+    member.membership = MM_ACTOR_MEMBERSHIP_REMOVED;
+    CHECK(mm_movie_scene_edits_membership(&session->scene_edits, &member, NULL, accept_timing_edit) == 1);
+    CHECK(mm_preview_session_presentation(session, MM_SCENE_CHUNK, scene, MM_PREVIEW_PRESENTATION_AUDIO_TIMING,
+                                           NULL, &sink) == 1);
+    cues = mm_preview_scene_sound_cues(&sound);
+    for (i = 0; i < sound.cue_count; ++i)
+        CHECK(!cues[i].actor_sound || cues[i].actor != actor_id);
+
+    CHECK(mm_movie_scene_definitions_append(&session->scene_edits.journal.added_scenes, &added));
+    member.actor.scene = added.number;
+    member.actor.number = 1002;
+    member.actor.actor_id = 120;
+    member.membership = MM_ACTOR_MEMBERSHIP_ADDED;
+    CHECK(mm_movie_scene_edits_membership(&session->scene_edits, &member, NULL, accept_timing_edit) == 1);
+    CHECK(set_timing_test_track(session, added.number, member.actor.number, 1003));
+    CHECK(mm_preview_session_presentation(session, MM_SCENE_CHUNK, added.number, MM_PREVIEW_PRESENTATION_TIMING,
+                                           NULL, &sink) == 1);
+    cues = mm_preview_scene_sound_cues(&sound);
+    CHECK(sound.cue_count == 1 && !sound.pause_count && !captions.count);
+    CHECK(cues[0].actor_sound && cues[0].actor == 120 && cues[0].number == 1003);
+    CHECK(session->live.status.asset_number == scene && session->live.publication.frame == frame);
+    result = 1;
+done:
+    mm_preview_scene_sound_clear(&sound);
+    mm_caption_scene_dispose(&captions);
+    return result;
+}
+
 static int scene_playback_sound(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
@@ -2076,6 +2185,7 @@ int main(int argc, char **argv)
     CHECK(continuous_movie(session, scenes));
     CHECK(actor_playback_sound(session));
     CHECK(seek_actor_audio(session));
+    CHECK(timing_scene_edits(session));
     if (argc >= 7)
     {
         CHECK(open_archive(&host, argv[6], strlen(argv[6]), &host.movie));

@@ -137,15 +137,21 @@ extern "C"
     /* Failure leaves the output unchanged. */
     int mm_preview_session_resolve_graph(MMPreviewSession *, MMI32 source_id, MMU32 type, MMU32 number,
                                          MMMovieSessionGraph *out);
-    enum { MM_PREVIEW_PRESENTATION_SCENE, MM_PREVIEW_PRESENTATION_TIMING, MM_PREVIEW_PRESENTATION_SOUNDS };
+    enum
+    {
+        MM_PREVIEW_PRESENTATION_SCENE, MM_PREVIEW_PRESENTATION_TIMING, MM_PREVIEW_PRESENTATION_SOUNDS,
+        MM_PREVIEW_PRESENTATION_AUDIO_TIMING
+    };
     typedef struct MMPreviewSessionPresentationHost
     {
         void (*begin)(void);
         void (*bad_string)(void *);
     } MMPreviewSessionPresentationHost;
     /* Read the retained scene without selecting or seeking it. Virtual scenes
-     * publish an empty result. Timing resets the output before admission and
-     * again before reading stored rows. Return the decoder or sink status. */
+     * have no stored rows. Timing modes use the session's actor edit journal
+     * unless the sink supplies an actor override. Audio timing omits captions.
+     * Timing resets before admission and before decoding stored rows. Return
+     * the decoder or sink status. */
     int mm_preview_session_presentation(const MMPreviewSession *, MMU32 type, MMU32 number, int mode,
                                          const MMPreviewSessionPresentationHost *,
                                          const MMPreviewOwnedPresentationOutput *);
