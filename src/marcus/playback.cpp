@@ -222,7 +222,7 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
 
 bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
                                   const MMMovieRangeJournal &ranges, std::size_t count, MarcusWaveformCache &waveforms,
-                                  KauaiFonts::FontCatalog *fonts, Error &error)
+                                  KauaiFonts::FontCatalog *fonts, Error &error, const MMMovieSceneDefinitions *added)
 {
     const auto timingFonts = OpenTimingFonts(fonts);
     const auto captionServices = mm_caption_font_host_services(timingFonts.get());
@@ -241,7 +241,7 @@ bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview
                 return 1;
             }
             catch (...) { host.failure = std::current_exception(); return 0; }
-        }};
+        }, added};
     int layoutStatus;
     const int status = preview.ExtendSeekSchedule(staged, count, input, layoutStatus);
     mm_caption_font_host_check(timingFonts.get());

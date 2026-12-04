@@ -13,6 +13,7 @@ class MarcusWaveformCache;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
 struct MMPreviewOwnedFrame;
+struct MMMovieSceneDefinitions;
 class MarcusPlayback
 {
     struct Impl;
@@ -30,7 +31,8 @@ class MarcusPlayback
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
     static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MMMovieSceneOrder &,
                              const MMMovieRangeJournal &, std::size_t count,
-                             MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &);
+                             MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &,
+                             const MMMovieSceneDefinitions *added = nullptr);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
     bool RestoreAudio(std::size_t scene, MM::Error &);
     void Statistics(MarcusAudioStats &stats);

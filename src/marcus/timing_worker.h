@@ -1,7 +1,7 @@
 #ifndef MARCUS_TIMING_WORKER_H
 #define MARCUS_TIMING_WORKER_H
 
-#include "player.h"
+#include "timing_request.h"
 #include "mm/movie_publish.h"
 #include "mm/movie_sound_schedule.h"
 
@@ -13,23 +13,23 @@ typedef struct MarcusTimingWorker MarcusTimingWorker;
 
 typedef struct MarcusTimingInput
 {
-    const char *movie, *resources, *content, *fonts, *origin;
-    const MarcusScene *scenes;
-    size_t count;
+    const char *movie, *resources, *fonts;
+    const MarcusTimingRequest *request;
     int rate, modifier;
 } MarcusTimingInput;
 
 typedef struct MarcusTimingFiles
 {
     void *context;
-    /* OK reserves a private directory and lends its UTF-8 output path
-     * until discard. Callbacks run on the worker and must not unwind. */
-    MMMovieStageResult (*reserve)(void *, const char *directory, const char *leaf, const char **output);
+    /* OK reserves a private directory and lends both UTF-8 paths until
+     * discard. Callbacks run on the worker and must not unwind. */
+    MMMovieStageResult (*reserve)(void *, const char *directory, const char *leaf,
+                                  const char **output, const char **request);
     void (*discard)(void *);
 } MarcusTimingFiles;
 
-/* Copy the scene identities. Borrow the path strings and file services until
- * close. An allocation failure leaves *failure null. */
+/* Copy expected scene ranges. Borrow the immutable request, paths and file
+ * services until close. An allocation failure leaves *failure null. */
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MarcusTimingFiles *, const char **failure);
 /* The owner calls take once after completion. Success transfers the validated
  * schedule or reports a terminal diagnostic. Pending leaves both outputs alone. */

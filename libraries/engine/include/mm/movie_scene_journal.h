@@ -143,6 +143,7 @@ int mm_movie_membership_journal_init(MMMovieActorMembershipJournal *, const MMSt
 void mm_movie_membership_journal_dispose(MMMovieActorMembershipJournal *);
 int mm_movie_membership_journal_copy(MMMovieActorMembershipJournal *, const MMMovieActorMembershipJournal *);
 const MMMovieActorMembership *mm_movie_membership_journal_data(const MMMovieActorMembershipJournal *);
+int mm_movie_membership_journal_set(MMMovieActorMembershipJournal *, const MMMovieActorMembership *);
 int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *, const MMPreviewLiveProp *,
                                            const char *name, void *file);
 int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *, MMU32 scene, MMI32 frame);

@@ -41,6 +41,7 @@ extern "C"
         const MMCaptionFonts *fonts;
         void *context;
         int (*cue)(void *, const MMPreviewCue *, MMMovieAudioTiming *);
+        const MMMovieSceneDefinitions *added;
     } MMPreviewSeekAnalysis;
     typedef int MMPreviewPlaybackSelect(void *, MMU32 scene, int continuing);
     typedef struct MMPreviewPlaybackHost
@@ -209,6 +210,9 @@ extern "C"
                                 int preserve_framing, const MMResourceServices *, const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMResourceServices *, const MMPreviewSessionServices *);
+    /* Borrow a mounted path and source ID in lookup order. */
+    int mm_preview_session_content_at(const MMPreviewSession *, MMU32 index, MMI32 *source_id,
+                                      const char **path, size_t *path_bytes);
     /* Lookup misses record the key for host diagnostics until live scene clear.
      * The cache resolver accepts the session as the renderer's context. */
     MMResourceCache *mm_preview_session_resolve_cache(void *session, MMI32 source_id,

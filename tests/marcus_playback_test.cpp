@@ -12,6 +12,9 @@
 #include "playback.h"
 #include "storyboard.h"
 #include "timing_job.h"
+#include "live_edits.h"
+#include "content.h"
+#include "mm/movie_source_ids.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
 #include "mm/preview_scene_sound.h"
@@ -75,22 +78,51 @@ std::string TimingFailure(MarcusTimingJob &job)
 }
 void FailedTiming()
 {
-    auto input = std::make_shared<MarcusMovieFile>("missing-timing-movie.3mm");
-    MarcusTimingJob job(input, "missing-timing-resources.chk", "", nullptr, 0);
+    MM::Preview preview;
+    MMMovieSourceIds sources{};
+    MMMovieSceneOrder order;
+    const MMMovieSceneSlot scene{{0, 1, 1, 0}, 0};
+    CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &scene));
+    MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview, sources, order,
+                        std::make_shared<MarcusLiveEdits>(), std::make_shared<MarcusEditedRanges>(), 0, 0);
+    mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
 }
-void MismatchedTiming(const char *path, const char *resources, const char *content)
+void FrozenTimingRange(const char *path, const char *resources, const char *content)
 {
     MarcusInfo info;
     CHECK(marcus_info(player, &info) && info.scene_count > 0);
-    std::vector<MarcusScene> expected(info.scene_count);
-    for (int scene = 0; scene < info.scene_count; ++scene)
-        CHECK(marcus_scene(player, scene, &expected[scene]));
+    MM::Preview preview;
+    MMMovieSourceIds sources{};
+    MMMovieSceneOrder order;
+    CHECK(mm_movie_scene_order_init(&order, nullptr));
+    for (int i = 0; i < info.scene_count; ++i)
+    {
+        MarcusScene scene;
+        CHECK(marcus_scene(player, i, &scene));
+        const MMMovieSceneSlot slot{{static_cast<MMU32>(scene.chunk), static_cast<MMI32>(scene.first_frame),
+                                    static_cast<MMI32>(scene.last_frame), static_cast<MMI32>(scene.transition)}, static_cast<MMU32>(i)};
+        CHECK(mm_movie_scene_order_append(&order, &slot));
+    }
+    const auto scene = mm_movie_scene_order_data(&order)[0].scene;
     auto input = std::make_shared<MarcusMovieFile>(path);
-    ++expected.front().last_frame;
-    MarcusTimingJob job(input, resources, content, expected.data(), expected.size());
-    --expected.front().last_frame;
-    CHECK(TimingFailure(job) == "Invalid movie timing output.");
+    auto ranges = std::make_shared<MarcusEditedRanges>();
+    const MMMovieSceneRange edit{scene.number, scene.first_frame, scene.last_frame + 1};
+    CHECK(mm_movie_range_journal_set(ranges.get(), &edit));
+    MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview, sources, order,
+                        std::make_shared<MarcusLiveEdits>(), ranges, 0, 0);
+    mm_movie_scene_order_dispose(&order);
+    ranges.reset();
+    std::unique_ptr<MarcusSoundTimeline> result;
+    std::string error;
+    const auto deadline = SDL_GetTicks() + 15000;
+    bool done = false;
+    while (!(done = job.Take(result, error)) && SDL_GetTicks() < deadline)
+        SDL_Delay(5);
+    MMMovieTimingRange published;
+    CHECK(done && result && result->Size() == static_cast<std::size_t>(info.scene_count) &&
+          mm_movie_sound_schedule_range(result->NativeSchedule(), 0, &published));
+    CHECK(published.chunk == edit.scene && published.first == edit.first && published.last == edit.last);
 }
 void RetailScrollSteps()
 {
@@ -1303,7 +1335,7 @@ int main(int argc, char **argv)
     BundledFonts(argv[1], argv[2], argv[3], argc == 5 ? argv[4] : nullptr);
     player = marcus_create();
     CHECK(player && marcus_open(player, argv[1], argv[2], argv[3]));
-    MismatchedTiming(argv[1], argv[2], argv[3]);
+    FrozenTimingRange(argv[1], argv[2], argv[3]);
     // Reopening cancels and joins a pending job before releasing its leases.
     MarcusMovieTime pending;
     CHECK(marcus_movie_time_async(player, &pending) == 0);

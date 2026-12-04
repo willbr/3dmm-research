@@ -329,7 +329,8 @@ class Preview
     bool Open(Archive &&archive, const std::string &resourcesPath, Error &error, bool preserveFraming = false);
     // Register an external source archive. Source IDs are preserved from TAGs;
     // 0 refers to the opened document and positive IDs identify content packs.
-    bool AddContent(std::int32_t sourceId, const std::string &archivePath, Error &error);
+    bool AddContent(std::int32_t sourceId, const std::string &archivePath, Error &error, bool *added = nullptr);
+    bool ContentArchive(std::uint32_t index, std::int32_t &sourceId, std::string &archivePath) const;
     bool OpenEmpty(const std::string &resourcesPath, Error &error);
     void ClearScene();
     // Reconcile added objects while retaining bodies and templates already loaded.

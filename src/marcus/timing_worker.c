@@ -1,6 +1,5 @@
 #include "timing_worker.h"
 #include "archive_file.h"
-#include "playback_scene.h"
 #include "preview_process.h"
 #include <stdlib.h>
 
@@ -9,18 +8,18 @@ struct MarcusTimingWorker
     MarcusTimingInput input;
     MarcusTimingFiles files;
     MMMovieTimingRange *ranges;
+    size_t count;
     MMMovieSoundSchedule *result;
     SDL_Thread *thread;
     SDL_AtomicInt cancelled, done;
     char *executable;
-    const char *output, *failure;
-    int valid_ranges;
+    const char *output, *request, *failure;
 };
 
 static MMMovieStageResult reserve_output(void *p, const char *directory, const char *leaf)
 {
     MarcusTimingWorker *job = p;
-    return job->files.reserve(job->files.context, directory, leaf, &job->output);
+    return job->files.reserve(job->files.context, directory, leaf, &job->output, &job->request);
 }
 
 typedef struct TimingSnapshot
@@ -72,7 +71,7 @@ static const char *read_output(MarcusTimingWorker *job)
         snapshot.ranges = job->ranges;
         snapshot.remaining = (size_t)bytes;
         input.context = &snapshot;
-        if (!job->valid_ranges || !mm_movie_sound_schedule_read_snapshot(&input, job->input.count, &job->result))
+        if (!mm_movie_sound_schedule_read_snapshot(&input, job->count, &job->result))
             failure = "Invalid movie timing output.";
     }
     SDL_CloseIO(snapshot.file);
@@ -82,7 +81,7 @@ static const char *read_output(MarcusTimingWorker *job)
 static const char *run_helper(MarcusTimingWorker *job)
 {
     const MarcusTimingInput *input = &job->input;
-    const char *args[11];
+    const char *args[10];
     char rate[32], modifier[32];
     SDL_Process *process;
     Uint64 start;
@@ -93,14 +92,13 @@ static const char *run_helper(MarcusTimingWorker *job)
     args[0] = job->executable;
     args[1] = input->movie;
     args[2] = input->resources;
-    args[3] = "--timing";
-    args[4] = input->content;
+    args[3] = "--timing-snapshot";
+    args[4] = job->request;
     args[5] = job->output;
     args[6] = rate;
     args[7] = modifier;
     args[8] = input->fonts;
-    args[9] = input->origin;
-    args[10] = NULL;
+    args[9] = NULL;
     process = marcus_preview_process_start(args, 0, 0);
     if (!process)
         return "Cannot launch marcus-preview for timing.";
@@ -137,7 +135,12 @@ static int SDLCALL timing_thread(void *p)
             job->failure = "Cannot reserve timing output.";
         else
         {
-            job->failure = run_helper(job);
+            if (!marcus_timing_request_write(job->request, job->input.request))
+                job->failure = "Cannot write movie timing request.";
+            else if (SDL_GetAtomicInt(&job->cancelled))
+                job->failure = "Movie timing cancelled or timed out.";
+            else
+                job->failure = run_helper(job);
             job->files.discard(job->files.context);
         }
     }
@@ -149,28 +152,35 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
                                                const char **failure)
 {
     MarcusTimingWorker *job;
-    size_t i;
+    const size_t count = input->request->order->count;
+    MMU32 i;
     *failure = NULL;
-    if (input->count > (size_t)-1 / sizeof(*job->ranges))
+    if (!count || count > (size_t)-1 / sizeof(*job->ranges))
         return NULL;
     job = calloc(1, sizeof(*job));
     if (!job)
         return NULL;
     job->input = *input;
-    job->input.scenes = NULL;
+    job->count = count;
     job->files = *files;
-    job->valid_ranges = 1;
-    if (input->count)
+    job->ranges = malloc(count * sizeof(*job->ranges));
+    if (!job->ranges)
     {
-        job->ranges = malloc(input->count * sizeof(*job->ranges));
-        if (!job->ranges)
+        marcus_timing_worker_close(job);
+        return NULL;
+    }
+    for (i = 0; i < count; ++i)
+    {
+        MMMovieSessionScene scene;
+        if (!mm_movie_scene_order_at(input->request->order, input->request->ranges, i, &scene))
         {
+            *failure = "Invalid scene order for movie timing.";
             marcus_timing_worker_close(job);
             return NULL;
         }
-        for (i = 0; i < input->count; ++i)
-            if (!marcus_playback_scene_timing_range(input->scenes + i, job->ranges + i))
-                job->valid_ranges = 0;
+        job->ranges[i].chunk = scene.number;
+        job->ranges[i].first = scene.first_frame;
+        job->ranges[i].last = scene.last_frame;
     }
     job->executable = marcus_preview_executable();
     job->thread = SDL_CreateThread(timing_thread, "marcus-timing", job);

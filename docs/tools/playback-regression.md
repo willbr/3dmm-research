@@ -27637,3 +27637,27 @@ After preserving cached timing for silent actor additions, suite
 matched all 120 recorded retail frame markers per mode, and SDL matched all
 16 retail sound requests. Seek image hashes and comparison statuses matched
 the preceding suite.
+
+## Background timing for live actor edits (4 December 2026)
+
+The headless sound-edit fixture starts the helper with an unsaved costume
+draft and a virtual scene, undoes the draft while the job is pending, then
+reapplies it. The background result preserves the selected frame and both
+ordinary and motion cues. The duration agrees with the edited movie after
+save and reopen. The playback fixture supplies an edited range to a worker
+and releases the caller's order and range owners before consuming its result.
+
+Direct helper checks cover movies made entirely of virtual scenes. A mounted
+draft supplies the edited frame, actor ID, and cue volume. Discarding that
+actor suppresses the cue. The helper rejects missing draft mounts, truncated
+requests, and trailing bytes.
+
+Twenty-five x64 checks, eleven x86 checks, six AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed.
+
+Suite `20261204T064225Z-b9938d4c` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. Each host
+matched 300 frame markers in seek mode and 300 in normal playback. SDL matched
+all 16 observed retail sound requests. Both hosts' seek images were identical
+to suite `20261204T062050Z-94e206fb`, and all 90 comparison statuses matched,
+including 36 differences and 23 inconclusive results.

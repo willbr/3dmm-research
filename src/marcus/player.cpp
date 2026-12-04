@@ -167,7 +167,7 @@ struct MarcusObjects : MMPreviewObjectRows
 struct MarcusPlayer
 {
     // Destroy the renderer before deleting any private VMM working files.
-    std::unique_ptr<MarcusContent> content;
+    std::shared_ptr<MarcusContent> content;
     MarcusSourceRegistry sourceIds;
     std::shared_ptr<MarcusMovieFile> asmBoardFile;
     std::unique_ptr<MarcusASMRenderer> asmRenderer;
@@ -267,13 +267,18 @@ struct MarcusPlayer
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
     std::string timingResources, timingContent;
-    bool timingStarted = false, timingFailed = false;
+    bool timingFailed = false;
     MarcusBoardPalette paintPalette = {};
     MarcusBoardInks paintInks = {};
     MarcusBoardPaintColours paintTargets;
     bool paintReady = false;
     // Cancel/join before releasing movie/content leases and the live preview.
     std::unique_ptr<MarcusTimingJob> timingJob;
+    void ResetTimingJob()
+    {
+        timingJob.reset();
+        timingFailed = false;
+    }
 };
 namespace
 {
@@ -449,7 +454,7 @@ bool EnsureResources(MarcusPlayer &player, MM::Error &error)
     if (!player.resourcesReady)
     {
         auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
-        auto content = std::make_unique<MarcusContent>(lease, player.timingContent);
+        auto content = std::make_shared<MarcusContent>(lease, player.timingContent);
         if (!player.preview.OpenEmpty(player.timingResources, error)) return false;
         player.preview.SetSeekScheduleRate(mm_playback_fps(player.playbackRate, player.playbackModifier));
         player.content = std::move(content);
@@ -466,7 +471,7 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
     if (paths.empty()) { error.message = "The original 3DMM content files are unavailable."; return false; }
     for (const auto &path : paths)
         if (!player.preview.AddContent(player.retailSource, path.u8string(), error)) return false;
-    player.timingJob.reset();
+    player.ResetTimingJob();
     player.waveforms.Clear();
     player.retailPrepared = true;
     return true;
@@ -474,7 +479,6 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
 bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegistry::Archive &file, MM::Error &error)
 {
     void *previous;
-    const auto count = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
     if (mm_movie_source_ids_find(&player.sourceIds, id, &previous))
     {
         if (!previous || (*static_cast<const MarcusSourceRegistry::Archive *>(previous))->path != file->path)
@@ -490,10 +494,11 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegi
             throw std::bad_alloc();
         lease.release();
     }
-    if (!player.preview.AddContent(id, file->path.u8string(), error)) return false;
-    if (mm_movie_sound_schedule_size(player.preview.SeekSchedule()) < count)
+    bool mounted;
+    if (!player.preview.AddContent(id, file->path.u8string(), error, &mounted)) return false;
+    if (mounted)
     {
-        player.timingJob.reset();
+        player.ResetTimingJob();
         player.waveforms.Clear();
     }
     return true;
@@ -574,12 +579,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         !UpdateSeekSchedule(player))
         return false;
     if (actorTimingChanged)
-    {
-        // A newly placed actor has no authored event draft until it is edited.
-        if (HasActorTimingOverrides(player))
-            player.timingJob.reset();
-        player.timingFailed = false;
-    }
+        player.ResetTimingJob();
     const auto selected = static_cast<std::size_t>(player.selected);
     if (selected < cached && selected < player.sceneInfo.size() &&
         player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
@@ -1127,9 +1127,9 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
         {
             player->preview.SetSeekScheduleRate(mm_playback_fps(player->playbackRate, player->playbackModifier));
             auto empty = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
-            player->content = std::make_unique<MarcusContent>(empty, directory);
-            player->timingInput.reset(); player->timingJob.reset();
-            player->timingStarted = player->timingFailed = false;
+            player->ResetTimingJob();
+            player->content = std::make_shared<MarcusContent>(empty, directory);
+            player->timingInput.reset();
             player->baseSceneOrder.Clear(); player->baseSceneInfo.clear(); player->baseNames.Clear(); player->names.Clear();
             player->sceneInfo.clear(); player->objects.clear();
             player->waveforms.Clear(); player->playback.Stop();
@@ -1825,7 +1825,7 @@ extern "C"
                 if (!player->preview.OpenEmpty(resources, error)) return false;
                 player->preview.SetSeekScheduleRate(mm_playback_fps(player->playbackRate, player->playbackModifier));
                 auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
-                player->content = std::make_unique<MarcusContent>(lease, directory);
+                player->content = std::make_shared<MarcusContent>(lease, directory);
                 player->resourcesReady = true; player->retailPrepared = false;
                 player->timingResources = resources; player->timingContent = directory;
                 player->selected = -1; player->asmRenderer.reset();
@@ -2545,7 +2545,7 @@ extern "C"
             if (!input || !resources || !directory)
                 return false;
             auto materialized = input->Materialize(index);
-            auto content = std::make_unique<MarcusContent>(materialized, directory);
+            auto content = std::make_shared<MarcusContent>(materialized, directory);
             const auto document = content->movie.u8string();
             MarcusSceneOrder baseSceneOrder;
             MarcusScenes sceneInfo, baseSceneInfo;
@@ -2612,12 +2612,11 @@ extern "C"
                     }))
                 return false;
             const auto sources = marcus_movie_open_sources(&movie);
-            player->timingJob.reset();
+            player->ResetTimingJob();
             player->timingInput = std::move(materialized);
             player->playback.SetFonts(player->timingInput->fonts);
             player->timingResources = resources;
             player->timingContent = directory;
-            player->timingStarted = player->timingFailed = false;
             ++player->document;
             if (!player->preserveEditFraming) player->playback.ResetMix();
             player->asmRenderer.reset();
@@ -2765,18 +2764,14 @@ extern "C"
         {
             if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) == player->sceneInfo.size())
                 return marcus_movie_time(player, time) ? 1 : -1;
-            if (!player->timingInput || HasActorTimingOverrides(*player) ||
-                (player->timingStarted && !player->timingJob))
-                return marcus_movie_time(player, time) ? 1 : -1;
             if (player->timingFailed)
                 return -1;
-            if (!player->timingStarted)
+            if (!player->timingJob)
             {
-                const auto &rows = player->baseSceneInfo;
-                player->timingJob = std::make_unique<MarcusTimingJob>(player->timingInput, player->timingResources,
-                                                                     player->timingContent, rows.Data(), rows.size(),
-                                                                     player->playbackRate, player->playbackModifier);
-                player->timingStarted = true;
+                player->timingJob = std::make_unique<MarcusTimingJob>(player->timingInput, player->content,
+                    player->timingResources, player->preview, player->sourceIds, *player->SceneOrder(), player->edits,
+                    player->frameRanges, player->playbackRate, player->playbackModifier);
+                return 0;
             }
             std::unique_ptr<MarcusSoundTimeline> timeline;
             std::string failure;
@@ -2791,7 +2786,10 @@ extern "C"
             }
             if (!timeline->Reframe(*player->SceneOrder(), *player->frameRanges))
                 throw std::runtime_error("Invalid live frame ranges.");
-            player->preview.InstallSeekSchedule(timeline->Release());
+            if (timeline->Size() > mm_movie_sound_schedule_size(player->preview.SeekSchedule()))
+                player->preview.InstallSeekSchedule(timeline->Release());
+            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) < player->SceneOrder()->count)
+                return 0;
             MM::Error error;
             if (!ReadSoundSheet(player, player->selected, error))
                 throw std::runtime_error(error.message);
@@ -3153,8 +3151,7 @@ extern "C"
             }
             if (player->playbackRate == rate && player->playbackModifier == modifier)
                 return true;
-            player->timingJob.reset(); // A pending helper describes the old rate.
-            player->timingStarted = player->timingFailed = false;
+            player->ResetTimingJob();
             player->playbackRate = rate;
             player->playbackModifier = modifier;
             const double fps = mm_playback_fps(rate, modifier);

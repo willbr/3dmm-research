@@ -320,17 +320,40 @@ int main(int argc, char **argv)
         };
         const auto originalActorCues = actorCues();
         check(originalActorCues.size() == 2, "Fixture has ordinary and motion actor cues");
-        check(marcus_seek(p.get(), 1), "Seek the actor entrance before changing its costume");
+        check(marcus_add_scene(p.get(), 11, argv[1], argv[2]) && marcus_select_scene(p.get(), 0) && marcus_seek(p.get(), 1),
+            "Keep a new unsaved scene after the actor's scene");
         MarcusCostume costume = {};
         bool alternate = false;
         for (int i = 0, count = marcus_costume_count(p.get(), 0); i < count; ++i)
             if (marcus_costume(p.get(), 0, i, &costume) && !costume.selected) { alternate = true; break; }
         check(alternate && marcus_set_costumes(p.get(), 0, &costume, 1), "Publish an edited actor event track");
         check(actorCues() == originalActorCues, "The live event draft retains the actor's sound sheet");
+        MarcusMovieTime pending{};
+        check(marcus_movie_time_async(p.get(), &pending) == 0 && marcus_undo(p.get()),
+            "Undo an unsaved actor draft while its timing helper is pending");
+        auto finishTiming = [&] {
+            MarcusMovieTime time{};
+            int status = marcus_movie_time_async(p.get(), &time);
+            check(status == 0, "Start an isolated timing read for the live scene order");
+            const auto deadline = SDL_GetTicks() + 15000;
+            while (status == 0 && SDL_GetTicks() < deadline) {
+                SDL_Delay(5);
+                status = marcus_movie_time_async(p.get(), &time);
+            }
+            check(status == 1 && actorCues() == originalActorCues && marcus_info(p.get(), &info) &&
+                info.scene == 0 && info.scene_count == 2 && info.frame == 1,
+                "The background result keeps the live frame and both actor cues");
+            return time.duration_seconds;
+        };
+        const auto originalDuration = finishTiming();
+        check(marcus_set_costumes(p.get(), 0, &costume, 1), "Reapply the actor event draft");
+        check(std::abs(finishTiming() - originalDuration) < 1e-6, "The unsaved actor draft preserves movie timing");
         const auto costumedMovie = (dir / "costumed-sound.3mm").u8string();
         check(marcus_save_copy(p.get(), costumedMovie.c_str()) && marcus_undo(p.get()) && actorCues() == originalActorCues,
             "Undo restores the original actor timing");
-        check(marcus_open(p.get(), costumedMovie.c_str(), argv[1], argv[2]) && actorCues() == originalActorCues,
+        MarcusMovieTime reopened{};
+        check(marcus_open(p.get(), costumedMovie.c_str(), argv[1], argv[2]) && actorCues() == originalActorCues &&
+            marcus_movie_time(p.get(), &reopened) && std::abs(reopened.duration_seconds - originalDuration) < 1e-6,
             "Reopened costume draft agrees with live actor timing");
         check(marcus_open(p.get(), actorMovie.c_str(), argv[1], argv[2]) && marcus_info(p.get(), &info), "Return to actor sound editing");
         int edited = 0;

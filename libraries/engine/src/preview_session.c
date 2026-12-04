@@ -547,9 +547,9 @@ static int timing_added_actors(const MMMovieSceneJournal *journal, MMU32 scene,
     return status;
 }
 
-int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
-                                     const MMPreviewSessionPresentationHost *host,
-                                     const MMPreviewOwnedPresentationOutput *out)
+static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode, int unselected,
+                                const MMPreviewSessionPresentationHost *host,
+                                const MMPreviewOwnedPresentationOutput *out)
 {
     const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING || mode == MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
     const int scene = type == MM_SCENE_CHUNK;
@@ -566,7 +566,7 @@ int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32
         out->reset(out->context);
     if (virtual_scene)
         return use_journal ? timing_added_actors(journal, number, out) : 1;
-    if (!scene || !p->live.status.ready)
+    if (!scene || (!p->live.status.ready && !unselected))
         return 0;
     graph = mm_movie_cache_graph(p->cache);
     if (!p->assets.reader || !graph.access)
@@ -590,6 +590,13 @@ int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32
     status = mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
                                            mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, &output);
     return status > 0 && use_journal ? timing_added_actors(journal, number, out) : status;
+}
+
+int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
+                                     const MMPreviewSessionPresentationHost *host,
+                                     const MMPreviewOwnedPresentationOutput *out)
+{
+    return session_presentation(p, type, number, mode, 0, host, out);
 }
 
 int mm_preview_session_load_playback_presentation(MMPreviewSession *p, const MMPreviewSessionPresentationHost *host)
@@ -647,6 +654,7 @@ static int resolve_sound(void *context, MMI32 source, MMU32 type, MMU32 number, 
 int mm_preview_session_sound(MMPreviewSession *p, const MMPreviewCue *cue, const MMPreviewAudioServices *audio,
                              void (*source)(void *, MMI32), MMU32 *resolved)
 {
+    const int ready = p->live.status.ready || (p->running && cue->scene_type == MM_SCENE_CHUNK);
     SessionSound sound;
     MMPreviewSoundServices services = {NULL, sound_source, resolve_sound};
     MMChunkAccess chunks;
@@ -661,7 +669,7 @@ int mm_preview_session_sound(MMPreviewSession *p, const MMPreviewCue *cue, const
     sound.audio = audio;
     sound.source = source;
     services.context = &sound;
-    return mm_preview_sound(cue, p->live.status.ready, p->live.status.asset_number, movie, resolved, &services, audio);
+    return mm_preview_sound(cue, ready, p->live.status.asset_number, movie, resolved, &services, audio);
 }
 
 static void owned_sound_source(void *context, MMI32 source)
@@ -762,7 +770,13 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     const int mode = input->fonts && input->fonts->face ? MM_PREVIEW_PRESENTATION_TIMING : MM_PREVIEW_PRESENTATION_AUDIO_TIMING;
     if (index >= input->order->count || !mm_movie_scene_order_at(input->order, input->ranges, (MMU32)index, &scene))
         return 0;
-    read->presentation_status = mm_preview_session_presentation(read->session, MM_SCENE_CHUNK, scene.number, mode, NULL, sink);
+    if (input->added && mm_movie_scene_definitions_find(input->added, scene.number))
+    {
+        sink->reset(sink->context);
+        read->presentation_status = timing_added_actors(&read->session->scene_edits.journal, scene.number, sink);
+    }
+    else
+        read->presentation_status = session_presentation(read->session, MM_SCENE_CHUNK, scene.number, mode, 1, NULL, sink);
     if (read->presentation_status <= 0)
         return 0;
     range->chunk = scene.number;
@@ -827,7 +841,7 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
         return 1;
     if (mm_movie_sound_schedule_size(playback->schedule) <= scene)
     {
-        MMPreviewSeekAnalysis input = {NULL, NULL, NULL, NULL, read_playback_cue};
+        MMPreviewSeekAnalysis input = {NULL, NULL, NULL, NULL, read_playback_cue, NULL};
         input.order = mm_preview_session_playback_order(p);
         input.ranges = &p->scene_edits.journal.ranges;
         input.fonts = &p->caption_fonts;
@@ -1170,6 +1184,17 @@ done:
     mm_native_archive_input_close(&input);
     free(entry.path);
     return result;
+}
+
+int mm_preview_session_content_at(const MMPreviewSession *p, MMU32 index, MMI32 *id, const char **path, size_t *bytes)
+{
+    const PreviewMount *mounts = (const PreviewMount *)p->mounts.buffers[0].data;
+    if (index >= p->mount_count)
+        return 0;
+    *id = mounts[index].id;
+    *path = mounts[index].path;
+    *bytes = mounts[index].path_bytes;
+    return 1;
 }
 
 static void missing_resource(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)

@@ -2310,18 +2310,20 @@ chunks into a scene or movie. Sound links can share a slot with another
 chunk type. Studio reads the graph directly to resolve user tags and find
 unused sounds by their parent counts.
 
-The UI starts/polls a timing job instead of calling the synchronous whole-movie
-API. The job launches `marcus-preview --timing` with a lease on the materialized
-movie, keeping ZIP/VMM inputs alive. Engine globals remain isolated in the child
-process. A host worker supplies the file stream to the C89 decoder, which
-validates the snapshot against the expected ordered scene IDs and frame ranges.
-The player adopts the schedule on its owner thread without seeking or
-restarting audio. Reopening a movie or destroying the
-player cancels and joins the old job, preventing stale results from replacing
-another movie's timeline. The helper has a five-minute timeout. Its temporary
-MMT4 snapshot uses fixed-width little-endian fields and binary64 durations,
-with limits of 64 MiB and one million timing records. Marcus and its helper
-exchange it between matching builds.
+The UI polls a whole-movie timing job. `marcus-preview --timing-snapshot` opens
+the same movie and mounts the same archives as the live session. The parent
+retains leases on ZIP/VMM content, fonts, and generated drafts until the job
+joins. A private MTR1 request carries the live scene order, effective ranges,
+virtual scene identities, actor membership, track sources, and mount paths.
+The helper uses the C89 timing reader without selecting a scene for rendering.
+
+The owner thread validates the MMT4 result against the requested scene IDs and
+ranges before reconciling it with current scene edits. Range-only edits reuse
+cached cues and holds. Scene order changes keep the common prefix while the
+helper calculates missing scenes. Actor timing, source, and rate edits supersede
+pending work. Publication preserves the playhead and current audio. The
+five-minute helper timeout and the 64 MiB MMT4 limit still apply. Marcus and
+its helper exchange requests and results between matching builds.
 
 The C89 codec matched the decoded timing of three MMT3 baseline snapshots.
 The five-scene playback fixture retained its 17 cues, five credit scroll

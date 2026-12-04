@@ -1057,18 +1057,29 @@ catch (const std::bad_alloc &)
     image = {};
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
 }
-bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error)
+bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error, bool *added)
 try
 {
     Impl::SessionHost host = {this, nullptr, nullptr, &error};
     auto services = host.Services();
     const auto profile = Chunky::NativeSourceCacheServices();
-    return host.Result(mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile,
-                                              &services), true);
+    const auto before = _impl->session.mount_count;
+    const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &profile, &services);
+    if (added) *added = before != _impl->session.mount_count;
+    return host.Result(result, true);
 }
 catch (const std::bad_alloc &)
 {
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load content archive.");
+}
+bool Preview::ContentArchive(std::uint32_t index, std::int32_t &sourceId, std::string &path) const
+{
+    const char *bytes;
+    std::size_t count;
+    if (!mm_preview_session_content_at(&_impl->session, index, &sourceId, &bytes, &count))
+        return false;
+    path.assign(bytes, count);
+    return true;
 }
 bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try

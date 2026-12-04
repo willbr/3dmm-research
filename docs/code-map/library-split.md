@@ -3035,8 +3035,11 @@ Marcus publishes membership and mounted actor event drafts into the same
 native journal Studio uses for timing. The journal decodes new drafts before
 publishing the edited rows. The seek schedule builder reads the
 native scene order and range view in both hosts and uses the journal for
-stored and virtual scenes. Marcus analyzes live actor edits in the current
-session and reuses the schedule for its sound sheet and seek audio.
+stored and virtual scenes. Marcus's helper replays a snapshot of that journal
+against the same mounted archives before running the C89 reader. It supplies
+stored and virtual scene identities without admitting a scene for rendering.
+The player checks the returned schedule before publishing it for its sound
+sheet and seek audio.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

@@ -8,7 +8,7 @@ add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.
 target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_scene.c
   caption_sample.c caption_catalog.c asm_worker_loop.c preview_wire.c preview_commands.c
-  preview_process.c timing_worker.c waveform_media.c)
+  preview_process.c timing_worker.c timing_request.c waveform_media.c)
 if(WIN32)
   target_compile_definitions(marcus-player PRIVATE MARCUS_ASM_WORKER_PATH="${PROJECT_SOURCE_DIR}/build/marcus-x86/src/marcus/marcus-asm-worker.exe")
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -176,7 +176,7 @@ if(BUILD_TESTING)
   add_executable(marcus-playback-test EXCLUDE_FROM_ALL ../../tests/marcus_playback_test.cpp)
   target_compile_features(marcus-playback-test PRIVATE cxx_std_17)
   add_dependencies(marcus-playback-test marcus-preview)
-  target_link_libraries(marcus-playback-test PRIVATE marcus-player MM::Preview engine-core SDL3::SDL3-static miniz)
+  target_link_libraries(marcus-playback-test PRIVATE marcus-player MM::Preview engine-core SDL3::SDL3-static miniz mm-movie-content)
   kauai_copy_midi_assets(marcus-playback-test)
   # Native content adapter regression; no UI input or application window.
   add_executable(marcus-content-test EXCLUDE_FROM_ALL ../../tests/marcus_content_test.cpp)
@@ -204,6 +204,7 @@ if(BUILD_TESTING)
   add_executable(marcus-sound-edit-test EXCLUDE_FROM_ALL ../../tests/marcus_sound_edit_test.cpp)
   target_compile_features(marcus-sound-edit-test PRIVATE cxx_std_17)
   target_link_libraries(marcus-sound-edit-test PRIVATE marcus-player MM::Preview engine-core SDL3::SDL3-static)
+  add_dependencies(marcus-sound-edit-test marcus-preview)
   kauai_copy_midi_assets(marcus-sound-edit-test)
   target_compile_features(marcus-costume-test PRIVATE cxx_std_17)
   target_link_libraries(marcus-costume-test PRIVATE marcus-player MM::Preview SDL3::SDL3-static)

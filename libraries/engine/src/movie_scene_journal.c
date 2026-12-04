@@ -758,7 +758,7 @@ static void *member_file(const MMMovieActorMembership *member)
     return member->kind == MM_MOVIE_ACTOR_SOURCE ? member->draft.source.file : NULL;
 }
 
-static int set_membership(MMMovieActorMembershipJournal *journal, const MMMovieActorMembership *member)
+int mm_movie_membership_journal_set(MMMovieActorMembershipJournal *journal, const MMMovieActorMembership *member)
 {
     const MMMovieActorMembership *previous = find_member(journal, member->actor.scene, member->actor.number);
     MMArray entries = array(&journal->storage, sizeof(*member), journal->count);
@@ -798,7 +798,7 @@ int mm_movie_scene_edits_membership(MMMovieSceneEdits *edits, const MMMovieActor
         return -1;
     record->actor_edit = 1;
     record->actor = member->actor.number;
-    if (!set_membership(&record->alternate.members, member))
+    if (!mm_movie_membership_journal_set(&record->alternate.members, member))
     {
         release_scene(NULL, record);
         return -1;
@@ -815,7 +815,7 @@ int mm_movie_scene_edits_text(MMMovieSceneEdits *edits, const MMMovieActorTextEd
     record->actor_edit = 1;
     record->actor = text->actor;
     if (!mm_movie_text_journal_set(&record->alternate.texts, text) ||
-        (member && !set_membership(&record->alternate.members, member)))
+        (member && !mm_movie_membership_journal_set(&record->alternate.members, member)))
     {
         release_scene(NULL, record);
         return -1;
@@ -1050,7 +1050,7 @@ int mm_movie_membership_journal_add_source(MMMovieActorMembershipJournal *journa
     value.kind = MM_MOVIE_ACTOR_SOURCE;
     value.draft.source.file = file;
     memcpy(value.draft.source.name, name, length + 1);
-    return set_membership(journal, &value);
+    return mm_movie_membership_journal_set(journal, &value);
 }
 
 int mm_movie_membership_journal_started(const MMMovieActorMembershipJournal *journal, MMU32 scene, MMI32 frame)
@@ -1127,7 +1127,8 @@ void mm_movie_track_journal_dispose(MMMovieActorTrackJournal *journal)
     const MMMovieActorTrackEdit *items = mm_movie_track_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
-        journal->files->release(items[i].file);
+        if (items[i].file)
+            journal->files->release(items[i].file);
     mm_storage_dispose(&journal->storage);
     journal->count = 0;
 }
@@ -1149,7 +1150,8 @@ int mm_movie_track_journal_copy(MMMovieActorTrackJournal *destination, const MMM
     }
     items = mm_movie_track_journal_data(&copy);
     for (i = 0; i < source->count; ++i)
-        copy.files->retain(items[i].file);
+        if (items[i].file)
+            copy.files->retain(items[i].file);
     copy.count = source->count;
     old = *destination;
     *destination = copy;
@@ -1178,18 +1180,23 @@ int mm_movie_track_journal_set(MMMovieActorTrackJournal *journal, const MMMovieA
     MMMovieActorTrackEdit value = *input;
     MMU32 position = track_lower(journal, value.scene, value.actor);
     MMArray records;
+    if (value.file && !journal->files)
+        return 0;
     if (position < journal->count && items[position].scene == value.scene && items[position].actor == value.actor)
     {
         void *old = items[position].file;
-        journal->files->retain(value.file);
+        if (value.file)
+            journal->files->retain(value.file);
         items[position] = value;
-        journal->files->release(old);
+        if (old)
+            journal->files->release(old);
         return 1;
     }
     records = array(&journal->storage, sizeof(value), journal->count);
     if (!insert(&records, position, &value))
         return 0;
-    journal->files->retain(value.file);
+    if (value.file)
+        journal->files->retain(value.file);
     journal->count = records.count;
     return 1;
 }

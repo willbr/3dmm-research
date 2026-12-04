@@ -46,6 +46,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/actor_names.c"
   "${SOURCE}/src/marcus/asm_worker_loop.c"
   "${SOURCE}/src/marcus/preview_wire.c"
+  "${SOURCE}/src/marcus/timing_request.c"
   "${SOURCE}/src/marcus/preview_commands.c"
   "${SOURCE}/src/marcus/preview_process.c"
   "${SOURCE}/src/marcus/timing_worker.c"
