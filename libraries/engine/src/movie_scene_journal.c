@@ -1344,7 +1344,8 @@ void mm_movie_text_journal_dispose(MMMovieTextJournal *journal)
     const MMMovieActorTextEdit *items = mm_movie_text_journal_data(journal);
     MMU32 i;
     for (i = 0; i < journal->count; ++i)
-        journal->files->release(items[i].file);
+        if (items[i].file)
+            journal->files->release(items[i].file);
     mm_storage_dispose(&journal->storage);
     journal->count = 0;
 }
@@ -1366,7 +1367,8 @@ int mm_movie_text_journal_copy(MMMovieTextJournal *destination, const MMMovieTex
     }
     items = mm_movie_text_journal_data(&copy);
     for (i = 0; i < source->count; ++i)
-        copy.files->retain(items[i].file);
+        if (items[i].file)
+            copy.files->retain(items[i].file);
     copy.count = source->count;
     old = *destination;
     *destination = copy;
@@ -1403,20 +1405,23 @@ int mm_movie_text_journal_set(MMMovieTextJournal *journal, const MMMovieActorTex
     MMMovieActorTextEdit value = *input;
     MMU32 position = text_lower(journal, value.scene, value.actor);
     MMArray records;
-    if (!value.file || !journal->files)
+    if ((value.file != NULL) != (journal->files != NULL))
         return 0;
     if (position < journal->count && items[position].scene == value.scene && items[position].actor == value.actor)
     {
         void *old = items[position].file;
-        journal->files->retain(value.file);
+        if (value.file)
+            journal->files->retain(value.file);
         items[position] = value;
-        journal->files->release(old);
+        if (old)
+            journal->files->release(old);
         return 1;
     }
     records = array(&journal->storage, sizeof(value), journal->count);
     if (!insert(&records, position, &value))
         return 0;
-    journal->files->retain(value.file);
+    if (value.file)
+        journal->files->retain(value.file);
     journal->count = records.count;
     return 1;
 }

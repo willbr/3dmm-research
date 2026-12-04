@@ -1,5 +1,6 @@
 #include "preview_worker.h"
 #include "preview_commands.h"
+#include "frame_previews.h"
 #include "player.h"
 #include "timing_job.h"
 #include "timing_request.h"
@@ -107,7 +108,7 @@ int ReadPosition(void *context, int *scene, long *frame, int *fits) noexcept
     }
 }
 
-int FramePreviews(char **argv, const char *fonts, const char *origin, bool cameras)
+int FramePreviews(char **argv, const char *fonts, const char *argument, bool cameras, bool snapshot)
 {
     try
     {
@@ -117,7 +118,9 @@ int FramePreviews(char **argv, const char *fonts, const char *origin, bool camer
         std::size_t consumed;
         const auto scene = std::stoi(argv[5], &consumed);
         if (argv[5][consumed] || scene < 0) throw std::runtime_error("Invalid frame thumbnail scene.");
-        if (!OpenPlayer(player.get(), argv, fonts, origin))
+        const bool opened = snapshot ? MarcusOpenScenePreview(player.get(), argv[1], argv[2], fonts, argument)
+                                     : OpenPlayer(player.get(), argv, fonts, argument);
+        if (!opened)
             throw std::runtime_error(marcus_error(player.get()));
         std::exception_ptr exception;
         const int status = marcus_preview_run_frames(stdout, player.get(), scene, cameras, &exception, ReadPosition);
@@ -281,8 +284,11 @@ int main(int argc, char **argv)
     }
     const bool duration = (argc == 5 || argc == 6) && !std::strcmp(argv[3], "--duration");
     const bool timeline = (argc == 6 || argc == 8 || argc == 9 || argc == 10) && !std::strcmp(argv[3], "--timing");
-    const bool cameras = (argc == 6 || argc == 7 || argc == 8) && !std::strcmp(argv[3], "--cameras");
-    const bool frames = cameras || ((argc == 6 || argc == 7 || argc == 8) && !std::strcmp(argv[3], "--frames"));
+    const bool sceneCamera = argc == 8 && !std::strcmp(argv[3], "--scene-cameras");
+    const bool sceneSnapshot = sceneCamera || (argc == 8 && !std::strcmp(argv[3], "--scene-frames"));
+    const bool frameArgs = argc == 6 || argc == 7 || argc == 8;
+    const bool cameras = sceneCamera || (frameArgs && !std::strcmp(argv[3], "--cameras"));
+    const bool frames = sceneSnapshot || cameras || (frameArgs && !std::strcmp(argv[3], "--frames"));
     const bool background = argc == 5 && !std::strcmp(argv[3], "--background");
     const bool prop = argc == 5 && !std::strcmp(argv[3], "--prop");
     const bool models = argc == 8 && !std::strcmp(argv[3], "--models");
@@ -293,7 +299,8 @@ int main(int argc, char **argv)
     _setmode(_fileno(stdout), _O_BINARY);
     if (frames || models || textLive) _setmode(_fileno(stdin), _O_BINARY);
 #endif
-    if (frames) return FramePreviews(argv, argc >= 7 ? argv[6] : nullptr, argc == 8 ? argv[7] : nullptr, cameras);
+    if (frames) return FramePreviews(argv, argc >= 7 ? argv[6] : nullptr, argc == 8 ? argv[7] : nullptr,
+                                    cameras, sceneSnapshot);
     if (models) return ModelPreviews(argv);
     if (textLive) return TextPreviews(argv);
     BrowserPreview preview;

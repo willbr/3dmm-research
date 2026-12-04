@@ -2,7 +2,7 @@
 #include "timing_worker.h"
 #include "live_edits.h"
 #include "content.h"
-#include "mm/movie_source_ids.h"
+#include "preview_mounts.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -18,9 +18,7 @@ struct MarcusTimingJob::Impl
     std::shared_ptr<const MarcusContent> content;
     std::shared_ptr<const MarcusLiveEdits> edits;
     std::shared_ptr<const MarcusEditedRanges> ranges;
-    std::vector<std::shared_ptr<MarcusMovieFile>> sources;
-    std::vector<std::string> paths;
-    std::vector<MarcusTimingMount> mounts;
+    MarcusPreviewMounts mounts;
     MarcusTimingRequest request{};
     std::string resources, input, fonts;
     std::filesystem::path root, staging, candidate, requestFile;
@@ -39,21 +37,10 @@ struct MarcusTimingJob::Impl
     {
         if (!mm_movie_scene_order_copy(&order, &scenes))
             throw std::bad_alloc();
-        MMI32 id;
-        std::string path;
-        for (MMU32 i = 0; preview.ContentArchive(i, id, path); ++i)
-        {
-            void *lease;
-            if (mm_movie_source_ids_find(&ids, id, &lease) && lease)
-                sources.push_back(*static_cast<const std::shared_ptr<MarcusMovieFile> *>(lease));
-            paths.push_back(path);
-            mounts.push_back({id, nullptr});
-        }
-        for (std::size_t i = 0; i < mounts.size(); ++i)
-            mounts[i].path = paths[i].c_str();
+        mounts.Capture(preview, ids);
         request = {&order, this->ranges.get(), this->edits->scenes.get(), this->edits->members.get(),
                    this->edits->tracks.get(), this->edits->sounds.get(), this->edits->captions.get(),
-                   mounts.data(), static_cast<MMU32>(mounts.size())};
+                   mounts.Data(), mounts.Count(), nullptr};
         const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), &request, rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;

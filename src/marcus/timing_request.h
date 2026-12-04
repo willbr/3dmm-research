@@ -13,6 +13,15 @@ typedef struct MarcusTimingMount
     const char *path;
 } MarcusTimingMount;
 
+struct MarcusBoardStore;
+typedef struct MarcusPreviewSceneEdits
+{
+    const MMMovieCameraJournal *cameras;
+    const MMMoviePoseJournal *poses;
+    const MMMovieTextJournal *texts;
+    const struct MarcusBoardStore *boards;
+} MarcusPreviewSceneEdits;
+
 typedef struct MarcusTimingRequest
 {
     const MMMovieSceneOrder *order;
@@ -24,6 +33,7 @@ typedef struct MarcusTimingRequest
     const MMMovieSceneArchiveJournal *captions;
     const MarcusTimingMount *mounts;
     MMU32 mount_count;
+    const MarcusPreviewSceneEdits *preview; /* Omitted for timing-only requests. */
 } MarcusTimingRequest;
 
 typedef struct MarcusTimingSceneSnapshot
@@ -34,6 +44,11 @@ typedef struct MarcusTimingSceneSnapshot
     MMMovieActorTrackJournal tracks;
     MMMovieSceneArchiveJournal sounds;
     MMMovieSceneArchiveJournal captions;
+    MMMovieRangeJournal ranges;
+    MMMovieCameraJournal cameras;
+    MMMoviePoseJournal poses;
+    MMMovieTextJournal texts;
+    MMMovieSceneDefinitions backgrounds;
 } MarcusTimingSceneSnapshot;
 
 int marcus_timing_request_write(const char *path, const MarcusTimingRequest *);
@@ -41,6 +56,8 @@ int marcus_timing_request_write(const char *path, const MarcusTimingRequest *);
  * A failed read leaves output empty. The helper discards any partial mounts. */
 int marcus_timing_request_read(const char *path, MarcusTimingSceneSnapshot *, void *,
                                int (*mount)(void *, MMI32 source, const char *path));
+int marcus_preview_scene_request_read(const char *path, MarcusTimingSceneSnapshot *, void *,
+                                      int (*mount)(void *, MMI32 source, const char *path));
 void marcus_timing_request_dispose(MarcusTimingSceneSnapshot *);
 
 #ifdef __cplusplus

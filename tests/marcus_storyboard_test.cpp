@@ -510,7 +510,31 @@ int main(int argc, char **argv)
         MarcusBoardBakeGrid(edited.angles[1], 3);
         check(MarcusApplyStoryboard(player.get(), edited, false, 1, argv[1], argv[2]) &&
             marcus_camera_projection(player.get(), 1, &projection) && std::abs(projection.vertical_fov - 70) < .01, "Edit camera and painting");
-        check(marcus_undo(player.get()) && marcus_camera_projection(player.get(), 1, &projection) && std::abs(projection.vertical_fov - 62) < .01, "Undo restores native scenery");
+        const auto checkCameraSnapshot = [&](const auto &replaceScene) {
+            MarcusImage camera{};
+            check(marcus_camera_thumbnail(player.get(), 1, &camera) && camera.width == 160 && camera.height == 120 &&
+                  std::abs(camera.scene_camera.aspect - 16.0 / 9.0) < .001, "Render the storyboard angle");
+            std::vector<unsigned char> expected;
+            for (int y = 15; y < 105; ++y)
+                expected.insert(expected.end(), camera.rgba + y * camera.pitch, camera.rgba + y * camera.pitch + 160 * 4);
+            std::unique_ptr<MarcusFramePreviews, decltype(&marcus_frame_previews_destroy)>
+                previews(marcus_camera_previews_create(player.get()), marcus_frame_previews_destroy);
+            check(bool(previews), "Capture the storyboard angle");
+            replaceScene();
+            const MarcusFramePosition request{1, 2};
+            check(marcus_frame_previews_request_positions(previews.get(), &request, 1), "Queue the alternate camera");
+            char error[256]{};
+            int status;
+            const auto deadline = SDL_GetTicks() + 30000;
+            while (!(status = marcus_frame_previews_take(previews.get(), &camera, error, sizeof(error))) &&
+                   SDL_GetTicks() < deadline)
+                SDL_Delay(5);
+            if (status < 0) throw std::runtime_error(error);
+            check(status == 1 && camera.width == 160 && camera.height == 90 && camera.pitch == 160 * 4 &&
+                  std::equal(expected.begin(), expected.end(), camera.rgba), "The helper keeps the captured camera and painting");
+        };
+        checkCameraSnapshot([&] { check(marcus_undo(player.get()), "Undo the captured storyboard edit"); });
+        check(marcus_camera_projection(player.get(), 1, &projection) && std::abs(projection.vertical_fov - 62) < .01, "Undo restores native scenery");
         MarcusStoryboard undone;
         check(MarcusGetStoryboard(player.get(), undone) && MarcusEncodeBoard(undone) == bytes, "Undo restores the painting before a grid bake");
         check(marcus_reload(player.get(), argv[1], argv[2]) && marcus_is_storyboard(player.get()), "Reload retains custom backgrounds");
@@ -663,6 +687,8 @@ int main(int argc, char **argv)
         auto manyPath = path; manyPath.replace_filename(path.stem().u8string() + "-many.vmm");
         check(marcus_save_copy(player.get(), manyPath.u8string().c_str()) && marcus_open(player.get(), manyPath.u8string().c_str(), argv[1], argv[2]) &&
             marcus_select_scene(player.get(), 1) && MarcusGetStoryboard(player.get(), loaded) && loaded.angles.size() == 8, "Reopen paged multi-scene editor data");
+        check(marcus_select_scene(player.get(), 0) && marcus_seek(player.get(), 2), "Return to the original saved storyboard");
+        checkCameraSnapshot([&] { player.reset(marcus_create()); check(bool(player), "Close the VMM before rendering its snapshot"); });
         player.reset(); player.reset(marcus_create());
         auto ordinaryPath = path; ordinaryPath.replace_filename("ordinary-black.3mm");
         auto ordinaryStem = ordinaryPath; ordinaryStem.replace_extension();

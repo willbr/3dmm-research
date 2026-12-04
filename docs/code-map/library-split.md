@@ -2739,6 +2739,15 @@ them at the current frame, and the timing helper measures the same credits
 without selecting a rendered scene. Materializing a native save copies the
 caption subtrees and merges their startup events with the other scene events.
 
+Marcus frame and camera previews capture the same live scene journals. The
+C89 request codec transfers scene order and ranges, actor membership and
+tracks, camera cues, poses, 3D text, storyboard backgrounds, and scene sound
+and caption drafts by mounted source ID. The parent holds the exact archives
+and ZIP/VMM extraction until the helper joins. The helper opens the base movie
+or an empty session, adopts the journals, and uses ordinary scene selection
+and rendering. Its frame and camera replies keep the same pixel format and
+cropping rules.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

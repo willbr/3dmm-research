@@ -737,8 +737,10 @@ the authored shot. The grid uses that image's dimensions with two pixels between
 previews. An isolated `marcus-preview` process keeps the
 active playhead, camera and rendered images unchanged. Only visible missing
 thumbnails are queued, with the selected frame first; scrolling replaces pending
-requests. The helper opens the movie once per organiser visit, uses the normal
-ZIP/VMM/content loading path, and is cancelled on close. A bounded cache holds up
+requests. The helper opens the base movie and its captured source mounts once
+per organiser visit. It can also render a new movie before its first save. The
+parent retains ZIP and VMM extracts, fonts, and edit archives until the helper
+exits. Closing the organiser cancels its helper. A bounded cache holds up
 to 4,096 frame textures, enough for the densest grid. Indexed cache lookups keep
 the denser grid from scanning every cached texture for each visible frame.
 Pending previews are blank;
@@ -1604,8 +1606,8 @@ size percentages. Drag a field or Ctrl+click to type a precise value. Escape or
 focus loss cancels a preview; release commits one Ctrl+Z undo step. Preview,
 commit and undo remain in memory, retain the duration cache and hold the work
 camera fixed. Scene changes and resource reloads preserve committed transforms.
-Native thumbnail snapshots encode these edits as rotation and stretch events;
-size changes preserve the retail movement speed instead of changing the step size.
+Native saves encode these edits as rotation and stretch events. Size changes
+preserve the retail movement speed instead of changing the step size.
 
 Drag an axis or plane to move it; hold Ctrl for a one-world-unit snap.
 Arrows retain the real positive world-axis directions. Foreshortened arrows have
@@ -1640,8 +1642,8 @@ base movie also keeps those caches. The current frame and inspection framing
 are retained. Orbit selection keeps its camera and pivot fixed while placing an
 object, including release, cancellation and undo. Animation playback still follows
 the selected object's posed bounds; refitting explicitly recenters the view.
-Native private snapshots are materialized lazily for frame/camera thumbnail
-helpers. In the x86 ASM renderer, live and committed
+Frame and camera thumbnails use the committed placement from the live journal.
+In the x86 ASM renderer, live and committed
 placements use the same existing worker over IPC, retaining its orbit framing
 throughout a drag; moving an object does not restart that worker.
 
@@ -1656,7 +1658,7 @@ measure commit work, excluding scene rendering. It also verifies that duration
 is immediately available after every commit and undo, rather than reanalyzed.
 Headless movement checks also cover animated actors and 3D text: preview/cancel,
 undo, unchanged poses and timing, whole-path offsets across frames, scene
-isolation, reload and native thumbnail materialization, with portable and ASM
+isolation, reload and frame thumbnail rendering, with portable and ASM
 CPU rendering. No application UI input is simulated.
 
 A move offsets the object's entire track in this scene, preserving its animation,
@@ -1682,9 +1684,8 @@ range edits when its result arrives.
 
 A headless Debug-build check measured 100 frame additions at 0.321 ms median and
 0.407 ms maximum on the synthetic two-scene fixture, excluding scene rendering.
-Duration remained immediately available after every addition and undo. Native
-frame ranges are written in one deferred snapshot alongside object placements
-when a thumbnail helper needs a native movie.
+Duration remained immediately available after every addition and undo. The
+thumbnail helper captures effective frame ranges alongside object placements.
 
 Scene creation, prop insertion, authored camera changes and their undo also use
 the live evaluator. Scene and prop definitions and camera cues use small shared
@@ -1707,11 +1708,13 @@ A headless Debug-build check on the synthetic two-scene fixture measured:
 These measurements exclude rendering and initial catalogue/template loading.
 Duration remained ready throughout, including after undo. Headless checks also
 cover edits during timing analysis, mixed undo/reload, portable and ASM rendering,
-new movies without a base file, and matching pixels from deferred native snapshots.
+new movies without a base file, and matching pixels from thumbnail helpers.
 
-Frame/camera thumbnail helpers receive one cached native snapshot containing all
-scene, prop, camera, placement and frame-range edits. The snapshot is rebuilt
-only after further edits, and its creation does not replace the live movie.
+Frame and camera thumbnail helpers receive one private MSP1 request per job.
+It captures scene order and ranges, actor membership and tracks, camera cues,
+poses, 3D text, storyboard backgrounds, scene sounds and captions. It also
+records the exact source mounts used by the live session. A queued image
+continues to use that snapshot after edits, undo, or opening another movie.
 
 Ctrl+Z (Cmd+Z on macOS) undoes the most recent completed costume change, object move, rotation, resize, prop insertion,
 frame addition, camera change, storyboard stroke/adjustment or new scene. Each drag or completed position-field edit is one

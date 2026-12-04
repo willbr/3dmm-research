@@ -720,6 +720,24 @@ void LiveCaptionDrafts(const char *path, const char *resources, const char *cont
     BackgroundTiming();
     MarcusSceneTime scrolling, reopened;
     CHECK(marcus_scene_time(player, 1, &scrolling) && scrolling.end_seconds - scrolling.start_seconds > 1.0);
+    MarcusImage authored{};
+    CHECK(marcus_render(player, 160, 120, 1, 0, 0, 1, &authored));
+    int width = authored.width, height = authored.height;
+    const float aspect = authored.scene_camera.aspect;
+    CHECK(authored.scene_camera.valid && aspect > 0);
+    if (aspect >= float(width) / height)
+        height = std::clamp(int(width / aspect + .001f), 1, height);
+    else
+        width = std::clamp(int(height * aspect + .001f), 1, width);
+    std::vector<unsigned char> expected;
+    for (int y = (authored.height - height) / 2; y < (authored.height - height) / 2 + height; ++y)
+    {
+        const auto *row = authored.rgba + y * authored.pitch + (authored.width - width) / 2 * 4;
+        expected.insert(expected.end(), row, row + width * 4);
+    }
+    std::unique_ptr<MarcusFramePreviews, decltype(&marcus_frame_previews_destroy)>
+        preview(marcus_frame_previews_create(player), marcus_frame_previews_destroy);
+    CHECK(preview != nullptr);
     CHECK(marcus_save_copy(player, path) && marcus_undo(player));
     list = read();
     currentText = marcus_caption(list.get(), 0, &story);
@@ -737,6 +755,18 @@ void LiveCaptionDrafts(const char *path, const char *resources, const char *cont
     list = read();
     currentText = marcus_caption(list.get(), 0, &credits);
     CHECK(currentText && !std::strcmp(currentText, creditText) && credits.scrolling && credits.through_end);
+    const MarcusFramePosition position{0, authored.frame};
+    CHECK(marcus_frame_previews_request_positions(preview.get(), &position, 1));
+    MarcusImage thumbnail{};
+    char error[256]{};
+    int status;
+    const auto deadline = SDL_GetTicks() + 30000;
+    while (!(status = marcus_frame_previews_take(preview.get(), &thumbnail, error, sizeof(error))) &&
+           SDL_GetTicks() < deadline)
+        SDL_Delay(5);
+    if (status < 0) std::fprintf(stderr, "%s\n", error);
+    CHECK(status == 1 && thumbnail.width == width && thumbnail.height == height && thumbnail.pitch == width * 4);
+    CHECK(!std::memcmp(expected.data(), thumbnail.rgba, expected.size()));
     marcus_destroy(player);
     player = nullptr;
 }

@@ -1,4 +1,5 @@
 #include "frame_previews.h"
+#include "frame_preview_snapshot.h"
 #include "preview_process.h"
 #include "preview_worker.h"
 #include <algorithm>
@@ -13,21 +14,25 @@ bool SamePosition(const MarcusFramePosition &a, const MarcusFramePosition &b)
 }
 }
 MarcusFramePreviews::MarcusFramePreviews(std::shared_ptr<MarcusMovieFile> movie, std::string resources,
-                                       std::string content, int scene, bool cameras, bool models, MarcusPreviewCache cache)
+                                       std::string content, int scene, bool cameras, bool models, MarcusPreviewCache cache,
+                                       std::shared_ptr<const MarcusFramePreviewSnapshot> snapshot)
     : sourceScene(scene)
 {
     std::unique_ptr<char, decltype(&SDL_free)> executable(marcus_preview_executable(), SDL_free);
     thread = std::thread([this, movie = std::move(movie), resources = std::move(resources),
                           content = std::move(content), scene, cameras, models,
-                          executable = std::move(executable), cache = std::move(cache)] {
+                          executable = std::move(executable), cache = std::move(cache), snapshot = std::move(snapshot)] {
         SDL_Process *process = nullptr;
         try
         {
-            const auto path = movie->path.u8string(), sceneText = std::to_string(scene);
-            const auto fonts = movie->fontDirectory.u8string();
-            const auto origin = movie->contentOrigin.u8string();
-            const char *args[] = {executable.get(), path.c_str(), resources.c_str(), models ? "--models" : cameras ? "--cameras" : "--frames", content.c_str(),
-                                  sceneText.c_str(), fonts.c_str(), origin.c_str(), nullptr};
+            const auto path = snapshot ? snapshot->base : movie->path.u8string();
+            const auto sceneText = std::to_string(scene);
+            const auto fonts = movie ? movie->fontDirectory.u8string() : std::string{};
+            const auto argument = snapshot ? snapshot->request->path.u8string() : movie->contentOrigin.u8string();
+            const char *mode = snapshot ? (cameras ? "--scene-cameras" : "--scene-frames") :
+                (models ? "--models" : cameras ? "--cameras" : "--frames");
+            const char *args[] = {executable.get(), path.c_str(), resources.c_str(), mode, content.c_str(),
+                                  sceneText.c_str(), fonts.c_str(), argument.c_str(), nullptr};
             while (!cancel)
             {
                 MarcusFramePosition position;

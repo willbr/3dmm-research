@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-enum { MARCUS_WORKING_MOVIE, MARCUS_WORKING_BOARD, MARCUS_WORKING_TIMING };
+enum { MARCUS_WORKING_MOVIE, MARCUS_WORKING_BOARD, MARCUS_WORKING_TIMING, MARCUS_WORKING_PREVIEW };
 typedef struct MarcusWorkingFiles
 {
     void *context;

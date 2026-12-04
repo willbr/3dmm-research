@@ -27910,3 +27910,27 @@ canvases were byte-identical to suite `20261204T091129Z-f36f30c9`. All 90
 comparison statuses matched that baseline, including 36 differences and 23
 inconclusive results. The headless playback test verified the live caption
 stack after the final refresh change.
+
+## Marcus frame and camera previews from the C89 journal (4 December 2026)
+
+The frame organiser fixtures compare cropped authored pixels across scenes,
+after placement and shape edits, and through ZIP reopen and cancellation.
+The playback fixture also compares a thumbnail from an unsaved scene with an
+actor, sound and revised caption after the parent undoes the caption and
+reopens the movie. The camera fixture compares an edited storyboard angle
+after undo and a saved angle after the parent closes its VMM. Both the frame
+organiser and storyboard fixtures passed with a 64-bit parent and a 32-bit
+`marcus-preview` helper.
+
+Twenty-six x64 checks, twelve x86 checks, four AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The Classic save/load
+test passed on retry after its template construction fixture reported a
+count mismatch. The headless player, insert, and storyboard tests also
+passed with the rebuilt 32-bit assembly renderer enabled.
+
+Suite `20261204T094310Z-48993625` repeated the five saved-movie playback cases.
+SDL and Marcus each matched 300 retail frame markers in seek mode and 300 in
+normal playback. SDL matched 16 retail sound requests. Both hosts' seek
+canvases were byte-identical to suite `20261204T092648Z-ea1d40d3`. All 90
+comparison statuses matched that baseline, including 36 differences and 23
+inconclusive results.

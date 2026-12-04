@@ -32,6 +32,11 @@ int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_sour
         prefix = "marcus-timing-";
         leaf = "timing.bin";
     }
+    else if (kind == MARCUS_WORKING_PREVIEW)
+    {
+        prefix = "marcus-preview-";
+        leaf = "scene.bin";
+    }
 
     for (attempt = 0; attempt < 100; ++attempt)
     {

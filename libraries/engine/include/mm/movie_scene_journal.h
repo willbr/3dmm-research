@@ -353,7 +353,8 @@ struct MMMovieActorTextEdit
 };
 
 /* Store one generated text draft per scene and actor. Undo copies keep the
- * validated name and an independent reference to the completed draft. */
+ * validated name and a reference to the completed draft. A journal without
+ * file services stores only already-mounted draft identities. */
 int mm_movie_text_journal_init(MMMovieTextJournal *, const MMStorageAllocator *, const MMMovieEditFileServices *);
 void mm_movie_text_journal_dispose(MMMovieTextJournal *);
 int mm_movie_text_journal_copy(MMMovieTextJournal *, const MMMovieTextJournal *);

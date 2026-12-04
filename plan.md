@@ -2703,9 +2703,13 @@ Native text boxes retain their formatting, authored frame ranges, and layer
 order. Playback and background timing read the same caption draft, including
 credits in unsaved scenes. Save merges the captions into the native scene's
 start events, and undo restores the prior caption at the recorded playhead.
-Next, move Marcus frame and camera preview jobs onto the live C89 journal.
-Send the scene and its mounted drafts to the isolated renderer while preserving
-authored pixels, framing, cancellation, and the active movie state.
+Marcus frame and camera preview jobs now render from a snapshot of the C89
+journal and its mounted archives. The isolated worker evaluates the same
+authored frames, camera angles, and unsaved edits as the live player. A job
+retains its sources through cancellation, undo, or reopening the movie.
+Next, use the live scene snapshot in the 32-bit assembly renderer. Migrate
+its remaining private movie materialization path while preserving framing,
+live edit previews, and the persistent worker.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
