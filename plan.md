@@ -2535,9 +2535,14 @@ Studio's actor clipboard now owns its route or a C89 actor revision.
 Full paste creates a scene actor from the stored revision and retimes
 its events. The clipboard keeps its original costume and sound references
 when the destination takes ownership of its own tags.
-Next, move the Studio caption clipboard from native text-box copies to
-C89 text and style data. Preserve caption geometry, lifetime and undo
-across scenes and movies.
+Studio's caption clipboard now owns C89 text, rich formatting and
+caption metadata. Copy and cut capture that data before the source can
+be removed. Paste rebuilds a caption at the destination playhead and
+uses Studio's existing placement and undo behavior.
+Next, move Studio caption add/remove undo to C89 membership records.
+Preserve caption text, styling, bounds, draw order and frame lifetime
+when a removed caption is restored. Check chained undo and redo that
+mix membership changes with edits to the same caption.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

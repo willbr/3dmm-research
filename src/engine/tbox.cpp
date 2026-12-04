@@ -1473,17 +1473,8 @@ struct TextBoxGobject::ClipboardHost
             case MM_BOX_CLIP_ROUTE_ONLY:
                 return static_cast<PActorClipboard>(static_cast<PDocumentBase>(q.object))->FRouteOnly();
             case MM_BOX_CLIP_RELEASE: static_cast<PDocumentBase>(q.object)->Release(); break;
-            case MM_BOX_CLIP_DUPLICATE:
-            {
-                PTBOX duplicate;
-                if (!host.box->FDup(&duplicate))
-                    return 0;
-                q.object = static_cast<PDocumentBase>(duplicate);
-                break;
-            }
             case MM_BOX_CLIP_CREATE:
-                q.object = static_cast<PDocumentBase>(TextBoxClipboard::PtclpNew(
-                    static_cast<PTBOX>(static_cast<PDocumentBase>(q.object))));
+                q.object = static_cast<PDocumentBase>(TextBoxClipboard::PtclpNew(host.box));
                 return q.object != nullptr;
             case MM_BOX_CLIP_HIDE: return host.movie->FHideTbox();
             case MM_BOX_CLIP_PUBLISH: vpclip->Set(static_cast<PDocumentBase>(q.object)); break;
@@ -2914,9 +2905,7 @@ void TextBoxUndoColor::AssertValid(LegacyUlong grf)
  **************************************************************************/
 TextBoxClipboard::~TextBoxClipboard(void)
 {
-    TextBoxEditHost host;
-    auto services = host.Services();
-    host.Check(mm_text_box_clipboard_dispose(&_clipboard, &services));
+    mm_text_box_clipboard_dispose(&_clipboard);
 }
 
 /***************************************************************************
@@ -2963,7 +2952,7 @@ bool TextBoxClipboard::FPaste(PScene pscen)
 #ifdef DEBUG
 
 /****************************************************
- * Mark memory used by the TextBoxClipboard
+ * Assert the validity of the TextBoxClipboard.
  *
  * Parameters:
  * 	None.
@@ -2972,28 +2961,10 @@ bool TextBoxClipboard::FPaste(PScene pscen)
  *  None.
  *
  ****************************************************/
-void TextBoxClipboard::MarkMem(void)
-{
-    AssertThis(0);
-    TextBoxClipboard_PAR::MarkMem();
-    MarkMemObj(static_cast<PTBOX>(_clipboard.text));
-}
-
-/***************************************************************************
- *
- * Assert the validity of the TextBoxClipboard.
- *
- * Parameters:
- *	grf - Bit field of options
- *
- * Returns:
- *  None.
- *
- **************************************************************************/
-void TextBoxClipboard::AssertValid(LegacyUlong grf)
+void TextBoxClipboard::AssertValid(LegacyUlong)
 {
     TextBoxClipboard_PAR::AssertValid(fobjAllocated);
-    AssertPo(static_cast<PTBOX>(_clipboard.text), 0);
+    Assert(_clipboard.text.characters > 0, "Missing clipboard text");
 }
 
 #endif // DEBUG

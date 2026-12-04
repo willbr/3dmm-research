@@ -26970,3 +26970,29 @@ previous SDL build. It produced the same seek canvases and sound requests
 and already differed from retail on mixed PCM. For the route, text and
 stock-sound exports, both SDL builds exceeded timing tolerance on the
 same number of frames.
+
+## Studio caption clipboard payloads in C89 (4 December 2026)
+
+Live Studio copied a bold, right-aligned, multiline Arial caption with
+accented characters, closed the source movie, and pasted into two
+destination scenes. It verified undo, redo and save/reopen in both scenes.
+A second workflow cut the caption at frame 4 and confirmed the source
+ended at frame 3 before saving and closing it. The destination captions
+started at frames 3 and 5 and lasted through the end of their scenes.
+Both had saved bounds `(177, 78, 423, 140)`. Native saves and sampled
+caption states matched the previous Studio build byte for byte.
+
+The x64 and x86 C checks covered one- and two-byte text units, an embedded
+zero, mixed styling with an unused argument slot, two pastes after freeing
+the source, and cleanup when a cut or clipboard publication fails. The
+native caption fixture retained its 1,244-byte trace. Six focused x64
+checks and three x86 checks passed, including strict C89 compilation.
+
+Suite `20261204T010004Z-de44e943` matched all 17 retail seek markers and
+playback frame positions in SDL and Marcus. SDL matched every seek image.
+Suite `20261204T010106Z-2232bb17` showed the same SDL seek match and the
+same 15 playback frames outside timing tolerance in the previous build.
+Marcus differed from retail in the 11 seek images where captions were
+visible. All 17 Marcus seek images were byte-identical to captures from
+the older build in suite `20261204T010258Z-a0aec9df`. Marcus playback
+timing and continuous image alignment were inconclusive.

@@ -284,17 +284,66 @@ int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *p)
     }
     q.word = 0; return CALL(MM_BOX_PUBLISH_MASK);
 }
+static int capture_caption(void *text, MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    int result;
+    const MMTextBoxState *state = p->state(p->context, text);
+    clipboard->bounds.left = state->left;
+    clipboard->bounds.top = state->top;
+    clipboard->bounds.right = state->right;
+    clipboard->bounds.bottom = state->bottom;
+    clipboard->story = state->story;
+    q.object = text;
+    result = CALL(MM_BOX_DEFAULTS);
+    if (result <= 0) return result;
+    clipboard->font = q.value;
+    clipboard->height = q.second;
+    result = CALL(MM_BOX_BACKGROUND);
+    if (result <= 0) return result;
+    clipboard->background = q.word;
+    q.captured = &clipboard->text;
+    return CALL(MM_BOX_CAPTURE_TEXT);
+}
 int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
-    TRY(publish(NULL, p)); TRY(CALL(MM_BOX_ALLOCATE_CLIPBOARD));
+    int result;
+    result = publish(NULL, p);
+    if (result <= 0) return result;
+    q.object = NULL;
+    result = CALL(MM_BOX_ALLOCATE_CLIPBOARD);
+    if (result <= 0) return result;
     if (!q.object) return 0;
-    p->clipboard(p->context, q.object)->text = text;
-    return publish(q.object, p);
+    result = capture_caption(text, p->clipboard(p->context, q.object), p);
+    if (result > 0)
+    {
+        result = publish(q.object, p);
+        if (result > 0)
+            return result;
+    }
+    TRY(release(q.object, p));
+    return result;
 }
-int mm_text_box_clipboard_dispose(MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
+void mm_text_box_clipboard_dispose(MMTextBoxClipboard *clipboard)
 {
-    TRY(release(clipboard->text, p)); clipboard->text = NULL; return 1;
+    mm_text_copy_snapshot_dispose(&clipboard->text);
+}
+static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    int result;
+    q.object = text; TRY(CALL(MM_BOX_SUSPEND_UNDO));
+    q.stored = &clipboard->text;
+    result = CALL(MM_BOX_RESTORE_TEXT);
+    if (result <= 0)
+        return result;
+    q.value = clipboard->font; q.second = clipboard->height;
+    TRY(CALL(MM_BOX_SET_DEFAULTS)); TRY(CALL(MM_BOX_RESUME_UNDO));
+    q.word = clipboard->background; q.flags = 0;
+    TRY(CALL(MM_BOX_SET_BACKGROUND));
+    q.value = clipboard->story;
+    return CALL(MM_BOX_SET_TYPE);
 }
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
 {
@@ -303,28 +352,44 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     void *text;
     MMI32 right, bottom;
     int result;
-    TRY(CALL(MM_BOX_WORKSPACE)); right = q.value; bottom = q.second;
-    result = duplicate(clipboard->text, &text, p); TRY(result);
-    if (!result) { TRY(CALL(MM_BOX_CLEAR_UNDO)); return 0; }
-    q.object = text; TRY(CALL(MM_BOX_GET_BOUNDS)); bounds = q.bounds;
+    result = CALL(MM_BOX_WORKSPACE);
+    if (result <= 0) return result;
+    right = q.value; bottom = q.second;
+    q.bounds = clipboard->bounds;
+    q.object = NULL;
+    result = CALL(MM_BOX_NEW_COPY);
+    if (result < 0) return result;
+    text = q.object;
+    result = text ? restore_caption(text, clipboard, p) : 0;
+    if (result <= 0)
+        goto done;
+    bounds = clipboard->bounds;
     bounds.right = mm_signed_word((MMU32)bounds.right - (MMU32)bounds.left + 177U);
     bounds.bottom = mm_signed_word((MMU32)bounds.bottom - (MMU32)bounds.top + 78U);
     bounds.left = 177; bounds.top = 78;
     if (bounds.right > right) bounds.right = right;
     if (bounds.bottom > bottom) bounds.bottom = bottom;
     if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) memset(&bounds, 0, sizeof(bounds));
-    q.bounds = bounds; TRY(CALL(MM_BOX_SET_BOUNDS));
-    result = CALL(MM_BOX_ADD); TRY(result);
-    if (!result) { TRY(CALL(MM_BOX_CLEAR_UNDO)); TRY(release(text, p)); return 0; }
-    TRY(CALL(MM_BOX_SELECT)); TRY(CALL(MM_BOX_ATTACH_MOUSE));
-    return release(text, p);
+    q.object = text; q.bounds = bounds;
+    result = CALL(MM_BOX_SET_BOUNDS);
+    if (result > 0) result = CALL(MM_BOX_ADD);
+    if (result > 0) result = CALL(MM_BOX_SELECT);
+    if (result > 0) result = CALL(MM_BOX_ATTACH_MOUSE);
+done:
+    if (!result)
+    {
+        int cleared = CALL(MM_BOX_CLEAR_UNDO);
+        if (cleared < 0)
+            result = cleared;
+    }
+    TRY(release(text, p));
+    return result;
 }
 
 #define CLIP(op) s->call(s->context, op, &q)
 static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardServices *s)
 {
     MMTextBoxClipboardRequest q;
-    void *duplicate;
     int result;
 
     q.object = NULL;
@@ -342,30 +407,22 @@ static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardS
             TRY(CLIP(MM_BOX_CLIP_CUE));
             return CLIP(MM_BOX_CLIP_EDIT_TEXT);
         }
-        result = CLIP(MM_BOX_CLIP_DUPLICATE);
+        result = CLIP(MM_BOX_CLIP_CREATE);
         if (result <= 0)
             return result;
-        duplicate = q.object;
-        result = CLIP(MM_BOX_CLIP_CREATE);
-        TRY(result);
-        if (!result)
-        {
-            q.object = duplicate;
-            TRY(CLIP(MM_BOX_CLIP_RELEASE));
-            return 0;
-        }
         if (action == MM_BOX_CLIP_CUT)
         {
             result = CLIP(MM_BOX_CLIP_HIDE);
-            TRY(result);
-            if (!result)
+            if (result <= 0)
             {
                 TRY(CLIP(MM_BOX_CLIP_RELEASE));
-                return 0;
+                return result;
             }
         }
-        TRY(CLIP(MM_BOX_CLIP_PUBLISH));
+        result = CLIP(MM_BOX_CLIP_PUBLISH);
         TRY(CLIP(MM_BOX_CLIP_RELEASE));
+        if (result <= 0)
+            return result;
         return CLIP(MM_BOX_CLIP_CUE);
 
     case MM_BOX_CLIP_PASTE:

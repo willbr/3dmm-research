@@ -73,7 +73,11 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
         q->object = h->nullOp == (int)op ? NULL : &h->objects[3]; break;
     case MM_BOX_INITIALIZE: if (h->mutate) h->input.left = -17; break;
     case MM_BOX_INPUT_BOUNDS: q->value = h->hasBounds; q->bounds = h->input; break;
-    case MM_BOX_RELEASE: --((TestBox *)q->object)->refs; break;
+    case MM_BOX_RELEASE:
+        b = q->object;
+        if (!--b->refs && b == &h->objects[3])
+            mm_text_box_clipboard_dispose(&b->clipboard);
+        break;
     case MM_BOX_RETAIN: ++((TestBox *)q->object)->refs; break;
     case MM_BOX_DEFAULTS: b = (TestBox *)q->object; q->value = b->font; q->second = b->height; break;
     case MM_BOX_SET_DEFAULTS: b = (TestBox *)q->object; b->font = q->value; b->height = q->second; break;
@@ -88,6 +92,8 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_RESUME_UNDO: --((TestBox *)q->object)->suspended; break;
     case MM_BOX_CHARACTERS: q->value = ((TestBox *)q->object)->count; break;
     case MM_BOX_REPLACE: ((TestBox *)q->object)->count = ((TestBox *)q->other)->count; break;
+    case MM_BOX_CAPTURE_TEXT: q->captured->characters = ((TestBox *)q->object)->count; break;
+    case MM_BOX_RESTORE_TEXT: ((TestBox *)q->object)->count = q->stored->characters; break;
     case MM_BOX_SET_TYPE: ((TestBox *)q->object)->state.story = q->value; break;
     case MM_BOX_ADD_UNDO: ++((TestBox *)q->object)->refs; break;
     case MM_BOX_CLEAR_UNDO:
@@ -142,7 +148,11 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     h->objects[0].font = 3; h->objects[0].height = 19; h->objects[0].background = 0x112233;
     h->activeUndo = &h->objects[2].undo;
     h->objects[2].undo.edit = &h->objects[5];
-    h->objects[3].clipboard.text = &h->objects[0];
+    h->objects[3].clipboard.text.characters = h->objects[0].count;
+    h->objects[3].clipboard.font = h->objects[0].font;
+    h->objects[3].clipboard.height = h->objects[0].height;
+    h->objects[3].clipboard.background = h->objects[0].background;
+    h->objects[3].clipboard.bounds = h->input;
     p.context = h; p.call = box_call; p.state = box_state; p.runtime = box_runtime;
     p.undo = box_undo; p.clipboard = box_clipboard; p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
     return p;

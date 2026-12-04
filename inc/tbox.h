@@ -328,11 +328,10 @@ class TextBoxClipboard : public TextBoxClipboard_PAR
 {
     friend struct TextBoxEditHost;
     RTCLASS_DEC
-    MARKMEM
     ASSERT
 
   protected:
-    MMTextBoxClipboard _clipboard = {}; // Adopted text-box reference.
+    MMTextBoxClipboard _clipboard = {};
     TextBoxClipboard(void)
     {
     }

@@ -712,6 +712,32 @@ MMTextCollection *mm_text_collection_new_arguments(MMU32 reserve_bytes, const MM
     return NULL;
 }
 
+MMTextCollection *mm_text_collection_clone(const MMTextCollection *source)
+{
+    MMTextCollection *copy = mm_text_collection_new(source->kind, NULL);
+    MMU32 bytes, locations = 0;
+    if (!copy)
+        return NULL;
+    copy->big = source->big;
+    if (source->kind == MM_TEXT_PROPERTIES)
+    {
+        copy->rows.array = source->rows.array;
+        copy->rows.array.storage = &copy->storage;
+        bytes = source->rows.array.count * source->rows.array.width;
+    }
+    else
+    {
+        copy->rows.group = source->rows.group;
+        copy->rows.group.storage = &copy->storage;
+        bytes = source->rows.group.bytes;
+        locations = source->rows.group.count * sizeof(MMGroupLocation);
+    }
+    if (mm_storage_copy(&copy->storage, &source->storage, bytes, locations) == MM_STORAGE_OK)
+        return copy;
+    mm_text_collection_dispose(copy);
+    return NULL;
+}
+
 void mm_text_collection_dispose(MMTextCollection *c)
 {
     if (c)

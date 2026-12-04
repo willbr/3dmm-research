@@ -84,7 +84,7 @@ static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)
     case 10: return mm_text_box_apply_selection(text, MM_BOX_TEXT_HEIGHT, 23, p);
     case 11: return mm_text_box_fetch_selection(text, p);
     case 12: return mm_text_box_clipboard_create(text, p);
-    case 13: return mm_text_box_clipboard_dispose(&h->objects[3].clipboard, p);
+    case 13: mm_text_box_clipboard_dispose(&h->objects[3].clipboard); return 1;
     default: return mm_text_box_clipboard_paste(&h->objects[3].clipboard, p);
     }
 }
@@ -93,7 +93,7 @@ typedef struct ViewClipboardTest
 {
     MMTextBoxClipboardOperation calls[12];
     int count, fail, exception;
-    int actor_refs, document_refs, duplicate_refs;
+    int actor_refs, document_refs;
     int actor, route, text_selected, box_selected, can_paste_text, error;
 } ViewClipboardTest;
 
@@ -112,10 +112,6 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     }
     switch (operation)
     {
-    case MM_BOX_CLIP_DUPLICATE:
-        q->object = &t->duplicate_refs;
-        ++t->duplicate_refs;
-        break;
     case MM_BOX_CLIP_CREATE:
         q->object = &t->document_refs;
         ++t->document_refs;
@@ -132,8 +128,6 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     case MM_BOX_CLIP_RELEASE:
         refs = q->object;
         --*refs;
-        if (refs == &t->document_refs && !*refs)
-            --t->duplicate_refs;
         break;
     case MM_BOX_CLIP_ROUTE_ONLY: return t->route;
     case MM_BOX_CLIP_TEXT_SELECTED: return t->text_selected;
@@ -159,7 +153,7 @@ static void clipboard_init(ViewClipboardTest *t)
 static int clipboard_view(void)
 {
     static const MMTextBoxClipboardOperation cut[] = {
-        MM_BOX_CLIP_DUPLICATE, MM_BOX_CLIP_CREATE, MM_BOX_CLIP_HIDE,
+        MM_BOX_CLIP_CREATE, MM_BOX_CLIP_HIDE,
         MM_BOX_CLIP_PUBLISH, MM_BOX_CLIP_RELEASE, MM_BOX_CLIP_CUE
     };
     ViewClipboardTest t;
@@ -170,14 +164,22 @@ static int clipboard_view(void)
     clipboard_init(&t);
     t.fail = MM_BOX_CLIP_CREATE;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
-    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.duplicate_refs && !t.document_refs);
+    CHECK(t.count == 1 && t.calls[0] == MM_BOX_CLIP_CREATE && !t.document_refs);
     clipboard_init(&t);
     t.fail = MM_BOX_CLIP_HIDE;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
-    CHECK(t.count == 4 && t.calls[3] == MM_BOX_CLIP_RELEASE && !t.duplicate_refs && !t.document_refs);
+    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+    clipboard_init(&t);
+    t.exception = MM_BOX_CLIP_HIDE;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s) == -73);
+    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+    clipboard_init(&t);
+    t.exception = MM_BOX_CLIP_PUBLISH;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_COPY, 0, &s) == -73);
+    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
     clipboard_init(&t);
     CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s) == 1);
-    CHECK(t.count == 6 && !memcmp(t.calls, cut, sizeof(cut)) && t.duplicate_refs == 1 && t.document_refs == 1);
+    CHECK(t.count == 5 && !memcmp(t.calls, cut, sizeof(cut)) && t.document_refs == 1);
 
     clipboard_init(&t);
     t.actor = t.route = 1;
@@ -296,7 +298,9 @@ int main(void)
         {
             p = box_setup(&h); h.failAt = failure;
             result = invoke(kind, &h, &p);
-            CHECK(result == -73 && h.calls == failure);
+            CHECK(result == -73 && h.calls >= failure);
+            if (h.calls != failure)
+                CHECK(kind >= 12 && h.calls == failure + 1 && h.events[failure].op == MM_BOX_RELEASE);
             CHECK(!memcmp(h.events, reference.events, failure * sizeof(BoxTestEvent)));
         }
     }
@@ -317,14 +321,18 @@ int main(void)
     }
     for (i = 0; i < 2; ++i)
     {
-        p = box_setup(&h); h.falseOp = i ? MM_BOX_ADD : MM_BOX_REPLACE;
+        p = box_setup(&h); h.falseOp = i ? MM_BOX_ADD : MM_BOX_RESTORE_TEXT;
         CHECK(!invoke(14, &h, &p));
-        CHECK(h.events[h.calls - (i ? 2 : 1)].op == MM_BOX_CLEAR_UNDO);
+        CHECK(h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO);
         CHECK(!h.objects[1].refs);
     }
-    p = box_setup(&h); h.objects[1].state.left = (-2147483647L - 1); h.objects[1].state.right = 2147483647L;
+    p = box_setup(&h);
+    h.objects[3].clipboard.bounds.left = (-2147483647L - 1);
+    h.objects[3].clipboard.bounds.right = 2147483647L;
     CHECK(invoke(14, &h, &p) == 1 && !h.objects[1].state.right);
-    p = box_setup(&h); h.objects[1].state.left = 2147483647L; h.objects[1].state.right = (-2147483647L - 1);
+    p = box_setup(&h);
+    h.objects[3].clipboard.bounds.left = 2147483647L;
+    h.objects[3].clipboard.bounds.right = (-2147483647L - 1);
     CHECK(invoke(14, &h, &p) == 1 && h.objects[1].state.left == 177 && h.objects[1].state.right == 178);
     CHECK(!clipboard_view());
     CHECK(!live_roster());

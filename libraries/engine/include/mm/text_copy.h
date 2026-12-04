@@ -16,6 +16,14 @@ extern "C"
         MM_TEXT_OBJECT_NOT_AT,
         MM_TEXT_OBJECT_RESERVED_INSERT
     };
+    /* Owns native code units, including the final return, and both style maps. */
+    typedef struct MMTextCopySnapshot
+    {
+        MMCollectionStorage bytes;
+        MMTextCollection *properties, *arguments;
+        MMI32 characters;
+        unsigned unit;
+    } MMTextCopySnapshot;
     typedef struct MMTextCopyServices
     {
         void *context;
@@ -27,6 +35,7 @@ extern "C"
         int (*check_tail)(void *, MMI32 cp, MMI32 inserted, MMI32 deleted);
         void (*check_properties)(void *, MMI32 from, MMI32 at, MMI32 source_span, MMI32 target_span);
         void (*warning)(void *, int);
+        const MMTextCopySnapshot *snapshot;
     } MMTextCopyServices;
     typedef struct MMTextObjectServices
     {
@@ -51,6 +60,12 @@ extern "C"
                                 unsigned end_kind, const MMTextCopyServices *);
     int mm_text_copy_document(MMI32 from, MMI32 count, MMI32 at, MMI32 deleted, MMU32 flags,
                               const MMTextCopyServices *);
+    /* Capture into an empty payload. Failed capture leaves it empty. Applying
+     * to a new rich document uses the ordinary rich-copy style and tail rules. */
+    int mm_text_copy_snapshot_capture(MMTextCopySnapshot *, MMPieceTable *, const MMTextCollection *properties,
+                                      const MMTextCollection *arguments, unsigned unit);
+    void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *);
+    int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *, MMU32 flags, const MMTextCopyServices *);
     /* Object queries concern built-in kind 192. Miss publishes the next/end position
      * but leaves size/data outputs alone. Allocation failure still reports found;
      * the allocation service publishes its output (normally null) directly to the

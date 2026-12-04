@@ -3820,19 +3820,24 @@ and Marcus paint-order storage remain conversion work. Evidence and limits are i
 `text_box_edit.c` owns new/read factories, whole-document duplication, type/color
 and show/hide edit transactions, movie/parent undo registration and clearing,
 scene-index lookup, selection property application and formatting-mask queries.
-It also owns clipboard reference adoption/disposal and paste placement, insertion,
-selection and mouse attachment. `text_box_undo.c` owns replay and wrapped-record
-disposal. All five native undo classes now store their saved type, rectangle,
-lifetime, background or wrapped document record in `MMTextBoxUndo`; clipboard
-references live in `MMTextBoxClipboard`.
+It also owns clipboard capture and paste placement, insertion, selection and
+mouse attachment. `MMTextBoxClipboard` owns the original bounds, default font
+and height, background and caption type. Its `MMTextCopySnapshot` owns the text
+bytes and rich property and argument tables. `text_copy.c` restores that data
+through the same rich-text copy rules as inline copy, including preservation of
+the trailing paragraph mark. `text_box_undo.c` owns replay and wrapped-record
+disposal. The five native undo classes store their saved type, rectangle,
+lifetime, background or wrapped document record in `MMTextBoxUndo`.
 
 The text-box clipboard view controller in `text_box_edit.c` chooses inline
 versus whole-box operations, determines paste availability, and forwards full
 actor paste to the movie view. It rejects route-only clips in text mode and
 collapses the inline selection after a pointer copy. Studio supplies command
-IDs, rich-text view calls, and native clipboard and cue services. A clipboard
-document adopts the duplicate before a whole-box cut hides the source, so a
-failed hide releases the duplicate through the clipboard document once.
+IDs, rich-text view calls, and native clipboard and cue services. A whole-box
+cut captures the data before hiding the source. A failed hide releases the
+private clipboard payload. Paste creates a caption at the current destination
+frame. The paste uses the source box dimensions and the usual workspace clamp,
+then registers the new caption with the existing scene membership undo path.
 Studio's before-and-after traces matched for inline cut, copy and paste,
 actor forwarding, and whole-box paste and cut through undo, redo, and
 save/reopen. Retail rendered the two saved movies identically. The pasted

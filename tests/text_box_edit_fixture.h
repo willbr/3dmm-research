@@ -65,9 +65,9 @@ static bool TestTextBoxEdit(PScene scene, PChunkyFile file)
             ok = ok && trace.Word(flags) && trace.Word(copy->FSetAcrText(kacrRed)) &&
                 trace.Word(copy->FSetDypFontText(20)) && trace.Word(copy->FSetStyleText(fontBold)) &&
                 trace.Word(copy->FSetOnnText(0));
-            auto clipboard = TextBoxClipboard::PtclpNew(copy); // adopts this reference
+            auto clipboard = TextBoxClipboard::PtclpNew(copy);
             ok = ok && clipboard && trace.Word(clipboard && clipboard->FIs(kclsTextBoxClipboard));
-            if (clipboard) { copy = nullptr; ReleasePpo(&clipboard); }
+            ReleasePpo(&clipboard);
         }
         ReleasePpo(&copy); ReleasePpo(&source);
     }

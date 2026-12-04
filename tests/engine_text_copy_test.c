@@ -996,6 +996,67 @@ static void byte_clipboard(void)
     CHECK(mm_byte_text_rebase(10, 4, 2, 5) == 7 && mm_byte_text_rebase(5, 4, 2, 0) == 7);
 }
 
+static int replace_snapshot(void *v, const MMTextReplaceRequest *q)
+{
+    Doc *d = v;
+    const unsigned char narrow[] = {'A', 0, 0xe9};
+    const unsigned short wide[] = {'A', 0, 0x2030};
+    const unsigned unit = d->config.text.unit;
+    const void *expected = unit == 1 ? (const void *)narrow : (const void *)wide;
+    CHECK(q->kind == MM_TEXT_REPLACE_BYTES && q->inserted == 3 && !q->at && !q->deleted);
+    CHECK(!memcmp(q->data, expected, 3 * unit));
+    d->characters += q->inserted;
+    return 1;
+}
+
+static void memory_piece_reference(void *context, void *file)
+{
+    (void)context;
+    CHECK(!file);
+}
+
+static void styled_snapshot(unsigned unit)
+{
+    const unsigned char narrow[] = {'A', 0, 0xe9, '\r'};
+    const unsigned short wide[] = {'A', 0, 0x2030, '\r'};
+    const void *text = unit == 1 ? (const void *)narrow : (const void *)wide;
+    MMPieceTable pieces;
+    const MMPieceFiles files = {NULL, memory_piece_reference, memory_piece_reference, NULL, NULL, NULL, NULL};
+    MMTextCopySnapshot snapshot = {0};
+    MMTextCollection *properties = mm_text_collection_new(MM_TEXT_PROPERTIES, NULL);
+    MMTextCollection *arguments = mm_text_collection_new(MM_TEXT_ARGUMENTS, NULL);
+    const MMU32 font[] = {0x02000000UL, 2};
+    const MMU32 style[] = {0x01000002UL, 7};
+    MMU32 row;
+    Pair p;
+    int i;
+    CHECK(properties && arguments);
+    CHECK(mm_piece_table_init(&pieces, NULL, &files, 0) == MM_DATA_OK);
+    CHECK(mm_piece_table_replace(&pieces, 0, 0, text, 4 * unit) == MM_DATA_OK);
+    CHECK(mm_text_collection_add_argument(arguments, "Unused", 7, 0x02000001UL, &row) && row == 0);
+    CHECK(mm_text_collection_add_argument(arguments, "Caption font", 13, 0x02000001UL, &row) && row == 1);
+    CHECK(mm_text_collection_delete(arguments, 0));
+    CHECK(mm_text_collection_put_property(properties, 0, style, 1));
+    CHECK(mm_text_collection_put_property(properties, 1, font, 1));
+    CHECK(mm_text_copy_snapshot_capture(&snapshot, &pieces, properties, arguments, unit));
+    CHECK(mm_piece_table_dispose(&pieces) == MM_DATA_OK);
+    mm_text_collection_dispose(properties);
+    mm_text_collection_dispose(arguments);
+    for (i = 0; i < 2; ++i)
+    {
+        MMI32 ref;
+        init(&p, unit);
+        p.target.characters = 1;
+        p.copy.target.replace_virtual = replace_snapshot;
+        CHECK(mm_text_copy_snapshot_apply(&snapshot, 7, &p.copy) == 1);
+        CHECK(p.target.characters == 4 && p.target.flags == 7 && value(&p.target, 1, 2) == 7);
+        ref = value(&p.target, 2, 0);
+        CHECK(ref == 1 && !strcmp((const char *)p.target.arguments[ref - 1].bytes, "Caption font"));
+    }
+    mm_text_copy_snapshot_dispose(&snapshot);
+    CHECK(!snapshot.characters && !snapshot.properties && !snapshot.arguments);
+}
+
 int main(void)
 {
     unsigned unit;
@@ -1005,6 +1066,7 @@ int main(void)
         document(unit);
         queries(unit);
         objects(unit);
+        styled_snapshot(unit);
     }
     clipboard();
     byte_clipboard();

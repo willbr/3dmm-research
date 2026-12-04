@@ -303,6 +303,7 @@ class RichTextDocument : public RichTextDocument_PAR
     // TEXT extents must use the document's native file provider.
     bool _FReadArchive(const struct MMMovieArchiveEditor &, MMChunkOwnerRead *,
                        ChunkTagOrType, ChunkNumber, bool copyText);
+    bool _FReplaceCopySnapshot(const struct MMTextCopySnapshot &);
     virtual bool _FOpenArg(long icact, byte sprm, short bo, short osk);
 
     ulong _SpcpFromSprmCp(byte sprm, long cp)

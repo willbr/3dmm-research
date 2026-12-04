@@ -182,6 +182,7 @@ extern "C"
 
     MMTextCollection *mm_text_collection_new(MMU32 kind, const MMTextCollectionConfig *);
     MMTextCollection *mm_text_collection_new_arguments(MMU32 reserve_bytes, const MMTextCollectionConfig *);
+    MMTextCollection *mm_text_collection_clone(const MMTextCollection *);
     void mm_text_collection_dispose(MMTextCollection *);
     int mm_text_collection_read(MMU32 kind, const MMReadStream *, MMTextCollection **, int *order, int *system,
                                 const MMTextCollectionConfig *);

@@ -2,7 +2,7 @@
 #ifndef MM_ENGINE_TEXT_BOX_EDIT_H
 #define MM_ENGINE_TEXT_BOX_EDIT_H
 #include "text_box_runtime.h"
-#include "text_format.h"
+#include "text_copy.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,7 +17,14 @@ typedef struct MMTextBoxUndo
     MMTextBoxBounds bounds;
     void *edit; /* retained wrapped document undo record */
 } MMTextBoxUndo;
-typedef struct MMTextBoxClipboard { void *text; } MMTextBoxClipboard;
+typedef struct MMTextBoxClipboard
+{
+    MMTextCopySnapshot text;
+    MMTextBoxBounds bounds;
+    MMI32 font, height;
+    MMU32 background;
+    int story;
+} MMTextBoxClipboard;
 typedef enum MMTextBoxEditOperation
 {
     MM_BOX_ALLOCATE, MM_BOX_INITIALIZE, MM_BOX_RELEASE, MM_BOX_RETAIN,
@@ -30,6 +37,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_SCENE_BOX, MM_BOX_VIEW, MM_BOX_CHECK_TEXT_VIEW, MM_BOX_APPLY_CHARACTER,
     MM_BOX_ACTIVE_VIEW, MM_BOX_SELECTION, MM_BOX_FETCH_CHARACTER, MM_BOX_PUBLISH_CHARACTER,
     MM_BOX_PUBLISH_MASK, MM_BOX_ALLOCATE_CLIPBOARD, MM_BOX_WORKSPACE,
+    MM_BOX_CAPTURE_TEXT, MM_BOX_RESTORE_TEXT,
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
     MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
     MM_BOX_SEEK_SCENE, MM_BOX_STORY, MM_BOX_GET_BOUNDS, MM_BOX_POSITION_VIEW,
@@ -43,6 +51,8 @@ typedef struct MMTextBoxEditRequest
     MMTextBoxBounds bounds;
     MMTextChunk chunk;
     MMTextCharacter character, difference;
+    MMTextCopySnapshot *captured;
+    const MMTextCopySnapshot *stored;
 } MMTextBoxEditRequest;
 typedef struct MMTextBoxEditServices
 {
@@ -63,6 +73,7 @@ typedef struct MMTextBoxEditServices
      *   SET_DEFAULTS use value/second for font/height; BACKGROUND uses word;
      *   SET_BACKGROUND also receives flags; SET_WIDTH/UNDO_LIMIT use value;
      * - READ_TEXT receives the resolved rich-text chunk; NEW_COPY receives bounds;
+     * - CAPTURE_TEXT fills captured from object; RESTORE_TEXT applies stored to object;
      * - SCENE_BOX receives index in value, text in other for document calls;
      *   VIEW/ACTIVE_VIEW return object; CHECK_TEXT_VIEW receives value=1 for
      *   a text-box view, 0 for a generic text view, then returns a boolean;
@@ -104,8 +115,10 @@ int mm_text_box_clear_edit_undo(void *text, const MMTextBoxEditServices *);
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
 int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *);
 int mm_text_box_wrap_undo(void *record, const MMTextBoxEditServices *);
-int mm_text_box_clipboard_create(void *adopted_text, const MMTextBoxEditServices *);
-int mm_text_box_clipboard_dispose(MMTextBoxClipboard *, const MMTextBoxEditServices *);
+/* The source caption is borrowed. The clipboard owns text and style data.
+ * Paste creates a caption at the destination frame through the normal add/undo path. */
+int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *);
+void mm_text_box_clipboard_dispose(MMTextBoxClipboard *);
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
 
 enum
@@ -132,7 +145,6 @@ typedef enum MMTextBoxClipboardOperation
     MM_BOX_CLIP_GET_BOX,
     MM_BOX_CLIP_ROUTE_ONLY,
     MM_BOX_CLIP_RELEASE,
-    MM_BOX_CLIP_DUPLICATE,
     MM_BOX_CLIP_CREATE,
     MM_BOX_CLIP_HIDE,
     MM_BOX_CLIP_PUBLISH,
@@ -155,9 +167,8 @@ typedef struct MMTextBoxClipboardServices
 } MMTextBoxClipboardServices;
 
 /* Synchronous callbacks return 1/0 or a negative error. Successful GET and
- * DUPLICATE return an owned object. CREATE receives the duplicate, adopts it
- * on success, and returns the owned clipboard document. On ordinary failure
- * the duplicate remains caller-owned. PUBLISH retains its document. EDIT_TEXT
+ * CREATE return an owned clipboard document. CREATE copies the selected
+ * caption. PUBLISH retains its document. EDIT_TEXT
  * and CUE receive the logical action; DIAGNOSTIC receives its code in action.
  * Negative results preserve the completed native prefix. */
 int mm_text_box_clipboard_command(int command, const MMTextBoxClipboardServices *);

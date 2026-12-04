@@ -10,12 +10,25 @@ static MMI32 position(MMU32 key)
 {
     return (MMI32)(key & 0xffffffUL);
 }
+static MMI32 source_characters(const MMTextCopyServices *s)
+{
+    return s->snapshot ? s->snapshot->characters : s->source_characters(s->context);
+}
 static int import(MMI32 index, unsigned kind, int lock_first, MMI32 *out, const MMTextCopyServices *s)
 {
-    MMGroup rows = s->source_arguments(s->context);
+    MMGroup rows;
     const void *bytes;
     MMI32 count;
     int r = 0;
+    if (s->snapshot)
+    {
+        MMGroup *group = mm_text_collection_argument_group(s->snapshot->arguments);
+        if (!group)
+            return 0;
+        rows = *group;
+    }
+    else
+        rows = s->source_arguments(s->context);
     if (lock_first && mm_storage_lock(rows.storage, 0) != MM_STORAGE_OK)
         return 0;
     bytes = mm_text_argument_payload(&rows, index, &count);
@@ -69,8 +82,8 @@ int mm_text_copy_properties(MMI32 from, MMI32 at, MMI32 source_span, MMI32 targe
         else
             s->warning(s->context, MM_TEXT_COPY_GROW);
     }
-    mm_text_property_find(key(first, 0), s->source_characters(s->context), 0, 0, &i, &s->source);
-    while (mm_text_property_fetch(i++, s->source_characters(s->context), &entry, &b, &s->source))
+    mm_text_property_find(key(first, 0), source_characters(s), 0, 0, &i, &s->source);
+    while (mm_text_property_fetch(i++, source_characters(s), &entry, &b, &s->source))
     {
         kind = (unsigned)(entry.key >> 24);
         if (kind >= end)
@@ -138,9 +151,12 @@ int mm_text_copy_document(MMI32 from, MMI32 count, MMI32 at, MMI32 deleted, MMU3
         return r;
     if (at + deleted == s->target.characters(s->target.context))
     {
-        r = s->check_tail(s->context, from + count - 1, count, deleted);
-        if (r <= 0)
-            return r;
+        if (!s->snapshot)
+        {
+            r = s->check_tail(s->context, from + count - 1, count, deleted);
+            if (r <= 0)
+                return r;
+        }
         --deleted;
         --count;
         protected_tail = 1;
@@ -148,8 +164,16 @@ int mm_text_copy_document(MMI32 from, MMI32 count, MMI32 at, MMI32 deleted, MMU3
     if (count > 0 || deleted > 0)
     {
         memset(&q, 0, sizeof(q));
-        q.kind = MM_TEXT_REPLACE_STREAM;
-        q.stream = s->source_stream(s->context);
+        if (s->snapshot)
+        {
+            q.kind = MM_TEXT_REPLACE_BYTES;
+            q.data = s->snapshot->bytes.buffers[0].data + (size_t)from * s->snapshot->unit;
+        }
+        else
+        {
+            q.kind = MM_TEXT_REPLACE_STREAM;
+            q.stream = s->source_stream(s->context);
+        }
         q.source = from;
         q.inserted = count;
         q.at = at;
@@ -186,7 +210,7 @@ int mm_text_copy_document(MMI32 from, MMI32 count, MMI32 at, MMI32 deleted, MMU3
     }
     if (count > 0)
     {
-        mm_text_property_find(key(192, from), s->source_characters(s->context), 0, 0, &i, &s->source);
+        mm_text_property_find(key(192, from), source_characters(s), 0, 0, &i, &s->source);
         while (i < s->source.rows.count(s->source.rows.context))
         {
             s->source.rows.get(s->source.rows.context, i++, &entry);
@@ -216,6 +240,63 @@ int mm_text_copy_document(MMI32 from, MMI32 count, MMI32 at, MMI32 deleted, MMU3
         return r;
     s->target.edit.validate(s->target.edit.context);
     return s->target.notify(s->target.context, at, count + protected_tail, deleted + protected_tail, flags);
+}
+
+void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *snapshot)
+{
+    if (snapshot->unit)
+        mm_storage_dispose(&snapshot->bytes);
+    mm_text_collection_dispose(snapshot->arguments);
+    mm_text_collection_dispose(snapshot->properties);
+    memset(snapshot, 0, sizeof(*snapshot));
+}
+
+int mm_text_copy_snapshot_capture(MMTextCopySnapshot *snapshot, MMPieceTable *source,
+                                  const MMTextCollection *properties, const MMTextCollection *arguments,
+                                  unsigned unit)
+{
+    const MMU32 bytes = source->length;
+    unsigned char *text;
+    unsigned short tail = 0;
+    if ((unit != 1 && unit != 2) || !bytes || bytes % unit || bytes / unit >= 0x00800000UL)
+        return 0;
+    if (mm_storage_init(&snapshot->bytes, NULL) != MM_STORAGE_OK)
+        return 0;
+    snapshot->unit = unit;
+    if (mm_storage_resize_exact(&snapshot->bytes, 0, bytes, MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+        goto failed;
+    text = snapshot->bytes.buffers[0].data;
+    if (mm_piece_table_read(source, 0, text, bytes) != MM_DATA_OK)
+        goto failed;
+    if (unit == 1)
+        tail = text[bytes - 1];
+    else
+        memcpy(&tail, text + bytes - unit, unit);
+    if (tail != '\r')
+        goto failed;
+    if (properties && !(snapshot->properties = mm_text_collection_clone(properties)))
+        goto failed;
+    if (arguments && !(snapshot->arguments = mm_text_collection_clone(arguments)))
+        goto failed;
+    snapshot->characters = (MMI32)(bytes / unit);
+    return 1;
+failed:
+    mm_text_copy_snapshot_dispose(snapshot);
+    return 0;
+}
+
+int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *snapshot, MMU32 flags, const MMTextCopyServices *target)
+{
+    MMTextCopyServices services = *target;
+    MMTextPropertyBinding source = {0};
+    if (!snapshot->characters)
+        return 0;
+    source.collection = snapshot->properties;
+    mm_text_collection_property_rows(&services.source.rows, &source);
+    services.snapshot = snapshot;
+    services.check_properties = NULL;
+    return mm_text_copy_document(0, snapshot->characters, 0, services.target.characters(services.target.context),
+                                 flags, &services);
 }
 static int exact(MMI32 cp, MMTextPropertyEntry *entry, MMI32 *index, const MMTextObjectServices *s)
 {

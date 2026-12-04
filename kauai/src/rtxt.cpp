@@ -1670,6 +1670,15 @@ bool RichTextDocument::FReplaceTxrd(PRichTextDocument ptxrd, long cpSrc, long cc
     return result > 0;
 }
 
+bool RichTextDocument::_FReplaceCopySnapshot(const MMTextCopySnapshot &snapshot)
+{
+    CopyHost host(this);
+    const auto services = host.Copy();
+    const int result = mm_text_copy_snapshot_apply(&snapshot, fdocUpdate, &services);
+    host.Rethrow();
+    return result > 0;
+}
+
 /***************************************************************************
     Copy properties from a RichTextDocument to this one. Properties from sprmMin to
     sprmLim are copied.

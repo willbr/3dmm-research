@@ -159,6 +159,13 @@ struct TextBoxEditHost
             case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = Character(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
             case MM_BOX_ALLOCATE_CLIPBOARD: q->object = NewObj TextBoxClipboard; break;
+            case MM_BOX_CAPTURE_TEXT:
+            {
+                auto box = static_cast<PTBOX>(q->object);
+                return mm_text_copy_snapshot_capture(q->captured, box->_pbsf->CorePieces(), box->_properties,
+                                                     box->_arguments, sizeof(achar));
+            }
+            case MM_BOX_RESTORE_TEXT: return static_cast<PTBOX>(q->object)->_FReplaceCopySnapshot(*q->stored);
             case MM_BOX_WORKSPACE:
                 q->value = h.scene->Pmvie()->Pmcc()->Dxp(); q->second = h.scene->Pmvie()->Pmcc()->Dyp(); break;
             case MM_BOX_GET_BOUNDS:
