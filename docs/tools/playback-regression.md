@@ -29847,3 +29847,36 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T232359Z-fb291fdb`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 FreeType cell metrics (4 December 2026)
+
+The C fixture checked 26.6 extents, bitmap scaling, the host override,
+WinFNT values and OpenType leading. It checked VDMX ratio selection,
+every truncated prefix of the fixture table, the fallback after an
+invalid lower extent, and overflow rejection without changing the
+published cell. The prior equations and C89 implementation matched in
+393,216 cases. The source and C fixture compiled in strict C89 for x86
+and x64 Linux and ARM64 macOS.
+
+All 119 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. The first successful
+SDL and Classic save/load runs both produced the previously recorded
+trace variation. Both matched the reference trace on repeat. Failed
+attempts reported template-construction errors on both hosts and one
+private-archive save error on SDL. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+Suite `20261204T233751Z-c4c67b67` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T232709Z-a44f68a2`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T234355Z-0ab1b0ba` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T233309Z-3996ff38`, including six differences and five inconclusive
+results against retail.

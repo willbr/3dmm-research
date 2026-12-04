@@ -3005,8 +3005,13 @@ C89 now positions FreeType glyphs and measures run advances. It checks
 scaled bearings and preserves signed 26.6 rounding, bitmap scaling and
 the legacy bold advance.
 
-Next, move FreeType face cell metrics into C89, including the OS/2 and
-horizontal-header scaling rules, VDMX device extents and WinFNT metrics.
+C89 now normalizes FreeType cell metrics and applies host overrides,
+legacy OS/2 and horizontal-header scaling, VDMX device extents, and
+WinFNT bitmap metrics. FreeType supplies the available source fields.
+
+Next, move fixed bitmap strike selection and OpenType legacy family-name
+selection into C89. Preserve nearest-height ties and the English legacy
+family preference used by the font catalogue.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

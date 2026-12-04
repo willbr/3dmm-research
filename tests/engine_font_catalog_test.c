@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/font_catalog.h"
 #include "mm/glyph_bitmap.h"
+#include "mm/font_metrics.h"
 #include "mm/text.h"
 #include <assert.h>
 #include <string.h>
@@ -325,6 +326,70 @@ static void check_glyph_layout(void)
     assert(!layout.pen && position.x == minimum && position.y == maximum);
 }
 
+static void check_font_cell_metrics(void)
+{
+    static const unsigned char vdmx[] = {
+        0, 1, 0, 2, 0, 2,
+        0, 2, 1, 1, 0, 0, 0, 0,
+        255, 255, 0, 18,
+        0, 2, 12, 16,
+        0, 12, 0, 10, 255, 254,
+        0, 16, 0, 15, 255, 252
+    };
+    static const MMFontCellMetrics override = {6, 13, 2}, winfnt = {9, 12, 2};
+    static const MMFontCellMetrics overflowing = {6, 2147483647L, 1};
+    MMFontMetricInput input = {449, -129, 900, 1, NULL, NULL, NULL};
+    MMFontOutlineMetrics outline = {16, 1000, 800, 200, 900, -250, 100, vdmx, sizeof(vdmx)};
+    MMFontCellMetrics cell;
+    unsigned char invalid[sizeof(vdmx)];
+    size_t length;
+
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 8 && cell.cell_height == 11 && cell.leading == 4);
+    input.bitmap_scale = 2;
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 16 && cell.cell_height == 22 && cell.leading == 8);
+    input.winfnt = &winfnt;
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 18 && cell.cell_height == 24 && cell.leading == 4);
+    input.override_cell = &override;
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 6 && cell.cell_height == 13 && cell.leading == 2);
+    input.override_cell = &overflowing;
+    assert(!mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 6 && cell.cell_height == 13 && cell.leading == 2);
+
+    input.override_cell = NULL;
+    input.winfnt = NULL;
+    input.bitmap_scale = 1;
+    input.outline = &outline;
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 15 && cell.cell_height == 19 && cell.leading == 4);
+    for (length = 0; length < sizeof(vdmx); ++length)
+    {
+        outline.vdmx_size = length;
+        assert(mm_font_cell_metrics(&input, &cell));
+        assert(cell.ascent == 13 && cell.cell_height == 16 && cell.leading == 4);
+    }
+    memcpy(invalid, vdmx, sizeof(vdmx));
+    invalid[32] = 0; /* Make the last record's lower extent positive. */
+    outline.vdmx = invalid;
+    outline.vdmx_size = sizeof(invalid);
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(cell.ascent == 13 && cell.cell_height == 16 && cell.leading == 4);
+
+    input.outline = NULL;
+    input.ascender = -64;
+    input.descender = 63;
+    input.height = -63;
+    assert(mm_font_cell_metrics(&input, &cell));
+    assert(!cell.ascent && !cell.cell_height && !cell.leading);
+    input.ascender = LONG_MAX;
+    input.bitmap_scale = 32767;
+    assert(!mm_font_cell_metrics(&input, &cell));
+    assert(!cell.ascent && !cell.cell_height && !cell.leading);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -450,6 +515,7 @@ int main(void)
     check_font_characters();
     check_glyph_bitmaps();
     check_glyph_layout();
+    check_font_cell_metrics();
     check_glyph_composition();
     return 0;
 }

@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
+#include "mm/font_metrics.h"
 #include "mm/glyph_bitmap.h"
 #include "platform_text.h"
 #include <ft2build.h>
@@ -77,48 +78,16 @@ std::string LegacyFamily(FT_Face face)
     }
     return family;
 }
-bool DeviceMetrics(FT_Face face, std::int32_t pixels, std::int32_t &ascent, std::int32_t &descent)
+std::vector<std::uint8_t> ReadVdmxTable(FT_Face face)
 {
-    // OpenType VDMX carries hinted cell extents; OS/2 scaling alone can clip
-    // glyphs and change legacy layout at small pixel sizes. Use the 1:1 group.
+    const auto tag = FT_MAKE_TAG('V', 'D', 'M', 'X');
     FT_ULong size = 0;
-    if (FT_Load_Sfnt_Table(face, FT_MAKE_TAG('V', 'D', 'M', 'X'), 0, nullptr, &size) || size < 6)
-        return false;
+    if (FT_Load_Sfnt_Table(face, tag, 0, nullptr, &size) || size < 6)
+        return {};
     std::vector<std::uint8_t> bytes(size);
-    if (FT_Load_Sfnt_Table(face, FT_MAKE_TAG('V', 'D', 'M', 'X'), 0, bytes.data(), &size))
-        return false;
-    const auto word = [&](std::size_t offset) { return (unsigned(bytes[offset]) << 8) | bytes[offset + 1]; };
-    const auto ratios = word(4);
-    if (word(0) > 1 || 6 + std::size_t(ratios) * 6 > bytes.size())
-        return false;
-    for (unsigned i = 0; i < ratios; ++i)
-    {
-        const auto ratio = 6 + std::size_t(i) * 4;
-        const unsigned x = bytes[ratio + 1], low = bytes[ratio + 2], high = bytes[ratio + 3];
-        if (!((!x && !low && !high) || (low <= x && x <= high)))
-            continue;
-        const auto group = word(6 + std::size_t(ratios) * 4 + std::size_t(i) * 2);
-        if (group > bytes.size() || bytes.size() - group < 4)
-            return false;
-        const auto count = word(group);
-        if (std::size_t(count) * 6 > bytes.size() - group - 4)
-            return false;
-        for (unsigned j = 0; j < count; ++j)
-        {
-            const auto record = group + 4 + std::size_t(j) * 6;
-            if (word(record) != static_cast<unsigned>(pixels))
-                continue;
-            const auto maximum = word(record + 2), minimum = word(record + 4);
-            const auto top = maximum < 0x8000 ? int(maximum) : int(maximum) - 65536;
-            const auto bottom = minimum < 0x8000 ? int(minimum) : int(minimum) - 65536;
-            if (top < 0 || bottom > 0 || top == bottom)
-                return false;
-            ascent = top;
-            descent = -bottom;
-            return true;
-        }
-    }
-    return false;
+    if (FT_Load_Sfnt_Table(face, tag, 0, bytes.data(), &size))
+        return {};
+    return bytes;
 }
 struct Glyph
 {
@@ -270,56 +239,47 @@ class FreeTypeFace final : public Face
         if (FT_Select_Charmap(face, FT_ENCODING_UNICODE) && !face->charmap && face->num_charmaps > 0 &&
             FT_Set_Charmap(face, face->charmaps[0]))
             return false;
-        // Apple/AAT and other outline fonts can omit Windows OS/2 tables.
-        // Start from FreeType metrics and refine legacy geometry when present.
-        cell.ascent = static_cast<std::int32_t>((face->size->metrics.ascender + 63) / 64);
-        const auto descent = static_cast<std::int32_t>((-face->size->metrics.descender + 63) / 64);
-        cell.cellHeight = cell.ascent + descent;
-        cell.externalLeading = std::max<std::int32_t>(
-            0, static_cast<std::int32_t>((face->size->metrics.height + 63) / 64) - cell.cellHeight);
-        if (!FT_IS_SCALABLE(face))
-        {
-            if (std::int64_t(cell.cellHeight) * options.bitmapScale > INT32_MAX ||
-                std::int64_t(cell.ascent) * options.bitmapScale > INT32_MAX ||
-                std::int64_t(cell.externalLeading) * options.bitmapScale > INT32_MAX)
-                return false;
-            cell.cellHeight *= options.bitmapScale;
-            cell.ascent *= options.bitmapScale;
-            cell.externalLeading *= options.bitmapScale;
-        }
+        return ReadCellMetrics(request);
+    }
+    bool ReadCellMetrics(const FreeTypeOptions &request)
+    {
+        const auto &native = face->size->metrics;
+        const bool scalable = FT_IS_SCALABLE(face);
+        MMFontMetricInput input{native.ascender, native.descender, native.height,
+                                scalable ? 1 : request.bitmapScale, nullptr, nullptr, nullptr};
+        MMFontCellMetrics overrideCell{request.cellMetrics.ascent, request.cellMetrics.cellHeight,
+                                       request.cellMetrics.externalLeading};
+        MMFontCellMetrics winfnt{};
+        MMFontOutlineMetrics outline{};
+        std::vector<std::uint8_t> vdmx;
         if (request.useCellMetrics)
-            cell = request.cellMetrics;
-        else if (request.legacyCellMetrics && FT_IS_SCALABLE(face))
+            input.override_cell = &overrideCell;
+        else if (request.legacyCellMetrics && scalable)
         {
-            auto os2 = static_cast<TT_OS2 *>(FT_Get_Sfnt_Table(face, ft_sfnt_os2));
-            auto hhea = static_cast<TT_HoriHeader *>(FT_Get_Sfnt_Table(face, ft_sfnt_hhea));
+            const auto os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, ft_sfnt_os2));
+            const auto hhea = static_cast<const TT_HoriHeader *>(FT_Get_Sfnt_Table(face, ft_sfnt_hhea));
             if (os2 && hhea && face->units_per_EM && os2->version != 0xFFFF && (os2->usWinAscent || os2->usWinDescent))
             {
-                const auto scale = [&](std::int64_t units) {
-                    return static_cast<std::int32_t>((units * request.pixels + face->units_per_EM / 2) /
-                                                     face->units_per_EM);
-                };
-                cell.ascent = scale(os2->usWinAscent);
-                auto descent = scale(os2->usWinDescent);
-                DeviceMetrics(face, request.pixels, cell.ascent, descent);
-                cell.cellHeight = cell.ascent + descent;
-                cell.externalLeading = std::max(
-                    0, scale(hhea->Ascender - hhea->Descender + hhea->Line_Gap - os2->usWinAscent - os2->usWinDescent));
+                vdmx = ReadVdmxTable(face);
+                outline = {static_cast<unsigned short>(request.pixels), face->units_per_EM, os2->usWinAscent,
+                           os2->usWinDescent, hhea->Ascender, hhea->Descender, hhea->Line_Gap, vdmx.data(), vdmx.size()};
+                input.outline = &outline;
             }
         }
-        else if (request.legacyCellMetrics && !FT_IS_SCALABLE(face))
+        else if (request.legacyCellMetrics)
         {
             FT_WinFNT_HeaderRec header = {};
             if (!FT_Get_WinFNT_Header(face, &header))
             {
-                cell.ascent = header.ascent * options.bitmapScale;
-                cell.cellHeight = header.pixel_height * options.bitmapScale;
-                cell.externalLeading = header.external_leading * options.bitmapScale;
+                winfnt = {header.ascent, header.pixel_height, header.external_leading};
+                input.winfnt = &winfnt;
             }
         }
-        cell.advance = 0;
-        Placement check;
-        return Place(cell, 0, 0, Horizontal::left, Vertical::top, check);
+        MMFontCellMetrics metrics;
+        if (!mm_font_cell_metrics(&input, &metrics))
+            return false;
+        cell = {0, metrics.cell_height, metrics.ascent, metrics.leading};
+        return true;
     }
     bool Measure(Text text, Metrics &metrics) override
     {

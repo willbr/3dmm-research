@@ -3328,6 +3328,11 @@ The same C89 text service decodes FreeType runs for Unicode and WinFNT
 byte charmaps. It keeps embedded zeros as character codes and replaces
 unpaired surrogates in Unicode runs. FreeType supplies the charmap kind
 and still loads each glyph, including its symbol-font index lookup.
+`font_metrics.c` derives cell ascent, height and leading from the native
+size metrics, a host override or the legacy font tables. The C code
+checks VDMX group and record bounds, keeps the OS/2 fallback, and scales
+WinFNT cells. The adapter reads the FreeType fields and borrows the table
+bytes for the calculation.
 `glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch
