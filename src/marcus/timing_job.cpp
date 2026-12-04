@@ -9,17 +9,11 @@
 
 struct MarcusTimingJob::Impl
 {
-    struct SceneOrder : MMMovieSceneOrder
-    {
-        SceneOrder() { mm_movie_scene_order_init(this, nullptr); }
-        ~SceneOrder() { mm_movie_scene_order_dispose(this); }
-    } order;
     std::shared_ptr<const MarcusMovieFile> movie;
     std::shared_ptr<const MarcusContent> content;
     std::shared_ptr<const MarcusLiveEdits> edits;
     std::shared_ptr<const MarcusEditedRanges> ranges;
     MarcusPreviewMounts mounts;
-    MarcusTimingRequest request{};
     std::string resources, input, fonts;
     std::filesystem::path root, staging, candidate, requestFile;
     std::string output, requestPath;
@@ -28,23 +22,19 @@ struct MarcusTimingJob::Impl
     std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> worker{nullptr, marcus_timing_worker_close};
 
     Impl(std::shared_ptr<const MarcusMovieFile> file, std::shared_ptr<const MarcusContent> content, std::string resources,
-         const MM::Preview &preview, const MMMovieSourceIds &ids, const MMMovieSceneOrder &scenes,
+         const MM::Preview &preview, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
          std::shared_ptr<const MarcusLiveEdits> edits, std::shared_ptr<const MarcusEditedRanges> ranges,
          int rate, int modifier)
         : movie(std::move(file)), content(std::move(content)), edits(std::move(edits)), ranges(std::move(ranges)),
           resources(std::move(resources)), input(movie ? this->content->movie.u8string() : std::string{}),
           fonts(movie ? movie->fontDirectory.u8string() : std::string{})
     {
-        if (!mm_movie_scene_order_copy(&order, &scenes))
-            throw std::bad_alloc();
         mounts.Capture(preview, ids);
-        request = {&order, this->ranges.get(), this->edits->scenes.get(), this->edits->members.get(),
-                   this->edits->tracks.get(), this->edits->sounds.get(), this->edits->captions.get(),
-                   mounts.Data(), mounts.Count(), nullptr};
-        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), &request, rate, modifier};
+        const auto scene = this->edits->WorkerScene(baseOrder, this->ranges.get());
+        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;
-        worker.reset(marcus_timing_worker_start(&job, &files, &failure));
+        worker.reset(marcus_timing_worker_start(&job, &scene, &mounts.View(), &files, &failure));
         if (!worker)
         {
             if (failure) throw std::runtime_error(failure);
@@ -94,9 +84,9 @@ struct MarcusTimingJob::Impl
 
 MarcusTimingJob::MarcusTimingJob(std::shared_ptr<const MarcusMovieFile> movie, std::shared_ptr<const MarcusContent> content,
                                  std::string resources, const MM::Preview &preview, const MMMovieSourceIds &ids,
-                                 const MMMovieSceneOrder &order, std::shared_ptr<const MarcusLiveEdits> edits,
+                                 const MMMovieSceneOrder &baseOrder, std::shared_ptr<const MarcusLiveEdits> edits,
                                  std::shared_ptr<const MarcusEditedRanges> ranges, int rate, int modifier)
-    : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), preview, ids, order,
+    : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), preview, ids, baseOrder,
                                   std::move(edits), std::move(ranges), rate, modifier))
 {
 }

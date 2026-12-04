@@ -8,19 +8,21 @@ struct MarcusTimingWorker
 {
     MarcusTimingInput input;
     MarcusTimingFiles files;
+    MMMovieSceneOrder order;
+    MarcusTimingRequest request;
     MMMovieTimingRange *ranges;
     size_t count;
     MMMovieSoundSchedule *result;
     SDL_Thread *thread;
     SDL_AtomicInt cancelled, done;
     char *executable;
-    const char *output, *request, *failure;
+    const char *output, *request_path, *failure;
 };
 
 static MMMovieStageResult reserve_output(void *p, const char *directory, const char *leaf)
 {
     MarcusTimingWorker *job = p;
-    return job->files.reserve(job->files.context, directory, leaf, &job->output, &job->request);
+    return job->files.reserve(job->files.context, directory, leaf, &job->output, &job->request_path);
 }
 
 typedef struct TimingSnapshot
@@ -94,7 +96,7 @@ static const char *run_helper(MarcusTimingWorker *job)
     args[1] = input->movie;
     args[2] = input->resources;
     args[3] = "--timing-snapshot";
-    args[4] = job->request;
+    args[4] = job->request_path;
     args[5] = job->output;
     args[6] = rate;
     args[7] = modifier;
@@ -136,7 +138,7 @@ static int SDLCALL timing_thread(void *p)
             job->failure = "Cannot reserve timing output.";
         else
         {
-            if (!marcus_timing_request_write(job->request, job->input.request))
+            if (!marcus_timing_request_write(job->request_path, &job->request))
                 job->failure = "Cannot write movie timing request.";
             else if (SDL_GetAtomicInt(&job->cancelled))
                 job->failure = "Movie timing cancelled or timed out.";
@@ -149,18 +151,34 @@ static int SDLCALL timing_thread(void *p)
     return 0;
 }
 
-MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MarcusTimingFiles *files,
+MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MarcusWorkerScene *scene,
+                                               const struct MarcusPreviewMountSnapshot *mounts, const MarcusTimingFiles *files,
                                                const char **failure)
 {
     MarcusTimingWorker *job;
-    const size_t count = input->request->order->count;
+    MarcusTimingRequest request;
+    size_t count;
     MMU32 i;
     *failure = NULL;
+    marcus_timing_request_init(&request, scene, mounts);
+    count = request.order->count;
     if (!count || count > (size_t)-1 / sizeof(*job->ranges))
         return NULL;
     job = calloc(1, sizeof(*job));
     if (!job)
         return NULL;
+    if (!mm_movie_scene_order_init(&job->order, NULL))
+    {
+        free(job);
+        return NULL;
+    }
+    if (!mm_movie_scene_order_copy(&job->order, request.order))
+    {
+        marcus_timing_worker_close(job);
+        return NULL;
+    }
+    job->request = request;
+    job->request.order = &job->order;
     job->input = *input;
     job->count = count;
     job->files = *files;
@@ -173,7 +191,7 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     for (i = 0; i < count; ++i)
     {
         MMMovieSessionScene scene;
-        if (!mm_movie_scene_order_at(input->request->order, input->request->ranges, i, &scene))
+        if (!mm_movie_scene_order_at(job->request.order, job->request.ranges, i, &scene))
         {
             *failure = "Invalid scene order for movie timing.";
             marcus_timing_worker_close(job);
@@ -216,5 +234,6 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     mm_movie_sound_schedule_destroy(job->result);
     SDL_free(job->executable);
     free(job->ranges);
+    mm_movie_scene_order_dispose(&job->order);
     free(job);
 }

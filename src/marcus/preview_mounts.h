@@ -50,8 +50,7 @@ class MarcusPreviewMounts
             [](void *lease) noexcept { delete static_cast<FileLease *>(lease); }))
             throw std::bad_alloc();
     }
-    const MarcusTimingMount *Data() const { return snapshot.mounts; }
-    MMU32 Count() const { return snapshot.count; }
+    const MarcusPreviewMountSnapshot &View() const { return snapshot; }
 };
 #endif
 

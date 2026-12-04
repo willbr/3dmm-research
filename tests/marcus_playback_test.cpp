@@ -218,14 +218,94 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
     mm_movie_source_ids_clear(&sources, MarcusEditFile::Services()->release);
     const std::weak_ptr<MarcusMovieFile> lifetime = file;
     file.reset();
-    CHECK(!lifetime.expired() && fs::exists(path) && snapshot->Count() == 3);
-    const auto mounts = snapshot->Data();
+    CHECK(!lifetime.expired() && fs::exists(path) && snapshot->View().count == 3);
+    const auto mounts = snapshot->View().mounts;
     CHECK(mounts[0].source == 2 && mounts[0].path == background.u8string());
     CHECK(mounts[1].source == 42 && mounts[1].path == path.u8string());
     CHECK(mounts[2].source == 42 && mounts[2].path == background.u8string());
     std::thread worker([snapshot = std::move(snapshot)]() mutable { snapshot.reset(); });
     worker.join();
     CHECK(lifetime.expired() && !fs::exists(path));
+}
+
+void WorkerRequestModes()
+{
+    MMMovieSceneOrder base{};
+    CHECK(mm_movie_scene_order_init(&base, nullptr));
+    const std::unique_ptr<MMMovieSceneOrder, decltype(&mm_movie_scene_order_dispose)> baseStorage(
+        &base, mm_movie_scene_order_dispose);
+    const MMMovieSceneSlot original{{3, 1, 8, 2}, 4};
+    CHECK(mm_movie_scene_order_append(&base, &original));
+
+    MarcusEditedRanges ranges;
+    MarcusEditedPoses poses;
+    MarcusLiveEdits edits;
+    MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
+    MarcusPreviewMountSnapshot mountSnapshot{};
+    mountSnapshot.mounts = mounts;
+    mountSnapshot.count = 2;
+    MarcusTimingRequest timing{};
+    auto scene = edits.WorkerScene(base, &ranges, &poses);
+    marcus_timing_request_init(&timing, &scene, &mountSnapshot);
+    CHECK(timing.order == &base);
+
+    auto edited = std::make_shared<MarcusEditedScenes>();
+    edited->Append(base, {9, 12, 42});
+    edits.scenes = edited;
+    const MMMovieSceneRange range{9, 2, 6};
+    CHECK(mm_movie_range_journal_set(&ranges, &range));
+    const float delta[3]{1, 2, 3};
+    float offset[3];
+    CHECK(mm_movie_pose_journal_move(&poses, 9, 1, delta, offset));
+    auto cameras = std::make_shared<MarcusEditedCameras>();
+    cameras->Set({9, 3, 2});
+    edits.cameras = cameras;
+    auto presentation = std::make_shared<MarcusEditedSceneArchives>();
+    const MMMovieSceneArchiveEdit archive{9, 15, 42, nullptr};
+    CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
+    edits.sounds = presentation;
+    edits.captions = presentation;
+    scene = edits.WorkerScene(base, &ranges, &poses);
+    marcus_timing_request_init(&timing, &scene, &mountSnapshot);
+    CHECK(timing.order == &edited->order);
+
+    struct MountProbe
+    {
+        const MarcusTimingMount *rows;
+        unsigned seen = 0;
+    };
+    const auto mount = [](void *context, MMI32 source, const char *path) -> int {
+        auto &probe = *static_cast<MountProbe *>(context);
+        CHECK(probe.seen < 2);
+        const auto &expected = probe.rows[probe.seen++];
+        return source == expected.source && std::strcmp(path, expected.path) == 0;
+    };
+    const auto file = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
+    const auto path = file->path.u8string();
+    enum Mode { Timing, Render, Assembly };
+    for (auto mode : {Timing, Render, Assembly})
+    {
+        MarcusTimingSceneSnapshot snapshot{};
+        MountProbe probe{mounts};
+        if (mode == Timing)
+        {
+            CHECK(marcus_timing_request_write(path.c_str(), &timing));
+            CHECK(marcus_timing_request_read(path.c_str(), &snapshot, &probe, mount));
+        }
+        else
+        {
+            CHECK(marcus_preview_scene_request_write(path.c_str(), &scene, &mountSnapshot, mode == Assembly));
+            CHECK(marcus_preview_scene_request_read(path.c_str(), &snapshot, &probe, mount));
+        }
+        const auto slots = mm_movie_scene_order_data(&snapshot.order);
+        CHECK(probe.seen == 2 && snapshot.order.count == 2 && slots[0].scene.number == 3);
+        CHECK(slots[1].scene.number == 9 && slots[1].scene.first_frame == 2 && slots[1].scene.last_frame == 6);
+        const auto added = mm_movie_scene_definitions_find(&snapshot.added, 9);
+        CHECK(added && (mode == Timing || (added->background == 12 && added->source == 42)));
+        CHECK(snapshot.sounds.count == (mode != Assembly) && snapshot.captions.count == (mode != Assembly));
+        CHECK(snapshot.cameras.count == (mode != Timing) && snapshot.poses.count == (mode == Render));
+        marcus_timing_request_dispose(&snapshot);
+    }
 }
 
 void MoviePublicationPolicy()
@@ -1762,6 +1842,7 @@ int main(int argc, char **argv)
     RetailAdmissionPolicy();
     MoviePublicationPolicy();
     PreviewMountSnapshot(argv[2], argv[3]);
+    WorkerRequestModes();
     WaveformPeaks();
     FailedTiming();
     CarryScheduling();

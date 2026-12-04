@@ -5,6 +5,7 @@
 #include "mm/preview.h"
 #include "mm/reference.h"
 #include "storyboard.h"
+#include "timing_request.h"
 #include <map>
 #include <memory>
 #include <new>
@@ -215,5 +216,12 @@ struct MarcusLiveEdits
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusEditedSceneArchives> captions = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
+
+    MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MMMovieRangeJournal *ranges,
+                                  const MMMoviePoseJournal *poses = nullptr) const
+    {
+        return {&base, &scenes->order, ranges, scenes.get(), members.get(), tracks.get(), sounds.get(), captions.get(),
+                {cameras.get(), poses, texts.get(), storyboards.get()}};
+    }
 };
 #endif

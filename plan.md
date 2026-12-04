@@ -2874,9 +2874,17 @@ independent generated-file leases. A failed capture preserves the
 previous snapshot. The host lease adapter supports worker-side release
 after the live movie has reopened.
 
-Next, move worker request preparation into C89. Share the timing and
-render snapshot inputs and preserve the assembly worker's geometry-only
-selection. Keep file staging and worker startup behind host interfaces.
+C89 now prepares timing and render requests from the same scene journals
+and captured mount table. The timing worker owns the copied scene order
+and validates results against the effective ranges. Frame and camera
+requests keep the visual and presentation edits. Assembly requests keep
+the geometry inputs and receive absolute poses per frame, while the live
+host presents sound and captions. The worker file formats are unchanged.
+
+Next, move the frame and camera thumbnail worker's request queue and
+completion state into C89. Preserve replacement of pending requests,
+deduplication of active and completed requests, and cancellation when the
+movie changes. Keep file and cache services behind host interfaces.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -1,4 +1,5 @@
 #include "timing_request.h"
+#include "preview_mounts.h"
 #include "storyboard_store.h"
 #include <SDL3/SDL.h>
 #include <float.h>
@@ -9,6 +10,21 @@
  * inputs. Both formats use little-endian fields and borrow immutable archives
  * via their mounted source IDs. No pointer values cross the process boundary. */
 #define TIMING_REQUEST_LIMIT (64UL * 1024 * 1024)
+
+void marcus_timing_request_init(MarcusTimingRequest *request, const MarcusWorkerScene *scene,
+                                 const MarcusPreviewMountSnapshot *mounts)
+{
+    request->order = mm_movie_scene_order_view(scene->edited_order, scene->base_order);
+    request->ranges = scene->ranges;
+    request->added = scene->added;
+    request->members = scene->members;
+    request->tracks = scene->tracks;
+    request->sounds = scene->sounds;
+    request->captions = scene->captions;
+    request->mounts = mounts->mounts;
+    request->mount_count = mounts->count;
+    request->preview = NULL;
+}
 
 static int write_mount(SDL_IOStream *file, const MarcusTimingMount *mount)
 {
@@ -139,6 +155,23 @@ int marcus_timing_request_write(const char *path, const MarcusTimingRequest *req
         return 0;
     status = write_rows(file, request);
     return SDL_CloseIO(file) && status;
+}
+
+int marcus_preview_scene_request_write(const char *path, const MarcusWorkerScene *scene,
+                                        const MarcusPreviewMountSnapshot *mounts, int geometry_only)
+{
+    static const MMMoviePoseJournal no_poses = {0};
+    static const MMMovieSceneArchiveJournal no_presentation = {0};
+    MarcusPreviewSceneEdits visual = scene->visual;
+    MarcusTimingRequest request;
+    marcus_timing_request_init(&request, scene, mounts);
+    if (geometry_only)
+    {
+        visual.poses = &no_poses;
+        request.sounds = request.captions = &no_presentation;
+    }
+    request.preview = &visual;
+    return marcus_timing_request_write(path, &request);
 }
 
 static int read_floats(SDL_IOStream *file, float *values, size_t count)

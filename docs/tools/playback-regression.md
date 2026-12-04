@@ -29040,3 +29040,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T183550Z-f90e5419`, including six differences and five inconclusive
 results against retail.
+
+## C89 worker request preparation (4 December 2026)
+
+Timing, frame and camera thumbnails, and the x86 assembly renderer use the
+same C89 scene and mount inputs. The headless request round trip checked
+base-order fallback, authored scene order and range overrides, and UTF-8
+mounts in all three request modes. It also checked that the assembly
+request preserves the added background and camera edit while leaving
+poses, sound and captions to the live player. The timing fixture verified
+the schedule's authored range after the initiating scene order was disposed.
+
+All 107 focused x64 checks passed across the initial run and serial rerun.
+The asset-preview test passed on rerun after a temporary-file deletion
+failure. Twenty-one x86 tests, the standalone x86 renderer, 19 Classic
+tests and 13 AddressSanitizer tests passed. Classic and SDL matched the
+reference save/load trace. Seven Studio screenshots matched byte for byte,
+and all eight V3dmm workflow checks passed. Marcus matched the previous
+frame for the embedded VMM package and the installed default package.
+
+Suite `20261204T185403Z-3293bd44` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T184111Z-b6db11f5`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T185941Z-2aa60033` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T184640Z-96c1e1c2`, including six differences and five inconclusive
+results against retail.

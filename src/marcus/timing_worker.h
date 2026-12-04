@@ -14,7 +14,6 @@ typedef struct MarcusTimingWorker MarcusTimingWorker;
 typedef struct MarcusTimingInput
 {
     const char *movie, *resources, *fonts;
-    const MarcusTimingRequest *request;
     int rate, modifier;
 } MarcusTimingInput;
 
@@ -28,9 +27,12 @@ typedef struct MarcusTimingFiles
     void (*discard)(void *);
 } MarcusTimingFiles;
 
-/* Copy expected scene ranges. Borrow the immutable request, paths and file
- * services until close. An allocation failure leaves *failure null. */
-MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MarcusTimingFiles *, const char **failure);
+/* Prepare the request and copy the effective scene order and expected
+ * ranges. Borrow the journals, mount rows, paths and file services until
+ * close. An allocation failure leaves *failure null. */
+MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MarcusWorkerScene *,
+                                               const struct MarcusPreviewMountSnapshot *, const MarcusTimingFiles *,
+                                               const char **failure);
 /* The owner calls take once after completion. Success transfers the validated
  * schedule or reports a terminal diagnostic. Pending leaves both outputs alone. */
 int marcus_timing_worker_take(MarcusTimingWorker *, MMMovieSoundSchedule **, const char **failure);

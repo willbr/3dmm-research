@@ -3209,6 +3209,12 @@ scene order, range, camera, actor, caption and background journals. Frame and
 camera thumbnails composite captions in the helper. The assembly worker sends
 geometry and depth back to the live player for composition. Absolute actor
 placements pass through the shared C replay policy.
+`timing_request.c` selects the effective scene order and binds the edit
+journals and mounts for both worker file formats. `timing_worker.c` owns
+its copy of the order and expected ranges through completion. The render
+request writer drops poses, sound edits and caption edits for the assembly
+worker because the live player supplies poses per frame and handles
+presentation. The host adapters supply immutable journal and file leases.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

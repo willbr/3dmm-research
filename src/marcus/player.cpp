@@ -1556,17 +1556,9 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
     snapshot->base = player.timingInput ? player.content->movie.u8string() : std::string{};
     snapshot->mounts.Capture(player.preview, player.sourceIds);
     snapshot->request = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
-    const auto &edits = *player.edits;
-    // The ASM packet carries absolute poses separately at every frame. Sound
-    // and captions are presented by the host after it receives the geometry.
-    const MMMoviePoseJournal noPoses{};
-    const MMMovieSceneArchiveJournal noPresentation{};
-    const MarcusPreviewSceneEdits visual{edits.cameras.get(), geometryOnly ? &noPoses : player.poses.get(),
-        edits.texts.get(), edits.storyboards.get()};
-    const MarcusTimingRequest request{player.SceneOrder(), player.frameRanges.get(), edits.scenes.get(), edits.members.get(),
-        edits.tracks.get(), geometryOnly ? &noPresentation : edits.sounds.get(), geometryOnly ? &noPresentation : edits.captions.get(),
-        snapshot->mounts.Data(), snapshot->mounts.Count(), &visual};
-    if (!marcus_timing_request_write(snapshot->request->path.u8string().c_str(), &request))
+    const auto scene = player.edits->WorkerScene(player.baseSceneOrder, player.frameRanges.get(), player.poses.get());
+    if (!marcus_preview_scene_request_write(snapshot->request->path.u8string().c_str(), &scene,
+                                            &snapshot->mounts.View(), geometryOnly))
         throw std::runtime_error("Cannot prepare the scene snapshot for rendering.");
     return snapshot;
 }
@@ -2941,7 +2933,7 @@ extern "C"
             if (!player->timingJob)
             {
                 player->timingJob = std::make_unique<MarcusTimingJob>(player->timingInput, player->content,
-                    player->timingResources, player->preview, player->sourceIds, *player->SceneOrder(), player->edits,
+                    player->timingResources, player->preview, player->sourceIds, player->baseSceneOrder, player->edits,
                     player->frameRanges, player->playbackRate, player->playbackModifier);
                 return 0;
             }
