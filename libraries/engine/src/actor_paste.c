@@ -59,6 +59,7 @@ int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMActorP
     MMActorRoutePoint point;
     MMActorEntrance entrance;
     MMActorSound sound;
+    MMTag previous;
     MMMovieSoundServices sounds;
     MMActorPoint placement;
     MMI32 delta, i;
@@ -71,6 +72,8 @@ int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMActorP
     r->life_dirty = 1;
     r->state.frame = mm_fixed_sub(frame, 1);
     mm_actor_bind_scene(r, scene, &s->create);
+    if (!r->body)
+        return 0;
     bound_scene = r->scene;
     s->placement(s->context, &placement);
     if (!mm_actor_events_get_fixed(events, 0, &event))
@@ -110,16 +113,25 @@ int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMActorP
             continue;
         }
         sounds = s->movie_sound(bound_scene);
+        /* Keep the event's opened reference until the destination child link
+         * and replacement payload are both ready. */
+        previous = sound.tag;
+        mm_tag_dup(&sound.tag, s->create.owner.tags);
         if (!mm_movie_sound_save(&sound.tag, &sounds))
         {
+            mm_tag_close(&sound.tag, s->create.owner.tags);
             s->diagnostic(s->context, MM_PASTE_SAVE_SOUND_FAILED);
             mm_actor_edit_remove(&r->state, events, i, 1, &motion, &edits);
             --i;
             continue;
         }
-        if (!mm_movie_sound_child(sound.tag.number, &sound.child, &sounds))
+        if (!mm_movie_sound_child(sound.tag.number, &sound.child, &sounds) ||
+            !mm_actor_events_set_payload(events, i, &sound))
+        {
+            mm_tag_close(&sound.tag, s->create.owner.tags);
             return 0;
-        mm_actor_events_set_payload(events, i, &sound);
+        }
+        mm_tag_close(&previous, s->create.owner.tags);
     }
 
     if (is_text(r->template_object, s))

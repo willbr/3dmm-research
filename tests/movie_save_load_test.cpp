@@ -336,9 +336,16 @@ class TrackTestActor : public Actor
         LegacyLong values[]={actor->Arid(),runtime.first,runtime.last,state.frame,state.nextEvent,state.firstEventInFrame,
             state.actionEvent,state.addEvent,state.location.irpt,state.location.dwrOffset,state.location.dnfrm,state.step,state.frozen,
             mm_actor_path_count(track.route),mm_actor_events_count(track.events),mm_template_owner_references(static_cast<PTemplate>(runtime.template_object)),static_cast<MMResourceCache *>(tag.cache)->references->count};
-        bool ok=record(values,sizeof(values)) && record(&state.position,sizeof(state.position)) && record(&state.transform,sizeof(state.transform));
+        return record(values,sizeof(values)) && record(&state.position,sizeof(state.position)) &&
+               record(&state.transform,sizeof(state.transform)) && RecordClipboardTrack(track, snapshot);
+    }
+    static bool RecordClipboardTrack(const MMActorTrack &track, FILE *snapshot)
+    {
+        using namespace ActorEvent;
+        auto record=[&](const void *p,size_t n) { return !snapshot || std::fwrite(p,1,n,snapshot)==n; };
+        bool ok=true;
         for (long i=0;ok && i<mm_actor_path_count(track.route);++i) { RouteDistancePoint point; mm_actor_path_get(track.route, i,&point); ok=record(&point,sizeof(point)); }
-        for (long i=0;ok && i<mm_actor_events_count(track.events);++i)
+        for (long i=0;ok && track.events && i<mm_actor_events_count(track.events);++i)
         {
             ActorEvent::Base event; mm_actor_events_get_fixed(track.events, i,&event); LegacyLong bytes=mm_actor_events_size(track.events, i);
             unsigned char data[48]={}; if (bytes>sizeof(data)) return false;

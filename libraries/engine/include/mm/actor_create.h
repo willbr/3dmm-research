@@ -36,6 +36,8 @@ typedef struct MMActorCreateServices
  * but must not reenter or independently change unrelated runtime fields.
  */
 int mm_actor_create_groups(MMActorOwner *,const MMActorCreateServices *);
+/* Acquire the template and empty tables for an initialized C owner. */
+int mm_actor_prepare_owner(MMActorOwner *, const MMTag *, const MMActorCreateServices *);
 int mm_actor_initialize(void *actor,const MMTag *,const MMActorCreateServices *);
 void *mm_actor_create(const MMTag *,const MMActorCreateServices *);
 /* scene is non-NULL and must match an existing binding. A bound actor requires

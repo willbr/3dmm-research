@@ -258,7 +258,11 @@ bool ActorClipboard::FPaste(PMovie pmvie)
 void ActorClipboard::MarkMem(void)
 {
     ActorClipboard_PAR::MarkMem();
-    MarkMemObj(static_cast<PActor>(_clipboard.actor));
+    Actor::_MarkTrack(_clipboard.payload.track);
+    mm_kauai_template_mark(static_cast<PTemplate>(_clipboard.payload.template_object));
+    const auto &tag = _clipboard.payload.template_tag;
+    if (tag.sid == ksidUseCrf && tag.cache)
+        mm_resource_cache_mark(static_cast<MMResourceCache *>(tag.cache));
 }
 
 /***************************************************************************
@@ -271,10 +275,12 @@ void ActorClipboard::MarkMem(void)
  *  None.
  *
  **************************************************************************/
-void ActorClipboard::AssertValid(LegacyUlong grf)
+void ActorClipboard::AssertValid(LegacyUlong)
 {
     ActorClipboard_PAR::AssertValid(fobjAllocated);
-    static_cast<PActor>(_clipboard.actor)->AssertValid(grf);
+    Assert(_clipboard.payload.track.route, "Missing clipboard path");
+    Assert(_clipboard.route_only || (_clipboard.payload.track.events && _clipboard.payload.template_object),
+           "Missing clipboard actor data");
 }
 
 #endif

@@ -213,7 +213,7 @@ void *mm_scene_actor_prepare_undo(void *actor, MMActorMembership membership, con
     if (!u)
         return NULL;
     record = s->actor_state(s->context, u);
-    if (!mm_actor_membership_capture(&record->actor, actors->owner(actors->context, actor), actors))
+    if (!mm_actor_revision_capture(&record->actor, actors->owner(actors->context, actor), actors))
     {
         s->release_undo(s->context, u);
         return NULL;
@@ -402,7 +402,7 @@ int mm_scene_text_remove_undo(void *text, const MMSceneContentServices *s)
 }
 void mm_scene_actor_undo_dispose(MMSceneActorUndo *p, const MMActorOwnerServices *s)
 {
-    mm_actor_membership_dispose(&p->actor, s);
+    mm_actor_revision_dispose(&p->actor, s);
 }
 void mm_scene_text_undo_dispose(MMSceneTextUndo *p, const MMSceneContentServices *s)
 {
@@ -421,7 +421,7 @@ static int failed(const MMSceneContentUndoServices *s)
 
 static int install_actor_revision(MMSceneActorUndo *record, const MMSceneContentServices *s)
 {
-    void *actor = mm_actor_membership_rebuild(&record->actor, &s->actors);
+    void *actor = mm_actor_revision_rebuild(&record->actor, &s->actors);
     int installed;
     if (!actor)
         return 0;
@@ -464,20 +464,20 @@ int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoS
     {
         const MMActorOwnerServices *actors = &s.actors;
         void *actor = mm_scene_actor_find(p->actor_id, &s);
-        MMActorMembershipRevision outgoing = {0};
+        MMActorRevision outgoing = {0};
         if (!actor)
         {
             s.diagnostic(s.context, MM_SCENE_CONTENT_ACTOR_MISSING);
             return failed(u);
         }
-        if (!mm_actor_membership_capture(&outgoing, actors->owner(actors->context, actor), actors))
+        if (!mm_actor_revision_capture(&outgoing, actors->owner(actors->context, actor), actors))
             return failed(u);
         if (!install_actor_revision(p, &s))
         {
-            mm_actor_membership_dispose(&outgoing, actors);
+            mm_actor_revision_dispose(&outgoing, actors);
             return failed(u);
         }
-        mm_actor_membership_dispose(&p->actor, actors);
+        mm_actor_revision_dispose(&p->actor, actors);
         p->actor = outgoing;
     }
     u->flush(u->context);

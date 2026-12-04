@@ -7,17 +7,23 @@ int mm_actor_create_groups(MMActorOwner *actor,const MMActorCreateServices *s)
     return mm_actor_track_create(&actor->track, &s->track_allocator, s->trash_unused, s->owner.tags) &&
            mm_actor_sounds_reserve(&actor->sounds, MM_ACTOR_SOUND_GROW);
 }
-int mm_actor_initialize(void *actor,const MMTag *tag,const MMActorCreateServices *s)
+int mm_actor_prepare_owner(MMActorOwner *owner, const MMTag *tag, const MMActorCreateServices *s)
 {
     const MMActorOwnerServices *o=&s->owner;
-    MMActorOwner *owner = o->owner(o->context, actor);
     MMActorRuntime *r = &owner->runtime;
     r->template_object = s->fetch_template(o->context, tag);
     if (!r->template_object)
         return 0;
     r->template_tag = *tag;
     mm_tag_dup(&r->template_tag, o->tags);
-    if (!mm_actor_create_groups(owner, s))
+    return mm_actor_create_groups(owner, s);
+}
+int mm_actor_initialize(void *actor,const MMTag *tag,const MMActorCreateServices *s)
+{
+    const MMActorOwnerServices *o=&s->owner;
+    MMActorOwner *owner = o->owner(o->context, actor);
+    MMActorRuntime *r = &owner->runtime;
+    if (!mm_actor_prepare_owner(owner, tag, s))
         return 0;
     mm_actor_owner_rewind(actor, o);
     return s->action_flags(o->context, r->template_object, 0, &r->state.actionFlags);

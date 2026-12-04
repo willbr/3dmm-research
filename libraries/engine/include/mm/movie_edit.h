@@ -203,7 +203,7 @@ extern "C"
     int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *);
     int mm_movie_edit_scene(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
     int mm_movie_paste_actor(void *actor, const MMMovieEditServices *);
-    int mm_movie_paste_route(void *source, const MMMovieEditServices *);
+    int mm_movie_paste_route(const MMActorPath *, const MMMovieEditServices *);
     int mm_movie_add_background(const MMTag *, const MMMovieEditServices *, const MMMovieSceneServices *);
 #ifdef __cplusplus
 }

@@ -24,10 +24,10 @@ typedef struct Fixture
     MMActorClipboard clip;
     MMActorClipboardServices services;
     MMActorCopyServices copy;
-    Actor source, copied, duplicate;
+    Actor source, duplicate;
     Text name, prefix;
     int movie, template_refs, tag_refs;
-    int fail, created_actors, route_result, resets;
+    int fail, created_actors, route_result;
     char order[32];
     size_t order_count;
 } Fixture;
@@ -47,22 +47,11 @@ static MMActorOwner *owner(void *context, void *actor)
 static void *create_actor(void *context)
 {
     Fixture *f = (Fixture *)context;
-    Actor *actor;
-    if (f->clip.actor)
-    {
-        CHECK(f->clip.actor == &f->copied);
-        mark(f, 'd');
-        if (f->fail == 3)
-            return NULL;
-        actor = &f->duplicate;
-    }
-    else
-    {
-        mark(f, 'c');
-        if (f->fail == 2)
-            return NULL;
-        actor = &f->copied;
-    }
+    Actor *actor = &f->duplicate;
+    CHECK(f->clip.payload.track.route && f->clip.payload.track.events);
+    mark(f, 'd');
+    if (f->fail == 3)
+        return NULL;
     ++f->created_actors;
     CHECK(!actor->refs);
     actor->refs = 1;
@@ -74,6 +63,9 @@ static void *fetch_template(void *context, const MMTag *tag)
 {
     Fixture *f = (Fixture *)context;
     CHECK(tag->sid == 7);
+    mark(f, 'c');
+    if (f->fail == 2)
+        return NULL;
     ++f->template_refs;
     return &f->template_refs;
 }
@@ -96,10 +88,7 @@ static void release(void *context, void *object)
     }
     actor = (Actor *)object;
     CHECK(actor->refs == 1);
-    if (actor == &f->copied)
-        CHECK(f->clip.actor == actor);
-    else
-        CHECK(actor == &f->duplicate && f->clip.actor == &f->copied);
+    CHECK(actor == &f->duplicate && f->clip.payload.track.events);
     actor->refs = 0;
     mm_actor_owner_dispose(actor, &f->copy.create.owner);
     mark(f, 'R');
@@ -118,27 +107,6 @@ static int action_flags(void *context, void *object, MMI32 action, MMU32 *flags)
     CHECK(object == &f->template_refs && action == 0);
     *flags = 8;
     return 1;
-}
-
-static void reset_lifetime(void *context)
-{
-    Fixture *f = (Fixture *)context;
-    CHECK(f->duplicate.owner.runtime.state.frame == 2147483647L);
-    ++f->resets;
-}
-
-static void default_costume(void *context) { (void)context; }
-static void recording(void *context, int enabled) { (void)context; CHECK(!enabled); }
-
-static void route_services(void *context, void *actor, MMActorRouteEditServices *s)
-{
-    Fixture *f = (Fixture *)context;
-    CHECK(actor == &f->copied || actor == &f->duplicate);
-    memset(s, 0, sizeof(*s));
-    s->edits.context = f;
-    s->life_dirty = reset_lifetime;
-    s->default_costume = default_costume;
-    s->recording = recording;
 }
 
 static MMI32 distance(void *context, const MMActorPoint *point)
@@ -161,7 +129,7 @@ static void *create_clipboard(void *context, MMActorClipboard **storage)
 static void release_clipboard(void *context, void *clipboard)
 {
     Fixture *f = (Fixture *)context;
-    CHECK(clipboard == f && !f->clip.actor);
+    CHECK(clipboard == f);
     mark(f, 'D');
     mm_actor_clipboard_dispose(&f->clip, &f->copy.create.owner);
 }
@@ -183,7 +151,7 @@ static void supply_text(const MMStringValue *out, const Text *input)
 static void source_name(void *context, void *source, const MMStringValue *out)
 {
     Fixture *f = (Fixture *)context;
-    CHECK(source == &f->source && f->copied.refs == 1 && !f->clip.actor);
+    CHECK(source == &f->source && f->clip.payload.track.events && !f->created_actors);
     mark(f, 'n');
     supply_text(out, &f->name);
 }
@@ -191,20 +159,20 @@ static void source_name(void *context, void *source, const MMStringValue *out)
 static void copy_prefix(void *context, void *source, const MMStringValue *out)
 {
     Fixture *f = (Fixture *)context;
-    CHECK(source == &f->source && f->copied.refs == 1 && !f->clip.actor);
+    CHECK(source == &f->source && f->clip.payload.track.events && !f->created_actors);
     mark(f, 'p');
     supply_text(out, &f->prefix);
 }
 
 static void too_long(void *context) { mark((Fixture *)context, '!'); }
 
-static int paste_route(void *context, void *movie, void *actor)
+static int paste_route(void *context, void *movie, const MMActorPath *route)
 {
     Fixture *f = (Fixture *)context;
     MMActorRoutePoint point;
-    CHECK(movie == &f->movie && actor == &f->copied && f->copied.refs == 1);
-    CHECK(mm_actor_path_count(f->copied.owner.track.route) == 2 && !mm_actor_events_count(f->copied.owner.track.events));
-    CHECK(mm_actor_path_get(f->copied.owner.track.route, 0, &point) && point.xyz.dxr == 3 * ONE);
+    CHECK(movie == &f->movie && route == f->clip.payload.track.route && !f->created_actors);
+    CHECK(mm_actor_path_count(route) == 2 && !f->clip.payload.track.events && !f->clip.payload.template_object);
+    CHECK(mm_actor_path_get(route, 0, &point) && point.xyz.dxr == 3 * ONE);
     mark(f, 'r');
     return f->route_result;
 }
@@ -214,9 +182,9 @@ static int paste_actor(void *context, void *movie, void *actor)
     Fixture *f = (Fixture *)context;
     MMActorOwner *duplicate = &f->duplicate.owner;
     CHECK(movie == &f->movie && actor == &f->duplicate && f->duplicate.refs == 1);
-    CHECK(duplicate->track.events != f->copied.owner.track.events && duplicate->track.route != f->copied.owner.track.route);
-    CHECK(mm_actor_events_count(duplicate->track.events) == mm_actor_events_count(f->copied.owner.track.events));
-    CHECK(f->tag_refs == 3 && f->resets == 1 && f->template_refs == 3);
+    CHECK(duplicate->track.events != f->clip.payload.track.events && duplicate->track.route != f->clip.payload.track.route);
+    CHECK(mm_actor_events_count(duplicate->track.events) == mm_actor_events_count(f->clip.payload.track.events));
+    CHECK(f->tag_refs == 3 && f->template_refs == 3);
     CHECK(duplicate->runtime.state.frame == 2147483647L && !duplicate->runtime.scene);
     duplicate->runtime.actor = 91;
     mark(f, 'P');
@@ -303,7 +271,6 @@ static void init(Fixture *f, unsigned unit)
     o->release_body = release;
     o->retain_template = retain;
     o->release_template = release;
-    o->route_services = route_services;
     CHECK(mm_storage_init(&storage, NULL) == MM_STORAGE_OK);
     f->copy.create.track_allocator = storage.allocator;
     f->copy.create.fetch_template = fetch_template;
@@ -330,7 +297,7 @@ static void dispose(Fixture *f)
 {
     const MMActorOwnerServices *owner = &f->copy.create.owner;
     mm_actor_clipboard_dispose(&f->clip, owner);
-    CHECK(!f->clip.actor && !f->duplicate.refs && !f->copied.refs);
+    CHECK(!f->clip.payload.track.route && !f->clip.payload.track.events && !f->duplicate.refs);
     mm_actor_owner_dispose(&f->source, owner);
     CHECK(!f->template_refs && !f->tag_refs);
 }
@@ -369,8 +336,8 @@ static void test_names(unsigned unit)
     MMI32 count;
     init(&f, unit);
     CHECK(make(&f, 0, 1) == &f && !strcmp(f.order, "Ccnp"));
-    CHECK(f.clip.actor == &f.copied && f.tag_refs == 2);
-    CHECK(mm_actor_path_count(f.copied.owner.track.route) == 4 && mm_actor_events_count(f.copied.owner.track.events) == 3);
+    CHECK(!f.created_actors && f.tag_refs == 2);
+    CHECK(mm_actor_path_count(f.clip.payload.track.route) == 4 && mm_actor_events_count(f.clip.payload.track.events) == 3);
     name_is(&f, "Copy of Alex");
     dispose(&f);
 
@@ -430,7 +397,7 @@ static void test_creation_failures(unsigned unit)
     {
         init(&f, unit);
         f.fail = fail;
-        CHECK(!make(&f, 0, 0) && !f.clip.actor && !f.created_actors);
+        CHECK(!make(&f, 0, 0) && !f.clip.payload.track.route && !f.created_actors);
         CHECK(!strcmp(f.order, fail == 1 ? "C" : "CcD"));
         dispose(&f);
     }
@@ -441,14 +408,11 @@ static void test_creation_failures(unsigned unit)
         for (j = 0; j < i; ++j)
             f.prefix.chars[j] = 'P';
         set_text(&f.name, "Alexis");
-        CHECK(!make(&f, 0, 0) && !f.clip.actor && !strcmp(f.order, "Ccnp!D"));
-        CHECK(f.copied.refs == 1 && f.template_refs == 2 && f.tag_refs == 2);
+        CHECK(!make(&f, 0, 0) && !f.clip.payload.track.route && !strcmp(f.order, "Ccnp!D"));
+        CHECK(!f.created_actors && f.template_refs == 1 && f.tag_refs == 1);
         mm_actor_clipboard_name(&f.clip, &count);
         CHECK(count == 255 && !character(&f, count));
         CHECK(character(&f, 254) == (i == 250 ? 'x' : 'P'));
-        /* Release the reference intentionally left by the legacy overflow path. */
-        mm_actor_owner_dispose(&f.copied, &f.copy.create.owner);
-        f.copied.refs = 0;
         dispose(&f);
     }
 }
@@ -460,11 +424,11 @@ static void test_paste(void)
     for (result = 0; result <= 1; ++result)
     {
         init(&f, 2);
-        CHECK(make(&f, 1, 0) == &f && f.clip.route_only && !strcmp(f.order, "Cc"));
+        CHECK(make(&f, 1, 0) == &f && f.clip.route_only && !strcmp(f.order, "C"));
         name_is(&f, "");
         f.route_result = result;
-        CHECK(paste(&f) == result && !strcmp(f.order, "Ccr"));
-        CHECK(f.copied.refs == 1 && !f.duplicate.refs && f.tag_refs == 1);
+        CHECK(paste(&f) == result && !strcmp(f.order, "Cr"));
+        CHECK(!f.created_actors && !f.duplicate.refs && f.tag_refs == 1 && f.template_refs == 1);
         dispose(&f);
     }
     for (fail = 3; fail <= 6; ++fail)
@@ -474,10 +438,18 @@ static void test_paste(void)
         CHECK(make(&f, 0, 0) == &f && !f.clip.route_only);
         f.fail = fail;
         CHECK(paste(&f) == (fail == 6) && !strcmp(f.order, orders[fail - 3]));
-        CHECK(f.copied.refs == 1 && !f.duplicate.refs && f.tag_refs == 2);
+        CHECK(f.created_actors == (fail != 3) && !f.duplicate.refs && f.tag_refs == 2);
         name_is(&f, "Copy of Alex");
         dispose(&f);
     }
+    init(&f, 1);
+    CHECK(make(&f, 0, 0) == &f);
+    f.fail = 5;
+    CHECK(!paste(&f) && f.template_refs == 2 && f.tag_refs == 2);
+    f.fail = 6;
+    CHECK(paste(&f) && f.created_actors == 2 && f.template_refs == 2 && f.tag_refs == 2);
+    CHECK(mm_actor_events_count(f.clip.payload.track.events) == 2);
+    dispose(&f);
 }
 
 int main(void)

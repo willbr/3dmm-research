@@ -45,9 +45,9 @@ typedef struct MMActorPasteServices
  * publication and the scene sound indicator. Callbacks must not reenter or
  * independently change the actor/tables.
  *
- * Failure is deliberately partial: earlier frame writes/deletions remain. A
- * failed sound-child lookup does not write its locally adopted tag into the row
- * or perform additional cleanup, matching the native operation. dirty and final
+ * The actor is private to this paste. Earlier frame writes and deletions can
+ * survive failure on that candidate. A failed sound-child lookup leaves the
+ * old tag in the row and releases the newly adopted reference. Dirty and final
  * route-translation publication happen only on success.
  */
 int mm_actor_paste(MMActorOwner *, MMI32 frame, void *scene, const MMActorPasteServices *);

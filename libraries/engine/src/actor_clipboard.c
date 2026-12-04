@@ -65,7 +65,6 @@ void *mm_actor_clipboard_create(void *source, int route_only, int entire, int po
                                 const MMActorCopyServices *copy, const MMActorClipboardServices *s)
 {
     const MMActorOwnerServices *owner = &copy->create.owner;
-    MMActorOwnerResult result = {0};
     MMActorClipboard *storage;
     void *clipboard = s->create(s->context, &storage);
     MMActorOwner *original;
@@ -73,8 +72,13 @@ void *mm_actor_clipboard_create(void *source, int route_only, int entire, int po
     if (!clipboard)
         return NULL;
     original = owner->owner(owner->context, source);
-    ok = route_only ? mm_actor_copy_route(original, entire, &result, copy) :
-                      mm_actor_copy(original, entire, postponed, &result, copy);
+    if (route_only)
+    {
+        storage->payload.track.route = mm_actor_copy_path(original, copy);
+        ok = storage->payload.track.route != NULL;
+    }
+    else
+        ok = mm_actor_copy_revision(original, &storage->payload, entire, postponed, copy);
     if (!ok)
     {
         s->release_clipboard(s->context, clipboard);
@@ -86,35 +90,34 @@ void *mm_actor_clipboard_create(void *source, int route_only, int entire, int po
         s->release_clipboard(s->context, clipboard);
         return NULL;
     }
-    storage->actor = result.actor;
     storage->route_only = route_only;
     return clipboard;
 }
 
 void mm_actor_clipboard_dispose(MMActorClipboard *c, const MMActorOwnerServices *owner)
 {
-    if (c->actor)
-        owner->release(owner->context, c->actor);
-    c->actor = NULL;
+    mm_actor_revision_dispose(&c->payload, owner);
 }
 
 int mm_actor_clipboard_paste(const MMActorClipboard *c, void *movie, const MMActorOwnerServices *owner,
                              const MMActorClipboardServices *s)
 {
     const MMMovieEditServices *edit = s->movie_edit;
-    MMActorOwnerResult result = {0};
+    void *pasted;
     MMActorOwner *actor;
     const void *name;
     MMI32 count;
     int ok;
     if (c->route_only)
-        return edit ? mm_movie_paste_route(c->actor, edit) : s->paste_route(s->context, movie, c->actor);
-    if (!mm_actor_owner_duplicate(c->actor, 1, &result, owner))
+        return edit ? mm_movie_paste_route(c->payload.track.route, edit)
+                    : s->paste_route(s->context, movie, c->payload.track.route);
+    pasted = mm_actor_revision_rebuild(&c->payload, owner);
+    if (!pasted)
         return 0;
-    ok = edit ? mm_movie_paste_actor(result.actor, edit) : s->paste_actor(s->context, movie, result.actor);
+    ok = edit ? mm_movie_paste_actor(pasted, edit) : s->paste_actor(s->context, movie, pasted);
     if (ok)
     {
-        actor = owner->owner(owner->context, result.actor);
+        actor = owner->owner(owner->context, pasted);
         name = mm_actor_clipboard_name(c, &count);
         ok = edit ? mm_movie_rollcall_rename(actor->runtime.actor, name, count, &edit->rollcall)
                   : s->rename(s->context, movie, actor->runtime.actor, name, count);
@@ -126,6 +129,6 @@ int mm_actor_clipboard_paste(const MMActorClipboard *c, void *movie, const MMAct
                 s->remove(s->context, movie, actor->runtime.actor);
         }
     }
-    owner->release(owner->context, result.actor);
+    owner->release(owner->context, pasted);
     return ok != 0;
 }

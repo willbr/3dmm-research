@@ -35,6 +35,11 @@ int mm_actor_copy(MMActorOwner *, int entire_scene, int postponed_tweaks,
  * coordinates and subtracts its offset from the stored distance. */
 int mm_actor_copy_route(const MMActorOwner *, int entire_scene,
                         MMActorOwnerResult *, const MMActorCopyServices *);
+/* The clipboard builds an authored revision or a subroute directly, without
+ * a native actor. A failed full copy leaves the output revision empty. */
+int mm_actor_copy_revision(MMActorOwner *, MMActorRevision *, int entire_scene, int postponed_tweaks,
+                            const MMActorCopyServices *);
+MMActorPath *mm_actor_copy_path(const MMActorOwner *, const MMActorCopyServices *);
 #ifdef __cplusplus
 }
 #endif

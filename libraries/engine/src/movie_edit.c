@@ -403,21 +403,19 @@ int mm_movie_paste_actor(void *actor, const MMMovieEditServices *s)
     changed(1, s);
     return 1;
 }
-int mm_movie_paste_route(void *source, const MMMovieEditServices *s)
+int mm_movie_paste_route(const MMActorPath *route, const MMMovieEditServices *s)
 {
     void *actor = s->selected_actor(s->scenes->open);
     MMActorTransactionServices transaction;
     MMActorRoutePasteServices paste;
-    const MMActorOwner *clipboard;
     if (!actor)
     {
         s->diagnostic(s->context, MM_MOVIE_EDIT_NO_ACTOR);
         return 0;
     }
-    clipboard = s->actors.owner(s->actors.context, source);
     transaction = actor_transaction(actor, s);
     paste = s->route_paste(actor);
-    if (!mm_actor_transaction_paste_track(actor, clipboard->track.route, &paste, &transaction))
+    if (!mm_actor_transaction_paste_track(actor, route, &paste, &transaction))
         return 0;
     changed(1, s);
     return 1;

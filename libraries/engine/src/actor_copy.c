@@ -48,8 +48,8 @@ static int insert(MMActorOwner *target, MMActorEventTable *source, MMI32 i, MMI3
     return ok;
 }
 
-int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
-                  MMActorOwnerResult *out, const MMActorCopyServices *s)
+static int copy_actor(MMActorOwner *source, MMActorOwner *target, int entire, int postponed,
+                      const MMActorCopyServices *s)
 {
     const MMActorState state = source->runtime.state;
     const MMActorMotionServices motion = mm_actor_track_motion_services();
@@ -61,10 +61,7 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
     MMActorRoutePoint point;
     MMActorEditServices edits = {0};
     MMI32 i, limit, node, action[2], added;
-    MMActorOwner *target = create_copy(source, out, &s->create);
     const void *replacement;
-    if (!target)
-        return 0;
 
     edits.tables = mm_actor_edit_tables(target->track.events, owner->tags);
     mm_actor_path_get(route, state.location.irpt, &point);
@@ -87,7 +84,7 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
         case MM_ACTOR_SOUND:
             mm_actor_events_get_payload(events, i, &sound);
             if (!resolve_sound(source->runtime.scene, &sound, s))
-                return fail(out, owner);
+                return 0;
             mm_actor_events_set_payload(events, i, &sound);
             if (sound.cel == -1 && i >= state.firstEventInFrame)
                 break;
@@ -107,7 +104,7 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
         event.rtel.irpt = event.rtel.dwrOffset = event.rtel.dnfrm = 0;
         added = mm_actor_events_count(target->track.events);
         if (!insert(target, events, i, added, replacement, &event, &edits))
-            return fail(out, owner);
+            return 0;
         mm_actor_edit_merge(&target->runtime.state, &target->sounds, target->track.events, target->runtime.actor,
                             0, added, NULL, &motion, &edits);
     }
@@ -129,10 +126,10 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
                 event.rtel.dwrOffset = point.dwr ? mm_fixed_sub(event.rtel.dwrOffset, state.location.dwrOffset) : 0;
         }
         if (!insert(target, events, i, added, NULL, &event, &edits))
-            return fail(out, owner);
+            return 0;
     }
     if (!mm_actor_path_insert(target->track.route, 0, &point))
-        return fail(out, owner);
+        return 0;
     limit = mm_actor_path_count(route);
     if (state.location.irpt + 1 < limit)
     {
@@ -148,7 +145,7 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
             }
         i = limit - (state.location.irpt + 1);
         if (mm_array_set_count(&target->track.route->rows, 1 + i) != MM_STORAGE_OK)
-            return fail(out, owner);
+            return 0;
         mm_actor_path_copy(target->track.route, 1, route, state.location.irpt + 1, i);
     }
     else
@@ -156,26 +153,29 @@ int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
         point.dwr = 0;
         mm_actor_path_put(target->track.route, 0, &point);
     }
-    mm_actor_owner_rewind(out->actor, owner);
     return 1;
 }
 
-int mm_actor_copy_route(const MMActorOwner *source, int entire, MMActorOwnerResult *out,
-                        const MMActorCopyServices *s)
+int mm_actor_copy(MMActorOwner *source, int entire, int postponed,
+                  MMActorOwnerResult *out, const MMActorCopyServices *s)
+{
+    MMActorOwner *target = create_copy(source, out, &s->create);
+    if (!target)
+        return 0;
+    if (!copy_actor(source, target, entire, postponed, s))
+        return fail(out, &s->create.owner);
+    mm_actor_owner_rewind(out->actor, &s->create.owner);
+    return 1;
+}
+
+static int copy_route(const MMActorOwner *source, MMActorPath *path, int entire, const MMActorCopyServices *s)
 {
     const MMActorLocation location = source->runtime.state.location;
     const MMActorMotionServices motion = mm_actor_track_motion_services();
-    const MMActorOwnerServices *owner = &s->create.owner;
     MMActorPath *route = source->track.route;
     MMActorRoutePoint point, node, next;
     MMActorPoint delta;
     MMI32 i, limit, count;
-    MMActorOwner *target = create_copy(source, out, &s->create);
-    MMActorPath *path;
-    if (!target)
-        return 0;
-
-    path = target->track.route;
     mm_actor_route_position(route, &location, &point.xyz, &motion);
     mm_actor_path_get(route, location.irpt, &node);
     point.dwr = 0;
@@ -193,7 +193,7 @@ int mm_actor_copy_route(const MMActorOwner *source, int entire, MMActorOwnerResu
             point.dwr = 1;
     }
     if (!mm_actor_path_insert(path, 0, &point))
-        return fail(out, owner);
+        return 0;
     if (entire || point.dwr)
     {
         if (!entire)
@@ -208,14 +208,57 @@ int mm_actor_copy_route(const MMActorOwner *source, int entire, MMActorOwnerResu
             }
         count = limit - (location.irpt + 1);
         if (count > 0 && !mm_actor_path_reserve(path, count))
-            return fail(out, owner);
+            return 0;
         for (i = location.irpt + 1; i < limit; ++i)
         {
             mm_actor_path_get(route, i, &point);
             if (!mm_actor_path_insert(path, i - location.irpt, &point))
-                return fail(out, owner);
+                return 0;
         }
     }
-    mm_actor_owner_rewind(out->actor, owner);
     return 1;
+}
+
+int mm_actor_copy_route(const MMActorOwner *source, int entire, MMActorOwnerResult *out,
+                        const MMActorCopyServices *s)
+{
+    MMActorOwner *target = create_copy(source, out, &s->create);
+    if (!target)
+        return 0;
+    if (!copy_route(source, target->track.route, entire, s))
+        return fail(out, &s->create.owner);
+    mm_actor_owner_rewind(out->actor, &s->create.owner);
+    return 1;
+}
+
+int mm_actor_copy_revision(MMActorOwner *source, MMActorRevision *out, int entire, int postponed,
+                            const MMActorCopyServices *s)
+{
+    MMActorOwner target;
+    const MMActorCreateServices *create = &s->create;
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    int copied = 0;
+    mm_actor_owner_init(&target);
+    if (mm_actor_prepare_owner(&target, &source->runtime.template_tag, create))
+    {
+        mm_actor_state_rewind(&target.runtime.state, target.track.route, &motion);
+        copied = create->action_flags(create->owner.context, target.runtime.template_object, 0,
+                                      &target.runtime.state.actionFlags) &&
+                 copy_actor(source, &target, entire, postponed, s);
+    }
+    if (copied)
+        mm_actor_revision_take(out, &target);
+    mm_actor_owner_release_resources(&target, &create->owner);
+    return copied;
+}
+
+MMActorPath *mm_actor_copy_path(const MMActorOwner *source, const MMActorCopyServices *s)
+{
+    MMActorPath *path = mm_actor_path_create(&s->create.track_allocator, 32, s->create.trash_unused);
+    if (path && !copy_route(source, path, 0, s))
+    {
+        mm_actor_path_release(path);
+        return NULL;
+    }
+    return path;
 }

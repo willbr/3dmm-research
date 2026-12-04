@@ -3,8 +3,8 @@
 class ClipboardFixtureAccess : public ActorClipboard
 {
   public:
-    static PActor ActorValue(PActorClipboard clipboard)
-    { auto member=&ClipboardFixtureAccess::_clipboard; return static_cast<PActor>((clipboard->*member).actor); }
+    static const MMActorRevision &Payload(PActorClipboard clipboard)
+    { auto member=&ClipboardFixtureAccess::_clipboard; return (clipboard->*member).payload; }
     static const void *Name(PActorClipboard clipboard, MMI32 *count)
     { auto member=&ClipboardFixtureAccess::_clipboard; return mm_actor_clipboard_name(&(clipboard->*member), count); }
 };
@@ -39,13 +39,17 @@ static bool TestActorClipboard(PMovie parent)
         if (ok)
         {
             movie->Pscen()->SelectActr(nullptr); /* No GUI view or selected route target. */
-            auto copied=ClipboardFixtureAccess::ActorValue(clipboard);
+            const auto &copied=ClipboardFixtureAccess::Payload(clipboard);
             MMI32 count;
             const auto stored=ClipboardFixtureAccess::Name(clipboard,&count);
             const bool pasted=clipboard->FPaste(movie);
-            LegacyLong values[]={mode,clipboard->FRouteOnly(),pasted,count,resource->CactRef()};
-            ok=record(values,sizeof(values)) && record(stored,count*sizeof(achar)) &&
-                TrackTestActor::RecordClipboardActor(actor,snapshot) && TrackTestActor::RecordClipboardActor(copied,snapshot);
+            LegacyLong values[]={mode,clipboard->FRouteOnly(),pasted,count,resource->CactRef(),
+                                 mm_actor_path_count(copied.track.route),
+                                 copied.track.events ? mm_actor_events_count(copied.track.events) : 0};
+            ok=copied.track.route && (copied.template_object == nullptr) == route &&
+                (copied.track.events == nullptr) == route &&
+                record(values,sizeof(values)) && record(stored,count*sizeof(achar)) &&
+                TrackTestActor::RecordClipboardActor(actor,snapshot) && TrackTestActor::RecordClipboardTrack(copied.track,snapshot);
         }
         ReleasePpo(&clipboard); ReleasePpo(&actor); ReleasePpo(&movie); vpers->Clear();
         if (resource->CactRef()!=refs) { std::fprintf(stderr,"Clipboard reference imbalance mode %d\n",mode); ok=false; }

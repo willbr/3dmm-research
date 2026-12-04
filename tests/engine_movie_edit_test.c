@@ -1610,7 +1610,7 @@ static int pasting(void)
         init(&t);
         CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
         t.fail = failures[fault];
-        CHECK(mm_movie_paste_route(&t.fresh, &t.s) == !fault);
+        CHECK(mm_movie_paste_route(t.fresh.stage.owner.track.route, &t.s) == !fault);
         CHECK(!t.copy.refs && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
         CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == (fault ? 1 : 2));
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault ? 1 : 4));
@@ -1631,7 +1631,7 @@ static int pasting(void)
     }
     init(&t);
     t.selected = 0;
-    CHECK(!mm_movie_paste_route(&t.fresh, &t.s) && t.error == MM_MOVIE_EDIT_NO_ACTOR);
+    CHECK(!mm_movie_paste_route(NULL, &t.s) && t.error == MM_MOVIE_EDIT_NO_ACTOR);
     init(&t);
     t.view = 0;
     CHECK(!mm_movie_paste_actor(&t.actor, &t.s) && !t.selectionCalls && !t.dirty);
@@ -1647,7 +1647,7 @@ static int pasting(void)
     CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
     t.fresh.stage.owner.runtime.actor = 6;
     t.fresh.stage.owner.runtime.state.cel = 123;
-    CHECK(!mm_movie_paste_route(&t.fresh, &t.s) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
+    CHECK(!mm_movie_paste_route(t.fresh.stage.owner.track.route, &t.s) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
           t.selectedCalls == 1 && !t.copy.refs && !t.dirty);
     CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 &&
           mm_actor_events_count(t.actor.stage.owner.track.events) == 1);

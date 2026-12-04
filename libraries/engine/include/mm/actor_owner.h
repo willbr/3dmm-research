@@ -25,15 +25,16 @@ typedef struct MMActorOwner
     MMActorTrack track;
     MMActorSounds sounds;
 } MMActorOwner;
-/* Authored actor data retained when a scene edit can remove the live actor. */
-typedef struct MMActorMembershipRevision
+/* Authored actor data with its own track and template references. A route-only
+ * copy owns just the path. */
+typedef struct MMActorRevision
 {
     MMActorTrack track;
     void *template_object;
     MMTag template_tag;
     MMActorPoint origin;
     MMI32 first, last;
-} MMActorMembershipRevision;
+} MMActorRevision;
 typedef struct MMActorOwnerResult
 {
     void *actor,*context;
@@ -89,9 +90,11 @@ int mm_actor_owner_delete_forward(MMActorOwner *,int all,int *alive,MMI32 curren
 int mm_actor_owner_duplicate(void *source,int reset,MMActorOwnerResult *,const MMActorOwnerServices *);
 /* Capture into an empty revision. A failed capture leaves it empty. Rebuild
  * returns an owned, unbound actor ready for scene insertion and evaluation. */
-int mm_actor_membership_capture(MMActorMembershipRevision *, const MMActorOwner *, const MMActorOwnerServices *);
-void *mm_actor_membership_rebuild(const MMActorMembershipRevision *, const MMActorOwnerServices *);
-void mm_actor_membership_dispose(MMActorMembershipRevision *, const MMActorOwnerServices *);
+int mm_actor_revision_capture(MMActorRevision *, const MMActorOwner *, const MMActorOwnerServices *);
+void *mm_actor_revision_rebuild(const MMActorRevision *, const MMActorOwnerServices *);
+void mm_actor_revision_dispose(MMActorRevision *, const MMActorOwnerServices *);
+/* Transfer the track, template and tag from an unbound C owner into an empty revision. */
+void mm_actor_revision_take(MMActorRevision *, MMActorOwner *);
 void mm_actor_owner_rewind(void *actor,const MMActorOwnerServices *);
 void mm_actor_owner_reset(void *actor,const MMActorOwnerServices *);
 void mm_actor_owner_restore(void *actor,void *snapshot,const MMActorOwnerServices *);
@@ -110,6 +113,7 @@ int mm_actor_owner_restore_track(MMActorOwner *, MMActorTrackRevision *, MMI32 f
 /* Close template/event tags, release body, dispose track, release template and
  * dispose motion storage. No wrapper-field destructor is required for ownership. */
 void mm_actor_owner_dispose(void *actor,const MMActorOwnerServices *);
+void mm_actor_owner_release_resources(MMActorOwner *, const MMActorOwnerServices *);
 
 struct MMTemplateOwner;
 struct MMBodyOwner;

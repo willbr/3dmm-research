@@ -5358,11 +5358,12 @@ and SDL matched the 12 retail sound events.
 
 ### Actor clipboard control
 
-`MMActorClipboard` owns the actor handle, route flag and native counted name.
-`actor_clipboard.c` calls the C actor owners for frame-relative copy and reset
-duplication, and uses the C counted-string operations to build the name.
-Studio supplies the clipboard document, localized labels and movie/view hooks.
-The movie roll call accepts the stored name's counted units directly.
+`MMActorClipboard` owns the copied path, the native counted name, and
+the template and event table for a full actor copy. Route paste reads the
+path directly. Full paste builds a fresh scene actor from the stored
+revision and retimes it for the destination. Studio supplies the clipboard
+document, localized labels and movie/view hooks. The Roll Call accepts
+the stored name's counted units directly.
 
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
@@ -5376,24 +5377,15 @@ attempts without an active scene.
 
 The prefix comparison is raw and case-sensitive, scans to the prefix's first
 zero and does not require a following word boundary. Assignment and append
-retain counted embedded zeros. Failed append retains truncation. Creation
-assigns the copied actor after naming succeeds, preserving the known native
-name-overflow leak: the empty clipboard is released while its unassigned local
-actor is leaked. The C fixture checks those references using real actor
-tables and releases the unassigned copy during test cleanup.
+retain counted embedded zeros. Failed append retains truncation and releases
+the prepared template and events. A failed sound-child link releases the
+destination reference while the event retains its original tag.
 
-The 41,344-byte native-before trace spans 64 successful clipboard creations with
-both scopes, case/empty/embedded-zero prefixes, preexisting prefix variations,
-stored names, copied/source actor tables/state and balanced references. It
-matches exactly, including native full-paste rejection without a MovieView and
-route-paste rejection without a selected target. The C fixture exercises one-
-and two-byte names, reset duplication, route and full-paste dispatch,
-duplicate/paste/rename failures, and removal using the current actor ID before
-releasing the duplicate. Studio's full 3D-text and route clipboard workflows
-passed undo, redo and save/reopen. Retail reopened both saved movies with
-matching poses. The native paste fixture also exercises cross-resource template
-and sound transfers. A separate SDL cross-movie UI probe added zero actors on
-both the retained older build and the rebuilt Studio.
+All 64 native clipboard cases retained their copied paths, events, names and
+scope. Route-only copies no longer acquire a template or its cache reference.
+The C fixture exercises one- and two-byte names, route and full paste,
+failed allocation and rename, and retry from the same revision. Studio
+verified route paste and full cross-movie paste of 3D text and actor sounds.
 
 Before and after the movie-view migration, Studio produced matching actor,
 route and text-box clipboard traces for keyboard commands, armed tools and

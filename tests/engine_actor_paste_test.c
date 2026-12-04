@@ -151,7 +151,7 @@ static void *create_body(void *context, void *object)
     const MMActorRuntime *r = &f->actor.runtime;
     CHECK(r->template_object == object && r->scene == &f->scene && !r->body && r->life_dirty);
     CHECK(r->state.frame == mm_fixed_sub(r->first, 1));
-    return &f->body;
+    return f->fail == 4 ? NULL : &f->body;
 }
 
 static void bind_body(void *context, void *body, void *scene)
@@ -420,6 +420,12 @@ static void test_frames(void)
     MMActorEvent event;
 
     init(&f);
+    f.fail = 4;
+    CHECK(!paste(&f, 20, 1) && !f.actor.runtime.body && !f.bound && !f.placed && !f.dirty);
+    CHECK(event_at(&f, 0).nfrm == 10);
+    dispose(&f);
+
+    init(&f);
     event = event_at(&f, 0);
     event.aet = MM_ACTOR_REMOVE;
     CHECK(mm_actor_events_set_fixed(f.actor.track.events, 0, &event));
@@ -488,10 +494,7 @@ static void test_sounds(void)
     sound = sound_at(&f, 2);
     CHECK(sound.tag.cache == &f.source && sound.child == 55);
     CHECK(f.actor.runtime.state.routeTranslation.dxr == 999 && entrance_at(&f).y == 321);
-    CHECK(f.source.refs == 2 && f.target.refs == 2);
-    /* Repair the test's synthetic references after observing the legacy partial failure. */
-    retain_cache(&f.source);
-    release_cache(&f.target);
+    CHECK(f.source.refs == 3 && f.target.refs == 1);
     dispose(&f);
 }
 

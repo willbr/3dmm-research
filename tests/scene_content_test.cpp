@@ -282,7 +282,7 @@ class ContentActor : public Actor
         const auto services = _OwnerServices();
         record->actor_id = Arid();
         record->membership = membership;
-        return mm_actor_membership_capture(&record->actor, &_owner, &services) != 0;
+        return mm_actor_revision_capture(&record->actor, &_owner, &services) != 0;
     }
     bool PrepareBody(PScene scene)
     {

@@ -26942,3 +26942,31 @@ passed.
 
 Suite `20261204T002817Z-41bb2fa4` matched all 28 retail seek frame
 markers and canvases in SDL and Marcus across the four exports.
+
+## Studio actor clipboard payloads in C89 (4 December 2026)
+
+Live Studio copied a recorded subroute, pasted it at a later frame,
+and verified undo, redo and save/reopen. Cross-movie tests copied
+3D text with a local material and an actor with motion and queued
+sound cues. They pasted each payload into two new movies. A separate
+cross-movie paste transferred an actor's embedded WAVE cue. Its
+destination scene linked the sound and retained all 1,882 WAVE bytes.
+The test saves and sampled actor poses matched the previous build.
+
+The x64 and x86 C tests covered failed copy, failed placement
+and rename, retry from the same payload, and sound reference cleanup
+when the destination child link fails. Across 64 native clipboard cases,
+both scopes preserved names, paths and event payloads. Route-only
+copies released the previously required template cache reference.
+The full actor-copy and actor-paste traces matched byte for byte.
+
+Suites `20261204T004030Z-f5e15430` and `20261204T004452Z-924271cc`
+matched all 230 retail seek canvases and playback frame sequences in
+SDL and Marcus. SDL matched retail's three sound requests for each
+sound export. Mixed PCM differed from retail in both ports, and Marcus
+timing and continuous image alignment remained inconclusive. Suites
+`20261204T004434Z-b95ae03e` and `20261204T004600Z-b6c81685` used the
+previous SDL build. It produced the same seek canvases and sound requests
+and already differed from retail on mixed PCM. For the route, text and
+stock-sound exports, both SDL builds exceeded timing tolerance on the
+same number of frames.

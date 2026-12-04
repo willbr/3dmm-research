@@ -23,7 +23,7 @@ extern "C"
     };
     typedef struct MMSceneActorUndo
     {
-        MMActorMembershipRevision actor;
+        MMActorRevision actor;
         MMI32 actor_id;
         MMActorMembership membership;
     } MMSceneActorUndo;

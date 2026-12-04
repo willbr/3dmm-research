@@ -549,7 +549,8 @@ static void test_actor_clipboard(void)
         original = new_obj(&t, 0);
         seed_actor_track(original, 1);
         mm_actor_clipboard_init(&clipboard, 1);
-        clipboard.actor = original;
+        CHECK(mm_actor_revision_capture(&clipboard.payload, &original->stage.owner, &t.s.actors));
+        release(&t, original);
         ((unsigned char *)clipboard.name)[0] = 4;
         memcpy((unsigned char *)clipboard.name + 1, "Copy", 4);
         memset(&movie, 0, sizeof(movie));
@@ -575,7 +576,7 @@ static void test_actor_clipboard(void)
         memset(&services, 0, sizeof(services));
         services.movie_edit = &edit;
         CHECK(mm_actor_clipboard_paste(&clipboard, &t, &t.s.actors, &services) == !missing);
-        CHECK(t.placement == 1 + missing && original->refs == 1 && t.live == 2 - missing);
+        CHECK(t.placement == 1 + missing && t.live == !missing);
         CHECK(t.starts->rows.count == !missing && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == !missing);
         CHECK((t.owner.selected_actor != NULL) == !missing);
         if (!missing)
