@@ -33,6 +33,16 @@ extern "C"
          * this callback enables the full active-voice seek schedule. */
         MMPreviewWaveMeasure *measure_wave;
     } MMPreviewPlaybackAudio;
+    typedef int MMPreviewPlaybackSelect(void *, MMU32 scene, int continuing);
+    typedef struct MMPreviewPlaybackHost
+    {
+        void *context;
+        int (*load_order)(void *);
+        int (*seek_frame)(void *, MMI32 frame);
+        MMPreviewPlaybackSelect *select_scene;
+        int (*present_outgoing)(void *);
+        MMGraphicsMoviePaletteSource palette;
+    } MMPreviewPlaybackHost;
     typedef struct MMPreviewSessionPlayback
     {
         MMMovieSceneOrder directory;
@@ -131,7 +141,16 @@ extern "C"
      * previous journal is still installed. Failed edits do not call this. */
     void mm_preview_session_scene_edit_applied(MMPreviewSession *, MMU32 scene, const MMU32 *actor,
                                                int scene_list, const MMMovieSceneJournal *next);
-    int mm_preview_session_enter_frame_sound(MMPreviewSession *, int restore_music, double fps, MMPolledFrameWait *);
+    void mm_preview_session_reset_playback(MMPreviewSession *);
+    /* Select by playback index through a scene loader that returns an
+     * MM_PREVIEW_ADMIT status. The session owns audio and cursor reset. */
+    int mm_preview_session_playback_select(MMPreviewSession *, MMI32 index, void *, MMPreviewPlaybackSelect *);
+    /* Poll one committed frame. Host callbacks return success as 1 except
+     * select_scene, which returns an MM_PREVIEW_ADMIT status. The ordered
+     * scene list may already be loaded. present_outgoing publishes the
+     * current frame on request for animated transitions. */
+    int mm_preview_session_playback_update(MMPreviewSession *, int playing, int loop_scene, double elapsed, int click,
+                                           const MMPreviewPlaybackHost *, MMPolledMovieResult *);
     /* Reuse or extend seek timing for the committed frame, then restore its
      * active voices. Analysis preserves the session's missing-resource report. */
     int mm_preview_session_restore_audio(MMPreviewSession *);

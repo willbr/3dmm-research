@@ -2624,8 +2624,11 @@ Waveform display messages stay with the peak cache.
 The C89 Preview session now creates, reuses and invalidates SDL's seek
 schedule and dispatches its resumed and ordinary frame cues. The archive
 adapter reports successful edits to the session and supplies renderer hooks.
-Next, move SDL Preview's playback polling and wait handling into the C89
-session, with the archive adapter supplying scene selection and rendering.
+The C89 Preview session now polls SDL playback, handles authored waits,
+and coordinates frame advances, scene changes, and transitions. The archive
+adapter supplies scene loading, frame commits, and outgoing-frame rendering.
+Next, move SDL Preview's playback directory loading and scene admission into
+the C89 session so the two hosts can share the same scene metadata and order.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

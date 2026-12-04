@@ -704,6 +704,53 @@ static void seek_schedule_tests(void)
     mm_preview_session_dispose(&p, &services);
 }
 
+static int commit_test_frame(void *context, MMI32 frame)
+{
+    MMPreviewSession *p = context;
+    p->live.publication.frame = p->live.status.frame = frame;
+    return 1;
+}
+
+static void playback_poll_tests(void)
+{
+    MMPreviewSession p;
+    const MMPreviewSessionServices services = {0};
+    const MMPreviewLiveScene scene = {10, 0, 0};
+    MMPreviewPlaybackHost host = {NULL, NULL, commit_test_frame, NULL, NULL, {0}};
+    MMPolledMovieResult update;
+    assert(mm_preview_session_init(&p, NULL));
+    host.context = &p;
+    p.scene_edits.journal.order.ready = 1;
+    assert(mm_movie_scene_order_insert(&p.scene_edits.journal.order, &p.scene_edits.journal.added_scenes, 0, &scene));
+    p.live.status.ready = p.live.status.scene = 1;
+    p.live.status.asset_number = scene.number;
+    p.live.status.first = p.live.status.frame = p.live.publication.frame = 1;
+    p.live.status.last = 2;
+    p.live.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+    assert(mm_preview_scene_sound_pause(&p.playback.sound, 1, MM_PLAYBACK_WAIT_CLICK, 0));
+    assert(mm_preview_scene_sound_pause(&p.playback.sound, 2, MM_PLAYBACK_WAIT_TIME, 250));
+
+    assert(mm_preview_session_playback_update(&p, 1, 1, -1, 0, &host, &update) == MM_POLLED_MOVIE_INVALID);
+    assert(p.playback.selected == -1);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 0, 0, &host, &update) == 1);
+    assert(p.playback.selected == 0 && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 10000, 0, &host, &update) == 1);
+    assert(p.live.status.frame == 1 && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 0, 1, &host, &update) == 1);
+    assert(p.live.status.frame == 1 && update.wait == MM_PLAYBACK_WAIT_NONE);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 167, 0, &host, &update) == 1);
+    assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_TIME);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 249, 0, &host, &update) == 1);
+    assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_TIME);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 1, 0, &host, &update) == 1);
+    assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_NONE);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 167, 0, &host, &update) == 1);
+    assert(p.live.status.frame == 1 && update.playing && update.changed);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 0, 0, &host, &update) == 1);
+    assert(update.wait == MM_PLAYBACK_WAIT_CLICK);
+    mm_preview_session_dispose(&p, &services);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3)
@@ -711,6 +758,7 @@ int main(int argc, char **argv)
     open_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     seek_schedule_tests();
+    playback_poll_tests();
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");
     return 0;

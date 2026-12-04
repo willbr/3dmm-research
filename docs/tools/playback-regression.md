@@ -27482,3 +27482,23 @@ matched the earlier audio suite `20261204T043354Z-db03f48f` and caption suite
 `20261204T042327Z-2498be02` byte for byte. SDL matched all 16 observed retail
 sound requests. Both caption cases were silent. Mixed PCM in the two audio
 cases differed from retail for both players.
+
+## C89 Preview session playback polling (4 December 2026)
+
+The native session fixture checks scene lookup, click and timed waits, and
+re-entry into the first frame's wait after a loop. The SDL frame fixture also
+exercises sound waits, caption scrolling, transition capture across a scene
+change, and clearing a transition on explicit seek.
+
+Nineteen x64 checks, eight x86 checks, and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+Using recorded retail captures, SDL and Marcus each matched all 240 seek
+frame markers and all 240 playback frame markers in suite
+`20261204T045126Z-cf04f274`. Seek canvases matched the previous suite
+`20261204T044056Z-c3d8456e` byte for byte. SDL matched all 16 observed retail
+sound requests. Both caption cases were silent. Seek canvases and the audio
+cases' mixed PCM differed from retail, as in the previous suite. All 72
+comparison statuses matched the previous suite.

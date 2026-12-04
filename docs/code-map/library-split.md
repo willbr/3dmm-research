@@ -2994,6 +2994,10 @@ SDL Preview's C89 session owns seek schedule creation, media analysis and
 voice restoration. It clears cached timing when scene order, ranges, actor
 tracks or membership, font bindings, audio bindings, or content mounts
 change. The archive adapter notifies the session after successful edits.
+The session also runs SDL's playback poll. It applies click, sound, timed,
+and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
+transition captures. The archive adapter supplies directory loading, scene
+selection, frame commits, and rendering when a capture needs the current frame.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
