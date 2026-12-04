@@ -2699,6 +2699,14 @@ authoring writers to combine the actor with its pending events, text,
 materials, and placement in a private one-actor archive. Copy leaves the live
 scene and undo history untouched.
 
+Marcus action, cel, and path edits use the same mounted track journal as
+costume edits. A full track draft contains a native route, events, and the
+actor's last frame. The shared C89 actor loader evaluates the draft at the
+playhead before publishing it with any scene extension. Later costume edits
+carry that route forward. The timing helper reads the events and effective
+scene range. Save and clipboard copy write the draft with the actor's pending
+pose and text appearance, and undo restores the previous track and range.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

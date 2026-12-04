@@ -140,7 +140,7 @@ int PreviewActorView::RenderCostumes(const std::vector<PreviewCostume> &values, 
 struct PreviewActorView::DraftHost : PreviewActorView::Host
 {
     const std::string &path;
-    bool readSound;
+    bool readSound, keepRoute = false;
     std::exception_ptr exception;
 
     DraftHost(PreviewActorView *actor, const std::string &path, bool readSound = false)
@@ -183,7 +183,7 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
                     return false;
                 const auto profile = KauaiPrivateArchiveProfile();
                 return mm_preview_store_actor_tracks(reinterpret_cast<const MMNativePathChar *>(nativePath.Psz()),
-                                                     &profile, kctgSoc, track, withRoute) != 0;
+                                                     &profile, kctgSoc, track, withRoute || h.keepRoute) != 0;
             });
         };
         if (readSound)
@@ -196,9 +196,10 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
     }
 };
 
-bool PreviewActorView::WriteCostumes(const std::vector<PreviewCostume> &values, const std::string &path)
+bool PreviewActorView::WriteCostumes(const std::vector<PreviewCostume> &values, const std::string &path, bool withRoute)
 {
     DraftHost host(this, path);
+    host.keepRoute = withRoute;
     const auto playback = host.Services();
     const auto services = host.EditServices(playback);
     const auto catalog = mm_brender_preview_actor_costumes(binding.resources);

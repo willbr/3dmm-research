@@ -256,28 +256,39 @@ void mm_preview_session_scene_edit_applied(MMPreviewSession *p, MMU32 scene, con
     }
 }
 
-static int read_timing_track(void *context, MMI32 source, MMActorEventTable **out)
+static int read_mounted_track(void *context, const MMMovieActorTrackEdit *edit, MMActorTrack *out)
 {
     MMPreviewSession *p = context;
     MMMovieSessionGraph graph;
     MMActorEventServices services = mm_actor_events_services(NULL);
     void *events;
     int status;
-    if (!mm_preview_session_resolve_graph(p, source, MM_ACTOR_EVENTS_CHUNK, 0, &graph))
+    if (!mm_preview_session_resolve_graph(p, edit->source, MM_ACTOR_EVENTS_CHUNK, 0, &graph))
         return 0;
     status = mm_movie_actor_event_chunk(&graph, 0, &services, &events);
-    if (status == MM_MOVIE_OK)
+    if (status != MM_MOVIE_OK)
+        return status == MM_MOVIE_MEMORY ? -1 : 0;
+    if (edit->with_route)
     {
-        *out = events;
-        return 1;
+        const MMActorPathFactory factory = {NULL, 0};
+        const MMActorRouteReader reader = mm_actor_path_reader(&factory);
+        void *route;
+        status = mm_movie_actor_route_chunk(&graph, 0, &reader, &route);
+        if (status != MM_MOVIE_OK)
+        {
+            mm_actor_events_release(events);
+            return status == MM_MOVIE_MEMORY ? -1 : 0;
+        }
+        out->route = route;
     }
-    return status == MM_MOVIE_MEMORY ? -1 : 0;
+    out->events = events;
+    return 1;
 }
 
 int mm_preview_session_timing_actors(MMPreviewSession *p, const MMMovieActorMembershipJournal *members,
                                     const MMMovieActorTrackJournal *tracks)
 {
-    const int result = mm_movie_scene_journal_timing_actors(&p->scene_edits.journal, members, tracks, p, read_timing_track,
+    const int result = mm_movie_scene_journal_timing_actors(&p->scene_edits.journal, members, tracks, p, read_mounted_track,
                                                           NULL);
     if (result == 2)
         invalidate_seek_schedule(p);
@@ -630,9 +641,9 @@ typedef struct SceneMembershipEdit
     const MMPreviewSceneHost *host;
 } SceneMembershipEdit;
 
-static int read_membership_track(void *context, MMI32 source, MMActorEventTable **out)
+static int read_membership_track(void *context, const MMMovieActorTrackEdit *edit, MMActorTrack *out)
 {
-    return read_timing_track(((const SceneMembershipEdit *)context)->session, source, out);
+    return read_mounted_track(((const SceneMembershipEdit *)context)->session, edit, out);
 }
 
 static int apply_membership_tracks(void *context, const MMMovieActorTrackJournal *tracks)

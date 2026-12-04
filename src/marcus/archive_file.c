@@ -395,21 +395,25 @@ static int transfer_clipboard_actor(const MarcusArchiveClipboard *clipboard, Act
 
 static int transfer_archive_actor(ActorArchives *archives, const MMActorArchiveRequest *request,
     MMU32 movie, const MMPrivateArchiveProfile *profile, const MMTextHost *text,
-    MMPrivateArchive *track, MMU32 actor, MMActorHeader *header, MarcusClipboardError *error)
+    const MMMovieActorTrackEdit *track, MMPrivateArchive *draft, MMU32 actor, MMActorHeader *header,
+    MarcusClipboardError *error)
 {
     const MMMovieArchiveEditor source = mm_private_archive_editor(archives->source);
     const MMMovieArchiveEditor destination = mm_private_archive_editor(archives->destination);
     MarcusArchiveClipboard metadata = {0};
     MMMovieArchiveEditor events;
     int result = 0;
-    if (track)
-        events = mm_private_archive_editor(track);
+    if (draft)
+        events = mm_private_archive_editor(draft);
     mm_storage_init(&metadata.sources, NULL);
     error->message = read_clipboard_sources(&metadata, archives->source, profile, text);
     if (!error->message)
         result = transfer_clipboard_actor(&metadata, archives, &source, &destination, request, movie,
-                                          MM_MOVIE_RETAIL_SOURCE_ID, text, track ? &events : NULL,
+                                          MM_MOVIE_RETAIL_SOURCE_ID, text, draft ? &events : NULL,
                                           NULL, NULL, actor, header, error);
+    if (result && track && track->with_route &&
+        mm_actor_archive_import_route(archives->destination, actor, draft, track->last) != MM_ACTOR_EDIT_ARCHIVE_OK)
+        result = paste_error(error, "Cannot retain the edited actor route.");
     clear_clipboard_sources(&metadata);
     return result;
 }
@@ -497,7 +501,7 @@ typedef struct ActorAppearance
 {
     MMPrivateArchive *file;
     const MMMovieActorTextEdit *text;
-    const MMMovieActorTrackEdit *costume;
+    const MMMovieActorTrackEdit *track;
     const MarcusArchiveDrafts *drafts;
     MarcusArchiveActorResult *result;
     int retain_font;
@@ -508,6 +512,18 @@ static int apply_appearance(void *p, MMU32 actor)
     const ActorAppearance *appearance = p;
     const MarcusArchiveDrafts *drafts = appearance->drafts;
     MarcusArchiveActorResult *result = appearance->result;
+    if (appearance->track)
+    {
+        const MMMovieActorTrackEdit *edit = appearance->track;
+        MMPrivateArchive *track = drafts->open(drafts->context, edit->file);
+        result->track = track ? mm_actor_archive_import_events(appearance->file, actor, track)
+                              : MM_ACTOR_EDIT_ARCHIVE_COPY;
+        if (result->track == MM_ACTOR_EDIT_ARCHIVE_OK && edit->with_route)
+            result->track = mm_actor_archive_import_route(appearance->file, actor, track, edit->last);
+        mm_private_archive_close(track);
+        if (result->track != MM_ACTOR_EDIT_ARCHIVE_OK)
+            return 0;
+    }
     if (appearance->text)
     {
         result->text = replace_text(appearance->file, actor, appearance->text, drafts,
@@ -515,14 +531,7 @@ static int apply_appearance(void *p, MMU32 actor)
         if (result->text != MM_ACTOR_AUTHOR_OK)
             return 0;
     }
-    if (appearance->costume)
-    {
-        MMPrivateArchive *track = drafts->open(drafts->context, appearance->costume->file);
-        result->costume = track ? mm_actor_archive_import_events(appearance->file, actor, track)
-                                : MM_ACTOR_EDIT_ARCHIVE_COPY;
-        mm_private_archive_close(track);
-    }
-    return result->costume == MM_ACTOR_EDIT_ARCHIVE_OK;
+    return 1;
 }
 
 static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *edits,
@@ -534,7 +543,7 @@ static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *ed
     MMU32 i;
     int ready;
     mm_movie_pose_journal_init(&merged, NULL);
-    ready = mm_movie_pose_journal_export(&merged, edits->poses, edits->texts, edits->costumes);
+    ready = mm_movie_pose_journal_export(&merged, edits->poses, edits->texts, edits->tracks);
     if (ready)
     {
         rows = mm_movie_pose_journal_data(&merged);
@@ -546,8 +555,8 @@ static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *ed
             appearance.file = file;
             appearance.text = mm_movie_text_journal_find(edits->texts, row->scene, row->actor);
             appearance.retain_font = member && member->kind == MM_MOVIE_ACTOR_PASTED;
-            appearance.costume = appearance.retain_font ? NULL :
-                                 mm_movie_track_journal_find(edits->costumes, row->scene, row->actor);
+            appearance.track = appearance.retain_font ? NULL :
+                               mm_movie_track_journal_find(edits->tracks, row->scene, row->actor);
             appearance.drafts = drafts;
             appearance.result = out;
             out->status = mm_movie_actor_pose_store(row, &editor, &appearance, apply_appearance);
@@ -661,7 +670,7 @@ static int copy_archived_actor(MMPrivateArchive *file, const MarcusArchiveActorC
         paste_error(error, "Cannot open the copied actor's edited events.");
         goto done;
     }
-    result = transfer_archive_actor(&archives, &request, movie, profile, drafts->text, events,
+    result = transfer_archive_actor(&archives, &request, movie, profile, drafts->text, track, events,
                                     target->actor.number, &header, error) &&
              register_clipboard_actor(&editor, drafts->text, movie, target, &header, copy->first, error);
 done:
@@ -730,11 +739,11 @@ static int write_clipboard_actor(MarcusArchiveClipboard *clipboard, MMPrivateArc
     }
     appearance.file = file;
     appearance.text = text;
-    appearance.costume = sourced ? track : NULL;
+    appearance.track = sourced ? track : NULL;
     appearance.drafts = drafts;
     appearance.result = &out->pose;
     appearance.retain_font = 1;
-    if (pose || text || appearance.costume)
+    if (pose || text || appearance.track)
     {
         if (pose)
             edit = *pose;
@@ -823,7 +832,7 @@ static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMo
     request.actor = member->actor.number;
     request.actor_id = member->actor.actor_id;
     request.destination_scene = member->actor.scene;
-    result = transfer_archive_actor(&archives, &request, root.number, sources->profile, text, track_file,
+    result = transfer_archive_actor(&archives, &request, root.number, sources->profile, text, track, track_file,
                                     member->actor.number, &header, error) &&
              register_clipboard_actor(&editor, text, root.number, member, &header, scene.firstFrame, error);
 done:
@@ -856,7 +865,7 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
     actor_sources.templates = templates;
     actor_sources.drafts = drafts;
     actor_sources.profile = profile;
-    actor_sources.tracks = edits->costumes;
+    actor_sources.tracks = edits->tracks;
     actor_sources.paste_error = &out->paste;
     sources.context = &actor_sources;
     sources.open = open_actor_source;
@@ -898,45 +907,5 @@ int marcus_archive_materialize(const char *path, int empty_movie, const char *te
             result = MARCUS_MATERIALIZE_SAVE;
     }
     mm_private_archive_close(file);
-    return result;
-}
-
-static int apply_animation_text(void *p, MMPrivateArchive *file, MMU32 actor)
-{
-    ActorAppearance *appearance = p;
-    appearance->file = file;
-    return apply_appearance(appearance, actor);
-}
-
-int marcus_archive_animate(const char *path, const char *track, const MMPrivateArchiveProfile *profile,
-                           const MMActorArchiveAnimation *animation, const MMMovieActorTextEdit *text,
-                           const MarcusArchiveDrafts *drafts,
-                           MMU32 creator, MarcusArchiveAnimationResult *out)
-{
-    MMPrivateArchive *candidate = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_EDIT, profile);
-    MMPrivateArchive *source = mm_native_private_archive_open_utf8(track, MM_PRIVATE_ARCHIVE_READ, profile);
-    MMActorArchiveAnimation request = *animation;
-    ActorAppearance appearance = {0};
-    int result = MARCUS_ARCHIVE_ANIMATION_OPEN;
-    memset(out, 0, sizeof(*out));
-    if (text)
-    {
-        appearance.text = text;
-        appearance.drafts = drafts;
-        appearance.result = &out->actor;
-        request.context = &appearance;
-        request.appearance = apply_animation_text;
-    }
-    if (candidate && source)
-    {
-        out->actor.status = mm_actor_archive_animate(candidate, source, &request, &out->scene);
-        if (out->actor.status != MM_ACTOR_EDIT_ARCHIVE_OK || out->scene != MM_SCENE_ARCHIVE_EDIT_OK)
-            result = MARCUS_ARCHIVE_ANIMATION_EDIT;
-        else
-            result = mm_private_archive_save(candidate, creator)
-                ? MARCUS_ARCHIVE_ANIMATION_OK : MARCUS_ARCHIVE_ANIMATION_SAVE;
-    }
-    mm_private_archive_close(source);
-    mm_private_archive_close(candidate);
     return result;
 }

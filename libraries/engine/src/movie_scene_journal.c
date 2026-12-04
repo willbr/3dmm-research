@@ -550,6 +550,8 @@ static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor
         row.scene = scene;
         row.actor = actor;
         row.file = edit;
+        row.with_route = with_route;
+        row.last = last;
         if (mm_movie_track_journal_set(&record->alternate.actor_tracks, &row) &&
             (!range || mm_movie_range_journal_set(&record->alternate.ranges, range)))
         {
@@ -658,7 +660,7 @@ static int same_timing_members(const MMMovieActorMembershipJournal *before, cons
 }
 
 static int stage_timing_tracks(const MMMovieActorTrackJournal *current, const MMMovieActorTrackJournal *sources,
-                                MMMovieActorTrackJournal *staged, void *context, MMMovieReadTimingTrack *read)
+                                MMMovieActorTrackJournal *staged, void *context, MMMovieReadMountedTrack *read)
 {
     const MMMovieActorTrackEdit *rows = mm_movie_track_journal_data(sources);
     MMU32 i;
@@ -676,10 +678,10 @@ static int stage_timing_tracks(const MMMovieActorTrackJournal *current, const MM
         }
         {
             MMActorTrack track = {0};
-            const int result = read(context, row.source, &track.events);
+            const int result = read(context, &row, &track);
             if (result <= 0)
                 return result;
-            edit = make_actor_track(&track, NULL, 0, 0, 0);
+            edit = make_actor_track(&track, NULL, 0, row.last, row.with_route);
             if (!edit)
             {
                 mm_actor_track_dispose(&track, NULL);
@@ -697,7 +699,7 @@ static int stage_timing_tracks(const MMMovieActorTrackJournal *current, const MM
 
 int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *journal, const MMMovieActorMembershipJournal *members,
                                         const MMMovieActorTrackJournal *sources, void *context,
-                                        MMMovieReadTimingTrack *read, MMMovieApplyTimingActors *apply)
+                                        MMMovieReadMountedTrack *read, MMMovieApplyTimingActors *apply)
 {
     MMMovieActorMembershipJournal staged_members = {0};
     MMMovieActorTrackJournal staged_tracks = {0};

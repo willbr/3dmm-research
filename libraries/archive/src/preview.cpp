@@ -341,10 +341,12 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
             _impl->actors[object].WriteAnimation(edit, path, lastActorFrame, lastEditedFrame)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
 }
-bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path, Error &error)
+bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path,
+                                 Error &error, bool withRoute)
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].WriteCostumes(values, path)) ||
+    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
+            _impl->actors[object].WriteCostumes(values, path, withRoute)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)

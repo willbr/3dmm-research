@@ -499,8 +499,9 @@ int main(int argc, char **argv)
             "A non-frozen action progresses in place after the end of the path");
         require(marcus_undo(player.get()) && marcus_seek(player.get(), 2), "Undo the added frame");
         require(marcus_set_object_action(player.get(), animated, chosen, 1, 1) &&
-            marcus_object(player.get(), animated, &atEdit) && atEdit.action == chosen && atEdit.cel == 1,
-            "Set an action and frozen cel at the playhead");
+            marcus_object(player.get(), animated, &atEdit) && atEdit.action == chosen && atEdit.cel == 1 &&
+            atEdit.chunk == atStart.chunk && marcus_info(player.get(), &after) && after.frame == 2,
+            "Set an action and frozen cel on the same actor at the playhead");
         require(marcus_seek(player.get(), 1) && marcus_object(player.get(), animated, &atEdit) &&
             atEdit.action == atStart.action, "An action edit leaves earlier frames alone");
         MarcusObjectShape animatedShape = {};
@@ -528,7 +529,25 @@ int main(int argc, char **argv)
             "Record a native path and extend the scene");
         const auto endpoint = after.last_frame;
         require(marcus_seek(player.get(), endpoint) && marcus_object(player.get(), animated, &atEdit) &&
-            atEdit.x > atStart.x + 10, "The recorded path moves the actor over time");
+            atEdit.chunk == atStart.chunk && atEdit.x > atStart.x + 10, "The live recorded path moves the actor over time");
+        require(marcus_seek(player.get(), 2), "Return to the start of the edited route");
+        Clipboard actionCopy(marcus_copy_object(player.get(), animated), marcus_object_clipboard_destroy);
+        require(bool(actionCopy), "Copy the actor with its unsaved route and frozen cel");
+        const int copiedRoute = marcus_paste_object(player.get(), actionCopy.get());
+        MarcusObject copiedEndpoint{};
+        require(copiedRoute >= 0 && marcus_seek(player.get(), endpoint) &&
+            marcus_object(player.get(), copiedRoute, &copiedEndpoint) && copiedEndpoint.x == atEdit.x &&
+            copiedEndpoint.y == atEdit.y && copiedEndpoint.z == atEdit.z && copiedEndpoint.action == chosen,
+            "Paste keeps the unsaved route and action through the extended scene");
+        const auto copiedActorId = copiedEndpoint.actor_id;
+        require(marcus_tweak_object_path(player.get(), copiedRoute, 2, 0, 0) &&
+            marcus_object(player.get(), copiedRoute, &copiedEndpoint) && std::abs(copiedEndpoint.x - atEdit.x - 2) < .001f,
+            "Edit the pasted route before saving");
+        if (std::getenv("MARCUS_ASM_WORKER"))
+            require(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM) &&
+                marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image) &&
+                marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER),
+                "Render the edited route at its endpoint through the assembly worker");
         const auto animationPath = (std::filesystem::u8path(argv[3]).parent_path() / "animated-actor.3mm").u8string();
         require(marcus_save_copy(player.get(), animationPath.c_str()) &&
             marcus_open(player.get(), animationPath.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), endpoint),
@@ -537,6 +556,9 @@ int main(int argc, char **argv)
         require(marcus_object(player.get(), animated, &reopenedPath) && reopenedPath.actor_id == atStart.actor_id &&
             reopenedPath.x == atEdit.x && reopenedPath.y == atEdit.y && reopenedPath.z == atEdit.z &&
             reopenedPath.action == chosen, "Reopened action and route retain object identity, position and action");
+        require(marcus_object(player.get(), copiedRoute, &pasted) && pasted.actor_id == copiedActorId &&
+            pasted.x == copiedEndpoint.x && pasted.last_frame == copiedEndpoint.last_frame,
+            "The saved pasted actor retains its edited endpoint and lifetime");
         const MarcusPathPoint detour[] = {{0, 4, 0}, {4, 4, 0}};
         require(marcus_seek(player.get(), 25) && marcus_record_object_path(player.get(), animated, detour, 2, 0) &&
             marcus_info(player.get(), &after) && after.last_frame > endpoint &&
@@ -556,8 +578,9 @@ int main(int argc, char **argv)
             marcus_seek(player.get(), after.last_frame) && marcus_object(player.get(), movingProp, &movedProp) &&
             movedProp.z > stationary.z + 10, "Record a multi-frame path for a stationary prop");
         require(marcus_undo(player.get()) && marcus_info(player.get(), &after) && after.last_frame == endpoint &&
-            marcus_object(player.get(), movingProp, &movedProp) && movedProp.z == stationary.z,
-            "Undo removes the recorded path and restores the scene range");
+            after.frame == endpoint && marcus_object(player.get(), movingProp, &movedProp) &&
+            movedProp.chunk == stationary.chunk && movedProp.z == stationary.z,
+            "Undo restores the original track, playhead and scene range");
         std::puts("Actor and 3D text insertion, native action and path authoring, save/reopen and undo passed.");
         return 0;
     }

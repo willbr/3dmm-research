@@ -91,6 +91,8 @@ typedef struct MMMovieActorTrackEdit
     MMU32 scene, actor;
     MMI32 source;
     void *file;
+    int with_route;
+    MMI32 last;
 } MMMovieActorTrackEdit;
 
 typedef struct MMMovieActorTrackJournal
@@ -229,15 +231,15 @@ int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *,
 int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, MMActorTrack *,
                                   const MMTagServices *, MMI32 actor_first, MMI32 actor_last, void *, MMMovieSceneApply *);
 const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
-typedef int MMMovieReadTimingTrack(void *, MMI32 source, MMActorEventTable **);
+typedef int MMMovieReadMountedTrack(void *, const MMMovieActorTrackEdit *, MMActorTrack *);
 typedef int MMMovieApplyTimingActors(void *, const MMMovieActorTrackJournal *);
-/* Import membership and mounted event drafts into the journal used for timing.
+/* Import membership and mounted actor drafts into the shared journal.
  * Source IDs identify immutable mounted drafts. The reader transfers the
- * event table on success. Return 2 if timing changes, 1 if timing still matches,
+ * track on success. Return 2 if timing changes, 1 if timing still matches,
  * 0 for an unreadable draft or -1 for allocation failure. The optional effect
  * sees the staged tracks before publication and can reject the change. */
 int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *, const MMMovieActorMembershipJournal *,
-                                        const MMMovieActorTrackJournal *, void *, MMMovieReadTimingTrack *,
+                                        const MMMovieActorTrackJournal *, void *, MMMovieReadMountedTrack *,
                                         MMMovieApplyTimingActors *);
 typedef int MMMovieSceneWriteText(void *, const MMMovieActorTextEdit *, MMU32 actor, int inserted);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *,

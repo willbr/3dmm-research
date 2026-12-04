@@ -391,12 +391,17 @@ int main(int argc, char **argv)
             return motionCue;
         };
         const int liveMotionCue = pastedCues(p.get());
+        const auto initialX = duplicate.x;
+        check(marcus_tweak_object_path(p.get(), pasted, 2, 0, 0) && marcus_object(p.get(), pasted, &duplicate) &&
+            std::abs(duplicate.x - initialX - 2) < .001f, "Edit a live pasted actor with embedded sounds");
+        pastedCues(p.get());
         check(marcus_set_costumes(p.get(), pasted, &costume, 1), "Edit the live pasted actor's costume");
         const auto livePasteDocument = marcus_document(p.get());
         const std::unique_ptr<MarcusObjectClipboard, decltype(&marcus_object_clipboard_destroy)> copiedPaste(
             marcus_copy_object(p.get(), pasted), marcus_object_clipboard_destroy);
-        check(copiedPaste && marcus_document(p.get()) == livePasteDocument && marcus_undo(p.get()),
-            "Copy a live pasted actor with its edited events and preserve the source history");
+        check(copiedPaste && marcus_document(p.get()) == livePasteDocument &&
+            marcus_undo(p.get()) && marcus_undo(p.get()),
+            "Copy a live pasted actor with its edited route and events and preserve the source history");
         const auto pastedBundle = (dir / "pasted-actor-sounds.vmm").u8string();
         check(marcus_save_copy(p.get(), pastedBundle.c_str()), "Save copied actor sounds in the storyboard bundle");
         check(marcus_sound(p.get(), liveMotionCue, &sound), "Read the live motion cue for editing");
@@ -419,7 +424,8 @@ int main(int argc, char **argv)
         check(marcus_add_scene(p.get(), 11, argv[1], argv[2]) && marcus_select_scene(p.get(), 0),
             "Leave later scenes for the background timing reader");
         const int timedPaste = marcus_paste_object(p.get(), copiedPaste.get());
-        check(timedPaste >= 0 && marcus_object(p.get(), timedPaste, &duplicate), "Paste into the earlier scene");
+        check(timedPaste >= 0 && marcus_object(p.get(), timedPaste, &duplicate) &&
+            std::abs(duplicate.x - initialX - 2) < .001f, "Paste the earlier route into the destination scene");
         bool costumeCopied = false;
         for (int i = 0, count = marcus_costume_count(p.get(), timedPaste); i < count; ++i)
         {
@@ -429,6 +435,8 @@ int main(int argc, char **argv)
                 costumeCopied = true;
         }
         check(costumeCopied, "Pasting again retains the copied costume");
+        check(marcus_tweak_object_path(p.get(), timedPaste, 0, 0, 2),
+            "Keep a live animation draft in the scene for background timing");
         int timing = marcus_movie_time_async(p.get(), &pending);
         check(timing == 0, "Start background timing with a live pasted actor");
         const auto deadline = SDL_GetTicks() + 15000;
@@ -436,7 +444,7 @@ int main(int argc, char **argv)
             SDL_Delay(5);
             timing = marcus_movie_time_async(p.get(), &pending);
         }
-        check(timing == 1, "The background timing reader resolves the pasted actor's draft");
+        check(timing == 1, "The background timing reader resolves the animated actor's draft");
         pastedCues(p.get());
         std::puts("Sound import/edit/queue/remove/audition, native save, actor binding and undo checks passed.");
         return 0;

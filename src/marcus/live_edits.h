@@ -106,10 +106,11 @@ struct MarcusEditedTracks : MMMovieActorTrackJournal
     ~MarcusEditedTracks() { mm_movie_track_journal_dispose(this); }
     const MMMovieActorTrackEdit *begin() const { return mm_movie_track_journal_data(this); }
     const MMMovieActorTrackEdit *end() const { return count ? begin() + count : begin(); }
-    void Set(MMU32 scene, MMU32 actor, MMI32 source, const std::shared_ptr<MarcusMovieFile> &file)
+    void Set(MMU32 scene, MMU32 actor, MMI32 source, const std::shared_ptr<MarcusMovieFile> &file,
+             bool withRoute, MMI32 last)
     {
         const auto lease = MarcusEditFile::Hold(file);
-        const MMMovieActorTrackEdit edit{scene, actor, source, lease.get()};
+        const MMMovieActorTrackEdit edit{scene, actor, source, lease.get(), withRoute, last};
         if (!mm_movie_track_journal_set(this, &edit)) throw std::bad_alloc();
     }
 };
@@ -194,7 +195,7 @@ struct MarcusLiveEdits
     std::shared_ptr<const Actors> members = std::make_shared<Actors>();
     std::shared_ptr<const Cameras> cameras = std::make_shared<Cameras>();
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
-    std::shared_ptr<const MarcusEditedTracks> costumes = std::make_shared<MarcusEditedTracks>();
+    std::shared_ptr<const MarcusEditedTracks> tracks = std::make_shared<MarcusEditedTracks>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
     std::uint64_t revision = 0;
 };

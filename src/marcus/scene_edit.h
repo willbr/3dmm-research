@@ -22,10 +22,6 @@ std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile();
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source);
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &path,
                                               const std::shared_ptr<MarcusMovieFile> &source);
-struct MMActorArchiveAnimation;
-std::shared_ptr<MarcusMovieFile> MarcusApplyAnimation(const std::filesystem::path &path,
-    const std::shared_ptr<MarcusMovieFile> &origin, const MarcusMovieFile &track,
-    const MMActorArchiveAnimation &, const MMMovieActorTextEdit *text);
 std::shared_ptr<MarcusMovieFile> MarcusCreateTextTemplate(MMTextAuthorName name, MMU32 font, MMI32 source, MMI32 shape);
 // Lazy materialization: copy once for all placement and frame-range edits.
 std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::path &source,

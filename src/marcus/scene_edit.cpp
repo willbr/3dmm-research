@@ -308,8 +308,7 @@ static void CheckAppearanceEdit(const MarcusArchiveActorResult &edit)
 {
     Require(edit.text != MARCUS_ARCHIVE_TEXT_OPEN, "Cannot open the edited text template.");
     CheckActorAuthor(edit.text, edit.text_detail);
-    Require(edit.costume != MM_ACTOR_EDIT_ARCHIVE_COPY, "Cannot copy costume events.");
-    CheckActorArchiveEdit(edit.costume);
+    CheckActorArchiveEdit(edit.track);
 }
 
 struct ArchiveDraftHost
@@ -362,28 +361,6 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
     return result;
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusApplyAnimation(const std::filesystem::path &path,
-    const std::shared_ptr<MarcusMovieFile> &origin, const MarcusMovieFile &track,
-    const MMActorArchiveAnimation &animation, const MMMovieActorTextEdit *text)
-{
-    auto result = WorkingCopy(path, origin);
-    const auto profile = KauaiPrivateArchiveProfile();
-    const auto workingPath = result->path.u8string();
-    const auto trackPath = track.path.u8string();
-    ArchiveDraftHost host;
-    const auto drafts = host.Services();
-    MarcusArchiveAnimationResult edit;
-    const auto status = marcus_archive_animate(workingPath.c_str(), trackPath.c_str(), &profile, &animation,
-                                               text, &drafts, kctgSoc, &edit);
-    host.Check();
-    Require(status != MARCUS_ARCHIVE_ANIMATION_OPEN, "Cannot open the movie or the new animation track.");
-    CheckAppearanceEdit(edit.actor);
-    Require(edit.actor.status != MM_ACTOR_EDIT_ARCHIVE_SCENE, "Cannot find the selected actor in the working movie.");
-    CheckActorArchiveEdit(edit.actor.status);
-    CheckSceneFrameEdit(edit.scene);
-    Require(status == MARCUS_ARCHIVE_ANIMATION_OK, "Cannot save the animation edit.");
-    return result;
-}
 std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::path &source,
     std::shared_ptr<MarcusMovieFile> origin, const MMMoviePoseJournal &poses,
     const MMMovieRangeJournal &ranges, const MarcusLiveEdits &edits, const std::filesystem::path &templates)
@@ -393,7 +370,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     const auto workingPath = result->path.u8string();
     const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
     const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),
-        &poses, edits.texts.get(), edits.costumes.get(), edits.cameras.get()};
+        &poses, edits.texts.get(), edits.tracks.get(), edits.cameras.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
     MarcusArchiveMovieResult edit;

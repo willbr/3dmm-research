@@ -184,7 +184,10 @@ static void *fetch_sound(void *context, const MMTag *tag)
     const MMPreviewActorEditServices *s = edit->services;
     const unsigned short one = 1;
     MMMovieSessionGraph graph;
-    if (!s->sound_graph || s->sound_graph(s->context, tag, &graph) <= 0)
+    MMTag sound = *tag;
+    if (!sound.sid && edit->actor->local_source)
+        sound.sid = edit->actor->local_source;
+    if (!s->sound_graph || s->sound_graph(s->context, &sound, &graph) <= 0)
         return NULL;
     memset(&edit->sound, 0, sizeof(edit->sound));
     if (!mm_sound_read_graph(&edit->sound, &graph, tag->type, tag->number, *(const unsigned char *)&one == 0) ||

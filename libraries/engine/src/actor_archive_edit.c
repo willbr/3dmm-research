@@ -633,35 +633,24 @@ int mm_actor_archive_place(const MMMovieArchiveEditor *editor, const MMActorArch
     return MM_ACTOR_EDIT_ARCHIVE_OK;
 }
 
-typedef struct AnimationTrack
+int mm_actor_archive_import_route(MMPrivateArchive *candidate, MMU32 actor, MMPrivateArchive *source, MMI32 last)
 {
-    MMPrivateArchive *candidate, *source;
-    const MMMovieArchiveEditor *editor;
-    const MMActorArchiveAnimation *edit;
-} AnimationTrack;
-
-static int install_animation_track(void *context, MMU32 actor)
-{
-    const AnimationTrack *track = (const AnimationTrack *)context;
-    const MMMovieArchiveEditor *editor = track->editor;
-    const MMActorArchiveAnimation *edit = track->edit;
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(candidate);
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor.edit);
     MMActorHeader header;
-    MMChunkAccess chunks;
     MMChunkChild route = {ROUTE_TYPE, 0, 0};
-    MMU32 replacement, events;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    MMU32 replacement;
     if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, route.slot, route.type, &route.number) != MM_CHUNK_OK ||
-        !mm_actor_archive_read_actor(editor, actor, &header) ||
-        !mm_private_archive_copy(track->source, track->candidate, route.type, 0, 0, &replacement) ||
-        !mm_private_archive_copy(track->source, track->candidate, EVENTS_TYPE, 0, 0, &events))
-        return 0;
-    mm_chunk_unlink(&editor->edit, ACTOR_TYPE, actor, &route);
+        !mm_actor_archive_read_actor(&editor, actor, &header))
+        return MM_ACTOR_EDIT_ARCHIVE_HEADER;
+    if (!mm_private_archive_copy(source, candidate, route.type, 0, 0, &replacement))
+        return MM_ACTOR_EDIT_ARCHIVE_COPY;
+    mm_chunk_unlink(&editor.edit, ACTOR_TYPE, actor, &route);
     route.number = replacement;
-    header.last_frame = edit->actor_last;
-    return mm_chunk_adopt(&editor->edit, ACTOR_TYPE, actor, &route, 1) == MM_CHUNK_OK &&
-        link_events(editor, actor, events) == MM_ACTOR_EDIT_ARCHIVE_OK &&
-        editor->put(editor->context, ACTOR_TYPE, actor, &header, sizeof(header)) &&
-        (!edit->appearance || edit->appearance(edit->context, track->candidate, actor));
+    header.last_frame = last;
+    return mm_chunk_adopt(&editor.edit, ACTOR_TYPE, actor, &route, 1) == MM_CHUNK_OK &&
+           editor.put(editor.context, ACTOR_TYPE, actor, &header, sizeof(header)) ?
+           MM_ACTOR_EDIT_ARCHIVE_OK : MM_ACTOR_EDIT_ARCHIVE_CHILD;
 }
 
 int mm_actor_archive_install_track(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorTrack *track,
@@ -687,43 +676,4 @@ MMI32 mm_actor_archive_animation_last(MMI32 scene_last, MMI32 previous_actor_las
     if (previous_actor_last <= scene_last && actor_last > edited_last)
         edited_last = actor_last;
     return edited_last > scene_last ? edited_last : scene_last;
-}
-
-int mm_actor_archive_animate(MMPrivateArchive *candidate, MMPrivateArchive *source,
-                             const MMActorArchiveAnimation *edit, int *scene_result)
-{
-    const float offset[3] = {0};
-    static const float rotation[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    static const float scale[3] = {1, 1, 1};
-    const MMMovieArchiveEditor editor = mm_private_archive_editor(candidate);
-    AnimationTrack track;
-    MMActorArchivePose pose;
-    MMSceneState range;
-    MMI32 last;
-    int result;
-    if (!mm_actor_archive_find(&editor, edit->scene, edit->actor_id, &pose.actor))
-        return MM_ACTOR_EDIT_ARCHIVE_SCENE;
-    track.candidate = candidate;
-    track.source = source;
-    track.editor = &editor;
-    track.edit = edit;
-    pose.scene = edit->scene;
-    pose.translation = offset;
-    pose.rotation = edit->rotation ? edit->rotation : rotation;
-    pose.scale = edit->scale ? edit->scale : scale;
-    pose.context = &track;
-    pose.appearance = install_animation_track;
-    result = mm_actor_archive_place(&editor, &pose);
-    if (result != MM_ACTOR_EDIT_ARCHIVE_OK)
-        return result;
-    if (!mm_scene_archive_read_header(&editor, edit->scene, &range))
-    {
-        *scene_result = MM_SCENE_ARCHIVE_EDIT_READ_SCENE;
-        return result;
-    }
-    last = mm_actor_archive_animation_last(range.lastFrame, edit->previous_actor_last, edit->actor_last, edit->edited_last);
-    *scene_result = last > range.lastFrame
-        ? mm_scene_archive_set_range(&editor, edit->scene, range.firstFrame, last)
-        : MM_SCENE_ARCHIVE_EDIT_OK;
-    return result;
 }

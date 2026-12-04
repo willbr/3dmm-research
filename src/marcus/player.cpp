@@ -444,7 +444,7 @@ std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
 {
     if (!player.poses->count && !player.frameRanges->count && !player.edits->scenes->count &&
         !player.edits->members->count && !player.edits->cameras->count && !player.edits->texts->count &&
-        !player.edits->costumes->count && !player.edits->storyboards->count) return player.timingInput;
+        !player.edits->tracks->count && !player.edits->storyboards->count) return player.timingInput;
     if (player.materializedPoses == player.poses && player.materializedFrameRanges == player.frameRanges && player.materializedEdits == player.edits &&
         player.materializedFile) return player.materializedFile;
     auto file = MarcusMaterializeEdits(player.content ? player.content->movie : std::filesystem::path{}, player.timingInput,
@@ -559,7 +559,7 @@ struct LiveDocumentHost
             [](void *p) {
                 return Run(p, [](auto &h) {
                     auto &movie = h.movie;
-                    return movie.preview.ApplyMovieActorMembership(SceneJournal(movie), *movie.edits->costumes,
+                    return movie.preview.ApplyMovieActorMembership(SceneJournal(movie), *movie.edits->tracks,
                                                                     movie.orbitObject, h.actorTimingChanged, h.error);
                 });
             },
@@ -598,14 +598,14 @@ bool HasPastedActors(const MarcusLiveEdits &edits)
 bool HasActorTimingOverrides(const MarcusPlayer &player)
 {
     const auto &edits = *player.edits;
-    return edits.costumes->count || edits.members->count != edits.members->additions || HasPastedActors(edits);
+    return edits.tracks->count || edits.members->count != edits.members->additions || HasPastedActors(edits);
 }
 
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
     const MarcusLiveDocument input{player.retailSource, {edits.scenes.get(), edits.members.get()},
-        &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
+        &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.tracks.get(), player.frameRanges.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
@@ -845,7 +845,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
     const auto &settings = player->renderOptions;
     const MarcusRenderRequest request{view.width, view.height, player->renderer, view.authored, view.free_camera,
         player->playback.PaletteAnimating(), player->playback.Transitioning(),
-        player->edits->storyboards->count || player->edits->costumes->count || HasPastedActors(*player->edits),
+        player->edits->storyboards->count || player->edits->tracks->count || HasPastedActors(*player->edits),
         player->placementDrafts.count != 0};
     MarcusRenderPlan plan;
     if (!marcus_render_plan(&request, &settings, &plan))
@@ -1293,7 +1293,7 @@ struct SnapshotHost
                 const auto &edits = *(snapshot ? snapshot->edits : movie.edits);
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
                         edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
-                        edits.costumes.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
+                        edits.tracks.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
                         snapshot ? snapshot->scene : movie.selected, snapshot && snapshot->actorEdit ? 1 : 0};
             },
             [](const void *left, const void *right) {
@@ -1325,12 +1325,19 @@ struct SnapshotHost
     }
 };
 bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<const MarcusLiveEdits> edits,
-                            MM::Error &error)
+                            MM::Error &error, const MMMovieSceneRange *range = nullptr)
 {
     EditHistory history(movie);
     history.record->actorEdit = MarcusPlayer::ActorEdit{number, MarcusPlayer::ActorEdit::Appearance};
     auto replacement = history.before;
     replacement.edits = std::move(edits);
+    if (range)
+    {
+        auto ranges = std::make_shared<MarcusEditedRanges>(*replacement.frameRanges);
+        if (!mm_movie_range_journal_set(ranges.get(), range))
+            throw std::bad_alloc();
+        replacement.frameRanges = std::move(ranges);
+    }
     replacement.modified = true;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
@@ -1339,6 +1346,20 @@ bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<co
     if (host.failure)
         std::rethrow_exception(host.failure);
     return applied != 0;
+}
+
+bool CommitActorTrack(MarcusPlayer &movie, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
+                      bool withRoute, MMI32 last, MM::Error &error, const MMMovieSceneRange *range = nullptr)
+{
+    MMI32 source;
+    if (!mm_movie_source_ids_take(&movie.sourceIds, movie.retailSource, &source))
+    { error.message = "No actor track source IDs are available."; return false; }
+    auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
+    auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
+    tracks->Set(movie.sceneInfo.Number(movie.selected), number, source, file, withRoute, last);
+    edits->tracks = tracks;
+    edits->revision = movie.nextEditRevision++;
+    return CommitActorAppearance(movie, number, std::move(edits), error, range);
 }
 
 bool ReplaceEditedMovie(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile> &file, MM::Error &error,
@@ -1412,7 +1433,7 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
             if (member.kind != MM_MOVIE_ACTOR_PASTED || member.membership != MM_ACTOR_MEMBERSHIP_ADDED ||
                 actor.scene != plan.scene || actor.actor_id != plan.cue.actor)
                 continue;
-            const auto track = mm_movie_track_journal_find(player->edits->costumes.get(), actor.scene, actor.number);
+            const auto track = mm_movie_track_journal_find(player->edits->tracks.get(), actor.scene, actor.number);
             if (!MarcusRebindPastedSound(*movie, *MarcusEditFile::File(member.draft.source.file),
                                        track ? MarcusEditFile::File(track->file).get() : nullptr,
                                        actor.number, actor.source, plan))
@@ -1985,7 +2006,7 @@ extern "C"
             const auto &edits = *player->edits;
             const MarcusArchiveActorCopy source{movie.c_str(), templates.c_str(), &selected,
                 player->sceneInfo.Number(player->selected), frame.currentFrame, frame.firstFrame, frame.lastFrame,
-                edits.members.get(), player->poses.get(), edits.texts.get(), edits.costumes.get()};
+                edits.members.get(), player->poses.get(), edits.texts.get(), edits.tracks.get()};
             copy = MarcusCopyObject(source);
             return bool(copy);
         });
@@ -2249,16 +2270,14 @@ extern "C"
             }
             if (changes.empty()) return true;
             if (!CancelPropPreviews(player, error)) return false;
+            const auto actor = static_cast<MMU32>(selected.chunk);
+            const auto scene = player->sceneInfo.Number(player->selected);
+            const auto prior = mm_movie_track_journal_find(player->edits->tracks.get(), scene, actor);
+            const bool withRoute = prior && prior->with_route;
             auto file = MarcusCreateEventFile();
-            if (!player->preview.WriteObjectCostumes(object, changes, file->path.u8string(), error)) return false;
-            MMI32 source;
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &source))
-            { error.message = "No costume source IDs are available."; return false; }
-            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-            auto costumes = std::make_shared<MarcusEditedTracks>(*edits->costumes);
-            costumes->Set(player->sceneInfo.Number(player->selected), static_cast<MMU32>(selected.chunk), source, file);
-            edits->costumes = costumes; edits->revision = player->nextEditRevision++;
-            return CommitActorAppearance(*player, static_cast<MMU32>(selected.chunk), std::move(edits), error);
+            if (!player->preview.WriteObjectCostumes(object, changes, file->path.u8string(), error, withRoute))
+                return false;
+            return CommitActorTrack(*player, actor, file, withRoute, static_cast<MMI32>(selected.last_frame), error);
         });
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)
@@ -2317,19 +2336,17 @@ extern "C"
             int lastActorFrame, lastEditedFrame;
             if (!player->preview.WriteObjectAnimationRequest(object, *edit, track->path.u8string(),
                                                             lastActorFrame, lastEditedFrame, error)) return false;
-            const auto movie = MaterializedMovie(*player);
-            const auto &path = movie == player->timingInput ? player->content->movie : movie->path;
             const auto scene = player->sceneInfo.Number(player->selected);
             const auto actor = static_cast<MMU32>(selected.chunk);
-            const auto pose = mm_movie_pose_journal_find(player->poses.get(), scene, actor);
-            const auto text = mm_movie_text_journal_find(player->edits->texts.get(), scene, actor);
-            // The native draft contains live events. Replay appearance/shape
-            // overlays that are only written as events when materializing a movie.
-            const MMActorArchiveAnimation animation{static_cast<MMU32>(scene), static_cast<MMI32>(selected.actor_id),
-                static_cast<MMI32>(selected.last_frame), lastActorFrame, lastEditedFrame,
-                pose ? pose->shape.rotation : nullptr, pose ? pose->shape.scale : nullptr, nullptr, nullptr};
-            const auto changed = MarcusApplyAnimation(path, movie, *track, animation, text);
-            return ReplaceEditedMovie(player, changed, error);
+            const auto &info = player->preview.Info();
+            const MMMovieSceneRange range{scene, info.firstFrame,
+                mm_actor_archive_animation_last(info.lastFrame, static_cast<MMI32>(selected.last_frame),
+                                                lastActorFrame, lastEditedFrame)};
+            if (!CommitActorTrack(*player, actor, track, true, lastActorFrame, error,
+                                  range.last == info.lastFrame ? nullptr : &range))
+                return false;
+            player->playback.Seek();
+            return true;
         });
     }
     int marcus_add_text(MarcusPlayer *player, const char *text, unsigned long font, int shape)
@@ -2827,7 +2844,7 @@ extern "C"
             if (index < 0 || static_cast<std::size_t>(index) >= player->sceneInfo.size())
                 return false;
             if (!marcus_scene_rows_saved_thumbnail(&player->sceneInfo, &player->baseSceneInfo, index,
-                    player->poses.get(), player->edits->costumes.get(), player->edits->members.get(),
+                    player->poses.get(), player->edits->tracks.get(), player->edits->members.get(),
                     player->edits->cameras.get()))
                 return true;
             if (!player->preview.ReadSceneThumbnail(player->sceneInfo.Id(index), player->thumbnail, error))

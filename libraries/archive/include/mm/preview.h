@@ -375,8 +375,9 @@ class Preview
                               int &lastActorFrame, int &lastEditedFrame, Error &);
     bool WriteObjectAnimationRequest(int object, const MMActorAnimation &, const std::string &path,
                                      int &lastActorFrame, int &lastEditedFrame, Error &);
-    // Write a private edited event track, leaving the live actor unchanged.
-    bool WriteObjectCostumes(int object, const std::vector<PreviewCostume> &, const std::string &path, Error &);
+    // Write a private costume draft, carrying forward a separately authored route when requested.
+    bool WriteObjectCostumes(int object, const std::vector<PreviewCostume> &, const std::string &path, Error &,
+                             bool withRoute = false);
     bool SetObjectEventTrack(int object, std::int32_t source, Error &);
     bool RenderObjectCostumes(int object, const std::vector<PreviewCostume> &, const PreviewView &, PreviewImage &, Error &, int bodySet = -1);
     // An empty clipBounds is filled with the action's framing for reuse on later cels.

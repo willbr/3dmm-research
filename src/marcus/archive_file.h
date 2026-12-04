@@ -73,7 +73,7 @@ typedef struct MarcusArchiveDrafts
 
 typedef struct MarcusArchiveActorResult
 {
-    int status, text, text_detail, costume;
+    int status, text, text_detail, track;
 } MarcusArchiveActorResult;
 
 typedef struct MarcusArchiveActorCopy
@@ -109,7 +109,7 @@ typedef struct MarcusArchiveMovieEdits
     const struct MMMovieActorMembershipJournal *members;
     const struct MMMoviePoseJournal *poses;
     const struct MMMovieTextJournal *texts;
-    const struct MMMovieActorTrackJournal *costumes;
+    const struct MMMovieActorTrackJournal *tracks;
     const struct MMMovieCameraJournal *cameras;
 } MarcusArchiveMovieEdits;
 
@@ -134,19 +134,6 @@ typedef struct MarcusArchiveMovieResult
 int marcus_archive_materialize(const char *path, int empty_movie, const char *templates,
                                const MarcusArchiveMovieEdits *, const MarcusArchiveDrafts *,
                                const MMPrivateArchiveProfile *, MMU32 creator, MarcusArchiveMovieResult *);
-
-enum { MARCUS_ARCHIVE_ANIMATION_OK, MARCUS_ARCHIVE_ANIMATION_OPEN, MARCUS_ARCHIVE_ANIMATION_EDIT,
-       MARCUS_ARCHIVE_ANIMATION_SAVE };
-struct MMActorArchiveAnimation;
-typedef struct MarcusArchiveAnimationResult
-{
-    MarcusArchiveActorResult actor;
-    int scene;
-} MarcusArchiveAnimationResult;
-int marcus_archive_animate(const char *candidate, const char *track, const MMPrivateArchiveProfile *,
-                           const struct MMActorArchiveAnimation *, const struct MMMovieActorTextEdit *,
-                           const MarcusArchiveDrafts *,
-                           MMU32 creator, MarcusArchiveAnimationResult *);
 
 #ifdef __cplusplus
 }

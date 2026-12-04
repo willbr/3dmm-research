@@ -196,20 +196,8 @@ struct MMPrivateArchive;
 /* Import GGAE/0 into the candidate and install it as the actor's track. */
 int mm_actor_archive_import_events(struct MMPrivateArchive *, MMU32 actor, struct MMPrivateArchive *source);
 
-typedef struct MMActorArchiveAnimation
-{
-    MMU32 scene;
-    MMI32 actor_id, previous_actor_last, actor_last, edited_last;
-    const float *rotation, *scale; /* NULL selects the identity rotation or unit scale. */
-    void *context;
-    int (*appearance)(void *, struct MMPrivateArchive *, MMU32 copied_actor); /* Optional, before shape. */
-} MMActorArchiveAnimation;
-
-/* Copy PATH/0 and GGAE/0 into the candidate archive and update the actor
- * and scene lifetimes. If the actor edit succeeds, scene_result receives the
- * scene edit status. Discard the candidate on failure in either stage. */
-int mm_actor_archive_animate(struct MMPrivateArchive *candidate, struct MMPrivateArchive *track,
-                             const MMActorArchiveAnimation *, int *scene_result);
+/* Import PATH/0 and update the last frame of the private actor copy. */
+int mm_actor_archive_import_route(struct MMPrivateArchive *, MMU32 actor, struct MMPrivateArchive *source, MMI32 last);
 /* Install a validated runtime draft into the private copy of an actor. */
 int mm_actor_archive_install_track(const MMMovieArchiveEditor *, MMU32 actor, const MMActorTrack *, MMI32 last);
 /* Give the private actor copy its own event group while retaining its route. */

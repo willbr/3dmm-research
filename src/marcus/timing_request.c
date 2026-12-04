@@ -4,7 +4,8 @@
 #include <string.h>
 
 /* MTR2 followed by little-endian counts and rows. Only the inputs to timing
- * cross the process boundary. Paths refer to already mounted archives. */
+ * cross the process boundary. Paths refer to mounted archives. Actor drafts
+ * contribute events, and the scene rows carry the resulting frame bounds. */
 #define TIMING_REQUEST_LIMIT (64UL * 1024 * 1024)
 
 static int write_mount(SDL_IOStream *file, const MarcusTimingMount *mount)

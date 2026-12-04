@@ -507,17 +507,29 @@ int mm_movie_actor_header(const MMMovieSessionGraph *graph, MMU32 number, void *
     return actor_read(graph, ACTOR_TYPE, number, ACTOR_TYPE, &read);
 }
 
-int mm_movie_actor_route(const MMMovieSessionGraph *graph, MMU32 number, const MMActorRouteReader *reader, void **out)
+static int actor_route(const MMMovieSessionGraph *graph, MMU32 root, MMU32 number,
+                       const MMActorRouteReader *reader, void **out)
 {
     ActorRead read = {NULL, NULL, NULL, 0};
     int status;
     read.route = reader;
-    status = actor_read(graph, ACTOR_TYPE, number, ACTOR_ROUTE_TYPE, &read);
+    status = actor_read(graph, root, number, ACTOR_ROUTE_TYPE, &read);
     if (status == MM_MOVIE_OK)
         *out = read.value;
     else if (read.value)
         reader->release(read.value);
     return status;
+}
+
+int mm_movie_actor_route(const MMMovieSessionGraph *graph, MMU32 number, const MMActorRouteReader *reader, void **out)
+{
+    return actor_route(graph, ACTOR_TYPE, number, reader, out);
+}
+
+int mm_movie_actor_route_chunk(const MMMovieSessionGraph *graph, MMU32 number,
+                               const MMActorRouteReader *reader, void **out)
+{
+    return actor_route(graph, ACTOR_ROUTE_TYPE, number, reader, out);
 }
 
 static int actor_events(const MMMovieSessionGraph *graph, MMU32 root, MMU32 number,

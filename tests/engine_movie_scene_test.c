@@ -1269,7 +1269,7 @@ static int track_journal(void)
     MaterialGraph memory;
     MMStorageAllocator allocator = {NULL, material_resize, material_release};
     MMMovieActorTrackJournal current, undo, empty;
-    MMMovieActorTrackEdit edit = {9, 7, 20, NULL};
+    MMMovieActorTrackEdit edit = {9, 7, 20, NULL, 0, 0};
     int original = 1, other = 1, replacement = 1;
     memset(&memory, 0, sizeof(memory));
     allocator.context = &memory;
@@ -1616,7 +1616,7 @@ static int replay_actor_edits(void)
     MMMovieTextJournal texts;
     MMMoviePoseJournal poses;
     MMMovieActorEdits edits;
-    MMMovieActorTrackEdit track = {9, 31, 20, NULL};
+    MMMovieActorTrackEdit track = {9, 31, 20, NULL, 0, 0};
     MMMovieActorTextEdit text = {0};
     MMMovieActorPlacement packets[2] = {{0}};
     MMMovieActorReplayServices replay = {NULL, replay_track, replay_text, replay_name,
@@ -1717,7 +1717,7 @@ static int text_journal(void)
     MMMovieActorTrackJournal tracks;
     MMMoviePoseJournal poses, exported;
     MMMovieActorTextEdit edit = {0};
-    MMMovieActorTrackEdit track = {4, 10, 22, NULL};
+    MMMovieActorTrackEdit track = {4, 10, 22, NULL, 0, 0};
     MMMovieTextDescription before = {"Text", 4, 19, 0, 1}, after;
     MMMaterialAppearance current = {0};
     const float move[3] = {4, 0, 0};

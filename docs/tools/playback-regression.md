@@ -27787,3 +27787,26 @@ matched all 16 retail sound requests. Both hosts' seek canvases were
 byte-identical to suite `20261204T080251Z-f50e879f`. All 90 comparison
 statuses matched that baseline, including 36 differences and 23 inconclusive
 results.
+
+## Marcus action and path edits through the C89 journal (4 December 2026)
+
+The headless insert fixture changes an action on the same actor at the
+playhead, records a path that extends the scene, and copies that unsaved
+route. It edits the pasted route and checks the endpoint and actor lifetime
+after native save and reopen. The undo check starts beyond the old scene end
+and verifies the recorded playhead, scene range, and original actor track.
+The sound fixture edits a pasted actor's route and costume, copies it again,
+and checks that a mounted animation draft retains its ordinary and motion
+sounds in background timing.
+
+Twenty x64 checks, twelve x86 checks, four AddressSanitizer checks, and two
+Classic scene editing and save/load checks passed. The headless insert
+fixture also rendered the edited route using the rebuilt 32-bit assembly
+worker, and the headless player check passed with the worker enabled.
+
+Suite `20261204T082643Z-9b680323` repeated the five retail cases. Each host
+matched 300 frame markers in seek mode and 300 in normal playback. SDL
+matched all 16 retail sound requests. Both hosts' seek canvases were
+byte-identical to suite `20261204T081405Z-b8ad46b6`. All 90 comparison
+statuses matched that baseline, including 36 differences and 23 inconclusive
+results.

@@ -2680,9 +2680,13 @@ Marcus clipboard copy now writes just the selected actor to the clipboard.
 The C89 writer reads a stored actor, inserted template, or mounted paste draft
 and applies the selected actor's pending costume, 3D text, and pose edits.
 The private clipboard keeps the native route, events, and referenced media.
-Next, move Marcus action and path edits into the shared live actor track
-journal. Stage the edited route and events, apply them at the current frame,
-and preserve scene range changes, timing, save, and undo.
+Marcus action and path edits now use the shared live actor track journal.
+The journal stages the route, events, actor lifetime, and scene extension
+before applying the edit at the selected frame. Costume edits retain the
+edited route, and timing, save, clipboard copy, and undo use the same draft.
+Next, move Marcus's Copy to Camera operation onto the live track journal.
+Apply the affected actor routes and poses as one scene edit using the shared
+C89 camera transform, and preserve the grouped undo and native save.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
