@@ -1124,17 +1124,7 @@ try
     host.background = &background;
     host.actor_view = Impl::ActorCore;
     host.model_faces = mm_brender_model_faces;
-    host.load_actor = [](void *p, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out) {
-        auto &impl = *static_cast<Impl::LiveHost *>(p)->impl;
-        const auto archive = mm_preview_session_scene_source(&impl.session);
-        auto binding = impl.actorBinding;
-        binding.graph = &archive.graph;
-        MMPreviewActor *actor = nullptr;
-        const int status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
-                                                              &impl.live.draw_clock, &binding);
-        *out = actor;
-        return status;
-    };
+    host.load_actor = Impl::LiveHost::LoadSceneActor;
     if (backgroundOverride)
     {
         replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
@@ -1159,6 +1149,30 @@ catch (const std::bad_alloc &)
 {
     _impl->ClearAsset();
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
+}
+bool Preview::EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMMovieSceneJournal &journal,
+                             bool replace, Error &error)
+{
+    error = {};
+    _impl->session.has_missing_resource = 0;
+    Impl::LiveHost liveHost{this, _impl.get(), &error};
+    const auto live = liveHost.Services();
+    MMPreviewSceneHost host{};
+    host.live = &live;
+    host.actor_view = Impl::ActorCore;
+    host.load_actor = Impl::LiveHost::LoadSceneActor;
+    host.pose_actor = Impl::LiveHost::PoseSceneActor;
+    auto selection = journal;
+    selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
+    const int status = mm_preview_session_edit_actor(&_impl->session, scene, actor, &selection, replace, &host);
+    _impl->PublishInfo();
+    _impl->PublishGeometry();
+    if (liveHost.exception)
+        std::rethrow_exception(liveHost.exception);
+    if (status == -1)
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
+    return status > 0 || (!error &&
+        Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str()));
 }
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {

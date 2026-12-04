@@ -244,6 +244,11 @@ struct MarcusPlayer
     bool resourcesReady = false, retailPrepared = false;
     std::shared_ptr<const MarcusEditedPoses> materializedPoses;
     std::shared_ptr<MarcusMovieFile> materializedFile;
+    struct ActorEdit
+    {
+        MMU32 number;
+        bool appearance;
+    };
     struct UndoState
     {
         std::shared_ptr<const MarcusLiveEdits> edits;
@@ -253,6 +258,7 @@ struct MarcusPlayer
         long frame;
         bool modified;
         std::shared_ptr<MarcusMovieFile> file;
+        std::optional<ActorEdit> actorEdit;
     };
     struct UndoHistory
     {
@@ -336,6 +342,7 @@ struct PlacementHost
     std::shared_ptr<MarcusEditedPoses> poses;
     std::optional<EditHistory> history;
     std::exception_ptr failure;
+    MMU32 actor = 0;
 
     MMMoviePlacementServices Services()
     {
@@ -376,6 +383,7 @@ struct PlacementHost
                 {
                     h.poses = std::make_shared<MarcusEditedPoses>(*h.movie.poses);
                     h.history.emplace(h.movie);
+                    h.history->record->actorEdit = MarcusPlayer::ActorEdit{h.actor, false};
                     return h.poses.get();
                 }
                 catch (...) { h.failure = std::current_exception(); return nullptr; }
@@ -406,6 +414,7 @@ struct PlacementHost
         }
         float current[3];
         mm_preview_object_position(entry, current);
+        actor = entry->number;
         const auto services = Services();
         return Result(commit ? mm_movie_placement_commit_position(&movie.placementDrafts, object,
                                     movie.sceneInfo.Number(movie.selected), entry->number, current, requested, &services)
@@ -419,6 +428,7 @@ struct PlacementHost
         if (!requested || !entry || !movie.preview.ObjectShape(object, evaluated, nullptr, nullptr, error))
             return false;
         const auto current = CorePlacementShape(evaluated), desired = CorePlacementShape(*requested);
+        actor = entry->number;
         const auto services = Services();
         return Result(commit ? mm_movie_placement_commit_shape(&movie.placementDrafts, object,
                                     movie.sceneInfo.Number(movie.selected), entry->number, &current, &desired, &services)
@@ -596,15 +606,31 @@ bool ApplyCameras(MarcusPlayer &player, int index, MM::Error &error)
 {
     return ApplyCameras(player, index, *player.edits->cameras, error);
 }
-bool ApplyPlacements(MarcusPlayer &player, int scene, const MMMoviePoseJournal &poses, MM::Error &error)
+MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 {
-    const MMMovieActorEdits edits{player.sceneInfo.Number(scene), player.edits->costumes.get(), player.edits->texts.get(), &poses};
-    if (!player.preview.ReplayActorEdits(edits, static_cast<MarcusActorNames *>(&player.names), PublishTextActorName, error))
+    const auto &edits = *movie.edits;
+    MMMovieSceneJournal journal{};
+    journal.order = *movie.SceneOrder();
+    journal.ranges = *movie.frameRanges;
+    journal.cameras = *edits.cameras;
+    journal.added_scenes = *edits.scenes;
+    journal.members = *edits.members;
+    journal.texts = *edits.texts;
+    journal.poses = *movie.poses;
+    return journal;
+}
+
+bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
+{
+    const auto scene = movie.sceneInfo.Number(movie.selected);
+    if (!movie.preview.EditMovieActor(scene, edit.number, SceneJournal(movie), edit.appearance, error))
         return false;
-    player.objects.Capture(player.preview);
-    player.playback.InvalidateMovieFrame();
+    movie.objects.Capture(movie.preview);
+    movie.animations.clear();
+    movie.playback.InvalidateMovieFrame();
     return true;
 }
+
 MarcusMovieInput &PrepareInput(MarcusMovieInput &input, const std::shared_ptr<MarcusMovieFile> &file)
 {
     input.Open(file->path.u8string());
@@ -1023,19 +1049,10 @@ struct SceneCursorHost
                 break;
             case MM_MOVIE_SCENE_LOAD:
             {
-                const auto &edits = *movie.edits;
-                const auto &order = *movie.SceneOrder();
-                const auto &scene = mm_movie_scene_order_data(&order)[request->scene].scene;
                 // Borrow the committed editor inputs for synchronous admission.
-                MMMovieSceneJournal journal{};
-                journal.order = order;
-                journal.ranges = *movie.frameRanges;
-                journal.cameras = *edits.cameras;
-                journal.added_scenes = *edits.scenes;
-                journal.members = *edits.members;
-                journal.texts = *edits.texts;
-                journal.poses = *movie.poses;
-                const auto board = marcus_board_store_find(edits.storyboards.get(), scene.number);
+                const auto journal = SceneJournal(movie);
+                const auto &scene = mm_movie_scene_order_data(&journal.order)[request->scene].scene;
+                const auto board = marcus_board_store_find(movie.edits->storyboards.get(), scene.number);
                 MMTag background{};
                 if (board)
                     background = {board->source, nullptr, MM_BACKGROUND, board->background};
@@ -1153,7 +1170,7 @@ struct SnapshotHost
     MMI32 actor = -1;
     int *outputObject = nullptr;
     int matchedObject = -1;
-    bool liveInsertion = false, applyAppearance = false;
+    bool liveInsertion = false;
 
     static int Apply(void *p, MMMovieSnapshotEffect effect, const void *record, int recovering)
     {
@@ -1199,10 +1216,11 @@ struct SnapshotHost
                 break;
             case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
             {
+                if (snapshot->actorEdit)
+                    return ApplyActorEdit(movie, *snapshot->actorEdit, error);
                 const auto &range = movie.sceneInfo[snapshot->scene];
                 return movie.preview.SetSceneRange(range.first_frame, range.last_frame, error) &&
-                       ApplyCameras(movie, snapshot->scene, error) &&
-                       ApplyPlacements(movie, snapshot->scene, *snapshot->poses, error);
+                       ApplyCameras(movie, snapshot->scene, error);
             }
             case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->scene, error);
             case MM_MOVIE_SNAPSHOT_SEEK:
@@ -1213,14 +1231,12 @@ struct SnapshotHost
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_VERIFY:
+                if (snapshot->actorEdit && !ApplyActorEdit(movie, *snapshot->actorEdit, error))
+                    return 0;
                 if (h.outputObject)
                 {
-                    if (h.liveInsertion)
-                    {
-                        if (h.applyAppearance && !ApplyPlacements(movie, movie.selected, *movie.poses, error))
-                            return 0;
+                    if (h.liveInsertion && !snapshot->actorEdit)
                         movie.objects.Capture(movie.preview);
-                    }
                     h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
                     if (h.matchedObject < 0)
                     {
@@ -1251,7 +1267,7 @@ struct SnapshotHost
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
                         edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
                         edits.costumes.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
-                        snapshot ? snapshot->scene : movie.selected};
+                        snapshot ? snapshot->scene : movie.selected, snapshot && snapshot->actorEdit ? 1 : 0};
             },
             [](const void *left, const void *right) {
                 return int(static_cast<const MarcusMovieFile *>(left)->path ==
@@ -1281,6 +1297,23 @@ struct SnapshotHost
             }};
     }
 };
+bool CommitActorAppearance(MarcusPlayer &movie, MMU32 number, std::shared_ptr<const MarcusLiveEdits> edits,
+                            MM::Error &error)
+{
+    EditHistory history(movie);
+    history.record->actorEdit = MarcusPlayer::ActorEdit{number, true};
+    auto replacement = history.before;
+    replacement.edits = std::move(edits);
+    replacement.modified = true;
+    SnapshotHost host{movie, error, {}};
+    const auto services = host.Services();
+    const auto applied = mm_movie_snapshot_edit_actors(&movie.undo.stack, history.record.release(), &replacement,
+                                                       MarcusPlayer::UndoHistory::Release, &services);
+    if (host.failure)
+        std::rethrow_exception(host.failure);
+    return applied != 0;
+}
+
 bool ReplaceEditedMovie(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile> &file, MM::Error &error,
                         std::int32_t actorId = -1, int *newObject = nullptr)
 {
@@ -1578,7 +1611,9 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
     auto replacement = history.before;
     replacement.edits = edits;
     replacement.modified = true;
-    SnapshotHost host{*player, error, {}, definition.actor_id, &result, -1, true, styledText != nullptr};
+    if (styledText)
+        replacement.actorEdit = MarcusPlayer::ActorEdit{definition.number, true};
+    SnapshotHost host{*player, error, {}, definition.actor_id, &result, -1, true};
     const auto services = host.Services();
     const auto applied = mm_movie_snapshot_edit_actors(&player->undo.stack, history.record.release(), &replacement,
                                                        MarcusPlayer::UndoHistory::Release, &services);
@@ -2127,18 +2162,7 @@ extern "C"
             auto costumes = std::make_shared<MarcusEditedTracks>(*edits->costumes);
             costumes->Set(player->sceneInfo.Number(player->selected), static_cast<MMU32>(selected.chunk), source, file);
             edits->costumes = costumes; edits->revision = player->nextEditRevision++;
-            EditHistory history(*player); const auto previous = player->edits;
-            const auto frame = player->preview.Info().currentFrame;
-            player->edits = edits;
-            if (!ApplyDefinitions(*player, error) || !ApplyPlacements(*player, player->selected, *player->poses, error))
-            {
-                player->edits = previous;
-                MM::Error ignored; ApplyDefinitions(*player, ignored);
-                if (marcus_select_scene_keep_view(player, player->selected)) marcus_seek(player, frame);
-                return false;
-            }
-            player->animations.clear(); ++player->document; player->playback.InvalidateMovieFrame();
-            history.Commit(); return true;
+            return CommitActorAppearance(*player, static_cast<MMU32>(selected.chunk), std::move(edits), error);
         });
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)
@@ -2321,17 +2345,7 @@ extern "C"
             auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
             texts->Set(change, file);
             edits->texts = texts; edits->revision = player->nextEditRevision++;
-            EditHistory history(*player);
-            const auto previous = player->edits;
-            player->edits = edits;
-            if (!ApplyDefinitions(*player, error) || !ApplyPlacements(*player, player->selected, *player->poses, error))
-            {
-                player->edits = previous;
-                MM::Error ignored; ApplyDefinitions(*player, ignored);
-                return false;
-            }
-            player->animations.clear(); ++player->document; player->playback.InvalidateMovieFrame();
-            history.Commit(); return true;
+            return CommitActorAppearance(*player, change.actor, std::move(edits), error);
         });
     }
     unsigned long marcus_document(const MarcusPlayer *player) { return player ? player->document : 0; }

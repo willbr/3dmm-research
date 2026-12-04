@@ -375,6 +375,88 @@ int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const
     return 1;
 }
 
+static int replace_scene_actor(MMPreviewSession *p, MMU32 index, MMU32 number, const MMMovieSceneJournal *journal,
+                               const MMPreviewSceneHost *host)
+{
+    MMPreviewLive *live = &p->live;
+    const MMPreviewLiveServices *services = host->live;
+    const MMU32 scene = live->status.asset_number;
+    const MMMovieSceneRange *range = mm_movie_range_journal_find(&journal->ranges, scene);
+    const MMI32 first = range ? range->first : live->original_first;
+    const MMI32 last = range ? range->last : live->original_last;
+    const int bounds_changed = first != live->status.first || last != live->status.last;
+    const MMWide old_clock = live->draw_clock;
+    MMI32 frame = live->status.frame;
+    void *replacement = NULL, *previous;
+    int result;
+
+    if (services->begin_seek)
+        services->begin_seek(services->context);
+    result = host->load_actor(services->context, scene, number, journal, &replacement);
+    if (frame < first)
+        frame = first;
+    if (frame > last)
+        frame = last;
+    if (result > 0)
+        result = services->actor_seek(services->context, replacement, frame);
+    if (result > 0 && services->healthy && !services->healthy(services->context))
+        result = 0;
+    if (result > 0)
+    {
+        MMPreviewActor *next = (MMPreviewActor *)host->actor_view(replacement);
+        const MMPreviewActor *old = mm_preview_live_actor_view(live, index);
+        if (frame == live->status.frame && old && next && old->state.onStage && next->state.onStage)
+        {
+            next->draw_order = old->draw_order;
+            live->draw_clock = old_clock;
+        }
+        previous = mm_preview_live_exchange_actor(live, index, replacement);
+        if (bounds_changed)
+            result = mm_preview_session_apply_scene_edits(p, scene, journal, 0, services);
+        else
+            mm_preview_session_reset_playback(p);
+        if (result <= 0)
+            mm_preview_live_exchange_actor(live, index, previous);
+        else
+            replacement = previous;
+        mm_preview_live_refresh_geometry(live);
+    }
+    if (result <= 0)
+        live->draw_clock = old_clock;
+    if (replacement)
+        services->actor_release(services->context, replacement);
+    return result;
+}
+
+int mm_preview_session_edit_actor(MMPreviewSession *p, MMU32 scene, MMU32 actor,
+                                  const MMMovieSceneJournal *journal, int replace, const MMPreviewSceneHost *host)
+{
+    MMPreviewLive *live = &p->live;
+    const MMPreviewLiveServices *services = host->live;
+    MMU32 i;
+    if (!live->status.ready || !live->status.scene || live->status.asset_number != scene ||
+        live->actor_view != host->actor_view)
+        return 0;
+    for (i = 0; i < live->actors.count; ++i)
+    {
+        void *handle = mm_preview_live_actor(live, i);
+        const MMPreviewActor *view = mm_preview_live_actor_view(live, i);
+        if (view && view->number == actor)
+        {
+            int result;
+            const MMMovieActorPoseEdit *pose;
+            if (replace)
+                return replace_scene_actor(p, i, actor, journal, host);
+            pose = mm_movie_pose_journal_find(&journal->poses, scene, actor);
+            result = host->pose_actor(services->context, handle, pose, &p->orbit, (MMI32)i);
+            if (result > 0)
+                mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
+            return result;
+        }
+    }
+    return 0;
+}
+
 typedef struct SessionSceneLoad
 {
     MMPreviewSession *session;

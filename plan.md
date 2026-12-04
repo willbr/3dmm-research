@@ -2662,9 +2662,13 @@ frame. It also loads captions, waits, cues, and transitions for both hosts.
 The shared C89 actor loader now installs costume events, 3D text templates
 and materials, and poses before the first seek. Marcus reuses the mounted
 actor events already decoded for seek timing, including for added actors.
-Next, share the native actor edit transaction for costume, text, and pose
-changes in an already open scene. Include undo, preserving the current frame
-and actor selection when an edit fails or is reverted.
+Studio and Marcus now share the C89 live actor transaction. It evaluates
+costume and text replacements at the selected frame before publishing them,
+and rolls back failed pose changes. Marcus applies undo to the same actor
+when the edited scene is still open and restores the recorded frame.
+Next, share live actor insertion and removal across Studio and Marcus.
+Preserve actor order, selection, roll-call names, and undo for stored and
+unsaved scenes.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

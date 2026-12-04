@@ -63,14 +63,14 @@ static int restore_snapshot(const void *record, SnapshotRestoreMode mode, const 
     void *context = s->context;
     const int recovering = mode == SNAPSHOT_RECOVER;
     const int replacing = mode == SNAPSHOT_REPLACE;
-    int base, reload, definitions, timing;
+    int base, appearance, reload, definitions, timing;
     s->describe(context, NULL, &live);
     s->describe(context, record, &target);
     base = replacing ||
            (live.file != target.file && (!live.file || !target.file || !s->same_file(live.file, target.file)));
-    reload = recovering || base || live.boards != target.boards || live.texts != target.texts ||
-             live.costumes != target.costumes;
-    definitions = reload || live.scenes != target.scenes || live.members != target.members;
+    appearance = live.texts != target.texts || live.costumes != target.costumes;
+    reload = base || live.boards != target.boards || (!target.actor_edit && (recovering || appearance));
+    definitions = recovering || reload || appearance || live.scenes != target.scenes || live.members != target.members;
     /* Opening a replacement already loads timing for its materialized range. */
     timing = !replacing && (definitions || live.ranges != target.ranges);
     if (base && !s->effect(context, MM_MOVIE_SNAPSHOT_OPEN, record, recovering))

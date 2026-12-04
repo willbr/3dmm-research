@@ -65,6 +65,7 @@ extern "C"
         /* The actor loader stages both archived and added actors. Keep additions
          * in an editable suffix for hosts that synchronize live definitions. */
         int separate_added_actors;
+        int (*pose_actor)(void *, void *actor, const MMMovieActorPoseEdit *, MMPreviewOrbit *, MMI32 object);
     } MMPreviewSceneHost;
     typedef struct MMPreviewSessionPlayback
     {
@@ -160,6 +161,10 @@ extern "C"
      * -1 for allocation failure. The session collects captions and sound events. */
     int mm_preview_session_admit_scene(MMPreviewSession *, MMU32 scene, int preserve_framing,
                                        const MMMovieSceneJournal *, const MMPreviewSceneHost *);
+    /* Edit an actor in the open scene. Appearance replacements are evaluated
+     * before exchange. The pose callback commits or rolls back the actor and orbit. */
+    int mm_preview_session_edit_actor(MMPreviewSession *, MMU32 scene, MMU32 actor,
+                                      const MMMovieSceneJournal *, int replace, const MMPreviewSceneHost *);
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
     int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
                                              int opening, const MMPreviewLiveServices *);

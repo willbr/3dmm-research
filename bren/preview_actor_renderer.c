@@ -321,11 +321,9 @@ int mm_brender_preview_actor_pose_edit(MMPreviewActor *actor, const MMMovieActor
     int result;
     attached.actor = actor;
     mm_brender_preview_actor_services(&attached, &services);
-    result = mm_preview_actor_offset(actor, pose ? pose->offset : zero, orbit, object, &services);
-    if (result <= 0)
-        return result;
     mm_brender_body_geometry_services(&geometry);
-    result = mm_preview_actor_set_shape(actor, pose ? &pose->shape : &identity, orbit, object, &geometry, &services);
+    result = mm_preview_actor_apply_pose(actor, pose ? pose->offset : zero, pose ? &pose->shape : &identity,
+                                         orbit, object, &geometry, &services);
     return result < 0 ? result : result == MM_PREVIEW_SHAPE_OK;
 }
 

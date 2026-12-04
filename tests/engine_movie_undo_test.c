@@ -244,6 +244,22 @@ static void test_snapshot_actor_edit(void)
     CHECK(!strcmp(f.trace, "IDY!") && stack.count == 1 && f.published == &replacement);
     CHECK(f.live.members == replacement.members && f.live.scene == prior.scene);
     mm_movie_snapshot_clear(&stack, release_snapshot);
+
+    f.live = prior;
+    prior.actor_edit = 1;
+    replacement = prior;
+    replacement.costumes = &replacement;
+    f.count = 0;
+    f.fail = MM_MOVIE_SNAPSHOT_VERIFY;
+    CHECK(!mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    CHECK(!strcmp(f.trace, "IDYIDTVSK") && f.live.costumes == prior.costumes && !stack.count);
+
+    f.count = 0;
+    f.fail = -1;
+    CHECK(mm_movie_snapshot_edit_actors(&stack, &prior, &replacement, release_snapshot, &s));
+    f.count = 0;
+    CHECK(mm_movie_snapshot_undo(&stack, &replacement, release_snapshot, &s));
+    CHECK(!strcmp(f.trace, "CIDTVSK!") && f.live.costumes == prior.costumes && !stack.count);
 }
 
 static void test_snapshot_scene_edit(void)

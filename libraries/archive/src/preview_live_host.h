@@ -51,6 +51,24 @@ struct Preview::Impl::LiveHost
                         impl->MissingResource("Cannot evaluate this scene frame.").c_str());
         }
     }
+    static int LoadSceneActor(void *p, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out)
+    {
+        auto &impl = *static_cast<LiveHost *>(p)->impl;
+        const auto archive = mm_preview_session_scene_source(&impl.session);
+        auto binding = impl.actorBinding;
+        binding.graph = &archive.graph;
+        MMPreviewActor *actor = nullptr;
+        const int status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
+                                                              &impl.live.draw_clock, &binding);
+        *out = actor;
+        return status;
+    }
+    static int PoseSceneActor(void *p, void *actor, const MMMovieActorPoseEdit *pose, MMPreviewOrbit *orbit, MMI32 object)
+    {
+        auto &impl = *static_cast<LiveHost *>(p)->impl;
+        return mm_brender_preview_actor_pose_edit(static_cast<MMPreviewActor *>(actor), pose, orbit, object,
+                                                 &impl.actorBinding);
+    }
     MMPreviewLiveServices Services()
     {
         MMPreviewLiveServices s = {};

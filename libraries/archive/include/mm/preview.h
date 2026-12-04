@@ -356,6 +356,7 @@ class Preview
     bool Select(Id asset, Error &error, bool preserveFraming = false);
     bool SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &, const MMTag *backgroundOverride,
                           Error &, bool preserveFraming = false);
+    bool EditMovieActor(std::uint32_t scene, std::uint32_t actor, const MMMovieSceneJournal &, bool replace, Error &);
     const PreviewInfo &Info() const;
     std::vector<PreviewObject> Objects() const;
     bool ObjectAt(int index, PreviewObject &) const;

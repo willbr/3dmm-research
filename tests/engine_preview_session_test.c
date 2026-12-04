@@ -826,6 +826,78 @@ static void playback_directory_tests(const char *content, const char *movie)
     dispose(&h);
 }
 
+typedef struct ActorEditFixture
+{
+    MMPreviewLive *live;
+    MMPreviewActor replacement;
+    void *released;
+    int seek_result;
+} ActorEditFixture;
+
+static const MMPreviewActor *edit_actor_view(const void *actor) { return actor; }
+
+static int load_edit_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out)
+{
+    ActorEditFixture *fixture = context;
+    (void)edits;
+    assert(scene == 10 && number == 4);
+    *out = &fixture->replacement;
+    return 1;
+}
+
+static int seek_edit_actor(void *context, void *actor, MMI32 frame)
+{
+    ActorEditFixture *fixture = context;
+    assert(actor == &fixture->replacement && frame == 6);
+    fixture->live->draw_clock = mm_wide_i32(8);
+    return fixture->seek_result;
+}
+
+static void release_edit_actor(void *context, void *actor)
+{
+    ((ActorEditFixture *)context)->released = actor;
+}
+
+static void staged_actor_edit_test(void)
+{
+    MMPreviewSession session;
+    MMPreviewSessionServices dispose = {0};
+    MMPreviewLiveServices live = {0};
+    MMPreviewSceneHost host = {0};
+    MMPreviewActor original = {0};
+    ActorEditFixture fixture = {0};
+    assert(mm_preview_session_init(&session, NULL));
+    fixture.live = &session.live;
+    host.live = &live;
+    host.actor_view = session.live.actor_view = edit_actor_view;
+    host.load_actor = load_edit_actor;
+    live.context = dispose.context = &fixture;
+    live.actor_release = dispose.actor_release = release_edit_actor;
+    live.actor_seek = seek_edit_actor;
+    original.number = fixture.replacement.number = 4;
+    original.state.onStage = fixture.replacement.state.onStage = 1;
+    original.draw_order = session.live.draw_clock = mm_wide_i32(3);
+    session.live.status.ready = session.live.status.scene = 1;
+    session.live.status.asset_number = 10;
+    session.live.original_first = session.live.status.first = 1;
+    session.live.original_last = session.live.status.last = 10;
+    session.live.status.frame = 6;
+    session.playback.selected = 2;
+    session.orbit.object = 0;
+    assert(mm_preview_live_adopt(&session.live, &original) == MM_PREVIEW_LIVE_OK);
+
+    fixture.seek_result = -1;
+    assert(mm_preview_session_edit_actor(&session, 10, 4, &session.scene_edits.journal, 1, &host) == -1);
+    assert(mm_preview_live_actor(&session.live, 0) == &original && fixture.released == &fixture.replacement);
+    assert(!mm_wide_compare(session.live.draw_clock, original.draw_order));
+    fixture.seek_result = 1;
+    assert(mm_preview_session_edit_actor(&session, 10, 4, &session.scene_edits.journal, 1, &host) == 1);
+    assert(mm_preview_live_actor(&session.live, 0) == &fixture.replacement && fixture.released == &original);
+    assert(!mm_wide_compare(fixture.replacement.draw_order, original.draw_order) && session.live.status.frame == 6 &&
+           session.playback.selected == 2 && session.orbit.object == 0);
+    mm_preview_session_dispose(&session, &dispose);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4)
@@ -835,6 +907,7 @@ int main(int argc, char **argv)
     seek_schedule_tests();
     playback_poll_tests();
     playback_directory_tests(argv[1], argv[3]);
+    staged_actor_edit_test();
     puts("Preview session: replacement ownership, runtime lease, palettes, archive mounts, source lookup and fault "
          "cleanup passed.");
     return 0;

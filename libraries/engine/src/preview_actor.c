@@ -797,14 +797,12 @@ static int validate_shape(const MMPreviewActorShape *shape)
         }
     return MM_PREVIEW_SHAPE_OK;
 }
-int mm_preview_actor_set_shape(MMPreviewActor *p, const MMPreviewActorShape *shape, MMPreviewOrbit *orbit,
-                               MMI32 object, const MMBodyGeometryServices *geometry, const MMPreviewActorServices *s)
+static int set_valid_shape(MMPreviewActor *p, const MMPreviewActorShape *shape, MMPreviewOrbit *orbit,
+                           MMI32 object, const MMBodyGeometryServices *geometry, const MMPreviewActorServices *s)
 {
     const MMBodyShape *body;
     MMBodyBounds before, after;
-    int follow, result = validate_shape(shape);
-    if (result != MM_PREVIEW_SHAPE_OK)
-        return result;
+    int follow, result = MM_PREVIEW_SHAPE_OK;
     if (!p->body || !p->tmpl)
         return MM_PREVIEW_SHAPE_FAILED;
     if (!equal_shape(&p->shape, shape))
@@ -824,6 +822,45 @@ int mm_preview_actor_set_shape(MMPreviewActor *p, const MMPreviewActorShape *sha
     }
     return result;
 }
+
+int mm_preview_actor_set_shape(MMPreviewActor *p, const MMPreviewActorShape *shape, MMPreviewOrbit *orbit,
+                               MMI32 object, const MMBodyGeometryServices *geometry, const MMPreviewActorServices *s)
+{
+    const int result = validate_shape(shape);
+    return result == MM_PREVIEW_SHAPE_OK ? set_valid_shape(p, shape, orbit, object, geometry, s) : result;
+}
+
+int mm_preview_actor_apply_pose(MMPreviewActor *p, const float *offset, const MMPreviewActorShape *shape,
+                                MMPreviewOrbit *orbit, MMI32 object, const MMBodyGeometryServices *geometry,
+                                const MMPreviewActorServices *s)
+{
+    const MMPreviewActor previous = *p;
+    MMActorBodyPose root = {0};
+    MMPreviewOrbit framing;
+    int result = shape ? validate_shape(shape) : MM_PREVIEW_SHAPE_OK;
+    if (result != MM_PREVIEW_SHAPE_OK)
+        return result;
+    if (!p->body || !p->tmpl)
+        return MM_PREVIEW_SHAPE_FAILED;
+    if (p->state.onStage)
+        root.orientation = mm_body_owner_state((MMBodyOwner *)p->body)->shape.bindings[0].matrix;
+    if (orbit)
+        framing = *orbit;
+    if (offset)
+        result = mm_preview_actor_offset(p, offset, orbit, object, s);
+    if (result == MM_PREVIEW_SHAPE_OK && shape)
+        result = set_valid_shape(p, shape, orbit, object, geometry, s);
+    if (result != MM_PREVIEW_SHAPE_OK)
+    {
+        *p = previous;
+        if (orbit)
+            *orbit = framing;
+        if (p->state.onStage)
+            s->locate(s->context, p->body, &root);
+    }
+    return result;
+}
+
 void mm_preview_actor_shape(const MMPreviewActor *p, MMPreviewActorShape *shape, float left[9], float right[9],
                             const MMPreviewActorServices *s)
 {

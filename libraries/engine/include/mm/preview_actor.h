@@ -218,6 +218,11 @@ extern "C"
      * center after a successful pose update. Negative service errors propagate. */
     int mm_preview_actor_set_shape(MMPreviewActor *, const MMPreviewActorShape *, struct MMPreviewOrbit *,
                                    MMI32 object, const MMBodyGeometryServices *, const MMPreviewActorServices *);
+    /* A null component preserves its current value. Preserve the evaluated
+     * actor, body root and orbit if the pose edit fails. */
+    int mm_preview_actor_apply_pose(MMPreviewActor *, const float *offset, const MMPreviewActorShape *,
+                                    struct MMPreviewOrbit *, MMI32 object, const MMBodyGeometryServices *,
+                                    const MMPreviewActorServices *);
     void mm_preview_actor_shape(const MMPreviewActor *, MMPreviewActorShape *, float left[9], float right[9],
                                 const MMPreviewActorServices *);
     typedef struct MMPreviewTrackPose

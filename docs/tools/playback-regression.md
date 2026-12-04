@@ -27698,3 +27698,26 @@ matched 300 frame markers in seek mode and 300 in normal playback. SDL matched
 all 16 observed retail sound requests. Seek canvases were byte-identical to
 suite `20261204T065711Z-0985c58b` for both hosts. All 90 comparison statuses
 matched that suite, including 36 differences and 23 inconclusive results.
+
+## Actor edits and undo in the open scene (4 December 2026)
+
+The Preview session fixture fails a replacement actor's seek and verifies the
+old actor and draw clock survive. It then completes a replacement and checks
+the actor's ordinal and draw order, the selected scene and frame, and the orbit
+target.
+The native undo fixture checks that a failed appearance edit restores the prior
+state without publishing an undo entry, and that undo applies a committed edit
+in the live scene. The headless Marcus costume fixture undoes an edit after
+seeking ahead and checks the original frame, rendered costume, and inspection
+camera. The existing pose and text fixtures cover invalid transforms, text
+materials, and save and reopen behavior.
+
+Twenty-seven x64 checks, thirteen x86 checks, seven AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed.
+
+Suite `20261204T072520Z-900864cd` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. Both hosts
+matched 300 retail frame markers in seek mode and 300 in normal playback. SDL
+matched all 16 retail sound requests. Seek canvases were byte-identical to
+suite `20261204T070938Z-a2ed28ee` for both hosts. All 90 comparison statuses
+matched that suite, including 36 differences and 23 inconclusive results.

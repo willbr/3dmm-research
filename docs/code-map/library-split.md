@@ -3011,6 +3011,13 @@ the actor's route and lifetime. Studio can also install a complete edited
 track. Marcus keeps added actors at the editable end of the list for insertion
 and undo.
 
+The native Preview session also stages live costume and text changes. It opens
+and seeks the candidate to the current frame before replacing the actor at its
+existing ordinal. A failed evaluation preserves the previous actor and draw
+clock. Both hosts apply pose changes through the native actor state and restore
+its pose, body root, and orbit on failure. Marcus uses the same operations for
+undo when the scene is still selected, then seeks to the recorded edit frame.
+
 The archive reader publishes one native scene order to Studio and Marcus after
 directory validation. Marcus's movie-open path also checks roll-call entries and
 edit IDs and supports rootless archives. The Marcus scene cursor and playback use

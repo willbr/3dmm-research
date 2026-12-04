@@ -44,6 +44,7 @@ typedef struct MMMovieSnapshotView
 {
     const void *file, *scenes, *members, *boards, *texts, *costumes, *ranges;
     MMI32 scene;
+    int actor_edit; /* The host can apply the edit to the matched live scene. */
 } MMMovieSnapshotView;
 typedef enum MMMovieSnapshotEffect
 {

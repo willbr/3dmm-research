@@ -244,7 +244,7 @@ bool PreviewActorView::SetOffset(const float offset[3], MMPreviewOrbit &orbit, M
 {
     Host host = {this};
     auto services = host.Services();
-    return host.Result(mm_preview_actor_offset(&core, offset, &orbit, object, &services));
+    return host.Result(mm_preview_actor_apply_pose(&core, offset, nullptr, &orbit, object, nullptr, &services));
 }
 int PreviewActorView::SetShape(const PreviewObjectShape &value, MMPreviewOrbit &orbit, MMI32 object)
 {
@@ -253,8 +253,8 @@ int PreviewActorView::SetShape(const PreviewObjectShape &value, MMPreviewOrbit &
     std::memcpy(&shape, &value, sizeof(shape));
     Host host = {this};
     auto services = host.Services();
-    const auto result = mm_preview_actor_set_shape(&core, &shape, &orbit, object,
-                                                   &mm_kauai_body_renderer()->geometry, &services);
+    const auto result = mm_preview_actor_apply_pose(&core, nullptr, &shape, &orbit, object,
+                                                    &mm_kauai_body_renderer()->geometry, &services);
     return host.Result(result) ? result : MM_PREVIEW_SHAPE_FAILED;
 }
 void PreviewActorView::Shape(PreviewObjectShape &value, float left[9], float right[9]) const

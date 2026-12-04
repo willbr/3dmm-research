@@ -124,13 +124,20 @@ int main(int argc, char **argv)
         std::vector<MarcusCostume> combined{alternative};
         const auto otherPart = std::find_if(values.begin(), values.end(), [&](const auto &c) { return !c.selected && c.body_set != alternative.body_set; });
         if (otherPart != values.end()) combined.push_back(*otherPart);
-        require(marcus_seek(player.get(), 5) && marcus_set_costumes(player.get(), object, combined.data(), int(combined.size())), "Change clothing and accessories at frame five");
+        MarcusImage inspection{};
+        require(marcus_seek(player.get(), 5) && marcus_set_orbit_target(player.get(), object) &&
+            marcus_render(player.get(), 160, 90, 0, 25, -10, 1.2f, &inspection), "Frame the selected actor");
+        const auto camera = inspection.projection;
+        require(marcus_set_costumes(player.get(), object, combined.data(), int(combined.size())), "Change clothing and accessories at frame five");
         for (const auto &c : combined) require(selected(object, c), "All chosen body parts applied together");
         require(selected(object, alternative), "New costume selected immediately");
         require(marcus_seek(player.get(), 4) && !selected(object, alternative), "Earlier frames retain original costume");
         require(marcus_seek(player.get(), 10) && selected(object, alternative), "Costume persists forward");
-        require(marcus_undo(player.get()) && marcus_seek(player.get(), 5) && pixels(object, nullptr) == originalPixels,
-            "One undo restores original track and rendered costume");
+        MarcusInfo restored{};
+        require(marcus_undo(player.get()) && marcus_info(player.get(), &restored) && restored.frame == 5 &&
+            pixels(object, nullptr) == originalPixels && marcus_render(player.get(), 160, 90, 0, 25, -10, 1.2f, &inspection) &&
+            std::equal(std::begin(camera.transform), std::end(camera.transform), inspection.projection.transform),
+            "One undo restores the original costume and frame while retaining the selected actor's camera");
         require(marcus_set_costumes(player.get(), object, &alternative, 1), "Reapply costume");
         auto original = std::find_if(values.begin(), values.end(), [&](const auto &c) { return c.body_set == alternative.body_set && c.selected; });
         require(original != values.end(), "Find original part costume");
