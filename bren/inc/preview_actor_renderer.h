@@ -9,14 +9,12 @@ extern "C" {
 #endif
 
 struct MMTemplateFontProvider;
-struct MMFontOwner;
 struct MMBRenderBody;
 
 typedef struct MMBRenderPreviewActorResources
 {
     const struct MMBRenderBody *body;
-    struct MMTemplateOwner *(*fetch_template)(MMResourceCache *, MMU32 type, MMU32 number, int *error);
-    struct MMMaterialOwner *(*fetch_material)(MMResourceCache *, MMU32 type, MMU32 number);
+    MMResourceBlockReader read_template, read_material, read_font;
     struct MMBodyOwner *(*create_body)(struct MMTemplateOwner *);
     int (*adjust_text_body)(struct MMTemplateOwner *, struct MMBodyOwner *);
     MMActorTemplateDistance *distance;
@@ -27,7 +25,6 @@ typedef struct MMBRenderPreviewActorResources
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void);
 struct MMMaterialOwner *mm_brender_preview_file_text_material(void);
-struct MMFontOwner *mm_brender_preview_file_font(MMResourceCache *, MMU32 type, MMU32 number);
 int mm_brender_preview_file_shade(void *, const MMReadStream *);
 
 /* Borrow the binding for one synchronous actor operation. The renderer
@@ -41,7 +38,7 @@ typedef struct MMBRenderPreviewActor
     const MMStorageAllocator *track_allocator;
     int trash_unused;
     void *context;
-    MMResourceCache *(*resolve)(void *, MMI32 source, MMU32 type, MMU32 number);
+    MMTagServices tags;
     const struct MMTemplateFontProvider *fonts;
     int (*fault)(void *);
     void (*diagnostic)(void *, int);

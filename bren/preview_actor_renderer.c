@@ -62,16 +62,31 @@ static int actor_events(void *p, MMU32 number, void **out)
     return status == MM_MOVIE_OK;
 }
 
+/* Only draft template/appearance reads use the private editing archive.
+ * Tags from actor events continue to refer to the movie and its mounts. */
+static int fetch_actor_resource(void *p, MMI32 source, MMU32 type, MMU32 number, MMResourceBlockReader reader,
+                                const MMResourceObjectServices *objects, void **out)
+{
+    const MMBRenderPreviewActor *binding = p;
+    MMTag tag;
+    MMResourceAccess access;
+    tag.sid = binding->text_draft ? 0 : source;
+    tag.cache = binding->text_draft;
+    tag.type = type;
+    tag.number = number;
+    access = mm_tag_resource_access(&tag, 0, &binding->tags);
+    if (!access.cache && !access.manager)
+        return fault(p);
+    *out = mm_resource_access_fetch_chunk(&access, type, number, reader, objects);
+    return *out != NULL;
+}
+
 static int fetch_template(void *p, const MMActorHeader *header, void **out)
 {
     const MMBRenderPreviewActor *binding = p;
     const MMU32 number = binding->text_draft ? 0 : header->template_number;
-    MMResourceCache *cache = binding->text_draft ? binding->text_draft :
-        binding->resolve(binding->context, header->source_id, header->template_type, number);
-    if (!cache)
-        return fault(p);
-    *out = binding->resources->fetch_template(cache, header->template_type, number, NULL);
-    return *out != NULL;
+    return fetch_actor_resource(p, header->source_id, header->template_type, number,
+                                 binding->resources->read_template, mm_template_owner_services(), out);
 }
 
 static int bind_template(void *p, void *tmpl)
@@ -149,19 +164,14 @@ static int pose(void *p, void *tmpl, void *body, MMI32 action, MMI32 cel)
 static MMMaterialOwner *fetch_event_material(void *p, const MMTag *tag)
 {
     const MMBRenderPreviewActor *binding = p;
-    MMResourceCache *cache = binding->resolve(binding->context, tag->sid, tag->type, tag->number);
-    return cache ? binding->resources->fetch_material(cache, tag->type, tag->number) : NULL;
+    return mm_tag_fetch_owned(tag, binding->resources->read_material, mm_material_owner_services(), 0, &binding->tags);
 }
 
 static int fetch_material(void *p, MMI32 source, MMU32 number, void **out)
 {
     const MMBRenderPreviewActor *binding = p;
-    MMResourceCache *cache = binding->text_draft ? binding->text_draft :
-        binding->resolve(binding->context, source, MM_MATERIAL_CHUNK, number);
-    if (!cache)
-        return fault(p);
-    *out = binding->resources->fetch_material(cache, MM_MATERIAL_CHUNK, number);
-    return *out != NULL;
+    return fetch_actor_resource(p, source, MM_MATERIAL_CHUNK, number, binding->resources->read_material,
+                                 mm_material_owner_services(), out);
 }
 
 static void release_material(void *p, void *material)
@@ -320,10 +330,15 @@ void mm_brender_preview_timeline_services(MMBRenderPreviewActor *binding, MMActo
 static int resolve_event_track(void *p, MMI32 source, MMU32 type, MMU32 number, MMResourceCache **out)
 {
     const MMBRenderPreviewActor *binding = p;
-    MMResourceCache *cache = binding->resolve(binding->context, source, type, number);
-    if (!cache)
+    MMTag tag = {0};
+    MMResourceAccess access;
+    tag.sid = source;
+    tag.type = type;
+    tag.number = number;
+    access = mm_tag_resource_access(&tag, 0, &binding->tags);
+    if (!access.cache)
         return fault(p);
-    *out = cache;
+    *out = access.cache;
     return 1;
 }
 

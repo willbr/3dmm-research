@@ -27119,3 +27119,22 @@ SDL and Marcus matched all 211 retail seek frame markers and canvases per
 player in suite `20261204T021232Z-17d3bf1f`. The captured images also
 matched the earlier builds byte for byte in suite
 `20261204T021506Z-26c09d83`.
+
+## Shared tag lookups for actor resources in C89 (4 December 2026)
+
+Studio and Preview now share C89 tag dispatch for templates, generated-text
+fonts and event materials. Cache and session tests cover ordered source
+lookups, reopened embedded cache references and unopened local movie tags.
+Live Studio copied generated 3D text and a sound-bearing actor across movies,
+then undid, redid and repeated each paste. All six native saves and the sampled
+actor state matched the previous build byte for byte.
+
+Thirteen x64 checks, six x86 checks and three AddressSanitizer checks passed.
+Classic Windows scene editing passed. Classic save/load passed on rerun
+after the intermittent template-construction fixture count failure. Its
+binary template trace matched the pre-change trace.
+
+SDL and Marcus matched all 211 retail seek frame markers and canvases per
+player in suite `20261204T022618Z-e7434043`. The images also matched the
+pre-change captures for the same movie hashes in suite
+`20261204T021232Z-17d3bf1f`.

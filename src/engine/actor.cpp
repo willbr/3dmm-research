@@ -469,9 +469,8 @@ bool Actor::_FDoAevCore(long iaev)
             mm_body_hide(body, &mm_kauai_body_renderer()->edit.runtime);
     };
     hooks.fetch_material = [](void *, const MMTag *value) -> MMMaterialOwner * {
-        TAG tag;
-        TagFromCore(&tag, *value);
-        return static_cast<MMMaterialOwner *>(vptagm->FetchResource(&tag, mm_brender_material_read, mm_material_owner_services()));
+        return static_cast<MMMaterialOwner *>(
+            vptagm->FetchResource(*value, mm_brender_material_read, mm_material_owner_services()));
     };
     hooks.enqueue_sound = [](void *p, MMI32 index) -> int {
         return static_cast<Actor *>(p)->_FEnqueueSnd(index);
@@ -1262,8 +1261,7 @@ MMActorCostumeEditServices Actor::_CostumeEditServices()
         return mm_brender_body_material(mm_kauai_body_renderer(), static_cast<Actor *>(p)->_Body(), set, custom);
     };
     services.fetch_material=[](void *,const MMTag *value)->void * {
-        TAG tag; std::memcpy(&tag,value,sizeof(tag));
-        return vptagm->FetchResource(&tag, mm_brender_material_read, mm_material_owner_services());
+        return vptagm->FetchResource(*value, mm_brender_material_read, mm_material_owner_services());
     };
     services.fetch_custom=[](void *p,MMI32 costume)->void * { return mm_brender_template_costume(static_cast<Actor *>(p)->_Template(), costume); };
     services.body_set = [](void *, void *resource) -> MMI32 {

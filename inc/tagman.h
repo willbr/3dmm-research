@@ -233,6 +233,8 @@ class TagManager : public TagManager_PAR
     bool FCacheTagList(MMTagList *);
     PBaseCacheableObject PbacoFetch(PTAG ptag, ResourceReader reader, bool fUseCD = fFalse);
     void *FetchResource(PTAG tag, ResourceReader reader, const MMResourceObjectServices *, bool useMedia = false);
+    void *FetchResource(const MMTag &, ResourceReader, const MMResourceObjectServices *, bool useMedia = false,
+                        const TAG *asset = nullptr);
     MMTemplateOwner *FetchTemplate(const MMTag &, const TAG *asset = nullptr);
     MMBackgroundOwner *FetchBackground(const MMTag &, const TAG *asset = nullptr);
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)

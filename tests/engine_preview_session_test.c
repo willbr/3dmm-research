@@ -476,6 +476,8 @@ static void source_tests(const char *path, const char *other)
     MMChunkEntry background, actor;
     MMResourceCache *first, *second;
     MMPreviewSession *session;
+    MMTagServices tags;
+    MMTag tag = {0};
     void *resolved;
     int f, i, r;
     background = fixture_key(path, 0x424b4744UL);
@@ -507,6 +509,20 @@ static void source_tests(const char *path, const char *other)
     assert(session->cache && session->cache != first);
     assert(mm_preview_session_resolve_cache(session, 0, background.type, background.number) == session->cache);
     assert(!mm_preview_session_resolve_cache(session, 0, actor.type, actor.number));
+    tags = mm_preview_session_tag_services(session);
+    tag.sid = 5;
+    tag.type = actor.type;
+    tag.number = actor.number;
+    assert(mm_tag_resource_access(&tag, 0, &tags).cache == second);
+    tag.sid = 0;
+    assert(!mm_tag_resource_access(&tag, 0, &tags).cache);
+    assert(session->has_missing_resource && session->missing_resource.sid == 0);
+    tag.cache = second;
+    assert(mm_tag_resource_access(&tag, 0, &tags).cache == second);
+    tag.cache = NULL;
+    tag.type = background.type;
+    tag.number = background.number;
+    assert(mm_tag_resource_access(&tag, 0, &tags).cache == session->cache);
     root_graph = mm_native_archive_input_graph(&session->assets);
     assert(mm_preview_session_resolve_graph(session, 0, background.type, background.number, &graph) &&
            graph.context == root_graph.context);

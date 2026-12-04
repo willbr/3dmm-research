@@ -6994,10 +6994,16 @@ old cache. Optional publication mirrors native tag fields at callback points;
 close clears after release. Nonembedded tags ignore cache pointers. Native open
 and disabled file-cache adapters avoid reading unopened cache fields.
 
-`tag.c` uses the shared cache and manager directly for embedded and external
-tags. Child lookup selects the first source file containing the parent and
-looks up the exact child slot and type in its live or stored graph. Fetches
-preserve the local-only or media-enabled request and missing-tag callback.
+`tag.c` dispatches typed actor template, font and material reads for both
+Studio and Preview. An opened embedded tag uses its retained cache.
+Studio searches its source manager in order, respecting the local-only
+or media-enabled request and missing-tag callback. Preview selects the
+first mounted archive containing the chunk. An unopened local Preview
+tag uses the session's movie archive. Private 3D-text draft reads use the
+draft cache for its template and appearance. Event material tags keep
+their movie or mounted source. Studio child lookup selects the first
+source file containing the parent and looks up the exact child slot and
+type in its live or stored graph.
 Opening a local tag across files and saving a local tag call the shared C89
 chunk copier directly. Save accepts a live or immutable source cache and
 requires a live destination. C reports a missing copy root through the native

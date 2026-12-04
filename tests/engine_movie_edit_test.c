@@ -659,7 +659,7 @@ static void read_scene_sound_movie(void *p, MMMovieSoundState *state)
 static MMMovieSoundServices scene_sound_movie(void *p)
 {
     static const MMTagServices tags = {
-        NULL, ignore_change, ignore_change, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        NULL, ignore_change, ignore_change, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
     };
     Test *t = p;
     MMMovieSoundServices s = {0};

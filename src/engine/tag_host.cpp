@@ -43,10 +43,8 @@ const MMTemplateFontProvider &TagManager::TextFontProvider()
     static const MMTemplateFontProvider provider = {
         nullptr,
         [](void *, const MMTag *font) -> MMFontOwner * {
-            TAG tag;
-            TagFromCore(&tag, *font);
             return vptagm ? static_cast<MMFontOwner *>(
-                                vptagm->FetchResource(&tag, mm_brender_font_read, mm_font_owner_services()))
+                                vptagm->FetchResource(*font, mm_brender_font_read, mm_font_owner_services()))
                           : nullptr;
         }
     };
@@ -667,43 +665,32 @@ PBaseCacheableObject TagManager::PbacoFetch(PTAG tag, ResourceReader reader, boo
 }
 void *TagManager::FetchResource(PTAG tag, ResourceReader reader, const MMResourceObjectServices *objects, bool useMedia)
 {
-    AssertThis(0);
     AssertVarMem(tag);
-    Assert(tag->sid >= 0, "Invalid sid");
+    return FetchResource(TagToCore(*tag), reader, objects, useMedia, tag);
+}
+void *TagManager::FetchResource(const MMTag &value, ResourceReader reader, const MMResourceObjectServices *objects,
+                                bool useMedia, const TAG *asset)
+{
+    AssertThis(0);
+    Assert(value.sid >= 0, "Invalid sid");
     Assert(reader != nullptr, "bad rpo");
-    NativeTagHost host = {this, nullptr, tag};
+    TAG native = {value.sid, value.sid == ksidUseCrf ? static_cast<MMResourceCache *>(value.cache) : nullptr,
+                  value.type, value.number};
+    NativeTagHost host = {this, nullptr, asset ? asset : &native};
     const auto services = _Services(&host);
-    auto value = TagToCore(*tag);
     return mm_tag_fetch_owned(&value, reader, objects, useMedia, &services);
 }
 PTemplate TagManager::FetchTemplate(const MMTag &value, const TAG *asset)
 {
-    AssertThis(0);
-    Assert(value.sid >= 0, "Invalid sid");
-    TAG native;
-    if (!asset)
-    {
-        TagFromCore(&native, value);
-        asset = &native;
-    }
-    NativeTagHost host = {this, nullptr, asset};
-    const auto services = _Services(&host);
-    return mm_brender_template_fetch_tag(&value, &services, &TextFontProvider());
+    auto owner = static_cast<PTemplate>(
+        FetchResource(value, mm_brender_template_read, mm_template_owner_services(), false, asset));
+    mm_template_owner_bind_font(owner, &TextFontProvider(), 0);
+    return owner;
 }
 MMBackgroundOwner *TagManager::FetchBackground(const MMTag &value, const TAG *asset)
 {
-    AssertThis(0);
-    Assert(value.sid >= 0, "Invalid sid");
-    TAG native;
-    if (!asset)
-    {
-        TagFromCore(&native, value);
-        asset = &native;
-    }
-    NativeTagHost host = {this, nullptr, asset};
-    const auto services = _Services(&host);
     return static_cast<MMBackgroundOwner *>(
-        mm_tag_fetch_owned(&value, mm_brender_background_read, mm_background_owner_services(), false, &services));
+        FetchResource(value, mm_brender_background_read, mm_background_owner_services(), false, asset));
 }
 void TagManager::ClearCache(LegacyLong sid, LegacyUlong flags)
 {

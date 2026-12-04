@@ -257,6 +257,8 @@ extern "C"
     } MMResourceAccess;
     void *mm_resource_access_fetch(const MMResourceAccess *, const MMResourceRequest *,
                                    const MMResourceObjectServices *, int *error);
+    void *mm_resource_access_fetch_chunk(const MMResourceAccess *, MMU32 type, MMU32 number,
+                                         MMResourceBlockReader, const MMResourceObjectServices *);
     int mm_resource_access_load(const MMResourceAccess *, const MMResourceRequest *, const MMResourceObjectServices *);
     void *mm_resource_access_find(const MMResourceAccess *, const MMResourceRequest *);
     int mm_resource_access_priority(const MMResourceAccess *, const MMResourceRequest *);

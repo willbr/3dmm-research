@@ -2557,12 +2557,16 @@ Studio actor restore and paste now share the C89 renderer binding used by
 Preview for template reads, body construction and default costumes. The
 binding handles ordinary and generated text templates. Studio and Preview
 still supply their archive lookup, allocation and font providers.
-Next, compare Studio's tag-based lookup with Preview's mounted-archive
-lookup for actor templates, generated-text fonts and event materials.
-Preserve source precedence and the lifetime of embedded movie resources
-when replacing a provider. Retire each temporary backend path when both
-hosts use its C89 replacement and the relevant regression and format
-checks pass.
+Studio and Preview now use C89 tag lookup for actor templates,
+generated-text fonts and event materials. Studio keeps its ordered source
+manager searches and media access rules. Preview keeps its ordered mounts
+and uses the movie archive for unopened local tags. Embedded tags retain
+their own cache.
+Next, compare Preview's mounted archive registry with Studio's C source
+catalogue. Look for a shared archive registration and lookup path that
+supplies both cache and graph access without changing source precedence.
+Retire each temporary backend path when both hosts use its C89
+replacement and the relevant regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

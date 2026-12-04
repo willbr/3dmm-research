@@ -35,6 +35,8 @@ extern "C"
         void (*publish)(void *, const MMTag *);
         /* An empty endpoint denies writes to the destination cache. */
         struct MMChunkEndpoint (*bind_target)(void *cache, struct MMChunkFileCopy *);
+        /* Read-only provider for a mounted source or an unopened movie tag. */
+        MMResourceCache *(*mounted_cache)(void *, const MMTag *);
     } MMTagServices;
     /* Shared operations for native MMResourceCache references. Use for local
      * lookup, copy and tag lifetime. Copy this table to add a positive source
@@ -58,6 +60,10 @@ extern "C"
     int mm_tag_child(const MMTag *, MMU32 slot, MMU32 type, MMTag *out,
                            const MMTagServices *);
     void *mm_tag_fetch(const MMTag *, MMResourceBlockReader, int use_media, const MMTagServices *);
+    /* An opened movie tag uses its own cache. Otherwise a mounted provider
+     * selects a cache, or the source manager handles the ordered fetch.
+     * The result borrows the provider's cache or manager for this lookup. */
+    MMResourceAccess mm_tag_resource_access(const MMTag *, int use_media, const MMTagServices *);
     void *mm_tag_fetch_owned(const MMTag *, MMResourceBlockReader, const MMResourceObjectServices *,
                              int use_media, const MMTagServices *);
     /* File caching is currently disabled in the legacy engine. This does no I/O. */

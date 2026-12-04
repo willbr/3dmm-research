@@ -814,6 +814,13 @@ static MMResourceCache *create_cache(void *p, void *file, MMI32 budget)
     return &owner->cache;
 }
 static MMResourceCache *tag_cache(void *owner) { return &((Host *)owner)->cache; }
+static MMResourceCache *tag_mounted_cache(void *context, const MMTag *tag)
+{
+    ManagerHost *host = context;
+    CHECK(tag->sid == 0 && !tag->cache);
+    return mm_resource_manager_find_file(&host->manager, tag->type, tag->number, 0);
+}
+
 static MMResourceManager *tag_source(void *context, MMI32 sid, int local_only, const MMTag *tag)
 {
     ManagerHost *h = context;
@@ -889,8 +896,13 @@ static void manager_cases(void)
         CHECK(owned && owned->host == second && owned->state.attached && second->reads == reads + 1);
         tag.sid = 0;
         tag.cache = second;
+        tags.mounted_cache = tag_mounted_cache;
         CHECK(mm_tag_fetch_owned(&tag, reader_owned, &owned_objects, 0, &tags) == owned);
         CHECK(owned->refs.count == 2 && second->reads == reads + 1);
+        tag.cache = NULL;
+        CHECK(mm_tag_fetch_owned(&tag, reader_owned, &owned_objects, 0, &tags) == owned);
+        CHECK(owned->refs.count == 3 && second->reads == reads + 1);
+        mm_resource_object_release(owned, &owned_objects);
         mm_resource_object_release(owned, &owned_objects);
         mm_resource_object_release(owned, &owned_objects);
         mm_resource_cache_budget(&second->cache, 0);

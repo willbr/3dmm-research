@@ -250,6 +250,18 @@ void *mm_resource_access_fetch(const MMResourceAccess *a, const MMResourceReques
     return NULL;
 }
 
+void *mm_resource_access_fetch_chunk(const MMResourceAccess *access, MMU32 type, MMU32 number,
+                                     MMResourceBlockReader reader, const MMResourceObjectServices *objects)
+{
+    MMResourceRequest request;
+    request.type = type;
+    request.number = number;
+    request.scope = 0;
+    request.reader = reader;
+    request.priority = MM_RESOURCE_NORMAL_PRIORITY;
+    return mm_resource_access_fetch(access, &request, objects, NULL);
+}
+
 int mm_resource_access_load(const MMResourceAccess *a, const MMResourceRequest *q,
                             const MMResourceObjectServices *objects)
 {

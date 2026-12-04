@@ -33,7 +33,7 @@ const MMTagServices *mm_tag_local_cache_services(void)
 {
     static const MMTagServices services = {
         NULL, retain_cache, release_cache, NULL, bind_cache, resource_cache,
-        NULL, NULL, NULL, NULL, bind_target
+        NULL, NULL, NULL, NULL, bind_target, NULL
     };
     return &services;
 }
@@ -189,32 +189,23 @@ int mm_tag_child(const MMTag *parent, MMU32 slot, MMU32 type, MMTag *out,
         s->retain(out->cache);
     return 1;
 }
+MMResourceAccess mm_tag_resource_access(const MMTag *tag, int use_media, const MMTagServices *s)
+{
+    MMResourceAccess access = {0};
+    if (!tag->sid && (tag->cache || !s->mounted_cache))
+        access.cache = s->cache(tag->cache);
+    else if (s->mounted_cache)
+        access.cache = s->mounted_cache(s->context, tag);
+    else if (s->source)
+        access.manager = s->source(s->context, tag->sid, !use_media, tag);
+    return access;
+}
+
 void *mm_tag_fetch_owned(const MMTag *tag, MMResourceBlockReader reader, const MMResourceObjectServices *objects,
                          int use_media, const MMTagServices *s)
 {
-    MMResourceCache *cache;
-    MMResourceManager *manager;
-    MMResourceRequest request;
-    void *object = NULL;
-    if (!tag->sid)
-    {
-        cache = s->cache(tag->cache);
-        if (cache)
-            object = mm_resource_cache_fetch_owned_chunk(cache, tag->type, tag->number, reader, objects);
-    }
-    else
-    {
-        manager = s->source ? s->source(s->context, tag->sid, !use_media, tag) : NULL;
-        if (manager)
-        {
-            request.type = tag->type;
-            request.number = tag->number;
-            request.scope = 0;
-            request.reader = reader;
-            request.priority = MM_RESOURCE_NORMAL_PRIORITY;
-            object = mm_resource_manager_fetch_owned(manager, &request, objects, NULL);
-        }
-    }
+    const MMResourceAccess access = mm_tag_resource_access(tag, use_media, s);
+    void *object = mm_resource_access_fetch_chunk(&access, tag->type, tag->number, reader, objects);
     if (!object && s->missing)
         s->missing(s->context, tag);
     return object;

@@ -428,6 +428,26 @@ MMResourceCache *mm_preview_session_resolve_cache(void *context, MMI32 id, MMU32
     return NULL;
 }
 
+static MMResourceCache *mounted_tag_cache(void *context, const MMTag *tag)
+{
+    return mm_preview_session_resolve_cache(context, tag->sid, tag->type, tag->number);
+}
+
+MMTagServices mm_preview_session_tag_services(MMPreviewSession *session)
+{
+    MMTagServices tags = *mm_tag_local_cache_services();
+    tags.context = session;
+    tags.mounted_cache = mounted_tag_cache;
+    return tags;
+}
+
+void *mm_preview_session_fetch_resource(MMPreviewSession *session, const MMTag *tag, MMResourceBlockReader reader,
+                                        const MMResourceObjectServices *objects)
+{
+    const MMTagServices tags = mm_preview_session_tag_services(session);
+    return mm_tag_fetch_owned(tag, reader, objects, 0, &tags);
+}
+
 int mm_preview_session_resolve_graph(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number,
                                      MMMovieSessionGraph *out)
 {

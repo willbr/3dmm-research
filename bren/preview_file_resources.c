@@ -112,11 +112,6 @@ static int read_costume(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwne
     return mm_custom_material_fetch(cache, type, number, block, out, bytes, &materials);
 }
 
-static MMMaterialOwner *fetch_material(MMResourceCache *cache, MMU32 type, MMU32 number)
-{
-    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read_material, mm_material_owner_services());
-}
-
 static int read_font(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
                      void **out, MMI32 *bytes)
 {
@@ -125,11 +120,6 @@ static int read_font(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBl
     (void)type;
     (void)number;
     return mm_font_owner_read(block, out, bytes, &fonts);
-}
-
-MMFontOwner *mm_brender_preview_file_font(MMResourceCache *cache, MMU32 type, MMU32 number)
-{
-    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read_font, mm_font_owner_services());
 }
 
 static MMModelOwner *fetch_glyph(const MMFontOwner *font, MMU32 id)
@@ -164,11 +154,6 @@ static int read_template(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwn
     reader.allow_unnamed_regular = 1;
     reader.invalidate = invalidate;
     return mm_brender_template_read_bound(cache, type, number, block, out, bytes, &reader);
-}
-
-static MMTemplateOwner *fetch_template(MMResourceCache *cache, MMU32 type, MMU32 number, int *error)
-{
-    return mm_brender_template_fetch_cached(cache, type, number, read_template, error);
 }
 
 static MMMaterialOwner *fetch_costume(MMTemplateOwner *owner, MMI32 id)
@@ -249,7 +234,7 @@ static int template_sound(MMTemplateOwner *owner, MMI32 action, MMI32 cel, int *
 const MMBRenderPreviewActorResources *mm_brender_preview_file_resources(void)
 {
     static const MMBRenderPreviewActorResources resources = {
-        &file_body, fetch_template, fetch_material, create_body, adjust_text_body, distance,
+        &file_body, read_template, read_material, read_font, create_body, adjust_text_body, distance,
         {&file_body.edit.runtime, pose, cel_count, action_flags, defaults, fetch_costume, rest}, template_sound
     };
     static const MMBRenderBodyHost body = {NULL, MM_STORAGE_LIMIT, allocate, release, NULL, NULL, NULL};

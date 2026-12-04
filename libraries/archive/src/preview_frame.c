@@ -148,15 +148,15 @@ static MMBRenderPreviewActor file_actor_binding(MMPreviewSession *session, const
     MMBRenderPreviewActor binding = {0};
     binding.graph = graph;
     binding.context = session;
-    binding.resolve = mm_preview_session_resolve_cache;
+    binding.tags = mm_preview_session_tag_services(session);
     binding.resources = mm_brender_preview_file_resources();
     return binding;
 }
 
 static MMFontOwner *file_actor_font(void *context, const MMTag *tag)
 {
-    MMResourceCache *cache = mm_preview_session_resolve_cache(context, tag->sid, tag->type, tag->number);
-    return cache ? mm_brender_preview_file_font(cache, tag->type, tag->number) : NULL;
+    return mm_preview_session_fetch_resource(context, tag, mm_brender_preview_file_resources()->read_font,
+                                             mm_font_owner_services());
 }
 
 static const MMPreviewActor *file_actor_view(const void *actor) { return actor; }
@@ -1279,7 +1279,7 @@ int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number,
                                 const float point[3], MMU32 *index)
 {
     MMMovieActorMembership member = {0};
-    MMResourceCache *cache;
+    MMTag tag = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_TMPL, 0};
     MMTemplateOwner *tmpl;
     const MMTemplateState *state;
     int result = prepare_new_actor(session, point, &member);
@@ -1287,10 +1287,9 @@ int mm_preview_frame_add_actor(MMPreviewSession *session, MMU32 template_number,
         return result;
     if (!file_actor_name(session, name, &member))
         return 0;
-    cache = mm_preview_session_resolve_cache(session, MM_MOVIE_RETAIL_SOURCE_ID, MM_TMPL, template_number);
-    if (!cache)
-        return 0;
-    tmpl = mm_brender_preview_file_resources()->fetch_template(cache, MM_TMPL, template_number, NULL);
+    tag.number = template_number;
+    tmpl = mm_preview_session_fetch_resource(session, &tag, mm_brender_preview_file_resources()->read_template,
+                                            mm_template_owner_services());
     if (!tmpl)
         return 0;
     state = mm_template_owner_state(tmpl);
@@ -1320,11 +1319,8 @@ static int write_file_text_material(MMPreviewSession *session, MMPrivateArchive 
     if (!request->material && !request->appearance)
         return mm_private_archive_copy(previous->file, archive, MM_MATERIAL_CHUNK, 0, 0, &number) && number == 0;
     if (request->material)
-    {
-        const MMTag *tag = request->material;
-        MMResourceCache *cache = mm_preview_session_resolve_cache(session, tag->sid, tag->type, tag->number);
-        material = cache ? resources->fetch_material(cache, tag->type, tag->number) : NULL;
-    }
+        material = mm_preview_session_fetch_resource(session, request->material, resources->read_material,
+                                                     mm_material_owner_services());
     else if (actor)
     {
         int custom;

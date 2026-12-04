@@ -125,6 +125,9 @@ extern "C"
      * The cache resolver accepts the session as the renderer's context. */
     MMResourceCache *mm_preview_session_resolve_cache(void *session, MMI32 source_id,
                                                       MMU32 type, MMU32 number);
+    MMTagServices mm_preview_session_tag_services(MMPreviewSession *);
+    void *mm_preview_session_fetch_resource(MMPreviewSession *, const MMTag *, MMResourceBlockReader,
+                                            const MMResourceObjectServices *);
     /* Resolve the same ordered sources by their chunk graph, for readers that
      * need the payload and have no use for the renderer's resource cache. */
     /* Failure leaves the output unchanged. */
