@@ -29529,3 +29529,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T213258Z-f243292e`, including six differences and five inconclusive
 results against retail.
+
+## Shared C89 font catalogue policy (4 December 2026)
+
+The C89 catalogue test covered ASCII family folding, non-ASCII name
+distinctions, exact styles and synthesis, bitmap strike distances, outline
+filtering, and catalogue order on ties. The source and test compiled in
+strict C89 for x86 and x64 Linux. Windows passed all 115 focused x64 checks,
+including the FreeType font and font host fixtures, strict C89, and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 17 engine AddressSanitizer checks passed.
+
+All nine Studio V3dmm workflow checks passed. The six VMM outputs, seven
+Studio screenshots and three Marcus fixture frames matched their prior
+bytes. Classic and SDL passed the save/load fixture after retries and
+produced the reference trace. SDL's first run reported a save control
+failure. Classic's initial passing run produced the previously recorded
+Classic trace variation, and a second passing run matched the shared
+reference byte for byte.
+
+Suite `20261204T215052Z-e279c1bc` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T213941Z-0cc659e8`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T215639Z-2667035a` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T214506Z-80275e16`, including six differences and five inconclusive
+results against retail.

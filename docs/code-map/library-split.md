@@ -3292,6 +3292,13 @@ movie and font leases used by preview and playback.
 no-follow reads. It mounts bundled fonts in the C VFS and reads each
 selected file from one bounded input handle in VFS order. Playback and
 the isolated helpers use the same loader and FreeType catalogue adapter.
+`font_catalog.c` selects catalogue faces by family, requested style and
+bitmap strike size. It folds ASCII letters and keeps catalogue order on a
+tie. It also enumerates one representative per family, with the same
+outline filter and preference for less styled faces as the font picker.
+Studio, Marcus and the isolated helpers use this policy through the
+FreeType adapter, which supplies inspected faces and opens the selected
+face with its collection index and requested options.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

@@ -2958,9 +2958,15 @@ discovery and byte loading. The loader visits native regular files,
 opens the selected files without following links, and gives bounded
 bytes to FreeType in VFS order.
 
-Next, move font family matching, style selection and bitmap-size ranking
-into shared C89 policy. Preserve catalogue tie order and the existing
-FreeType face options.
+Studio, Marcus and the preview helpers now share C89 font family matching,
+style selection, bitmap-size ranking and family enumeration. The catalogue
+keeps the first face when scores tie. The FreeType adapter passes the
+selected collection index and the caller's face options to FreeType.
+
+Next, move installed-font directory discovery to the shared C89 file
+services. Preserve the order of files and subdirectories, traversal depth
+and link filtering so installed and bundled faces still resolve in the
+same order.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

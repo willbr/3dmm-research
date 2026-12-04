@@ -620,7 +620,7 @@ target_sources(mm-engine-c89 PRIVATE src/audio_clock.c src/audio_mixer.c src/mid
 target_sources(mm-engine-c89 PRIVATE src/movie_audio.c src/movie_audio_cache.c)
 target_sources(mm-engine-c89 PRIVATE src/frame_sound.c src/preview_playback.c src/preview_scene_sound.c src/movie_timing_snapshot.c src/movie_sound_schedule.c)
 target_sources(mm-engine-c89 PRIVATE src/caption_layout.c src/caption_render.c src/caption_edit.c
-    src/caption_faces.c src/caption_runs.c src/caption_raster.c src/caption_scene.c)
+    src/caption_faces.c src/caption_runs.c src/caption_raster.c src/caption_scene.c src/font_catalog.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_action_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_costume_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_route_edit.c)
@@ -1010,6 +1010,12 @@ add_executable(engine-font-resource-test EXCLUDE_FROM_ALL "${engine_font_resourc
 target_link_libraries(engine-font-resource-test PRIVATE mm-engine-c89)
 set_target_properties(engine-font-resource-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-font-resource COMMAND engine-font-resource-test)
+
+get_filename_component(engine_font_catalog_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_font_catalog_test.c" ABSOLUTE)
+add_executable(engine-font-catalog-test EXCLUDE_FROM_ALL "${engine_font_catalog_test_source}")
+target_link_libraries(engine-font-catalog-test PRIVATE mm-engine-c89)
+set_target_properties(engine-font-catalog-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
+add_test(NAME engine-font-catalog COMMAND engine-font-catalog-test)
 get_filename_component(engine_script_resource_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_script_resource_test.c" ABSOLUTE)
 add_executable(engine-script-resource-test EXCLUDE_FROM_ALL "${engine_script_resource_test_source}")
 target_link_libraries(engine-script-resource-test PRIVATE mm-engine-c89)
@@ -1495,6 +1501,8 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_edit.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_render.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_faces.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/font_catalog.c"
+    "${engine_font_catalog_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_runs.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_raster.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_scene.c"

@@ -1,8 +1,9 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_catalog.h"
+#include "mm/font_catalog.h"
 #include <algorithm>
-#include <limits>
-#include <map>
+#include <exception>
+#include <new>
 namespace KauaiFonts
 {
 namespace
@@ -35,14 +36,12 @@ bool Read(const FontPath &path, std::vector<std::uint8_t> &bytes)
     bytes.resize(size);
     return KauaiFiles::Read(file.value, bytes.data(), size);
 }
-std::string Fold(std::string text)
+MMFontCatalogSource CatalogSource(const std::vector<FontSource> &sources)
 {
-    // Font family identifiers are UTF-8; only ASCII case is folded. Never
-    // reinterpret UTF-8 bytes through the host's ANSI code page.
-    for (auto &ch : text)
-        if (ch >= 'A' && ch <= 'Z')
-            ch += 'a' - 'A';
-    return text;
+    return {&sources, sources.size(), [](const void *context, std::size_t index, MMFontCatalogFace *out) {
+        const auto &face = (*static_cast<const std::vector<FontSource> *>(context))[index].info;
+        *out = {face.family.data(), face.family.size(), face.bitmapPixels, face.bold, face.italic};
+    }};
 }
 bool IsFont(const FontPath &path)
 {
@@ -54,9 +53,9 @@ bool IsFont(const FontPath &path)
     {
         if (path[i] > 127 || path[i] < 0)
             return false;
-        extension.push_back(static_cast<char>(path[i]));
+        const auto ch = static_cast<char>(path[i]);
+        extension.push_back(ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : ch);
     }
-    extension = Fold(extension);
     return extension == ".ttf" || extension == ".otf" || extension == ".ttc" || extension == ".otc" ||
            extension == ".fon" || extension == ".fnt" || extension == ".dfont";
 }
@@ -162,53 +161,36 @@ bool FontCatalog::AddDirectoryDepth(const FontPath &path, unsigned depth)
 }
 const FontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const
 {
-    if (family.empty() || options.pixels < 1 || options.pixels > 32767)
-        return nullptr;
-    const auto key = Fold(family);
-    const FontSource *best = nullptr;
-    std::int64_t bestScore = std::numeric_limits<std::int64_t>::max();
-    for (const auto &source : sources)
-    {
-        if (Fold(source.info.family) != key)
-            continue;
-        // A real requested style wins over synthesis. Do not choose a bold or
-        // italic face for a normal request merely because it was scanned first.
-        const auto style = (source.info.bold == options.bold ? 0
-                            : source.info.bold               ? 4
-                                                             : 1) +
-                           (source.info.italic == options.italic ? 0
-                            : source.info.italic                 ? 4
-                                                                 : 1);
-        const auto size = source.info.bitmapPixels ? std::abs(source.info.bitmapPixels - options.pixels) : 0;
-        const auto score = std::int64_t(style) * 65536 + size;
-        if (score < bestScore)
-        {
-            best = &source;
-            bestScore = score;
-        }
-    }
-    return best;
+    const auto catalog = CatalogSource(sources);
+    std::size_t selected;
+    return mm_font_catalog_select(&catalog, family.data(), family.size(), options.pixels, options.bold, options.italic,
+                                  &selected) ? &sources[selected] : nullptr;
 }
 std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
 {
-    std::map<std::string, const FontSource *> families;
-    for (const auto &source : sources)
+    struct FamiliesView
     {
-        if (!includeBitmaps && source.info.bitmapPixels)
-            continue;
-        const auto key = Fold(source.info.family);
-        auto found = families.find(key);
-        if (found == families.end())
-            families.emplace(key, &source);
-        else if (int(source.info.bold) + int(source.info.italic) <
-                 int(found->second->info.bold) + int(found->second->info.italic))
-            found->second = &source;
+        const std::vector<FontSource> &sources;
+        std::vector<FamilyInfo> result;
+        std::exception_ptr error;
+    } view{sources, {}, {}};
+    const auto catalog = CatalogSource(sources);
+    if (!mm_font_catalog_families(&catalog, includeBitmaps, [](void *context, std::size_t index) -> int {
+        auto &view = *static_cast<FamiliesView *>(context);
+        try
+        {
+            const auto &face = view.sources[index].info;
+            view.result.push_back({face.family, face.fixedPitch});
+            return 1;
+        }
+        catch (...) { view.error = std::current_exception(); return 0; }
+    }, &view))
+    {
+        if (view.error)
+            std::rethrow_exception(view.error);
+        throw std::bad_alloc();
     }
-    std::vector<FamilyInfo> result;
-    result.reserve(families.size());
-    for (const auto &family : families)
-        result.push_back({family.second->info.family, family.second->info.fixedPitch});
-    return result;
+    return std::move(view.result);
 }
 std::unique_ptr<Face> FontCatalog::Open(const std::string &family, FreeTypeOptions options) const
 {
