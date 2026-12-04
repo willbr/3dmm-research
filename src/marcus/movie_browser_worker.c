@@ -172,7 +172,7 @@ static int SDLCALL browser_thread(void *p)
         if (cancelled(job))
             result = NULL;
         else if (kind == BROWSER_LISTING)
-            result = marcus_browser_host_list(&job->request.listing, job, cancelled);
+            result = marcus_browser_read_listing(&job->request.listing, job, cancelled);
         else
             result = marcus_browser_host_prepare(&job->request.media, job, cancelled);
 

@@ -118,6 +118,8 @@ void BrowserJobs(const fs::path &archive)
     MarcusBrowserFile file{};
     marcus_browser_listing_file(listing, 0, &file);
     CHECK(path == file.path && std::string(file.member) == "sub folder/Movie.3MM" && file.entry == -1);
+    CHECK(std::string(file.name) == "sub folder/Movie.3MM  |  one.zip" && std::string(file.basename) == "one.zip");
+    CHECK(file.bytes == fs::file_size(archive) && file.modified_high == 0x80000000UL && !file.modified_low);
     MarcusBrowserResult *result = nullptr;
     CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
 
@@ -136,12 +138,77 @@ void BrowserJobs(const fs::path &archive)
     CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
 }
 
+void BrowserListings(const fs::path &root)
+{
+    const auto folder = root / "browser-listings";
+    fs::create_directories(folder / "Assets.zzz");
+    fs::create_directories(folder / "directory.zip");
+    Zip(folder / "single.ZIP", {{"nested/Movie.3MM", "one"}, {"ignore.txt", "ignored"}});
+    Zip(folder / "two.zip", {{"nested/One.3MM", "first"}, {"nested/Two.VMM", "second"}});
+    Write(folder / "broken.zip", "not an archive");
+    Write(folder / "Clip.VMM", "v3dmm");
+    Write(folder / "ignore.txt", "ignored");
+    Write(folder / ".zip", "ignored");
+    std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
+        marcus_browser_worker_create(), marcus_browser_worker_destroy);
+    CHECK(bool(worker));
+    using Listing = std::unique_ptr<MarcusBrowserListing, decltype(&marcus_browser_listing_destroy)>;
+    const auto list = [&](const fs::path &path) {
+        const auto utf8 = path.u8string();
+        CHECK(marcus_browser_worker_list(worker.get(), utf8.c_str(), nullptr, 0));
+        MarcusBrowserListing *listing = nullptr;
+        int status;
+        const auto deadline = SDL_GetTicks() + 5000;
+        while (!(status = marcus_browser_worker_take_listing(worker.get(), &listing)) && SDL_GetTicks() < deadline)
+            SDL_Delay(1);
+        CHECK(status == 1 && listing && utf8 == marcus_browser_listing_path(listing));
+        return Listing(listing, marcus_browser_listing_destroy);
+    };
+    auto listing = list(folder);
+    CHECK(folder.u8string() == marcus_browser_listing_folder(listing.get()) && !*marcus_browser_listing_error(listing.get()));
+    CHECK(marcus_browser_listing_count(listing.get()) == 6);
+    std::set<std::string> names;
+    for (int i = 0; i < marcus_browser_listing_count(listing.get()); ++i)
+    {
+        MarcusBrowserFile row{};
+        marcus_browser_listing_file(listing.get(), i, &row);
+        names.insert(row.basename);
+        const std::string name(row.basename);
+        if (name == "single.ZIP")
+            CHECK(std::string(row.name) == "Movie.3MM" && std::string(row.member) == "nested/Movie.3MM" &&
+                  row.entry == 0 && row.bytes == 3 && !row.directory);
+        else
+        {
+            CHECK(name == row.name && !*row.member && row.entry == -1);
+            CHECK(bool(row.directory) == (name == "Assets.zzz" || name == "directory.zip"));
+            if (!row.directory) CHECK(row.bytes == fs::file_size(folder / fs::u8path(name)));
+        }
+    }
+    const std::set<std::string> expected{"Assets.zzz", "Clip.VMM", "broken.zip", "directory.zip", "single.ZIP", "two.zip"};
+    CHECK(names == expected);
+    listing = list(folder / "two.zip");
+    CHECK(marcus_browser_listing_count(listing.get()) == 2 && !*marcus_browser_listing_error(listing.get()) &&
+          folder.u8string() == marcus_browser_listing_folder(listing.get()));
+    MarcusBrowserFile first{}, second{};
+    marcus_browser_listing_file(listing.get(), 0, &first);
+    marcus_browser_listing_file(listing.get(), 1, &second);
+    CHECK(std::string(first.name) == "nested/One.3MM" && std::string(second.name) == "nested/Two.VMM");
+    CHECK(first.entry == 0 && second.entry == 1 && first.bytes == 5 && second.bytes == 6);
+    listing = list(folder / "broken.zip");
+    CHECK(marcus_browser_listing_count(listing.get()) == 0 && *marcus_browser_listing_error(listing.get()) &&
+          folder.u8string() == marcus_browser_listing_folder(listing.get()));
+    listing = list(folder / "directory.zip");
+    CHECK(marcus_browser_listing_count(listing.get()) == 0 && !*marcus_browser_listing_error(listing.get()) &&
+          (folder / "directory.zip").u8string() == marcus_browser_listing_folder(listing.get()));
+}
+
 void Tests(const fs::path &root, const fs::path &font)
 {
     const auto originalDirectories = TemporaryMovies();
     Zip(root / "one.zip",
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});
     BrowserJobs(root / "one.zip");
+    BrowserListings(root);
     const auto original = Read(root / "one.zip");
     fs::path directory;
     std::shared_ptr<MarcusMovieFile> held;

@@ -2905,9 +2905,15 @@ of work. Media replacement cancels only media, and pending listings have
 priority. The host still enumerates folders and archives, prepares movie
 inputs, and supplies decoded preview results.
 
-Next, move the browser's listing policy into C89. Preserve recent-entry
-labels, directory filtering, and direct opening for ZIPs with one movie.
-Keep native filesystem and ZIP enumeration behind host interfaces.
+C89 now owns browser listing rows and their labels, supported-file
+filtering, and the 20,000-entry folder limit. It promotes a single movie
+inside a ZIP to a direct-open row and preserves normal navigation for
+multi-movie ZIPs. Native filesystem metadata and ZIP enumeration remain
+host services.
+
+Next, move browser media preparation policy into C89. Resolve a selected
+ZIP member to its current index and select the preview, duration, or Open
+path in C. Keep file extraction and decoder services behind the host.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

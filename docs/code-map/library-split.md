@@ -3241,6 +3241,11 @@ the previous location. Media replacement leaves listing work eligible to
 publish. Each active request owns its cancellation flag, and obsolete
 results are disposed before delivery. `movie_browser_host.cpp` supplies
 filesystem enumeration, ZIP and VMM preparation, and decoded media.
+`movie_browser_listing.c` owns the returned rows and strings. It formats
+recents, filters unsupported files, stops at the folder row limit, and
+uses the ZIP catalogue to distinguish direct-open rows from archives the
+user can browse. The host supplies filesystem timestamps, paths and ZIP
+metadata, and C preserves enumeration order for the browser's sort.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

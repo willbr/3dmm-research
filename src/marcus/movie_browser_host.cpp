@@ -11,23 +11,6 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-namespace
-{
-struct Item
-{
-    std::string name, path, member, basename;
-    double bytes = 0;
-    fs::file_time_type modified{};
-    int entry = -1;
-    bool directory = false;
-};
-}
-
-struct MarcusBrowserListing
-{
-    std::string path, folder, error;
-    std::vector<Item> items;
-};
 struct MarcusBrowserResult
 {
     std::string path, error;
@@ -38,104 +21,6 @@ struct MarcusBrowserResult
 
 namespace
 {
-std::unique_ptr<MarcusBrowserListing> ReadListing(const MarcusBrowserListingRequest &job,
-                                                   const std::function<bool()> &cancelled)
-{
-    auto result = std::make_unique<MarcusBrowserListing>();
-    result->path = job.path;
-    try
-    {
-        const auto path = fs::u8path(job.path);
-        if (!*job.path)
-        {
-            for (int i = 0; i < job.count && !cancelled(); ++i)
-            {
-                const auto &recent = job.recents[i];
-                Item item;
-                item.path = recent.path;
-                item.member = recent.member;
-                item.basename = fs::u8path(item.path).filename().u8string();
-                item.name = item.member.empty() ? item.basename : item.member + "  |  " + item.basename;
-                std::error_code ec;
-                const auto bytes = fs::file_size(fs::u8path(item.path), ec);
-                if (!ec) item.bytes = static_cast<double>(bytes);
-                result->items.push_back(std::move(item));
-            }
-        }
-        else if (marcus_browser_format(job.path) == MARCUS_BROWSER_ZIP && !fs::is_directory(path))
-        {
-            result->folder = path.parent_path().u8string();
-            const auto basename = path.filename().u8string();
-            MarcusMovieInput zip;
-            zip.Open(job.path, cancelled);
-            for (int i = 0; i < zip.Count() && !cancelled(); ++i)
-            {
-                const auto member = zip.Entry(i);
-                Item item;
-                item.name = item.member = member.name;
-                item.path = job.path;
-                item.basename = basename;
-                item.entry = i;
-                item.bytes = member.bytes;
-                result->items.push_back(std::move(item));
-            }
-        }
-        else
-        {
-            result->folder = job.path;
-            for (const auto &entry : fs::directory_iterator(path, fs::directory_options::skip_permission_denied))
-            {
-                if (cancelled()) break;
-                std::error_code ec;
-                Item item;
-                item.directory = entry.is_directory(ec);
-                item.name = item.basename = entry.path().filename().u8string();
-                const auto format = marcus_browser_format(item.basename.c_str());
-                if (!item.directory && format == MARCUS_BROWSER_OTHER) continue;
-                item.path = entry.path().u8string();
-                if (!item.directory)
-                {
-                    const auto bytes = entry.file_size(ec);
-                    if (!ec) item.bytes = static_cast<double>(bytes);
-                }
-                item.modified = entry.last_write_time(ec);
-                if (!item.directory && format == MARCUS_BROWSER_ZIP)
-                {
-                    // An archive with one movie can open directly from the folder listing.
-                    try
-                    {
-                        MarcusMovieInput zip;
-                        zip.Open(item.path, cancelled);
-                        if (zip.Count() == 1)
-                        {
-                            const auto movie = zip.Entry(0);
-                            item.member = movie.name;
-                            item.entry = 0;
-                            item.bytes = movie.bytes;
-                            item.name = fs::u8path(item.member).filename().u8string();
-                        }
-                    }
-                    catch (const std::exception &) { /* Keep the ZIP so opening can report its error. */ }
-                }
-                result->items.push_back(std::move(item));
-                if (result->items.size() == 20000)
-                {
-                    result->error = "Showing the first 20,000 entries. Choose a smaller folder.";
-                    break;
-                }
-            }
-        }
-    }
-    catch (const std::exception &e) { result->error = e.what(); }
-    if (*job.path && !result->error.empty())
-    {
-        const auto path = fs::u8path(job.path);
-        std::error_code ec;
-        result->folder = fs::is_directory(path, ec) ? result->path : path.parent_path().u8string();
-    }
-    return result;
-}
-
 std::shared_ptr<MarcusMovieFile> UnpackPreview(const MarcusMovieFile &file, const std::function<bool()> &cancelled)
 {
     std::ifstream header(file.path, std::ios::binary);
@@ -213,30 +98,64 @@ std::unique_ptr<MarcusBrowserResult> PrepareMedia(const MarcusBrowserMediaReques
 
 extern "C"
 {
-MarcusBrowserListing *marcus_browser_host_list(const MarcusBrowserListingRequest *request, void *context,
-                                               MarcusBrowserCancelled *cancelled)
-try { return ReadListing(*request, [&] { return cancelled(context) != 0; }).release(); }
-catch (...) { return nullptr; }
+int marcus_browser_host_directory(const char *path, void *context, MarcusBrowserDirectoryVisit *visit)
+try
+{
+    for (const auto &entry : fs::directory_iterator(fs::u8path(path), fs::directory_options::skip_permission_denied))
+    {
+        std::error_code ec;
+        const auto fullPath = entry.path().u8string();
+        const auto basename = entry.path().filename().u8string();
+        const MarcusBrowserDirectoryEntry row{fullPath.c_str(), basename.c_str(), &entry, entry.is_directory(ec)};
+        if (!visit(context, &row)) break;
+    }
+    return 1;
+}
+catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
+catch (...) { return SDL_SetError("Cannot enumerate the movie folder."); }
+
+void marcus_browser_host_metadata(const MarcusBrowserDirectoryEntry *entry, MarcusBrowserFile *row)
+{
+    const auto &native = *static_cast<const fs::directory_entry *>(entry->native);
+    std::error_code ec;
+    if (!entry->directory)
+    {
+        const auto bytes = native.file_size(ec);
+        if (!ec) row->bytes = static_cast<double>(bytes);
+    }
+    const auto stamp = static_cast<std::uint64_t>(native.last_write_time(ec).time_since_epoch().count()) ^ (1ull << 63);
+    row->modified_high = static_cast<unsigned long>(stamp >> 32);
+    row->modified_low = static_cast<unsigned long>(stamp & 0xffffffff);
+}
+
+int marcus_browser_host_is_directory(const char *path)
+try { return fs::is_directory(fs::u8path(path)); }
+catch (const std::exception &e) { SDL_SetError("%s", e.what()); return -1; }
+catch (...) { SDL_SetError("Cannot inspect the movie folder."); return -1; }
+
+double marcus_browser_host_file_size(const char *path)
+try
+{
+    std::error_code ec;
+    const auto bytes = fs::file_size(fs::u8path(path), ec);
+    return ec ? 0.0 : static_cast<double>(bytes);
+}
+catch (...) { return 0.0; }
+
+int marcus_browser_host_open_listing(MarcusMovieInput *input, const char *path, void *context,
+                                      MarcusBrowserCancelled *cancelled)
+try
+{
+    input->Open(path, [&] { return cancelled(context) != 0; });
+    return 1;
+}
+catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
+catch (...) { return SDL_SetError("Cannot read the ZIP movie listing."); }
 
 MarcusBrowserResult *marcus_browser_host_prepare(const MarcusBrowserMediaRequest *request, void *context,
                                                   MarcusBrowserCancelled *cancelled)
 try { return PrepareMedia(*request, [&] { return cancelled(context) != 0; }).release(); }
 catch (...) { return nullptr; }
-
-void marcus_browser_listing_destroy(MarcusBrowserListing *listing) { delete listing; }
-const char *marcus_browser_listing_path(const MarcusBrowserListing *listing) { return listing->path.c_str(); }
-const char *marcus_browser_listing_folder(const MarcusBrowserListing *listing) { return listing->folder.c_str(); }
-const char *marcus_browser_listing_error(const MarcusBrowserListing *listing) { return listing->error.c_str(); }
-int marcus_browser_listing_count(const MarcusBrowserListing *listing) { return static_cast<int>(listing->items.size()); }
-
-void marcus_browser_listing_file(const MarcusBrowserListing *listing, int index, MarcusBrowserFile *row)
-{
-    const auto &item = listing->items[index];
-    const auto stamp = static_cast<std::uint64_t>(item.modified.time_since_epoch().count()) ^ (1ull << 63);
-    *row = {item.name.c_str(), item.path.c_str(), item.member.c_str(), item.basename.c_str(), item.bytes,
-            static_cast<unsigned long>(stamp >> 32), static_cast<unsigned long>(stamp & 0xffffffff),
-            item.entry, item.directory};
-}
 
 void marcus_browser_result_destroy(MarcusBrowserResult *result) { delete result; }
 void marcus_browser_result_media(const MarcusBrowserResult *result, MarcusBrowserMedia *media)
