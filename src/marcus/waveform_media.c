@@ -1,5 +1,4 @@
 #include "waveform_core.h"
-#include "mm/preview_media.h"
 #include "mm/preview_scene_sound.h"
 #include "sdl_wave.h"
 
@@ -11,26 +10,18 @@ typedef struct WaveformAudio
     MMAudioSample *sample;
 } WaveformAudio;
 
-static int read_audio(void *p, MarcusWaveformMedia *media, char *message, size_t capacity)
+static int read_audio(void *p, const MMPreviewOwnedAudio **audio, char *message, size_t capacity)
 {
     WaveformAudio *input = p;
     const MarcusWaveformAudioHost *host = input->host;
-    const int status = host->read(host->context, input->cue, &input->audio, message, capacity);
-    if (status < 0)
-        return status;
-    media->source = input->audio.source;
-    media->type = input->audio.type;
-    media->number = input->audio.number;
-    media->last_midi_ms = mm_preview_owned_audio_midi_end(&input->audio);
-    media->midi = input->audio.midi;
-    media->silent = input->audio.silent;
-    return status;
+    *audio = &input->audio;
+    return host->read(host->context, input->cue, &input->audio, message, capacity);
 }
 
-static int measure_wave(void *p, double *seconds)
+static int measure_wave(void *p, const unsigned char *data, size_t bytes, double *seconds)
 {
-    const WaveformAudio *input = p;
-    return mm_sdl_wave_seconds(input->audio.payload.data, input->audio.wave_bytes, seconds);
+    (void)p;
+    return mm_sdl_wave_seconds(data, bytes, seconds);
 }
 
 static int decode_wave(void *p, const float **stereo, size_t *frames)

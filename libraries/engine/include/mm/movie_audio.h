@@ -9,6 +9,7 @@ extern "C" {
 typedef struct MMMovieAudio MMMovieAudio;
 typedef struct MMMovieAudioVoice MMMovieAudioVoice;
 enum { MM_MOVIE_AUDIO_BLOCK_FRAMES = 512 };
+enum { MM_SOUND_CLIP_UNAVAILABLE, MM_SOUND_CLIP_SAMPLED, MM_SOUND_CLIP_MIDI, MM_SOUND_CLIP_SILENT };
 typedef struct MMMovieAudioEvent
 {
     MMU32 milliseconds, message;

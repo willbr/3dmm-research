@@ -113,7 +113,12 @@ extern "C"
     /* Bind a zeroed or previously used owner. Each read replaces its C-heap
      * payload. The descriptor retains a partial result on failure. */
     MMPreviewAudioServices mm_preview_owned_audio_services(MMPreviewOwnedAudio *);
-    MMU32 mm_preview_owned_audio_midi_end(const MMPreviewOwnedAudio *);
+    typedef int MMPreviewWaveMeasure(void *, const unsigned char *, size_t, double *);
+    /* Return an MM_SOUND_CLIP kind for a successful audio read. A null
+     * measure callback identifies sampled audio without measuring it. For a
+     * WAVE, the callback borrows the bytes and returns positive on success,
+     * zero for unavailable audio, or a negative failure to propagate. */
+    int mm_preview_owned_audio_duration(const MMPreviewOwnedAudio *, void *, MMPreviewWaveMeasure *, double *seconds);
     void mm_preview_owned_audio_dispose(MMPreviewOwnedAudio *);
     typedef struct MMPreviewSoundServices
     {

@@ -1,5 +1,4 @@
 #include "waveform_core.h"
-#include "mm/preview_metadata.h"
 #include <float.h>
 #include <math.h>
 #include <stdlib.h>
@@ -254,25 +253,28 @@ static int load(const MarcusWaveformServices *services, MarcusWaveform *wave, Ma
     static const char midi[] = "MIDI notes (no sampled waveform)";
     static const char decode_error[] = "Cannot decode sound waveform.";
     static const char over_budget[] = "Sound exceeds the waveform decode budget.";
-    MarcusWaveformMedia media = {0};
+    const MMPreviewOwnedAudio *audio;
     const float *stereo;
     size_t frames;
-    int status;
+    int status, kind;
     memset(info, 0, sizeof(*info));
     info->kind = MARCUS_WAVEFORM_UNAVAILABLE;
-    status = services->open(services->context, &media, info->message, sizeof(info->message));
+    status = services->open(services->context, &audio, info->message, sizeof(info->message));
     if (status < 0)
         return status;
-    if (status && media.silent)
+    kind = status ? mm_preview_owned_audio_duration(audio, services->context, wave ? NULL : services->measure,
+                                                      &info->seconds) : MM_SOUND_CLIP_UNAVAILABLE;
+    if (kind < 0)
+        return kind;
+    if (kind == MM_SOUND_CLIP_SILENT)
         silent_info(info, wave != NULL);
-    else if (status && media.midi)
+    else if (kind == MM_SOUND_CLIP_MIDI)
     {
         info->kind = MARCUS_WAVEFORM_MIDI;
-        info->seconds = media.last_midi_ms / 1000.0;
         if (wave)
             memcpy(info->message, midi, sizeof(midi));
     }
-    else if (status && wave)
+    else if (kind == MM_SOUND_CLIP_SAMPLED && wave)
     {
         status = services->decode(services->context, &stereo, &frames);
         if (status < 0)
@@ -289,17 +291,11 @@ static int load(const MarcusWaveformServices *services, MarcusWaveform *wave, Ma
             info->kind = MARCUS_WAVEFORM_SAMPLED;
         }
     }
-    else if (status)
-    {
-        status = services->measure(services->context, &info->seconds);
-        if (status < 0)
-            return status;
-        if (status)
-            info->kind = MARCUS_WAVEFORM_SAMPLED;
-    }
-    info->resolved_source = media.source;
-    info->resolved_type = media.type;
-    info->resolved_chunk = media.number;
+    else if (kind == MM_SOUND_CLIP_SAMPLED)
+        info->kind = MARCUS_WAVEFORM_SAMPLED;
+    info->resolved_source = audio->source;
+    info->resolved_type = audio->type;
+    info->resolved_chunk = audio->number;
     return 1;
 }
 

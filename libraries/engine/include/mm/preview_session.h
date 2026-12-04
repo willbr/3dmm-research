@@ -31,7 +31,7 @@ extern "C"
         void (*stop)(void *);
         /* WAVE duration in seconds using the output's decoder. Supplying
          * this callback enables the full active-voice seek schedule. */
-        int (*measure_wave)(void *, const unsigned char *, size_t, double *);
+        MMPreviewWaveMeasure *measure_wave;
     } MMPreviewPlaybackAudio;
     typedef struct MMPreviewSessionPlayback
     {

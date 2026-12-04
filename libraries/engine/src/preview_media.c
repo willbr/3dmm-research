@@ -873,10 +873,22 @@ int mm_preview_sound(const MMPreviewCue *cue, int ready, MMU32 scene, const MMCh
     return r;
 }
 
-MMU32 mm_preview_owned_audio_midi_end(const MMPreviewOwnedAudio *audio)
+int mm_preview_owned_audio_duration(const MMPreviewOwnedAudio *audio, void *context,
+                                    MMPreviewWaveMeasure *measure, double *seconds)
 {
-    const MMMovieAudioEvent *events = (const MMMovieAudioEvent *)audio->payload.data;
-    return audio->event_count ? events[audio->event_count - 1].milliseconds : 0;
+    int status;
+    *seconds = 0;
+    if (audio->silent)
+        return MM_SOUND_CLIP_SILENT;
+    if (audio->midi)
+    {
+        const MMMovieAudioEvent *events = (const MMMovieAudioEvent *)audio->payload.data;
+        if (audio->event_count)
+            *seconds = events[audio->event_count - 1].milliseconds / 1000.0;
+        return MM_SOUND_CLIP_MIDI;
+    }
+    status = measure ? measure(context, audio->payload.data, audio->wave_bytes, seconds) : 1;
+    return status > 0 ? MM_SOUND_CLIP_SAMPLED : status;
 }
 
 void mm_preview_owned_audio_dispose(MMPreviewOwnedAudio *audio)

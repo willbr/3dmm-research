@@ -1,5 +1,4 @@
 #include "waveform_core.h"
-#include "mm/preview_metadata.h"
 #include <float.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,27 +11,33 @@ typedef struct Media
 {
     int opens, measures, decodes, open_result, midi;
     size_t frames;
+    MMPreviewOwnedAudio audio;
 } Media;
 
-static int open_media(void *p, MarcusWaveformMedia *media, char *message, size_t capacity)
+static int open_media(void *p, const MMPreviewOwnedAudio **audio, char *message, size_t capacity)
 {
+    static MMMovieAudioEvent event = {125, 0};
     Media *source;
     source = (Media *)p;
     ++source->opens;
-    media->source = -4;
-    media->type = 5;
-    media->number = 6;
-    media->midi = source->midi;
-    media->last_midi_ms = 125;
+    source->audio.source = -4;
+    source->audio.type = 5;
+    source->audio.number = 6;
+    source->audio.midi = source->midi;
+    source->audio.payload.data = source->midi ? (unsigned char *)&event : NULL;
+    source->audio.event_count = source->midi ? 1 : 0;
+    *audio = &source->audio;
     if (!source->open_result && capacity >= sizeof("unavailable"))
         memcpy(message, "unavailable", sizeof("unavailable"));
     return source->open_result;
 }
 
-static int measure(void *p, double *seconds)
+static int measure(void *p, const unsigned char *data, size_t bytes, double *seconds)
 {
     Media *source;
     source = (Media *)p;
+    (void)data;
+    (void)bytes;
     ++source->measures;
     *seconds = (double)source->frames / 48000;
     return 1;
@@ -51,7 +56,7 @@ static int decode(void *p, const float **pcm, size_t *frames)
 
 static int cache_keys(void)
 {
-    Media media = {0, 0, 0, 1, 0, 1};
+    Media media = {0};
     MarcusWaveformCacheState cache = {0};
     MMPreviewCue key = {0};
     MarcusWaveformServices services = {NULL, open_media, measure, decode};
@@ -64,6 +69,8 @@ static int cache_keys(void)
     key.number = 2;
     key.child = 3;
     key.scene_number = 4;
+    media.open_result = 1;
+    media.frames = 1;
     services.context = &media;
     CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_SAMPLED && info.seconds == 1.0 / 48000);
@@ -121,13 +128,16 @@ static int cache_keys(void)
 
 static int peak_limits(void)
 {
-    Media media = {0, 0, 0, 1, 1, 1};
+    Media media = {0};
     MarcusWaveformCacheState cache = {0};
     MMPreviewCue key = {0};
     MarcusWaveformServices services = {NULL, open_media, measure, decode};
     MarcusWaveformInfo info;
     const MarcusWaveform *wave;
     unsigned i;
+    media.open_result = 1;
+    media.midi = 1;
+    media.frames = 1;
     services.context = &media;
     for (i = 0; i < 512; ++i)
     {

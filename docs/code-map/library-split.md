@@ -2965,8 +2965,9 @@ name for display.
 
 The C89 Marcus waveform reader derives cache keys from the native cue,
 owns archive audio and decoded PCM for the request, and uses SDL to
-measure or decode WAVE data. The waveform and Preview seek timing read
-the last timestamp from the same owned MIDI event format.
+measure or decode WAVE data. The waveform cache and Preview seek analysis
+classify the same owned media in C89. Sampled durations use the host WAVE
+measurement callback and MIDI duration uses the last decoded event.
 Frame-based waveform reads use the C89 schedule's cue and time span.
 A carried cue uses its origin scene for audio and the displayed scene
 for frame-to-time mapping, including authored holds.

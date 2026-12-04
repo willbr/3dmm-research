@@ -1552,21 +1552,20 @@ static int read_seek_cue(void *context, size_t row, MMMovieTimingCue *out)
     const MMPreviewPlaybackAudio *audio = &session->playback.audio;
     const MMPreviewCue *cue = mm_preview_scene_sound_cues(analysis->presentation.sound) + row;
     MMPreviewOwnedAudio media = {0};
-    int status;
+    int status, kind;
     mm_preview_timing_cue(out, cue);
     status = mm_preview_session_sound_owned(session, cue, &media);
-    if (status > 0 && !media.silent)
+    if (status > 0)
     {
-        out->resolved_type = media.type;
-        out->resolved_chunk = media.number;
-        out->resolved_source = media.source;
-        if (media.midi)
+        kind = mm_preview_owned_audio_duration(&media, audio->context, audio->measure_wave, &out->seconds);
+        if (kind != MM_SOUND_CLIP_SILENT)
         {
-            out->audio_kind = MM_SOUND_CLIP_MIDI;
-            out->seconds = mm_preview_owned_audio_midi_end(&media) / 1000.0;
+            out->resolved_type = media.type;
+            out->resolved_chunk = media.number;
+            out->resolved_source = media.source;
         }
-        else if (audio->measure_wave(audio->context, media.payload.data, media.wave_bytes, &out->seconds) > 0)
-            out->audio_kind = MM_SOUND_CLIP_SAMPLED;
+        if (kind == MM_SOUND_CLIP_SAMPLED || kind == MM_SOUND_CLIP_MIDI)
+            out->audio_kind = kind;
     }
     mm_preview_owned_audio_dispose(&media);
     return status != -1 && status != -2;

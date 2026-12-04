@@ -27385,3 +27385,23 @@ all 120 in normal playback across actor-audio and sampled-audio in suite
 matched retail in both playback cases. Marcus has no equivalent request
 observer in this harness. The mixed PCM differed from retail for both
 players in both cases.
+
+## Shared C89 sound classification and duration (4 December 2026)
+
+The native media fixture checked measured WAVE duration, unavailable media,
+measurement failure, empty MIDI, the last decoded MIDI timestamp and silence.
+The Marcus waveform fixture checked that cached lengths and peaks still resolve
+by source identity and that peak reads retain their decode budget.
+
+Nineteen x64 checks, seven x86 checks and four AddressSanitizer checks passed.
+Classic scene editing passed. Classic save/load passed on rerun after a
+composition check failed in the first run. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched 120 retail frame markers in seek mode and 120 in
+normal playback across actor-audio and sampled-audio in suite
+`20261204T040620Z-dc54e9ec`. The seek canvases matched the pre-change suite
+`20261204T035917Z-fdb9c80a` byte for byte. SDL matched all 16 observed retail
+sound requests. Marcus request comparisons remained inconclusive and the mixed
+PCM in both players differed from retail.

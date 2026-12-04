@@ -2606,9 +2606,12 @@ C89 also writes the resolved audio identity and duration into the timing cue.
 Marcus sound sheet names and audition now use native cue records. Marcus
 and SDL Preview submit carried and queued sounds through the same C89
 resume callback, with the original scene identity and rounded PCM offset.
-Next, share the media classification and duration logic for SDL Preview
-seek analysis and Marcus's timing cache. Keep each host's reporting of
-missing media and its existing cache lifetimes.
+SDL Preview seek analysis and Marcus's timing cache now use the same C89
+sound classification and duration reader. Each host keeps its missing
+media reporting and cache lifetime.
+Next, give the shared C89 schedule builder ownership of scene sound and
+caption analysis scratch, with both hosts supplying the scene data and
+font services needed for authored holds and edited cues.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

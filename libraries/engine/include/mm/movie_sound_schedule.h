@@ -1,6 +1,7 @@
 #ifndef MM_ENGINE_MOVIE_SOUND_SCHEDULE_H
 #define MM_ENGINE_MOVIE_SOUND_SCHEDULE_H
 #include "movie_timing_snapshot.h"
+#include "movie_audio.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -8,7 +9,6 @@ extern "C" {
 
 typedef struct MMMovieSoundSchedule MMMovieSoundSchedule;
 
-enum { MM_SOUND_CLIP_SAMPLED = 1, MM_SOUND_CLIP_MIDI = 2 };
 enum { MM_SOUND_REFRAME_OK, MM_SOUND_REFRAME_MISMATCH, MM_SOUND_REFRAME_MEMORY };
 enum { MM_SOUND_COLLECT_OK, MM_SOUND_COLLECT_SOURCE, MM_SOUND_COLLECT_MEMORY, MM_SOUND_COLLECT_SCENE };
 

@@ -1,7 +1,7 @@
 #ifndef MARCUS_WAVEFORM_CORE_H
 #define MARCUS_WAVEFORM_CORE_H
 #include "player.h"
-#include "mm/types.h"
+#include "mm/preview_media.h"
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -25,21 +25,14 @@ void marcus_waveform_read_timeline(const MarcusWaveform *, double start, double 
                                    int count, MarcusWaveformColumn *, int repeat,
                                    double (*time_at)(const void *, double), const void *context);
 
-struct MMPreviewCue;
-struct MMPreviewOwnedAudio;
 struct MMMovieSoundSchedule;
 struct MMMovieTimingCue;
-typedef struct MarcusWaveformMedia
-{
-    MMI32 source;
-    MMU32 type, number, last_midi_ms;
-    int midi, silent;
-} MarcusWaveformMedia;
 typedef struct MarcusWaveformServices
 {
     void *context;
-    int (*open)(void *, MarcusWaveformMedia *, char *message, size_t capacity);
-    int (*measure)(void *, double *seconds);
+    /* Publish a borrowed audio descriptor on success or unavailable media. */
+    int (*open)(void *, const MMPreviewOwnedAudio **, char *message, size_t capacity);
+    MMPreviewWaveMeasure *measure;
     int (*decode)(void *, const float **stereo, size_t *frames);
 } MarcusWaveformServices;
 typedef struct MarcusWaveformCacheState
@@ -50,10 +43,11 @@ typedef struct MarcusWaveformCacheState
 } MarcusWaveformCacheState;
 
 /* Services are synchronous and never reenter. They return 1 for success, 0
- * for unavailable media, or -1 for a host exception. Decoded samples are
- * borrowed until the call returns. Cache calls return 1 for a published
- * result (including unavailable media), 0 for allocation failure, or -1
- * for a host exception. A borrowed envelope lasts until the next mutation. */
+ * for unavailable media, or -1 for a host exception. Audio descriptors and
+ * decoded samples are borrowed until the call returns. Cache calls return 1
+ * for a published result (including unavailable media), 0 for allocation
+ * failure, or -1 for a host exception. A borrowed envelope lasts until the
+ * next mutation. */
 void marcus_waveform_cache_clear(MarcusWaveformCacheState *);
 int marcus_waveform_cache_length(MarcusWaveformCacheState *, const struct MMPreviewCue *,
                                  const MarcusWaveformServices *, MarcusWaveformInfo *);
