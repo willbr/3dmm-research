@@ -54,8 +54,8 @@ struct Access : World
 {
     static void Dirty(PWorld w)
     {
-        Value((w->*&Access::_render).changed);
-        const auto &region = (w->*&Access::_buffers).dirty_working;
+        Value((w->*&Access::_world).render.changed);
+        const auto &region = (w->*&Access::_world).buffers.dirty_working;
         const auto &bounds = region.bounds;
         RC r(bounds.left, bounds.top, bounds.right, bounds.bottom);
         Value(mm_region_empty(&region) != 0);
@@ -63,23 +63,23 @@ struct Access : World
     }
     static void Clear(PWorld w)
     {
-        mm_world_render_init(&(w->*&Access::_render));
-        mm_region_set_rect(&(w->*&Access::_buffers).dirty_working, nullptr);
+        mm_world_render_init(&(w->*&Access::_world).render);
+        mm_region_set_rect(&(w->*&Access::_world).buffers.dirty_working, nullptr);
     }
     static void Origin(PWorld w, int x, int y)
     {
-        auto &rgb = (w->*&Access::_buffers).rgb;
+        auto &rgb = (w->*&Access::_world).buffers.rgb;
         rgb.x = x;
         rgb.y = y;
     }
     static void Begin(PWorld w)
     {
-        mm_world_pick_begin(&(w->*&Access::_camera));
+        mm_world_pick_begin(&(w->*&Access::_world).camera);
     }
     static void Filter(PWorld w, PBACT a, BRS depth)
     {
-        Value(mm_world_pick_visit(&(w->*&Access::_camera), a, depth));
-        const auto &camera = w->*&Access::_camera;
+        Value(mm_world_pick_visit(&(w->*&Access::_world).camera, a, depth));
+        const auto &camera = (w->*&Access::_world).camera;
         auto picked = static_cast<PBACT>(camera.picked);
         Value(picked ? picked->identifier[0] : 0);
         Value(camera.pick_depth);

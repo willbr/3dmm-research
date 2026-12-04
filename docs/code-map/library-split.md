@@ -3174,9 +3174,13 @@ font and material services. Studio supplies the tracked allocator and
 validation hooks and resolves localized text action names. The Classic and
 Preview entry points invoke the same body, costume, pose and action routines.
 The shared C89 BRender library also owns the background factory, light
-registration and camera application. The Studio host supplies the tracked
-allocator, world effects and diagnostics. The background owner supplies its
-light teardown services.
+registration and camera application. Studio embeds the world record from
+`world_renderer.h`. It owns the root and camera actors, the camera and render
+state and the colour and depth buffers. Render and pick borrow pixelmap views
+from that record. A camera cut installs the cached images, updates the
+placement state, publishes the pose and marks the world for redraw. Studio
+supplies the tracked allocator, bitmap cache readers and diagnostics.
+The background owner supplies its light teardown services.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

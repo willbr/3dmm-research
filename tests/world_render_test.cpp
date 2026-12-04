@@ -80,16 +80,16 @@ struct Access : World
 {
     static bool DepthAttached(PWorld w)
     {
-        const auto &buffers = w->*&Access::_buffers;
+        const auto &buffers = (w->*&Access::_world).buffers;
         return mm_depth_owner_binding(buffers.depth_background)->attached != 0;
     }
     static void State(PWorld w)
     {
-        Value((w->*&Access::_render).changed);
+        Value((w->*&Access::_world).render.changed);
         Value(begins);
         Value(rects);
         Value(rendered);
-        const auto &buffers = w->*&Access::_buffers;
+        const auto &buffers = (w->*&Access::_world).buffers;
         for (auto region : {&buffers.dirty_working, &buffers.dirty_screen})
         {
             const auto &bounds = region->bounds;

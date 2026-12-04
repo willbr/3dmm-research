@@ -15,7 +15,6 @@
 #include <cstring>
 #include "bren.h"
 #include "body_renderer.h"
-#include "scene_renderer.h"
 
 ASSERTNAME
 
@@ -71,12 +70,6 @@ static void RenderRectOut(const RC &r, MMI32 out[4])
     out[2] = r.xpRight;
     out[3] = r.ypBottom;
 }
-void World::_SyncPixelmaps()
-{
-    mm_brender_pixelmap_bind(&_bpmpRGB, &_buffers.rgb);
-    mm_brender_pixelmap_bind(&_bpmpZ, &_buffers.z);
-}
-
 MMWorldRenderServices World::_RenderServices(void *context, MMMovieSession *movie, const MMMovieLiveFrame *position)
 {
     MMWorldRenderServices s = {};
@@ -84,9 +77,8 @@ MMWorldRenderServices World::_RenderServices(void *context, MMMovieSession *movi
     s.context = context;
     s.movie = movie;
     s.position = position;
-    _SyncPixelmaps();
-    mm_render_frame_borrow(&s.frame, &_bactWorld, &_bactCamera, &_bpmpRGB, &_bpmpZ);
-    mm_brender_world_camera_view(&_bactCamera, &_camera, &s.camera);
+    mm_brender_world_frame(&_world, &s.frame);
+    mm_brender_world_camera_view(&_world, &s.camera);
     if (_bodyGeometry)
     {
         s.body = [](void *p, void *actor, MMRenderBody *out) -> int {
@@ -135,17 +127,10 @@ void World::SetNoTexture(bool fOn)
 MMWorldBufferServices World::_BufferServices()
 {
     MMWorldBufferServices s = {};
-    s.context = this;
-    s.rgb_type = BR_PMT_INDEX_8;
-    s.depth_type = BR_PMT_DEPTH_16;
+    mm_brender_world_buffer_services(&_world, &s);
     s.depth_host = DepthBitmapHost();
     s.read_colour = ReadCachedMaskedBitmap;
     s.read_depth = ReadCachedDepthBitmap;
-    s.setup_scene = [](void *p) {
-        auto w = static_cast<PWorld>(p);
-        mm_brender_world_init(&w->_bactWorld, &w->_bactCamera, &w->_bcam, w, w->_buffers.width, w->_buffers.height);
-    };
-    s.changed = [](void *p) { static_cast<PWorld>(p)->MarkDirty(); };
     return s;
 }
 
@@ -197,10 +182,8 @@ bool World::_FInit(long dxp, long dyp, long scale, bool fHalfX, bool fHalfY)
 
     if (dxp <= 0 || dyp <= 0 || dxp > 4096 || dyp > 4096)
         return false;
-    mm_world_camera_init(&_camera);
-    mm_world_render_init(&_render);
     auto s = _BufferServices();
-    if (!mm_world_buffers_init(&_buffers, dxp, dyp, scale, fHalfX, fHalfY, &s))
+    if (!mm_brender_world_init(&_world, this, dxp, dyp, scale, fHalfX, fHalfY, &s))
         return false;
     BrZbSetRenderBoundsCallback(_ActorRendered);
     return true;
@@ -212,11 +195,11 @@ bool World::_FInit(long dxp, long dyp, long scale, bool fHalfX, bool fHalfY)
 World::~World()
 {
     AssertBaseThis(0);
-    mm_world_buffers_dispose(&_buffers);
+    mm_world_buffers_dispose(&_world.buffers);
 }
 bool World::FSetHalfMode(bool x, bool y)
 {
-    return _FSetBufferMode(x, y, _buffers.scale);
+    return _FSetBufferMode(x, y, _world.buffers.scale);
 }
 bool World::FSetRenderScale(long scale)
 {
@@ -228,7 +211,7 @@ bool World::FSetRenderResolution(long scale, bool reduced)
     if (scale != 1 && scale != 2 && scale != 4)
         return false;
     auto s = _BufferServices();
-    return mm_world_buffers_resolution(&_buffers, scale, reduced, &s) != 0;
+    return mm_world_buffers_resolution(&_world.buffers, scale, reduced, &s) != 0;
 }
 bool World::_FSetBufferMode(bool x, bool y, long scale)
 {
@@ -236,7 +219,7 @@ bool World::_FSetBufferMode(bool x, bool y, long scale)
     if (scale != 1 && scale != 2 && scale != 4)
         return false;
     auto s = _BufferServices();
-    bool ok = mm_world_buffers_mode(&_buffers, x, y, scale, &s) != 0;
+    bool ok = mm_world_buffers_mode(&_world.buffers, x, y, scale, &s) != 0;
     AssertThis(0);
     return ok;
 }
@@ -264,25 +247,19 @@ bool World::FSetBackground(MMResourceCache *cache, ChunkTagOrType rgbType, Chunk
     AssertThis(0);
     AssertVarMem(cache);
     auto s = _BufferServices();
-    return mm_world_buffers_background(&_buffers, cache, rgbType, rgb, zType, z, &s) != 0;
+    return mm_world_buffers_background(&_world.buffers, cache, rgbType, rgb, zType, z, &s) != 0;
 }
 
 MMBRenderBackgroundWorld World::BackgroundServices()
 {
     AssertThis(0);
     return {
-        this,
-        [](void *p, br_actor *light) { static_cast<PWorld>(p)->AddActor(light); },
-        [](void *p, MMResourceCache *cache, MMU32 rgb, MMU32 depth) -> int {
-            return static_cast<PWorld>(p)->FSetBackground(cache, kctgMbmp, rgb, kctgZbmp, depth);
-        },
-        [](void *p, const MMBackgroundCameraData *camera) {
+        &_world,
+        _BufferServices(),
+        [](const MMBackgroundCameraData *camera) {
             Assert(camera->far_z > camera->near_z, "Yon must be further than hither");
-            auto world = static_cast<PWorld>(p);
-            const auto services = world->_CameraServices();
-            mm_world_camera_set(&world->_camera, &camera->matrix, camera->near_z, camera->far_z, camera->fov, &services);
+            (void)camera;
         },
-        [](void *p) { static_cast<PWorld>(p)->MarkDirty(); },
         mm_kauai_background_camera_diagnostic
     };
 }
@@ -290,19 +267,6 @@ MMBRenderBackgroundWorld World::BackgroundServices()
 /***************************************************************************
     Change the camera matrix
 ***************************************************************************/
-MMWorldCameraServices World::_CameraServices()
-{
-    MMWorldCameraServices s = {};
-    s.context = this;
-    s.publish = [](void *p, const MMWorldCamera *camera) {
-        mm_brender_world_camera_pose(&static_cast<PWorld>(p)->_bactCamera, camera);
-    };
-    s.dirty = [](void *p) {
-        auto w = static_cast<PWorld>(p);
-        mm_world_buffers_dirty(&w->_buffers, 0);
-    };
-    return s;
-}
 void World::SetCamera(BMAT34 *pbmat34, BRS zrHither, BRS zrYon, BRA aFov)
 {
     AssertThis(0);
@@ -311,8 +275,7 @@ void World::SetCamera(BMAT34 *pbmat34, BRS zrHither, BRS zrYon, BRA aFov)
 
     MMActorMatrix matrix;
     std::memcpy(&matrix, pbmat34, sizeof(matrix));
-    auto s = _CameraServices();
-    mm_world_camera_set(&_camera, &matrix, zrHither, zrYon, aFov, &s);
+    mm_brender_world_camera_set(&_world, &matrix, zrHither, zrYon, aFov);
 }
 
 /***************************************************************************
@@ -329,7 +292,7 @@ void World::GetCamera(BMAT34 *pbmat34, BRS *pzrHither, BRS *pzrYon, BRA *paFov)
     MMActorMatrix matrix;
     MMI32 nearZ, farZ;
     unsigned short fov;
-    mm_world_camera_get(&_camera, &matrix, &nearZ, &farZ, &fov);
+    mm_world_camera_get(&_world.camera, &matrix, &nearZ, &farZ, &fov);
     std::memcpy(pbmat34, &matrix, sizeof(matrix));
     if (pzrHither)
         *pzrHither = nearZ;
@@ -350,7 +313,7 @@ void World::Render(MMMovieSession *movie, const MMMovieLiveFrame *position)
     AssertThis(0);
     WorldRenderContext context = {this};
     auto services = _RenderServices(&context, movie, position);
-    mm_world_render(&_render, &_buffers, &services);
+    mm_world_render(&_world.render, &_world.buffers, &services);
 }
 
 /***************************************************************************
@@ -362,7 +325,7 @@ void World::Prerender(MMMovieSession *movie, const MMMovieLiveFrame *position)
     AssertThis(0);
     WorldRenderContext context = {this};
     auto services = _RenderServices(&context, movie, position);
-    mm_world_prerender(&_render, &_buffers, &services);
+    mm_world_prerender(&_world.render, &_world.buffers, &services);
 }
 
 /***************************************************************************
@@ -372,9 +335,9 @@ void World::Prerender(MMMovieSession *movie, const MMMovieLiveFrame *position)
 void World::Unprerender(void)
 {
     AssertThis(0);
-    AssertVarMem(_buffers.cache);
+    AssertVarMem(_world.buffers.cache);
     const auto buffers = _BufferServices();
-    mm_world_buffers_restore_background(&_buffers, &buffers);
+    mm_world_buffers_restore_background(&_world.buffers, &buffers);
 }
 
 /***************************************************************************
@@ -389,7 +352,7 @@ void World::_ActorRendered(PBACT pbact, PBMDL pbmdl, PBMTL pbmtl, br_uint_8 bSty
     auto pbwld = static_cast<PWorld>(mm_brender_world_owner(pbact));
     AssertPo(pbwld, 0);
     MMI32 input[4] = {bounds[0], bounds[1], bounds[2], bounds[3]}, output[4];
-    if (!mm_world_rendered_bounds(pbwld->_buffers.scale, input, output))
+    if (!mm_world_rendered_bounds(pbwld->_world.buffers.scale, input, output))
         return;
     RC rc(output[0], output[1], output[2], output[3]);
     if (pvNil != pbwld->_pfnbactrend)
@@ -409,7 +372,7 @@ void World::MarkRenderedRegn(PGraphicsObject pgob, long dxp, long dyp)
     WorldRenderContext context = {this};
     context.gob = pgob;
     auto services = _RenderServices(&context);
-    mm_world_render_mark(&_buffers, dxp, dyp, &services);
+    mm_world_render_mark(&_world.buffers, dxp, dyp, &services);
 }
 
 /***************************************************************************
@@ -427,7 +390,7 @@ void World::Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp)
     WorldRenderContext context = {this};
     context.destination = pgnv;
     auto services = _RenderServices(&context);
-    mm_world_render_draw(&_buffers, dxp, dyp, &services);
+    mm_world_render_draw(&_world.buffers, dxp, dyp, &services);
 }
 
 /***************************************************************************
@@ -438,7 +401,7 @@ void World::AddActor(BACT *pbact)
     AssertThis(0);
     AssertVarMem(pbact);
 
-    BrActorAdd(&_bactWorld, pbact);
+    BrActorAdd(&_world.root, pbact);
 }
 
 void World::BindBody(MMBodyOwner *body)
@@ -474,9 +437,9 @@ MMBodyOwner *World::PickBody(long x, long y, long *set, const MMBodyGeometryServ
     if (x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX)
         return nullptr;
     MMRenderFrame frame;
-    mm_render_frame_borrow(&frame, &_bactWorld, &_bactCamera, &_bpmpRGB, &_bpmpZ);
+    mm_brender_world_frame(&_world, &frame);
     MMI32 partSet;
-    auto body = mm_brender_world_pick_body(&_buffers, &frame, x, y, set ? &partSet : nullptr, &geometry);
+    auto body = mm_brender_world_pick_body(&_world.buffers, &frame, x, y, set ? &partSet : nullptr, &geometry);
     if (body && set)
         *set = partSet;
     return body;
@@ -494,9 +457,9 @@ bool World::ContainsBody(MMBodyOwner *body, long x, long y, long *set, const MMB
         return false;
     }
     MMRenderFrame frame;
-    mm_render_frame_borrow(&frame, &_bactWorld, &_bactCamera, &_bpmpRGB, &_bpmpZ);
+    mm_brender_world_frame(&_world, &frame);
     MMI32 partSet;
-    const bool found = mm_brender_world_search_body(body, &_buffers, &frame, x, y, &partSet, &geometry) != 0;
+    const bool found = mm_brender_world_search_body(body, &_world.buffers, &frame, x, y, &partSet, &geometry) != 0;
     *set = partSet;
     return found;
 }
@@ -511,16 +474,16 @@ bool World::FClickedActor(long xp, long yp, BACT **ppbact)
     AssertVarMem(ppbact);
 
     if (xp < INT32_MIN || xp > INT32_MAX || yp < INT32_MIN || yp > INT32_MAX)
-        mm_world_pick_begin(&_camera);
+        mm_world_pick_begin(&_world.camera);
     else
     {
         MMRenderFrame frame;
-        mm_render_frame_borrow(&frame, &_bactWorld, &_bactCamera, &_bpmpRGB, &_bpmpZ);
-        mm_brender_world_pick(&_camera, &_buffers, &frame, xp, yp);
+        mm_brender_world_frame(&_world, &frame);
+        mm_brender_world_pick(&_world.camera, &_world.buffers, &frame, xp, yp);
     }
-    if (_camera.picked)
+    if (_world.camera.picked)
     {
-        *ppbact = static_cast<PBACT>(_camera.picked);
+        *ppbact = static_cast<PBACT>(_world.camera.picked);
         return fTrue;
     }
 
@@ -536,13 +499,13 @@ bool World::FClickedActor(long xp, long yp, BACT **ppbact)
 void World::AssertValid(LegacyUlong grf)
 {
     World_PAR::AssertValid(fobjAllocated);
-    const auto working = mm_world_buffer_pixels(&_buffers.working);
-    Assert(mm_world_pixels_valid(&working, _buffers.buffer_width, _buffers.buffer_height), "Invalid World working buffer");
-    const auto background = mm_world_buffer_pixels(&_buffers.background);
-    Assert(mm_world_pixels_valid(&background, _buffers.buffer_width, _buffers.buffer_height), "Invalid World background");
-    AssertDepthBitmap(_buffers.depth_working);
-    AssertDepthBitmap(_buffers.depth_background);
-    AssertNilOrVarMem(_buffers.cache);
+    const auto working = mm_world_buffer_pixels(&_world.buffers.working);
+    Assert(mm_world_pixels_valid(&working, _world.buffers.buffer_width, _world.buffers.buffer_height), "Invalid World working buffer");
+    const auto background = mm_world_buffer_pixels(&_world.buffers.background);
+    Assert(mm_world_pixels_valid(&background, _world.buffers.buffer_width, _world.buffers.buffer_height), "Invalid World background");
+    AssertDepthBitmap(_world.buffers.depth_working);
+    AssertDepthBitmap(_world.buffers.depth_background);
+    AssertNilOrVarMem(_world.buffers.cache);
 }
 
 /***************************************************************************
@@ -552,11 +515,11 @@ void World::MarkMem(void)
 {
     AssertThis(0);
     World_PAR::MarkMem();
-    mm_resource_cache_mark(_buffers.cache);
-    for (auto depth : {_buffers.depth_working, _buffers.depth_background})
+    mm_resource_cache_mark(_world.buffers.cache);
+    for (auto depth : {_world.buffers.depth_working, _world.buffers.depth_background})
         if (depth)
             mm_depth_owner_services()->mark_memory(depth);
-    for (auto region : {&_buffers.dirty_working, &_buffers.dirty_screen})
+    for (auto region : {&_world.buffers.dirty_working, &_world.buffers.dirty_screen})
     {
         MarkPv(region->bands);
         MarkPv(const_cast<void *>(mm_region_band_data(region->bands)));
@@ -590,7 +553,7 @@ bool World::FWriteBmp(PFilename pfni)
     WorldRenderContext context = {this};
     context.filename = pfni;
     auto services = _ExportServices(&context);
-    return mm_world_export_current(&_buffers, &services) != 0;
+    return mm_world_export_current(&_world.buffers, &services) != 0;
 }
 bool World::FWriteBmpScaled(PFilename pfni, long scale)
 {
@@ -602,7 +565,7 @@ bool World::FWriteBmpScaled(PFilename pfni, long scale)
     WorldRenderContext context = {this};
     context.filename = pfni;
     auto services = _ExportServices(&context);
-    return mm_world_export_scaled(&_buffers, scale, &services) != 0;
+    return mm_world_export_scaled(&_world.buffers, scale, &services) != 0;
 }
 
 #endif // DEBUG

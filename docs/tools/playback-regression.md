@@ -28481,3 +28481,41 @@ Each host matched the ten retail frame markers in both seek and playback.
 All 20 seek canvases matched suite `20261204T144621Z-503448f4` byte for byte,
 and SDL matched the silent sound trace. All comparison statuses carried
 over, including six differences and five inconclusive results.
+
+## Studio camera and world binding (4 December 2026)
+
+Studio embeds a C89 BRender world record that owns its buffered viewport,
+root and camera actors, and render state. The C89 background selector
+installs the cached images, lights and camera pose, then invalidates the
+world. Studio supplies the cached bitmap readers and diagnostics.
+
+The SDL and Classic scene fixtures verified the installed matrix, clip
+planes, field of view and full redraw bounds after each camera cut. The
+scene-edit and scene-content traces matched the preceding build. Live Studio
+matched seven reference screenshots around a camera cut, rewind, second
+scene and save and reopen. The background-insertion movie retained its
+file hash after undo, redo and reopen.
+
+World buffer, camera, render and bitmap-export checks passed in SDL and
+Classic. All 76 x64 checks passed, including V3dmm and strict C89 syntax.
+Eleven focused x86 checks and the standalone renderer passed. SDL and Classic
+save/load produced the reference template trace.
+
+Suite `20261204T150303Z-d8cf5e6d` completed 20 fresh SDL and Marcus runs
+against 10 retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T145230Z-0906c434`
+byte for byte. All 90 comparison statuses matched the preceding suite,
+including 36 differences and 23 inconclusive results.
+
+Suite `20261204T150835Z-ebc97df7` ran the background-insertion movie.
+Each host matched the ten retail frame markers in seek and playback. All 20
+seek canvases matched suite `20261204T145824Z-5a66b042` byte for byte. SDL
+matched the silent sound trace. Six differences and five inconclusive
+results carried over.
+
+The final rebuild repeated dissolve in suite `20261204T150951Z-76ce3f26`
+and the background-insertion movie in suite `20261204T151108Z-52a0e897`.
+All 140 seek canvases matched the initial runs byte for byte. Each host
+matched all 70 retail frame markers in seek and 70 in playback. The SDL
+sound traces and all 36 comparison statuses matched the initial runs.

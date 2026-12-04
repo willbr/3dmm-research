@@ -16,12 +16,6 @@ struct br_pixelmap;
 struct MMBackgroundMeshServices;
 struct MMBackgroundPreviewServices;
 
-/* Studio embeds its actors and camera data. Preview adds allocated actors
- * to a temporary tree and keeps their camera and light data alive separately. */
-void mm_brender_world_init(struct br_actor *world, struct br_actor *camera, struct br_camera *data,
-                           void *owner, MMI32 width, MMI32 height);
-void mm_brender_world_camera_pose(struct br_actor *, const MMWorldCamera *);
-void mm_brender_world_camera_view(const struct br_actor *, const MMWorldCamera *, MMRenderCamera *);
 void *mm_brender_world_owner(void *actor);
 void mm_brender_pixelmap_bind(struct br_pixelmap *, const MMWorldPixelView *);
 void mm_brender_world_raster(void *, const MMRenderFrame *, const MMWorldPixelView *, const MMWorldPixelView *);

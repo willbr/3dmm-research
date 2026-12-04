@@ -2,12 +2,13 @@
 #define MM_BRENDER_BACKGROUND_RENDERER_H
 
 #include "mm/background_resource.h"
+#include "mm/world_buffers.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-struct br_actor;
+struct MMBRenderWorld;
 
 typedef struct MMBRenderBackgroundHost
 {
@@ -20,11 +21,9 @@ typedef struct MMBRenderBackgroundHost
 
 typedef struct MMBRenderBackgroundWorld
 {
-    void *context;
-    void (*add_light)(void *, struct br_actor *);
-    int (*images)(void *, MMResourceCache *, MMU32 colour, MMU32 depth);
-    void (*camera)(void *, const MMBackgroundCameraData *);
-    void (*dirty)(void *);
+    struct MMBRenderWorld *world;
+    MMWorldBufferServices buffers;
+    void (*validate_camera)(const MMBackgroundCameraData *);
     void (*diagnostic)(void *, int issue);
 } MMBRenderBackgroundWorld;
 

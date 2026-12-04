@@ -86,11 +86,11 @@ struct Access : World
 {
     static void State(PWorld w)
     {
-        Value((w->*&Access::_render).changed);
+        Value((w->*&Access::_world).render.changed);
         Value(begins);
         Value(rects);
         Value(rendered);
-        const auto &buffers = w->*&Access::_buffers;
+        const auto &buffers = (w->*&Access::_world).buffers;
         for (auto region : {&buffers.dirty_working, &buffers.dirty_screen})
         {
             const auto &bounds = region->bounds;
@@ -117,7 +117,7 @@ struct Access : World
     }
     static void Seed(PWorld w)
     {
-        const auto &buffers = w->*&Access::_buffers;
+        const auto &buffers = (w->*&Access::_world).buffers;
         const auto background = mm_world_buffer_pixels(&buffers.background);
         std::memset(background.pixels, 3, background.bytes);
         const auto working = mm_world_buffer_pixels(&buffers.working);

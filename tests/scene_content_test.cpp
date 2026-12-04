@@ -757,7 +757,26 @@ int main()
         mm_brender_background_lights_on(background, &world);
         for (MMU32 camera : {0U, 1U, 2U, 1U, 0U})
         {
-            Value(mm_brender_background_select(background, camera, &world));
+            auto &renderer = *world.world;
+            mm_world_render_init(&renderer.render);
+            mm_region_set_rect(&renderer.buffers.dirty_working, nullptr);
+            const int selected = mm_brender_background_select(background, camera, &world);
+            Value(selected);
+            CHECK(selected);
+            const auto &data = cameraState->binding.data;
+            BMAT34 matrix;
+            BRS nearZ, farZ;
+            BRA fov;
+            movie->Pbwld()->GetCamera(&matrix, &nearZ, &farZ, &fov);
+            CHECK(!std::memcmp(&matrix, &data.matrix, sizeof(matrix)));
+            CHECK(nearZ == data.near_z && farZ == data.far_z && fov == data.fov);
+            const auto &cameraActor = renderer.camera_actor;
+            const auto &cameraData = renderer.camera_data;
+            CHECK(cameraActor.type_data == &cameraData && !std::memcmp(&cameraActor.t.t.mat, &matrix, sizeof(matrix)));
+            CHECK(cameraData.hither_z == nearZ && cameraData.yon_z == farZ && cameraData.field_of_view == fov);
+            const auto &dirty = renderer.buffers.dirty_working.bounds;
+            CHECK(renderer.render.changed && dirty.left == 0 && dirty.top == 0 &&
+                  dirty.right == renderer.buffers.buffer_width && dirty.bottom == renderer.buffers.buffer_height);
             Value(cameraState->count);
             Value(cameraState->current);
             Value(cameraState->position.dxr);

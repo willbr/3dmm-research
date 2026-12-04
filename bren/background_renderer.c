@@ -1,6 +1,5 @@
 #include "background_renderer.h"
-#include "scene_renderer.h"
-#include "brender.h"
+#include "world_renderer.h"
 #include <string.h>
 
 typedef char BackgroundMatrixSize[sizeof(br_matrix34) == sizeof(MMActorMatrix) ? 1 : -1];
@@ -22,7 +21,7 @@ typedef struct BackgroundRead
 
 typedef struct BackgroundWorld
 {
-    const MMBRenderBackgroundWorld *world;
+    const MMBRenderBackgroundWorld *binding;
     MMResourceCache *cache;
 } BackgroundWorld;
 
@@ -123,8 +122,8 @@ int mm_brender_background_read_bound(MMResourceCache *cache, MMU32 type, MMU32 n
 
 static void add_light(void *context, MMBackgroundResource *resource, MMI32 index)
 {
-    const MMBRenderBackgroundWorld *world = context;
-    world->add_light(world->context, (br_actor *)resource->actors + index);
+    MMBRenderWorld *world = context;
+    BrActorAdd(&world->root, (br_actor *)resource->actors + index);
 }
 
 void mm_brender_background_lights_on(MMBackgroundOwner *owner, const MMBRenderBackgroundWorld *world)
@@ -133,7 +132,7 @@ void mm_brender_background_lights_on(MMBackgroundOwner *owner, const MMBRenderBa
     if (teardown)
     {
         MMBackgroundServices services = *teardown;
-        services.context = (void *)world;
+        services.context = world->world;
         services.add_light = add_light;
         mm_background_lights_on(mm_background_owner_resource(owner), &services);
     }
@@ -142,7 +141,9 @@ void mm_brender_background_lights_on(MMBackgroundOwner *owner, const MMBRenderBa
 static int select_images(void *context, MMU32 rgb, MMU32 depth)
 {
     const BackgroundWorld *host = context;
-    return host->world->images(host->world->context, host->cache, rgb, depth);
+    const MMBRenderBackgroundWorld *binding = host->binding;
+    return mm_world_buffers_background(&binding->world->buffers, host->cache, MM_BACKGROUND_COLOUR_IMAGE,
+                                       rgb, MM_BACKGROUND_DEPTH_IMAGE, depth, &binding->buffers);
 }
 
 static void camera_euler_yxy(void *context, const MMActorMatrix *pose, unsigned short *a, unsigned short *c)
@@ -177,20 +178,23 @@ static void mouse_translate(void *context, MMActorMatrix *out, const MMActorPoin
 static void apply_camera(void *context, const MMBackgroundCameraData *camera)
 {
     const BackgroundWorld *host = context;
-    host->world->camera(host->world->context, camera);
+    const MMBRenderBackgroundWorld *binding = host->binding;
+    if (binding->validate_camera)
+        binding->validate_camera(camera);
+    mm_brender_world_camera_set(binding->world, &camera->matrix, camera->near_z, camera->far_z, camera->fov);
 }
 
 static void mark_dirty(void *context)
 {
     const BackgroundWorld *host = context;
-    host->world->dirty(host->world->context);
+    mm_world_render_dirty(&host->binding->world->render);
 }
 
 static void camera_diagnostic(void *context, int issue)
 {
     const BackgroundWorld *host = context;
-    if (host->world->diagnostic)
-        host->world->diagnostic(host->world->context, issue);
+    if (host->binding->diagnostic)
+        host->binding->diagnostic(host->binding->world->owner, issue);
 }
 
 int mm_brender_background_select(MMBackgroundOwner *owner, MMU32 slot, const MMBRenderBackgroundWorld *world)
@@ -198,7 +202,7 @@ int mm_brender_background_select(MMBackgroundOwner *owner, MMU32 slot, const MMB
     const MMResourceObject *binding = mm_background_owner_binding(owner);
     BackgroundWorld host;
     MMBackgroundCameraServices services = {0};
-    host.world = world;
+    host.binding = world;
     host.cache = binding->cache;
     services.context = &host;
     services.background = select_images;

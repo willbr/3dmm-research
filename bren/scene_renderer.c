@@ -1,8 +1,7 @@
-#include "scene_renderer.h"
+#include "world_renderer.h"
 #include "mm/background_preview.h"
 #include "body_renderer.h"
 #include "model_renderer.h"
-#include "brender.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,19 +12,46 @@ typedef char ScenePointSize[sizeof(br_vector3) == sizeof(MMActorPoint) ? 1 : -1]
 typedef char SceneLightTypes[(int)BR_LIGHT_POINT == (int)MM_BACKGROUND_LIGHT_POINT &&
                             (int)BR_LIGHT_DIRECT == (int)MM_BACKGROUND_LIGHT_DIRECT ? 1 : -1];
 
-void mm_brender_world_init(br_actor *world, br_actor *camera, br_camera *data,
-                           void *owner, MMI32 width, MMI32 height)
+static void setup_world(void *context)
 {
-    world->type = BR_ACTOR_NONE;
-    world->t.type = BR_TRANSFORM_MATRIX34;
-    BrMatrix34Identity(&world->t.t.mat);
-    world->identifier = (char *)owner;
+    MMBRenderWorld *world = context;
+    br_actor *root = &world->root;
+    br_actor *camera = &world->camera_actor;
+    br_camera *data = &world->camera_data;
+    root->type = BR_ACTOR_NONE;
+    root->t.type = BR_TRANSFORM_MATRIX34;
+    BrMatrix34Identity(&root->t.t.mat);
+    root->identifier = (char *)world->owner;
     camera->type = BR_ACTOR_CAMERA;
     camera->t.type = BR_TRANSFORM_MATRIX34;
     camera->type_data = data;
     data->type = BR_CAMERA_PERSPECTIVE;
-    data->aspect = BR_SCALAR((double)width / (double)height);
-    BrActorAdd(world, camera);
+    data->aspect = BR_SCALAR((double)world->buffers.width / (double)world->buffers.height);
+    BrActorAdd(root, camera);
+}
+
+static void world_changed(void *context)
+{
+    MMBRenderWorld *world = context;
+    mm_world_render_dirty(&world->render);
+}
+
+void mm_brender_world_buffer_services(MMBRenderWorld *world, MMWorldBufferServices *services)
+{
+    services->context = world;
+    services->rgb_type = BR_PMT_INDEX_8;
+    services->depth_type = BR_PMT_DEPTH_16;
+    services->setup_scene = setup_world;
+    services->changed = world_changed;
+}
+
+int mm_brender_world_init(MMBRenderWorld *world, void *owner, MMI32 width, MMI32 height, MMI32 scale,
+                          int half_x, int half_y, const MMWorldBufferServices *services)
+{
+    world->owner = owner;
+    mm_world_camera_init(&world->camera);
+    mm_world_render_init(&world->render);
+    return mm_world_buffers_init(&world->buffers, width, height, scale, half_x, half_y, services);
 }
 
 static void camera_pose(br_actor *actor, const void *matrix, MMI32 near_z, MMI32 far_z, unsigned short fov)
@@ -38,20 +64,37 @@ static void camera_pose(br_actor *actor, const void *matrix, MMI32 near_z, MMI32
     camera->yon_z = far_z;
 }
 
-void mm_brender_world_camera_pose(br_actor *actor, const MMWorldCamera *camera)
+static void publish_camera(void *context, const MMWorldCamera *camera)
 {
-    camera_pose(actor, &camera->matrix, camera->near_z, camera->far_z, camera->fov);
+    MMBRenderWorld *world = context;
+    camera_pose(&world->camera_actor, &camera->matrix, camera->near_z, camera->far_z, camera->fov);
 }
 
-void mm_brender_world_camera_view(const br_actor *actor, const MMWorldCamera *state, MMRenderCamera *out)
+static void dirty_camera(void *context)
 {
-    const br_camera *camera = (const br_camera *)actor->type_data;
+    MMBRenderWorld *world = context;
+    mm_world_buffers_dirty(&world->buffers, 0);
+}
+
+void mm_brender_world_camera_set(MMBRenderWorld *world, const MMActorMatrix *matrix, MMI32 near_z, MMI32 far_z,
+                                 unsigned short fov)
+{
+    MMWorldCameraServices services = {0};
+    services.context = world;
+    services.publish = publish_camera;
+    services.dirty = dirty_camera;
+    mm_world_camera_set(&world->camera, matrix, near_z, far_z, fov, &services);
+}
+
+void mm_brender_world_camera_view(const MMBRenderWorld *world, MMRenderCamera *out)
+{
+    const MMWorldCamera *state = &world->camera;
     memset(out, 0, sizeof(*out));
     memcpy(out->matrix, &state->matrix, sizeof(out->matrix));
     out->near_z = state->near_z;
     out->far_z = state->far_z;
     out->fov = state->fov;
-    out->aspect = camera->aspect;
+    out->aspect = world->camera_data.aspect;
 }
 
 static void update_camera(void *context, void *p, const MMRenderCamera *source)
@@ -86,6 +129,13 @@ void mm_brender_pixelmap_bind(br_pixelmap *pixelmap, const MMWorldPixelView *vie
     pixelmap->origin_x = (br_int_16)view->x;
     pixelmap->origin_y = (br_int_16)view->y;
     pixelmap->pixels = view->pixels;
+}
+
+void mm_brender_world_frame(MMBRenderWorld *world, MMRenderFrame *frame)
+{
+    mm_brender_pixelmap_bind(&world->colour, &world->buffers.rgb);
+    mm_brender_pixelmap_bind(&world->depth, &world->buffers.z);
+    mm_render_frame_borrow(frame, &world->root, &world->camera_actor, &world->colour, &world->depth);
 }
 
 static void draw(const MMRenderFrame *frame, br_pixelmap *colour, br_pixelmap *depth)

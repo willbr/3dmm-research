@@ -2789,9 +2789,13 @@ selected camera's indexed colour and depth into a viewport. Studio retains
 its cached depth at native resolution and uses its existing scaling rules.
 Preview supplies its indexed colour and depth fills and builds meshes from
 the prepared images.
-Next, move Studio's camera installation and world invalidation from its C++
-callbacks into the C89 BRender binding. Check camera cuts, rewind, placement
-and bitmap export before reducing the Studio world adapter.
+Studio now embeds a C89 BRender world record for its buffers, camera, actor
+tree and render state. The C89 binding installs camera images and lights,
+publishes the camera pose and marks the world for redraw after placement.
+Studio supplies tracked bitmap allocation, cache readers and diagnostics.
+Next, move Studio's body render binding into the C89 world. Preserve actor
+render and pick order, silhouette bounds and screen invalidation while
+reducing the remaining Studio world callbacks.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

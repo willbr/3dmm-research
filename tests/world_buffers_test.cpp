@@ -48,14 +48,15 @@ struct Access : World
 {
     static void State(PWorld w, bool pixels)
     {
-        const auto &buffers = w->*&Access::_buffers;
+        auto &world = w->*&Access::_world;
+        const auto &buffers = world.buffers;
         RC view(0, 0, buffers.width, buffers.height), buffer(0, 0, buffers.buffer_width, buffers.buffer_height);
         Record(&view, sizeof(view));
         Record(&buffer, sizeof(buffer));
         Value(w->FHalfX());
         Value(w->FHalfY());
         Value(w->RenderScale());
-        Value((w->*&Access::_render).changed);
+        Value(world.render.changed);
         const auto background = mm_world_buffer_pixels(&buffers.background);
         Value(background.pixels != nullptr);
         Value(buffers.working.surface.pixels != nullptr);
@@ -63,10 +64,11 @@ struct Access : World
         Value(buffers.scale == 1 && !buffers.half_x && buffers.half_y);
         Value(buffers.depth_working != nullptr);
         Value(buffers.depth_background != nullptr);
-        (w->*&Access::_SyncPixelmaps)();
-        for (auto field : {&Access::_bpmpRGB, &Access::_bpmpZ})
+        MMRenderFrame frame;
+        mm_brender_world_frame(&world, &frame);
+        for (auto pixelmap : {&world.colour, &world.depth})
         {
-            auto &b = w->*field;
+            const auto &b = *pixelmap;
             LegacyLong values[] = {b.type, b.row_bytes, b.width, b.height, b.origin_x, b.origin_y, b.pixels != nullptr};
             Record(values, sizeof(values));
         }
