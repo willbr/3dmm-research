@@ -128,6 +128,21 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "Switching between stored movie and asset previews failed: %s\n", error.message.c_str());
         return 1;
     }
+    stored.Close();
+    const auto utf8Scene = std::string(argv[2]) + "-\xe6\xbc\xa2";
+    const auto utf8Background = utf8Scene + ".3cn";
+    std::int32_t source;
+    std::string mounted;
+    if (!first.Open(utf8Scene, utf8Scene + ".chk", error) || !first.AddContent(1, utf8Background, error) ||
+        !first.AddContent(1, argv[3], error) || !first.AddContent(1, argv[5], error) ||
+        !first.ContentArchive(0, source, mounted) || source != 1 || mounted != utf8Background ||
+        !first.Select(scene, error) || !first.Render(view, before, error) || !before.coveredPixels ||
+        first.Open(utf8Scene, utf8Scene + ".missing", error) || error.code != MM::ErrorCode::open_failed ||
+        !first.Render(view, image, error) || image.rgba != before.rgba)
+    {
+        std::fprintf(stderr, "Live-aware UTF-8 Preview or failed replacement failed: %s\n", error.message.c_str());
+        return 1;
+    }
     std::puts(
         "Preview session: replacement isolation, source ordering/duplicates, runtime ownership and restart passed.");
     return 0;

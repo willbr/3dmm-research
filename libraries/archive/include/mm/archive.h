@@ -177,8 +177,8 @@ class Archive
     ~Archive();
     Archive(const Archive &) = delete;
     Archive &operator=(const Archive &) = delete;
-    // UTF-8 path; failed Open preserves the previous session. Windows retains
-    // the legacy ANSI path repertoire and the core's 255-byte path limit.
+    // Prefer a registered live archive. Otherwise open the stored UTF-8 path.
+    // A failed open preserves the previous session.
     bool Open(const std::string &utf8Path, Error &error);
     // Index stored bytes through the native UTF-8 file service for read-only inspection.
     bool OpenForInspection(const std::string &utf8Path, Error &error);

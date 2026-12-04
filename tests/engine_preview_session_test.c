@@ -135,10 +135,6 @@ static void candidate_release(void *v, void *p)
     o->alive = 0;
     ++o->host->releases;
 }
-static int open_stored(void *v, MMNativeArchiveSource *out)
-{
-    return mm_native_archive_source_open(out, (const MMNativePathChar *)v, 0, 255);
-}
 static MMResourceCache *resource_fixture(void *v, int working, int *selected, MMChunkOwnerRead **reader)
 {
     Host *h = (Host *)v;
@@ -193,14 +189,10 @@ static int open_input(Host *h, const char *path, MMNativeArchiveInput *out)
         opener.context = h;
         opener.open_live = resource_fixture;
     }
-    else
-    {
-        opener.context = (void *)path;
-        opener.open_stored = open_stored;
-    }
     options.max_packed_bytes = 64UL * 1024 * 1024;
     options.max_string_bytes = 64UL * 1024 * 1024;
-    return mm_native_archive_input_open(out, MM_NATIVE_ARCHIVE_PREVIEW, &options, &opener) == MM_NATIVE_ARCHIVE_INPUT_OK;
+    return mm_native_archive_input_open_live_utf8(out, path, MM_NATIVE_ARCHIVE_PREVIEW, 0, 255,
+                                                 &options, &opener) == MM_ARCHIVE_READ_OK;
 }
 static int open_archive(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
 {

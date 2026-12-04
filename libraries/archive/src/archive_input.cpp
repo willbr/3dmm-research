@@ -81,70 +81,50 @@ try
         nullptr,
         profile.legacy_name,
     };
-    if (mode == MM_NATIVE_ARCHIVE_STORED)
-    {
-        if (!utf8Path || !pathBytes || std::memchr(utf8Path, 0, pathBytes))
-            return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
-        const std::string path(utf8Path, pathBytes);
-        switch (mm_native_archive_input_open_utf8(&output, path.c_str(), profile.expanded, kcbMaxDataStn, &readerOptions))
-        {
-        case MM_ARCHIVE_READ_OK:
-            return true;
-        case MM_ARCHIVE_INVALID_PATH:
-            return Fail(error, ErrorCode::invalid_path, "The file path is invalid for this platform.");
-        case MM_ARCHIVE_INVALID_PATH_ENCODING:
-            return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
-        case MM_ARCHIVE_MEMORY:
-            return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
-        default:
-            return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
-        }
-    }
-    String pathString;
+    if (!utf8Path || !pathBytes || std::memchr(utf8Path, 0, pathBytes))
+        return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
+    const std::string path(utf8Path, pathBytes);
     Filename filename;
+    MMNativeArchiveInputHost host = {};
     char nativePath[MM_STRING_MAX + 1];
 #ifdef _WIN32
     constexpr int ansi = 1;
 #else
     constexpr int ansi = 0;
 #endif
-    switch (mm_native_archive_legacy_path(utf8Path, pathBytes, ansi, mm_native_text_host(), nativePath))
+    if (mode != MM_NATIVE_ARCHIVE_STORED &&
+        mm_native_archive_legacy_path(utf8Path, pathBytes, ansi, mm_native_text_host(), nativePath) == MM_ARCHIVE_PATH_OK)
     {
-    case MM_ARCHIVE_PATH_OK:
-        break;
-    case MM_ARCHIVE_PATH_EMPTY:
-        return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
-    case MM_ARCHIVE_PATH_TOO_LONG:
-        return Fail(error, ErrorCode::invalid_path, "The core file API supports paths up to 255 bytes.");
-    case MM_ARCHIVE_PATH_BAD_UTF8:
-        return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
-    case MM_ARCHIVE_PATH_LOSSY:
-        return Fail(error, ErrorCode::invalid_path,
-                    "This path is not representable in the legacy Windows file encoding. Move the file to a simpler path.");
-    default:
-        return Fail(error, ErrorCode::invalid_path, "Cannot convert this path to the legacy Windows file encoding.");
+        String pathString;
+        pathString.SetSzs(nativePath);
+        if (filename.FBuildFromPath(&pathString))
+        {
+            host.context = &filename;
+            host.open_live = [](void *p, int working, int *selected, MMChunkOwnerRead **reader) {
+                bool useLive;
+                auto cache = OpenSharedTypedCache(static_cast<Filename *>(p), working != 0, useLive, reader);
+                *selected = useLive;
+                if (!useLive)
+                    ClearDiagnostic();
+                return cache;
+            };
+        }
+        else
+            ClearDiagnostic();
     }
-    pathString.SetSzs(nativePath);
-    if (!filename.FBuildFromPath(&pathString))
-        return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
-    const MMNativeArchiveInputHost host = {
-        &filename,
-        [](void *p, int working, int *selected, MMChunkOwnerRead **reader) {
-            bool useLive;
-            auto cache = OpenSharedTypedCache(static_cast<Filename *>(p), working != 0, useLive, reader);
-            *selected = useLive;
-            return cache;
-        },
-        [](void *p, MMNativeArchiveSource *out) { return OpenNativeArchiveSource(static_cast<Filename *>(p), out); },
-    };
     ArchiveInput next;
-    switch (mm_native_archive_input_open(&next.input, mode, &readerOptions, &host))
+    switch (mm_native_archive_input_open_live_utf8(&next.input, path.c_str(), mode, profile.expanded,
+                                                   kcbMaxDataStn, &readerOptions, &host))
     {
-    case MM_NATIVE_ARCHIVE_INPUT_OK:
+    case MM_ARCHIVE_READ_OK:
         break;
-    case MM_NATIVE_ARCHIVE_INPUT_MEMORY:
+    case MM_ARCHIVE_INVALID_PATH:
+        return Fail(error, ErrorCode::invalid_path, "The file path is invalid for this platform.");
+    case MM_ARCHIVE_INVALID_PATH_ENCODING:
+        return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
+    case MM_ARCHIVE_MEMORY:
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
-    case MM_NATIVE_ARCHIVE_INPUT_LIVE_INDEX:
+    case MM_ARCHIVE_INVALID_LIVE_INDEX:
         return Fail(error, ErrorCode::corrupt_archive, "Cannot read the chunk index.");
     default:
         return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");

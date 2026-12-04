@@ -28320,3 +28320,24 @@ Suite `20261204T132738Z-365db756` completed 20 fresh Marcus and SDL runs against
 mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T131904Z-f9434aea` byte for byte. All 90 comparison
 statuses carried over, including 36 differences and 23 inconclusive results.
+
+## Native fallback for live-aware archive opens (4 December 2026)
+
+Archive and Preview now open stored files through the native UTF-8 file service
+after checking the editor's registered archive owners. A selected live reader
+or failed live open stays authoritative. Failed replacements retain the
+previous archive and Preview frame.
+
+Tests verified that registered working archives supply staged bytes. The
+default Preview opened a scene, common resources and a content archive from
+UTF-8 paths on Windows x64 and x86. A failed replacement left its rendered
+frame unchanged. All 45 x64 checks and the focused x86 archive, Preview and
+renderer checks passed. Classic scene editing passed. Classic save/load hit
+the same template construction fixture failure as the older Classic reference
+build and passed with template tracing enabled.
+
+Suite `20261204T133957Z-449e906d` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T132738Z-365db756` byte for byte. All 90 comparison
+statuses carried over, including 36 differences and 23 inconclusive results.

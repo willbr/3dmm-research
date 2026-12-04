@@ -51,11 +51,6 @@ MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *, M
                                                  const MMStorageAllocator *owner, const MMStorageAllocator *storage);
 
 enum { MM_NATIVE_ARCHIVE_STORED, MM_NATIVE_ARCHIVE_PREVIEW, MM_NATIVE_ARCHIVE_LIVE };
-enum
-{
-    MM_NATIVE_ARCHIVE_INPUT_OK, MM_NATIVE_ARCHIVE_INPUT_OPEN, MM_NATIVE_ARCHIVE_INPUT_LIVE_INDEX,
-    MM_NATIVE_ARCHIVE_INPUT_MEMORY
-};
 
 typedef struct MMNativeArchiveInput
 {
@@ -72,6 +67,7 @@ typedef struct MMNativeArchiveInputHost
     /* Return an owned cache and its borrowed reader, or select the stored file.
      * Setting selected without returning a cache reports a live-open failure. */
     MMResourceCache *(*open_live)(void *, int prefer_working, int *selected, struct MMChunkOwnerRead **);
+    /* Stored source callback for mm_native_archive_open_cache. */
     int (*open_stored)(void *, MMNativeArchiveSource *);
 } MMNativeArchiveInputHost;
 
@@ -82,11 +78,13 @@ MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveInputHost *, 
                                               MMI32 budget, const MMResourceServices *,
                                               const MMStorageAllocator *owner, const MMStorageAllocator *storage);
 
-/* Initialize input to zero. A failed open leaves it intact. A successful
- * input owns the reader and its live cache or stored file and index.
- * Host callbacks run synchronously and must not unwind. */
-int mm_native_archive_input_open(MMNativeArchiveInput *, int mode, const MMArchiveReaderOptions *,
-                                 const MMNativeArchiveInputHost *);
+/* Look up a shared archive before opening the terminated UTF-8 path. Live
+ * lookup does not request a new working owner. A selected live archive is
+ * authoritative. Returns MMArchiveReadResult and publishes only on success.
+ * Initialize input to zero. The synchronous host callback must not unwind. */
+int mm_native_archive_input_open_live_utf8(MMNativeArchiveInput *, const char *path, int mode, int expanded,
+                                           MMU32 max_name_bytes, const MMArchiveReaderOptions *,
+                                           const MMNativeArchiveInputHost *);
 /* Open a stored archive by terminated UTF-8 path. Returns MMArchiveReadResult,
  * including native path errors. Failure leaves the existing input intact. */
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,

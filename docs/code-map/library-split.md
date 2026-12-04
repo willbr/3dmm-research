@@ -3149,6 +3149,10 @@ file access.
 catalogue and `3mm dump`. Its read options still select the legacy name and
 string conversion profile. File-system errors are classified by the native
 provider, and failed opens retain the current archive.
+Archive and Preview's live-aware opens also use the native file service for
+their stored fallback. The editor adapter resolves registered filenames and
+supplies the live cache and reader when selected. File-backed opens preserve
+the counted archive string profile and Preview cache budget.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

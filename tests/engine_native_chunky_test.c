@@ -462,29 +462,29 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
         return check_seek(&stream, &policy, seek, actors, auto_content, bodies);
     source.path = path;
     host.context = &source;
-    if (mm_native_archive_input_open(&input, MM_NATIVE_ARCHIVE_STORED, &options, &host) !=
-            MM_NATIVE_ARCHIVE_INPUT_OK || source.live_calls || source.stored_calls != 1)
+    if (mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_STORED, 0, MM_CHUNK_NAME_WIRE_BYTES,
+                                                &options, &host) != MM_ARCHIVE_READ_OK || source.live_calls || source.stored_calls)
     {
         mm_native_archive_input_close(&input);
         return 0;
     }
     reader = input.reader;
     source.select_live = 1;
-    ok = mm_native_archive_input_open(&input, MM_NATIVE_ARCHIVE_LIVE, &options, &host) ==
-            MM_NATIVE_ARCHIVE_INPUT_OPEN && source.live_calls == 1 && source.prefer_working &&
-         source.stored_calls == 1 && input.reader == reader;
+    ok = mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_LIVE, 0, MM_CHUNK_NAME_WIRE_BYTES,
+                                                 &options, &host) == MM_ARCHIVE_INVALID_PAYLOAD &&
+         source.live_calls == 1 && !source.prefer_working && !source.stored_calls && input.reader == reader;
     source.select_live = 0;
     source.path = "";
-    ok = ok && mm_native_archive_input_open(&input, MM_NATIVE_ARCHIVE_PREVIEW, &options, &host) ==
-            MM_NATIVE_ARCHIVE_INPUT_OPEN && source.live_calls == 2 && !source.prefer_working &&
-         source.stored_calls == 2 && input.reader == reader;
+    ok = ok && mm_native_archive_input_open_live_utf8(&input, "", MM_NATIVE_ARCHIVE_PREVIEW, 0, MM_CHUNK_NAME_WIRE_BYTES,
+                                                      &options, &host) == MM_ARCHIVE_INVALID_PATH &&
+         source.live_calls == 2 && !source.prefer_working && !source.stored_calls && input.reader == reader;
 
     source.select_live = 1;
     ok = ok && !mm_native_archive_open_cache(&host, 0, 1, 0, NULL, NULL, NULL) &&
-         source.live_calls == 3 && source.prefer_working && source.stored_calls == 2;
+         source.live_calls == 3 && source.prefer_working && !source.stored_calls;
     source.select_live = 0;
     ok = ok && !mm_native_archive_open_cache(&host, 0, 0, 0, NULL, NULL, NULL) &&
-         source.live_calls == 4 && !source.prefer_working && source.stored_calls == 3;
+         source.live_calls == 4 && !source.prefer_working && source.stored_calls == 1;
 
     access = mm_archive_reader_access(reader);
     count = access.count;
@@ -497,7 +497,10 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
          memcmp(magic, prefix, sizeof(magic)) == 0;
     ok = ok && mm_native_archive_input_open_utf8(&input, "", 0, MM_CHUNK_NAME_WIRE_BYTES, &options) ==
                    MM_ARCHIVE_INVALID_PATH && input.reader == reader &&
-         mm_native_archive_input_open_utf8(&input, path, 0, MM_CHUNK_NAME_WIRE_BYTES, &options) == MM_ARCHIVE_READ_OK;
+         mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_LIVE, 0, MM_CHUNK_NAME_WIRE_BYTES,
+                                                &options, &host) == MM_ARCHIVE_READ_OK &&
+         source.live_calls == 5 && !source.prefer_working && source.stored_calls == 1 &&
+         input.mode == MM_NATIVE_ARCHIVE_LIVE && !input.live && input.stored.index;
     if (ok)
     {
         access = mm_archive_reader_access(input.reader);

@@ -69,13 +69,12 @@ int main(int argc, char **argv)
     Check(!open(archive, "", error) && archive.Path() == originalPath && archive.Chunks().size() == 6);
     Check(!open(archive, originalPath + std::string("\0ignored", 8), error) && error.code == ErrorCode::invalid_path);
     Check(!open(archive, std::string(256, 'x'), error));
-    Check(error.code == ErrorCode::invalid_path || (stream && error.code == ErrorCode::open_failed));
+    Check(error.code == ErrorCode::invalid_path || error.code == ErrorCode::open_failed);
 #ifdef _WIN32
     Check(!open(archive, originalPath + "\xe2\x82", error) && error.code == ErrorCode::unsupported_format);
 #endif
     Check(archive.Path() == originalPath && archive.Chunks().size() == 6);
     Check(archive.ReadRecord(Find(archive, "MVIE"), record, error) && !error && record.kind == RecordKind::movie);
-    if (stream)
     {
         const auto name = archive.Chunks()[scene].name;
         const auto units = archive.Chunks()[scene].nameUnits;

@@ -344,7 +344,7 @@ static MMResourceCache *open_live_cache(const MMNativeArchiveInputHost *host, in
                                         int *selected, struct MMChunkOwnerRead **reader)
 {
     MMResourceCache *cache = NULL;
-    if (host->open_live)
+    if (host && host->open_live)
         cache = host->open_live(host->context, prefer_working, selected, reader);
     if (*selected)
         return cache;
@@ -386,45 +386,11 @@ static void publish_input(MMNativeArchiveInput *input, MMNativeArchiveInput *nex
     *input = *next;
 }
 
-int mm_native_archive_input_open(MMNativeArchiveInput *input, int mode, const MMArchiveReaderOptions *options,
-                                 const MMNativeArchiveInputHost *host)
+static int open_stored_input(MMNativeArchiveInput *next, const char *path, int expanded,
+                              MMU32 max_name_bytes, const MMArchiveReaderOptions *options)
 {
-    MMNativeArchiveInput next = {0};
-    int selected = 0, status = MM_ARCHIVE_INVALID_PAYLOAD;
-    if (mode != MM_NATIVE_ARCHIVE_STORED)
-        next.live = open_live_cache(host, mode == MM_NATIVE_ARCHIVE_LIVE, &selected, &next.live_reader);
-    if (selected)
-    {
-        if (!next.live)
-            return MM_NATIVE_ARCHIVE_INPUT_OPEN;
-        status = mm_archive_reader_open_owner(next.live_reader, options, &next.reader);
-    }
-    else
-    {
-        status = host->open_stored(host->context, &next.stored);
-        if (status == MM_ARCHIVE_READ_OK)
-            status = mm_native_archive_source_reader(&next.stored, options, &next.reader);
-    }
-    if (status == MM_ARCHIVE_READ_OK)
-    {
-        publish_input(input, &next, mode);
-        return MM_NATIVE_ARCHIVE_INPUT_OK;
-    }
-    mm_native_archive_input_close(&next);
-    if (status == MM_ARCHIVE_MEMORY)
-        return MM_NATIVE_ARCHIVE_INPUT_MEMORY;
-    return selected ? MM_NATIVE_ARCHIVE_INPUT_LIVE_INDEX : MM_NATIVE_ARCHIVE_INPUT_OPEN;
-}
-
-static int open_input_utf8(MMNativeArchiveInput *input, const char *path, int mode, int expanded,
-                           MMU32 max_name_bytes, const MMArchiveReaderOptions *options)
-{
-    MMNativeArchiveInput next = {0};
-    MMNativeArchiveFile *file;
     int status, file_result;
-    if (!input || !options)
-        return MM_ARCHIVE_INVALID_PAYLOAD;
-    file = open_file(path, 1, MM_PRIVATE_ARCHIVE_READ, &file_result);
+    MMNativeArchiveFile *file = open_file(path, 1, MM_PRIVATE_ARCHIVE_READ, &file_result);
     if (!file)
     {
         switch (file_result)
@@ -435,9 +401,30 @@ static int open_input_utf8(MMNativeArchiveInput *input, const char *path, int mo
         default: return MM_ARCHIVE_INVALID_PAYLOAD;
         }
     }
-    status = open_source(&next.stored, file, expanded, max_name_bytes);
-    if (status == MM_ARCHIVE_READ_OK)
-        status = mm_native_archive_source_reader(&next.stored, options, &next.reader);
+    status = open_source(&next->stored, file, expanded, max_name_bytes);
+    return status == MM_ARCHIVE_READ_OK ? mm_native_archive_source_reader(&next->stored, options, &next->reader) : status;
+}
+
+int mm_native_archive_input_open_live_utf8(MMNativeArchiveInput *input, const char *path, int mode, int expanded,
+                                           MMU32 max_name_bytes, const MMArchiveReaderOptions *options,
+                                           const MMNativeArchiveInputHost *host)
+{
+    MMNativeArchiveInput next = {0};
+    int selected = 0, status;
+    if (!input || !options)
+        return MM_ARCHIVE_INVALID_PAYLOAD;
+    if (mode != MM_NATIVE_ARCHIVE_STORED)
+        next.live = open_live_cache(host, 0, &selected, &next.live_reader);
+    if (selected)
+    {
+        if (!next.live)
+            return MM_ARCHIVE_INVALID_PAYLOAD;
+        status = mm_archive_reader_open_owner(next.live_reader, options, &next.reader);
+        if (status == MM_ARCHIVE_INVALID_PAYLOAD)
+            status = MM_ARCHIVE_INVALID_LIVE_INDEX;
+    }
+    else
+        status = open_stored_input(&next, path, expanded, max_name_bytes, options);
     if (status == MM_ARCHIVE_READ_OK)
         publish_input(input, &next, mode);
     else
@@ -448,7 +435,8 @@ static int open_input_utf8(MMNativeArchiveInput *input, const char *path, int mo
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
                                       const MMArchiveReaderOptions *options)
 {
-    return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_STORED, expanded, max_name_bytes, options);
+    return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_STORED, expanded, max_name_bytes,
+                                                 options, NULL);
 }
 
 int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
@@ -462,9 +450,11 @@ int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *input, const char 
         MMArchiveReaderOptions defaults = *options;
         defaults.encoding = profile.encoding;
         defaults.convert = profile.convert;
-        return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes, &defaults);
+        return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes,
+                                                     &defaults, NULL);
     }
-    return open_input_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes, options);
+    return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes,
+                                                 options, NULL);
 }
 
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *input)
@@ -483,7 +473,7 @@ MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *input
         return mm_resource_cache_typed_sibling(input->live, budget);
     if (!input->reader || input->mode == MM_NATIVE_ARCHIVE_STORED)
         return NULL;
-    if (profile && input->mode == MM_NATIVE_ARCHIVE_PREVIEW && !profile->copy)
+    if (profile && !profile->copy)
     {
         services = *profile;
         services.copy = preview_name_codec();

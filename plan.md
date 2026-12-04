@@ -2768,9 +2768,11 @@ standalone BKGD inspection uses the same native camera and depth reader as
 scene inspection. The Archive Inspector uses stored archive indexing and the
 C89 Preview file session for all five 3D selection types. The catalogue and
 `3mm dump` open stored files through the native UTF-8 file service and publish
-the existing name conversion and archive diagnostics. Next, use the native
-file service for the stored fallback in Archive and Preview's live-aware opens.
-Keep a registered working archive authoritative for editor reads.
+the existing name conversion and archive diagnostics. Archive and Preview's
+live-aware opens now use the native fallback after checking for a registered
+working archive. Next, route file-backed selections in the live-aware Preview
+through the native renderer while preserving editor bindings for live assets
+and mounted working content.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
