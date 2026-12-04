@@ -2931,6 +2931,14 @@ Studio supplies its live archive lookup and typed cache allocation through
 the same provider. Hosts supply renderer services, error text and optional
 metadata preparation.
 
+Archive and Preview use the C counted-path opener for stored and live-aware
+reads. C validates path bytes and converts paths eligible for Kauai's legacy
+lookup. The host looks up an existing working archive using that converted
+path. If it selects a live archive, C validates its index and checks child
+links when requested. It reports the parent of an unreadable child. When no
+live archive is selected, C opens the original UTF-8 path through the native
+file provider. Failed opens leave the published reader intact.
+
 For a path-based open, C opens and owns the movie reader, then lends it to
 the host for metadata preparation. It closes that input if the provider or
 preparation fails. Once preparation succeeds, the same reader follows the

@@ -28690,3 +28690,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T160754Z-7565ac41`, including six differences and five inconclusive
 results against retail.
+
+## Live-aware Archive path opening (4 December 2026)
+
+The C89 counted-path opener now controls legacy path conversion, live lookup
+precedence, stored fallback and pre-publication checks for Archive and Preview.
+The native fixture verified counted paths, invalid arguments, lookup misses,
+selected failures, and reporting the parent of an unreadable live child. It
+also verified that a failed open preserves the prior input. A separate run
+opened the same stored fixture through a 256-byte path. The Preview media
+fixture verified that Preview and live Archive can read updated working bytes
+while Archive inspection reads the stored bytes.
+
+All 102 focused x64 checks passed, including V3dmm, the `c89-syntax` tests and
+`marcus-c89`. Seventeen x86 checks, the standalone x86 renderer, 15 Classic
+checks and ten AddressSanitizer checks passed. Classic and SDL save/load
+matched the reference template trace. Seven Studio screenshots and the actor
+pose hashes matched across the camera cut, rewind, second scene, and save and
+reopen.
+
+Suite `20261204T162945Z-c7662d44` compared 20 fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 retail frame markers in
+seek mode and 300 in playback. SDL matched all 16 retail sound requests. All
+600 seek canvases matched suite `20261204T161231Z-a6850594` byte for byte.
+All 90 comparison statuses matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T163520Z-2c9bb936` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T161805Z-c81c2a2a`, including six differences and five inconclusive
+results against retail.

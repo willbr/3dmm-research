@@ -116,7 +116,8 @@ static int runtime_begin(void *v)
     ++h->begins;
     return h->runtime_busy ? 0 : step(h);
 }
-static MMResourceCache *resource_fixture(void *v, int working, int *selected, MMChunkOwnerRead **reader)
+static int resource_fixture(void *v, const char *path, int *selected, MMResourceCache **out,
+                             MMChunkOwnerRead **reader)
 {
     Host *h = (Host *)v;
     MMPrivateArchiveProfile profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 0);
@@ -130,7 +131,7 @@ static MMResourceCache *resource_fixture(void *v, int working, int *selected, MM
     static const unsigned char packed[] = {'K', 'C', 'D', 'C', 4, 0, 0, 1};
     MMU32 number;
     unsigned i;
-    (void)working;
+    assert(!strcmp(path, "resources"));
     assert(archive);
     writer = mm_private_archive_writer(archive);
     if (!h->missing_palette)
@@ -159,21 +160,20 @@ static MMResourceCache *resource_fixture(void *v, int working, int *selected, MM
     cache = mm_private_archive_cache_create(archive, 0, NULL, NULL, NULL);
     assert(cache);
     mm_private_archive_close(archive);
-    return cache;
+    *out = cache;
+    return MM_ARCHIVE_READ_OK;
 }
 static int open_input(Host *h, const char *path, MMNativeArchiveInput *out)
 {
-    MMNativeArchiveInputHost opener = {0};
     MMArchiveReaderOptions options = {0};
-    if (!strcmp(path, "resources"))
-    {
-        opener.context = h;
-        opener.open_live = resource_fixture;
-    }
+    MMNativeArchiveOpenOptions open_options = {NULL, 255, MM_NATIVE_ARCHIVE_PREVIEW, 0, 0};
+    MMNativeArchivePathHost opener = {NULL, NULL, 0, resource_fixture};
     options.max_packed_bytes = 64UL * 1024 * 1024;
     options.max_string_bytes = 64UL * 1024 * 1024;
-    return mm_native_archive_input_open_live_utf8(out, path, MM_NATIVE_ARCHIVE_PREVIEW, 0, 255,
-                                                 &options, &opener) == MM_ARCHIVE_READ_OK;
+    open_options.reader = &options;
+    opener.context = h;
+    return mm_native_archive_input_open_path(out, path, strlen(path), &open_options,
+                                             !strcmp(path, "resources") ? &opener : NULL, NULL) == MM_ARCHIVE_READ_OK;
 }
 static int open_archive(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
 {

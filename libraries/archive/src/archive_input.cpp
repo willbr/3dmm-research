@@ -1,7 +1,7 @@
 #include "archive_input.h"
 #include "diagnostics.h"
 #include <cstdio>
-#include <cstring>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 #include "kauai_core.h"
@@ -32,6 +32,29 @@ bool ReadArchiveTextUtf8(const void *value, std::size_t count, unsigned unit, st
         return false;
     out.assign(text, written);
     return true;
+}
+
+int LookupLiveArchive(void *context, const char *path, int *selected, MMResourceCache **cache,
+                      MMChunkOwnerRead **reader)
+try
+{
+    String pathString;
+    Filename filename;
+    pathString.SetSzs(const_cast<char *>(path));
+    if (filename.FBuildFromPath(&pathString))
+    {
+        bool useLive;
+        *cache = OpenSharedTypedCache(&filename, false, useLive, reader);
+        *selected = useLive;
+    }
+    if (!*selected)
+        ClearDiagnostic();
+    return MM_ARCHIVE_READ_OK;
+}
+catch (...)
+{
+    *static_cast<std::exception_ptr *>(context) = std::current_exception();
+    return MM_ARCHIVE_INVALID_PAYLOAD;
 }
 } // namespace
 
@@ -81,43 +104,25 @@ try
         nullptr,
         profile.legacy_name,
     };
-    if (!utf8Path || !pathBytes || std::memchr(utf8Path, 0, pathBytes))
-        return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
-    const std::string path(utf8Path, pathBytes);
-    Filename filename;
-    MMNativeArchiveInputHost host = {};
-    char nativePath[MM_STRING_MAX + 1];
 #ifdef _WIN32
     constexpr int ansi = 1;
 #else
     constexpr int ansi = 0;
 #endif
-    if (mode != MM_NATIVE_ARCHIVE_STORED &&
-        mm_native_archive_legacy_path(utf8Path, pathBytes, ansi, mm_native_text_host(), nativePath) == MM_ARCHIVE_PATH_OK)
-    {
-        String pathString;
-        pathString.SetSzs(nativePath);
-        if (filename.FBuildFromPath(&pathString))
-        {
-            host.context = &filename;
-            host.open_live = [](void *p, int working, int *selected, MMChunkOwnerRead **reader) {
-                bool useLive;
-                auto cache = OpenSharedTypedCache(static_cast<Filename *>(p), working != 0, useLive, reader);
-                *selected = useLive;
-                if (!useLive)
-                    ClearDiagnostic();
-                return cache;
-            };
-        }
-        else
-            ClearDiagnostic();
-    }
-    ArchiveInput next;
-    switch (mm_native_archive_input_open_live_utf8(&next.input, path.c_str(), mode, profile.expanded,
-                                                   kcbMaxDataStn, &readerOptions, &host))
+    std::exception_ptr exception;
+    const MMNativeArchivePathHost host = {&exception, mm_native_text_host(), ansi, LookupLiveArchive};
+    const MMNativeArchiveOpenOptions openOptions = {&readerOptions, kcbMaxDataStn, mode, profile.expanded,
+                                                    checkLiveLinks};
+    MMChunkEntry failed{};
+    const int status = mm_native_archive_input_open_path(&output, utf8Path, pathBytes, &openOptions, &host, &failed);
+    if (exception)
+        std::rethrow_exception(exception);
+    switch (status)
     {
     case MM_ARCHIVE_READ_OK:
-        break;
+        return true;
+    case MM_ARCHIVE_PATH_ARGUMENT:
+        return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
     case MM_ARCHIVE_INVALID_PATH:
         return Fail(error, ErrorCode::invalid_path, "The file path is invalid for this platform.");
     case MM_ARCHIVE_INVALID_PATH_ENCODING:
@@ -126,20 +131,13 @@ try
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
     case MM_ARCHIVE_INVALID_LIVE_INDEX:
         return Fail(error, ErrorCode::corrupt_archive, "Cannot read the chunk index.");
+    case MM_ARCHIVE_INVALID_LIVE_CHILD:
+        return ArchiveCatalogError(MM_ARCHIVE_CATALOG_CHILD, failed, error);
+    case MM_ARCHIVE_READER_REJECTED:
+        return Fail(error, ErrorCode::corrupt_archive, "The legacy reader rejected the archive index.");
     default:
         return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
     }
-    if (checkLiveLinks && next.input.live)
-    {
-        MMChunkEntry failed{};
-        const int status = mm_archive_reader_catalog(next.Reader(), nullptr, nullptr, &failed);
-        if (status != MM_ARCHIVE_CATALOG_OK)
-            return ArchiveCatalogError(status, failed, error);
-    }
-    if (AssertionFailed())
-        return Fail(error, ErrorCode::corrupt_archive, "The legacy reader rejected the archive index.");
-    std::swap(next.input, output);
-    return true;
 }
 catch (const std::bad_alloc &)
 {

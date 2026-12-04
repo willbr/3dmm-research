@@ -71,20 +71,12 @@ int mm_preview_archive_open(const MMPreviewArchiveProvider *provider, const char
                             MMNativeArchiveInput *out)
 {
     MMArchiveReaderOptions options = {0};
-    char *terminated;
     int status;
     if (provider && provider->open)
     {
         status = provider->open(provider->context, path, bytes, out);
         return status > 0 ? MM_PREVIEW_SESSION_OK : failure(status);
     }
-    if (!path || !bytes || bytes == (size_t)-1 || memchr(path, 0, bytes))
-        return MM_PREVIEW_SESSION_ARCHIVE_PATH;
-    terminated = (char *)malloc(bytes + 1);
-    if (!terminated)
-        return MM_PREVIEW_SESSION_MEMORY;
-    memcpy(terminated, path, bytes);
-    terminated[bytes] = 0;
     options.max_packed_bytes = 0x7fffffffUL;
     options.max_string_bytes = 64UL << 20;
     if (provider && provider->encoding)
@@ -94,8 +86,9 @@ int mm_preview_archive_open(const MMPreviewArchiveProvider *provider, const char
         options.convert = profile.convert;
         options.legacy_name = profile.legacy_name;
     }
-    status = mm_native_archive_preview_open_utf8(out, terminated, 0, MM_CHUNK_NAME_WIRE_BYTES, &options);
-    free(terminated);
+    status = mm_native_archive_preview_open_path(out, path, bytes, 0, MM_CHUNK_NAME_WIRE_BYTES, &options);
+    if (status == MM_ARCHIVE_PATH_ARGUMENT)
+        return MM_PREVIEW_SESSION_ARCHIVE_PATH;
     if (status == MM_ARCHIVE_MEMORY)
         return MM_PREVIEW_SESSION_MEMORY;
     return status == MM_ARCHIVE_READ_OK ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_ARCHIVE_OPEN;

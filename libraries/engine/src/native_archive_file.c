@@ -17,7 +17,7 @@ int mm_native_archive_legacy_path(const char *path, size_t length, int ansi, con
     unsigned short units[MM_STRING_MAX], round_trip[MM_STRING_MAX];
     size_t count, bytes;
     int status;
-    if (!length || memchr(path, 0, length))
+    if (!path || !length || memchr(path, 0, length))
         return MM_ARCHIVE_PATH_EMPTY;
     if (!ansi)
     {
@@ -379,11 +379,17 @@ void mm_native_archive_input_close(MMNativeArchiveInput *input)
     memset(input, 0, sizeof(*input));
 }
 
-static void publish_input(MMNativeArchiveInput *input, MMNativeArchiveInput *next, int mode)
+static int finish_input(MMNativeArchiveInput *input, MMNativeArchiveInput *next, int mode, int status)
 {
-    next->mode = mode;
-    mm_native_archive_input_close(input);
-    *input = *next;
+    if (status == MM_ARCHIVE_READ_OK)
+    {
+        next->mode = mode;
+        mm_native_archive_input_close(input);
+        *input = *next;
+    }
+    else
+        mm_native_archive_input_close(next);
+    return status;
 }
 
 static int open_stored_input(MMNativeArchiveInput *next, const char *path, int expanded,
@@ -405,56 +411,102 @@ static int open_stored_input(MMNativeArchiveInput *next, const char *path, int e
     return status == MM_ARCHIVE_READ_OK ? mm_native_archive_source_reader(&next->stored, options, &next->reader) : status;
 }
 
-int mm_native_archive_input_open_live_utf8(MMNativeArchiveInput *input, const char *path, int mode, int expanded,
-                                           MMU32 max_name_bytes, const MMArchiveReaderOptions *options,
-                                           const MMNativeArchiveInputHost *host)
+static int open_live_input(MMNativeArchiveInput *input, const MMNativeArchiveOpenOptions *options,
+                           MMChunkEntry *failed_parent)
+{
+    int status;
+    if (!input->live)
+        return MM_ARCHIVE_INVALID_PAYLOAD;
+    status = mm_archive_reader_open_owner(input->live_reader, options->reader, &input->reader);
+    if (status == MM_ARCHIVE_INVALID_PAYLOAD)
+        return MM_ARCHIVE_INVALID_LIVE_INDEX;
+    if (status != MM_ARCHIVE_READ_OK || !options->check_live_links)
+        return status;
+    switch (mm_archive_reader_catalog(input->reader, NULL, NULL, failed_parent))
+    {
+    case MM_ARCHIVE_CATALOG_OK: return MM_ARCHIVE_READ_OK;
+    case MM_ARCHIVE_CATALOG_CHILD: return MM_ARCHIVE_INVALID_LIVE_CHILD;
+    case MM_ARCHIVE_CATALOG_MEMORY: return MM_ARCHIVE_MEMORY;
+    default: return MM_ARCHIVE_INVALID_LIVE_INDEX;
+    }
+}
+
+static int open_stored_path(MMNativeArchiveInput *input, const char *path, size_t bytes,
+                             const MMNativeArchiveOpenOptions *options)
+{
+    char *terminated = malloc(bytes + 1);
+    int status;
+    if (!terminated)
+        return MM_ARCHIVE_MEMORY;
+    memcpy(terminated, path, bytes);
+    terminated[bytes] = 0;
+    status = open_stored_input(input, terminated, options->expanded, options->max_name_bytes, options->reader);
+    free(terminated);
+    return status;
+}
+
+int mm_native_archive_input_open_path(MMNativeArchiveInput *input, const char *path, size_t bytes,
+                                      const MMNativeArchiveOpenOptions *options, const MMNativeArchivePathHost *host,
+                                      MMChunkEntry *failed_parent)
 {
     MMNativeArchiveInput next = {0};
-    int selected = 0, status;
-    if (!input || !options)
+    char legacy_path[MM_STRING_MAX + 1];
+    int selected = 0, status = MM_ARCHIVE_READ_OK;
+    if (!input || !options || !options->reader)
         return MM_ARCHIVE_INVALID_PAYLOAD;
-    if (mode != MM_NATIVE_ARCHIVE_STORED)
-        next.live = open_live_cache(host, 0, &selected, &next.live_reader);
-    if (selected)
-    {
-        if (!next.live)
-            return MM_ARCHIVE_INVALID_PAYLOAD;
-        status = mm_archive_reader_open_owner(next.live_reader, options, &next.reader);
-        if (status == MM_ARCHIVE_INVALID_PAYLOAD)
-            status = MM_ARCHIVE_INVALID_LIVE_INDEX;
-    }
-    else
-        status = open_stored_input(&next, path, expanded, max_name_bytes, options);
+    if (!path || !bytes || bytes == (size_t)-1 || memchr(path, 0, bytes))
+        return MM_ARCHIVE_PATH_ARGUMENT;
+    if (options->mode != MM_NATIVE_ARCHIVE_STORED && host && host->lookup &&
+        mm_native_archive_legacy_path(path, bytes, host->ansi, host->text, legacy_path) == MM_ARCHIVE_PATH_OK)
+        status = host->lookup(host->context, legacy_path, &selected, &next.live, &next.live_reader);
     if (status == MM_ARCHIVE_READ_OK)
-        publish_input(input, &next, mode);
-    else
-        mm_native_archive_input_close(&next);
-    return status;
+    {
+        if (selected)
+            status = open_live_input(&next, options, failed_parent);
+        else
+        {
+            mm_native_archive_input_close(&next);
+            status = open_stored_path(&next, path, bytes, options);
+        }
+    }
+    if (status == MM_ARCHIVE_READ_OK && options->reader->accept && !options->reader->accept(options->reader->context))
+        status = MM_ARCHIVE_READER_REJECTED;
+    return finish_input(input, &next, options->mode, status);
 }
 
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
                                       const MMArchiveReaderOptions *options)
 {
-    return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_STORED, expanded, max_name_bytes,
-                                                 options, NULL);
+    MMNativeArchiveInput next = {0};
+    int status;
+    if (!input || !options)
+        return MM_ARCHIVE_INVALID_PAYLOAD;
+    status = open_stored_input(&next, path, expanded, max_name_bytes, options);
+    return finish_input(input, &next, MM_NATIVE_ARCHIVE_STORED, status);
 }
 
-int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *input, const char *path, int expanded, MMU32 max_name_bytes,
+int mm_native_archive_preview_open_path(MMNativeArchiveInput *input, const char *path, size_t path_bytes,
+                                        int expanded, MMU32 max_name_bytes,
                                         const MMArchiveReaderOptions *options)
 {
+    MMNativeArchiveOpenOptions open_options;
+    MMArchiveReaderOptions defaults;
+    open_options.reader = options;
+    open_options.max_name_bytes = max_name_bytes;
+    open_options.mode = MM_NATIVE_ARCHIVE_PREVIEW;
+    open_options.expanded = expanded;
+    open_options.check_live_links = 0;
     if (options && !options->encoding)
     {
         const unsigned short order = 1;
         const int encoding = *(const unsigned char *)&order ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE;
         const MMPrivateArchiveProfile profile = mm_native_archive_profile(encoding, encoding, expanded, 0);
-        MMArchiveReaderOptions defaults = *options;
+        defaults = *options;
         defaults.encoding = profile.encoding;
         defaults.convert = profile.convert;
-        return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes,
-                                                     &defaults, NULL);
+        open_options.reader = &defaults;
     }
-    return mm_native_archive_input_open_live_utf8(input, path, MM_NATIVE_ARCHIVE_PREVIEW, expanded, max_name_bytes,
-                                                 options, NULL);
+    return mm_native_archive_input_open_path(input, path, path_bytes, &open_options, NULL, NULL);
 }
 
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *input)

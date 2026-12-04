@@ -4,6 +4,7 @@
 #include "mm/native_archive_file.h"
 #include "mm/native_files.h"
 #include "mm/native_named_file.h"
+#include "mm/private_archive_cache.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -411,6 +412,7 @@ static int check_seek(const MMReadStream *stream, const MMChunkPolicy *policy, S
 typedef struct NativeArchiveTest
 {
     const char *path;
+    MMPrivateArchive *archive;
     int live_calls, stored_calls, select_live, prefer_working;
 } NativeArchiveTest;
 
@@ -429,6 +431,116 @@ static int test_stored_source(void *p, MMNativeArchiveSource *source)
     NativeArchiveTest *test = p;
     ++test->stored_calls;
     return mm_native_archive_source_open(source, test->path, 0, MM_CHUNK_NAME_WIRE_BYTES);
+}
+
+static int test_live_path(void *p, const char *path, int *selected, MMResourceCache **cache, MMChunkOwnerRead **reader)
+{
+    NativeArchiveTest *test = p;
+    ++test->live_calls;
+    if (strcmp(path, test->path))
+        return MM_ARCHIVE_INVALID_PATH_ENCODING;
+    *selected = test->select_live;
+    if (test->archive)
+    {
+        *reader = mm_private_archive_reader(test->archive);
+        *cache = mm_private_archive_cache_create(test->archive, 0, NULL, NULL, NULL);
+        if (!*cache)
+            return MM_ARCHIVE_MEMORY;
+    }
+    return MM_ARCHIVE_READ_OK;
+}
+
+static int reject_reader(void *context)
+{
+    (void)context;
+    return 0;
+}
+
+static int check_counted_live(const char *path)
+{
+    const MMU32 type = 0x54455354UL;
+    const size_t bytes = strlen(path);
+    const char working[] = "working.chk";
+    const char unrepresentable[] = "missing-\xf0\x9f\x8e\xac.chk";
+    const MMPrivateArchiveProfile profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 0);
+    MMArchiveReaderOptions options = {0};
+    MMNativeArchiveOpenOptions open_options = {NULL, MM_CHUNK_NAME_WIRE_BYTES, MM_NATIVE_ARCHIVE_STORED, 0, 1};
+    NativeArchiveTest source = {0};
+    MMNativeArchivePathHost host = {NULL, NULL, 0, test_live_path};
+    MMNativeArchiveInput input = {0};
+    MMArchiveReader *previous;
+    MMArchiveWriter writer;
+    MMChunkTable *table;
+    MMChunkEntry entry, failed = {0};
+    MMU32 number;
+    void *fixed;
+    char *counted = malloc(bytes + 1);
+    int ok = 0;
+    if (!counted)
+        return 0;
+    memcpy(counted, path, bytes);
+    counted[bytes] = '!';
+    open_options.reader = &options;
+    source.path = path;
+    host.context = &source;
+    if (mm_native_archive_input_open_path(&input, counted, bytes, &open_options, &host, NULL) != MM_ARCHIVE_READ_OK ||
+        source.live_calls || input.live || !input.stored.index)
+        goto done;
+    previous = input.reader;
+    open_options.mode = MM_NATIVE_ARCHIVE_PREVIEW;
+    source.select_live = 1;
+    host.ansi = 1;
+    if (mm_native_archive_input_open_path(&input, "a\0b", 3, &open_options, &host, NULL) != MM_ARCHIVE_PATH_ARGUMENT ||
+        mm_native_archive_input_open_path(&input, counted, (size_t)-1, &open_options, &host, NULL) !=
+            MM_ARCHIVE_PATH_ARGUMENT ||
+        mm_native_archive_input_open_path(&input, unrepresentable, sizeof(unrepresentable) - 1, &open_options,
+                                          &host, NULL) == MM_ARCHIVE_READ_OK ||
+        source.live_calls || input.reader != previous)
+        goto done;
+    host.ansi = 0;
+    source.path = working;
+    if (mm_native_archive_input_open_path(&input, working, sizeof(working) - 1, &open_options, &host, NULL) !=
+            MM_ARCHIVE_INVALID_PAYLOAD ||
+        source.live_calls != 1 || input.reader != previous)
+        goto done;
+    source.select_live = 0;
+    source.path = path;
+    if (mm_native_archive_input_open_path(&input, counted, bytes, &open_options, &host, NULL) != MM_ARCHIVE_READ_OK ||
+        source.live_calls != 1 + (bytes <= MM_STRING_MAX) || input.live || !input.stored.index ||
+        input.mode != MM_NATIVE_ARCHIVE_PREVIEW)
+        goto done;
+    previous = input.reader;
+    options.accept = reject_reader;
+    if (mm_native_archive_input_open_path(&input, counted, bytes, &open_options, &host, NULL) != MM_ARCHIVE_READER_REJECTED ||
+        input.reader != previous)
+        goto done;
+    options.accept = NULL;
+    source.archive = mm_native_private_archive_temporary(&profile);
+    if (!source.archive)
+        goto done;
+    writer = mm_private_archive_writer(source.archive);
+    if (mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, "live", 4, &number) != MM_CHUNK_OK)
+        goto done;
+    table = mm_private_archive_reader(source.archive)->storage->owner->files.index;
+    if (!mm_chunk_table_entry(table, 0, &entry) || !(fixed = mm_chunk_table_fixed(table, 0, NULL)))
+        goto done;
+    entry.child_count = 1;
+    mm_chunk_record_set(fixed, 0, &entry);
+    source.select_live = 1;
+    source.path = working;
+    open_options.mode = MM_NATIVE_ARCHIVE_LIVE;
+    if (mm_native_archive_input_open_path(&input, working, sizeof(working) - 1, &open_options, &host, &failed) !=
+            MM_ARCHIVE_INVALID_LIVE_CHILD || failed.type != type || failed.number != number || input.reader != previous)
+        goto done;
+    open_options.check_live_links = 0;
+    ok = mm_native_archive_input_open_path(&input, working, sizeof(working) - 1, &open_options, &host, NULL) ==
+             MM_ARCHIVE_READ_OK &&
+         input.live && input.mode == MM_NATIVE_ARCHIVE_LIVE && !input.stored.index;
+done:
+    mm_native_archive_input_close(&input);
+    mm_private_archive_close(source.archive);
+    free(counted);
+    return ok;
 }
 
 static int check_index(void *file, const char *path, MMU32 type, int movie, SeekInput *seek, int actors,
@@ -462,29 +574,20 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
         return check_seek(&stream, &policy, seek, actors, auto_content, bodies);
     source.path = path;
     host.context = &source;
-    if (mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_STORED, 0, MM_CHUNK_NAME_WIRE_BYTES,
-                                                &options, &host) != MM_ARCHIVE_READ_OK || source.live_calls || source.stored_calls)
+    if (!check_counted_live(path) ||
+        mm_native_archive_input_open_utf8(&input, path, 0, MM_CHUNK_NAME_WIRE_BYTES, &options) != MM_ARCHIVE_READ_OK)
     {
         mm_native_archive_input_close(&input);
         return 0;
     }
     reader = input.reader;
     source.select_live = 1;
-    ok = mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_LIVE, 0, MM_CHUNK_NAME_WIRE_BYTES,
-                                                 &options, &host) == MM_ARCHIVE_INVALID_PAYLOAD &&
-         source.live_calls == 1 && !source.prefer_working && !source.stored_calls && input.reader == reader;
+    ok = !mm_native_archive_open_cache(&host, 0, 1, 0, NULL, NULL, NULL) &&
+         source.live_calls == 1 && source.prefer_working && !source.stored_calls;
     source.select_live = 0;
     source.path = "";
-    ok = ok && mm_native_archive_input_open_live_utf8(&input, "", MM_NATIVE_ARCHIVE_PREVIEW, 0, MM_CHUNK_NAME_WIRE_BYTES,
-                                                      &options, &host) == MM_ARCHIVE_INVALID_PATH &&
-         source.live_calls == 2 && !source.prefer_working && !source.stored_calls && input.reader == reader;
-
-    source.select_live = 1;
-    ok = ok && !mm_native_archive_open_cache(&host, 0, 1, 0, NULL, NULL, NULL) &&
-         source.live_calls == 3 && source.prefer_working && !source.stored_calls;
-    source.select_live = 0;
     ok = ok && !mm_native_archive_open_cache(&host, 0, 0, 0, NULL, NULL, NULL) &&
-         source.live_calls == 4 && !source.prefer_working && source.stored_calls == 1;
+         source.live_calls == 2 && !source.prefer_working && source.stored_calls == 1;
 
     access = mm_archive_reader_access(reader);
     count = access.count;
@@ -496,16 +599,7 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
          mm_read_exact(&stream, 0, prefix, sizeof(prefix)) &&
          memcmp(magic, prefix, sizeof(magic)) == 0;
     ok = ok && mm_native_archive_input_open_utf8(&input, "", 0, MM_CHUNK_NAME_WIRE_BYTES, &options) ==
-                   MM_ARCHIVE_INVALID_PATH && input.reader == reader &&
-         mm_native_archive_input_open_live_utf8(&input, path, MM_NATIVE_ARCHIVE_LIVE, 0, MM_CHUNK_NAME_WIRE_BYTES,
-                                                &options, &host) == MM_ARCHIVE_READ_OK &&
-         source.live_calls == 5 && !source.prefer_working && source.stored_calls == 1 &&
-         input.mode == MM_NATIVE_ARCHIVE_LIVE && !input.live && input.stored.index;
-    if (ok)
-    {
-        access = mm_archive_reader_access(input.reader);
-        ok = access.count == count && mm_archive_reader_read_stored(input.reader, &entry, prefix, sizeof(prefix));
-    }
+                   MM_ARCHIVE_INVALID_PATH && input.reader == reader;
     if (ok)
         printf("%lu indexed chunks, first requested type at chunk 0x%08lx (%lu stored bytes)\n",
                (unsigned long)count, (unsigned long)entry.number, (unsigned long)entry.bytes);

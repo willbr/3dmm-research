@@ -2813,9 +2813,15 @@ transaction. C lends the open movie reader to the metadata callback before
 renderer setup, then transfers that reader into the candidate or closes it
 when opening or preparation fails. The native renderer uses the same entry
 point without a metadata callback.
-Next, move the live-aware Archive input policy into C89. Share counted path
-validation, legacy path conversion and live index verification. Keep the
-Kauai lookup for working archives and facade diagnostics at the host boundary.
+Live-aware Archive opens now share counted path validation, legacy path
+conversion, stored fallback and live index verification in C89. A selected
+working archive is authoritative, including a failed open or child check.
+Kauai supplies the live lookup and the facade maps typed failures to its
+existing diagnostics.
+Next, move the Archive catalogue's name and row preparation into the C89
+reader. Share the decoded names and child-link records before adapting them
+to the public Archive view, with the existing encoding and missing-link
+reporting preserved.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

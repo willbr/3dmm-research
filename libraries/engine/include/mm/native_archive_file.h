@@ -78,20 +78,40 @@ MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveInputHost *, 
                                               MMI32 budget, const MMResourceServices *,
                                               const MMStorageAllocator *owner, const MMStorageAllocator *storage);
 
-/* Look up a shared archive before opening the terminated UTF-8 path. Live
- * lookup does not request a new working owner. A selected live archive is
- * authoritative. Returns MMArchiveReadResult and publishes only on success.
- * Initialize input to zero. The synchronous host callback must not unwind. */
-int mm_native_archive_input_open_live_utf8(MMNativeArchiveInput *, const char *path, int mode, int expanded,
-                                           MMU32 max_name_bytes, const MMArchiveReaderOptions *,
-                                           const MMNativeArchiveInputHost *);
+typedef struct MMNativeArchivePathHost
+{
+    void *context;
+    const MMTextHost *text;
+    int ansi;
+    /* Look up an existing live archive using the converted, terminated path.
+     * Return an MMArchiveReadResult. A selected archive supplies an owned
+     * cache and borrowed reader. A selected failure is authoritative. */
+    int (*lookup)(void *, const char *, int *selected, MMResourceCache **, struct MMChunkOwnerRead **);
+} MMNativeArchivePathHost;
+
+typedef struct MMNativeArchiveOpenOptions
+{
+    const MMArchiveReaderOptions *reader;
+    MMU32 max_name_bytes;
+    int mode, expanded, check_live_links;
+} MMNativeArchiveOpenOptions;
+
+/* Validate a counted UTF-8 path, try the live lookup where representable, then
+ * open the stored file if no live archive was selected. The optional link
+ * check supplies the parent on MM_ARCHIVE_INVALID_LIVE_CHILD. The reader's
+ * accept callback runs before publication. Initialize the input to zero.
+ * Callbacks run synchronously and may not unwind. */
+int mm_native_archive_input_open_path(MMNativeArchiveInput *, const char *path, size_t path_bytes,
+                                       const MMNativeArchiveOpenOptions *, const MMNativeArchivePathHost *,
+                                       MMChunkEntry *failed_parent);
 /* Open a stored archive by terminated UTF-8 path. Returns MMArchiveReadResult,
  * including native path errors. Failure leaves the existing input intact. */
 int mm_native_archive_input_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,
                                       const MMArchiveReaderOptions *);
-/* Same stored-file reader with cache creation enabled for a Preview session.
+/* Counted stored-file path with cache creation enabled for a Preview session.
  * A zero reader encoding selects native UTF-16 for counted movie strings. */
-int mm_native_archive_preview_open_utf8(MMNativeArchiveInput *, const char *, int expanded, MMU32 max_name_bytes,
+int mm_native_archive_preview_open_path(MMNativeArchiveInput *, const char *, size_t path_bytes,
+                                        int expanded, MMU32 max_name_bytes,
                                         const MMArchiveReaderOptions *);
 void mm_native_archive_input_close(MMNativeArchiveInput *);
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *);
