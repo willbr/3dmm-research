@@ -2939,6 +2939,13 @@ links when requested. It reports the parent of an unreadable child. When no
 live archive is selected, C opens the original UTF-8 path through the native
 file provider. Failed opens leave the published reader intact.
 
+The C89 Archive reader prepares catalogue rows in index order. Each row
+contains the native counted title, UTF-8 display bytes and child links sorted
+by slot, type and number. An absent child target stays visible in its row,
+and an unreadable child reports its parent. Validation-only callers check
+links without decoding names. The C++ facade adapts these rows to its public
+Archive records and publishes them after the reader accepts the catalogue.
+
 For a path-based open, C opens and owns the movie reader, then lends it to
 the host for metadata preparation. It closes that input if the provider or
 preparation fails. Once preparation succeeds, the same reader follows the

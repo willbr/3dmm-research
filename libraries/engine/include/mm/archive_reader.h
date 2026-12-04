@@ -99,11 +99,37 @@ int mm_archive_reader_name(MMArchiveReader *, MMU32 position, MMReadReceiver, vo
  * or malformed names return 0. */
 int mm_archive_reader_title(MMArchiveReader *, MMU32 position, MMMovieTitle *, const MMChunkTitleIO *);
 
+typedef struct MMArchiveNameProfile
+{
+    const MMChunkTitleIO *titles;
+    const MMTextHost *text;
+    unsigned unit;
+} MMArchiveNameProfile;
+
+typedef struct MMArchiveName
+{
+    MMMovieTitle native;
+    char utf8[MM_STRING_UTF8_MAX];
+    size_t utf8_bytes;
+} MMArchiveName;
+
+/* Read the native title and its counted display text. Unreadable wire names
+ * produce empty titles. Unavailable display conversion keeps the native units
+ * with zero UTF-8 bytes. Return zero for invalid display text or profile. */
+int mm_archive_reader_display_name(MMArchiveReader *, MMU32 position, const MMArchiveNameProfile *, MMArchiveName *);
+
 typedef struct MMArchiveCatalogLink
 {
     MMChunkChild child;
     int target_present;
 } MMArchiveCatalogLink;
+
+typedef struct MMArchiveCatalogRow
+{
+    MMChunkEntry entry;
+    MMArchiveName name;
+    const MMArchiveCatalogLink *links;
+} MMArchiveCatalogRow;
 
 enum MMArchiveCatalogResult
 {
@@ -111,20 +137,23 @@ enum MMArchiveCatalogResult
     MM_ARCHIVE_CATALOG_ENTRY,
     MM_ARCHIVE_CATALOG_CHILD,
     MM_ARCHIVE_CATALOG_MEMORY,
-    MM_ARCHIVE_CATALOG_STOPPED
+    MM_ARCHIVE_CATALOG_STOPPED,
+    MM_ARCHIVE_CATALOG_TEXT,
+    MM_ARCHIVE_CATALOG_REJECTED
 };
 
-typedef int (*MMArchiveCatalogVisit)(void *, const MMChunkEntry *, void *encoded_name, MMU32 name_bytes,
-                                     const MMArchiveCatalogLink *);
+typedef int (*MMArchiveCatalogVisit)(void *, const MMArchiveCatalogRow *);
 /* Visit chunks in index order, with child links sorted by slot, type and
- * number. Absent targets remain visible. Each row, encoded name and child
- * array is borrowed until the callback returns. Zero name bytes means no
- * readable name. Callbacks must not re-enter the reader. Return zero to stop.
+ * number. Absent targets remain visible. The row and its child array are
+ * borrowed until the callback returns. Supply a name profile when visiting rows.
+ * Callbacks must not re-enter the reader. Return zero to stop.
  * A null visitor checks entries and child references without building rows
  * or decoding names. Missing targets remain allowed on this path.
- * On a child read failure, failed_parent
- * receives its entry if supplied. Stage output to discard a failed prefix. */
-int mm_archive_reader_catalog(MMArchiveReader *, MMArchiveCatalogVisit, void *context, MMChunkEntry *failed_parent);
+ * On a child read failure, failed_parent receives its entry if supplied.
+ * A visited catalogue uses the reader's accept callback before publication.
+ * Stage output to discard a failed prefix. */
+int mm_archive_reader_catalog(MMArchiveReader *, const MMArchiveNameProfile *, MMArchiveCatalogVisit, void *context,
+                               MMChunkEntry *failed_parent);
 
 /* The graph borrows the reader. Pass NULL for a direct graph read's request. */
 MMMovieSessionGraph mm_archive_reader_graph(MMArchiveReader *);

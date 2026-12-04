@@ -50,8 +50,9 @@ int main(int argc, char **argv)
     const auto scene = Find(archive, "SCEN");
     Check(archive.ReadRecord(scene, record, error) && record.kind == RecordKind::scene);
     Check(record.scene.firstFrame == 1 && record.scene.lastFrame == 12);
-    Check(archive.Chunks()[scene].name.find('\n') != std::string::npos);
-    Check(!archive.Chunks()[scene].nameUnits.empty());
+    const std::string sceneName = "Scene \"one\"\\\n";
+    Check(archive.Chunks()[scene].name == sceneName);
+    Check(archive.Chunks()[scene].nameUnits == std::vector<std::uint16_t>(sceneName.begin(), sceneName.end()));
     Check(archive.Chunks()[scene].children[0].slot == 1);
     Check(archive.ReadMovieDirectory(directory, error) && directory.hasRoot && directory.scenes.size() == 1);
     Check(directory.root.number == 7 && directory.scenes[0].id == archive.Chunks()[scene].id &&

@@ -2818,10 +2818,13 @@ conversion, stored fallback and live index verification in C89. A selected
 working archive is authoritative, including a failed open or child check.
 Kauai supplies the live lookup and the facade maps typed failures to its
 existing diagnostics.
-Next, move the Archive catalogue's name and row preparation into the C89
-reader. Share the decoded names and child-link records before adapting them
-to the public Archive view, with the existing encoding and missing-link
-reporting preserved.
+The Archive catalogue now prepares native and UTF-8 names, entries and sorted
+child links in the C89 reader. The facade copies the prepared rows into its
+public records, including links to missing targets. The reader checks host
+acceptance before the facade publishes the catalogue.
+Next, share preparation of scene, source and actor display names for movie
+opening across Archive and Marcus. Preserve the original source and actor
+records and Marcus's default scene labels.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

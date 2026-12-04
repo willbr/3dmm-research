@@ -28721,3 +28721,32 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T161805Z-c81c2a2a`, including six differences and five inconclusive
 results against retail.
+
+## Archive catalogue row preparation (4 December 2026)
+
+C89 catalogue rows now carry native counted names, UTF-8 display bytes and
+sorted child links. The native fixture verified code-page decoding, malformed
+wire names, invalid display text, a missing child target, and rejection
+before publication. The validation-only path checks child links without
+reading names. The Archive API fixture matched exact public name bytes and
+native units through live-aware and stored opens.
+
+All 103 focused x64 checks passed, including strict C89, inspector data,
+`marcus-c89` and V3dmm. Eighteen x86 checks, the standalone x86 renderer,
+16 Classic checks and 11 AddressSanitizer checks passed. Classic and SDL
+save/load matched the reference template trace. Seven Studio screenshots
+and the actor pose hashes matched across the camera cut, rewind, second
+scene, and save and reopen.
+
+Suite `20261204T164436Z-ab3c3733` compared 20 fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 retail frame markers in
+seek mode and 300 in playback. SDL matched all 16 retail sound requests. All
+600 seek canvases matched suite `20261204T162945Z-c7662d44` byte for byte.
+All 90 comparison statuses matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T165003Z-ed437c57` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T163520Z-2c9bb936`, including six differences and five inconclusive
+results against retail.

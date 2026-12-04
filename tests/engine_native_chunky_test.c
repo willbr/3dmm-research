@@ -591,7 +591,7 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
 
     access = mm_archive_reader_access(reader);
     count = access.count;
-    ok = ok && mm_archive_reader_catalog(reader, NULL, NULL, NULL) == MM_ARCHIVE_CATALOG_OK &&
+    ok = ok && mm_archive_reader_catalog(reader, NULL, NULL, NULL, NULL) == MM_ARCHIVE_CATALOG_OK &&
          mm_chunk_type_at(&access, type, 0, &entry, &position) == MM_CHUNK_OK &&
          mm_archive_reader_read_stored(reader, &entry, prefix, sizeof(prefix)) &&
          mm_archive_reader_payload(reader, position, &payload) == MM_ARCHIVE_READ_OK &&

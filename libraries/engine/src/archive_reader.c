@@ -496,45 +496,56 @@ int mm_archive_reader_title(MMArchiveReader *reader, MMU32 position, MMMovieTitl
            mm_movie_title_read_wire(title, name.bytes, name.count, codec);
 }
 
+int mm_archive_reader_display_name(MMArchiveReader *reader, MMU32 position, const MMArchiveNameProfile *profile,
+                                    MMArchiveName *name)
+{
+    if (!name || !profile || !profile->titles || !mm_movie_title_init(&name->native, profile->unit))
+        return 0;
+    name->utf8_bytes = 0;
+    if (!mm_archive_reader_title(reader, position, &name->native, profile->titles))
+        return 1;
+    return mm_string_text_utf8(profile->text, mm_movie_title_text(&name->native), name->native.count, name->native.unit,
+                               name->utf8, sizeof(name->utf8), &name->utf8_bytes) >= 0;
+}
+
 static int compare_catalog_links(const void *first, const void *second)
 {
     const MMArchiveCatalogLink *a = first, *b = second;
     return mm_chunk_child_compare(&a->child, &b->child);
 }
 
-int mm_archive_reader_catalog(MMArchiveReader *reader, MMArchiveCatalogVisit visit, void *context,
-                              MMChunkEntry *failed_parent)
+int mm_archive_reader_catalog(MMArchiveReader *reader, const MMArchiveNameProfile *profile, MMArchiveCatalogVisit visit,
+                               void *context, MMChunkEntry *failed_parent)
 {
     const MMChunkAccess *chunks = &reader->chunks;
     MMArchiveCatalogLink *links = NULL, *grown;
-    MMChunkEntry entry;
-    EncodedName name;
+    MMArchiveCatalogRow row;
     MMU32 i, j, target, capacity = 0;
     int status = MM_ARCHIVE_CATALOG_OK;
     for (i = 0; i < chunks->count; ++i)
     {
         status = MM_ARCHIVE_CATALOG_ENTRY;
-        if (mm_chunk_at(chunks, i, &entry) != MM_CHUNK_OK)
+        if (mm_chunk_at(chunks, i, &row.entry) != MM_CHUNK_OK)
             goto done;
-        if (visit && capacity < entry.child_count)
+        if (visit && capacity < row.entry.child_count)
         {
             status = MM_ARCHIVE_CATALOG_MEMORY;
-            if ((size_t)entry.child_count != entry.child_count ||
-                (size_t)entry.child_count > (size_t)-1 / sizeof(*links))
+            if ((size_t)row.entry.child_count != row.entry.child_count ||
+                (size_t)row.entry.child_count > (size_t)-1 / sizeof(*links))
                 goto done;
-            grown = realloc(links, (size_t)entry.child_count * sizeof(*links));
+            grown = realloc(links, (size_t)row.entry.child_count * sizeof(*links));
             if (!grown)
                 goto done;
             links = grown;
-            capacity = entry.child_count;
+            capacity = row.entry.child_count;
         }
-        for (j = 0; j < entry.child_count; ++j)
+        for (j = 0; j < row.entry.child_count; ++j)
         {
             MMChunkChild child;
             if (mm_chunk_child_at(chunks, i, j, &child) != MM_CHUNK_OK)
             {
                 if (failed_parent)
-                    *failed_parent = entry;
+                    *failed_parent = row.entry;
                 status = MM_ARCHIVE_CATALOG_CHILD;
                 goto done;
             }
@@ -547,15 +558,19 @@ int mm_archive_reader_catalog(MMArchiveReader *reader, MMArchiveCatalogVisit vis
         status = MM_ARCHIVE_CATALOG_OK;
         if (!visit)
             continue;
-        if (entry.child_count > 1)
-            qsort(links, entry.child_count, sizeof(*links), compare_catalog_links);
-        name.count = 0;
-        mm_archive_reader_name(reader, i, read_encoded_name, &name);
+        if (row.entry.child_count > 1)
+            qsort(links, row.entry.child_count, sizeof(*links), compare_catalog_links);
+        status = MM_ARCHIVE_CATALOG_TEXT;
+        if (!mm_archive_reader_display_name(reader, i, profile, &row.name))
+            goto done;
+        row.links = links;
         status = MM_ARCHIVE_CATALOG_STOPPED;
-        if (!visit(context, &entry, name.bytes, name.count, links))
+        if (!visit(context, &row))
             goto done;
         status = MM_ARCHIVE_CATALOG_OK;
     }
+    if (visit && !accept_read(reader))
+        status = MM_ARCHIVE_CATALOG_REJECTED;
 done:
     free(links);
     return status;

@@ -8,6 +8,7 @@
 #include "kauai_core.h"
 #include "mm/actor_data.h"
 #include "mm/movie_data.h"
+#include "mm/native_text.h"
 #include "mm/scene_data.h"
 #include "engine_movie_source.h"
 #include "mm/sound_resource.h"
@@ -219,27 +220,21 @@ struct CatalogHost
     std::vector<Chunk> &chunks;
     std::exception_ptr exception;
 
-    static int Visit(void *context, const MMChunkEntry *entry, void *encodedName, MMU32 nameBytes,
-                     const MMArchiveCatalogLink *links) noexcept
+    static int Visit(void *context, const MMArchiveCatalogRow *row) noexcept
     {
         auto &host = *static_cast<CatalogHost *>(context);
         try
         {
             Chunk chunk;
+            const auto *entry = &row->entry;
             chunk.id = {entry->type, entry->number};
             chunk.storedBytes = entry->bytes;
             chunk.packed = (entry->flags & MM_CHUNK_PACKED) != 0;
             chunk.loner = (entry->flags & MM_CHUNK_LONER) != 0;
             chunk.forest = (entry->flags & MM_CHUNK_FOREST) != 0;
-            MMMovieTitle name;
-            mm_movie_title_init(&name, sizeof(achar));
-            if (nameBytes)
-            {
-                const auto codec = KauaiChunkTitleIO();
-                mm_movie_title_read_wire(&name, encodedName, nameBytes, &codec);
-            }
+            const auto &name = row->name.native;
             const auto *units = mm_movie_title_text(&name);
-            chunk.name = Internal::ArchiveTextUtf8(units, name.count);
+            chunk.name.assign(row->name.utf8, row->name.utf8_bytes);
             if (name.unit == 1)
             {
                 const auto *bytes = static_cast<const unsigned char *>(units);
@@ -253,7 +248,7 @@ struct CatalogHost
             chunk.children.reserve(entry->child_count);
             for (MMU32 j = 0; j < entry->child_count; ++j)
             {
-                const auto &link = links[j];
+                const auto &link = row->links[j];
                 chunk.children.push_back({link.child.slot, {link.child.type, link.child.number}, link.target_present != 0});
             }
             host.chunks.push_back(std::move(chunk));
@@ -297,15 +292,15 @@ bool Archive::OpenCore(const std::string &utf8Path, Error &error, OpenMode mode)
                          mode == OpenMode::live ? MM_NATIVE_ARCHIVE_LIVE : MM_NATIVE_ARCHIVE_PREVIEW;
         if (!opened->input.Open(utf8Path, error, kind, opened->options, false))
             return false;
+        const auto titles = KauaiChunkTitleIO();
+        const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar)};
         CatalogHost host{opened->chunks, {}};
         MMChunkEntry failed{};
-        const int catalog = mm_archive_reader_catalog(opened->input.Reader(), CatalogHost::Visit, &host, &failed);
+        const int catalog = mm_archive_reader_catalog(opened->input.Reader(), &names, CatalogHost::Visit, &host, &failed);
         if (host.exception)
             std::rethrow_exception(host.exception);
         if (catalog != MM_ARCHIVE_CATALOG_OK)
             return Internal::ArchiveCatalogError(catalog, failed, error);
-        if (Internal::AssertionFailed())
-            return Fail(error, ErrorCode::corrupt_archive, "The legacy reader rejected the archive index.");
         _impl.swap(opened);
         return true;
     }

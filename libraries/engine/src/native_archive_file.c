@@ -422,7 +422,7 @@ static int open_live_input(MMNativeArchiveInput *input, const MMNativeArchiveOpe
         return MM_ARCHIVE_INVALID_LIVE_INDEX;
     if (status != MM_ARCHIVE_READ_OK || !options->check_live_links)
         return status;
-    switch (mm_archive_reader_catalog(input->reader, NULL, NULL, failed_parent))
+    switch (mm_archive_reader_catalog(input->reader, NULL, NULL, NULL, failed_parent))
     {
     case MM_ARCHIVE_CATALOG_OK: return MM_ARCHIVE_READ_OK;
     case MM_ARCHIVE_CATALOG_CHILD: return MM_ARCHIVE_INVALID_LIVE_CHILD;

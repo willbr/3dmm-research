@@ -578,6 +578,8 @@ typedef struct DirectoryFixture
     MMU32 count;
     unsigned roots, scenes, sources, names;
     int cancel, missing_scene, fallback, rootless;
+    unsigned catalog_names, bad_names;
+    int reject_catalog;
 } DirectoryFixture;
 
 static int directory_entry(void *context, MMU32 position, MMChunkEntry *out)
@@ -603,20 +605,62 @@ static int catalog_child(void *context, MMU32 parent, MMU32 position, MMChunkChi
     return directory_child(context, parent, position, out);
 }
 
-static int catalog_visit(void *context, const MMChunkEntry *row, void *name, MMU32 bytes,
-                         const MMArchiveCatalogLink *links)
+static int catalog_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    static const unsigned char root[] = {3, 3, 4, 'A', 0xe9, 'B', '\n', 0};
+    static const unsigned char malformed[] = {3, 3, 4, 'X', 0};
+    DirectoryFixture *fixture = context;
+    MMMemoryStream stream;
+    ++fixture->catalog_names;
+    if (entry->type == MM_MOVIE_CHUNK)
+        CHECK(mm_memory_stream_init(&stream, root, sizeof(root)));
+    else if (entry->type == MM_SCENE_CHUNK)
+        CHECK(mm_memory_stream_init(&stream, malformed, sizeof(malformed)));
+    else
+        return MM_MOVIE_BAD_FILE;
+    return receive(out, &stream.stream);
+}
+
+static void bad_catalog_name(void *context)
 {
     DirectoryFixture *fixture = context;
-    (void)name;
-    CHECK(!bytes && row->type == fixture->rows[fixture->roots].type);
+    ++fixture->bad_names;
+}
+
+static size_t invalid_catalog_display(void *context, const void *bytes, size_t length, int encoding,
+                                      unsigned short *units, size_t capacity)
+{
+    (void)context;
+    (void)bytes;
+    CHECK(length == 4 && encoding == MM_TEXT_WINDOWS && units && capacity);
+    units[0] = 0xd800;
+    return 1;
+}
+
+static int accept_catalog(void *context)
+{
+    const DirectoryFixture *fixture = context;
+    return !fixture->reject_catalog;
+}
+
+static int catalog_visit(void *context, const MMArchiveCatalogRow *row)
+{
+    DirectoryFixture *fixture = context;
+    const MMArchiveCatalogLink *links = row->links;
+    const MMMovieTitle *title = &row->name.native;
+    CHECK(title->unit == 1 && row->entry.type == fixture->rows[fixture->roots].type);
     ++fixture->roots;
-    if (row->type == MM_MOVIE_CHUNK)
+    if (row->entry.type == MM_MOVIE_CHUNK)
     {
-        CHECK(row->child_count == 3);
+        CHECK(title->count == 4 && !memcmp(mm_movie_title_text(title), "A\xe9" "B\n", 4));
+        CHECK(row->name.utf8_bytes == 5 && !memcmp(row->name.utf8, "A\xc3\xa9" "B\n", 5));
+        CHECK(row->entry.child_count == 3);
         CHECK(links[0].child.slot == 1 && links[0].child.number == 5 && links[0].target_present);
         CHECK(links[1].child.slot == 1 && links[1].child.number == 17 && !links[1].target_present);
         CHECK(links[2].child.slot == 4 && links[2].child.number == 12 && links[2].target_present);
     }
+    else
+        CHECK(!title->count && !row->name.utf8_bytes);
     return !fixture->cancel;
 }
 
@@ -696,6 +740,9 @@ static void archive_directory(void)
     MMChunkPayloadServices payload = {0};
     MMChunkAccess chunks = {0, DIRECTORY_ROWS, directory_entry, directory_child};
     MMArchiveReaderOptions options = {1024, 1024, 0, NULL, NULL, NULL, NULL, NULL};
+    MMChunkTitleIO titles = {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, NULL, NULL, NULL, bad_catalog_name};
+    MMArchiveNameProfile names = {NULL, NULL, 1};
+    const MMTextHost invalid_display = {NULL, invalid_catalog_display, NULL};
     MMArchiveDirectorySink sink = {0, directory_root, directory_scene, directory_source};
     MMArchiveReader *reader;
     MMArchiveDirectoryError error;
@@ -726,20 +773,38 @@ static void archive_directory(void)
     fixture.children[1] = children[0];
     fixture.children[1].number = 17;
     fixture.children[2] = children[0];
+    options.name = catalog_name;
+    options.accept = accept_catalog;
+    options.context = titles.context = &fixture;
+    names.titles = &titles;
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
-    CHECK(mm_archive_reader_catalog(reader, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_OK &&
+    CHECK(mm_archive_reader_catalog(reader, NULL, NULL, NULL, NULL) == MM_ARCHIVE_CATALOG_OK && !fixture.catalog_names);
+    CHECK(mm_archive_reader_catalog(reader, &names, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_OK &&
+          fixture.roots == DIRECTORY_ROWS && fixture.catalog_names == DIRECTORY_ROWS && fixture.bad_names == 1);
+    fixture.roots = 0;
+    names.text = &invalid_display;
+    CHECK(mm_archive_reader_catalog(reader, &names, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_TEXT &&
+          fixture.roots == 1);
+    names.text = NULL;
+    fixture.roots = 0;
+    fixture.reject_catalog = 1;
+    CHECK(mm_archive_reader_catalog(reader, &names, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_REJECTED &&
           fixture.roots == DIRECTORY_ROWS);
+    fixture.reject_catalog = 0;
     fixture.roots = 0;
     fixture.cancel = 1;
-    CHECK(mm_archive_reader_catalog(reader, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_STOPPED &&
+    CHECK(mm_archive_reader_catalog(reader, &names, catalog_visit, &fixture, NULL) == MM_ARCHIVE_CATALOG_STOPPED &&
           fixture.roots == 1);
     fixture.roots = fixture.cancel = 0;
     fixture.missing_scene = 1;
-    CHECK(mm_archive_reader_catalog(reader, catalog_visit, &fixture, &failed_parent) == MM_ARCHIVE_CATALOG_CHILD &&
+    CHECK(mm_archive_reader_catalog(reader, &names, catalog_visit, &fixture, &failed_parent) == MM_ARCHIVE_CATALOG_CHILD &&
           fixture.roots == 1 && failed_parent.type == MM_MOVIE_CHUNK && failed_parent.number == 7);
     mm_archive_reader_close(reader);
 
     fixture.roots = 0;
+    options.name = NULL;
+    options.accept = NULL;
+    options.context = NULL;
     chunks.child = directory_child;
     fixture.rows[ROOT_ROW] = rows[ROOT_ROW];
     memcpy(fixture.children, children, sizeof(children));
