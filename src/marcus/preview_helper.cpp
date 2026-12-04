@@ -1,6 +1,6 @@
 #include "preview_worker.h"
 #include "preview_commands.h"
-#include "scene_render_snapshot.h"
+#include "scene_preview.h"
 #include "player.h"
 #include "timing_job.h"
 #include "timing_snapshot.h"
@@ -67,20 +67,33 @@ int FramePreviews(char **argv, const char *fonts, const char *argument, bool cam
 {
     try
     {
-        std::unique_ptr<MarcusPlayer, decltype(&marcus_destroy)> player(marcus_create(), marcus_destroy);
-        if (!player) throw std::runtime_error("Cannot initialize frame thumbnails.");
-        marcus_set_muted(player.get(), 1);
         std::size_t consumed;
         const auto scene = std::stoi(argv[5], &consumed);
         if (argv[5][consumed] || scene < 0) throw std::runtime_error("Invalid frame thumbnail scene.");
-        const bool opened = snapshot
-            ? MarcusOpenSceneSnapshotBase(player.get(), argv[1], argv[2], fonts) &&
-              MarcusApplySceneSnapshot(player.get(), argument)
-            : OpenPlayer(player.get(), argv, fonts, argument);
-        if (!opened)
-            throw std::runtime_error(marcus_error(player.get()));
         std::exception_ptr exception;
-        const int status = marcus_preview_run_frames(stdout, player.get(), scene, cameras, &exception, ReadPosition);
+        if (snapshot)
+        {
+            const int status = marcus_scene_preview_run(stdout, argv[1], argv[2], fonts, argument, scene, cameras,
+                                                        &exception, ReadPosition);
+            if (exception) std::rethrow_exception(exception);
+            return status;
+        }
+        std::unique_ptr<MarcusPlayer, decltype(&marcus_destroy)> player(marcus_create(), marcus_destroy);
+        if (!player) throw std::runtime_error("Cannot initialize frame thumbnails.");
+        marcus_set_muted(player.get(), 1);
+        if (!OpenPlayer(player.get(), argv, fonts, argument))
+            throw std::runtime_error(marcus_error(player.get()));
+        const MarcusPreviewFrameServices services{player.get(),
+            [](void *p, int selected) { return marcus_select_scene(static_cast<MarcusPlayer *>(p), selected); },
+            [](void *p, long frame) { return marcus_seek(static_cast<MarcusPlayer *>(p), frame); },
+            [](void *p, int angles, int angle, MarcusImage *image) {
+                auto *player = static_cast<MarcusPlayer *>(p);
+                if (angles)
+                    return angle < 0 ? 0 : marcus_camera_thumbnail(player, angle, image);
+                return marcus_render(player, 160, 120, 1, 0, 0, 1, image);
+            },
+            [](void *p) { return marcus_error(static_cast<MarcusPlayer *>(p)); }};
+        const int status = marcus_preview_run_frames(stdout, scene, cameras, &exception, ReadPosition, &services);
         if (exception) std::rethrow_exception(exception);
         return status;
     }

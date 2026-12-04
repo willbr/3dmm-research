@@ -3114,6 +3114,12 @@ The isolated Marcus timing helper opens a file-backed Preview session and
 mounts its sources in C89. It applies the request's actor, sound and caption
 journals and writes the C schedule snapshot. A font host supplies the same
 bundled-font catalog and installed-font fallback as the live player.
+The Marcus frame, camera and x86 assembly helpers also own native Preview
+sessions. Their scene snapshots borrow mounted content and apply the effective
+scene order, range, camera, actor, caption and background journals. Frame and
+camera thumbnails composite captions in the helper. The assembly worker sends
+geometry and depth back to the live player for composition. Absolute actor
+placements pass through the shared C replay policy.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

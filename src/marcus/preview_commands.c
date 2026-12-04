@@ -42,15 +42,15 @@ static void frame_pixels(const MarcusImage *image, MarcusPreviewPacket *packet)
     packet->rgba.size = (size_t)width * height * 4;
 }
 
-int marcus_preview_run_frames(FILE *output, MarcusPlayer *player, int selected_scene, int cameras,
-                              void *input, MarcusPreviewPositionRead read)
+int marcus_preview_run_frames(FILE *output, int selected_scene, int cameras,
+                              void *input, MarcusPreviewPositionRead read, const MarcusPreviewFrameServices *s)
 {
     int scene, fits;
     long frame;
-    if (!marcus_select_scene(player, selected_scene))
+    if (!s->select(s->context, selected_scene))
     {
         MarcusPreviewPacket failure;
-        marcus_preview_packet_error(&failure, marcus_error(player));
+        marcus_preview_packet_error(&failure, error_or(s->error(s->context), "Cannot load the requested preview scene."));
         marcus_preview_wire_write_file(&failure, 1, output);
         return 1;
     }
@@ -61,16 +61,16 @@ int marcus_preview_run_frames(FILE *output, MarcusPlayer *player, int selected_s
         int selected = 1;
         if (!cameras && scene != selected_scene)
         {
-            selected = marcus_select_scene(player, scene);
+            selected = s->select(s->context, scene);
             if (selected)
                 selected_scene = scene;
+            else
+                selected_scene = -1;
         }
-        if (selected && fits && marcus_seek(player, frame) &&
-            (cameras ? scene >= 0 && marcus_camera_thumbnail(player, scene, &image)
-                     : marcus_render(player, 160, 120, 1, 0, 0, 1, &image)))
+        if (selected && fits && s->seek(s->context, frame) && s->render(s->context, cameras, scene, &image))
             frame_pixels(&image, &packet);
         else
-            marcus_preview_packet_error(&packet, error_or(marcus_error(player), "Invalid preview frame."));
+            marcus_preview_packet_error(&packet, error_or(s->error(s->context), "Invalid preview frame."));
         if (!marcus_preview_wire_write_file(&packet, 1, output))
             return 1;
     }

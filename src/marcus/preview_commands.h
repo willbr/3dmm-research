@@ -13,8 +13,16 @@ enum { MARCUS_PREVIEW_END = 0, MARCUS_PREVIEW_REQUEST = 1, MARCUS_PREVIEW_INVALI
 /* Readers return END when formatted extraction stops. A value outside the
  * target field may consume a full command and still receive an error reply. */
 typedef int (*MarcusPreviewPositionRead)(void *, int *scene, long *frame, int *fits);
-int marcus_preview_run_frames(FILE *, MarcusPlayer *, int initial_scene, int cameras,
-                              void *input, MarcusPreviewPositionRead);
+typedef struct MarcusPreviewFrameServices
+{
+    void *context;
+    int (*select)(void *, int scene);
+    int (*seek)(void *, long frame);
+    int (*render)(void *, int cameras, int camera, MarcusImage *);
+    const char *(*error)(void *);
+} MarcusPreviewFrameServices;
+int marcus_preview_run_frames(FILE *, int initial_scene, int cameras, void *input, MarcusPreviewPositionRead,
+                              const MarcusPreviewFrameServices *);
 
 typedef struct MarcusThumbnailView
 {

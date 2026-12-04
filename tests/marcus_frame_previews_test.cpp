@@ -218,6 +218,33 @@ int main(int argc, char **argv)
         }
         check(cameraCount == 2, "Camera preview completion");
         previews.reset();
+
+        check(marcus_set_scene_camera(player.get(), 1) &&
+              marcus_render(player.get(), 160, 120, 1, 0, 0, 1, &image), "Unsaved camera cut reference");
+        const auto &editedAngle = angles[1];
+        std::vector<unsigned char> editedPixels;
+        const int editedLeft = (image.width - editedAngle.width) / 2;
+        const int editedTop = (image.height - editedAngle.height) / 2;
+        for (int y = 0; y < editedAngle.height; ++y)
+        {
+            const auto row = image.rgba + (y + editedTop) * image.pitch + editedLeft * 4;
+            editedPixels.insert(editedPixels.end(), row, row + editedAngle.width * 4);
+        }
+        check(editedPixels != angles[0].pixels, "The unsaved cut changes the authored frame");
+        previews.reset(marcus_frame_previews_create(player.get()));
+        check(bool(previews), "Start thumbnails for the unsaved cut");
+        const long editedFrame = 10;
+        marcus_frame_previews_request(previews.get(), &editedFrame, 1);
+        check(marcus_undo(player.get()), "Restore the live camera while the helper retains the cut");
+        int editedStatus = 0;
+        const auto cutDeadline = SDL_GetTicks() + 10000;
+        while (!(editedStatus = marcus_frame_previews_take(previews.get(), &image, error, sizeof(error))) &&
+               SDL_GetTicks() < cutDeadline) SDL_Delay(5);
+        check(editedStatus == 1 && image.scene == 0 && image.frame == editedFrame && image.width == editedAngle.width &&
+              image.height == editedAngle.height && editedPixels ==
+              std::vector<unsigned char>(image.rgba, image.rgba + image.pitch * image.height),
+              "The frame worker renders the frozen unsaved cut after live undo");
+        previews.reset();
         check(marcus_actor_count(player.get(), argv[3]) > 0 && marcus_prop_count(player.get(), argv[3]) > 0,
               "Model preview catalogue");
         MarcusProp actor = {}, prop = {};

@@ -28160,3 +28160,28 @@ Suite `20261204T120436Z-2c6ad280` completed all 30 runs. Each host matched
 retail sound requests. All 600 seek canvases matched suite
 `20261204T115413Z-a993bdbc` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Native Marcus scene preview snapshots (4 December 2026)
+
+Frame thumbnails, camera thumbnails and the x86 assembly worker now admit
+their render snapshots through the C89 Preview file session. Snapshot mounts
+and unsaved edits are read in the helper. The assembly worker still runs the
+original x86 renderer and sends geometry and depth to the live player.
+
+Forty-three thumbnail packets and four x86 assembly geometry packets matched the
+previous helpers byte for byte. This included frame and camera thumbnails,
+caption fonts, reordered and extended scenes, temporary camera selection,
+absolute placements, an added scene in an empty movie and a snapshot
+replacement within the same worker. A bad scene index returned an error and
+the following valid request still rendered.
+
+All 43 x64 checks passed. The frame-preview regression verified that a helper
+still renders its captured, unsaved camera cut after the live player undoes
+it. The native standalone renderer passed on x86, the assembly entry point
+passed strict C89 syntax, and both Classic scene editing and save/load passed.
+
+Suite `20261204T122205Z-b03e74cd` completed all 30 runs. Each host matched
+300 retail frame markers in seek mode and 300 in playback. SDL matched all 16
+retail sound requests. All 600 seek canvases matched suite
+`20261204T120436Z-2c6ad280` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

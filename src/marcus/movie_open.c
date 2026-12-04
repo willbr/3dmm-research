@@ -36,8 +36,6 @@ int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mo
     const MarcusMovieSource *sources = marcus_movie_open_sources(movie);
     unsigned flags = MM_MOVIE_SCENE_INITIAL;
     MMU32 i;
-    if (mode == MARCUS_OPEN_SNAPSHOT_BASE)
-        return 1;
     for (i = 0; i < movie->source_count; ++i)
         if (!host->mount(host->context, sources + i))
             return 0;

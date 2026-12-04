@@ -33,47 +33,6 @@ inline Request Encode(int scene, int frame, const MMPreviewView &v)
               unsigned(v.fit_depth != 0) << 6 | unsigned(v.orthographic != 0) << 7;
     return r;
 }
-inline MMPreviewView Decode(const Request &r)
-{
-    MMPreviewView v{};
-    v.width = r.width;
-    v.height = r.height;
-    v.yaw = r.yaw;
-    v.pitch = r.pitch;
-    v.zoom = r.zoom;
-    v.roll = r.roll;
-    v.vertical_fov = r.fov;
-    v.near_clip = r.near_clip;
-    v.position[0] = r.x;
-    v.position[1] = r.y;
-    v.position[2] = r.z;
-    v.object = r.orbit_object;
-    v.display = r.display_mode;
-    v.axis = r.axis_view;
-    v.authored = (r.flags & 1) != 0;
-    v.output_resolution = (r.flags & 2) != 0;
-    v.free_camera = (r.flags & 4) != 0;
-    v.frame_camera = (r.flags & 8) != 0;
-    v.stable_orbit = (r.flags & 16) != 0;
-    v.depth = (r.flags & 32) != 0;
-    v.fit_depth = (r.flags & 64) != 0;
-    v.orthographic = (r.flags & 128) != 0;
-    return v;
-}
-inline MarcusASMProjection Encode(const MMPreviewProjection &v)
-{
-    MarcusASMProjection out{};
-    out.valid = v.valid;
-    std::copy_n(v.transform, 12, out.transform);
-    out.vertical_fov = v.vertical_fov;
-    out.aspect = v.aspect;
-    out.near_clip = v.near_clip;
-    out.far_clip = v.far_clip;
-    out.display_depth = v.display_depth;
-    out.orthographic = v.orthographic;
-    out.ortho_height = v.ortho_height;
-    return out;
-}
 inline MMPreviewProjection Decode(const MarcusASMProjection &v)
 {
     MMPreviewProjection out{};

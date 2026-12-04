@@ -27,7 +27,7 @@ typedef struct MarcusMovieOpen
 
 typedef enum MarcusMovieOpenMode
 {
-    MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE, MARCUS_OPEN_SNAPSHOT_BASE
+    MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE
 } MarcusMovieOpenMode;
 
 typedef struct MarcusMovieAdmission

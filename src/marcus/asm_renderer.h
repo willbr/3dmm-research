@@ -9,7 +9,6 @@ struct MarcusSceneRenderSnapshot;
 struct MMPreviewOwnedFrame;
 // Geometry only: captions, scrolling, audio and transitions stay in the host.
 bool MarcusRenderLocalWorld(MarcusPlayer *, const MMPreviewView &, MMPreviewOwnedFrame &, MM::Error &);
-bool MarcusApplyPropOffsets(MarcusPlayer *, const MMMovieActorPlacement *, std::size_t count, MM::Error &);
 class MarcusASMRenderer
 {
     struct Impl;

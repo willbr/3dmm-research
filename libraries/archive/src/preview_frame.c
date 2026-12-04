@@ -261,6 +261,39 @@ static MMFontOwner *file_actor_font(void *context, const MMTag *tag)
 
 const MMPreviewActor *mm_preview_frame_file_actor_view(const void *actor) { return actor; }
 
+static int file_placement_offset(void *context, MMI32 index, const float value[3])
+{
+    MMPreviewSession *session = context;
+    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    MMPreviewActorServices services;
+    MMPreviewActor *actor = mm_preview_live_actor(&session->live, (MMU32)index);
+    binding.actor = actor;
+    mm_brender_preview_actor_services(&binding, &services);
+    return mm_preview_actor_offset(actor, value, &session->orbit, index, &services) > 0;
+}
+
+static int file_placement_shape(void *context, MMI32 index, const MMPreviewActorShape *shape)
+{
+    MMPreviewSession *session = context;
+    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    MMPreviewActorServices services;
+    MMBodyGeometryServices geometry;
+    MMPreviewActor *actor = mm_preview_live_actor(&session->live, (MMU32)index);
+    binding.actor = actor;
+    mm_brender_preview_actor_services(&binding, &services);
+    mm_brender_body_geometry_services(&geometry);
+    return mm_preview_actor_set_shape(actor, shape, &session->orbit, index, &geometry, &services) == MM_PREVIEW_SHAPE_OK;
+}
+
+int mm_preview_frame_replay_placements(MMPreviewSession *session, const MMMovieActorPlacement *placements, size_t count)
+{
+    MMMovieActorReplayServices services = {NULL, NULL, NULL, NULL, NULL, file_placement_offset, file_placement_shape};
+    if (!session->live.status.ready || session->live.actor_view != mm_preview_frame_file_actor_view)
+        return MM_MOVIE_REPLAY_FAILED;
+    services.context = session;
+    return mm_movie_actor_replay_placements(&session->live, placements, count, &services);
+}
+
 static int file_actor_open(MMPreviewSession *session, MMU32 number, MMPreviewActor **actor)
 {
     const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);

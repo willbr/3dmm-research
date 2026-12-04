@@ -254,8 +254,6 @@ struct MarcusPlayer
     std::int64_t nextActorId = 0;
     std::int32_t retailSource = 2;
     bool resourcesReady = false, retailPrepared = false;
-    bool snapshotWorker = false;
-    std::shared_ptr<const MarcusEditedScenes> snapshotBackgrounds;
     struct ActorEdit
     {
         enum Kind { Pose, Appearance, Membership, SceneTracks };
@@ -545,7 +543,7 @@ struct LiveDocumentHost
             [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
             [](void *p, MMI32 source, const void *file) {
                 return Run(p, [&](auto &h) {
-                    return h.movie.snapshotWorker || MountGeneratedSource(h.movie, source, MarcusEditFile::File(file), h.error);
+                    return MountGeneratedSource(h.movie, source, MarcusEditFile::File(file), h.error);
                 });
             },
             [](void *p) {
@@ -655,14 +653,6 @@ bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM
     return true;
 }
 
-}
-// Absolute placements avoid accumulating an offset across worker frame requests.
-bool MarcusApplyPropOffsets(MarcusPlayer *player, const MMMovieActorPlacement *offsets, std::size_t count, MM::Error &error)
-{
-    if (!player->preview.ReplayActorPlacements(offsets, count, error))
-        return false;
-    player->objects.Capture(player->preview);
-    return true;
 }
 bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
 {
@@ -1049,9 +1039,6 @@ struct SceneCursorHost
                 MMTag background{};
                 if (board)
                     background = {board->source, nullptr, MM_BACKGROUND, board->background};
-                if (movie.snapshotBackgrounds)
-                    if (const auto override = mm_movie_scene_definitions_find(movie.snapshotBackgrounds.get(), scene.number))
-                        background = {override->source, nullptr, MM_BACKGROUND, override->background};
                 return movie.preview.SelectMovieScene(scene.number, journal, background.type ? &background : nullptr,
                                   host.error, request->keep_framing != 0) &&
                        movie.preview.ReplayActorNames(journal.texts, static_cast<MarcusActorNames *>(&movie.names),
@@ -1071,7 +1058,7 @@ struct SceneCursorHost
                 movie.objects.Capture(movie.preview);
                 break;
             case MM_MOVIE_SCENE_READ_SOUNDS:
-                return movie.snapshotWorker || ReadSoundSheet(&movie, request->scene, host.error);
+                return ReadSoundSheet(&movie, request->scene, host.error);
             case MM_MOVIE_SCENE_CANCEL_PREVIEWS:
                 return CancelPropPreviews(&movie, host.error);
             case MM_MOVIE_SCENE_SEEK_PLAYBACK:
@@ -1185,11 +1172,9 @@ struct MovieOpening
         staged.timingInput = std::move(file);
         staged.timingResources = resources;
         staged.timingContent = directory;
-        staged.snapshotWorker = mode == MARCUS_OPEN_SNAPSHOT_BASE;
         staged.preserveEditFraming = mode == MARCUS_RESTORE_BASE;
-        if (!staged.snapshotWorker)
-            staged.content = std::make_shared<MarcusContent>(staged.timingInput ? staged.timingInput :
-                std::make_shared<MarcusMovieFile>(std::filesystem::path{}), directory);
+        staged.content = std::make_shared<MarcusContent>(staged.timingInput ? staged.timingInput :
+            std::make_shared<MarcusMovieFile>(std::filesystem::path{}), directory);
         if (mode == MARCUS_RELOAD_MOVIE)
         {
             staged.edits = live.edits;
@@ -1220,8 +1205,6 @@ struct MovieOpening
         staged.nextObject = std::max(staged.nextObject, metadata.ids.actor_chunk_exhausted ?
             std::uint64_t{1} << 32 : metadata.ids.next_actor_chunk);
         staged.nextActorId = std::max(staged.nextActorId, static_cast<std::int64_t>(metadata.ids.next_actor_id));
-        if (staged.snapshotWorker)
-            return true;
         const auto sources = marcus_movie_open_sources(&metadata);
         for (MMU32 i = 0; i < metadata.source_count; ++i)
             staged.content->PrepareSource(std::string(sources[i].name, sources[i].name_bytes));
@@ -1272,7 +1255,7 @@ struct MovieOpening
     bool Admit(MM::Error &error)
     {
         staged.resourcesReady = true;
-        staged.retailPrepared = staged.snapshotWorker || metadata.retail_prepared != 0;
+        staged.retailPrepared = metadata.retail_prepared != 0;
         staged.retailSource = metadata.retail_source;
         staged.preview.SetSeekScheduleRate(mm_playback_fps(live.playbackRate, live.playbackModifier));
         LiveDocumentHost host{staged, error, {}};
@@ -1329,8 +1312,6 @@ struct MovieOpening
         live.resourcesReady = staged.resourcesReady;
         live.retailPrepared = staged.retailPrepared;
         live.retailSource = staged.retailSource;
-        live.snapshotWorker = staged.snapshotWorker;
-        live.snapshotBackgrounds.reset();
         live.animations.clear();
         marcus_waveform_cache_clear(&live.waveforms);
         mm_movie_placement_clear(&live.placementDrafts);
@@ -1697,80 +1678,6 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
     return CommitPresentationEdit(*player, draft, file, false, error);
 }
 } // namespace
-
-template <class Owner, class Journal> static std::shared_ptr<Owner> TakePreviewJournal(Journal &journal)
-{
-    auto owner = std::make_shared<Owner>();
-    std::swap(static_cast<Journal &>(*owner), journal);
-    return owner;
-}
-
-bool MarcusOpenSceneSnapshotBase(MarcusPlayer *player, const char *base, const char *resources, const char *fonts)
-{
-    return Guard(player, [&](MM::Error &error) {
-        std::shared_ptr<MarcusMovieFile> file;
-        if (*base)
-        {
-            MarcusMovieInput input;
-            input.Open(base);
-            file = input.Materialize(0);
-            if (fonts && *fonts)
-                file->LoadFonts(std::filesystem::u8path(fonts));
-        }
-        return OpenMovieSession(*player, std::move(file), resources, "", MARCUS_OPEN_SNAPSHOT_BASE, error);
-    });
-}
-
-bool MarcusApplySceneSnapshot(MarcusPlayer *player, const char *request, MMI32 scene)
-{
-    return Guard(player, [&](MM::Error &error) {
-        MarcusTimingSceneSnapshot snapshot{};
-        const std::unique_ptr<MarcusTimingSceneSnapshot, decltype(&marcus_timing_request_dispose)>
-            owner(&snapshot, marcus_timing_request_dispose);
-        struct MountHost
-        {
-            MM::Preview &preview;
-            MM::Error &error;
-            std::exception_ptr failure;
-        } mount{player->preview, error, {}};
-        const int loaded = marcus_preview_scene_request_read(request, &snapshot, &mount,
-            [](void *p, MMI32 source, const char *path) -> int {
-                auto &host = *static_cast<MountHost *>(p);
-                try { return host.preview.AddContent(source, path, host.error); }
-                catch (...) { host.failure = std::current_exception(); return 0; }
-            });
-        if (mount.failure) std::rethrow_exception(mount.failure);
-        if (!loaded)
-        {
-            if (error.message.empty()) error.message = "Cannot read the scene snapshot for rendering.";
-            return false;
-        }
-        if (scene >= 0 && static_cast<MMU32>(scene) >= snapshot.order.count)
-        {
-            error.message = "The render scene is outside the snapshot.";
-            return false;
-        }
-        const bool keepFraming = scene >= 0 && player->Selected() >= 0 &&
-            player->sceneInfo.Number(player->Selected()) == mm_movie_scene_order_data(&snapshot.order)[scene].scene.number;
-
-        auto edits = std::make_shared<MarcusLiveEdits>();
-        auto scenes = TakePreviewJournal<MarcusEditedScenes>(snapshot.added);
-        std::swap(scenes->order, snapshot.order);
-        edits->scenes = std::move(scenes);
-        edits->members = TakePreviewJournal<MarcusEditedActors>(snapshot.members);
-        edits->cameras = TakePreviewJournal<MarcusEditedCameras>(snapshot.cameras);
-        edits->tracks = TakePreviewJournal<MarcusEditedTracks>(snapshot.tracks);
-        edits->texts = TakePreviewJournal<MarcusEditedTexts>(snapshot.texts);
-        edits->sounds = TakePreviewJournal<MarcusEditedSceneArchives>(snapshot.sounds);
-        edits->captions = TakePreviewJournal<MarcusEditedSceneArchives>(snapshot.captions);
-        player->poses = TakePreviewJournal<MarcusEditedPoses>(snapshot.poses);
-        player->frameRanges = TakePreviewJournal<MarcusEditedRanges>(snapshot.ranges);
-        player->snapshotBackgrounds = TakePreviewJournal<MarcusEditedScenes>(snapshot.backgrounds);
-        player->edits = std::move(edits);
-        return ApplyDefinitions(*player, error) &&
-            (scene < 0 || SceneCursorHost{*player, error, {}}.Select(scene, keepFraming ? MM_MOVIE_SCENE_KEEP_FRAMING : 0));
-    });
-}
 
 const MarcusBoardWire *MarcusGetStoryboardView(const MarcusPlayer *player)
 {

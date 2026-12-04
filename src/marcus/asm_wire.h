@@ -10,7 +10,12 @@ extern "C" {
 
 /* ASM7 records are exchanged between little-endian x86 and x64 processes. */
 enum { MARCUS_ASM_MAGIC = 0x374d5341, MARCUS_ASM_SNAPSHOT_PATH_LIMIT = 128 * 1024 };
-enum { MARCUS_ASM_RESET_ORBIT = 256 };
+enum
+{
+    MARCUS_ASM_AUTHORED = 1, MARCUS_ASM_OUTPUT_RESOLUTION = 2, MARCUS_ASM_FREE_CAMERA = 4,
+    MARCUS_ASM_FRAME_CAMERA = 8, MARCUS_ASM_STABLE_ORBIT = 16, MARCUS_ASM_DEPTH = 32,
+    MARCUS_ASM_FIT_DEPTH = 64, MARCUS_ASM_ORTHOGRAPHIC = 128, MARCUS_ASM_RESET_ORBIT = 256
+};
 
 typedef struct MarcusASMRequest
 {
@@ -51,12 +56,12 @@ typedef struct MarcusASMOutput
     size_t rgba_bytes, depth_bytes;
 } MarcusASMOutput;
 
-struct MarcusPlayer;
 typedef struct MarcusASMWorkerServices
 {
     void *context;
     void (*begin)(void *);
     int (*snapshot)(void *, const char *path, MMI32 scene);
+    int (*position)(void *, MMI32 scene, MMI32 frame, int reset_orbit);
     int (*placements)(void *, const MMMovieActorPlacement *, MMU32 count);
     int (*render)(void *, const MarcusASMRequest *, MarcusASMOutput *);
     const char *(*error)(void *, size_t *bytes);
@@ -64,7 +69,7 @@ typedef struct MarcusASMWorkerServices
 
 /* Streams are binary. Services borrow the packet for the current request and
  * keep image data valid through the reply. Callbacks must not unwind through C. */
-int marcus_asm_worker_run(struct MarcusPlayer *, FILE *input, FILE *output, const MarcusASMWorkerServices *);
+int marcus_asm_worker_run(FILE *input, FILE *output, const MarcusASMWorkerServices *);
 
 #ifdef __cplusplus
 }

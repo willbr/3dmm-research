@@ -1,5 +1,4 @@
 #include "asm_wire.h"
-#include "player.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,26 +15,19 @@ static int valid_request(const MarcusASMRequest *request)
            request->placement_count <= 100000UL && request->snapshot_bytes <= MARCUS_ASM_SNAPSHOT_PATH_LIMIT;
 }
 
-static int apply_request(MarcusPlayer *player, const MarcusASMRequest *request, const unsigned char *payload,
+static int apply_request(const MarcusASMRequest *request, const unsigned char *payload,
                          const MarcusASMWorkerServices *s, MarcusASMOutput *frame)
 {
-    MarcusInfo info = {0};
     s->begin(s->context);
     if (request->snapshot_bytes && !s->snapshot(s->context,
         (const char *)(payload + (size_t)request->placement_count * sizeof(MMMovieActorPlacement)), request->scene))
         return 0;
-    if ((!marcus_info(player, &info) || info.scene != request->scene) && !marcus_select_scene(player, request->scene))
-        return 0;
-    marcus_info(player, &info);
-    if (info.frame != request->frame && !marcus_seek(player, request->frame))
-        return 0;
-    if (request->flags & MARCUS_ASM_RESET_ORBIT)
-        marcus_reset_framing(player);
-    return s->placements(s->context, (const MMMovieActorPlacement *)payload, request->placement_count) &&
+    return s->position(s->context, request->scene, request->frame, (request->flags & MARCUS_ASM_RESET_ORBIT) != 0) &&
+           s->placements(s->context, (const MMMovieActorPlacement *)payload, request->placement_count) &&
            s->render(s->context, request, frame);
 }
 
-static int write_frame(FILE *stream, MarcusPlayer *player, const MarcusASMWorkerServices *s,
+static int write_frame(FILE *stream, const MarcusASMWorkerServices *s,
                        MarcusASMOutput *frame, int rendered)
 {
     const char *error = NULL;
@@ -45,8 +37,7 @@ static int write_frame(FILE *stream, MarcusPlayer *player, const MarcusASMWorker
         error = s->error(s->context, &error_bytes);
         if (!error_bytes)
         {
-            error = marcus_error(player);
-            if (!*error) error = "ASM geometry rendering failed.";
+            error = "ASM geometry rendering failed.";
             error_bytes = strlen(error);
         }
         memset(&frame->reply, 0, sizeof(frame->reply));
@@ -68,7 +59,7 @@ static int write_frame(FILE *stream, MarcusPlayer *player, const MarcusASMWorker
     return fflush(stream) == 0;
 }
 
-int marcus_asm_worker_run(MarcusPlayer *player, FILE *input, FILE *output, const MarcusASMWorkerServices *s)
+int marcus_asm_worker_run(FILE *input, FILE *output, const MarcusASMWorkerServices *s)
 {
     static const MMU32 hello[] = {MARCUS_ASM_MAGIC, 32};
     unsigned char *payload = NULL;
@@ -111,8 +102,8 @@ int marcus_asm_worker_run(MarcusPlayer *player, FILE *input, FILE *output, const
             }
             payload[bytes] = 0;
         }
-        rendered = apply_request(player, &request, payload, s, &frame);
-        if (!write_frame(output, player, s, &frame, rendered))
+        rendered = apply_request(&request, payload, s, &frame);
+        if (!write_frame(output, s, &frame, rendered))
             goto done;
     }
     status = feof(input) ? 0 : 1;

@@ -8,14 +8,14 @@ add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.
 target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_scene.c
   caption_sample.c caption_catalog.c asm_worker_loop.c preview_wire.c preview_commands.c
-  preview_process.c timing_worker.c timing_request.c waveform_media.c)
+  preview_process.c scene_preview.c timing_worker.c timing_request.c waveform_media.c movie_fonts.cpp)
 if(WIN32)
   target_compile_definitions(marcus-player PRIVATE MARCUS_ASM_WORKER_PATH="${PROJECT_SOURCE_DIR}/build/marcus-x86/src/marcus/marcus-asm-worker.exe")
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-    add_executable(marcus-asm-worker EXCLUDE_FROM_ALL asm_worker.cpp)
+    add_executable(marcus-asm-worker EXCLUDE_FROM_ALL asm_worker.c)
     target_compile_definitions(marcus-asm-worker PRIVATE MARCUS_X86_ASM=1)
-    target_compile_features(marcus-asm-worker PRIVATE cxx_std_17)
-    target_link_libraries(marcus-asm-worker PRIVATE marcus-player MM::Preview SDL3::SDL3-static)
+    set_target_properties(marcus-asm-worker PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_link_libraries(marcus-asm-worker PRIVATE marcus-player MM::PreviewFrame SDL3::SDL3-static)
     kauai_copy_midi_assets(marcus-asm-worker)
   endif()
 endif()
@@ -41,7 +41,6 @@ foreach(capture_target IN ITEMS marcus-regression marcus-capture)
   kauai_copy_midi_assets(${capture_target})
 endforeach()
 
-target_sources(marcus-player PRIVATE movie_fonts.cpp)
 add_executable(marcus-preview preview_helper.cpp browser_preview.cpp browser_poster.c timing_snapshot.c)
 target_compile_features(marcus-preview PRIVATE cxx_std_17)
 set_target_properties(marcus-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

@@ -2750,8 +2750,11 @@ cache. Marcus uses that source for waveform peaks and library clip lengths.
 The isolated Marcus timing helper now opens the stored movie, mounts sources,
 applies the received edit journals and writes its timing snapshot in C89.
 Bundled fonts use the same host loader as the live player.
-Next, move scene-frame preview snapshot admission into the native Preview
-session and reuse its file and content ownership in the rendering helper.
+Marcus frame, camera and x86 assembly preview workers now use the native
+Preview file session to admit their snapshots and apply the geometry or
+presentation journals they receive.
+Next, move stored model and text asset admission into the native Preview
+session so the remaining thumbnail workers can use the same file owner.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

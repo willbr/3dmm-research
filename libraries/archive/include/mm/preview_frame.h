@@ -18,6 +18,7 @@ struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
 struct MMMovieSceneJournal;
+struct MMMovieActorPlacement;
 struct MMCaptionFonts;
 struct MMTag;
 struct MMPreviewPlaybackAudio;
@@ -78,6 +79,9 @@ int mm_preview_frame_move_scene(struct MMPreviewSession *, MMU32 from, MMU32 bef
  * rotation and scale overlay. Both changes form one scene history entry. */
 int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],
                                  const MMPreviewActorShape *);
+/* Replay absolute positions and shapes for a worker frame. The batch is
+ * validated before applying any live actor effects. Returns MM_MOVIE_REPLAY. */
+int mm_preview_frame_replay_placements(struct MMPreviewSession *, const struct MMMovieActorPlacement *, size_t count);
 /* Commit an action, recorded route or position tweak at the current frame.
  * The request and its point reader are borrowed for this call. */
 int mm_preview_frame_edit_actor_animation(struct MMPreviewSession *, MMU32 index, const struct MMActorAnimation *);
