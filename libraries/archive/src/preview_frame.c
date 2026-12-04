@@ -982,7 +982,7 @@ int mm_preview_frame_insert_scene(MMPreviewSession *session, MMU32 before, const
     result = read_edit_ids(session);
     if (result <= 0)
         return result;
-    if (ids->scene_exhausted || ids->next_scene == 0xffffffffUL ||
+    if (ids->next_scene == 0xffffffffUL || !mm_archive_movie_ids_peek_scene(ids, &definition.number) ||
         !mm_preview_session_resolve_graph(session, background->sid, background->type, background->number, &graph))
         return 0;
     mm_brender_preview_background_services(&renderer);
@@ -991,7 +991,6 @@ int mm_preview_frame_insert_scene(MMPreviewSession *session, MMU32 before, const
     if (result <= 0)
         return result;
     mm_background_preview_close(owner);
-    definition.number = ids->next_scene;
     definition.source = background->sid;
     definition.background = background->number;
     edit.before = before;
@@ -999,7 +998,7 @@ int mm_preview_frame_insert_scene(MMPreviewSession *session, MMU32 before, const
     result = edit_file_order(session, &edit);
     if (result > 0)
     {
-        ++ids->next_scene;
+        mm_archive_movie_ids_note_scene(ids, definition.number);
         if (number)
             *number = definition.number;
     }
@@ -1057,11 +1056,10 @@ static int prepare_new_actor(MMPreviewSession *session, const float point[3], MM
     result = read_edit_ids(session);
     if (result <= 0)
         return result;
-    if (ids->actor_chunk_exhausted || ids->next_actor_chunk == 0xffffffffUL || ids->next_actor_id > 2147483647UL)
+    if (ids->next_actor_chunk == 0xffffffffUL ||
+        !mm_archive_movie_ids_peek_actor(ids, &member->actor.number, &member->actor.actor_id))
         return 0;
     member->actor.scene = live->status.asset_number;
-    member->actor.number = ids->next_actor_chunk;
-    member->actor.actor_id = (MMI32)ids->next_actor_id;
     member->actor.first = live->status.frame;
     member->actor.last = live->status.last;
     memcpy(member->actor.point, point, sizeof(member->actor.point));
@@ -1077,8 +1075,7 @@ static int commit_new_actor(MMPreviewSession *session, const MMMovieActorMembers
                       : mm_movie_scene_edits_membership(&session->scene_edits, member, session, apply_file_scene_edit);
     if (result > 0)
     {
-        ++session->edit_ids.next_actor_chunk;
-        ++session->edit_ids.next_actor_id;
+        mm_archive_movie_ids_note_actor(&session->edit_ids, member->actor.number, member->actor.actor_id);
         if (index)
             *index = member->index;
     }

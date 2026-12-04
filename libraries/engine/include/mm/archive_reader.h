@@ -232,6 +232,19 @@ typedef struct MMArchiveMovieIds
     int scene_exhausted, actor_chunk_exhausted;
 } MMArchiveMovieIds;
 
+/* Keep the greater edit cursor for each ID space. Exhaustion is sticky even
+ * when the other cursor came from a file with lower authored IDs. */
+void mm_archive_movie_ids_merge(MMArchiveMovieIds *, const MMArchiveMovieIds *);
+/* Advance past a scene identity already authored or reserved. */
+void mm_archive_movie_ids_note_scene(MMArchiveMovieIds *, MMU32 number);
+/* Borrow the next scene chunk ID. Leave number unchanged if exhausted. */
+int mm_archive_movie_ids_peek_scene(const MMArchiveMovieIds *, MMU32 *number);
+/* Borrow the next actor chunk and signed actor ID until the edit commits.
+ * Unavailable IDs leave both outputs unchanged. */
+int mm_archive_movie_ids_peek_actor(const MMArchiveMovieIds *, MMU32 *number, MMI32 *actor);
+/* Advance both floors after committing this actor identity. */
+void mm_archive_movie_ids_note_actor(MMArchiveMovieIds *, MMU32 number, MMI32 actor);
+
 /* Validate the movie directory, roll-call entries and every ACTR header
  * before publishing the next available edit IDs and retaining the movie.
  * Rootless scene fixtures use SCEN index order and retail source 1. Actor

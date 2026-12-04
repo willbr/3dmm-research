@@ -28,10 +28,23 @@ const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *movie)
     return (const MarcusMovieSource *)movie->sources.buffers[0].data;
 }
 
-int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mode, MMI32 scene,
+void marcus_movie_open_seed_ids(MarcusMovieOpenMode mode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
+                                MMArchiveMovieIds *staged_ids, MMMovieSourceIds *staged_sources)
+{
+    const MMArchiveMovieIds empty = {0};
+    *staged_ids = empty;
+    if (mode == MARCUS_RELOAD_MOVIE || mode == MARCUS_RESTORE_BASE)
+    {
+        *staged_ids = *live_ids;
+        mm_movie_source_ids_limit(staged_sources, live_source_cursor);
+    }
+}
+
+int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mode, MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *host)
 {
     const MarcusMovieSource *sources = marcus_movie_open_sources(movie);
+    const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live_scene : has_movie ? 0 : -1;
     unsigned flags = MM_MOVIE_SCENE_INITIAL;
     MMU32 i;
     for (i = 0; i < movie->source_count; ++i)
@@ -141,12 +154,14 @@ static int read_actor(void *context, MMI32 actor, const void *text, MMU32 units,
 }
 
 const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *reader, MMMovieSceneOrder *order,
-                                  MarcusSceneRows *scenes, MMMovieSourceIds *source_ids, const MMPrivateArchiveProfile *profile,
+                                  MarcusSceneRows *scenes, MMMovieSourceIds *source_ids, MMArchiveMovieIds *edit_ids,
+                                  const MMPrivateArchiveProfile *profile,
                                   const struct MMTextHost *text, MarcusActorNames *names)
 {
     static const MMArchiveMovieOpenSink callbacks = {{NULL, NULL, read_scene, read_source, NULL, NULL}, read_actor};
     MMArchiveMovieOpenSink sink = callbacks;
     MMArchiveDirectoryError detail;
+    MMArchiveMovieIds authored_ids;
     const MMChunkTitleIO titles = marcus_archive_title_codec(profile);
     MMArchiveNameProfile display;
     MarcusSceneRows prepared;
@@ -166,7 +181,7 @@ const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *read
     read.memory = 0;
     sink.directory.context = &read;
     sink.directory.names = &display;
-    status = mm_archive_reader_scene_order(reader, &sink, order, &movie->ids, &detail);
+    status = mm_archive_reader_scene_order(reader, &sink, order, &authored_ids, &detail);
     if (read.memory || status == MM_ARCHIVE_DIRECTORY_MEMORY)
         problem = "Insufficient memory to read the movie directory.";
     else if (status != MM_ARCHIVE_DIRECTORY_OK)
@@ -176,6 +191,7 @@ const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *read
     else
     {
         const MarcusSceneRows previous = *scenes;
+        mm_archive_movie_ids_merge(edit_ids, &authored_ids);
         *scenes = prepared;
         prepared = previous;
     }

@@ -20,7 +20,6 @@ typedef struct MarcusMovieOpen
 {
     MMCollectionStorage sources;
     MMU32 source_count;
-    MMArchiveMovieIds ids;
     MMI32 retail_source;
     int retail_prepared;
 } MarcusMovieOpen;
@@ -39,23 +38,31 @@ typedef struct MarcusMovieAdmission
     int (*select)(void *, MMI32 scene, unsigned flags);
 } MarcusMovieAdmission;
 
-/* Install all required mounts and admit the requested scene on a private
- * preview. The caller can publish only after this returns success. */
-int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieOpenMode, MMI32 scene,
+/* Seed fresh staged cursors. Reopening an existing document keeps previously
+ * issued IDs and the descending source allocation cursor. */
+void marcus_movie_open_seed_ids(MarcusMovieOpenMode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
+                                MMArchiveMovieIds *staged_ids, MMMovieSourceIds *staged_sources);
+
+/* Install required mounts on a private preview. Reload uses the live scene
+ * selection; open and restore select the first scene if there is a movie.
+ * The caller can publish only after this returns success. */
+int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieOpenMode, MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *);
 
 void marcus_movie_open_init(MarcusMovieOpen *);
 void marcus_movie_open_dispose(MarcusMovieOpen *);
 const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *);
 
-/* Read into fresh staging owners. Keep them private until the complete read
- * succeeds. A failure can leave a staged prefix and returns a diagnostic. */
-const char *marcus_movie_open_read(MarcusMovieOpen *, MMArchiveReader *, MMMovieSceneOrder *, MarcusSceneRows *, MMMovieSourceIds *,
+/* Read into fresh staging owners. Merge the authored IDs into the staged
+ * edit cursors only after the complete read succeeds. A failure can leave
+ * a staged prefix and returns a diagnostic. */
+const char *marcus_movie_open_read(MarcusMovieOpen *, MMArchiveReader *, MMMovieSceneOrder *, MarcusSceneRows *,
+                                   MMMovieSourceIds *, MMArchiveMovieIds *,
                                    const MMPrivateArchiveProfile *, const struct MMTextHost *, MarcusActorNames *);
 
 #ifdef __cplusplus
 }
 const char *MarcusReadMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MMMovieSceneOrder &, MarcusSceneRows &, MMMovieSourceIds &,
-                                MarcusActorNames &);
+                                MMArchiveMovieIds &, MarcusActorNames &);
 #endif
 #endif

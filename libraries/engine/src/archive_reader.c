@@ -873,6 +873,46 @@ static void advance_chunk_number(MMU32 number, MMU32 *next, int *exhausted)
         *next = number + 1;
 }
 
+void mm_archive_movie_ids_merge(MMArchiveMovieIds *ids, const MMArchiveMovieIds *floor)
+{
+    if (floor->next_scene > ids->next_scene)
+        ids->next_scene = floor->next_scene;
+    if (floor->next_actor_chunk > ids->next_actor_chunk)
+        ids->next_actor_chunk = floor->next_actor_chunk;
+    if (floor->next_actor_id > ids->next_actor_id)
+        ids->next_actor_id = floor->next_actor_id;
+    ids->scene_exhausted |= floor->scene_exhausted;
+    ids->actor_chunk_exhausted |= floor->actor_chunk_exhausted;
+}
+
+void mm_archive_movie_ids_note_scene(MMArchiveMovieIds *ids, MMU32 number)
+{
+    advance_chunk_number(number, &ids->next_scene, &ids->scene_exhausted);
+}
+
+int mm_archive_movie_ids_peek_scene(const MMArchiveMovieIds *ids, MMU32 *number)
+{
+    if (ids->scene_exhausted)
+        return 0;
+    *number = ids->next_scene;
+    return 1;
+}
+
+int mm_archive_movie_ids_peek_actor(const MMArchiveMovieIds *ids, MMU32 *number, MMI32 *actor)
+{
+    if (ids->actor_chunk_exhausted || ids->next_actor_id > 0x7fffffffUL)
+        return 0;
+    *number = ids->next_actor_chunk;
+    *actor = (MMI32)ids->next_actor_id;
+    return 1;
+}
+
+void mm_archive_movie_ids_note_actor(MMArchiveMovieIds *ids, MMU32 number, MMI32 actor)
+{
+    advance_chunk_number(number, &ids->next_actor_chunk, &ids->actor_chunk_exhausted);
+    advance_actor_id(ids, actor);
+}
+
 static int movie_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
 {
     MMU32 i;
@@ -882,15 +922,14 @@ static int movie_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveD
         if (mm_chunk_at(&reader->chunks, i, &entry) != MM_CHUNK_OK)
             return MM_ARCHIVE_DIRECTORY_INDEX;
         if (entry.type == MM_SCENE_CHUNK)
-            advance_chunk_number(entry.number, &ids->next_scene, &ids->scene_exhausted);
+            mm_archive_movie_ids_note_scene(ids, entry.number);
         if (entry.type == ACTOR_TYPE)
         {
             MMArchiveRecord record;
             const int status = mm_archive_reader_record(reader, i, &record);
             if (status != MM_ARCHIVE_READ_OK)
                 return admission_record_error(error, i, status);
-            advance_chunk_number(entry.number, &ids->next_actor_chunk, &ids->actor_chunk_exhausted);
-            advance_actor_id(ids, record.value.actor.id);
+            mm_archive_movie_ids_note_actor(ids, entry.number, record.value.actor.id);
         }
     }
     return MM_ARCHIVE_DIRECTORY_OK;

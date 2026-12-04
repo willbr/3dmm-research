@@ -1050,6 +1050,37 @@ static void builtin_decoding(void)
     }
 }
 
+static void edit_id_floors(void)
+{
+    MMArchiveMovieIds ids = {7, 11, 17, 0, 0};
+    const MMArchiveMovieIds authored = {3, 14, 4, 0, 0};
+    const MMArchiveMovieIds exhausted = {0, 0, 0, 1, 1};
+    MMU32 scene, chunk;
+    MMI32 actor;
+    mm_archive_movie_ids_merge(&ids, &authored);
+    CHECK(ids.next_scene == 7 && ids.next_actor_chunk == 14 && ids.next_actor_id == 17);
+    CHECK(mm_archive_movie_ids_peek_actor(&ids, &chunk, &actor) && chunk == 14 && actor == 17);
+    mm_archive_movie_ids_note_actor(&ids, chunk, actor);
+    CHECK(mm_archive_movie_ids_peek_actor(&ids, &chunk, &actor) && chunk == 15 && actor == 18);
+    mm_archive_movie_ids_note_scene(&ids, 0xfffffffeUL);
+    CHECK(mm_archive_movie_ids_peek_scene(&ids, &scene) && scene == 0xffffffffUL);
+    mm_archive_movie_ids_note_scene(&ids, scene);
+    mm_archive_movie_ids_note_actor(&ids, 0xfffffffeUL, 0x7ffffffeL);
+    CHECK(mm_archive_movie_ids_peek_actor(&ids, &chunk, &actor) && chunk == 0xffffffffUL && actor == 0x7fffffffL);
+    mm_archive_movie_ids_note_actor(&ids, chunk, actor);
+    mm_archive_movie_ids_merge(&ids, &authored);
+    CHECK(!mm_archive_movie_ids_peek_scene(&ids, &scene) && scene == 0xffffffffUL);
+    CHECK(!mm_archive_movie_ids_peek_actor(&ids, &chunk, &actor) && chunk == 0xffffffffUL && actor == 0x7fffffffL);
+    CHECK(ids.next_actor_id == 0x80000000UL && ids.scene_exhausted && ids.actor_chunk_exhausted);
+
+    ids = authored;
+    mm_archive_movie_ids_merge(&ids, &exhausted);
+    CHECK(ids.scene_exhausted && ids.actor_chunk_exhausted);
+    ids = authored;
+    mm_archive_movie_ids_note_actor(&ids, 15, 0x7fffffffL);
+    CHECK(!ids.actor_chunk_exhausted && !mm_archive_movie_ids_peek_actor(&ids, &chunk, &actor));
+}
+
 int main(void)
 {
     golden();
@@ -1060,5 +1091,6 @@ int main(void)
     payload_cache();
     archive_directory();
     movie_admission();
+    edit_id_floors();
     return 0;
 }

@@ -2827,9 +2827,14 @@ through the C89 directory reader. Archive uses its captured catalogue names.
 Marcus keeps bounded scene labels and defaults to the scene's ordinal when a
 title is absent. The reader still supplies the original source and actor
 records alongside the display text.
-Next, move movie-open edit ID reconciliation and initial scene selection for
-open, reload and restore into C89. Preserve saved IDs, exhausted ranges and
-the live selection across a failed replacement.
+C89 now seeds and reconciles movie-open edit cursors, including exhausted
+ranges and the descending source cursor retained on reload and restore.
+Marcus admission selects the first scene on open and restore and keeps the
+live selection on reload. A failed replacement leaves the published cursors
+and selection intact.
+Next, move the successful movie replacement's reset and publication policy
+into C89. Preserve the edit and undo state required by each mode, with the
+C++ host handling swaps of its owned services and files.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

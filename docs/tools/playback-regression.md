@@ -28780,3 +28780,32 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T165003Z-ed437c57`, including six differences and five inconclusive
 results against retail.
+
+## Movie-open edit IDs and initial scene selection (4 December 2026)
+
+C89 now merges authored edit cursors with the IDs retained for reload and
+restore. The cursor fixture checked the final scene and actor chunk numbers,
+the signed actor ID boundary and exhaustion across a merge. The headless
+Marcus fixture checked the initial scene for each opening mode, the retained
+source cursor, and the active scene, frame and document after a rejected
+replacement.
+
+All 103 focused x64 checks passed, including strict C89, Marcus movie and
+editing checks, and V3dmm. Eighteen x86 checks, the standalone x86 renderer,
+16 Classic checks and 11 AddressSanitizer checks passed. Classic and SDL
+save/load matched the reference template trace. Seven Studio screenshots
+and the actor pose hashes matched across the camera cut, rewind, second
+scene, and save and reopen.
+
+Suite `20261204T171310Z-543021fe` compared 20 fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 retail frame markers in
+seek mode and 300 in playback. SDL matched all 16 retail sound requests. All
+600 seek canvases matched suite `20261204T165945Z-6bfdd42e` byte for byte.
+All 90 comparison statuses matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T171832Z-95eee4d2` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T170529Z-6cdc51c1`, including six differences and five inconclusive
+results against retail.

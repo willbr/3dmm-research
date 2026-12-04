@@ -2970,8 +2970,12 @@ loading share the colour-word byte-order conversion. Preview resolves display
 colours before checking the `TMAP/0` key. Only a candidate for an idle owner
 starts BRender/depth rendering; another owner's live lease rejects the attempt.
 Marcus prepares its scene directory before renderer setup. After root cache
-and shade setup it mounts the sources and selects the first scene on open
-or the current scene on reload. C publishes the candidate in the session slot,
+and shade setup the C89 admission policy mounts the sources, then selects
+the first scene on open or restore and the live selection on reload. It keeps
+framing on restore. Shared C edit cursors merge authored IDs with the floors
+retained on reload or restore and keep exhausted ranges explicit. Marcus
+also retains the descending source cursor across those modes. C publishes
+the candidate in the session slot,
 transfers the runtime lease and disposes of the previous session after admission
 succeeds. The C++ facade adopts the same view it passed to staged admission.
 A failed candidate releases its mounts and actors, and the renderer restores

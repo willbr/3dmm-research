@@ -250,8 +250,7 @@ struct MarcusPlayer
     std::shared_ptr<const FrameRanges> frameRanges = std::make_shared<FrameRanges>();
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
     const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
-    std::uint64_t nextScene = 0, nextObject = 0;
-    std::int64_t nextActorId = 0;
+    MMArchiveMovieIds editIds{};
     std::int32_t retailSource = 2;
     bool resourcesReady = false, retailPrepared = false;
     struct ActorEdit
@@ -1181,13 +1180,7 @@ struct MovieOpening
             staged.poses = live.poses;
             staged.frameRanges = live.frameRanges;
         }
-        if (mode == MARCUS_RELOAD_MOVIE || mode == MARCUS_RESTORE_BASE)
-        {
-            mm_movie_source_ids_limit(&staged.sourceIds, live.sourceIds.next);
-            staged.nextScene = live.nextScene;
-            staged.nextObject = live.nextObject;
-            staged.nextActorId = live.nextActorId;
-        }
+        marcus_movie_open_seed_ids(mode, &live.editIds, live.sourceIds.next, &staged.editIds, &staged.sourceIds);
         if (staged.timingInput)
             staged.playback.SetFonts(staged.timingInput->fonts);
     }
@@ -1195,16 +1188,11 @@ struct MovieOpening
     bool Read(MMArchiveReader *reader, MM::Error &error)
     {
         const auto problem = MarcusReadMovieOpen(metadata, reader, staged.baseSceneOrder, staged.baseSceneInfo,
-                                                staged.sourceIds, staged.baseNames);
+                                                staged.sourceIds, staged.editIds, staged.baseNames);
         if (problem) { error.message = problem; return false; }
         staged.sceneInfo = staged.baseSceneInfo;
         if (!marcus_actor_names_copy(&staged.names, &staged.baseNames))
             throw std::bad_alloc();
-        staged.nextScene = std::max(staged.nextScene, metadata.ids.scene_exhausted ?
-            std::uint64_t{1} << 32 : metadata.ids.next_scene);
-        staged.nextObject = std::max(staged.nextObject, metadata.ids.actor_chunk_exhausted ?
-            std::uint64_t{1} << 32 : metadata.ids.next_actor_chunk);
-        staged.nextActorId = std::max(staged.nextActorId, static_cast<std::int64_t>(metadata.ids.next_actor_id));
         const auto sources = marcus_movie_open_sources(&metadata);
         for (MMU32 i = 0; i < metadata.source_count; ++i)
             staged.content->PrepareSource(std::string(sources[i].name, sources[i].name_bytes));
@@ -1280,8 +1268,7 @@ struct MovieOpening
                     return SceneCursorHost{h.movie, h.error, {}}.Select(scene, flags);
                 });
             }};
-        const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live.Selected() : staged.timingInput ? 0 : -1;
-        const int admitted = marcus_movie_open_admit(&metadata, mode, scene, &services);
+        const int admitted = marcus_movie_open_admit(&metadata, mode, live.Selected(), bool(staged.timingInput), &services);
         if (host.failure) std::rethrow_exception(host.failure);
         if (!admitted && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
         return admitted != 0;
@@ -1306,9 +1293,7 @@ struct MovieOpening
         marcus_actor_names_swap(&live.names, &staged.names);
         marcus_actor_names_swap(&live.baseNames, &staged.baseNames);
         live.soundSheet = std::move(staged.soundSheet);
-        live.nextScene = staged.nextScene;
-        live.nextObject = staged.nextObject;
-        live.nextActorId = staged.nextActorId;
+        live.editIds = staged.editIds;
         live.resourcesReady = staged.resourcesReady;
         live.retailPrepared = staged.retailPrepared;
         live.retailSource = staged.retailSource;
@@ -1706,7 +1691,8 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         if (!resources || !content || !marcus_board_wire_size(&wire) || camera >= static_cast<unsigned>(wire.values.angle_count) ||
             (!newScene && !marcus_is_storyboard(player)))
         { error.message = "Select a storyboard scene and valid camera settings."; return false; }
-        if (newScene && player->nextScene > 0xffffffffULL)
+        MMU32 scene;
+        if (newScene && !mm_archive_movie_ids_peek_scene(&player->editIds, &scene))
         { error.message = "No scene IDs are available."; return false; }
         if (!player->resourcesReady) { player->timingResources = resources; player->timingContent = content; }
         if (!EnsureResources(*player, error)) return false;
@@ -1714,7 +1700,10 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &source))
         { error.message = "No background source IDs are available."; return false; }
         const auto resource = MarcusBoardContent(wire, player->timingResources, player->timingContent);
-        const auto scene = newScene ? static_cast<MMU32>(player->nextScene++) : player->sceneInfo.Number(player->Selected());
+        if (newScene)
+            mm_archive_movie_ids_note_scene(&player->editIds, scene);
+        else
+            scene = player->sceneInfo.Number(player->Selected());
         const auto selected = newScene ? static_cast<int>(player->sceneInfo.size()) : player->Selected();
         const auto frame = newScene ? 1 : player->preview.Info().currentFrame;
         auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
@@ -1886,8 +1875,7 @@ static bool CommitActorMembership(MarcusPlayer *player, const MMPreviewLiveProp 
         std::rethrow_exception(host.failure);
     if (!applied)
         return false;
-    ++player->nextObject;
-    ++player->nextActorId;
+    mm_archive_movie_ids_note_actor(&player->editIds, actor.number, actor.actor_id);
     player->animations.clear();
     result = host.matchedObject;
     return true;
@@ -1899,7 +1887,7 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
 {
     if (player->Selected() < 0) { error.message = "Create or open a scene before inserting an object."; return false; }
     if (!EnsureRetailContent(*player, error)) return false;
-    if (player->nextObject > 0xffffffffULL || player->nextActorId > std::numeric_limits<std::int32_t>::max())
+    if (!mm_archive_movie_ids_peek_actor(&player->editIds, &definition.number, &definition.actor_id))
     { error.message = "No object IDs are available."; return false; }
     if (!player->preview.NextPlacementPoint(definition.point)) { error.message = "This scene has no background placement point."; return false; }
     struct PlacementGuard
@@ -1911,8 +1899,6 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
     if (!mm_movie_prop_placement_valid(definition.point))
     { error.message = "The placement point is out of range."; return false; }
     definition.scene = player->sceneInfo.Number(player->Selected());
-    definition.number = static_cast<std::uint32_t>(player->nextObject);
-    definition.actor_id = static_cast<std::int32_t>(player->nextActorId);
     definition.first = player->preview.Info().currentFrame;
     definition.last = player->preview.Info().lastFrame;
     auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
@@ -2217,13 +2203,11 @@ extern "C"
         Guard(player, [&](MM::Error &error) {
             if (!clipboard || player->Selected() < 0)
             { error.message = "Copy an object and open a destination scene first."; return false; }
-            if (player->nextObject > 0xffffffffULL || player->nextActorId > std::numeric_limits<std::int32_t>::max())
+            MMMovieActorMembership member{};
+            if (!mm_archive_movie_ids_peek_actor(&player->editIds, &member.actor.number, &member.actor.actor_id))
             { error.message = "No object IDs are available."; return false; }
             if (!CancelPropPreviews(player, error) || !EnsureRetailContent(*player, error)) return false;
-            MMMovieActorMembership member{};
             member.actor.scene = player->sceneInfo.Number(player->Selected());
-            member.actor.number = static_cast<MMU32>(player->nextObject);
-            member.actor.actor_id = static_cast<MMI32>(player->nextActorId);
             if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &member.actor.source))
             { error.message = "No pasted actor source IDs are available."; return false; }
             const auto file = MarcusCreateEventFile();
@@ -2868,11 +2852,13 @@ extern "C"
             { error.message = "The selected background is unavailable."; return false; }
             if (!player->resourcesReady) { player->timingResources = resources; player->timingContent = directory; }
             if (!EnsureRetailContent(*player, error)) return false;
-            if (player->nextScene > 0xffffffffULL) { error.message = "No scene IDs are available."; return false; }
+            MMU32 scene;
+            if (!mm_archive_movie_ids_peek_scene(&player->editIds, &scene))
+            { error.message = "No scene IDs are available."; return false; }
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
             auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
-            scenes->Append(player->baseSceneOrder,
-                           {static_cast<MMU32>(player->nextScene++), static_cast<MMU32>(background), player->retailSource});
+            mm_archive_movie_ids_note_scene(&player->editIds, scene);
+            scenes->Append(player->baseSceneOrder, {scene, static_cast<MMU32>(background), player->retailSource});
             edits->scenes = scenes;
             return ApplySceneEdit(*player, std::move(edits), static_cast<MMI32>(player->sceneInfo.size()), 1, false, false,
                                   error);

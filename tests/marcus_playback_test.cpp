@@ -14,7 +14,9 @@
 #include "storyboard.h"
 #include "timing_job.h"
 #include "live_edits.h"
+#include "movie_open.h"
 #include "content.h"
+#include "mm/movie_scene.h"
 #include "mm/movie_source_ids.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
@@ -43,6 +45,56 @@ void Check(bool value, int line)
     }
 }
 #define CHECK(value) Check((value), __LINE__)
+void MovieOpenPolicy()
+{
+    MarcusMovieOpen movie{};
+    const MMArchiveMovieIds live{123, 456, 789, 1, 0};
+    MMMovieSourceIds sources{};
+    MMArchiveMovieIds staged{};
+    CHECK(mm_movie_source_ids_init(&sources, nullptr));
+    const auto freshCursor = sources.next;
+    marcus_movie_open_seed_ids(MARCUS_OPEN_MOVIE, &live, 100, &staged, &sources);
+    CHECK(staged.next_scene == 0 && !staged.scene_exhausted && sources.next == freshCursor);
+    marcus_movie_open_seed_ids(MARCUS_RELOAD_MOVIE, &live, 100, &staged, &sources);
+    CHECK(staged.next_scene == 123 && staged.scene_exhausted && staged.next_actor_chunk == 456 &&
+          staged.next_actor_id == 789 && sources.next == 100);
+    marcus_movie_open_seed_ids(MARCUS_RESTORE_BASE, &live, 75, &staged, &sources);
+    CHECK(staged.scene_exhausted && staged.next_actor_chunk == 456 && sources.next == 75);
+    mm_movie_source_ids_clear(&sources, nullptr);
+
+    struct Calls
+    {
+        int boards = 0, edits = 0, scene = -1;
+        unsigned flags = 0;
+        bool reject = false;
+    } calls;
+    const MarcusMovieAdmission host{&calls, nullptr,
+        [](void *p) { ++static_cast<Calls *>(p)->boards; return 1; },
+        [](void *p) { ++static_cast<Calls *>(p)->edits; return 1; },
+        [](void *p, MMI32 scene, unsigned flags) {
+            auto &calls = *static_cast<Calls *>(p);
+            calls.scene = scene;
+            calls.flags = flags;
+            return calls.reject ? 0 : 1;
+        }};
+    CHECK(marcus_movie_open_admit(&movie, MARCUS_OPEN_MOVIE, 3, 1, &host));
+    CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    calls = {};
+    CHECK(marcus_movie_open_admit(&movie, MARCUS_OPEN_MOVIE, 3, 0, &host));
+    CHECK(calls.boards == 1 && calls.scene == -1 && !calls.flags);
+    calls = {};
+    CHECK(marcus_movie_open_admit(&movie, MARCUS_RELOAD_MOVIE, 3, 1, &host));
+    CHECK(!calls.boards && calls.edits == 1 && calls.scene == 3 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    calls = {};
+    CHECK(marcus_movie_open_admit(&movie, MARCUS_RELOAD_MOVIE, -1, 1, &host));
+    CHECK(!calls.boards && calls.edits == 1 && calls.scene == -1 && !calls.flags);
+    calls = {};
+    calls.reject = true;
+    CHECK(!marcus_movie_open_admit(&movie, MARCUS_RESTORE_BASE, 3, 1, &host));
+    CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 &&
+          calls.flags == (MM_MOVIE_SCENE_INITIAL | MM_MOVIE_SCENE_KEEP_FRAMING));
+}
+
 void BackgroundTiming()
 {
     MarcusMovieTime time;
@@ -843,6 +895,9 @@ void Actor(PChunkyFile file, ChunkNumber scene, ChunkNumber sound, PGeneralGroup
 }
 void InvalidMovieHeaders(const char *path, const char *resources, const char *content)
 {
+    MarcusInfo before;
+    CHECK(marcus_info(player, &before));
+    const auto document = marcus_document(player);
     const std::string invalidPath = std::string(path) + ".invalid-header.3mm";
     String native;
     native.SetSzs(const_cast<char *>(invalidPath.c_str()));
@@ -864,12 +919,11 @@ void InvalidMovieHeaders(const char *path, const char *resources, const char *co
         CHECK(block.FWriteRgb(&prefix, sizeof(prefix), 0) && file->FSave(kctgSoc));
         block.Free();
         ReleasePpo(&file);
-        auto probe = marcus_create();
-        CHECK(probe && !marcus_open(probe, invalidPath.c_str(), resources, content));
-        if (!std::strstr(marcus_error(probe), "record header"))
-            std::fprintf(stderr, "Invalid-header diagnostic: %s\n", marcus_error(probe));
-        CHECK(std::strstr(marcus_error(probe), "record header") != nullptr);
-        marcus_destroy(probe);
+        CHECK(!marcus_open(player, invalidPath.c_str(), resources, content));
+        CHECK(std::strstr(marcus_error(player), "record header") != nullptr);
+        MarcusInfo after;
+        CHECK(marcus_info(player, &after) && marcus_document(player) == document);
+        CHECK(after.scene == before.scene && after.scene_count == before.scene_count && after.frame == before.frame);
         CHECK(filename.FDelete());
     }
 }
@@ -1442,12 +1496,12 @@ int main(int argc, char **argv)
     }
     if (argc != 4 && argc != 5)
         return 2;
+    MovieOpenPolicy();
     WaveformPeaks();
     FailedTiming();
     CarryScheduling();
     RangeScheduling();
     PresentationClock();
-    InvalidMovieHeaders(argv[1], argv[2], argv[3]);
     Fixture(argv[1]);
     unsigned char fixturePalette[1024];
     const double authoredScroll = FixtureScrollSeconds(argv[1], argv[2], fixturePalette);
@@ -1458,6 +1512,9 @@ int main(int argc, char **argv)
     BundledFonts(argv[1], argv[2], argv[3], argc == 5 ? argv[4] : nullptr);
     player = marcus_create();
     CHECK(player && marcus_open(player, argv[1], argv[2], argv[3]));
+    CHECK(marcus_select_scene(player, 1));
+    InvalidMovieHeaders(argv[1], argv[2], argv[3]);
+    CHECK(marcus_select_scene(player, 0));
     MarcusScene unnamed{}, named{};
     CHECK(marcus_scene(player, 0, &unnamed) && !std::strcmp(unnamed.name, "Scene 1"));
     CHECK(marcus_scene(player, 1, &named) && named.name == std::string(sizeof(named.name) - 1, 'N'));
