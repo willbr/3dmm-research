@@ -1,7 +1,13 @@
 #include "movie_open.h"
+#include "sound_sheet.h"
+#include "waveform_core.h"
 #include "mm/collections.h"
 #include "mm/content_vfs.h"
 #include "mm/movie_scene.h"
+#include "mm/movie_undo.h"
+#include "mm/preview_frame.h"
+#include "mm/preview_objects.h"
+#include "mm/preview_session.h"
 #include "mm/scene_data.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +21,72 @@ typedef struct MovieRead
     MarcusActorNames *names;
     int memory;
 } MovieRead;
+
+void marcus_movie_state_init(MarcusMovieState *state)
+{
+    memset(state, 0, sizeof(*state));
+    state->retail_source = MM_MOVIE_RETAIL_SOURCE_ID;
+    state->orbit_object = -1;
+}
+
+int marcus_movie_open_keep_framing(MarcusMovieOpenMode mode)
+{
+    return mode == MARCUS_RESTORE_BASE;
+}
+
+static void swap_document(const MarcusMovieDocumentView *live, const MarcusMovieDocumentView *staged)
+{
+    const MarcusSceneRows scenes = *live->scenes;
+    const MarcusSceneRows base_scenes = *live->base_scenes;
+    const MMMovieSceneOrder base_order = *live->base_order;
+    const MMPreviewObjectRows objects = *live->objects;
+    const MarcusSoundSheet sound_sheet = *live->sound_sheet;
+    mm_movie_source_ids_swap(live->sources, staged->sources);
+    *live->scenes = *staged->scenes;
+    *staged->scenes = scenes;
+    *live->base_scenes = *staged->base_scenes;
+    *staged->base_scenes = base_scenes;
+    *live->base_order = *staged->base_order;
+    *staged->base_order = base_order;
+    *live->objects = *staged->objects;
+    *staged->objects = objects;
+    marcus_actor_names_swap(live->names, staged->names);
+    marcus_actor_names_swap(live->base_names, staged->base_names);
+    *live->sound_sheet = *staged->sound_sheet;
+    *staged->sound_sheet = sound_sheet;
+    live->state->edit_ids = staged->state->edit_ids;
+    live->state->resources_ready = staged->state->resources_ready;
+    live->state->retail_prepared = staged->state->retail_prepared;
+    live->state->retail_source = staged->state->retail_source;
+}
+
+void marcus_movie_open_publish(MarcusMovieOpenMode mode, const MarcusMovieDocumentView *live,
+                               const MarcusMovieDocumentView *staged, const MarcusMoviePublication *host)
+{
+    host->retire_workers(host->context);
+    host->swap_host_document(host->context);
+    swap_document(live, staged);
+    host->clear_animations(host->context);
+    marcus_waveform_cache_clear(host->waveforms);
+    mm_movie_placement_clear(host->placements);
+    mm_preview_owned_frame_clear(host->frame);
+    mm_preview_owned_frame_clear(host->camera_thumbnail);
+    host->bind_fonts(host->context);
+    mm_preview_session_reset_playback(host->preview);
+    mm_graphics_movie_frames_forget(&host->preview->playback.presentation.frames);
+    if (!marcus_movie_open_keep_framing(mode))
+    {
+        host->reset_mix(host->context);
+        live->state->inspection_matched = 0;
+        live->state->orbit_object = -1;
+    }
+    if (mode == MARCUS_OPEN_MOVIE)
+    {
+        mm_movie_snapshot_clear(host->undo, host->release_undo);
+        live->state->modified = 0;
+    }
+    ++live->state->document;
+}
 
 void marcus_movie_open_init(MarcusMovieOpen *movie)
 {
@@ -57,7 +129,7 @@ int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mo
     }
     else if (!host->mount_boards(host->context))
         return 0;
-    if (mode == MARCUS_RESTORE_BASE)
+    if (marcus_movie_open_keep_framing(mode))
         flags |= MM_MOVIE_SCENE_KEEP_FRAMING;
     return scene < 0 || host->select(host->context, scene, flags);
 }

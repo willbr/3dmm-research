@@ -21,8 +21,11 @@
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
 #include "mm/preview_admission.h"
+#include "mm/preview_frame.h"
+#include "mm/preview_objects.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
+#include "mm/movie_undo.h"
 #include <miniz.h>
 #include "soc_core.h"
 #include "text_box_archive_fixture.h"
@@ -93,6 +96,135 @@ void MovieOpenPolicy()
     CHECK(!marcus_movie_open_admit(&movie, MARCUS_RESTORE_BASE, 3, 1, &host));
     CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 &&
           calls.flags == (MM_MOVIE_SCENE_INITIAL | MM_MOVIE_SCENE_KEEP_FRAMING));
+}
+
+void MoviePublicationPolicy()
+{
+    struct Document
+    {
+        MarcusMovieState state;
+        MMMovieSourceIds sources{};
+        MarcusSceneRows scenes{}, baseScenes{};
+        MMMovieSceneOrder order{};
+        MMPreviewObjectRows objects{};
+        MarcusActorNames names{}, baseNames{};
+        MarcusSoundSheet soundSheet{};
+
+        explicit Document(MMI32 source)
+        {
+            marcus_movie_state_init(&state);
+            CHECK(mm_movie_source_ids_init(&sources, nullptr));
+            CHECK(mm_movie_source_ids_add(&sources, source, nullptr) == MM_MOVIE_SOURCE_ID_ADDED);
+            CHECK(marcus_scene_rows_init(&scenes, nullptr) && marcus_scene_rows_init(&baseScenes, nullptr));
+            CHECK(marcus_scene_rows_resize(&scenes, 1));
+            *reinterpret_cast<MarcusScene *>(scenes.storage.buffers[0].data) = {};
+            reinterpret_cast<MarcusScene *>(scenes.storage.buffers[0].data)->chunk = source;
+            CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_preview_object_rows_init(&objects, nullptr));
+            CHECK(marcus_actor_names_init(&names, nullptr) && marcus_actor_names_init(&baseNames, nullptr));
+            CHECK(marcus_actor_names_set(&names, source, "actor", 5));
+        }
+
+        ~Document()
+        {
+            marcus_sound_sheet_clear(&soundSheet);
+            marcus_actor_names_dispose(&baseNames);
+            marcus_actor_names_dispose(&names);
+            mm_preview_object_rows_dispose(&objects);
+            mm_movie_scene_order_dispose(&order);
+            marcus_scene_rows_dispose(&baseScenes);
+            marcus_scene_rows_dispose(&scenes);
+            mm_movie_source_ids_clear(&sources, nullptr);
+        }
+
+        MarcusMovieDocumentView View()
+        {
+            return {&state, &sources, &scenes, &baseScenes, &order, &objects, &names, &baseNames, &soundSheet};
+        }
+    };
+
+    for (const auto mode : {MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE})
+    {
+        Document live(4), staged(7);
+        live.state.document = 10;
+        live.state.modified = 1;
+        live.state.inspection_matched = 1;
+        live.state.orbit_object = 3;
+        staged.state.resources_ready = staged.state.retail_prepared = 1;
+        staged.state.retail_source = 7;
+        staged.state.edit_ids.next_actor_chunk = 19;
+        const auto current = live.View(), replacement = staged.View();
+        std::unique_ptr<MMPreviewSession, decltype(&mm_preview_frame_file_close)> preview(mm_preview_session_create(),
+                                                                                      mm_preview_frame_file_close);
+        CHECK(bool(preview));
+        preview->playback.selected = 2;
+        auto &presentation = preview->playback.presentation;
+        presentation.cursor.finished = 1;
+        presentation.cursor.restore_audio = 0;
+        presentation.frames.capacity = 9;
+        presentation.frames.presented_scene = 2;
+        MarcusWaveformCacheState waveforms{};
+        MMMoviePlacementDrafts placements{};
+        CHECK(mm_movie_placement_init(&placements, nullptr));
+        placements.count = 1;
+        MMPreviewOwnedFrame frame{}, camera{};
+        frame.image.width = camera.image.width = 128;
+        MMMovieSnapshotStack undo{};
+        struct Calls
+        {
+            Document &live;
+            Document &staged;
+            MMMoviePlacementDrafts &placements;
+            MMPreviewOwnedFrame &frame, &camera;
+            char order[8]{};
+            unsigned count = 0;
+
+            void Mark(char step)
+            {
+                CHECK(live.state.document == 10 && count < sizeof(order) - 1);
+                order[count++] = step;
+            }
+        } calls{live, staged, placements, frame, camera};
+        mm_movie_snapshot_put(&undo, &calls, nullptr);
+        preview->playback.audio.context = &calls;
+        preview->playback.audio.stop = [](void *p) { static_cast<Calls *>(p)->Mark('P'); };
+        const MarcusMoviePublication host{&calls,
+            [](void *p) { static_cast<Calls *>(p)->Mark('W'); },
+            [](void *p) {
+                auto &c = *static_cast<Calls *>(p);
+                CHECK(mm_movie_source_ids_find(&c.live.sources, 4, nullptr));
+                c.Mark('D');
+            },
+            [](void *p) {
+                auto &c = *static_cast<Calls *>(p);
+                CHECK(mm_movie_source_ids_find(&c.live.sources, 7, nullptr));
+                CHECK(mm_movie_source_ids_find(&c.staged.sources, 4, nullptr));
+                CHECK(c.live.state.edit_ids.next_actor_chunk == 19);
+                c.Mark('A');
+            },
+            [](void *p) {
+                auto &c = *static_cast<Calls *>(p);
+                CHECK(!c.placements.count && !c.frame.image.width && !c.camera.image.width);
+                c.Mark('F');
+            },
+            [](void *p) { static_cast<Calls *>(p)->Mark('M'); },
+            preview.get(), &waveforms, &placements, &frame, &camera, &undo,
+            [](void *p) { static_cast<Calls *>(p)->Mark('U'); }};
+        marcus_movie_open_publish(mode, &current, &replacement, &host);
+        CHECK(!std::strcmp(calls.order, mode == MARCUS_OPEN_MOVIE ? "WDAFPMU" :
+                                        mode == MARCUS_RELOAD_MOVIE ? "WDAFPM" : "WDAFP"));
+        CHECK(live.state.document == 11 && live.state.resources_ready && live.state.retail_prepared &&
+              live.state.retail_source == 7 && live.state.modified == (mode != MARCUS_OPEN_MOVIE));
+        CHECK(live.state.orbit_object == (mode == MARCUS_RESTORE_BASE ? 3 : -1) &&
+              live.state.inspection_matched == (mode == MARCUS_RESTORE_BASE));
+        CHECK(undo.count == (mode == MARCUS_OPEN_MOVIE ? 0U : 1U));
+        CHECK(preview->playback.selected == 2 && !presentation.cursor.finished && presentation.cursor.restore_audio &&
+              !presentation.frames.capacity && presentation.frames.presented_scene == -1);
+        CHECK(reinterpret_cast<const MarcusScene *>(live.scenes.storage.buffers[0].data)->chunk == 7);
+        CHECK(reinterpret_cast<const MarcusScene *>(staged.scenes.storage.buffers[0].data)->chunk == 4);
+        preview->playback.audio = {};
+        mm_movie_snapshot_clear(&undo, [](void *) {});
+        mm_movie_placement_dispose(&placements);
+    }
 }
 
 void BackgroundTiming()
@@ -1497,6 +1629,7 @@ int main(int argc, char **argv)
     if (argc != 4 && argc != 5)
         return 2;
     MovieOpenPolicy();
+    MoviePublicationPolicy();
     WaveformPeaks();
     FailedTiming();
     CarryScheduling();

@@ -217,11 +217,6 @@ void MarcusPlayback::InvalidateMovieFrame()
 {
     mm_graphics_movie_frames_invalidate(&impl->preview.PlaybackState().frames);
 }
-void MarcusPlayback::ForgetMovieFrame()
-{
-    mm_graphics_movie_frames_forget(&impl->preview.PlaybackState().frames);
-}
-
 int MarcusPlayback::PollMovie(int playing, int loop, double elapsed, int click,
                               const MMPreviewPlaybackHost &editor, MMPolledMovieResult *result, Error &error)
 {

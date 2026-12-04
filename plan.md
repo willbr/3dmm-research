@@ -2832,9 +2832,13 @@ ranges and the descending source cursor retained on reload and restore.
 Marcus admission selects the first scene on open and restore and keeps the
 live selection on reload. A failed replacement leaves the published cursors
 and selection intact.
-Next, move the successful movie replacement's reset and publication policy
-into C89. Preserve the edit and undo state required by each mode, with the
-C++ host handling swaps of its owned services and files.
+C89 now publishes Marcus's native document owners and resets the playback,
+frame and placement state after successful admission. Restore keeps framing
+and the audio mix. A fresh open clears undo history and marks the document
+clean. The host supplies worker retirement and swaps its files and services.
+Next, move the staged preparation sequence into C89. Share the mode-specific
+choice to retain edit journals or regenerate storyboard sources before scene
+admission, with the host supplying the file and renderer services.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -28809,3 +28809,31 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T170529Z-6cdc51c1`, including six differences and five inconclusive
 results against retail.
+
+## Movie replacement publication (4 December 2026)
+
+Marcus now publishes native document state and resets playback through the
+C89 movie-open path. The headless fixture checked reset order, transfer of
+the live and staged owners, clearing cached views, and publishing the next
+document revision after all resets. It verified that restore preserves
+framing and the audio mix and that a fresh open clears undo history.
+
+All 103 focused x64 checks passed, including strict C89, Marcus editing and
+playback checks, and V3dmm. Eighteen x86 checks, the standalone x86 renderer,
+16 Classic checks and 11 AddressSanitizer checks passed. Classic and SDL
+save/load matched the reference template trace. Seven Studio screenshots
+and the actor pose hashes matched across the camera cut, rewind, second
+scene, and save and reopen.
+
+Suite `20261204T172607Z-4291c915` compared 20 fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 retail frame markers in
+seek mode and 300 in playback. SDL matched all 16 retail sound requests. All
+600 seek canvases matched suite `20261204T171310Z-543021fe` byte for byte.
+All 90 comparison statuses matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T173143Z-b8e416a3` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T171832Z-95eee4d2`, including six differences and five inconclusive
+results against retail.

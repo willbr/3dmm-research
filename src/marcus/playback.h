@@ -47,7 +47,6 @@ class MarcusPlayback
     double FrameSeconds() const;
     void PresentMovieFrame(MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
-    void ForgetMovieFrame();
     bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
     int CaptionAt(const MarcusCaptionList *, int x, int y, const std::uint32_t *hiddenCaption) const;

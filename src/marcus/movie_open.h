@@ -38,6 +38,57 @@ typedef struct MarcusMovieAdmission
     int (*select)(void *, MMI32 scene, unsigned flags);
 } MarcusMovieAdmission;
 
+typedef struct MarcusMovieState
+{
+    MMArchiveMovieIds edit_ids;
+    MMI32 retail_source;
+    int resources_ready, retail_prepared;
+    int modified, inspection_matched, orbit_object;
+    unsigned long document;
+} MarcusMovieState;
+
+struct MMPreviewObjectRows;
+struct MarcusSoundSheet;
+typedef struct MarcusMovieDocumentView
+{
+    MarcusMovieState *state;
+    MMMovieSourceIds *sources;
+    MarcusSceneRows *scenes, *base_scenes;
+    MMMovieSceneOrder *base_order;
+    struct MMPreviewObjectRows *objects;
+    MarcusActorNames *names, *base_names;
+    struct MarcusSoundSheet *sound_sheet;
+} MarcusMovieDocumentView;
+
+struct MMPreviewSession;
+struct MarcusWaveformCacheState;
+struct MMPreviewOwnedFrame;
+struct MMMovieSnapshotStack;
+typedef struct MarcusMoviePublication
+{
+    void *context;
+    void (*retire_workers)(void *);
+    void (*swap_host_document)(void *);
+    void (*clear_animations)(void *);
+    void (*bind_fonts)(void *);
+    void (*reset_mix)(void *);
+    struct MMPreviewSession *preview;
+    struct MarcusWaveformCacheState *waveforms;
+    MMMoviePlacementDrafts *placements;
+    struct MMPreviewOwnedFrame *frame, *camera_thumbnail;
+    struct MMMovieSnapshotStack *undo;
+    void (*release_undo)(void *);
+} MarcusMoviePublication;
+
+void marcus_movie_state_init(MarcusMovieState *);
+int marcus_movie_open_keep_framing(MarcusMovieOpenMode);
+
+/* Publish after Preview has admitted the replacement. Staging receives the
+ * displaced owners for cleanup. The synchronous host callbacks cannot fail
+ * or reenter. The document revision is advanced after all resets. */
+void marcus_movie_open_publish(MarcusMovieOpenMode, const MarcusMovieDocumentView *live,
+                               const MarcusMovieDocumentView *staged, const MarcusMoviePublication *);
+
 /* Seed fresh staged cursors. Reopening an existing document keeps previously
  * issued IDs and the descending source allocation cursor. */
 void marcus_movie_open_seed_ids(MarcusMovieOpenMode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,

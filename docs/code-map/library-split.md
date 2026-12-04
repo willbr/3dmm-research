@@ -2982,6 +2982,13 @@ A failed candidate releases its mounts and actors, and the renderer restores
 the previous shade table.
 The player keeps the active playhead, journals and undo history on failure.
 
+After admission, the C89 Marcus publisher retires the previous workers and
+exchanges native scene, actor, sound and source owners with staging. It resets
+the waveform, placement, frame and playback state before advancing the
+document revision. Restore keeps inspection framing and the audio mix. A
+fresh open clears undo history and marks the movie clean. The C++ host owns
+the worker, file, font and audio-device bindings.
+
 Source registration validates running/positive ID, suppresses exact ID/path
 duplicates, and opens, checks and caches a new archive before publishing it.
 A failed mount releases the temporary source and keeps the registered sources
