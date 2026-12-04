@@ -566,6 +566,26 @@ int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPrev
     return status;
 }
 
+static int apply_scene_view(MMPreviewSession *p, MMI32 first, MMI32 last, MMI32 frame,
+                            const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *services,
+                            const MMPreviewLiveServices *recovery)
+{
+    const int status = mm_preview_live_scene_edits(&p->live, first, last, frame, edits, services, recovery);
+    if (status == MM_PREVIEW_LIVE_OK)
+    {
+        mm_caption_presentation_observe(&p->captions.presentation, p->live.publication.frame);
+        mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
+    }
+    return status;
+}
+
+int mm_preview_session_apply_camera_edits(MMPreviewSession *p, const MMPreviewLiveCameraEdits *edits,
+                                          const MMPreviewLiveServices *services, const MMPreviewLiveServices *recovery)
+{
+    const MMPreviewLiveStatus *view = &p->live.status;
+    return apply_scene_view(p, view->first, view->last, view->frame, edits, services, recovery);
+}
+
 int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
                                          int opening, const MMPreviewLiveServices *services)
 {
@@ -579,12 +599,9 @@ int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const
     if (!live->status.ready || !live->status.scene || live->status.asset_number != scene)
         return 1;
     cameras = mm_movie_camera_journal_preview(&journal->cameras, scene);
-    status = mm_preview_live_scene_edits(live, first, last, opening ? first : live->status.frame,
-                                         &cameras, services, services);
+    status = apply_scene_view(p, first, last, opening ? first : live->status.frame, &cameras, services, services);
     if (status != MM_PREVIEW_LIVE_OK)
         return status == MM_PREVIEW_LIVE_MEMORY || status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : 0;
-    mm_caption_presentation_observe(&p->captions.presentation, live->publication.frame);
-    mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
     if (moved_bounds && !opening)
         mm_preview_session_reset_playback(p);
     return 1;

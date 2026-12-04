@@ -873,6 +873,7 @@ static int finish_seek(void *context, MMI32 frame)
             publish(p, s);
             return effect == -2   ? MM_PREVIEW_LIVE_EXCEPTION
                    : effect == -1 ? MM_PREVIEW_LIVE_SEEK_MEMORY
+                   : effect == MM_PREVIEW_CAMERA_EFFECT_INVALID ? MM_PREVIEW_LIVE_CAMERA_INDEX
                                   : MM_PREVIEW_LIVE_CAMERA;
         }
         p->status.current_camera = camera;

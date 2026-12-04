@@ -198,6 +198,8 @@ extern "C"
                                                   const MMMovieActorTrackJournal *, MMI32 *selection,
                                                   const MMPreviewSceneHost *);
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
+    int mm_preview_session_apply_camera_edits(MMPreviewSession *, const MMPreviewLiveCameraEdits *,
+                                              const MMPreviewLiveServices *, const MMPreviewLiveServices *recovery);
     int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
                                              int opening, const MMPreviewLiveServices *);
     /* Load the original movie order, including validation of the source table.

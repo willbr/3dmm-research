@@ -45,9 +45,17 @@ int mm_preview_frame_admit_scene(struct MMPreviewSession *, MMU32 number, int pr
 const MMPreviewActor *mm_preview_frame_file_actor_view(const void *);
 int mm_preview_frame_open_scene_actor(struct MMPreviewSession *, MMU32 scene, MMU32 actor,
                                        const struct MMMovieSceneJournal *, MMPreviewActor **);
-/* Seek every live actor and the authored camera before publishing the frame.
- * Returns an MM_PREVIEW_LIVE status. */
+/* Evaluate live actors and the authored camera while preserving the host's
+ * playback state. Seek also resets the standalone playback clock and audio.
+ * Both return an MM_PREVIEW_LIVE status. */
+int mm_preview_frame_evaluate(struct MMPreviewSession *, MMI32 frame);
 int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
+/* Change the displayed camera. A temporary selection retains placement state.
+ * Returns an MM_PREVIEW_CAMERA status. */
+int mm_preview_frame_select_camera(struct MMPreviewSession *, MMU32 camera, int temporary);
+/* Apply a staged camera track, recovering the previous view on failure.
+ * Returns an MM_PREVIEW_LIVE status. */
+int mm_preview_frame_apply_camera_edits(struct MMPreviewSession *, const MMPreviewLiveCameraEdits *);
 /* Author a camera at the current frame of the selected saved scene. */
 int mm_preview_frame_set_camera(struct MMPreviewSession *, MMU32 camera);
 /* Set the selected scene's bounds, retaining the original frames and any

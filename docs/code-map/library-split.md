@@ -2957,6 +2957,12 @@ decoded colour and depth images. Replacement keeps the current camera when
 available and clamps to the last camera of a shorter background. C commits the
 selection after the replacement images load, then releases the previous
 background. Temporary camera inspection preserves the placement cursor.
+Marcus and the standalone renderer use one C frame evaluation path to seek
+actors and select the authored camera. Continuous evaluation keeps the
+playback cursor and audio active. The standalone seek command then resets
+its playback state. Camera edits use the same staged camera track and
+recovery seek as scene range edits. A committed camera edit updates caption
+observation and invalidates the cached movie frame.
 
 Disposal clears live assets and tables, releases content sources in registration
 order, and then releases the root cache, shared material and shade resources,

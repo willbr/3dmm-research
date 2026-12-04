@@ -234,10 +234,16 @@ int mm_preview_frame_seek_actor(MMPreviewSession *session, MMU32 index, MMI32 fr
     return result;
 }
 
+int mm_preview_frame_select_camera(MMPreviewSession *session, MMU32 camera, int temporary)
+{
+    return mm_preview_live_select_camera(&session->live, camera, temporary, NULL, NULL);
+}
+
 static int file_scene_camera(void *context, MMU32 camera)
 {
-    MMPreviewSession *session = context;
-    const int result = mm_preview_live_select_camera(&session->live, camera, 0, NULL, NULL);
+    const int result = mm_preview_frame_select_camera(context, camera, 0);
+    if (result == MM_PREVIEW_CAMERA_INVALID)
+        return MM_PREVIEW_CAMERA_EFFECT_INVALID;
     return result == MM_PREVIEW_CAMERA_MEMORY ? -1 : result == MM_PREVIEW_CAMERA_OK;
 }
 
@@ -251,7 +257,7 @@ static MMPreviewLiveServices file_seek_services(MMPreviewSession *session)
     return services;
 }
 
-static int file_seek(MMPreviewSession *session, MMI32 frame)
+int mm_preview_frame_evaluate(MMPreviewSession *session, MMI32 frame)
 {
     MMPreviewLiveServices services;
     if (!session->live.status.scene || session->live.actor_view != mm_preview_frame_file_actor_view)
@@ -294,7 +300,7 @@ static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal
             {
                 if (old < before->count &&
                     mm_preview_frame_admit_scene(session, old_rows[old].scene.number, 0, current, NULL, NULL, NULL) == MM_PREVIEW_ADMIT_OK &&
-                    file_seek(session, frame) == MM_PREVIEW_LIVE_OK)
+                    mm_preview_frame_evaluate(session, frame) == MM_PREVIEW_LIVE_OK)
                     playback->selected = (MMI32)old;
                 return status == MM_PREVIEW_ADMIT_MEMORY ? -1 : 0;
             }
@@ -623,10 +629,19 @@ void mm_preview_frame_playback_audio(MMPreviewSession *session, const MMPreviewP
 
 int mm_preview_frame_seek(MMPreviewSession *session, MMI32 frame)
 {
-    const int result = file_seek(session, frame);
+    const int result = mm_preview_frame_evaluate(session, frame);
     if (result == MM_PREVIEW_LIVE_OK)
         mm_preview_session_reset_playback(session);
     return result;
+}
+
+int mm_preview_frame_apply_camera_edits(MMPreviewSession *session, const MMPreviewLiveCameraEdits *edits)
+{
+    MMPreviewLiveServices services;
+    if (session->live.actor_view != mm_preview_frame_file_actor_view)
+        return MM_PREVIEW_LIVE_SCENE;
+    services = file_seek_services(session);
+    return mm_preview_session_apply_camera_edits(session, edits, &services, &services);
 }
 
 static void file_scene_clear(MMPreviewSession *session, int preserve)
@@ -1031,7 +1046,7 @@ int mm_preview_frame_playback_select(MMPreviewSession *session, MMI32 scene)
 
 static int file_playback_seek(void *context, MMI32 frame)
 {
-    return file_seek(context, frame) == MM_PREVIEW_LIVE_OK;
+    return mm_preview_frame_evaluate(context, frame) == MM_PREVIEW_LIVE_OK;
 }
 
 static int file_playback_present_outgoing(void *context)

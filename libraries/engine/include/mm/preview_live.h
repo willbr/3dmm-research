@@ -99,6 +99,8 @@ extern "C"
         int (*healthy)(void *);
         void (*publish)(void *, const MMPreviewLive *), (*stats)(void *), (*clear_asset)(void *);
     } MMPreviewLiveServices;
+    /* A camera effect can distinguish an out-of-range camera from a read failure. */
+    enum { MM_PREVIEW_CAMERA_EFFECT_INVALID = -3 };
     enum
     {
         MM_PREVIEW_LIVE_OK,

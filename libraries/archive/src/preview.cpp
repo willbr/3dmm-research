@@ -1382,13 +1382,23 @@ bool Preview::SetCameraEdits(const std::vector<PreviewCameraEdit> &edits, Error 
 bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &error)
 {
     error = {};
-    Error ignored;
     Impl::LiveHost host = {this, _impl.get(), &error};
-    Impl::LiveHost recovery = {this, _impl.get(), &ignored};
-    auto services = host.Services();
-    auto recoveryServices = recovery.Services();
-    const auto result = mm_preview_live_cameras(&_impl->live, &input, &services, &recoveryServices);
+    int result;
+    if (_impl->UsesFileActors())
+    {
+        Internal::ClearDiagnostic();
+        result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
+    }
+    else
+    {
+        Error ignored;
+        Impl::LiveHost recovery = {this, _impl.get(), &ignored};
+        const auto services = host.Services();
+        const auto recoveryServices = recovery.Services();
+        result = mm_preview_session_apply_camera_edits(&_impl->session, &input, &services, &recoveryServices);
+    }
     _impl->PublishInfo();
+    _impl->PublishGeometry();
     if (result != MM_PREVIEW_LIVE_SEEK_MEMORY) host.Rethrow(result);
     if (result == MM_PREVIEW_LIVE_SCENE)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before editing its cameras.");
@@ -1411,9 +1421,19 @@ try
 {
     error = {};
     Impl::LiveHost host = {this, _impl.get(), &error};
-    auto services = host.Services();
-    const auto result = mm_preview_session_seek_frame(&_impl->session, frame, &services);
+    int result;
+    if (_impl->UsesFileActors())
+    {
+        Internal::ClearDiagnostic();
+        result = mm_preview_frame_evaluate(&_impl->session, frame);
+    }
+    else
+    {
+        const auto services = host.Services();
+        result = mm_preview_session_seek_frame(&_impl->session, frame, &services);
+    }
     _impl->PublishInfo();
+    _impl->PublishGeometry();
     return host.FrameResult(result);
 }
 catch (const std::bad_alloc &)
@@ -1463,8 +1483,9 @@ try
 {
     error = {};
     Internal::ClearDiagnostic();
-    const int result = mm_preview_live_select_camera(&_impl->live, camera, temporary, nullptr,
-                                                      [](void *) -> int { return !Internal::AssertionFailed(); });
+    const int result = _impl->UsesFileActors() ? mm_preview_frame_select_camera(&_impl->session, camera, temporary) :
+        mm_preview_live_select_camera(&_impl->live, camera, temporary, nullptr,
+                                      [](void *) -> int { return !Internal::AssertionFailed(); });
     _impl->PublishInfo();
     if (result == MM_PREVIEW_CAMERA_INVALID)
         return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");

@@ -999,6 +999,11 @@ static int reopen_movie(PreviewHost *host, const char *movie, const char *const 
     return 1;
 }
 
+static void staged_camera_at(void *context, MMU32 index, MMPreviewLiveCamera *out)
+{
+    *out = ((const MMPreviewLiveCamera *)context)[index];
+}
+
 static int camera_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
                                  const char *const *resources)
 {
@@ -1007,7 +1012,11 @@ static int camera_edit_roundtrip(PreviewHost *host, const char *source, const ch
     MMPreviewView view = {0};
     MMMovieSessionGraph graph;
     MMChunkAccess chunks;
-    MMU32 scene, thumbnail;
+    MMPreviewLiveCamera staged = {6, 1};
+    MMPreviewLiveCameraEdits staged_edits = {NULL, 1, staged_camera_at};
+    const MMBackgroundCameraState *placement;
+    MMI32 next_point;
+    MMU32 scene, thumbnail, camera_count;
     size_t pixels;
     int result = 0;
     view.width = 544;
@@ -1020,6 +1029,7 @@ static int camera_edit_roundtrip(PreviewHost *host, const char *source, const ch
     session = host->session;
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
     scene = session->live.status.asset_number;
+    staged_edits.context = &staged;
     graph = mm_native_archive_input_graph(&session->assets);
     graph.access(graph.context, &chunks);
     CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 0, MM_SCENE_THUMBNAIL_CHUNK, &thumbnail) == MM_CHUNK_OK);
@@ -1027,6 +1037,39 @@ static int camera_edit_roundtrip(PreviewHost *host, const char *source, const ch
     CHECK(mm_preview_frame_render_owned(session, &view, &original, 0, NULL) == MM_PREVIEW_OK);
     pixels = (size_t)original.image.width * original.image.height;
     CHECK(pixels == (size_t)view.width * view.height);
+
+    placement = mm_background_preview_state(session->live.assets.background)->placement;
+    next_point = placement->next_point;
+    CHECK(mm_preview_frame_select_camera(session, 1, 1) == MM_PREVIEW_CAMERA_OK && placement->current == 0 &&
+          placement->next_point == next_point && session->live.status.current_camera == 1);
+    CHECK(mm_preview_frame_select_camera(session, 0, 1) == MM_PREVIEW_CAMERA_OK && placement->next_point == next_point);
+
+    session->playback.presentation.cursor.finished = 1;
+    session->playback.presentation.frames.presented_scene = 0;
+    CHECK(mm_preview_frame_evaluate(session, 6) == MM_PREVIEW_LIVE_OK && session->playback.presentation.cursor.finished &&
+          session->playback.presentation.frames.presented_scene == 0);
+    camera_count = session->live.status.camera_count;
+    staged.camera = camera_count;
+    CHECK(mm_preview_frame_apply_camera_edits(session, &staged_edits) == MM_PREVIEW_LIVE_CAMERA_INDEX);
+    CHECK(mm_preview_live_camera_add(&session->live, 7, camera_count) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_evaluate(session, 7) == MM_PREVIEW_LIVE_CAMERA_INDEX && session->live.status.frame == 6);
+    /* Admit the slot at the view boundary so the background reader rejects it. */
+    ++session->live.status.camera_count;
+    CHECK(mm_preview_frame_apply_camera_edits(session, &staged_edits) == MM_PREVIEW_LIVE_CAMERA);
+    session->live.status.camera_count = camera_count;
+    CHECK(session->live.status.ready && session->live.status.frame == 6 && session->live.status.current_camera == 0 &&
+          session->playback.presentation.frames.presented_scene == 0);
+    CHECK(mm_preview_frame_render_owned(session, &view, &reopened, 0, NULL) == MM_PREVIEW_OK);
+    CHECK(!memcmp(original.image.rgba, reopened.image.rgba, pixels * 4));
+    staged.camera = 1;
+    CHECK(mm_preview_frame_apply_camera_edits(session, &staged_edits) == MM_PREVIEW_LIVE_OK &&
+          session->live.status.current_camera == 1 && session->playback.presentation.cursor.finished &&
+          session->playback.presentation.frames.presented_scene < 0);
+    staged_edits.count = 0;
+    CHECK(mm_preview_frame_apply_camera_edits(session, &staged_edits) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_seek(session, 6) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 0 &&
+          !session->playback.presentation.cursor.finished);
+
     CHECK(mm_preview_frame_set_camera(session, 1) == 1 && session->live.status.current_camera == 1);
     CHECK(mm_preview_frame_render_owned(session, &view, &edited, 0, NULL) == MM_PREVIEW_OK);
     CHECK(memcmp(original.image.rgba, edited.image.rgba, pixels * 4));

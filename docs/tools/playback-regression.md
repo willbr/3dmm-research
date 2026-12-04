@@ -28045,3 +28045,28 @@ Suite `20261204T105946Z-c6badb85` completed all 30 runs. Each host matched
 retail sound requests. Both hosts' 600 seek canvases matched suite
 `20261204T104308Z-7848e0b6` byte for byte. All 90 comparison statuses carried
 over, including 36 differences and 23 inconclusive results.
+
+## Marcus frame evaluation and camera edits through C89 (4 December 2026)
+
+The standalone renderer and Marcus now evaluate a frame through the same
+native actor and camera services. The standalone seek command resets
+playback after evaluation, while Marcus frame advance keeps its audio and
+playback cursor. A successful camera edit invalidates the cached frame and
+updates caption observation.
+
+The headless fixture checks that temporary camera inspection preserves
+object placement state. It also covers out-of-range authored camera cues
+and a camera slot absent from the archive. The failed camera edit replays
+the previous frame and reproduces its pixels byte for byte. A successful
+edit refreshes the cached frame while leaving the playback cursor intact.
+
+Forty-one x64 checks passed, including strict C89 syntax, and the standalone
+frame fixture passed on x86. Twelve x86 engine checks and five
+AddressSanitizer checks passed. Both Classic checks passed on rerun after
+the first movie save/load run failed to construct a template.
+
+Suite `20261204T111032Z-2bd4c663` completed all 30 runs. SDL and Marcus each
+matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
+16 retail sound requests. Both hosts' 600 seek canvases matched suite
+`20261204T105946Z-c6badb85` byte for byte, and all 90 comparison statuses
+carried over, including 36 differences and 23 inconclusive results.

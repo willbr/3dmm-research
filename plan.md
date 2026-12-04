@@ -2730,8 +2730,14 @@ scenes through the C89 frame renderer. Scene admission uses the live journal
 and the supplied background override. The same native actor resource
 provider handles scene loads, actor replacements and the live actor's
 template, costume, font and material requests.
-Next, move Marcus seek and camera edit application onto the C frame
-renderer, including the existing recovery and playback invalidation.
+Marcus and the standalone C frame renderer now share authored frame
+evaluation, live camera selection and camera edit application. A rejected
+camera edit restores the previous track and re-evaluates the prior frame.
+Successful edits refresh caption observation and invalidate the cached
+movie frame. Frame evaluation leaves the playback cursor and audio intact
+while the host advances through the movie.
+Next, bind Marcus playback to the C session's playback state and move the
+remaining playback effects behind its movie poll interface.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

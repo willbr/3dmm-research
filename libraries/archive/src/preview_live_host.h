@@ -44,8 +44,10 @@ struct Preview::Impl::LiveHost
             return true;
         case MM_PREVIEW_LIVE_FRAME:
             return Fail(*error, ErrorCode::invalid_argument, "Scene frame is out of range.");
+        case MM_PREVIEW_LIVE_CAMERA_INDEX:
+            return Fail(*error, ErrorCode::invalid_argument, "Background camera is out of range.");
         case MM_PREVIEW_LIVE_CAMERA:
-            return false; // SetCamera supplied the error.
+            return !*error && Fail(*error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
         default:
             return Fail(*error, ErrorCode::decode_failed,
                         impl->MissingResource("Cannot evaluate this scene frame.").c_str());
