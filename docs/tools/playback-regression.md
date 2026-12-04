@@ -28905,3 +28905,38 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T174541Z-5f9d8eec`, including six differences and five inconclusive
 results against retail.
+
+## C89 stock expansion mounts (4 December 2026)
+
+The native stock expansion selector checks enablement and removal before
+probing installations, with a separate media path for Marcus. The C fixture
+verified managed precedence, suppression of fallback after invalid managed
+metadata, stopping after probe or mount errors, and each host's directory
+order. The headless Marcus fixture exercised real mounts from the short
+directory, fallback past an empty mount, and the adjacent media title.
+
+Studio passed the six expansion-manager workflow checks with the local
+Nickelodeon, Doraemon, and Frankie sources, including restart, browser
+visibility, and removal that preserved modified and unowned files. Evidence
+is under `tmp/c89-stock-content-studio-packs`.
+
+All 107 focused x64 checks passed, including strict C89 and V3dmm. Twenty x86
+checks, the standalone x86 renderer, 18 Classic checks, 12 AddressSanitizer
+checks and the AddressSanitizer VFS fixture passed. Studio also passed all
+eight V3dmm workflow checks. Marcus matched the prior frame using both an
+embedded VMM package and the installed default for the same inner 3MM.
+The Classic and SDL save/load template traces matched the reference, and
+seven Studio screenshots matched byte for byte.
+
+Suite `20261204T180343Z-060233a0` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T175131Z-ae522fb7`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T180921Z-35ffd8f7` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T175657Z-59f0c9b5`, including six differences and five inconclusive
+results against retail.

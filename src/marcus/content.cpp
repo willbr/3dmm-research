@@ -4,6 +4,7 @@
 #include "studio_settings.h"
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
+#include "mm/stock_content.h"
 #include "mm/vmm_dependencies.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
@@ -15,6 +16,50 @@
 namespace fs = std::filesystem;
 namespace V = MM::V3dmm;
 namespace C = MM::Content;
+namespace
+{
+struct StockMountHost
+{
+    C::Vfs &files;
+    const fs::path &base, &parent;
+    const StudioPacks::Store &store;
+    const StudioPacks::Definition &definition;
+    const StudioPacks::Preference &preference;
+    StudioPacks::Info managed;
+    std::exception_ptr error;
+
+    const fs::path &Root(MMStockLocation location) const { return location == MM_STOCK_ADJACENT ? parent : base; }
+    static MMStockStatus Probe(void *context, MMStockLocation location, const char *child)
+    {
+        auto &host = *static_cast<StockMountHost *>(context);
+        try
+        {
+            if (location == MM_STOCK_MANAGED)
+            {
+                host.managed = host.store.Inspect(host.definition.id, host.preference);
+                if (!host.managed.installed)
+                    return MM_STOCK_MISSING;
+                return host.managed.valid ? MM_STOCK_READY : MM_STOCK_INVALID;
+            }
+            const auto &root = host.Root(location);
+            return !root.empty() && fs::is_directory(root / child) ? MM_STOCK_READY : MM_STOCK_MISSING;
+        }
+        catch (...) { host.error = std::current_exception(); return MM_STOCK_ERROR; }
+    }
+    static int Mount(void *context, MMStockLocation location, const char *child, const char *source)
+    {
+        auto &host = *static_cast<StockMountHost *>(context);
+        try
+        {
+            const auto path = location == MM_STOCK_MANAGED ? fs::u8path(host.managed.path) : host.Root(location) / child;
+            host.files.MountDirectory(source, path);
+            return host.files.Mounted(source);
+        }
+        catch (...) { host.error = std::current_exception(); return -1; }
+    }
+};
+}
+
 struct MarcusContent::Impl
 {
     std::shared_ptr<MarcusMovieFile> input;
@@ -98,39 +143,16 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
         throw std::runtime_error("Cannot read Studio's expansion preferences");
     const auto preferences = StudioPacks::Parse(preferenceText);
     StudioPacks::Store libraries(impl->root);
+    const auto parent = base.parent_path();
     for (std::size_t i = 0; i < preferences.size(); ++i)
     {
         const auto &preference = preferences[i];
         const auto &definition = StudioPacks::Definitions()[i];
-        if (media)
-        {
-            const auto folder = base.parent_path() / definition.sourceTitle;
-            if (fs::is_directory(folder))
-                files.MountDirectory(definition.sourceFolder, folder);
-            continue;
-        }
-        if (!preference.enabled || preference.remove)
-            continue;
-        const auto info = libraries.Inspect(definition.id, preference);
-        if (info.installed)
-        {
-            if (info.valid)
-                files.MountDirectory(definition.sourceFolder, fs::u8path(info.path));
-            continue; // Managed installations take precedence, including invalid ones.
-        }
-        for (const auto &parent : {base, base.parent_path()})
-        {
-            if (parent.empty())
-                continue;
-            for (const auto *folder : {definition.sourceFolder, definition.sourceTitle})
-                if (fs::is_directory(parent / folder))
-                {
-                    files.MountDirectory(definition.sourceFolder, parent / folder);
-                    break;
-                }
-            if (files.Mounted(definition.sourceFolder))
-                break;
-        }
+        StockMountHost host{files, base, parent, libraries, definition, preference, {}, {}};
+        const MMStockMount services{&host, StockMountHost::Probe, StockMountHost::Mount};
+        if (!mm_stock_mount_expansion(media ? MM_STOCK_MEDIA : MM_STOCK_LOOSE, preference.enabled, preference.remove,
+                                      definition.sourceTitle, definition.sourceFolder, &services))
+            std::rethrow_exception(host.error);
     }
     movie = impl->input->contentOrigin.empty() ? impl->input->path : impl->input->contentOrigin;
     std::ifstream header(movie, std::ios::binary);

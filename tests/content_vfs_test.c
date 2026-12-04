@@ -1,4 +1,5 @@
 #include "mm/content_vfs.h"
+#include "mm/stock_content.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -103,6 +104,105 @@ static int portable_mounts(MMVfs *vfs)
     CHECK(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "Z.3cn"), "archive"));
     return 0;
 }
+typedef struct StockCase
+{
+    MMStockStatus managed, external, root_short, root_title, parent_short, parent_title;
+    int root_mount, parent_mount;
+    char order[16];
+    size_t count;
+} StockCase;
+
+static void stock_step(StockCase *test, char step)
+{
+    test->order[test->count++] = step;
+    test->order[test->count] = 0;
+}
+
+static MMStockStatus stock_probe(void *context, MMStockLocation location, const char *child)
+{
+    StockCase *test = context;
+    int title = child && !strcmp(child, "Long title");
+    if (location == MM_STOCK_MANAGED)
+    {
+        stock_step(test, 'm');
+        return test->managed;
+    }
+    if (location == MM_STOCK_EXTERNAL)
+    {
+        stock_step(test, 'e');
+        return test->external;
+    }
+    if (location == MM_STOCK_CONTENT)
+    {
+        stock_step(test, title ? 't' : 's');
+        return title ? test->root_title : test->root_short;
+    }
+    stock_step(test, title ? 'l' : 'p');
+    return title ? test->parent_title : test->parent_short;
+}
+
+static int stock_publish(void *context, MMStockLocation location, const char *child, const char *source)
+{
+    StockCase *test = context;
+    (void)child;
+    if (strcmp(source, "Short"))
+        return -1;
+    switch (location)
+    {
+    case MM_STOCK_MANAGED: stock_step(test, 'M'); return 1;
+    case MM_STOCK_EXTERNAL: stock_step(test, 'E'); return 1;
+    case MM_STOCK_CONTENT: stock_step(test, 'R'); return test->root_mount;
+    default: stock_step(test, 'P'); return test->parent_mount;
+    }
+}
+
+static int stock_mounts(void)
+{
+    const StockCase empty = {0};
+    StockCase test = {0};
+    MMStockMount host = {NULL, stock_probe, stock_publish};
+    const char *child;
+
+    host.context = &test;
+    test.managed = MM_STOCK_INVALID;
+    test.root_short = MM_STOCK_READY;
+    CHECK(mm_stock_mount_expansion(MM_STOCK_LOOSE, 1, 0, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "m"));
+    test = empty;
+    test.managed = MM_STOCK_READY;
+    CHECK(mm_stock_mount_expansion(MM_STOCK_LOOSE, 1, 0, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "mM"));
+    test = empty;
+    CHECK(mm_stock_mount_expansion(MM_STOCK_LOOSE, 0, 0, "Long title", "Short", &host));
+    CHECK(mm_stock_mount_expansion(MM_STOCK_LOOSE, 1, 1, "Long title", "Short", &host));
+    CHECK(!test.count);
+    test.root_short = test.root_title = test.parent_title = MM_STOCK_READY;
+    test.parent_mount = 1;
+    CHECK(mm_stock_mount_expansion(MM_STOCK_LOOSE, 1, 0, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "msRplP"));
+    test.count = 0;
+    test.root_mount = -1;
+    CHECK(!mm_stock_mount_expansion(MM_STOCK_LOOSE, 1, 0, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "msR"));
+    test.count = 0;
+    test.managed = MM_STOCK_INVALID;
+    CHECK(mm_stock_mount_expansion(MM_STOCK_MEDIA, 0, 1, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "lP"));
+    test.count = 0;
+    test.managed = MM_STOCK_MISSING;
+    test.external = MM_STOCK_READY;
+    CHECK(mm_stock_find_directory(stock_probe, &test, MM_STOCK_CONTENT, "Long title", "Short", &child) ==
+          MM_STOCK_READY && !strcmp(child, "Long title"));
+    CHECK(mm_stock_mount_expansion(MM_STOCK_CATALOGUE, 1, 0, "Long title", "Short", &host));
+    CHECK(!strcmp(test.order, "tmeE"));
+    test.count = 0;
+    test.root_title = MM_STOCK_ERROR;
+    CHECK(mm_stock_find_directory(stock_probe, &test, MM_STOCK_CONTENT, "Long title", "Short", &child) ==
+          MM_STOCK_ERROR && child == NULL);
+    CHECK(!strcmp(test.order, "t"));
+    return 0;
+}
+
 int main(void)
 {
     Memory memory;
@@ -173,6 +273,7 @@ int main(void)
     CHECK(mm_vfs_read(file, bytes, 1) == 1 && memory.last.high == 1);
     mm_vfs_close(file);
     CHECK(memory.closed == 1);
+    CHECK(stock_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");
     return 0;
 }

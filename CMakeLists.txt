@@ -2095,6 +2095,7 @@ if(BUILD_TESTING)
       -Werror=declaration-after-statement -Wall -Wextra -fsyntax-only
       "-I${PROJECT_SOURCE_DIR}/libraries/content/include"
       "${PROJECT_SOURCE_DIR}/libraries/content/src/content_vfs.c"
+      "${PROJECT_SOURCE_DIR}/libraries/content/src/stock_content.c"
       "${PROJECT_SOURCE_DIR}/tests/content_vfs_test.c")
   endif()
   add_dependencies(core-checks v3dmm-test)

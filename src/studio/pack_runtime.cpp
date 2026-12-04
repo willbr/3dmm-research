@@ -2,9 +2,11 @@
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
 #include "mm/content_vfs.hpp"
+#include "mm/stock_content.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <stdexcept>
 #include <set>
@@ -72,35 +74,42 @@ int ProductPack(const StudioContent::Product &product)
 Info External(const fs::path &contentRoot, std::size_t index)
 {
     const auto &def = Definitions()[index];
-    for (const auto &folder : {def.sourceTitle, def.sourceFolder})
+    struct DirectoryProbe
     {
-        auto path = contentRoot / folder;
-        if (!fs::is_directory(path))
-            continue;
-        Info info;
-        info.installed = true;
-        info.path = path.u8string();
-        info.valid = true;
-        std::set<std::string> names;
-        for (const auto &entry : fs::directory_iterator(path))
-        {
-            auto name = entry.path().filename().u8string();
-            for (auto &c : name)
-                if (c >= 'a' && c <= 'z')
-                    c += 'A' - 'a';
-            if (entry.is_regular_file())
-                names.insert(name);
-        }
-        for (auto name : def.files)
-        {
-            for (auto &c : name)
-                if (c >= 'a' && c <= 'z')
-                    c += 'A' - 'a';
-            info.valid &= names.count(name) > 0;
-        }
-        return info;
+        const fs::path &root;
+        std::exception_ptr error;
+    } lookup{contentRoot, {}};
+    const char *folder;
+    const auto status = mm_stock_find_directory(
+        [](void *p, MMStockLocation, const char *child) {
+            auto &host = *static_cast<DirectoryProbe *>(p);
+            try { return fs::is_directory(host.root / child) ? MM_STOCK_READY : MM_STOCK_MISSING; }
+            catch (...) { host.error = std::current_exception(); return MM_STOCK_ERROR; }
+        }, &lookup, MM_STOCK_CONTENT, def.sourceTitle, def.sourceFolder, &folder);
+    if (lookup.error)
+        std::rethrow_exception(lookup.error);
+    if (status != MM_STOCK_READY)
+        return {};
+    const auto path = contentRoot / folder;
+    Info info{true, true, path.u8string(), {}};
+    std::set<std::string> names;
+    for (const auto &entry : fs::directory_iterator(path))
+    {
+        auto name = entry.path().filename().u8string();
+        for (auto &c : name)
+            if (c >= 'a' && c <= 'z')
+                c += 'A' - 'a';
+        if (entry.is_regular_file())
+            names.insert(name);
     }
-    return {};
+    for (auto name : def.files)
+    {
+        for (auto &c : name)
+            if (c >= 'a' && c <= 'z')
+                c += 'A' - 'a';
+        info.valid &= names.count(name) > 0;
+    }
+    return info;
 }
 } // namespace
 Preferences SavedPreferences()
@@ -197,9 +206,36 @@ void Initialize(const StudioContent::Text &contentRoot)
     }
     for (std::size_t i = 0; i < 3; ++i)
     {
-        const auto &info = infos[i].installed ? infos[i] : external[i];
-        if (active[i].enabled && !active[i].remove && info.valid)
-            filesystem.MountDirectory(Definitions()[i].sourceFolder, fs::u8path(info.path));
+        struct CatalogueMount
+        {
+            const Info &managed, &external;
+            std::exception_ptr error;
+
+            const Info &Installation(MMStockLocation location) const
+            {
+                return location == MM_STOCK_MANAGED ? managed : external;
+            }
+        } host{infos[i], external[i], {}};
+        const MMStockMount services{&host,
+            [](void *p, MMStockLocation location, const char *) {
+                const auto &info = static_cast<CatalogueMount *>(p)->Installation(location);
+                if (info.valid)
+                    return MM_STOCK_READY;
+                return info.installed ? MM_STOCK_INVALID : MM_STOCK_MISSING;
+            },
+            [](void *p, MMStockLocation location, const char *, const char *source) -> int {
+                auto &state = *static_cast<CatalogueMount *>(p);
+                try
+                {
+                    filesystem.MountDirectory(source, fs::u8path(state.Installation(location).path));
+                    return 1;
+                }
+                catch (...) { state.error = std::current_exception(); return -1; }
+            }};
+        const auto &definition = Definitions()[i];
+        if (!mm_stock_mount_expansion(MM_STOCK_CATALOGUE, active[i].enabled, active[i].remove,
+                                      definition.sourceTitle, definition.sourceFolder, &services))
+            std::rethrow_exception(host.error);
     }
 }
 StudioContent::Products Products()

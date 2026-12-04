@@ -2848,10 +2848,16 @@ its first portable source. Studio and Marcus share the ordered enabled-package
 selection. A VMM keeps its authored selection. Marcus commits the default
 dependencies and mounts together after a successful load.
 
-Next, move stock content discovery and mount precedence into C89. Preserve
-Marcus's media directory lookup, the priority of managed installations, and
-the search for loose content beside the retail directory. Keep filesystem
-probes and VFS publication in the host.
+C89 now chooses how to mount stock expansions. An installed managed
+generation has priority in both hosts, including when it is invalid.
+Marcus searches short names before titles within each loose root and uses
+only the adjacent title for media. Studio searches titles before short
+names for external installations. The host supplies directory inspection
+and VFS publication.
+
+Next, move base retail content discovery and admission into C89. Preserve
+Studio's choice between a direct retail directory and a named child, and
+Marcus's on-demand retail mounts and source readiness.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

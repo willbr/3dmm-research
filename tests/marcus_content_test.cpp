@@ -1,5 +1,6 @@
 #include "content.h"
 #include "movie_input.h"
+#include "studio_packs.h"
 #include "studio_vxp_store.h"
 #include "studio_settings.h"
 #include <SDL3/SDL.h>
@@ -115,9 +116,36 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
     }
     Check(!fs::exists(work) && Read(movie) == before);
 }
+void StockMounts(const fs::path &root)
+{
+    const auto &nick = StudioPacks::Definitions()[0];
+    const auto disc = root / "disc";
+    const auto base = disc / "3D Movie Maker";
+    const auto shortName = base / nick.sourceFolder, title = base / nick.sourceTitle, sibling = disc / nick.sourceTitle;
+    for (const auto &directory : {shortName, title, sibling})
+        fs::create_directories(directory);
+    for (const auto &directory : {title, sibling})
+        fs::copy_file(root / "first.3cn", directory / "stock.3cn");
+    {
+        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+        // The empty short-name directory wins at its root, then the sibling
+        // supplies the pack. The title inside the first root is skipped.
+        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
+    }
+    fs::copy_file(root / "second.3cn", shortName / "stock.3cn");
+    {
+        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), shortName / "stock.3cn"));
+    }
+    Write(base / ".marcus-media", "");
+    {
+        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
+    }
+}
 void Tests(const fs::path &root)
 {
-    Environment("KAUAI_TEST_SETTINGS_RUN", "marcus-content-" + std::to_string(SDL_GetPerformanceCounter()));
+    Environment("KAUAI_TEST_SETTINGS_RUN", "c89-" + std::to_string(SDL_GetPerformanceCounter()));
     const auto settings = fs::u8path(StudioSettings::IniPath());
     const bool settingsExisted = fs::exists(settings);
     const auto settingsBefore = Read(settings);
@@ -130,6 +158,7 @@ void Tests(const fs::path &root)
     const auto firstBytes = Read(first.file), secondBytes = Read(second.file);
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"Stage", first}, {"sTaGe", second}}, root / "movie.vmm");
     Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
+    StockMounts(root);
     {
         MarcusContent content((root / "movie.3mm").u8string(), {});
         content.PrepareSource("N3DMM EXPANSION/N3DMMExp");

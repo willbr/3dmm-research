@@ -2983,6 +2983,13 @@ enabled-package selection in catalogue order. Marcus stages the package
 ranges before replacing the VFS mounts and marks the defaults loaded after
 both are published. Bundles retain the selection resolved from their own
 dependency table.
+The C89 stock expansion policy chooses a managed installation, a loose
+directory, or a media directory. Managed generations suppress fallback in
+both hosts, even when validation fails. For loose packs, Marcus picks the
+short-name directory first at each root and can try the adjacent root after
+an empty mount. Media uses only the adjacent title directory. Studio chooses
+the external title before the short name, and the host checks its expected
+archives before mounting.
 After root cache and shade setup the C89 admission policy mounts the sources,
 then selects the first scene on open or restore and the live selection on
 reload. It keeps framing on restore. Shared C edit cursors merge authored IDs
