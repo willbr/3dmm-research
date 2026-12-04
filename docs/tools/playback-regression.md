@@ -28254,3 +28254,29 @@ Suite `20261204T125750Z-47b57601` completed 20 fresh Marcus and SDL runs against
 mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T124754Z-01aee57c` byte for byte. All 90 comparison
 statuses carried over, including 36 differences and 23 inconclusive results.
+
+## Standalone stored actor and background inspection (4 December 2026)
+
+Archive Preview's stored mode now selects standalone actors and backgrounds
+through C89. The native actor seek uses the evaluated lifetime, including
+actors with an older stored header. Offstage actors and missing templates
+retain the public diagnostics. Background inspection reads the authored colour
+and depth through the same camera path used by native scene admission.
+
+The live and stored providers produced identical 3,457,307-byte scene and actor
+admission traces on x64 and x86. The fixture covered the first and last actor
+poses, rewind, a rejected out-of-range seek, a missing template and a saved
+offstage actor. The C-only renderer also loaded and sought an isolated actor.
+Both providers checked 188 cameras across 12 backgrounds and matched the
+301,996,032-byte colour and depth trace fingerprint on x64 and x86.
+The full x64 traces and the stored x86 trace also matched by SHA-256.
+
+All 43 x64 checks and the standalone x86 renderer passed. Classic scene editing
+passed, and Classic save/load passed on retry after a template construction
+failure.
+
+Suite `20261204T130849Z-4095b704` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T125750Z-47b57601` byte for byte. All 90 comparison
+statuses carried over, including 36 differences and 23 inconclusive results.

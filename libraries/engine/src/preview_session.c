@@ -5,6 +5,7 @@
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_text.h"
+#include "mm/preview_actor.h"
 #include "mm/preview_admission.h"
 #include "mm/scene_data.h"
 #include "mm/sound_resource.h"
@@ -830,14 +831,38 @@ static void clear_admitted_scene(void *context, int preserve)
 static int admit_scene_background(void *context, const MMPreviewAdmissionTag *background, int virtual_scene)
 {
     const SessionSceneLoad *load = context;
+    const MMTag *requested = NULL;
     MMTag tag;
     int status;
-    tag.sid = background->source;
-    tag.cache = NULL;
-    tag.type = virtual_scene ? MM_BACKGROUND : background->type;
-    tag.number = background->number;
-    status = mm_preview_session_background(load->session, &tag, 0, load->host->background);
+    if (background)
+    {
+        tag.sid = background->source;
+        tag.cache = NULL;
+        tag.type = virtual_scene ? MM_BACKGROUND : background->type;
+        tag.number = background->number;
+        requested = &tag;
+    }
+    status = mm_preview_session_background(load->session, requested, 0, load->host->background);
     return status == MM_PREVIEW_LIVE_MEMORY ? -1 : status == MM_PREVIEW_LIVE_OK;
+}
+
+static int inspect_actor_header(void *context, MMU32 number, MMI32 *first, MMI32 *last)
+{
+    const SessionSceneLoad *load = context;
+    MMActorHeader header;
+    if (mm_movie_actor_header(&load->source.graph, number, &header) != MM_MOVIE_OK)
+        return 0;
+    *first = header.first_frame;
+    *last = header.last_frame;
+    return 1;
+}
+
+static void inspect_actor_range(void *context, void *actor, MMI32 *first, MMI32 *last)
+{
+    const SessionSceneLoad *load = context;
+    const MMPreviewActor *view = load->host->actor_view(actor);
+    *first = view->header.first_frame;
+    *last = view->header.last_frame;
 }
 
 static int admit_scene_actor(void *context, MMU32 number, void **out)
@@ -1172,8 +1197,8 @@ static int inspect_first_frame(void *context, MMI32 frame)
     return load->seek_status == MM_PREVIEW_LIVE_OK;
 }
 
-int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preserve,
-                                   const MMMovieSceneJournal *journal, const MMPreviewSceneHost *host)
+static int admit_scene_asset(MMPreviewSession *p, MMU32 type, MMU32 number, int preserve,
+                             const MMMovieSceneJournal *journal, const MMPreviewSceneHost *host)
 {
     MMPreviewAdmission admission = {0};
     MMPreviewAdmissionServices services = {0};
@@ -1181,7 +1206,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     const MMPreviewLiveScene *definition = journal ? mm_movie_scene_added(journal, number) : NULL;
     SessionSceneLoad load = {0};
     int status;
-    if (!definition)
+    if (!definition && type == MM_SCENE_CHUNK)
         definition = mm_preview_live_scene(&p->live, number);
     if (journal)
     {
@@ -1193,7 +1218,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
             return MM_PREVIEW_ADMIT_SCENE_HEADER;
     }
     admission.live = &p->live;
-    admission.type = MM_SCENE_CHUNK;
+    admission.type = type;
     admission.number = number;
     admission.cache = p->cache != NULL;
     load.session = p;
@@ -1224,6 +1249,8 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     }
     else
     {
+        services.actor_header = inspect_actor_header;
+        services.actor_range = inspect_actor_range;
         services.sync = inspect_scene_props;
         services.seek = inspect_first_frame;
     }
@@ -1259,6 +1286,20 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     if (host->diagnostic)
         *host->diagnostic = admission;
     return status;
+}
+
+int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 scene, int preserve,
+                                   const MMMovieSceneJournal *journal, const MMPreviewSceneHost *host)
+{
+    return admit_scene_asset(p, MM_SCENE_CHUNK, scene, preserve, journal, host);
+}
+
+int mm_preview_session_inspect_asset(MMPreviewSession *p, MMU32 type, MMU32 number, int preserve,
+                                     const MMPreviewSceneHost *host)
+{
+    if (type != MM_SCENE_CHUNK && type != MM_ACTOR_CHUNK && type != MM_BACKGROUND)
+        return MM_PREVIEW_ADMIT_UNSUPPORTED;
+    return admit_scene_asset(p, type, number, preserve, NULL, host);
 }
 
 static int timing_added_actors(const MMPreviewSession *p, MMU32 scene,

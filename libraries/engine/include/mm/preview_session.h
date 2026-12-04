@@ -195,6 +195,9 @@ extern "C"
      * partial admission diagnostics and applying preview-only prop definitions. */
     int mm_preview_session_admit_scene(MMPreviewSession *, MMU32 scene, int preserve_framing,
                                        const MMMovieSceneJournal *, const MMPreviewSceneHost *);
+    /* Inspect a stored ACTR, SCEN or BKGD by chunk number. */
+    int mm_preview_session_inspect_asset(MMPreviewSession *, MMU32 type, MMU32 number, int preserve_framing,
+                                          const MMPreviewSceneHost *);
     /* Edit an actor in the open scene. Appearance replacements are evaluated
      * before exchange. The pose callback commits or rolls back the actor and orbit. */
     int mm_preview_session_edit_actor(MMPreviewSession *, MMU32 scene, MMU32 actor,

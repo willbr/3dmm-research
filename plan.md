@@ -2762,8 +2762,11 @@ action names and cel counts from the admitted table and reports the failed chunk
 Archive Preview's stored mode also inspects SCEN chunks through the native
 scene loader. Direct inspection works by chunk number in archives without a
 movie directory and preserves camera, actor and background diagnostics.
-Next, move standalone ACTR inspection to the native actor loader and verify
-the evaluated actor range, offstage rejection and missing template diagnostics.
+All direct selection in Archive Preview's stored mode now uses C89.
+Standalone ACTR inspection evaluates the actor's lifetime and poses, and
+standalone BKGD inspection uses the same native camera and depth reader as
+scene inspection. Next, switch the Archive Inspector to stored Preview and
+verify its shipped-asset and scene inspection entry points.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

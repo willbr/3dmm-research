@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 static FILE *snapshot;
 static unsigned bytesRecorded, fingerprint=2166136261U;
@@ -16,10 +17,11 @@ static void Record(const void *data,std::size_t bytes)
 }
 int main(int argc, char **argv)
 {
-    if (argc != 3)
+    const bool stored = argc == 4 && std::strcmp(argv[3], "--stored") == 0;
+    if (argc != 3 && !stored)
         return 2;
     if(auto path=std::getenv("MM_BACKGROUND_PREVIEW_SNAPSHOT")){snapshot=std::fopen(path,"wb");if(!snapshot)return 1;}
-    MM::Preview preview;
+    MM::Preview preview(stored);
     MM::Archive archive;
     MM::Error error;
     auto check = [&](bool ok) {
@@ -27,10 +29,10 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "%s\n", error.message.c_str());
         return ok;
     };
-    if (!check(archive.OpenForPreview(argv[2], error)))
+    if (!check(stored ? archive.Open(argv[2], error) : archive.OpenForPreview(argv[2], error)))
         return 1;
     const auto chunks = archive.Chunks();
-    if (!check(preview.Open(std::move(archive), argv[1], error)))
+    if (!check(stored ? preview.Open(argv[2], argv[1], error) : preview.Open(std::move(archive), argv[1], error)))
         return 1;
     unsigned backgrounds = 0, cameras = 0, depthCameras = 0, meshCameras = 0, backdropCameras = 0;
     MM::PreviewView view;
@@ -137,6 +139,10 @@ int main(int argc, char **argv)
         if (preview.SetCamera(count, error) || error.code != MM::ErrorCode::invalid_argument)
             return 1;
     }
+    const MM::Id missing{0x424b4744, 0xfffffff0U};
+    if (preview.Select(missing, error) || error.code != MM::ErrorCode::decode_failed ||
+        !error.hasChunk || !(error.chunk == missing) || preview.Info().cameraCount)
+        return 1;
     if (!backgrounds || !cameras || !depthCameras || !meshCameras || !backdropCameras)
     {
         std::fprintf(stderr, "Background cameras must supply authored depth.\n");

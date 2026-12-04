@@ -39,7 +39,7 @@ struct Preview::Impl::AdmissionHost
         p.cache = impl->session.cache != nullptr;
         return p;
     }
-    void ReadSceneDiagnostics(int result)
+    void ReadAssetDiagnostics(int result)
     {
         missingBackground = impl->session.has_missing_resource != 0;
         if (result == MM_PREVIEW_ADMIT_ACTOR_LOAD)

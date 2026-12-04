@@ -35,8 +35,8 @@ int mm_preview_frame_file_open(const char *movie, const char *resources, struct 
 int mm_preview_frame_file_replace(struct MMPreviewSession **session, const char *archive, const char *resources);
 int mm_preview_frame_file_mount(struct MMPreviewSession *, MMI32 source, const char *path);
 void mm_preview_frame_file_close(struct MMPreviewSession *);
-/* Select a stored TMPL or BMDL using the file session's native caches.
- * Returns MM_PREVIEW_ADMIT and optionally reports the failed asset. */
+/* Inspect a stored TMPL, BMDL, ACTR, SCEN or BKGD by chunk number. Selection
+ * replaces the previous asset. Returns MM_PREVIEW_ADMIT and optionally reports diagnostics. */
 int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number, int preserve_framing,
                                   MMPreviewAdmission *diagnostic);
 /* Pose the selected template using its admitted action/cel table. Returns MM_PREVIEW_ADMIT. */

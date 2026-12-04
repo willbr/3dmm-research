@@ -416,7 +416,7 @@ static MMPreviewLiveServices file_seek_services(MMPreviewSession *session)
 int mm_preview_frame_evaluate(MMPreviewSession *session, MMI32 frame)
 {
     MMPreviewLiveServices services;
-    if (!session->live.status.scene || session->live.actor_view != mm_preview_frame_file_actor_view)
+    if (!session->live.status.timeline || session->live.actor_view != mm_preview_frame_file_actor_view)
         return MM_PREVIEW_LIVE_FRAME;
     services = file_seek_services(session);
     return mm_preview_session_seek_frame(session, frame, &services);
@@ -874,16 +874,18 @@ static int fetch_file_model(void *context, MMU32 type, MMU32 number, MMModelOwne
     return *out != NULL;
 }
 
+static int admit_file_scene_asset(MMPreviewSession *, MMU32 type, MMU32 number, int preserve,
+                                  const MMMovieSceneJournal *, const MMTag *background_override,
+                                  const MMPreviewSessionPresentationHost *, MMPreviewAdmission *);
+
 int mm_preview_frame_select_asset(MMPreviewSession *session, MMU32 type, MMU32 number, int preserve,
                                   MMPreviewAdmission *diagnostic)
 {
     MMPreviewAdmission asset = {0};
     MMPreviewAdmissionServices services = {0};
     int result;
-    if (diagnostic)
-        *diagnostic = asset;
-    if (type != MM_TMPL && type != MM_TEMPLATE_BMDL)
-        return MM_PREVIEW_ADMIT_UNSUPPORTED;
+    if (type == MM_SCENE_CHUNK || type == MM_ACTOR_CHUNK || type == MM_BACKGROUND)
+        return admit_file_scene_asset(session, type, number, preserve, NULL, NULL, NULL, diagnostic);
     file_actor_rendering(&session->live);
     asset.live = &session->live;
     asset.type = type;
@@ -965,9 +967,9 @@ static MMU32 file_scene_actor_number(void *context, void *actor)
     return ((const MMPreviewActor *)actor)->number;
 }
 
-int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int preserve,
-                                 const MMMovieSceneJournal *journal, const MMTag *background_override,
-                                 const MMPreviewSessionPresentationHost *presentation, MMPreviewAdmission *diagnostic)
+static int admit_file_scene_asset(MMPreviewSession *session, MMU32 type, MMU32 number, int preserve,
+                                  const MMMovieSceneJournal *journal, const MMTag *background_override,
+                                  const MMPreviewSessionPresentationHost *presentation, MMPreviewAdmission *diagnostic)
 {
     MMPreviewLiveServices live = file_seek_services(session);
     MMBackgroundPreviewServices background = {0};
@@ -994,7 +996,17 @@ int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int pre
     }
     host.presentation = presentation;
     host.diagnostic = diagnostic;
-    return mm_preview_session_admit_scene(session, scene, preserve, journal, &host);
+    if (journal)
+        return mm_preview_session_admit_scene(session, number, preserve, journal, &host);
+    return mm_preview_session_inspect_asset(session, type, number, preserve, &host);
+}
+
+int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int preserve,
+                                 const MMMovieSceneJournal *journal, const MMTag *background_override,
+                                 const MMPreviewSessionPresentationHost *presentation, MMPreviewAdmission *diagnostic)
+{
+    return admit_file_scene_asset(session, MM_SCENE_CHUNK, scene, preserve, journal, background_override,
+                                  presentation, diagnostic);
 }
 
 int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int preserve_framing)

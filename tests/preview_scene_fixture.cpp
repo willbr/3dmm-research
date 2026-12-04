@@ -283,7 +283,15 @@ static bool InspectionFailures(PChunkyFile file, const MMSceneState &scene, TAGO
     }
     ReleasePpo(&starts);
     ReleasePpo(&frames);
-    return ok && file->FSave(kctgMvie);
+    MMActorHeader offstage{};
+    offstage.order = kboCur;
+    offstage.system = koskCur;
+    offstage.first_frame = offstage.last_frame = knfrmInvalid;
+    offstage.template_type = kctgTmpl;
+    offstage.template_number = 0x2010;
+    DataBlock block;
+    return ok && file->FAdd(sizeof(offstage), kctgActr, &number, &block) &&
+           block.FWriteRgb(&offstage, sizeof(offstage), 0) && file->FSave(kctgMvie);
 }
 
 int main(int argc, char **argv)

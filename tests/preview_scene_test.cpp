@@ -265,7 +265,7 @@ int main(int argc, char **argv)
     };
     if (!check(preview.Open(argv[2], argv[1], error)))
         return 1;
-    const MM::Id scene{0x5343454e, 0};
+    const MM::Id scene{0x5343454e, 0}, actor{0x41435452, 1};
     auto rejected = [&](MM::Id id, const char *message, MM::ErrorCode code, bool marked) {
         const bool selected = preview.Select(id, error);
         if (selected || error.code != code || error.hasChunk != marked || (marked && !(error.chunk == id)) ||
@@ -278,6 +278,8 @@ int main(int argc, char **argv)
     };
     if (!rejected(scene, "BKGD", MM::ErrorCode::decode_failed, false) ||
         !check(preview.AddContent(1, argv[4], error)) || !rejected(scene, "TMPL", MM::ErrorCode::decode_failed, false) ||
+        !rejected(actor, "TMPL", MM::ErrorCode::decode_failed, false) ||
+        !rejected({actor.type, 5}, "This actor has no on-stage frames.", MM::ErrorCode::unsupported_format, false) ||
         !check(preview.AddContent(1, argv[3], error)) || !check(preview.AddContent(1, argv[5], error)) ||
         !rejected({scene.type, 2}, "Scene references missing actor child 900.", MM::ErrorCode::decode_failed, true) ||
         !rejected({scene.type, 3}, "Background camera is out of range.", MM::ErrorCode::invalid_argument, true) ||
@@ -341,8 +343,7 @@ int main(int argc, char **argv)
     view.includeDepth = true;
     if (!check(preview.Render(view, first, error)) || !first.coveredPixels || !check(preview.SetFrame(5, error)) ||
         info.currentFrame != 5 || info.currentCamera != 1 || !check(preview.Render(view, later, error)) ||
-        !later.coveredPixels || later.rgba == first.rgba || !trace.Info(preview) || !trace.Image(later) ||
-        !trace.Finish("scene admission", 0, 0))
+        !later.coveredPixels || later.rgba == first.rgba || !trace.Info(preview) || !trace.Image(later))
         return 1;
     MM::PreviewLight light;
     light.yaw = 42;
@@ -425,8 +426,19 @@ int main(int argc, char **argv)
         return 1;
     if (!CaptureActorTransforms(preview) || !CaptureIsolatedActorRenders(preview) || !CaptureActorDrafts(preview))
         return 1;
-    if (!check(preview.Select({0x41435452, 1}, error)) || preview.Info().firstFrame != 1 ||
-        preview.Info().lastFrame <= 10 || !check(preview.Render(view, repeated, error)) || !repeated.coveredPixels)
+    if (!check(preview.Select(actor, error)) || info.scene || !info.timeline || info.actors != 1 ||
+        info.firstFrame != 1 || info.lastFrame <= 10 || info.currentFrame != info.firstFrame ||
+        !check(preview.Render(view, first, error)) || !first.coveredPixels || !trace.Info(preview) || !trace.Image(first))
+        return 1;
+    const auto last = info.lastFrame;
+    if (!check(preview.SetFrame(last, error)) || !check(preview.Render(view, later, error)) ||
+        later.rgba == first.rgba || !trace.Info(preview) || !trace.Image(later))
+        return 1;
+    const bool advanced = preview.SetFrame(last + 1, error);
+    if (advanced || error.code != MM::ErrorCode::invalid_argument || info.currentFrame != last ||
+        !trace.Error(advanced, error, preview) || !check(preview.SetFrame(info.firstFrame, error)) ||
+        !check(preview.Render(view, repeated, error)) || repeated.rgba != first.rgba ||
+        !trace.Finish("scene and actor admission", 0, 0))
         return 1;
     if(!TestPreviewLive(preview) || !TestPreviewCamera(preview) || !TestPreviewPick(preview) || !TestPreviewRender(preview)) return 1;
     std::puts("Scene preview: actors, prop, 3D text/font, old actor header, inactive actor, source resolution, frames "

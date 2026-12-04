@@ -113,14 +113,26 @@ done:
     return result;
 }
 
-static int owned_file_session(const char *movie, const char *resources, const char *mount)
+static int owned_file_session(const char *movie, const char *resources, const char *backgrounds, const char *templates)
 {
     MMPreviewSession *session = NULL, *other = NULL;
+    MMMovieSessionScene scene;
+    MMChunkAccess chunks;
+    MMU32 actor;
     int result = 0;
     CHECK(mm_preview_frame_file_open(movie, "", &session) == MM_PREVIEW_SESSION_ARCHIVE_PATH && !session);
     CHECK(mm_preview_frame_file_open(movie, resources, &session) == MM_PREVIEW_SESSION_OK);
     CHECK(session->running && mm_preview_session_load_playback_order(session) == MM_PREVIEW_ADMIT_OK);
-    CHECK(mm_preview_frame_file_mount(session, MM_MOVIE_RETAIL_SOURCE_ID, mount) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_frame_file_mount(session, MM_MOVIE_RETAIL_SOURCE_ID, backgrounds) == MM_PREVIEW_SESSION_OK);
+    chunks = mm_archive_reader_access(session->assets.reader);
+    CHECK(mm_preview_session_scene_at(session, 0, &scene) == MM_PREVIEW_ADMIT_OK);
+    CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene.number, 0, MM_ACTOR_CHUNK, &actor) == MM_CHUNK_OK);
+    CHECK(mm_preview_frame_select_asset(session, MM_ACTOR_CHUNK, actor, 0, NULL) == MM_PREVIEW_ADMIT_ACTOR_LOAD);
+    CHECK(session->has_missing_resource && session->missing_resource.type == MM_TMPL && !session->live.status.ready);
+    CHECK(mm_preview_frame_file_mount(session, MM_MOVIE_RETAIL_SOURCE_ID, templates) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_frame_select_asset(session, MM_ACTOR_CHUNK, actor, 0, NULL) == MM_PREVIEW_ADMIT_OK);
+    CHECK(session->live.status.timeline && !session->live.status.scene && session->live.actors.count == 1);
+    CHECK(mm_preview_frame_evaluate(session, 8) == MM_PREVIEW_LIVE_OK && session->live.status.frame == 8);
     CHECK(mm_preview_frame_file_open("", resources, &other) == MM_PREVIEW_SESSION_RUNTIME && !other);
     CHECK(session->running && mm_brender_material_shade()->texture);
     mm_preview_frame_file_close(session);
@@ -2350,7 +2362,7 @@ int main(int argc, char **argv)
     if (argc < 6 || argc > 23 || argc == 16 || argc == 18)
         return 2;
     CHECK(counted_archive_path(argv[5]));
-    CHECK(owned_file_session(argv[5], argv[1], argv[2]));
+    CHECK(owned_file_session(argv[5], argv[1], argv[2], argv[3]));
     CHECK(owned_file_asset(argv[3], argv[1]));
     mm_preview_frame_session_services(services);
     services->context = &host;

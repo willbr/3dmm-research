@@ -3136,6 +3136,11 @@ services as movie scene admission. Direct selection uses the chunk identity
 and the preview's live definitions. It keeps the partial load information and
 opening-frame diagnostics exposed by the facade. Movie scene admission uses
 the supplied edit journal and prepares playback captions and sound cues.
+Standalone stored ACTR and BKGD selection use the same inspection entry point.
+Actor inspection checks the stored header before loading, seeks through the
+evaluated lifetime and retains missing-template diagnostics. Background
+inspection binds its authored cameras, colour and depth through the native
+background reader. The C++ admission provider still handles live archives.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order
