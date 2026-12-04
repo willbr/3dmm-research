@@ -775,14 +775,14 @@ static int undo_insertion_ownership(void)
 typedef struct Cursor
 {
     MMPolledMovie playback;
-    MMI32 selected, frame, range_first, range_last;
+    MMI32 selected, frame;
     int keep_audio, keep_framing, count, fail, failure;
     char trace[24];
 } Cursor;
 
 static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
 {
-    static const char steps[] = "CSLBRGQFAPIVOWXH";
+    static const char steps[] = "CSLFAIVOWXH";
     Cursor *c = (Cursor *)p;
     if (c->count >= (int)sizeof(c->trace) - 1)
         return -99;
@@ -795,15 +795,6 @@ static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneC
     case MM_MOVIE_SCENE_LOAD:
         c->keep_framing = request->keep_framing;
         c->keep_audio = request->keep_audio;
-        break;
-    case MM_MOVIE_SCENE_READ_RANGE:
-        request->first = -3; request->last = 10;
-        break;
-    case MM_MOVIE_SCENE_SET_RANGE:
-        c->range_first = request->first; c->range_last = request->last;
-        break;
-    case MM_MOVIE_SCENE_READ_FRAME:
-        request->frame = c->frame;
         break;
     case MM_MOVIE_SCENE_SET_FRAME:
         c->frame = request->frame;
@@ -833,20 +824,20 @@ static int cursor_operations(void)
     c.fail = -1;
     CHECK(!mm_movie_scene_cursor_select(2, 2, 0, &services) && !c.count && c.selected == -1);
     CHECK(mm_movie_scene_cursor_select(0, 2, MM_MOVIE_SCENE_INITIAL | keep, &services) == 1);
-    CHECK(!strcmp(c.trace, "LBVOW") && c.selected == 0 && c.keep_framing && !c.keep_audio);
+    CHECK(!strcmp(c.trace, "LVOW") && c.selected == 0 && c.keep_framing && !c.keep_audio);
     CHECK(c.playback.restore_audio && !c.playback.finished);
     cursor_clear_trace(&c);
     CHECK(mm_movie_scene_cursor_select(1, 2, keep, &services) == 1);
-    CHECK(!strcmp(c.trace, "CLBRGQFAPVOW") && c.selected == 1 && c.keep_framing && c.keep_audio);
-    CHECK(c.frame == -3 && c.range_first == -3 && c.range_last == 10 && !c.playback.restore_audio);
+    CHECK(!strcmp(c.trace, "CLAVOW") && c.selected == 1 && c.keep_framing && c.keep_audio);
+    CHECK(!c.playback.restore_audio);
     cursor_clear_trace(&c);
     CHECK(mm_movie_scene_cursor_select(0, 2, 0, &services) == 1);
-    CHECK(!strcmp(c.trace, "CSLBRGQAPIVOW") && c.selected == 0 && !c.keep_framing && !c.keep_audio);
+    CHECK(!strcmp(c.trace, "CSLAIVOW") && c.selected == 0 && !c.keep_framing && !c.keep_audio);
     cursor_clear_trace(&c);
     c.fail = MM_MOVIE_SCENE_READ_SOUNDS;
     c.playback.finished = 1;
     CHECK(!mm_movie_scene_cursor_select(1, 2, keep, &services));
-    CHECK(!strcmp(c.trace, "CLBRGQAPVOWS") && c.selected == -1 && c.playback.finished);
+    CHECK(!strcmp(c.trace, "CLAVOWS") && c.selected == -1 && c.playback.finished);
     cursor_clear_trace(&c);
     c.fail = MM_MOVIE_SCENE_LOAD;
     c.failure = -7;

@@ -1580,6 +1580,14 @@ int main(int argc, char **argv)
     CHECK(!marcus_undo(player));
     CHECK(marcus_add_scene(player, background.chunk, argv[2], argv[3]) && marcus_undo(player));
     CHECK(!marcus_info(player, &info) && !marcus_can_undo(player));
+    CHECK(marcus_add_scene(player, background.chunk, argv[2], argv[3]));
+    CHECK(marcus_add_scene(player, background.chunk, argv[2], argv[3]));
+    CHECK(marcus_add_frame(player, -1) && marcus_set_scene_camera(player, 1));
+    CHECK(marcus_add_prop(player, prop_asset.chunk) == 0);
+    CHECK(marcus_select_scene(player, 0) && marcus_info(player, &info) && info.object_count == 0);
+    CHECK(marcus_select_scene(player, 1) && marcus_info(player, &info) && info.object_count == 1 &&
+          info.first_frame == 0 && info.frame == 0 && info.camera == 1);
+    CHECK(marcus_object(player, 0, &later) && later.prop && later.visible);
     CHECK(marcus_open(player, argv[1], argv[2], argv[3]) && marcus_seek(player, 10));
     CHECK(!marcus_can_undo(player) && !marcus_modified(player));
     CHECK(marcus_object(player, 1, &move_before));

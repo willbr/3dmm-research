@@ -74,6 +74,8 @@ struct Preview::Impl::AdmissionHost
             return Fail(*error, ErrorCode::decode_failed, "Scene frame events are missing.");
         case MM_PREVIEW_ADMIT_FRAME_READ:
             return Fail(*error, ErrorCode::decode_failed, "Cannot read scene frame events.");
+        case MM_PREVIEW_ADMIT_CAPTION:
+            return Fail(*error, ErrorCode::decode_failed, "Cannot read a scene caption.");
         case MM_PREVIEW_ADMIT_ACTOR_HEADER:
             return Fail(*error, ErrorCode::decode_failed, "Cannot read the actor header.");
         case MM_PREVIEW_ADMIT_OFFSTAGE:
@@ -185,12 +187,7 @@ struct Preview::Impl::AdmissionHost
         };
         s.actor_load = [](void *v, MMU32 number, void **out) -> int {
             auto &h = *static_cast<AdmissionHost *>(v);
-            auto binding = h.impl->actorBinding;
-            binding.graph = &h.sceneSource.graph;
-            MMPreviewActor *actor = nullptr;
-            const int result = mm_brender_preview_actor_open(&actor, number, &h.impl->live.draw_clock, &binding);
-            *out = actor;
-            return result;
+            return h.impl->LoadStoredActor(h.sceneSource.graph, number, out);
         };
         s.actor_release = mm_brender_preview_actor_release;
         s.actor_range = [](void *, void *a, MMI32 *first, MMI32 *last) {

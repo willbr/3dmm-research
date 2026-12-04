@@ -11,7 +11,7 @@ int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, cons
     if (scene < 0 || (size_t)scene >= count)
         return 0;
     request.scene = scene;
-    request.frame = request.first = request.last = 0;
+    request.frame = 0;
     request.keep_framing = (flags & MM_MOVIE_SCENE_KEEP_FRAMING) != 0;
     request.keep_audio = !initial && (flags & MM_MOVIE_SCENE_KEEP_AUDIO);
 
@@ -31,25 +31,9 @@ int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, cons
     status = s->effect(s->context, MM_MOVIE_SCENE_LOAD, &request);
     if (status <= 0)
         goto failed_load;
-    status = s->effect(s->context, MM_MOVIE_SCENE_BACKGROUND, &request);
-    if (status <= 0)
-        return status;
     if (!initial)
     {
-        status = s->effect(s->context, MM_MOVIE_SCENE_READ_RANGE, &request);
-        if (status > 0)
-            status = s->effect(s->context, MM_MOVIE_SCENE_SET_RANGE, &request);
-        if (status > 0)
-            status = s->effect(s->context, MM_MOVIE_SCENE_READ_FRAME, &request);
-        if (status > 0 && request.frame != request.first)
-        {
-            request.frame = request.first;
-            status = s->effect(s->context, MM_MOVIE_SCENE_SET_FRAME, &request);
-        }
-        if (status > 0)
-            status = s->effect(s->context, MM_MOVIE_SCENE_APPLY_CAMERAS, &request);
-        if (status > 0)
-            status = s->effect(s->context, MM_MOVIE_SCENE_APPLY_PLACEMENTS, &request);
+        status = s->effect(s->context, MM_MOVIE_SCENE_APPLY_ACTOR_EDITS, &request);
         if (status > 0 && !request.keep_framing)
             status = s->effect(s->context, MM_MOVIE_SCENE_RESET_FRAMING, &request);
         if (status <= 0)
@@ -79,7 +63,7 @@ failed_load:
 
 int mm_movie_scene_cursor_seek(long frame, const MMMovieSceneCursorServices *s)
 {
-    MMMovieSceneCursorRequest request = {0, 0, 0, 0, 0, 0};
+    MMMovieSceneCursorRequest request = {0};
     int status = s->effect(s->context, MM_MOVIE_SCENE_CANCEL_PREVIEWS, &request);
     if (status <= 0)
         return status;

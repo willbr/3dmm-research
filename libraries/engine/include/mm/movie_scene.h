@@ -130,13 +130,8 @@ extern "C"
         MM_MOVIE_SCENE_CLEAR_VIEW,
         MM_MOVIE_SCENE_STOP_PLAYBACK,
         MM_MOVIE_SCENE_LOAD,
-        MM_MOVIE_SCENE_BACKGROUND,
-        MM_MOVIE_SCENE_READ_RANGE,
-        MM_MOVIE_SCENE_SET_RANGE,
-        MM_MOVIE_SCENE_READ_FRAME,
         MM_MOVIE_SCENE_SET_FRAME,
-        MM_MOVIE_SCENE_APPLY_CAMERAS,
-        MM_MOVIE_SCENE_APPLY_PLACEMENTS,
+        MM_MOVIE_SCENE_APPLY_ACTOR_EDITS,
         MM_MOVIE_SCENE_RESET_FRAMING,
         MM_MOVIE_SCENE_SET_PLAYBACK,
         MM_MOVIE_SCENE_SYNC_OBJECTS,
@@ -146,7 +141,7 @@ extern "C"
     } MMMovieSceneCursorEffect;
     typedef struct MMMovieSceneCursorRequest
     {
-        MMI32 scene, frame, first, last;
+        MMI32 scene, frame;
         int keep_framing, keep_audio;
     } MMMovieSceneCursorRequest;
     typedef struct MMMovieSceneCursorServices
@@ -154,12 +149,12 @@ extern "C"
         void *context;
         MMI32 *selected;
         MMPolledMovie *playback;
-        /* READ_RANGE writes first/last. READ_FRAME writes frame. */
+        /* LOAD admits the scene at its opening frame with the authored view. */
         int (*effect)(void *, MMMovieSceneCursorEffect, MMMovieSceneCursorRequest *);
     } MMMovieSceneCursorServices;
     /* The preview session supplies typed view and playback effects. Effects
      * return 1/0 or a negative exception status without unwinding through C.
-     * Initial admission uses the loaded scene's authored range and camera.
+     * Admission supplies the scene's range, camera and background.
      * A switch clears the old selection first and publishes the new index
      * only after playback, objects and sounds are ready. A failed switch
      * retains the effects already applied. Seek cancels temporary previews

@@ -2655,9 +2655,13 @@ actor journal, and mounted archive paths in the background. It uses the same
 C89 timing reader as the live session, including for virtual scenes. Source,
 rate, and actor timing changes supersede pending results. Range-only edits reconcile
 the result against the current journal.
-Next, route Marcus scene selection through the native Preview admission used
-by Studio. Include movies with only unsaved scenes, and preserve Marcus's
-framing and transition behavior.
+Studio and Marcus now use the same C89 Preview scene loader for stored and
+unsaved scenes, including movies with no saved scene archive. The loader
+applies range, background, and camera edits before evaluating the opening
+frame. It also loads captions, waits, cues, and transitions for both hosts.
+Next, apply Marcus's mounted actor appearance and pose journals during that
+same scene load. Use the existing C89 actor replay and preserve live actor
+insertion, undo, and reopening of edited movies.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

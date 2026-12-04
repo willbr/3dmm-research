@@ -27661,3 +27661,21 @@ matched 300 frame markers in seek mode and 300 in normal playback. SDL matched
 all 16 observed retail sound requests. Both hosts' seek images were identical
 to suite `20261204T062050Z-94e206fb`, and all 90 comparison statuses matched,
 including 36 differences and 23 inconclusive results.
+
+## Shared scene loading in Studio and Marcus (4 December 2026)
+
+The headless Marcus player fixture creates a movie with two unsaved scenes.
+It extends the second scene's range to frame zero, authors a camera cut and
+adds a prop there, then switches away and returns. The opening frame, camera,
+and visible prop are restored. The same test run covers stored scene switches,
+actor insertion and undo, storyboard backgrounds, and playback transitions.
+
+Twenty-six x64 checks, twelve x86 checks, six AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed.
+
+Suite `20261204T065711Z-0985c58b` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. Each host
+matched 300 frame markers in each of seek and normal playback. SDL matched all
+16 observed retail sound requests. Both hosts' seek canvases were byte-identical
+to suite `20261204T064225Z-b9938d4c`. All 90 comparison statuses matched that
+suite, including 36 differences and 23 inconclusive results.

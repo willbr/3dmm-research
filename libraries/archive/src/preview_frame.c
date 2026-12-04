@@ -210,9 +210,10 @@ static int file_actor_open_edited(MMPreviewSession *session, MMU32 scene, MMU32 
     }
     if (member && (member->membership & MM_ACTOR_MEMBERSHIP_ADDED))
     {
-        const MMChunkHeader *header = mm_chunk_index_header(session->assets.stored.index);
+        const int system = session->assets.stored.index ? mm_chunk_index_header(session->assets.stored.index)->system :
+                                                          MM_TEXT_WINDOWS;
         *out = mm_brender_preview_actor_new();
-        result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, header->system,
+        result = *out ? mm_brender_preview_prop_create(*out, &member->actor, 1, system,
                                                       &session->live.draw_clock, &binding) : -1;
     }
     else
@@ -808,13 +809,16 @@ static int file_select_scene(MMPreviewSession *session, MMU32 scene, int preserv
 {
     MMPreviewLiveServices live = file_seek_services(session);
     MMBackgroundPreviewServices background = {0};
-    MMPreviewSceneHost host = {NULL, NULL, file_actor_view, mm_brender_model_faces, load_file_scene_actor};
+    MMPreviewSceneHost host = {0};
     if (!mm_brender_material_shade()->texture)
         return MM_PREVIEW_ADMIT_CACHE;
     live.actor_release = mm_brender_preview_actor_release;
     mm_brender_preview_background_services(&background);
     host.live = &live;
     host.background = &background;
+    host.actor_view = file_actor_view;
+    host.model_faces = mm_brender_model_faces;
+    host.load_actor = load_file_scene_actor;
     return mm_preview_session_admit_scene(session, scene, preserve, journal, &host);
 }
 

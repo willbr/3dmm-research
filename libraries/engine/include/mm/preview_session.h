@@ -59,6 +59,12 @@ extern "C"
         MMPreviewActorView *actor_view;
         MMU32 (*model_faces)(const void *);
         int (*load_actor)(void *, MMU32 scene, MMU32 actor, const MMMovieSceneJournal *, void **);
+        const struct MMPreviewAdmissionTag *background_override;
+        const struct MMPreviewSessionPresentationHost *presentation;
+        struct MMPreviewAdmission *diagnostic;
+        /* Live definitions own an editable actor suffix. Their factory creates
+         * additions, and load_actor opens archived actors. */
+        int separate_added_actors;
     } MMPreviewSceneHost;
     typedef struct MMPreviewSessionPlayback
     {

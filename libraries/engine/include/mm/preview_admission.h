@@ -70,6 +70,7 @@ extern "C"
         int (*actor_in_scene)(void *, MMU32 scene, MMU32 actor);
         const MMPreviewLiveScene *definition; /* Optional authored scene without an original SCEN. */
         void (*transition)(void *, MMI32 kind);
+        const MMPreviewAdmissionTag *background_override;
     } MMPreviewAdmissionServices;
     enum
     {

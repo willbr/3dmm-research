@@ -3001,8 +3001,11 @@ and applies edited order and ranges when callers read scene rows. It admits
 stored and virtual scenes, filters actor membership, loads captions and sound
 events, and publishes the first frame after applying camera and range edits.
 Studio supplies BRender actor and background services and draws outgoing frames
-on demand. The typed Marcus Preview adapter uses the same session binding to the
-retained movie and scene graph.
+on demand. The typed Marcus Preview adapter calls the same scene loader with
+the committed movie journal and any storyboard background override. It can open
+an unsaved scene with just the resource archives mounted. Its live actor factory
+supplies journal additions to the editable end of the actor list for insertion
+and undo.
 
 The archive reader publishes one native scene order to Studio and Marcus after
 directory validation. Marcus's movie-open path also checks roll-call entries and
@@ -3017,11 +3020,11 @@ Studio supplies an on-demand renderer for outgoing frames. Marcus uses the
 already-presented frame and supplies the transition seed. Audio output, scene
 loading, and editor side effects run through host callbacks.
 
-The Preview session owns both hosts' active caption, cue, pause, and transition
-data. Studio collects it during scene admission and Marcus loads it after
-applying the scene's edits. Both use the same C89 caption and event decoders
-and frame cue collector. The playback driver restores scheduled voices and
-updates the music restart flag only when restoration succeeds.
+The Preview session loads captions, cues, pauses, and transitions for both
+hosts during scene admission. The shared caption decoder reads text-box
+references in the start and frame event groups. The playback driver restores
+scheduled voices and updates the music restart flag only when restoration
+succeeds.
 
 The native session also owns both hosts' live seek schedule. Range updates
 rebuild timing from the cached cue, length, and hold rows. A scene-list edit

@@ -102,6 +102,16 @@ static int template_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices
     s->rest_pose(s->context, assets->tmpl, assets->body);
     return 1;
 }
+
+static int scene_caption(const MMPreviewAdmission *p, const MMPreviewAdmissionServices *s,
+                         const MMMovieSceneEvent *event)
+{
+    const MMMovieSceneReader *reader = &s->scene;
+    const MMU32 slot = mm_movie_scene_event_word(event, 0);
+    MMU32 child;
+    return reader->child(reader->context, p->number, slot, MM_TEXT_BOX, &child) ? s->caption(s->context, child) : 0;
+}
+
 static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s)
 {
     MMCollectionStorage storage;
@@ -179,9 +189,7 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
                 live->initial_camera = mm_movie_scene_event_word(&event, 0);
             else if (s->caption && event.kind == MM_SCENE_ADD_TEXT)
             {
-                word = mm_movie_scene_event_word(&event, 0);
-                r = reader->child(reader->context, p->number, word, MM_TEXT_BOX, &child) ?
-                        s->caption(s->context, child) : 0;
+                r = scene_caption(p, s, &event);
                 if (r <= 0)
                 {
                     result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_CAPTION;
@@ -199,9 +207,9 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
             }
         }
         reader->close(reader->context, &group);
-        if (has_background)
+        if (has_background || s->background_override)
         {
-            r = s->background(s->context, &tag, 0);
+            r = s->background(s->context, s->background_override ? s->background_override : &tag, 0);
             if (r <= 0)
             {
                 result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_BACKGROUND;
@@ -226,7 +234,16 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
                 result = MM_PREVIEW_ADMIT_MEMORY;
                 goto done;
             }
-            if (s->presentation)
+            if (s->caption && event.kind == MM_SCENE_ADD_TEXT)
+            {
+                r = scene_caption(p, s, &event);
+                if (r <= 0)
+                {
+                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_CAPTION;
+                    goto done;
+                }
+            }
+            else if (s->presentation)
             {
                 r = s->presentation(s->context, &event);
                 if (r <= 0)
@@ -335,7 +352,7 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
         tag.source = definition->source;
         tag.type = 0;
         tag.number = definition->background;
-        r = s->background(s->context, &tag, 1);
+        r = s->background(s->context, s->background_override ? s->background_override : &tag, 1);
         if (r <= 0)
         {
             result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_VIRTUAL_BACKGROUND;

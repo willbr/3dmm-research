@@ -1,6 +1,7 @@
 #include "player.h"
 #include "mm/actor_archive.h"
 #include "mm/archive_reader.h"
+#include "mm/background_resource.h"
 #include "mm/material_resource.h"
 #include "mm/movie_data.h"
 #include "mm/movie_placement_batch.h"
@@ -1022,37 +1023,33 @@ struct SceneCursorHost
                 break;
             case MM_MOVIE_SCENE_LOAD:
             {
-                const auto &scene = mm_movie_scene_order_data(movie.SceneOrder())[request->scene].scene;
-                return movie.preview.Select({sceneType, scene.number}, host.error, request->keep_framing != 0);
+                const auto &edits = *movie.edits;
+                const auto &order = *movie.SceneOrder();
+                const auto &scene = mm_movie_scene_order_data(&order)[request->scene].scene;
+                // Borrow the committed editor inputs for synchronous admission.
+                MMMovieSceneJournal journal{};
+                journal.order = order;
+                journal.ranges = *movie.frameRanges;
+                journal.cameras = *edits.cameras;
+                journal.added_scenes = *edits.scenes;
+                journal.members = *edits.members;
+                const auto board = marcus_board_store_find(edits.storyboards.get(), scene.number);
+                MMTag background{};
+                if (board)
+                    background = {board->source, nullptr, MM_BACKGROUND, board->background};
+                return movie.preview.SelectMovieScene(scene.number, journal, board ? &background : nullptr,
+                                                       host.error, request->keep_framing != 0);
             }
-            case MM_MOVIE_SCENE_BACKGROUND:
-            {
-                const auto board = marcus_board_store_find(movie.edits->storyboards.get(), movie.sceneInfo.Number(request->scene));
-                return !board || movie.preview.SetBackground(board->source, board->background, host.error);
-            }
-            case MM_MOVIE_SCENE_READ_RANGE:
-            {
-                const auto &range = movie.sceneInfo[request->scene];
-                request->first = static_cast<MMI32>(range.first_frame);
-                request->last = static_cast<MMI32>(range.last_frame);
-                break;
-            }
-            case MM_MOVIE_SCENE_SET_RANGE:
-                return movie.preview.SetSceneRange(request->first, request->last, host.error);
-            case MM_MOVIE_SCENE_READ_FRAME:
-                request->frame = movie.preview.Info().currentFrame;
-                break;
             case MM_MOVIE_SCENE_SET_FRAME:
                 return movie.preview.SetFrame(request->frame, host.error);
-            case MM_MOVIE_SCENE_APPLY_CAMERAS:
-                return ApplyCameras(movie, request->scene, host.error);
-            case MM_MOVIE_SCENE_APPLY_PLACEMENTS:
+            case MM_MOVIE_SCENE_APPLY_ACTOR_EDITS:
                 return ApplyPlacements(movie, request->scene, *movie.poses, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
                 movie.inspectionMatched = false;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
-                return movie.playback.Select(host.error, request->keep_audio != 0);
+                movie.playback.Select(request->keep_audio != 0);
+                break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
                 movie.objects.Capture(movie.preview);
                 break;

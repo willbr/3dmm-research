@@ -22,7 +22,7 @@ class MarcusPlayback
   public:
     explicit MarcusPlayback(MM::Preview &);
     ~MarcusPlayback();
-    bool Select(MM::Error &error, bool preserveAudio = false);
+    void Select(bool preserveAudio);
     void Seek();
     void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);

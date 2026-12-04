@@ -19,6 +19,7 @@
 #include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
+#include "mm/background_preview.h"
 #include "mm/movie_placement_batch.h"
 #include "mm/scene_runtime.h"
 #include "mm/preview_pick.h"
@@ -103,11 +104,12 @@ struct Preview::Impl
             return {*actor, owner->actorBinding, owner->session};
         }
     } actors = {this};
+    static const MMPreviewActor *ActorCore(const void *actor) { return static_cast<const MMPreviewActor *>(actor); }
     Impl()
     {
         if (!mm_preview_session_init(&session, nullptr))
             throw std::bad_alloc();
-        live.actor_view = [](const void *actor) { return static_cast<const MMPreviewActor *>(actor); };
+        live.actor_view = ActorCore;
         live.model_faces = mm_brender_model_faces;
     }
     bool SyncActors(Error &error);
@@ -142,6 +144,15 @@ struct Preview::Impl
         nullptr, nullptr, &actorAllocator, DebugShip(1, 0), &session, mm_preview_session_tag_services(&session),
         &fonts, nullptr, EngineActorTimeline::Diagnostic, &actorResources, nullptr
     };
+    int LoadStoredActor(const MMMovieSessionGraph &graph, MMU32 number, void **out)
+    {
+        auto binding = actorBinding;
+        binding.graph = &graph;
+        MMPreviewActor *actor = nullptr;
+        const int result = mm_brender_preview_actor_open(&actor, number, &live.draw_clock, &binding);
+        *out = actor;
+        return result;
+    }
     const unsigned char *Palette() const
     {
         const auto *background = live.assets.background;
@@ -1089,6 +1100,51 @@ try
     auto state = host.State(asset);
     auto services = host.Services();
     return host.Result(state, mm_preview_admit(&state, preserveFraming, &services));
+}
+catch (const std::bad_alloc &)
+{
+    _impl->ClearAsset();
+    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
+}
+bool Preview::SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &journal, const MMTag *backgroundOverride,
+                               Error &error, bool preserveFraming)
+try
+{
+    error = {};
+    _impl->info = {};
+    Impl::LiveHost liveHost{this, _impl.get(), &error};
+    const auto live = liveHost.Services();
+    MMBackgroundPreviewServices background{};
+    mm_brender_preview_background_services(&background);
+    Impl::AdmissionHost resultHost{this, _impl.get(), &error};
+    auto diagnostic = resultHost.State({MM_SCENE_CHUNK, scene});
+    MMPreviewAdmissionTag replacement{};
+    MMPreviewSceneHost host{};
+    host.live = &live;
+    host.background = &background;
+    host.actor_view = Impl::ActorCore;
+    host.model_faces = mm_brender_model_faces;
+    host.load_actor = [](void *p, MMU32, MMU32 actor, const MMMovieSceneJournal *, void **out) {
+        auto &impl = *static_cast<Impl::LiveHost *>(p)->impl;
+        const auto archive = mm_preview_session_scene_source(&impl.session);
+        return impl.LoadStoredActor(archive.graph, actor, out);
+    };
+    if (backgroundOverride)
+    {
+        replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
+        host.background_override = &replacement;
+    }
+    host.separate_added_actors = 1;
+    host.diagnostic = &diagnostic;
+    host.presentation = &Internal::SessionPresentationHost();
+    const int result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &journal, &host);
+    _impl->PublishInfo();
+    _impl->PublishGeometry();
+    resultHost.exception = liveHost.exception;
+    resultHost.missingBackground = _impl->session.has_missing_resource != 0;
+    if (result == MM_PREVIEW_ADMIT_ACTOR_LOAD)
+        resultHost.actorError = _impl->MissingResource("Cannot load the actor route, events or template.");
+    return resultHost.Result(diagnostic, result);
 }
 catch (const std::bad_alloc &)
 {

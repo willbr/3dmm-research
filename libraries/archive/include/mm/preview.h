@@ -31,6 +31,8 @@ struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
 struct MMMovieActorTrackJournal;
+struct MMMovieSceneJournal;
+struct MMTag;
 struct MMActorAnimation;
 
 namespace MM
@@ -352,6 +354,8 @@ class Preview
     // BKGD backgrounds. Failed selection clears the old asset.
     // Playback can preserve the inspection view across scene changes.
     bool Select(Id asset, Error &error, bool preserveFraming = false);
+    bool SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &, const MMTag *backgroundOverride,
+                          Error &, bool preserveFraming = false);
     const PreviewInfo &Info() const;
     std::vector<PreviewObject> Objects() const;
     bool ObjectAt(int index, PreviewObject &) const;

@@ -264,7 +264,7 @@ bool MarcusPlayback::RestoreAudio(std::size_t scene, Error &error)
         throw std::bad_alloc();
     return status > 0;
 }
-bool MarcusPlayback::Select(Error &error, bool preserveAudio)
+void MarcusPlayback::Select(bool preserveAudio)
 {
     if (preserveAudio)
     {
@@ -274,7 +274,6 @@ bool MarcusPlayback::Select(Error &error, bool preserveAudio)
     else
         Stop();
     mm_caption_raster_clear(&impl->captionRasters);
-    return impl->preview.LoadPlaybackPresentation(error);
 }
 void MarcusPlayback::Stop()
 {

@@ -100,6 +100,11 @@ int LoadSessionPlaybackPresentation(MMPreviewSession &session)
     return mm_preview_session_load_playback_presentation(&session, &presentationHost);
 }
 
+const MMPreviewSessionPresentationHost &SessionPresentationHost()
+{
+    return presentationHost;
+}
+
 template <class Read> bool ReadPublicPresentation(const PreviewPresentationOutput &out, Read read)
 {
     PresentationAdapter output{out, {}};

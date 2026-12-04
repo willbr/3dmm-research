@@ -4,11 +4,13 @@
 #include "mm/movie_session.h"
 #include "soc_core.h"
 struct MMPreviewSession;
+struct MMPreviewSessionPresentationHost;
 namespace MM
 {
 namespace Internal
 {
 PreviewPresentationOutput PresentationCollector(PreviewPresentation &);
+const MMPreviewSessionPresentationHost &SessionPresentationHost();
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const MMPreviewOwnedPresentationOutput &);
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const PreviewPresentationOutput &);
 int LoadSessionPlaybackPresentation(MMPreviewSession &);

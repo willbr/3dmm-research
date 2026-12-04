@@ -421,15 +421,27 @@ static int admit_added_actors(void *context)
     const SessionSceneLoad *load = context;
     const MMMovieActorMembershipJournal *members = &load->journal->members;
     const MMMovieActorMembership *rows = mm_movie_membership_journal_data(members);
+    const MMPreviewLiveServices *services = load->host->live;
     MMPreviewLive *live = &load->session->live;
     MMU32 i;
     for (i = 0; i < members->count; ++i)
         if (rows[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && rows[i].actor.scene == live->status.asset_number)
         {
             void *actor = NULL;
-            int status = admit_scene_actor(context, rows[i].actor.number, &actor);
-            if (status > 0 && !mm_preview_live_insert_document_actor(live, live->original_actors, actor))
-                status = -1;
+            int status;
+            if (load->host->separate_added_actors)
+            {
+                actor = services->actor_new(services->context);
+                status = actor ? services->actor_create(services->context, actor, &rows[i].actor) : -1;
+                if (status > 0 && mm_preview_live_adopt(live, actor) != MM_PREVIEW_LIVE_OK)
+                    status = -1;
+            }
+            else
+            {
+                status = admit_scene_actor(context, rows[i].actor.number, &actor);
+                if (status > 0 && !mm_preview_live_insert_document_actor(live, live->original_actors, actor))
+                    status = -1;
+            }
             if (status <= 0)
             {
                 if (actor)
@@ -437,6 +449,7 @@ static int admit_added_actors(void *context)
                 return status;
             }
         }
+    live->status.reported_actors = live->actors.count;
     return 1;
 }
 
@@ -451,14 +464,28 @@ static int admit_scene_caption(void *context, MMU32 number)
     const SessionSceneLoad *load = context;
     MMPreviewCaptionText text = {0};
     const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
+    if (load->host->presentation)
+        text.bad_string = load->host->presentation->bad_string;
     return mm_preview_presentation_caption(&load->source.graph, number, &codec, &load->presentation);
 }
 
 static int admit_first_frame(void *context, MMI32 frame)
 {
     const SessionSceneLoad *load = context;
-    const int status = mm_preview_session_seek_frame(load->session, frame, load->host->live);
+    const MMU32 scene = load->session->live.status.asset_number;
+    MMU32 edits;
+    int status;
+    if (mm_movie_range_journal_find(&load->journal->ranges, scene) ||
+        mm_movie_camera_journal_find(&load->journal->cameras, scene, &edits))
+        return mm_preview_session_apply_scene_edits(load->session, scene, load->journal, 1, load->host->live);
+    status = mm_preview_session_seek_frame(load->session, frame, load->host->live);
     return status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : status == MM_PREVIEW_LIVE_OK;
+}
+
+static int admission_healthy(void *context)
+{
+    const MMPreviewLiveServices *live = ((const SessionSceneLoad *)context)->host->live;
+    return !live->healthy || live->healthy(live->context);
 }
 
 static void admit_scene_transition(void *context, MMI32 kind)
@@ -480,10 +507,12 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     MMPreviewAdmission admission = {0};
     MMPreviewAdmissionServices services = {0};
     MMPreviewPresentation presentation = playback_presentation(p);
+    const MMPreviewLiveScene *definition = mm_movie_scene_added(journal, number);
     SessionSceneLoad load;
-    MMU32 edits;
     int status;
-    if (!p->running || !p->assets.reader || !p->cache)
+    if (!definition)
+        definition = mm_preview_live_scene(&p->live, number);
+    if (!p->running || ((!p->assets.reader || !p->cache) && !definition))
         return MM_PREVIEW_ADMIT_CACHE;
     if (p->live.actors.count && p->live.actor_view != host->actor_view)
         return MM_PREVIEW_ADMIT_UNSUPPORTED;
@@ -492,7 +521,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     admission.live = &p->live;
     admission.type = MM_SCENE_CHUNK;
     admission.number = number;
-    admission.cache = 1;
+    admission.cache = p->cache != NULL;
     load.session = p;
     load.journal = journal;
     load.host = host;
@@ -502,6 +531,8 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     services.allocator = &p->live.actors.storage.allocator;
     services.clear = clear_admitted_scene;
     services.background = admit_scene_background;
+    services.background_override = host->background_override;
+    services.healthy = admission_healthy;
     services.scene = mm_movie_scene_reader(&load.source);
     services.transition = admit_scene_transition;
     services.caption = admit_scene_caption;
@@ -509,25 +540,21 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     services.actor_load = admit_scene_actor;
     services.actor_release = release_admitted_actor;
     services.actor_in_scene = admit_scene_actor_present;
-    services.definition = mm_movie_scene_added(journal, number);
+    services.definition = definition;
     services.sync = admit_added_actors;
     services.seek = admit_first_frame;
     p->has_missing_resource = 0;
     p->live.actor_view = host->actor_view;
     p->live.model_faces = host->model_faces;
+    if (host->presentation && host->presentation->begin)
+        host->presentation->begin();
     status = mm_preview_admit(&admission, preserve, &services);
-    if (status == MM_PREVIEW_ADMIT_OK &&
-        (mm_movie_range_journal_find(&journal->ranges, number) ||
-         mm_movie_camera_journal_find(&journal->cameras, number, &edits)))
-    {
-        const int applied = mm_preview_session_apply_scene_edits(p, number, journal, 1, host->live);
-        if (applied != 1)
-            status = applied < 0 ? MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_FRAME_READ;
-    }
     if (status == MM_PREVIEW_ADMIT_OK && publish_playback_presentation(p) < 0)
         status = MM_PREVIEW_ADMIT_MEMORY;
     if (status != MM_PREVIEW_ADMIT_OK)
         mm_preview_session_clear_scene(p, 0, host->live);
+    if (host->diagnostic)
+        *host->diagnostic = admission;
     return status;
 }
 
