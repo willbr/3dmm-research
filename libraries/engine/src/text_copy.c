@@ -253,6 +253,66 @@ void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *snapshot)
     memset(snapshot, 0, sizeof(*snapshot));
 }
 
+static unsigned char *snapshot_text_buffer(MMTextCopySnapshot *snapshot, MMI32 count, unsigned unit)
+{
+    unsigned char *text;
+    unsigned short cr = '\r';
+    if ((unit != 1 && unit != 2) || count < 0 || (MMU32)count >= MM_STORAGE_LIMIT / unit - 1)
+        return NULL;
+    if (mm_storage_init(&snapshot->bytes, NULL) != MM_STORAGE_OK)
+        return NULL;
+    snapshot->unit = unit;
+    if (mm_storage_resize_exact(&snapshot->bytes, 0, ((MMU32)count + 1) * unit, MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+    {
+        mm_text_copy_snapshot_dispose(snapshot);
+        return NULL;
+    }
+    snapshot->characters = count + 1;
+    text = snapshot->bytes.buffers[0].data;
+    if (unit == 1)
+        text[count] = (unsigned char)cr;
+    else
+        memcpy(text + (size_t)count * unit, &cr, unit);
+    return text;
+}
+
+int mm_text_copy_snapshot_set_text(MMTextCopySnapshot *snapshot, const void *text, MMI32 count, unsigned unit)
+{
+    MMTextCopySnapshot staged = {0};
+    unsigned char *buffer;
+    if (count && !text)
+        return 0;
+    buffer = snapshot_text_buffer(&staged, count, unit);
+    if (!buffer)
+        return 0;
+    if (count)
+        memcpy(buffer, text, (size_t)count * unit);
+    mm_text_copy_snapshot_dispose(snapshot);
+    *snapshot = staged;
+    return 1;
+}
+
+int mm_text_copy_snapshot_capture_plain(MMTextCopySnapshot *snapshot, MMPieceTable *source, unsigned unit,
+                                        MMI32 first, MMI32 count)
+{
+    MMTextCopySnapshot staged = {0};
+    unsigned char *buffer;
+    if ((unit != 1 && unit != 2) || first < 0 || count <= 0 || source->length % unit ||
+        (MMU32)first > source->length / unit || (MMU32)count > source->length / unit - (MMU32)first)
+        return 0;
+    buffer = snapshot_text_buffer(&staged, count, unit);
+    if (!buffer)
+        return 0;
+    if (mm_piece_table_read(source, (MMU32)first * unit, buffer, (MMU32)count * unit) != MM_DATA_OK)
+    {
+        mm_text_copy_snapshot_dispose(&staged);
+        return 0;
+    }
+    mm_text_copy_snapshot_dispose(snapshot);
+    *snapshot = staged;
+    return 1;
+}
+
 int mm_text_copy_snapshot_capture(MMTextCopySnapshot *snapshot, MMPieceTable *source,
                                   const MMTextCollection *properties, const MMTextCollection *arguments,
                                   unsigned unit)
@@ -528,22 +588,15 @@ int mm_text_copy_snapshot_capture_span(MMTextCopySnapshot *snapshot, MMPieceTabl
     MMTextPropertyBinding source = {0};
     SnapshotCopy copy = {0};
     MMTextCopyServices services = {0};
-    unsigned short cr = '\r';
     if ((unit != 1 && unit != 2) || first < 0 || count <= 0 || pieces->length % unit ||
         pieces->length / unit >= 0x00800000UL || (MMU32)first > pieces->length / unit ||
         (MMU32)count > pieces->length / unit - (MMU32)first)
         return 0;
-    if (mm_storage_init(&snapshot->bytes, NULL) != MM_STORAGE_OK)
+    if (!snapshot_text_buffer(snapshot, 0, unit))
         return 0;
-    snapshot->unit = unit;
     snapshot->properties = mm_text_collection_new(MM_TEXT_PROPERTIES, NULL);
-    if (!snapshot->properties || mm_storage_resize_exact(&snapshot->bytes, 0, unit, MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+    if (!snapshot->properties)
         goto failed;
-    snapshot->characters = 1;
-    if (unit == 1)
-        snapshot->bytes.buffers[0].data[0] = (unsigned char)cr;
-    else
-        memcpy(snapshot->bytes.buffers[0].data, &cr, unit);
     copy.target = snapshot;
     copy.pieces = pieces;
     copy.arguments = arguments;
@@ -819,8 +872,6 @@ int mm_text_clipboard_copy(int create, const MMTextClipboardServices *s)
         clipboard_range(&q);
         q.inserted = q.deleted;
         q.deleted = 0;
-        if (s->kind == MM_TEXT_CLIPBOARD_PLAIN)
-            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_SUSPEND));
         if (s->kind == MM_TEXT_CLIPBOARD_STREAM)
         {
             target = byte->pieces(byte->context, q.document);
@@ -830,8 +881,6 @@ int mm_text_clipboard_copy(int create, const MMTextClipboardServices *s)
         else
             result = CLIP(MM_TEXT_CLIPBOARD_COPY);
         CLIP_TRY_OWNED(result);
-        if (result > 0 && s->kind == MM_TEXT_CLIPBOARD_PLAIN)
-            CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_RESUME));
     }
     if (!result)
     {
@@ -915,7 +964,7 @@ int mm_text_clipboard_paste(int standard, int apply, const MMTextClipboardServic
     if (s->kind == MM_TEXT_CLIPBOARD_RICH)
     {
         CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_BUMP_UNDO));
-        rich = q.snapshot ? 1 : CLIP(MM_TEXT_CLIPBOARD_IS_RICH);
+        rich = q.snapshot ? q.snapshot_rich : CLIP(MM_TEXT_CLIPBOARD_IS_RICH);
         CLIP_TRY_OWNED(rich);
         if (!rich)
             CLIP_TRY_OWNED(CLIP(MM_TEXT_CLIPBOARD_PLAIN_STYLE));

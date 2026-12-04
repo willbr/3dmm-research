@@ -230,7 +230,7 @@ typedef struct TextTransfer
     char events[40], fail;
     unsigned steps;
     int failure, deferred, foreign;
-    MMI32 characters, inserted, deleted, requested;
+    MMI32 inserted, requested;
     MMPieceTable source, alternate, *published;
     int switch_source, file_refs;
     unsigned char buffer[2052];
@@ -289,42 +289,16 @@ static int text_create(void *p, void **document)
     {
         *document = &t->slot;
         t->foreign = 0;
-        t->characters = 1;
     }
     return status;
 }
 
-static int text_suspend(void *p, void *document)
-{
-    CHECK(((TextTransfer *)p)->slot == document);
-    return text_event(p, 's');
-}
-
-static int export_characters(void *p, MMI32 *characters)
-{
-    *characters = ((TextTransfer *)p)->characters;
-    return text_event(p, 'n');
-}
-
-static int text_characters(void *p, void *document, MMI32 *characters)
-{
-    CHECK(((TextTransfer *)p)->slot == document);
-    return export_characters(p, characters);
-}
-
-static int text_replace(void *p, void *document, void *data, MMI32 inserted, MMI32 deleted)
+static int text_replace(void *p, void *document, void *data, MMI32 inserted)
 {
     TextTransfer *t = p;
     CHECK(t->slot == document && data == t->input);
     t->inserted = inserted;
-    t->deleted = deleted;
     return text_event(p, 'w');
-}
-
-static int text_resume(void *p, void *document)
-{
-    CHECK(((TextTransfer *)p)->slot == document);
-    return text_event(p, 'r');
 }
 
 static int export_begin(void *p)
@@ -399,24 +373,20 @@ static void text_documents(void)
     import.is_text = text_is_text;
     import.release = text_release;
     import.create = text_create;
-    import.suspend = text_suspend;
-    import.characters = text_characters;
     import.replace = text_replace;
-    import.resume = text_resume;
     CHECK(!mm_clipboard_import_text(FOREIGN_FORMAT, input, 8, &import) && !t.steps);
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, NULL, 0, &import) == 1 && !t.steps);
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1026, &import) == 1);
     CHECK(!strcmp(t.events, "gcpd") && t.slot == &t.slot && t.deferred);
     t.steps = 0;
-    t.characters = 5;
     t.fail = 'w';
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1024, &import) == 1);
-    CHECK(!strcmp(t.events, "gidsnwr") && !t.deferred && t.inserted == 512 && t.deleted == 4);
+    CHECK(!strcmp(t.events, "gidw") && !t.deferred && t.inserted == 512);
     t.steps = 0;
     t.failure = -2;
     import.delay = NULL;
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1025, &import) == -2);
-    CHECK(!strcmp(t.events, "gisnw") && t.inserted == 512);
+    CHECK(!strcmp(t.events, "giw") && t.inserted == 512);
     t.steps = 0;
     t.foreign = 1;
     t.slot = input;

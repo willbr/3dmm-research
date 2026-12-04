@@ -64,6 +64,11 @@ extern "C"
      * to a new rich document uses the ordinary rich-copy style and tail rules. */
     int mm_text_copy_snapshot_capture(MMTextCopySnapshot *, MMPieceTable *, const MMTextCollection *properties,
                                       const MMTextCollection *arguments, unsigned unit);
+    /* Own native text units and append a separate terminal return. Failure
+     * preserves the destination. The piece-table form captures plain text. */
+    int mm_text_copy_snapshot_set_text(MMTextCopySnapshot *, const void *, MMI32 count, unsigned unit);
+    int mm_text_copy_snapshot_capture_plain(MMTextCopySnapshot *, MMPieceTable *, unsigned unit,
+                                            MMI32 first, MMI32 count);
     void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *);
     int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *, MMU32 flags, const MMTextCopyServices *);
     /* Capture the styled span as an independent snapshot with its own trailing return.
@@ -107,8 +112,6 @@ extern "C"
     {
         MM_TEXT_CLIPBOARD_SELECTION,
         MM_TEXT_CLIPBOARD_ALLOCATE,
-        MM_TEXT_CLIPBOARD_SUSPEND,
-        MM_TEXT_CLIPBOARD_RESUME,
         MM_TEXT_CLIPBOARD_COPY,
         MM_TEXT_CLIPBOARD_PUBLISH,
         MM_TEXT_CLIPBOARD_RELEASE,
@@ -130,7 +133,7 @@ extern "C"
         void *document;
         const MMTextCopySnapshot *snapshot;
         MMI32 anchor, focus, first, inserted, deleted;
-        int format;
+        int format, snapshot_rich;
     } MMTextClipboardRequest;
     struct MMByteTextEditServices;
     typedef struct MMTextClipboardServices
@@ -146,7 +149,8 @@ extern "C"
      * SELECTION fills anchor/focus. SIZE fills inserted with the entire
      * source length, including the document's terminal character in text
      * views. HAS_FORMAT and ACQUIRE receive format. A span acquisition also
-     * borrows the snapshot until its clipboard handle is released. Copy and paste use first
+     * borrows the snapshot until its clipboard handle is released and sets
+     * snapshot_rich for rich-copy formatting. Copy and paste use first
      * and inserted/deleted counts; CLEAR uses anchor/focus and CARET uses
      * first. Byte-stream views use the typed edit services for sizing, splicing
      * and edit effects. Results are 1/0 or negative errors with native partial effects. */

@@ -366,13 +366,14 @@ int mm_clipboard_end_export(MMClipboard *clip, const MMClipboardServices *s)
 int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClipboardTextImport *s)
 {
     void *document;
-    MMI32 count;
     int result;
 
     if (format != s->format)
         return 0;
     if (!data || !bytes || !s->get)
         return 1;
+    if (bytes < 0 || (s->unit != 1 && s->unit != 2))
+        return 0;
     document = s->get(s->context);
     result = document ? s->is_text(s->context, document) : 0;
     TRY(result);
@@ -396,10 +397,7 @@ int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClip
         if (bytes > 1024)
             return 1;
     }
-    TRY(s->suspend(s->context, document));
-    TRY(s->characters(s->context, document, &count));
-    TRY(s->replace(s->context, document, data, bytes / (MMI32)s->unit, count - 1));
-    TRY(s->resume(s->context, document));
+    TRY(s->replace(s->context, document, data, bytes / (MMI32)s->unit));
     return 1;
 }
 

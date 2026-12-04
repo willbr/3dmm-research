@@ -100,10 +100,7 @@ typedef struct MMClipboardTextImport
     int (*is_text)(void *, void *document);
     int (*release)(void *, void *document);
     int (*create)(void *, void **owned);
-    int (*suspend)(void *, void *document);
-    int (*characters)(void *, void *document, MMI32 *count);
-    int (*replace)(void *, void *document, void *data, MMI32 inserted, MMI32 deleted);
-    int (*resume)(void *, void *document);
+    int (*replace)(void *, void *document, void *data, MMI32 count);
 } MMClipboardTextImport;
 
 struct MMPieceTable;
@@ -118,12 +115,12 @@ typedef struct MMClipboardTextExport
     int (*end)(void *);
 } MMClipboardTextExport;
 
-/* Counts include the terminal character. The unit is one or two bytes.
+/* Import passes a count of one- or two-byte native text units to replace.
  * A null get callback probes support. Publish transfers the created
  * document to the caller's slot. A delay callback allows inputs larger
  * than 1024 bytes to defer replacement. Ordinary replacement failure still
- * resumes undo and reports supported. Export closes a started session
- * even when there is no buffer. It reads the current piece table after buffer
+ * reports supported. Export counts include the terminal character. Export
+ * closes a started session even when there is no buffer. It reads the current piece table after buffer
  * allocation and keeps its unreadable-byte behavior. Negative callbacks return
  * the native exception immediately with the effects already completed. */
 int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClipboardTextImport *);

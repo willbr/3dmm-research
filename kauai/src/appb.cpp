@@ -1659,7 +1659,6 @@ bool ApplicationBase::FImportClip(long clfm, void *pv, long cb, PDocumentBase *p
         PDocumentBase *document;
         bool *delay;
         static ImportHost &Get(void *p) { return *static_cast<ImportHost *>(p); }
-        static PTextDocumentBase Text(void *p) { return static_cast<PTextDocumentBase>(static_cast<PDocumentBase>(p)); }
     } host;
     host.document = ppdocb;
     host.delay = pfDelay;
@@ -1680,30 +1679,33 @@ bool ApplicationBase::FImportClip(long clfm, void *pv, long cb, PDocumentBase *p
     if (pfDelay)
         services.delay = [](void *p, int delay) { *ImportHost::Get(p).delay = delay != 0; };
     services.is_text = [](void *p, void *document) {
-        return ImportHost::Get(p).Guard([&] { return static_cast<PDocumentBase>(document)->FIs(kclsTextDocumentBase); });
+        return ImportHost::Get(p).Guard([&] {
+            auto doc = static_cast<PDocumentBase>(document);
+            if (doc->FIs(kclsTextClipboard))
+                return static_cast<TextClipboard *>(doc)->FImported();
+            return doc->FIs(kclsTextDocumentBase);
+        });
     };
     services.release = [](void *p, void *document) {
         return ImportHost::Get(p).Guard([&] { static_cast<PDocumentBase>(document)->Release(); return 1; });
     };
     services.create = [](void *p, void **owned) {
         return ImportHost::Get(p).Guard([&] {
-            *owned = static_cast<PDocumentBase>(RichTextDocument::PtxrdNew());
+            *owned = static_cast<PDocumentBase>(NewObj TextClipboard(TextClipboard::Kind::Imported));
             return *owned != nullptr;
         });
     };
-    services.suspend = [](void *p, void *document) {
-        return ImportHost::Get(p).Guard([&] { ImportHost::Text(document)->SuspendUndo(); return 1; });
-    };
-    services.characters = [](void *p, void *document, MMI32 *count) {
-        return ImportHost::Get(p).Guard([&] { *count = ImportHost::Text(document)->CpMac(); return 1; });
-    };
-    services.replace = [](void *p, void *document, void *data, MMI32 inserted, MMI32 deleted) {
+    services.replace = [](void *p, void *document, void *data, MMI32 count) {
         return ImportHost::Get(p).Guard([&] {
-            return ImportHost::Text(document)->FReplaceRgch(data, inserted, 0, deleted);
+            auto doc = static_cast<PDocumentBase>(document);
+            if (doc->FIs(kclsTextClipboard))
+                return static_cast<TextClipboard *>(doc)->FImport(data, count);
+            auto text = static_cast<PTextDocumentBase>(doc);
+            text->SuspendUndo();
+            const bool replaced = text->FReplaceRgch(data, count, 0, text->CpMac() - 1);
+            text->ResumeUndo();
+            return replaced;
         });
-    };
-    services.resume = [](void *p, void *document) {
-        return ImportHost::Get(p).Guard([&] { ImportHost::Text(document)->ResumeUndo(); return 1; });
     };
     return host.Check(mm_clipboard_import_text(clfm, pv, cb, &services)) > 0;
 }

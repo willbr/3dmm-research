@@ -150,11 +150,11 @@ struct ClipboardObject::Host : ClipboardViewHost
             case MM_CLIPBOARD_RELEASE: document->Release(); break;
             case MM_CLIPBOARD_ACTIVATE: document->ActivateDmd(); break;
             case MM_CLIPBOARD_SHOW:
-                if (document->FIs(kclsRichTextClipboard))
+                if (document->FIs(kclsTextClipboard))
                 {
-                    const auto release = [](PRichTextDocument p) { p->Release(); };
-                    auto span = static_cast<RichTextClipboard *>(document);
-                    std::unique_ptr<RichTextDocument, decltype(release)> editable(span->PtxrdCopy(), release);
+                    const auto release = [](PDocumentBase p) { p->Release(); };
+                    auto span = static_cast<TextClipboard *>(document);
+                    std::unique_ptr<DocumentBase, decltype(release)> editable(span->PdocbCopy(), release);
                     if (editable && editable->PdmdNew())
                         clip->Set(editable.get(), fFalse);
                 }

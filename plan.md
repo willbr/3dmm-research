@@ -2549,12 +2549,16 @@ text, formatting and selection through the live editor.
 Studio's inline rich-text clipboard now owns C89 spans. Formatted paste
 reuses the rich-copy rules and exports native text through the system
 clipboard. Live copy and cut workflows passed across captions and movies.
-Next, move plain-text selections and system clipboard imports onto
-C89 buffers. Keep the current text encoding, line endings and paste behavior.
-Track the remaining body, template, resource and object dependencies by the
-operation that still needs them. Retire each temporary backend path
-when both hosts use its C89 replacement and the relevant regression and
-format checks pass.
+Studio's plain-text selections and system clipboard imports now own C89
+text buffers. Plain selections use the destination's insertion style.
+System text keeps the existing rich-copy behavior without source formatting.
+Studio keeps the host's native text conversion and line-ending rules.
+Next, trace the remaining body, template, resource and object dependencies by
+operation. Start with body construction and resource lookup when Studio
+restores or pastes an actor. Compare those providers with the C Preview
+session before choosing the next shared entry point. Retire each temporary
+backend path when both hosts use its C89 replacement and the relevant
+regression and format checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

@@ -209,7 +209,7 @@ typedef class RichTextDocument *PRichTextDocument;
 #define kclsRichTextDocument 'TXRD'
 class RichTextDocument : public RichTextDocument_PAR
 {
-    friend class RichTextClipboard;
+    friend class TextClipboard;
     RTCLASS_DEC
     ASSERT
     MARKMEM
@@ -396,21 +396,29 @@ class RichTextDocument : public RichTextDocument_PAR
     virtual void CommitUndo(void);
 };
 
-// DocumentBase handle for a copied selection carried by the existing clipboard service.
-#define RichTextClipboard_PAR DocumentBase
-#define kclsRichTextClipboard 'RCLP'
-class RichTextClipboard : public RichTextClipboard_PAR
+// DocumentBase handle for a native text payload carried by the clipboard service.
+#define TextClipboard_PAR DocumentBase
+#define kclsTextClipboard 'TXCP'
+class TextClipboard : public TextClipboard_PAR
 {
     RTCLASS_DEC
 
+  public:
+    enum class Kind { Plain, Rich, Imported };
+
   private:
+    Kind _kind;
     MMTextCopySnapshot _snapshot = {};
 
   public:
-    ~RichTextClipboard() override;
-    bool FCapture(PRichTextDocument document, long first, long count);
+    explicit TextClipboard(Kind kind) : _kind(kind) {}
+    ~TextClipboard() override;
+    bool FCapture(PTextDocumentBase document, long first, long count);
+    bool FImport(const void *bytes, long count);
+    bool FImported() const { return _kind == Kind::Imported; }
+    bool FRichPaste() const { return _kind != Kind::Plain; }
     const MMTextCopySnapshot &Snapshot() const { return _snapshot; }
-    PRichTextDocument PtxrdCopy() const;
+    PDocumentBase PdocbCopy() const;
     bool FGetFormat(long cls, PDocumentBase *output = nullptr) override;
     void ExportFormats(PClipboardObject) override;
 };

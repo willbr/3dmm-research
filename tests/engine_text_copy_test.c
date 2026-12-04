@@ -726,6 +726,7 @@ static int clipboard_call(void *context, MMTextClipboardOperation operation, MMT
             if (!t->span)
                 return 0;
             q->snapshot = &t->payload;
+            q->snapshot_rich = t->rich;
         }
         if (q->format == MM_TEXT_CLIPBOARD_RICH && !t->rich)
             return 0;
@@ -780,8 +781,8 @@ static void clipboard(void)
     CHECK(t.operations[2] == MM_TEXT_CLIPBOARD_SELECTION && t.operations[3] == MM_TEXT_CLIPBOARD_COPY);
     s.kind = MM_TEXT_CLIPBOARD_PLAIN;
     clipboard_init(&t);
-    CHECK(mm_text_clipboard_copy(1, &s) == 1 && t.count == 7);
-    CHECK(t.operations[3] == MM_TEXT_CLIPBOARD_SUSPEND && t.operations[5] == MM_TEXT_CLIPBOARD_RESUME);
+    CHECK(mm_text_clipboard_copy(1, &s) == 1 && t.count == 5);
+    CHECK(t.operations[3] == MM_TEXT_CLIPBOARD_COPY && t.published == &t);
     s.kind = MM_TEXT_CLIPBOARD_RICH;
     clipboard_init(&t);
     t.fail = MM_TEXT_CLIPBOARD_COPY;
@@ -815,17 +816,21 @@ static void clipboard(void)
     CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.count == 5 && !t.refs && !t.caret);
 
     clipboard_init(&t);
-    t.span = 1;
+    t.span = t.rich = 1;
     CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.acquisitions == 1 && !t.refs);
     CHECK(t.first == 4 && t.deleted == 5 && t.inserted == 3 && t.caret == 7);
     CHECK(t.operations[2] == MM_TEXT_CLIPBOARD_HIDE && t.operations[4] == MM_TEXT_CLIPBOARD_BUMP_UNDO &&
           t.operations[5] == MM_TEXT_CLIPBOARD_PASTE_RICH && t.operations[7] == MM_TEXT_CLIPBOARD_BUMP_UNDO);
     clipboard_init(&t);
-    t.span = 1;
+    t.span = t.rich = 1;
     t.fail = MM_TEXT_CLIPBOARD_PASTE_RICH;
     t.error = -2;
     CHECK(mm_text_clipboard_paste(1, 1, &s) == -2 && !t.refs && !t.caret);
     CHECK(t.operations[t.count - 1] == MM_TEXT_CLIPBOARD_RELEASE);
+    clipboard_init(&t);
+    t.span = 1;
+    CHECK(mm_text_clipboard_paste(1, 1, &s) == 1 && t.acquisitions == 1 && !t.refs);
+    CHECK(t.operations[5] == MM_TEXT_CLIPBOARD_PLAIN_STYLE && t.operations[6] == MM_TEXT_CLIPBOARD_PASTE_PLAIN);
     clipboard_init(&t);
     t.span = 1;
     s.kind = MM_TEXT_CLIPBOARD_PLAIN;
@@ -1161,6 +1166,31 @@ static void styled_span_merge(unsigned unit)
     }
 }
 
+static void plain_snapshot(unsigned unit)
+{
+    const unsigned char narrow[] = {'[', 0xe9, 0, '\r', ']'};
+    const unsigned short wide[] = {'[', 0x2030, 0, '\r', ']'};
+    const unsigned char expected_narrow[] = {0xe9, 0, '\r', '\r'};
+    const unsigned short expected_wide[] = {0x2030, 0, '\r', '\r'};
+    const void *source = unit == 1 ? (const void *)narrow : (const void *)wide;
+    const void *expected = unit == 1 ? (const void *)expected_narrow : (const void *)expected_wide;
+    const MMPieceFiles files = {NULL, memory_piece_reference, memory_piece_reference, NULL, NULL, NULL, NULL};
+    MMTextCopySnapshot selection = {0}, imported = {0};
+    MMPieceTable pieces;
+    CHECK(mm_piece_table_init(&pieces, NULL, &files, 0) == MM_DATA_OK);
+    CHECK(mm_piece_table_replace(&pieces, 0, 0, source, 5 * unit) == MM_DATA_OK);
+    CHECK(mm_text_copy_snapshot_capture_plain(&selection, &pieces, unit, 1, 3));
+    CHECK(!mm_text_copy_snapshot_capture_plain(&selection, &pieces, unit, 3, 3));
+    mm_piece_table_dispose(&pieces);
+    CHECK(selection.characters == 4 && selection.unit == unit && !selection.properties && !selection.arguments);
+    CHECK(!memcmp(selection.bytes.buffers[0].data, expected, 4 * unit));
+    CHECK(mm_text_copy_snapshot_set_text(&imported, selection.bytes.buffers[0].data, 3, unit));
+    CHECK(!mm_text_copy_snapshot_set_text(&imported, NULL, 3, unit));
+    mm_text_copy_snapshot_dispose(&selection);
+    CHECK(imported.characters == 4 && !memcmp(imported.bytes.buffers[0].data, expected, 4 * unit));
+    mm_text_copy_snapshot_dispose(&imported);
+}
+
 int main(void)
 {
     unsigned unit;
@@ -1172,6 +1202,7 @@ int main(void)
         objects(unit);
         styled_snapshot(unit);
         styled_span_merge(unit);
+        plain_snapshot(unit);
     }
     clipboard();
     byte_clipboard();

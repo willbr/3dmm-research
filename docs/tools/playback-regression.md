@@ -27077,3 +27077,25 @@ in SDL and Marcus. SDL differed from retail by 14 pixels per export across
 seven images, and Marcus differed in seven images per export. All 16 seek
 images from both players matched their respective earlier builds byte for byte
 in suite `20261204T014422Z-836d0e77`.
+
+## Plain-text selections and clipboard imports in C89 (4 December 2026)
+
+The SDL clipboard test exercised Edit menu Copy and Paste with a plain
+document and a rich destination. The plain selection kept the destination's
+bold style. System text used the existing rich-copy rules and cleared that
+style. Undo restored it and redo cleared it again. The test also checked
+accented UTF-8, CR and LF handling, empty clipboard updates and completion
+of a deferred native-text import. The C tests checked narrow and wide
+units, embedded zero units and ownership after releasing the source.
+
+Studio's live cross-movie copy and same-scene cut preserved formatting,
+undo and redo, and save/reopen. Both exports matched the previous Studio
+build byte for byte. Twelve focused x64 checks, six x86 checks and three
+AddressSanitizer checks passed. Classic Windows save/load passed on rerun
+after the intermittent template-construction fixture failure. The native
+Show Clipboard window path has build coverage.
+
+Suite `20261204T020409Z-236f319c` matched all 16 retail seek frame markers
+in SDL and Marcus. Caption pixels still differed from retail. All 16
+seek images per player matched their earlier builds byte for byte in
+suite `20261204T020458Z-a914f031`.

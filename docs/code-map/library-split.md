@@ -3508,13 +3508,18 @@ before calling the view's format handler. Cut publishes the clipboard copy and
 releases its local reference before clearing the selection. Studio translates
 command IDs and supplies the native clipboard and virtual document operations.
 
-An inline rich-text copy carries an owned C89 span in `RichTextClipboard`.
-Paste prefers that format and uses the span's text and properties for rich
-destinations. Plain text views and system export read its native text units.
-The selection, caret and undo boundaries still use the view's standard paste
-path. Explicit requests for a legacy document format materialize a copy. On
-hosts with native MDI, Show Clipboard opens an editable document and makes it
-the clipboard owner after the window opens.
+Inline rich-text copies, plain-text copies and system clipboard imports
+carry native text units in an owned C89 snapshot. Rich selections also
+carry their property and object tables. Paste uses the destination's
+insertion style for copied plain-text selections. System imports use rich
+copy with empty property tables, including after deferred Windows imports.
+The host converts system text to native units using its existing encoding
+and line-ending rules. Export reads the stored units directly. The
+selection, caret and undo boundaries use the standard paste path.
+`TextClipboard` supplies the document handle and materializes a legacy
+document on explicit request. On hosts with native MDI, Show Clipboard
+opens an editable document and makes it the clipboard owner after the
+window opens.
 
 Entries retain insertion order and duplicates without gaining/releasing references.
 An empty prepared list keeps its storage. Removal/promotion use the first match;

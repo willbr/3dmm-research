@@ -97,7 +97,7 @@ int main()
     style.dypFont = 27;
     style.grfont = fontBold;
     CHECK(document->FReplaceRgch(caption, 12, 0, 9, &style));
-    auto selection = NewObj RichTextClipboard;
+    auto selection = NewObj TextClipboard(TextClipboard::Kind::Rich);
     CHECK(selection && selection->FCapture(document, 1, 10));
     vpclip->Set(selection);
     CHECK(vpclip->FDocIsClip(selection) && vpclip->FGetFormat(kclsTextDocumentBase));
@@ -106,7 +106,7 @@ int main()
     Pump();
     CHECK(host.GetClipboardText(exported) && exported == "Caf\xC3\xA9\r\nline" && host.OwnsClipboard());
     vpclip->Import();
-    CHECK(vpclip->FGetFormat(kclsRichTextClipboard, &same) && vpclip->FDocIsClip(same));
+    CHECK(vpclip->FGetFormat(kclsTextClipboard, &same) && vpclip->FDocIsClip(same));
     ReleasePpo(&same);
     CHECK(vpclip->FGetFormat(kclsRichTextDocument, &same) && same->FIs(kclsRichTextDocument));
     auto rich = static_cast<PRichTextDocument>(same);
@@ -115,10 +115,84 @@ int main()
     ReleasePpo(&same);
 
     CHECK(External("Caf\xC3\xA9\nsecond\r\nthird"));
-    CHECK(!vpclip->FGetFormat(kclsRichTextClipboard));
+    CHECK(vpclip->FGetFormat(kclsTextClipboard, &same) && vpclip->FDocIsClip(same));
+    auto imported = static_cast<TextClipboard *>(same);
+    CHECK(imported->FImported() && imported->FRichPaste() && !imported->Snapshot().properties);
+    ReleasePpo(&same);
     CHECK(Contents("Caf\xE9\rsecond\rthird\r"));
     CHECK(External(std::string(1400, 'x')) && Contents(std::string(1400, 'x') + '\r'));
     CHECK(External("") && !vpclip->FGetFormat(kclsTextDocumentBase));
+
+    // Exercise a deferred native clipboard import without touching the system clipboard.
+    std::vector<achar> delayedText(1400, 'x');
+    bool deferred = false;
+    CHECK(app->FImportClip(kclfmText, delayedText.data(), delayedText.size() * sizeof(achar), &same, &deferred));
+    CHECK(deferred && same->FIs(kclsTextClipboard) && same->FGetFormat(kclsRichTextDocument));
+    auto placeholder = static_cast<TextClipboard *>(same);
+    CHECK(placeholder->Snapshot().characters == 0);
+    CHECK(app->FImportClip(kclfmText, delayedText.data(), delayedText.size() * sizeof(achar), &same));
+    CHECK(same == placeholder && placeholder->Snapshot().characters == 1401);
+    delayedText.front() = 'y';
+    CHECK(placeholder->Snapshot().bytes.buffers[0].data[0] == 'x');
+    ReleasePpo(&same);
+
+    vpcex = GuiCommandExecutionManager::PgcexNew(20, 20);
+    CHECK(vpcex && GraphicsObject::FInitScreen(fgobEnsureHwnd, kginDraw));
+    auto root = GraphicsObject::PgobScreen();
+    CHECK(root && root->Pgpt());
+    RC bounds(0, 0, 64, 64);
+    auto plain = PlainTextDocument::PtxpdNew(nullptr);
+    achar plainText[] = {'[', 'o', '\r', 'k', ']'};
+    CHECK(plain && plain->FReplaceRgch(plainText, 5, 0, 0));
+    GraphicsObjectBlock plainBlock(12345, root, fgobNil, ginNil, &bounds);
+    auto plainView = static_cast<PLineTextGraphicsDocument>(plain->PddgNew(&plainBlock));
+    CHECK(plainView);
+    plainView->SetSel(4, 1);
+    Command copy = {plainView, cidCopy};
+    CHECK(plainView->FCmdClip(&copy));
+    CHECK(vpclip->FGetFormat(kclsTextClipboard, &same) && vpclip->FDocIsClip(same));
+    CHECK(!static_cast<TextClipboard *>(same)->FRichPaste());
+    ReleasePpo(&same);
+    CHECK(vpclip->FGetFormat(kclsPlainTextDocument) && !vpclip->FGetFormat(kclsRichTextDocument));
+    CHECK(Contents("o\rk\r"));
+    Pump();
+    CHECK(host.GetClipboardText(exported) && exported == "o\rk");
+
+    auto target = RichTextDocument::PtxrdNew();
+    achar targetText[] = {'e', 'd', 'i', 't'};
+    CHECK(target);
+    target->FetchChp(0, &style);
+    style.grfont = fontBold;
+    CHECK(target->FReplaceRgch(targetText, 4, 0, 0, &style));
+    target->SetCundbMax(5);
+    GraphicsObjectBlock richBlock(12346, root, fgobNil, ginNil, &bounds);
+    auto richView = RichTextDocumentGraphicsObject::PtxrgNew(target, &richBlock);
+    CHECK(richView);
+    richView->SetSel(0, 4);
+    Command paste = {richView, cidPaste};
+    CHECK(richView->FCmdClip(&paste));
+    target->FetchChp(0, &style);
+    CHECK((style.grfont & fontBold) && target->CpMac() == 4);
+
+    CHECK(External("sys"));
+    richView->SetSel(0, 3);
+    CHECK(richView->FCmdClip(&paste));
+    target->FetchChp(0, &style);
+    CHECK(!(style.grfont & fontBold) && target->CpMac() == 4);
+    CHECK(target->FUndo());
+    target->FetchChp(0, &style);
+    CHECK(style.grfont & fontBold);
+    CHECK(target->FRedo());
+    target->FetchChp(0, &style);
+    CHECK(!(style.grfont & fontBold));
+    richView->Activate(false);
+    plainView->Activate(false);
+    ReleasePpo(&richView);
+    ReleasePpo(&plainView);
+    ReleasePpo(&target);
+    ReleasePpo(&plain);
+    GraphicsObject::ShutDown();
+    ReleasePpo(&vpcex);
     vpclip->Set();
     ReleasePpo(&app);
 #ifdef WIN
@@ -126,6 +200,6 @@ int main()
     vwig.hdcApp = nullptr;
 #endif
     host.Close();
-    std::puts("SDL clipboard: text export, rich spans, external import, line endings, long text and empty replacement passed.");
+    std::puts("SDL clipboard: rich and plain spans, external import, delayed import, paste formatting and undo passed.");
     return 0;
 }

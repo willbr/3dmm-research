@@ -2162,23 +2162,11 @@ struct TextDocumentGraphicsObject::ClipboardHost : ClipboardViewHost
                 q->focus = view->_cpOther;
                 break;
             case MM_TEXT_CLIPBOARD_ALLOCATE:
-                if (host.rich)
-                    q->document = static_cast<PDocumentBase>(NewObj RichTextClipboard);
-                else
-                    q->document = static_cast<PDocumentBase>(PlainTextDocument::PtxpdNew(pvNil));
+                q->document = static_cast<PDocumentBase>(
+                    NewObj TextClipboard(host.rich ? TextClipboard::Kind::Rich : TextClipboard::Kind::Plain));
                 return q->document != nullptr;
-            case MM_TEXT_CLIPBOARD_SUSPEND:
-                static_cast<PTextDocumentBase>(document)->SuspendUndo();
-                break;
-            case MM_TEXT_CLIPBOARD_RESUME:
-                static_cast<PTextDocumentBase>(document)->ResumeUndo();
-                break;
             case MM_TEXT_CLIPBOARD_COPY:
-                if (host.rich)
-                    return static_cast<RichTextClipboard *>(document)->FCapture(
-                        static_cast<PRichTextDocument>(view->_ptxtb), q->first, q->inserted);
-                return static_cast<PPlainTextDocument>(document)->FReplaceBsf(
-                    view->_ptxtb->Pbsf(), q->first, q->inserted, 0, 0, fdocNil);
+                return static_cast<TextClipboard *>(document)->FCapture(view->_ptxtb, q->first, q->inserted);
             case MM_TEXT_CLIPBOARD_PUBLISH: *host.output = document; break;
             case MM_TEXT_CLIPBOARD_RELEASE: document->Release(); break;
             case MM_TEXT_CLIPBOARD_CLEAR: view->FReplace(pvNil, 0, q->anchor, q->focus); break;
@@ -2186,10 +2174,11 @@ struct TextDocumentGraphicsObject::ClipboardHost : ClipboardViewHost
             case MM_TEXT_CLIPBOARD_ACQUIRE:
                 if (q->format == MM_TEXT_CLIPBOARD_SPAN)
                 {
-                    if (!Format(host.clipboard, kclsRichTextClipboard, &q->document))
+                    if (!Format(host.clipboard, kclsTextClipboard, &q->document))
                         return 0;
-                    auto span = static_cast<RichTextClipboard *>(static_cast<PDocumentBase>(q->document));
+                    auto span = static_cast<TextClipboard *>(static_cast<PDocumentBase>(q->document));
                     q->snapshot = &span->Snapshot();
+                    q->snapshot_rich = span->FRichPaste();
                     return 1;
                 }
                 return Format(host.clipboard, q->format == MM_TEXT_CLIPBOARD_RICH ? kclsRichTextDocument
@@ -2203,8 +2192,13 @@ struct TextDocumentGraphicsObject::ClipboardHost : ClipboardViewHost
             case MM_TEXT_CLIPBOARD_PLAIN_STYLE: host.rich->_EnsureChpIns(); break;
             case MM_TEXT_CLIPBOARD_PASTE_PLAIN:
                 if (q->snapshot)
-                    return view->_ptxtb->FReplaceRgch(q->snapshot->bytes.buffers[0].data, q->inserted,
-                                                     q->first, q->deleted);
+                {
+                    auto bytes = q->snapshot->bytes.buffers[0].data;
+                    if (host.rich)
+                        return static_cast<PRichTextDocument>(view->_ptxtb)->FReplaceRgch(
+                            bytes, q->inserted, q->first, q->deleted, &host.rich->_chpIns);
+                    return view->_ptxtb->FReplaceRgch(bytes, q->inserted, q->first, q->deleted);
+                }
                 if (host.rich)
                     return static_cast<PRichTextDocument>(view->_ptxtb)->FReplaceTxtb(
                         static_cast<PTextDocumentBase>(document), 0, q->inserted, q->first, q->deleted, &host.rich->_chpIns);
