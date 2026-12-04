@@ -25,6 +25,25 @@ typedef struct MarcusMovieOpen
     int retail_prepared;
 } MarcusMovieOpen;
 
+typedef enum MarcusMovieOpenMode
+{
+    MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE, MARCUS_OPEN_SNAPSHOT_BASE
+} MarcusMovieOpenMode;
+
+typedef struct MarcusMovieAdmission
+{
+    void *context;
+    int (*mount)(void *, const MarcusMovieSource *);
+    int (*mount_boards)(void *);
+    int (*apply_edits)(void *);
+    int (*select)(void *, MMI32 scene, unsigned flags);
+} MarcusMovieAdmission;
+
+/* Install all required mounts and admit the requested scene on a private
+ * preview. The caller can publish only after this returns success. */
+int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieOpenMode, MMI32 scene,
+                            const MarcusMovieAdmission *);
+
 void marcus_movie_open_init(MarcusMovieOpen *);
 void marcus_movie_open_dispose(MarcusMovieOpen *);
 const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *);

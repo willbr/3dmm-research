@@ -20,11 +20,23 @@ int mm_brender_material_shade_take(MMTextureOwner *texture)
     return mm_material_shade_set(&shade_table, texture, &services);
 }
 
-void mm_brender_material_shade_clear(void)
+void mm_brender_material_shade_swap(MMMaterialShade *shade)
+{
+    const MMMaterialShade previous = shade_table;
+    shade_table = *shade;
+    *shade = previous;
+}
+
+void mm_brender_material_shade_dispose(MMMaterialShade *shade)
 {
     MMMaterialServices services = {0};
     services.texture_objects = mm_texture_owner_services();
-    mm_material_shade_dispose(&shade_table, &services);
+    mm_material_shade_dispose(shade, &services);
+}
+
+void mm_brender_material_shade_clear(void)
+{
+    mm_brender_material_shade_dispose(&shade_table);
 }
 
 static void *allocate_material(void *context)

@@ -1623,6 +1623,20 @@ int main(int argc, char **argv)
     CHECK(marcus_render(player, 480, 270, 0, 25, -10, 1.2f, &image));
     for (index = 0; index < 12; ++index) CHECK(fabs(image.projection.transform[index] - panned.transform[index]) < .001);
     CHECK(marcus_modified(player) && marcus_can_undo(player));
+    {
+        const char *missing_content = "nonexistent-marcus-open-content";
+        const unsigned long document = marcus_document(player);
+        unsigned char prior[160 * 90 * 4];
+        CHECK(marcus_render(player, 160, 90, 0, 25, -10, 1.2f, &image) && image.pitch == 160 * 4);
+        memcpy(prior, image.rgba, sizeof(prior));
+        /* Both attempts reach admission with valid resource and movie archives. */
+        CHECK(!marcus_open(player, argv[1], argv[2], missing_content));
+        CHECK(!marcus_reload(player, argv[2], missing_content));
+        CHECK(marcus_document(player) == document && marcus_modified(player) && marcus_can_undo(player));
+        CHECK(marcus_info(player, &info) && info.scene == 0 && info.frame == 10);
+        CHECK(marcus_object(player, 1, &later) && fabs(later.x - move_before.x - 3) < .0001);
+        CHECK(marcus_render(player, 160, 90, 0, 25, -10, 1.2f, &image) && !memcmp(prior, image.rgba, sizeof(prior)));
+    }
     CHECK(marcus_reload(player, argv[2], argv[3]) && marcus_can_undo(player) && marcus_modified(player));
     CHECK(marcus_undo(player) && !marcus_can_undo(player) && !marcus_modified(player));
     CHECK(marcus_object(player, 1, &later) && later.chunk == move_before.chunk && later.x == move_before.x &&

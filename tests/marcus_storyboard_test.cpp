@@ -716,6 +716,29 @@ int main(int argc, char **argv)
               "Failed publication preserves the existing directory, saved file and live history");
         for (const auto &entry : std::filesystem::directory_iterator(saveDirectory))
             check(entry.path().filename().u8string().find(".3dmm-save-") != 0, "Failed publication clears its staging directory");
+        check(marcus_open(player.get(), unicodeMovie.u8string().c_str(), argv[1], argv[2]),
+              "Open a stored movie at its UTF-8 path");
+        {
+            std::unique_ptr<MarcusFramePreviews, decltype(&marcus_frame_previews_destroy)>
+                previews(marcus_frame_previews_create(player.get()), marcus_frame_previews_destroy);
+            check(bool(previews), "Capture thumbnails from a UTF-8 path");
+            const MarcusFramePosition request{0, 1};
+            check(marcus_frame_previews_request_positions(previews.get(), &request, 1), "Queue the UTF-8 movie frame");
+            const auto deadline = SDL_GetTicks() + 30000;
+            char failure[256]{};
+            MarcusImage movieFrame{};
+            int status;
+            while (!(status = marcus_frame_previews_take(previews.get(), &movieFrame, failure, sizeof(failure))) &&
+                   SDL_GetTicks() < deadline)
+                SDL_Delay(5);
+            if (status < 0) throw std::runtime_error(failure);
+            check(status == 1 && movieFrame.rgba && movieFrame.frame == 1, "The worker opens the stored UTF-8 path");
+            MM::Error asmError;
+            if (MarcusASMRenderer::Available(asmError))
+                check(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM) &&
+                      marcus_render(player.get(), 160, 90, 1, 0, 0, 1, &movieFrame) &&
+                      marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER), "The ASM worker opens the stored UTF-8 path");
+        }
         check(marcus_open(player.get(), ordinaryPath.u8string().c_str(), argv[1], argv[2]) &&
               !marcus_save_copy(player.get(), ordinaryPath.u8string().c_str()), "Native publication protects its open source");
         const auto nativeCopy = saveDirectory / "native-copy.3mm";

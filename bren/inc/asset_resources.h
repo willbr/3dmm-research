@@ -44,6 +44,9 @@ int mm_brender_material_shade_take(MMTextureOwner *);
 int mm_brender_material_shade_stream(const MMReadStream *);
 int mm_brender_material_shade_chunk(MMResourceCache *, MMU32 type, MMU32 number);
 void mm_brender_material_shade_clear(void);
+/* Exchange a retained shade owner without releasing either texture. */
+void mm_brender_material_shade_swap(MMMaterialShade *);
+void mm_brender_material_shade_dispose(MMMaterialShade *);
 
 int mm_brender_costume_read(MMResourceCache *, MMU32, MMU32, MMOwnedBlock *, void **, MMI32 *);
 MMMaterialOwner *mm_brender_costume_fetch(MMResourceCache *, MMU32 type, MMU32 number);

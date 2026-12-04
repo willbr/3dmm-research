@@ -20,6 +20,7 @@ void storyboard_editor_update(MarcusStoryboardEditor *editor, double seconds);
 void storyboard_editor_gizmo(MarcusStoryboardEditor *editor, int enabled);
 /* Complete a gesture before leaving paint mode. Completed edits already belong to the movie. */
 void storyboard_editor_close(MarcusStoryboardEditor *editor);
+void storyboard_editor_discard(MarcusStoryboardEditor *editor);
 /* Follow ordinary scene/frame/undo/prop changes without intercepting their controls. */
 void storyboard_editor_sync(MarcusStoryboardEditor *editor, MarcusPlayer *player, const char *resources, const char *content);
 void storyboard_editor_layout(MarcusStoryboardEditor *editor, const SDL_FRect *view, const SDL_FRect *canvas, const SDL_FRect *tools, const SDL_FRect *bar);

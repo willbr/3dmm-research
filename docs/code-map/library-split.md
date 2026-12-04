@@ -2913,8 +2913,9 @@ Evidence and platform limits are in `docs/tools/playback-regression.md`.
 `preview_session.c` in `mm-native-archive-file` owns the process-wide Preview
 runtime lease, each session's movie and common resource archives, root cache,
 palette and live scene state, and the registered paths, archive inputs and
-typed caches for content sources. The host supplies archive transfer, legacy
-path conversion, live-archive access, renderer services and error text.
+typed caches for content sources. The host supplies archive transfer,
+live-archive access where requested, renderer services and error text.
+Marcus opens stored archives by UTF-8 path through the C native file binding.
 
 Opening first validates transfer input, then prepares a candidate, consumes the
 input archive and checks resource budgets before touching the active runtime.
@@ -2926,10 +2927,12 @@ as an exact array of 256 four-byte entries. Preview and Studio background
 loading share the colour-word byte-order conversion. Preview resolves display
 colours before checking the `TMAP/0` key. Only a candidate for an idle owner
 starts BRender/depth rendering; another owner's live lease rejects the attempt.
-Root cache/shade setup precedes lease transfer, optional orbit copying, owner
-publication and immediate disposal of the previous session. Failed candidates
-release their resources without clearing a different owner's lease. Completed
-global SDK effects are not rolled back.
+Root cache and shade setup precede candidate scene admission. Marcus prepares
+its scene directory and source mounts, then selects the first scene on open
+or the current scene on reload. C transfers the runtime lease and disposes of
+the previous session after admission succeeds. A failed candidate releases
+its mounts and actors, and the renderer restores the previous shade table.
+The player keeps the active playhead, journals and undo history on failure.
 
 Source registration validates running/positive ID, suppresses exact ID/path
 duplicates, and opens, checks and caches a new archive before publishing it.

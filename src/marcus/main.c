@@ -687,12 +687,6 @@ static int open_input(App *app, MarcusMovieInput *input, int entry, const char *
 {
     char title[2200];
     MarcusMovieEntry member;
-    storyboard_editor_close(app->storyboard_editor);
-    storyboard_editor_take(app->storyboard_editor);
-    scene_organiser_close(app->scene_organiser);
-    finish_movie_scrub(app);
-    app->playing = 0;
-    release_camera(app);
     app->error[0] = 0;
     if (!marcus_open_input(app->player, input, entry, app->resources, app->content))
     {
@@ -701,6 +695,12 @@ static int open_input(App *app, MarcusMovieInput *input, int entry, const char *
         app->dirty = 1;
         return 0;
     }
+    storyboard_editor_discard(app->storyboard_editor);
+    storyboard_editor_take(app->storyboard_editor);
+    scene_organiser_close(app->scene_organiser);
+    finish_movie_scrub(app);
+    app->playing = 0;
+    release_camera(app);
     if (input != app->movie_input)
         marcus_input_destroy(app->movie_input);
     app->movie_input = input;
@@ -724,6 +724,35 @@ static int open_input(App *app, MarcusMovieInput *input, int entry, const char *
     reset_view(app);
     browser_remember(app->browser, path, input, entry);
     return 1;
+}
+
+static void change_resource_path(App *app, int resources_changed, const char *path)
+{
+    const int reload = app->loaded || app->modified || app->movie[0];
+    char selection[sizeof(app->resources)];
+    SDL_strlcpy(selection, path, sizeof(selection));
+    if (reload)
+    {
+        const char *resources = resources_changed ? selection : app->resources;
+        const char *content = resources_changed ? app->content : selection;
+        app->error[0] = 0;
+        if (!marcus_reload(app->player, resources, content))
+        {
+            fail(app, marcus_error(app->player));
+            return;
+        }
+        app->playing = 0;
+    }
+    if (resources_changed)
+        SDL_strlcpy(app->resources, selection, sizeof(app->resources));
+    else
+        SDL_strlcpy(app->content, selection, sizeof(app->content));
+    if (reload)
+    {
+        refresh(app);
+        reset_view(app);
+    }
+    background_browser_prepare(app->background_browser, app->player, app->resources, app->content);
 }
 static void cancel_zip(App *app)
 {
@@ -791,9 +820,6 @@ static void open_movie(App *app, const char *path)
 {
     MarcusMovieInput *input;
 
-    app->playing = 0;
-    release_camera(app);
-    app->dragging = app->orbiting = app->panning = 0;
     input = marcus_input_create();
     if (!input || !marcus_input_open(input, path))
     {
@@ -809,6 +835,9 @@ static void open_movie(App *app, const char *path)
     }
     else
     {
+        app->playing = 0;
+        release_camera(app);
+        app->dragging = 0;
         app->error[0] = 0;
         app->zip_input = input;
         app->zip_selected = 0;
@@ -1828,21 +1857,7 @@ static void handle_event(App *app, const SDL_Event *event)
         else if (request->kind == 0)
             open_movie(app, request->path);
         else
-        {
-            if (request->kind == 1)
-                SDL_strlcpy(app->resources, request->path, sizeof(app->resources));
-            else
-                SDL_strlcpy(app->content, request->path, sizeof(app->content));
-            if (app->modified)
-            {
-                if (!marcus_reload(app->player, app->resources, app->content)) fail(app, marcus_error(app->player));
-                refresh(app);
-                reset_view(app);
-            }
-            else if (app->movie[0])
-                open_input(app, app->movie_input, app->movie_entry, app->movie);
-            background_browser_prepare(app->background_browser, app->player, app->resources, app->content);
-        }
+            change_resource_path(app, request->kind == 1, request->path);
         SDL_free(request->path);
         SDL_free(request);
     }

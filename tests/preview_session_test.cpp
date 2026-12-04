@@ -48,6 +48,28 @@ int main(int argc, char **argv)
             }) || !prepared || error.message != "Preparation rejected the movie." ||
         !first.Render(view, image, error) || image.rgba != before.rgba)
         return 1;
+    MM::Preview candidate;
+    struct Admission
+    {
+        MM::Preview &preview;
+        char **assets;
+        bool ready;
+    } staged{candidate, argv + 3, false};
+    if (first.OpenStaged(argv[2], argv[1], error, true, &staged, nullptr, candidate,
+            [](void *p, MM::Error &failure) {
+                auto &staged = *static_cast<Admission *>(p);
+                staged.ready = staged.preview.AddContent(1, staged.assets[1], failure) &&
+                               staged.preview.AddContent(1, staged.assets[0], failure) &&
+                               staged.preview.AddContent(1, staged.assets[2], failure) &&
+                               staged.preview.Select({0x5343454e, 0}, failure);
+                if (staged.ready) failure.message = "Rejected after mounting and selecting the candidate.";
+                return false;
+            }) || !staged.ready || error.message != "Rejected after mounting and selecting the candidate." ||
+        !first.Render(view, image, error) || image.rgba != before.rgba)
+    {
+        std::fprintf(stderr, "Staged scene rollback failed: %s\n", error.message.c_str());
+        return 1;
+    }
     if (!result(first.Open(argv[3], "missing-preview-resources.chk", error), false, first) || !render() ||
         image.rgba != before.rgba)
         return 1;

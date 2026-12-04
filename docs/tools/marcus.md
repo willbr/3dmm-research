@@ -174,7 +174,10 @@ Adding a retail scene appends and selects a one-frame scene with the chosen back
 camera 0, a cut transition and no actors, captions or sound cues. This works for
 a new movie and an opened movie, including ZIP/VMM inputs. Changes live in
 memory; original movies, ZIPs and content files are not overwritten.
-Resource/Content reloads retain the added scenes. An **UNSAVED** indicator marks
+Resource/Content reloads retain added scenes and undo history. Marcus loads
+the selected scene with the new resources before applying the change. If
+opening a movie or reloading its resources fails, the current document and
+playhead stay available. An **UNSAVED** indicator marks
 the working movie. **Save copy** (Ctrl+S / Cmd+S) exports the current working
 movie, including scene additions, camera cuts, prop edits and extended frame ranges.
 The C89 frame-edge transaction prepares the new range and sound timing before
@@ -185,8 +188,8 @@ require `.vmm`. Storyboard VMMs include their generated backgrounds as a Portabl
 VXP package alongside the native movie and retain existing portable dependencies.
 Save copy writes beside the destination and replaces it after the complete
 movie or bundle closes. A failed export preserves the existing destination.
-Save copy accepts UTF-8 destinations. Opening through the Windows legacy
-file provider still requires a path representable in the system code page.
+Marcus opens and saves native movies at UTF-8 paths. Frame previews and the
+x86 assembly renderer can open the same paths.
 Reopen the copy to continue editing it. The session retains its original source and **UNSAVED** marker;
 opening another movie, New movie or exiting discards unexported edits. Saving a
 copy does not package external Library expansions or external fonts.

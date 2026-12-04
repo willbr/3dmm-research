@@ -1652,7 +1652,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
     MMPreviewSession *next;
     MMReadStream shade;
     MMChunkEntry exceeded;
-    int r, result;
+    int r, result, borrowed_runtime = 0;
     if (require_asset && !s->take_assets)
         return report(MM_PREVIEW_SESSION_TRANSFER, NULL, s);
     s->begin(s->context);
@@ -1700,6 +1700,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         r = s->depth_begin(s->context);
         if (r <= 0)
         {
+            s->runtime_end(s->context);
             result = failure(r);
             goto done;
         }
@@ -1718,11 +1719,24 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         result = r < 0 ? failure(r) : MM_PREVIEW_SESSION_SHADE;
         goto done;
     }
+    if (preserve)
+        next->orbit = p->orbit;
+    if (s->admit)
+    {
+        borrowed_runtime = p->running;
+        next->running = 1;
+        r = s->admit(s->context, candidate);
+        if (r <= 0)
+        {
+            if (borrowed_runtime)
+                next->running = 0;
+            result = failure(r);
+            goto done;
+        }
+    }
     p->running = 0;
     next->running = 1;
     next->playback.audio = p->playback.audio;
-    if (preserve)
-        next->orbit = p->orbit;
     s->publish(s->context, &candidate);
     result = MM_PREVIEW_SESSION_OK;
 done:

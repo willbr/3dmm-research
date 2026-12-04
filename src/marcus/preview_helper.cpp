@@ -8,6 +8,7 @@
 #include "waveform.h"
 #include "mm/playback.h"
 #include "mm/preview.h"
+#include <SDL3/SDL_main.h>
 #include <fstream>
 #include <filesystem>
 #include <iostream>

@@ -1,13 +1,22 @@
 #ifndef MM_PREVIEW_SESSION_HOST_H
 #define MM_PREVIEW_SESSION_HOST_H
-// Legacy paths, diagnostics and BRender services for the C session.
+// Archive paths, diagnostics and BRender services for the C session.
 struct Preview::Impl::SessionHost
 {
     Preview *preview;
     void *input = nullptr;
     TakeArchive take = nullptr;
     Error *error = nullptr;
+    const OpenStage *staging = nullptr;
     std::exception_ptr exception;
+    MMMaterialShade previousShade{};
+    bool shadeStaged = false, published = false;
+    ~SessionHost()
+    {
+        if (shadeStaged && !published)
+            mm_brender_material_shade_swap(&previousShade);
+        mm_brender_material_shade_dispose(&previousShade);
+    }
     template <class F> int Guard(F f)
     {
         try
@@ -97,7 +106,7 @@ struct Preview::Impl::SessionHost
         s.candidate_new = [](void *v, void **out) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
-                *out = new Impl;
+                *out = new Impl(h.preview->_impl->storedArchives);
                 return 1;
             });
         };
@@ -110,13 +119,30 @@ struct Preview::Impl::SessionHost
         s.shade_load = [](void *v, const MMReadStream *stream) -> int {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
+                if (h.preview->_impl->session.running)
+                {
+                    mm_brender_material_shade_swap(&h.previousShade);
+                    h.shadeStaged = true;
+                }
                 return mm_brender_material_shade_stream(stream);
             });
         };
+        if (staging)
+            s.admit = [](void *v, void *p) {
+                auto &h = *static_cast<SessionHost *>(v);
+                auto &preview = h.staging->preview;
+                auto placeholder = std::move(preview._impl);
+                preview._impl.reset(static_cast<Impl *>(p));
+                const auto status = h.Guard([&] { return h.staging->admit(h.staging->context, *h.error); });
+                preview._impl.release();
+                preview._impl = std::move(placeholder);
+                return status;
+            };
         s.publish = [](void *v, void **p) {
             auto &h = *static_cast<SessionHost *>(v);
             auto old = h.preview->_impl.release();
             h.preview->_impl.reset(static_cast<Impl *>(*p));
+            h.published = true;
             *p = old;
         };
         s.candidate_release = [](void *, void *p) { delete static_cast<Impl *>(p); };
@@ -124,7 +150,7 @@ struct Preview::Impl::SessionHost
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
                 return Internal::ArchiveInput::OpenNative(path, bytes, *h.error, MM_NATIVE_ARCHIVE_PREVIEW, {}, true,
-                                                          *out);
+                                                          *out, h.preview->_impl->storedArchives);
             });
         };
         s.actor_release = mm_brender_preview_actor_release;

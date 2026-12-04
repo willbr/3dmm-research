@@ -299,8 +299,9 @@ struct PreviewAudio
 // from Studio's renderer. The public boundary contains no native/UI types.
 class Preview
 {
+    struct OpenStage;
     using TakeArchive = void (*)(void *, MMNativeArchiveInput &);
-    bool OpenCore(void *, TakeArchive, const std::string &, Error &, bool, bool);
+    bool OpenCore(void *, TakeArchive, const std::string &, Error &, bool, bool, const OpenStage * = nullptr);
     bool ReadSoundCueCore(const MMPreviewCue &, const MMPreviewAudioServices &,
                            void (*source)(void *, std::int32_t), Error &);
     struct LightInput
@@ -314,7 +315,7 @@ class Preview
     std::unique_ptr<Impl> _impl;
 
   public:
-    Preview();
+    explicit Preview(bool storedArchives = false);
     ~Preview();
     Preview(const Preview &) = delete;
     Preview &operator=(const Preview &) = delete;
@@ -332,6 +333,11 @@ class Preview
     using PrepareArchive = bool (*)(void *, MMArchiveReader *, Error &);
     bool OpenPrepared(const std::string &archivePath, const std::string &resourcesPath, Error &error,
                       bool preserveFraming, void *context, PrepareArchive);
+    // The staging preview is available only during admit. C publishes its
+    // session after all mounts and initial scene admission succeed.
+    bool OpenStaged(const std::string &archivePath, const std::string &resourcesPath, Error &error,
+                    bool preserveFraming, void *context, PrepareArchive, Preview &staging,
+                    bool (*admit)(void *, Error &));
     // Consume an already indexed movie archive instead of scanning it again.
     bool Open(Archive &&archive, const std::string &resourcesPath, Error &error, bool preserveFraming = false);
     // Register an external source archive. Source IDs are preserved from TAGs;
@@ -498,6 +504,9 @@ class Preview
     // precedence over authoredCamera. Returned images include the rendered pose.
     // Output cleared on failure. Camera orbit uses world Y and the supplied roll.
     bool Render(const PreviewView &view, PreviewImage &image, Error &error);
+
+  private:
+    bool OpenFile(const std::string &, const std::string &, Error &, bool, void *, PrepareArchive, const OpenStage *);
 };
 } // namespace MM
 #endif

@@ -27981,3 +27981,24 @@ results.
 The final C89 rebuild repeated actor audio and scrolling text in suite
 `20261204T101605Z-6c82d4fd`. Both hosts retained all seek canvases and all
 36 comparison statuses for those cases.
+
+## Marcus transactional movie open and reload (4 December 2026)
+
+The headless Marcus checks force a scene admission failure after opening a
+valid movie archive. Failed movie opens and resource reloads preserve the
+live scene and frame, orbit camera pixels, document revision, and undo history.
+Marcus and its thumbnail and x86 assembly workers reopen a native movie saved
+under a Unicode filename.
+
+Thirty-seven x64 checks passed, including the strict C89 syntax gate. Twelve
+x86 engine checks, four AddressSanitizer checks, and two Classic scene-editing
+and movie save/load checks also passed.
+
+Suite `20261204T102839Z-40dd1f35` ran five saved-movie cases. SDL and Marcus
+each matched 300 retail frame markers in seek mode and 300 in playback. SDL
+matched 16 retail sound requests. Each host's 300 seek canvases were
+byte-identical to suite `20261204T100935Z-e2b55c64`, and all 90 comparison
+statuses carried over, including 36 differences and 23 inconclusive results.
+Suite `20261204T103323Z-1e7a15ca` repeated actor audio and scrolling text with
+the rebuilt SDL player. The SDL seek canvases, retail frame and sound request
+matches, and all 36 comparison statuses carried over.

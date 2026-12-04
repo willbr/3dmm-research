@@ -527,6 +527,13 @@ void storyboard_editor_close(MarcusStoryboardEditor *e)
     e->picking = e->open = 0;
 }
 
+void storyboard_editor_discard(MarcusStoryboardEditor *e)
+{
+    if (!e) return;
+    e->pending = 0;
+    storyboard_editor_close(e);
+}
+
 void storyboard_editor_layout(MarcusStoryboardEditor *e, const SDL_FRect *view, const SDL_FRect *canvas,
     const SDL_FRect *tools, const SDL_FRect *bar)
 {

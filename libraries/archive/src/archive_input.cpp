@@ -47,11 +47,12 @@ bool ArchiveCatalogError(int status, const MMChunkEntry &parent, Error &error)
     return Fail(error, ErrorCode::corrupt_archive, "Cannot read the chunk index.");
 }
 
-bool ArchiveInput::Open(const std::string &utf8Path, Error &error, int mode, const Options &options, bool checkLiveLinks)
+bool ArchiveInput::Open(const std::string &utf8Path, Error &error, int mode, const Options &options, bool checkLiveLinks,
+                         bool storedPath)
 try
 {
     ArchiveInput next;
-    if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input))
+    if (!OpenNative(utf8Path.data(), utf8Path.size(), error, mode, options, checkLiveLinks, next.input, storedPath))
         return false;
     next.path = utf8Path;
     std::swap(input, next.input);
@@ -64,11 +65,34 @@ catch (const std::bad_alloc &)
 }
 
 bool ArchiveInput::OpenNative(const char *utf8Path, size_t pathBytes, Error &error, int mode,
-                              const Options &options, bool checkLiveLinks, MMNativeArchiveInput &output)
+                              const Options &options, bool checkLiveLinks, MMNativeArchiveInput &output, bool storedPath)
 try
 {
     error = {};
     ClearDiagnostic();
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMArchiveReaderOptions readerOptions = {
+        options.maxDecodedBytes,
+        options.maxStringTableBytes,
+        profile.encoding,
+        profile.convert,
+        nullptr,
+        [](void *) -> int { return !AssertionFailed(); },
+        nullptr,
+        profile.legacy_name,
+    };
+    if (storedPath && mode == MM_NATIVE_ARCHIVE_PREVIEW)
+    {
+        const std::string path(utf8Path, pathBytes);
+        if (path.empty() || path.find('\0') != std::string::npos)
+            return Fail(error, ErrorCode::invalid_path, "Enter a file path.");
+        const int status = mm_native_archive_preview_open_utf8(&output, path.c_str(), profile.expanded,
+                                                                MM_CHUNK_NAME_WIRE_BYTES, &readerOptions);
+        if (status == MM_ARCHIVE_MEMORY)
+            return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open archive.");
+        return status == MM_ARCHIVE_READ_OK ||
+            Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
+    }
     String pathString;
     Filename filename;
     char nativePath[MM_STRING_MAX + 1];
@@ -96,17 +120,6 @@ try
     pathString.SetSzs(nativePath);
     if (!filename.FBuildFromPath(&pathString))
         return Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
-    const auto profile = KauaiPrivateArchiveProfile();
-    const MMArchiveReaderOptions readerOptions = {
-        options.maxDecodedBytes,
-        options.maxStringTableBytes,
-        profile.encoding,
-        profile.convert,
-        nullptr,
-        [](void *) -> int { return !AssertionFailed(); },
-        nullptr,
-        profile.legacy_name,
-    };
     const MMNativeArchiveInputHost host = {
         &filename,
         [](void *p, int working, int *selected, MMChunkOwnerRead **reader) {

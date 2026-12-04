@@ -2717,11 +2717,13 @@ The native publisher replaces the destination after the writer closes the
 candidate. VMM saves use the same transaction and storyboard exports reuse
 its staged inner movie. The live session, its source and its undo history
 stay available after a successful or failed export.
-Next, move Marcus movie opening and resource reload onto a staged C89
-session transaction. Resolve and mount the new movie's archives and admit
-its first scene before publishing the new document to the player. Verify
-failed opens preserve the active document and that native UTF-8 paths work
-through the stored archive reader.
+Marcus movie opening and resource reload now stage their dependencies and
+scene admission in the C89 session before publishing. Failed candidates
+leave the live document, preview and undo history in place. The stored
+archive reader accepts UTF-8 paths in Marcus and its rendering workers.
+Next, unite the stored Preview archive and content-mount services in one
+C89 provider used by Marcus and the standalone C renderer. Preserve Studio's
+live archive access through the explicit archive provider.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

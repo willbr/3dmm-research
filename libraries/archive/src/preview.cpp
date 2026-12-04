@@ -107,7 +107,8 @@ struct Preview::Impl
         }
     } actors = {this};
     static const MMPreviewActor *ActorCore(const void *actor) { return static_cast<const MMPreviewActor *>(actor); }
-    Impl()
+    const bool storedArchives;
+    explicit Impl(bool stored) : storedArchives(stored)
     {
         if (!mm_preview_session_init(&session, nullptr))
             throw std::bad_alloc();
@@ -182,17 +183,23 @@ struct Preview::Impl
     }
     ~Impl();
 };
+struct Preview::OpenStage
+{
+    Preview &preview;
+    void *context;
+    bool (*admit)(void *, Error &);
+};
 #include "preview_render_host.h"
 #include "preview_live_host.h"
 #include "preview_admission_host.h"
 #include "preview_session_host.h"
-Preview::Preview() : _impl(new Impl)
+Preview::Preview(bool storedArchives) : _impl(new Impl(storedArchives))
 {
 }
 Preview::~Preview() = default;
 void Preview::Close()
 {
-    _impl.reset(new Impl);
+    _impl.reset(new Impl(_impl->storedArchives));
 }
 const PreviewInfo &Preview::Info() const
 {
@@ -1048,13 +1055,28 @@ bool Preview::Open(const std::string &archivePath, const std::string &resourcesP
 bool Preview::OpenPrepared(const std::string &archivePath, const std::string &resourcesPath, Error &error,
                            bool preserveFraming, void *context, PrepareArchive prepare)
 {
+    return OpenFile(archivePath, resourcesPath, error, preserveFraming, context, prepare, nullptr);
+}
+bool Preview::OpenStaged(const std::string &archivePath, const std::string &resourcesPath, Error &error,
+                         bool preserveFraming, void *context, PrepareArchive prepare, Preview &staging,
+                         bool (*admit)(void *, Error &))
+{
+    if (&staging == this || !admit)
+        return Fail(error, ErrorCode::invalid_argument, "A preview candidate needs its own staging preview.");
+    const OpenStage stage{staging, context, admit};
+    return archivePath.empty() ? OpenCore(nullptr, nullptr, resourcesPath, error, preserveFraming, false, &stage) :
+        OpenFile(archivePath, resourcesPath, error, preserveFraming, context, prepare, &stage);
+}
+bool Preview::OpenFile(const std::string &archivePath, const std::string &resourcesPath, Error &error,
+                       bool preserveFraming, void *context, PrepareArchive prepare, const OpenStage *stage)
+{
     Internal::ArchiveInput archive;
-    if (!archive.Open(archivePath, error, MM_NATIVE_ARCHIVE_PREVIEW) ||
+    if (!archive.Open(archivePath, error, MM_NATIVE_ARCHIVE_PREVIEW, {}, true, _impl->storedArchives) ||
         (prepare && !prepare(context, archive.Reader(), error)))
         return false;
     return OpenCore(&archive, [](void *p, MMNativeArchiveInput &output) noexcept {
         static_cast<Internal::ArchiveInput *>(p)->TransferTo(output);
-    }, resourcesPath, error, preserveFraming, true);
+    }, resourcesPath, error, preserveFraming, true, stage);
 }
 bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
 {
@@ -1062,10 +1084,10 @@ bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
 }
 void Preview::ClearScene() { _impl->ClearAsset(); }
 bool Preview::OpenCore(void *input, TakeArchive take, const std::string &resourcesPath,
-                       Error &error, bool preserveFraming, bool requireAsset)
+                       Error &error, bool preserveFraming, bool requireAsset, const OpenStage *stage)
 try
 {
-    Impl::SessionHost host = {this, input, take, &error};
+    Impl::SessionHost host = {this, input, take, &error, stage};
     auto services = host.Services();
     const auto profile = Chunky::NativeSourceCacheServices();
     return host.Result(mm_preview_session_open(&_impl->session, resourcesPath.data(), resourcesPath.size(),

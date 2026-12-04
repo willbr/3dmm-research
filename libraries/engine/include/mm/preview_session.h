@@ -116,6 +116,9 @@ extern "C"
         void (*actor_release)(void *, void *);
         void (*shared_material_release)(void *), (*shade_release)(void *);
         void (*depth_end)(void *), (*runtime_end)(void *);
+        /* Mount dependencies and admit a scene on the prepared candidate.
+         * The candidate may borrow the current session's runtime here. */
+        int (*admit)(void *, void *candidate);
     } MMPreviewSessionServices;
     enum
     {
@@ -141,8 +144,9 @@ extern "C"
      * report formats errors before candidate disposal. Only BUDGET_LIMIT supplies a chunk.
      * Candidates are released on every failure. publish swaps
      * the candidate with the previous owner, then C releases that previous owner.
-     * Runtime ownership transfers only after cache/shade setup. Failed replacements
-     * preserve the old session, without rolling back completed global SDK effects.
+     * Runtime ownership transfers only after cache/shade setup and admission.
+     * The host manages any shared renderer state changed during admission.
+     * Failed replacements keep the old session.
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested
      * chunk does not stop lookup. Resolved caches and graphs borrow the session.

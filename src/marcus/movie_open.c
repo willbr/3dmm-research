@@ -1,6 +1,7 @@
 #include "movie_open.h"
 #include "mm/collections.h"
 #include "mm/content_vfs.h"
+#include "mm/movie_scene.h"
 #include "mm/scene_data.h"
 #include "mm/string_wire.h"
 #include <stdio.h>
@@ -27,6 +28,29 @@ void marcus_movie_open_init(MarcusMovieOpen *movie)
 const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *movie)
 {
     return (const MarcusMovieSource *)movie->sources.buffers[0].data;
+}
+
+int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mode, MMI32 scene,
+                            const MarcusMovieAdmission *host)
+{
+    const MarcusMovieSource *sources = marcus_movie_open_sources(movie);
+    unsigned flags = MM_MOVIE_SCENE_INITIAL;
+    MMU32 i;
+    if (mode == MARCUS_OPEN_SNAPSHOT_BASE)
+        return 1;
+    for (i = 0; i < movie->source_count; ++i)
+        if (!host->mount(host->context, sources + i))
+            return 0;
+    if (mode == MARCUS_RELOAD_MOVIE)
+    {
+        if (!host->apply_edits(host->context))
+            return 0;
+    }
+    else if (!host->mount_boards(host->context))
+        return 0;
+    if (mode == MARCUS_RESTORE_BASE)
+        flags |= MM_MOVIE_SCENE_KEEP_FRAMING;
+    return scene < 0 || host->select(host->context, scene, flags);
 }
 
 void marcus_movie_open_dispose(MarcusMovieOpen *movie)

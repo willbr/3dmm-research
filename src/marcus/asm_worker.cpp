@@ -3,6 +3,7 @@
 #include "player.h"
 #include "preview_frame_owner.h"
 #include "scene_render_snapshot.h"
+#include <SDL3/SDL_main.h>
 #include <cstdio>
 #include <cstring>
 #include <exception>
