@@ -54,6 +54,13 @@ extern "C"
      * write receives all bytes at once, with no terminator, and must not throw. */
     int mm_text_name_from_utf8(const MMTextHost *, const char *, size_t length, unsigned unit,
                               void *, int (*write)(void *, const void *, size_t));
+    /* Decode host text into the character codes expected by a font charmap.
+     * A byte charmap uses the original ANSI bytes or maps UTF-16 through the
+     * ANSI code page, permitting substitutions. A Unicode charmap combines
+     * surrogate pairs and replaces unpaired surrogates with U+FFFD.
+     * Zero is a character code. The sink must not throw. */
+    int mm_text_host_characters(const MMTextHost *, const void *, size_t count, unsigned unit, int byte_charmap,
+                               void *, int (*write)(void *, MMU32));
     /* Legacy lossy Mac/Windows maps; supports in-place counted conversion. */
     void mm_text_map_bytes(void *, size_t, int mac_to_windows);
     void mm_text_case_bytes(char *, size_t, int upper);

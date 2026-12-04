@@ -3324,6 +3324,10 @@ UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for
 malformed input and embedded zeros. The Kauai adapter publishes the
 converted data to Studio and Marcus callers.
+The same C89 text service decodes FreeType runs for Unicode and WinFNT
+byte charmaps. It keeps embedded zeros as character codes and replaces
+unpaired surrogates in Unicode runs. FreeType supplies the charmap kind
+and still loads each glyph, including its symbol-font index lookup.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

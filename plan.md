@@ -2987,9 +2987,14 @@ native UTF-16 and UTF-8. They validate names and require an exact ANSI
 round trip. General counted text conversion still preserves embedded
 zeros and empty strings.
 
-Next, move FreeType text-run decoding to the C89 text services. Preserve
-the WinFNT byte charmap and the Unicode replacement behavior for
-unpaired surrogates.
+FreeType text-run decoding now uses the C89 text services. Unicode
+charmaps combine pairs and replace unpaired surrogates. WinFNT byte
+charmaps keep original ANSI bytes and use the same code-page conversion
+for UTF-16 input.
+
+Next, move FreeType glyph bitmap preparation into C89. Preserve mono
+and grayscale coverage, bitmap enlargement, and the synthesized styles
+used by legacy captions.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

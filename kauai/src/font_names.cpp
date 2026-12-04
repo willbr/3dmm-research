@@ -7,19 +7,10 @@ namespace KauaiFonts
 {
 namespace
 {
-unsigned Unit(Encoding encoding)
-{
-    if (encoding == Encoding::legacyBytes)
-        return 1;
-    if (encoding == Encoding::utf16)
-        return 2;
-    return 0;
-}
-
 bool ToUtf8(Text text, std::string &utf8, bool name)
 {
     utf8.clear();
-    if (mm_text_host_to_utf8(KauaiText::Services(), text.data, text.units, Unit(text.encoding), name, &utf8,
+    if (mm_text_host_to_utf8(KauaiText::Services(), text.data, text.units, TextUnit(text.encoding), name, &utf8,
                             [](void *context, const char *bytes, std::size_t count) -> int {
         try
         {
@@ -50,7 +41,7 @@ bool NameToUtf8(Text name, std::string &utf8)
 bool NameFromUtf8(const std::string &utf8, Encoding encoding, std::vector<std::uint8_t> &name)
 {
     name.clear();
-    return mm_text_name_from_utf8(KauaiText::Services(), utf8.data(), utf8.size(), Unit(encoding), &name,
+    return mm_text_name_from_utf8(KauaiText::Services(), utf8.data(), utf8.size(), TextUnit(encoding), &name,
                                   [](void *context, const void *bytes, std::size_t count) -> int {
         auto &output = *static_cast<std::vector<std::uint8_t> *>(context);
         try

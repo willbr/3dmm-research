@@ -111,6 +111,61 @@ static size_t encode_test_page(void *context, const unsigned short *units, size_
     return bytes;
 }
 
+typedef struct Characters
+{
+    MMU32 codes[8];
+    size_t count, capacity;
+} Characters;
+
+static int write_character(void *context, MMU32 value)
+{
+    Characters *run = context;
+    if (run->count == run->capacity)
+        return 0;
+    run->codes[run->count++] = value;
+    return 1;
+}
+
+static void check_font_characters(void)
+{
+    static const MMTextHost code_page = {NULL, decode_test_page, encode_test_page};
+    static const unsigned char ansi[] = {0, 0x81, 0x40, 0xe9};
+    static const unsigned short wide[] = {0, 0xd800, 'A', 0xdbff, 0xd83c, 0xdfac, 0xdc00};
+    static const unsigned short mapped[] = {0x6f22}, substituted[] = {0x263a};
+    static const MMU32 expected[] = {0, 0xfffd, 'A', 0xfffd, 0x1f3ac, 0xfffd};
+    Characters run = {{0}, 0, 8};
+    unsigned short aligned[8];
+    unsigned char *unaligned = (unsigned char *)aligned + 1;
+    size_t i;
+
+    assert(mm_text_host_characters(&code_page, ansi, sizeof(ansi), 1, 1, &run, write_character));
+    assert(run.count == sizeof(ansi));
+    for (i = 0; i < run.count; ++i)
+        assert(run.codes[i] == ansi[i]);
+    run.count = 0;
+    assert(mm_text_host_characters(&code_page, ansi + 1, 2, 1, 0, &run, write_character));
+    assert(run.count == 1 && run.codes[0] == 0x6f22);
+    run.count = 0;
+    assert(!mm_text_host_characters(&code_page, ansi, sizeof(ansi), 1, 0, &run, write_character) && !run.count);
+    assert(mm_text_host_characters(&code_page, mapped, 1, 2, 1, &run, write_character));
+    assert(run.count == 2 && run.codes[0] == 0x81 && run.codes[1] == 0x40);
+    assert(mm_text_host_characters(&code_page, substituted, 1, 2, 1, &run, write_character));
+    assert(run.count == 3 && run.codes[2] == '?');
+
+    run.count = 0;
+    memcpy(unaligned, wide, sizeof(wide));
+    assert(mm_text_host_characters(NULL, unaligned, sizeof(wide) / sizeof(wide[0]), 2, 0, &run, write_character));
+    assert(run.count == sizeof(expected) / sizeof(expected[0]) && !memcmp(run.codes, expected, sizeof(expected)));
+    run.count = 0;
+    run.capacity = 2;
+    assert(!mm_text_host_characters(NULL, wide, sizeof(wide) / sizeof(wide[0]), 2, 0, &run, write_character));
+    assert(run.count == 2 && run.codes[0] == 0 && run.codes[1] == 0xfffd);
+    run.count = 0;
+    assert(mm_text_host_characters(NULL, NULL, 0, 2, 0, &run, write_character) && !run.count);
+    assert(!mm_text_host_characters(NULL, NULL, 1, 1, 1, &run, write_character));
+    assert(!mm_text_host_characters(NULL, ansi, sizeof(ansi), 0, 1, &run, write_character));
+}
+
 static void check_font_names(void)
 {
     static const MMTextHost code_page = {NULL, decode_test_page, encode_test_page};
@@ -193,5 +248,6 @@ int main(void)
     assert(!mm_font_catalog_families(&source, 0, stop_at_family, &check));
     assert(check.visited == 1);
     check_font_names();
+    check_font_characters();
     return 0;
 }

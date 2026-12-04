@@ -122,6 +122,14 @@ int main(int argc, char **argv)
     }
     Metrics bundledMetrics;
     CHECK(bundledFace->Measure({"AV fj", 5}, bundledMetrics) && bundledMetrics.cellHeight > 0);
+    const char16_t malformed[] = {'A', 0xd800, 'B', 0xdc00};
+    const char16_t replaced[] = {'A', 0xfffd, 'B', 0xfffd};
+    Mask beforeReplacement, afterReplacement;
+    CHECK(bundledFace->Rasterize({malformed, 4, Encoding::utf16}, beforeReplacement, true) &&
+          bundledFace->Rasterize({replaced, 4, Encoding::utf16}, afterReplacement, true));
+    CHECK(beforeReplacement.left == afterReplacement.left && beforeReplacement.top == afterReplacement.top &&
+          beforeReplacement.width == afterReplacement.width && beforeReplacement.height == afterReplacement.height &&
+          beforeReplacement.coverage == afterReplacement.coverage && beforeReplacement.background == afterReplacement.background);
     if (!regularInfo.front().bold)
         for (int pixels : {18, 36, 48, 72})
         {

@@ -134,69 +134,6 @@ class FreeTypeFace final : public Face
     FT_Library library = nullptr;
     FT_Face face = nullptr;
     Metrics cell;
-    bool Decode(Text text, std::vector<std::uint32_t> &characters)
-    {
-        if ((!text.data && text.units) || text.units > INT32_MAX ||
-            (text.encoding != Encoding::legacyBytes && text.encoding != Encoding::utf16))
-            return false;
-        std::vector<std::uint16_t> units;
-        if (text.encoding == Encoding::legacyBytes)
-        {
-            // A WinFNT face can expose a native byte charmap rather than a
-            // Unicode cmap. Keep its legacy byte values, including index zero.
-            if (face->charmap && face->charmap->encoding == FT_ENCODING_NONE)
-            {
-                auto data = static_cast<const std::uint8_t *>(text.data);
-                for (std::size_t i = 0; i < text.units; ++i)
-                    characters.push_back(data[i]);
-                return true;
-            }
-            const auto count = KauaiText::ToUtf16(text.data, text.units, KauaiText::Encoding::WindowsAnsi, nullptr, 0);
-            if (text.units && !count)
-                return false;
-            units.resize(count);
-            if (count &&
-                !KauaiText::ToUtf16(text.data, text.units, KauaiText::Encoding::WindowsAnsi, units.data(), count))
-                return false;
-        }
-        else
-        {
-            units.resize(text.units);
-            if (text.units)
-                std::memcpy(units.data(), text.data, text.units * 2);
-        }
-        if (face->charmap && face->charmap->encoding == FT_ENCODING_NONE)
-        {
-            std::vector<std::uint8_t> encoded(units.size() * 2);
-            for (std::size_t i = 0; i < units.size(); ++i)
-            {
-                encoded[2 * i] = static_cast<std::uint8_t>(units[i]);
-                encoded[2 * i + 1] = static_cast<std::uint8_t>(units[i] >> 8);
-            }
-            const auto count =
-                KauaiText::ToAnsi(encoded.data(), encoded.size(), KauaiText::Encoding::Utf16LE, nullptr, 0);
-            if (text.units && !count)
-                return false;
-            std::vector<char> mapped(count);
-            if (count &&
-                !KauaiText::ToAnsi(encoded.data(), encoded.size(), KauaiText::Encoding::Utf16LE, mapped.data(), count))
-                return false;
-            for (unsigned char value : mapped)
-                characters.push_back(value);
-            return true;
-        }
-        for (std::size_t i = 0; i < units.size(); ++i)
-        {
-            std::uint32_t value = units[i];
-            if (value >= 0xD800 && value <= 0xDBFF && i + 1 < units.size() && units[i + 1] >= 0xDC00 &&
-                units[i + 1] <= 0xDFFF)
-                value = 0x10000 + ((value - 0xD800) << 10) + (units[++i] - 0xDC00);
-            else if (value >= 0xD800 && value <= 0xDFFF)
-                value = 0xFFFD;
-            characters.push_back(value);
-        }
-        return true;
-    }
     bool LegacyBold() const
     {
         return options.bold && !(face->style_flags & FT_STYLE_FLAG_BOLD) &&
@@ -222,7 +159,19 @@ class FreeTypeFace final : public Face
     {
         metrics = cell;
         std::vector<std::uint32_t> characters;
-        if (!Decode(text, characters))
+        const bool byteCharmap = face->charmap && face->charmap->encoding == FT_ENCODING_NONE;
+        if (!mm_text_host_characters(KauaiText::Services(), text.data, text.units, TextUnit(text.encoding),
+                                     byteCharmap, &characters, [](void *context, MMU32 character) -> int {
+            try
+            {
+                static_cast<std::vector<std::uint32_t> *>(context)->push_back(character);
+                return 1;
+            }
+            catch (...)
+            {
+                return 0;
+            }
+        }))
             return false;
         std::int64_t pen = 0;
         for (auto character : characters)

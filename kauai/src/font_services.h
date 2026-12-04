@@ -24,6 +24,14 @@ enum class Encoding
     legacyBytes,
     utf16
 };
+inline unsigned TextUnit(Encoding encoding)
+{
+    if (encoding == Encoding::legacyBytes)
+        return 1;
+    if (encoding == Encoding::utf16)
+        return 2;
+    return 0;
+}
 struct Text
 {
     const void *data;
