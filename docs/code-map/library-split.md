@@ -3332,6 +3332,9 @@ and still loads each glyph, including its symbol-font index lookup.
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch
 and retains the resulting mask through composition.
+`glyph_layout.c` advances the text pen with signed 26.6 rounding,
+bitmap scaling and the legacy bold increment. When rasterizing, it
+uses the current pen and ascent to resolve the scaled glyph bearings.
 `glyph_compose.c` computes the bounds of positioned glyphs, combines
 their coverage by taking the greater value at each overlap, and writes
 the opaque cell and underline into the run. The adapter lends the glyphs

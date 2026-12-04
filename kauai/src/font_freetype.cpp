@@ -122,11 +122,11 @@ bool DeviceMetrics(FT_Face face, std::int32_t pixels, std::int32_t &ascent, std:
 }
 struct Glyph
 {
-    std::int32_t x = 0, y = 0;
+    MMGlyphPosition position{};
     MMGlyphMask mask{};
 
     Glyph() = default;
-    Glyph(Glyph &&other) noexcept : x(other.x), y(other.y), mask(std::exchange(other.mask, {}))
+    Glyph(Glyph &&other) noexcept : position(other.position), mask(std::exchange(other.mask, {}))
     {
     }
     ~Glyph()
@@ -183,38 +183,34 @@ class FreeTypeFace final : public Face
             }
         }))
             return false;
-        std::int64_t pen = 0;
+        const bool scalable = FT_IS_SCALABLE(face);
+        const bool legacyBold = LegacyBold();
+        MMGlyphLayout layout{0, cell.ascent, scalable ? 1 : options.bitmapScale, legacyBold};
+        const auto overstrike = legacyBold ? layout.scale : 0;
+        const bool slantBitmap = options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) && !scalable;
         for (auto character : characters)
         {
             if (!Load(character, glyphs != nullptr))
                 return false;
             auto slot = face->glyph;
-            const auto factor = FT_IS_SCALABLE(face) ? 1 : options.bitmapScale;
-            const auto legacyBold = LegacyBold() ? factor : 0;
+            MMGlyphPosition position;
+            if (!mm_glyph_layout_step(&layout, slot->advance.x, slot->bitmap_left, slot->bitmap_top,
+                                      glyphs ? &position : nullptr))
+                return false;
             if (glyphs)
             {
                 const auto &bitmap = slot->bitmap;
                 const unsigned mode = bitmap.pixel_mode == FT_PIXEL_MODE_MONO ? MM_GLYPH_BITMAP_MONO :
                                       bitmap.pixel_mode == FT_PIXEL_MODE_GRAY ? MM_GLYPH_BITMAP_GRAY : 0;
                 const MMGlyphBitmap input{bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, mode, bitmap.num_grays};
-                const bool slantBitmap = options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) &&
-                                         !FT_IS_SCALABLE(face);
-                const auto gx = pen + std::int64_t(slot->bitmap_left) * factor,
-                           gy = std::int64_t(cell.ascent) - std::int64_t(slot->bitmap_top) * factor;
-                if (gx < INT32_MIN || gx > INT32_MAX || gy < INT32_MIN || gy > INT32_MAX)
-                    return false;
                 Glyph glyph;
-                glyph.x = static_cast<std::int32_t>(gx);
-                glyph.y = static_cast<std::int32_t>(gy);
-                if (!mm_glyph_bitmap_prepare(&input, factor, slantBitmap, legacyBold, &glyph.mask))
+                glyph.position = position;
+                if (!mm_glyph_bitmap_prepare(&input, layout.scale, slantBitmap, overstrike, &glyph.mask))
                     return false;
                 glyphs->push_back(std::move(glyph));
             }
-            pen += ((std::int64_t(slot->advance.x) + 32) / 64) * factor + legacyBold;
-            if (pen < 0 || pen > INT32_MAX)
-                return false;
         }
-        metrics.advance = static_cast<std::int32_t>(pen);
+        metrics.advance = layout.pen;
         return true;
     }
 
@@ -348,7 +344,7 @@ class FreeTypeFace final : public Face
             const MMGlyphRun run{metrics.advance, metrics.ascent, metrics.cellHeight, opaque, options.underline,
                                  glyphs.size(), &glyphs, [](const void *context, std::size_t i, MMPositionedGlyph *out) {
                 const auto &glyph = (*static_cast<const std::vector<Glyph> *>(context))[i];
-                *out = {glyph.x, glyph.y, &glyph.mask};
+                *out = {glyph.position.x, glyph.position.y, &glyph.mask};
             }};
             MMGlyphBounds bounds{};
             Mask result;

@@ -630,7 +630,7 @@ target_sources(mm-engine-c89 PRIVATE src/movie_audio.c src/movie_audio_cache.c)
 target_sources(mm-engine-c89 PRIVATE src/frame_sound.c src/preview_playback.c src/preview_scene_sound.c src/movie_timing_snapshot.c src/movie_sound_schedule.c)
 target_sources(mm-engine-c89 PRIVATE src/caption_layout.c src/caption_render.c src/caption_edit.c
     src/caption_faces.c src/caption_runs.c src/caption_raster.c src/caption_scene.c src/font_catalog.c
-    src/glyph_bitmap.c src/glyph_compose.c)
+    src/glyph_bitmap.c src/glyph_layout.c src/glyph_compose.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_action_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_costume_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/actor_route_edit.c)
@@ -1519,6 +1519,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_faces.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/font_catalog.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/glyph_bitmap.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/glyph_layout.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/glyph_compose.c"
     "${engine_font_catalog_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/caption_runs.c"

@@ -3001,8 +3001,12 @@ C89 now composes FreeType glyph masks. It calculates run bounds, takes
 the greater coverage at overlaps, and writes the opaque cell area and
 underline into host-provided planes.
 
-Next, move glyph positioning and advance accumulation into C89. Preserve
-26.6 advance rounding, bitmap scaling and the legacy bold advance.
+C89 now positions FreeType glyphs and measures run advances. It checks
+scaled bearings and preserves signed 26.6 rounding, bitmap scaling and
+the legacy bold advance.
+
+Next, move FreeType face cell metrics into C89, including the OS/2 and
+horizontal-header scaling rules, VDMX device extents and WinFNT metrics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

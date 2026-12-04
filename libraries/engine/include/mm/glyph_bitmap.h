@@ -33,6 +33,23 @@ typedef struct MMGlyphMask
 int mm_glyph_bitmap_prepare(const MMGlyphBitmap *, MMI32 scale, int italic, MMI32 overstrike, MMGlyphMask *);
 void mm_glyph_mask_clear(MMGlyphMask *);
 
+typedef struct MMGlyphLayout
+{
+    MMI32 pen, ascent, scale;
+    int legacy_bold;
+} MMGlyphLayout;
+
+typedef struct MMGlyphPosition
+{
+    MMI32 x, y;
+} MMGlyphPosition;
+
+/* The pen and ascent are nonnegative pixel coordinates. The scale is positive
+ * and the advance uses signed 26.6 units. The optional position uses the pen
+ * before this glyph's advance. Pass NULL to measure without checking bearings.
+ * Failure leaves the pen and position intact. */
+int mm_glyph_layout_step(MMGlyphLayout *, long advance, MMI32 left, MMI32 top, MMGlyphPosition *);
+
 typedef struct MMPositionedGlyph
 {
     MMI32 x, y;

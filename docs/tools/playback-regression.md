@@ -29814,3 +29814,36 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T231317Z-313f767c`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 FreeType glyph layout (4 December 2026)
+
+The C fixture checked signed 26.6 rounding at half-pixel boundaries,
+scaled bearings, legacy bold spacing, and measurement without glyph
+positions. It also checked that failed placement or advance leaves the
+previous position and pen intact. Prior and C89 calculations matched in
+469,728 Windows cases with 32-bit advances and 103,488 WebAssembly cases
+with 64-bit advances. The source and C fixture compiled in strict C89
+for x86 and x64 Linux and ARM64 macOS.
+
+All 119 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. SDL and Classic
+encountered the intermittent template-construction failure before passing
+save/load. SDL matched the reference trace on its first passing run.
+Classic recorded a previously observed trace variation on its first passing
+run and matched the reference on repeat. All nine Studio V3dmm workflow
+checks passed. Six VMM outputs, nine Studio screenshots and three Marcus
+fixture frames matched the prior bytes.
+
+Suite `20261204T232709Z-a44f68a2` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T231805Z-07fdeda0`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T233309Z-3996ff38` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T232359Z-fb291fdb`, including six differences and five inconclusive
+results against retail.

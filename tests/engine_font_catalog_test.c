@@ -286,6 +286,45 @@ static void check_glyph_bitmaps(void)
     assert(!mask.coverage && !mask.width && !mask.height);
 }
 
+static void check_glyph_layout(void)
+{
+    const MMI32 maximum = 2147483647L, minimum = -2147483647L - 1;
+    MMGlyphLayout layout = {0, 8, 2, 0};
+    MMGlyphPosition position;
+
+    assert(mm_glyph_layout_step(&layout, 31, -3, 5, &position));
+    assert(!layout.pen && position.x == -6 && position.y == -2);
+    assert(mm_glyph_layout_step(&layout, 32, 1, 3, &position));
+    assert(layout.pen == 2 && position.x == 2 && position.y == 2);
+    layout.legacy_bold = 1;
+    assert(mm_glyph_layout_step(&layout, 95, -1, -1, &position));
+    assert(layout.pen == 6 && !position.x && position.y == 10);
+    assert(mm_glyph_layout_step(&layout, -95, 0, 0, NULL) && layout.pen == 8);
+    assert(mm_glyph_layout_step(&layout, -96, 0, 0, NULL) && layout.pen == 8);
+    assert(mm_glyph_layout_step(&layout, -160, 0, 0, NULL) && layout.pen == 6);
+    assert(!mm_glyph_layout_step(&layout, -352, 0, 0, &position));
+    assert(layout.pen == 6 && !position.x && position.y == 10);
+
+    layout.pen = layout.ascent = maximum;
+    layout.legacy_bold = 0;
+    assert(mm_glyph_layout_step(&layout, 0, -maximum, maximum, &position));
+    assert(layout.pen == maximum && position.x == -maximum && position.y == -maximum);
+    assert(!mm_glyph_layout_step(&layout, 0, minimum, 0, &position));
+    assert(!mm_glyph_layout_step(&layout, 0, 0, minimum, &position));
+    assert(!mm_glyph_layout_step(&layout, 32, 0, 0, &position));
+    assert(layout.pen == maximum && position.x == -maximum && position.y == -maximum);
+    assert(mm_glyph_layout_step(&layout, -96, minimum, minimum, NULL) && layout.pen == maximum - 2);
+    assert(!mm_glyph_layout_step(&layout, LONG_MAX, 0, 0, &position));
+    assert(layout.pen == maximum - 2 && position.x == -maximum && position.y == -maximum);
+    layout.pen = 0;
+    assert(!mm_glyph_layout_step(&layout, LONG_MIN, 0, 0, &position));
+    assert(!layout.pen && position.x == -maximum && position.y == -maximum);
+
+    layout.scale = 1;
+    assert(mm_glyph_layout_step(&layout, 0, minimum, 0, &position));
+    assert(!layout.pen && position.x == minimum && position.y == maximum);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -410,6 +449,7 @@ int main(void)
     check_font_names();
     check_font_characters();
     check_glyph_bitmaps();
+    check_glyph_layout();
     check_glyph_composition();
     return 0;
 }
