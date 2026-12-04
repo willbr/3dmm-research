@@ -1,5 +1,7 @@
 #include "mm/preview_session.h"
+#include "mm/actor_persistence.h"
 #include "mm/background_preview.h"
+#include "mm/movie_sound_archive.h"
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_text.h"
@@ -615,6 +617,97 @@ static int stored_scene_actor_numbers(MMPreviewSession *p, MMU32 scene, const MM
         }
     }
     reader.close(reader.context, &group);
+    return status;
+}
+
+static int find_sound_actor(MMPreviewSession *p, MMU32 scene, MMI32 actor_id, MMU32 *number, MMI32 *local_source)
+{
+    const MMMovieSceneJournal *journal = &p->scene_edits.journal;
+    const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(p->cache);
+    MMCollectionStorage storage;
+    MMArray numbers = {0};
+    MMU32 i;
+    int status, result = MM_SOUND_ARCHIVE_READ_ACTOR;
+    *local_source = 0;
+    for (i = 0; i < journal->members.count; ++i)
+        if (members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED && members[i].actor.scene == scene &&
+            members[i].actor.actor_id == actor_id)
+        {
+            *number = members[i].actor.number;
+            if (members[i].kind == MM_MOVIE_ACTOR_PASTED)
+                *local_source = members[i].actor.source;
+            return MM_SOUND_ARCHIVE_OK;
+        }
+    if (!graph.access || is_virtual_scene(p, MM_SCENE_CHUNK, scene))
+        return result;
+    if (mm_storage_init(&storage, &p->live.actors.storage.allocator) != MM_STORAGE_OK)
+        return MM_SOUND_ARCHIVE_MEMORY;
+    numbers.storage = &storage;
+    numbers.width = sizeof(MMU32);
+    numbers.free_count = -1;
+    status = stored_scene_actor_numbers(p, scene, journal, &numbers);
+    if (status < 0)
+        result = MM_SOUND_ARCHIVE_MEMORY;
+    else if (status)
+    {
+        const MMU32 *ids = (const MMU32 *)storage.buffers[0].data;
+        for (i = 0; i < numbers.count; ++i)
+        {
+            MMActorHeader header;
+            if (mm_movie_actor_header(&graph, ids[i], &header) == MM_MOVIE_OK && header.actor_id == actor_id)
+            {
+                *number = ids[i];
+                result = MM_SOUND_ARCHIVE_OK;
+                break;
+            }
+        }
+    }
+    mm_storage_dispose(&storage);
+    return result;
+}
+
+int mm_preview_session_write_actor_sound_draft(MMPreviewSession *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit,
+    const MMMovieTimingCue *selected, size_t occurrence, const MMActorTrackArchive *archive, MMPreviewActorSoundDraft *out)
+{
+    const MMTagServices *tags = mm_tag_local_cache_services();
+    MMPreviewActorSoundDraft draft = {0};
+    MMActorTrack track = {0};
+    const MMActorTrack *mounted;
+    MMI32 local_source;
+    int status;
+    if (!edit->cue || !edit->cue->actor_sound || !selected || selected->actor != edit->cue->actor)
+        return MM_SOUND_ARCHIVE_NO_CUE;
+    status = find_sound_actor(p, scene, selected->actor, &draft.actor, &local_source);
+    if (status != MM_SOUND_ARCHIVE_OK)
+        return status;
+    mounted = mm_movie_scene_actor_track(&p->scene_edits.journal, scene, draft.actor, &draft.last);
+    if (mounted)
+    {
+        if (!mm_actor_track_clone(&track, mounted, tags))
+            return MM_SOUND_ARCHIVE_MEMORY;
+        draft.with_route = track.route != NULL;
+    }
+    else
+    {
+        MMMovieSessionGraph graph = mm_movie_cache_graph(p->cache);
+        MMActorEventServices loader = mm_actor_events_services(NULL);
+        void *events;
+        int read;
+        if (local_source && !mm_preview_session_resolve_graph(p, local_source, MM_ACTOR_CHUNK, draft.actor, &graph))
+            return MM_SOUND_ARCHIVE_READ_TRACK;
+        read = mm_movie_actor_events(&graph, draft.actor, &loader, &events);
+        if (read != MM_MOVIE_OK)
+            return read == MM_MOVIE_MEMORY ? MM_SOUND_ARCHIVE_MEMORY : MM_SOUND_ARCHIVE_READ_TRACK;
+        track.events = events;
+    }
+    if (!mm_actor_events_edit_sound(track.events, edit, selected, occurrence, local_source, tags))
+        status = MM_SOUND_ARCHIVE_NO_CUE;
+    else if (!mm_actor_store_edit_tracks(&track, draft.with_route, archive))
+        status = MM_SOUND_ARCHIVE_WRITE_TRACK;
+    else
+        *out = draft;
+    mm_actor_track_dispose(&track, tags);
     return status;
 }
 

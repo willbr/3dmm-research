@@ -3,6 +3,7 @@
 #include "body_renderer.h"
 #include "mm/chunk_copy.h"
 #include "mm/preview_actor.h"
+#include "mm/preview_session.h"
 #include "mm/text_resource.h"
 
 #define FONT_TYPE 0x54444620UL
@@ -44,6 +45,23 @@ int mm_preview_store_actor_tracks(const MMNativePathChar *path, const MMPrivateA
     ok = mm_actor_store_edit_tracks(track, with_route, &archive);
     mm_private_archive_close(draft.archive);
     return ok;
+}
+
+int mm_preview_store_actor_sound_draft(const MMNativePathChar *path, const MMPrivateArchiveProfile *profile,
+    MMU32 creator, MMPreviewSession *session, MMU32 scene, const struct MMMovieSoundArchiveEdit *edit,
+    const MMMovieTimingCue *cue, size_t occurrence, MMPreviewActorSoundDraft *out)
+{
+    ActorDraft draft;
+    MMActorTrackArchive archive = {NULL, create_track_archive, save_track_archive};
+    int status;
+    draft.path = path;
+    draft.profile = profile;
+    draft.creator = creator;
+    draft.archive = NULL;
+    archive.context = &draft;
+    status = mm_preview_session_write_actor_sound_draft(session, scene, edit, cue, occurrence, &archive, out);
+    mm_private_archive_close(draft.archive);
+    return status;
 }
 
 static int text_template(MMTemplateOwner *tmpl)

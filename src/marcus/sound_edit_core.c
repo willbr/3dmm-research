@@ -5,8 +5,35 @@
 #include "mm/wave_import.h"
 #include <SDL3/SDL.h>
 
+static int same_actor_cue(const MMMovieTimingCue *left, const MMMovieTimingCue *right)
+{
+    return left->flags == right->flags && left->actor == right->actor && left->frame == right->frame &&
+           left->style == right->style && left->motion_cel == right->motion_cel && left->source == right->source &&
+           left->sound_type == right->sound_type && left->sound_number == right->sound_number &&
+           left->child == right->child && left->volume == right->volume;
+}
+
+static int select_actor_cue(const MMMovieSoundSchedule *schedule, const MMMovieSoundSheetCue *entry,
+                             MarcusSoundEditPlan *plan)
+{
+    MMMovieTimingScene origin;
+    size_t i;
+    if (entry->origin_scene >= mm_movie_sound_schedule_size(schedule))
+        return 0;
+    mm_movie_sound_schedule_source(schedule, entry->origin_scene, &origin);
+    if (entry->source_row >= origin.cue_count || !same_actor_cue(&entry->source, origin.cues + entry->source_row))
+        return 0;
+    /* Equal cues retain event order in the scene's timing presentation. */
+    for (i = 0; i < entry->source_row; ++i)
+        if (same_actor_cue(origin.cues + i, &entry->source))
+            ++plan->occurrence;
+    plan->selected_actor_sound = entry->source;
+    return 1;
+}
+
 int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected,
-                           const MarcusSoundSheet *sheet, int row, const MarcusSoundOptions *options,
+                           const MarcusSoundSheet *sheet, const MMMovieSoundSchedule *schedule,
+                           int row, const MarcusSoundOptions *options,
                            int remove, int importing, const MarcusSoundAsset *asset,
                            MarcusSoundEditPlan *out, const char **message)
 {
@@ -50,6 +77,11 @@ int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected
             options->style == cue->style && options->loop == ((cue->flags & MM_TIMING_LOOP) != 0) &&
             (!plan.cue.actor_sound || options->queue == plan.cue.queue))
             return MARCUS_SOUND_EDIT_UNCHANGED;
+        if (plan.cue.actor_sound && !select_actor_cue(schedule, entry, &plan))
+        {
+            *message = "Cannot find the selected actor sound in the current movie timing.";
+            return MARCUS_SOUND_EDIT_FAILED;
+        }
         plan.existing = 1;
         plan.cue.frame = cue->frame;
         plan.cue.source = cue->source;
@@ -117,7 +149,7 @@ static const char *import_audio(MMPrivateArchive *file, const MarcusSoundImport 
     return error;
 }
 
-static const char *edit_archive(MMPrivateArchive *file, const MarcusSoundEditPlan *plan, const MMU32 *added)
+const char *marcus_sound_edit_error(int status)
 {
     static const char *const messages[] = {
         NULL,
@@ -137,15 +169,18 @@ static const char *edit_archive(MMPrivateArchive *file, const MarcusSoundEditPla
         "Cannot copy sound owner or its children.",
         "Cannot link sound owner."
     };
-    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
-    MMMovieSoundArchiveEdit edit = plan->values;
-    int status;
-    edit.cue = plan->existing ? &plan->cue : NULL;
-    edit.added = added;
-    status = mm_movie_archive_edit_sound(&editor, plan->scene, &edit);
     if (status < 0 || (size_t)status >= sizeof(messages) / sizeof(*messages))
         return "Cannot apply the native sound edit.";
     return messages[status];
+}
+
+static const char *edit_archive(MMPrivateArchive *file, const MarcusSoundEditPlan *plan, const MMU32 *added)
+{
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    MMMovieSoundArchiveEdit edit = plan->values;
+    edit.cue = plan->existing ? &plan->cue : NULL;
+    edit.added = added;
+    return marcus_sound_edit_error(mm_movie_archive_edit_sound(&editor, plan->scene, &edit));
 }
 
 const char *marcus_sound_edit_write(const char *candidate, const MMPrivateArchiveProfile *profile,

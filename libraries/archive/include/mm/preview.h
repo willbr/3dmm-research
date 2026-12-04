@@ -35,6 +35,9 @@ struct MMMovieSceneJournal;
 struct MMTag;
 struct MMActorAnimation;
 struct MMSceneReframeTransform;
+struct MMMovieSoundArchiveEdit;
+struct MMMovieTimingCue;
+struct MMPreviewActorSoundDraft;
 
 namespace MM
 {
@@ -380,6 +383,8 @@ class Preview
                                      int &lastActorFrame, int &lastEditedFrame, Error &);
     std::uint32_t SceneActorCount() const;
     int WriteReframedActor(std::uint32_t object, const MMSceneReframeTransform &, const std::string &path);
+    int WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchiveEdit &, const MMMovieTimingCue &,
+                             std::size_t occurrence, const std::string &path, MMPreviewActorSoundDraft &);
     // Write a private costume draft, carrying forward a separately authored route when requested.
     bool WriteObjectCostumes(int object, const std::vector<PreviewCostume> &, const std::string &path, Error &,
                              bool withRoute = false);

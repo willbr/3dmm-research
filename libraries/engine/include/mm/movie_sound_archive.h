@@ -2,6 +2,7 @@
 #define MM_ENGINE_MOVIE_SOUND_ARCHIVE_H
 #include "movie_archive_edit.h"
 #include "movie_session.h"
+#include "movie_timing_snapshot.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,10 +48,14 @@ typedef struct MMMovieSoundArchiveEdit
  * move it in time. Actor edits replace only this scene's actor instance. */
 int mm_movie_archive_edit_sound(const MMMovieArchiveEditor *, MMU32 scene, const MMMovieSoundArchiveEdit *);
 
-/* Actor transfer preserves the order of sounds at the same frame and binding. */
-int mm_movie_archive_rebind_actor_sound(const MMMovieArchiveEditor *, MMU32 scene,
-    const MMMovieArchiveEditor *source, MMU32 actor, const MMMovieArchiveEditor *events,
-    MMI32 local_source, MMMovieSoundArchiveCue *);
+/* Edit the selected occurrence in a private event table. local_source is
+ * the mounted identity of a pasted actor's embedded sounds. The table owns
+ * its tags through tags, which may be NULL for unopened archive events. */
+struct MMActorEventTable;
+struct MMTagServices;
+int mm_actor_events_edit_sound(struct MMActorEventTable *, const MMMovieSoundArchiveEdit *,
+                               const MMMovieTimingCue *selected, size_t occurrence, MMI32 local_source,
+                               const struct MMTagServices *tags);
 
 /* Before publishing any scene from a cloned movie, install its missing MSND
  * links using the cloned movie's bank. Explicit scene links take precedence.

@@ -860,6 +860,7 @@ int mm_movie_sound_schedule_sheet(const MMMovieSoundSchedule *schedule, size_t i
         voice = &schedule->voices[scene->sounds[i]];
         cue = &sheet.cues[i];
         cue->origin_scene = voice->span.scene;
+        cue->source_row = voice->span.source_row;
         cue->carried = cue->origin_scene != index;
         cue->frame = cue->carried ? scene->source.range.first : voice->cue->frame;
         cue->origin_frame = (double)voice->cue->frame - schedule->scenes[cue->origin_scene].source.range.first + 1;

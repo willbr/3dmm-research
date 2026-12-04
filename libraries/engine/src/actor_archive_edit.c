@@ -509,69 +509,42 @@ static int read_bound_sound(MMActorEventTable *group, MMU32 row, const MMMovieSo
     return sound->style == cue->style && sound->cel == cue->cel && (sound->queue != 0) == (cue->queue != 0);
 }
 
-static int sound_binding_ordinal(MMActorEventTable *track, const MMMovieSoundArchiveCue *cue, MMI32 local_source,
-                                 MMU32 *ordinal)
+static int sound_values_match(const MMMovieTimingCue *cue, const MMActorSound *sound)
 {
-    MMActorSound sound;
-    MMU32 row;
-    *ordinal = 0;
-    for (row = 0; row < track->rows.count; ++row)
-        if (read_bound_sound(track, row, cue, &sound))
-        {
-            if (!sound.tag.sid && cue->source == local_source && cue->child == sound.child)
-                return 1;
-            if (mm_sound_archive_match(cue, &sound.tag, sound.child, sound.queue))
-                return 1;
-            ++*ordinal;
-        }
-    return 0;
+    return cue->volume == sound->volume && cue->sound_type == sound->tag.type &&
+           cue->sound_number == sound->tag.number && cue->child == sound->child &&
+           ((cue->flags & MM_TIMING_LOOP) != 0) == (sound->loop != 0) &&
+           ((cue->flags & MM_TIMING_SILENT) != 0) == (sound->no_sound == 1);
 }
 
-int mm_movie_archive_rebind_actor_sound(const MMMovieArchiveEditor *movie, MMU32 scene,
-    const MMMovieArchiveEditor *source, MMU32 actor, const MMMovieArchiveEditor *events,
-    MMI32 local_source, MMMovieSoundArchiveCue *cue)
+int mm_actor_events_edit_sound(MMActorEventTable *group, const MMMovieSoundArchiveEdit *edit,
+                               const MMMovieTimingCue *selected, size_t occurrence, MMI32 local_source,
+                               const MMTagServices *tags)
 {
-    MMActorEventTable *track;
-    MMActorSound sound;
-    MMU32 ordinal, row, stored;
-    int found = 0;
-    if (!mm_actor_archive_find(movie, scene, cue->actor, &stored))
-        return 0;
-    track = events ? mm_actor_archive_read_event_draft(events) : mm_actor_archive_read_event_group(source, actor, NULL);
-    if (!track)
-        return 0;
-    found = sound_binding_ordinal(track, cue, local_source, &ordinal);
-    mm_actor_events_release(track);
-    if (!found || !(track = mm_actor_archive_read_event_group(movie, stored, NULL)))
-        return 0;
-    found = 0;
-    for (row = 0; row < track->rows.count; ++row)
-        if (read_bound_sound(track, row, cue, &sound) && ordinal-- == 0)
-        {
-            cue->source = sound.tag.sid;
-            cue->number = sound.tag.number;
-            cue->child = sound.child;
-            found = 1;
-            break;
-        }
-    mm_actor_events_release(track);
-    return found;
-}
-
-static int edit_sound(MMActorEventTable *group, const MMMovieSoundArchiveEdit *edit)
-{
-    const MMMovieSoundArchiveCue *cue = edit->cue;
+    MMMovieSoundArchiveCue cue = *edit->cue;
     MMActorSound sound;
     MMU32 row;
     void *data;
+    if (cue.source == local_source)
+        cue.source = 0;
     for (row = 0; row < group->rows.count; ++row)
     {
-        if (!read_bound_sound(group, row, cue, &sound) ||
-            !mm_sound_archive_match(cue, &sound.tag, sound.child, sound.queue))
+        if (!read_bound_sound(group, row, &cue, &sound) ||
+            !mm_sound_archive_match(&cue, &sound.tag, sound.child, sound.queue) ||
+            (selected && !sound_values_match(selected, &sound)))
             continue;
-        data = mm_actor_events_payload(group, row, NULL);
+        if (occurrence)
+        {
+            --occurrence;
+            continue;
+        }
         if (edit->remove)
+        {
+            if (tags)
+                mm_actor_track_close_tag(group, row, tags);
             return mm_actor_events_delete(group, row);
+        }
+        data = mm_actor_events_payload(group, row, NULL);
         sound.volume = edit->volume;
         sound.loop = edit->loop;
         sound.queue = edit->queue;
@@ -595,7 +568,7 @@ int mm_actor_archive_edit_sound(const MMMovieArchiveEditor *editor, MMU32 scene,
     if (!group)
         return MM_SOUND_ARCHIVE_READ_TRACK;
     result = MM_SOUND_ARCHIVE_OK;
-    if (!edit_sound(group, edit))
+    if (!mm_actor_events_edit_sound(group, edit, NULL, 0, 0, NULL))
         result = MM_SOUND_ARCHIVE_NO_CUE;
     else if (!mm_actor_archive_write_event_group(editor, group, &number, NULL))
         result = MM_SOUND_ARCHIVE_WRITE_TRACK;

@@ -19,6 +19,7 @@
 #include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
+#include "mm/movie_sound_archive.h"
 #include "mm/scene_reframe.h"
 #include "mm/background_preview.h"
 #include "mm/movie_placement_batch.h"
@@ -352,6 +353,16 @@ int Preview::WriteReframedActor(std::uint32_t object, const MMSceneReframeTransf
         return MM_SCENE_REFRAME_ACTOR;
     _impl->session.has_missing_resource = 0;
     return _impl->actors[object].WriteReframed(_impl->live.status.frame, change, path);
+}
+int Preview::WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchiveEdit &edit, const MMMovieTimingCue &cue,
+                                  std::size_t occurrence, const std::string &path, MMPreviewActorSoundDraft &out)
+{
+    String nativePath;
+    if (!PreviewDraftPath(path, nativePath))
+        return MM_SOUND_ARCHIVE_WRITE_TRACK;
+    const auto profile = KauaiPrivateArchiveProfile();
+    return mm_preview_store_actor_sound_draft(reinterpret_cast<const MMNativePathChar *>(nativePath.Psz()),
+                                               &profile, kctgSoc, &_impl->session, scene, &edit, &cue, occurrence, &out);
 }
 bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path,
                                  Error &error, bool withRoute)

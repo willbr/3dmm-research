@@ -374,7 +374,7 @@ int main(int argc, char **argv)
         MarcusObject duplicate = {};
         check(pasted >= 0 && marcus_object(p.get(), pasted, &duplicate) && marcus_is_storyboard(p.get()) &&
             marcus_info(p.get(), &info), "Paste actor into a new storyboard scene");
-        auto pastedCues = [&](MarcusPlayer *player) {
+        auto pastedCues = [&](MarcusPlayer *player, int expected = 2, int *ordinary = nullptr) {
             MarcusInfo state{};
             Require(marcus_info(player, &state), "Read the pasted actor's scene", player);
             int copiedSounds = 0, motionCue = -1;
@@ -384,10 +384,11 @@ int main(int argc, char **argv)
                     Require(marcus_sound_waveform(player, i, 0, .01, 16, peaks, &audio) &&
                         audio.kind == MARCUS_WAVEFORM_SAMPLED, "Pasted actor sound resolves the new scene child", player);
                     if (sound.motion) motionCue = i;
+                    else if (ordinary) *ordinary = i;
                     ++copiedSounds;
                 }
             }
-            Require(copiedSounds == 2 && motionCue >= 0, "Paste keeps both actor sound bindings", player);
+            Require(copiedSounds == expected && motionCue >= 0, "Read the expected bindings on the pasted actor", player);
             return motionCue;
         };
         const int liveMotionCue = pastedCues(p.get());
@@ -396,6 +397,17 @@ int main(int argc, char **argv)
             std::abs(duplicate.x - initialX - 2) < .001f, "Edit a live pasted actor with embedded sounds");
         pastedCues(p.get());
         check(marcus_set_costumes(p.get(), pasted, &costume, 1), "Edit the live pasted actor's costume");
+        const auto pastedTrackBundle = (dir / "pasted-actor-route-and-sound.vmm").u8string();
+        const auto pastedTrackChunk = duplicate.chunk;
+        int ordinary = -1;
+        pastedCues(p.get(), 2, &ordinary);
+        check(ordinary >= 0 && marcus_remove_sound(p.get(), ordinary) && marcus_object(p.get(), pasted, &duplicate) &&
+            duplicate.chunk == pastedTrackChunk && std::abs(duplicate.x - initialX - 2) < .001f,
+            "Remove the ordinary cue while preserving the actor's identity and pending route");
+        pastedCues(p.get(), 1);
+        check(marcus_save_copy(p.get(), pastedTrackBundle.c_str()) && marcus_undo(p.get()),
+            "Save and undo the removal of the ordinary cue");
+        pastedCues(p.get());
         const auto livePasteDocument = marcus_document(p.get());
         const std::unique_ptr<MarcusObjectClipboard, decltype(&marcus_object_clipboard_destroy)> copiedPaste(
             marcus_copy_object(p.get(), pasted), marcus_object_clipboard_destroy);
@@ -418,6 +430,10 @@ int main(int argc, char **argv)
         check(marcus_save_copy(p.get(), bundle.c_str()) && marcus_open(p.get(), bundle.c_str(), argv[1], argv[2]), "Save and reopen sound storyboard bundle");
         check(marcus_select_scene(p.get(), 1) && marcus_is_storyboard(p.get()) && marcus_info(p.get(), &info) && info.sound_count > 0 &&
             MarcusGetStoryboard(p.get(), restored) && restored.angles[0].pixels == board.angles[0].pixels, "Bundled storyboard retains sound and painted pixels");
+        check(marcus_open(p.get(), pastedTrackBundle.c_str(), argv[1], argv[2]) && marcus_select_scene(p.get(), 1) &&
+            marcus_object(p.get(), 0, &duplicate) && std::abs(duplicate.x - initialX - 2) < .001f,
+            "Reopen the saved sound removal with the edited route");
+        pastedCues(p.get(), 1);
         check(marcus_open(p.get(), pastedBundle.c_str(), argv[1], argv[2]) && marcus_select_scene(p.get(), 1),
             "Reopen the pasted actor's storyboard");
         pastedCues(p.get());
@@ -437,6 +453,10 @@ int main(int argc, char **argv)
         check(costumeCopied, "Pasting again retains the copied costume");
         check(marcus_tweak_object_path(p.get(), timedPaste, 0, 0, 2),
             "Keep a live animation draft in the scene for background timing");
+        const int timedMotion = pastedCues(p.get());
+        check(marcus_sound(p.get(), timedMotion, &sound), "Read the motion cue on the pasted track");
+        options = {sound.frame, 25000, int(sound.style), int(sound.loop), int(sound.queue)};
+        check(marcus_set_sound(p.get(), timedMotion, &options), "Edit the motion cue on the pasted track");
         int timing = marcus_movie_time_async(p.get(), &pending);
         check(timing == 0, "Start background timing with a live pasted actor");
         const auto deadline = SDL_GetTicks() + 15000;
@@ -445,7 +465,39 @@ int main(int argc, char **argv)
             timing = marcus_movie_time_async(p.get(), &pending);
         }
         check(timing == 1, "The background timing reader resolves the animated actor's draft");
-        pastedCues(p.get());
+        check(marcus_sound(p.get(), pastedCues(p.get()), &sound) && sound.volume == 25000,
+            "The background result contains the edited motion cue");
+
+        p.reset(); p.reset(marcus_create());
+        const auto carriedMovie = (dir / "carried-actor-sound.3mm").u8string();
+        Wave(wave, 96000);
+        check(marcus_add_scene(p.get(), 11, argv[1], argv[2]) && marcus_add_actor(p.get(), actor.chunk) == 0,
+            "Set up a short scene with an actor");
+        options = {1, 65536, MARCUS_SOUND_EFFECT, 0, 0};
+        check(marcus_add_sound(p.get(), wave.c_str(), &options) >= 0 && marcus_save_copy(p.get(), carriedMovie.c_str()),
+            "Save a sample long enough to carry across the cut");
+        ActorSounds(carriedMovie);
+        check(marcus_open(p.get(), carriedMovie.c_str(), argv[1], argv[2]) && marcus_add_scene(p.get(), 11, argv[1], argv[2]) &&
+            marcus_movie_time(p.get(), &pending), "Schedule the actor sample across a scene cut");
+        auto carriedSpeech = [&] {
+            check(marcus_info(p.get(), &info) && info.scene == 1 && info.frame == 1 && info.object_count == 0,
+                "Keep the playhead and roster in the destination scene");
+            for (int i = 0; i < info.sound_count; ++i)
+                if (marcus_sound(p.get(), i, &sound) && sound.actor_sound && sound.carried && !sound.motion)
+                    return i;
+            return -1;
+        };
+        int carried = carriedSpeech();
+        check(carried >= 0 && sound.origin_scene == 0 && sound.origin_frame == 1, "Find the carried actor cue and its origin");
+        options = {1, 20000, int(sound.style), int(sound.loop), int(sound.queue)};
+        check(marcus_set_sound(p.get(), carried, &options) && (carried = carriedSpeech()) >= 0 && sound.volume == 20000,
+            "Edit the authored cue from the destination scene");
+        check(marcus_remove_sound(p.get(), carried) && carriedSpeech() < 0,
+            "Remove the authored cue from the destination scene");
+        check(marcus_undo(p.get()) && carriedSpeech() >= 0 && sound.volume == 20000,
+            "One undo restores the edited cue in the destination scene");
+        check(marcus_undo(p.get()) && carriedSpeech() >= 0 && sound.volume == 65536,
+            "The next undo restores the original cue in the destination scene");
         std::puts("Sound import/edit/queue/remove/audition, native save, actor binding and undo checks passed.");
         return 0;
     } catch (const std::exception &e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }

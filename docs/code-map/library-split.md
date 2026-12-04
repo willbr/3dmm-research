@@ -2714,6 +2714,13 @@ retains independent translation. Preview evaluates all replacement actors
 before exchanging them together. The journal keeps actor identity and provides
 one undo record for the whole scene.
 
+Marcus edits and removes actor sound cues in the C89 actor track journal.
+The schedule keeps the authored row for each cue, including those carried
+across a cut. The edit resolves that row in the originating scene's effective
+actor events. Identical cues retain event order, and edits preserve the
+remaining animation bindings and any pending route. Timing, save, clipboard
+copy, and undo use the resulting draft.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

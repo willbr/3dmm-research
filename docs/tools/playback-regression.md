@@ -27833,3 +27833,25 @@ matched all 16 retail sound requests. Both hosts' seek canvases were
 byte-identical to suite `20261204T082643Z-9b680323`. All 90 comparison
 statuses matched that baseline, including 36 differences and 23 inconclusive
 results.
+
+## Marcus actor sound edits through the C89 journal (4 December 2026)
+
+The headless sound fixture changes and removes an actor cue carried across a
+cut, then undoes each operation while keeping the destination scene and
+playhead. It removes an ordinary cue from a pasted actor and reopens the
+saved bundle with its motion binding and edited route. Background timing
+reads the new motion-cue volume from an unsaved actor draft. The C archive
+fixture selects the second of two identical entries and checks that a cue
+with the same binding and a different volume also retains its settings.
+
+Twenty-six x64 checks, fourteen x86 checks, four AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The headless insert
+fixture also passed with the rebuilt 32-bit assembly renderer.
+
+Suite `20261204T085348Z-9105b2db` exercised the shared timing changes on the
+five retail fixtures. SDL and Marcus each matched 300 frame markers in seek
+mode and 300 in normal playback. SDL matched 16 retail sound requests. Both
+hosts' seek canvases were byte-identical to suite `20261204T084025Z-c9fa1193`.
+All 90 comparison statuses matched that baseline, including 36 differences
+and 23 inconclusive results. The final undo refresh was verified in the
+headless sound fixture.

@@ -11,6 +11,13 @@ extern "C" {
 
 int mm_preview_store_actor_tracks(const MMNativePathChar *, const MMPrivateArchiveProfile *, MMU32 creator,
                                   const MMActorTrack *, int with_route);
+struct MMPreviewSession;
+struct MMPreviewActorSoundDraft;
+struct MMMovieSoundArchiveEdit;
+struct MMMovieTimingCue;
+int mm_preview_store_actor_sound_draft(const MMNativePathChar *, const MMPrivateArchiveProfile *, MMU32 creator,
+    struct MMPreviewSession *, MMU32 scene, const struct MMMovieSoundArchiveEdit *, const struct MMMovieTimingCue *,
+    size_t occurrence, struct MMPreviewActorSoundDraft *);
 
 typedef struct MMPreviewMaterialSource
 {

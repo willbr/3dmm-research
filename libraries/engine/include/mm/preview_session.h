@@ -195,6 +195,18 @@ extern "C"
      * are mounted. Results follow mm_movie_scene_journal_timing_actors. */
     int mm_preview_session_timing_actors(MMPreviewSession *, const MMMovieActorMembershipJournal *,
                                          const MMMovieActorTrackJournal *);
+    struct MMMovieSoundArchiveEdit;
+    struct MMActorTrackArchive;
+    typedef struct MMPreviewActorSoundDraft
+    {
+        MMU32 actor;
+        MMI32 last;
+        int with_route;
+    } MMPreviewActorSoundDraft;
+    /* Write the selected cue edit from its origin scene without changing the
+     * current scene or its journal. Return an MM_SOUND_ARCHIVE result. */
+    int mm_preview_session_write_actor_sound_draft(MMPreviewSession *, MMU32 scene, const struct MMMovieSoundArchiveEdit *,
+        const MMMovieTimingCue *, size_t occurrence, const struct MMActorTrackArchive *, MMPreviewActorSoundDraft *);
     void mm_preview_session_reset_playback(MMPreviewSession *);
     /* The session owns the published seek schedule. Readers borrow it until
      * the next timing edit, publication or session replacement. */

@@ -3,6 +3,7 @@
 #include "mm/actor_motion.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_sound_archive.h"
+#include "mm/movie_timing_snapshot.h"
 #include "mm/rollcall_storage.h"
 #include "mm/scene_reframe.h"
 #include "mm/scene_data.h"
@@ -991,6 +992,40 @@ static void edit_actor_sound(void)
           f.payloads[0].sound.queue == 1 && f.payloads[1].sound.volume == 0);
 }
 
+static void edit_duplicate_actor_sound(void)
+{
+    const MMMovieSoundArchiveCue cue = {10, 500, 6, 2, 3, 2, 888, 0, 1};
+    const MMMovieSoundArchiveEdit edit = {&cue, NULL, 10, 22000, 2, 1, 0, 0};
+    MMMovieTimingCue selected = {0};
+    MMActorSound sound = {0};
+    MMActorEvent event = {0};
+    MMActorEventTable *rows = mm_actor_events_create(NULL, 3, 3 * sizeof(sound));
+    CHECK(rows != NULL);
+    event.aet = MM_ACTOR_SOUND;
+    event.nfrm = cue.frame;
+    sound.style = cue.style;
+    sound.cel = cue.cel;
+    sound.child = cue.child;
+    sound.tag.type = MM_SOUND_CHUNK;
+    sound.tag.number = cue.number;
+    sound.volume = 44100;
+    CHECK(mm_actor_events_insert(rows, 0, sizeof(sound), &sound, &event));
+    sound.volume = 65536;
+    CHECK(mm_actor_events_insert(rows, 1, sizeof(sound), &sound, &event));
+    CHECK(mm_actor_events_insert(rows, 2, sizeof(sound), &sound, &event));
+
+    selected.volume = sound.volume;
+    selected.sound_type = sound.tag.type;
+    selected.sound_number = sound.tag.number;
+    selected.child = sound.child;
+    CHECK(mm_actor_events_edit_sound(rows, &edit, &selected, 1, cue.source, NULL));
+    CHECK(((const MMActorSound *)mm_actor_events_payload(rows, 0, NULL))->volume == 44100);
+    CHECK(((const MMActorSound *)mm_actor_events_payload(rows, 1, NULL))->volume == 65536);
+    CHECK(((const MMActorSound *)mm_actor_events_payload(rows, 2, NULL))->volume == 22000);
+    CHECK(((const MMActorSound *)mm_actor_events_payload(rows, 2, NULL))->loop == 1);
+    mm_actor_events_release(rows);
+}
+
 static int read_cloned_events(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
 {
     CHECK(type == EVENTS && number == 20);
@@ -1311,6 +1346,7 @@ int main(void)
     reframe_transaction();
     insertion_transaction();
     edit_actor_sound();
+    edit_duplicate_actor_sound();
     rebind_materials();
     link_imported_sounds();
     return 0;

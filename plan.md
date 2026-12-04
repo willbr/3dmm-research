@@ -2689,9 +2689,13 @@ camera transform. It stages the whole scene at the playhead, keeps each
 actor's identity, and publishes one undo record. The transform includes future
 entrants, preserves earlier frames and inactive actor tracks, and saves through
 the same native track writer as the other actor edits.
-Next, move actor sound edits and removal in Marcus onto the live track
-journal. Resolve the selected cue in the effective actor events and preserve
-its animation binding, background timing, save, and one-step undo.
+Marcus actor sound edits and removal now use the live track journal. A cue
+carried across a cut edits the actor's authored scene, and identical bindings
+remain individually editable. The journal keeps pending routes and animation
+bindings and feeds the same draft to playback timing, save, copy, and undo.
+Next, move Marcus scene sound edits, removal, and import onto the live C89
+journal. The current path materializes the movie for each change. Preserve
+queued cue groups and embedded audio links through timing, save, and undo.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

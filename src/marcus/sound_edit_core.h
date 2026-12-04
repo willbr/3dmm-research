@@ -17,12 +17,14 @@ typedef struct MarcusSoundEditPlan
     MMU32 scene;
     MMMovieSoundArchiveCue cue;
     MMMovieSoundArchiveEdit values; /* Pointers are bound by the writer. */
+    MMMovieTimingCue selected_actor_sound;
+    size_t occurrence;
     int existing;
 } MarcusSoundEditPlan;
 
 /* Only READY publishes a plan. A missing cue returns FAILED without a message. */
 int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected,
-                           const MarcusSoundSheet *sheet, int row, const MarcusSoundOptions *,
+                           const MarcusSoundSheet *sheet, const MMMovieSoundSchedule *, int row, const MarcusSoundOptions *,
                            int remove, int importing, const MarcusSoundAsset *,
                            MarcusSoundEditPlan *, const char **message);
 
@@ -37,6 +39,7 @@ typedef struct MarcusSoundImport
 const char *marcus_sound_edit_write(const char *candidate, const MMPrivateArchiveProfile *,
                                     const MarcusSoundEditPlan *, const MarcusSoundImport *,
                                     const char *library, MMU32 library_chunk);
+const char *marcus_sound_edit_error(int status);
 const char *marcus_sound_preview_write(const char *candidate, const MMPrivateArchiveProfile *,
                                        const MarcusSoundImport *, int style);
 

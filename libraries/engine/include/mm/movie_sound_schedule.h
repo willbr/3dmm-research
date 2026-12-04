@@ -70,7 +70,7 @@ typedef struct MMMovieSoundTrack
 } MMMovieSoundTrack;
 typedef struct MMMovieSoundSheetCue
 {
-    size_t track, origin_scene;
+    size_t track, origin_scene, source_row;
     MMI32 frame;
     int carried;
     double origin_frame, timeline_frame, end_frame;

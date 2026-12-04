@@ -14,6 +14,7 @@
 #include "mm/sound_resource.h"
 #include "mm/playback.h"
 #include "mm/preview_render.h"
+#include "mm/preview_session.h"
 #include "mm/preview_objects.h"
 #include "mm/text_resource.h"
 #include "mm/vmm_dependencies.h"
@@ -250,6 +251,7 @@ struct MarcusPlayer
         enum Kind { Pose, Appearance, Membership, SceneTracks };
         MMU32 number;
         Kind kind;
+        std::optional<MMU32> scene;
     };
     struct UndoState
     {
@@ -586,7 +588,7 @@ bool UpdateSeekSchedule(MarcusPlayer &player)
     return status == MM_SOUND_REFRAME_OK;
 }
 
-bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &);
+bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &, bool deferNewScene = true);
 
 bool HasPastedActors(const MarcusLiveEdits &edits)
 {
@@ -620,7 +622,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
     if (selected < cached && selected < player.sceneInfo.size() &&
         player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
         mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
-        return ReadSoundSheet(&player, player.selected, error);
+        return ReadSoundSheet(&player, player.selected, error, false);
     return true;
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
@@ -648,6 +650,8 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
 {
     const auto scene = movie.sceneInfo.Number(movie.selected);
+    if (edit.scene && *edit.scene != scene)
+        return true;
     const auto actor = edit.kind == MarcusPlayer::ActorEdit::SceneTracks ? nullptr : &edit.number;
     if (!movie.preview.EditMovieActors(scene, actor, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
                                        error))
@@ -757,12 +761,12 @@ bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
     return ReadSoundTimeline(player, index, *player->frameRanges, nullptr, error);
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
-                    MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error)
+                    MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error, bool deferNewScene = true)
 {
     sheet.Clear();
     // A new empty scene has no authored cues. Let the pending base analysis
     // finish before deriving any sounds carried from earlier scenes.
-    if (static_cast<std::size_t>(index) >= player->baseSceneInfo.size() &&
+    if (deferNewScene && static_cast<std::size_t>(index) >= player->baseSceneInfo.size() &&
         !HasActorTimingOverrides(*player) &&
         mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) < player->baseSceneInfo.size())
         return true;
@@ -794,9 +798,9 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &
     if (status == MARCUS_SOUND_SHEET_MEMORY) throw std::bad_alloc();
     return status == MARCUS_SOUND_SHEET_OK;
 }
-bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error)
+bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool deferNewScene)
 {
-    return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error);
+    return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error, deferNewScene);
 }
 MarcusProjection CopyProjection(const MM::PreviewProjection &source)
 {
@@ -1353,26 +1357,26 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     return applied != 0;
 }
 
-bool StageActorTrack(MarcusPlayer &movie, MarcusEditedTracks &tracks, MMU32 number,
+bool StageActorTrack(MarcusPlayer &movie, MarcusEditedTracks &tracks, MMU32 scene, MMU32 number,
                      const std::shared_ptr<MarcusMovieFile> &file, bool withRoute, MMI32 last, MM::Error &error)
 {
     MMI32 source;
     if (!mm_movie_source_ids_take(&movie.sourceIds, movie.retailSource, &source))
     { error.message = "No actor track source IDs are available."; return false; }
-    tracks.Set(movie.sceneInfo.Number(movie.selected), number, source, file, withRoute, last);
+    tracks.Set(scene, number, source, file, withRoute, last);
     return true;
 }
 
-bool CommitActorTrack(MarcusPlayer &movie, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
+bool CommitActorTrack(MarcusPlayer &movie, MMU32 scene, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
                       bool withRoute, MMI32 last, MM::Error &error, const MMMovieSceneRange *range = nullptr)
 {
     auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
     auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
-    if (!StageActorTrack(movie, *tracks, number, file, withRoute, last, error))
+    if (!StageActorTrack(movie, *tracks, scene, number, file, withRoute, last, error))
         return false;
     edits->tracks = tracks;
     edits->revision = movie.nextEditRevision++;
-    return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance}, std::move(edits), error, range);
+    return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance, scene}, std::move(edits), error, range);
 }
 
 bool ReplaceEditedMovie(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile> &file, MM::Error &error,
@@ -1431,31 +1435,33 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
     MarcusSoundEditPlan plan;
     const char *message;
     const auto status = marcus_sound_edit_plan(player->sceneInfo.Data(), player->sceneInfo.size(),
-        player->selected, &player->soundSheet, index, &options, remove, path != nullptr, asset, &plan, &message);
+        player->selected, &player->soundSheet, player->preview.SeekSchedule(), index, &options, remove,
+        path != nullptr, asset, &plan, &message);
     if (status != MARCUS_SOUND_EDIT_READY)
     {
         if (message) error.message = message;
         return status == MARCUS_SOUND_EDIT_UNCHANGED;
     }
     if (!CancelPropPreviews(player, error)) return false;
-    const auto movie = MaterializedMovie(*player);
     if (plan.cue.actor_sound)
-        for (const auto &member : *player->edits->members)
+    {
+        auto edit = plan.values;
+        edit.cue = &plan.cue;
+        const auto file = MarcusCreateEventFile();
+        MMPreviewActorSoundDraft draft{};
+        const auto result = player->preview.WriteActorSoundDraft(plan.scene, edit, plan.selected_actor_sound,
+                                                                 plan.occurrence, file->path.u8string(), draft);
+        if (const auto failure = marcus_sound_edit_error(result))
         {
-            const auto &actor = member.actor;
-            if (member.kind != MM_MOVIE_ACTOR_PASTED || member.membership != MM_ACTOR_MEMBERSHIP_ADDED ||
-                actor.scene != plan.scene || actor.actor_id != plan.cue.actor)
-                continue;
-            const auto track = mm_movie_track_journal_find(player->edits->tracks.get(), actor.scene, actor.number);
-            if (!MarcusRebindPastedSound(*movie, *MarcusEditFile::File(member.draft.source.file),
-                                       track ? MarcusEditFile::File(track->file).get() : nullptr,
-                                       actor.number, actor.source, plan))
-            {
-                error.message = "The pasted actor's sound cue could not be found.";
-                return false;
-            }
-            break;
+            error.message = failure;
+            return false;
         }
+        if (!CommitActorTrack(*player, plan.scene, draft.actor, file, draft.with_route != 0, draft.last, error))
+            return false;
+        player->playback.Seek();
+        return true;
+    }
+    const auto movie = MaterializedMovie(*player);
     const auto library = asset ? (std::filesystem::u8path(player->timingContent) / "snds.3cn").u8string() : std::string{};
     auto file = MarcusEditSound(movie, plan, path,
         asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
@@ -2115,7 +2121,7 @@ extern "C"
                     continue;
                 const auto file = MarcusCreateEventFile();
                 MarcusCheckReframe(player->preview.WriteReframedActor(i, transform, file->path.u8string()));
-                if (!StageActorTrack(*player, *tracks, actor.number, file, true, actor.last, error))
+                if (!StageActorTrack(*player, *tracks, scene, actor.number, file, true, actor.last, error))
                     return false;
                 if (!mm_movie_pose_journal_clear_shape(poses.get(), scene, actor.number))
                     throw std::bad_alloc();
@@ -2307,7 +2313,7 @@ extern "C"
             auto file = MarcusCreateEventFile();
             if (!player->preview.WriteObjectCostumes(object, changes, file->path.u8string(), error, withRoute))
                 return false;
-            return CommitActorTrack(*player, actor, file, withRoute, static_cast<MMI32>(selected.last_frame), error);
+            return CommitActorTrack(*player, scene, actor, file, withRoute, static_cast<MMI32>(selected.last_frame), error);
         });
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)
@@ -2372,7 +2378,7 @@ extern "C"
             const MMMovieSceneRange range{scene, info.firstFrame,
                 mm_actor_archive_animation_last(info.lastFrame, static_cast<MMI32>(selected.last_frame),
                                                 lastActorFrame, lastEditedFrame)};
-            if (!CommitActorTrack(*player, actor, track, true, lastActorFrame, error,
+            if (!CommitActorTrack(*player, scene, actor, track, true, lastActorFrame, error,
                                   range.last == info.lastFrame ? nullptr : &range))
                 return false;
             player->playback.Seek();
