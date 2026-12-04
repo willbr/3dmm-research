@@ -59,7 +59,7 @@ typedef enum SnapshotRestoreMode
 
 static int restore_snapshot(const void *record, SnapshotRestoreMode mode, const MMMovieSnapshotServices *s)
 {
-    MMMovieSnapshotView live, target;
+    MMMovieSnapshotView live = {0}, target = {0};
     void *context = s->context;
     const int recovering = mode == SNAPSHOT_RECOVER;
     const int replacing = mode == SNAPSHOT_REPLACE;
@@ -70,7 +70,8 @@ static int restore_snapshot(const void *record, SnapshotRestoreMode mode, const 
            (live.file != target.file && (!live.file || !target.file || !s->same_file(live.file, target.file)));
     appearance = live.texts != target.texts || live.costumes != target.costumes;
     reload = base || live.boards != target.boards || (!target.actor_edit && (recovering || appearance));
-    definitions = recovering || reload || appearance || live.scenes != target.scenes || live.members != target.members;
+    definitions = recovering || reload || appearance || live.scenes != target.scenes || live.members != target.members ||
+                  live.sounds != target.sounds;
     /* Opening a replacement already loads timing for its materialized range. */
     timing = !replacing && (definitions || live.ranges != target.ranges);
     if (base && !s->effect(context, MM_MOVIE_SNAPSHOT_OPEN, record, recovering))

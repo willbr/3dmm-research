@@ -27855,3 +27855,31 @@ hosts' seek canvases were byte-identical to suite `20261204T084025Z-c9fa1193`.
 All 90 comparison statuses matched that baseline, including 36 differences
 and 23 inconclusive results. The final undo refresh was verified in the
 headless sound fixture.
+
+## Marcus scene sound edits through the C89 journal (4 December 2026)
+
+The headless sound fixture imports WAV, MIDI, and library clips into unsaved
+scenes, edits a queued packet, and removes one queued entry. A scene sound
+carried across a cut is edited in its authored scene while the playhead stays
+in the destination. The fixture checks that the timing helper sees both that
+edit and a later unsaved MIDI draft, starts the MIDI during live playback,
+and plays the embedded clip after save, reopen, and removal of the input
+file. Undo restores the removed cue in one step, and the saved scene retains
+its separate actor cues.
+
+Twenty-six x64 checks, fifteen x86 checks, five AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The headless insert
+fixture also passed with the rebuilt 32-bit assembly renderer.
+
+The retail-only export capture `20261204T091359Z-d5424db6` committed all
+three scenes. Its sound trace recorded the retained actor sample in the
+opening scene and looping MIDI at volume 29,000 in the last scene. The
+removed scene cue was absent from the trace. The audio capture completed
+with zero discontinuities and zero timestamp errors.
+
+Suite `20261204T091129Z-f36f30c9` repeated the five playback cases. SDL and
+Marcus each matched 300 retail frame markers in seek mode and 300 in normal
+playback. SDL matched all 16 retail sound requests. Both hosts' seek canvases
+were byte-identical to suite `20261204T085348Z-9105b2db`. All 90 comparison
+statuses matched that baseline, including 36 differences and 23 inconclusive
+results.

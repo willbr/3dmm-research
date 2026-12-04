@@ -2313,14 +2313,15 @@ unused sounds by their parent counts.
 The UI polls a whole-movie timing job. `marcus-preview --timing-snapshot` opens
 the same movie and mounts the same archives as the live session. The parent
 retains leases on ZIP/VMM content, fonts, and generated drafts until the job
-joins. A private MTR1 request carries the live scene order, effective ranges,
-virtual scene identities, actor membership, track sources, and mount paths.
+joins. A private MTR3 request carries the live scene order, effective ranges,
+virtual scene identities, actor membership, actor and scene sound draft
+sources, and mount paths.
 The helper uses the C89 timing reader without selecting a scene for rendering.
 
 The owner thread validates the MMT4 result against the requested scene IDs and
 ranges before reconciling it with current scene edits. Range-only edits reuse
 cached cues and holds. Scene order changes keep the common prefix while the
-helper calculates missing scenes. Actor timing, source, and rate edits supersede
+helper calculates missing scenes. Actor timing, scene sound, source, and rate edits supersede
 pending work. Publication preserves the playhead and current audio. The
 five-minute helper timeout and the 64 MiB MMT4 limit still apply. Marcus and
 its helper exchange requests and results between matching builds.

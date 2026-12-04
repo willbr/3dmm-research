@@ -259,7 +259,8 @@ int main(int argc, char **argv)
         check(first >= 0, "Import WAV");
         MarcusSound sound = {}; MarcusObject after = {}; MarcusInfo info = {};
         check(marcus_sound(p.get(), first, &sound) && std::string(sound.name) == "Test tone.wav" && sound.volume == 32768 && sound.frame == 1, "Imported name and settings");
-        check(marcus_object(p.get(), 0, &after) && after.x == before.x + 2 && after.actor_id == before.actor_id, "Sound edit retains actor placement");
+        check(marcus_object(p.get(), 0, &after) && after.x == before.x + 2 && after.actor_id == before.actor_id &&
+            after.chunk == before.chunk, "Scene sound import retains the live actor and its placement");
         check(marcus_info(p.get(), &info) && info.frame == 4 && info.last_frame == 4, "Sound edit retains frame range and selection");
         MarcusWaveformInfo audio = {}; MarcusWaveformColumn peaks[16] = {};
         check(marcus_sound_waveform(p.get(), first, 0, .01, 16, peaks, &audio) && audio.kind == MARCUS_WAVEFORM_SAMPLED && std::abs(audio.seconds - .1) < .001, "Embedded WAV decodes");
@@ -479,25 +480,73 @@ int main(int argc, char **argv)
         ActorSounds(carriedMovie);
         check(marcus_open(p.get(), carriedMovie.c_str(), argv[1], argv[2]) && marcus_add_scene(p.get(), 11, argv[1], argv[2]) &&
             marcus_movie_time(p.get(), &pending), "Schedule the actor sample across a scene cut");
-        auto carriedSpeech = [&] {
+        auto carriedCue = [&](bool fromActor = true) {
             check(marcus_info(p.get(), &info) && info.scene == 1 && info.frame == 1 && info.object_count == 0,
                 "Keep the playhead and roster in the destination scene");
             for (int i = 0; i < info.sound_count; ++i)
-                if (marcus_sound(p.get(), i, &sound) && sound.actor_sound && sound.carried && !sound.motion)
+                if (marcus_sound(p.get(), i, &sound) && bool(sound.actor_sound) == fromActor && sound.carried && !sound.motion)
                     return i;
             return -1;
         };
-        int carried = carriedSpeech();
+        int carried = carriedCue();
         check(carried >= 0 && sound.origin_scene == 0 && sound.origin_frame == 1, "Find the carried actor cue and its origin");
         options = {1, 20000, int(sound.style), int(sound.loop), int(sound.queue)};
-        check(marcus_set_sound(p.get(), carried, &options) && (carried = carriedSpeech()) >= 0 && sound.volume == 20000,
+        check(marcus_set_sound(p.get(), carried, &options) && (carried = carriedCue()) >= 0 && sound.volume == 20000,
             "Edit the authored cue from the destination scene");
-        check(marcus_remove_sound(p.get(), carried) && carriedSpeech() < 0,
+        check(marcus_remove_sound(p.get(), carried) && carriedCue() < 0,
             "Remove the authored cue from the destination scene");
-        check(marcus_undo(p.get()) && carriedSpeech() >= 0 && sound.volume == 20000,
+        check(marcus_undo(p.get()) && carriedCue() >= 0 && sound.volume == 20000,
             "One undo restores the edited cue in the destination scene");
-        check(marcus_undo(p.get()) && carriedSpeech() >= 0 && sound.volume == 65536,
+        check(marcus_undo(p.get()) && carriedCue() >= 0 && sound.volume == 65536,
             "The next undo restores the original cue in the destination scene");
+
+        Midi(midi);
+        check(marcus_add_scene(p.get(), 11, argv[1], argv[2]), "Add a later unsaved scene");
+        options = {1, 29000, MARCUS_SOUND_MUSIC, 1, 0};
+        check(marcus_add_sound(p.get(), midi.c_str(), &options) >= 0 && marcus_select_scene(p.get(), 1),
+            "Keep an imported MIDI draft in the later scene");
+        carried = carriedCue(false);
+        check(carried >= 0 && sound.origin_scene == 0, "Find a scene sound carried from a saved scene");
+        options = {1, 16000, MARCUS_SOUND_EFFECT, 0, 0};
+        check(marcus_set_sound(p.get(), carried, &options) && carriedCue(false) >= 0 && sound.volume == 16000,
+            "Edit the scene sound from its destination without leaving the destination scene");
+
+        timing = marcus_movie_time_async(p.get(), &pending);
+        check(timing == 0, "Start the timing helper with saved and unsaved scene sound drafts");
+        const auto sceneDeadline = SDL_GetTicks() + 15000;
+        while (timing == 0 && SDL_GetTicks() < sceneDeadline) {
+            SDL_Delay(5);
+            timing = marcus_movie_time_async(p.get(), &pending);
+        }
+        check(timing == 1 && carriedCue(false) >= 0 && sound.volume == 16000,
+            "The timing helper retains the edited carried sound");
+        check(marcus_select_scene(p.get(), 2) && marcus_info(p.get(), &info), "Open the later scene after background timing");
+        int musicCue = -1;
+        for (int i = 0; i < info.sound_count; ++i)
+            if (marcus_sound(p.get(), i, &sound) && sound.origin_scene == 2 && sound.style == MARCUS_SOUND_MUSIC)
+                musicCue = i;
+        check(musicCue >= 0 && marcus_sound(p.get(), musicCue, &sound) && sound.volume == 29000 && sound.loop,
+            "The timing helper reads the later unsaved MIDI cue");
+        MarcusAudioStats voicesBefore{}, voicesAfter{};
+        check(marcus_audio_stats(p.get(), &voicesBefore) && marcus_update(p.get(), 1, 0, 0, 0, &playback) &&
+            marcus_audio_stats(p.get(), &voicesAfter) && voicesAfter.midi_sounds == voicesBefore.midi_sounds + 1 &&
+            marcus_update(p.get(), 0, 0, 0, 0, &playback), "Playback starts the imported MIDI from the live frame events");
+
+        const auto sceneDraftMovie = (dir / "carried-scene-sound-edit.3mm").u8string();
+        check(marcus_select_scene(p.get(), 1) && (carried = carriedCue(false)) >= 0 &&
+            marcus_remove_sound(p.get(), carried) && carriedCue(false) < 0, "Remove the scene cue from across the cut");
+        check(marcus_save_copy(p.get(), sceneDraftMovie.c_str()) && marcus_undo(p.get()) &&
+            carriedCue(false) >= 0 && sound.volume == 16000, "Save the removal and undo it at the same playhead");
+        std::filesystem::remove(midi);
+        check(marcus_open(p.get(), sceneDraftMovie.c_str(), argv[1], argv[2]) && marcus_select_scene(p.get(), 1) &&
+            carriedCue(false) < 0 && carriedCue() >= 0, "Reopen the scene cue removal with actor cues still present");
+        check(marcus_select_scene(p.get(), 2) && marcus_info(p.get(), &info), "Read the later saved scene");
+        musicCue = -1;
+        for (int i = 0; i < info.sound_count; ++i)
+            if (marcus_sound(p.get(), i, &sound) && sound.origin_scene == 2 && sound.style == MARCUS_SOUND_MUSIC)
+                musicCue = i;
+        check(musicCue >= 0 && marcus_sound(p.get(), musicCue, &sound) && sound.source_id == 0 &&
+            marcus_audition_sound(p.get(), musicCue, sound.volume), "The saved MIDI is embedded and plays after the input is removed");
         std::puts("Sound import/edit/queue/remove/audition, native save, actor binding and undo checks passed.");
         return 0;
     } catch (const std::exception &e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }

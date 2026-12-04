@@ -24,21 +24,28 @@ static int adopt_sound(const MMMovieArchiveEditor *editor, MMU32 parent_type, MM
     return 1;
 }
 
+int mm_movie_archive_adopt_sound(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 sound, MMU32 *child)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMChunkEntry root;
+    MMU32 position;
+    if (mm_chunk_type_at(&chunks, MM_SOUND_MOVIE, 0, &root, &position) != MM_CHUNK_OK)
+        return MM_SOUND_ARCHIVE_ROOT;
+    if (!adopt_sound(editor, MM_SOUND_SCENE, scene, sound, child))
+        return MM_SOUND_ARCHIVE_ADOPT_SCENE;
+    if (!adopt_sound(editor, MM_SOUND_MOVIE, root.number, sound, NULL))
+        return MM_SOUND_ARCHIVE_ADOPT_MOVIE;
+    return MM_SOUND_ARCHIVE_OK;
+}
+
 int mm_movie_archive_edit_sound(const MMMovieArchiveEditor *editor, MMU32 scene, const MMMovieSoundArchiveEdit *edit)
 {
-    MMChunkAccess chunks;
-    MMChunkEntry root;
-    MMU32 position, child;
-    child = 0;
+    MMU32 child = 0;
     if (edit->added)
     {
-        chunks = mm_chunk_edit_access(&editor->edit);
-        if (mm_chunk_type_at(&chunks, MM_SOUND_MOVIE, 0, &root, &position) != MM_CHUNK_OK)
-            return MM_SOUND_ARCHIVE_ROOT;
-        if (!adopt_sound(editor, MM_SOUND_SCENE, scene, *edit->added, &child))
-            return MM_SOUND_ARCHIVE_ADOPT_SCENE;
-        if (!adopt_sound(editor, MM_SOUND_MOVIE, root.number, *edit->added, NULL))
-            return MM_SOUND_ARCHIVE_ADOPT_MOVIE;
+        const int status = mm_movie_archive_adopt_sound(editor, scene, *edit->added, &child);
+        if (status != MM_SOUND_ARCHIVE_OK)
+            return status;
     }
     if (edit->cue && edit->cue->actor_sound)
         return mm_actor_archive_edit_sound(editor, scene, edit);

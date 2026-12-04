@@ -1,4 +1,5 @@
 #include "scene_edit.h"
+#include "sound_edit_core.h"
 #include <algorithm>
 #include <exception>
 #include <cstring>
@@ -326,7 +327,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
     const auto workingPath = result->path.u8string();
     const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
     const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),
-        &poses, edits.texts.get(), edits.tracks.get(), edits.cameras.get()};
+        &poses, edits.texts.get(), edits.tracks.get(), edits.cameras.get(), edits.sounds.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
     MarcusArchiveMovieResult edit;
@@ -354,6 +355,7 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
         break;
     case MARCUS_MATERIALIZE_ROLLCALL: throw std::runtime_error("Cannot write the movie's empty roll call.");
     case MARCUS_MATERIALIZE_SAVE: throw std::runtime_error("Cannot save the object working copy.");
+    case MARCUS_MATERIALIZE_SCENE_SOUND: throw std::runtime_error(marcus_sound_edit_error(edit.status));
     default: throw std::runtime_error("Unexpected movie materialization status.");
     }
     return result;

@@ -150,7 +150,7 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
         MMPreviewCaptionText text{};
         text.bad_string = BadCaptionString;
         const auto codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-        const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &services);
+        const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, nullptr, 0, &services);
         if (result == -1) throw std::bad_alloc();
         return result > 0;
     });

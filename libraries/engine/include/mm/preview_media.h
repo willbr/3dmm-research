@@ -166,6 +166,7 @@ extern "C"
      * and output callbacks must not throw or re-enter. */
     int mm_preview_presentation_owned(const MMMovieSessionGraph *, MMU32 scene,
                                       int sound_sheet, int include_captions, const MMPreviewCaptionCodec *,
+                                      const MMMovieSessionGraph *frames, MMU32 group,
                                       const MMPreviewOwnedPresentationOutput *);
     int mm_preview_audio(const MMMovieSessionGraph *, MMU32 type, MMU32 number, const MMPreviewAudioServices *);
     int mm_preview_sound(const MMPreviewCue *, int ready, MMU32 current_scene, const MMChunkAccess *movie,

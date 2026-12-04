@@ -118,6 +118,7 @@ static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDoc
     const MMMovieActorMembership *actors = mm_movie_membership_journal_data(doc->definitions.members);
     const MMMovieActorTextEdit *texts = mm_movie_text_journal_data(doc->texts);
     const MMMovieActorTrackEdit *tracks = mm_movie_track_journal_data(doc->tracks);
+    const MMMovieSceneSoundEdit *sounds = doc->sounds ? mm_movie_scene_sound_journal_data(doc->sounds) : NULL;
     MMU32 i;
     if (!s->resources(s->context))
         return 0;
@@ -136,6 +137,9 @@ static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDoc
             return 0;
     for (i = 0; i < doc->tracks->count; ++i)
         if (!s->mount(s->context, tracks[i].source, tracks[i].file))
+            return 0;
+    for (i = 0; doc->sounds && i < doc->sounds->count; ++i)
+        if (!s->mount(s->context, sounds[i].source, sounds[i].file))
             return 0;
     return 1;
 }

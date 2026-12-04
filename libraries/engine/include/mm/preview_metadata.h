@@ -104,6 +104,10 @@ extern "C"
                                   const MMPreviewTimelineServices *);
     int mm_preview_presentation(const struct MMMovieSessionGraph *, MMU32 scene, int sound_sheet, int include_captions,
                                 const MMPreviewPresentationServices *);
+    int mm_preview_presentation_frames(const struct MMMovieSessionGraph *, MMU32 scene, int sound_sheet, int include_captions,
+        const struct MMMovieSessionGraph *frames, MMU32 group, const MMPreviewPresentationServices *);
+    int mm_preview_frame_sounds(const struct MMMovieSessionGraph *, MMU32 number, int detached,
+                                void *, int (*emit)(void *, const MMPreviewCue *));
     void mm_preview_cues_sort(MMU32 scene_type, MMU32 scene_number, const MMPreviewCueOrder *);
 #ifdef __cplusplus
 }

@@ -86,6 +86,28 @@ typedef struct MMMovieEditFileServices
     void (*release)(void *file);
 } MMMovieEditFileServices;
 
+typedef struct MMMovieSceneSoundEdit
+{
+    MMU32 scene, group;
+    MMI32 source;
+    void *file;
+} MMMovieSceneSoundEdit;
+
+typedef struct MMMovieSceneSoundJournal
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    const MMMovieEditFileServices *files;
+} MMMovieSceneSoundJournal;
+
+int mm_movie_scene_sound_journal_init(MMMovieSceneSoundJournal *, const MMStorageAllocator *, const MMMovieEditFileServices *);
+void mm_movie_scene_sound_journal_dispose(MMMovieSceneSoundJournal *);
+/* Applications retain the draft files. A mounted view can copy just their keys. */
+int mm_movie_scene_sound_journal_copy(MMMovieSceneSoundJournal *, const MMMovieSceneSoundJournal *);
+int mm_movie_scene_sound_journal_set(MMMovieSceneSoundJournal *, const MMMovieSceneSoundEdit *);
+const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_data(const MMMovieSceneSoundJournal *);
+const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_find(const MMMovieSceneSoundJournal *, MMU32 scene);
+
 typedef struct MMMovieActorTrackEdit
 {
     MMU32 scene, actor;

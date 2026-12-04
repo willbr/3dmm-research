@@ -86,6 +86,7 @@ extern "C"
         MMPreviewOrbit orbit;
         MMPreviewLive live;
         MMMovieSceneEdits scene_edits;
+        MMMovieSceneSoundJournal scene_sounds;
         MMArchiveMovieIds edit_ids;
         int edit_ids_ready;
         MMPreviewSessionPlayback playback;
@@ -195,6 +196,9 @@ extern "C"
      * are mounted. Results follow mm_movie_scene_journal_timing_actors. */
     int mm_preview_session_timing_actors(MMPreviewSession *, const MMMovieActorMembershipJournal *,
                                          const MMMovieActorTrackJournal *);
+    /* Copy mounted draft identities and refresh the active scene's playback cues.
+     * Returns 2 on change, 1 if unchanged, or <=0 on failure. */
+    int mm_preview_session_scene_sounds(MMPreviewSession *, const MMMovieSceneSoundJournal *);
     struct MMMovieSoundArchiveEdit;
     struct MMActorTrackArchive;
     typedef struct MMPreviewActorSoundDraft

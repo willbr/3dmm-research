@@ -1099,6 +1099,38 @@ static int scene_reader_group(void *context, MMU32 number, int start, MMMovieSce
     return scene_reader_open_group(context, number, start, 0, out);
 }
 
+int mm_movie_scene_frame_chunk(const MMMovieSessionGraph *graph, MMU32 number, MMMovieSceneGroup *out)
+{
+    const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
+    MMMovieArchive archive = {0};
+    MMChunkEntry entry;
+    MMMovieGroup *group;
+    MMU32 position;
+    int status;
+    archive.graph = *graph;
+    graph->access(graph->context, &archive.access);
+    if (mm_chunk_find(&archive.access, MM_SCENE_FRAME_GROUP, number, &position) != MM_CHUNK_OK ||
+        !archive.access.entry(archive.access.context, position, &entry))
+        return MM_MOVIE_BAD_FILE;
+    group = malloc(sizeof(*group));
+    if (!group)
+        return MM_MOVIE_MEMORY;
+    status = mm_session_group(&archive, &entry, group);
+    if (status == MM_MOVIE_OK && !mm_scene_valid_events(group, group->header.big_endian, 0, &groups))
+    {
+        free(group->bytes);
+        status = MM_MOVIE_BAD_FILE;
+    }
+    if (status != MM_MOVIE_OK)
+    {
+        free(group);
+        return status;
+    }
+    out->handle = group;
+    out->count = group->header.count;
+    return MM_MOVIE_OK;
+}
+
 static int scene_tag_group(void *context, MMU32 number, int start, MMMovieSceneGroup *out)
 {
     return scene_reader_open_group(context, number, start, 1, out);

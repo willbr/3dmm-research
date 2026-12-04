@@ -2693,9 +2693,13 @@ Marcus actor sound edits and removal now use the live track journal. A cue
 carried across a cut edits the actor's authored scene, and identical bindings
 remain individually editable. The journal keeps pending routes and animation
 bindings and feeds the same draft to playback timing, save, copy, and undo.
-Next, move Marcus scene sound edits, removal, and import onto the live C89
-journal. The current path materializes the movie for each change. Preserve
-queued cue groups and embedded audio links through timing, save, and undo.
+Marcus edits, removes, and imports scene sounds through the live C89 journal.
+The scene draft retains native sound packets and their queue order. Playback
+and background timing read the same frame events. Save embeds imported clips
+and writes native scene and movie links. Undo restores the authored cue from
+the current playhead, including when its sound carries across a cut.
+Next, move Marcus 2D text catalog, preview, and commit onto the live C89
+journal. Preserve formatting, story time, scroll layout, save, and undo.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

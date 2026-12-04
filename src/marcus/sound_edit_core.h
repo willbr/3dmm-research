@@ -36,9 +36,10 @@ typedef struct MarcusSoundImport
 } MarcusSoundImport;
 
 /* The caller owns the candidate and discards it on failure. NULL means success. */
-const char *marcus_sound_edit_write(const char *candidate, const MMPrivateArchiveProfile *,
-                                    const MarcusSoundEditPlan *, const MarcusSoundImport *,
-                                    const char *library, MMU32 library_chunk);
+struct MMMovieSceneSoundEdit;
+const char *marcus_scene_sound_draft_write(const char *candidate, const char *base, const MMPrivateArchiveProfile *,
+    const struct MMMovieSceneSoundEdit *prior, struct MMMovieSceneSoundEdit *draft, const MarcusSoundEditPlan *,
+    const MarcusSoundImport *, const char *library, MMU32 library_chunk);
 const char *marcus_sound_edit_error(int status);
 const char *marcus_sound_preview_write(const char *candidate, const MMPrivateArchiveProfile *,
                                        const MarcusSoundImport *, int style);

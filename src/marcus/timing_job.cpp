@@ -52,7 +52,7 @@ struct MarcusTimingJob::Impl
         for (std::size_t i = 0; i < mounts.size(); ++i)
             mounts[i].path = paths[i].c_str();
         request = {&order, this->ranges.get(), this->edits->scenes.get(), this->edits->members.get(),
-                   this->edits->tracks.get(), mounts.data(), static_cast<MMU32>(mounts.size())};
+                   this->edits->tracks.get(), this->edits->sounds.get(), mounts.data(), static_cast<MMU32>(mounts.size())};
         const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), &request, rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;

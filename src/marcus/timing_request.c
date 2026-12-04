@@ -3,9 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* MTR2 followed by little-endian counts and rows. Only the inputs to timing
- * cross the process boundary. Paths refer to mounted archives. Actor drafts
- * contribute events, and the scene rows carry the resulting frame bounds. */
+/* MTR3 followed by little-endian counts and rows. Only the inputs to timing
+ * cross the process boundary. Paths refer to mounted archives. Drafts supply
+ * actor and scene sound events, and scene rows carry the live frame bounds. */
 #define TIMING_REQUEST_LIMIT (64UL * 1024 * 1024)
 
 static int write_mount(SDL_IOStream *file, const MarcusTimingMount *mount)
@@ -19,10 +19,12 @@ static int write_rows(SDL_IOStream *file, const MarcusTimingRequest *request)
 {
     const MMMovieActorMembership *members = mm_movie_membership_journal_data(request->members);
     const MMMovieActorTrackEdit *tracks = mm_movie_track_journal_data(request->tracks);
+    const MMMovieSceneSoundEdit *sounds = mm_movie_scene_sound_journal_data(request->sounds);
     MMU32 i;
     Sint64 end;
-    if (SDL_WriteIO(file, "MTR2", 4) != 4 || !SDL_WriteU32LE(file, request->order->count) ||
+    if (SDL_WriteIO(file, "MTR3", 4) != 4 || !SDL_WriteU32LE(file, request->order->count) ||
         !SDL_WriteU32LE(file, request->members->count) || !SDL_WriteU32LE(file, request->tracks->count) ||
+        !SDL_WriteU32LE(file, request->sounds->count) ||
         !SDL_WriteU32LE(file, request->mount_count))
         return 0;
     for (i = 0; i < request->order->count; ++i)
@@ -42,6 +44,10 @@ static int write_rows(SDL_IOStream *file, const MarcusTimingRequest *request)
     for (i = 0; i < request->tracks->count; ++i)
         if (!SDL_WriteU32LE(file, tracks[i].scene) || !SDL_WriteU32LE(file, tracks[i].actor) ||
             !SDL_WriteS32LE(file, tracks[i].source))
+            return 0;
+    for (i = 0; i < request->sounds->count; ++i)
+        if (!SDL_WriteU32LE(file, sounds[i].scene) || !SDL_WriteU32LE(file, sounds[i].group) ||
+            !SDL_WriteS32LE(file, sounds[i].source))
             return 0;
     for (i = 0; i < request->mount_count; ++i)
         if (!write_mount(file, request->mounts + i))
@@ -128,16 +134,30 @@ static int read_mount(SDL_IOStream *file, Sint64 end, void *context, int (*mount
     return status;
 }
 
+static int read_sound(SDL_IOStream *file, MMMovieSceneSoundJournal *journal)
+{
+    MMMovieSceneSoundEdit sound = {0};
+    Uint32 scene, group;
+    Sint32 source;
+    if (!SDL_ReadU32LE(file, &scene) || !SDL_ReadU32LE(file, &group) || !SDL_ReadS32LE(file, &source) || source <= 0)
+        return 0;
+    sound.scene = scene;
+    sound.group = group;
+    sound.source = source;
+    return mm_movie_scene_sound_journal_set(journal, &sound);
+}
+
 static int read_rows(SDL_IOStream *file, MarcusTimingSceneSnapshot *snapshot, void *context,
                      int (*mount)(void *, MMI32, const char *))
 {
     const Sint64 end = SDL_GetIOSize(file);
     unsigned char signature[4];
-    Uint32 scenes, members, tracks, mounts, i;
-    if (end < 20 || end > TIMING_REQUEST_LIMIT || SDL_ReadIO(file, signature, 4) != 4 ||
-        memcmp(signature, "MTR2", 4) || !SDL_ReadU32LE(file, &scenes) || !scenes ||
-        !SDL_ReadU32LE(file, &members) || !SDL_ReadU32LE(file, &tracks) || !SDL_ReadU32LE(file, &mounts) ||
-        20 + (Sint64)scenes * 16 + (Sint64)members * 20 + (Sint64)tracks * 12 + (Sint64)mounts * 9 > end)
+    Uint32 scenes, members, tracks, sounds, mounts, i;
+    if (end < 24 || end > TIMING_REQUEST_LIMIT || SDL_ReadIO(file, signature, 4) != 4 ||
+        memcmp(signature, "MTR3", 4) || !SDL_ReadU32LE(file, &scenes) || !scenes ||
+        !SDL_ReadU32LE(file, &members) || !SDL_ReadU32LE(file, &tracks) || !SDL_ReadU32LE(file, &sounds) ||
+        !SDL_ReadU32LE(file, &mounts) ||
+        24 + (Sint64)scenes * 16 + (Sint64)members * 20 + ((Sint64)tracks + sounds) * 12 + (Sint64)mounts * 9 > end)
         return 0;
     for (i = 0; i < scenes; ++i)
         if (!read_scene(file, snapshot))
@@ -148,10 +168,14 @@ static int read_rows(SDL_IOStream *file, MarcusTimingSceneSnapshot *snapshot, vo
     for (i = 0; i < tracks; ++i)
         if (!read_track(file, &snapshot->tracks))
             return 0;
+    for (i = 0; i < sounds; ++i)
+        if (!read_sound(file, &snapshot->sounds))
+            return 0;
     for (i = 0; i < mounts; ++i)
         if (!read_mount(file, end, context, mount))
             return 0;
-    return SDL_TellIO(file) == end && snapshot->members.count == members && snapshot->tracks.count == tracks;
+    return SDL_TellIO(file) == end && snapshot->members.count == members && snapshot->tracks.count == tracks &&
+        snapshot->sounds.count == sounds;
 }
 
 int marcus_timing_request_read(const char *path, MarcusTimingSceneSnapshot *out, void *context,
@@ -165,7 +189,8 @@ int marcus_timing_request_read(const char *path, MarcusTimingSceneSnapshot *out,
     status = mm_movie_scene_order_init(&snapshot.order, NULL) &&
              mm_movie_scene_definitions_init(&snapshot.added, NULL) &&
              mm_movie_membership_journal_init(&snapshot.members, NULL, NULL) &&
-             mm_movie_track_journal_init(&snapshot.tracks, NULL, NULL) && read_rows(file, &snapshot, context, mount);
+             mm_movie_track_journal_init(&snapshot.tracks, NULL, NULL) &&
+             mm_movie_scene_sound_journal_init(&snapshot.sounds, NULL, NULL) && read_rows(file, &snapshot, context, mount);
     SDL_CloseIO(file);
     if (status)
         *out = snapshot;
@@ -176,6 +201,7 @@ int marcus_timing_request_read(const char *path, MarcusTimingSceneSnapshot *out,
 
 void marcus_timing_request_dispose(MarcusTimingSceneSnapshot *snapshot)
 {
+    mm_movie_scene_sound_journal_dispose(&snapshot->sounds);
     mm_movie_track_journal_dispose(&snapshot->tracks);
     mm_movie_membership_journal_dispose(&snapshot->members);
     mm_movie_scene_definitions_dispose(&snapshot->added);

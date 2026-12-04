@@ -1,5 +1,6 @@
 #include "sound_edit_core.h"
 #include "archive_file.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
 #include "mm/sound_resource.h"
 #include "mm/wave_import.h"
@@ -174,38 +175,46 @@ const char *marcus_sound_edit_error(int status)
     return messages[status];
 }
 
-static const char *edit_archive(MMPrivateArchive *file, const MarcusSoundEditPlan *plan, const MMU32 *added)
+const char *marcus_scene_sound_draft_write(const char *candidate, const char *base_path, const MMPrivateArchiveProfile *profile,
+    const MMMovieSceneSoundEdit *prior, MMMovieSceneSoundEdit *draft, const MarcusSoundEditPlan *plan,
+    const MarcusSoundImport *audio, const char *library_path, MMU32 library_chunk)
 {
-    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
-    MMMovieSoundArchiveEdit edit = plan->values;
-    edit.cue = plan->existing ? &plan->cue : NULL;
-    edit.added = added;
-    return marcus_sound_edit_error(mm_movie_archive_edit_sound(&editor, plan->scene, &edit));
-}
-
-const char *marcus_sound_edit_write(const char *candidate, const MMPrivateArchiveProfile *profile,
-                                    const MarcusSoundEditPlan *plan, const MarcusSoundImport *audio,
-                                    const char *library_path, MMU32 library_chunk)
-{
-    MMPrivateArchive *file = mm_native_private_archive_open_utf8(candidate, MM_PRIVATE_ARCHIVE_EDIT, profile);
+    MMPrivateArchive *file = mm_native_private_archive_open_utf8(candidate,
+        prior ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, profile);
+    MMPrivateArchive *base = NULL;
     const char *error = NULL;
     MMU32 added = 0;
     if (!file)
-        return "Cannot open the sound working copy.";
-    if (library_path)
+        return "Cannot open the scene sound draft.";
+    if (base_path)
+    {
+        base = mm_native_private_archive_open_utf8(base_path, MM_PRIVATE_ARCHIVE_READ, profile);
+        if (!base)
+            error = "Cannot open the authored scene for editing.";
+    }
+    if (!error && library_path)
     {
         MMPrivateArchive *library = mm_native_private_archive_open_utf8(library_path, MM_PRIVATE_ARCHIVE_READ, profile);
         if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, library_chunk, 0, &added))
             error = "Cannot copy the selected built-in sound.";
         mm_private_archive_close(library);
     }
-    else if (audio)
+    else if (!error && audio)
         error = import_audio(file, audio, plan->values.style, &added);
     if (!error)
-        error = edit_archive(file, plan, audio || library_path ? &added : NULL);
+    {
+        MMMovieSoundArchiveEdit edit = plan->values;
+        const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+        const MMMovieArchiveEditor saved = base ? mm_private_archive_editor(base) : editor;
+        edit.cue = plan->existing ? &plan->cue : NULL;
+        edit.added = audio || library_path ? &added : NULL;
+        error = marcus_sound_edit_error(mm_scene_sound_draft_write(&editor, base ? &saved : NULL, plan->scene,
+            prior ? &prior->group : NULL, prior ? prior->source : 0, draft->source, &edit, &draft->group));
+    }
     if (!error && !mm_private_archive_save(file, MM_SOUND_CREATOR))
         error = "Cannot save sound edits.";
     mm_private_archive_close(file);
+    mm_private_archive_close(base);
     return error;
 }
 

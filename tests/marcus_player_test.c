@@ -151,7 +151,7 @@ static int check_live_document(MarcusPlayer *player)
     MMPreviewLiveProp prop = {7, 41, 42, 2, 9, 1, 5, {0, 0, 0}};
     MMMovieActorTextEdit text = {0};
     MMMovieActorTrackEdit track = {7, 41, 33, NULL, 0, 0};
-    MarcusLiveDocument doc;
+    MarcusLiveDocument doc = {0};
     MMMovieSceneDefinitions definitions = {0};
     MMMovieSceneOrder order = {0}, original = {0};
     MMMovieRangeJournal ranges = {0};

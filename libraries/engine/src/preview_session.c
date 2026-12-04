@@ -57,7 +57,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
            mm_storage_init(&p->mounts, a) == MM_STORAGE_OK &&
            mm_movie_scene_order_init(&p->playback.directory, a) &&
            mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&
-           mm_movie_scene_edits_init(&p->scene_edits, a) &&
+           mm_movie_scene_edits_init(&p->scene_edits, a) && mm_movie_scene_sound_journal_init(&p->scene_sounds, a, NULL) &&
            mm_caption_scene_init(&p->captions);
 }
 void mm_preview_session_clear(MMPreviewSession *p, int preserve, const MMPreviewLiveServices *s)
@@ -92,6 +92,7 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     live.actor_release = s->actor_release;
     mm_preview_live_dispose(&p->live, &live);
     mm_movie_scene_edits_dispose(&p->scene_edits);
+    mm_movie_scene_sound_journal_dispose(&p->scene_sounds);
     mm_caption_scene_dispose(&p->captions);
     mm_caption_raster_clear(&p->caption_rasters);
     mm_preview_playback_dispose(&p->playback.presentation);
@@ -353,6 +354,84 @@ static MMPreviewPresentation playback_presentation(MMPreviewSession *p)
     return presentation;
 }
 
+static int draft_sound_graph(const MMPreviewSession *p, const MMMovieSceneSoundEdit *edit, MMMovieSessionGraph *graph)
+{
+    return mm_preview_session_resolve_graph(p, edit->source, MM_SCENE_FRAME_GROUP, edit->group, graph);
+}
+
+static int active_frame_sounds(const MMPreviewSession *p, MMU32 scene, const MMMovieSceneSoundEdit *edit,
+                               void *context, MMPreviewCueSink *emit)
+{
+    MMMovieSessionGraph graph;
+    if (edit)
+        return draft_sound_graph(p, edit, &graph) ? mm_preview_frame_sounds(&graph, edit->group, 1, context, emit) : 0;
+    if (is_virtual_scene(p, MM_SCENE_CHUNK, scene))
+        return 1;
+    graph = mm_movie_cache_graph(p->cache);
+    return graph.access ? mm_preview_frame_sounds(&graph, scene, 0, context, emit) : 0;
+}
+
+static int take_frame_cue(void *context, const MMPreviewCue *cue)
+{
+    return mm_preview_scene_sound_cue(context, cue);
+}
+
+static int same_scene_sounds(const MMMovieSceneSoundEdit *a, const MMMovieSceneSoundEdit *b)
+{
+    return a && b ? a->scene == b->scene && a->source == b->source && a->group == b->group : a == b;
+}
+
+int mm_preview_session_scene_sounds(MMPreviewSession *p, const MMMovieSceneSoundJournal *edits)
+{
+    MMMovieSceneSoundJournal *current = &p->scene_sounds;
+    const MMMovieSceneSoundEdit *rows = mm_movie_scene_sound_journal_data(edits);
+    const MMU32 scene = p->live.status.asset_number;
+    const MMMovieSceneSoundEdit *after = mm_movie_scene_sound_journal_find(edits, scene);
+    MMMovieSceneSoundJournal staged;
+    MMPreviewSceneSound sounds = {0};
+    MMU32 i;
+    int status = 1;
+    if (edits->count == current->count)
+    {
+        for (i = 0; i < edits->count; ++i)
+            if (!same_scene_sounds(rows + i, mm_movie_scene_sound_journal_find(current, rows[i].scene)))
+                break;
+        if (i == edits->count)
+            return 1;
+    }
+    if (!mm_movie_scene_sound_journal_init(&staged, &current->storage.allocator, NULL))
+        return -1;
+    if (!mm_movie_scene_sound_journal_copy(&staged, edits))
+        status = -1;
+    if (status > 0 && p->live.status.ready && p->live.status.asset_type == MM_SCENE_CHUNK &&
+        !same_scene_sounds(after, mm_movie_scene_sound_journal_find(current, scene)))
+    {
+        MMPreviewSceneSound *live = &p->playback.sound;
+        if (!mm_preview_scene_sound_init(&sounds, &live->cues.allocator))
+            status = -1;
+        else
+            status = active_frame_sounds(p, scene, after, &sounds, take_frame_cue);
+        if (status > 0)
+        {
+            const MMCollectionStorage old = live->cues;
+            live->cues = sounds.cues;
+            live->cue_count = sounds.cue_count;
+            sounds.cues = old;
+        }
+    }
+    if (status > 0)
+    {
+        const MMMovieSceneSoundJournal old = *current;
+        *current = staged;
+        staged = old;
+        invalidate_seek_schedule(p);
+        status = 2;
+    }
+    mm_preview_scene_sound_clear(&sounds);
+    mm_movie_scene_sound_journal_dispose(&staged);
+    return status;
+}
+
 static int publish_playback_presentation(MMPreviewSession *p)
 {
     return mm_caption_scene_publish(&p->captions, p->live.status.frame) == 0 ? 1 : -1;
@@ -528,6 +607,7 @@ typedef struct SessionSceneLoad
     const MMPreviewSceneHost *host;
     MMMovieSceneSource source;
     MMPreviewOwnedPresentationOutput presentation;
+    const MMMovieSceneSoundEdit *sound;
 } SessionSceneLoad;
 
 static void clear_admitted_scene(void *context, int preserve)
@@ -863,7 +943,8 @@ static int admit_scene_presentation(void *context, const MMMovieSceneEvent *even
 {
     const SessionSceneLoad *load = context;
     const MMPreviewOwnedPresentationOutput *out = &load->presentation;
-    return mm_preview_presentation_sound_event(event, out->context, out->pause, out->cue);
+    return load->sound && event->kind == MM_SCENE_PLAY_SOUND ? 1 :
+        mm_preview_presentation_sound_event(event, out->context, out->pause, out->cue);
 }
 
 int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preserve,
@@ -892,6 +973,7 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     load.host = host;
     load.source = mm_preview_session_scene_source(p);
     load.presentation = mm_preview_presentation_output(&presentation);
+    load.sound = mm_movie_scene_sound_journal_find(&p->scene_sounds, number);
     services.context = &load;
     services.allocator = &p->live.actors.storage.allocator;
     services.clear = clear_admitted_scene;
@@ -914,6 +996,12 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     if (host->presentation && host->presentation->begin)
         host->presentation->begin();
     status = mm_preview_admit(&admission, preserve, &services);
+    if (status == MM_PREVIEW_ADMIT_OK && load.sound)
+    {
+        const int sound_status = active_frame_sounds(p, number, load.sound, load.presentation.context, load.presentation.cue);
+        if (sound_status <= 0)
+            status = sound_status < 0 ? MM_PREVIEW_ADMIT_MEMORY : MM_PREVIEW_ADMIT_FRAME_READ;
+    }
     if (status == MM_PREVIEW_ADMIT_OK && publish_playback_presentation(p) < 0)
         status = MM_PREVIEW_ADMIT_MEMORY;
     if (status != MM_PREVIEW_ADMIT_OK)
@@ -956,6 +1044,13 @@ static int timing_added_actors(const MMPreviewSession *p, MMU32 scene,
     return status;
 }
 
+static int present_virtual_scene(const MMPreviewSession *p, MMU32 scene, const MMMovieSceneSoundEdit *draft,
+                                 int include_actors, const MMPreviewOwnedPresentationOutput *out)
+{
+    int status = draft ? active_frame_sounds(p, scene, draft, out->context, out->cue) : 1;
+    return status > 0 && include_actors ? timing_added_actors(p, scene, out) : status;
+}
+
 static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode, int unselected,
                                 const MMPreviewSessionPresentationHost *host,
                                 const MMPreviewOwnedPresentationOutput *out)
@@ -965,7 +1060,8 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
     const MMMovieSceneJournal *journal = &p->scene_edits.journal;
     const int virtual_scene = is_virtual_scene(p, type, number);
     const int use_journal = timing && !out->actor_events;
-    MMMovieSessionGraph graph;
+    const MMMovieSceneSoundEdit *draft = scene ? mm_movie_scene_sound_journal_find(&p->scene_sounds, number) : NULL;
+    MMMovieSessionGraph graph, frames;
     MMPreviewCaptionText text = {0};
     MMPreviewCaptionCodec codec;
     MMPreviewActorEventEdits edits = {NULL, timing_actor_events, timing_actor_present};
@@ -974,7 +1070,7 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
     if (timing || virtual_scene || !scene || !p->live.status.ready)
         out->reset(out->context);
     if (virtual_scene)
-        return use_journal ? timing_added_actors(p, number, out) : 1;
+        return present_virtual_scene(p, number, draft, use_journal, out);
     if (!scene || (!p->live.status.ready && !unselected))
         return 0;
     graph = mm_movie_cache_graph(p->cache);
@@ -990,6 +1086,8 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
         text.bad_string = host->bad_string;
     }
     codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
+    if (draft && !draft_sound_graph(p, draft, &frames))
+        return 0;
     output = *out;
     if (use_journal)
     {
@@ -997,7 +1095,7 @@ static int session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 num
         output.actor_events = &edits;
     }
     status = mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
-                                           mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, &output);
+        mode == MM_PREVIEW_PRESENTATION_TIMING, &codec, draft ? &frames : NULL, draft ? draft->group : 0, &output);
     return status > 0 && use_journal ? timing_added_actors(p, number, out) : status;
 }
 
@@ -1181,8 +1279,9 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
         return 0;
     if (input->added && mm_movie_scene_definitions_find(input->added, scene.number))
     {
+        const MMMovieSceneSoundEdit *draft = mm_movie_scene_sound_journal_find(&read->session->scene_sounds, scene.number);
         sink->reset(sink->context);
-        read->presentation_status = timing_added_actors(read->session, scene.number, sink);
+        read->presentation_status = present_virtual_scene(read->session, scene.number, draft, 1, sink);
     }
     else
         read->presentation_status = session_presentation(read->session, MM_SCENE_CHUNK, scene.number, mode, 1, NULL, sink);

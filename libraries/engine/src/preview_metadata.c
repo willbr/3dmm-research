@@ -370,6 +370,12 @@ static int present_group(const MMMovieSessionGraph *graph, MMU32 scene,
 int mm_preview_presentation(const MMMovieSessionGraph *graph, MMU32 scene, int sound_sheet, int include_captions,
                             const MMPreviewPresentationServices *s)
 {
+    return mm_preview_presentation_frames(graph, scene, sound_sheet, include_captions, NULL, 0, s);
+}
+
+int mm_preview_presentation_frames(const MMMovieSessionGraph *graph, MMU32 scene, int sound_sheet, int include_captions,
+    const MMMovieSessionGraph *frames, MMU32 frame_group, const MMPreviewPresentationServices *s)
+{
     MMMovieSceneSource source;
     MMMovieSceneReader reader;
     MMMovieSessionScene metadata;
@@ -385,7 +391,8 @@ int mm_preview_presentation(const MMMovieSessionGraph *graph, MMU32 scene, int s
     s->transition(s->context, metadata.transition);
     for (start = 1; start >= 0; --start)
     {
-        status = reader.group(reader.context, scene, start, &group);
+        status = !start && frames ? mm_movie_scene_frame_chunk(frames, frame_group, &group) :
+            reader.group(reader.context, scene, start, &group);
         if (status != MM_MOVIE_OK)
             return presentation_status(status);
         result = present_group(graph, scene, &reader, &group, sound_sheet, include_captions, s);
@@ -394,6 +401,33 @@ int mm_preview_presentation(const MMMovieSessionGraph *graph, MMU32 scene, int s
             return result;
     }
     return 1;
+}
+
+int mm_preview_frame_sounds(const MMMovieSessionGraph *graph, MMU32 number, int detached,
+                             void *context, int (*emit)(void *, const MMPreviewCue *))
+{
+    MMMovieSceneSource source;
+    MMMovieSceneReader reader;
+    MMMovieSceneGroup group;
+    MMMovieSceneEvent event;
+    MMU32 i;
+    int result, status;
+    source.movie = NULL;
+    source.graph = *graph;
+    reader = mm_movie_scene_reader(&source);
+    status = detached ? mm_movie_scene_frame_chunk(graph, number, &group) :
+        reader.group(reader.context, number, 0, &group);
+    if (status != MM_MOVIE_OK)
+        return presentation_status(status);
+    result = 1;
+    for (i = 0; i < group.count && result > 0; ++i)
+    {
+        reader.event(reader.context, &group, i, &event);
+        if (event.kind == MM_SCENE_PLAY_SOUND)
+            result = mm_preview_scene_sound_event(&event, context, emit);
+    }
+    reader.close(reader.context, &group);
+    return result;
 }
 static int before(const MMPreviewCue *a, const MMPreviewCue *b)
 {

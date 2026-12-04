@@ -43,6 +43,7 @@ typedef struct MarcusLiveDocument
     const MMMovieTextJournal *texts;
     const MMMovieActorTrackJournal *tracks;
     const MMMovieRangeJournal *ranges;
+    const MMMovieSceneSoundJournal *sounds;
 } MarcusLiveDocument;
 
 typedef struct MarcusLiveDocumentServices

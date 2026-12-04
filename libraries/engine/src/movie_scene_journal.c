@@ -1131,6 +1131,94 @@ MMPreviewLiveDefinitions mm_movie_definitions_preview(MMMovieLiveDefinitions *de
     return view;
 }
 
+int mm_movie_scene_sound_journal_init(MMMovieSceneSoundJournal *journal, const MMStorageAllocator *allocator,
+                                     const MMMovieEditFileServices *files)
+{
+    journal->count = 0;
+    journal->files = files;
+    return mm_storage_init(&journal->storage, allocator) == MM_STORAGE_OK;
+}
+
+const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_data(const MMMovieSceneSoundJournal *journal)
+{
+    return (const MMMovieSceneSoundEdit *)journal->storage.buffers[0].data;
+}
+
+const MMMovieSceneSoundEdit *mm_movie_scene_sound_journal_find(const MMMovieSceneSoundJournal *journal, MMU32 scene)
+{
+    const MMMovieSceneSoundEdit *items = mm_movie_scene_sound_journal_data(journal);
+    MMU32 i;
+    for (i = 0; i < journal->count; ++i)
+        if (items[i].scene == scene)
+            return items + i;
+    return NULL;
+}
+
+void mm_movie_scene_sound_journal_dispose(MMMovieSceneSoundJournal *journal)
+{
+    const MMMovieSceneSoundEdit *items = mm_movie_scene_sound_journal_data(journal);
+    MMU32 i;
+    for (i = 0; i < journal->count; ++i)
+        if (items[i].file)
+            journal->files->release(items[i].file);
+    mm_storage_dispose(&journal->storage);
+    journal->count = 0;
+}
+
+int mm_movie_scene_sound_journal_copy(MMMovieSceneSoundJournal *destination, const MMMovieSceneSoundJournal *source)
+{
+    MMMovieSceneSoundJournal copy, old;
+    MMMovieSceneSoundEdit *items;
+    MMU32 i;
+    if (destination == source)
+        return 1;
+    if (!mm_movie_scene_sound_journal_init(&copy, &destination->storage.allocator, destination->files))
+        return 0;
+    if (mm_storage_copy(&copy.storage, &source->storage, source->count * sizeof(*items), 0) != MM_STORAGE_OK)
+    {
+        mm_movie_scene_sound_journal_dispose(&copy);
+        return 0;
+    }
+    items = (MMMovieSceneSoundEdit *)copy.storage.buffers[0].data;
+    for (i = 0; i < source->count; ++i)
+        if (!copy.files)
+            items[i].file = NULL;
+        else if (items[i].file)
+            copy.files->retain(items[i].file);
+    copy.count = source->count;
+    old = *destination;
+    *destination = copy;
+    mm_movie_scene_sound_journal_dispose(&old);
+    return 1;
+}
+
+int mm_movie_scene_sound_journal_set(MMMovieSceneSoundJournal *journal, const MMMovieSceneSoundEdit *input)
+{
+    MMMovieSceneSoundEdit value = *input;
+    MMMovieSceneSoundEdit *existing = (MMMovieSceneSoundEdit *)mm_movie_scene_sound_journal_find(journal, value.scene);
+    MMArray records = array(&journal->storage, sizeof(value), journal->count);
+    if (value.file && !journal->files)
+        return 0;
+    if (value.file)
+        journal->files->retain(value.file);
+    if (existing)
+    {
+        void *old = existing->file;
+        *existing = value;
+        if (old)
+            journal->files->release(old);
+        return 1;
+    }
+    if (!insert(&records, journal->count, &value))
+    {
+        if (value.file)
+            journal->files->release(value.file);
+        return 0;
+    }
+    journal->count = records.count;
+    return 1;
+}
+
 int mm_movie_track_journal_init(MMMovieActorTrackJournal *journal, const MMStorageAllocator *allocator,
                                const MMMovieEditFileServices *files)
 {

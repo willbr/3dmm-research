@@ -8,6 +8,7 @@
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_data.h"
 #include "mm/movie_sound.h"
+#include "mm/private_archive.h"
 #include "mm/scene_edit.h"
 #include "mm/scene_sound.h"
 #include "mm/text_store.h"
@@ -1004,20 +1005,15 @@ static MMSceneSound *new_sound_packet(const MMMovieSoundArchiveEdit *edit, const
     return mm_scene_sound_make(edit->volume, edit->style, edit->loop, 1, added, &archive_packets);
 }
 
-static int select_sound_change(SceneFrameEdit *frames, const MMMovieSoundArchiveEdit *edit, MMU32 child,
+static int select_sound_change(SceneFrameEdit *frames, const MMMovieSoundArchiveEdit *edit, const MMSceneSoundTag *added,
                                FrameSoundChange *change)
 {
     const MMMovieSoundArchiveCue *cue = edit->cue;
-    MMSceneSoundTag added = {0};
     MMSceneSoundTag *tags;
     const unsigned char *row, *payload;
     MMSceneSound *packet, *next;
     MMU32 i;
     MMI32 j, frame, size;
-    added.child = child;
-    added.tag.type = MM_SOUND_CHUNK;
-    if (edit->added)
-        added.tag.number = *edit->added;
     for (i = 0; i < frames->group.count; ++i)
     {
         row = frame_record(frames, i, &size);
@@ -1026,7 +1022,7 @@ static int select_sound_change(SceneFrameEdit *frames, const MMMovieSoundArchive
         if (word(row + 4, frames->big) != MM_SCENE_PLAY_SOUND)
             continue;
         frame = mm_signed_word(word(row, frames->big));
-        if ((!cue || frame != cue->frame) && (!edit->added || frame != edit->frame))
+        if ((!cue || frame != cue->frame) && (!added || frame != edit->frame))
             continue;
         payload = row + MM_SCENE_EVENT_BYTES;
         if (mm_signed_word(word(payload + 4, frames->big)) != (cue ? cue->style : edit->style))
@@ -1056,20 +1052,20 @@ static int select_sound_change(SceneFrameEdit *frames, const MMMovieSoundArchive
             }
             return store_packet(change, packet, frames->big);
         }
-        if (edit->added)
+        if (added)
         {
-            next = edit->queue && !edit->loop ? mm_scene_sound_append(packet, &added, &archive_packets)
-                                              : new_sound_packet(edit, &added);
+            next = edit->queue && !edit->loop ? mm_scene_sound_append(packet, added, &archive_packets)
+                                              : new_sound_packet(edit, added);
             free(packet);
             return store_packet(change, next, frames->big);
         }
         free(packet);
     }
-    if (!edit->added)
+    if (!added)
         return MM_SOUND_ARCHIVE_NO_CUE;
     change->row = frames->group.count;
     change->frame = edit->frame;
-    return store_packet(change, new_sound_packet(edit, &added), frames->big);
+    return store_packet(change, new_sound_packet(edit, added), frames->big);
 }
 
 typedef struct SoundRowOrder
@@ -1146,11 +1142,22 @@ done:
     return result;
 }
 
+static int change_sound_frames(SceneFrameEdit *frames, const MMMovieSoundArchiveEdit *edit,
+                               const MMSceneSoundTag *added, MMGroup *out)
+{
+    FrameSoundChange change = {0};
+    int result = select_sound_change(frames, edit, added, &change);
+    if (result == MM_SOUND_ARCHIVE_OK)
+        result = rebuild_sound_frames(frames, &change, out);
+    free(change.payload);
+    return result;
+}
+
 int mm_scene_archive_edit_sound(const MMMovieArchiveEditor *editor, MMU32 scene,
                                 const MMMovieSoundArchiveEdit *edit, MMU32 child)
 {
     SceneFrameEdit frames;
-    FrameSoundChange change = {0};
+    MMSceneSoundTag added = {0};
     MMCollectionStorage storage;
     MMGroup output = {NULL, MM_SCENE_EVENT_BYTES, 0, 0, -1, 0};
     int result;
@@ -1162,15 +1169,137 @@ int mm_scene_archive_edit_sound(const MMMovieArchiveEditor *editor, MMU32 scene,
             MM_SOUND_ARCHIVE_INVALID_FRAMES;
     else
     {
-        result = select_sound_change(&frames, edit, child, &change);
-        if (result == MM_SOUND_ARCHIVE_OK)
-            result = rebuild_sound_frames(&frames, &change, &output);
+        if (edit->added)
+        {
+            added.child = child;
+            added.tag.type = MM_SOUND_CHUNK;
+            added.tag.number = *edit->added;
+        }
+        result = change_sound_frames(&frames, edit, edit->added ? &added : NULL, &output);
         if (result == MM_SOUND_ARCHIVE_OK && !publish_frames(&frames, &output))
             result = frames.result == MM_SCENE_ARCHIVE_EDIT_LINK_FRAMES ? MM_SOUND_ARCHIVE_LINK_FRAMES :
                 MM_SOUND_ARCHIVE_WRITE_FRAMES;
     }
-    free(change.payload);
     mm_storage_dispose(&storage);
+    mm_storage_dispose(&frames.storage);
+    return result;
+}
+
+static int read_sound_draft(const MMMovieArchiveEditor *editor, MMU32 group, SceneFrameEdit *frames)
+{
+    MMReadStream stream;
+    if (!editor->read(editor->context, MM_SCENE_FRAME_GROUP, group, &stream))
+        return MM_SOUND_ARCHIVE_READ_FRAMES;
+    return read_archive_events(&stream, 0, &frames->group, &frames->big) ? MM_SOUND_ARCHIVE_OK :
+        MM_SOUND_ARCHIVE_INVALID_FRAMES;
+}
+
+typedef struct DraftSoundLinks
+{
+    MMPrivateArchive *movie, *draft;
+    const MMMovieArchiveEditor *editor;
+    MMU32 scene;
+} DraftSoundLinks;
+
+/* A live draft's generated source identifies only its own imported sounds.
+ * Keep the base movie's local tags and other source IDs intact. */
+static int rebind_draft_sounds(MMGroup *group, int big, MMI32 from, MMI32 to, const DraftSoundLinks *links)
+{
+    MMU32 i, child, sound;
+    MMI32 bytes, j;
+    unsigned char *row, *record;
+    MMSceneSoundWire wire;
+    MMTag tag;
+    int result;
+    for (i = 0; i < group->count; ++i)
+    {
+        row = event_record(group, i, &bytes);
+        if (word(row + 4, big) != MM_SCENE_PLAY_SOUND)
+            continue;
+        row += MM_SCENE_EVENT_BYTES;
+        if (!mm_scene_sound_wire(row, bytes, big, &wire))
+            return MM_SOUND_ARCHIVE_PACKET;
+        for (j = 0; j < wire.header.ctagc; ++j)
+        {
+            mm_scene_sound_wire_tag(&wire, j, &child, &tag);
+            if (tag.sid != from)
+                continue;
+            record = row + MM_SCENE_SOUND_HEADER_BYTES + (size_t)j * MM_SCENE_SOUND_WIRE_TAG_BYTES;
+            if (links)
+            {
+                if (tag.type != MM_SOUND_CHUNK ||
+                    !mm_private_archive_copy(links->draft, links->movie, tag.type, tag.number, 0, &sound))
+                    return MM_SOUND_ARCHIVE_ADOPT_SCENE;
+                result = mm_movie_archive_adopt_sound(links->editor, links->scene, sound, &child);
+                if (result != MM_SOUND_ARCHIVE_OK)
+                    return result;
+                put(record, child, 4, big);
+                put(record + 16, sound, 4, big);
+            }
+            put(record + 4, (MMU32)to, 4, big);
+        }
+    }
+    return MM_SOUND_ARCHIVE_OK;
+}
+
+int mm_scene_sound_draft_write(const MMMovieArchiveEditor *draft, const MMMovieArchiveEditor *base,
+    MMU32 scene, const MMU32 *prior_group, MMI32 prior_source, MMI32 source,
+    const MMMovieSoundArchiveEdit *edit, MMU32 *group)
+{
+    SceneFrameEdit frames;
+    MMSceneSoundTag added = {0};
+    MMCollectionStorage storage;
+    MMGroup output = {NULL, MM_SCENE_EVENT_BYTES, 0, 0, -1, 0};
+    int result = MM_SOUND_ARCHIVE_OK;
+    init_frame_edit(&frames, base, scene);
+    frames.big = draft->big_endian;
+    mm_storage_init(&storage, NULL);
+    output.storage = &storage;
+    if (prior_group)
+        result = read_sound_draft(draft, *prior_group, &frames);
+    else if (base && !open_frames(&frames))
+        result = frames.result == MM_SCENE_ARCHIVE_EDIT_READ_FRAMES ? MM_SOUND_ARCHIVE_READ_FRAMES :
+            MM_SOUND_ARCHIVE_INVALID_FRAMES;
+    if (edit->added)
+    {
+        added.child = *edit->added;
+        added.tag.sid = source;
+        added.tag.type = MM_SOUND_CHUNK;
+        added.tag.number = *edit->added;
+    }
+    if (result == MM_SOUND_ARCHIVE_OK)
+        result = change_sound_frames(&frames, edit, edit->added ? &added : NULL, &output);
+    if (result == MM_SOUND_ARCHIVE_OK && prior_group)
+        result = rebind_draft_sounds(&output, frames.big, prior_source, source, NULL);
+    if (result == MM_SOUND_ARCHIVE_OK &&
+        (!write_archive_events(draft, MM_SCENE_FRAME_GROUP, &output, frames.big, group) ||
+         (prior_group && mm_chunk_delete(&draft->edit, MM_SCENE_FRAME_GROUP, *prior_group) != MM_CHUNK_OK)))
+        result = MM_SOUND_ARCHIVE_WRITE_FRAMES;
+    mm_storage_dispose(&storage);
+    mm_storage_dispose(&frames.storage);
+    return result;
+}
+
+int mm_scene_sound_draft_store(MMPrivateArchive *movie, MMU32 scene, MMPrivateArchive *draft, MMI32 source, MMU32 group)
+{
+    const MMMovieArchiveEditor input = mm_private_archive_editor(draft);
+    const MMMovieArchiveEditor output = mm_private_archive_editor(movie);
+    const MMChunkAccess chunks = mm_chunk_edit_access(&output.edit);
+    DraftSoundLinks links = {movie, draft, &output, scene};
+    SceneFrameEdit frames;
+    int result;
+    init_frame_edit(&frames, &output, scene);
+    if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 0, MM_SCENE_FRAME_GROUP, &frames.previous) != MM_CHUNK_OK)
+    {
+        mm_storage_dispose(&frames.storage);
+        return MM_SOUND_ARCHIVE_READ_FRAMES;
+    }
+    result = read_sound_draft(&input, group, &frames);
+    if (result == MM_SOUND_ARCHIVE_OK)
+        result = rebind_draft_sounds(&frames.group, frames.big, source, 0, &links);
+    if (result == MM_SOUND_ARCHIVE_OK && !publish_frames(&frames, &frames.group))
+        result = frames.result == MM_SCENE_ARCHIVE_EDIT_LINK_FRAMES ? MM_SOUND_ARCHIVE_LINK_FRAMES :
+            MM_SOUND_ARCHIVE_WRITE_FRAMES;
     mm_storage_dispose(&frames.storage);
     return result;
 }

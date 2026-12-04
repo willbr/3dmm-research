@@ -167,6 +167,22 @@ struct MarcusEditedTexts : MMMovieTextJournal
         if (!mm_movie_text_journal_set(this, &edit)) throw std::bad_alloc();
     }
 };
+struct MarcusEditedSounds : MMMovieSceneSoundJournal
+{
+    MarcusEditedSounds() { mm_movie_scene_sound_journal_init(this, nullptr, MarcusEditFile::Services()); }
+    MarcusEditedSounds(const MarcusEditedSounds &other) : MarcusEditedSounds()
+    {
+        if (!mm_movie_scene_sound_journal_copy(this, &other)) throw std::bad_alloc();
+    }
+    MarcusEditedSounds &operator=(const MarcusEditedSounds &) = delete;
+    ~MarcusEditedSounds() { mm_movie_scene_sound_journal_dispose(this); }
+    void Set(MMMovieSceneSoundEdit edit, const std::shared_ptr<MarcusMovieFile> &file)
+    {
+        const auto lease = MarcusEditFile::Hold(file);
+        edit.file = lease.get();
+        if (!mm_movie_scene_sound_journal_set(this, &edit)) throw std::bad_alloc();
+    }
+};
 struct MarcusStoryboards : MarcusBoardStore
 {
     MarcusStoryboards() { marcus_board_store_init(this, nullptr, MarcusEditFile::Services()); }
@@ -196,6 +212,7 @@ struct MarcusLiveEdits
     std::shared_ptr<const Cameras> cameras = std::make_shared<Cameras>();
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
     std::shared_ptr<const MarcusEditedTracks> tracks = std::make_shared<MarcusEditedTracks>();
+    std::shared_ptr<const MarcusEditedSounds> sounds = std::make_shared<MarcusEditedSounds>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
     std::uint64_t revision = 0;
 };

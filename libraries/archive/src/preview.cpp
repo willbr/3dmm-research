@@ -868,6 +868,15 @@ bool Preview::SetTimingActorEdits(const MMMovieActorMembershipJournal &members, 
         throw std::bad_alloc();
     return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited actor events for movie timing.");
 }
+
+bool Preview::SetSceneSoundEdits(const MMMovieSceneSoundJournal &sounds, bool &changed, Error &error)
+{
+    const int status = mm_preview_session_scene_sounds(&_impl->session, &sounds);
+    changed = status == 2;
+    if (status < 0)
+        throw std::bad_alloc();
+    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited scene sound events.");
+}
 template <class Output>
 bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error &error)
 try

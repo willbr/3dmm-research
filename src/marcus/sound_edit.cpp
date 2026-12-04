@@ -1,6 +1,7 @@
 #include "sound_edit.h"
 #include "scene_edit.h"
 #include "archive_file.h"
+#include "live_edits.h"
 #include "soc_core.h"
 #include "sdl_wave.h"
 #include "platform_text.h"
@@ -52,13 +53,13 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareSound(const char *path, int style)
     Require(!error, error);
     return result;
 }
-std::shared_ptr<MarcusMovieFile> MarcusEditSound(const std::shared_ptr<MarcusMovieFile> &movie,
-    const MarcusSoundEditPlan &plan, const char *importPath, const char *libraryPath, MMU32 libraryChunk)
+std::shared_ptr<MarcusMovieFile> MarcusEditSceneSound(const char *base, const MMMovieSceneSoundEdit *prior,
+    MMMovieSceneSoundEdit &draft, const MarcusSoundEditPlan &plan, const char *importPath, const char *libraryPath, MMU32 libraryChunk)
 {
-    auto result = MarcusCopyMovie(movie);
+    auto result = prior ? MarcusCopyMovie(MarcusEditFile::File(prior->file)->path, nullptr) : MarcusCreateEventFile();
     const auto profile = KauaiPrivateArchiveProfile();
     const AudioInput input(importPath);
-    const auto error = marcus_sound_edit_write(result->path.u8string().c_str(), &profile, &plan,
+    const auto error = marcus_scene_sound_draft_write(result->path.u8string().c_str(), base, &profile, prior, &draft, &plan,
         importPath ? &input.value : nullptr, libraryPath, libraryChunk);
     Require(!error, error);
     return result;

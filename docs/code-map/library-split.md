@@ -2721,6 +2721,16 @@ actor events. Identical cues retain event order, and edits preserve the
 remaining animation bindings and any pending route. Timing, save, clipboard
 copy, and undo use the resulting draft.
 
+Marcus scene sound editing uses a mounted C89 frame group draft keyed by
+scene identity. It retains the original frame events and shares the native
+sound packet editor with archive editing. Imported clips are owned by the
+draft, while existing sound references keep their source and child IDs. The
+live Preview session refreshes active cues and invalidates the seek schedule
+when drafts change. The timing helper reads those drafts for stored and
+unsaved scenes. On save, the writer embeds referenced imports, remaps their
+tags to the destination scene and movie bank, then applies range and camera
+edits to the stored group.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

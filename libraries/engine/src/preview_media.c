@@ -705,6 +705,7 @@ static int owned_cue(void *p, const MMPreviewCue *cue)
 
 int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMU32 scene,
                                   int sound_sheet, int include_captions, const MMPreviewCaptionCodec *codec,
+                                  const MMMovieSessionGraph *frames, MMU32 group,
                                   const MMPreviewOwnedPresentationOutput *out)
 {
     OwnedPresentation presentation;
@@ -715,7 +716,7 @@ int mm_preview_presentation_owned(const MMMovieSessionGraph *graph, MMU32 scene,
     presentation.output = out;
     services.context = &presentation;
     services.actor_events = out->actor_events;
-    return mm_preview_presentation(graph, scene, sound_sheet, include_captions, &services);
+    return mm_preview_presentation_frames(graph, scene, sound_sheet, include_captions, frames, group, &services);
 }
 
 typedef struct AudioPayload

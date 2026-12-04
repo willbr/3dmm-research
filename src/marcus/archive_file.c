@@ -5,6 +5,7 @@
 #include "mm/chunk_ops.h"
 #include "mm/collections.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
@@ -841,6 +842,33 @@ done:
     return result;
 }
 
+static int store_scene_sounds(MMPrivateArchive *file, const MMMovieSceneSoundJournal *sounds, const MMMovieSceneOrder *order,
+                              const MarcusArchiveDrafts *drafts)
+{
+    const MMMovieSceneSoundEdit *rows = mm_movie_scene_sound_journal_data(sounds);
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    const MMMovieSessionGraph graph = mm_movie_owner_graph(mm_private_archive_reader(file));
+    MMMovieArchiveRoot root;
+    MMU32 i;
+    int status;
+    if (mm_movie_archive_ensure_root(&editor, &root) != MM_MOVIE_SCENE_ARCHIVE_OK)
+        return MM_SOUND_ARCHIVE_ROOT;
+    if (!mm_movie_archive_link_imported_sounds(&graph, root.number, &editor.edit))
+        return MM_SOUND_ARCHIVE_ADOPT_SCENE;
+    for (i = 0; i < sounds->count; ++i)
+        if (mm_movie_scene_order_has(order, rows[i].scene))
+        {
+            MMPrivateArchive *draft = drafts->open(drafts->context, rows[i].file);
+            if (!draft)
+                return MM_SOUND_ARCHIVE_READ_FRAMES;
+            status = mm_scene_sound_draft_store(file, rows[i].scene, draft, rows[i].source, rows[i].group);
+            mm_private_archive_close(draft);
+            if (status != MM_SOUND_ARCHIVE_OK)
+                return status;
+        }
+    return MM_SOUND_ARCHIVE_OK;
+}
+
 static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const char *templates,
                                const MarcusArchiveMovieEdits *edits, const MarcusArchiveDrafts *drafts,
                                const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
@@ -856,6 +884,12 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
         return MARCUS_MATERIALIZE_MEMORY;
     if (result != MM_MOVIE_SCENES_STORED)
         return MARCUS_MATERIALIZE_SCENE;
+    if (edits->sounds && edits->sounds->count)
+    {
+        out->status = store_scene_sounds(file, edits->sounds, edits->order, drafts);
+        if (out->status != MM_SOUND_ARCHIVE_OK)
+            return MARCUS_MATERIALIZE_SCENE_SOUND;
+    }
     out->board_error = embed_boards(file, edits->boards, drafts);
     if (out->board_error)
         return MARCUS_MATERIALIZE_BOARD;
