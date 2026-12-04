@@ -305,8 +305,8 @@ struct PreviewAudio
 class Preview
 {
     struct OpenStage;
-    using TakeArchive = void (*)(void *, MMNativeArchiveInput &);
-    bool OpenCore(void *, TakeArchive, const std::string &, Error &, bool, bool, const OpenStage * = nullptr);
+    bool OpenCore(MMNativeArchiveInput *, Archive *, const std::string &, Error &, bool, bool,
+                  const OpenStage * = nullptr);
     bool ReadSoundCueCore(const MMPreviewCue &, const MMPreviewAudioServices &,
                            void (*source)(void *, std::int32_t), Error &);
     struct LightInput

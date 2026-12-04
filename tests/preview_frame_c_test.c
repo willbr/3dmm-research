@@ -37,45 +37,6 @@ typedef struct PreviewHost
     int saw_staged_shade;
 } PreviewHost;
 
-static int candidate_new(void *context, void **out)
-{
-    MMPreviewSession *session = malloc(sizeof(*session));
-    (void)context;
-    if (!session)
-        return 0;
-    if (!mm_preview_session_init(session, NULL))
-    {
-        free(session);
-        return 0;
-    }
-    *out = session;
-    return 1;
-}
-
-static MMPreviewSession *state(void *context, void *candidate)
-{
-    (void)context;
-    return candidate;
-}
-
-static void publish(void *context, void **candidate)
-{
-    PreviewHost *host = context;
-    MMPreviewSession *old = host->session;
-    host->session = *candidate;
-    *candidate = old;
-}
-
-static void candidate_release(void *context, void *candidate)
-{
-    PreviewHost *host = context;
-    if (candidate)
-    {
-        mm_preview_session_dispose(candidate, &host->services);
-        free(candidate);
-    }
-}
-
 static void begin(void *context) { (void)context; }
 static int healthy(void *context) { (void)context; return 1; }
 
@@ -166,10 +127,9 @@ static int select_sample_asset(MMPreviewSession *session, MMU32 type)
     return 0;
 }
 
-static int reject_staged_shade(void *context, void *candidate)
+static int reject_staged_shade(void *context, MMPreviewSession *next)
 {
     PreviewHost *host = context;
-    const MMPreviewSession *next = candidate;
     const void *staged = mm_brender_material_shade()->texture;
     host->saw_staged_shade = next->running && staged && staged != host->current_shade;
     return 0;
@@ -198,13 +158,9 @@ static int owned_file_asset(const char *archive, const char *resources)
     host.services.begin = begin;
     host.services.healthy = healthy;
     host.services.report = report;
-    host.services.candidate_new = candidate_new;
-    host.services.state = state;
-    host.services.publish = publish;
-    host.services.candidate_release = candidate_release;
     host.services.admit = reject_staged_shade;
     previous = session;
-    status = mm_preview_session_open(session, resources, strlen(resources), 0, 0, &host.services);
+    status = mm_preview_session_open(&host.session, NULL, resources, strlen(resources), 0, 0, &host.services);
     session = host.session;
     CHECK(status == MM_PREVIEW_SESSION_EXTERNAL);
     CHECK(session == previous && session->running && host.saw_staged_shade &&
@@ -224,13 +180,6 @@ done:
     mm_preview_owned_frame_clear(&before);
     mm_preview_frame_file_close(session);
     return result;
-}
-
-static void take_movie(void *context, MMNativeArchiveInput *out)
-{
-    PreviewHost *host = context;
-    *out = host->movie;
-    memset(&host->movie, 0, sizeof(host->movie));
 }
 
 static int movie_root(void *context, MMU32 number) { (void)context; (void)number; return 1; }
@@ -1147,8 +1096,8 @@ static int reopen_movie(PreviewHost *host, const char *movie, const char *const 
 {
     size_t i;
     if (!prepare_movie(host, movie) ||
-        mm_preview_session_open(host->session, assets[0], strlen(assets[0]), 1, 0,
-                                &host->services) != MM_PREVIEW_SESSION_OK)
+        mm_preview_session_open(&host->session, &host->movie, assets[0], strlen(assets[0]), 1, 0, &host->services) !=
+            MM_PREVIEW_SESSION_OK)
         return 0;
     for (i = 1; i < 4; ++i)
         if (mm_preview_session_add(host->session, MM_MOVIE_RETAIL_SOURCE_ID, assets[i], strlen(assets[i]),
@@ -2387,7 +2336,6 @@ int main(int argc, char **argv)
     MMPreviewOwnedFrame frame = {0};
     MMPreviewView view = {0};
     MMTag background_tag = {MM_MOVIE_RETAIL_SOURCE_ID, NULL, MM_BACKGROUND, 0};
-    void *initial = NULL;
     MMI32 selected;
     MMI32 set, changed_costumes = 0;
     MMU32 number, texture, index = 17, mount;
@@ -2408,15 +2356,9 @@ int main(int argc, char **argv)
     services->begin = begin;
     services->healthy = healthy;
     services->report = report;
-    services->candidate_new = candidate_new;
-    services->state = state;
-    services->publish = publish;
-    services->candidate_release = candidate_release;
-    services->take_assets = take_movie;
-    CHECK(candidate_new(&host, &initial));
-    host.session = initial;
     CHECK(prepare_movie(&host, argv[5]));
-    CHECK(mm_preview_session_open(host.session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_preview_session_open(&host.session, &host.movie, argv[1], strlen(argv[1]), 1, 0, services) ==
+          MM_PREVIEW_SESSION_OK);
     session = host.session;
     CHECK(session->running && mm_brender_material_shade()->texture);
     CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[2], strlen(argv[2]),
@@ -2541,7 +2483,8 @@ int main(int argc, char **argv)
     if (argc >= 7)
     {
         CHECK(prepare_movie(&host, argv[6]));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(mm_preview_session_open(&host.session, &host.movie, argv[1], strlen(argv[1]), 1, 0, services) ==
+              MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
@@ -2554,7 +2497,8 @@ int main(int argc, char **argv)
     {
         CHECK(mm_preview_frame_caption_fonts(session, NULL));
         CHECK(prepare_movie(&host, argv[7]));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(mm_preview_session_open(&host.session, &host.movie, argv[1], strlen(argv[1]), 1, 0, services) ==
+              MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
@@ -2564,7 +2508,8 @@ int main(int argc, char **argv)
     if (argc >= 9)
     {
         CHECK(prepare_movie(&host, argv[8]));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(mm_preview_session_open(&host.session, &host.movie, argv[1], strlen(argv[1]), 1, 0, services) ==
+              MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
@@ -2577,7 +2522,8 @@ int main(int argc, char **argv)
     if (argc >= 10)
     {
         CHECK(prepare_movie(&host, argv[9]));
-        CHECK(mm_preview_session_open(session, argv[1], strlen(argv[1]), 1, 0, services) == MM_PREVIEW_SESSION_OK);
+        CHECK(mm_preview_session_open(&host.session, &host.movie, argv[1], strlen(argv[1]), 1, 0, services) ==
+              MM_PREVIEW_SESSION_OK);
         session = host.session;
         for (mount = 2; mount <= 4; ++mount)
             CHECK(mm_preview_session_add(session, MM_MOVIE_RETAIL_SOURCE_ID, argv[mount], strlen(argv[mount]),
@@ -2616,7 +2562,7 @@ int main(int argc, char **argv)
 done:
     free(costumes);
     mm_preview_owned_frame_clear(&frame);
-    candidate_release(&host, host.session);
+    mm_preview_session_destroy(host.session, services);
     mm_native_archive_input_close(&host.movie);
     if (!result && mm_brender_material_shade()->texture)
         return 1;

@@ -128,10 +128,10 @@ extern "C"
         void (*begin)(void *);
         int (*healthy)(void *);
         int (*report)(void *, int result, const MMChunkEntry *failed);
-        int (*candidate_new)(void *, void **);
-        MMPreviewSession *(*state)(void *, void *candidate);
-        /* Optional transfer of a prepared archive into an empty input. */
-        void (*take_assets)(void *, MMNativeArchiveInput *);
+        /* Optional setup of a host view before consuming the prepared archive. */
+        int (*prepare_candidate)(void *, MMPreviewSession *);
+        /* Optional notification after C takes the prepared archive. */
+        void (*assets_taken)(void *);
         MMPreviewArchiveProvider archives;
         /* Stage a decoded shade without changing state on failure. The
          * replacement's previous shade is returned as an owned handle.
@@ -140,14 +140,12 @@ extern "C"
         void (*shade_finish)(void *, void *previous, int published);
         /* Start the whole renderer or unwind a partial start. Zero means busy. */
         int (*runtime_begin)(void *);
-        void (*publish)(void *, void **candidate);
-        void (*candidate_release)(void *, void *);
         void (*actor_release)(void *, void *);
         /* Release shared renderer resources after all session objects. */
         void (*runtime_end)(void *);
         /* Mount dependencies and admit a scene on the prepared candidate.
          * The candidate may borrow the current session's runtime here. */
-        int (*admit)(void *, void *candidate);
+        int (*admit)(void *, MMPreviewSession *candidate);
     } MMPreviewSessionServices;
     enum
     {
@@ -172,16 +170,15 @@ extern "C"
      * input. A failed stored open leaves it intact. NULL uses the C provider. */
     int mm_preview_archive_open(const MMPreviewArchiveProvider *, const char *, size_t, MMNativeArchiveInput *);
     /* Owns the movie and resource archives, mounted cache managers and paths.
-     * All calls are synchronous, confined to
-     * one thread and non-reentrant except candidate_release may dispose that distinct
-     * session. Fallible services return 1/0, -1 allocation, -2 other exception.
+     * All calls are synchronous and confined to one thread. Admission can
+     * mount content and select a scene on the borrowed candidate. Fallible
+     * services return 1/0, -1 allocation, -2 other exception.
      * report formats errors before candidate disposal. Only BUDGET_LIMIT supplies a chunk.
-     * Candidates are released on every failure. publish swaps
-     * the candidate with the previous owner, then C releases that previous owner.
-     * Runtime ownership transfers only after cache/shade setup and admission.
+     * Candidates are released on every failure. The C open publishes the
+     * candidate and releases the previous owner after cache/shade setup
+     * and admission succeed.
      * On replacement, C finishes the staged shade after disposing the
-     * rejected candidate or the replaced session. The service context must
-     * stay live through both callbacks.
+     * rejected candidate or the replaced session.
      * Failed replacements keep the old session.
      * Source IDs/paths append in registration order; duplicate ID/path is a no-op.
      * Root sid zero precedes registered sources; a matching ID without the requested
@@ -190,6 +187,8 @@ extern "C"
      * then releases the root cache, shared
      * material/shade state, depth backend, runtime and main archives in that order. */
     int mm_preview_session_init(MMPreviewSession *, const MMStorageAllocator *);
+    MMPreviewSession *mm_preview_session_create(void);
+    void mm_preview_session_destroy(MMPreviewSession *, const MMPreviewSessionServices *);
     void mm_preview_session_dispose(MMPreviewSession *, const MMPreviewSessionServices *);
     void mm_preview_session_clear(MMPreviewSession *, int preserve_framing, const MMPreviewLiveServices *);
     /* Scene admission keeps the last missing resource available for diagnostics. */
@@ -297,8 +296,12 @@ extern "C"
      * success, 0 on submission failure or -1 on actor cue allocation failure. */
     int mm_preview_session_enter_playback_frame(MMPreviewSession *, MMI32 frame, int restore_music, double fps,
                                                  void *, MMPreviewSoundPlay *, MMPolledFrameWait *);
-    int mm_preview_session_open(MMPreviewSession *, const char *resources_path, size_t path_bytes, int require_asset,
-                                int preserve_framing, const MMPreviewSessionServices *);
+    /* The slot owns a C-allocated session or is empty. The open has exclusive
+     * access to the slot until it returns. C consumes a prepared input once
+     * candidate preparation succeeds, even if admission fails. */
+    int mm_preview_session_open(MMPreviewSession **, MMNativeArchiveInput *prepared, const char *resources_path,
+                                size_t path_bytes, int require_asset, int preserve_framing,
+                                const MMPreviewSessionServices *);
     int mm_preview_session_add(MMPreviewSession *, MMI32 source_id, const char *path, size_t path_bytes,
                                const MMPreviewSessionServices *);
     /* Borrow a mounted path and source ID in lookup order. */

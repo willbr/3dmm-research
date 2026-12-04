@@ -2804,9 +2804,14 @@ Preview now stages each replacement shade table through the C89 renderer
 binding. Stored and live-aware opens use the same transaction. It holds the
 old shade through admission and candidate disposal, restores it on failure,
 and releases it after a successful replacement.
-Next, share Preview's prepared archive transfer and session candidate
-ownership in C89. Preserve live archive precedence, prepared and staged open
-callbacks, and diagnostic mapping at the facade.
+Preview's prepared archive transfer and candidate ownership now live in C89.
+C takes the prepared reader after the facade can present the candidate, then
+publishes the new session only after admission succeeds. The facade keeps live
+archive precedence, borrowed callbacks and diagnostic mapping.
+Next, move Preview's path-based movie opening and preparation into the shared
+C89 transaction. Keep the movie reader available for metadata preparation
+before runtime admission, and use the same cleanup path for rejected
+preparation and failed native opens.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

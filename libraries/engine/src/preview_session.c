@@ -124,6 +124,18 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
            mm_caption_scene_init(&p->captions);
 }
 
+MMPreviewSession *mm_preview_session_create(void)
+{
+    const MMPreviewSessionServices services = {0};
+    MMPreviewSession *session = malloc(sizeof(*session));
+    if (session && !mm_preview_session_init(session, NULL))
+    {
+        mm_preview_session_destroy(session, &services);
+        return NULL;
+    }
+    return session;
+}
+
 static void discard_working_resources(MMResourceCache *cache)
 {
     if (cache && cache->file)
@@ -195,6 +207,15 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     }
     mm_native_archive_input_close(&p->resources);
     mm_native_archive_input_close(&p->assets);
+}
+
+void mm_preview_session_destroy(MMPreviewSession *p, const MMPreviewSessionServices *s)
+{
+    if (p)
+    {
+        mm_preview_session_dispose(p, s);
+        free(p);
+    }
 }
 
 int mm_preview_session_load_playback_order(MMPreviewSession *p)
@@ -1963,29 +1984,37 @@ int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, 
     return mm_resource_cache_name_value(cache, MM_SOUND_TYPE, number, out);
 }
 
-int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_bytes, int require_asset, int preserve,
-                            const MMPreviewSessionServices *s)
+int mm_preview_session_open(MMPreviewSession **slot, MMNativeArchiveInput *prepared, const char *path, size_t path_bytes,
+                            int require_asset, int preserve, const MMPreviewSessionServices *s)
 {
-    void *candidate = 0;
+    MMPreviewSession *previous = *slot;
+    MMPreviewSession *next, *discarded;
     void *previous_shade = NULL;
-    MMPreviewSession *next;
     MMReadStream shade;
     MMChunkEntry exceeded;
     int r, result, shade_staged = 0;
-    const int replacing = p->running;
-    if (require_asset && !s->take_assets)
+    const int replacing = previous && previous->running;
+    if (require_asset && (!prepared || !prepared->reader))
         return report(MM_PREVIEW_SESSION_TRANSFER, NULL, s);
     s->begin(s->context);
-    r = s->candidate_new(s->context, &candidate);
-    if (r <= 0)
+    next = mm_preview_session_create();
+    if (!next)
+        return MM_PREVIEW_SESSION_MEMORY;
+    discarded = next;
+    if (previous)
+        next->caption_fonts = previous->caption_fonts;
+    if (s->prepare_candidate && (r = s->prepare_candidate(s->context, next)) <= 0)
     {
         result = r == 0 ? MM_PREVIEW_SESSION_MEMORY : failure(r);
         goto done;
     }
-    next = s->state(s->context, candidate);
-    next->caption_fonts = p->caption_fonts;
-    if (s->take_assets)
-        s->take_assets(s->context, &next->assets);
+    if (prepared)
+    {
+        next->assets = *prepared;
+        memset(prepared, 0, sizeof(*prepared));
+        if (s->assets_taken)
+            s->assets_taken(s->context);
+    }
     result = mm_preview_archive_open(&s->archives, path, path_bytes, &next->resources);
     if (result != MM_PREVIEW_SESSION_OK)
         goto done;
@@ -2032,12 +2061,12 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         goto done;
     }
     shade_staged = replacing;
-    if (preserve)
-        next->orbit = p->orbit;
+    if (preserve && previous)
+        next->orbit = previous->orbit;
     if (s->admit)
     {
         next->running = 1;
-        r = s->admit(s->context, candidate);
+        r = s->admit(s->context, next);
         if (r <= 0)
         {
             if (replacing)
@@ -2046,16 +2075,19 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
             goto done;
         }
     }
-    p->running = 0;
+    if (previous)
+    {
+        previous->running = 0;
+        next->playback.audio = previous->playback.audio;
+    }
     next->running = 1;
-    next->playback.audio = p->playback.audio;
-    s->publish(s->context, &candidate);
+    *slot = next;
+    discarded = previous;
     result = MM_PREVIEW_SESSION_OK;
 done:
     if (result != MM_PREVIEW_SESSION_OK)
         result = report(result, &exceeded, s);
-    if (candidate)
-        s->candidate_release(s->context, candidate);
+    mm_preview_session_destroy(discarded, s);
     if (shade_staged)
         s->shade_finish(s->context, previous_shade, result == MM_PREVIEW_SESSION_OK);
     return result;

@@ -150,12 +150,6 @@ catch (const std::exception &)
     return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
 }
 
-void ArchiveInput::TransferTo(MMNativeArchiveInput &destination) noexcept
-{
-    destination = std::exchange(input, MMNativeArchiveInput{});
-    std::string().swap(path);
-}
-
 std::string ArchiveChunkName(MMArchiveReader *reader, MMU32 type, MMU32 number)
 {
     const auto chunks = mm_archive_reader_access(reader);

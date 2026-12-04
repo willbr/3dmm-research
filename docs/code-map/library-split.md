@@ -2928,12 +2928,14 @@ C renderer. The provider reads the movie, common resources and content
 libraries. The reader keeps the caller's string representation, with native
 UTF-16 for the standalone renderer and Windows text for the Marcus adapter.
 Studio supplies its live archive lookup and typed cache allocation through
-the same provider. Hosts still supply any prepared input transfer, renderer
-services and error text.
+the same provider. Hosts supply the prepared archive input, renderer services
+and error text.
 
-Opening first validates transfer input, then prepares a candidate, consumes the
-input archive and checks resource budgets before touching the active runtime.
-The candidate keeps the prepared reader and its movie graph. Preview scans
+Opening first validates transfer input. C allocates the candidate, allows the
+facade to create its borrowed view, then consumes the input archive and checks
+resource budgets before touching the active runtime. C clears the input as it
+moves the reader and movie graph into the candidate. The C++ `Archive` also
+clears its path and chunk metadata when C takes its reader. Preview scans
 the shared chunk index and reads stored compressed headers
 through C89, applying the per-chunk and aggregate decoded budgets before any
 payload decoding. It reads the common `GLCR/0` palette from the archive cache
@@ -2943,9 +2945,11 @@ colours before checking the `TMAP/0` key. Only a candidate for an idle owner
 starts BRender/depth rendering; another owner's live lease rejects the attempt.
 Root cache and shade setup precede candidate scene admission. Marcus prepares
 its scene directory and source mounts, then selects the first scene on open
-or the current scene on reload. C transfers the runtime lease and disposes of
-the previous session after admission succeeds. A failed candidate releases
-its mounts and actors, and the renderer restores the previous shade table.
+or the current scene on reload. C publishes the candidate in the session slot,
+transfers the runtime lease and disposes of the previous session after admission
+succeeds. The C++ facade adopts the same view it passed to staged admission.
+A failed candidate releases its mounts and actors, and the renderer restores
+the previous shade table.
 The player keeps the active playhead, journals and undo history on failure.
 
 Source registration validates running/positive ID, suppresses exact ID/path

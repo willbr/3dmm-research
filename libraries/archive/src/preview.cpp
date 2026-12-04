@@ -93,7 +93,8 @@ struct Preview::Impl
     struct AdmissionHost;
     struct SessionHost;
     PreviewInfo info;
-    MMPreviewSession session = {};
+    std::unique_ptr<MMPreviewSession, decltype(&mm_preview_frame_file_close)> owner;
+    MMPreviewSession &session;
     MMPreviewOrbit &orbit = session.orbit;
     MMPreviewLive &live = session.live;
     struct ActorView
@@ -107,10 +108,17 @@ struct Preview::Impl
         }
     } actors = {this};
     const bool storedArchives;
-    explicit Impl(bool stored) : storedArchives(stored)
+    static MMPreviewSession *CreateSession()
     {
-        if (!mm_preview_session_init(&session, nullptr))
+        const auto session = mm_preview_session_create();
+        if (!session)
             throw std::bad_alloc();
+        return session;
+    }
+    explicit Impl(bool stored, MMPreviewSession *borrowed = nullptr)
+        : owner(borrowed ? nullptr : CreateSession(), mm_preview_frame_file_close),
+          session(borrowed ? *borrowed : *owner), storedArchives(stored)
+    {
         live.actor_view = mm_preview_frame_file_actor_view;
         live.model_faces = mm_brender_model_faces;
     }
@@ -183,7 +191,6 @@ struct Preview::Impl
         mm_preview_session_clear(&session, preserveFraming, &services);
         info = {};
     }
-    ~Impl();
 };
 struct Preview::OpenStage
 {
@@ -201,7 +208,8 @@ Preview::Preview(bool storedArchives) : _impl(new Impl(storedArchives))
 Preview::~Preview() = default;
 void Preview::Close()
 {
-    _impl.reset(new Impl(_impl->storedArchives));
+    if (_impl->owner)
+        _impl.reset(new Impl(_impl->storedArchives));
 }
 const PreviewInfo &Preview::Info() const
 {
@@ -1116,7 +1124,7 @@ bool Preview::OpenFile(const std::string &archivePath, const std::string &resour
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::SessionHost host = {this, nullptr, nullptr, &error};
+    Impl::SessionHost host = {this, &error};
     const auto archives = host.Archives();
     MMNativeArchiveInput archive = {};
     const std::unique_ptr<MMNativeArchiveInput, decltype(&mm_native_archive_input_close)>
@@ -1129,23 +1137,34 @@ bool Preview::OpenFile(const std::string &archivePath, const std::string &resour
     }
     if (prepare && !prepare(context, archive.reader, error))
         return false;
-    return OpenCore(&archive, [](void *p, MMNativeArchiveInput &output) noexcept {
-        output = std::exchange(*static_cast<MMNativeArchiveInput *>(p), MMNativeArchiveInput{});
-    }, resourcesPath, error, preserveFraming, true, stage);
+    return OpenCore(&archive, nullptr, resourcesPath, error, preserveFraming, true, stage);
 }
 bool Preview::OpenEmpty(const std::string &resourcesPath, Error &error)
 {
     return OpenCore(nullptr, nullptr, resourcesPath, error, false, false);
 }
 void Preview::ClearScene() { _impl->ClearAsset(); }
-bool Preview::OpenCore(void *input, TakeArchive take, const std::string &resourcesPath,
+bool Preview::OpenCore(MMNativeArchiveInput *input, Archive *source, const std::string &resourcesPath,
                        Error &error, bool preserveFraming, bool requireAsset, const OpenStage *stage)
 try
 {
-    Impl::SessionHost host = {this, input, take, &error, stage};
+    if (!_impl->owner)
+        return Fail(error, ErrorCode::invalid_argument, "This preview is already staging an open.");
+    Impl::SessionHost host = {this, &error, stage, source};
     auto services = host.Services();
-    return host.Result(mm_preview_session_open(&_impl->session, resourcesPath.data(), resourcesPath.size(),
-                                               requireAsset, preserveFraming, &services));
+    // C owns the slot during replacement. Adopt its session into the facade
+    // that supplied the staged scene and any callback contexts.
+    auto session = _impl->owner.release();
+    const int result = mm_preview_session_open(&session, input, resourcesPath.data(), resourcesPath.size(),
+                                               requireAsset, preserveFraming, &services);
+    if (result == MM_PREVIEW_SESSION_OK)
+    {
+        host.candidate->owner.reset(session);
+        _impl = std::move(host.candidate);
+    }
+    else
+        _impl->owner.reset(session);
+    return host.Result(result);
 }
 catch (const std::bad_alloc &)
 {
@@ -1190,7 +1209,7 @@ catch (const std::bad_alloc &)
 bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error, bool *added)
 try
 {
-    Impl::SessionHost host = {this, nullptr, nullptr, &error};
+    Impl::SessionHost host = {this, &error};
     auto services = host.Services();
     const auto before = _impl->session.mount_count;
     const int result = mm_preview_session_add(&_impl->session, sourceId, path.data(), path.size(), &services);

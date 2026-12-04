@@ -42,13 +42,13 @@ Archive::Archive(Options options) : _impl(new Impl(options))
 {
 }
 Archive::~Archive() = default;
-bool Archive::CanPreview() const
+MMNativeArchiveInput *Archive::PreviewInput() noexcept
 {
-    return _impl->input.CanPreview();
+    return _impl->input.PreviewInput();
 }
-void Archive::TransferTo(MMNativeArchiveInput &destination) noexcept
+void Archive::ClearTransferredPreview() noexcept
 {
-    _impl->input.TransferTo(destination);
+    _impl->input.ClearTransferredPath();
     _impl->options = {};
     std::vector<Chunk>().swap(_impl->chunks);
 }

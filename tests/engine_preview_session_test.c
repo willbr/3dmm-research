@@ -7,31 +7,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct Host Host;
-typedef struct Owner
+typedef struct Host
 {
-    MMPreviewSession state;
-    Host *host;
-    int alive;
-} Owner;
-struct Host
-{
-    Owner owners[8], *current;
+    MMPreviewSession *current, *candidate_view;
     const char *asset_path;
     MMNativeArchiveInput prepared;
     MMChunkEntry rejected;
     MMStorageAllocator cache_allocator;
     MMResourceTypedHost cache_host;
-    int calls, fail_at, failure, input, taken, candidates, published;
+    int calls, fail_at, failure, input, taken, candidates;
     int missing_palette, malformed_palette, short_palette, missing_shade, other_order, unhealthy;
     int begins, ends, runtime_busy, opened_content, releases, report, report_failure;
     int begin_calls, fail_alloc, fail_cache, bad_budget;
     void *active_shade;
     char shade_tables[2];
-    int releases_at_stage, shade_commits, shade_restores, reject_admission;
+    int releases_at_stage, expect_actor_release, shade_commits, shade_restores, reject_admission;
     char log[256];
     unsigned logged;
-};
+} Host;
 static void log_event(Host *h, char c)
 {
     assert(h->logged < sizeof(h->log));
@@ -41,67 +34,41 @@ static int step(Host *h)
 {
     return ++h->calls == h->fail_at ? h->failure : 1;
 }
-static Host *host(void *v)
-{
-    return ((Owner *)v)->host;
-}
-static MMPreviewSessionServices services(Owner *);
-static void init_owner(Host *h, Owner *o)
-{
-    memset(o, 0, sizeof(*o));
-    o->host = h;
-    o->alive = 1;
-    assert(mm_preview_session_init(&o->state, 0));
-}
 static void begin(void *v)
 {
-    ++host(v)->begin_calls;
+    Host *h = v;
+    ++h->begin_calls;
 }
 static int healthy(void *v)
 {
-    return !host(v)->unhealthy;
+    const Host *h = v;
+    return !h->unhealthy;
 }
 static int report(void *v, int result, const MMChunkEntry *failed)
 {
-    Host *h = host(v);
+    Host *h = v;
     h->report = result;
     if (failed)
         h->rejected = *failed;
     log_event(h, 'E');
     return h->report_failure ? h->report_failure : 1;
 }
-static int new_candidate(void *v, void **out)
+static int prepare_candidate(void *v, MMPreviewSession *candidate)
 {
-    Host *h = host(v);
-    int i, r = step(h);
-    if (r <= 0)
-        return r;
-    for (i = 0; i < 8; ++i)
-        if (!h->owners[i].alive)
-        {
-            init_owner(h, h->owners + i);
-            *out = h->owners + i;
-            ++h->candidates;
-            return 1;
-        }
-    assert(0);
-    return 0;
+    Host *h = v;
+    h->candidate_view = candidate;
+    ++h->candidates;
+    return step(h);
 }
-static MMPreviewSession *state(void *v, void *candidate)
+static void assets_taken(void *v)
 {
-    (void)v;
-    return &((Owner *)candidate)->state;
-}
-static void take(void *v, MMNativeArchiveInput *out)
-{
-    Host *h = host(v);
+    Host *h = v;
+    assert(!h->prepared.reader && !h->prepared.stored.file && !h->prepared.live);
     ++h->taken;
-    *out = h->prepared;
-    memset(&h->prepared, 0, sizeof(h->prepared));
 }
 static int shade_stage(void *v, const MMReadStream *stream, void **previous)
 {
-    Host *h = host(v);
+    Host *h = v;
     unsigned char shade[4];
     int result;
     assert(stream->length == sizeof(shade) && mm_read_exact(stream, 0, shade, sizeof(shade)));
@@ -120,48 +87,32 @@ static int shade_stage(void *v, const MMReadStream *stream, void **previous)
 }
 static void shade_finish(void *v, void *previous, int published)
 {
-    Host *h = host(v);
-    assert(previous && h->active_shade != previous && h->releases == h->releases_at_stage + 1);
+    Host *h = v;
+    assert(previous && h->active_shade != previous);
+    assert(h->releases == h->releases_at_stage + h->expect_actor_release);
     if (published)
+    {
+        assert(h->current == h->candidate_view);
         ++h->shade_commits;
+    }
     else
     {
         h->active_shade = previous;
         ++h->shade_restores;
     }
 }
-static int reject_admission(void *v, void *candidate)
+static int reject_admission(void *v, MMPreviewSession *next)
 {
-    Host *h = host(v);
-    const Owner *next = candidate;
-    assert(h->active_shade == &h->shade_tables[1] && next->state.running);
+    Host *h = v;
+    assert(h->active_shade == &h->shade_tables[1] && next->running);
+    assert(mm_preview_live_adopt(&next->live, h) == MM_PREVIEW_LIVE_OK);
     return 0;
 }
 static int runtime_begin(void *v)
 {
-    Host *h = host(v);
+    Host *h = v;
     ++h->begins;
     return h->runtime_busy ? 0 : step(h);
-}
-static void publish(void *v, void **candidate)
-{
-    Owner *old = (Owner *)v;
-    Host *h = old->host;
-    assert(old->alive);
-    h->current = (Owner *)*candidate;
-    *candidate = old;
-    ++h->published;
-}
-static void candidate_release(void *v, void *p)
-{
-    Owner *o = (Owner *)p;
-    MMPreviewSessionServices s = services(o);
-    (void)v;
-    assert(o->alive);
-    mm_preview_session_dispose(&o->state, &s);
-    assert(!o->state.assets.reader && !o->state.resources.reader && !o->state.cache);
-    o->alive = 0;
-    ++o->host->releases;
 }
 static MMResourceCache *resource_fixture(void *v, int working, int *selected, MMChunkOwnerRead **reader)
 {
@@ -224,7 +175,7 @@ static int open_input(Host *h, const char *path, MMNativeArchiveInput *out)
 }
 static int open_archive(void *v, const char *path, size_t length, MMNativeArchiveInput *out)
 {
-    Host *h = host(v);
+    Host *h = v;
     int r = step(h);
     if (strcmp(path, "resources"))
         ++h->opened_content;
@@ -235,39 +186,36 @@ static int open_archive(void *v, const char *path, size_t length, MMNativeArchiv
 }
 static void release_actor(void *v, void *actor)
 {
+    Host *h = v;
     assert(v == actor);
-    log_event(host(v), 'A');
+    ++h->releases;
+    log_event(h, 'A');
 }
 static void runtime_end(void *v)
 {
-    Owner *owner = v;
-    Host *h = host(v);
-    assert(!owner->state.cache && !owner->state.live.actors.count);
+    Host *h = v;
     h->active_shade = NULL;
     ++h->ends;
     log_event(h, 'B');
 }
-static MMPreviewSessionServices services(Owner *o)
+static MMPreviewSessionServices services(Host *h)
 {
     MMPreviewSessionServices s;
     memset(&s, 0, sizeof(s));
-    s.context = o;
+    s.context = h;
     s.begin = begin;
     s.healthy = healthy;
     s.report = report;
-    s.candidate_new = new_candidate;
-    s.state = state;
-    s.take_assets = o->host->input ? take : NULL;
-    s.archives.context = o;
+    s.prepare_candidate = prepare_candidate;
+    s.assets_taken = assets_taken;
+    s.archives.context = h;
     s.archives.open = open_archive;
     s.shade_stage = shade_stage;
     s.shade_finish = shade_finish;
     s.runtime_begin = runtime_begin;
-    s.publish = publish;
-    s.candidate_release = candidate_release;
     s.actor_release = release_actor;
     s.runtime_end = runtime_end;
-    if (o->host->reject_admission)
+    if (h->reject_admission)
         s.admit = reject_admission;
     return s;
 }
@@ -293,37 +241,43 @@ static void setup(Host *h, const char *path)
     h->cache_allocator.resize = resize_cache;
     h->cache_allocator.release = release_storage;
     h->cache_host.owner = &h->cache_allocator;
-    init_owner(h, h->owners);
-    h->current = h->owners;
+    h->current = mm_preview_session_create();
+    assert(h->current);
 }
-static int open_on(Owner *owner, int require, int preserve)
+static int open_on(Host *h, MMPreviewSession **slot, int require, int preserve)
 {
-    Host *h = owner->host;
-    MMPreviewSessionServices s = services(owner);
+    MMPreviewSessionServices s = services(h);
     const char path[] = "resources";
+    const int taken = h->taken;
+    MMArchiveReader *prepared;
     int result;
     if (h->input)
         assert(open_input(h, h->asset_path, &h->prepared));
+    prepared = h->prepared.reader;
     s.archives.cache.typed = &h->cache_host;
-    result = mm_preview_session_open(&owner->state, path, sizeof(path) - 1, require, preserve, &s);
+    result = mm_preview_session_open(slot, h->input ? &h->prepared : NULL, path, sizeof(path) - 1, require,
+                                     preserve, &s);
+    if (result == MM_PREVIEW_SESSION_OK)
+        assert(*slot == h->candidate_view);
+    if (h->taken == taken)
+        assert(h->prepared.reader == prepared);
     mm_native_archive_input_close(&h->prepared);
     return result;
 }
 static int open_session(Host *h, int require, int preserve)
 {
-    return open_on(h->current, require, preserve);
+    return open_on(h, &h->current, require, preserve);
 }
 static void dispose(Host *h)
 {
-    unsigned i;
-    candidate_release(h->current, h->current);
-    for (i = 0; i < 8; ++i)
-        assert(!h->owners[i].alive);
+    const MMPreviewSessionServices s = services(h);
+    mm_preview_session_destroy(h->current, &s);
+    h->current = NULL;
 }
 static void open_tests(const char *path)
 {
     Host h;
-    Owner *old;
+    MMPreviewSession *old, *other = NULL;
     MMPreviewOrbit orbit;
     MMArchiveReader *old_assets, *old_resources;
     MMPreviewLiveServices live = {0};
@@ -331,22 +285,22 @@ static void open_tests(const char *path)
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     n = h.calls;
-    assert(h.current->state.running && h.begins == 1 && h.published == 1 && h.taken == 1);
-    assert(h.current->state.palette[0] == 0 && h.current->state.palette[1020] == 255 &&
-           h.current->state.palette[40] == 40 && h.current->state.palette[41] == 41 &&
-           h.current->state.palette[42] == 42 && h.current->state.palette[43] == 0);
-    live.context = h.current;
+    assert(h.current->running && h.begins == 1 && h.taken == 1);
+    assert(h.current->palette[0] == 0 && h.current->palette[1020] == 255 &&
+           h.current->palette[40] == 40 && h.current->palette[41] == 41 &&
+           h.current->palette[42] == 42 && h.current->palette[43] == 0);
+    live.context = &h;
     live.actor_release = release_actor;
-    h.current->state.orbit.framed = 1;
-    assert(!mm_preview_session_resolve_cache(&h.current->state, 12, 0, 5) &&
-           h.current->state.has_missing_resource);
-    assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
-    mm_preview_session_clear(&h.current->state, 1, &live);
-    assert(h.current->state.orbit.framed && !h.current->state.live.actors.count &&
-           !h.current->state.has_missing_resource);
-    mm_preview_session_clear(&h.current->state, 0, &live);
-    assert(!h.current->state.orbit.framed);
-    assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
+    h.current->orbit.framed = 1;
+    assert(!mm_preview_session_resolve_cache(h.current, 12, 0, 5) &&
+           h.current->has_missing_resource);
+    assert(mm_preview_live_adopt(&h.current->live, &h) == MM_PREVIEW_LIVE_OK);
+    mm_preview_session_clear(h.current, 1, &live);
+    assert(h.current->orbit.framed && !h.current->live.actors.count &&
+           !h.current->has_missing_resource);
+    mm_preview_session_clear(h.current, 0, &live);
+    assert(!h.current->orbit.framed);
+    assert(mm_preview_live_adopt(&h.current->live, &h) == MM_PREVIEW_LIVE_OK);
     dispose(&h);
     assert(h.ends == 1 && h.logged == 3 && !memcmp(h.log, "AAB", 3));
     for (f = -2; f <= 0; ++f)
@@ -357,7 +311,7 @@ static void open_tests(const char *path)
             h.fail_at = i;
             h.failure = f;
             r = open_session(&h, 1, 0);
-            assert(r != MM_PREVIEW_SESSION_OK && h.current == old && !h.published);
+            assert(r != MM_PREVIEW_SESSION_OK && h.current == old);
             if (f < 0)
                 assert(r == (f == -1 ? MM_PREVIEW_SESSION_MEMORY : MM_PREVIEW_SESSION_EXCEPTION));
             dispose(&h);
@@ -365,7 +319,7 @@ static void open_tests(const char *path)
     setup(&h, path);
     h.input = 0;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_TRANSFER && !h.begin_calls && !h.candidates);
-    assert(open_session(&h, 0, 0) == MM_PREVIEW_SESSION_OK && !h.current->state.cache);
+    assert(open_session(&h, 0, 0) == MM_PREVIEW_SESSION_OK && !h.current->cache);
     dispose(&h);
     setup(&h, path);
     h.missing_palette = 1;
@@ -394,8 +348,8 @@ static void open_tests(const char *path)
     dispose(&h);
     setup(&h, path);
     h.other_order = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK && h.current->state.palette[40] == 43 &&
-           h.current->state.palette[41] == 42 && h.current->state.palette[42] == 41 && h.current->state.palette[43] == 0);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK && h.current->palette[40] == 43 &&
+           h.current->palette[41] == 42 && h.current->palette[42] == 41 && h.current->palette[43] == 0);
     dispose(&h);
     setup(&h, path);
     h.unhealthy = 1;
@@ -413,13 +367,15 @@ static void open_tests(const char *path)
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     old = h.current;
-    old->state.orbit.framed = 1;
-    old->state.orbit.object = 3;
-    old->state.orbit.center[1] = 12;
-    orbit = old->state.orbit;
+    old->orbit.framed = 1;
+    old->orbit.object = 3;
+    old->orbit.center[1] = 12;
+    orbit = old->orbit;
     h.calls = 0;
-    assert(open_session(&h, 1, 1) == MM_PREVIEW_SESSION_OK && h.current != old && h.begins == 1 && !h.ends);
-    assert(!memcmp(&h.current->state.orbit, &orbit, sizeof(orbit)));
+    assert(mm_preview_live_adopt(&old->live, &h) == MM_PREVIEW_LIVE_OK);
+    h.expect_actor_release = 1;
+    assert(open_session(&h, 1, 1) == MM_PREVIEW_SESSION_OK && h.begins == 1 && !h.ends);
+    assert(!memcmp(&h.current->orbit, &orbit, sizeof(orbit)));
     assert(h.shade_commits == 1 && !h.shade_restores && h.active_shade == &h.shade_tables[1]);
     n = h.calls;
     dispose(&h);
@@ -429,14 +385,14 @@ static void open_tests(const char *path)
             setup(&h, path);
             assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
             old = h.current;
-            old_assets = old->state.assets.reader;
-            old_resources = old->state.resources.reader;
+            old_assets = old->assets.reader;
+            old_resources = old->resources.reader;
             h.calls = 0;
             h.fail_at = i;
             h.failure = f;
-            assert(open_session(&h, 1, 1) != MM_PREVIEW_SESSION_OK && h.current == old && old->state.running &&
+            assert(open_session(&h, 1, 1) != MM_PREVIEW_SESSION_OK && h.current == old && old->running &&
                    !h.ends);
-            assert(old->state.assets.reader == old_assets && old->state.resources.reader == old_resources);
+            assert(old->assets.reader == old_assets && old->resources.reader == old_resources);
             assert(h.active_shade == &h.shade_tables[0] && !h.shade_commits && !h.shade_restores);
             dispose(&h);
         }
@@ -444,21 +400,20 @@ static void open_tests(const char *path)
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     old = h.current;
     h.reject_admission = 1;
+    h.expect_actor_release = 1;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_EXTERNAL && h.current == old);
-    assert(old->state.running && !h.ends && !h.shade_commits && h.shade_restores == 1 &&
+    assert(old->running && !h.ends && !h.shade_commits && h.shade_restores == 1 &&
            h.active_shade == &h.shade_tables[0]);
     dispose(&h);
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     old = h.current;
-    init_owner(&h, h.owners + 7);
-    assert(open_on(h.owners + 7, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.ends && old->state.running);
-    candidate_release(h.owners + 7, h.owners + 7);
+    assert(open_on(&h, &other, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !other && !h.ends && old->running);
     dispose(&h);
 
     setup(&h, path);
     h.runtime_busy = 1;
-    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.current->state.running && !h.ends);
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.current->running && !h.ends);
     h.runtime_busy = 0;
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     dispose(&h);
@@ -491,8 +446,8 @@ static MMChunkEntry fixture_key(const char *path, MMU32 type)
 }
 static int mount(Host *h, MMI32 id, const char *path)
 {
-    MMPreviewSessionServices s = services(h->current);
-    return mm_preview_session_add(&h->current->state, id, path, strlen(path), &s);
+    MMPreviewSessionServices s = services(h);
+    return mm_preview_session_add(h->current, id, path, strlen(path), &s);
 }
 
 static char *alias_path(const char *path)
@@ -535,7 +490,7 @@ static void source_tests(const char *path, const char *other)
     setup(&h, path);
     assert(mount(&h, 1, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    session = &h.current->state;
+    session = h.current;
     assert(mount(&h, 0, path) == MM_PREVIEW_SESSION_CONTENT_ARGUMENT);
     assert(mount(&h, 5, "missing-preview-content.3cn") == MM_PREVIEW_SESSION_EXTERNAL);
     assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_OK);
@@ -624,7 +579,7 @@ static void source_tests(const char *path, const char *other)
     mm_resource_cache_release(sibling);
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    session = &h.current->state;
+    session = h.current;
     assert(mm_storage_dispose(&session->mounts) == MM_STORAGE_OK);
     a.context = &h;
     a.resize = resize;
@@ -806,16 +761,16 @@ static void playback_directory_tests(const char *content, const char *movie)
     MMMovieSessionScene expected, actual;
     MMU32 cursor = 0, slot;
     setup(&h, content);
-    assert(mm_preview_session_load_playback_order(&h.current->state) == MM_PREVIEW_ADMIT_CACHE);
+    assert(mm_preview_session_load_playback_order(h.current) == MM_PREVIEW_ADMIT_CACHE);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    p = &h.current->state;
+    p = h.current;
     assert(mm_preview_session_load_playback_order(p) == MM_PREVIEW_ADMIT_SCENE_HEADER);
     assert(!p->playback.directory.ready && !p->playback.directory.count);
     dispose(&h);
 
     setup(&h, movie);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
-    p = &h.current->state;
+    p = h.current;
     allocator.context = &h;
     allocator.resize = resize;
     allocator.release = release_storage;

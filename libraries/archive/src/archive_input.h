@@ -23,8 +23,11 @@ public:
     bool Open(const std::string &, Error &, int mode, const Options & = {}, bool checkLiveLinks = true);
     static bool OpenNative(const char *, size_t, Error &, int mode, const Options &, bool checkLiveLinks,
                            MMNativeArchiveInput &);
-    void TransferTo(MMNativeArchiveInput &) noexcept;
-    bool CanPreview() const { return input.reader && input.mode != MM_NATIVE_ARCHIVE_STORED; }
+    MMNativeArchiveInput *PreviewInput() noexcept
+    {
+        return input.reader && input.mode != MM_NATIVE_ARCHIVE_STORED ? &input : nullptr;
+    }
+    void ClearTransferredPath() noexcept { std::string().swap(path); }
     const std::string &Path() const { return path; }
     MMArchiveReader *Reader() const { return input.reader; }
 };

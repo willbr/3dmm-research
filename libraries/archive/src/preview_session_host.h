@@ -4,11 +4,11 @@
 struct Preview::Impl::SessionHost
 {
     Preview *preview;
-    void *input = nullptr;
-    TakeArchive take = nullptr;
     Error *error = nullptr;
     const OpenStage *staging = nullptr;
+    Archive *source = nullptr;
     std::exception_ptr exception;
+    std::unique_ptr<Impl> candidate;
     template <class F> int Guard(F f)
     {
         try
@@ -121,38 +121,28 @@ struct Preview::Impl::SessionHost
         s.report = [](void *v, int r, const MMChunkEntry *failed) {
             return static_cast<SessionHost *>(v)->Report(r, failed);
         };
-        s.candidate_new = [](void *v, void **out) -> int {
+        if (source)
+            s.assets_taken = [](void *v) {
+                static_cast<SessionHost *>(v)->source->ClearTransferredPreview();
+            };
+        s.prepare_candidate = [](void *v, MMPreviewSession *session) {
             auto &h = *static_cast<SessionHost *>(v);
             return h.Guard([&] {
-                *out = new Impl(h.preview->_impl->storedArchives);
+                h.candidate.reset(new Impl(h.preview->_impl->storedArchives, session));
                 return 1;
             });
         };
-        s.state = [](void *, void *p) { return &static_cast<Impl *>(p)->session; };
-        if (take)
-            s.take_assets = [](void *v, MMNativeArchiveInput *out) {
-                auto &h = *static_cast<SessionHost *>(v);
-                h.take(h.input, *out);
-            };
         if (staging)
-            s.admit = [](void *v, void *p) {
+            s.admit = [](void *v, MMPreviewSession *) {
                 auto &h = *static_cast<SessionHost *>(v);
                 auto &preview = h.staging->preview;
                 auto placeholder = std::move(preview._impl);
-                preview._impl.reset(static_cast<Impl *>(p));
-                const auto status = h.Guard([&] { return h.staging->admit(h.staging->context, *h.error); });
-                preview._impl.release();
+                preview._impl = std::move(h.candidate);
+                const int status = h.Guard([&] { return h.staging->admit(h.staging->context, *h.error); });
+                h.candidate = std::move(preview._impl);
                 preview._impl = std::move(placeholder);
                 return status;
             };
-        s.publish = [](void *v, void **p) {
-            auto &h = *static_cast<SessionHost *>(v);
-            auto old = h.preview->_impl.release();
-            h.preview->_impl.reset(static_cast<Impl *>(*p));
-            *p = old;
-        };
-        s.candidate_release = [](void *, void *p) { delete static_cast<Impl *>(p); };
-        s.actor_release = mm_brender_preview_actor_release;
         return s;
     }
 };
@@ -163,11 +153,5 @@ std::string Preview::Impl::MissingResource(const char *fallback) const
     const auto &tag = session.missing_resource;
     return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
            ". Add the content archive for this source.";
-}
-Preview::Impl::~Impl()
-{
-    SessionHost host = {};
-    auto services = host.Services();
-    mm_preview_session_dispose(&session, &services);
 }
 #endif

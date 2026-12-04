@@ -52,13 +52,6 @@ void mm_preview_frame_session_services(MMPreviewSessionServices *services)
     services->runtime_end = runtime_end;
 }
 
-typedef struct PreviewFileOpen
-{
-    MMPreviewSessionServices services;
-    MMNativeArchiveInput movie;
-    MMPreviewSession *session;
-} PreviewFileOpen;
-
 static void file_begin(void *context) { (void)context; }
 static int file_healthy(void *context) { (void)context; return 1; }
 static int file_report(void *context, int status, const MMChunkEntry *failed)
@@ -77,78 +70,21 @@ static void file_services(MMPreviewSessionServices *services)
     services->report = file_report;
 }
 
-static void file_release(void *context, void *session)
-{
-    const PreviewFileOpen *open = context;
-    mm_preview_session_dispose(session, &open->services);
-    free(session);
-}
-
-static int file_candidate(void *context, void **out)
-{
-    MMPreviewSession *session = malloc(sizeof(*session));
-    if (!session)
-        return -1;
-    if (!mm_preview_session_init(session, NULL))
-    {
-        file_release(context, session);
-        return -1;
-    }
-    *out = session;
-    return 1;
-}
-
-static MMPreviewSession *file_state(void *context, void *candidate)
-{
-    (void)context;
-    return candidate;
-}
-
-static void file_take_movie(void *context, MMNativeArchiveInput *out)
-{
-    PreviewFileOpen *open = context;
-    *out = open->movie;
-    memset(&open->movie, 0, sizeof(open->movie));
-}
-
-static void file_publish(void *context, void **candidate)
-{
-    PreviewFileOpen *open = context;
-    MMPreviewSession *previous = open->session;
-    open->session = *candidate;
-    *candidate = previous;
-}
-
 int mm_preview_frame_file_replace(MMPreviewSession **slot, const char *movie, const char *resources)
 {
-    PreviewFileOpen open = {0};
-    void *initial = *slot;
-    int status = MM_PREVIEW_SESSION_OK;
-    file_services(&open.services);
-    open.services.context = &open;
-    open.services.candidate_new = file_candidate;
-    open.services.state = file_state;
-    open.services.take_assets = file_take_movie;
-    open.services.publish = file_publish;
-    open.services.candidate_release = file_release;
+    MMPreviewSessionServices services = {0};
+    MMNativeArchiveInput prepared = {0};
+    int status;
+    file_services(&services);
     if (*movie)
     {
-        status = mm_preview_archive_open(NULL, movie, strlen(movie), &open.movie);
+        status = mm_preview_archive_open(NULL, movie, strlen(movie), &prepared);
         if (status != MM_PREVIEW_SESSION_OK)
             return status;
     }
-    if (!initial && file_candidate(&open, &initial) < 0)
-        status = MM_PREVIEW_SESSION_MEMORY;
-    else
-    {
-        open.session = initial;
-        status = mm_preview_session_open(initial, resources, strlen(resources), *movie != 0, 0, &open.services);
-    }
-    mm_native_archive_input_close(&open.movie);
-    if (status == MM_PREVIEW_SESSION_OK)
-        *slot = open.session;
-    else if (initial && !*slot)
-        file_release(&open, initial);
+    status = mm_preview_session_open(slot, *movie ? &prepared : NULL, resources, strlen(resources), *movie != 0, 0,
+                                     &services);
+    mm_native_archive_input_close(&prepared);
     return status;
 }
 
@@ -171,11 +107,8 @@ int mm_preview_frame_file_mount(MMPreviewSession *session, MMI32 source, const c
 void mm_preview_frame_file_close(MMPreviewSession *session)
 {
     MMPreviewSessionServices services = {0};
-    if (!session)
-        return;
     file_services(&services);
-    mm_preview_session_dispose(session, &services);
-    free(session);
+    mm_preview_session_destroy(session, &services);
 }
 
 int mm_preview_frame_caption_fonts(MMPreviewSession *session, const MMCaptionFonts *fonts)

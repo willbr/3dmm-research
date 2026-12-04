@@ -28631,3 +28631,32 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T153559Z-2216f256`, with six differences and five inconclusive
 results against retail.
+
+## Preview session and prepared-archive ownership (4 December 2026)
+
+The C89 open transaction now allocates the candidate, takes the prepared
+reader, and publishes the session after admission. Both the native renderer
+and the live-aware facade use that transaction. The session fixtures check that
+failed candidate preparation leaves the input with its caller, failed
+admission keeps the active session, and successful admission publishes the
+same facade view used during staging. The session trace remains unchanged.
+
+All 81 focused x64 checks passed, including strict C89 syntax, Preview and
+V3dmm. Seventeen x86 checks, the standalone x86 renderer, 15 Classic checks
+and nine AddressSanitizer checks passed. Classic and SDL save/load matched
+the reference template trace.
+Seven Studio screenshots and the actor poses matched across a camera cut,
+rewind, scene switch and save and reopen.
+
+Suite `20261204T160231Z-6510efeb` compared fresh SDL and Marcus runs against
+ten retained retail captures. Each host matched 300 frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600
+seek canvases matched suite `20261204T154203Z-9c7f42df` byte for byte. The 90
+comparison statuses also matched, including 36 differences and 23
+inconclusive results against retail.
+
+The background-insertion suite `20261204T160754Z-7565ac41` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T154738Z-79952141`, including six differences and five inconclusive
+results against retail.

@@ -164,8 +164,8 @@ struct StringTablePage
 class Archive
 {
     friend class Preview;
-    bool CanPreview() const;
-    void TransferTo(MMNativeArchiveInput &) noexcept;
+    MMNativeArchiveInput *PreviewInput() noexcept;
+    void ClearTransferredPreview() noexcept;
     enum class OpenMode { live, inspection, preview };
     bool OpenCore(const std::string &utf8Path, Error &, OpenMode);
     bool ReadMovieMetadata(MovieDirectory &, MovieOpenInfo *, Error &);
