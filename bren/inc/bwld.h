@@ -42,7 +42,6 @@ class World : public World_PAR
     MARKMEM
 
   protected:
-    static bool _fBRenderInited; // Whether BrBegin() has been called
     MMBRenderWorld _world = {};
     MMWorldBufferServices _BufferServices();
     MMWorldRenderServices _RenderServices(void *context, MMMovieSession *movie = nullptr,

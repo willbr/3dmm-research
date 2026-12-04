@@ -18,6 +18,7 @@
 #include "mm/text_resource.h"
 #include "model_renderer.h"
 #include "preview_actor_renderer.h"
+#include "renderer_runtime.h"
 #include "scene_pick.h"
 #include "scene_renderer.h"
 #include "template_binding.h"
@@ -26,53 +27,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The lease follows successful Preview replacements, regardless of the
+ * per-open service context used to stage them. */
+static char preview_runtime_owner;
+
 static int runtime_begin(void *context)
 {
     (void)context;
-    BrBegin();
-    return 1;
-}
-
-static int depth_begin(void *context)
-{
-    (void)context;
-    BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
-    return 1;
-}
-
-static void highlight_end(void *context)
-{
-    (void)context;
-    mm_brender_body_release_highlight();
-}
-
-static void shade_end(void *context)
-{
-    (void)context;
-    mm_brender_material_shade_clear();
-}
-
-static void depth_end(void *context)
-{
-    (void)context;
-    BrZbEnd();
+    return mm_brender_runtime_open(&preview_runtime_owner, NULL);
 }
 
 static void runtime_end(void *context)
 {
     (void)context;
-    BrEnd();
+    mm_brender_runtime_close(&preview_runtime_owner);
 }
 
 void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
     services->runtime_begin = runtime_begin;
-    services->depth_begin = depth_begin;
     services->shade_load = mm_brender_preview_file_shade;
     services->actor_release = mm_brender_preview_actor_release;
-    services->shared_material_release = highlight_end;
-    services->shade_release = shade_end;
-    services->depth_end = depth_end;
     services->runtime_end = runtime_end;
 }
 

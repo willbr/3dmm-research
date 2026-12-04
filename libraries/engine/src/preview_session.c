@@ -190,9 +190,6 @@ void mm_preview_session_dispose(MMPreviewSession *p, const MMPreviewSessionServi
     p->cache = 0;
     if (p->running)
     {
-        s->shared_material_release(s->context);
-        s->shade_release(s->context);
-        s->depth_end(s->context);
         s->runtime_end(s->context);
         p->running = runtime_owned = 0;
     }
@@ -2012,14 +2009,7 @@ int mm_preview_session_open(MMPreviewSession *p, const char *path, size_t path_b
         r = s->runtime_begin(s->context);
         if (r <= 0)
         {
-            result = failure(r);
-            goto done;
-        }
-        r = s->depth_begin(s->context);
-        if (r <= 0)
-        {
-            s->runtime_end(s->context);
-            result = failure(r);
+            result = r == 0 ? MM_PREVIEW_SESSION_RUNTIME : failure(r);
             goto done;
         }
         next->running = runtime_owned = 1;

@@ -14,6 +14,7 @@
 #include "mm/template_runtime.h"
 #include "mm/text_resource.h"
 #include "mm/texture_resource.h"
+#include "renderer_runtime.h"
 #ifdef MM_PREVIEW_TEST_SDL_AUDIO
 #include "sdl_movie_audio.h"
 #include <SDL3/SDL.h>
@@ -116,11 +117,15 @@ done:
 static int owned_file_session(const char *movie, const char *resources, const char *backgrounds, const char *templates)
 {
     MMPreviewSession *session = NULL, *other = NULL;
+    char host_runtime = 0;
     MMMovieSessionScene scene;
     MMChunkAccess chunks;
     MMU32 actor;
     int result = 0;
     CHECK(mm_preview_frame_file_open(movie, "", &session) == MM_PREVIEW_SESSION_ARCHIVE_PATH && !session);
+    CHECK(mm_brender_runtime_open(&host_runtime, NULL));
+    CHECK(mm_preview_frame_file_open(movie, resources, &session) == MM_PREVIEW_SESSION_RUNTIME && !session);
+    mm_brender_runtime_close(&host_runtime);
     CHECK(mm_preview_frame_file_open(movie, resources, &session) == MM_PREVIEW_SESSION_OK);
     CHECK(session->running && mm_preview_session_load_playback_order(session) == MM_PREVIEW_ADMIT_OK);
     CHECK(mm_preview_frame_file_mount(session, MM_MOVIE_RETAIL_SOURCE_ID, backgrounds) == MM_PREVIEW_SESSION_OK);
@@ -143,6 +148,7 @@ static int owned_file_session(const char *movie, const char *resources, const ch
 done:
     mm_preview_frame_file_close(other);
     mm_preview_frame_file_close(session);
+    mm_brender_runtime_close(&host_runtime);
     return result;
 }
 

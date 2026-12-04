@@ -24,7 +24,7 @@ struct Host
     MMResourceTypedHost cache_host;
     int calls, fail_at, failure, input, taken, candidates, published;
     int missing_palette, malformed_palette, short_palette, missing_shade, other_order, unhealthy;
-    int begins, depths, ends, depth_ends, opened_content, releases, report, report_failure;
+    int begins, ends, runtime_busy, opened_content, releases, report, report_failure;
     int begin_calls, fail_alloc, fail_cache, bad_budget;
     char log[256];
     unsigned logged;
@@ -107,13 +107,7 @@ static int runtime_begin(void *v)
 {
     Host *h = host(v);
     ++h->begins;
-    return step(h);
-}
-static int depth_begin(void *v)
-{
-    Host *h = host(v);
-    ++h->depths;
-    return step(h);
+    return h->runtime_busy ? 0 : step(h);
 }
 static void publish(void *v, void **candidate)
 {
@@ -210,23 +204,11 @@ static void release_actor(void *v, void *actor)
     assert(v == actor);
     log_event(host(v), 'A');
 }
-static void release_material(void *v)
-{
-    log_event(host(v), 'M');
-}
-static void release_shade(void *v)
-{
-    log_event(host(v), 'H');
-}
-static void depth_end(void *v)
-{
-    Host *h = host(v);
-    ++h->depth_ends;
-    log_event(h, 'D');
-}
 static void runtime_end(void *v)
 {
+    Owner *owner = v;
     Host *h = host(v);
+    assert(!owner->state.cache && !owner->state.live.actors.count);
     ++h->ends;
     log_event(h, 'B');
 }
@@ -245,13 +227,9 @@ static MMPreviewSessionServices services(Owner *o)
     s.archives.open = open_archive;
     s.shade_load = shade_load;
     s.runtime_begin = runtime_begin;
-    s.depth_begin = depth_begin;
     s.publish = publish;
     s.candidate_release = candidate_release;
     s.actor_release = release_actor;
-    s.shared_material_release = release_material;
-    s.shade_release = release_shade;
-    s.depth_end = depth_end;
     s.runtime_end = runtime_end;
     return s;
 }
@@ -315,7 +293,7 @@ static void open_tests(const char *path)
     setup(&h, path);
     assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     n = h.calls;
-    assert(h.current->state.running && h.begins == 1 && h.depths == 1 && h.published == 1 && h.taken == 1);
+    assert(h.current->state.running && h.begins == 1 && h.published == 1 && h.taken == 1);
     assert(h.current->state.palette[0] == 0 && h.current->state.palette[1020] == 255 &&
            h.current->state.palette[40] == 40 && h.current->state.palette[41] == 41 &&
            h.current->state.palette[42] == 42 && h.current->state.palette[43] == 0);
@@ -332,7 +310,7 @@ static void open_tests(const char *path)
     assert(!h.current->state.orbit.framed);
     assert(mm_preview_live_adopt(&h.current->state.live, h.current) == MM_PREVIEW_LIVE_OK);
     dispose(&h);
-    assert(h.ends == 1 && h.depth_ends == 1 && h.logged == 6 && !memcmp(h.log, "AAMHDB", 6));
+    assert(h.ends == 1 && h.logged == 3 && !memcmp(h.log, "AAB", 3));
     for (f = -2; f <= 0; ++f)
         for (i = 1; i <= n; ++i)
         {
@@ -428,6 +406,13 @@ static void open_tests(const char *path)
     init_owner(&h, h.owners + 7);
     assert(open_on(h.owners + 7, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.ends && old->state.running);
     candidate_release(h.owners + 7, h.owners + 7);
+    dispose(&h);
+
+    setup(&h, path);
+    h.runtime_busy = 1;
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_RUNTIME && !h.current->state.running && !h.ends);
+    h.runtime_busy = 0;
+    assert(open_session(&h, 1, 0) == MM_PREVIEW_SESSION_OK);
     dispose(&h);
 }
 static void *resize(void *v, void *p, MMU32 old, MMU32 bytes, int priority)

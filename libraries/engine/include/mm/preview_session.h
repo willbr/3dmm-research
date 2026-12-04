@@ -134,12 +134,13 @@ extern "C"
         void (*take_assets)(void *, MMNativeArchiveInput *);
         MMPreviewArchiveProvider archives;
         int (*shade_load)(void *, const MMReadStream *);
-        int (*runtime_begin)(void *), (*depth_begin)(void *);
+        /* Start the whole renderer or unwind a partial start. Zero means busy. */
+        int (*runtime_begin)(void *);
         void (*publish)(void *, void **candidate);
         void (*candidate_release)(void *, void *);
         void (*actor_release)(void *, void *);
-        void (*shared_material_release)(void *), (*shade_release)(void *);
-        void (*depth_end)(void *), (*runtime_end)(void *);
+        /* Release shared renderer resources after all session objects. */
+        void (*runtime_end)(void *);
         /* Mount dependencies and admit a scene on the prepared candidate.
          * The candidate may borrow the current session's runtime here. */
         int (*admit)(void *, void *candidate);

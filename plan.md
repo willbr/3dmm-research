@@ -2796,9 +2796,13 @@ Studio supplies tracked bitmap allocation, cache readers and diagnostics.
 The C89 world now attaches Studio bodies, retains the draw snapshot in actor
 order and collects the silhouette bounds used for redraws. The BRender bounds
 callback is scoped to each world render. Picking uses the same actor tree.
-Next, share BRender runtime startup and teardown between Studio and Preview.
-Preserve diagnostic routing, the order of shade and highlight release, and
-repeated open and close.
+Studio and Preview now share the C89 BRender runtime owner. It starts the
+indexed renderer once, preserves host diagnostics and releases the shared
+highlight and shade before shutting down the SDK. Preview transfers the
+runtime to a replacement only after admission.
+Next, move Preview's replacement shade-table transaction into the C89
+renderer binding. Use it for stored and live-aware opens so a rejected
+candidate restores the current shade and leaves the current scene usable.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

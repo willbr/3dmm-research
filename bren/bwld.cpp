@@ -15,6 +15,7 @@
 #include <cstring>
 #include "bren.h"
 #include "body_renderer.h"
+#include "renderer_runtime.h"
 
 ASSERTNAME
 
@@ -36,12 +37,12 @@ static void BR_CALLBACK WorldError(char *message)
 }
 
 static br_diaghandler WorldDiagHandler = {"World DiagHandler", WorldWarning, WorldError};
-static br_diaghandler *PreviousDiagHandler;
 #endif
+
+static char worldRuntimeOwner;
 
 RTCLASS(World)
 
-bool World::_fBRenderInited = fFalse;
 bool World::_fRenderWireframe = fFalse;
 bool World::_fFlatShading = fFalse;
 bool World::_fNoTexture = fFalse;
@@ -133,19 +134,15 @@ PWorld World::PbwldNew(long dxp, long dyp, bool fHalfX, bool fHalfY)
 ***************************************************************************/
 bool World::_FInit(long dxp, long dyp, long scale, bool fHalfX, bool fHalfY)
 {
+    br_diaghandler *diagnostic = nullptr;
     AssertBaseThis(0);
     AssertIn(dxp, 1, ksuMax); // BPMP's width and height are ushorts
     AssertIn(dyp, 1, ksuMax);
-
-    if (!_fBRenderInited)
-    {
 #ifdef WIN
-        PreviousDiagHandler = BrDiagHandlerSet(&WorldDiagHandler);
+    diagnostic = &WorldDiagHandler;
 #endif
-        BrBegin();
-        BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
-        _fBRenderInited = fTrue;
-    }
+    if (!mm_brender_runtime_open(&worldRuntimeOwner, diagnostic))
+        return false;
 
     if (dxp <= 0 || dyp <= 0 || dxp > 4096 || dyp > 4096)
         return false;
@@ -196,15 +193,7 @@ bool World::_FSetBufferMode(bool x, bool y, long scale)
 ***************************************************************************/
 void World::CloseBRender(void)
 {
-    if (_fBRenderInited)
-    {
-        BrZbEnd();
-        BrEnd();
-#ifdef WIN
-        BrDiagHandlerSet(PreviousDiagHandler);
-#endif
-        _fBRenderInited = fFalse;
-    }
+    mm_brender_runtime_close(&worldRuntimeOwner);
 }
 
 bool World::FSetBackground(MMResourceCache *cache, ChunkTagOrType rgbType, ChunkNumber rgb, ChunkTagOrType zType,

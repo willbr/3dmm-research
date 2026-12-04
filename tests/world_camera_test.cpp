@@ -4,6 +4,7 @@
 #include "bren.h"
 #include "asset_resources.h"
 #include "body_renderer.h"
+#include "texture_renderer.h"
 #undef size
 using namespace BRender;
 ASSERTNAME
@@ -247,6 +248,19 @@ int main()
     }
     BrModelRemove(model);
     BrModelFree(model);
+    CHECK(BrMaterialFind("Hilite"));
+    auto shade = mm_brender_texture_wrap(BrPixelmapAllocate(BR_PMT_INDEX_8, 256, 1, nullptr, BR_PMAF_NORMAL));
+    CHECK(shade && mm_brender_material_shade_take(shade));
+    World::CloseBRender();
+    World::CloseBRender();
+    CHECK(!mm_brender_material_shade()->texture);
+    auto reopened = World::PbwldNew(32, 24);
+    CHECK(reopened && !BrMaterialFind("Hilite"));
+    const MMPartIndexView empty = {};
+    auto body = mm_brender_body_create(mm_kauai_body_renderer(), &empty, &empty);
+    CHECK(body && BrMaterialFind("Hilite"));
+    mm_body_owner_release(body);
+    ReleasePpo(&reopened);
     World::CloseBRender();
 #ifndef KAUAI_SDL3
     ReleaseDC(nullptr, vwig.hdcApp);

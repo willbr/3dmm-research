@@ -1198,6 +1198,7 @@ endif()
 add_library(mm-brender-resources STATIC
   "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/body_renderer.c"
+  "${PROJECT_SOURCE_DIR}/bren/renderer_runtime.c"
   "${PROJECT_SOURCE_DIR}/bren/scene_pick.c"
   "${PROJECT_SOURCE_DIR}/bren/scene_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/model_renderer.c"
@@ -1220,6 +1221,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/libraries/archive/include"
       -isystem "${PROJECT_SOURCE_DIR}/bren/inc"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/bren/body_renderer.c"
+        "${PROJECT_SOURCE_DIR}/bren/renderer_runtime.c"
         "${PROJECT_SOURCE_DIR}/bren/scene_pick.c"
         "${PROJECT_SOURCE_DIR}/bren/scene_renderer.c"
         "${PROJECT_SOURCE_DIR}/bren/model_renderer.c"

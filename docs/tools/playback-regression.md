@@ -28558,3 +28558,44 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T151108Z-52a0e897`, with six differences and five inconclusive
 results against retail.
+
+## Shared BRender runtime ownership (4 December 2026)
+
+Studio and Preview now use the same C89 runtime owner. It starts indexed
+colour and depth rendering, keeps the host's diagnostic routing, and releases
+the highlight and shade before ending the depth renderer and SDK. The
+Preview session's admission and ownership transfer retain their existing
+order.
+
+The diagnostics fixture verified duplicate starts, contention, shutdown
+by the owning caller and restoration of the incoming diagnostic handler.
+The Studio world fixture released the shade on close and created a fresh
+highlight after reopening. Native Preview rejected an open while another
+owner held the renderer and opened successfully once it was released.
+The world-buffer, camera, render and export traces
+matched the preceding build. Live Studio exited cleanly on scaled playback
+and save and reopen. Seven camera screenshots matched the preceding build.
+
+All 82 x64 checks passed, including V3dmm and strict C89 syntax. Seventeen
+focused x86 checks, the standalone x86 renderer, 15 Classic checks and
+nine AddressSanitizer checks passed. Classic and SDL save/load passed after
+retries of the intermittent template-construction fixture and matched the
+reference template trace.
+
+Suite `20261204T152811Z-33c83bcc` completed 20 fresh SDL and Marcus runs
+against 10 retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T151655Z-da239811`
+byte for byte. All 90 comparison statuses matched the preceding suite,
+including 36 differences and 23 inconclusive results.
+
+The background-insertion suite `20261204T153341Z-f68002c8` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T152255Z-9cbfb98b`, with six differences and five inconclusive
+results against retail.
+
+The final rebuild repeated dissolve in suite `20261204T153451Z-d479304d`
+and the background-insertion movie in suite `20261204T153559Z-2216f256`.
+All 140 seek canvases, 36 comparison statuses and the retail frame and SDL
+sound traces matched the initial runs.

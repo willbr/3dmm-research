@@ -3186,6 +3186,13 @@ them through the draw snapshot, and submits their meshes and highlight
 transforms. It collects silhouette bounds through a scoped BRender callback
 and passes them to the existing dirty-region policy. Scaled bitmap export
 draws with bounds collection suspended and restores the previous callback.
+`renderer_runtime.c` manages the process-wide BRender runtime for Studio and
+Preview. Each host supplies a stable owner token. Studio can create several
+worlds under one runtime, and Preview transfers its ownership when it
+publishes a replacement session. The owning host closes its objects and
+caches before the runtime releases the highlight, shade, depth renderer and
+SDK in that order. Studio's diagnostic adapter stays installed through
+shutdown, then the runtime restores the incoming handler.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order
