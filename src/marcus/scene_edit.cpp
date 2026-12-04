@@ -227,21 +227,6 @@ static void CheckClipboard(const MarcusClipboardError &error)
     CheckActorRegistration(error.registration);
 }
 
-std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const std::filesystem::path &movie, unsigned long scene,
-    long frame, const MarcusObject &object)
-{
-    auto result = std::make_unique<MarcusObjectClipboard>();
-    result->file = MarcusCreateEventFile();
-    const auto profile = KauaiPrivateArchiveProfile();
-    const auto path = movie.u8string(), track = result->file->path.u8string();
-    MarcusClipboardError error;
-    result->track.reset(marcus_archive_copy_object(path.c_str(), track.c_str(), static_cast<MMU32>(scene),
-        static_cast<MMI32>(frame), &object, &profile, KauaiText::Services(), kctgSoc, &error));
-    if (!result->track)
-        CheckClipboard(error);
-    return result;
-}
-
 void MarcusPreparePastedObject(const MarcusMovieFile &draft, const MarcusObjectClipboard &clipboard,
     MMMovieActorMembership &member, MMI32 frame, MMI32 retailSource, void *context, MMMovieArchiveAssignSource *assign)
 {
@@ -351,6 +336,31 @@ struct ArchiveDraftHost
             std::rethrow_exception(failure);
     }
 };
+
+std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &copy)
+{
+    auto result = std::make_unique<MarcusObjectClipboard>();
+    result->file = MarcusCreateEventFile();
+    const auto profile = KauaiPrivateArchiveProfile();
+    const auto track = result->file->path.u8string();
+    ArchiveDraftHost host;
+    const auto drafts = host.Services();
+    MarcusArchiveCopyResult error;
+    result->track.reset(marcus_archive_copy_object(track.c_str(), &copy, &drafts, &profile, kctgSoc, &error));
+    host.Check();
+    if (!result->track)
+    {
+        CheckClipboard(error.transfer);
+        if (error.insertion == MM_MOVIE_ACTORS_NAME)
+            CheckTextName(error.status);
+        if (error.insertion == MM_MOVIE_ACTORS_INSERT)
+            CheckActorAuthor(error.status, error.detail);
+        CheckAppearanceEdit(error.pose);
+        CheckActorArchiveEdit(error.pose.status);
+        throw std::runtime_error("Cannot copy the selected actor.");
+    }
+    return result;
+}
 
 std::shared_ptr<MarcusMovieFile> MarcusApplyAnimation(const std::filesystem::path &path,
     const std::shared_ptr<MarcusMovieFile> &origin, const MarcusMovieFile &track,

@@ -337,69 +337,6 @@ static MMActorArchiveHost clipboard_host(ActorArchives *archives, const MMMovieA
     return host;
 }
 
-static const char *copy_clipboard_track(MarcusArchiveClipboard *clipboard, ActorArchives *archives, MMU32 scene,
-                                         const MarcusObject *object, MMU32 creator, int *transfer)
-{
-    const MMMovieArchiveEditor source = mm_private_archive_editor(archives->source);
-    const MMMovieArchiveEditor destination = mm_private_archive_editor(archives->destination);
-    const MMActorArchiveHost host = clipboard_host(archives, &source, &destination);
-    MMActorArchiveRequest request = {0};
-    unsigned short units[sizeof(object->name)];
-    size_t count;
-    if (mm_text_read_utf8(object->name, strlen(object->name), units, sizeof(units) / sizeof(*units), &count) != 1)
-        return "Cannot decode the object name.";
-    memcpy(clipboard->name, object->name, strlen(object->name) + 1);
-    clipboard->browser_flags = object->text ? 2 : object->prop ? 1 : 0;
-    if (!destination.add(destination.context, MM_SCENE_CHUNK, 0, &clipboard->sounds, NULL))
-        return "Cannot create the object clipboard.";
-    request.source_scene = scene;
-    request.destination_scene = clipboard->sounds;
-    request.actor_id = (MMI32)object->actor_id;
-    if (!mm_actor_archive_find(&source, scene, request.actor_id, &request.actor))
-        return "Cannot find the selected object in the movie.";
-    *transfer = mm_actor_archive_transfer(&request, &host, &clipboard->actor, NULL);
-    if (*transfer == MM_ACTOR_ARCHIVE_OK && !mm_private_archive_save(archives->destination, creator))
-        return "Cannot save the object clipboard.";
-    return NULL;
-}
-
-MarcusArchiveClipboard *marcus_archive_copy_object(const char *movie, const char *candidate,
-    MMU32 scene, MMI32 frame, const MarcusObject *object, const MMPrivateArchiveProfile *profile,
-    const MMTextHost *text, MMU32 creator, MarcusClipboardError *error)
-{
-    MarcusArchiveClipboard *clipboard;
-    ActorArchives archives = {NULL, NULL};
-    memset(error, 0, sizeof(*error));
-    clipboard = calloc(1, sizeof(*clipboard));
-    if (!clipboard)
-    {
-        error->message = "Insufficient memory to read the movie directory.";
-        return NULL;
-    }
-    mm_storage_init(&clipboard->sources, NULL);
-    clipboard->frame = frame;
-    archives.source = mm_native_private_archive_open_utf8(movie, MM_PRIVATE_ARCHIVE_READ, profile);
-    if (!archives.source)
-        error->message = "Cannot open this file as a chunky archive.";
-    else
-        error->message = read_clipboard_sources(clipboard, archives.source, profile, text);
-    if (!error->message)
-    {
-        archives.destination = mm_native_private_archive_open_utf8(candidate, MM_PRIVATE_ARCHIVE_CREATE, profile);
-        error->message = archives.destination ?
-            copy_clipboard_track(clipboard, &archives, scene, object, creator, &error->actor) :
-            "Cannot create the object clipboard.";
-    }
-    mm_private_archive_close(archives.destination);
-    mm_private_archive_close(archives.source);
-    if (error->message || error->actor != MM_ACTOR_ARCHIVE_OK)
-    {
-        marcus_archive_clipboard_destroy(clipboard);
-        return NULL;
-    }
-    return clipboard;
-}
-
 static int paste_error(MarcusClipboardError *error, const char *message)
 {
     error->message = message;
@@ -456,6 +393,27 @@ static int transfer_clipboard_actor(const MarcusArchiveClipboard *clipboard, Act
            paste_error(error, "Cannot assign the pasted actor's chunk number.");
 }
 
+static int transfer_archive_actor(ActorArchives *archives, const MMActorArchiveRequest *request,
+    MMU32 movie, const MMPrivateArchiveProfile *profile, const MMTextHost *text,
+    MMPrivateArchive *track, MMU32 actor, MMActorHeader *header, MarcusClipboardError *error)
+{
+    const MMMovieArchiveEditor source = mm_private_archive_editor(archives->source);
+    const MMMovieArchiveEditor destination = mm_private_archive_editor(archives->destination);
+    MarcusArchiveClipboard metadata = {0};
+    MMMovieArchiveEditor events;
+    int result = 0;
+    if (track)
+        events = mm_private_archive_editor(track);
+    mm_storage_init(&metadata.sources, NULL);
+    error->message = read_clipboard_sources(&metadata, archives->source, profile, text);
+    if (!error->message)
+        result = transfer_clipboard_actor(&metadata, archives, &source, &destination, request, movie,
+                                          MM_MOVIE_RETAIL_SOURCE_ID, text, track ? &events : NULL,
+                                          NULL, NULL, actor, header, error);
+    clear_clipboard_sources(&metadata);
+    return result;
+}
+
 int marcus_archive_prepare_paste(const MarcusArchiveClipboard *clipboard, const char *track, const char *candidate,
     MMMovieActorMembership *member, MMI32 frame, MMI32 retail, void *context, MMMovieArchiveAssignSource *assign,
     const MMPrivateArchiveProfile *profile, const MMTextHost *text, MMU32 creator, MarcusClipboardError *error)
@@ -506,7 +464,7 @@ int marcus_archive_prepare_paste(const MarcusArchiveClipboard *clipboard, const 
 }
 
 static int replace_text(MMPrivateArchive *file, MMU32 actor, const MMMovieActorTextEdit *edit,
-                        const MarcusArchiveDrafts *drafts, int pasted, int *detail)
+                        const MarcusArchiveDrafts *drafts, int retain_font, int *detail)
 {
     ActorArchives archives;
     MMMovieArchiveEditor editor;
@@ -524,7 +482,7 @@ static int replace_text(MMPrivateArchive *file, MMU32 actor, const MMMovieActorT
     request.name = (const unsigned char *)units + editor.text_unit;
     request.characters = actor_name(units, editor.text_unit, drafts->text, edit->name.legacy);
     request.retail_font = edit->retail_font;
-    request.retain_actor_font = pasted && !edit->retail_font;
+    request.retain_actor_font = retain_font && !edit->retail_font;
     request.custom_material = edit->custom_material;
     host.destination = &editor;
     host.text = drafts->text;
@@ -542,7 +500,7 @@ typedef struct ActorAppearance
     const MMMovieActorTrackEdit *costume;
     const MarcusArchiveDrafts *drafts;
     MarcusArchiveActorResult *result;
-    int pasted;
+    int retain_font;
 } ActorAppearance;
 
 static int apply_appearance(void *p, MMU32 actor)
@@ -553,7 +511,7 @@ static int apply_appearance(void *p, MMU32 actor)
     if (appearance->text)
     {
         result->text = replace_text(appearance->file, actor, appearance->text, drafts,
-                                    appearance->pasted, &result->text_detail);
+                                    appearance->retain_font, &result->text_detail);
         if (result->text != MM_ACTOR_AUTHOR_OK)
             return 0;
     }
@@ -587,8 +545,8 @@ static int place_edits(MMPrivateArchive *file, const MarcusArchiveMovieEdits *ed
             ActorAppearance appearance;
             appearance.file = file;
             appearance.text = mm_movie_text_journal_find(edits->texts, row->scene, row->actor);
-            appearance.pasted = member && member->kind == MM_MOVIE_ACTOR_PASTED;
-            appearance.costume = appearance.pasted ? NULL :
+            appearance.retain_font = member && member->kind == MM_MOVIE_ACTOR_PASTED;
+            appearance.costume = appearance.retain_font ? NULL :
                                  mm_movie_track_journal_find(edits->costumes, row->scene, row->actor);
             appearance.drafts = drafts;
             appearance.result = out;
@@ -634,7 +592,7 @@ static MMPrivateArchive *open_actor_source(void *p, const void *file)
     return mm_native_private_archive_open_utf8(sources->templates, MM_PRIVATE_ARCHIVE_READ, sources->profile);
 }
 
-static int register_pasted_actor(const MMMovieArchiveEditor *editor, const MMTextHost *text, MMU32 movie,
+static int register_clipboard_actor(const MMMovieArchiveEditor *editor, const MMTextHost *text, MMU32 movie,
                                   const MMMovieActorMembership *member, const MMActorHeader *header,
                                   MMI32 first_frame, MarcusClipboardError *error)
 {
@@ -669,6 +627,164 @@ static int register_pasted_actor(const MMMovieArchiveEditor *editor, const MMTex
     return error->registration == MM_ACTOR_REGISTER_OK;
 }
 
+static int copy_archived_actor(MMPrivateArchive *file, const MarcusArchiveActorCopy *copy,
+    const MMMovieActorMembership *member, const MMMovieActorTrackEdit *track, const MarcusArchiveDrafts *drafts,
+    const MMPrivateArchiveProfile *profile, MMU32 movie, const MMMovieActorMembership *target,
+    MarcusClipboardError *error)
+{
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    ActorArchives archives;
+    MMPrivateArchive *events = NULL;
+    MMActorArchiveRequest request = {0};
+    MMActorHeader header;
+    int result = 0;
+    archives.destination = file;
+    archives.source = member ? drafts->open(drafts->context, member->draft.source.file) :
+                               mm_native_private_archive_open_utf8(copy->movie, MM_PRIVATE_ARCHIVE_READ, profile);
+    if (!archives.source)
+        return paste_error(error, "Cannot open the selected actor's archive.");
+    request.actor = (MMU32)copy->object->chunk;
+    request.actor_id = target->actor.actor_id;
+    request.source_scene = member ? 0 : copy->scene;
+    request.destination_scene = target->actor.scene;
+    if (!member)
+    {
+        const MMMovieArchiveEditor source = mm_private_archive_editor(archives.source);
+        if (!mm_actor_archive_find(&source, copy->scene, request.actor_id, &request.actor))
+        {
+            paste_error(error, "Cannot find the selected object in the movie.");
+            goto done;
+        }
+    }
+    if (track && !(events = drafts->open(drafts->context, track->file)))
+    {
+        paste_error(error, "Cannot open the copied actor's edited events.");
+        goto done;
+    }
+    result = transfer_archive_actor(&archives, &request, movie, profile, drafts->text, events,
+                                    target->actor.number, &header, error) &&
+             register_clipboard_actor(&editor, drafts->text, movie, target, &header, copy->first, error);
+done:
+    mm_private_archive_close(events);
+    mm_private_archive_close(archives.source);
+    return result;
+}
+
+static int copy_sourced_actor(MMPrivateArchive *file, const MarcusArchiveActorCopy *copy,
+    const MMMovieActorMembership *actor, const MarcusArchiveDrafts *drafts, const MMPrivateArchiveProfile *profile,
+    MarcusArchiveCopyResult *out)
+{
+    const void *lease = actor->draft.source.file;
+    MMPrivateArchive *library = lease ? drafts->open(drafts->context, lease) :
+        mm_native_private_archive_open_utf8(copy->templates, MM_PRIVATE_ARCHIVE_READ, profile);
+    if (!library)
+        return paste_error(&out->transfer, "Cannot open the selected object's template library.");
+    out->insertion = mm_movie_actor_store_source(file, library, drafts->text, actor, &out->status, &out->detail);
+    mm_private_archive_close(library);
+    return out->insertion == MM_MOVIE_ACTORS_STORED;
+}
+
+static int write_clipboard_actor(MarcusArchiveClipboard *clipboard, MMPrivateArchive *file,
+    const MarcusArchiveActorCopy *copy, const MarcusArchiveDrafts *drafts,
+    const MMPrivateArchiveProfile *profile, MarcusArchiveCopyResult *out)
+{
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    const MMU32 number = (MMU32)copy->object->chunk;
+    const MMMovieActorMembership *member = mm_movie_membership_journal_find(copy->members, copy->scene, number);
+    const MMMovieActorPoseEdit *pose = mm_movie_pose_journal_find(copy->poses, copy->scene, number);
+    const MMMovieActorTextEdit *text = mm_movie_text_journal_find(copy->texts, copy->scene, number);
+    const MMMovieActorTrackEdit *track = mm_movie_track_journal_find(copy->tracks, copy->scene, number);
+    const int sourced = member && member->kind == MM_MOVIE_ACTOR_SOURCE;
+    MMMovieActorMembership target = {0};
+    MMMovieArchiveRoot root;
+    MMSceneState scene;
+    ActorAppearance appearance = {0};
+    MMMovieActorPoseEdit edit = {0};
+    if (member && (member->membership != MM_ACTOR_MEMBERSHIP_ADDED || member->kind == MM_MOVIE_ACTOR_CAPTURED))
+        return paste_error(&out->transfer, "The selected actor is unavailable.");
+    out->transfer.scene = mm_movie_archive_ensure_root(&editor, &root);
+    if (out->transfer.scene != MM_MOVIE_SCENE_ARCHIVE_OK)
+        return 0;
+    if (!mm_scene_init(&scene, editor.text_unit))
+        return paste_error(&out->transfer, "Cannot initialize the clipboard scene.");
+    scene.currentFrame = scene.firstFrame = copy->first;
+    scene.lastFrame = copy->last;
+    if (!mm_scene_archive_create(&editor, &scene, &clipboard->sounds))
+        return paste_error(&out->transfer, "Cannot create the object clipboard scene.");
+    if (sourced)
+        target = *member;
+    target.actor.scene = clipboard->sounds;
+    target.actor.number = 0;
+    target.actor.actor_id = (MMI32)copy->object->actor_id;
+    target.draft.source.browser_flags = (MMU32)clipboard->browser_flags;
+    if (sourced)
+    {
+        if (!copy_sourced_actor(file, copy, &target, drafts, profile, out))
+            return 0;
+    }
+    else
+    {
+        memcpy(target.draft.source.name, clipboard->name, strlen(clipboard->name) + 1);
+        if (!copy_archived_actor(file, copy, member, track, drafts, profile, root.number, &target, &out->transfer))
+            return 0;
+    }
+    appearance.file = file;
+    appearance.text = text;
+    appearance.costume = sourced ? track : NULL;
+    appearance.drafts = drafts;
+    appearance.result = &out->pose;
+    appearance.retain_font = 1;
+    if (pose || text || appearance.costume)
+    {
+        if (pose)
+            edit = *pose;
+        else
+        {
+            edit.shape.rotation[0] = edit.shape.rotation[4] = edit.shape.rotation[8] = 1;
+            edit.shape.scale[0] = edit.shape.scale[1] = edit.shape.scale[2] = 1;
+        }
+        edit.scene = target.actor.scene;
+        edit.actor = target.actor.number;
+        out->pose.status = mm_movie_actor_pose_store(&edit, &editor, &appearance, apply_appearance);
+        if (out->pose.status != MM_ACTOR_EDIT_ARCHIVE_OK)
+            return 0;
+    }
+    if (!mm_actor_archive_find(&editor, target.actor.scene, target.actor.actor_id, &clipboard->actor))
+        return paste_error(&out->transfer, "Cannot find the actor in the clipboard.");
+    out->transfer.message = read_clipboard_sources(clipboard, file, profile, drafts->text);
+    return out->transfer.message == NULL;
+}
+
+MarcusArchiveClipboard *marcus_archive_copy_object(const char *candidate, const MarcusArchiveActorCopy *copy,
+    const MarcusArchiveDrafts *drafts, const MMPrivateArchiveProfile *profile, MMU32 creator, MarcusArchiveCopyResult *out)
+{
+    MarcusArchiveClipboard *clipboard;
+    MMPrivateArchive *file;
+    int ready;
+    memset(out, 0, sizeof(*out));
+    clipboard = calloc(1, sizeof(*clipboard));
+    if (!clipboard)
+    {
+        out->transfer.message = "Insufficient memory for the object clipboard.";
+        return NULL;
+    }
+    mm_storage_init(&clipboard->sources, NULL);
+    clipboard->frame = copy->frame;
+    clipboard->browser_flags = copy->object->text ? 2 : copy->object->prop ? 1 : 0;
+    memcpy(clipboard->name, copy->object->name, strlen(copy->object->name) + 1);
+    file = mm_native_private_archive_open_utf8(candidate, MM_PRIVATE_ARCHIVE_CREATE, profile);
+    ready = file && write_clipboard_actor(clipboard, file, copy, drafts, profile, out);
+    if (!file)
+        out->transfer.message = "Cannot create the object clipboard.";
+    else if (ready && !mm_private_archive_save(file, creator))
+        ready = paste_error(&out->transfer, "Cannot save the object clipboard.");
+    mm_private_archive_close(file);
+    if (ready)
+        return clipboard;
+    marcus_archive_clipboard_destroy(clipboard);
+    return NULL;
+}
+
 static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMovieActorMembership *member)
 {
     const ActorSources *sources = p;
@@ -677,8 +793,6 @@ static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMo
     const MMMovieActorTrackEdit *track = mm_movie_track_journal_find(sources->tracks, member->actor.scene, member->actor.number);
     MarcusClipboardError *error = sources->paste_error;
     ActorArchives archives;
-    MarcusArchiveClipboard metadata = {0};
-    MMMovieArchiveEditor source, events;
     MMPrivateArchive *track_file = NULL;
     MMMovieArchiveRoot root;
     MMSceneState scene;
@@ -689,11 +803,6 @@ static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMo
     archives.source = open_actor_source(p, member->draft.source.file);
     if (!archives.source)
         return paste_error(error, "Cannot open the pasted actor draft.");
-    mm_storage_init(&metadata.sources, NULL);
-    error->message = read_clipboard_sources(&metadata, archives.source, sources->profile, text);
-    if (error->message)
-        goto done;
-    source = mm_private_archive_editor(archives.source);
     if (track)
     {
         track_file = open_actor_source(p, track->file);
@@ -702,7 +811,6 @@ static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMo
             paste_error(error, "Cannot open the pasted actor's edited events.");
             goto done;
         }
-        events = mm_private_archive_editor(track_file);
     }
     if (!mm_scene_archive_read_header(&editor, member->actor.scene, &scene))
     {
@@ -715,14 +823,12 @@ static int store_pasted_actor(void *p, MMPrivateArchive *destination, const MMMo
     request.actor = member->actor.number;
     request.actor_id = member->actor.actor_id;
     request.destination_scene = member->actor.scene;
-    result = transfer_clipboard_actor(&metadata, &archives, &source, &editor, &request, root.number,
-                                      MM_MOVIE_RETAIL_SOURCE_ID, text, track ? &events : NULL, NULL, NULL,
-                                      member->actor.number, &header, error) &&
-             register_pasted_actor(&editor, text, root.number, member, &header, scene.firstFrame, error);
+    result = transfer_archive_actor(&archives, &request, root.number, sources->profile, text, track_file,
+                                    member->actor.number, &header, error) &&
+             register_clipboard_actor(&editor, text, root.number, member, &header, scene.firstFrame, error);
 done:
     mm_private_archive_close(track_file);
     mm_private_archive_close(archives.source);
-    clear_clipboard_sources(&metadata);
     return result;
 }
 

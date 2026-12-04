@@ -2676,9 +2676,13 @@ private archive and adds it through the live C89 membership journal. The
 shared actor loader reads its native track. Live rendering and the background
 timing helper use the mounted draft. Save embeds the draft into the destination
 scene and writes the roll call, and undo removes the actor with its cues.
-Next, move Marcus clipboard copy onto the live actor journal. Read the selected
-actor's effective route, events, appearance and sounds into the clipboard
-archive without materializing the rest of the movie.
+Marcus clipboard copy now writes just the selected actor to the clipboard.
+The C89 writer reads a stored actor, inserted template, or mounted paste draft
+and applies the selected actor's pending costume, 3D text, and pose edits.
+The private clipboard keeps the native route, events, and referenced media.
+Next, move Marcus action and path edits into the shared live actor track
+journal. Stage the edited route and events, apply them at the current frame,
+and preserve scene range changes, timing, save, and undo.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

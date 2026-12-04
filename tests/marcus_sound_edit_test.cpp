@@ -391,6 +391,12 @@ int main(int argc, char **argv)
             return motionCue;
         };
         const int liveMotionCue = pastedCues(p.get());
+        check(marcus_set_costumes(p.get(), pasted, &costume, 1), "Edit the live pasted actor's costume");
+        const auto livePasteDocument = marcus_document(p.get());
+        const std::unique_ptr<MarcusObjectClipboard, decltype(&marcus_object_clipboard_destroy)> copiedPaste(
+            marcus_copy_object(p.get(), pasted), marcus_object_clipboard_destroy);
+        check(copiedPaste && marcus_document(p.get()) == livePasteDocument && marcus_undo(p.get()),
+            "Copy a live pasted actor with its edited events and preserve the source history");
         const auto pastedBundle = (dir / "pasted-actor-sounds.vmm").u8string();
         check(marcus_save_copy(p.get(), pastedBundle.c_str()), "Save copied actor sounds in the storyboard bundle");
         check(marcus_sound(p.get(), liveMotionCue, &sound), "Read the live motion cue for editing");
@@ -412,8 +418,17 @@ int main(int argc, char **argv)
         pastedCues(p.get());
         check(marcus_add_scene(p.get(), 11, argv[1], argv[2]) && marcus_select_scene(p.get(), 0),
             "Leave later scenes for the background timing reader");
-        const int timedPaste = marcus_paste_object(p.get(), copy.get());
+        const int timedPaste = marcus_paste_object(p.get(), copiedPaste.get());
         check(timedPaste >= 0 && marcus_object(p.get(), timedPaste, &duplicate), "Paste into the earlier scene");
+        bool costumeCopied = false;
+        for (int i = 0, count = marcus_costume_count(p.get(), timedPaste); i < count; ++i)
+        {
+            MarcusCostume choice{};
+            if (marcus_costume(p.get(), timedPaste, i, &choice) && choice.body_set == costume.body_set &&
+                choice.costume == costume.costume && choice.selected)
+                costumeCopied = true;
+        }
+        check(costumeCopied, "Pasting again retains the copied costume");
         int timing = marcus_movie_time_async(p.get(), &pending);
         check(timing == 0, "Start background timing with a live pasted actor");
         const auto deadline = SDL_GetTicks() + 15000;

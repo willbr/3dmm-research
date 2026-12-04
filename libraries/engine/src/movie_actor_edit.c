@@ -208,10 +208,12 @@ static int store_captured_actor(MMPrivateArchive *archive, const MMMovieArchiveE
     return insert_actor(&host, &insert, &tmpl, 0, detail);
 }
 
-static int store_sourced_actor(MMPrivateArchive *archive, const MMMovieArchiveEditor *editor, MMPrivateArchive *library,
+int mm_movie_actor_store_source(MMPrivateArchive *archive, MMPrivateArchive *library,
                                const MMTextHost *text, const MMMovieActorMembership *member, int *status, int *detail)
 {
     const MMMovieArchiveEditor source = mm_private_archive_editor(library);
+    const MMMovieArchiveEditor destination = mm_private_archive_editor(archive);
+    const MMMovieArchiveEditor *editor = &destination;
     SceneTextArchive archives;
     MMActorAuthorHost host;
     MMActorInsert insert = membership_insert(member);
@@ -285,7 +287,7 @@ int mm_movie_membership_journal_store(const MMMovieActorMembershipJournal *journ
                 MMPrivateArchive *library = sources && (file || !retail) ? sources->open(sources->context, file) : retail;
                 if (!file)
                     retail = library;
-                result = library ? store_sourced_actor(archive, &editor, library, text, item, status, detail) :
+                result = library ? mm_movie_actor_store_source(archive, library, text, item, status, detail) :
                                    file ? MM_MOVIE_ACTORS_DRAFT : MM_MOVIE_ACTORS_LIBRARY;
                 if (file)
                     mm_private_archive_close(library);

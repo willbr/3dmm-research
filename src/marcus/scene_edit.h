@@ -10,8 +10,7 @@ struct MarcusObjectClipboard
     std::unique_ptr<MarcusArchiveClipboard, decltype(&marcus_archive_clipboard_destroy)>
         track{nullptr, marcus_archive_clipboard_destroy};
 };
-std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const std::filesystem::path &movie, unsigned long scene,
-    long frame, const MarcusObject &object);
+std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &);
 void MarcusPreparePastedObject(const MarcusMovieFile &, const MarcusObjectClipboard &,
     MMMovieActorMembership &, MMI32 frame, MMI32 retailSource, void *, MMMovieArchiveAssignSource *);
 std::shared_ptr<MarcusMovieFile> MarcusReframeScene(const std::filesystem::path &movie,

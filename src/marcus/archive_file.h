@@ -44,11 +44,6 @@ typedef struct MarcusClipboardError
     int actor, source, scene, registration;
 } MarcusClipboardError;
 
-/* Copy into a fresh private archive. Publish the clipboard only after saving
- * its track and retained assets. The host owns both the file and clipboard. */
-MarcusArchiveClipboard *marcus_archive_copy_object(const char *movie, const char *candidate,
-    MMU32 scene, MMI32 frame, const struct MarcusObject *, const MMPrivateArchiveProfile *,
-    const struct MMTextHost *, MMU32 creator, MarcusClipboardError *);
 /* Prepare a mounted actor draft in a fresh archive. The input clipboard stays
  * reusable. The caller assigns the actor, scene and mounted source in member. */
 int marcus_archive_prepare_paste(const MarcusArchiveClipboard *, const char *track, const char *candidate,
@@ -80,6 +75,30 @@ typedef struct MarcusArchiveActorResult
 {
     int status, text, text_detail, costume;
 } MarcusArchiveActorResult;
+
+typedef struct MarcusArchiveActorCopy
+{
+    const char *movie, *templates;
+    const struct MarcusObject *object;
+    MMU32 scene;
+    MMI32 frame, first, last;
+    const struct MMMovieActorMembershipJournal *members;
+    const struct MMMoviePoseJournal *poses;
+    const struct MMMovieTextJournal *texts;
+    const struct MMMovieActorTrackJournal *tracks;
+} MarcusArchiveActorCopy;
+
+typedef struct MarcusArchiveCopyResult
+{
+    MarcusClipboardError transfer;
+    MarcusArchiveActorResult pose;
+    int insertion, status, detail;
+} MarcusArchiveCopyResult;
+
+/* Write the selected actor and its journal edits into a fresh private archive.
+ * Publish the clipboard only after saving its track and retained assets. */
+MarcusArchiveClipboard *marcus_archive_copy_object(const char *candidate, const MarcusArchiveActorCopy *,
+    const MarcusArchiveDrafts *, const MMPrivateArchiveProfile *, MMU32 creator, MarcusArchiveCopyResult *);
 
 typedef struct MarcusArchiveMovieEdits
 {

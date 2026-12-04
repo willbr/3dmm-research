@@ -2693,6 +2693,12 @@ When materializing a movie, the native writer remaps the actor's references
 into the destination archive and registers its roll-call entry. The ASM
 worker renders materialized scenes that contain pasted actors.
 
+The clipboard writer reads the selected actor from the base archive, a pending
+template insertion, or a mounted paste draft. It uses the C89 transfer and
+authoring writers to combine the actor with its pending events, text,
+materials, and placement in a private one-actor archive. Copy leaves the live
+scene and undo history untouched.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

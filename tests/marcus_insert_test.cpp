@@ -227,6 +227,18 @@ int main(int argc, char **argv)
             marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image) &&
             materialPixels == std::vector<unsigned char>(image.rgba, image.rgba + image.pitch * image.height),
             "Scene selection restores the edited text and transformed pattern");
+        MarcusObjectShape clipboardShape{};
+        require(marcus_object_shape(player.get(), editIndex, &clipboardShape, nullptr, nullptr),
+            "Read the text shape before copying unsaved edits");
+        clipboardShape.scale[2] = 1.375f;
+        require(marcus_set_object_shape(player.get(), editIndex, &clipboardShape), "Resize live text before copying it");
+        MarcusBounds copiedBounds{};
+        require(marcus_object_bounds(player.get(), editIndex, &copiedBounds) && copiedBounds.valid,
+            "Read the transformed text bounds before copying");
+        const auto clipboardDocument = marcus_document(player.get());
+        Clipboard textCopy(marcus_copy_object(player.get(), editIndex), marcus_object_clipboard_destroy);
+        require(textCopy && marcus_document(player.get()) == clipboardDocument && marcus_undo(player.get()),
+            "Copy the pending material and pose without publishing a document edit");
         const auto materialPath = (std::filesystem::u8path(argv[3]).parent_path() / "material-text.3mm").u8string();
         require(marcus_save_copy(player.get(), materialPath.c_str()), "Save material and texture placement");
         MarcusObject textBefore = {}, textAfter = {};
@@ -258,8 +270,6 @@ int main(int argc, char **argv)
         require(marcus_text(player.get(), editIndex, &settings) && appearanceMatches(settings.appearance) &&
             marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &image) && materialPixels ==
             std::vector<unsigned char>(image.rgba, image.rgba + image.pitch * image.height), "Native material round trip preserves properties and exact pixels");
-        Clipboard textCopy(marcus_copy_object(player.get(), editIndex), marcus_object_clipboard_destroy);
-        require(bool(textCopy), "Copy textured 3D text");
         player.reset(marcus_create());
         require(marcus_add_scene(player.get(), 11, argv[1], argv[2]), "Open a new destination movie");
         const int pastedText = marcus_paste_object(player.get(), textCopy.get());
@@ -268,6 +278,12 @@ int main(int argc, char **argv)
             marcus_text(player.get(), pastedText, &pastedSettings) && std::string(pastedSettings.text) == "Edited" &&
             pastedSettings.font == otherFont.chunk && appearanceMatches(pastedSettings.appearance),
             "Paste rebases the entrance and keeps the embedded text, font and material");
+        MarcusBounds pastedBounds{};
+        require(marcus_object_bounds(player.get(), pastedText, &pastedBounds) && pastedBounds.valid,
+            "Read the pasted geometry after undo and reload in the source document");
+        for (int i = 0; i < 24; ++i)
+            require(std::abs(pastedBounds.corners[i] - copiedBounds.corners[i]) < .002f,
+                "Paste preserves the copied text geometry and placement");
         const auto clipboardPath = (std::filesystem::u8path(argv[3]).parent_path() / "clipboard-text.3mm").u8string();
         require(marcus_save_copy(player.get(), clipboardPath.c_str()) &&
             marcus_open(player.get(), clipboardPath.c_str(), argv[1], argv[2]) &&

@@ -27766,3 +27766,24 @@ playback. SDL matched all 16 retail sound requests. Both hosts' seek
 canvases were byte-identical to suite `20261204T074004Z-490cf883`. All 90
 comparison statuses matched that suite, including 36 differences and 23
 inconclusive results.
+
+## Marcus clipboard copy through the C89 journal (4 December 2026)
+
+The headless insert fixture copies 3D text with pending material and shape
+edits. It undoes the shape change in the original document, then pastes
+into a new movie and compares the text's world-space bounds, font, and
+material with the copied values. The sound fixture copies a live pasted
+actor after a costume edit and undoes that edit in the source scene. It
+then pastes the copy again and checks the selected costume, ordinary and
+motion sound bindings, and background sound timing.
+
+Twenty x64 checks, twelve x86 checks, three AddressSanitizer checks, and two
+Classic scene editing and save/load checks passed. The headless insert and
+player checks also passed with the rebuilt 32-bit assembly-renderer worker.
+
+Suite `20261204T081405Z-b8ad46b6` repeated the five retail cases. Each host
+matched 300 frame markers in seek mode and 300 in normal playback. SDL
+matched all 16 retail sound requests. Both hosts' seek canvases were
+byte-identical to suite `20261204T080251Z-f50e879f`. All 90 comparison
+statuses matched that baseline, including 36 differences and 23 inconclusive
+results.

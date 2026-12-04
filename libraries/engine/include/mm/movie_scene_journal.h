@@ -276,6 +276,10 @@ typedef struct MMMovieActorMembershipSource
     struct MMPrivateArchive *(*open)(void *, const void *file);
     int (*paste)(void *, struct MMPrivateArchive *, const MMMovieActorMembership *);
 } MMMovieActorMembershipSource;
+/* Write a single sourced insertion with the same template and entrance
+ * rules as the membership journal writer. Both archives are borrowed. */
+int mm_movie_actor_store_source(struct MMPrivateArchive *, struct MMPrivateArchive *library,
+                               const MMTextHost *, const MMMovieActorMembership *, int *status, int *detail);
 enum
 {
     MM_MOVIE_ACTORS_STORED, MM_MOVIE_ACTORS_LIBRARY, MM_MOVIE_ACTORS_DRAFT,

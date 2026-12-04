@@ -1979,9 +1979,14 @@ extern "C"
             MarcusObject selected;
             if (player->selected < 0 || !marcus_object(player, object, &selected))
             { error.message = "Select an object to copy."; return false; }
-            const auto file = MaterializedMovie(*player);
-            const auto &path = file == player->timingInput ? player->content->movie : file->path;
-            copy = MarcusCopyObject(path, player->sceneInfo.Number(player->selected), player->preview.Info().currentFrame, selected);
+            const auto movie = player->content->movie.u8string();
+            const auto templates = (std::filesystem::u8path(player->timingContent) / "tmpls.3cn").u8string();
+            const auto &frame = player->preview.Info();
+            const auto &edits = *player->edits;
+            const MarcusArchiveActorCopy source{movie.c_str(), templates.c_str(), &selected,
+                player->sceneInfo.Number(player->selected), frame.currentFrame, frame.firstFrame, frame.lastFrame,
+                edits.members.get(), player->poses.get(), edits.texts.get(), edits.costumes.get()};
+            copy = MarcusCopyObject(source);
             return bool(copy);
         });
         return copy.release();
