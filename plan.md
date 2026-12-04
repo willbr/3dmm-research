@@ -2778,8 +2778,14 @@ the renderer binding carried by each template owner. Template reads, costumes,
 poses, generated text and action queries use the owner's binding. Studio keeps
 its editable objects, tag resolver, allocation diagnostics and localized 3D text
 action names.
-Next, share the background resource and camera binding used by Studio and
-Preview. Preserve Studio's camera editing, world registration and draw order.
+Studio and Preview now resolve camera slots and image links through the same
+C89 background reader. Preview's camera guides use the same binding as scene
+selection. Studio keeps its cache reads and updates images and placement
+before publishing the camera to the world. Background renderer operations
+build in the shared C89 library, with Studio supplying its allocator and
+diagnostics.
+Next, share the selected camera's colour and depth image preparation. Preserve
+Studio's buffer scaling and Preview's depth meshes and indexed colours.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

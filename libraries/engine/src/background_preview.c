@@ -10,19 +10,6 @@
 #define MINIMUM (-2147483647 - 1)
 typedef char depth_sample_must_be_two_bytes[sizeof(unsigned short) == 2 ? 1 : -1];
 
-static int graph_payload(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out, int *result)
-{
-    return mm_background_graph_payload(context, type, number, receive, out, result);
-}
-
-static int image_child(void *context, MMU32 camera, int depth, MMU32 *number)
-{
-    const MMMovieSessionGraph *graph = context;
-    MMChunkAccess chunks;
-    graph->access(graph->context, &chunks);
-    return mm_background_camera_image_link(&chunks, camera, depth, number) == MM_CHUNK_OK;
-}
-
 static int read_colour(void *context, const MMReadStream *stream)
 {
     MMMaskedOwner **out = (MMMaskedOwner **)context;
@@ -53,12 +40,12 @@ static void *fetch_bitmap(void *context, MMU32 number, int depth)
     if (depth)
     {
         MMDepthOwner *owner = NULL;
-        if (graph_payload(context, 0x5a424d50UL, number, read_depth, &owner, &decoded) == MM_CHUNK_OK && decoded)
+        if (mm_background_graph_payload(context, 0x5a424d50UL, number, read_depth, &owner, &decoded) == MM_CHUNK_OK && decoded)
             return owner;
         mm_depth_owner_release(owner);
         return NULL;
     }
-    if (graph_payload(context, 0x4d424d50UL, number, read_colour, &colour, &decoded) == MM_CHUNK_OK && decoded)
+    if (mm_background_graph_payload(context, 0x4d424d50UL, number, read_colour, &colour, &decoded) == MM_CHUNK_OK && decoded)
         return colour;
     mm_masked_owner_release(colour);
     return NULL;
@@ -97,8 +84,6 @@ static void draw_depth(void *context, void *owner, unsigned short *pixels, MMU32
 static void bind_graph(MMBackgroundPreviewServices *s, MMMovieSessionGraph *graph)
 {
     s->context = graph;
-    s->payload = graph_payload;
-    s->child = image_child;
     s->fetch = fetch_bitmap;
     s->release = release_bitmap;
     s->bounds = bitmap_bounds;
@@ -286,8 +271,8 @@ static int capture_selection(void *context, const MMBackgroundCameraBinding *bin
                result > 0 ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
 }
 
-int mm_background_preview_select_graph(MMBackgroundPreview *p, const MMMovieSessionGraph *graph, MMU32 background,
-                                        MMU32 slot, int update_placement, const MMBackgroundPreviewServices *s)
+static int read_graph_camera(MMBackgroundPreview *p, const MMMovieSessionGraph *graph, MMU32 background,
+                             MMU32 slot, int update_placement, MMBackgroundCameraBinding *binding)
 {
     GraphSelection selection;
     int result;
@@ -295,9 +280,19 @@ int mm_background_preview_select_graph(MMBackgroundPreview *p, const MMMovieSess
     selection.slot = slot;
     selection.update_placement = update_placement;
     result = mm_movie_camera_graph(graph, background, slot, capture_selection, &selection, NULL);
+    if (result == MM_MOVIE_OK)
+        *binding = selection.binding;
+    return result;
+}
+
+int mm_background_preview_select_graph(MMBackgroundPreview *p, const MMMovieSessionGraph *graph, MMU32 background,
+                                        MMU32 slot, int update_placement, const MMBackgroundPreviewServices *s)
+{
+    MMBackgroundCameraBinding binding;
+    int result = read_graph_camera(p, graph, background, slot, update_placement, &binding);
     if (result != MM_MOVIE_OK)
         return result == MM_MOVIE_MEMORY ? MM_BACKGROUND_PREVIEW_PLACEMENT_MEMORY : 0;
-    return finish_selection(p, slot, &selection.binding, update_placement, s);
+    return finish_selection(p, slot, &binding, update_placement, s);
 }
 typedef struct CameraSelection
 {
@@ -544,17 +539,20 @@ void mm_background_preview_overlay_palette(const MMBackgroundPreviewOwner *owner
 
 int mm_background_preview_set_camera(MMBackgroundPreviewOwner *owner, MMU32 slot, int update_placement)
 {
-    MMBackgroundPreviewServices services = owner->services;
-    services.child = NULL;
     return mm_background_preview_select_graph(&owner->preview, &owner->graph, owner->number, slot, update_placement,
-                                               &services);
+                                               &owner->services);
+}
+
+static int projection_camera(void *context, MMU32 slot, MMBackgroundCameraBinding *out)
+{
+    MMBackgroundPreviewOwner *owner = context;
+    return read_graph_camera(&owner->preview, &owner->graph, owner->number, slot, 0, out) == MM_MOVIE_OK;
 }
 
 int mm_background_preview_projection(MMBackgroundPreviewOwner *owner, MMU32 slot, MMPreviewProjection *out)
 {
-    const MMBackgroundPreview *p = &owner->preview;
-    const MMU32 *numbers = (const MMU32 *)p->metadata.buffers[0].data;
-    return mm_preview_projection_cache_get(&owner->projections, numbers, p->camera_count, slot, out, &owner->services);
+    return mm_preview_projection_cache_get(&owner->projections, owner->preview.camera_count, slot, out,
+                                          &owner->services, projection_camera, owner);
 }
 
 int mm_background_preview_next_place(MMBackgroundPreviewOwner *owner, float point[3])

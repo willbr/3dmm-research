@@ -269,13 +269,14 @@ hosts reproduce the ordinary and motion sound cues. Studio passes all eight
 VMM workflow checks, and Marcus matches the retained VMM viewport hash.
 Validation is in `tmp/c89-graph-blocks`.
 
-`mm_movie_camera_graph` evaluates the selected CAM in its owning background
-graph. Studio and Preview pass the slot chosen by their live timelines
-and apply its `MMBackgroundCameraBinding` directly. The binding contains
-decoded pose and exact colour and depth keys. During application the same
-payload supplies placement points. Studio applies the BRender world effects.
-Preview owns its placement points in C storage and can apply a temporary
-camera while retaining the active placement cursor.
+`mm_background_camera_visit` evaluates the selected CAM in its owning
+background. The cache, graph and stored movie readers supply the payload to
+the same visitor. Its `MMBackgroundCameraBinding` contains the decoded pose
+and exact colour and depth keys. Studio keeps the cached CAM block readable
+while the world installs the images and the engine reads the placement points.
+Preview stages the points before fetching images and retains the placement
+cursor for temporary selection. The camera guide reads the same binding and
+checks that the live slot still identifies the admitted camera.
 
 `MMRenderFrame` carries the world, camera and colour/depth targets at the
 renderer boundary. Marcus's C render controller allocates the targets and
@@ -3164,6 +3165,10 @@ copying. It supplies the action, model and costume readers and the 3D text
 font and material services. Studio supplies the tracked allocator and
 validation hooks and resolves localized text action names. The Classic and
 Preview entry points invoke the same body, costume, pose and action routines.
+The shared C89 BRender library also owns the background factory, light
+registration and camera application. The Studio host supplies the tracked
+allocator, world effects and diagnostics. The background owner supplies its
+light teardown services.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

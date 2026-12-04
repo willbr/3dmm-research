@@ -71,6 +71,8 @@ extern "C"
     /* Bind the selected CAM number to its decoded record. Link resolution
      * fills each image independently. A failed operation preserves output. */
     int mm_background_camera_binding_read(const MMReadStream *, MMU32 number, MMBackgroundCameraBinding *);
+    int mm_background_camera_binding_read_checked(const MMReadStream *, MMU32 number, MMBackgroundCameraBinding *,
+                                                  void (*diagnostic)(void *, int), void *);
     int mm_background_camera_binding_image(MMBackgroundCameraBinding *, int depth, MMBackgroundCameraImageRead,
                                            void *context);
     int mm_background_point_decode(const MMReadStream *, const MMBackgroundCameraData *, MMI32,

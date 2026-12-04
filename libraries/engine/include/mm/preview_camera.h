@@ -58,15 +58,17 @@ extern "C"
     int mm_preview_camera_placement(int ready, const MMI32 place[3], float point[3], const MMPreviewMath *);
     /* Unique C cache owner. Reset invalidates reads but retains capacity. Allocation
      * failure publishes no count/entry and can be retried. Read failures are cached.
-     * Camera numbers and bitmap references are borrowed; fetched bitmap references
+     * Camera bindings are copied; fetched bitmap references
      * release before validating bounds. No image selection/depth/mesh callbacks run.
      * Failed reads return the cached descriptor (zero for failures before decoding
      * a complete descriptor); allocation failure publishes a zero descriptor. */
     int mm_preview_projection_cache_init(MMPreviewProjectionCache *, const MMStorageAllocator *);
     void mm_preview_projection_cache_reset(MMPreviewProjectionCache *);
     void mm_preview_projection_cache_dispose(MMPreviewProjectionCache *);
-    int mm_preview_projection_cache_get(MMPreviewProjectionCache *, const MMU32 *numbers, MMU32 count, MMU32 index,
-                                        MMPreviewProjection *, const MMBackgroundPreviewServices *);
+    typedef int (*MMPreviewProjectionCamera)(void *, MMU32 slot, MMBackgroundCameraBinding *);
+    int mm_preview_projection_cache_get(MMPreviewProjectionCache *, MMU32 count, MMU32 index,
+                                        MMPreviewProjection *, const MMBackgroundPreviewServices *,
+                                        MMPreviewProjectionCamera, void *);
 #ifdef __cplusplus
 }
 #endif

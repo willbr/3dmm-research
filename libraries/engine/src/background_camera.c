@@ -53,6 +53,23 @@ int mm_background_camera_binding_read(const MMReadStream *stream, MMU32 number, 
     *out = binding;
     return 1;
 }
+int mm_background_camera_binding_read_checked(const MMReadStream *stream, MMU32 number, MMBackgroundCameraBinding *out,
+                                               void (*diagnostic)(void *, int), void *context)
+{
+    if (stream->length < MM_BACKGROUND_CAMERA_BYTES)
+    {
+        if (diagnostic)
+            diagnostic(context, MM_BACKGROUND_CAMERA_SHORT);
+        return 0;
+    }
+    if ((stream->length - MM_BACKGROUND_CAMERA_BYTES) % MM_BACKGROUND_POINT_BYTES)
+    {
+        if (diagnostic)
+            diagnostic(context, MM_BACKGROUND_CAMERA_TAIL);
+        return 0;
+    }
+    return mm_background_camera_binding_read(stream, number, out);
+}
 int mm_background_camera_binding_image(MMBackgroundCameraBinding *binding, int depth,
                                        MMBackgroundCameraImageRead read, void *context)
 {
@@ -138,17 +155,7 @@ int mm_background_camera_set(MMBackgroundCameraState *p, MMI32 index,
     s->lights_on(s->context);
     if (!s->read(s->context, index, &r, &number))
         return 0;
-    if (r.length < 76)
-    {
-        s->diagnostic(s->context, MM_BACKGROUND_CAMERA_SHORT);
-        return 0;
-    }
-    if ((r.length - 76) % 12)
-    {
-        s->diagnostic(s->context, MM_BACKGROUND_CAMERA_TAIL);
-        return 0;
-    }
-    return mm_background_camera_binding_read(&r, number, &binding) &&
+    return mm_background_camera_binding_read_checked(&r, number, &binding, s->diagnostic, s->context) &&
            mm_background_camera_apply(p, index, &binding, &r, s);
 }
 

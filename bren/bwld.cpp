@@ -282,7 +282,8 @@ MMBRenderBackgroundWorld World::BackgroundServices()
             const auto services = world->_CameraServices();
             mm_world_camera_set(&world->_camera, &camera->matrix, camera->near_z, camera->far_z, camera->fov, &services);
         },
-        [](void *p) { static_cast<PWorld>(p)->MarkDirty(); }
+        [](void *p) { static_cast<PWorld>(p)->MarkDirty(); },
+        mm_kauai_background_camera_diagnostic
     };
 }
 

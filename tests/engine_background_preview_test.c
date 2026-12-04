@@ -401,6 +401,8 @@ static void graph_owner(void)
     MMMovieSessionGraph source = {NULL, graph_access, NULL, graph_payload, NULL, NULL};
     MMStorageAllocator allocator = {NULL, resize, free_memory};
     MMBackgroundPreviewServices renderer = {0};
+    MMChunkEdit edit;
+    const MMChunkChild previous_camera = {MM_BACKGROUND_CAMERA, 4, 0};
     MMBackgroundPreviewOwner *owner = NULL, *previous;
     MMPreviewLive live;
     MMPreviewLiveServices live_services = {0};
@@ -508,6 +510,12 @@ static void graph_owner(void)
     CHECK(mm_preview_live_set_background(&live, &source, 1, colours, &renderer, 1) == MM_PREVIEW_LIVE_OK);
     CHECK(live.assets.background != previous && live.status.camera_count == 1 && !live.status.current_camera);
     CHECK(live.status.ready && live.status.scene && live.status.frame == 11);
+    graph.bad_camera = 0;
+    edit = fixture_chunk_edit(&graph.index);
+    CHECK(mm_chunk_unlink(&edit, MM_BACKGROUND, 1, &previous_camera) == MM_CHUNK_OK);
+    fixture_chunk_seed_link(&graph.index, MM_BACKGROUND, 1, MM_BACKGROUND_CAMERA, 7, 0);
+    CHECK(mm_background_preview_projection(live.assets.background, 0, &projection) == MM_PREVIEW_CAMERA_READ);
+    CHECK(!projection.valid && mm_background_preview_state(live.assets.background)->camera.number == 4);
     mm_preview_live_dispose(&live, &live_services);
     CHECK(!allocation.live_memory);
     mm_masked_owner_release(bitmap);

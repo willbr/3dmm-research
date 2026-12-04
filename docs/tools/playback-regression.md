@@ -28413,3 +28413,36 @@ mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
 canvases matched suite `20261204T140556Z-7b9625b5` byte for byte. The 90 comparison
 statuses matched the prior suite, including 36 differences and 23 inconclusive
 results.
+
+## Shared background and camera binding (4 December 2026)
+
+Studio's cached camera reads, Preview's graph reads and stored movie camera
+queries now use the same C89 background visitor. It checks contiguous camera
+slots and resolves each CAM's exact colour and depth links. Preview's camera
+guide uses the selection binding and rejects a slot whose camera changed
+since admission. Studio retains its world callbacks and placement order.
+The background factory, light registration and camera application now build
+in the shared C89 BRender library.
+
+The live Studio fixture verified a camera cut, rewind, a switch to the second
+scene and pixel hashes after save and reopen. The background-insertion
+workflow produced a byte-identical movie after undo and redo. Classic scene
+editing matched the preceding build's trace, and SDL and Classic produced
+the same scene-content trace. The colour and depth trace across 188 cameras
+and 12 backgrounds matched the recorded SHA-256. All 69 x64 checks, including
+V3dmm and strict C89 syntax, passed. Eleven focused x86 checks, the standalone
+C renderer, Classic save/load and five AddressSanitizer checks passed.
+
+Suite `20261204T144030Z-cc2a3be7` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T142617Z-d28df434` byte for byte. The 90 comparison
+statuses matched the prior suite, including 36 differences and 23 inconclusive
+results.
+
+The Studio background-insertion movie completed six fresh runs in suite
+`20261204T144621Z-503448f4`. Each host matched all ten retail frame markers
+in both seek and playback. All 20 SDL and Marcus seek canvases matched the
+earlier captures in suite `20261203T210005Z-5aab103b` byte for byte. SDL matched
+the silent retail sound trace. The earlier comparison statuses carried over,
+including six differences and five inconclusive results.

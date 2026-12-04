@@ -300,29 +300,17 @@ void mm_preview_projection_cache_dispose(MMPreviewProjectionCache *c)
     mm_storage_dispose(&c->storage);
     c->count = 0;
 }
-typedef struct ProjectionCameraRead
-{
-    MMU32 number;
-    MMBackgroundCameraBinding binding;
-} ProjectionCameraRead;
-
-static int read_projection_camera(void *context, const MMReadStream *stream)
-{
-    ProjectionCameraRead *read = (ProjectionCameraRead *)context;
-    return mm_background_camera_binding_read(stream, read->number, &read->binding);
-}
-
-int mm_preview_projection_cache_get(MMPreviewProjectionCache *c, const MMU32 *numbers, MMU32 count, MMU32 index,
-                                    MMPreviewProjection *out, const MMBackgroundPreviewServices *s)
+int mm_preview_projection_cache_get(MMPreviewProjectionCache *c, MMU32 count, MMU32 index,
+                                    MMPreviewProjection *out, const MMBackgroundPreviewServices *s,
+                                    MMPreviewProjectionCamera read_camera, void *camera_source)
 {
     MMPreviewProjection *p;
     unsigned char *read;
-    ProjectionCameraRead input;
-    MMBackgroundCameraBinding *binding = &input.binding;
-    const MMBackgroundCameraData *camera = &binding->data;
+    MMBackgroundCameraBinding binding;
+    const MMBackgroundCameraData *camera = &binding.data;
     MMU32 width, height;
     MMI32 bounds[4];
-    int decoded, row, axis;
+    int row, axis;
     void *bitmap;
     memset(out, 0, sizeof(*out));
     if (index >= count)
@@ -341,11 +329,8 @@ int mm_preview_projection_cache_get(MMPreviewProjectionCache *c, const MMU32 *nu
     if (!*read)
     {
         *read = 2;
-        input.number = numbers[index];
-        if (s->payload(s->context, MM_BACKGROUND_CAMERA, input.number, read_projection_camera, &input, &decoded) !=
-                MM_CHUNK_OK || !decoded ||
-            !mm_background_camera_binding_image(binding, 0, s->child, s->context) ||
-            !(bitmap = s->fetch(s->context, binding->images.colour, 0)))
+        if (!read_camera(camera_source, index, &binding) || !(binding.images.present & MM_BACKGROUND_HAS_COLOUR) ||
+            !(bitmap = s->fetch(s->context, binding.images.colour, 0)))
             return MM_PREVIEW_CAMERA_READ;
         s->bounds(s->context, bitmap, bounds);
         s->release(s->context, bitmap, 0);

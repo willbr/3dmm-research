@@ -191,6 +191,10 @@ MMBackgroundOwner *mm_background_owner_create(const MMBackgroundOwnerHost *host)
 
 MMBackgroundResource *mm_background_owner_resource(MMBackgroundOwner *owner) { return &owner->resource; }
 MMBackgroundCameraState *mm_background_owner_camera(MMBackgroundOwner *owner) { return &owner->camera; }
+const MMBackgroundServices *mm_background_owner_teardown(const MMBackgroundOwner *owner)
+{
+    return owner->host->teardown;
+}
 const MMResourceObject *mm_background_owner_binding(const MMBackgroundOwner *owner) { return &owner->binding; }
 MMI32 mm_background_owner_references(const MMBackgroundOwner *owner) { return owner->references.count; }
 
@@ -538,12 +542,81 @@ int mm_background_read_cached(MMBackgroundResource *b, MMBackgroundCameraState *
     return mm_background_read(b, camera, type, number, MM_BACKGROUND_STUDIO, &source, s);
 }
 
-static void cache_access(void *context, MMChunkAccess *out)
+static int camera_entry(const MMChunkAccess *chunks, MMU32 background, MMU32 selected, MMChunkEntry *entry)
 {
-    *out = mm_resource_cache_chunks(((CachedBackground *)context)->cache);
+    MMChunkChild child;
+    MMU32 parent, position, slot;
+    int status = mm_chunk_find(chunks, MM_BACKGROUND, background, &parent);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
+    for (slot = 0;; ++slot)
+    {
+        status = mm_chunk_child_exact(chunks, parent, slot, MM_BACKGROUND_CAMERA, &child);
+        if (status == MM_CHUNK_NOT_FOUND)
+            return MM_MOVIE_ASSET_NOT_FOUND;
+        if (status != MM_CHUNK_OK || mm_chunk_find(chunks, MM_BACKGROUND_CAMERA, child.number, &position) != MM_CHUNK_OK)
+            return MM_MOVIE_BAD_FILE;
+        status = mm_chunk_at(chunks, position, entry);
+        if (status != MM_CHUNK_OK)
+            return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
+        if (slot == selected)
+            return MM_MOVIE_OK;
+    }
 }
 
-static int camera_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+typedef struct CameraRead
+{
+    const MMChunkAccess *chunks;
+    MMU32 number;
+    MMBackgroundCameraConsume consume;
+    void *context;
+    void (*diagnostic)(void *, int);
+    int called;
+} CameraRead;
+
+static int camera_image(void *context, MMU32 camera, int depth, MMU32 *number)
+{
+    const CameraRead *read = context;
+    return mm_background_camera_image_link(read->chunks, camera, depth, number) == MM_CHUNK_OK;
+}
+
+static int read_camera(void *context, const MMReadStream *stream)
+{
+    CameraRead *read = context;
+    MMBackgroundCameraBinding binding;
+    if (read->called)
+        return MM_MOVIE_BAD_FILE;
+    read->called = 1;
+    if (!mm_background_camera_binding_read_checked(stream, read->number, &binding, read->diagnostic, read->context))
+        return MM_MOVIE_BAD_FILE;
+    mm_background_camera_binding_image(&binding, 0, camera_image, read);
+    mm_background_camera_binding_image(&binding, 1, camera_image, read);
+    return read->consume(read->context, &binding, stream);
+}
+
+int mm_background_camera_visit(const MMChunkAccess *chunks, MMU32 background, MMU32 slot,
+                               MMBackgroundCameraPayload payload, void *source, MMBackgroundCameraConsume consume,
+                               void *context, void (*diagnostic)(void *, int))
+{
+    CameraRead read;
+    MMChunkEntry entry;
+    int status;
+    if (!chunks || !payload || !consume)
+        return MM_MOVIE_BAD_FILE;
+    status = camera_entry(chunks, background, slot, &entry);
+    if (status != MM_MOVIE_OK)
+        return status;
+    read.chunks = chunks;
+    read.number = entry.number;
+    read.consume = consume;
+    read.context = context;
+    read.diagnostic = diagnostic;
+    read.called = 0;
+    status = payload(source, &entry, read_camera, &read);
+    return status == MM_MOVIE_OK && !read.called ? MM_MOVIE_BAD_FILE : status;
+}
+
+static int cached_camera_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
 {
     int result;
     return cache_payload(context, entry->type, entry->number, receive, out, &result) == MM_CHUNK_OK
@@ -574,19 +647,17 @@ static void camera_diagnostic(void *context, int issue)
 int mm_background_select_cached(MMBackgroundCameraState *camera, MMResourceCache *cache, MMU32 background,
                                 MMU32 slot, MMBlockTransform decode, const MMBackgroundCameraServices *s)
 {
+    const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
     CachedBackground source;
     CachedCamera selection;
-    MMMovieSessionGraph graph = {0};
     source.cache = cache;
     source.decode = decode;
     source.root = NULL;
-    graph.context = &source;
-    graph.access = cache_access;
-    graph.payload = camera_payload;
     selection.state = camera;
     selection.slot = slot;
     selection.services = s;
-    return mm_movie_camera_graph(&graph, background, slot, apply_camera, &selection, camera_diagnostic) == MM_MOVIE_OK;
+    return mm_background_camera_visit(&chunks, background, slot, cached_camera_payload, &source,
+                                      apply_camera, &selection, camera_diagnostic) == MM_MOVIE_OK;
 }
 
 void mm_background_lights_on(MMBackgroundResource *b, const MMBackgroundServices *s)

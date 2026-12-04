@@ -1196,6 +1196,7 @@ endif()
 
 # C89 renderer operations for scenes, live bodies, models, materials and textures.
 add_library(mm-brender-resources STATIC
+  "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/body_renderer.c"
   "${PROJECT_SOURCE_DIR}/bren/scene_pick.c"
   "${PROJECT_SOURCE_DIR}/bren/scene_renderer.c"
@@ -1309,7 +1310,6 @@ target_sources(brender-core
     "${PROJECT_SOURCE_DIR}/bren/asset_resources.c"
     "${PROJECT_SOURCE_DIR}/bren/template_renderer.c"
     "${PROJECT_SOURCE_DIR}/bren/texture_runtime.c"
-    "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
     "${PROJECT_SOURCE_DIR}/bren/background_host.cpp"
     "${PROJECT_SOURCE_DIR}/bren/asset_host.cpp"
     "${PROJECT_SOURCE_DIR}/bren/tmap.cpp"

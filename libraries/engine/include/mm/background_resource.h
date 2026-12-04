@@ -115,6 +115,7 @@ extern "C"
     MMBackgroundOwner *mm_background_owner_create(const MMBackgroundOwnerHost *);
     MMBackgroundResource *mm_background_owner_resource(MMBackgroundOwner *);
     MMBackgroundCameraState *mm_background_owner_camera(MMBackgroundOwner *);
+    const MMBackgroundServices *mm_background_owner_teardown(const MMBackgroundOwner *);
     MMStringValue mm_background_owner_name(MMBackgroundOwner *);
     const MMResourceObject *mm_background_owner_binding(const MMBackgroundOwner *);
     const MMResourceObjectServices *mm_background_owner_services(void);
@@ -145,6 +146,13 @@ extern "C"
                                   MMResourceCache *, MMOwnedBlock *root, MMBlockTransform, const MMBackgroundServices *);
     int mm_background_graph_payload(const struct MMMovieSessionGraph *, MMU32 type, MMU32 number,
                                     MMReadReceiver, void *, int *result);
+    typedef int (*MMBackgroundCameraPayload)(void *, const MMChunkEntry *, MMReadReceiver, void *);
+    typedef int (*MMBackgroundCameraConsume)(void *, const MMBackgroundCameraBinding *, const MMReadStream *);
+    /* Resolve a contiguous CAM slot and its exact image links. The binding and
+     * placement stream are borrowed during consume. Returns an MM_MOVIE status. */
+    int mm_background_camera_visit(const MMChunkAccess *, MMU32 background, MMU32 slot,
+                                   MMBackgroundCameraPayload, void *source, MMBackgroundCameraConsume, void *,
+                                   void (*diagnostic)(void *, int));
     /* Apply a camera and its exact image links through the same cache. */
     int mm_background_select_cached(MMBackgroundCameraState *, MMResourceCache *, MMU32 background, MMU32 slot,
                                     MMBlockTransform, const MMBackgroundCameraServices *);

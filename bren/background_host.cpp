@@ -39,9 +39,22 @@ const MMBRenderBackgroundHost *mm_kauai_background_host(void)
         [](void **object, MMI32 *bytes) {
             TrashVar(object);
             TrashVar(bytes);
-        }
+        },
+        mm_kauai_background_validate
     };
     return &host;
+}
+
+int mm_brender_background_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
+                               void **out, MMI32 *bytes)
+{
+    return mm_brender_background_read_bound(cache, type, number, block, out, bytes, mm_kauai_background_host());
+}
+
+MMBackgroundOwner *mm_brender_background_fetch(MMResourceCache *cache, MMU32 type, MMU32 number)
+{
+    return static_cast<MMBackgroundOwner *>(mm_resource_cache_fetch_owned_chunk(
+        cache, type, number, mm_brender_background_read, mm_background_owner_services()));
 }
 
 void mm_kauai_background_validate(MMBackgroundOwner *owner)

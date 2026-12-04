@@ -124,22 +124,19 @@ static int body(void *v, MMU32 n, MMPreviewBody *b)
     b->high[2] = 1;
     return 1;
 }
-static int camera_payload(void *v, MMU32 type, MMU32 n, MMReadReceiver receive, void *out, int *result)
+static int read_camera(void *v, MMU32 slot, MMBackgroundCameraBinding *binding)
 {
     Host *h = (Host *)v;
-    assert(type == MM_BACKGROUND_CAMERA && (n == 10 || n == 20));
+    assert(slot < 2);
     ++h->reads;
-    if (h->fail == 1)
-        return MM_CHUNK_NOT_FOUND;
-    *result = receive(out, &h->memory.stream);
-    return MM_CHUNK_OK;
-}
-static int child(void *v, MMU32 n, int depth, MMU32 *out)
-{
-    Host *h = (Host *)v;
-    assert((n == 10 || n == 20) && !depth);
-    *out = 30;
-    return h->fail != 2;
+    if (h->fail == 1 || !mm_background_camera_binding_read(&h->memory.stream, (slot + 1) * 10, binding))
+        return 0;
+    if (h->fail != 2)
+    {
+        binding->images.colour = 30;
+        binding->images.present = MM_BACKGROUND_HAS_COLOUR;
+    }
+    return 1;
 }
 static void *fetch(void *v, MMU32 n, int depth)
 {
@@ -184,12 +181,9 @@ static void cache_tests(void)
     MMPreviewProjection p, saved;
     MMBackgroundPreviewServices s;
     MMStorageAllocator a;
-    MMU32 numbers[2] = {10, 20};
     int i, attempts;
     memset(&s, 0, sizeof(s));
     s.context = &h;
-    s.payload = camera_payload;
-    s.child = child;
     s.fetch = fetch;
     s.bounds = bounds;
     s.release = release;
@@ -199,19 +193,19 @@ static void cache_tests(void)
     a.release = release_memory;
     init(&h);
     assert(mm_preview_projection_cache_init(&c, &a));
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &p, &s) == 0);
+    assert(mm_preview_projection_cache_get(&c, 2, 0, &p, &s, read_camera, &h) == 0);
     assert(p.valid && p.vertical_fov == 45 && p.aspect == 640.f / 480 && p.transform[9] == 3 && p.display_depth == 10);
     assert(h.reads == 1 && h.releases == 1 && !h.refs);
     saved = p;
     h.fail = 1;
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &p, &s) == 0 && !memcmp(&p, &saved, sizeof(p)));
+    assert(mm_preview_projection_cache_get(&c, 2, 0, &p, &s, read_camera, &h) == 0 && !memcmp(&p, &saved, sizeof(p)));
     assert(h.reads == 1);
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 1, &p, &s) == MM_PREVIEW_CAMERA_READ && !p.valid);
+    assert(mm_preview_projection_cache_get(&c, 2, 1, &p, &s, read_camera, &h) == MM_PREVIEW_CAMERA_READ && !p.valid);
     h.fail = 0;
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 1, &p, &s) == MM_PREVIEW_CAMERA_READ && h.reads == 2);
+    assert(mm_preview_projection_cache_get(&c, 2, 1, &p, &s, read_camera, &h) == MM_PREVIEW_CAMERA_READ && h.reads == 2);
     mm_preview_projection_cache_reset(&c);
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 1, &p, &s) == 0 && h.reads == 3);
-    assert(mm_preview_projection_cache_get(&c, numbers, 2, 2, &p, &s) == MM_PREVIEW_CAMERA_READ && !p.valid &&
+    assert(mm_preview_projection_cache_get(&c, 2, 1, &p, &s, read_camera, &h) == 0 && h.reads == 3);
+    assert(mm_preview_projection_cache_get(&c, 2, 2, &p, &s, read_camera, &h) == MM_PREVIEW_CAMERA_READ && !p.valid &&
            h.reads == 3);
     attempts = h.attempts;
     mm_preview_projection_cache_dispose(&c);
@@ -221,10 +215,10 @@ static void cache_tests(void)
         init(&h);
         h.fail_at = i;
         assert(mm_preview_projection_cache_init(&c, &a));
-        assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &p, &s) == MM_PREVIEW_CAMERA_MEMORY);
+        assert(mm_preview_projection_cache_get(&c, 2, 0, &p, &s, read_camera, &h) == MM_PREVIEW_CAMERA_MEMORY);
         assert(!c.count && !h.reads && !p.valid);
         h.fail_at = 0;
-        assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &p, &s) == 0 && p.valid);
+        assert(mm_preview_projection_cache_get(&c, 2, 0, &p, &s, read_camera, &h) == 0 && p.valid);
         mm_preview_projection_cache_dispose(&c);
         assert(!h.live && !h.refs);
     }
@@ -249,9 +243,9 @@ static void cache_tests(void)
             h.wire[13] = 128;
         }
         assert(mm_preview_projection_cache_init(&c, &a));
-        assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &p, &s) == MM_PREVIEW_CAMERA_READ);
+        assert(mm_preview_projection_cache_get(&c, 2, 0, &p, &s, read_camera, &h) == MM_PREVIEW_CAMERA_READ);
         assert(!h.refs && !p.valid && h.reads == 1);
-        assert(mm_preview_projection_cache_get(&c, numbers, 2, 0, &saved, &s) == MM_PREVIEW_CAMERA_READ);
+        assert(mm_preview_projection_cache_get(&c, 2, 0, &saved, &s, read_camera, &h) == MM_PREVIEW_CAMERA_READ);
         assert(h.reads == 1 && !memcmp(&p, &saved, sizeof(p)));
         if (i >= 7)
             assert(p.display_depth == 10 && p.aspect > 0);

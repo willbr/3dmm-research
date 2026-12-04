@@ -1,5 +1,4 @@
 #include "background_renderer.h"
-#include "asset_resources.h"
 #include "scene_renderer.h"
 #include "brender.h"
 #include <string.h>
@@ -86,7 +85,8 @@ static void store_size(void *context, MMI32 bytes)
 static void store_background(void *context, void *object)
 {
     const BackgroundLoad *load = context;
-    mm_kauai_background_validate(object);
+    if (load->host->validate)
+        load->host->validate(object);
     *load->output = object;
 }
 
@@ -96,10 +96,9 @@ static void invalidate_background(void *context)
     load->host->invalidate(load->output, load->bytes);
 }
 
-int mm_brender_background_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
-                               void **out, MMI32 *bytes)
+int mm_brender_background_read_bound(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
+                                     void **out, MMI32 *bytes, const MMBRenderBackgroundHost *host)
 {
-    const MMBRenderBackgroundHost *host = mm_kauai_background_host();
     const MMBackgroundServices *renderer = host->owner.teardown;
     MMBackgroundFactoryServices services = {0};
     BackgroundLoad load;
@@ -122,12 +121,6 @@ int mm_brender_background_read(MMResourceCache *cache, MMU32 type, MMU32 number,
     return mm_background_factory(type, number, out != NULL, &services);
 }
 
-MMBackgroundOwner *mm_brender_background_fetch(MMResourceCache *cache, MMU32 type, MMU32 number)
-{
-    return mm_resource_cache_fetch_owned_chunk(cache, type, number, mm_brender_background_read,
-                                               mm_background_owner_services());
-}
-
 static void add_light(void *context, MMBackgroundResource *resource, MMI32 index)
 {
     const MMBRenderBackgroundWorld *world = context;
@@ -136,10 +129,14 @@ static void add_light(void *context, MMBackgroundResource *resource, MMI32 index
 
 void mm_brender_background_lights_on(MMBackgroundOwner *owner, const MMBRenderBackgroundWorld *world)
 {
-    MMBackgroundServices services = *mm_kauai_background_host()->owner.teardown;
-    services.context = (void *)world;
-    services.add_light = add_light;
-    mm_background_lights_on(mm_background_owner_resource(owner), &services);
+    const MMBackgroundServices *teardown = mm_background_owner_teardown(owner);
+    if (teardown)
+    {
+        MMBackgroundServices services = *teardown;
+        services.context = (void *)world;
+        services.add_light = add_light;
+        mm_background_lights_on(mm_background_owner_resource(owner), &services);
+    }
 }
 
 static int select_images(void *context, MMU32 rgb, MMU32 depth)
@@ -189,6 +186,13 @@ static void mark_dirty(void *context)
     host->world->dirty(host->world->context);
 }
 
+static void camera_diagnostic(void *context, int issue)
+{
+    const BackgroundWorld *host = context;
+    if (host->world->diagnostic)
+        host->world->diagnostic(host->world->context, issue);
+}
+
 int mm_brender_background_select(MMBackgroundOwner *owner, MMU32 slot, const MMBRenderBackgroundWorld *world)
 {
     const MMResourceObject *binding = mm_background_owner_binding(owner);
@@ -203,7 +207,7 @@ int mm_brender_background_select(MMBackgroundOwner *owner, MMU32 slot, const MMB
     services.translate = mouse_translate;
     services.camera = apply_camera;
     services.dirty = mark_dirty;
-    services.diagnostic = mm_kauai_background_camera_diagnostic;
+    services.diagnostic = camera_diagnostic;
     mm_brender_background_lights_on(owner, world);
     return mm_background_select_cached(mm_background_owner_camera(owner), binding->cache, binding->number, slot,
                                        NULL, &services);
