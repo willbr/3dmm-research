@@ -1,6 +1,7 @@
 #include "preview_draft.h"
 #include "asset_resources.h"
 #include "body_renderer.h"
+#include "preview_actor_renderer.h"
 #include "mm/chunk_copy.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_session.h"
@@ -83,19 +84,22 @@ static MMMaterialOwner *text_material(const MMPreviewLive *live, const MMPreview
                                       const MMPreviewDraftServices *services)
 {
     const MMPreviewActor *actor;
+    const MMBRenderPreviewActorResources *resources = services->actor_resources;
     MMMaterialOwner *material;
     int custom;
     if (source->preset)
     {
         MMResourceCache *cache = resolve(services, source->source, MM_MATERIAL_CHUNK, source->number);
-        return cache ? mm_brender_material_fetch(cache, MM_MATERIAL_CHUNK, source->number) : NULL;
+        return cache ? mm_resource_cache_fetch_owned_chunk(cache, MM_MATERIAL_CHUNK, source->number,
+                                                           resources->read_material, mm_material_owner_services()) : NULL;
     }
     if (source->object < 0 || (MMU32)source->object >= live->actors.count)
-        return mm_brender_material_new(-1, -1);
+        return resources == mm_brender_preview_file_resources() ? mm_brender_preview_file_text_material() :
+            mm_brender_material_new(-1, -1);
     actor = mm_preview_live_actor_view(live, (MMU32)source->object);
     if (!actor || !actor->body || !text_template(actor->tmpl))
         return NULL;
-    material = mm_brender_body_material(mm_kauai_body_renderer(), actor->body, 0, &custom);
+    material = mm_brender_body_material(resources->body, actor->body, 0, &custom);
     if (!material || custom)
         return NULL;
     mm_material_owner_retain(material);

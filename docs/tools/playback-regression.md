@@ -28024,3 +28024,24 @@ markers in seek mode and 300 in playback. SDL matched 16 retail sound
 requests. Each host retained all 300 seek canvases byte for byte, and all
 90 comparison statuses carried over from `20261204T102839Z-40dd1f35`,
 including 36 differences and 23 inconclusive results.
+
+## Marcus scene admission through the C89 frame renderer (4 December 2026)
+
+Marcus, frame previews and the x86 assembly worker admit saved and edited
+scenes through the standalone renderer's native actor loader. The checks
+exercise pending actor, frame-range and camera edits, background overrides,
+text, costumes and worker snapshots. The standalone check verifies that a
+missing replacement background reports the overridden resource and that
+the original scene can still open. The Preview API also exercises switching
+between generic asset inspection and native movie scene admission.
+
+Forty-one x64 checks passed, covering the archive API, renderer, Marcus and
+strict C89 syntax. The same standalone scene fixture passed on x86, alongside
+the x86 assembly worker checks. Both Classic movie save/load and scene
+editing checks passed.
+
+Suite `20261204T105946Z-c6badb85` completed all 30 runs. Each host matched
+300 retail frame markers in seek mode and 300 in playback. SDL matched 16
+retail sound requests. Both hosts' 600 seek canvases matched suite
+`20261204T104308Z-7848e0b6` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

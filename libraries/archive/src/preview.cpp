@@ -103,7 +103,7 @@ struct Preview::Impl
         Internal::PreviewActorView operator[](std::size_t i) const
         {
             auto *actor = static_cast<MMPreviewActor *>(mm_preview_live_actor(&owner->live, static_cast<MMU32>(i)));
-            return {*actor, owner->actorBinding, owner->session};
+            return {*actor, owner->ActorBinding(), owner->session};
         }
     } actors = {this};
     static const MMPreviewActor *ActorCore(const void *actor) { return static_cast<const MMPreviewActor *>(actor); }
@@ -137,19 +137,27 @@ struct Preview::Impl
         info.currentCamera = s.current_camera;
     }
     MMStorageAllocator actorAllocator = Group::CollectionAllocator();
-    const MMBRenderPreviewActorResources actorResources = mm_brender_preview_kauai_resources();
+    const MMBRenderPreviewActorResources legacyActorResources = mm_brender_preview_kauai_resources();
+    bool UsesFileActors() const { return live.actor_view == mm_preview_frame_file_actor_view; }
+    const MMBRenderPreviewActorResources &ActorResources() const
+    {
+        return UsesFileActors() ? *mm_brender_preview_file_resources() : legacyActorResources;
+    }
     const MMTemplateFontProvider fonts = {this, [](void *p, const MMTag *tag) {
         auto &host = *static_cast<Impl *>(p);
         return static_cast<MMFontOwner *>(mm_preview_session_fetch_resource(
-            &host.session, tag, host.actorResources.read_font, mm_font_owner_services()));
+            &host.session, tag, host.ActorResources().read_font, mm_font_owner_services()));
     }};
-    const MMBRenderPreviewActor actorBinding = {
-        nullptr, nullptr, &actorAllocator, DebugShip(1, 0), &session, mm_preview_session_tag_services(&session),
-        &fonts, nullptr, EngineActorTimeline::Diagnostic, &actorResources, nullptr
-    };
+    MMBRenderPreviewActor ActorBinding()
+    {
+        const bool file = UsesFileActors();
+        return {nullptr, nullptr, file ? nullptr : &actorAllocator, file ? 0 : DebugShip(1, 0), &session,
+                mm_preview_session_tag_services(&session), &fonts, nullptr, EngineActorTimeline::Diagnostic,
+                &ActorResources(), nullptr};
+    }
     int LoadStoredActor(const MMMovieSessionGraph &graph, MMU32 number, void **out)
     {
-        auto binding = actorBinding;
+        auto binding = ActorBinding();
         binding.graph = &graph;
         MMPreviewActor *actor = nullptr;
         const int result = mm_brender_preview_actor_open(&actor, number, &live.draw_clock, &binding);
@@ -396,7 +404,7 @@ struct Preview::Impl::IsolatedActorHost
 
     MMPreviewIsolatedView Services()
     {
-        return {this, &mm_kauai_body_renderer()->geometry, mm_brender_body_model_bounds,
+        return {this, &preview._impl->ActorResources().body->geometry, mm_brender_body_model_bounds,
             [](void *p, const float *corners, int crop) -> int {
                 auto &host = *static_cast<IsolatedActorHost *>(p);
                 try
@@ -489,7 +497,7 @@ struct Preview::Impl::TextDraftHost
             [](void *p, const MMTag *tag) -> MMResourceCache * {
                 auto &host = *static_cast<TextDraftHost *>(p);
                 return mm_preview_session_resolve_cache(&host.owner.session, tag->sid, tag->type, tag->number);
-            }};
+            }, &owner.ActorResources()};
     }
 
     bool Result(int status, Error &error) const
@@ -744,7 +752,7 @@ bool Preview::ObjectBounds(int object, PreviewBounds &bounds, Error &error)
     if (!_impl->live.status.ready || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size())
         return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading its bounds.");
     const auto actor = mm_preview_live_actor_view(&_impl->live, object);
-    bounds.valid = mm_preview_actor_bounds(actor, bounds.corners, &mm_kauai_body_renderer()->geometry,
+    bounds.valid = mm_preview_actor_bounds(actor, bounds.corners, &_impl->ActorResources().body->geometry,
                                            [](MMI32 x) { return BrScalarToFloat(x); }) != 0;
     if (bounds.valid)
         // Palette entry 108 is kiclrNormalHilite in the original actor UI.
@@ -1170,6 +1178,7 @@ bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try
 {
     error = {};
+    _impl->live.actor_view = Impl::ActorCore;
     Impl::AdmissionHost host = {this, _impl.get(), &error};
     auto state = host.State(asset);
     auto services = host.Services();
@@ -1186,33 +1195,45 @@ try
 {
     error = {};
     _impl->info = {};
-    Impl::LiveHost liveHost{this, _impl.get(), &error};
-    const auto live = liveHost.Services();
-    MMBackgroundPreviewServices background{};
-    mm_brender_preview_background_services(&background);
     Impl::AdmissionHost resultHost{this, _impl.get(), &error};
     auto diagnostic = resultHost.State({MM_SCENE_CHUNK, scene});
-    MMPreviewAdmissionTag replacement{};
-    MMPreviewSceneHost host{};
-    host.live = &live;
-    host.background = &background;
-    host.actor_view = Impl::ActorCore;
-    host.model_faces = mm_brender_model_faces;
-    host.load_actor = Impl::LiveHost::LoadSceneActor;
-    if (backgroundOverride)
-    {
-        replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
-        host.background_override = &replacement;
-    }
-    host.diagnostic = &diagnostic;
-    host.presentation = &Internal::SessionPresentationHost();
     auto selection = journal;
     // The session already decoded the mounted actor events for seek timing.
     selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
-    const int result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &selection, &host);
+    int result;
+    if (_impl->storedArchives)
+    {
+        // Generic asset inspection can leave a scene loaded with the legacy renderer.
+        if (_impl->live.actors.count && !_impl->UsesFileActors() && mm_movie_scene_order_has(&selection.order, scene))
+            _impl->ClearAsset(preserveFraming);
+        result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection, backgroundOverride,
+                                              &Internal::SessionPresentationHost(), &diagnostic);
+    }
+    else
+    {
+        Impl::LiveHost liveHost{this, _impl.get(), &error};
+        const auto live = liveHost.Services();
+        MMBackgroundPreviewServices background{};
+        mm_brender_preview_background_services(&background);
+        MMPreviewAdmissionTag replacement{};
+        MMPreviewSceneHost host{};
+        host.live = &live;
+        host.background = &background;
+        host.actor_view = Impl::ActorCore;
+        host.model_faces = mm_brender_model_faces;
+        host.load_actor = Impl::LiveHost::LoadSceneActor;
+        if (backgroundOverride)
+        {
+            replacement = {backgroundOverride->sid, backgroundOverride->type, backgroundOverride->number};
+            host.background_override = &replacement;
+        }
+        host.diagnostic = &diagnostic;
+        host.presentation = &Internal::SessionPresentationHost();
+        result = mm_preview_session_admit_scene(&_impl->session, scene, preserveFraming, &selection, &host);
+        resultHost.exception = liveHost.exception;
+    }
     _impl->PublishInfo();
     _impl->PublishGeometry();
-    resultHost.exception = liveHost.exception;
     resultHost.missingBackground = _impl->session.has_missing_resource != 0;
     if (result == MM_PREVIEW_ADMIT_ACTOR_LOAD)
         resultHost.actorError = _impl->MissingResource("Cannot load the actor route, events or template.");
@@ -1232,7 +1253,7 @@ bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, c
     const auto live = liveHost.Services();
     MMPreviewSceneHost host{};
     host.live = &live;
-    host.actor_view = Impl::ActorCore;
+    host.actor_view = _impl->live.actor_view;
     host.load_actor = Impl::LiveHost::LoadSceneActor;
     host.pose_actor = Impl::LiveHost::PoseSceneActor;
     auto selection = journal;
@@ -1257,7 +1278,7 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
     const auto live = liveHost.Services();
     MMPreviewSceneHost host{};
     host.live = &live;
-    host.actor_view = Impl::ActorCore;
+    host.actor_view = _impl->live.actor_view;
     host.load_actor = Impl::LiveHost::LoadSceneActor;
     MMI32 updated = target;
     const int status = mm_preview_session_apply_actor_membership(&_impl->session, &journal, &tracks, &updated, &host);

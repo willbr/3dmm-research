@@ -22,6 +22,7 @@ typedef struct MMBRenderPreviewActorResources
     MMActorTemplateDistance *distance;
     MMActorEffectRenderer renderer;
     int (*template_sound)(struct MMTemplateOwner *, MMI32 action, MMI32 cel, int *exists, MMTag *);
+    int (*action_name)(struct MMTemplateOwner *, MMI32 action, const MMStringValue *);
 } MMBRenderPreviewActorResources;
 
 MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void);

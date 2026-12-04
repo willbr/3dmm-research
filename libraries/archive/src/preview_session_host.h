@@ -150,7 +150,8 @@ struct Preview::Impl::SessionHost
                     mm_brender_material_shade_swap(&h.previousShade);
                     h.shadeStaged = true;
                 }
-                return mm_brender_material_shade_stream(stream);
+                return h.preview->_impl->storedArchives ? mm_brender_preview_file_shade(nullptr, stream) :
+                    mm_brender_material_shade_stream(stream);
             });
         };
         if (staging)

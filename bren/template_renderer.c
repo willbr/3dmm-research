@@ -239,6 +239,7 @@ MMBRenderPreviewActorResources mm_brender_preview_kauai_resources(void)
     result.distance = mm_brender_template_distance;
     mm_brender_actor_effect_renderer(&result.renderer);
     result.template_sound = mm_brender_template_sound;
+    result.action_name = mm_brender_template_action_name;
     return result;
 }
 

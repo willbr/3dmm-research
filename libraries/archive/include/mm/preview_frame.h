@@ -15,7 +15,9 @@ extern "C" {
 struct BrRasterTriangle;
 struct MMActorAnimation;
 struct MMPreviewSession;
+struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
+struct MMMovieSceneJournal;
 struct MMCaptionFonts;
 struct MMTag;
 struct MMPreviewPlaybackAudio;
@@ -33,6 +35,16 @@ MMGraphicsMoviePaletteSource mm_preview_frame_movie_palette(const struct MMPrevi
  * seek its first frame. Once selection starts, failure clears the scene and
  * retains the missing-resource key. Returns an MM_PREVIEW_ADMIT status. */
 int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing);
+/* Admit a scene from an effective journal, optionally replacing its background.
+ * All inputs are borrowed. Diagnostics describe the failed admission when supplied. */
+int mm_preview_frame_admit_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing,
+                                 const struct MMMovieSceneJournal *, const struct MMTag *background_override,
+                                 const struct MMPreviewSessionPresentationHost *, MMPreviewAdmission *diagnostic);
+/* Share the binding and actor loader with callers that replace individual
+ * actors in an admitted scene. The caller takes ownership of the output. */
+const MMPreviewActor *mm_preview_frame_file_actor_view(const void *);
+int mm_preview_frame_open_scene_actor(struct MMPreviewSession *, MMU32 scene, MMU32 actor,
+                                       const struct MMMovieSceneJournal *, MMPreviewActor **);
 /* Seek every live actor and the authored camera before publishing the frame.
  * Returns an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);

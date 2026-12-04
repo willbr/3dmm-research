@@ -1,4 +1,6 @@
 #include "mm/preview.h"
+#include "mm/movie_scene_journal.h"
+#include "mm/scene_events.h"
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -110,6 +112,19 @@ int main(int argc, char **argv)
         return 1;
     if (!trace.Finish("session", 89578, 0x34267E40U))
         return 1;
+    first.Close();
+    MM::Preview stored(true);
+    const MM::Id scene{MM_SCENE_CHUNK, 0};
+    const MMMovieSceneJournal journal{};
+    if (!stored.Open(argv[2], argv[1], error) ||
+        !stored.AddContent(1, argv[4], error) || !stored.AddContent(1, argv[3], error) ||
+        !stored.AddContent(1, argv[5], error) || !stored.Select(scene, error) || !stored.Info().actors ||
+        !stored.SelectMovieScene(scene.number, journal, nullptr, error, true) || !stored.Info().actors ||
+        !stored.Select(scene, error) || !stored.Info().actors)
+    {
+        std::fprintf(stderr, "Switching between stored movie and asset previews failed: %s\n", error.message.c_str());
+        return 1;
+    }
     std::puts(
         "Preview session: replacement isolation, source ordering/duplicates, runtime ownership and restart passed.");
     return 0;

@@ -2947,7 +2947,12 @@ movie graph lookups search the registered archives in insertion order until a
 matching ID contains the requested chunk.
 
 Scene admission and background replacement resolve their background graph
-through the C session. The live scene owns the background candidate and its
+through the C session. Marcus and both rendering workers call the standalone
+C frame renderer to admit movie scenes from the effective journal. The same
+native resource readers load the actors, and the C renderer applies the
+background override before seeking the opening frame. Subsequent actor edits
+use the same resource readers to replace actors and to query their actions.
+The live scene owns the background candidate and its
 decoded colour and depth images. Replacement keeps the current camera when
 available and clamps to the last camera of a shorter background. C commits the
 selection after the replacement images load, then releases the previous

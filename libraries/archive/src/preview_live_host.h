@@ -54,20 +54,27 @@ struct Preview::Impl::LiveHost
     static int LoadSceneActor(void *p, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out)
     {
         auto &impl = *static_cast<LiveHost *>(p)->impl;
-        const auto archive = mm_preview_session_scene_source(&impl.session);
-        auto binding = impl.actorBinding;
-        binding.graph = &archive.graph;
         MMPreviewActor *actor = nullptr;
-        const int status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
-                                                              &impl.live.draw_clock, &binding);
+        int status;
+        if (impl.UsesFileActors())
+            status = mm_preview_frame_open_scene_actor(&impl.session, scene, number, edits, &actor);
+        else
+        {
+            const auto archive = mm_preview_session_scene_source(&impl.session);
+            auto binding = impl.ActorBinding();
+            binding.graph = &archive.graph;
+            status = mm_brender_preview_scene_actor_open(&actor, scene, number, edits, koskCur,
+                                                        &impl.live.draw_clock, &binding);
+        }
         *out = actor;
         return status;
     }
     static int PoseSceneActor(void *p, void *actor, const MMMovieActorPoseEdit *pose, MMPreviewOrbit *orbit, MMI32 object)
     {
         auto &impl = *static_cast<LiveHost *>(p)->impl;
+        const auto binding = impl.ActorBinding();
         return mm_brender_preview_actor_pose_edit(static_cast<MMPreviewActor *>(actor), pose, orbit, object,
-                                                 &impl.actorBinding);
+                                                 &binding);
     }
     MMPreviewLiveServices Services()
     {
@@ -77,12 +84,14 @@ struct Preview::Impl::LiveHost
         s.actor_new = [](void *) -> void * { return mm_brender_preview_actor_new(); };
         s.actor_create = [](void *v, void *a, const MMPreviewLiveProp *p) -> int {
             auto *impl = static_cast<LiveHost *>(v)->impl;
+            const auto binding = impl->ActorBinding();
             return mm_brender_preview_prop_create(static_cast<MMPreviewActor *>(a), p, kboCur, koskCur,
-                                                   &impl->live.draw_clock, &impl->actorBinding);
+                                                   &impl->live.draw_clock, &binding);
         };
         s.actor_seek = [](void *v, void *a, MMI32 frame) -> int {
             auto *impl = static_cast<LiveHost *>(v)->impl;
-            return mm_brender_preview_actor_seek(static_cast<MMPreviewActor *>(a), frame, &impl->actorBinding);
+            const auto binding = impl->ActorBinding();
+            return mm_brender_preview_actor_seek(static_cast<MMPreviewActor *>(a), frame, &binding);
         };
         s.actor_number = [](void *, void *a) -> MMU32 { return static_cast<MMPreviewActor *>(a)->number; };
         s.actor_release = mm_brender_preview_actor_release;

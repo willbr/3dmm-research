@@ -26,6 +26,7 @@ typedef struct MMPreviewMaterialSource
     int preset;
 } MMPreviewMaterialSource;
 
+struct MMBRenderPreviewActorResources;
 typedef struct MMPreviewDraftServices
 {
     void *context;
@@ -35,6 +36,7 @@ typedef struct MMPreviewDraftServices
      * A null result reports failure. Providers must not unwind into C. */
     const MMNativePathChar *(*path)(void *);
     MMResourceCache *(*resolve)(void *, const MMTag *);
+    const struct MMBRenderPreviewActorResources *actor_resources;
 } MMPreviewDraftServices;
 
 enum

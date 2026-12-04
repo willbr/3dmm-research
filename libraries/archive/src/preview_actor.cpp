@@ -100,11 +100,14 @@ bool PreviewActorView::Costumes(std::vector<PreviewCostume> &out) const
 }
 std::string PreviewActorView::ActionName(LegacyLong action) const
 {
+    if (action < 0 || action >= mm_preview_actor_action_count(&core))
+        return "Action " + std::to_string(action);
     STZ name;
     const MMStringValue counted = {name, sizeof(achar)};
     std::string text;
-    if (action >= 0 && action < mm_preview_actor_action_count(&core) &&
-        mm_brender_template_action_name(Ptmpl(), action, &counted) && ArchiveTextUtf8(counted, text) && !text.empty())
+    const auto readName = mm_template_owner_is_text(Ptmpl()) ? mm_brender_template_action_name :
+        binding.resources->action_name;
+    if (readName(Ptmpl(), action, &counted) && ArchiveTextUtf8(counted, text) && !text.empty())
         return text;
     return "Action " + std::to_string(action);
 }
@@ -118,7 +121,7 @@ bool PreviewActorView::Actions(std::vector<PreviewAction> &out) const
 }
 LegacyLong PreviewActorView::ActionCelCount(LegacyLong action) const
 {
-    return mm_preview_actor_action_cels(&core, action, mm_brender_template_cel_count);
+    return mm_preview_actor_action_cels(&core, action, binding.resources->renderer.cel_count);
 }
 int PreviewActorView::RenderAction(LegacyLong action, LegacyLong cel, float *clip, int *clipValid,
                                const MMPreviewIsolatedView &view)
@@ -265,7 +268,7 @@ int PreviewActorView::SetShape(const PreviewObjectShape &value, MMPreviewOrbit &
     Host host = {this};
     auto services = host.Services();
     const auto result = mm_preview_actor_apply_pose(&core, nullptr, &shape, &orbit, object,
-                                                    &mm_kauai_body_renderer()->geometry, &services);
+                                                    &binding.resources->body->geometry, &services);
     return host.Result(result) ? result : MM_PREVIEW_SHAPE_FAILED;
 }
 void PreviewActorView::Shape(PreviewObjectShape &value, float left[9], float right[9]) const

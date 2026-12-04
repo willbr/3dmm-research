@@ -176,6 +176,9 @@ static MMU32 actor_texture(const MMPreviewActor *actor)
 
 static int whole_scene(MMPreviewSession *session, const MMMovieSessionScene *scenes)
 {
+    const MMTag override = {14001, NULL, MM_BACKGROUND, 0};
+    const MMMovieSceneJournal *journal = &session->scene_edits.journal;
+    MMPreviewAdmission diagnostic = {0};
     MMPreviewOwnedFrame frame = {0};
     MMPreviewView view = {0};
     const MMPreviewLive *live = &session->live;
@@ -187,6 +190,11 @@ static int whole_scene(MMPreviewSession *session, const MMMovieSessionScene *sce
     MMU32 texture;
     int result = 0;
 
+    CHECK(mm_preview_frame_admit_scene(session, scenes[0].number, 0, journal, &override, NULL, &diagnostic) ==
+          MM_PREVIEW_ADMIT_BACKGROUND);
+    CHECK(!status->ready && diagnostic.type == MM_SCENE_CHUNK && diagnostic.number == scenes[0].number);
+    CHECK(session->has_missing_resource && session->missing_resource.sid == override.sid &&
+          session->missing_resource.type == override.type && session->missing_resource.number == override.number);
     CHECK(mm_preview_frame_select_scene(session, scenes[0].number, 0) == MM_PREVIEW_ADMIT_OK);
     CHECK(status->ready && status->scene && status->timeline && status->background && status->reported_actors == 4);
     CHECK(status->asset_number == scenes[0].number && status->current_camera == 0 && status->camera_count > 1);

@@ -2725,9 +2725,13 @@ Marcus and the standalone C renderer now open stored movies, common
 resources and content libraries through the same C89 archive provider.
 They share native cache creation and source ordering. Studio keeps its
 live archive access through an explicit provider.
-Next, use the standalone C renderer's scene admission for Marcus movie
-scenes, including the live journal. Preserve the actor and background
-overrides used by the editors and rendering workers.
+Marcus, its rendering workers and the standalone renderer now admit movie
+scenes through the C89 frame renderer. Scene admission uses the live journal
+and the supplied background override. The same native actor resource
+provider handles scene loads, actor replacements and the live actor's
+template, costume, font and material requests.
+Next, move Marcus seek and camera edit application onto the C frame
+renderer, including the existing recovery and playback invalidation.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
