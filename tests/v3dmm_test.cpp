@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
+#include "mm/native_movie_publish.h"
 #include "studio_vxp_store.h"
 #include <miniz.h>
 #include <chrono>
@@ -340,6 +341,26 @@ void Tests(const fs::path &root)
         throw std::runtime_error("Incomplete movie");
     }); });
     Check(emptyCandidate && !fs::exists(stage) && Read(destination) == "previous data");
+    struct BundleFailure
+    {
+        fs::path directory;
+        bool wroteBoth = false;
+    } interrupted;
+    const auto result = mm_native_movie_publish_utf8(destination.u8string().c_str(), &interrupted,
+        [](void *p, const char *candidate, const char *inner) noexcept -> int {
+            auto &attempt = *static_cast<BundleFailure *>(p);
+            try
+            {
+                attempt.directory = fs::u8path(inner).parent_path();
+                Write(fs::u8path(inner), "staged native movie");
+                Write(fs::u8path(candidate), "partial bundle");
+                attempt.wroteBoth = true;
+            }
+            catch (...) {}
+            return 0;
+        });
+    Check(result == MM_MOVIE_PUBLISH_WRITE_FAILED && interrupted.wroteBoth && !fs::exists(interrupted.directory) &&
+          Read(destination) == "previous data");
     stage.clear();
     Reject([&] { V::SaveAtomically(failed, [&](const fs::path &candidate) {
         stage = candidate.parent_path();

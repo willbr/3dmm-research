@@ -142,6 +142,40 @@ int mm_native_path_rename_utf8(const char *source, const char *destination)
     free(to);
     return result;
 }
+int mm_native_path_replace_utf8(const char *source, const char *destination)
+{
+    WCHAR *from = wide_path(source), *to = wide_path(destination);
+    int result = from && to && MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    free(from);
+    free(to);
+    return result;
+}
+int mm_native_directory_create_exclusive_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path);
+    DWORD error;
+    int result = MM_NATIVE_DIRECTORY_ERROR;
+    if (wide)
+    {
+        if (CreateDirectoryW(wide, NULL))
+            result = MM_NATIVE_DIRECTORY_CREATED;
+        else
+        {
+            error = GetLastError();
+            if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
+                result = MM_NATIVE_DIRECTORY_EXISTS;
+        }
+    }
+    free(wide);
+    return result;
+}
+int mm_native_directory_remove_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path);
+    int result = wide && RemoveDirectoryW(wide);
+    free(wide);
+    return result;
+}
 int mm_native_make_directory(const MMNativePathChar *path) { return CreateDirectory(native(path),NULL) != 0; }
 int mm_native_delete_directory(const MMNativePathChar *path) { return RemoveDirectory(native(path)) != 0; }
 int mm_native_paths_equal(const MMNativePathChar *a, const MMNativePathChar *b)

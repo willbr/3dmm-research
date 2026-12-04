@@ -2712,9 +2712,16 @@ persistent worker receives changes to scene order, ranges, backgrounds,
 cameras and actor drafts. Individual frame requests retain the absolute
 placement and shape updates used by interactive drags. The host composites
 captions and transitions, and explicit camera refits reach the worker.
-Next, move Marcus Save Copy publication into the C89 movie writer. Stage
-native output in the destination transaction and verify atomic replacement,
-VMM dependencies, rootless movies, and retail reopen.
+Marcus Save Copy now writes the C89 journal into an adjacent staged archive.
+The native publisher replaces the destination after the writer closes the
+candidate. VMM saves use the same transaction and storyboard exports reuse
+its staged inner movie. The live session, its source and its undo history
+stay available after a successful or failed export.
+Next, move Marcus movie opening and resource reload onto a staged C89
+session transaction. Resolve and mount the new movie's archives and admit
+its first scene before publishing the new document to the player. Verify
+failed opens preserve the active document and that native UTF-8 paths work
+through the stored archive reader.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

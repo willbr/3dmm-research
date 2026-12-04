@@ -67,7 +67,7 @@ bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palett
 // Private, self-contained template for the isolated text-dialog preview.
 std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text);
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours);
-void MarcusWriteStoryboardBundle(const MarcusMovieFile &movie, const MarcusBoardStore &boards,
+void MarcusWriteStoryboardBundle(const std::filesystem::path &innerMovie, const MarcusBoardStore &boards,
     const std::string &resources, const std::string &content, const std::vector<MM::V3dmm::Dependency> &dependencies,
     const std::vector<std::filesystem::path> &portableContent, const std::filesystem::path &destination);
 // Drawing uses integer stamps and interpolation, with no smoothing or alpha blending.

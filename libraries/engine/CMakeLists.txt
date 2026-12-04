@@ -119,6 +119,9 @@ if(NOT WIN32)
   set_target_properties(engine-native-files-posix-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_test(NAME engine-native-files-posix COMMAND engine-native-files-posix-test)
 endif()
+add_library(mm-native-movie-publish STATIC src/native_movie_publish.c)
+target_link_libraries(mm-native-movie-publish PUBLIC mm-native-files mm-engine-c89)
+set_target_properties(mm-native-movie-publish PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_library(mm-native-text STATIC src/native_text.c)
 set_target_properties(mm-native-text PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_link_libraries(mm-native-text PUBLIC mm-engine-c89)
@@ -1273,6 +1276,7 @@ if(ENGINE_C89_COMPILER)
     "-I${CMAKE_CURRENT_SOURCE_DIR}/../content/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/sha256.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_sha256_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_file_stream.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_native_chunky_test.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_movie_publish.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_archive_file.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_named_file.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_actor.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_source.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_content_resolver.c"

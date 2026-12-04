@@ -2754,6 +2754,14 @@ camera against the admitted scene. Frame requests send absolute placements
 and shapes, including active drags, plus explicit orbit refits. The host
 composites captions and transitions from its own playback state.
 
+Marcus Save Copy applies the scene journals directly to a native candidate
+beside the destination. C89 owns the adjacent staging directory, archive
+copy or creation, write and atomic replacement. Studio's VMM publisher uses
+the same native transaction. Marcus's VMM writer receives the staged inner
+archive for authored scenes and the original inner archive for pristine
+copies. The storyboard packager retargets its staged inner archive before
+the complete bundle is published.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

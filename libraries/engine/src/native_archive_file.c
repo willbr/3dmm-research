@@ -584,14 +584,90 @@ MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProf
                                    &private_files, mm_native_archive_file_blocks(), profile);
 }
 
+static int write_archive_copy(MMNativeArchiveFile *source, MMU32 length, MMNativeArchiveFile *file,
+    const MMPrivateArchiveProfile *profile, MMU32 creator, void *context, int (*edit)(void *, MMPrivateArchive *))
+{
+    MMPrivateArchive *archive = NULL;
+    int result = MM_NATIVE_ARCHIVE_SAVE_COPY;
+    if (source && !copy_extent(NULL, source, 0, file, 0, length))
+        goto done;
+    if (!edit)
+    {
+        result = mm_native_file_flush(file->handle) ? MM_NATIVE_ARCHIVE_SAVE_OK : MM_NATIVE_ARCHIVE_SAVE_WRITE;
+        goto done;
+    }
+    result = MM_NATIVE_ARCHIVE_SAVE_OPEN;
+    if (!profile || !profile->unit)
+        goto done;
+    archive = mm_private_archive_open(file, source ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE,
+                                       &private_files, mm_native_archive_file_blocks(), profile);
+    file = NULL;
+    if (!archive)
+        goto done;
+    result = MM_NATIVE_ARCHIVE_SAVE_EDIT;
+    if (edit(context, archive) == 1)
+        result = mm_private_archive_save(archive, creator) ? MM_NATIVE_ARCHIVE_SAVE_OK : MM_NATIVE_ARCHIVE_SAVE_WRITE;
+done:
+    mm_private_archive_close(archive);
+    mm_native_archive_file_release(file);
+    return result;
+}
+
+static void candidate_options(MMNativeOpenOptions *options)
+{
+    mm_native_open_options_init(options);
+    options->write = options->deny_read = 1;
+    options->creation = MM_NATIVE_CREATE_EXCLUSIVE;
+}
+
+int mm_native_archive_write_copy_utf8(const char *source, const char *candidate,
+    const MMPrivateArchiveProfile *profile, MMU32 creator, void *context, int (*edit)(void *, MMPrivateArchive *))
+{
+    MMNativeArchiveFile *input = NULL, *output;
+    MMNativeOpenOptions options;
+    MMU32 length = 0;
+    int result;
+    if (!source || !candidate || !*candidate || (!*source && !edit))
+        return MM_NATIVE_ARCHIVE_SAVE_ARGUMENT;
+    if (*source)
+    {
+        input = open_file(source, 1, MM_PRIVATE_ARCHIVE_READ);
+        if (!input || !file_size(input, &length))
+        {
+            mm_native_archive_file_release(input);
+            return MM_NATIVE_ARCHIVE_SAVE_COPY;
+        }
+    }
+    output = allocate_file();
+    result = MM_NATIVE_ARCHIVE_SAVE_MEMORY;
+    if (output)
+    {
+        candidate_options(&options);
+        output->handle = mm_native_file_open_utf8(candidate, &options);
+        if (output->handle)
+        {
+            result = write_archive_copy(input, length, output, profile, creator, context, edit);
+            if (result != MM_NATIVE_ARCHIVE_SAVE_OK)
+                mm_native_path_delete_utf8(candidate);
+        }
+        else
+        {
+            result = MM_NATIVE_ARCHIVE_SAVE_STAGE;
+            mm_native_archive_file_release(output);
+        }
+    }
+    mm_native_archive_file_release(input);
+    return result;
+}
+
 int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const char *destination, void *context,
                                       int (*edit)(void *, MMPrivateArchive *))
 {
     static const char suffix[] = ".3mm-save-00";
+    MMPrivateArchiveProfile profile = {0};
     const MMChunkHeader *header;
     MMNativeOpenOptions options;
     MMNativeArchiveFile *file;
-    MMPrivateArchive *archive = NULL;
     char *stage;
     size_t length;
     unsigned attempt;
@@ -610,9 +686,7 @@ int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const ch
     }
     memcpy(stage, destination, length);
     memcpy(stage + length, suffix, sizeof(suffix));
-    mm_native_open_options_init(&options);
-    options.write = options.deny_read = 1;
-    options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
+    candidate_options(&options);
     for (attempt = 0; attempt < 100 && !file->handle; ++attempt)
     {
         stage[length + sizeof(suffix) - 3] = (char)('0' + attempt / 10);
@@ -621,52 +695,17 @@ int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const ch
     }
     if (!file->handle)
         goto done;
-    result = MM_NATIVE_ARCHIVE_SAVE_COPY;
-    if (!copy_extent(NULL, input->stored.file, 0, file, 0, input->stored.stream.length))
-        goto remove_stage;
+    header = mm_chunk_index_header(input->stored.index);
     if (edit)
-    {
-        MMPrivateArchiveProfile profile;
-        header = mm_chunk_index_header(input->stored.index);
         profile = mm_native_archive_profile(header->system, MM_TEXT_UTF16_LE,
                                             mm_chunk_index_expanded(input->stored.index), 0);
-        result = MM_NATIVE_ARCHIVE_SAVE_OPEN;
-        if (!profile.unit)
-            goto remove_stage;
-        archive = mm_private_archive_open(file, MM_PRIVATE_ARCHIVE_EDIT, &private_files,
-                                           mm_native_archive_file_blocks(), &profile);
-        file = NULL;
-        if (!archive)
-            goto remove_stage;
-        result = MM_NATIVE_ARCHIVE_SAVE_EDIT;
-        if (edit(context, archive) != 1)
-            goto remove_stage;
-        result = MM_NATIVE_ARCHIVE_SAVE_WRITE;
-        if (!mm_private_archive_save(archive, header->creator))
-            goto remove_stage;
-        mm_private_archive_close(archive);
-        archive = NULL;
-    }
-    else
-    {
-        result = MM_NATIVE_ARCHIVE_SAVE_WRITE;
-        if (!mm_native_file_flush(file->handle))
-            goto remove_stage;
-    }
-    mm_native_archive_file_release(file);
+    result = write_archive_copy(input->stored.file, input->stored.stream.length, file, &profile, header->creator,
+                                 context, edit);
     file = NULL;
-    if (mm_native_path_rename_utf8(stage, destination))
-    {
-        result = MM_NATIVE_ARCHIVE_SAVE_OK;
-        goto done;
-    }
-    result = MM_NATIVE_ARCHIVE_SAVE_PUBLISH;
-remove_stage:
-    if (archive)
-        mm_private_archive_close(archive);
-    mm_native_archive_file_release(file);
-    file = NULL;
-    mm_native_path_delete_utf8(stage);
+    if (result == MM_NATIVE_ARCHIVE_SAVE_OK && !mm_native_path_rename_utf8(stage, destination))
+        result = MM_NATIVE_ARCHIVE_SAVE_PUBLISH;
+    if (result != MM_NATIVE_ARCHIVE_SAVE_OK)
+        mm_native_path_delete_utf8(stage);
 done:
     mm_native_archive_file_release(file);
     free(stage);

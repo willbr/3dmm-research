@@ -69,6 +69,11 @@ int mm_native_path_rename(const MMNativePathChar *, const MMNativePathChar *);
 int mm_native_path_delete_utf8(const char *);
 /* Rename without replacing an existing destination. */
 int mm_native_path_rename_utf8(const char *, const char *);
+/* Atomically replace a file on the same filesystem. */
+int mm_native_path_replace_utf8(const char *, const char *);
+enum { MM_NATIVE_DIRECTORY_CREATED, MM_NATIVE_DIRECTORY_EXISTS, MM_NATIVE_DIRECTORY_ERROR };
+int mm_native_directory_create_exclusive_utf8(const char *);
+int mm_native_directory_remove_utf8(const char *);
 int mm_native_make_directory(const MMNativePathChar *);
 int mm_native_make_directories(const MMNativePathChar *);
 int mm_native_delete_directory(const MMNativePathChar *);

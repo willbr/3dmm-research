@@ -117,25 +117,36 @@ typedef struct MarcusArchiveMovieEdits
 
 enum
 {
-    MARCUS_MATERIALIZE_OK, MARCUS_MATERIALIZE_OPEN, MARCUS_MATERIALIZE_SCENE,
+    MARCUS_MATERIALIZE_OK, MARCUS_MATERIALIZE_SCENE,
     MARCUS_MATERIALIZE_SOURCE, MARCUS_MATERIALIZE_BOARD, MARCUS_MATERIALIZE_FRAME,
     MARCUS_MATERIALIZE_LIBRARY, MARCUS_MATERIALIZE_TEXT_OPEN, MARCUS_MATERIALIZE_TEXT_NAME,
     MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_PASTE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
-    MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SAVE, MARCUS_MATERIALIZE_SCENE_SOUND, MARCUS_MATERIALIZE_CAPTIONS
+    MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SCENE_SOUND, MARCUS_MATERIALIZE_CAPTIONS
 };
 typedef struct MarcusArchiveMovieResult
 {
-    int status, detail;
+    int archive_status, edit_result, status, detail;
     const char *board_error;
     MarcusArchiveActorResult actor;
     MarcusClipboardError paste;
 } MarcusArchiveMovieResult;
 
-/* The path is a private working file. Apply and save all journal edits in
- * movie order. Discard the working file if any stage fails. */
-int marcus_archive_materialize(const char *path, int empty_movie, const char *templates,
-                               const MarcusArchiveMovieEdits *, const MarcusArchiveDrafts *,
-                               const MMPrivateArchiveProfile *, MMU32 creator, MarcusArchiveMovieResult *);
+typedef struct MarcusArchiveMovieSave
+{
+    const char *source, *destination, *templates;
+    const MarcusArchiveMovieEdits *edits;
+    const MarcusArchiveDrafts *drafts;
+    const MMPrivateArchiveProfile *profile;
+    MMU32 creator;
+    MMMovieCopyFormat format;
+    void *context;
+    int (*bundle)(void *, const char *inner_movie, const char *candidate);
+} MarcusArchiveMovieSave;
+
+/* The source is the native archive inside any input container, or an empty
+ * string for an untitled movie. The bundle writer receives a private editable
+ * inner movie when edits were applied. A pristine inner movie is read-only. */
+MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveMovieResult *);
 
 #ifdef __cplusplus
 }

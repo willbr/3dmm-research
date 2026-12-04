@@ -20,8 +20,8 @@ std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMov
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &path,
                                               const std::shared_ptr<MarcusMovieFile> &source);
 std::shared_ptr<MarcusMovieFile> MarcusCreateTextTemplate(MMTextAuthorName name, MMU32 font, MMI32 source, MMI32 shape);
-// Lazy materialization: copy once for all placement and frame-range edits.
-std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::path &source,
-    std::shared_ptr<MarcusMovieFile> origin, const MMMoviePoseJournal &poses, const MMMovieRangeJournal &ranges,
-    const MarcusLiveEdits &edits, const std::filesystem::path &templates);
+void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
+    MMMovieCopyFormat, const MMMoviePoseJournal &, const MMMovieRangeJournal &, const MarcusLiveEdits &,
+    const std::filesystem::path &templates,
+    const std::function<void(const std::filesystem::path &movie, const std::filesystem::path &candidate)> &bundle);
 #endif

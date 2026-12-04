@@ -8,6 +8,7 @@
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
+#include "mm/native_movie_publish.h"
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
 #include "mm/text.h"
@@ -958,20 +959,46 @@ static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const ch
     return mm_movie_archive_ensure_empty_rollcall(&editor) ? MARCUS_MATERIALIZE_OK : MARCUS_MATERIALIZE_ROLLCALL;
 }
 
-int marcus_archive_materialize(const char *path, int empty_movie, const char *templates,
-                               const MarcusArchiveMovieEdits *edits, const MarcusArchiveDrafts *drafts,
-                               const MMPrivateArchiveProfile *profile, MMU32 creator, MarcusArchiveMovieResult *out)
+typedef struct MovieSave
 {
-    MMPrivateArchive *file = mm_native_private_archive_open_utf8(path,
-        empty_movie ? MM_PRIVATE_ARCHIVE_CREATE : MM_PRIVATE_ARCHIVE_EDIT, profile);
-    int result = MARCUS_MATERIALIZE_OPEN;
-    memset(out, 0, sizeof(*out));
-    if (file)
+    const MarcusArchiveMovieSave *save;
+    MarcusArchiveMovieResult *out;
+    int edited;
+} MovieSave;
+
+static int save_movie_edits(void *context, MMPrivateArchive *file)
+{
+    const MovieSave *movie = context;
+    const MarcusArchiveMovieSave *save = movie->save;
+    movie->out->edit_result = publish_movie_edits(file, !*save->source, save->templates, save->edits,
+                                                 save->drafts, save->profile, movie->out);
+    return movie->out->edit_result == MARCUS_MATERIALIZE_OK;
+}
+
+static int write_movie_copy(void *context, const char *candidate, const char *inner)
+{
+    const MovieSave *movie = context;
+    const MarcusArchiveMovieSave *save = movie->save;
+    const int bundle = save->format == MM_MOVIE_COPY_BUNDLE;
+    if (movie->edited || !bundle)
     {
-        result = publish_movie_edits(file, empty_movie, templates, edits, drafts, profile, out);
-        if (result == MARCUS_MATERIALIZE_OK && !mm_private_archive_save(file, creator))
-            result = MARCUS_MATERIALIZE_SAVE;
+        movie->out->archive_status = mm_native_archive_write_copy_utf8(save->source, bundle ? inner : candidate,
+            save->profile, save->creator, context, movie->edited ? save_movie_edits : NULL);
+        if (movie->out->archive_status != MM_NATIVE_ARCHIVE_SAVE_OK)
+            return 0;
     }
-    mm_private_archive_close(file);
-    return result;
+    return !bundle || (save->bundle && save->bundle(save->context, movie->edited ? inner : save->source, candidate));
+}
+
+MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveMovieResult *out)
+{
+    const MarcusArchiveMovieEdits *edits = save->edits;
+    MovieSave movie;
+    memset(out, 0, sizeof(*out));
+    movie.save = save;
+    movie.out = out;
+    movie.edited = !*save->source || edits->order->ready || edits->scenes->count || edits->boards->count ||
+        edits->ranges->count || edits->members->count || edits->poses->count || edits->texts->count ||
+        edits->tracks->count || edits->cameras->count || edits->sounds->count || edits->captions->count;
+    return mm_native_movie_publish_utf8(save->destination, &movie, write_movie_copy);
 }

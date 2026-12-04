@@ -995,12 +995,13 @@ static void edit_actor_sound(void)
 static void edit_duplicate_actor_sound(void)
 {
     const MMMovieSoundArchiveCue cue = {10, 500, 6, 2, 3, 2, 888, 0, 1};
-    const MMMovieSoundArchiveEdit edit = {&cue, NULL, 10, 22000, 2, 1, 0, 0};
+    MMMovieSoundArchiveEdit edit = {NULL, NULL, 10, 22000, 2, 1, 0, 0};
     MMMovieTimingCue selected = {0};
     MMActorSound sound = {0};
     MMActorEvent event = {0};
     MMActorEventTable *rows = mm_actor_events_create(NULL, 3, 3 * sizeof(sound));
     CHECK(rows != NULL);
+    edit.cue = &cue;
     event.aet = MM_ACTOR_SOUND;
     event.nfrm = cue.frame;
     sound.style = cue.style;

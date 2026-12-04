@@ -183,8 +183,11 @@ the new first frame and preserves the authored positions of the other events.
 Ordinary movies save as `.3mm`; movies containing storyboards or V3DMM content
 require `.vmm`. Storyboard VMMs include their generated backgrounds as a Portable
 VXP package alongside the native movie and retain existing portable dependencies.
-Reopen that copy to continue
-editing it. The working session retains its original source and **UNSAVED** marker;
+Save copy writes beside the destination and replaces it after the complete
+movie or bundle closes. A failed export preserves the existing destination.
+Save copy accepts UTF-8 destinations. Opening through the Windows legacy
+file provider still requires a path representable in the system code page.
+Reopen the copy to continue editing it. The session retains its original source and **UNSAVED** marker;
 opening another movie, New movie or exiting discards unexported edits. Saving a
 copy does not package external Library expansions or external fonts.
 

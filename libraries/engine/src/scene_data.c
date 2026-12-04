@@ -1383,9 +1383,13 @@ int mm_scene_sound_draft_store(MMPrivateArchive *movie, MMU32 scene, MMPrivateAr
     const MMMovieArchiveEditor input = mm_private_archive_editor(draft);
     const MMMovieArchiveEditor output = mm_private_archive_editor(movie);
     const MMChunkAccess chunks = mm_chunk_edit_access(&output.edit);
-    DraftSoundLinks links = {movie, draft, &output, scene};
+    DraftSoundLinks links;
     SceneFrameEdit frames;
     int result;
+    links.movie = movie;
+    links.draft = draft;
+    links.editor = &output;
+    links.scene = scene;
     init_frame_edit(&frames, &output, scene);
     if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 0, MM_SCENE_FRAME_GROUP, &frames.previous) != MM_CHUNK_OK)
     {

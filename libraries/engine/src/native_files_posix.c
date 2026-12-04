@@ -5,6 +5,7 @@
 #endif
 #include "mm/native_files.h"
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -238,6 +239,20 @@ int mm_native_path_delete_utf8(const char *path) { return mm_native_path_delete(
 int mm_native_path_rename_utf8(const char *source, const char *destination)
 {
     return mm_native_path_rename(source, destination);
+}
+int mm_native_path_replace_utf8(const char *source, const char *destination)
+{
+    return rename(source, destination) == 0;
+}
+int mm_native_directory_create_exclusive_utf8(const char *path)
+{
+    if (mkdir(path, 0700) == 0)
+        return MM_NATIVE_DIRECTORY_CREATED;
+    return errno == EEXIST ? MM_NATIVE_DIRECTORY_EXISTS : MM_NATIVE_DIRECTORY_ERROR;
+}
+int mm_native_directory_remove_utf8(const char *path)
+{
+    return rmdir(path) == 0;
 }
 int mm_native_make_directory(const char *p) { return mkdir(p, 0777) == 0; }
 int mm_native_delete_directory(const char *p) { return rmdir(p) == 0; }

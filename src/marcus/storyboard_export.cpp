@@ -101,14 +101,12 @@ void RekeyBackgrounds(const fs::path &contentPath, const std::vector<fs::path> &
 }
 }
 
-void MarcusWriteStoryboardBundle(const MarcusMovieFile &movie, const MarcusBoardStore &boards,
+void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardStore &boards,
     const std::string &resources, const std::string &content, const std::vector<V::Dependency> &dependencies,
     const std::vector<fs::path> &portableContent, const fs::path &destination)
 {
     Staging work;
-    const auto innerPath = work.Path("movie.3mm"), contentPath = work.Path("backgrounds.3cn"), thumbnailsPath = work.Path("backgrounds.3th");
-    fs::copy_file(movie.path, innerPath);
-    fs::permissions(innerPath, fs::perms::owner_write, fs::perm_options::add);
+    const auto contentPath = work.Path("backgrounds.3cn"), thumbnailsPath = work.Path("backgrounds.3th");
     auto inner = Open(innerPath, MM_PRIVATE_ARCHIVE_EDIT), contents = Open(contentPath, MM_PRIVATE_ARCHIVE_CREATE);
     SceneBackgrounds backgrounds;
     const auto entries = marcus_board_store_data(&boards);

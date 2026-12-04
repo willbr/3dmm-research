@@ -27952,3 +27952,32 @@ The same cases ran through the x86 assembly helper in suite
 seek mode and 300 in normal playback. All 300 ASM seek canvases matched
 the CPU C canvases byte for byte. The 90 comparison statuses remained
 the same, including 36 differences and 23 inconclusive results.
+
+## Marcus Save Copy in the C89 publication transaction (4 December 2026)
+
+The headless save checks cover an untitled scene, UTF-8 destinations,
+byte-identical pristine `.3mm` copies, replacement after a frame-range edit,
+and VMM dependency and storyboard round trips. Failed writes and replacements
+leave the old destination in place and remove the partial bundle and staged
+native movie. The live source and undo history survive export.
+
+Thirty-six x64 checks passed, including the strict C89 syntax gate.
+Four x86 checks, three AddressSanitizer checks, and two Classic scene editing
+and save/load checks also passed.
+
+The edited two-scene export matched the previous native file byte for byte.
+Retail suite `20261204T101045Z-88d30a7b` reopened it, committed both authored
+frames with an empty error stack, and played the sound at volume 22,000.
+Retail recorded 102 presentations, including the credits scroll at an
+unchanged authored frame. The audio capture reported zero discontinuities
+and timestamp errors.
+
+Suite `20261204T100935Z-e2b55c64` repeated five saved-movie playback cases.
+SDL and Marcus each matched 300 retail frame markers in seek mode and 300
+in playback. SDL matched 16 retail sound requests. Both hosts' seek canvases
+were byte-identical to suite `20261204T094310Z-48993625`. All 90 comparison
+statuses matched that baseline, including 36 differences and 23 inconclusive
+results.
+The final C89 rebuild repeated actor audio and scrolling text in suite
+`20261204T101605Z-6c82d4fd`. Both hosts retained all seek canvases and all
+36 comparison statuses for those cases.

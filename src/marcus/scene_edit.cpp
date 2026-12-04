@@ -319,26 +319,37 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
     return result;
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::path &source,
-    std::shared_ptr<MarcusMovieFile> origin, const MMMoviePoseJournal &poses,
-    const MMMovieRangeJournal &ranges, const MarcusLiveEdits &edits, const std::filesystem::path &templates)
+void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
+    MMMovieCopyFormat format, const MMMoviePoseJournal &poses, const MMMovieRangeJournal &ranges,
+    const MarcusLiveEdits &edits, const std::filesystem::path &templates,
+    const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &bundle)
 {
-    auto result = WorkingCopy(source, std::move(origin));
     const auto profile = KauaiPrivateArchiveProfile();
-    const auto workingPath = result->path.u8string();
+    const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
     const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),
         &poses, edits.texts.get(), edits.tracks.get(), edits.cameras.get(), edits.sounds.get(), edits.captions.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
+    struct Bundle
+    {
+        const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &write;
+        std::exception_ptr failure;
+    } packaging{bundle, {}};
+    const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
+        &drafts, &profile, kctgSoc, format, &packaging,
+        [](void *p, const char *movie, const char *candidate) noexcept -> int {
+            auto &host = *static_cast<Bundle *>(p);
+            try { host.write(std::filesystem::u8path(movie), std::filesystem::u8path(candidate)); return 1; }
+            catch (...) { host.failure = std::current_exception(); return 0; }
+        }};
     MarcusArchiveMovieResult edit;
-    const int status = marcus_archive_materialize(workingPath.c_str(), source.empty(), templatePath.c_str(), &pending,
-                                                  &drafts, &profile, kctgSoc, &edit);
+    const auto status = marcus_archive_save_movie(&save, &edit);
     host.Check();
-    switch (status)
+    if (packaging.failure) std::rethrow_exception(packaging.failure);
+    switch (edit.edit_result)
     {
     case MARCUS_MATERIALIZE_OK: break;
-    case MARCUS_MATERIALIZE_OPEN: throw std::runtime_error("Cannot open the movie working file.");
     case MARCUS_MATERIALIZE_SCENE: CheckSceneArchive(edit.status); break;
     case MARCUS_MATERIALIZE_SOURCE: CheckMovieSource(edit.status); break;
     case MARCUS_MATERIALIZE_BOARD: throw std::runtime_error(edit.board_error);
@@ -355,10 +366,21 @@ std::shared_ptr<MarcusMovieFile> MarcusMaterializeEdits(const std::filesystem::p
         CheckActorArchiveEdit(edit.actor.status);
         break;
     case MARCUS_MATERIALIZE_ROLLCALL: throw std::runtime_error("Cannot write the movie's empty roll call.");
-    case MARCUS_MATERIALIZE_SAVE: throw std::runtime_error("Cannot save the object working copy.");
     case MARCUS_MATERIALIZE_SCENE_SOUND: throw std::runtime_error(marcus_sound_edit_error(edit.status));
     case MARCUS_MATERIALIZE_CAPTIONS: MarcusCheckTextArchive(edit.status); break;
     default: throw std::runtime_error("Unexpected movie materialization status.");
     }
-    return result;
+    switch (edit.archive_status)
+    {
+    case MM_NATIVE_ARCHIVE_SAVE_OK: break;
+    case MM_NATIVE_ARCHIVE_SAVE_MEMORY: throw std::bad_alloc();
+    case MM_NATIVE_ARCHIVE_SAVE_COPY: throw std::runtime_error("Cannot copy the source movie into the save candidate.");
+    case MM_NATIVE_ARCHIVE_SAVE_OPEN: throw std::runtime_error("Cannot open the movie save candidate.");
+    default: throw std::runtime_error("Cannot write the movie save candidate.");
+    }
+    if (status == MM_MOVIE_PUBLISH_STAGE_FAILED)
+        throw std::runtime_error("Cannot reserve movie save staging in the destination directory.");
+    if (status == MM_MOVIE_PUBLISH_REPLACE_FAILED)
+        throw std::runtime_error("Cannot replace the destination movie.");
+    Require(status == MM_MOVIE_PUBLISH_OK, "Cannot write the movie copy.");
 }

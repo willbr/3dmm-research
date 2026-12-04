@@ -245,18 +245,14 @@ struct MarcusPlayer
     std::shared_ptr<const MarcusEditedPoses> poses = std::make_shared<MarcusEditedPoses>();
     using FrameRanges = MarcusEditedRanges;
     std::shared_ptr<const FrameRanges> frameRanges = std::make_shared<FrameRanges>();
-    std::shared_ptr<const FrameRanges> materializedFrameRanges;
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
     const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
-    std::shared_ptr<const MarcusLiveEdits> materializedEdits;
     std::uint64_t nextScene = 0, nextObject = 0;
     std::int64_t nextActorId = 0;
     std::int32_t retailSource = 2;
     bool resourcesReady = false, retailPrepared = false;
     bool snapshotWorker = false;
     std::shared_ptr<const MarcusEditedScenes> snapshotBackgrounds;
-    std::shared_ptr<const MarcusEditedPoses> materializedPoses;
-    std::shared_ptr<MarcusMovieFile> materializedFile;
     struct ActorEdit
     {
         enum Kind { Pose, Appearance, Membership, SceneTracks };
@@ -451,25 +447,6 @@ struct PlacementHost
                                     &current, &desired, &services));
     }
 };
-// Native archives are needed for structural edits and isolated thumbnail helpers,
-// never for placement or frame-edge edits. Timing helpers analyze the base
-// movie once; cached timing inputs are rescheduled for live frame ranges.
-std::shared_ptr<MarcusMovieFile> MaterializedMovie(MarcusPlayer &player)
-{
-    if (!player.poses->count && !player.frameRanges->count && !player.edits->scenes->count &&
-        !player.edits->members->count && !player.edits->cameras->count && !player.edits->texts->count &&
-        !player.edits->tracks->count && !player.edits->storyboards->count && !player.edits->sounds->count &&
-        !player.edits->captions->count) return player.timingInput;
-    if (player.materializedPoses == player.poses && player.materializedFrameRanges == player.frameRanges && player.materializedEdits == player.edits &&
-        player.materializedFile) return player.materializedFile;
-    auto file = MarcusMaterializeEdits(player.content ? player.content->movie : std::filesystem::path{}, player.timingInput,
-        *player.poses, *player.frameRanges, *player.edits, std::filesystem::u8path(player.timingContent) / "tmpls.3cn");
-    player.materializedFile = file;
-    player.materializedPoses = player.poses;
-    player.materializedFrameRanges = player.frameRanges;
-    player.materializedEdits = player.edits;
-    return file;
-}
 void UpdateSceneRanges(MarcusPlayer &player)
 {
     if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder, &player.edits->scenes->order,
@@ -1173,8 +1150,7 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
     }
     player->nextScene = std::max(nextScene, player->nextScene); player->nextObject = std::max(nextObject, player->nextObject);
     player->nextActorId = std::max(nextActor, player->nextActorId);
-    player->materializedFile.reset(); player->materializedEdits.reset();
-    player->materializedPoses.reset(); player->materializedFrameRanges.reset(); player->playback.InvalidateMovieFrame();
+    player->playback.InvalidateMovieFrame();
     return ok;
 }
 struct SnapshotHost
@@ -1301,10 +1277,6 @@ struct SnapshotHost
                 auto &movie = static_cast<SnapshotHost *>(p)->movie;
                 ++movie.document;
                 movie.playback.InvalidateMovieFrame();
-                movie.materializedFile.reset();
-                movie.materializedPoses.reset();
-                movie.materializedFrameRanges.reset();
-                movie.materializedEdits.reset();
                 movie.modified = !record || static_cast<const MarcusPlayer::UndoState *>(record)->modified;
             },
             [](void *p) {
@@ -1956,23 +1928,22 @@ extern "C"
             if (player->timingInput && !player->timingInput->contentOrigin.empty() &&
                 std::filesystem::equivalent(player->timingInput->contentOrigin, destination, sameSourceError))
             { error.message = "Choose a different filename for Save copy; the current bundle is open."; return false; }
-            const auto file = MaterializedMovie(*player);
-            if (!file) return false;
-            std::error_code equivalentError;
-            if (std::filesystem::equivalent(file->path, destination, equivalentError)) return true;
-            MM::V3dmm::SaveAtomically(destination, [&](const std::filesystem::path &temporary) {
-                if (format == MM_MOVIE_COPY_NATIVE)
-                {
-                    std::filesystem::copy_file(file->path, temporary);
-                    return;
-                }
-                const auto dependencies = player->content ? player->content->Dependencies()
-                    : std::vector<MM::V3dmm::Dependency>{{mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}}};
-                if (!player->edits->storyboards->count) MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(
-                    player->content && player->content->bundled && file == player->timingInput ? player->content->movie : file->path), dependencies, temporary);
-                else MarcusWriteStoryboardBundle(*file, *player->edits->storyboards, player->timingResources, player->timingContent,
-                    dependencies, player->content ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{}, temporary);
-            });
+            const auto source = player->content ? player->content->movie : std::filesystem::path{};
+            if (!source.empty() && std::filesystem::equivalent(source, destination, sameSourceError))
+            { error.message = "Choose a different filename for Save copy; the current movie is open."; return false; }
+            MarcusSaveMovieCopy(source, destination, format, *player->poses, *player->frameRanges, *player->edits,
+                std::filesystem::u8path(player->timingContent) / "tmpls.3cn",
+                [&](const std::filesystem::path &movie, const std::filesystem::path &candidate) {
+                    const auto dependencies = player->content ? player->content->Dependencies()
+                        : std::vector<MM::V3dmm::Dependency>{{mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}}};
+                    if (!player->edits->storyboards->count)
+                        MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(movie), dependencies, candidate);
+                    else
+                        MarcusWriteStoryboardBundle(movie, *player->edits->storyboards, player->timingResources, player->timingContent,
+                            dependencies,
+                            player->content ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{},
+                            candidate);
+                });
             return true;
         });
     }
@@ -2911,16 +2882,12 @@ extern "C"
             initialEdits->storyboards = loadedBoards;
             player->edits = initialEdits;
             mm_movie_source_ids_swap(&player->sourceIds, &sourceIds);
-            player->materializedEdits.reset();
             player->nextScene = movie.ids.scene_exhausted ? std::uint64_t{1} << 32 : movie.ids.next_scene;
             player->nextObject = movie.ids.actor_chunk_exhausted ? std::uint64_t{1} << 32 : movie.ids.next_actor_chunk;
             player->nextActorId = movie.ids.next_actor_id;
             player->resourcesReady = true;
             player->retailPrepared = movie.retail_prepared != 0;
             player->retailSource = movie.retail_source;
-            player->materializedFrameRanges.reset();
-            player->materializedPoses.reset();
-            player->materializedFile.reset();
             player->animations.clear();
             player->names.Clear();
             player->soundSheet.Clear();

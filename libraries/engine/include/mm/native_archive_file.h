@@ -118,6 +118,12 @@ enum
     MM_NATIVE_ARCHIVE_SAVE_STAGE, MM_NATIVE_ARCHIVE_SAVE_COPY, MM_NATIVE_ARCHIVE_SAVE_OPEN,
     MM_NATIVE_ARCHIVE_SAVE_EDIT, MM_NATIVE_ARCHIVE_SAVE_WRITE, MM_NATIVE_ARCHIVE_SAVE_PUBLISH
 };
+/* Write a new, caller-owned candidate. An empty source creates a fresh
+ * archive for the edit callback. A stored source without an edit callback
+ * is copied byte for byte. The candidate is closed on success and removed
+ * after a failed write. An existing candidate is left untouched. */
+int mm_native_archive_write_copy_utf8(const char *source, const char *candidate,
+    const MMPrivateArchiveProfile *, MMU32 creator, void *, int (*edit)(void *, MMPrivateArchive *));
 /* Copy a stored archive and optionally edit the private copy. Publish to a
  * new UTF-8 path only after the copy is complete. The synchronous edit
  * callback borrows the private editor and returns 1 on success. */

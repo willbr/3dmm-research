@@ -466,11 +466,13 @@ static int effective_scene_captions(const MMPreviewSession *p, MMU32 scene, cons
 static int update_active_captions(MMPreviewSession *p, MMU32 scene, const MMMovieSceneArchiveEdit *edit)
 {
     MMCaptionScene staged = {0};
-    MMPreviewPresentation presentation = {NULL, &staged};
-    const MMPreviewOwnedPresentationOutput out = mm_preview_presentation_output(&presentation);
+    MMPreviewPresentation presentation = {0};
+    MMPreviewOwnedPresentationOutput out;
     int status;
     if (!mm_caption_scene_init(&staged))
         return -1;
+    presentation.captions = &staged;
+    out = mm_preview_presentation_output(&presentation);
     status = effective_scene_captions(p, scene, edit, NULL, &out);
     if (status > 0 && mm_caption_scene_publish(&staged, p->live.status.first) != 0)
         status = -1;

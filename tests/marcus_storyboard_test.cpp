@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 
@@ -690,10 +692,38 @@ int main(int argc, char **argv)
         check(marcus_select_scene(player.get(), 0) && marcus_seek(player.get(), 2), "Return to the original saved storyboard");
         checkCameraSnapshot([&] { player.reset(marcus_create()); check(bool(player), "Close the VMM before rendering its snapshot"); });
         player.reset(); player.reset(marcus_create());
-        auto ordinaryPath = path; ordinaryPath.replace_filename("ordinary-black.3mm");
-        auto ordinaryStem = ordinaryPath; ordinaryStem.replace_extension();
+        const auto saveDirectory = path.parent_path() / "native-publication";
+        std::filesystem::create_directory(saveDirectory);
+        const auto unicodeStem = saveDirectory / std::filesystem::u8path(u8"ordinary-\u03a9");
+        auto unicodeMovie = unicodeStem;
+        unicodeMovie += ".3mm";
+        const auto ordinaryPath = saveDirectory / "ordinary-black.3mm";
         check(marcus_add_scene(player.get(), 11, argv[1], argv[2]) && !marcus_requires_vmm(player.get()) &&
-            marcus_save_copy(player.get(), ordinaryStem.u8string().c_str()), "Ordinary movies default to native 3MM saving");
+            marcus_save_copy(player.get(), unicodeStem.u8string().c_str()) &&
+            marcus_save_copy(player.get(), ordinaryPath.u8string().c_str()), "Native saves accept UTF-8 output and infer the extension");
+        const auto readMovie = [](const std::filesystem::path &name) {
+            std::ifstream file(name, std::ios::binary);
+            if (!file) throw std::runtime_error("Cannot read the saved native movie");
+            return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        };
+        const auto originalMovie = readMovie(ordinaryPath);
+        check(readMovie(unicodeMovie) == originalMovie, "The UTF-8 destination has the same native archive");
+        const auto blocked = saveDirectory / "blocked.3mm";
+        std::filesystem::create_directory(blocked);
+        const auto document = marcus_document(player.get());
+        check(!marcus_save_copy(player.get(), blocked.u8string().c_str()) && std::filesystem::is_directory(blocked) &&
+              readMovie(ordinaryPath) == originalMovie && marcus_document(player.get()) == document && marcus_can_undo(player.get()),
+              "Failed publication preserves the existing directory, saved file and live history");
+        for (const auto &entry : std::filesystem::directory_iterator(saveDirectory))
+            check(entry.path().filename().u8string().find(".3dmm-save-") != 0, "Failed publication clears its staging directory");
+        check(marcus_open(player.get(), ordinaryPath.u8string().c_str(), argv[1], argv[2]) &&
+              !marcus_save_copy(player.get(), ordinaryPath.u8string().c_str()), "Native publication protects its open source");
+        const auto nativeCopy = saveDirectory / "native-copy.3mm";
+        check(marcus_save_copy(player.get(), nativeCopy.u8string().c_str()) && readMovie(nativeCopy) == originalMovie,
+              "An unedited copy keeps the exact native bytes");
+        check(marcus_add_frame(player.get(), 1) && marcus_save_copy(player.get(), nativeCopy.u8string().c_str()) &&
+              readMovie(nativeCopy) != originalMovie && readMovie(ordinaryPath) == originalMovie &&
+              marcus_undo(player.get()), "Replace an existing native copy with live edits and retain the source and undo");
         auto ordinaryBundle = ordinaryPath; ordinaryBundle.replace_extension(".vmm");
         auto copiedBundle = ordinaryPath; copiedBundle.replace_filename("ordinary-copy.vmm");
         check(marcus_save_copy(player.get(), ordinaryBundle.u8string().c_str()) &&
@@ -701,6 +731,7 @@ int main(int argc, char **argv)
             marcus_save_copy(player.get(), copiedBundle.u8string().c_str()), "Save a VMM without storyboard edits");
         auto extracted = ordinaryPath; extracted.replace_filename("ordinary-copy-inner.3mm");
         MM::V3dmm::Copy(MM::V3dmm::ReadBundle(copiedBundle).movie, extracted);
+        check(readMovie(extracted) == originalMovie, "An unedited bundle keeps the original inner movie bytes");
         MM::Archive ordinary;
         check(ordinary.Open(extracted.u8string(), readError), "Copied VMM contains a native movie rather than another VMM");
         ordinary.Close();
