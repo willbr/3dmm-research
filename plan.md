@@ -2539,10 +2539,13 @@ Studio's caption clipboard now owns C89 text, rich formatting and
 caption metadata. Copy and cut capture that data before the source can
 be removed. Paste rebuilds a caption at the destination playhead and
 uses Studio's existing placement and undo behavior.
-Next, move Studio caption add/remove undo to C89 membership records.
-Preserve caption text, styling, bounds, draw order and frame lifetime
-when a removed caption is restored. Check chained undo and redo that
-mix membership changes with edits to the same caption.
+Studio caption add/remove undo now rebuilds captions from C89 revisions.
+It restores exact rich-text data, defaults, bounds, frame lifetime and
+the caption's original scene position. Chained undo and redo passed
+with text and color edits to a caption restored after deletion.
+Next, remove the retained native rich-text documents from Studio's
+inline text undo. Store the changed span and rich properties in C89
+and preserve edit combining, selection and formatting through replay.
 Track the remaining body, template, resource and object dependencies by the
 operation that still needs them. Retire each temporary backend path
 when both hosts use its C89 replacement and the relevant regression and

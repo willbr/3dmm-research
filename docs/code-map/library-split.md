@@ -1993,21 +1993,23 @@ so headless selection cannot retain stale actor pointers. Bulk registration roll
 back its completed prefix in reverse order using actor names; a new actor uses
 its template name. Paste retains the extra range/seek/update ordering.
 
-Caption binding precedes insertion. Failed caption dispatch now releases its new
-reference. Removal clears selection before searching, erases the owning/borrowed
-entries and seeks before the lifetime start to remove display remnants. Public
-add/remove retain their different commit-failure behavior; a successful edit is
-not rolled back merely because adding its undo record fails. Invalid lifetime or
-missing-object paths now fail with bounded cleanup. Caption lookup is bounded;
-undo rebinds by index after scene changes and keeps the legacy asymmetric seek
-restoration and nonfatal final seek after adding a caption.
+Caption binding precedes insertion. Failed caption dispatch releases its new
+reference. Removal clears selection, erases the owning and borrowed entries, and
+seeks before the lifetime start to remove display remnants. Add captures history
+before insertion and keeps an inserted caption if undo registration fails.
+Remove registers history before erasing the caption. Membership replay creates a
+detached caption from its C89 revision, then restores the startup event and
+caption roster positions. Existing size, style, lifetime and rich-edit history
+find the rebuilt caption by roster index. A redo-add insertion failure seeks
+back to the edit frame. The final seek after a successful restore remains
+nonfatal.
 
 Actor undo add records the ID assigned by roll-call insertion; replacement swaps
 an independently duplicated current actor and releases it if installation fails.
-Actor remove commit failure now releases its undo record. Caption undo no longer
-releases a borrowed index lookup on failed removal. Owned undo payloads release
-before publishing NULL; failure flushes before clear and touches no state after
-clear, which may destroy the object. Movie rebinding updates the authoritative C
+Actor remove commit failure releases its undo record. Caption membership only
+owns C89 data. Before replay removes a live caption, it captures the live data
+and uses it for the next restore. Failure flushes before clearing the undo list,
+which may destroy the current record. Movie rebinding updates the authoritative C
 owner before publishing native views, fixing the previous stale-owner reversion.
 
 Native traces cover prepared real actor bodies/templates, replacement and add
@@ -3825,7 +3827,10 @@ mouse attachment. `MMTextBoxClipboard` owns the original bounds, default font
 and height, background and caption type. Its `MMTextCopySnapshot` owns the text
 bytes and rich property and argument tables. `text_copy.c` restores that data
 through the same rich-text copy rules as inline copy, including preservation of
-the trailing paragraph mark. `text_box_undo.c` owns replay and wrapped-record
+the trailing paragraph mark. Caption membership history uses the same snapshot
+with an exact restore of the property and argument tables. It also keeps the
+original default font name and encoding, document width and frame lifetime.
+`text_box_undo.c` owns replay and wrapped-record
 disposal. The five native undo classes store their saved type, rectangle,
 lifetime, background or wrapped document record in `MMTextBoxUndo`.
 

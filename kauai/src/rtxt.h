@@ -304,6 +304,7 @@ class RichTextDocument : public RichTextDocument_PAR
     bool _FReadArchive(const struct MMMovieArchiveEditor &, MMChunkOwnerRead *,
                        ChunkTagOrType, ChunkNumber, bool copyText);
     bool _FReplaceCopySnapshot(const struct MMTextCopySnapshot &);
+    bool _FRestoreCopySnapshot(const struct MMTextCopySnapshot &);
     virtual bool _FOpenArg(long icact, byte sprm, short bo, short osk);
 
     ulong _SpcpFromSprmCp(byte sprm, long cp)

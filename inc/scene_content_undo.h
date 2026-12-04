@@ -10,7 +10,6 @@ typedef class SceneUndoText *PSceneUndoText;
 class SceneUndoText : public SceneUndoText_PAR
 {
     RTCLASS_DEC
-    MARKMEM
     ASSERT
 
   protected:
@@ -22,27 +21,6 @@ class SceneUndoText : public SceneUndoText_PAR
   public:
     static PSceneUndoText PsunxNew(void);
     ~SceneUndoText(void);
-
-    void SetNfrmFirst(long nfrm)
-    {
-        _content.first = nfrm;
-    }
-    void SetNfrmLast(long nfrm)
-    {
-        _content.last = nfrm;
-    }
-    void SetItbox(long itbox)
-    {
-        _content.index = itbox;
-    }
-    void SetTbox(PTBOX ptbox)
-    {
-        _content.text = ptbox;
-    }
-    void SetAdd(bool fAdd)
-    {
-        _content.add = fAdd;
-    }
 
     MMSceneTextUndo *CoreState()
     {

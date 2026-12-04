@@ -66,6 +66,9 @@ extern "C"
                                       const MMTextCollection *arguments, unsigned unit);
     void mm_text_copy_snapshot_dispose(MMTextCopySnapshot *);
     int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *, MMU32 flags, const MMTextCopyServices *);
+    /* Restore a detached document, including the original property and argument indexes. */
+    int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *, MMPieceTable *, MMTextCollection **properties,
+                                      MMTextCollection **arguments, const MMTextCollectionConfig *);
     /* Object queries concern built-in kind 192. Miss publishes the next/end position
      * but leaves size/data outputs alone. Allocation failure still reports found;
      * the allocation service publishes its output (normally null) directly to the

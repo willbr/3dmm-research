@@ -1494,7 +1494,13 @@ MMSceneContentServices Scene::_ContentServices()
         }
         return ok;
     };
-    s.hide_text = [](void *, void *text) { static_cast<PTBOX>(text)->HideCore(); };
+    s.caption_data = [](void *, void *text) { return &static_cast<PTBOX>(text)->_data; };
+    s.capture_caption = [](void *, void *text, MMTextBoxRevision *revision) -> int {
+        return static_cast<PTBOX>(text)->FCaptureRevision(revision);
+    };
+    s.rebuild_caption = [](void *, const MMTextBoxRevision *revision) -> void * {
+        return TextBox::PtboxFromRevision(*revision);
+    };
     s.new_undo = [](void *, int text) -> void * {
         return text ? static_cast<void *>(SceneUndoText::PsunxNew()) : static_cast<void *>(SceneActorUndo::PsunaNew());
     };
@@ -2920,12 +2926,6 @@ PSceneActorUndo SceneActorUndo::PsunaNew()
  * Destructor for scene actor undo objects
  *
  ****************************************************/
-static MMSceneContentServices SceneContentReleaseServices()
-{
-    MMSceneContentServices s = {};
-    s.events.owners.release = [](void *, void *p) { static_cast<BASE *>(p)->Release(); };
-    return s;
-}
 struct SceneContentUndoHost {PMovie movie;long scene,frame;};
 static MMSceneContentUndoServices SceneContentUndoServices(SceneContentUndoHost *h)
 {
@@ -3049,8 +3049,7 @@ PSceneUndoText SceneUndoText::PsunxNew()
 SceneUndoText::~SceneUndoText(void)
 {
     AssertBaseThis(0);
-    auto s = SceneContentReleaseServices();
-    mm_scene_text_undo_dispose(&_content, &s);
+    mm_scene_text_undo_dispose(&_content);
 }
 
 /****************************************************
@@ -3093,29 +3092,13 @@ bool SceneUndoText::FUndo(PDocumentBase pdocb)
     return mm_scene_text_undo(&_content, 0, &s) != 0;
 }
 #ifdef DEBUG
-/****************************************************
- * Mark memory used by the SceneUndoText
- *
- * Parameters:
- * 	None.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
-void SceneUndoText::MarkMem(void)
-{
-    AssertThis(0);
-    SceneUndoText_PAR::MarkMem();
-    MarkMemObj(static_cast<PTBOX>(_content.text));
-}
-
 /***************************************************************************
     Assert the validity of the SceneUndoText.
 ***************************************************************************/
 void SceneUndoText::AssertValid(LegacyUlong grf)
 {
-    AssertPo(static_cast<PTBOX>(_content.text), 0);
+    SceneUndoText_PAR::AssertValid(grf);
+    Assert(_content.caption.content.text.characters > 0, "Missing caption revision");
 }
 #endif
 

@@ -329,13 +329,15 @@ void mm_text_box_clipboard_dispose(MMTextBoxClipboard *clipboard)
 {
     mm_text_copy_snapshot_dispose(&clipboard->text);
 }
-static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
+static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, const MMTextBoxRevision *revision,
+                           const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
     int result;
     q.object = text; TRY(CALL(MM_BOX_SUSPEND_UNDO));
     q.stored = &clipboard->text;
-    result = CALL(MM_BOX_RESTORE_TEXT);
+    q.revision = revision;
+    result = CALL(revision ? MM_BOX_RESTORE_REVISION : MM_BOX_RESTORE_TEXT);
     if (result <= 0)
         return result;
     q.value = clipboard->font; q.second = clipboard->height;
@@ -360,7 +362,7 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     result = CALL(MM_BOX_NEW_COPY);
     if (result < 0) return result;
     text = q.object;
-    result = text ? restore_caption(text, clipboard, p) : 0;
+    result = text ? restore_caption(text, clipboard, NULL, p) : 0;
     if (result <= 0)
         goto done;
     bounds = clipboard->bounds;
@@ -384,6 +386,41 @@ done:
     }
     TRY(release(text, p));
     return result;
+}
+
+int mm_text_box_revision_capture(void *text, MMTextBoxRevision *revision, const MMTextBoxEditServices *p)
+{
+    const MMTextBoxState *state = p->state(p->context, text);
+    revision->first = state->first;
+    revision->end = state->end;
+    return capture_caption(text, &revision->content, p);
+}
+
+int mm_text_box_revision_rebuild(const MMTextBoxRevision *revision, void **text, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q = {0};
+    int result;
+    *text = NULL;
+    q.bounds = revision->content.bounds;
+    result = CALL(MM_BOX_NEW_COPY);
+    if (result > 0 && q.object)
+    {
+        result = restore_caption(q.object, &revision->content, revision, p);
+        if (result > 0)
+        {
+            *text = q.object;
+            return 1;
+        }
+    }
+    else if (result > 0)
+        result = 0;
+    TRY(release(q.object, p));
+    return result;
+}
+
+void mm_text_box_revision_dispose(MMTextBoxRevision *revision)
+{
+    mm_text_box_clipboard_dispose(&revision->content);
 }
 
 #define CLIP(op) s->call(s->context, op, &q)

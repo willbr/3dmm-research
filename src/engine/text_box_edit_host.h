@@ -166,6 +166,18 @@ struct TextBoxEditHost
                                                      box->_arguments, sizeof(achar));
             }
             case MM_BOX_RESTORE_TEXT: return static_cast<PTBOX>(q->object)->_FReplaceCopySnapshot(*q->stored);
+            case MM_BOX_RESTORE_REVISION:
+            {
+                auto box = static_cast<PTBOX>(q->object);
+                const auto &revision = *q->revision;
+                if (!box->_FRestoreCopySnapshot(*q->stored))
+                    return 0;
+                box->_dxpDef = revision.width;
+                box->_oskFont = static_cast<short>(revision.font_system);
+                box->_stnFontDef.SetRgch(const_cast<achar *>(static_cast<const achar *>(
+                                            mm_movie_title_text(&revision.font_name))), revision.font_name.count);
+                break;
+            }
             case MM_BOX_WORKSPACE:
                 q->value = h.scene->Pmvie()->Pmcc()->Dxp(); q->second = h.scene->Pmvie()->Pmcc()->Dyp(); break;
             case MM_BOX_GET_BOUNDS:

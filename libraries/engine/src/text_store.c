@@ -712,9 +712,9 @@ MMTextCollection *mm_text_collection_new_arguments(MMU32 reserve_bytes, const MM
     return NULL;
 }
 
-MMTextCollection *mm_text_collection_clone(const MMTextCollection *source)
+MMTextCollection *mm_text_collection_clone(const MMTextCollection *source, const MMTextCollectionConfig *config)
 {
-    MMTextCollection *copy = mm_text_collection_new(source->kind, NULL);
+    MMTextCollection *copy = mm_text_collection_new(source->kind, config);
     MMU32 bytes, locations = 0;
     if (!copy)
         return NULL;

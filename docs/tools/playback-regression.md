@@ -26996,3 +26996,31 @@ Marcus differed from retail in the 11 seek images where captions were
 visible. All 17 Marcus seek images were byte-identical to captures from
 the older build in suite `20261204T010258Z-a0aec9df`. Marcus playback
 timing and continuous image alignment were inconclusive.
+
+## Studio caption membership history in C89 (4 December 2026)
+
+Live Studio cut a styled caption at its first frame, then undid and redid
+the removal and reopened the restored movie. The single-caption export
+matched the previous build byte for byte. A second movie placed two
+captions with overlapping bounds in the same scene. Restoring the first
+caption recovered the authored order. The previous build appended the
+restored caption. The caption headers, rich-text defaults, text bytes,
+properties and arguments matched the authored source in the new export.
+
+The native fixture replayed add, background color, rich-text replacement
+and removal in both directions. The original caption had only the
+fixture's reference after removal. Earlier rich-text and color edits
+resolved the rebuilt caption at its original scene index. The two
+changed reference counts were the only changes in the existing
+31,048-byte native scene trace. The C checks covered failures in capture,
+allocation, scene insertion and seeking. They also verified that a
+caption ending at the scene's previous last frame retained its finite
+lifetime after the scene was extended.
+
+Suite `20261204T011456Z-8df1789d` matched all 24 retail seek frame
+markers in SDL and Marcus. The single-caption export matched all eight
+retail seek images in SDL. The overlap movie's seek images before and
+after undo were byte-identical within each player. In both versions, SDL
+differed from retail by one pixel in each of seven images, and Marcus
+differed from retail in seven caption frames. The single-caption Marcus
+capture differed from retail in five caption frames.

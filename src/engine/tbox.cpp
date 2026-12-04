@@ -1742,6 +1742,27 @@ PTBOX TextBox::PtboxNew(PScene pscen, RC *prcRel, bool fStory)
     return result;
 }
 
+bool TextBox::FCaptureRevision(MMTextBoxRevision *revision)
+{
+    TextBoxEditHost host;
+    const auto services = host.Services();
+    if (mm_text_box_revision_capture(this, revision, &services) <= 0)
+        return false;
+    revision->width = _dxpDef;
+    revision->font_system = _oskFont;
+    mm_movie_title_init(&revision->font_name, sizeof(achar));
+    mm_movie_title_set(&revision->font_name, _stnFontDef.Prgch(), _stnFontDef.Cch());
+    return true;
+}
+
+PTBOX TextBox::PtboxFromRevision(const MMTextBoxRevision &revision)
+{
+    TextBoxEditHost host;
+    const auto services = host.Services();
+    void *result;
+    return mm_text_box_revision_rebuild(&revision, &result, &services) > 0 ? static_cast<PTBOX>(result) : nullptr;
+}
+
 /****************************************************
  *
  * Sets the dirty flag on the movie.

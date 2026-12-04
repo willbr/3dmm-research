@@ -7,6 +7,7 @@
 #include "actor_paste.h"
 #include "actor_stage_edit.h"
 #include "actor_membership.h"
+#include "text_box_edit.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -29,9 +30,9 @@ extern "C"
     } MMSceneActorUndo;
     typedef struct MMSceneTextUndo
     {
-        void *text;
+        MMTextBoxRevision caption;
         int add;
-        MMI32 index, first, last;
+        MMI32 index, event;
     } MMSceneTextUndo;
     typedef struct MMSceneContentServices
     {
@@ -52,7 +53,9 @@ extern "C"
         void (*dirty)(void *), (*invalidate)(void *), (*indicator)(void *), (*update_roll)(void *);
         void (*bind_text)(void *, void *text);
         int (*text_lifetime)(void *, void *text, MMI32 *first, MMI32 *last);
-        void (*hide_text)(void *, void *text);
+        MMTextBoxState *(*caption_data)(void *, void *text);
+        int (*capture_caption)(void *, void *text, MMTextBoxRevision *);
+        void *(*rebuild_caption)(void *, const MMTextBoxRevision *);
         void *(*new_undo)(void *, int text);
         MMSceneActorUndo *(*actor_state)(void *, void *undo);
         MMSceneTextUndo *(*text_state)(void *, void *undo);
@@ -94,17 +97,16 @@ extern "C"
         MMSceneContentServices (*scene)(void *);
         void (*flush)(void *), (*clear)(void *), (*update_roll)(void *);
     } MMSceneContentUndoServices;
-    /* Undo records own actor data and text references. Text dispose
-     * releases before publishing NULL. Captions rebind identity by saved list index
-     * after scene changes. Redo-add failure seeks back; undo-delete-add failure does not.
-     * A failed final seek after a caption add remains nonfatal and keeps the old index.
+    /* Caption membership history owns a text revision and restores both scene
+     * positions so existing caption edits can find the rebuilt document. A final
+     * seek after rebuilding remains nonfatal. Redo-add insertion failure seeks back.
      * Actor replay rebuilds an unbound actor from the stored scene revision.
      * Replacement releases its prepared actor on failed installation. Failure flushes
      * before clear, which may destroy the record; no state is accessed afterward. */
     /* The caller owns the uncommitted undo object. */
     void *mm_scene_actor_prepare_undo(void *actor, MMActorMembership, const MMSceneContentServices *);
     void mm_scene_actor_undo_dispose(MMSceneActorUndo *, const MMActorOwnerServices *);
-    void mm_scene_text_undo_dispose(MMSceneTextUndo *, const MMSceneContentServices *);
+    void mm_scene_text_undo_dispose(MMSceneTextUndo *);
     int mm_scene_actor_undo(MMSceneActorUndo *, int redo, const MMSceneContentUndoServices *);
     int mm_scene_text_undo(MMSceneTextUndo *, int redo, const MMSceneContentUndoServices *);
 #ifdef __cplusplus

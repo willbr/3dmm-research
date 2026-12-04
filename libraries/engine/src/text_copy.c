@@ -274,9 +274,9 @@ int mm_text_copy_snapshot_capture(MMTextCopySnapshot *snapshot, MMPieceTable *so
         memcpy(&tail, text + bytes - unit, unit);
     if (tail != '\r')
         goto failed;
-    if (properties && !(snapshot->properties = mm_text_collection_clone(properties)))
+    if (properties && !(snapshot->properties = mm_text_collection_clone(properties, NULL)))
         goto failed;
-    if (arguments && !(snapshot->arguments = mm_text_collection_clone(arguments)))
+    if (arguments && !(snapshot->arguments = mm_text_collection_clone(arguments, NULL)))
         goto failed;
     snapshot->characters = (MMI32)(bytes / unit);
     return 1;
@@ -297,6 +297,31 @@ int mm_text_copy_snapshot_apply(const MMTextCopySnapshot *snapshot, MMU32 flags,
     services.check_properties = NULL;
     return mm_text_copy_document(0, snapshot->characters, 0, services.target.characters(services.target.context),
                                  flags, &services);
+}
+
+int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *snapshot, MMPieceTable *target,
+                                  MMTextCollection **properties, MMTextCollection **arguments,
+                                  const MMTextCollectionConfig *config)
+{
+    MMTextCollection *new_properties = NULL, *new_arguments = NULL;
+    if (!snapshot->characters)
+        return 0;
+    if (snapshot->properties && !(new_properties = mm_text_collection_clone(snapshot->properties, config)))
+        return 0;
+    if (snapshot->arguments && !(new_arguments = mm_text_collection_clone(snapshot->arguments, config)))
+        goto failed;
+    if (mm_piece_table_replace(target, 0, target->length, snapshot->bytes.buffers[0].data,
+                               (MMU32)snapshot->characters * snapshot->unit) != MM_DATA_OK)
+        goto failed;
+    mm_text_collection_dispose(*arguments);
+    mm_text_collection_dispose(*properties);
+    *arguments = new_arguments;
+    *properties = new_properties;
+    return 1;
+failed:
+    mm_text_collection_dispose(new_arguments);
+    mm_text_collection_dispose(new_properties);
+    return 0;
 }
 static int exact(MMI32 cp, MMTextPropertyEntry *entry, MMI32 *index, const MMTextObjectServices *s)
 {

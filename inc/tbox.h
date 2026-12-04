@@ -208,6 +208,7 @@ typedef class TextBox *PTBOX;
 class TextBox : public TextBox_PAR
 {
     friend struct TextBoxEditHost;
+    friend class Scene;
     RTCLASS_DEC
     ASSERT
     MARKMEM
@@ -219,6 +220,8 @@ class TextBox : public TextBox_PAR
     TextBox(void) : RichTextDocument()
     {
     }
+    bool FCaptureRevision(MMTextBoxRevision *revision);
+    static PTBOX PtboxFromRevision(const MMTextBoxRevision &revision);
 
   public:
     //

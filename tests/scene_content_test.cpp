@@ -502,6 +502,64 @@ static PTBOX Caption(PScene scene, MMResourceCache *resources)
     CHECK(mm_text_box_write(&data, n, &editor) > 0 && archive.Adopt(kctgTbox, n, rich.ctg, rich.cno, 0));
     return TextBox::PtboxRead(resources, n, scene);
 }
+
+static void CaptionHistory(PScene scene)
+{
+    auto movie = scene->Pmvie();
+    movie->ClearUndo();
+    movie->SetCundbMax(5);
+    RC bounds(12, 15, 130, 80);
+    auto box = TextBox::PtboxNew(nullptr, &bounds);
+    auto other = TextBox::PtboxNew(nullptr, &bounds);
+    CHECK(box && other);
+    achar first = 'A', next = 'B';
+    box->SuspendUndo();
+    CHP properties;
+    box->FetchChp(0, &properties);
+    properties.grfont = fontBold;
+    properties.dypFont = 23;
+    CHECK(box->FReplaceRgch(&first, 1, 0, 0, &properties));
+    box->ResumeUndo();
+    box->SetAcrBack(kacrBlue, fdocNil);
+    const long index = scene->Ctbox();
+    CHECK(scene->FAddTbox(box) && scene->FAddTboxCore(other));
+    CHECK(box->FSetAcrBack(kacrRed) && box->FReplaceRgch(&next, 1, 0, 1, &properties));
+    CHECK(scene->FRemTbox(box));
+    CHECK(box->CactRef() == 1 && scene->PtboxFromItbox(index) == other);
+    ReleasePpo(&box);
+
+    auto check = [&](achar expected, const AbstractColor &color) {
+        auto live = scene->PtboxFromItbox(index);
+        CHECK(live && live != other && scene->PtboxFromItbox(index + 1) == other);
+        achar character;
+        live->FetchRgch(0, 1, &character);
+        CHP style;
+        live->FetchChp(0, &style);
+        CHECK(character == expected && style.grfont == fontBold && style.dypFont == 23);
+        RC rect;
+        live->GetRc(&rect);
+        CHECK(live->AcrBack().LwGet() == color.LwGet() && rect.xpLeft == bounds.xpLeft &&
+              rect.ypTop == bounds.ypTop && rect.xpRight == bounds.xpRight && rect.ypBottom == bounds.ypBottom);
+    };
+    CHECK(movie->FUndo());
+    check('B', kacrRed);
+    CHECK(movie->FUndo());
+    check('A', kacrRed);
+    CHECK(movie->FUndo());
+    check('A', kacrBlue);
+    CHECK(movie->FUndo() && scene->PtboxFromItbox(index) == other);
+    CHECK(movie->FRedo());
+    check('A', kacrBlue);
+    CHECK(movie->FRedo());
+    check('A', kacrRed);
+    CHECK(movie->FRedo());
+    check('B', kacrRed);
+    CHECK(movie->FRedo() && scene->PtboxFromItbox(index) == other);
+    movie->ClearUndo();
+    movie->SetCundbMax(1);
+    CHECK(scene->FRemTboxCore(other));
+    ReleasePpo(&other);
+}
 static void BackgroundFixture(const MovieArchiveFixture &archive, ChunkNumber *number, int id)
 {
     BackgroundFile header = {kboCur, koskCur, byte(id ? 0 : 20), 0, 0};
@@ -1164,6 +1222,7 @@ int main()
         Value(MaskedBitmapSize(replacement));
         Access::ControlState(scene);
         Value(scene->GrfScen());
+        CaptionHistory(scene);
         ReleasePpo(&view);
     }
     movie->ClearUndo();
@@ -1185,5 +1244,5 @@ int main()
     std::printf("Scene content: bytes=%u fingerprint=%08X\n", recorded, hash);
     const unsigned short one = 1;
     if (*reinterpret_cast<const byte *>(&one) && sizeof(void *) == 8 && sizeof(achar) == 1)
-        CHECK(recorded == 31048 && hash == 0xEEE6236AU);
+        CHECK(recorded == 31048 && hash == 0x471C3FEAU);
 }

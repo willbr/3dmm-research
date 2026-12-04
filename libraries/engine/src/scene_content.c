@@ -282,22 +282,35 @@ void *mm_scene_text_at(MMI32 i, const MMSceneContentServices *s)
 {
     return mm_scene_member_at(s->events.owner, MM_SCENE_TEXTS, i);
 }
-int mm_scene_text_add(void *text, const MMSceneContentServices *s)
+static int insert_caption(void *text, const MMSceneTextUndo *restore, const MMSceneContentServices *s)
 {
-    MMSceneTrack *track = &s->events.owner->tracks[MM_SCENE_STARTS];
-    MMI32 index = track->rows.count;
+    MMSceneOwner *owner = s->events.owner;
+    MMSceneTrack *track = &owner->tracks[MM_SCENE_STARTS];
+    MMI32 event = restore ? restore->event : (MMI32)track->rows.count;
+    MMI32 count = mm_scene_member_count(owner, MM_SCENE_TEXTS);
+    if (restore && (MMU32)restore->index > (MMU32)count)
+        return 0;
     s->bind_text(s->context, text);
-    if (!insert_start(track, index, MM_SCENE_ADD_TEXT, text))
+    if (restore)
+        s->caption_data(s->context, text)->end = restore->caption.end;
+    if (!insert_start(track, event, MM_SCENE_ADD_TEXT, text))
         return 0;
     s->retain(s->context, text);
-    if (!mm_scene_play_event(0, MM_SCENE_ADD_TEXT, &text, s->events.owner->runtime.disabled, &s->events))
+    if (!mm_scene_play_event(0, MM_SCENE_ADD_TEXT, &text, owner->runtime.disabled, &s->events))
     {
-        mm_group_delete(&track->rows, index);
+        mm_group_delete(&track->rows, event);
         release(text, s);
         return 0;
     }
+    /* Event dispatch appends to the roster. Older edits still address the saved slot. */
+    if (restore)
+        mm_scene_member_move(owner, MM_SCENE_TEXTS, count, restore->index);
     s->dirty(s->context);
     return 1;
+}
+int mm_scene_text_add(void *text, const MMSceneContentServices *s)
+{
+    return insert_caption(text, NULL, s);
 }
 int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
 {
@@ -338,41 +351,55 @@ int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
     s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_MISSING);
     return 0;
 }
-static int text_snapshot(void *text, void *u, int add, const MMSceneContentServices *s)
+static int caption_position(void *text, MMI32 *index, MMI32 *event, const MMSceneContentServices *s)
 {
-    MMSceneTextUndo *p = s->text_state(s->context, u);
-    MMI32 first, last;
-    s->retain(s->context, text);
-    p->text = text;
-    p->add = add;
-    if (!s->text_lifetime(s->context, text, &first, &last))
+    const MMSceneOwner *owner = s->events.owner;
+    const MMSceneTrack *track = &owner->tracks[MM_SCENE_STARTS];
+    MMI32 i, j;
+    for (i = 0; (MMU32)i < track->rows.count; ++i)
     {
-        s->diagnostic(s->context, MM_SCENE_CONTENT_LIFETIME);
+        if (start_object(track, i, MM_SCENE_ADD_TEXT) != text)
+            continue;
+        for (j = 0; j < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++j)
+            if (mm_scene_member_at(owner, MM_SCENE_TEXTS, j) == text)
+            {
+                *index = j;
+                *event = i;
+                return 1;
+            }
+        s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_ROLL_MISSING);
         return 0;
     }
-    p->first = first;
-    p->last = last == s->events.owner->data.lastFrame ? 2147483647L : last;
-    return 1;
+    s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_MISSING);
+    return 0;
+}
+static int capture_membership(void *text, MMTextBoxRevision *caption, const MMSceneContentServices *s)
+{
+    const MMTextBoxState *data = s->caption_data(s->context, text);
+    if (data->end >= data->first)
+        return s->capture_caption(s->context, text, caption);
+    s->diagnostic(s->context, MM_SCENE_CONTENT_LIFETIME);
+    return 0;
 }
 int mm_scene_text_add_undo(void *text, const MMSceneContentServices *s)
 {
     void *u = s->new_undo(s->context, 1);
+    const MMTextBoxState *data;
     MMSceneTextUndo *p;
-    MMI32 i;
     if (!u)
         return 0;
-    if (!mm_scene_text_add(text, s) || !text_snapshot(text, u, 1, s))
+    p = s->text_state(s->context, u);
+    p->add = 1;
+    p->index = mm_scene_member_count(s->events.owner, MM_SCENE_TEXTS);
+    p->event = s->events.owner->tracks[MM_SCENE_STARTS].rows.count;
+    if (!s->capture_caption(s->context, text, &p->caption) || !mm_scene_text_add(text, s))
     {
         s->release_undo(s->context, u);
         return 0;
     }
-    p = s->text_state(s->context, u);
-    for (i = 0; i < mm_scene_member_count(s->events.owner, MM_SCENE_TEXTS); ++i)
-        if (mm_scene_member_at(s->events.owner, MM_SCENE_TEXTS, i) == text)
-        {
-            p->index = i;
-            break;
-        }
+    data = s->caption_data(s->context, text);
+    p->caption.first = data->first;
+    p->caption.end = data->end;
     if (!s->commit_undo(s->context, u))
     {
         s->not_undoable(s->context);
@@ -384,10 +411,18 @@ int mm_scene_text_add_undo(void *text, const MMSceneContentServices *s)
 }
 int mm_scene_text_remove_undo(void *text, const MMSceneContentServices *s)
 {
-    void *u = s->new_undo(s->context, 1);
+    MMI32 index, event;
+    MMSceneTextUndo *p;
+    void *u;
+    if (!text || !caption_position(text, &index, &event, s))
+        return 0;
+    u = s->new_undo(s->context, 1);
     if (!u)
         return 0;
-    if (!text_snapshot(text, u, 0, s) || !s->commit_undo(s->context, u))
+    p = s->text_state(s->context, u);
+    p->index = index;
+    p->event = event;
+    if (!capture_membership(text, &p->caption, s) || !s->commit_undo(s->context, u))
     {
         s->release_undo(s->context, u);
         return 0;
@@ -404,13 +439,9 @@ void mm_scene_actor_undo_dispose(MMSceneActorUndo *p, const MMActorOwnerServices
 {
     mm_actor_revision_dispose(&p->actor, s);
 }
-void mm_scene_text_undo_dispose(MMSceneTextUndo *p, const MMSceneContentServices *s)
+void mm_scene_text_undo_dispose(MMSceneTextUndo *p)
 {
-    if (p->text)
-    {
-        release(p->text, s);
-        p->text = NULL;
-    }
+    mm_text_box_revision_dispose(&p->caption);
 }
 static int failed(const MMSceneContentUndoServices *s)
 {
@@ -488,49 +519,50 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
 {
     MMSceneContentServices s;
     void *text;
-    MMI32 i;
+    int inserted;
     if (!u->switch_scene(u->context))
         return failed(u);
     s = u->scene(u->context);
+    if (!p->caption.content.text.characters)
+    {
+        s.diagnostic(s.context, MM_SCENE_CONTENT_BAD_UNDO);
+        return failed(u);
+    }
     if ((p->add && redo) || (!p->add && !redo))
     {
-        if (!u->seek(u->context, p->first))
+        if (!u->seek(u->context, p->caption.first))
             return failed(u);
-        if (!mm_scene_text_add(p->text, &s))
+        text = s.rebuild_caption(s.context, &p->caption);
+        inserted = text && insert_caption(text, p, &s);
+        if (text)
+            release(text, &s);
+        if (!inserted)
         {
             if (redo)
                 u->seek(u->context, u->frame);
             return failed(u);
         }
-        if (p->last < s.events.owner->data.lastFrame)
-        {
-            if (!s.events.seek(s.events.context, 1, p->text, p->last + 1))
-                s.diagnostic(s.context, MM_SCENE_CONTENT_TEXT_HIDE_FAILED);
-            s.hide_text(s.context, p->text);
-        }
-        mm_scene_select_text(p->text, &s.selection);
-        if (u->seek(u->context, u->frame))
-        {
-            for (i = 0; i < mm_scene_member_count(s.events.owner, MM_SCENE_TEXTS); ++i)
-                if (mm_scene_member_at(s.events.owner, MM_SCENE_TEXTS, i) == p->text)
-                {
-                    p->index = i;
-                    break;
-                }
-            if (i == mm_scene_member_count(s.events.owner, MM_SCENE_TEXTS))
-            {
-                s.diagnostic(s.context, MM_SCENE_CONTENT_TEXT_MISSING);
-                return failed(u);
-            }
-        }
+        mm_scene_select_text(text, &s.selection);
+        u->seek(u->context, u->frame);
     }
     else
     {
+        MMTextBoxRevision outgoing = {0};
+        MMI32 index, event;
         if (!u->seek(u->context, u->frame))
             return failed(u);
         text = mm_scene_text_at(p->index, &s);
-        if (!mm_scene_text_remove(text, &s))
+        if (!text || !caption_position(text, &index, &event, &s))
             return failed(u);
+        if (!capture_membership(text, &outgoing, &s) || !mm_scene_text_remove(text, &s))
+        {
+            mm_text_box_revision_dispose(&outgoing);
+            return failed(u);
+        }
+        mm_text_box_revision_dispose(&p->caption);
+        p->caption = outgoing;
+        p->index = index;
+        p->event = event;
     }
     u->flush(u->context);
     return 1;

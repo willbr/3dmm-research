@@ -20,7 +20,8 @@ typedef struct Test Test;
 typedef struct Obj
 {
     Test *test;
-    int refs, id, text, ready, bound, roll, hidden, selected, first, last, life;
+    int refs, id, text, ready, bound, roll, hidden, selected;
+    MMTextBoxState caption;
     StageOwnerFixture stage;
 } Obj;
 typedef struct Undo
@@ -40,9 +41,8 @@ struct Test
     int live, undo_live, next_id, dirty, invalid, indicator, updated, placement, bind_fail, seek_actor_fail,
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
-        seek_calls, seek_fail, flushes, hide_text, issues[7];
+        seek_calls, seek_fail, flushes, capture_fail, rebuild_fail, issues[7];
     int log[512], used;
-    void **release_observer;
 };
 static void note(Test *t, int n)
 {
@@ -59,9 +59,6 @@ static Obj *new_obj(Test *t, int text)
     o->id = -1;
     o->text = text;
     o->ready = 1;
-    o->first = 3;
-    o->last = 7;
-    o->life = 1;
     ++t->live;
     return o;
 }
@@ -77,8 +74,6 @@ static void release(void *p, void *object)
     Test *t = (Test *)p;
     Obj *o = (Obj *)object;
     CHECK(o && o->refs > 0);
-    if (t->release_observer)
-        CHECK(*t->release_observer == object);
     note(t, 1);
     if (!--o->refs)
     {
@@ -135,8 +130,12 @@ static void bind(void *p, void *object)
 }
 static void bind_text(void *p, void *o)
 {
-    ((Obj *)o)->bound = 1;
-    note((Test *)p, 7);
+    Test *t = p;
+    Obj *box = o;
+    box->bound = 1;
+    box->caption.first = t->owner.data.currentFrame;
+    box->caption.end = 2147483647L;
+    note(t, 7);
 }
 static int seek_object(void *p, int text, void *o, MMI32 frame)
 {
@@ -288,17 +287,36 @@ static void text_select(void *p, void *o, int value)
 static int lifetime(void *p, void *o, MMI32 *first, MMI32 *last)
 {
     Obj *a = (Obj *)o;
-    (void)p;
-    if (!a->life)
+    if (a->caption.end < a->caption.first)
         return 0;
-    *first = a->first;
-    *last = a->last;
+    *first = a->caption.first;
+    *last = a->caption.end == 2147483647L ? ((Test *)p)->owner.data.lastFrame : a->caption.end - 1;
     return 1;
 }
-static void hide_text(void *p, void *o)
+static MMTextBoxState *caption_data(void *p, void *o)
 {
-    (void)o;
-    ++((Test *)p)->hide_text;
+    (void)p;
+    return &((Obj *)o)->caption;
+}
+static int capture_caption(void *p, void *o, MMTextBoxRevision *revision)
+{
+    const Obj *caption = o;
+    if (((Test *)p)->capture_fail)
+        return 0;
+    revision->content.text.characters = 1;
+    revision->content.font = caption->id;
+    revision->first = caption->caption.first;
+    revision->end = caption->caption.end;
+    return 1;
+}
+static void *rebuild_caption(void *p, const MMTextBoxRevision *revision)
+{
+    Obj *caption;
+    if (((Test *)p)->rebuild_fail)
+        return NULL;
+    caption = new_obj(p, 1);
+    caption->id = revision->content.font;
+    return caption;
 }
 static void issue(void *p, int n)
 {
@@ -337,7 +355,7 @@ static void release_undo(void *p, void *value)
     if (!--u->refs)
     {
         if (u->istext)
-            mm_scene_text_undo_dispose(&u->text, &t->s);
+            mm_scene_text_undo_dispose(&u->text);
         else
             mm_scene_actor_undo_dispose(&u->actor, &t->s.actors);
         --t->undo_live;
@@ -459,7 +477,9 @@ static void init(Test *t)
     s->update_roll = update;
     s->bind_text = bind_text;
     s->text_lifetime = lifetime;
-    s->hide_text = hide_text;
+    s->caption_data = caption_data;
+    s->capture_caption = capture_caption;
+    s->rebuild_caption = rebuild_caption;
     s->new_undo = new_undo;
     s->actor_state = actor_state;
     s->text_state = text_state;
@@ -766,9 +786,8 @@ static void test_text(void)
     clean(&t);
     init(&t);
     a = new_obj(&t, 1);
-    a->last = 9;
-    CHECK(mm_scene_text_add_undo(a, &t.s) && t.active->text.last == 2147483647L && t.active->text.index == 0 &&
-          a->refs == 3);
+    CHECK(mm_scene_text_add_undo(a, &t.s) && t.active->text.caption.end == 2147483647L &&
+          t.active->text.index == 0 && a->refs == 2);
     clear(&t);
     t.commit_fail = 1;
     CHECK(!mm_scene_text_remove_undo(a, &t.s) && a->refs == 2 && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1 &&
@@ -792,9 +811,9 @@ static void test_text(void)
     clean(&t);
     init(&t);
     a = new_obj(&t, 1);
-    a->life = 0;
-    CHECK(!mm_scene_text_add_undo(a, &t.s) && a->refs == 2 && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1 &&
-          !t.undo_live);
+    t.capture_fail = 1;
+    CHECK(!mm_scene_text_add_undo(a, &t.s) && a->refs == 1 && !mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) &&
+          !t.undo_live && !t.starts->rows.count);
     release(&t, a);
     clean(&t);
     init(&t);
@@ -939,92 +958,76 @@ static void test_actor_undo(void)
 static void test_text_undo(void)
 {
     Test t;
-    Obj *a, *b;
+    Obj *a, *b, *restored;
+    void *event;
     Undo *u;
-    int redo, fail;
-    for (redo = 0; redo < 2; ++redo)
-    {
-        init(&t);
-        a = new_obj(&t, 1);
-        u = (Undo *)new_undo(&t, 1);
-        u->text.text = a;
-        u->text.add = redo;
-        u->text.first = 3;
-        u->text.last = 7;
-        u->text.index = 5;
-        t.active = u;
-        CHECK(mm_scene_text_undo(&u->text, redo, &t.us) && u->text.index == 0 && t.owner.selected_text == a &&
-              t.hide_text == 1 && t.seek_calls == 2);
-        clean(&t);
-    }
-    for (fail = 1; fail <= 2; ++fail)
-    {
-        init(&t);
-        a = new_obj(&t, 1);
-        u = (Undo *)new_undo(&t, 1);
-        u->text.text = a;
-        u->text.add = 1;
-        u->text.first = 3;
-        u->text.last = 7;
-        u->text.index = 5;
-        t.active = u;
-        t.seek_fail = fail;
-        if (fail == 1)
-            CHECK(!mm_scene_text_undo(&u->text, 1, &t.us) && !t.active && !t.live);
-        else
-            CHECK(mm_scene_text_undo(&u->text, 1, &t.us) && u->text.index == 5 &&
-                  mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1 &&
-                  !t.clears);
-        clean(&t);
-    }
-    for (redo = 0; redo < 2; ++redo)
-    {
-        init(&t);
-        a = new_obj(&t, 1);
-        u = (Undo *)new_undo(&t, 1);
-        u->text.text = a;
-        u->text.add = redo;
-        u->text.first = 3;
-        u->text.last = 7;
-        t.active = u;
-        t.insert_fail = 1;
-        CHECK(!mm_scene_text_undo(&u->text, redo, &t.us) && t.seek_calls == (redo ? 2 : 1) && !t.active &&
-              !t.live);
-        clean(&t);
-    }
+    int fail;
     init(&t);
     a = new_obj(&t, 1);
     b = new_obj(&t, 1);
-    CHECK(mm_scene_text_add(b, &t.s));
-    u = (Undo *)new_undo(&t, 1);
-    u->text.text = a;
-    u->text.add = 1;
-    u->text.index = 0;
-    t.active = u;
-    CHECK(mm_scene_text_undo(&u->text, 0, &t.us) && b->refs == 1 && a->refs == 1 &&
-          !mm_scene_member_count(&t.owner, MM_SCENE_TEXTS));
+    a->id = 31;
+    b->id = 32;
+    t.owner.data.currentFrame = 3;
+    CHECK(mm_scene_text_add(a, &t.s) && mm_scene_text_add(b, &t.s));
+    a->caption.end = 10;
+    release(&t, a);
     release(&t, b);
+    CHECK(mm_scene_text_remove_undo(a, &t.s) && t.live == 1 && mm_scene_text_at(0, &t.s) == b);
+    u = t.active;
+    t.owner.data.lastFrame = 12;
+    CHECK(mm_scene_text_undo(&u->text, 0, &t.us));
+    restored = mm_scene_text_at(0, &t.s);
+    CHECK(restored && restored->id == 31 && restored->refs == 1 && restored->caption.first == 3 &&
+          restored->caption.end == 10 && t.owner.selected_text == restored && mm_scene_text_at(1, &t.s) == b);
+    CHECK(mm_scene_track_get_object(t.starts, 0, &event) && event == restored);
+    CHECK(mm_scene_track_get_object(t.starts, 1, &event) && event == b);
+    restored->id = 33;
+    CHECK(mm_scene_text_undo(&u->text, 1, &t.us) && t.live == 1 && mm_scene_text_at(0, &t.s) == b);
+    CHECK(mm_scene_text_undo(&u->text, 0, &t.us) && ((Obj *)mm_scene_text_at(0, &t.s))->id == 33);
     clean(&t);
+
     init(&t);
     a = new_obj(&t, 1);
-    u = (Undo *)new_undo(&t, 1);
-    u->text.text = a;
-    u->text.add = 1;
-    u->text.index = 7;
-    t.active = u;
-    CHECK(!mm_scene_text_undo(&u->text, 0, &t.us) && !t.active && !t.live);
+    CHECK(mm_scene_text_add_undo(a, &t.s));
+    release(&t, a);
+    a->id = 42;
+    u = t.active;
+    CHECK(mm_scene_text_undo(&u->text, 0, &t.us) && !t.live && !t.starts->rows.count);
+    CHECK(mm_scene_text_undo(&u->text, 1, &t.us) && t.live == 1 && ((Obj *)mm_scene_text_at(0, &t.s))->id == 42);
+    CHECK(((Obj *)mm_scene_text_at(0, &t.s))->caption.end == 2147483647L);
     clean(&t);
-}
-static void test_dispose(void)
-{
-    Test t;
-    MMSceneTextUndo b;
+
+    for (fail = 0; fail <= 6; ++fail)
+    {
+        init(&t);
+        a = new_obj(&t, 1);
+        u = (Undo *)new_undo(&t, 1);
+        a->caption.first = 3;
+        a->caption.end = 8;
+        CHECK(capture_caption(&t, a, &u->text.caption));
+        release(&t, a);
+        u->text.add = 1;
+        t.active = u;
+        t.switch_fail = fail == 0;
+        t.seek_fail = fail == 1 ? 1 : fail == 6 ? 2 : 0;
+        t.rebuild_fail = fail == 2;
+        t.insert_fail = fail == 3;
+        t.members.fail_at = fail == 4;
+        t.seek_text_fail = fail == 5;
+        CHECK(mm_scene_text_undo(&u->text, 1, &t.us) == (fail == 6));
+        if (fail == 6)
+            CHECK(t.active && t.live == 1 && t.starts->rows.count == 1 && !t.clears);
+        else
+            CHECK(!t.active && !t.live && !t.starts->rows.count && !mm_scene_text_at(0, &t.s));
+        clean(&t);
+    }
+
     init(&t);
-    b.text = new_obj(&t, 1);
-    t.release_observer = &b.text;
-    mm_scene_text_undo_dispose(&b, &t.s);
-    CHECK(!b.text);
-    t.release_observer = NULL;
+    a = new_obj(&t, 1);
+    CHECK(mm_scene_text_add_undo(a, &t.s));
+    release(&t, a);
+    t.capture_fail = 1;
+    CHECK(!mm_scene_text_undo(&t.active->text, 0, &t.us) && !t.active && t.live == 1 && mm_scene_text_at(0, &t.s) == a);
     clean(&t);
 }
 int main(void)
@@ -1036,7 +1039,6 @@ int main(void)
     test_public();
     test_actor_undo();
     test_text_undo();
-    test_dispose();
     puts("C89 Scene actor/caption checks passed");
     return 0;
 }

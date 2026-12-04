@@ -1679,6 +1679,18 @@ bool RichTextDocument::_FReplaceCopySnapshot(const MMTextCopySnapshot &snapshot)
     return result > 0;
 }
 
+bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
+{
+    Assert(PddgGet(0) == nullptr, "Snapshot restore requires a detached document");
+    const long previous = CpMac();
+    const auto config = RichTextStoreHost::LiveCollectionConfig();
+    if (!mm_text_copy_snapshot_restore(&snapshot, _pbsf->CorePieces(), &_properties, &_arguments, &config))
+        return false;
+    _InvalCache(0, CpMac(), previous);
+    _cpMinChp = _cpLimChp = _cpMinPap = _cpLimPap = 0;
+    return true;
+}
+
 /***************************************************************************
     Copy properties from a RichTextDocument to this one. Properties from sprmMin to
     sprmLim are copied.
