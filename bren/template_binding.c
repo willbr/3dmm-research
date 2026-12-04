@@ -9,6 +9,156 @@ static MMTemplateState *state(void *context, void *object)
     return mm_template_owner_state(object);
 }
 
+typedef struct TemplateRead
+{
+    MMResourceCache *cache;
+    const MMBRenderTemplateReader *binding;
+    MMTemplateCreateServices services;
+} TemplateRead;
+
+static void *new_template(void *context, int text)
+{
+    const TemplateRead *read = context;
+    return mm_template_owner_create(read->binding->owner, text);
+}
+
+static void release_template(void *context, void *object)
+{
+    (void)context;
+    mm_template_owner_release(object);
+}
+
+static int read_name(void *context, void *object, MMU32 type, MMU32 number)
+{
+    const TemplateRead *read = context;
+    const MMStringValue name = mm_template_owner_name(object);
+    return mm_resource_cache_name_value(read->cache, type, number, &name) ||
+           (read->binding->allow_unnamed_regular && !mm_template_owner_is_text(object));
+}
+
+static MMI32 object_size(void *context, int text)
+{
+    const MMBRenderTemplateReader *binding = ((const TemplateRead *)context)->binding;
+    return binding->cache_charge ? binding->cache_charge(text) : (MMI32)mm_template_owner_bytes(binding->owner, text);
+}
+
+static void *create_costume_cache(void *context)
+{
+    const TemplateRead *read = context;
+    return mm_resource_cache_typed_sibling(read->cache, 0);
+}
+
+static void release_cache(void *context, void *cache)
+{
+    (void)context;
+    mm_resource_cache_release(cache);
+}
+
+static void *linked_costume(void *context, void *cache, MMU32 type, MMU32 number)
+{
+    const TemplateRead *read = context;
+    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read->binding->costume,
+                                               mm_material_owner_services());
+}
+
+static int append_costumes(void *context, MMTemplateCostumeTable *table, const MMI32 *ids, MMI32 count)
+{
+    (void)context;
+    return mm_template_costumes_append(table, ids, count);
+}
+
+static MMI32 custom_set(void *context, void *custom)
+{
+    (void)context;
+    return mm_material_owner_custom(custom)->set;
+}
+
+static void release_material(void *context, void *material)
+{
+    (void)context;
+    mm_material_owner_release(material);
+}
+
+static int read_text_header(void *context, MMTemplateOwner *owner, MMU32 type, MMU32 number, MMOwnedBlock *block)
+{
+    const TemplateRead *read = context;
+    return mm_template_read_header(owner, read->cache, type, number, block, &read->services);
+}
+
+static int read_text(TemplateRead *read, MMTemplateOwner *owner, MMU32 type, MMU32 number, MMOwnedBlock *block)
+{
+    MMTextResourceSource source = {0};
+    MMTextResourceServices services = {0};
+    source.cache = read->cache;
+    services.context = read;
+    services.host_big_endian = read->services.host_big_endian;
+    services.payloads = read->binding->payloads;
+    services.bad_order = read->binding->bad_text_order;
+    services.read_template = read_text_header;
+    mm_brender_text_bind_generation(&services.generation, read->binding->text);
+    return mm_text_read(owner, &source, type, number, block, &services);
+}
+
+static int initialize_template(void *context, void *object, MMU32 type, MMU32 number, MMOwnedBlock *block)
+{
+    TemplateRead *read = context;
+    if (mm_template_owner_is_text(object))
+        return read_text(read, object, type, number, block);
+    return mm_template_initialize(object, read->cache, type, number, block, &read->services);
+}
+
+static void bind_template_reader(TemplateRead *read, MMResourceCache *cache, const MMBRenderTemplateReader *binding)
+{
+    const unsigned short endian = 1;
+    MMTemplateCreateServices *s = &read->services;
+    read->cache = cache;
+    read->binding = binding;
+    s->context = read;
+    s->host_big_endian = *(const unsigned char *)&endian == 0;
+    s->debug_checks = binding->debug_checks;
+    s->table_allocator = binding->tables;
+    s->state = state;
+    s->create = new_template;
+    s->initialize = initialize_template;
+    s->release = release_template;
+    s->read_name = read_name;
+    s->object_size = object_size;
+    s->invalidate = binding->invalidate;
+    s->diagnostic = binding->diagnostic;
+    s->create_cache = create_costume_cache;
+    s->release_cache = release_cache;
+    s->fetch_custom = linked_costume;
+    s->custom_set = custom_set;
+    s->release_custom = release_material;
+    s->append_costumes = append_costumes;
+}
+
+int mm_brender_template_read_bound(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
+                                  void **out, MMI32 *bytes, const MMBRenderTemplateReader *binding)
+{
+    TemplateRead read = {0};
+    bind_template_reader(&read, cache, binding);
+    return mm_template_fetch(cache, type, number, block, out, bytes, &read.services);
+}
+
+int mm_brender_text_read_bound(MMTemplateOwner *owner, MMResourceCache *cache, MMU32 type, MMU32 number,
+                              MMOwnedBlock *block, const MMBRenderTemplateReader *binding)
+{
+    TemplateRead read = {0};
+    bind_template_reader(&read, cache, binding);
+    return read_text(&read, owner, type, number, block);
+}
+
+MMTemplateOwner *mm_brender_template_fetch_cached(MMResourceCache *cache, MMU32 type, MMU32 number,
+                                                 MMResourceBlockReader reader, int *error)
+{
+    MMResourceRequest request = {0, 0, 0, NULL, MM_RESOURCE_NORMAL_PRIORITY};
+    request.reader = reader;
+    request.type = type;
+    request.number = number;
+    return mm_resource_cache_fetch_owned(cache, &request, mm_template_owner_services(), error);
+}
+
 static MMTextGenerated *text_state(void *context, void *object)
 {
     (void)context;
@@ -111,12 +261,6 @@ static void text_body_material(void *context, void *body, MMI32 set, void *mater
 {
     const MMBRenderTextBinding *binding = context;
     mm_body_set_generic(body, set, material, &binding->body()->edit.runtime);
-}
-
-static void release_material(void *context, void *material)
-{
-    (void)context;
-    mm_material_owner_release(material);
 }
 
 void mm_brender_text_bind_generation(MMTextGenerationServices *s, const MMBRenderTextBinding *binding)
@@ -305,19 +449,18 @@ MMPreviewCostumeCatalog mm_brender_preview_actor_costumes(const MMBRenderPreview
     return catalog;
 }
 
+MMMaterialOwner *mm_brender_template_fetch_costume(MMTemplateOwner *owner, MMI32 id, MMResourceBlockReader reader)
+{
+    if (id < 0)
+        return NULL;
+    return mm_template_fetch_child(mm_template_owner_binding(owner), (MMU32)id, MM_TEMPLATE_CUSTOM,
+                                   reader, mm_material_owner_services(), NULL);
+}
+
 static void *costume(void *context, void *object, MMI32 id)
 {
     const MMBRenderTemplateBinding *binding = context;
-    if (id < 0 || mm_template_owner_is_text(object))
-        return NULL;
-    return mm_template_fetch_child(mm_template_owner_binding(object), (MMU32)id, MM_TEMPLATE_CUSTOM,
-                                   binding->costume, mm_material_owner_services(), NULL);
-}
-
-static MMI32 custom_set(void *context, void *custom)
-{
-    (void)context;
-    return mm_material_owner_custom(custom)->set;
+    return mm_brender_template_fetch_costume(object, id, binding->costume);
 }
 
 static int allocate_costumes(void *context, MMI32 count, void **out)
@@ -334,7 +477,7 @@ static void apply_custom(void *context, void *body, void *material)
     mm_body_set_custom(body, material, &binding->body->edit.runtime);
 }
 
-void mm_brender_template_bind_body(MMTemplateCreateServices *s, const MMBRenderTemplateBinding *binding)
+static void bind_body(MMTemplateCreateServices *s, const MMBRenderTemplateBinding *binding)
 {
     s->context = (void *)binding;
     s->state = state;
@@ -347,4 +490,31 @@ void mm_brender_template_bind_body(MMTemplateCreateServices *s, const MMBRenderT
     s->release_custom = release_material;
     s->apply_custom = apply_custom;
     s->free_memory = release_memory;
+    s->diagnostic = binding->diagnostic;
+}
+
+static int apply_defaults(void *context, void *owner, void *body)
+{
+    return mm_brender_template_apply_defaults(owner, body, context);
+}
+
+MMBodyOwner *mm_brender_template_make_body(MMTemplateOwner *owner, const MMBRenderTemplateBinding *binding)
+{
+    MMTemplateCreateServices services = {0};
+    bind_body(&services, binding);
+    services.default_costume = apply_defaults;
+    return mm_template_create_body(owner, &services);
+}
+
+int mm_brender_template_apply_defaults(MMTemplateOwner *owner, MMBodyOwner *body, const MMBRenderTemplateBinding *binding)
+{
+    MMTemplateCreateServices services = {0};
+    if (mm_template_owner_is_text(owner))
+    {
+        MMTextGenerationServices generation = {0};
+        mm_brender_text_bind_generation(&generation, binding->text);
+        return mm_text_default_costume(owner, body, &generation);
+    }
+    bind_body(&services, binding);
+    return mm_template_default_costume(owner, body, &services);
 }

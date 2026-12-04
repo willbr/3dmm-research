@@ -49,105 +49,9 @@ void mm_brender_text_action_names_clear(void)
     mm_text_names_clear(&text_action_names);
 }
 
-static MMTemplateState *template_state(void *context, void *object)
-{
-    (void)context;
-    return mm_template_owner_state(object);
-}
-
-static void *new_template(void *context, int text)
-{
-    (void)context;
-    return mm_template_owner_create(mm_kauai_template_host(), text);
-}
-
-static void release_template(void *context, void *object)
-{
-    (void)context;
-    mm_template_owner_release(object);
-}
-
-static void release_cache(void *context, void *cache)
-{
-    (void)context;
-    mm_resource_cache_release(cache);
-}
-
-static void *fetch_custom(void *context, void *cache, MMU32 type, MMU32 number)
-{
-    (void)context;
-    return mm_brender_costume_fetch(cache, type, number);
-}
-
-static void release_material(void *context, void *custom)
-{
-    (void)context;
-    mm_material_owner_release(custom);
-}
-
-static MMI32 custom_set(void *context, void *custom)
-{
-    (void)context;
-    return mm_material_owner_custom(custom)->set;
-}
-
-static int append_costumes(void *context, MMTemplateCostumeTable *table, const MMI32 *ids, MMI32 count)
-{
-    (void)context;
-    return mm_template_costumes_append(table, ids, count);
-}
-
-static int initialize_template(void *context, void *object, MMU32 type, MMU32 number, MMOwnedBlock *block)
-{
-    MMTemplateCreateServices services = {0};
-    if (mm_template_owner_is_text(object))
-        return mm_brender_text_initialize(object, context, type, number, block);
-    mm_brender_template_read_services(&services, context);
-    return mm_template_initialize(object, context, type, number, block, &services);
-}
-
-static int read_template_name(void *cache, void *object, MMU32 type, MMU32 number)
-{
-    const MMStringValue name = mm_template_owner_name(object);
-    return mm_resource_cache_name_value(cache, type, number, &name);
-}
-
-static void *create_action_cache(void *cache)
-{
-    return mm_resource_cache_typed_sibling(cache, 0);
-}
-
-void mm_brender_template_read_services(MMTemplateCreateServices *s, MMResourceCache *cache)
-{
-    s->context = cache;
-    s->state = template_state;
-    s->create = new_template;
-    s->release = release_template;
-    s->initialize = initialize_template;
-    s->read_name = read_template_name;
-    s->create_cache = create_action_cache;
-    s->release_cache = release_cache;
-    s->fetch_custom = fetch_custom;
-    s->release_custom = release_material;
-    s->custom_set = custom_set;
-    s->append_costumes = append_costumes;
-    mm_kauai_template_read_services(s);
-}
-
-int mm_brender_template_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
-                            void **out, MMI32 *bytes)
-{
-    MMTemplateCreateServices services = {0};
-    mm_brender_template_read_services(&services, cache);
-    return mm_template_fetch(cache, type, number, block, out, bytes, &services);
-}
-
 MMTemplateOwner *mm_brender_template_fetch(MMResourceCache *cache, MMU32 type, MMU32 number, int *error)
 {
-    MMResourceRequest request = {0, 0, 0, mm_brender_template_read, MM_RESOURCE_NORMAL_PRIORITY};
-    request.type = type;
-    request.number = number;
-    return mm_resource_cache_fetch_owned(cache, &request, mm_template_owner_services(), error);
+    return mm_brender_template_fetch_cached(cache, type, number, mm_brender_template_read, error);
 }
 
 MMTemplateOwner *mm_brender_template_fetch_tag(const MMTag *tag, const MMTagServices *tags,
@@ -178,26 +82,6 @@ int mm_brender_action_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMO
     return mm_action_resource_read(cache, type, number, block, out, bytes, mm_kauai_action_host());
 }
 
-static int read_text_header(void *context, MMTemplateOwner *owner, MMU32 type, MMU32 number, MMOwnedBlock *block)
-{
-    MMTemplateCreateServices services = {0};
-    mm_brender_template_read_services(&services, context);
-    return mm_template_read_header(owner, context, type, number, block, &services);
-}
-
-int mm_brender_text_initialize(MMTemplateOwner *owner, MMResourceCache *cache, MMU32 type, MMU32 number,
-                               MMOwnedBlock *block)
-{
-    MMTextResourceSource source = {0};
-    MMTextResourceServices services = {0};
-    source.cache = cache;
-    services.context = cache;
-    services.read_template = read_text_header;
-    mm_kauai_text_read_services(&services);
-    mm_brender_text_generation_services(&services.generation);
-    return mm_text_read(owner, &source, type, number, block, &services);
-}
-
 static MMMaterialOwner *new_text_material(void)
 {
     return mm_brender_material_new(-1, -1);
@@ -212,6 +96,29 @@ static const MMBRenderTextBinding kauai_text = {
     mm_kauai_body_renderer, mm_kauai_action_host, new_text_material, fetch_local_font,
     mm_brender_font_glyph, mm_kauai_font_check_index
 };
+
+static MMBRenderTemplateReader kauai_reader(void)
+{
+    MMBRenderTemplateReader reader = {0};
+    reader.text = &kauai_text;
+    reader.costume = mm_brender_costume_read;
+    mm_kauai_template_reader(&reader);
+    return reader;
+}
+
+int mm_brender_template_read(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
+                            void **out, MMI32 *bytes)
+{
+    const MMBRenderTemplateReader reader = kauai_reader();
+    return mm_brender_template_read_bound(cache, type, number, block, out, bytes, &reader);
+}
+
+int mm_brender_text_initialize(MMTemplateOwner *owner, MMResourceCache *cache, MMU32 type, MMU32 number,
+                               MMOwnedBlock *block)
+{
+    const MMBRenderTemplateReader reader = kauai_reader();
+    return mm_brender_text_read_bound(owner, cache, type, number, block, &reader);
+}
 
 void mm_brender_text_generation_services(MMTextGenerationServices *s)
 {
@@ -281,10 +188,9 @@ MMMaterialOwner *mm_brender_template_costume(MMTemplateOwner *owner, MMI32 id)
 {
     mm_kauai_template_validate(owner);
     /* Costume IDs are child slots and can have gaps. */
-    if (id < 0 || mm_template_owner_is_text(owner))
+    if (mm_template_owner_is_text(owner))
         return NULL;
-    return mm_template_fetch_child(mm_template_owner_binding(owner), (MMU32)id, MM_TEMPLATE_CUSTOM,
-                                   mm_brender_costume_read, mm_material_owner_services(), NULL);
+    return mm_brender_template_fetch_costume(owner, id, mm_brender_costume_read);
 }
 
 MMI32 mm_brender_template_costume_count(MMTemplateOwner *owner, MMI32 set)
@@ -301,16 +207,11 @@ MMI32 mm_brender_template_costume_id(MMTemplateOwner *owner, MMI32 set, MMI32 in
     return id;
 }
 
-static int default_costume(void *context, void *object, void *body)
-{
-    (void)context;
-    return mm_brender_template_default_costume(object, body);
-}
-
 static MMBRenderTemplateBinding kauai_binding(void)
 {
     MMBRenderTemplateBinding binding = {
-        NULL, mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read, &kauai_text
+        NULL, mm_brender_action_read, mm_brender_model_read, mm_brender_costume_read, &kauai_text,
+        mm_kauai_template_diagnostic
     };
     binding.body = mm_kauai_body_renderer();
     return binding;
@@ -318,29 +219,16 @@ static MMBRenderTemplateBinding kauai_binding(void)
 
 MMBodyOwner *mm_brender_template_body(MMTemplateOwner *owner)
 {
-    MMTemplateCreateServices services = {0};
     const MMBRenderTemplateBinding binding = kauai_binding();
     mm_kauai_template_validate(owner);
-    mm_brender_template_bind_body(&services, &binding);
-    services.default_costume = default_costume;
-    return mm_template_create_body(owner, &services);
+    return mm_brender_template_make_body(owner, &binding);
 }
 
 int mm_brender_template_default_costume(MMTemplateOwner *owner, MMBodyOwner *body)
 {
-    MMTemplateCreateServices services = {0};
-    MMBRenderTemplateBinding binding;
+    const MMBRenderTemplateBinding binding = kauai_binding();
     mm_kauai_template_validate(owner);
-    if (mm_template_owner_is_text(owner))
-    {
-        MMTextGenerationServices generation = {0};
-        mm_brender_text_generation_services(&generation);
-        return mm_text_default_costume(owner, body, &generation);
-    }
-    binding = kauai_binding();
-    mm_brender_template_bind_body(&services, &binding);
-    mm_kauai_template_read_services(&services);
-    return mm_template_default_costume(owner, body, &services);
+    return mm_brender_template_apply_defaults(owner, body, &binding);
 }
 
 static void runtime_services(MMTemplateRuntimeServices *s, MMTemplateOwner *owner, MMBRenderTemplateBinding *binding)

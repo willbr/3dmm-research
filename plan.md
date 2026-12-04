@@ -2553,12 +2553,16 @@ Studio's plain-text selections and system clipboard imports now own C89
 text buffers. Plain selections use the destination's insertion style.
 System text keeps the existing rich-copy behavior without source formatting.
 Studio keeps the host's native text conversion and line-ending rules.
-Next, trace the remaining body, template, resource and object dependencies by
-operation. Start with body construction and resource lookup when Studio
-restores or pastes an actor. Compare those providers with the C Preview
-session before choosing the next shared entry point. Retire each temporary
-backend path when both hosts use its C89 replacement and the relevant
-regression and format checks pass.
+Studio actor restore and paste now share the C89 renderer binding used by
+Preview for template reads, body construction and default costumes. The
+binding handles ordinary and generated text templates. Studio and Preview
+still supply their archive lookup, allocation and font providers.
+Next, compare Studio's tag-based lookup with Preview's mounted-archive
+lookup for actor templates, generated-text fonts and event materials.
+Preserve source precedence and the lifetime of embedded movie resources
+when replacing a provider. Retire each temporary backend path when both
+hosts use its C89 replacement and the relevant regression and format
+checks pass.
 
 The migration is complete when Studio and Marcus use the same C89 engine for
 their engine operations, including Studio editing/saving, the backend builds

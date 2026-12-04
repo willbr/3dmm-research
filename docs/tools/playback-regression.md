@@ -27099,3 +27099,23 @@ Suite `20261204T020409Z-236f319c` matched all 16 retail seek frame markers
 in SDL and Marcus. Caption pixels still differed from retail. All 16
 seek images per player matched their earlier builds byte for byte in
 suite `20261204T020458Z-a914f031`.
+
+## Shared actor template and body binding in C89 (4 December 2026)
+
+Studio and C Preview now share the renderer binding for cached templates,
+body construction and costume loading. Live Studio copied an actor with
+sound cues and a generated 3D-text actor across movies. It undid and redid
+each paste, pasted again and reopened both exports. The sampled frame poses
+and appearance matched the previous build. All six native saves matched
+byte for byte.
+
+Fifteen focused x64 checks and seven x86 checks passed, including strict
+C89 compilation. The x64 checks covered sparse costumes and the C-only
+Preview session. Classic Windows save/load passed on serial rerun after
+an intermittent template-construction fixture failure. The binary
+template trace matched a prior run of the pre-change code.
+
+SDL and Marcus matched all 211 retail seek frame markers and canvases per
+player in suite `20261204T021232Z-17d3bf1f`. The captured images also
+matched the earlier builds byte for byte in suite
+`20261204T021506Z-26c09d83`.

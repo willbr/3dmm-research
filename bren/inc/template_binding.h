@@ -28,12 +28,34 @@ typedef struct MMBRenderTemplateBinding
     const struct MMBRenderBody *body;
     MMResourceBlockReader action, model, costume;
     const MMBRenderTextBinding *text;
+    void (*diagnostic)(void *, int);
 } MMBRenderTemplateBinding;
 
-/* Borrow the binding until the operation returns. Supply the default-costume
- * callback before calling mm_template_create_body. */
+typedef struct MMBRenderTemplateReader
+{
+    const MMTemplateOwnerHost *owner;
+    const MMBRenderTextBinding *text;
+    MMResourceBlockReader costume;
+    MMStorageAllocator tables;
+    const MMChunkPayloadServices *payloads;
+    int debug_checks, allow_unnamed_regular;
+    MMI32 (*cache_charge)(int text);
+    void (*invalidate)(void *, void *, size_t);
+    void (*diagnostic)(void *, int);
+    void (*bad_text_order)(void *);
+} MMBRenderTemplateReader;
+
+/* The resource cache keys each host's template reader by its entry point.
+ * Reading and body construction borrow the binding only during the call. */
+int mm_brender_template_read_bound(MMResourceCache *, MMU32, MMU32, MMOwnedBlock *, void **, MMI32 *,
+                                  const MMBRenderTemplateReader *);
+int mm_brender_text_read_bound(MMTemplateOwner *, MMResourceCache *, MMU32, MMU32, MMOwnedBlock *,
+                              const MMBRenderTemplateReader *);
+MMTemplateOwner *mm_brender_template_fetch_cached(MMResourceCache *, MMU32, MMU32, MMResourceBlockReader, int *);
 void mm_brender_template_bind_runtime(MMTemplateRuntimeServices *, MMTemplateOwner *, const MMBRenderTemplateBinding *);
-void mm_brender_template_bind_body(MMTemplateCreateServices *, const MMBRenderTemplateBinding *);
+struct MMBodyOwner *mm_brender_template_make_body(MMTemplateOwner *, const MMBRenderTemplateBinding *);
+int mm_brender_template_apply_defaults(MMTemplateOwner *, struct MMBodyOwner *, const MMBRenderTemplateBinding *);
+MMMaterialOwner *mm_brender_template_fetch_costume(MMTemplateOwner *, MMI32, MMResourceBlockReader);
 void mm_brender_text_bind_generation(MMTextGenerationServices *, const MMBRenderTextBinding *);
 
 #ifdef __cplusplus

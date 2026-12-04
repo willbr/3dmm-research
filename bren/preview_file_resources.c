@@ -152,166 +152,37 @@ MMMaterialOwner *mm_brender_preview_file_text_material(void)
 
 static const MMBRenderTextBinding file_text = {text_body, text_action, text_material, NULL, fetch_glyph, NULL};
 
-typedef struct TemplateRead
-{
-    MMResourceCache *cache;
-    MMTemplateCreateServices services;
-} TemplateRead;
-
-static void *create_template(void *context, int text)
-{
-    (void)context;
-    return mm_template_owner_create(&templates, text);
-}
-
-static MMI32 template_bytes(void *context, int text)
-{
-    (void)context;
-    return (MMI32)mm_template_owner_bytes(&templates, text);
-}
-
-static int read_template_name(void *context, void *object, MMU32 type, MMU32 number)
-{
-    const TemplateRead *read = context;
-    const MMStringValue name = mm_template_owner_name(object);
-    return mm_resource_cache_name_value(read->cache, type, number, &name) || !mm_template_owner_is_text(object);
-}
-
-static void release_template(void *context, void *object)
-{
-    (void)context;
-    mm_template_owner_release(object);
-}
-
-static MMTemplateState *template_state(void *context, void *object)
-{
-    (void)context;
-    return mm_template_owner_state(object);
-}
-
-static int read_text_header(void *context, MMTemplateOwner *owner, MMU32 type, MMU32 number, MMOwnedBlock *block)
-{
-    const TemplateRead *read = context;
-    return mm_template_read_header(owner, read->cache, type, number, block, &read->services);
-}
-
-static int initialize_template(void *context, void *object, MMU32 type, MMU32 number, MMOwnedBlock *block)
-{
-    const TemplateRead *read = context;
-    if (mm_template_owner_is_text(object))
-    {
-        MMTextResourceSource source = {0};
-        MMTextResourceServices services = {0};
-        source.cache = read->cache;
-        services.context = context;
-        services.host_big_endian = read->services.host_big_endian;
-        services.payloads = &file_payloads;
-        services.read_template = read_text_header;
-        mm_brender_text_bind_generation(&services.generation, &file_text);
-        return mm_text_read(object, &source, type, number, block, &services);
-    }
-    return mm_template_initialize(object, read->cache, type, number, block, &read->services);
-}
-
-static void *create_costume_cache(void *context)
-{
-    const TemplateRead *read = context;
-    return mm_resource_cache_typed_sibling(read->cache, 0);
-}
-
-static void release_cache(void *context, void *cache)
-{
-    (void)context;
-    mm_resource_cache_release(cache);
-}
-
-static void *fetch_linked_costume(void *context, void *cache, MMU32 type, MMU32 number)
-{
-    (void)context;
-    return mm_resource_cache_fetch_owned_chunk(cache, type, number, read_costume, mm_material_owner_services());
-}
-
-static MMI32 costume_set(void *context, void *costume)
-{
-    (void)context;
-    return mm_material_owner_custom(costume)->set;
-}
-
-static void release_costume(void *context, void *costume)
-{
-    (void)context;
-    mm_material_owner_release(costume);
-}
-
-static int append_costumes(void *context, MMTemplateCostumeTable *table, const MMI32 *ids, MMI32 count)
-{
-    (void)context;
-    return mm_template_costumes_append(table, ids, count);
-}
-
 static int read_template(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
                          void **out, MMI32 *bytes)
 {
-    TemplateRead read = {0};
-    MMTemplateCreateServices *s = &read.services;
-    read.cache = cache;
-    s->context = &read;
-    s->host_big_endian = model_services.host_big_endian;
-    s->table_allocator = file_storage;
-    s->state = template_state;
-    s->create = create_template;
-    s->initialize = initialize_template;
-    s->release = release_template;
-    s->read_name = read_template_name;
-    s->object_size = template_bytes;
-    s->invalidate = invalidate;
-    s->create_cache = create_costume_cache;
-    s->release_cache = release_cache;
-    s->fetch_custom = fetch_linked_costume;
-    s->custom_set = costume_set;
-    s->release_custom = release_costume;
-    s->append_costumes = append_costumes;
-    return mm_template_fetch(cache, type, number, block, out, bytes, s);
+    MMBRenderTemplateReader reader = {0};
+    reader.owner = &templates;
+    reader.text = &file_text;
+    reader.costume = read_costume;
+    reader.tables = file_storage;
+    reader.payloads = &file_payloads;
+    reader.allow_unnamed_regular = 1;
+    reader.invalidate = invalidate;
+    return mm_brender_template_read_bound(cache, type, number, block, out, bytes, &reader);
 }
 
 static MMTemplateOwner *fetch_template(MMResourceCache *cache, MMU32 type, MMU32 number, int *error)
 {
-    MMResourceRequest request = {0, 0, 0, read_template, MM_RESOURCE_NORMAL_PRIORITY};
-    request.type = type;
-    request.number = number;
-    return mm_resource_cache_fetch_owned(cache, &request, mm_template_owner_services(), error);
+    return mm_brender_template_fetch_cached(cache, type, number, read_template, error);
 }
 
 static MMMaterialOwner *fetch_costume(MMTemplateOwner *owner, MMI32 id)
 {
-    if (id < 0)
-        return NULL;
-    return mm_template_fetch_child(mm_template_owner_binding(owner), (MMU32)id, MM_TEMPLATE_CUSTOM,
-                                   read_costume, mm_material_owner_services(), NULL);
+    return mm_brender_template_fetch_costume(owner, id, read_costume);
 }
 
 static int defaults(MMTemplateOwner *owner, MMBodyOwner *body)
 {
-    MMTemplateCreateServices services = {0};
-    if (mm_template_owner_is_text(owner))
-    {
-        MMTextGenerationServices generation = {0};
-        mm_brender_text_bind_generation(&generation, &file_text);
-        return mm_text_default_costume(owner, body, &generation);
-    }
-    mm_brender_template_bind_body(&services, &file_templates);
-    return mm_template_default_costume(owner, body, &services);
-}
-
-static int body_defaults(void *context, void *owner, void *body)
-{
-    (void)context;
-    return defaults(owner, body);
+    return mm_brender_template_apply_defaults(owner, body, &file_templates);
 }
 
 static MMBodyOwner *create_body(MMTemplateOwner *owner)
 {
-    MMTemplateCreateServices services = {0};
     if (mm_template_owner_is_text(owner))
     {
         /* Resolve the font before publishing an actor that needs it to seek. */
@@ -322,9 +193,7 @@ static MMBodyOwner *create_body(MMTemplateOwner *owner)
             return NULL;
         mm_font_owner_release(font);
     }
-    mm_brender_template_bind_body(&services, &file_templates);
-    services.default_costume = body_defaults;
-    return mm_template_create_body(owner, &services);
+    return mm_brender_template_make_body(owner, &file_templates);
 }
 
 static int adjust_text_body(MMTemplateOwner *owner, MMBodyOwner *body)

@@ -6395,10 +6395,14 @@ same C record. Local C snapshots retain the earlier publication points.
 The live factory estimates from the stored root length, then the C loader
 decodes the borrowed or cache-resolved root block. C resolves child links and
 reads GLPI, GLBS and GGCM from bounded streams over one reusable owned block.
-The same root reader handles ordinary templates and the base header for 3D
-text. C89 allocates the part-index and costume records and their buffers through
-the supplied collection allocator. Native callbacks supply the template object
-factory, name conversion, and legacy sibling-cache creation.
+Studio and C Preview use `bren/template_binding.c` for the cached template
+reader, including ordinary templates and the base header for 3D text.
+It creates the template owner, reads the name through the cache's text
+profile, and opens a temporary sibling cache for legacy costume discovery.
+The host supplies the allocation, text and material bindings. Studio
+keeps the legacy cache charges and debug diagnostics. Preview allows
+unnamed ordinary templates and requires a resolved 3D-text font before
+body creation.
 Parents, sets and costume groups publish in native order. Direct initialization
 failure retains partial ownership, while the factory releases its failed object.
 The C parent and set decoder converts opposite-endian indices. The costume
@@ -6409,8 +6413,9 @@ temporary zero-budget resource cache.
 
 Default costumes are all fetched before any body mutation. Failed fetching
 releases the fetched references without applying a partial costume. Body creation
-uses the shared C body implementation and preserves virtual default-costume
-dispatch. ThreeDText generation and action/accessory evaluation use the C modules
+uses the shared C renderer binding in Studio and Preview. That binding
+applies ordinary costumes and generated 3D-text materials through their
+existing C operations. ThreeDText generation and action/accessory evaluation use the C modules
 below. Resource object internals, String adapters and final Template
 representation/facade removal remain dependencies.
 

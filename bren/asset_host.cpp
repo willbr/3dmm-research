@@ -4,6 +4,7 @@
 #include "handle_services.h"
 #include "model_renderer.h"
 #include "socdef.h"
+#include "template_binding.h"
 #include "template_renderer.h"
 #include "texture_renderer.h"
 
@@ -46,13 +47,31 @@ const MMActionResourceHost *mm_kauai_action_host(void)
     return &host;
 }
 
-void mm_kauai_template_read_services(MMTemplateCreateServices *s)
+void mm_kauai_template_diagnostic(void *, int code)
 {
-    s->host_big_endian = native_big_endian();
+    switch (code)
+    {
+    case MM_TEMPLATE_BAD_ORDER: Assert(false, "freaky tmplf!"); break;
+    case MM_TEMPLATE_OBSOLETE: Warn("Obsolete GLDC structure...get rid of it"); break;
+    case MM_TEMPLATE_BUILD_COSTUMES: Warn("missing GGCM...building one on the fly"); break;
+    case MM_TEMPLATE_COSTUME_LIMIT: Assert(false, "legacy costume table exceeds 50 entries per set"); break;
+    case MM_TEMPLATE_WRONG_SET: Assert(false, "ibset's don't match"); break;
+    }
+}
+
+static void BadTextOrder(void *)
+{
+    Assert(false, "bad ThreeDTextF");
+}
+
+void mm_kauai_template_reader(MMBRenderTemplateReader *s)
+{
+    s->owner = mm_kauai_template_host();
     s->debug_checks = DebugShip(1, 0);
-    s->decode = nullptr;
-    s->table_allocator = Group::CollectionAllocator();
-    s->object_size = [](void *, int text) -> MMI32 {
+    s->tables = Group::CollectionAllocator();
+    s->payloads = KauaiChunkPayloadServices();
+    s->bad_text_order = BadTextOrder;
+    s->cache_charge = [](int text) -> MMI32 {
         // Preserve cache charges for the former native object layouts.
         const size_t prefix = sizeof(void *) == 8 ? 40 : 28 + DebugShip(4, 0);
         const size_t bytes = prefix + sizeof(MMTemplateState) + sizeof(String);
@@ -62,16 +81,7 @@ void mm_kauai_template_read_services(MMTemplateCreateServices *s)
                                                2 * sizeof(void *) : 0));
     };
     s->invalidate = [](void *, void *out, size_t count) { TrashPvCb(out, static_cast<LegacyLong>(count)); };
-    s->diagnostic = [](void *, int code) {
-        switch (code)
-        {
-        case MM_TEMPLATE_BAD_ORDER: Assert(false, "freaky tmplf!"); break;
-        case MM_TEMPLATE_OBSOLETE: Warn("Obsolete GLDC structure...get rid of it"); break;
-        case MM_TEMPLATE_BUILD_COSTUMES: Warn("missing GGCM...building one on the fly"); break;
-        case MM_TEMPLATE_COSTUME_LIMIT: Assert(false, "legacy costume table exceeds 50 entries per set"); break;
-        case MM_TEMPLATE_WRONG_SET: Assert(false, "ibset's don't match"); break;
-        }
-    };
+    s->diagnostic = mm_kauai_template_diagnostic;
 }
 
 void mm_kauai_text_action_name_missing(void *)
@@ -83,7 +93,7 @@ void mm_kauai_text_read_services(MMTextResourceServices *s)
 {
     s->host_big_endian = native_big_endian();
     s->payloads = KauaiChunkPayloadServices();
-    s->bad_order = [](void *) { Assert(false, "bad ThreeDTextF"); };
+    s->bad_order = BadTextOrder;
 }
 
 void mm_kauai_font_check_index(MMI32 index, MMI32 count)

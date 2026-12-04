@@ -7,17 +7,18 @@
 extern "C" {
 #endif
 
-/* Native allocation, archive names, decoding and diagnostics. */
+/* Studio's native allocation and diagnostics. */
+struct MMBRenderTemplateReader;
 const MMTemplateOwnerHost *mm_kauai_template_host(void);
 const MMActionResourceHost *mm_kauai_action_host(void);
-void mm_kauai_template_read_services(MMTemplateCreateServices *);
+void mm_kauai_template_reader(struct MMBRenderTemplateReader *);
+void mm_kauai_template_diagnostic(void *, int);
 void mm_kauai_text_read_services(MMTextResourceServices *);
 void mm_kauai_template_validate(MMTemplateOwner *);
 void mm_kauai_template_mark(MMTemplateOwner *);
 void mm_kauai_font_check_index(MMI32 index, MMI32 count);
 void mm_kauai_text_action_name_missing(void *);
 
-void mm_brender_template_read_services(MMTemplateCreateServices *, MMResourceCache *);
 int mm_brender_template_read(MMResourceCache *, MMU32, MMU32, MMOwnedBlock *, void **, MMI32 *);
 MMTemplateOwner *mm_brender_template_fetch(MMResourceCache *, MMU32 type, MMU32 number, int *error);
 MMTemplateOwner *mm_brender_template_fetch_tag(const MMTag *, const MMTagServices *, const MMTemplateFontProvider *);
