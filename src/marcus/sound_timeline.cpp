@@ -42,12 +42,17 @@ bool CollectedTiming(int status, const std::exception_ptr &failure)
 
 bool MarcusSoundTimeline::Write(std::ostream &out) const
 {
+    return Write(out, schedule.get());
+}
+
+bool MarcusSoundTimeline::Write(std::ostream &out, const MMMovieSoundSchedule *schedule)
+{
     struct Context
     {
         std::ostream &output;
         std::exception_ptr failure;
     } context{out, {}};
-    const int written = mm_movie_sound_schedule_write_snapshot(schedule.get(), &context,
+    const int written = mm_movie_sound_schedule_write_snapshot(schedule, &context,
         [](void *p, const void *bytes, std::size_t size) -> int {
             auto &ctx = *static_cast<Context *>(p);
             try { return bool(ctx.output.write(static_cast<const char *>(bytes), size)); }
@@ -109,6 +114,15 @@ bool MarcusSoundTimeline::Reframe(const MarcusScene *ranges, std::size_t availab
     if (!replacement) return false;
     *this = std::move(*replacement);
     return true;
+}
+
+bool MarcusSoundTimeline::Reframe(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges)
+{
+    auto *staged = schedule.release();
+    const int status = mm_preview_sound_schedule_update(&staged, &order, &ranges);
+    schedule.reset(staged);
+    if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
+    return status == MM_SOUND_REFRAME_OK;
 }
 
 std::optional<MarcusSoundTimeline> MarcusSoundTimeline::Reframed(const MarcusScene *ranges, std::size_t available) const

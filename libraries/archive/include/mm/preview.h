@@ -25,6 +25,10 @@ struct MMPreviewOwnedPresentationOutput;
 struct MMCaptionScene;
 struct MMPolledFrameWait;
 struct MMAudioCounter;
+struct MMMovieSoundSchedule;
+struct MMPreviewSoundAnalysis;
+struct MMMovieSceneOrder;
+struct MMMovieRangeJournal;
 struct MMActorAnimation;
 
 namespace MM
@@ -403,6 +407,12 @@ class Preview
     int PlaybackTransition() const;
     int EnterPlaybackFrame(std::int32_t frame, int restoreMusic, double fps, void *,
                            int (*play)(void *, const MMPreviewCue *, MMAudioCounter), MMPolledFrameWait &);
+    const MMMovieSoundSchedule *SeekSchedule() const;
+    void SetSeekScheduleRate(double fps);
+    void InstallSeekSchedule(MMMovieSoundSchedule *);
+    int ExtendSeekSchedule(std::size_t count, const MMPreviewSoundAnalysis &, int &layoutStatus);
+    int StageSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &, MMMovieSoundSchedule **out) const;
+    int UpdateSeekSchedule(const MMMovieSceneOrder &, const MMMovieRangeJournal &);
     // Saved scene thumbnail; no scene selection, rendering or playback changes.
     // Missing thumbnails succeed with an empty image.
     bool ReadSceneThumbnail(Id scene, PreviewImage &image, Error &error);

@@ -959,12 +959,18 @@ static int check_range_schedule(MMPreviewSession *session)
     CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
           timing.first == -2 && timing.last == 33);
     CHECK(mm_preview_frame_set_scene_range(session, -3, 34) == 1);
-    CHECK(mm_movie_sound_schedule_size(session->playback.schedule) == 0);
+    CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
+          timing.first == -3 && timing.last == 34);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
     CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
           timing.first == -3 && timing.last == 34);
     CHECK(mm_preview_frame_scene_history(session, 0) == 1);
-    CHECK(mm_movie_sound_schedule_size(session->playback.schedule) == 0);
+    CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
+          timing.first == -2 && timing.last == 33);
+    CHECK(mm_preview_frame_scene_history(session, 1) == 1);
+    CHECK(mm_movie_sound_schedule_range(session->playback.schedule, 0, &timing) &&
+          timing.first == -3 && timing.last == 34);
+    CHECK(mm_preview_frame_scene_history(session, 0) == 1);
     result = 1;
 done:
     mm_preview_frame_playback_audio(session, NULL);

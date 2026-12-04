@@ -221,7 +221,7 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
     return status == MM_SOUND_COLLECT_OK;
 }
 
-bool MarcusPlayback::ExtendTiming(MarcusSoundTimeline &timeline, Preview &preview, const MarcusScene *scenes,
+bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MarcusScene *scenes,
                                   std::size_t count, MarcusWaveformCache &waveforms, KauaiFonts::FontCatalog *fonts,
                                   Error &error)
 {
@@ -256,7 +256,8 @@ bool MarcusPlayback::ExtendTiming(MarcusSoundTimeline &timeline, Preview &previe
             catch (...) { host.failure = std::current_exception(); return 0; }
         }};
     int layoutStatus;
-    const int status = mm_preview_sound_schedule_extend(timeline.schedule.get(), count, &input, &layoutStatus);
+    const int status = staged ? mm_preview_sound_schedule_extend(staged, count, &input, &layoutStatus) :
+                                preview.ExtendSeekSchedule(count, input, layoutStatus);
     mm_caption_font_host_check(timingFonts.get());
     if (context.failure) std::rethrow_exception(context.failure);
     if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
@@ -265,12 +266,12 @@ bool MarcusPlayback::ExtendTiming(MarcusSoundTimeline &timeline, Preview &previe
     return status == MM_SOUND_COLLECT_OK;
 }
 
-bool MarcusPlayback::RestoreAudio(const MMMovieSoundSchedule *schedule, std::size_t scene, Error &error)
+bool MarcusPlayback::RestoreAudio(std::size_t scene, Error &error)
 {
     mm_sdl_movie_audio_suspend(impl->audio.get(), 1);
     auto &preview = impl->preview;
     PlaybackSoundHost host{preview, impl->audio.get(), error, {}};
-    const int status = mm_preview_playback_restore_audio(&impl->state, schedule, scene, preview.Info().currentFrame,
+    const int status = mm_preview_playback_restore_audio(&impl->state, preview.SeekSchedule(), scene, preview.Info().currentFrame,
                                                          &host, PlaybackSoundHost::Play);
     host.Check();
     if (status < 0)

@@ -43,7 +43,6 @@ class MarcusSoundTimeline
     explicit MarcusSoundTimeline(Schedule);
     friend struct MarcusSoundScene;
     friend class MarcusTimingJob;
-    friend class MarcusPlayback;
     Schedule schedule;
 
   public:
@@ -54,12 +53,15 @@ class MarcusSoundTimeline
     // Reschedule cached cues/lengths after edge edits, without decoding media.
     bool Reframe(const MarcusScene *ranges, std::size_t count);
     bool Reframe(const std::vector<MarcusScene> &ranges) { return Reframe(ranges.data(), ranges.size()); }
+    bool Reframe(const MMMovieSceneOrder &, const MMMovieRangeJournal &);
     std::optional<MarcusSoundTimeline> Reframed(const MarcusScene *ranges, std::size_t count) const;
     // Ephemeral IPC between matching Marcus/helper builds, never movie data.
     bool Write(std::ostream &output) const;
+    static bool Write(std::ostream &output, const MMMovieSoundSchedule *);
     bool Read(std::istream &input, const std::vector<MarcusScene> &expected);
     std::size_t Size() const { return mm_movie_sound_schedule_size(schedule.get()); }
     const MMMovieSoundSchedule *NativeSchedule() const { return schedule.get(); }
+    MMMovieSoundSchedule *Release() { return schedule.release(); }
     MarcusSoundScene Scene(std::size_t index) const { return MarcusSoundScene(*this, index); }
     bool Locate(double seconds, MMMovieSoundPosition &) const;
     void Append(const MarcusScene &scene, const std::vector<MM::PreviewSoundCue> &cues,

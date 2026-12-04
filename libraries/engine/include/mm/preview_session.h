@@ -163,6 +163,16 @@ extern "C"
     void mm_preview_session_scene_edit_applied(MMPreviewSession *, MMU32 scene, const MMU32 *actor,
                                                int scene_list, const MMMovieSceneJournal *next);
     void mm_preview_session_reset_playback(MMPreviewSession *);
+    /* The session owns the published seek schedule. Readers borrow it until
+     * the next timing edit, publication or session replacement. */
+    const MMMovieSoundSchedule *mm_preview_session_seek_schedule(const MMPreviewSession *);
+    void mm_preview_session_seek_schedule_rate(MMPreviewSession *, double fps);
+    /* Transfer a detached schedule and release the previous owner. */
+    void mm_preview_session_install_seek_schedule(MMPreviewSession *, MMMovieSoundSchedule *);
+    int mm_preview_session_extend_seek_schedule(MMPreviewSession *, size_t, const MMPreviewSoundAnalysis *, int *);
+    int mm_preview_session_stage_seek_schedule(const MMPreviewSession *, const MMMovieSceneOrder *,
+                                              const MMMovieRangeJournal *, MMMovieSoundSchedule **);
+    int mm_preview_session_update_seek_schedule(MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *);
     /* Select by playback index through a scene loader that returns an
      * MM_PREVIEW_ADMIT status. The session owns audio and cursor reset. */
     int mm_preview_session_playback_select(MMPreviewSession *, MMI32 index, void *, MMPreviewPlaybackSelect *);

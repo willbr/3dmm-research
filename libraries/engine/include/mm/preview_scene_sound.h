@@ -70,6 +70,18 @@ typedef struct MMPreviewSoundAnalysis
 int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *, size_t count, const MMPreviewSoundAnalysis *,
                                      int *layout_status);
 
+struct MMMovieSceneOrder;
+struct MMMovieRangeJournal;
+/* Stage or update cached timing using the common scene prefix. A change in
+ * scene identity drops that scene and the suffix. Range edits reuse the
+ * authored holds, cues, and media lengths. Results use MM_SOUND_REFRAME_*.
+ * Staging always produces a detached owner on success. Updating preserves
+ * the existing owner when its published inputs still match or on failure. */
+int mm_preview_sound_schedule_stage(const MMMovieSoundSchedule *, double fps, const struct MMMovieSceneOrder *,
+                                    const struct MMMovieRangeJournal *, MMMovieSoundSchedule **);
+int mm_preview_sound_schedule_update(MMMovieSoundSchedule **, const struct MMMovieSceneOrder *,
+                                     const struct MMMovieRangeJournal *);
+
 void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *, const MMMovieAudioTiming *);
 MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *);
 /* Emit the active voices in submission order with their 48 kHz playback

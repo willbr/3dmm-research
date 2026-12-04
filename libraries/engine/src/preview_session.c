@@ -153,6 +153,49 @@ static void invalidate_seek_schedule(MMPreviewSession *p)
         mm_movie_sound_schedule_clear(p->playback.schedule);
 }
 
+const MMMovieSoundSchedule *mm_preview_session_seek_schedule(const MMPreviewSession *p)
+{
+    return p->playback.schedule;
+}
+
+void mm_preview_session_seek_schedule_rate(MMPreviewSession *p, double fps)
+{
+    mm_polled_playback_set_rate(&p->playback.presentation.clock, fps);
+    if (p->playback.schedule)
+        mm_movie_sound_schedule_rate(p->playback.schedule, fps);
+}
+
+void mm_preview_session_install_seek_schedule(MMPreviewSession *p, MMMovieSoundSchedule *schedule)
+{
+    mm_movie_sound_schedule_destroy(p->playback.schedule);
+    p->playback.schedule = schedule;
+}
+
+int mm_preview_session_extend_seek_schedule(MMPreviewSession *p, size_t count, const MMPreviewSoundAnalysis *input,
+                                            int *layout_status)
+{
+    const double fps = p->playback.presentation.clock.pacer.fps;
+    if (layout_status)
+        *layout_status = 0;
+    if (!p->playback.schedule && mm_preview_sound_schedule_stage(NULL, fps, NULL, NULL, &p->playback.schedule) !=
+        MM_SOUND_REFRAME_OK)
+        return MM_SOUND_COLLECT_MEMORY;
+    return mm_preview_sound_schedule_extend(p->playback.schedule, count, input, layout_status);
+}
+
+int mm_preview_session_stage_seek_schedule(const MMPreviewSession *p, const MMMovieSceneOrder *order,
+                                           const MMMovieRangeJournal *ranges, MMMovieSoundSchedule **out)
+{
+    return mm_preview_sound_schedule_stage(p->playback.schedule, p->playback.presentation.clock.pacer.fps,
+                                          order, ranges, out);
+}
+
+int mm_preview_session_update_seek_schedule(MMPreviewSession *p, const MMMovieSceneOrder *order,
+                                            const MMMovieRangeJournal *ranges)
+{
+    return mm_preview_sound_schedule_update(&p->playback.schedule, order, ranges);
+}
+
 void mm_preview_session_stop_audio(MMPreviewSession *p)
 {
     const MMPreviewPlaybackAudio *audio = &p->playback.audio;
@@ -204,9 +247,7 @@ void mm_preview_session_scene_edit_applied(MMPreviewSession *p, MMU32 scene, con
     const MMMovieSceneJournal *current = &p->scene_edits.journal;
     if (!p->playback.schedule)
         return;
-    if (scene_list)
-        invalidate_seek_schedule(p);
-    else if (actor)
+    if (!scene_list && actor)
     {
         const MMMovieActorMembership *before = mm_movie_scene_member(current, scene, *actor);
         const MMMovieActorMembership *after = mm_movie_scene_member(next, scene, *actor);
@@ -220,7 +261,9 @@ void mm_preview_session_scene_edit_applied(MMPreviewSession *p, MMU32 scene, con
     {
         const MMMovieSceneRange *before = mm_movie_range_journal_find(&current->ranges, scene);
         const MMMovieSceneRange *after = mm_movie_range_journal_find(&next->ranges, scene);
-        if ((before || after) && (!before || !after || before->first != after->first || before->last != after->last))
+        const MMMovieSceneOrder *order = mm_movie_scene_order_view(&next->order, &p->playback.directory);
+        const int moved = (before || after) && (!before || !after || before->first != after->first || before->last != after->last);
+        if ((scene_list || moved) && mm_preview_session_update_seek_schedule(p, order, &next->ranges) != MM_SOUND_REFRAME_OK)
             invalidate_seek_schedule(p);
     }
 }
@@ -714,7 +757,6 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
 {
     MMPreviewSessionPlayback *playback = &p->playback;
     const MMI32 frame = p->live.publication.frame;
-    const double fps = playback->presentation.clock.pacer.fps;
     size_t scene;
     if (!playback->audio.play || !playback->audio.measure_wave)
         return 1;
@@ -723,10 +765,6 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
     scene = (size_t)playback->selected;
     if (!scene && frame == p->live.status.first)
         return 1;
-    if (!playback->schedule)
-        playback->schedule = mm_movie_sound_schedule_create(fps > 0 ? 1.0 / fps : 1.0 / 6);
-    if (!playback->schedule)
-        return 0;
     if (mm_movie_sound_schedule_size(playback->schedule) <= scene)
     {
         const MMTag missing = p->missing_resource;
@@ -735,7 +773,7 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
         int status;
         input.context = p;
         input.fonts = &p->caption_fonts;
-        status = mm_preview_sound_schedule_extend(playback->schedule, scene + 1, &input, NULL);
+        status = mm_preview_session_extend_seek_schedule(p, scene + 1, &input, NULL);
         p->missing_resource = missing;
         p->has_missing_resource = had_missing;
         if (status != MM_SOUND_COLLECT_OK)

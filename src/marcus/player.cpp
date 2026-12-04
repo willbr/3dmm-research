@@ -225,7 +225,6 @@ struct MarcusPlayer
     std::map<int, AnimationCache> animations;
     SoundSheet soundSheet;
     MarcusWaveformCache waveforms;
-    MarcusSoundTimeline soundTimeline;
     int playbackRate = 0, playbackModifier = 0;
     bool inspectionMatched = false;
     bool preserveEditFraming = false;
@@ -452,6 +451,7 @@ bool EnsureResources(MarcusPlayer &player, MM::Error &error)
         auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
         auto content = std::make_unique<MarcusContent>(lease, player.timingContent);
         if (!player.preview.OpenEmpty(player.timingResources, error)) return false;
+        player.preview.SetSeekScheduleRate(mm_playback_fps(player.playbackRate, player.playbackModifier));
         player.content = std::move(content);
         player.resourcesReady = true;
     }
@@ -466,12 +466,15 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
     if (paths.empty()) { error.message = "The original 3DMM content files are unavailable."; return false; }
     for (const auto &path : paths)
         if (!player.preview.AddContent(player.retailSource, path.u8string(), error)) return false;
+    player.timingJob.reset();
+    player.waveforms.Clear();
     player.retailPrepared = true;
     return true;
 }
 bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegistry::Archive &file, MM::Error &error)
 {
     void *previous;
+    const auto count = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
     if (mm_movie_source_ids_find(&player.sourceIds, id, &previous))
     {
         if (!previous || (*static_cast<const MarcusSourceRegistry::Archive *>(previous))->path != file->path)
@@ -487,7 +490,13 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, const MarcusSourceRegi
             throw std::bad_alloc();
         lease.release();
     }
-    return player.preview.AddContent(id, file->path.u8string(), error);
+    if (!player.preview.AddContent(id, file->path.u8string(), error)) return false;
+    if (mm_movie_sound_schedule_size(player.preview.SeekSchedule()) < count)
+    {
+        player.timingJob.reset();
+        player.waveforms.Clear();
+    }
+    return true;
 }
 int PublishTextActorName(void *context, std::int32_t actor, const char *name)
 {
@@ -535,6 +544,15 @@ struct LiveDocumentHost
         return status == MARCUS_LIVE_DOCUMENT_OK;
     }
 };
+bool UpdateSeekSchedule(MarcusPlayer &player)
+{
+    const int status = player.preview.UpdateSeekSchedule(*player.SceneOrder(), *player.frameRanges);
+    if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
+    return status == MM_SOUND_REFRAME_OK;
+}
+
+bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &);
+
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
@@ -542,8 +560,16 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         &edits.scenes->order, edits.storyboards.get(), edits.texts.get(), edits.costumes.get(), player.frameRanges.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
-    return host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
-                                                  &player.names, &player.baseNames));
+    const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
+    if (!host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
+                                               &player.names, &player.baseNames)) || !UpdateSeekSchedule(player))
+        return false;
+    const auto selected = static_cast<std::size_t>(player.selected);
+    if (selected < cached && selected < player.sceneInfo.size() &&
+        player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
+        mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
+        return ReadSoundSheet(&player, player.selected, error);
+    return true;
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
 {
@@ -620,7 +646,9 @@ bool MarcusApplyPropOffsets(MarcusPlayer *player, const MarcusASM::PropOffset *o
 }
 bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
 {
-    return player && player->soundTimeline.Size() == player->sceneInfo.size() && player->soundTimeline.Write(output);
+    const auto *schedule = player ? player->preview.SeekSchedule() : nullptr;
+    return schedule && mm_movie_sound_schedule_size(schedule) == player->sceneInfo.size() &&
+           MarcusSoundTimeline::Write(output, schedule);
 }
 namespace
 {
@@ -643,29 +671,30 @@ MarcusPlayer::AnimationCache *Animation(MarcusPlayer *player, int object, MM::Er
     return &found->second;
 }
 bool ReadSoundTimeline(MarcusPlayer *player, int index, const MarcusScenes &scenes,
-                       MarcusSoundTimeline &timeline, MM::Error &error)
+                       MMMovieSoundSchedule *staged, MM::Error &error)
 {
     if (index < 0 || static_cast<std::size_t>(index) >= scenes.size())
         return false;
     const auto count = static_cast<std::size_t>(index) + 1;
-    if (timeline.Size() >= count)
+    if (mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) >= count)
         return true;
-    return MarcusPlayback::ExtendTiming(timeline, player->preview, scenes.Data(), count, player->waveforms,
+    return MarcusPlayback::ExtendTiming(staged, player->preview, scenes.Data(), count, player->waveforms,
                                         player->timingInput ? player->timingInput->fonts.get() : nullptr, error);
 }
 bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
 {
-    return ReadSoundTimeline(player, index, player->sceneInfo, player->soundTimeline, error);
+    return ReadSoundTimeline(player, index, player->sceneInfo, nullptr, error);
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, const MarcusScenes &scenes,
-                    MarcusSoundTimeline &timeline, SoundSheet &sheet, MM::Error &error)
+                    MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error)
 {
     sheet.Clear();
     // A new empty scene has no authored cues. Let the pending base analysis
     // finish before deriving any sounds carried from earlier scenes.
     if (static_cast<std::size_t>(index) >= player->baseSceneInfo.size() &&
-        timeline.Size() < player->baseSceneInfo.size()) return true;
-    if (!ReadSoundTimeline(player, index, scenes, timeline, error))
+        mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) < player->baseSceneInfo.size())
+        return true;
+    if (!ReadSoundTimeline(player, index, scenes, staged, error))
         return false;
     struct Context
     {
@@ -687,14 +716,15 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, const MarcusScenes &scenes,
             }
             catch (...) { h.failure = std::current_exception(); return 0; }
         }};
-    const int status = timeline.Scene(index).BuildSheet(sheet, names);
+    const auto *schedule = staged ? staged : player->preview.SeekSchedule();
+    const int status = marcus_sound_sheet_build(&sheet, schedule, index, &names);
     if (context.failure) std::rethrow_exception(context.failure);
     if (status == MARCUS_SOUND_SHEET_MEMORY) throw std::bad_alloc();
     return status == MARCUS_SOUND_SHEET_OK;
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error)
 {
-    return ReadSoundSheet(player, index, player->sceneInfo, player->soundTimeline, player->soundSheet, error);
+    return ReadSoundSheet(player, index, player->sceneInfo, nullptr, player->soundSheet, error);
 }
 MarcusProjection CopyProjection(const MM::PreviewProjection &source)
 {
@@ -864,7 +894,8 @@ struct RangeEditHost
     std::optional<EditHistory> history;
     std::shared_ptr<const MarcusPlayer::FrameRanges> ranges;
     MarcusScenes scenes;
-    std::optional<MarcusSoundTimeline> timeline;
+    std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)> timeline{
+        nullptr, mm_movie_sound_schedule_destroy};
     SoundSheet sheet;
     MarcusObjects objects;
     std::exception_ptr failure;
@@ -879,8 +910,12 @@ struct RangeEditHost
         scenes = movie.sceneInfo;
         scenes[movie.selected].first_frame = edit.first;
         scenes[movie.selected].last_frame = edit.last;
-        timeline = movie.soundTimeline.Reframed(scenes.Data(), scenes.size());
-        return timeline && ReadSoundSheet(&movie, movie.selected, scenes, *timeline, sheet, error);
+        MMMovieSoundSchedule *staged;
+        const int status = movie.preview.StageSeekSchedule(*movie.SceneOrder(), *ranges, &staged);
+        if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
+        if (status != MM_SOUND_REFRAME_OK) return false;
+        timeline.reset(staged);
+        return ReadSoundSheet(&movie, movie.selected, scenes, timeline.get(), sheet, error);
     }
 
     static int Effect(void *context, MMMovieRangeEffect effect, const MMMovieRangeEdit *edit, int restoring)
@@ -933,7 +968,7 @@ struct RangeEditHost
                 auto &movie = h.movie;
                 movie.frameRanges = std::move(h.ranges);
                 movie.sceneInfo.swap(h.scenes);
-                movie.soundTimeline = std::move(*h.timeline);
+                movie.preview.InstallSeekSchedule(h.timeline.release());
                 movie.soundSheet = std::move(h.sheet);
                 movie.objects.swap(h.objects);
                 movie.animations.clear();
@@ -1072,13 +1107,14 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
         ok = player->preview.OpenEmpty(resources, error);
         if (ok)
         {
+            player->preview.SetSeekScheduleRate(mm_playback_fps(player->playbackRate, player->playbackModifier));
             auto empty = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
             player->content = std::make_unique<MarcusContent>(empty, directory);
             player->timingInput.reset(); player->timingJob.reset();
             player->timingStarted = player->timingFailed = false;
             player->baseSceneOrder.Clear(); player->baseSceneInfo.clear(); player->baseNames.Clear(); player->names.Clear();
             player->sceneInfo.clear(); player->objects.clear();
-            player->soundTimeline.Clear(); player->waveforms.Clear(); player->playback.Stop();
+            player->waveforms.Clear(); player->playback.Stop();
             player->soundSheet.Clear();
             player->resourcesReady = true; player->retailPrepared = false;
             player->asmRenderer.reset(); player->asmBoardFile.reset(); player->selected = -1;
@@ -1122,7 +1158,7 @@ struct SnapshotHost
             case MM_MOVIE_SNAPSHOT_DEFINITIONS: return ApplyDefinitions(movie, error);
             case MM_MOVIE_SNAPSHOT_RANGES: UpdateSceneRanges(movie); break;
             case MM_MOVIE_SNAPSHOT_TIMING:
-                if (!movie.soundTimeline.Reframe(movie.sceneInfo.Data(), movie.sceneInfo.size()))
+                if (!UpdateSeekSchedule(movie))
                     return 0;
                 movie.animations.clear();
                 break;
@@ -1769,6 +1805,7 @@ extern "C"
             else
             {
                 if (!player->preview.OpenEmpty(resources, error)) return false;
+                player->preview.SetSeekScheduleRate(mm_playback_fps(player->playbackRate, player->playbackModifier));
                 auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
                 player->content = std::make_unique<MarcusContent>(lease, directory);
                 player->resourcesReady = true; player->retailPrepared = false;
@@ -1779,8 +1816,7 @@ extern "C"
             player->nextScene = std::max(nextScene, player->nextScene);
             player->nextObject = std::max(nextObject, player->nextObject);
             player->nextActorId = std::max(nextActor, player->nextActorId);
-            if (!ApplyDefinitions(*player, error) ||
-                !player->soundTimeline.Reframe(player->sceneInfo.Data(), player->sceneInfo.size()))
+            if (!ApplyDefinitions(*player, error))
                 return false;
             if (scene >= 0 && !marcus_select_scene(player, scene)) { error.message = player->error; return false; }
             return true;
@@ -2593,7 +2629,7 @@ extern "C"
             player->animations.clear();
             player->names.Clear();
             player->soundSheet.Clear();
-            player->soundTimeline.Clear();
+            player->preview.SetSeekScheduleRate(mm_playback_fps(player->playbackRate, player->playbackModifier));
             player->waveforms.Clear();
             mm_preview_owned_frame_clear(&player->frame);
             mm_preview_owned_frame_clear(&player->cameraThumbnail);
@@ -2709,10 +2745,12 @@ extern "C"
             return -1;
         try
         {
-            if (player->soundTimeline.Size() == player->sceneInfo.size())
+            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) == player->sceneInfo.size())
                 return marcus_movie_time(player, time) ? 1 : -1;
             if (player->timingFailed)
                 return -1;
+            if (!player->timingInput || (player->timingStarted && !player->timingJob))
+                return marcus_movie_time(player, time) ? 1 : -1;
             if (!player->timingStarted)
             {
                 const auto &rows = player->baseSceneInfo;
@@ -2732,9 +2770,9 @@ extern "C"
                 Copy(player->error, failure.empty() ? "Invalid movie timing output." : failure);
                 return -1;
             }
-            if (!timeline->Reframe(player->sceneInfo.Data(), player->sceneInfo.size()))
+            if (!timeline->Reframe(*player->SceneOrder(), *player->frameRanges))
                 throw std::runtime_error("Invalid live frame ranges.");
-            player->soundTimeline = std::move(*timeline);
+            player->preview.InstallSeekSchedule(timeline->Release());
             MM::Error error;
             if (!ReadSoundSheet(player, player->selected, error))
                 throw std::runtime_error(error.message);
@@ -2756,9 +2794,9 @@ extern "C"
             if (!time || player->selected < 0 ||
                 !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
                 return false;
-            const auto &scene = player->soundTimeline.Scene(player->selected);
-            scene.MovieTime(player->preview.Info().currentFrame, player->playback.FrameSeconds(),
-                            player->playback.Cursor().finished, *time);
+            mm_movie_sound_schedule_movie_time(player->preview.SeekSchedule(), player->selected,
+                player->preview.Info().currentFrame, player->playback.FrameSeconds(), player->playback.Cursor().finished,
+                &time->duration_seconds, &time->position_seconds);
             return true;
         });
     }
@@ -2770,7 +2808,7 @@ extern "C"
             if (!time || player->selected < 0 || index < 0 ||
                 static_cast<std::size_t>(index) >= player->sceneInfo.size() || !ReadSoundTimeline(player, index, error))
                 return false;
-            player->soundTimeline.Scene(index).ChapterTime(*time);
+            mm_movie_sound_schedule_scene_time(player->preview.SeekSchedule(), index, &time->start_seconds, &time->end_seconds);
             return true;
         });
     }
@@ -2781,7 +2819,7 @@ extern "C"
                 !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
                 return false;
             MMMovieSoundPosition position;
-            if (!player->soundTimeline.Locate(seconds, position))
+            if (!mm_movie_sound_schedule_locate(player->preview.SeekSchedule(), seconds, &position))
                 return false;
             const auto index = static_cast<int>(position.scene);
             if ((index != player->selected && !SelectScene(player, index, true)) || !marcus_seek(player, position.frame))
@@ -2948,14 +2986,21 @@ extern "C"
                                      MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (player->selected < 0 || !player->soundSheet.Cue(index) ||
-                !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) ||
+            if (player->selected < 0 || !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) ||
                 !std::isfinite(step) || step <= 0)
             {
                 error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
                 return false;
             }
-            player->waveforms.ReadFrames(player->preview, player->soundTimeline.NativeSchedule(), player->selected,
+            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) <= static_cast<std::size_t>(player->selected) &&
+                !ReadSoundSheet(player, player->selected, error))
+                return false;
+            if (!player->soundSheet.Cue(index))
+            {
+                error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
+                return false;
+            }
+            player->waveforms.ReadFrames(player->preview, player->preview.SeekSchedule(), player->selected,
                                          index, first, step, count, columns, *info);
             return true;
         });
@@ -3095,7 +3140,7 @@ extern "C"
             player->playbackModifier = modifier;
             const double fps = mm_playback_fps(rate, modifier);
             player->playback.SetRate(fps);
-            player->soundTimeline.SetRate(fps);
+            player->preview.SetSeekScheduleRate(fps);
             if (player->selected < 0)
             {
                 player->soundSheet.Clear();
@@ -3141,8 +3186,8 @@ extern "C"
                         case MM_POLLED_MOVIE_CANCEL_PREVIEWS:
                             return CancelPropPreviews(&movie, h.error);
                         case MM_POLLED_MOVIE_RESTORE_AUDIO:
-                            return movie.playback.RestoreAudio(movie.soundTimeline.NativeSchedule(),
-                                                               movie.selected, h.error);
+                            return ReadSoundTimeline(&movie, movie.selected, h.error) &&
+                                   movie.playback.RestoreAudio(movie.selected, h.error);
                         case MM_POLLED_MOVIE_SET_FRAME:
                             if (!movie.preview.SetFrame(value, h.error))
                                 return 0;

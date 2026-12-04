@@ -27587,3 +27587,26 @@ observed retail sound requests. Seek canvases matched the previous suite
 `20261204T045126Z-cf04f274` byte for byte. Comparison statuses matched their
 respective baselines, including differences in retail pixels, frame timing,
 and mixed audio.
+
+## Shared native seek schedule and edit invalidation (4 December 2026)
+
+The native Preview session owns the seek schedule for Studio and Marcus. The
+session fixture checks that camera edits and appended scenes reuse cached
+timing, a staged range leaves the active schedule intact, and a reorder drops
+the cache from the first changed scene. The Studio fixture checks the schedule
+immediately after a range edit, undo, and redo. The headless Marcus playback
+fixture appends a scene after the timing worker finishes and verifies the movie
+duration before and after undo.
+
+Twenty-five x64 checks, eleven x86 checks, six AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed. The four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+Suite `20261204T055422Z-6312e044` compared dissolve, sampled audio, actor audio,
+static text, and scrolling text against recorded retail captures. SDL Studio
+and Marcus each matched 300 frame markers in seek mode and 300 in normal
+playback. SDL matched all 16 observed retail sound requests. Both hosts'
+seek canvases matched suite `20261204T053539Z-bf155de0` byte for byte.
+All 90 comparison statuses matched that suite, including 36 existing
+differences and 23 inconclusive results.

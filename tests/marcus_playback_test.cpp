@@ -1640,6 +1640,11 @@ int main(int argc, char **argv)
     CHECK(marcus_audio_stats(player, &afterSeek) && afterSeek.wave_sounds == beforeSeek.wave_sounds &&
           afterSeek.midi_sounds == beforeSeek.midi_sounds);
     CHECK(!marcus_update(player, 1, 0, -1, 0, nullptr));
+    CHECK(marcus_add_scene(player, 11, argv[2], argv[3]) && Info().scene_count == 6);
+    MarcusMovieTime extended;
+    CHECK(marcus_movie_time_async(player, &extended) == 1 && extended.duration_seconds > movieSeconds);
+    CHECK(marcus_undo(player) && Info().scene_count == 5);
+    CHECK(marcus_movie_time_async(player, &extended) == 1 && std::abs(extended.duration_seconds - movieSeconds) < 1e-6);
     marcus_destroy(player);
     player = nullptr;
     CHECK(Bytes(argv[1]) == movieBefore && Bytes(argv[2]) == resourcesBefore);

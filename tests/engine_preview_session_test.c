@@ -656,13 +656,16 @@ static void seek_schedule_tests(void)
     MMPreviewSession p;
     const MMPreviewSessionServices services = {0};
     MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave};
-    const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0};
+    const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0}, third = {12, 0, 0};
     const MMMovieCameraEdit camera = {11, 1, 2};
     const MMMovieSceneRange edit = {11, 1, 5};
     const MMMovieSceneOrderEdit move = {MM_MOVIE_SCENE_MOVE, 1, 0, NULL};
     const MMCaptionFonts invalid_fonts = {0};
+    MMMovieSceneOrderEdit append = {MM_MOVIE_SCENE_INSERT, 0, 2, NULL};
+    MMMovieRangeJournal ranges;
     MMMovieTimingRange range;
-    MMMovieSoundSchedule *schedule;
+    const MMMovieSoundSchedule *schedule;
+    MMMovieSoundSchedule *candidate;
     int stops = 0;
     assert(mm_preview_session_init(&p, NULL));
     audio.context = &stops;
@@ -684,16 +687,30 @@ static void seek_schedule_tests(void)
     p.missing_resource.number = 7;
     p.has_missing_resource = 1;
     assert(mm_preview_session_restore_audio(&p));
-    schedule = p.playback.schedule;
+    schedule = mm_preview_session_seek_schedule(&p);
     assert(schedule && mm_movie_sound_schedule_size(schedule) == 2);
     assert(p.has_missing_resource && p.missing_resource.number == 7 && !p.playback.presentation.clock.restore_music);
 
     assert(mm_movie_scene_edits_camera(&p.scene_edits, &camera, &p, apply_seek_edit) == 1);
-    assert(mm_movie_sound_schedule_size(schedule) == 2);
+    assert(mm_preview_session_seek_schedule(&p) == schedule && mm_movie_sound_schedule_size(schedule) == 2);
+    append.definition = &third;
+    assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &append, &p, apply_seek_edit) == 1);
+    assert(mm_preview_session_seek_schedule(&p) == schedule && mm_movie_sound_schedule_size(schedule) == 2);
+
+    assert(mm_movie_range_journal_init(&ranges, NULL) && mm_movie_range_journal_set(&ranges, &edit));
+    assert(mm_preview_session_stage_seek_schedule(&p, mm_preview_session_playback_order(&p), &ranges, &candidate) ==
+           MM_SOUND_REFRAME_OK);
+    assert(mm_movie_sound_schedule_range(candidate, 1, &range) && range.chunk == 11 && range.last == 5);
+    assert(mm_movie_sound_schedule_range(schedule, 1, &range) && range.last == 1);
+    mm_movie_sound_schedule_destroy(candidate);
+    mm_movie_range_journal_dispose(&ranges);
+
     assert(mm_movie_scene_edits_range(&p.scene_edits, &edit, &p, apply_seek_edit) == 1);
-    assert(!mm_movie_sound_schedule_size(schedule) && mm_preview_session_restore_audio(&p));
+    schedule = mm_preview_session_seek_schedule(&p);
+    assert(mm_movie_sound_schedule_size(schedule) == 2);
     assert(mm_movie_sound_schedule_range(schedule, 1, &range) && range.chunk == 11 && range.last == 5);
     assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &move, &p, apply_seek_edit) == 1);
+    schedule = mm_preview_session_seek_schedule(&p);
     p.live.status.asset_number = first.number;
     assert(!mm_movie_sound_schedule_size(schedule) && mm_preview_session_restore_audio(&p));
     assert(mm_movie_sound_schedule_range(schedule, 0, &range) && range.chunk == 11 && range.last == 5);
@@ -701,6 +718,9 @@ static void seek_schedule_tests(void)
     assert(!mm_preview_session_caption_fonts(&p, &invalid_fonts) && mm_movie_sound_schedule_size(schedule) == 2);
     assert(mm_preview_session_caption_fonts(&p, NULL) && !mm_movie_sound_schedule_size(schedule));
     assert(mm_preview_session_restore_audio(&p) && mm_movie_sound_schedule_size(schedule) == 2);
+    mm_preview_session_seek_schedule_rate(&p, 24);
+    assert(!mm_movie_sound_schedule_size(schedule) && mm_preview_session_restore_audio(&p));
+    assert(mm_movie_sound_schedule_frame_seconds(schedule) == 1.0 / 24);
     mm_preview_session_playback_audio(&p, NULL);
     assert(stops == 1 && !mm_movie_sound_schedule_size(schedule));
     mm_preview_session_dispose(&p, &services);

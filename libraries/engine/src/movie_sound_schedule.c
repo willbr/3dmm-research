@@ -598,7 +598,7 @@ failed:
 
 size_t mm_movie_sound_schedule_size(const MMMovieSoundSchedule *schedule)
 {
-    return schedule->scene_count;
+    return schedule ? schedule->scene_count : 0;
 }
 
 int mm_movie_sound_schedule_append_cues(MMMovieSoundSchedule *schedule, const MMMovieTimingRange *range,
@@ -805,7 +805,7 @@ int mm_movie_sound_schedule_write_snapshot(const MMMovieSoundSchedule *schedule,
 
 size_t mm_movie_sound_schedule_sound_count(const MMMovieSoundSchedule *schedule, size_t scene)
 {
-    return schedule->scenes[scene].sound_count;
+    return schedule && scene < schedule->scene_count ? schedule->scenes[scene].sound_count : 0;
 }
 
 MMScheduledSound mm_movie_sound_schedule_sound(const MMMovieSoundSchedule *schedule, size_t scene, size_t index)

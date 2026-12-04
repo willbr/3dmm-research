@@ -2642,8 +2642,14 @@ Studio and Marcus now keep their active captions, scene cues, authored waits,
 and transition metadata in the native Preview session. They use the same C89
 caption and event decoders, submit scene and actor cues through the session,
 and restore scheduled voices through the playback driver after a seek.
-Next, share ownership and invalidation of the seek schedule so live scene and
-range edits update the timing used by playback and Marcus's sound sheet.
+The native Preview session now owns the seek schedule used by Studio playback
+and by Marcus playback, time seeks, waveforms, and the sound sheet. Range edits
+reuse cached cues and holds, and scene order changes keep the common prefix.
+Marcus stages range edits and timing helper results before publishing them.
+Next, route Marcus's timing reads through the native edit journal so its live
+actor membership and authored tracks reach the same schedule inputs as Studio's.
+Use that journal for both the sound sheet and seek audio. Verify that their
+timing agrees with a saved and reopened copy after actor and track edits.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

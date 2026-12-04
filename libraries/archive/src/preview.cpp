@@ -797,6 +797,31 @@ int Preview::EnterPlaybackFrame(std::int32_t frame, int restoreMusic, double fps
 {
     return mm_preview_session_enter_playback_frame(&_impl->session, frame, restoreMusic, fps, context, play, &wait);
 }
+const MMMovieSoundSchedule *Preview::SeekSchedule() const
+{
+    return mm_preview_session_seek_schedule(&_impl->session);
+}
+void Preview::SetSeekScheduleRate(double fps)
+{
+    mm_preview_session_seek_schedule_rate(&_impl->session, fps);
+}
+void Preview::InstallSeekSchedule(MMMovieSoundSchedule *schedule)
+{
+    mm_preview_session_install_seek_schedule(&_impl->session, schedule);
+}
+int Preview::ExtendSeekSchedule(std::size_t count, const MMPreviewSoundAnalysis &input, int &layoutStatus)
+{
+    return mm_preview_session_extend_seek_schedule(&_impl->session, count, &input, &layoutStatus);
+}
+int Preview::StageSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges,
+                               MMMovieSoundSchedule **out) const
+{
+    return mm_preview_session_stage_seek_schedule(&_impl->session, &order, &ranges, out);
+}
+int Preview::UpdateSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges)
+{
+    return mm_preview_session_update_seek_schedule(&_impl->session, &order, &ranges);
+}
 template <class Output>
 bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error &error)
 try

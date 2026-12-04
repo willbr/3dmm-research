@@ -1,5 +1,6 @@
 #include "mm/preview_scene_sound.h"
 #include "mm/collections.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/scene_data.h"
 #include <stdlib.h>
 #include <string.h>
@@ -299,6 +300,87 @@ int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *schedule, size_t coun
     mm_caption_scene_dispose(&captions);
     if (layout_status)
         *layout_status = reader.layout_status;
+    return status;
+}
+
+typedef struct SeekRanges
+{
+    const MMMovieSceneOrder *order;
+    const MMMovieRangeJournal *ranges;
+} SeekRanges;
+
+static int seek_range(void *context, size_t index, MMMovieTimingRange *range)
+{
+    const SeekRanges *view = context;
+    MMMovieSessionScene scene;
+    if (!mm_movie_scene_order_at(view->order, view->ranges, (MMU32)index, &scene))
+        return 0;
+    range->chunk = scene.number;
+    range->first = scene.first_frame;
+    range->last = scene.last_frame;
+    return 1;
+}
+
+static size_t seek_prefix(const MMMovieSoundSchedule *schedule, SeekRanges *view, int *changed)
+{
+    const size_t count = mm_movie_sound_schedule_size(schedule);
+    MMMovieTimingRange before, after;
+    size_t i;
+    *changed = 0;
+    for (i = 0; i < count && i < view->order->count; ++i)
+    {
+        mm_movie_sound_schedule_range(schedule, i, &before);
+        seek_range(view, i, &after);
+        if (before.chunk != after.chunk)
+            break;
+        if (before.first != after.first || before.last != after.last)
+            *changed = 1;
+    }
+    *changed = *changed || i != count;
+    return i;
+}
+
+int mm_preview_sound_schedule_stage(const MMMovieSoundSchedule *schedule, double fps, const MMMovieSceneOrder *order,
+                                    const MMMovieRangeJournal *ranges, MMMovieSoundSchedule **out)
+{
+    SeekRanges view;
+    MMMovieSoundSchedule *empty;
+    size_t count;
+    int changed;
+    if (!schedule)
+    {
+        empty = mm_movie_sound_schedule_create(fps > 0 ? 1.0 / fps : 1.0 / 6);
+        if (!empty)
+            return MM_SOUND_REFRAME_MEMORY;
+        *out = empty;
+        return MM_SOUND_REFRAME_OK;
+    }
+    view.order = order;
+    view.ranges = ranges;
+    count = seek_prefix(schedule, &view, &changed);
+    return mm_movie_sound_schedule_reframe_read(schedule, count, &view, seek_range, out);
+}
+
+int mm_preview_sound_schedule_update(MMMovieSoundSchedule **schedule, const MMMovieSceneOrder *order,
+                                     const MMMovieRangeJournal *ranges)
+{
+    SeekRanges view;
+    MMMovieSoundSchedule *replacement;
+    size_t count;
+    int changed, status;
+    if (!*schedule)
+        return MM_SOUND_REFRAME_OK;
+    view.order = order;
+    view.ranges = ranges;
+    count = seek_prefix(*schedule, &view, &changed);
+    if (!changed)
+        return MM_SOUND_REFRAME_OK;
+    status = mm_movie_sound_schedule_reframe_read(*schedule, count, &view, seek_range, &replacement);
+    if (status == MM_SOUND_REFRAME_OK)
+    {
+        mm_movie_sound_schedule_destroy(*schedule);
+        *schedule = replacement;
+    }
     return status;
 }
 

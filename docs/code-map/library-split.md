@@ -3023,6 +3023,14 @@ applying the scene's edits. Both use the same C89 caption and event decoders
 and frame cue collector. The playback driver restores scheduled voices and
 updates the music restart flag only when restoration succeeds.
 
+The native session also owns both hosts' live seek schedule. Range updates
+rebuild timing from the cached cue, length, and hold rows. A scene-list edit
+retains the common prefix and leaves the rest for analysis on demand. Marcus
+stages the schedule and sound sheet for a range edit, then publishes them with
+the committed range. Playback, time queries, and frame waveforms borrow that
+schedule. A timing helper result is reconciled against the live ranges before
+it takes ownership of the session's cache.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child
