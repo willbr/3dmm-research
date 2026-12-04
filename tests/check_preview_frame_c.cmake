@@ -28,7 +28,7 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Cannot create the saved actor fixture: ${result}")
 endif()
 execute_process(COMMAND "${FIXTURE_EXE}" "${waits}" "${backgrounds}" "${MAIN_CHK}" "${templates}"
-  --batch RESULT_VARIABLE result TIMEOUT 30)
+  --batch-font-orders RESULT_VARIABLE result TIMEOUT 30)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "Cannot create the authored waits fixture: ${result}")
 endif()

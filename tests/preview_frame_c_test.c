@@ -343,6 +343,9 @@ static int scrolling_caption(MMPreviewSession *session)
     caption = session->captions.rows;
     CHECK(!caption->source.story && caption->source.layout.font.length == 5 &&
           !memcmp(caption->source.layout.font.name, "Arial", 5) && caption->source.layout.length > 100);
+    CHECK(caption->source.layout.properties == 1 && caption->properties[0].position == 2 &&
+          caption->properties[0].kind == 2 && caption->properties[0].font.length == 11 &&
+          !memcmp(caption->properties[0].font.name, "Courier New", 11));
     view.width = 544;
     view.height = 306;
     view.zoom = 1;
@@ -511,6 +514,41 @@ static int measure_fixture_wave(void *context, const unsigned char *data, size_t
 static int sound_offset(const PlayedCue *cue, MMU32 samples)
 {
     return !mm_audio_count_compare(cue->offset, mm_audio_counter(samples, 0));
+}
+
+static int record_caption_font(void *context, const MMCaptionStyle *style)
+{
+    unsigned *seen = context;
+    if (style->font.length == 5 && !memcmp(style->font.name, "Arial", 5))
+        *seen |= 1;
+    if (style->font.length == 11 && !memcmp(style->font.name, "Courier New", 11))
+        *seen |= 2;
+    return test_face(NULL, style);
+}
+
+static int seek_caption_fonts(MMPreviewSession *session)
+{
+    unsigned seen = 0;
+    MMCaptionFonts fonts = {NULL, record_caption_font, test_measure, test_mask};
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
+                                    measure_fixture_wave};
+    MMPolledMovieResult update;
+    int result = 0;
+    fonts.context = &seen;
+    audio.context = &sound;
+    CHECK(mm_preview_frame_caption_fonts(session, &fonts));
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_seek(session, -1) == MM_PREVIEW_LIVE_OK);
+    seen = 0;
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
+    CHECK(session->playback.schedule && mm_movie_sound_schedule_size(session->playback.schedule) == 1);
+    CHECK(seen == 3);
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    mm_preview_frame_caption_fonts(session, NULL);
+    return result;
 }
 
 static int actor_playback_sound(MMPreviewSession *session)
@@ -2048,6 +2086,7 @@ int main(int argc, char **argv)
                                          services) == MM_PREVIEW_SESSION_OK);
         CHECK(authored_waits(session));
         CHECK(scrolling_caption(session));
+        CHECK(seek_caption_fonts(session));
     }
     if (argc >= 8)
     {

@@ -163,6 +163,8 @@ static bool Caption(PChunkyFile file, int kind, ChunkNumber *scene)
     for (auto entry : entries)
         if (!text.FAddProperty(entry))
             return false;
+    if (kind == 11 && !TextBoxArchiveFixture::AddLittleEndianFont(text))
+        return false;
     box.first = -3;
     box.end = 7;
     box.story = true;
@@ -175,6 +177,8 @@ static bool Caption(PChunkyFile file, int kind, ChunkNumber *scene)
     if (!text.FWrite(file, &rich) || !file->FAdd(0, kctgTbox, &number) || !TextBoxArchiveFixture::Write(file, number, box) ||
         !file->FAdoptChild(kctgTbox, number, rich.ctg, rich.cno, 0) || !SceneArchiveFixture::Create(file, scene, metadata) ||
         !file->FAdoptChild(kctgScen, *scene, kctgTbox, number, 0))
+        return false;
+    if (kind == 11 && !TextBoxArchiveFixture::SetBigEndianDefaultFont(file, rich))
         return false;
     if (kind == 10)
     {
@@ -192,6 +196,15 @@ static bool Caption(PChunkyFile file, int kind, ChunkNumber *scene)
     ReleasePpo(&starts);
     ReleasePpo(&frames);
     return ok;
+}
+static bool CheckStoredFontOrders(const MM::PreviewPresentation &presentation)
+{
+    if (presentation.captions.size() != 1 || presentation.captions.front().font != "Arial")
+        return false;
+    for (const auto &property : presentation.captions.front().properties)
+        if (property.kind == 2 && property.position == 2 && property.font == "Courier New")
+            return true;
+    return false;
 }
 static bool CheckPreparedFont()
 {
@@ -315,6 +328,11 @@ int main(int argc, char **argv)
     if (!Caption(file, 10, &rawTextScene) || !MM::Internal::ReadPresentation(file, rawTextScene, rawText) ||
         rawText.captions.size() != 1 || rawText.captions.front().text != std::vector<std::uint16_t>{'A', 0, 'B', '\r'})
         return 1;
+    ChunkNumber fontScene;
+    MM::PreviewPresentation fontOrders;
+    if (!Caption(file, 11, &fontScene) || !MM::Internal::ReadPresentation(file, fontScene, fontOrders) ||
+        !CheckStoredFontOrders(fontOrders))
+        return 1;
     bool ok = file->FSave(kctgSoc);
     ReleasePpo(&file);
     if (!ok || !trace.Finish("media", 1275, 0x1B3D6107U))
@@ -342,7 +360,8 @@ int main(int argc, char **argv)
         ok = MM::Internal::ReadPresentation(graph, rawTextScene, presentation) &&
              presentation.captions.size() == 1 && presentation.captions.front().text == rawText.captions.front().text &&
              !MM::Internal::ReadPresentation(decodedOnly, rawTextScene, missingStored) &&
-             missingStored.captions.empty();
+             missingStored.captions.empty() && MM::Internal::ReadPresentation(graph, fontScene, presentation) &&
+             CheckStoredFontOrders(presentation);
     }
     else
         ok = false;

@@ -27230,3 +27230,22 @@ SDL and Marcus each matched all 120 retail seek frame markers in suite
 `20261204T030632Z-22793be4`. The static and scrolling caption canvases
 matched the pre-change suite `20261204T025850Z-561618d5` byte for byte.
 The pixel differences against retail were the same in both builds.
+
+## Stored caption font byte order (4 December 2026)
+
+The stored caption fixture pairs a big-endian Unicode default font with a
+little-endian Unicode font change. Preview metadata checked both names
+through live and physical graph readers. The C frame fixture rendered the
+scrolling caption and verified that the seek sound schedule requested both
+fonts while computing authored holds.
+
+Twelve x64 checks, five x86 checks and three AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 186 retail seek frame markers across the
+static, scrolling and mixed-byte-order cases in suite `20261204T031356Z-93f1efb7`.
+All canvases matched the pre-change captures in suites
+`20261204T030632Z-22793be4` and `20261204T031459Z-bdfc95dc` byte for byte.
+The pixel differences against retail were the same in both builds.

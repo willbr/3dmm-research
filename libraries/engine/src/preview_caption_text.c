@@ -85,3 +85,10 @@ MMPreviewCaptionCodec mm_preview_caption_text_codec(MMPreviewCaptionText *text, 
     codec.context = text;
     return codec;
 }
+
+MMPreviewCaptionCodec mm_preview_stored_caption_codec(MMPreviewCaptionText *text, const MMTextHost *encoding)
+{
+    const unsigned short order = 1;
+    const int swapped = *(const unsigned char *)&order ? MM_TEXT_UTF16_BE : MM_TEXT_UTF16_LE;
+    return mm_preview_caption_text_codec(text, 1, MM_TEXT_WINDOWS, swapped, encoding);
+}

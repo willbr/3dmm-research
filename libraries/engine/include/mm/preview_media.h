@@ -79,6 +79,9 @@ extern "C"
      * next font conversion. The encoding host supplies native code pages. */
     MMPreviewCaptionCodec mm_preview_caption_text_codec(MMPreviewCaptionText *, unsigned unit, int system,
                                                         int swapped_unicode, const MMTextHost *);
+    /* Stored playback projects font names through the retail Windows code
+     * page. Counted Unicode records use the byte order of their marker. */
+    MMPreviewCaptionCodec mm_preview_stored_caption_codec(MMPreviewCaptionText *, const MMTextHost *);
     typedef struct MMPreviewOwnedPresentationOutput
     {
         void *context;

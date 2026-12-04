@@ -21,11 +21,10 @@ template <class F> int StoreCaption(std::exception_ptr &exception, F effect)
     try { return effect(); }
     catch (...) { exception = std::current_exception(); return -2; }
 }
-MMPreviewCaptionCodec CaptionServices(MMPreviewCaptionText &text)
+void BadCaptionString(void *)
 {
-    text.bad_string = [](void *) { PushErc(ercStnRead); Warn("bad String data"); };
-    return mm_preview_caption_text_codec(&text, sizeof(achar), koskCur, MacWin(koskUniWin, koskUniMac),
-                                         mm_native_text_host());
+    PushErc(ercStnRead);
+    Warn("bad String data");
 }
 
 PreviewCaption PublicCaption(const MMPreviewOwnedCaption &source)
@@ -89,7 +88,8 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
     MMPreviewCaptionText text{};
-    const auto codec = CaptionServices(text);
+    text.bad_string = BadCaptionString;
+    const auto codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
     const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &out);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
@@ -155,7 +155,9 @@ bool ReadCaptionData(const MMTextBoxState &box, const MMRichTextState &text, con
     MMPreviewOwnedCaption caption{};
     const std::unique_ptr<MMPreviewOwnedCaption, decltype(&mm_preview_owned_caption_dispose)>
         owner(&caption, mm_preview_owned_caption_dispose);
-    const auto codec = Internal::CaptionServices(codecText);
+    codecText.bad_string = Internal::BadCaptionString;
+    const auto codec = mm_preview_caption_text_codec(&codecText, sizeof(achar), koskCur,
+                                                     MacWin(koskUniWin, koskUniMac), mm_native_text_host());
     const int result = mm_preview_caption_body_owned(&box, &text, &stream, encoding, &codec, &caption);
     if (result == -1) throw std::bad_alloc();
     if (result <= 0)

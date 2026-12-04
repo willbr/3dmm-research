@@ -958,7 +958,7 @@ static int file_scene_caption(void *context, MMU32 number)
     MMPreviewSession *session = ((FileSceneLoad *)context)->session;
     const MMMovieSessionGraph graph = mm_movie_cache_graph(session->cache);
     MMPreviewCaptionText text = {0};
-    const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
+    const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
     MMPreviewOwnedCaption caption = {0};
     int result = mm_preview_caption_graph_owned(&graph, number, &codec, &caption);
     if (result > 0)
@@ -1519,7 +1519,7 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     const MMMovieActorMembership *members = mm_movie_membership_journal_data(&journal->members);
     MMU32 i;
     MMPreviewCaptionText text = {0};
-    const MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, 0, mm_native_text_host());
+    const MMPreviewCaptionCodec codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
     MMPreviewOwnedPresentationOutput output = mm_preview_presentation_output(&analysis->presentation);
     actor_events.context = session;
     output.actor_events = &actor_events;

@@ -2933,7 +2933,9 @@ ordering. The retained movie graph supplies stored TEXT bytes and decoded
 caption headers, properties and arguments. Stored TEXT access bypasses the
 packed flag and keeps the extent valid during nested decoded reads. The
 C89 string codec reads and converts counted font names for both Preview
-entry points. Malformed UTF-16 reports a caption read failure. Native
+entry points. Metadata, frame rendering and seek timing bind stored fonts
+through the same Windows code page and accept both Unicode byte orders.
+Malformed UTF-16 reports a caption read failure. Native
 services supply code pages, diagnostic reporting and public descriptor
 storage. The C controller releases scratch before the input owner on every
 exit. Failures retain completed output prefixes. Sort scratch failure

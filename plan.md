@@ -2580,9 +2580,13 @@ The C89 Marcus caption catalogue now prepares drafts. New captions use
 the native text format without opening a file. Existing captions borrow
 an archive opened for reading, and the C89 draft codec uses that archive's
 text format. The C++ draft bridge has been removed.
-Next, give stored Preview caption reads one text-format binding for
-presentation metadata, frame rendering and seek timing. Verify counted
-font records from both byte orders through those entry points.
+Stored Preview captions use one C89 text-format binding for presentation
+metadata, frame rendering and seek timing. The binding reads counted
+Unicode font records in either byte order through the retail ANSI code
+page. The mixed-order fixtures exercise default and per-run fonts.
+Next, move stored scene presentation dispatch into the C89 Preview
+session. Have it select the retained archive, handle virtual scenes and
+publish the owned presentation rows to the host's output adapter.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -108,7 +108,7 @@ static bool BatchPauses(PGeneralGroup frames, LegacyLong insertion)
     }
     return true;
 }
-static bool BatchCredits(PChunkyFile file, ChunkNumber *number, bool story = false, bool regression = false)
+static bool BatchCredits(PChunkyFile file, ChunkNumber *number, bool story, bool regression, bool fontOrders)
 {
     RichTextData text;
     text.fontName.SetSzs(PszLit("Arial"));
@@ -133,7 +133,9 @@ static bool BatchCredits(PChunkyFile file, ChunkNumber *number, bool story = fal
     box.end = regression && story ? 25 : 31;
     box.story = story;
     TextBoxArchiveFixture::SetBounds(box, 40, 24, 220, story ? 160 : 72);
-    return text.FWrite(file, &rich) && file->FAdd(0, kctgTbox, number) && TextBoxArchiveFixture::Write(file, *number, box) &&
+    return (!fontOrders || TextBoxArchiveFixture::AddLittleEndianFont(text)) && text.FWrite(file, &rich) &&
+           (!fontOrders || TextBoxArchiveFixture::SetBigEndianDefaultFont(file, rich)) &&
+           file->FAdd(0, kctgTbox, number) && TextBoxArchiveFixture::Write(file, *number, box) &&
            file->FAdoptChild(kctgTbox, *number, rich.ctg, rich.cno, 0);
 }
 
@@ -266,7 +268,8 @@ static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup fram
 int main(int argc, char **argv)
 {
     if (argc != 4 && argc != 5 &&
-        !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--dissolve") == 0 ||
+        !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--batch-font-orders") == 0 ||
+                        std::strcmp(argv[5], "--dissolve") == 0 ||
                         std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
                         std::strcmp(argv[5], "--preview-audio") == 0 || std::strcmp(argv[5], "--seek-audio") == 0 ||
@@ -274,13 +277,14 @@ int main(int argc, char **argv)
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
-                             "[--batch|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|"
+                             "[--batch|--batch-font-orders|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|"
                              "--actor-audio|--route-audio|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
     const bool movie = argc >= 5;
-    const bool batch = argc == 6 && std::strcmp(argv[5], "--batch") == 0;
+    const bool fontOrders = argc == 6 && std::strcmp(argv[5], "--batch-font-orders") == 0;
+    const bool batch = fontOrders || (argc == 6 && std::strcmp(argv[5], "--batch") == 0);
     const bool dissolveCameraChange = argc == 6 && std::strcmp(argv[5], "--dissolve-camera-change") == 0;
     const bool dissolve = dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
     const bool events = argc == 6 && std::strcmp(argv[5], "--events") == 0;
@@ -510,7 +514,7 @@ int main(int argc, char **argv)
         std::uint32_t slot = 0;
         SceneEvent start = {1, sevtAddTbox};
         ok = ok && (!batch || BatchPauses(frames, 0)) &&
-             BatchCredits(file, &credits, staticText, staticText || scrollingText) &&
+             BatchCredits(file, &credits, staticText, staticText || scrollingText, fontOrders) &&
              file->FAdoptChild(kctgScen, sceneNumber, kctgTbox, credits, slot) &&
              starts->FInsert(starts->IvMac(), sizeof(slot), &slot, &start);
     }
