@@ -1,104 +1,68 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_names.h"
 #include "platform_text.h"
-#include "text_utf8.h"
 #include <cstring>
+
 namespace KauaiFonts
 {
-bool TextToUtf8(Text name, std::string &utf8)
+namespace
+{
+unsigned Unit(Encoding encoding)
+{
+    if (encoding == Encoding::legacyBytes)
+        return 1;
+    if (encoding == Encoding::utf16)
+        return 2;
+    return 0;
+}
+
+bool ToUtf8(Text text, std::string &utf8, bool name)
 {
     utf8.clear();
-    try
-    {
-        if ((!name.data && name.units) || name.units > INT32_MAX)
-            return false;
-        std::vector<std::uint16_t> units;
-        if (name.encoding == Encoding::legacyBytes)
+    if (mm_text_host_to_utf8(KauaiText::Services(), text.data, text.units, Unit(text.encoding), name, &utf8,
+                            [](void *context, const char *bytes, std::size_t count) -> int {
+        try
         {
-            auto count = KauaiText::ToUtf16(name.data, name.units, KauaiText::Encoding::WindowsAnsi, nullptr, 0);
-            if (!count && name.units)
-                return false;
-            units.resize(count);
-            if (count &&
-                !KauaiText::ToUtf16(name.data, name.units, KauaiText::Encoding::WindowsAnsi, units.data(), count))
-                return false;
+            static_cast<std::string *>(context)->append(bytes, count);
+            return 1;
         }
-        else if (name.encoding == Encoding::utf16)
+        catch (...)
         {
-            units.resize(name.units);
-            if (name.units)
-                std::memcpy(units.data(), name.data, name.units * 2);
+            return 0;
         }
-        else
-            return false;
-        std::string result;
-        if (!KauaiText::EncodeUtf8(units, result))
-            return false;
-        utf8.swap(result);
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
-}
-bool NameToUtf8(Text name, std::string &utf8)
-{
-    if (TextToUtf8(name, utf8) && !utf8.empty() && utf8.find('\0') == std::string::npos)
+    }))
         return true;
     utf8.clear();
     return false;
 }
+}
+
+bool TextToUtf8(Text text, std::string &utf8)
+{
+    return ToUtf8(text, utf8, false);
+}
+
+bool NameToUtf8(Text name, std::string &utf8)
+{
+    return ToUtf8(name, utf8, true);
+}
+
 bool NameFromUtf8(const std::string &utf8, Encoding encoding, std::vector<std::uint8_t> &name)
 {
     name.clear();
-    try
-    {
-        if (utf8.size() > INT32_MAX)
-            return false;
-        std::vector<std::uint16_t> units;
-        if (utf8.empty() || utf8.find('\0') != std::string::npos || !KauaiText::DecodeUtf8(utf8, units))
-            return false;
-        std::vector<std::uint8_t> result;
-        if (encoding == Encoding::utf16)
+    return mm_text_name_from_utf8(KauaiText::Services(), utf8.data(), utf8.size(), Unit(encoding), &name,
+                                  [](void *context, const void *bytes, std::size_t count) -> int {
+        auto &output = *static_cast<std::vector<std::uint8_t> *>(context);
+        try
         {
-            result.resize(units.size() * 2);
-            std::memcpy(result.data(), units.data(), result.size());
+            output.resize(count);
+            std::memcpy(output.data(), bytes, count);
+            return 1;
         }
-        else if (encoding == Encoding::legacyBytes)
+        catch (...)
         {
-            std::vector<std::uint8_t> littleEndian(units.size() * 2);
-            for (std::size_t i = 0; i < units.size(); ++i)
-            {
-                littleEndian[2 * i] = static_cast<std::uint8_t>(units[i]);
-                littleEndian[2 * i + 1] = static_cast<std::uint8_t>(units[i] >> 8);
-            }
-            auto count =
-                KauaiText::ToAnsi(littleEndian.data(), littleEndian.size(), KauaiText::Encoding::Utf16LE, nullptr, 0);
-            if (!count)
-                return false;
-            result.resize(count);
-            if (!KauaiText::ToAnsi(littleEndian.data(), littleEndian.size(), KauaiText::Encoding::Utf16LE,
-                                   reinterpret_cast<char *>(result.data()), count))
-                return false;
-            const auto roundtrip =
-                KauaiText::ToUtf16(result.data(), result.size(), KauaiText::Encoding::WindowsAnsi, nullptr, 0);
-            if (roundtrip != units.size())
-                return false;
-            std::vector<std::uint16_t> restored(roundtrip);
-            if (!KauaiText::ToUtf16(result.data(), result.size(), KauaiText::Encoding::WindowsAnsi, restored.data(),
-                                    restored.size()) ||
-                restored != units)
-                return false;
+            return 0;
         }
-        else
-            return false;
-        name.swap(result);
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+    }) != 0;
 }
 } // namespace KauaiFonts

@@ -22,6 +22,7 @@ target_link_libraries(mm-movie-content PUBLIC mm-engine-c89 mm-vfs)
 set_target_properties(mm-movie-content PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_sources(mm-engine-c89 PRIVATE src/settings.c src/settings_paths.c)
 target_sources(mm-engine-c89 PRIVATE src/runtime_math.c)
+target_sources(mm-engine-c89 PRIVATE src/host_text.c)
 target_sources(mm-engine-c89 PRIVATE src/random.c)
 target_sources(mm-engine-c89 PRIVATE src/sha256.c)
 target_sources(mm-engine-c89 PRIVATE src/vmm_wire.c src/vxp_package.c src/vmm_dependencies.c)
@@ -1615,6 +1616,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_file.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/string_table.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/host_text.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/collection_storage.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/collections.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/collection_headers.c"

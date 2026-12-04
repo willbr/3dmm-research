@@ -43,6 +43,17 @@ extern "C"
      * the same code page and can leave rejected bytes in the buffer. */
     size_t mm_text_ansi_from_units(const MMTextHost *, const unsigned short *, size_t,
                                   char *, size_t capacity, int exact);
+    /* Convert counted host text, with one-byte ANSI or native-endian 16-bit
+     * units. A font name must be nonempty and contain no zero units. Other
+     * text preserves empty strings and embedded zeros. The UTF-8 sink may
+     * receive a prefix before validation fails and must not throw. */
+    int mm_text_host_to_utf8(const MMTextHost *, const void *, size_t count, unsigned unit, int font_name,
+                            void *, int (*write)(void *, const char *, size_t));
+    /* Convert a nonempty, zero-free UTF-8 font name to host text. ANSI
+     * requires an exact round trip through the host code page. On success
+     * write receives all bytes at once, with no terminator, and must not throw. */
+    int mm_text_name_from_utf8(const MMTextHost *, const char *, size_t length, unsigned unit,
+                              void *, int (*write)(void *, const void *, size_t));
     /* Legacy lossy Mac/Windows maps; supports in-place counted conversion. */
     void mm_text_map_bytes(void *, size_t, int mac_to_windows);
     void mm_text_case_bytes(char *, size_t, int upper);

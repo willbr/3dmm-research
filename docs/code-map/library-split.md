@@ -3319,6 +3319,11 @@ metadata and probes named fallback faces with the legacy metrics.
 paths, user directories and platform defaults. It owns their storage
 through host initialization. On Windows it supplies the legacy System
 bitmap path. On macOS and Linux it supplies the ordered fallback families.
+`host_text.c` converts counted host text and font names through the C89
+UTF codecs and the configured code-page provider. ANSI font names must
+round-trip through the provider, and UTF-8 and UTF-16 names are checked for
+malformed input and embedded zeros. The Kauai adapter publishes the
+converted data to Studio and Marcus callers.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts
