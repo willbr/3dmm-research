@@ -10,13 +10,13 @@ extern "C" {
 typedef struct MarcusRenderRequest
 {
     MMU32 width, height;
-    int renderer, authored, free_camera, palette_animating, transitioning, native_edits, temporary_pose;
+    int renderer, authored, free_camera, palette_animating, transitioning;
 } MarcusRenderRequest;
 
 typedef struct MarcusRenderPlan
 {
     MMU32 width, height, scale;
-    int movie, orthographic, axis, depth, palette, grid, use_worker, materialized;
+    int movie, orthographic, axis, depth, palette, grid, use_worker;
 } MarcusRenderPlan;
 
 int marcus_render_options_supported(int renderer, const MarcusRenderOptions *);

@@ -3,42 +3,35 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef char RequestLayout[(sizeof(MarcusASMRequest) == 104 &&
-                            offsetof(MarcusASMRequest, edit_revision_low) == 96) ? 1 : -1];
+typedef char RequestLayout[(sizeof(MarcusASMRequest) == 80 &&
+                            offsetof(MarcusASMRequest, snapshot_bytes) == 76) ? 1 : -1];
 typedef char ReplyLayout[(sizeof(MarcusASMReply) == 216 && offsetof(MarcusASMReply, scene_camera) == 136 &&
                           offsetof(MarcusASMProjection, orthographic) == 72) ? 1 : -1];
-typedef char PayloadLayout[(sizeof(MMMovieActorPlacement) == 64 && sizeof(MMPreviewLiveScene) == 12 &&
-                            sizeof(MMPreviewLiveProp) == 40 && sizeof(MMMovieCameraEdit) == 12) ? 1 : -1];
+typedef char PlacementLayout[(sizeof(MMMovieActorPlacement) == 64) ? 1 : -1];
 
 static int valid_request(const MarcusASMRequest *request)
 {
-    return request->magic == MARCUS_ASM_MAGIC && request->width >= 64 && request->height >= 64 &&
-           request->width <= 4096 && request->height <= 4096 && request->prop_count <= 100000UL &&
-           request->scene_count <= 100000UL && request->added_prop_count <= 100000UL && request->camera_count <= 100000UL;
+    return request->magic == MARCUS_ASM_MAGIC && request->scene >= 0 &&
+           request->width >= 64 && request->height >= 64 && request->width <= 4096 && request->height <= 4096 &&
+           request->placement_count <= 100000UL && request->snapshot_bytes <= MARCUS_ASM_SNAPSHOT_PATH_LIMIT;
 }
 
 static int apply_request(MarcusPlayer *player, const MarcusASMRequest *request, const unsigned char *payload,
                          const MarcusASMWorkerServices *s, MarcusASMOutput *frame)
 {
-    const size_t scenes_at = (size_t)request->prop_count * sizeof(MMMovieActorPlacement);
-    const size_t props_at = scenes_at + (size_t)request->scene_count * sizeof(MMPreviewLiveScene);
-    const size_t cameras_at = props_at + (size_t)request->added_prop_count * sizeof(MMPreviewLiveProp);
     MarcusInfo info = {0};
     s->begin(s->context);
-    if ((request->flags & MARCUS_ASM_EDIT_DEFINITIONS) &&
-        !s->edits(s->context, request,
-                  request->scene_count ? (const MMPreviewLiveScene *)(payload + scenes_at) : NULL,
-                  request->added_prop_count ? (const MMPreviewLiveProp *)(payload + props_at) : NULL,
-                  request->camera_count ? (const MMMovieCameraEdit *)(payload + cameras_at) : NULL))
+    if (request->snapshot_bytes && !s->snapshot(s->context,
+        (const char *)(payload + (size_t)request->placement_count * sizeof(MMMovieActorPlacement)), request->scene))
         return 0;
     if ((!marcus_info(player, &info) || info.scene != request->scene) && !marcus_select_scene(player, request->scene))
-        return 0;
-    if (request->first_frame <= request->last_frame && !s->range(s->context, request->first_frame, request->last_frame))
         return 0;
     marcus_info(player, &info);
     if (info.frame != request->frame && !marcus_seek(player, request->frame))
         return 0;
-    return s->placements(s->context, (const MMMovieActorPlacement *)payload, request->prop_count) &&
+    if (request->flags & MARCUS_ASM_RESET_ORBIT)
+        marcus_reset_framing(player);
+    return s->placements(s->context, (const MMMovieActorPlacement *)payload, request->placement_count) &&
            s->render(s->context, request, frame);
 }
 
@@ -87,29 +80,36 @@ int marcus_asm_worker_run(MarcusPlayer *player, FILE *input, FILE *output, const
     while (fread(&request, sizeof(request), 1, input) == 1)
     {
         MarcusASMOutput frame = {0};
-        size_t bytes;
+        size_t bytes, needed;
         int rendered;
         if (!valid_request(&request))
         {
             status = 2;
             goto done;
         }
-        bytes = (size_t)request.prop_count * sizeof(MMMovieActorPlacement) +
-                (size_t)request.scene_count * sizeof(MMPreviewLiveScene) +
-                (size_t)request.added_prop_count * sizeof(MMPreviewLiveProp) +
-                (size_t)request.camera_count * sizeof(MMMovieCameraEdit);
-        if (bytes > capacity)
+        bytes = (size_t)request.placement_count * sizeof(MMMovieActorPlacement) + request.snapshot_bytes;
+        needed = bytes + (request.snapshot_bytes != 0);
+        if (needed > capacity)
         {
-            unsigned char *grown = realloc(payload, bytes);
+            unsigned char *grown = realloc(payload, needed);
             if (!grown)
                 goto done;
             payload = grown;
-            capacity = bytes;
+            capacity = needed;
         }
         if (bytes && fread(payload, 1, bytes, input) != bytes)
         {
             status = 2;
             goto done;
+        }
+        if (request.snapshot_bytes)
+        {
+            if (memchr(payload + bytes - request.snapshot_bytes, 0, request.snapshot_bytes))
+            {
+                status = 2;
+                goto done;
+            }
+            payload[bytes] = 0;
         }
         rendered = apply_request(player, &request, payload, s, &frame);
         if (!write_frame(output, player, s, &frame, rendered))

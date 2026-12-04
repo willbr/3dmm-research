@@ -215,6 +215,5 @@ struct MarcusLiveEdits
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusEditedSceneArchives> captions = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
-    std::uint64_t revision = 0;
 };
 #endif

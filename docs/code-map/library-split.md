@@ -2748,6 +2748,12 @@ or an empty session, adopts the journals, and uses ordinary scene selection
 and rendering. Its frame and camera replies keep the same pixel format and
 cropping rules.
 
+The persistent x86 assembly renderer reads the same C89 scene snapshot when
+scene geometry changes. The worker keeps mounted archives and fits the
+camera against the admitted scene. Frame requests send absolute placements
+and shapes, including active drags, plus explicit orbit refits. The host
+composites captions and transitions from its own playback state.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

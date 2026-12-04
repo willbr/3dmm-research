@@ -36,6 +36,29 @@ int main(int argc, char **argv)
     CHECK(marcus_undo(player.get()) && marcus_undo(player.get()));
     CHECK(marcus_render(player.get(), 320, 180, 1, 0, 0, 1, &inserted));
     CHECK(std::memcmp(empty.data(), inserted.rgba, empty.size()) == 0);
+
+    CHECK(marcus_add_actor(player.get(), 0x2010) == 0 && marcus_set_orbit_target(player.get(), -1));
+    const auto renderOrbit = [&] { return marcus_render(player.get(), 320, 180, 0, 15, 10, 1, &inserted); };
+    const auto pixels = [&] { return std::vector<unsigned char>(inserted.rgba, inserted.rgba + inserted.pitch * inserted.height); };
+    CHECK(renderOrbit());
+    const auto original = pixels();
+    const auto orbit = inserted.projection;
+    CHECK(marcus_tweak_object_path(player.get(), 0, 4, 0, 0));
+    CHECK(renderOrbit());
+    CHECK(pixels() != original);
+    const auto routed = pixels();
+    CHECK(!std::memcmp(orbit.transform, inserted.projection.transform, sizeof(orbit.transform)));
+    MarcusObject actor{};
+    CHECK(marcus_object(player.get(), 0, &actor));
+    CHECK(marcus_preview_object_position(player.get(), 0, actor.x + 3, actor.y, actor.z) &&
+          renderOrbit() && pixels() != routed);
+    CHECK(!std::memcmp(orbit.transform, inserted.projection.transform, sizeof(orbit.transform)));
+    CHECK(marcus_seek(player.get(), inserted.frame) && renderOrbit() && pixels() == routed);
+    CHECK(marcus_undo(player.get()) && renderOrbit() && pixels() == original);
+    CHECK(marcus_tweak_object_path(player.get(), 0, 4, 0, 0) && renderOrbit());
+    marcus_reset_framing(player.get());
+    CHECK(renderOrbit() && std::memcmp(orbit.transform, inserted.projection.transform, sizeof(orbit.transform)));
+
     CHECK(marcus_open(player.get(), argv[1], argv[2], argv[3]));
     marcus_set_muted(player.get(), 1);
     MarcusInfo info = {};

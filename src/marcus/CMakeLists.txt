@@ -163,9 +163,11 @@ if(BUILD_TESTING)
   add_executable(marcus-asm-test EXCLUDE_FROM_ALL ../../tests/marcus_asm_test.cpp)
   target_link_libraries(marcus-asm-test PRIVATE marcus-player MM::Preview)
   target_compile_features(marcus-asm-test PRIVATE cxx_std_17)
+  set(marcus_resources "${PROJECT_SOURCE_DIR}/build/studio-portable-x64/3dmovie/utest.chk"
+    CACHE FILEPATH "3dmovie.chk or built utest.chk for Marcus integration tests")
   add_test(NAME marcus-asm COMMAND marcus-asm-test "${PROJECT_SOURCE_DIR}/movies/stranger1.zip"
-    "${PROJECT_SOURCE_DIR}/build/studio-portable-x64/3dmovie/utest.chk" "${PROJECT_SOURCE_DIR}/content-files")
-  set_tests_properties(marcus-asm PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    "${marcus_resources}" "${PROJECT_SOURCE_DIR}/content-files")
+  set_tests_properties(marcus-asm PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 ENVIRONMENT "SDL_AUDIODRIVER=dummy")
   add_executable(marcus-caption-quad-test EXCLUDE_FROM_ALL ../../tests/marcus_caption_quad_test.cpp caption_quad.cpp)
   target_link_libraries(marcus-caption-quad-test PRIVATE marcus-player MM::Preview)
   add_test(NAME marcus-caption-quad COMMAND marcus-caption-quad-test)
@@ -230,8 +232,6 @@ if(BUILD_TESTING)
   add_dependencies(marcus-frame-previews-test marcus-preview)
   add_dependencies(marcus-player-test marcus-frame-previews-test marcus-prop-move-test marcus-shape-test marcus-storyboard-test marcus-insert-test marcus-costume-test)
   if(EXISTS "${PROJECT_SOURCE_DIR}/content-files/bkgds.3cn")
-    set(marcus_resources "${PROJECT_SOURCE_DIR}/build/studio-portable-x64/3dmovie/utest.chk"
-      CACHE FILEPATH "3dmovie.chk or built utest.chk for Marcus integration tests")
     if(EXISTS "${marcus_resources}")
       add_test(NAME marcus-sound-edit COMMAND marcus-sound-edit-test "${marcus_resources}"
         "${PROJECT_SOURCE_DIR}/content-files" "${CMAKE_CURRENT_BINARY_DIR}/test-data/sound")

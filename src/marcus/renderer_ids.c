@@ -45,10 +45,7 @@ int marcus_render_plan(const MarcusRenderRequest *request, const MarcusRenderOpt
     frame.depth = !frame.movie || settings->ground_grid;
     frame.palette = frame.movie && request->palette_animating;
     frame.grid = settings->ground_grid && !(frame.movie && request->transitioning);
-    /* Keep transient placements on the worker when it can apply them to the source movie. */
-    frame.use_worker = request->renderer == MARCUS_RENDERER_BRENDER_ASM &&
-                       !(request->native_edits && request->temporary_pose);
-    frame.materialized = frame.use_worker && request->native_edits;
+    frame.use_worker = request->renderer == MARCUS_RENDERER_BRENDER_ASM;
     *plan = frame;
     return 1;
 }

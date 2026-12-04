@@ -31,7 +31,7 @@
 #include "sound_timeline.h"
 #include "timing_job.h"
 #include "frame_previews.h"
-#include "frame_preview_snapshot.h"
+#include "scene_render_snapshot.h"
 #include "scene_edit.h"
 #include "camera_guide.h"
 #include "sound_edit.h"
@@ -173,8 +173,16 @@ struct MarcusPlayer
     // Destroy the renderer before deleting any private VMM working files.
     std::shared_ptr<MarcusContent> content;
     MarcusSourceRegistry sourceIds;
-    std::shared_ptr<MarcusMovieFile> asmBoardFile;
+    std::shared_ptr<const MarcusLiveEdits> asmEdits;
+    std::shared_ptr<const MarcusEditedRanges> asmRanges;
     std::unique_ptr<MarcusASMRenderer> asmRenderer;
+    bool asmResetOrbit = false;
+    void ResetASMRenderer()
+    {
+        asmRenderer.reset();
+        asmEdits.reset();
+        asmRanges.reset();
+    }
     MM::Preview preview;
     // Keep devices alive when movie and work cameras use different backends.
     std::unique_ptr<MM::PreviewRasterizer> rasterizers[MARCUS_RENDERER_COUNT];
@@ -241,7 +249,7 @@ struct MarcusPlayer
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
     const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
     std::shared_ptr<const MarcusLiveEdits> materializedEdits;
-    std::uint64_t nextScene = 0, nextObject = 0, nextEditRevision = 1;
+    std::uint64_t nextScene = 0, nextObject = 0;
     std::int64_t nextActorId = 0;
     std::int32_t retailSource = 2;
     bool resourcesReady = false, retailPrepared = false;
@@ -686,42 +694,8 @@ MarcusMovieInput &PrepareInput(MarcusMovieInput &input, const std::shared_ptr<Ma
     return input;
 }
 }
-// Worker-side IPC adapter: absolute placements avoid both archive reloads and
-// accumulating an offset each time the host renders another frame/camera.
-bool MarcusPrepareEmpty(MarcusPlayer *player, const char *resources, const char *content, MM::Error &error)
-{
-    player->timingResources = resources; player->timingContent = content;
-    return EnsureRetailContent(*player, error);
-}
-bool MarcusApplyLiveEdits(MarcusPlayer *player, const MarcusASMRequest &request, const MMPreviewLiveScene *scenes,
-                         const MMPreviewLiveProp *props, const MMMovieCameraEdit *cameras, MM::Error &error)
-{
-    auto edits = std::make_shared<MarcusLiveEdits>();
-    auto definitions = std::make_shared<MarcusLiveEdits::Scenes>();
-    for (MMU32 i = 0; i < request.scene_count; ++i) definitions->Append(player->baseSceneOrder, scenes[i]);
-    edits->scenes = definitions;
-    auto named = std::make_shared<MarcusLiveEdits::Actors>();
-    for (MMU32 i = 0; i < request.added_prop_count; ++i) named->Append(props[i], "");
-    edits->members = named;
-    auto changes = std::make_shared<MarcusLiveEdits::Cameras>();
-    for (MMU32 i = 0; i < request.camera_count; ++i) changes->Set(cameras[i]);
-    edits->cameras = changes;
-    edits->revision = MarcusASM::Revision(request);
-    player->edits = edits;
-    if (!ApplyDefinitions(*player, error)) return false;
-    if (!player->preview.Info().scene) player->selected = -1;
-    player->objects.Capture(player->preview);
-    return true;
-}
-bool MarcusApplySceneRange(MarcusPlayer *player, std::int32_t first, std::int32_t last, MM::Error &error)
-{
-    if (!player || player->selected < 0 || !player->preview.SetSceneRange(first, last, error)) return false;
-    auto &scene = player->sceneInfo[player->selected];
-    scene.first_frame = first;
-    scene.last_frame = last;
-    return ApplyCameras(*player, player->selected, error);
-}
-bool MarcusApplyPropOffsets(MarcusPlayer *player, const MarcusASM::PropOffset *offsets, std::size_t count, MM::Error &error)
+// Absolute placements avoid accumulating an offset across worker frame requests.
+bool MarcusApplyPropOffsets(MarcusPlayer *player, const MMMovieActorPlacement *offsets, std::size_t count, MM::Error &error)
 {
     if (!player->preview.ReplayActorPlacements(offsets, count, error))
         return false;
@@ -854,15 +828,15 @@ MMPreviewProjection ReadProjection(const MarcusProjection &source)
     result.ortho_height = source.ortho_height;
     return result;
 }
+std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
+
 bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Error &error)
 {
     view.output_resolution = true;
     view.fit_depth = true;
     const auto &settings = player->renderOptions;
     const MarcusRenderRequest request{view.width, view.height, player->renderer, view.authored, view.free_camera,
-        player->playback.PaletteAnimating(), player->playback.Transitioning(),
-        player->edits->storyboards->count || player->edits->tracks->count || HasPastedActors(*player->edits),
-        player->placementDrafts.count != 0};
+        player->playback.PaletteAnimating(), player->playback.Transitioning()};
     MarcusRenderPlan plan;
     if (!marcus_render_plan(&request, &settings, &plan))
     {
@@ -883,37 +857,33 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
     auto &frame = player->frame;
     if (plan.use_worker)
     {
-        if (!plan.materialized && player->asmBoardFile) { player->asmRenderer.reset(); player->asmBoardFile.reset(); }
-        if (plan.materialized)
+        auto &batch = player->workerPlacements;
+        const auto status = player->preview.CollectWorkerPlacements(batch, player->objects, player->placementDrafts,
+            *player->poses, player->sceneInfo.Number(player->selected));
+        if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
+        if (status != MM_MOVIE_PLACEMENT_OK)
         {
-            const auto file = MaterializedMovie(*player);
-            if (player->asmBoardFile != file) { player->asmRenderer.reset(); player->asmBoardFile = file; }
+            error.message = "Select a scene object first.";
+            return false;
         }
+        const auto geometry = [](const MarcusLiveEdits &edits) {
+            return std::tie(edits.scenes, edits.members, edits.cameras, edits.tracks, edits.texts, edits.storyboards);
+        };
+        std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot;
+        if (!player->asmRenderer || player->asmRanges != player->frameRanges ||
+            geometry(*player->asmEdits) != geometry(*player->edits))
+            snapshot = CaptureSceneSnapshot(*player, true);
         if (!player->asmRenderer)
-            player->asmRenderer = std::make_unique<MarcusASMRenderer>((plan.materialized ? player->asmBoardFile->path : player->content->movie).u8string(),
-                player->timingResources, player->timingContent, player->content && player->content->bundled && player->timingInput
-                    ? (player->timingInput->contentOrigin.empty() ? player->timingInput->path : player->timingInput->contentOrigin).u8string() : std::string{});
-        const MMMovieActorPlacement *offsets = nullptr;
-        MMU32 offsetCount = 0;
-        if (!plan.materialized)
-        {
-            auto &batch = player->workerPlacements;
-            const auto status = player->preview.CollectWorkerPlacements(batch, player->objects, player->placementDrafts,
-                *player->poses, player->sceneInfo.Number(player->selected));
-            if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
-            if (status != MM_MOVIE_PLACEMENT_OK)
-            {
-                error.message = "Select a scene object first.";
-                return false;
-            }
-            offsets = mm_movie_worker_placements_data(&batch);
-            offsetCount = batch.count;
-        }
-        const auto &range = player->sceneInfo[player->selected];
+            player->asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player->timingResources);
         if (!player->asmRenderer->Render(player->selected, player->preview.Info().currentFrame, view, frame, error,
-                                         offsets, offsetCount, range.first_frame, range.last_frame,
-                                         plan.materialized ? nullptr : player->edits.get()))
-        { player->asmRenderer.reset(); return false; }
+                                         mm_movie_worker_placements_data(&batch), batch.count, snapshot, player->asmResetOrbit))
+        { player->ResetASMRenderer(); return false; }
+        player->asmResetOrbit = false;
+        if (snapshot)
+        {
+            player->asmEdits = player->edits;
+            player->asmRanges = player->frameRanges;
+        }
     }
     else if (!player->preview.RenderFrame(view, frame, error, plan.palette != 0, rasterizer)) return false;
     auto &rendered = frame.image;
@@ -1109,6 +1079,7 @@ struct SceneCursorHost
                 return movie.preview.SetFrame(request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
                 movie.inspectionMatched = false;
+                movie.asmResetOrbit = true;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
                 movie.playback.InvalidateMovieFrame();
@@ -1196,7 +1167,7 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
             player->waveforms.Clear(); player->playback.Stop();
             player->soundSheet.Clear();
             player->resourcesReady = true; player->retailPrepared = false;
-            player->asmRenderer.reset(); player->asmBoardFile.reset(); player->selected = -1;
+            player->ResetASMRenderer(); player->selected = -1;
             player->sourceIds.Clear();
         }
     }
@@ -1389,7 +1360,6 @@ bool CommitActorTrack(MarcusPlayer &movie, MMU32 scene, MMU32 number, const std:
     if (!StageActorTrack(movie, *tracks, scene, number, file, withRoute, last, error))
         return false;
     edits->tracks = tracks;
-    edits->revision = movie.nextEditRevision++;
     return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance, scene}, std::move(edits), error, range);
 }
 
@@ -1401,7 +1371,6 @@ bool CommitPresentationEdit(MarcusPlayer &movie, const MMMovieSceneArchiveEdit &
     auto updated = std::make_shared<MarcusEditedSceneArchives>(*journal);
     updated->Set(draft, file);
     journal = std::move(updated);
-    edits->revision = movie.nextEditRevision++;
     EditHistory history(movie);
     auto replacement = history.before;
     replacement.edits = std::move(edits);
@@ -1427,22 +1396,32 @@ std::filesystem::path CaptionPath(const MarcusPlayer &player, MMU32 scene, const
     return draft ? MarcusEditFile::File(draft->file)->path : StoredScenePath(player, scene);
 }
 
-MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
+std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
 {
-    if (player.selected < 0) return nullptr;
-    auto snapshot = std::make_shared<MarcusFramePreviewSnapshot>();
+    auto snapshot = std::make_shared<MarcusSceneRenderSnapshot>();
     snapshot->content = player.content;
+    snapshot->movie = player.timingInput;
     snapshot->base = player.timingInput ? player.content->movie.u8string() : std::string{};
     snapshot->mounts.Capture(player.preview, player.sourceIds);
     snapshot->request = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
     const auto &edits = *player.edits;
-    const MarcusPreviewSceneEdits visual{edits.cameras.get(), player.poses.get(), edits.texts.get(), edits.storyboards.get()};
+    // The ASM packet carries absolute poses separately at every frame. Sound
+    // and captions are presented by the host after it receives the geometry.
+    const MMMoviePoseJournal noPoses{};
+    const MMMovieSceneArchiveJournal noPresentation{};
+    const MarcusPreviewSceneEdits visual{edits.cameras.get(), geometryOnly ? &noPoses : player.poses.get(),
+        edits.texts.get(), edits.storyboards.get()};
     const MarcusTimingRequest request{player.SceneOrder(), player.frameRanges.get(), edits.scenes.get(), edits.members.get(),
-        edits.tracks.get(), edits.sounds.get(), edits.captions.get(), snapshot->mounts.Data(), snapshot->mounts.Count(), &visual};
+        edits.tracks.get(), geometryOnly ? &noPresentation : edits.sounds.get(), geometryOnly ? &noPresentation : edits.captions.get(),
+        snapshot->mounts.Data(), snapshot->mounts.Count(), &visual};
     if (!marcus_timing_request_write(snapshot->request->path.u8string().c_str(), &request))
-        throw std::runtime_error("Cannot prepare the scene snapshot for thumbnails.");
+        throw std::runtime_error("Cannot prepare the scene snapshot for rendering.");
+    return snapshot;
+}
+MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
+{
     return new MarcusFramePreviews(player.timingInput, player.timingResources, player.timingContent, player.selected,
-                                   cameras, false, {}, std::move(snapshot));
+                                   cameras, false, {}, CaptureSceneSnapshot(player, false));
 }
 bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> edits, MMI32 scene, MMI32 frame,
                     bool keepFraming, bool seekFrame, MM::Error &error)
@@ -1529,8 +1508,7 @@ template <class Owner, class Journal> static std::shared_ptr<Owner> TakePreviewJ
     return owner;
 }
 
-bool MarcusOpenScenePreview(MarcusPlayer *player, const char *base, const char *resources, const char *fonts,
-                             const char *request)
+bool MarcusOpenSceneSnapshotBase(MarcusPlayer *player, const char *base, const char *resources, const char *fonts)
 {
     return Guard(player, [&](MM::Error &error) {
         player->snapshotWorker = true;
@@ -1549,7 +1527,13 @@ bool MarcusOpenScenePreview(MarcusPlayer *player, const char *base, const char *
         else if (!player->preview.OpenEmpty(resources, error))
             return false;
         player->resourcesReady = player->retailPrepared = true;
+        return true;
+    });
+}
 
+bool MarcusApplySceneSnapshot(MarcusPlayer *player, const char *request, MMI32 scene)
+{
+    return Guard(player, [&](MM::Error &error) {
         MarcusTimingSceneSnapshot snapshot{};
         const std::unique_ptr<MarcusTimingSceneSnapshot, decltype(&marcus_timing_request_dispose)>
             owner(&snapshot, marcus_timing_request_dispose);
@@ -1568,9 +1552,16 @@ bool MarcusOpenScenePreview(MarcusPlayer *player, const char *base, const char *
         if (mount.failure) std::rethrow_exception(mount.failure);
         if (!loaded)
         {
-            if (error.message.empty()) error.message = "Cannot read the scene snapshot for thumbnails.";
+            if (error.message.empty()) error.message = "Cannot read the scene snapshot for rendering.";
             return false;
         }
+        if (scene >= 0 && static_cast<MMU32>(scene) >= snapshot.order.count)
+        {
+            error.message = "The render scene is outside the snapshot.";
+            return false;
+        }
+        const bool keepFraming = scene >= 0 && player->selected >= 0 &&
+            player->sceneInfo.Number(player->selected) == mm_movie_scene_order_data(&snapshot.order)[scene].scene.number;
 
         auto edits = std::make_shared<MarcusLiveEdits>();
         auto scenes = TakePreviewJournal<MarcusEditedScenes>(snapshot.added);
@@ -1586,7 +1577,8 @@ bool MarcusOpenScenePreview(MarcusPlayer *player, const char *base, const char *
         player->frameRanges = TakePreviewJournal<MarcusEditedRanges>(snapshot.ranges);
         player->snapshotBackgrounds = TakePreviewJournal<MarcusEditedScenes>(snapshot.backgrounds);
         player->edits = std::move(edits);
-        return ApplyDefinitions(*player, error);
+        return ApplyDefinitions(*player, error) &&
+            (scene < 0 || SceneCursorHost{*player, error, {}}.Select(scene, keepFraming ? MM_MOVIE_SCENE_KEEP_FRAMING : 0));
     });
 }
 
@@ -1641,7 +1633,7 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         const auto first = newScene ? 1 : player->preview.Info().firstFrame;
         cameras->Set({scene, mm_scene_camera_key(first, static_cast<MMI32>(frame)),
                       static_cast<MMU32>(camera)});
-        edits->cameras = cameras; edits->revision = player->nextEditRevision++;
+        edits->cameras = cameras;
         return ApplySceneEdit(*player, std::move(edits), selected, static_cast<MMI32>(frame), true, true, error);
     });
 }
@@ -1828,7 +1820,7 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
     definition.last = player->preview.Info().lastFrame;
     auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
     auto members = std::make_shared<MarcusLiveEdits::Actors>(*edits->members);
-    members->Append(definition, name, file); edits->members = members; edits->revision = player->nextEditRevision++;
+    members->Append(definition, name, file); edits->members = members;
     if (styledText)
     {
         auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
@@ -2077,7 +2069,7 @@ extern "C"
                 player->content = std::make_shared<MarcusContent>(lease, directory);
                 player->resourcesReady = true; player->retailPrepared = false;
                 player->timingResources = resources; player->timingContent = directory;
-                player->selected = -1; player->asmRenderer.reset();
+                player->selected = -1; player->ResetASMRenderer();
             }
             player->poses = poses; player->frameRanges = ranges; player->edits = edits;
             player->nextScene = std::max(nextScene, player->nextScene);
@@ -2206,7 +2198,6 @@ extern "C"
             auto members = std::make_shared<MarcusLiveEdits::Actors>(*edits->members);
             members->AppendPaste(member, file);
             edits->members = members;
-            edits->revision = player->nextEditRevision++;
             return CommitActorMembership(player, member.actor, std::move(edits), object, error);
         });
         return object;
@@ -2249,7 +2240,6 @@ extern "C"
                     throw std::bad_alloc();
             }
             edits->tracks = tracks;
-            edits->revision = player->nextEditRevision++;
             if (!CommitActorEdits(*player, {0, MarcusPlayer::ActorEdit::SceneTracks}, std::move(edits), error,
                                   nullptr, std::move(poses)))
                 return false;
@@ -2618,7 +2608,7 @@ extern "C"
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
             auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
             texts->Set(change, file);
-            edits->texts = texts; edits->revision = player->nextEditRevision++;
+            edits->texts = texts;
             return CommitActorEdits(*player, {change.actor, MarcusPlayer::ActorEdit::Appearance}, std::move(edits), error);
         });
     }
@@ -2723,7 +2713,6 @@ extern "C"
                 [](void *p) {
                     auto &h = *static_cast<Host *>(p);
                     auto &movie = h.movie;
-                    h.edits->revision = movie.nextEditRevision++;
                     movie.edits = std::move(h.edits);
                     movie.playback.InvalidateMovieFrame();
                     ++movie.document;
@@ -2819,7 +2808,7 @@ extern "C"
             auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
             scenes->Append(player->baseSceneOrder,
                            {static_cast<MMU32>(player->nextScene++), static_cast<MMU32>(background), player->retailSource});
-            edits->scenes = scenes; edits->revision = player->nextEditRevision++;
+            edits->scenes = scenes;
             return ApplySceneEdit(*player, std::move(edits), static_cast<MMI32>(player->sceneInfo.size()), 1, false, false,
                                   error);
         });
@@ -2909,7 +2898,7 @@ extern "C"
             player->timingContent = directory;
             ++player->document;
             if (!player->preserveEditFraming) player->playback.ResetMix();
-            player->asmRenderer.reset();
+            player->ResetASMRenderer();
             player->content = std::move(content);
             player->selected = -1;
             player->sceneInfo.clear();
@@ -2922,7 +2911,6 @@ extern "C"
             initialEdits->storyboards = loadedBoards;
             player->edits = initialEdits;
             mm_movie_source_ids_swap(&player->sourceIds, &sourceIds);
-            player->asmBoardFile.reset();
             player->materializedEdits.reset();
             player->nextScene = movie.ids.scene_exhausted ? std::uint64_t{1} << 32 : movie.ids.next_scene;
             player->nextObject = movie.ids.actor_chunk_exhausted ? std::uint64_t{1} << 32 : movie.ids.next_actor_chunk;
@@ -3551,6 +3539,7 @@ extern "C"
         {
             player->preview.ResetOrbitFraming();
             player->inspectionMatched = false;
+            player->asmResetOrbit = true;
         }
     }
     int marcus_set_orbit_target(MarcusPlayer *player, int object)

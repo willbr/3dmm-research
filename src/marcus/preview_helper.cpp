@@ -1,6 +1,6 @@
 #include "preview_worker.h"
 #include "preview_commands.h"
-#include "frame_previews.h"
+#include "scene_render_snapshot.h"
 #include "player.h"
 #include "timing_job.h"
 #include "timing_request.h"
@@ -118,8 +118,10 @@ int FramePreviews(char **argv, const char *fonts, const char *argument, bool cam
         std::size_t consumed;
         const auto scene = std::stoi(argv[5], &consumed);
         if (argv[5][consumed] || scene < 0) throw std::runtime_error("Invalid frame thumbnail scene.");
-        const bool opened = snapshot ? MarcusOpenScenePreview(player.get(), argv[1], argv[2], fonts, argument)
-                                     : OpenPlayer(player.get(), argv, fonts, argument);
+        const bool opened = snapshot
+            ? MarcusOpenSceneSnapshotBase(player.get(), argv[1], argv[2], fonts) &&
+              MarcusApplySceneSnapshot(player.get(), argument)
+            : OpenPlayer(player.get(), argv, fonts, argument);
         if (!opened)
             throw std::runtime_error(marcus_error(player.get()));
         std::exception_ptr exception;

@@ -8,8 +8,9 @@
 extern "C" {
 #endif
 
-/* ASM6 records are exchanged between little-endian x86 and x64 processes. */
-enum { MARCUS_ASM_MAGIC = 0x364d5341, MARCUS_ASM_EDIT_DEFINITIONS = 256 };
+/* ASM7 records are exchanged between little-endian x86 and x64 processes. */
+enum { MARCUS_ASM_MAGIC = 0x374d5341, MARCUS_ASM_SNAPSHOT_PATH_LIMIT = 128 * 1024 };
+enum { MARCUS_ASM_RESET_ORBIT = 256 };
 
 typedef struct MarcusASMRequest
 {
@@ -18,10 +19,8 @@ typedef struct MarcusASMRequest
     MMU32 width, height, flags;
     float yaw, pitch, zoom, roll, fov, near_clip, x, y, z;
     MMI32 orbit_object, display_mode, axis_view;
-    MMU32 prop_count;
-    MMI32 first_frame, last_frame;
-    MMU32 scene_count, added_prop_count, camera_count;
-    MMU32 edit_revision_low, edit_revision_high;
+    MMU32 placement_count;
+    MMU32 snapshot_bytes; /* Optional UTF-8 path following the placement rows. */
 } MarcusASMRequest;
 
 typedef struct MarcusASMCamera
@@ -57,9 +56,7 @@ typedef struct MarcusASMWorkerServices
 {
     void *context;
     void (*begin)(void *);
-    int (*edits)(void *, const MarcusASMRequest *, const MMPreviewLiveScene *, const MMPreviewLiveProp *,
-                 const MMMovieCameraEdit *);
-    int (*range)(void *, MMI32 first, MMI32 last);
+    int (*snapshot)(void *, const char *path, MMI32 scene);
     int (*placements)(void *, const MMMovieActorPlacement *, MMU32 count);
     int (*render)(void *, const MarcusASMRequest *, MarcusASMOutput *);
     const char *(*error)(void *, size_t *bytes);

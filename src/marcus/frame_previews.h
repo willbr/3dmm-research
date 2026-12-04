@@ -11,7 +11,7 @@
 #include <mutex>
 #include <thread>
 
-struct MarcusFramePreviewSnapshot;
+struct MarcusSceneRenderSnapshot;
 
 // Owns only process/IPC state. Engine evaluation runs in marcus-preview.
 struct MarcusFramePreviews
@@ -33,9 +33,7 @@ struct MarcusFramePreviews
     // as the template chunk. Individual model errors do not end the stream.
     MarcusFramePreviews(std::shared_ptr<MarcusMovieFile> movie, std::string resources, std::string content, int scene,
                         bool cameras = false, bool models = false, MarcusPreviewCache cache = {},
-                        std::shared_ptr<const MarcusFramePreviewSnapshot> snapshot = {});
+                        std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot = {});
     ~MarcusFramePreviews();
 };
-bool MarcusOpenScenePreview(MarcusPlayer *, const char *base, const char *resources, const char *fonts,
-                             const char *request);
 #endif

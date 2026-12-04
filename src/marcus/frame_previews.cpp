@@ -1,5 +1,5 @@
 #include "frame_previews.h"
-#include "frame_preview_snapshot.h"
+#include "scene_render_snapshot.h"
 #include "preview_process.h"
 #include "preview_worker.h"
 #include <algorithm>
@@ -15,7 +15,7 @@ bool SamePosition(const MarcusFramePosition &a, const MarcusFramePosition &b)
 }
 MarcusFramePreviews::MarcusFramePreviews(std::shared_ptr<MarcusMovieFile> movie, std::string resources,
                                        std::string content, int scene, bool cameras, bool models, MarcusPreviewCache cache,
-                                       std::shared_ptr<const MarcusFramePreviewSnapshot> snapshot)
+                                       std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot)
     : sourceScene(scene)
 {
     std::unique_ptr<char, decltype(&SDL_free)> executable(marcus_preview_executable(), SDL_free);

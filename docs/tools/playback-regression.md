@@ -27934,3 +27934,21 @@ normal playback. SDL matched 16 retail sound requests. Both hosts' seek
 canvases were byte-identical to suite `20261204T092648Z-ea1d40d3`. All 90
 comparison statuses matched that baseline, including 36 differences and 23
 inconclusive results.
+
+## Marcus assembly renderer from the C89 journal (4 December 2026)
+
+The rebuilt x64 host and x86 ASM7 worker passed 28 focused checks. The
+assembly fixture updates a mounted actor track on an unsaved scene, previews
+an additional move, cancels it by seeking, then undoes the track edit.
+It compares pixels and the work camera throughout and checks that an explicit
+orbit refit changes the projection. The integration fixtures also exercise
+copied actors, live camera cues and frame ranges, storyboard backgrounds,
+and opening ZIP and VMM movies with the worker enabled.
+
+CPU C suite `20261204T095443Z-4fecba2e` repeated five retail cases and
+preserved all 90 comparison statuses from `20261204T094310Z-48993625`.
+The same cases ran through the x86 assembly helper in suite
+`20261204T095905Z-4aac0750`. Marcus matched 300 retail frame markers in
+seek mode and 300 in normal playback. All 300 ASM seek canvases matched
+the CPU C canvases byte for byte. The 90 comparison statuses remained
+the same, including 36 differences and 23 inconclusive results.

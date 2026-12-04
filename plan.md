@@ -2707,9 +2707,14 @@ Marcus frame and camera preview jobs now render from a snapshot of the C89
 journal and its mounted archives. The isolated worker evaluates the same
 authored frames, camera angles, and unsaved edits as the live player. A job
 retains its sources through cancellation, undo, or reopening the movie.
-Next, use the live scene snapshot in the 32-bit assembly renderer. Migrate
-its remaining private movie materialization path while preserving framing,
-live edit previews, and the persistent worker.
+The 32-bit assembly renderer now uses the same live scene snapshot. Its
+persistent worker receives changes to scene order, ranges, backgrounds,
+cameras and actor drafts. Individual frame requests retain the absolute
+placement and shape updates used by interactive drags. The host composites
+captions and transitions, and explicit camera refits reach the worker.
+Next, move Marcus Save Copy publication into the C89 movie writer. Stage
+native output in the destination transaction and verify atomic replacement,
+VMM dependencies, rootless movies, and retail reopen.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -1,7 +1,8 @@
 #include "asm_renderer.h"
 #include "asm_protocol.h"
-#include "live_edits.h"
 #include "preview_frame_owner.h"
+#include "preview_process.h"
+#include "scene_render_snapshot.h"
 #include <SDL3/SDL.h>
 #include <filesystem>
 #include <new>
@@ -44,7 +45,7 @@ void Transfer(SDL_IOStream *stream, void *data, std::size_t bytes, bool write)
 } // namespace
 struct MarcusASMRenderer::Impl
 {
-    std::uint64_t sentRevision = ~std::uint64_t(0);
+    std::shared_ptr<const MarcusSceneRenderSnapshot> installed;
     SDL_Process *process = nullptr;
     SDL_IOStream *input = nullptr, *output = nullptr;
     ~Impl()
@@ -74,22 +75,16 @@ bool MarcusASMRenderer::Available(MM::Error &error)
         "BRender CPU ASM requires the 32-bit marcus-asm-worker.exe. Build build/marcus-x86 or place it beside Marcus.";
     return false;
 }
-MarcusASMRenderer::MarcusASMRenderer(const std::string &movie, const std::string &resources, const std::string &content, const std::string &origin)
+MarcusASMRenderer::MarcusASMRenderer(const MarcusSceneRenderSnapshot &snapshot, const std::string &resources)
     : impl(new Impl)
 {
     MM::Error error;
     if (!Available(error))
         throw std::runtime_error(error.message);
     const auto executable = Worker();
-    const char *args[] = {executable.c_str(), movie.c_str(), resources.c_str(), content.c_str(), origin.empty() ? nullptr : origin.c_str(), nullptr};
-    const auto properties = SDL_CreateProperties();
-    SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char **>(args));
-    SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-    SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
-    SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-    SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-    impl->process = SDL_CreateProcessWithProperties(properties);
-    SDL_DestroyProperties(properties);
+    const auto fonts = snapshot.movie ? snapshot.movie->fontDirectory.u8string() : std::string{};
+    const char *args[] = {executable.c_str(), snapshot.base.c_str(), resources.c_str(), "--scene-snapshot", fonts.c_str(), nullptr};
+    impl->process = marcus_preview_process_start(args, 1, 1);
     if (!impl->process)
         throw std::runtime_error(std::string("Cannot start x86 ASM renderer: ") + SDL_GetError());
     impl->input = SDL_GetProcessInput(impl->process);
@@ -97,52 +92,31 @@ MarcusASMRenderer::MarcusASMRenderer(const std::string &movie, const std::string
     if (!impl->input || !impl->output)
         throw std::runtime_error("Cannot open x86 ASM renderer streams.");
     std::uint32_t hello[2] = {};
-    Transfer(impl->output, hello, sizeof(hello), false);
+    try { Transfer(impl->output, hello, sizeof(hello), false); }
+    catch (const std::runtime_error &e)
+    {
+        throw std::runtime_error(std::string(e.what()) + " Rebuild marcus-asm-worker and Marcus together.");
+    }
     if (hello[0] != MARCUS_ASM_MAGIC || hello[1] != 32)
         throw std::runtime_error("The x86 ASM renderer helper is outdated or incompatible. Rebuild marcus-asm-worker and Marcus together.");
 }
 MarcusASMRenderer::~MarcusASMRenderer() = default;
 bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, MMPreviewOwnedFrame &output,
-                               MM::Error &error, const MarcusASM::PropOffset *offsets, std::uint32_t count,
-                               std::int32_t firstFrame, std::int32_t lastFrame, const MarcusLiveEdits *edits)
+                               MM::Error &error, const MMMovieActorPlacement *placements, std::uint32_t count,
+                               std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot, bool resetOrbit)
 {
     try
     {
         auto request = MarcusASM::Encode(scene, frame, view);
-        request.prop_count = count;
-        request.first_frame = firstFrame;
-        request.last_frame = lastFrame;
-        const bool sendEdits = edits && edits->revision != impl->sentRevision;
-        if (sendEdits)
-        {
-            request.flags |= MARCUS_ASM_EDIT_DEFINITIONS;
-            MarcusASM::SetRevision(request, edits->revision);
-            request.scene_count = edits->scenes->count;
-            request.added_prop_count = edits->members->additions;
-            request.camera_count = edits->cameras->count;
-        }
+        if (resetOrbit) request.flags |= MARCUS_ASM_RESET_ORBIT;
+        request.placement_count = count;
+        auto path = snapshot ? snapshot->request->path.u8string() : std::string{};
+        if (path.size() > MARCUS_ASM_SNAPSHOT_PATH_LIMIT)
+            throw std::runtime_error("The ASM scene snapshot path is too long.");
+        request.snapshot_bytes = static_cast<MMU32>(path.size());
         Transfer(impl->input, &request, sizeof(request), true);
-        if (count) Transfer(impl->input, const_cast<MarcusASM::PropOffset *>(offsets), std::size_t(count) * sizeof(*offsets), true);
-        if (sendEdits)
-        {
-            for (const auto &scene : *edits->scenes)
-            {
-                auto definition = scene;
-                Transfer(impl->input, &definition, sizeof(definition), true);
-            }
-            for (const auto &actor : *edits->members)
-            {
-                if (actor.membership != MM_ACTOR_MEMBERSHIP_ADDED)
-                    continue;
-                auto definition = actor.actor;
-                Transfer(impl->input, &definition, sizeof(definition), true);
-            }
-            for (const auto &entry : *edits->cameras)
-            {
-                auto camera = entry;
-                Transfer(impl->input, &camera, sizeof(camera), true);
-            }
-        }
+        if (count) Transfer(impl->input, const_cast<MMMovieActorPlacement *>(placements), std::size_t(count) * sizeof(*placements), true);
+        if (!path.empty()) Transfer(impl->input, path.data(), path.size(), true);
         SDL_FlushIO(impl->input);
         MarcusASM::Reply reply;
         Transfer(impl->output, &reply, sizeof(reply), false);
@@ -177,7 +151,7 @@ bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, 
         if (image.depth)
             Transfer(impl->output, image.depth, pixels * sizeof(float), false);
         std::swap(output, static_cast<MMPreviewOwnedFrame &>(received));
-        if (sendEdits) impl->sentRevision = edits->revision;
+        if (snapshot) impl->installed = std::move(snapshot);
         return true;
     }
     catch (const std::exception &e)

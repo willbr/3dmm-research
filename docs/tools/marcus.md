@@ -563,8 +563,8 @@ adds no history entry. Actors and props reopened from movies are editable too.
 The shared C89 retail costume editor preserves earlier frames, later distinct
 costume changes and entrance boundaries. Private event tracks are retained in
 session history and embedded into **Save copy**, alongside the existing actor
-template and animation. The BRender ASM worker receives a materialized native
-movie for costume edits. This picker selects the template's existing costume
+template and animation. The BRender ASM worker loads the live mounted track
+draft for a costume edit. This picker selects the template's existing costume
 variants; it does not create new costumes or import textures.
 
 Headless native checks cover actor and prop choices, isolated previews, edits
@@ -1244,10 +1244,12 @@ The SDL interface renderer is independent of this movie-renderer setting.
 
 On Windows, **CPU ASM x86** uses a persistent 32-bit helper linked to the original
 BRender MASM routines, including geometry/math fast paths and scan converters.
-The x64 player sends scene/frame and camera requests over binary pipes and gets
-RGBA, depth and projection data back. Captions, scrolling, audio and transitions
-remain in the host's common compositor; no PNG files are exchanged. Both movie
-and work cameras support this backend, with the same display options as CPU C.
+The x64 player sends scene, frame, camera and placement requests over binary
+pipes and gets RGBA, depth and projection data back. The worker opens the base
+movie once and reads a C89 snapshot when scene geometry changes. Live placement
+and shape previews use the same worker after track edits or storyboard changes.
+Captions, scrolling, audio and transitions remain in the host. Both movie and
+work cameras support this backend, with the same display options as CPU C.
 This is an additional comparison baseline, not a guarantee of retail parity.
 
 Build the helper from an **x86 MSVC developer shell**, in its own build directory:
@@ -1262,11 +1264,10 @@ build finds `build/marcus-x86/src/marcus/marcus-asm-worker.exe`; a distributed a
 should put that helper beside `marcus.exe`. `MARCUS_ASM_WORKER` overrides the path.
 Rebuild the x86 helper whenever updating Marcus's engine or live authoring
 code; rebuilding only `marcus.exe` does not rebuild the separate x86 tree.
-The ASM6 handshake requires live actor insertion support. Helpers from the
-earlier prop-only implementation are rejected with an explicit rebuild message,
-rather than failing to render an actor just added to a black scene. The
-headless `marcus-asm` check covers that sequence, another actor insertion,
-work-camera rendering and undo, through the real helper process.
+The ASM7 handshake identifies helpers that read the live scene snapshot. An
+older helper reports a rebuild error. The headless `marcus-asm` check covers
+actor insertion and undo, track editing, transient placement, and explicit
+work-camera refits through the x86 process.
 A missing helper causes an explicit selection error; startup retains the existing
 CPU fallback policy. The helper verifies a versioned 32-bit handshake, retains
 the loaded scene between frames, and closes when its player closes or opens a
@@ -1693,7 +1694,7 @@ session journals; undo retains those records rather than copies of the movie.
 Adding a prop creates its instance while keeping existing actors and loaded
 templates. Creating a scene loads its chosen background through the open content
 caches. Camera changes replace only the cue data. These actions preserve timing
-analysis and the running ASM worker, which receives the edited definitions over
+analysis and the running ASM worker, which reads the updated snapshot over
 IPC. New movies need no initial movie file. Asset loading and journal updates
 still allocate memory; whole-movie copies and content reloads are deferred.
 
@@ -1729,8 +1730,7 @@ field's local text undo. Original movie and content files remain unchanged.
 ## Current limits
 
 - Scene creation, frame additions, camera changes, storyboard authoring, prop insertion and object transforms are session
-  edits; native working copies are materialized as needed. **Save copy** exports
-  native movies; overwriting the active document in place and packaging content are not implemented.
+  edits. **Save copy** writes them to a new `.3mm` movie or `.vmm` bundle.
 - Storyboards support up to 64 angles, with a separate flat drawing per angle.
   Drawing has no layers or depth-painting tools. Existing retail background resources
   are not edited by the storyboard tools.

@@ -6,25 +6,12 @@
 #include <cstdint>
 namespace MarcusASM
 {
-// ASM6 also requires actor-capable live insertion. Older helpers use the same
-// wire sizes but reject actor templates as if every added object were a prop.
-using PropOffset = MMMovieActorPlacement;
 using Request = MarcusASMRequest;
 using Reply = MarcusASMReply;
-inline void SetRevision(Request &request, std::uint64_t revision)
-{
-    request.edit_revision_low = static_cast<MMU32>(revision);
-    request.edit_revision_high = static_cast<MMU32>(revision >> 32);
-}
-inline std::uint64_t Revision(const Request &request)
-{
-    return (std::uint64_t(request.edit_revision_high) << 32) | request.edit_revision_low;
-}
 inline Request Encode(int scene, int frame, const MMPreviewView &v)
 {
     Request r{};
     r.magic = MARCUS_ASM_MAGIC;
-    r.last_frame = -1;
     r.scene = scene;
     r.frame = frame;
     r.width = v.width;
