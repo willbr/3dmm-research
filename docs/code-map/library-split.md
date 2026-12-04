@@ -2964,6 +2964,15 @@ its playback state. Camera edits use the same staged camera track and
 recovery seek as scene range edits. A committed camera edit updates caption
 observation and invalidates the cached movie frame.
 
+Marcus and the standalone renderer poll the movie through the same C
+session. The session owns the selected scene, frame clock, restart flags
+and transition surfaces. Marcus borrows that state while editing and
+supplies its scene order and callbacks for scene admission, object rows,
+font measurement and sound output. It composites its editor-aware
+captions before handing the finished frame back to the session. A staged
+resource reload transfers the SDL audio binding when it publishes the new
+session, so admission failure preserves active voices and the live cursor.
+
 Disposal clears live assets and tables, releases content sources in registration
 order, and then releases the root cache, shared material and shade resources,
 the depth backend, BRender and the main archive inputs. Error

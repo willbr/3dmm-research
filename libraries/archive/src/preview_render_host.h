@@ -25,6 +25,7 @@ struct Preview::Impl::RenderHost
     MMPreviewFrameHost Host()
     {
         MMPreviewFrameHost host = {};
+        host.defer_presentation = 1;
         host.context = this;
         host.begin = [](void *v) {
             *static_cast<RenderHost *>(v)->error = {};

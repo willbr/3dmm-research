@@ -1033,9 +1033,10 @@ int mm_preview_frame_replace_actor_text(MMPreviewSession *session, MMU32 index, 
     return result;
 }
 
-static int file_playback_select(void *context, MMU32 scene, int continuing)
+static int file_playback_select(void *context, MMI32 index, MMU32 scene, int continuing)
 {
     MMPreviewSession *session = context;
+    (void)index;
     return mm_preview_frame_admit_scene(session, scene, continuing, &session->scene_edits.journal, NULL, NULL, NULL);
 }
 
@@ -1068,8 +1069,7 @@ static int file_playback_present_outgoing(void *context)
 int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int loop_scene, double elapsed,
                                      int click, MMPolledMovieResult *result)
 {
-    MMPreviewPlaybackHost host = {
-        NULL, file_playback_seek, file_playback_select, file_playback_present_outgoing, {0}};
+    MMPreviewPlaybackHost host = {0};
     if (session->live.actor_view != mm_preview_frame_file_actor_view)
     {
         if (result)
@@ -1077,6 +1077,9 @@ int mm_preview_frame_playback_update(MMPreviewSession *session, int playing, int
         return MM_POLLED_MOVIE_INVALID;
     }
     host.context = session;
+    host.seek_frame = file_playback_seek;
+    host.select_scene = file_playback_select;
+    host.present_outgoing = file_playback_present_outgoing;
     host.palette = mm_preview_frame_movie_palette(session);
     return mm_preview_session_playback_update(session, playing, loop_scene, elapsed, click, &host, result);
 }
@@ -1232,7 +1235,7 @@ static int movie_view(const MMPreviewSession *session, const MMPreviewView *view
             mm_graphics_movie_transition(rows[playback->selected].scene.transition).duration_ms > 0);
 }
 
-static int present_movie_frame(MMPreviewSession *session, MMPreviewImage *image, const unsigned char *indices)
+int mm_preview_frame_present_movie(MMPreviewSession *session, MMPreviewImage *image, const unsigned char *indices)
 {
     MMPreviewSessionPlayback *playback = &session->playback;
     MMPixelSurface surface;
@@ -1254,7 +1257,8 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     PreviewFrame frame = {0};
     MMPreviewRenderServices services = {0};
     MMBackgroundLightRig rig;
-    const int movie = movie_view(session, view, options);
+    const int deferred = output->host && output->host->defer_presentation;
+    const int movie = !deferred && movie_view(session, view, options);
     int result;
     frame.output = output;
     bind_frame(&services, &frame, session);
@@ -1289,10 +1293,11 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
         return mm_preview_render_isolated(view, &session->orbit, options->isolated_object, options->isolated_bounds,
                                           options->crop, options->content_rect, image, &services);
     result = mm_preview_render(view, &session->orbit, image, &services);
-    if (result == MM_PREVIEW_OK && options->only_object < 0 && session->captions.count && session->caption_fonts.face)
+    if (result == MM_PREVIEW_OK && !deferred && options->only_object < 0 && session->captions.count &&
+        session->caption_fonts.face)
         result = paint_captions(session, view, image);
     if (result == MM_PREVIEW_OK && movie)
-        result = present_movie_frame(session, image, frame.index_plane);
+        result = mm_preview_frame_present_movie(session, image, frame.index_plane);
     if (!output->indices)
         free(frame.index_plane);
     return result;

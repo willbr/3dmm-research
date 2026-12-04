@@ -282,7 +282,6 @@ static int continuous_movie(MMPreviewSession *session, const MMMovieSessionScene
     CHECK(ticks < 1000 && scene == 1 && frame == scenes[1].last_frame);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 500, 0, &update) == 1);
     CHECK(!update.playing && !update.changed && status->frame == frame);
-    CHECK(mm_preview_frame_seek(session, frame) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_playback_update(session, 1, 1, 0, 0, &update) == 1 && update.playing);
     CHECK(mm_preview_frame_playback_update(session, 1, 1, 167, 0, &update) == 1 && update.changed);
     CHECK(update.playing && !update.scene_changed && status->frame == scenes[1].first_frame &&
@@ -562,7 +561,7 @@ static int seek_caption_fonts(MMPreviewSession *session)
     MMCaptionFonts fonts = {NULL, record_caption_font, test_measure, test_mask};
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                    measure_fixture_wave};
+                                    measure_fixture_wave, NULL};
     MMPolledMovieResult update;
     int result = 0;
     fonts.context = &seen;
@@ -587,7 +586,7 @@ static int actor_playback_sound(MMPreviewSession *session)
     static const MMU32 children[] = {1, 0, 0, 1, 1, 1};
     static const MMI32 volumes[] = {65536, 65536, 32768, 24576, 32768, 24576};
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMPolledMovieResult update;
     int result = 0;
     unsigned i, tick, rows = sizeof(frames) / sizeof(frames[0]);
@@ -616,7 +615,7 @@ done:
 static int seek_actor_audio(MMPreviewSession *session, MMPreviewCue *ordinary)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMMovieAudioTiming timing;
     MMPreviewCue cue;
     MMPolledMovieResult update;
@@ -710,7 +709,7 @@ static int mounted_timing_track(PreviewHost *host, const char *path, const MMPre
     MMMovieActorMembershipJournal members = {0};
     MMMovieActorTrackEdit row = {0};
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     const MMMovieSoundSchedule *schedule;
     const MMPreviewActor *actor;
     MMU32 i, restored = 0;
@@ -864,7 +863,7 @@ done:
 static int scene_playback_sound(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMPolledMovieResult update;
     int result = 0;
     audio.context = &sound;
@@ -896,7 +895,7 @@ done:
 static int seek_carried_audio(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMPolledMovieResult update;
     MMU32 previous_scene;
     int result = 0;
@@ -1119,7 +1118,7 @@ done:
 static int check_range_schedule(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMMovieTimingRange timing;
     MMPolledMovieResult update;
     int result = 0;
@@ -1365,7 +1364,7 @@ static int action_edit_roundtrip(PreviewHost *host, const char *source, const ch
     MMPreviewActorInfo original, current, changed;
     PlaybackSound edited = {0}, reopened = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave};
+                                   measure_fixture_wave, NULL};
     MMActorMatrix root;
     MMI32 last;
     unsigned i;
@@ -1452,7 +1451,7 @@ static void read_route_point(const void *points, size_t index, MMActorAnimationP
 
 static int route_sound_trace(MMPreviewSession *session, PlaybackSound *sound)
 {
-    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL};
     MMPolledMovieResult update;
     unsigned tick;
     int result = 0;
@@ -1831,7 +1830,7 @@ static int membership_edit_roundtrip(PreviewHost *host, const char *source, cons
     MMPreviewView view = {0};
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave};
+                                   measure_fixture_wave, NULL};
     const size_t output_bytes = strlen(output);
     MMU32 index;
     float point[3];
@@ -2099,7 +2098,7 @@ static int scene_order_roundtrip(PreviewHost *host, const char *source, const ch
     MMPolledMovieResult update;
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound,
-                                   measure_fixture_wave};
+                                   measure_fixture_wave, NULL};
     MMChunkAccess chunks;
     MMU32 count, added, index, position;
     float point[3];

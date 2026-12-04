@@ -2736,8 +2736,12 @@ camera edit restores the previous track and re-evaluates the prior frame.
 Successful edits refresh caption observation and invalidate the cached
 movie frame. Frame evaluation leaves the playback cursor and audio intact
 while the host advances through the movie.
-Next, bind Marcus playback to the C session's playback state and move the
-remaining playback effects behind its movie poll interface.
+Marcus now uses the C session's movie clock, selected scene, playback
+cursor and transition buffers. The C poll drives frame evaluation, audio
+restoration, cuts, waits and loop restart. Marcus supplies its effective
+scene order, editor callbacks, font metrics and SDL audio output.
+Next, share caption compositing and stored audio decoding with the C
+renderer while preserving Marcus's caption editing and sound audition.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -839,6 +839,45 @@ MMCaptionScene &Preview::PlaybackCaptions()
 {
     return _impl->session.captions;
 }
+MMPreviewPlayback &Preview::PlaybackState()
+{
+    return _impl->session.playback.presentation;
+}
+std::int32_t &Preview::PlaybackScene()
+{
+    return _impl->session.playback.selected;
+}
+std::int32_t Preview::PlaybackScene() const
+{
+    return _impl->session.playback.selected;
+}
+void Preview::BindPlaybackAudio(const MMPreviewPlaybackAudio *audio)
+{
+    mm_preview_session_playback_audio(&_impl->session, audio);
+}
+void Preview::SelectPlaybackView(bool keepAudio)
+{
+    mm_preview_session_select_playback_view(&_impl->session, keepAudio);
+}
+void Preview::SeekPlayback()
+{
+    mm_preview_session_seek_playback(&_impl->session);
+}
+void Preview::StopPlayback()
+{
+    mm_preview_session_stop_playback(&_impl->session);
+}
+int Preview::PresentPlaybackFrame(MMPreviewOwnedFrame &frame)
+{
+    return mm_preview_frame_present_movie(&_impl->session, &frame.image, frame.indices);
+}
+int Preview::PollPlayback(int playing, int loop, double elapsed, int click, const MMPreviewPlaybackHost &host,
+                          MMPolledMovieResult *result)
+{
+    auto services = host;
+    services.palette = mm_preview_frame_movie_palette(&_impl->session);
+    return mm_preview_session_playback_update(&_impl->session, playing, loop, elapsed, click, &services, result);
+}
 int Preview::PlaybackTransition() const
 {
     return _impl->session.playback.sound.transition;

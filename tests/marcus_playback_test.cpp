@@ -981,7 +981,12 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
         if (!index)
             SceneSound(frames, 0, longSound + 123, 7, false);
         else if (index == 1)
+        {
+            SceneEvent background = {first[index], sevtSetBkgd};
+            TAGOnFile tag = {2, 0, kctgBkgd, 0};
+            CHECK(starts->FInsert(starts->IvMac(), sizeof(tag), &tag, &background));
             SceneSound(frames, first[index], longSound + 123, 7, false, false, false, stySpeech);
+        }
         else if (index == 2)
         {
             SceneEvent event = {-8, sevtPause};
@@ -1031,6 +1036,15 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
     CHECK(marcus_update(player, 0, 0, 0, 0, &state));
     CHECK(marcus_update(player, 1, 0, 0, 0, &state));
     CHECK(marcus_audio_stats(player, &stats) && stats.wave_sounds == 1); // Pause/resume preserves the voice.
+    const auto revisionBeforeReload = marcus_document(player);
+    const auto audioBeforeReload = stats.audible_frames;
+    const std::string missingContent = std::string(path) + ".missing-content";
+    CHECK(!marcus_reload(player, resources, missingContent.c_str()));
+    CHECK(marcus_document(player) == revisionBeforeReload && marcus_info(player, &info) &&
+          info.scene == 1 && info.frame == 103);
+    CHECK(marcus_update(player, 1, 0, 0, 0, &state) && state.playing);
+    SDL_Delay(80);
+    CHECK(marcus_audio_stats(player, &stats) && stats.wave_sounds == 1 && stats.audible_frames > audioBeforeReload);
     CHECK(marcus_select_scene(player, 2) && marcus_seek(player, -7));
     const auto audibleBefore = stats.audible_frames;
     CHECK(marcus_update(player, 1, 0, 0, 0, &state));

@@ -5,7 +5,7 @@
 #include <memory>
 namespace KauaiFonts { class FontCatalog; }
 struct MMPolledMovie;
-struct MMPolledMovieServices;
+struct MMPreviewPlaybackHost;
 struct MMPolledMovieResult;
 struct MMMovieSoundSchedule;
 struct MMMovieTimingHolds;
@@ -23,6 +23,7 @@ class MarcusPlayback
     explicit MarcusPlayback(MM::Preview &);
     ~MarcusPlayback();
     void Select(bool preserveAudio);
+    void ClearSceneRasters();
     void Seek();
     void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);
@@ -34,28 +35,22 @@ class MarcusPlayback
                              MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &,
                              const MMMovieSceneDefinitions *added = nullptr);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
-    bool RestoreAudio(std::size_t scene, MM::Error &);
+    void SuspendAudio();
     void Statistics(MarcusAudioStats &stats);
     void Mute(bool muted);
     void SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo);
     void TrackMix(bool actorSound, long actor, long style, int &muted, int &solo, int &audible) const;
     void ResetMix();
     bool MixActive() const;
-    void SetRate(double fps);
-    // Advance one displayed frame only after its sounds, scrolling and waits
-    // have been serviced. The host supplies elapsed milliseconds, so backend
-    // timing can be exercised without an application window or UI events.
-    bool PollFrame(int playing, double elapsed, int click, int &advance, MM::Error &);
-    int PollMovie(int scene, int playing, int loop, double elapsed, int click,
-                  const MMPolledMovieServices &, MMPolledMovieResult *);
+    int PollMovie(int playing, int loop, double elapsed, int click,
+                  const MMPreviewPlaybackHost &, MMPolledMovieResult *, MM::Error &);
     MMPolledMovie &Cursor();
     bool Transitioning() const;
     bool PaletteAnimating() const;
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
     double FrameSeconds() const;
-    int Transition() const;
-    void PresentMovieFrame(int scene, MMPreviewOwnedFrame &);
+    void PresentMovieFrame(MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
     void ForgetMovieFrame();
     bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,

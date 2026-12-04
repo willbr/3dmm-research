@@ -654,7 +654,7 @@ static void seek_schedule_tests(void)
 {
     MMPreviewSession p;
     const MMPreviewSessionServices services = {0};
-    MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave};
+    MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave, NULL};
     const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0}, third = {12, 0, 0};
     const MMMovieCameraEdit camera = {11, 1, 2};
     const MMMovieSceneRange edit = {11, 1, 5};
@@ -737,10 +737,11 @@ static void playback_poll_tests(void)
     MMPreviewSession p;
     const MMPreviewSessionServices services = {0};
     const MMPreviewLiveScene scene = {10, 0, 0};
-    MMPreviewPlaybackHost host = {NULL, commit_test_frame, NULL, NULL, {0}};
+    MMPreviewPlaybackHost host = {0};
     MMPolledMovieResult update;
     assert(mm_preview_session_init(&p, NULL));
     host.context = &p;
+    host.seek_frame = commit_test_frame;
     p.scene_edits.journal.order.ready = 1;
     assert(mm_movie_scene_order_insert(&p.scene_edits.journal.order, &p.scene_edits.journal.added_scenes, 0, &scene));
     p.live.status.ready = p.live.status.scene = 1;

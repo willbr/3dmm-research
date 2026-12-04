@@ -117,8 +117,9 @@ int mm_preview_frame_playback_select(struct MMPreviewSession *, MMI32 scene);
 void mm_preview_frame_playback_audio(struct MMPreviewSession *, const struct MMPreviewPlaybackAudio *);
 /* Poll original-rate playback from the committed frame of a rooted movie.
  * Each update commits at most one frame. Authored waits and transition timing
- * use the shared clock. A seek or selection rearms playback after its end.
- * Returns 1, 0 on effect failure, or MM_POLLED_MOVIE_INVALID. */
+ * use the shared clock. A seek, selection or explicit loop request rearms
+ * playback after its end. Returns 1, 0 on effect failure,
+ * MM_POLLED_MOVIE_INVALID or MM_PREVIEW_PLAYBACK_MEMORY. */
 int mm_preview_frame_playback_update(struct MMPreviewSession *, int playing, int loop_scene, double elapsed_ms,
                                      int click, MMPolledMovieResult *);
 /* Use the session's background resolution and camera selection with BRender. */
@@ -142,6 +143,8 @@ typedef struct MMPreviewFrameHost
     void (*triangle)(void *, const struct BrRasterTriangle *);
     int (*raster_end)(void *, const MMPreviewBuffer *);
     const unsigned char *(*raster_rgba)(void *);
+    /* The host composites its captions and presents the finished frame. */
+    int defer_presentation;
 } MMPreviewFrameHost;
 
 typedef struct MMPreviewFrameOutput
@@ -191,6 +194,7 @@ int mm_preview_owned_frame_reduce(MMPreviewOwnedFrame *, MMU32 width, MMU32 heig
 /* Replaces the current frame. On render failure the frame is empty. */
 int mm_preview_frame_render_owned(struct MMPreviewSession *, const MMPreviewView *, MMPreviewOwnedFrame *,
                                   int include_indices, const MMPreviewFrameHost *);
+int mm_preview_frame_present_movie(struct MMPreviewSession *, MMPreviewImage *, const unsigned char *indices);
 int mm_preview_frame_pick(const struct MMPreviewSession *, const MMPreviewProjection *, int authored,
                           int output_resolution, MMU32 width, MMU32 height, MMI32 x, MMI32 y, MMI32 *object,
                           float *distance, void *context, int (*healthy)(void *));

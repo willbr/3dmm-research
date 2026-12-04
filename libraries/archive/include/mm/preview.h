@@ -23,6 +23,10 @@ struct MMPreviewActorInfo;
 struct MMPreviewObjectRows;
 struct MMPreviewOwnedPresentationOutput;
 struct MMCaptionScene;
+struct MMPreviewPlayback;
+struct MMPreviewPlaybackAudio;
+struct MMPreviewPlaybackHost;
+struct MMPolledMovieResult;
 struct MMPolledFrameWait;
 struct MMAudioCounter;
 struct MMMovieSoundSchedule;
@@ -432,6 +436,16 @@ class Preview
     bool LoadPlaybackPresentation(Error &error);
     // Borrowed until the current preview session is replaced.
     MMCaptionScene &PlaybackCaptions();
+    MMPreviewPlayback &PlaybackState();
+    std::int32_t &PlaybackScene();
+    std::int32_t PlaybackScene() const;
+    void BindPlaybackAudio(const MMPreviewPlaybackAudio *);
+    void SelectPlaybackView(bool keepAudio);
+    void SeekPlayback();
+    void StopPlayback();
+    int PresentPlaybackFrame(MMPreviewOwnedFrame &);
+    int PollPlayback(int playing, int loop, double elapsed, int click,
+                     const MMPreviewPlaybackHost &, MMPolledMovieResult *);
     int PlaybackTransition() const;
     int EnterPlaybackFrame(std::int32_t frame, int restoreMusic, double fps, void *,
                            int (*play)(void *, const MMPreviewCue *, MMAudioCounter), MMPolledFrameWait &);

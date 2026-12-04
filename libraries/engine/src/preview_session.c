@@ -234,10 +234,46 @@ void mm_preview_session_stop_audio(MMPreviewSession *p)
 void mm_preview_session_reset_playback(MMPreviewSession *p)
 {
     MMPreviewPlayback *playback = &p->playback.presentation;
-    mm_preview_session_stop_audio(p);
-    mm_preview_playback_reset(playback, &p->captions, 0);
+    mm_preview_session_stop_playback(p);
     mm_graphics_movie_frames_invalidate(&playback->frames);
     mm_polled_movie_reset(&playback->cursor, 0);
+}
+
+void mm_preview_session_stop_playback(MMPreviewSession *p)
+{
+    mm_preview_session_stop_audio(p);
+    mm_preview_playback_reset(&p->playback.presentation, &p->captions, 0);
+}
+
+void mm_preview_session_seek_playback(MMPreviewSession *p)
+{
+    MMPreviewSessionPlayback *playback = &p->playback;
+    if (playback->audio.clear)
+        playback->audio.clear(playback->audio.context);
+    else
+        mm_preview_session_stop_audio(p);
+    mm_preview_playback_reset(&playback->presentation, &p->captions, playback->presentation.clock.was_playing);
+    mm_caption_presentation_observe(&p->captions.presentation, p->live.publication.frame);
+    mm_graphics_movie_frames_invalidate(&playback->presentation.frames);
+}
+
+static void select_audio(MMPreviewSession *p, int continuing)
+{
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    if (continuing)
+    {
+        if (audio->cut)
+            audio->cut(audio->context);
+    }
+    else
+        mm_preview_session_stop_audio(p);
+}
+
+void mm_preview_session_select_playback_view(MMPreviewSession *p, int keep_audio)
+{
+    select_audio(p, keep_audio);
+    mm_preview_playback_reset(&p->playback.presentation, &p->captions, keep_audio);
+    mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
 }
 
 void mm_preview_session_playback_audio(MMPreviewSession *p, const MMPreviewPlaybackAudio *audio)
@@ -1411,13 +1447,6 @@ static int play_session_cue(void *context, const MMPreviewCue *cue, MMAudioCount
     return audio->play(audio->context, p, cue, offset);
 }
 
-static int enter_playback_frame(void *context, MMI32 frame, int restore_music, double fps, MMPolledFrameWait *wait)
-{
-    MMPreviewSession *p = context;
-    return mm_preview_session_enter_playback_frame(p, frame, restore_music, fps, p,
-        p->playback.audio.play ? play_session_cue : 0, wait) > 0;
-}
-
 typedef struct SeekAnalysis
 {
     MMPreviewSession *session;
@@ -1519,26 +1548,18 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
 }
 
 static int select_playback_scene(MMPreviewSession *p, MMI32 index, int continuing,
-                                 void *context, MMPreviewPlaybackSelect *select)
+                                 const MMMovieSceneOrder *order, void *context, MMPreviewPlaybackSelect *select)
 {
     MMPreviewSessionPlayback *playback = &p->playback;
-    const MMPreviewPlaybackAudio *audio = &playback->audio;
-    const MMMovieSceneOrder *order = mm_preview_session_playback_order(p);
     int status;
     if (index < 0 || (MMU32)index >= order->count || !select)
         return MM_PREVIEW_ADMIT_SCENE_HEADER;
-    if (continuing)
-    {
-        if (audio->cut)
-            audio->cut(audio->context);
-    }
-    else
-        mm_preview_session_stop_audio(p);
-    status = select(context, mm_movie_scene_order_data(order)[index].scene.number, continuing);
+    select_audio(p, continuing);
+    status = select(context, index, mm_movie_scene_order_data(order)[index].scene.number, continuing);
     if (status == MM_PREVIEW_ADMIT_OK)
     {
         playback->selected = index;
-        mm_polled_playback_reset(&playback->presentation.clock, playback->presentation.clock.pacer.fps, continuing);
+        mm_preview_playback_reset(&playback->presentation, &p->captions, continuing);
         mm_polled_movie_reset(&playback->presentation.cursor, continuing);
     }
     return status;
@@ -1547,41 +1568,64 @@ static int select_playback_scene(MMPreviewSession *p, MMI32 index, int continuin
 int mm_preview_session_playback_select(MMPreviewSession *p, MMI32 index, void *context, MMPreviewPlaybackSelect *select)
 {
     const int status = mm_preview_session_load_playback_order(p);
-    return status == MM_PREVIEW_ADMIT_OK ? select_playback_scene(p, index, 0, context, select) : status;
-}
-
-static int playback_sound_pending(void *context)
-{
-    const MMPreviewSession *p = context;
-    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
-    return audio->pending && audio->pending(audio->context);
-}
-
-static void update_playback_audio(void *context, int playing)
-{
-    const MMPreviewSession *p = context;
-    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
-    if (audio->update)
-        audio->update(audio->context, playing);
+    return status == MM_PREVIEW_ADMIT_OK ?
+        select_playback_scene(p, index, 0, mm_preview_session_playback_order(p), context, select) : status;
 }
 
 typedef struct SessionPlaybackUpdate
 {
     MMPreviewSession *session;
     const MMPreviewPlaybackHost *host;
+    const MMMovieSceneOrder *order;
+    int memory;
 } SessionPlaybackUpdate;
+
+static int enter_playback_frame(void *context, MMI32 frame, int restore_music, double fps, MMPolledFrameWait *wait)
+{
+    SessionPlaybackUpdate *update = context;
+    MMPreviewSession *p = update->session;
+    const int status = mm_preview_session_enter_playback_frame(p, frame, restore_music, fps, p,
+        p->playback.audio.play ? play_session_cue : 0, wait);
+    update->memory = status < 0;
+    return status > 0;
+}
+
+static int playback_sound_pending(void *context)
+{
+    const MMPreviewSession *p = ((const SessionPlaybackUpdate *)context)->session;
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    return audio->pending && audio->pending(audio->context);
+}
+
+static void update_playback_audio(void *context, int playing)
+{
+    const MMPreviewSession *p = ((const SessionPlaybackUpdate *)context)->session;
+    const MMPreviewPlaybackAudio *audio = &p->playback.audio;
+    if (audio->update)
+        audio->update(audio->context, playing);
+}
+
+static int playback_caption_status(void *context, int status)
+{
+    const MMPreviewPlaybackHost *host = ((const SessionPlaybackUpdate *)context)->host;
+    if (status && host->caption_layout_status)
+        *host->caption_layout_status = status;
+    return status == 0;
+}
 
 static int poll_playback(void *context, int playing, double elapsed, int click, int *advance)
 {
-    MMPreviewSession *p = ((SessionPlaybackUpdate *)context)->session;
-    MMPreviewFramePollServices services = {0, 0, update_playback_audio, enter_playback_frame, 0, playback_sound_pending};
+    const SessionPlaybackUpdate *session = context;
+    MMPreviewSession *p = session->session;
+    MMPreviewFramePollServices services = {
+        0, 0, update_playback_audio, enter_playback_frame, playback_caption_status, playback_sound_pending};
     MMPolledPlaybackUpdate update;
     int status;
-    services.context = p;
-    services.fonts = p->caption_fonts.face ? &p->caption_fonts : NULL;
+    services.context = context;
+    services.fonts = session->host->fonts ? session->host->fonts : p->caption_fonts.face ? &p->caption_fonts : NULL;
     status = mm_preview_playback_poll_frame(&p->playback.presentation, &p->captions, p->live.publication.frame,
                                             playing, elapsed, click, &services, &update);
-    if (status && update.scroll_step)
+    if (status && update.scroll_step && session->host->present_outgoing)
         mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
     *advance = update.advance;
     return status;
@@ -1589,13 +1633,13 @@ static int poll_playback(void *context, int playing, double elapsed, int click, 
 
 static void playback_position(void *context, MMPlaybackPosition *position, MMI32 *first)
 {
-    const MMPreviewSession *p = ((const SessionPlaybackUpdate *)context)->session;
-    const MMMovieSceneOrder *order = mm_preview_session_playback_order(p);
+    const SessionPlaybackUpdate *update = context;
+    const MMPreviewSession *p = update->session;
     position->scene = p->playback.selected;
-    position->sceneCount = (MMI32)order->count;
+    position->sceneCount = (MMI32)update->order->count;
     position->frame = p->live.publication.frame;
     position->lastFrame = p->live.status.last;
-    position->transition = mm_movie_scene_order_data(order)[position->scene].scene.transition;
+    position->transition = p->playback.sound.transition;
     *first = p->live.status.first;
 }
 
@@ -1617,25 +1661,35 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
     const MMPreviewPlaybackHost *host = update->host;
     switch (effect)
     {
+    case MM_POLLED_MOVIE_CANCEL_PREVIEWS:
+        return !host->cancel_previews || host->cancel_previews(host->context);
     case MM_POLLED_MOVIE_RESTORE_AUDIO:
+        if (host->prepare_audio)
+        {
+            const MMI32 selected = playback->selected;
+            int status;
+            if (!host->prepare_audio(host->context, selected))
+                return 0;
+            if (!playback->audio.play)
+                return 1;
+            status = mm_preview_playback_restore_audio(&playback->presentation, playback->schedule, (size_t)selected,
+                                                         p->live.publication.frame, p, play_session_cue);
+            update->memory = status < 0;
+            return status > 0;
+        }
         return mm_preview_session_restore_audio(p);
     case MM_POLLED_MOVIE_SET_FRAME:
         return host->seek_frame(host->context, value);
     case MM_POLLED_MOVIE_REWIND:
         if (!host->seek_frame(host->context, value))
             return 0;
-        mm_preview_session_stop_audio(p);
-        mm_caption_presentation_rewind(&p->captions.presentation);
-        mm_graphics_movie_frames_invalidate(&playback->presentation.frames);
-        mm_polled_playback_reset(&playback->presentation.clock, playback->presentation.clock.pacer.fps, 1);
+        mm_preview_session_seek_playback(p);
         mm_polled_movie_reset(&playback->presentation.cursor, 0);
         break;
     case MM_POLLED_MOVIE_SELECT_SCENE:
-        return select_playback_scene(p, value, 1, host->context, host->select_scene) == MM_PREVIEW_ADMIT_OK;
+        return select_playback_scene(p, value, 1, update->order, host->context, host->select_scene) == MM_PREVIEW_ADMIT_OK;
     case MM_POLLED_MOVIE_STOP:
-        mm_preview_session_stop_audio(p);
-        mm_graphics_movie_frames_clear(&playback->presentation.frames);
-        mm_polled_playback_reset(&playback->presentation.clock, playback->presentation.clock.pacer.fps, 0);
+        mm_preview_session_stop_playback(p);
         break;
     default:
         break;
@@ -1656,14 +1710,16 @@ int mm_preview_session_playback_update(MMPreviewSession *p, int playing, int loo
     if (!result)
         return MM_POLLED_MOVIE_INVALID;
     memset(result, 0, sizeof(*result));
+    if (host && host->caption_layout_status)
+        *host->caption_layout_status = 0;
     if (!host || !host->seek_frame || !p->live.status.ready || p->live.publication.phase != MM_MOVIE_FRAME_COMMITTED ||
         !(elapsed >= 0 && elapsed <= DBL_MAX))
         return MM_POLLED_MOVIE_INVALID;
-    if (playback->selected < 0 && !mm_preview_session_playback_order(p)->ready &&
+    if (!host->order && playback->selected < 0 && !mm_preview_session_playback_order(p)->ready &&
         mm_preview_session_load_playback_order(p) != MM_PREVIEW_ADMIT_OK)
         return 0;
-    order = mm_preview_session_playback_order(p);
-    if (playback->selected < 0)
+    order = host->order ? host->order : mm_preview_session_playback_order(p);
+    if (playback->selected < 0 && !host->order)
     {
         rows = mm_movie_scene_order_data(order);
         for (index = 0; index < order->count; ++index)
@@ -1677,11 +1733,14 @@ int mm_preview_session_playback_update(MMPreviewSession *p, int playing, int loo
         return MM_POLLED_MOVIE_INVALID;
     update.session = p;
     update.host = host;
+    update.order = order;
     services.movie.context = &update;
     services.palette = host->palette;
+    services.prepare_outgoing = host->present_outgoing ? prepare_outgoing : NULL;
+    services.ticks = host->ticks;
     status = mm_preview_playback_poll_movie(&playback->presentation, playback->selected,
-        playing && !playback->presentation.cursor.finished, loop_scene, elapsed, click, &services, result);
-    return status == MM_PREVIEW_PLAYBACK_MEMORY ? 0 : status;
+        playing && (!playback->presentation.cursor.finished || loop_scene), loop_scene, elapsed, click, &services, result);
+    return update.memory ? MM_PREVIEW_PLAYBACK_MEMORY : status;
 }
 
 int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)

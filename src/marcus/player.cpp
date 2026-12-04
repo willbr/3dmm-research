@@ -279,7 +279,8 @@ struct MarcusPlayer
     float inspectionRoll = 0, inspectionFov = 45;
     ActorNames names, baseNames;
     char error[1024] = {};
-    MMI32 selected = -1;
+    MMI32 &Selected() { return preview.PlaybackScene(); }
+    MMI32 Selected() const { return preview.PlaybackScene(); }
     unsigned long document = 0;
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
@@ -301,8 +302,8 @@ namespace
 {
 MarcusPlayer::UndoState CurrentSnapshot(const MarcusPlayer &movie)
 {
-    return {movie.edits, movie.poses, movie.frameRanges, movie.selected,
-            movie.selected < 0 ? 0 : movie.preview.Info().currentFrame, movie.modified, movie.timingInput};
+    return {movie.edits, movie.poses, movie.frameRanges, movie.Selected(),
+            movie.Selected() < 0 ? 0 : movie.preview.Info().currentFrame, movie.modified, movie.timingInput};
 }
 struct EditHistory
 {
@@ -421,7 +422,7 @@ struct PlacementHost
         actor = entry->number;
         const auto services = Services();
         return Result(commit ? mm_movie_placement_commit_position(&movie.placementDrafts, object,
-                                    movie.sceneInfo.Number(movie.selected), entry->number, current, requested, &services)
+                                    movie.sceneInfo.Number(movie.Selected()), entry->number, current, requested, &services)
                              : mm_movie_placement_preview_position(&movie.placementDrafts, object,
                                     current, requested, &services));
     }
@@ -435,7 +436,7 @@ struct PlacementHost
         actor = entry->number;
         const auto services = Services();
         return Result(commit ? mm_movie_placement_commit_shape(&movie.placementDrafts, object,
-                                    movie.sceneInfo.Number(movie.selected), entry->number, &current, &desired, &services)
+                                    movie.sceneInfo.Number(movie.Selected()), entry->number, &current, &desired, &services)
                              : mm_movie_placement_preview_shape(&movie.placementDrafts, object,
                                     &current, &desired, &services));
     }
@@ -606,11 +607,11 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         return false;
     if (host.actorTimingChanged || host.soundTimingChanged || host.captionTimingChanged)
         player.ResetTimingJob();
-    const auto selected = static_cast<std::size_t>(player.selected);
+    const auto selected = static_cast<std::size_t>(player.Selected());
     if ((host.soundTimingChanged || host.captionTimingChanged || selected < cached) && selected < player.sceneInfo.size() &&
         player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
         mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
-        return ReadSoundSheet(&player, player.selected, error, false);
+        return ReadSoundSheet(&player, player.Selected(), error, false);
     return true;
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
@@ -637,7 +638,7 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 
 bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
 {
-    const auto scene = movie.sceneInfo.Number(movie.selected);
+    const auto scene = movie.sceneInfo.Number(movie.Selected());
     if (edit.scene && *edit.scene != scene)
         return true;
     const auto actor = edit.kind == MarcusPlayer::ActorEdit::SceneTracks ? nullptr : &edit.number;
@@ -809,14 +810,14 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
     auto *rasterizer = player->rasterizers[player->renderer].get();
     if (rasterizer) MarcusConfigureGPURenderer(rasterizer, settings);
     view.depth = plan.depth;
-    if (!image || player->selected < 0)
+    if (!image || player->Selected() < 0)
         return false;
     auto &frame = player->frame;
     if (plan.use_worker)
     {
         auto &batch = player->workerPlacements;
         const auto status = player->preview.CollectWorkerPlacements(batch, player->objects, player->placementDrafts,
-            *player->poses, player->sceneInfo.Number(player->selected));
+            *player->poses, player->sceneInfo.Number(player->Selected()));
         if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
         if (status != MM_MOVIE_PLACEMENT_OK)
         {
@@ -832,7 +833,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
             snapshot = CaptureSceneSnapshot(*player, true);
         if (!player->asmRenderer)
             player->asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player->timingResources);
-        if (!player->asmRenderer->Render(player->selected, player->preview.Info().currentFrame, view, frame, error,
+        if (!player->asmRenderer->Render(player->Selected(), player->preview.Info().currentFrame, view, frame, error,
                                          mm_movie_worker_placements_data(&batch), batch.count, snapshot, player->asmResetOrbit))
         { player->ResetASMRenderer(); return false; }
         player->asmResetOrbit = false;
@@ -845,7 +846,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
     else if (!player->preview.RenderFrame(view, frame, error, plan.palette != 0, rasterizer)) return false;
     auto &rendered = frame.image;
     int editing;
-    const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->selected, &editing);
+    const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->Selected(), &editing);
     if (!player->playback.Composite(plan.movie, rendered, error, hide, editing != 0))
         return false;
     if (plan.scale > 1 && !mm_preview_owned_frame_reduce(&frame, plan.width, plan.height, plan.scale))
@@ -854,7 +855,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
         return false;
     }
     if (plan.movie)
-        player->playback.PresentMovieFrame(player->selected, frame);
+        player->playback.PresentMovieFrame(frame);
     image->width = static_cast<int>(rendered.width);
     image->height = static_cast<int>(rendered.height);
     image->pitch = image->width * 4;
@@ -864,7 +865,7 @@ bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Er
                      rendered.move_speed};
     image->projection = CopyProjection(rendered.projection);
     image->scene_camera = CopyProjection(rendered.scene_camera);
-    image->scene = player->selected;
+    image->scene = player->Selected();
     image->frame = player->preview.Info().currentFrame;
     image->authored_camera = plan.movie;
     image->document = player->document;
@@ -916,19 +917,19 @@ struct RangeEditHost
     bool Prepare(const MMMovieRangeEdit &edit)
     {
         auto next = std::make_shared<MarcusPlayer::FrameRanges>(*movie.frameRanges);
-        const MMMovieSceneRange range{movie.sceneInfo.Number(movie.selected), edit.first, edit.last};
+        const MMMovieSceneRange range{movie.sceneInfo.Number(movie.Selected()), edit.first, edit.last};
         if (!mm_movie_range_journal_set(next.get(), &range)) throw std::bad_alloc();
         ranges = std::move(next);
         history.emplace(movie);
         scenes = movie.sceneInfo;
-        scenes[movie.selected].first_frame = edit.first;
-        scenes[movie.selected].last_frame = edit.last;
+        scenes[movie.Selected()].first_frame = edit.first;
+        scenes[movie.Selected()].last_frame = edit.last;
         MMMovieSoundSchedule *staged;
         const int status = movie.preview.StageSeekSchedule(*movie.SceneOrder(), *ranges, &staged);
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
         if (status != MM_SOUND_REFRAME_OK) return false;
         timeline.reset(staged);
-        return ReadSoundSheet(&movie, movie.selected, *ranges, timeline.get(), sheet, error);
+        return ReadSoundSheet(&movie, movie.Selected(), *ranges, timeline.get(), sheet, error);
     }
 
     static int Effect(void *context, MMMovieRangeEffect effect, const MMMovieRangeEdit *edit, int restoring)
@@ -970,7 +971,7 @@ struct RangeEditHost
 
     MMMovieRangeServices Services()
     {
-        return {this, &movie.selected, &movie.playback.Cursor(),
+        return {this, &movie.Selected(), &movie.playback.Cursor(),
             [](void *p, MMMovieRangeEdit *out) {
                 const auto &info = static_cast<RangeEditHost *>(p)->movie.preview.Info();
                 *out = {info.firstFrame, info.lastFrame, info.currentFrame};
@@ -996,6 +997,7 @@ struct SceneCursorHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
+    bool polling = false;
 
     static int Effect(void *context, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
     {
@@ -1039,8 +1041,10 @@ struct SceneCursorHost
                 movie.asmResetOrbit = true;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
-                movie.playback.InvalidateMovieFrame();
-                movie.playback.Select(request->keep_audio != 0);
+                if (host.polling)
+                    movie.playback.ClearSceneRasters();
+                else
+                    movie.playback.Select(request->keep_audio != 0);
                 break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
                 movie.objects.Capture(movie.preview);
@@ -1060,7 +1064,7 @@ struct SceneCursorHost
 
     MMMovieSceneCursorServices Services()
     {
-        return {this, &movie.selected, &movie.playback.Cursor(), Effect};
+        return {this, &movie.Selected(), &movie.playback.Cursor(), Effect};
     }
 
     bool Select(MMI32 scene, unsigned flags)
@@ -1082,6 +1086,55 @@ struct SceneCursorHost
         return status > 0;
     }
 };
+
+struct MoviePollHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::exception_ptr failure;
+
+    template <class F> static int Run(void *context, F apply)
+    {
+        auto &host = *static_cast<MoviePollHost *>(context);
+        try { return apply(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
+    MMPreviewPlaybackHost Services()
+    {
+        MMPreviewPlaybackHost services{};
+        services.context = this;
+        services.order = movie.SceneOrder();
+        services.seek_frame = [](void *p, MMI32 frame) {
+            return Run(p, [&](auto &host) {
+                if (!host.movie.preview.SetFrame(frame, host.error))
+                    return false;
+                host.movie.objects.Capture(host.movie.preview);
+                return true;
+            });
+        };
+        services.select_scene = [](void *p, MMI32 index, MMU32, int continuing) -> int {
+            const bool selected = Run(p, [&](auto &host) {
+                const unsigned flags = MM_MOVIE_SCENE_KEEP_FRAMING | (continuing ? MM_MOVIE_SCENE_KEEP_AUDIO : 0);
+                return SceneCursorHost{host.movie, host.error, {}, true}.Select(index, flags);
+            }) != 0;
+            return selected ? MM_PREVIEW_ADMIT_OK : MM_PREVIEW_ADMIT_EXTERNAL;
+        };
+        services.cancel_previews = [](void *p) {
+            return Run(p, [](auto &host) { return CancelPropPreviews(&host.movie, host.error); });
+        };
+        services.prepare_audio = [](void *p, MMI32 scene) {
+            return Run(p, [&](auto &host) {
+                if (!ReadSoundTimeline(&host.movie, scene, host.error))
+                    return false;
+                host.movie.playback.SuspendAudio();
+                return true;
+            });
+        };
+        return services;
+    }
+};
+
 int SelectScene(MarcusPlayer *player, int index, bool preserveFraming, bool preserveAudio = false)
 {
     return Guard(player, [&](MM::Error &error) {
@@ -1223,7 +1276,7 @@ struct MovieOpening
                     return SceneCursorHost{h.movie, h.error, {}}.Select(scene, flags);
                 });
             }};
-        const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live.selected : staged.timingInput ? 0 : -1;
+        const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live.Selected() : staged.timingInput ? 0 : -1;
         const int admitted = marcus_movie_open_admit(&metadata, mode, scene, &services);
         if (host.failure) std::rethrow_exception(host.failure);
         if (!admitted && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
@@ -1249,7 +1302,6 @@ struct MovieOpening
         marcus_actor_names_swap(&live.names, &staged.names);
         marcus_actor_names_swap(&live.baseNames, &staged.baseNames);
         live.soundSheet = std::move(staged.soundSheet);
-        live.selected = staged.selected;
         live.nextScene = staged.nextScene;
         live.nextObject = staged.nextObject;
         live.nextActorId = staged.nextActorId;
@@ -1342,7 +1394,7 @@ struct SnapshotHost
                 break;
             case MM_MOVIE_SNAPSHOT_ABANDON:
             case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
-                movie.selected = -1;
+                movie.Selected() = -1;
                 movie.playback.InvalidateMovieFrame();
                 movie.objects.clear();
                 movie.soundSheet.Clear();
@@ -1412,7 +1464,7 @@ struct SnapshotHost
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
                         edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
                         edits.tracks.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
-                        snapshot ? snapshot->scene : movie.selected, snapshot && snapshot->actorEdit ? 1 : 0,
+                        snapshot ? snapshot->scene : movie.Selected(), snapshot && snapshot->actorEdit ? 1 : 0,
                         edits.sounds.get(), edits.captions.get()};
             },
             [](const void *left, const void *right) {
@@ -1421,7 +1473,7 @@ struct SnapshotHost
             },
             [](void *p, MMI32 scene) {
                 const auto &movie = static_cast<SnapshotHost *>(p)->movie;
-                return int(movie.selected == scene && static_cast<std::size_t>(scene) < movie.sceneInfo.size() &&
+                return int(movie.Selected() == scene && static_cast<std::size_t>(scene) < movie.sceneInfo.size() &&
                            movie.preview.Info().scene && movie.preview.Info().asset.number == movie.sceneInfo.Number(scene));
             },
             Apply,
@@ -1544,7 +1596,7 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
 }
 MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
 {
-    return new MarcusFramePreviews(player.timingInput, player.timingResources, player.timingContent, player.selected,
+    return new MarcusFramePreviews(player.timingInput, player.timingResources, player.timingContent, player.Selected(),
                                    cameras, false, {}, CaptureSceneSnapshot(player, false));
 }
 bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> edits, MMI32 scene, MMI32 frame,
@@ -1586,7 +1638,7 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
     MarcusSoundEditPlan plan;
     const char *message;
     const auto status = marcus_sound_edit_plan(player->sceneInfo.Data(), player->sceneInfo.size(),
-        player->selected, &player->soundSheet, player->preview.SeekSchedule(), index, &options, remove,
+        player->Selected(), &player->soundSheet, player->preview.SeekSchedule(), index, &options, remove,
         path != nullptr, asset, &plan, &message);
     if (status != MARCUS_SOUND_EDIT_READY)
     {
@@ -1677,8 +1729,8 @@ bool MarcusApplySceneSnapshot(MarcusPlayer *player, const char *request, MMI32 s
             error.message = "The render scene is outside the snapshot.";
             return false;
         }
-        const bool keepFraming = scene >= 0 && player->selected >= 0 &&
-            player->sceneInfo.Number(player->selected) == mm_movie_scene_order_data(&snapshot.order)[scene].scene.number;
+        const bool keepFraming = scene >= 0 && player->Selected() >= 0 &&
+            player->sceneInfo.Number(player->Selected()) == mm_movie_scene_order_data(&snapshot.order)[scene].scene.number;
 
         auto edits = std::make_shared<MarcusLiveEdits>();
         auto scenes = TakePreviewJournal<MarcusEditedScenes>(snapshot.added);
@@ -1701,8 +1753,8 @@ bool MarcusApplySceneSnapshot(MarcusPlayer *player, const char *request, MMI32 s
 
 const MarcusBoardWire *MarcusGetStoryboardView(const MarcusPlayer *player)
 {
-    if (!player || player->selected < 0) return nullptr;
-    const auto board = marcus_board_store_find(player->edits->storyboards.get(), player->sceneInfo.Number(player->selected));
+    if (!player || player->Selected() < 0) return nullptr;
+    const auto board = marcus_board_store_find(player->edits->storyboards.get(), player->sceneInfo.Number(player->Selected()));
     return board ? marcus_stored_board_view(board) : nullptr;
 }
 bool MarcusGetStoryboard(MarcusPlayer *player, MarcusStoryboard &board)
@@ -1734,8 +1786,8 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &source))
         { error.message = "No background source IDs are available."; return false; }
         const auto resource = MarcusBoardContent(wire, player->timingResources, player->timingContent);
-        const auto scene = newScene ? static_cast<MMU32>(player->nextScene++) : player->sceneInfo.Number(player->selected);
-        const auto selected = newScene ? static_cast<int>(player->sceneInfo.size()) : player->selected;
+        const auto scene = newScene ? static_cast<MMU32>(player->nextScene++) : player->sceneInfo.Number(player->Selected());
+        const auto selected = newScene ? static_cast<int>(player->sceneInfo.size()) : player->Selected();
         const auto frame = newScene ? 1 : player->preview.Info().currentFrame;
         auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
         auto boards = std::make_shared<MarcusStoryboards>(*edits->storyboards);
@@ -1782,7 +1834,7 @@ bool MarcusRenderStoryboardView(MarcusPlayer *player, const MarcusBoardWire &boa
 {
     return Guard(player, [&](MM::Error &error) {
         const auto &values = board.values;
-        if (player->selected < 0 || !marcus_board_wire_size(&board) || camera >= static_cast<unsigned>(values.angle_count)) return false;
+        if (player->Selected() < 0 || !marcus_board_wire_size(&board) || camera >= static_cast<unsigned>(values.angle_count)) return false;
         const auto &a = inspection ? *inspection : values.angles[camera];
         if (!PrepareBoardPaint(player, values.colours, values.colour_count)) return false;
         MM::PreviewView view;
@@ -1819,7 +1871,7 @@ bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &c
 }
 bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palette)
 {
-    if (!player || player->selected < 0) return false;
+    if (!player || player->Selected() < 0) return false;
     for (unsigned i = 0; i < palette.size(); ++i) palette[i] = player->preview.PresentationColour(0xfe000000 | i) & 0xffffff;
     return true;
 }
@@ -1917,7 +1969,7 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
                          MM::Error &error, const std::shared_ptr<MarcusMovieFile> &file = {},
                          const MMTextAuthorName *styledText = nullptr)
 {
-    if (player->selected < 0) { error.message = "Create or open a scene before inserting an object."; return false; }
+    if (player->Selected() < 0) { error.message = "Create or open a scene before inserting an object."; return false; }
     if (!EnsureRetailContent(*player, error)) return false;
     if (player->nextObject > 0xffffffffULL || player->nextActorId > std::numeric_limits<std::int32_t>::max())
     { error.message = "No object IDs are available."; return false; }
@@ -1930,7 +1982,7 @@ static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, con
     } placement{player->preview};
     if (!mm_movie_prop_placement_valid(definition.point))
     { error.message = "The placement point is out of range."; return false; }
-    definition.scene = player->sceneInfo.Number(player->selected);
+    definition.scene = player->sceneInfo.Number(player->Selected());
     definition.number = static_cast<std::uint32_t>(player->nextObject);
     definition.actor_id = static_cast<std::int32_t>(player->nextActorId);
     definition.first = player->preview.Info().currentFrame;
@@ -2026,7 +2078,7 @@ extern "C"
             { error.message = "Copy to camera requires a storyboard scene."; return false; }
             const auto &info = player->preview.Info();
             MarcusBoardPose pose;
-            if (!work || work->scene != player->selected || work->frame != info.currentFrame ||
+            if (!work || work->scene != player->Selected() || work->frame != info.currentFrame ||
                 work->document != player->document || !marcus_board_pose_from_view(work, &pose))
             { error.message = "Use a current perspective work view."; return false; }
             const auto board = MarcusGetStoryboardView(player);
@@ -2216,14 +2268,14 @@ extern "C"
         std::unique_ptr<MarcusObjectClipboard> copy;
         Guard(player, [&](MM::Error &error) {
             MarcusObject selected;
-            if (player->selected < 0 || !marcus_object(player, object, &selected))
+            if (player->Selected() < 0 || !marcus_object(player, object, &selected))
             { error.message = "Select an object to copy."; return false; }
             const auto movie = player->content->movie.u8string();
             const auto templates = (std::filesystem::u8path(player->timingContent) / "tmpls.3cn").u8string();
             const auto &frame = player->preview.Info();
             const auto &edits = *player->edits;
             const MarcusArchiveActorCopy source{movie.c_str(), templates.c_str(), &selected,
-                player->sceneInfo.Number(player->selected), frame.currentFrame, frame.firstFrame, frame.lastFrame,
+                player->sceneInfo.Number(player->Selected()), frame.currentFrame, frame.firstFrame, frame.lastFrame,
                 edits.members.get(), player->poses.get(), edits.texts.get(), edits.tracks.get()};
             copy = MarcusCopyObject(source);
             return bool(copy);
@@ -2235,13 +2287,13 @@ extern "C"
     {
         int object = -1;
         Guard(player, [&](MM::Error &error) {
-            if (!clipboard || player->selected < 0)
+            if (!clipboard || player->Selected() < 0)
             { error.message = "Copy an object and open a destination scene first."; return false; }
             if (player->nextObject > 0xffffffffULL || player->nextActorId > std::numeric_limits<std::int32_t>::max())
             { error.message = "No object IDs are available."; return false; }
             if (!CancelPropPreviews(player, error) || !EnsureRetailContent(*player, error)) return false;
             MMMovieActorMembership member{};
-            member.actor.scene = player->sceneInfo.Number(player->selected);
+            member.actor.scene = player->sceneInfo.Number(player->Selected());
             member.actor.number = static_cast<MMU32>(player->nextObject);
             member.actor.actor_id = static_cast<MMI32>(player->nextActorId);
             if (!mm_movie_source_ids_take(&player->sourceIds, player->retailSource, &member.actor.source))
@@ -2292,9 +2344,9 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             const auto &info = player->preview.Info();
             const auto count = player->preview.SceneActorCount();
-            if (player->selected < 0 || !count)
+            if (player->Selected() < 0 || !count)
             { error.message = "This scene has no objects to transform."; return false; }
-            if (!work || work->scene != player->selected || work->frame != info.currentFrame ||
+            if (!work || work->scene != player->Selected() || work->frame != info.currentFrame ||
                 work->document != player->document || work->authored_camera || !work->projection.valid || work->projection.orthographic)
             { error.message = "Use the current perspective work view."; return false; }
             MarcusProjection camera;
@@ -2306,7 +2358,7 @@ extern "C"
             const MMSceneReframeCamera fixedCamera{camera.transform, camera.vertical_fov, camera.aspect};
             MMSceneReframeTransform transform;
             MarcusCheckReframe(mm_scene_reframe_transform(&workCamera, &fixedCamera, &transform));
-            const auto scene = player->sceneInfo.Number(player->selected);
+            const auto scene = player->sceneInfo.Number(player->Selected());
             auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
             auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
             auto poses = std::make_shared<MarcusEditedPoses>(*player->poses);
@@ -2336,14 +2388,14 @@ extern "C"
     {
         std::unique_ptr<MarcusCaptionList, decltype(&marcus_captions_destroy)> result(nullptr, marcus_captions_destroy);
         Guard(player, [&](MM::Error &error) {
-            if (player->selected < 0 || std::size_t(player->selected) >= player->sceneInfo.size())
+            if (player->Selected() < 0 || std::size_t(player->Selected()) >= player->sceneInfo.size())
             { error.message = "Open a scene before editing 2D text."; return false; }
             const auto &info = player->preview.Info();
             if (std::int64_t(info.lastFrame) - info.firstFrame >= std::numeric_limits<int>::max())
             { error.message = "The scene has too many frames for the 2D text editor."; return false; }
             if (!CancelPropPreviews(player, error)) return false;
             decltype(result) list(marcus_caption_catalog_create(player->document,
-                player->sceneInfo.Number(player->selected), info.firstFrame, info.lastFrame, info.currentFrame),
+                player->sceneInfo.Number(player->Selected()), info.firstFrame, info.lastFrame, info.currentFrame),
                 marcus_captions_destroy);
             if (!list) throw std::bad_alloc();
             const auto draft = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
@@ -2355,7 +2407,7 @@ extern "C"
     }
     static bool CurrentCaptions(const MarcusPlayer *player, const MarcusCaptionList *list)
     {
-        return player && marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->selected);
+        return player && marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->Selected());
     }
     int marcus_caption_font_count(MarcusPlayer *player, MarcusCaptionList *list)
     {
@@ -2382,7 +2434,7 @@ extern "C"
         if (!player) return;
         player->playback.ClearCaptionDraft();
         marcus_caption_target_set(&player->captionTarget, list, index, player->document, &player->sceneInfo,
-                                  player->selected, 0);
+                                  player->Selected(), 0);
     }
     int marcus_caption_draft(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                              const MarcusCaptionOptions *options, const char *text)
@@ -2401,7 +2453,7 @@ extern "C"
             if (!player->playback.CaptionDraft(draft, error))
                 return false;
             marcus_caption_target_set(&player->captionTarget, list, index, player->document, &player->sceneInfo,
-                                      player->selected, 1);
+                                      player->Selected(), 1);
             return true;
         });
     }
@@ -2419,7 +2471,7 @@ extern "C"
     int marcus_caption_at(const MarcusPlayer *player, const MarcusCaptionList *list, int x, int y)
     {
         if (!CurrentCaptions(player, list)) return -1;
-        const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->selected, nullptr);
+        const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->Selected(), nullptr);
         return player->playback.CaptionAt(list, x, y, hide);
     }
     int marcus_edit_caption(MarcusPlayer *player, const MarcusCaptionList *list, int index,
@@ -2476,7 +2528,7 @@ extern "C"
             image->pitch = image->width * 4; image->rgba = player->costumeImage.rgba.data();
             image->projection = CopyProjection(player->costumeImage.projection);
             std::copy(player->costumeImage.contentRect, player->costumeImage.contentRect + 4, image->content_rect);
-            image->scene = player->selected; image->frame = player->preview.Info().currentFrame; image->document = player->document;
+            image->scene = player->Selected(); image->frame = player->preview.Info().currentFrame; image->document = player->document;
             return true;
         });
     }
@@ -2489,7 +2541,7 @@ extern "C"
     int marcus_set_costumes(MarcusPlayer *player, int object, const MarcusCostume *choices, int count)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (count < 0 || count > 512 || (count && !choices) || player->selected < 0) return false;
+            if (count < 0 || count > 512 || (count && !choices) || player->Selected() < 0) return false;
             MarcusObject selected;
             if (!marcus_object(player, object, &selected) || selected.text || !selected.visible)
             { error.message = "Select a visible actor or prop."; return false; }
@@ -2507,7 +2559,7 @@ extern "C"
             if (changes.empty()) return true;
             if (!CancelPropPreviews(player, error)) return false;
             const auto actor = static_cast<MMU32>(selected.chunk);
-            const auto scene = player->sceneInfo.Number(player->selected);
+            const auto scene = player->sceneInfo.Number(player->Selected());
             const auto prior = mm_movie_track_journal_find(player->edits->tracks.get(), scene, actor);
             const bool withRoute = prior && prior->with_route;
             auto file = MarcusCreateEventFile();
@@ -2540,7 +2592,7 @@ extern "C"
             const auto frame = player->preview.Info().currentFrame;
             if (clip)
             {
-                const auto key = std::make_tuple(player->document, player->selected, frame, object, action);
+                const auto key = std::make_tuple(player->document, player->Selected(), frame, object, action);
                 if (player->actionPreviewKey != key) player->actionPreviewBounds = {};
                 player->actionPreviewKey = key;
             }
@@ -2552,7 +2604,7 @@ extern "C"
             image->width = int(rendered.width); image->height = int(rendered.height);
             image->pitch = image->width * 4; image->rgba = rendered.rgba.data();
             image->projection = CopyProjection(rendered.projection);
-            image->scene = player->selected; image->frame = frame; image->document = player->document;
+            image->scene = player->Selected(); image->frame = frame; image->document = player->document;
             return true;
         });
     }
@@ -2562,7 +2614,7 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!edit) return false;
             MarcusObject selected;
-            if (player->selected < 0 || !marcus_object(player, object, &selected) || !selected.visible)
+            if (player->Selected() < 0 || !marcus_object(player, object, &selected) || !selected.visible)
             {
                 error.message = "Select an on-stage object.";
                 return false;
@@ -2572,7 +2624,7 @@ extern "C"
             int lastActorFrame, lastEditedFrame;
             if (!player->preview.WriteObjectAnimationRequest(object, *edit, track->path.u8string(),
                                                             lastActorFrame, lastEditedFrame, error)) return false;
-            const auto scene = player->sceneInfo.Number(player->selected);
+            const auto scene = player->sceneInfo.Number(player->Selected());
             const auto actor = static_cast<MMU32>(selected.chunk);
             const auto &info = player->preview.Info();
             const MMMovieSceneRange range{scene, info.firstFrame,
@@ -2597,7 +2649,7 @@ extern "C"
         const auto text = options->text; const auto font = options->font; const auto shape = options->shape;
         int result = -1;
         const bool ok = Guard(player, [&](MM::Error &error) {
-            if (player->selected < 0) { error.message = "Create or open a scene before adding 3D text."; return false; }
+            if (player->Selected() < 0) { error.message = "Create or open a scene before adding 3D text."; return false; }
             if (!EnsureRetailContent(*player, error)) return false;
             const auto &fonts = player->assets[MARCUS_ASSET_FONT];
             const auto directory = player->timingContent.c_str();
@@ -2672,7 +2724,7 @@ extern "C"
             const bool styled = text->appearance.enabled != 0;
             const auto requestedMaterial = styled ? CoreMaterial(NativeMaterial(text->appearance)) : MMMaterialAppearance{};
             MMMovieActorTextEdit change{};
-            change.scene = player->sceneInfo.Number(player->selected);
+            change.scene = player->sceneInfo.Number(player->Selected());
             change.actor = static_cast<MMU32>(object.chunk);
             const auto previousText = mm_movie_text_journal_find(player->edits->texts.get(), change.scene, change.actor);
             const auto flags = mm_movie_text_change(&currentText, &requestedText, &currentMaterial,
@@ -2783,7 +2835,7 @@ extern "C"
                         auto &movie = h.movie;
                         h.edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
                         auto cameras = std::make_shared<MarcusLiveEdits::Cameras>(*h.edits->cameras);
-                        cameras->Set({movie.sceneInfo.Number(movie.selected), key, camera});
+                        cameras->Set({movie.sceneInfo.Number(movie.Selected()), key, camera});
                         h.edits->cameras = std::move(cameras);
                         h.history.emplace(movie);
                         return 1;
@@ -2792,7 +2844,7 @@ extern "C"
                 },
                 [](void *p) -> int {
                     auto &h = *static_cast<Host *>(p);
-                    try { return ApplyCameras(h.movie, h.movie.selected, *h.edits->cameras, h.error); }
+                    try { return ApplyCameras(h.movie, h.movie.Selected(), *h.edits->cameras, h.error); }
                     catch (...) { h.failure = std::current_exception(); return 0; }
                 },
                 [](void *p) {
@@ -2803,7 +2855,7 @@ extern "C"
                     ++movie.document;
                     h.history->Commit();
                 }};
-            const int status = mm_scene_camera_journal(player->selected, camera, &services);
+            const int status = mm_scene_camera_journal(player->Selected(), camera, &services);
             if (host.failure)
                 std::rethrow_exception(host.failure);
             if (status == MM_SCENE_CAMERA_INVALID)
@@ -2830,7 +2882,7 @@ extern "C"
     {
         if (projection) *projection = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!projection || player->selected < 0) return false;
+            if (!projection || player->Selected() < 0) return false;
             MM::PreviewProjection value;
             if (!player->preview.CameraProjection(camera, value, error)) return false;
             *projection = CopyProjection(value);
@@ -2841,7 +2893,7 @@ extern "C"
     {
         if (image) *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!image || player->selected < 0 || camera >= player->preview.Info().cameraCount) return false;
+            if (!image || player->Selected() < 0 || camera >= player->preview.Info().cameraCount) return false;
             const auto previous = player->preview.Info().currentCamera;
             struct Restore
             {
@@ -2864,7 +2916,7 @@ extern "C"
             image->pitch = image->width * 4;
             image->rgba = thumbnail.image.rgba;
             image->scene_camera = CopyProjection(thumbnail.image.scene_camera);
-            image->scene = player->selected;
+            image->scene = player->Selected();
             image->frame = player->preview.Info().currentFrame;
             return true;
         });
@@ -2917,7 +2969,7 @@ extern "C"
     {
         MarcusFramePreviews *result = nullptr;
         Guard(player, [&](MM::Error &) {
-            if (player->selected < 0) return false;
+            if (player->Selected() < 0) return false;
             result = CreateFramePreviews(*player, false);
             return true;
         });
@@ -2927,7 +2979,7 @@ extern "C"
     {
         MarcusFramePreviews *result = nullptr;
         Guard(player, [&](MM::Error &) {
-            if (player->selected < 0) return false;
+            if (player->Selected() < 0) return false;
             result = CreateFramePreviews(*player, true);
             return true;
         });
@@ -2964,10 +3016,10 @@ extern "C"
     }
     int marcus_info(const MarcusPlayer *player, MarcusInfo *info)
     {
-        if (!player || !info || player->selected < 0)
+        if (!player || !info || player->Selected() < 0)
             return 0;
         const auto &source = player->preview.Info();
-        info->scene = player->selected;
+        info->scene = player->Selected();
         info->scene_count = static_cast<int>(player->sceneInfo.size());
         info->object_count = static_cast<int>(player->objects.size());
         info->first_frame = source.firstFrame;
@@ -2983,7 +3035,7 @@ extern "C"
     {
         if (time)
             *time = {};
-        if (!player || !time || player->selected < 0)
+        if (!player || !time || player->Selected() < 0)
             return -1;
         try
         {
@@ -3016,7 +3068,7 @@ extern "C"
             if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) < player->SceneOrder()->count)
                 return 0;
             MM::Error error;
-            if (!ReadSoundSheet(player, player->selected, error))
+            if (!ReadSoundSheet(player, player->Selected(), error))
                 throw std::runtime_error(error.message);
             return marcus_movie_time(player, time) ? 1 : -1;
         }
@@ -3033,10 +3085,10 @@ extern "C"
         if (time)
             *time = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!time || player->selected < 0 ||
+            if (!time || player->Selected() < 0 ||
                 !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
                 return false;
-            mm_movie_sound_schedule_movie_time(player->preview.SeekSchedule(), player->selected,
+            mm_movie_sound_schedule_movie_time(player->preview.SeekSchedule(), player->Selected(),
                 player->preview.Info().currentFrame, player->playback.FrameSeconds(), player->playback.Cursor().finished,
                 &time->duration_seconds, &time->position_seconds);
             return true;
@@ -3047,7 +3099,7 @@ extern "C"
         if (time)
             *time = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!time || player->selected < 0 || index < 0 ||
+            if (!time || player->Selected() < 0 || index < 0 ||
                 static_cast<std::size_t>(index) >= player->sceneInfo.size() || !ReadSoundTimeline(player, index, error))
                 return false;
             mm_movie_sound_schedule_scene_time(player->preview.SeekSchedule(), index, &time->start_seconds, &time->end_seconds);
@@ -3057,14 +3109,14 @@ extern "C"
     int marcus_seek_time(MarcusPlayer *player, double seconds)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (player->selected < 0 || !std::isfinite(seconds) ||
+            if (player->Selected() < 0 || !std::isfinite(seconds) ||
                 !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
                 return false;
             MMMovieSoundPosition position;
             if (!mm_movie_sound_schedule_locate(player->preview.SeekSchedule(), seconds, &position))
                 return false;
             const auto index = static_cast<int>(position.scene);
-            if ((index != player->selected && !SelectScene(player, index, true)) || !marcus_seek(player, position.frame))
+            if ((index != player->Selected() && !SelectScene(player, index, true)) || !marcus_seek(player, position.frame))
             {
                 error.message = player->error;
                 return false;
@@ -3075,7 +3127,7 @@ extern "C"
     }
     int marcus_sound_track(const MarcusPlayer *player, int index, MarcusSoundTrack *track)
     {
-        if (!player || player->selected < 0 || !marcus_sound_sheet_track(&player->soundSheet, index, track))
+        if (!player || player->Selected() < 0 || !marcus_sound_sheet_track(&player->soundSheet, index, track))
             return 0;
         player->playback.TrackMix(track->actor_sound != 0, track->actor_id, track->style,
                                   track->muted, track->solo, track->audible);
@@ -3106,7 +3158,7 @@ extern "C"
     }
     int marcus_sound(const MarcusPlayer *player, int index, MarcusSound *sound)
     {
-        return player && player->selected >= 0 && marcus_sound_sheet_sound(&player->soundSheet, index, sound);
+        return player && player->Selected() >= 0 && marcus_sound_sheet_sound(&player->soundSheet, index, sound);
     }
     int marcus_add_sound(MarcusPlayer *player, const char *path, const MarcusSoundOptions *options)
     {
@@ -3211,7 +3263,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const auto row = player->soundSheet.Cue(index);
-            if (player->selected < 0 || !row ||
+            if (player->Selected() < 0 || !row ||
                 !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) || first < 0 ||
                 !std::isfinite(step) || step <= 0)
             {
@@ -3228,21 +3280,21 @@ extern "C"
                                      MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (player->selected < 0 || !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) ||
+            if (player->Selected() < 0 || !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) ||
                 !std::isfinite(step) || step <= 0)
             {
                 error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
                 return false;
             }
-            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) <= static_cast<std::size_t>(player->selected) &&
-                !ReadSoundSheet(player, player->selected, error))
+            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) <= static_cast<std::size_t>(player->Selected()) &&
+                !ReadSoundSheet(player, player->Selected(), error))
                 return false;
             if (!player->soundSheet.Cue(index))
             {
                 error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
                 return false;
             }
-            player->waveforms.ReadFrames(player->preview, player->preview.SeekSchedule(), player->selected,
+            player->waveforms.ReadFrames(player->preview, player->preview.SeekSchedule(), player->Selected(),
                                          index, first, step, count, columns, *info);
             return true;
         });
@@ -3380,94 +3432,26 @@ extern "C"
             player->playbackRate = rate;
             player->playbackModifier = modifier;
             const double fps = mm_playback_fps(rate, modifier);
-            player->playback.SetRate(fps);
             player->preview.SetSeekScheduleRate(fps);
-            if (player->selected < 0)
+            if (player->Selected() < 0)
             {
                 player->soundSheet.Clear();
                 return true;
             }
-            return ReadSoundSheet(player, player->selected, error);
+            return ReadSoundSheet(player, player->Selected(), error);
         });
     }
     int marcus_update(MarcusPlayer *player, int playing, int loop, double elapsed, int click,
                       MarcusPlaybackState *state)
     {
         const int success = Guard(player, [&](MM::Error &error) {
-            struct Host
-            {
-                MarcusPlayer &movie;
-                MM::Error &error;
-                std::exception_ptr failure;
-            } context{*player, error, {}};
-            const MMPolledMovieServices services{
-                &context,
-                [](void *p, int playing, double elapsed, int click, int *advance) -> int {
-                    auto &h = *static_cast<Host *>(p);
-                    try
-                    {
-                        return h.movie.playback.PollFrame(playing, elapsed, click, *advance, h.error);
-                    }
-                    catch (...) { h.failure = std::current_exception(); return 0; }
-                },
-                [](void *p, MMPlaybackPosition *out, MMI32 *firstFrame) {
-                    auto &movie = static_cast<Host *>(p)->movie;
-                    const auto &info = movie.preview.Info();
-                    *out = {movie.selected, static_cast<MMI32>(movie.SceneOrder()->count), info.currentFrame, info.lastFrame,
-                            movie.playback.Transition()};
-                    *firstFrame = info.firstFrame;
-                },
-                [](void *p, MMPolledMovieEffect effect, MMI32 value) -> int {
-                    auto &h = *static_cast<Host *>(p);
-                    auto &movie = h.movie;
-                    try
-                    {
-                        switch (effect)
-                        {
-                        case MM_POLLED_MOVIE_CANCEL_PREVIEWS:
-                            return CancelPropPreviews(&movie, h.error);
-                        case MM_POLLED_MOVIE_RESTORE_AUDIO:
-                            return ReadSoundTimeline(&movie, movie.selected, h.error) &&
-                                   movie.playback.RestoreAudio(movie.selected, h.error);
-                        case MM_POLLED_MOVIE_SET_FRAME:
-                            if (!movie.preview.SetFrame(value, h.error))
-                                return 0;
-                            movie.objects.Capture(movie.preview);
-                            break;
-                        case MM_POLLED_MOVIE_REWIND:
-                            if (!marcus_seek(&movie, value))
-                            {
-                                h.error.message = movie.error;
-                                return 0;
-                            }
-                            break;
-                        case MM_POLLED_MOVIE_SELECT_SCENE:
-                            if (!SelectScene(&movie, value, true, true))
-                            {
-                                h.error.message = movie.error;
-                                return 0;
-                            }
-                            break;
-                        case MM_POLLED_MOVIE_STOP:
-                            movie.playback.Stop();
-                            break;
-                        default:
-                            return 0;
-                        }
-                        return 1;
-                    }
-                    catch (...)
-                    {
-                        if (!h.failure)
-                            h.failure = std::current_exception();
-                        return 0;
-                    }
-                }};
+            MoviePollHost host{*player, error, {}};
+            const auto services = host.Services();
             MMPolledMovieResult result;
-            const int status = player->playback.PollMovie(player->selected, playing, loop, elapsed,
-                                                           click, services, state ? &result : nullptr);
-            if (context.failure)
-                std::rethrow_exception(context.failure);
+            const int status = player->playback.PollMovie(playing, loop, elapsed, click, services,
+                                                           state ? &result : nullptr, error);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
             if (status == MM_POLLED_MOVIE_INVALID)
                 error.message = "Playback requires a loaded movie and a finite, nonnegative elapsed time.";
             if (status != 1)
@@ -3546,7 +3530,7 @@ extern "C"
         if (image)
             *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!image || player->selected < 0)
+            if (!image || player->Selected() < 0)
                 return false;
             MMPreviewView view = {};
             view.width = width;
@@ -3573,7 +3557,7 @@ extern "C"
         if (object_index)
             *object_index = -1;
         return Guard(player, [&](MM::Error &error) {
-            if (!image || !object_index || player->selected < 0 || image->scene != player->selected ||
+            if (!image || !object_index || player->Selected() < 0 || image->scene != player->Selected() ||
                 image->frame != player->preview.Info().currentFrame || image->document != player->document)
             {
                 error.code = MM::ErrorCode::invalid_argument;

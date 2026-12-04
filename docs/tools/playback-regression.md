@@ -28070,3 +28070,27 @@ matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
 16 retail sound requests. Both hosts' 600 seek canvases matched suite
 `20261204T105946Z-c6badb85` byte for byte, and all 90 comparison statuses
 carried over, including 36 differences and 23 inconclusive results.
+
+## Marcus playback state in the C89 session (4 December 2026)
+
+Marcus and the standalone renderer now poll the same session-owned movie
+clock, selection, cursor and transition surfaces. The C poll drives queued
+audio, carry-over, frame waits and loop restart. Marcus supplies its
+effective scene order, editor effects, font metrics and SDL audio output.
+
+The playback fixture verifies that an explicit loop request restarts a
+finished scene, that audio survives a scene cut, and that an unsuccessful
+resource reload preserves the selected scene, frame and already-playing
+sound without submitting a second voice.
+
+Forty-one x64 checks passed, including strict C89 syntax and headless
+Marcus playback. Twelve x86 engine checks, the x86 standalone renderer and
+five AddressSanitizer checks passed. Classic scene editing passed, and the
+Classic movie save/load check passed on retry after a template construction
+failure.
+
+Suite `20261204T112624Z-e671284b` completed all 30 runs. SDL and Marcus each
+matched 300 retail frame markers in seek mode and 300 in playback. SDL matched
+16 retail sound requests. Both hosts' 600 seek canvases matched suite
+`20261204T111032Z-2bd4c663` byte for byte. All 90 comparison statuses carried
+over, including 36 differences and 23 inconclusive results.

@@ -33,6 +33,8 @@ extern "C"
         /* WAVE duration in seconds using the output's decoder. Supplying
          * this callback enables the full active-voice seek schedule. */
         MMPreviewWaveMeasure *measure_wave;
+        /* Clear queued audio during a seek while retaining the device's run state. */
+        void (*clear)(void *);
     } MMPreviewPlaybackAudio;
     typedef struct MMPreviewSeekAnalysis
     {
@@ -43,7 +45,7 @@ extern "C"
         int (*cue)(void *, const MMPreviewCue *, MMMovieAudioTiming *);
         const MMMovieSceneDefinitions *added;
     } MMPreviewSeekAnalysis;
-    typedef int MMPreviewPlaybackSelect(void *, MMU32 scene, int continuing);
+    typedef int MMPreviewPlaybackSelect(void *, MMI32 index, MMU32 scene, int continuing);
     typedef struct MMPreviewPlaybackHost
     {
         void *context;
@@ -51,6 +53,14 @@ extern "C"
         MMPreviewPlaybackSelect *select_scene;
         int (*present_outgoing)(void *);
         MMGraphicsMoviePaletteSource palette;
+        /* Editors may supply their effective scene order and prepare the audio
+         * schedule from the same journal before the session restores voices. */
+        const MMMovieSceneOrder *order;
+        const MMCaptionFonts *fonts;
+        int (*cancel_previews)(void *);
+        int (*prepare_audio)(void *, MMI32 scene);
+        int *caption_layout_status;
+        MMU32 (*ticks)(void);
     } MMPreviewPlaybackHost;
     typedef struct MMPreviewSceneHost
     {
@@ -237,6 +247,9 @@ extern "C"
     int mm_preview_session_write_actor_sound_draft(MMPreviewSession *, MMU32 scene, const struct MMMovieSoundArchiveEdit *,
         const MMMovieTimingCue *, size_t occurrence, const struct MMActorTrackArchive *, MMPreviewActorSoundDraft *);
     void mm_preview_session_reset_playback(MMPreviewSession *);
+    void mm_preview_session_stop_playback(MMPreviewSession *);
+    void mm_preview_session_seek_playback(MMPreviewSession *);
+    void mm_preview_session_select_playback_view(MMPreviewSession *, int keep_audio);
     /* The session owns the published seek schedule. Readers borrow it until
      * the next timing edit, publication or session replacement. */
     const MMMovieSoundSchedule *mm_preview_session_seek_schedule(const MMPreviewSession *);
