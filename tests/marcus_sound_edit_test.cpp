@@ -10,6 +10,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
 #include "soc_core.h"
 #include "actor_track_fixture.h"
@@ -305,6 +306,33 @@ int main(int argc, char **argv)
         check(marcus_remove_sound(p.get(), 0) && Bytes(saved) == original, "Editing leaves input file untouched");
         ActorSounds(actorMovie);
         check(marcus_open(p.get(), actorMovie.c_str(), argv[1], argv[2]) && marcus_info(p.get(), &info), "Open actor sound fixture");
+        auto actorCues = [&] {
+            std::vector<std::tuple<long, long, long, long, long>> cues;
+            MarcusInfo current = {};
+            check(marcus_info(p.get(), &current), "Read actor sound sheet");
+            for (int i = 0; i < current.sound_count; ++i) {
+                MarcusSound cue = {};
+                check(marcus_sound(p.get(), i, &cue), "Read a sound sheet cue");
+                if (cue.actor_sound)
+                    cues.emplace_back(cue.frame, cue.actor_id, cue.style, cue.volume, cue.motion_cel);
+            }
+            return cues;
+        };
+        const auto originalActorCues = actorCues();
+        check(originalActorCues.size() == 2, "Fixture has ordinary and motion actor cues");
+        check(marcus_seek(p.get(), 1), "Seek the actor entrance before changing its costume");
+        MarcusCostume costume = {};
+        bool alternate = false;
+        for (int i = 0, count = marcus_costume_count(p.get(), 0); i < count; ++i)
+            if (marcus_costume(p.get(), 0, i, &costume) && !costume.selected) { alternate = true; break; }
+        check(alternate && marcus_set_costumes(p.get(), 0, &costume, 1), "Publish an edited actor event track");
+        check(actorCues() == originalActorCues, "The live event draft retains the actor's sound sheet");
+        const auto costumedMovie = (dir / "costumed-sound.3mm").u8string();
+        check(marcus_save_copy(p.get(), costumedMovie.c_str()) && marcus_undo(p.get()) && actorCues() == originalActorCues,
+            "Undo restores the original actor timing");
+        check(marcus_open(p.get(), costumedMovie.c_str(), argv[1], argv[2]) && actorCues() == originalActorCues,
+            "Reopened costume draft agrees with live actor timing");
+        check(marcus_open(p.get(), actorMovie.c_str(), argv[1], argv[2]) && marcus_info(p.get(), &info), "Return to actor sound editing");
         int edited = 0;
         for (int i = 0; i < info.sound_count; ++i) {
             check(marcus_sound(p.get(), i, &sound), "Actor fixture cue"); if (!sound.actor_sound) continue;

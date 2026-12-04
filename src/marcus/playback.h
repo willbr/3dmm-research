@@ -28,7 +28,8 @@ class MarcusPlayback
     bool Auditioning() const;
     static bool ReadTiming(const MM::PreviewPresentation &presentation, MMMovieTimingHolds &timing,
                            MM::Error &error, const std::shared_ptr<KauaiFonts::FontCatalog> &fonts = {});
-    static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MarcusScene *, std::size_t count,
+    static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MMMovieSceneOrder &,
+                             const MMMovieRangeJournal &, std::size_t count,
                              MarcusWaveformCache &, KauaiFonts::FontCatalog *, MM::Error &);
     void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
     bool RestoreAudio(std::size_t scene, MM::Error &);

@@ -27610,3 +27610,30 @@ playback. SDL matched all 16 observed retail sound requests. Both hosts'
 seek canvases matched suite `20261204T053539Z-bf155de0` byte for byte.
 All 90 comparison statuses matched that suite, including 36 existing
 differences and 23 inconclusive results.
+
+## Shared actor journal for seek timing (4 December 2026)
+
+The native Preview fixture mounts a standalone actor event draft and checks
+that seeking resumes its replacement cue with the authored volume and exact
+8,000-sample offset at 48 kHz. A missing draft preserves the installed schedule.
+Removing the override restores the stored cue. The headless Marcus sound-edit
+fixture commits a costume draft, then compares ordinary and motion cues before
+the edit, after undo, and after saving and reopening the edited movie.
+The Marcus prop integration test checks that inserting and undoing silent
+actors preserves the ready movie timing and sound lanes.
+
+Twenty-five x64 checks, eleven x86 checks, six AddressSanitizer checks, and
+two Classic scene editing and save/load checks passed.
+
+Suite `20261204T062050Z-94e206fb` compared the shared timing reader against
+recorded retail captures for dissolve, sampled audio, actor audio, static
+text, and scrolling text. Each host matched 300 frame markers per mode. SDL
+matched all 16 observed retail sound requests. Both hosts' seek canvases were
+byte-identical to suite `20261204T055422Z-6312e044`. All 90 comparison statuses
+matched that suite, including 36 differences and 23 inconclusive results.
+
+After preserving cached timing for silent actor additions, suite
+`20261204T062716Z-72bcf0b9` repeated actor audio and sampled audio. Both hosts
+matched all 120 recorded retail frame markers per mode, and SDL matched all
+16 retail sound requests. Seek image hashes and comparison statuses matched
+the preceding suite.

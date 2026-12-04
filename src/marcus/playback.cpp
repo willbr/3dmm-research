@@ -1,7 +1,5 @@
 #include "playback.h"
 #include "sdl_movie_audio.h"
-#include "playback_scene.h"
-#include "sound_timeline.h"
 #include "waveform.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
@@ -9,6 +7,7 @@
 #include "mm/caption_render.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_playback.h"
+#include "mm/preview_session.h"
 #include "mm/scene_data.h"
 #include "mm/caption_raster.h"
 #include "mm/caption_runs.h"
@@ -221,31 +220,19 @@ bool MarcusPlayback::ReadTiming(const PreviewPresentation &presentation, MMMovie
     return status == MM_SOUND_COLLECT_OK;
 }
 
-bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MarcusScene *scenes,
-                                  std::size_t count, MarcusWaveformCache &waveforms, KauaiFonts::FontCatalog *fonts,
-                                  Error &error)
+bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
+                                  const MMMovieRangeJournal &ranges, std::size_t count, MarcusWaveformCache &waveforms,
+                                  KauaiFonts::FontCatalog *fonts, Error &error)
 {
     const auto timingFonts = OpenTimingFonts(fonts);
     const auto captionServices = mm_caption_font_host_services(timingFonts.get());
     struct Context
     {
         Preview &preview;
-        const MarcusScene *scenes;
         MarcusWaveformCache &waveforms;
-        Error &error;
         std::exception_ptr failure;
-    } context{preview, scenes, waveforms, error, {}};
-    const MMPreviewSoundAnalysis input{&context, &captionServices,
-        [](void *p, std::size_t index, MMMovieTimingRange *range, const MMPreviewOwnedPresentationOutput *output) -> int {
-            auto &host = *static_cast<Context *>(p);
-            try
-            {
-                if (!marcus_playback_scene_timing_range(host.scenes + index, range))
-                    throw std::out_of_range("Movie sound scene is outside the native range.");
-                return host.preview.ReadTimingPresentation({MM_SCENE_CHUNK, range->chunk}, *output, host.error);
-            }
-            catch (...) { host.failure = std::current_exception(); return 0; }
-        },
+    } context{preview, waveforms, {}};
+    const MMPreviewSeekAnalysis input{&order, &ranges, &captionServices, &context,
         [](void *p, const MMPreviewCue *cue, MMMovieAudioTiming *out) -> int {
             auto &host = *static_cast<Context *>(p);
             try
@@ -256,14 +243,13 @@ bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview
             catch (...) { host.failure = std::current_exception(); return 0; }
         }};
     int layoutStatus;
-    const int status = staged ? mm_preview_sound_schedule_extend(staged, count, &input, &layoutStatus) :
-                                preview.ExtendSeekSchedule(count, input, layoutStatus);
+    const int status = preview.ExtendSeekSchedule(staged, count, input, layoutStatus);
     mm_caption_font_host_check(timingFonts.get());
     if (context.failure) std::rethrow_exception(context.failure);
     if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
     if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
     if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");
-    return status == MM_SOUND_COLLECT_OK;
+    return status == MM_SOUND_COLLECT_OK || Fail(error, "Cannot read scene timing.");
 }
 
 bool MarcusPlayback::RestoreAudio(std::size_t scene, Error &error)

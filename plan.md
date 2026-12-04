@@ -2646,10 +2646,14 @@ The native Preview session now owns the seek schedule used by Studio playback
 and by Marcus playback, time seeks, waveforms, and the sound sheet. Range edits
 reuse cached cues and holds, and scene order changes keep the common prefix.
 Marcus stages range edits and timing helper results before publishing them.
-Next, route Marcus's timing reads through the native edit journal so its live
-actor membership and authored tracks reach the same schedule inputs as Studio's.
-Use that journal for both the sound sheet and seek audio. Verify that their
-timing agrees with a saved and reopened copy after actor and track edits.
+Marcus now publishes actor membership and mounted event drafts to the native
+edit journal. Both hosts read scene order, range overrides, authored tracks,
+and membership through the C89 timing reader. Marcus rebuilds live timing
+when the actor journal changes, including undo.
+Next, send the immutable actor journal and mounted draft references to Marcus's
+timing helper so movie-wide timing stays in the background after these edits.
+Then route Marcus scene selection through the native Preview admission used by
+Studio, preserving Marcus's framing and transition behavior.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

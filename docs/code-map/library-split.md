@@ -3031,6 +3031,13 @@ the committed range. Playback, time queries, and frame waveforms borrow that
 schedule. A timing helper result is reconciled against the live ranges before
 it takes ownership of the session's cache.
 
+Marcus publishes membership and mounted actor event drafts into the same
+native journal Studio uses for timing. The journal decodes new drafts before
+publishing the edited rows. The seek schedule builder reads the
+native scene order and range view in both hosts and uses the journal for
+stored and virtual scenes. Marcus analyzes live actor edits in the current
+session and reuses the schedule for its sound sheet and seek audio.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

@@ -333,6 +333,19 @@ static const SceneActorTrack *find_actor_track(const MMMovieSceneJournal *journa
     return row ? row->file : NULL;
 }
 
+static SceneActorTrack *make_actor_track(MMActorTrack *track, const MMTagServices *tags,
+                                        MMI32 first, MMI32 last, int with_route)
+{
+    SceneActorTrack *edit = malloc(sizeof(*edit));
+    if (edit)
+    {
+        mm_actor_track_revision_take(&edit->revision, track, tags, first, last, 0);
+        edit->references = 1;
+        edit->with_route = with_route;
+    }
+    return edit;
+}
+
 static int init_scene_journal(MMMovieSceneJournal *journal, const MMStorageAllocator *allocator)
 {
     return mm_movie_camera_journal_init(&journal->cameras, allocator) &&
@@ -521,7 +534,7 @@ static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor
                                const MMMovieSceneRange *range, MMActorTrack *track, const MMTagServices *tags,
                                MMI32 first, MMI32 last, int with_route, void *context, MMMovieSceneApply *apply)
 {
-    SceneActorTrack *edit = malloc(sizeof(*edit));
+    SceneActorTrack *edit = make_actor_track(track, tags, first, last, with_route);
     SceneUndo *record;
     MMMovieActorTrackEdit row = {0};
     if (!edit)
@@ -529,9 +542,6 @@ static int commit_actor_track(MMMovieSceneEdits *edits, MMU32 scene, MMU32 actor
         mm_actor_track_dispose(track, tags);
         return -1;
     }
-    mm_actor_track_revision_take(&edit->revision, track, tags, first, last, 0);
-    edit->references = 1;
-    edit->with_route = with_route;
     record = stage_scene_edit(&edits->journal, scene);
     if (record)
     {
@@ -580,6 +590,136 @@ const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *journa
     if (last)
         *last = edit->revision.last;
     return &edit->revision.track;
+}
+
+static int same_member(const MMMovieActorMembership *before, const MMMovieActorMembership *after)
+{
+    return before->membership == after->membership && before->actor.scene == after->actor.scene &&
+           before->actor.number == after->actor.number && before->actor.actor_id == after->actor.actor_id;
+}
+
+static int same_timing_tracks(const MMMovieActorTrackJournal *before, const MMMovieActorTrackJournal *sources)
+{
+    const MMMovieActorTrackEdit *old_tracks = mm_movie_track_journal_data(before);
+    const MMMovieActorTrackEdit *new_tracks = mm_movie_track_journal_data(sources);
+    MMU32 i;
+    if (before->count != sources->count)
+        return 0;
+    for (i = 0; i < sources->count; ++i)
+        if (old_tracks[i].source != new_tracks[i].source || old_tracks[i].scene != new_tracks[i].scene ||
+            old_tracks[i].actor != new_tracks[i].actor)
+            return 0;
+    return 1;
+}
+
+static int same_members(const MMMovieActorMembershipJournal *before, const MMMovieActorMembershipJournal *after)
+{
+    const MMMovieActorMembership *old_members = mm_movie_membership_journal_data(before);
+    const MMMovieActorMembership *new_members = mm_movie_membership_journal_data(after);
+    MMU32 i;
+    if (before->count != after->count)
+        return 0;
+    for (i = 0; i < before->count; ++i)
+        if (!same_member(old_members + i, new_members + i))
+            return 0;
+    return 1;
+}
+
+static const MMMovieActorMembership *next_timing_member(const MMMovieActorMembershipJournal *members,
+                                                       const MMMovieActorTrackJournal *tracks, MMU32 *index)
+{
+    const MMMovieActorMembership *rows = mm_movie_membership_journal_data(members);
+    /* Default tracks for newly placed actors have no authored sound. */
+    while (*index < members->count)
+    {
+        const MMMovieActorMembership *row = rows + (*index)++;
+        if (row->membership != MM_ACTOR_MEMBERSHIP_ADDED ||
+            mm_movie_track_journal_find(tracks, row->actor.scene, row->actor.number))
+            return row;
+    }
+    return NULL;
+}
+
+static int same_timing_members(const MMMovieActorMembershipJournal *before, const MMMovieActorMembershipJournal *after,
+                               const MMMovieActorTrackJournal *tracks)
+{
+    const MMMovieActorMembership *old_member, *new_member;
+    MMU32 old_index = 0, new_index = 0;
+    do
+    {
+        old_member = next_timing_member(before, tracks, &old_index);
+        new_member = next_timing_member(after, tracks, &new_index);
+        if (!old_member || !new_member)
+            return old_member == new_member;
+    } while (same_member(old_member, new_member));
+    return 0;
+}
+
+static int stage_timing_tracks(const MMMovieActorTrackJournal *current, const MMMovieActorTrackJournal *sources,
+                                MMMovieActorTrackJournal *staged, void *context, MMMovieReadTimingTrack *read)
+{
+    const MMMovieActorTrackEdit *rows = mm_movie_track_journal_data(sources);
+    MMU32 i;
+    for (i = 0; i < sources->count; ++i)
+    {
+        MMMovieActorTrackEdit row = rows[i];
+        const MMMovieActorTrackEdit *old = mm_movie_track_journal_find(current, row.scene, row.actor);
+        SceneActorTrack *edit;
+        int stored;
+        if (old && old->source == row.source)
+        {
+            if (!mm_movie_track_journal_set(staged, old))
+                return -1;
+            continue;
+        }
+        {
+            MMActorTrack track = {0};
+            const int result = read(context, row.source, &track.events);
+            if (result <= 0)
+                return result;
+            edit = make_actor_track(&track, NULL, 0, 0, 0);
+            if (!edit)
+            {
+                mm_actor_track_dispose(&track, NULL);
+                return -1;
+            }
+        }
+        row.file = edit;
+        stored = mm_movie_track_journal_set(staged, &row);
+        release_actor_track(edit);
+        if (!stored)
+            return -1;
+    }
+    return 1;
+}
+
+int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *journal, const MMMovieActorMembershipJournal *members,
+                                        const MMMovieActorTrackJournal *sources, void *context,
+                                        MMMovieReadTimingTrack *read)
+{
+    MMMovieActorMembershipJournal staged_members = {0};
+    MMMovieActorTrackJournal staged_tracks = {0};
+    const int same_tracks = same_timing_tracks(&journal->actor_tracks, sources);
+    int preserve_timing;
+    int status = -1;
+    if (same_tracks && same_members(&journal->members, members))
+        return 1;
+    preserve_timing = same_tracks && same_timing_members(&journal->members, members, sources);
+    if (mm_movie_membership_journal_init(&staged_members, &journal->members.storage.allocator, members->files) &&
+        mm_movie_membership_journal_copy(&staged_members, members) &&
+        mm_movie_track_journal_init(&staged_tracks, &journal->actor_tracks.storage.allocator, &actor_track_references))
+        status = stage_timing_tracks(&journal->actor_tracks, sources, &staged_tracks, context, read);
+    if (status == 1)
+    {
+        mm_movie_membership_journal_dispose(&journal->members);
+        mm_movie_track_journal_dispose(&journal->actor_tracks);
+        journal->members = staged_members;
+        journal->actor_tracks = staged_tracks;
+        return preserve_timing ? 1 : 2;
+    }
+    mm_movie_membership_journal_dispose(&staged_members);
+    mm_movie_track_journal_dispose(&staged_tracks);
+    return status;
 }
 
 MMActorMembershipChange mm_actor_membership_change(const MMActorMembership *before, const MMActorMembership *after)

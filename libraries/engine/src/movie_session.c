@@ -481,7 +481,7 @@ static int actor_receive(void *context, const MMReadStream *stream)
     return mm_actor_read_header(stream, read->value) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
 }
 
-static int actor_read(const MMMovieSessionGraph *graph, MMU32 number, MMU32 type, ActorRead *read)
+static int actor_read(const MMMovieSessionGraph *graph, MMU32 root, MMU32 number, MMU32 type, ActorRead *read)
 {
     MMChunkAccess chunks;
     MMChunkEntry entry;
@@ -490,9 +490,9 @@ static int actor_read(const MMMovieSessionGraph *graph, MMU32 number, MMU32 type
     if (!graph || !graph->access || !graph->payload)
         return MM_MOVIE_BAD_FILE;
     graph->access(graph->context, &chunks);
-    if (mm_chunk_find(&chunks, ACTOR_TYPE, number, &position) != MM_CHUNK_OK)
+    if (mm_chunk_find(&chunks, root, number, &position) != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
-    status = type == ACTOR_TYPE ? mm_chunk_at(&chunks, position, &entry)
+    status = type == root ? mm_chunk_at(&chunks, position, &entry)
                                 : mm_session_child(&chunks, position, 0, type, &entry, &child);
     if (status != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
@@ -504,7 +504,7 @@ int mm_movie_actor_header(const MMMovieSessionGraph *graph, MMU32 number, void *
 {
     ActorRead read = {NULL, NULL, NULL, 0};
     read.value = header;
-    return actor_read(graph, number, ACTOR_TYPE, &read);
+    return actor_read(graph, ACTOR_TYPE, number, ACTOR_TYPE, &read);
 }
 
 int mm_movie_actor_route(const MMMovieSessionGraph *graph, MMU32 number, const MMActorRouteReader *reader, void **out)
@@ -512,7 +512,7 @@ int mm_movie_actor_route(const MMMovieSessionGraph *graph, MMU32 number, const M
     ActorRead read = {NULL, NULL, NULL, 0};
     int status;
     read.route = reader;
-    status = actor_read(graph, number, ACTOR_ROUTE_TYPE, &read);
+    status = actor_read(graph, ACTOR_TYPE, number, ACTOR_ROUTE_TYPE, &read);
     if (status == MM_MOVIE_OK)
         *out = read.value;
     else if (read.value)
@@ -520,18 +520,30 @@ int mm_movie_actor_route(const MMMovieSessionGraph *graph, MMU32 number, const M
     return status;
 }
 
-int mm_movie_actor_events(const MMMovieSessionGraph *graph, MMU32 number, const MMActorEventServices *services,
-                          void **out)
+static int actor_events(const MMMovieSessionGraph *graph, MMU32 root, MMU32 number,
+                        const MMActorEventServices *services, void **out)
 {
     ActorRead read = {NULL, NULL, NULL, 0};
     int status;
     read.events = services;
-    status = actor_read(graph, number, ACTOR_EVENTS_TYPE, &read);
+    status = actor_read(graph, root, number, ACTOR_EVENTS_TYPE, &read);
     if (status == MM_MOVIE_OK)
         *out = read.value;
     else if (read.value)
         services->release(read.value);
     return status;
+}
+
+int mm_movie_actor_events(const MMMovieSessionGraph *graph, MMU32 number, const MMActorEventServices *services,
+                          void **out)
+{
+    return actor_events(graph, ACTOR_TYPE, number, services, out);
+}
+
+int mm_movie_actor_event_chunk(const MMMovieSessionGraph *graph, MMU32 number,
+                               const MMActorEventServices *services, void **out)
+{
+    return actor_events(graph, ACTOR_EVENTS_TYPE, number, services, out);
 }
 
 typedef struct ActorFontTag

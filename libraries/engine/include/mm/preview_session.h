@@ -34,6 +34,14 @@ extern "C"
          * this callback enables the full active-voice seek schedule. */
         MMPreviewWaveMeasure *measure_wave;
     } MMPreviewPlaybackAudio;
+    typedef struct MMPreviewSeekAnalysis
+    {
+        const MMMovieSceneOrder *order;
+        const MMMovieRangeJournal *ranges;
+        const MMCaptionFonts *fonts;
+        void *context;
+        int (*cue)(void *, const MMPreviewCue *, MMMovieAudioTiming *);
+    } MMPreviewSeekAnalysis;
     typedef int MMPreviewPlaybackSelect(void *, MMU32 scene, int continuing);
     typedef struct MMPreviewPlaybackHost
     {
@@ -162,6 +170,10 @@ extern "C"
      * previous journal is still installed. Failed edits do not call this. */
     void mm_preview_session_scene_edit_applied(MMPreviewSession *, MMU32 scene, const MMU32 *actor,
                                                int scene_list, const MMMovieSceneJournal *next);
+    /* Publish actor timing from a host's native edit snapshot after its sources
+     * are mounted. Results follow mm_movie_scene_journal_timing_actors. */
+    int mm_preview_session_timing_actors(MMPreviewSession *, const MMMovieActorMembershipJournal *,
+                                         const MMMovieActorTrackJournal *);
     void mm_preview_session_reset_playback(MMPreviewSession *);
     /* The session owns the published seek schedule. Readers borrow it until
      * the next timing edit, publication or session replacement. */
@@ -169,7 +181,10 @@ extern "C"
     void mm_preview_session_seek_schedule_rate(MMPreviewSession *, double fps);
     /* Transfer a detached schedule and release the previous owner. */
     void mm_preview_session_install_seek_schedule(MMPreviewSession *, MMMovieSoundSchedule *);
-    int mm_preview_session_extend_seek_schedule(MMPreviewSession *, size_t, const MMPreviewSoundAnalysis *, int *);
+    /* A null schedule selects the session's published schedule. A detached
+     * schedule can use prospective range edits during staging. */
+    int mm_preview_session_extend_seek_schedule(MMPreviewSession *, MMMovieSoundSchedule *, size_t,
+                                                const MMPreviewSeekAnalysis *, int *layout_status);
     int mm_preview_session_stage_seek_schedule(const MMPreviewSession *, const MMMovieSceneOrder *,
                                               const MMMovieRangeJournal *, MMMovieSoundSchedule **);
     int mm_preview_session_update_seek_schedule(MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *);

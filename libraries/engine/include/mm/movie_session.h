@@ -84,6 +84,8 @@ MMMovieSessionGraph mm_movie_cache_graph(const struct MMResourceCache *);
 int mm_movie_actor_header(const MMMovieSessionGraph *, MMU32 number, void *header);
 int mm_movie_actor_route(const MMMovieSessionGraph *, MMU32 number, const MMActorRouteReader *, void **out);
 int mm_movie_actor_events(const MMMovieSessionGraph *, MMU32 number, const MMActorEventServices *, void **out);
+/* Read a standalone GGAE event draft from its source archive. */
+int mm_movie_actor_event_chunk(const MMMovieSessionGraph *, MMU32 number, const MMActorEventServices *, void **out);
 
 enum { MM_ACTOR_TAG_TEMPLATE_LINK, MM_ACTOR_TAG_TEXT_ORDER };
 /* Validate the actor dependencies before publishing any tags. Visit the

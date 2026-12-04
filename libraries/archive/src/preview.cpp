@@ -809,9 +809,10 @@ void Preview::InstallSeekSchedule(MMMovieSoundSchedule *schedule)
 {
     mm_preview_session_install_seek_schedule(&_impl->session, schedule);
 }
-int Preview::ExtendSeekSchedule(std::size_t count, const MMPreviewSoundAnalysis &input, int &layoutStatus)
+int Preview::ExtendSeekSchedule(MMMovieSoundSchedule *schedule, std::size_t count, const MMPreviewSeekAnalysis &input,
+                                int &layoutStatus)
 {
-    return mm_preview_session_extend_seek_schedule(&_impl->session, count, &input, &layoutStatus);
+    return mm_preview_session_extend_seek_schedule(&_impl->session, schedule, count, &input, &layoutStatus);
 }
 int Preview::StageSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges,
                                MMMovieSoundSchedule **out) const
@@ -821,6 +822,15 @@ int Preview::StageSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRang
 int Preview::UpdateSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges)
 {
     return mm_preview_session_update_seek_schedule(&_impl->session, &order, &ranges);
+}
+bool Preview::SetTimingActorEdits(const MMMovieActorMembershipJournal &members, const MMMovieActorTrackJournal &tracks,
+                                  bool &changed, Error &error)
+{
+    const int status = mm_preview_session_timing_actors(&_impl->session, &members, &tracks);
+    changed = status == 2;
+    if (status == -1)
+        throw std::bad_alloc();
+    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited actor events for movie timing.");
 }
 template <class Output>
 bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error &error)

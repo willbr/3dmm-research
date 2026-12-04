@@ -224,6 +224,13 @@ int mm_movie_scene_edits_animate(MMMovieSceneEdits *, const MMMovieSceneRange *,
 int mm_movie_scene_edits_costumes(MMMovieSceneEdits *, MMU32 scene, MMU32 actor, MMActorTrack *,
                                   const MMTagServices *, MMI32 actor_first, MMI32 actor_last, void *, MMMovieSceneApply *);
 const MMActorTrack *mm_movie_scene_actor_track(const MMMovieSceneJournal *, MMU32 scene, MMU32 actor, MMI32 *last);
+typedef int MMMovieReadTimingTrack(void *, MMI32 source, MMActorEventTable **);
+/* Import membership and mounted event drafts into the journal used for timing.
+ * Source IDs identify immutable mounted drafts. The reader transfers the
+ * event table on success. Return 2 if timing changes, 1 if timing still matches,
+ * 0 for an unreadable draft or -1 for allocation failure. */
+int mm_movie_scene_journal_timing_actors(MMMovieSceneJournal *, const MMMovieActorMembershipJournal *,
+                                        const MMMovieActorTrackJournal *, void *, MMMovieReadTimingTrack *);
 typedef int MMMovieSceneWriteText(void *, const MMMovieActorTextEdit *, MMU32 actor, int inserted);
 int mm_movie_scene_actor_edits_store(const MMMovieSceneJournal *, const struct MMMovieArchiveEditor *,
                                      void *, MMMovieSceneWriteText *);

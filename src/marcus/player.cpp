@@ -553,6 +553,12 @@ bool UpdateSeekSchedule(MarcusPlayer &player)
 
 bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &);
 
+bool HasActorTimingOverrides(const MarcusPlayer &player)
+{
+    const auto &edits = *player.edits;
+    return edits.costumes->count || edits.members->count != edits.members->additions;
+}
+
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
@@ -561,9 +567,19 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
+    bool actorTimingChanged;
     if (!host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
-                                               &player.names, &player.baseNames)) || !UpdateSeekSchedule(player))
+                                               &player.names, &player.baseNames)) ||
+        !player.preview.SetTimingActorEdits(*edits.members, *edits.costumes, actorTimingChanged, error) ||
+        !UpdateSeekSchedule(player))
         return false;
+    if (actorTimingChanged)
+    {
+        // A newly placed actor has no authored event draft until it is edited.
+        if (HasActorTimingOverrides(player))
+            player.timingJob.reset();
+        player.timingFailed = false;
+    }
     const auto selected = static_cast<std::size_t>(player.selected);
     if (selected < cached && selected < player.sceneInfo.size() &&
         player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
@@ -670,31 +686,33 @@ MarcusPlayer::AnimationCache *Animation(MarcusPlayer *player, int object, MM::Er
     }
     return &found->second;
 }
-bool ReadSoundTimeline(MarcusPlayer *player, int index, const MarcusScenes &scenes,
+bool ReadSoundTimeline(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
                        MMMovieSoundSchedule *staged, MM::Error &error)
 {
-    if (index < 0 || static_cast<std::size_t>(index) >= scenes.size())
+    const auto &order = *player->SceneOrder();
+    if (index < 0 || static_cast<std::size_t>(index) >= order.count)
         return false;
     const auto count = static_cast<std::size_t>(index) + 1;
     if (mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) >= count)
         return true;
-    return MarcusPlayback::ExtendTiming(staged, player->preview, scenes.Data(), count, player->waveforms,
+    return MarcusPlayback::ExtendTiming(staged, player->preview, order, ranges, count, player->waveforms,
                                         player->timingInput ? player->timingInput->fonts.get() : nullptr, error);
 }
 bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
 {
-    return ReadSoundTimeline(player, index, player->sceneInfo, nullptr, error);
+    return ReadSoundTimeline(player, index, *player->frameRanges, nullptr, error);
 }
-bool ReadSoundSheet(MarcusPlayer *player, int index, const MarcusScenes &scenes,
+bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
                     MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error)
 {
     sheet.Clear();
     // A new empty scene has no authored cues. Let the pending base analysis
     // finish before deriving any sounds carried from earlier scenes.
     if (static_cast<std::size_t>(index) >= player->baseSceneInfo.size() &&
+        !HasActorTimingOverrides(*player) &&
         mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) < player->baseSceneInfo.size())
         return true;
-    if (!ReadSoundTimeline(player, index, scenes, staged, error))
+    if (!ReadSoundTimeline(player, index, ranges, staged, error))
         return false;
     struct Context
     {
@@ -724,7 +742,7 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, const MarcusScenes &scenes,
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error)
 {
-    return ReadSoundSheet(player, index, player->sceneInfo, nullptr, player->soundSheet, error);
+    return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error);
 }
 MarcusProjection CopyProjection(const MM::PreviewProjection &source)
 {
@@ -915,7 +933,7 @@ struct RangeEditHost
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
         if (status != MM_SOUND_REFRAME_OK) return false;
         timeline.reset(staged);
-        return ReadSoundSheet(&movie, movie.selected, scenes, timeline.get(), sheet, error);
+        return ReadSoundSheet(&movie, movie.selected, *ranges, timeline.get(), sheet, error);
     }
 
     static int Effect(void *context, MMMovieRangeEffect effect, const MMMovieRangeEdit *edit, int restoring)
@@ -2747,10 +2765,11 @@ extern "C"
         {
             if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) == player->sceneInfo.size())
                 return marcus_movie_time(player, time) ? 1 : -1;
+            if (!player->timingInput || HasActorTimingOverrides(*player) ||
+                (player->timingStarted && !player->timingJob))
+                return marcus_movie_time(player, time) ? 1 : -1;
             if (player->timingFailed)
                 return -1;
-            if (!player->timingInput || (player->timingStarted && !player->timingJob))
-                return marcus_movie_time(player, time) ? 1 : -1;
             if (!player->timingStarted)
             {
                 const auto &rows = player->baseSceneInfo;

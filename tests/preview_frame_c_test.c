@@ -1,5 +1,6 @@
 #include "asset_resources.h"
 #include "mm/actor_animation.h"
+#include "mm/actor_persistence.h"
 #include "mm/background_preview.h"
 #include "mm/body_create.h"
 #include "mm/material_resource.h"
@@ -584,7 +585,7 @@ done:
     return result;
 }
 
-static int seek_actor_audio(MMPreviewSession *session)
+static int seek_actor_audio(MMPreviewSession *session, MMPreviewCue *ordinary)
 {
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
@@ -609,7 +610,7 @@ static int seek_actor_audio(MMPreviewSession *session)
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && sound.count == 4);
     CHECK(sound.requests[3].cue.volume == 32768 && !sound.requests[3].cue.queue &&
           sound_offset(sound.requests + 3, 8002) && sound.measures == measures);
-    cue = sound.requests[0].cue;
+    *ordinary = cue = sound.requests[0].cue;
     CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
     CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.type == MM_SOUND_WAVE && timing.source == 0 &&
           timing.number == sound.requests[0].number && timing.seconds > 0);
@@ -650,6 +651,107 @@ static int set_timing_test_track(MMPreviewSession *session, MMU32 scene, MMU32 a
     result = mm_movie_scene_edits_costumes(&session->scene_edits, scene, actor, &track, NULL,
                                            0, 30, NULL, accept_timing_edit) == 1;
 done:
+    mm_actor_track_dispose(&track, NULL);
+    return result;
+}
+
+static int timing_archive_writer(void *context, MMArchiveWriter *writer)
+{
+    *writer = mm_private_archive_writer(context);
+    return 1;
+}
+
+static int save_timing_archive(void *context)
+{
+    return mm_private_archive_save(context, 0);
+}
+
+static void timing_fixture_lease(void *context) { (void)context; }
+
+static int mounted_timing_track(PreviewHost *host, const char *path, const MMResourceServices *profile,
+                                const MMPreviewCue *ordinary)
+{
+    const MMMovieEditFileServices lease = {timing_fixture_lease, timing_fixture_lease};
+    const MMPrivateArchiveProfile file_profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 1);
+    MMPreviewSession *session = host->session;
+    MMPrivateArchive *file = NULL;
+    MMActorTrackArchive draft = {NULL, timing_archive_writer, save_timing_archive};
+    MMActorTrack track = {0};
+    MMActorSound replacement = {0};
+    MMActorEvent event = {0};
+    MMMovieActorTrackJournal tracks = {0}, original = {0};
+    MMMovieActorMembershipJournal members = {0};
+    MMMovieActorTrackEdit row = {0};
+    PlaybackSound sound = {0};
+    MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    const MMMovieSoundSchedule *schedule;
+    const MMPreviewActor *actor;
+    MMU32 i, restored = 0;
+    int result = 0;
+    for (i = 0; i < session->live.original_actors; ++i)
+    {
+        actor = mm_preview_live_actor_view(&session->live, i);
+        if (actor->header.actor_id == ordinary->actor)
+            break;
+    }
+    CHECK(i < session->live.original_actors);
+    row.scene = session->live.status.asset_number;
+    row.actor = actor->number;
+    row.source = 14003;
+    row.file = &draft;
+    event.aet = MM_ACTOR_SOUND;
+    event.nfrm = ordinary->frame;
+    replacement.child = ordinary->child;
+    replacement.tag.sid = ordinary->source;
+    replacement.tag.type = ordinary->type;
+    replacement.tag.number = ordinary->number;
+    replacement.style = ordinary->style;
+    replacement.volume = 32001;
+    replacement.cel = -1;
+    replacement.loop = 1;
+    CHECK(mm_actor_track_create(&track, NULL, 0, NULL));
+    CHECK(mm_actor_events_insert(track.events, 0, sizeof(replacement), &replacement, &event));
+    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_CREATE, &file_profile);
+    CHECK(file);
+    draft.context = file;
+    CHECK(mm_actor_store_edit_tracks(&track, 0, &draft));
+    mm_private_archive_close(file);
+    file = NULL;
+    CHECK(mm_preview_session_add(session, row.source, path, strlen(path), profile, &host->services) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_movie_track_journal_init(&tracks, NULL, &lease) && mm_movie_track_journal_init(&original, NULL, &lease) &&
+          mm_movie_membership_journal_init(&members, NULL, NULL) && mm_movie_track_journal_set(&tracks, &row));
+    CHECK(mm_preview_session_timing_actors(session, &members, &tracks) == 2);
+    audio.context = &sound;
+    mm_preview_frame_playback_audio(session, &audio);
+    CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK && mm_preview_session_restore_audio(session));
+    schedule = mm_preview_session_seek_schedule(session);
+    CHECK(mm_movie_sound_schedule_size(schedule) == 1);
+    for (i = 0; i < sound.count && sound.requests[i].cue.volume != replacement.volume; ++i)
+    {
+    }
+    CHECK(i < sound.count && sound.requests[i].cue.actor == ordinary->actor && sound_offset(&sound.requests[i], 8000));
+    CHECK(mm_preview_session_timing_actors(session, &members, &tracks) == 1);
+    ++row.source;
+    CHECK(mm_movie_track_journal_set(&tracks, &row) && mm_preview_session_timing_actors(session, &members, &tracks) == 0);
+    CHECK(mm_preview_session_seek_schedule(session) == schedule && mm_movie_sound_schedule_size(schedule) == 1);
+    CHECK(mm_preview_session_timing_actors(session, &members, &original) == 2 && !mm_movie_sound_schedule_size(schedule));
+    sound.count = 0;
+    CHECK(mm_preview_session_restore_audio(session));
+    for (i = 0; i < sound.count; ++i)
+    {
+        CHECK(sound.requests[i].cue.volume != replacement.volume);
+        if (sound.requests[i].cue.actor == ordinary->actor && sound.requests[i].cue.volume == ordinary->volume &&
+            sound_offset(&sound.requests[i], 8000))
+            ++restored;
+    }
+    CHECK(restored == 1);
+    result = 1;
+done:
+    mm_preview_frame_playback_audio(session, NULL);
+    mm_movie_membership_journal_dispose(&members);
+    mm_movie_track_journal_dispose(&original);
+    mm_movie_track_journal_dispose(&tracks);
+    mm_private_archive_close(file);
     mm_actor_track_dispose(&track, NULL);
     return result;
 }
@@ -2070,7 +2172,7 @@ int main(int argc, char **argv)
     size_t center, hit;
     int result = 1;
 
-    if (argc < 6 || argc > 22 || argc == 16 || argc == 18)
+    if (argc < 6 || argc > 23 || argc == 16 || argc == 18)
         return 2;
     mm_preview_frame_session_services(services);
     services->context = &host;
@@ -2201,7 +2303,12 @@ int main(int argc, char **argv)
     CHECK(whole_scene(session, scenes));
     CHECK(continuous_movie(session, scenes));
     CHECK(actor_playback_sound(session));
-    CHECK(seek_actor_audio(session));
+    {
+        MMPreviewCue ordinary;
+        CHECK(seek_actor_audio(session, &ordinary));
+        if (argc >= 23)
+            CHECK(mounted_timing_track(&host, argv[22], &profile, &ordinary));
+    }
     CHECK(timing_scene_edits(session));
     if (argc >= 7)
     {
