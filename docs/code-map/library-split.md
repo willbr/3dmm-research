@@ -3005,7 +3005,10 @@ dependencies keep their first source name and share one ID across canonical
 aliases. C mounts the new archive before walking those dependencies and
 requests cache invalidation after a successful pass that added a mount.
 The binding remains available if a dependent mount fails. Timing and scene
-snapshots use the registry to keep their own leases for generated files.
+snapshots copy the native Preview mount rows and UTF-8 paths in C89, in
+mount order. Generated rows hold independent host file leases that a worker
+can release after the source registry has been cleared. A failed capture
+releases its partial leases and preserves the earlier snapshot.
 After root cache and shade setup the C89 admission policy mounts the sources,
 then selects the first scene on open or restore and the live selection on
 reload. It keeps framing on restore. Shared C edit cursors merge authored IDs
@@ -3201,7 +3204,7 @@ mounts its sources in C89. It applies the request's actor, sound and caption
 journals and writes the C schedule snapshot. A font host supplies the same
 bundled-font catalog and installed-font fallback as the live player.
 The Marcus frame, camera and x86 assembly helpers also own native Preview
-sessions. Their scene snapshots borrow mounted content and apply the effective
+sessions. Their scene snapshots carry the copied mount table and apply the effective
 scene order, range, camera, actor, caption and background journals. Frame and
 camera thumbnails composite captions in the helper. The assembly worker sends
 geometry and depth back to the live player for composition. Absolute actor

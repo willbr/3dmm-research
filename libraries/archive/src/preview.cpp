@@ -918,6 +918,10 @@ MMPreviewSession &Preview::NativeSession()
 {
     return _impl->session;
 }
+const MMPreviewSession &Preview::NativeSession() const
+{
+    return _impl->session;
+}
 int Preview::StageSeekSchedule(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges,
                                MMMovieSoundSchedule **out) const
 {

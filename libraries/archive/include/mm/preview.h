@@ -439,6 +439,7 @@ class Preview
                      const MMCaptionFonts &);
     // Borrowed until the current preview session is replaced.
     MMPreviewSession &NativeSession();
+    const MMPreviewSession &NativeSession() const;
     MMPreviewPlayback &PlaybackState();
     std::int32_t &PlaybackScene();
     std::int32_t PlaybackScene() const;

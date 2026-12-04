@@ -2868,9 +2868,15 @@ for retry, and mounts the generated archive before its dependent sources.
 Pasted actor source names use the same C89 alias rules as playback and
 reuse the ID for the first spelling.
 
-Next, move Preview's mounted-archive capture into C89 for the timing and
-frame workers. Preserve archive order, copied UTF-8 paths, and worker-safe
-ownership of generated files after the live movie reopens.
+C89 now captures the ordered Preview mount table for timing, frame,
+camera, and assembly workers. It copies the UTF-8 paths and owns
+independent generated-file leases. A failed capture preserves the
+previous snapshot. The host lease adapter supports worker-side release
+after the live movie has reopened.
+
+Next, move worker request preparation into C89. Share the timing and
+render snapshot inputs and preserve the assembly worker's geometry-only
+selection. Keep file staging and worker startup behind host interfaces.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

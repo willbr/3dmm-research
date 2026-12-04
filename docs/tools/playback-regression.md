@@ -29009,3 +29009,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T182209Z-22bd4bc9`, including six differences and five inconclusive
 results against retail.
+
+## C89 Preview mount snapshots (4 December 2026)
+
+The C89 owner copies Preview mount rows and UTF-8 paths in session order and
+holds separate file leases for generated sources. The headless playback
+fixture checked multiple archives on one source ID, rollback after a
+partial lease failure, path and file lifetime after Preview reopens, and
+cleanup from a worker thread. A separate AddressSanitizer fixture checked
+path-size overflow, allocation cleanup after a failed pin, and disposal.
+
+All 107 focused x64 checks passed, including strict C89 and the Marcus
+timing, frame and assembly helpers. Twenty-one x86 checks, the standalone
+x86 renderer, 19 Classic checks and 13 AddressSanitizer checks passed.
+Classic `scene-content` passed on a serial rerun after a temporary-file
+creation failure. Classic and SDL matched the reference save/load template
+trace. Seven Studio screenshots matched byte for byte, and all eight V3dmm
+workflow checks passed. Marcus reproduced the prior frame using an embedded VMM
+package and the installed default for the same inner 3MM.
+
+Suite `20261204T184111Z-b6db11f5` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T183010Z-6ec34b97`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T184640Z-96c1e1c2` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T183550Z-f90e5419`, including six differences and five inconclusive
+results against retail.

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <thread>
 #include <vector>
 #include "player.h"
 #include "waveform_core.h"
@@ -15,6 +16,7 @@
 #include "timing_job.h"
 #include "live_edits.h"
 #include "movie_open.h"
+#include "preview_mounts.h"
 #include "content.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_source_ids.h"
@@ -162,6 +164,68 @@ void RetailAdmissionPolicy()
     CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_OK);
     CHECK(calls.opens == 2 && !std::strcmp(calls.paths, "abab") &&
           calls.retired == 1 && state.retail_prepared && !waveforms.peak_bytes);
+}
+
+void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
+{
+    namespace fs = std::filesystem;
+    const auto background = fs::u8path(contentDirectory) / "bkgds.3cn";
+    auto file = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD);
+    file->path = file->directory / fs::u8path(u8"mounted-\u6f22.3cn");
+    const auto path = file->path;
+    CHECK(fs::copy_file(background, path));
+    MM::Preview preview(true);
+    MM::Error error;
+    CHECK(preview.OpenEmpty(resources, error));
+    CHECK(preview.AddContent(2, background.u8string(), error) &&
+          preview.AddContent(42, path.u8string(), error) && preview.AddContent(42, background.u8string(), error));
+
+    struct Probe
+    {
+        int attempted = 0, held = 0, failAt = 0;
+    } probe;
+    const auto pin = [](const void *file) -> void * {
+        auto &p = *const_cast<Probe *>(static_cast<const Probe *>(file));
+        if (++p.attempted == p.failAt)
+            return nullptr;
+        ++p.held;
+        return &p;
+    };
+    const auto release = [](void *lease) { --static_cast<Probe *>(lease)->held; };
+    MMMovieSourceIds mockIds{};
+    CHECK(mm_movie_source_ids_init(&mockIds, nullptr));
+    CHECK(mm_movie_source_ids_add(&mockIds, 42, &probe) == MM_MOVIE_SOURCE_ID_ADDED);
+    MarcusPreviewMountSnapshot staged{};
+    const auto &session = preview.NativeSession();
+    CHECK(marcus_preview_mounts_capture(&staged, &session, &mockIds, pin, release));
+    CHECK(staged.count == 3 && probe.held == 2 && probe.attempted == 2);
+    const auto rows = staged.mounts;
+    probe.failAt = probe.attempted + 2;
+    CHECK(!marcus_preview_mounts_capture(&staged, &session, &mockIds, pin, release));
+    CHECK(staged.mounts == rows && staged.count == 3 && probe.held == 2 && probe.attempted == 4);
+    marcus_preview_mounts_dispose(&staged);
+    CHECK(!probe.held);
+    mm_movie_source_ids_clear(&mockIds, [](void *) {});
+
+    MMMovieSourceIds sources{};
+    CHECK(mm_movie_source_ids_init(&sources, nullptr));
+    auto editFile = MarcusEditFile::Hold(file);
+    CHECK(mm_movie_source_ids_add(&sources, 42, editFile.get()) == MM_MOVIE_SOURCE_ID_ADDED);
+    editFile.release();
+    auto snapshot = std::make_unique<MarcusPreviewMounts>();
+    snapshot->Capture(preview, sources);
+    CHECK(preview.OpenEmpty(resources, error) && !preview.NativeSession().mount_count);
+    mm_movie_source_ids_clear(&sources, MarcusEditFile::Services()->release);
+    const std::weak_ptr<MarcusMovieFile> lifetime = file;
+    file.reset();
+    CHECK(!lifetime.expired() && fs::exists(path) && snapshot->Count() == 3);
+    const auto mounts = snapshot->Data();
+    CHECK(mounts[0].source == 2 && mounts[0].path == background.u8string());
+    CHECK(mounts[1].source == 42 && mounts[1].path == path.u8string());
+    CHECK(mounts[2].source == 42 && mounts[2].path == background.u8string());
+    std::thread worker([snapshot = std::move(snapshot)]() mutable { snapshot.reset(); });
+    worker.join();
+    CHECK(lifetime.expired() && !fs::exists(path));
 }
 
 void MoviePublicationPolicy()
@@ -1697,6 +1761,7 @@ int main(int argc, char **argv)
     MovieOpenPolicy();
     RetailAdmissionPolicy();
     MoviePublicationPolicy();
+    PreviewMountSnapshot(argv[2], argv[3]);
     WaveformPeaks();
     FailedTiming();
     CarryScheduling();
