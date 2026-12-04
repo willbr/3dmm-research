@@ -252,10 +252,12 @@ static bool CaptureActorDrafts(MM::Preview &preview)
 
 int main(int argc, char **argv)
 {
-    if (argc != 6)
+    const bool stored = argc == 7 && std::strcmp(argv[6], "--stored") == 0;
+    if (argc != 6 && !stored)
         return 2;
-    MM::Preview preview;
+    MM::Preview preview(stored);
     MM::Error error;
+    AdmissionTrace trace("MM_PREVIEW_SCENE_ADMISSION_SNAPSHOT");
     auto check = [&](bool ok) {
         if (!ok)
             std::fprintf(stderr, "%s\n", error.message.c_str());
@@ -263,10 +265,23 @@ int main(int argc, char **argv)
     };
     if (!check(preview.Open(argv[2], argv[1], error)))
         return 1;
-    if (preview.Select({0x5343454e, 0}, error) || error.message.find("Missing source 1") == std::string::npos)
-        return 1;
-    if (!check(preview.AddContent(1, argv[3], error)) || !check(preview.AddContent(1, argv[4], error)) ||
-        !check(preview.AddContent(1, argv[5], error)) || !check(preview.Select({0x5343454e, 0}, error)))
+    const MM::Id scene{0x5343454e, 0};
+    auto rejected = [&](MM::Id id, const char *message, MM::ErrorCode code, bool marked) {
+        const bool selected = preview.Select(id, error);
+        if (selected || error.code != code || error.hasChunk != marked || (marked && !(error.chunk == id)) ||
+            error.message.find(message) == std::string::npos)
+        {
+            std::fprintf(stderr, "%s: expected %s, got %s\n", MM::Identity(id).c_str(), message, error.message.c_str());
+            return false;
+        }
+        return trace.Error(selected, error, preview);
+    };
+    if (!rejected(scene, "BKGD", MM::ErrorCode::decode_failed, false) ||
+        !check(preview.AddContent(1, argv[4], error)) || !rejected(scene, "TMPL", MM::ErrorCode::decode_failed, false) ||
+        !check(preview.AddContent(1, argv[3], error)) || !check(preview.AddContent(1, argv[5], error)) ||
+        !rejected({scene.type, 2}, "Scene references missing actor child 900.", MM::ErrorCode::decode_failed, true) ||
+        !rejected({scene.type, 3}, "Background camera is out of range.", MM::ErrorCode::invalid_argument, true) ||
+        !check(preview.Select(scene, error)))
         return 1;
     const auto &info = preview.Info();
     if (!info.scene || !info.timeline || info.actors != 5 || info.firstFrame != 1 || info.lastFrame != 10 ||
@@ -274,7 +289,8 @@ int main(int argc, char **argv)
         return 1;
     MM::PreviewImage first, later, repeated;
     MM::PreviewView view;
-    if (!check(preview.Render(view, first, error)) || !first.coveredPixels || !CaptureActorCatalogue(preview))
+    if (!check(preview.Render(view, first, error)) || !first.coveredPixels || !CaptureActorCatalogue(preview) ||
+        !trace.Info(preview) || !trace.Image(first))
         return 1;
     // Metadata evaluation must use a private track and leave the live pose intact.
     const auto objects = preview.Objects();
@@ -319,13 +335,14 @@ int main(int argc, char **argv)
     if (!check(preview.Render(view, repeated, error)) || first.rgba != repeated.rgba)
         return 1;
     if (!check(preview.Select({0x5343454e, 1}, error)) || !check(preview.Render(view, repeated, error)) ||
-        repeated.rgba == first.rgba || !check(preview.Select({0x5343454e, 0}, error)))
+        repeated.rgba == first.rgba || !trace.Info(preview) || !trace.Image(repeated) || !check(preview.Select(scene, error)))
         return 1;
     view.authoredCamera = false;
     view.includeDepth = true;
     if (!check(preview.Render(view, first, error)) || !first.coveredPixels || !check(preview.SetFrame(5, error)) ||
         info.currentFrame != 5 || info.currentCamera != 1 || !check(preview.Render(view, later, error)) ||
-        !later.coveredPixels || later.rgba == first.rgba)
+        !later.coveredPixels || later.rgba == first.rgba || !trace.Info(preview) || !trace.Image(later) ||
+        !trace.Finish("scene admission", 0, 0))
         return 1;
     MM::PreviewLight light;
     light.yaw = 42;

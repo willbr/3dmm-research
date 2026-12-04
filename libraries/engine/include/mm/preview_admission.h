@@ -31,6 +31,7 @@ extern "C"
         MMPreviewLive *live;
         MMU32 type, number, detail;
         int cache, mark_chunk;
+        int seek_status; /* Opening-frame MM_PREVIEW_LIVE status for direct inspection. */
     } MMPreviewAdmission;
     typedef struct MMPreviewAdmissionTag
     {

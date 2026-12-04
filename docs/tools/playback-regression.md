@@ -28231,3 +28231,26 @@ mode and 300 in playback. SDL matched all 16 retail sound requests. All 600
 seek canvases matched suite `20261204T123732Z-b69f08b6` byte for byte. All 90
 comparison statuses carried over, including 36 differences and 23 inconclusive
 results.
+
+## Direct stored scene inspection in Archive Preview (4 December 2026)
+
+Selecting a SCEN chunk in stored mode now uses the C89 scene loader without
+requiring an entry in the playback order. Direct inspection still accepts
+virtual scene and prop definitions. It preserves the public metadata and
+errors from incomplete admissions, including missing source keys and failed
+chunk identities.
+
+The live and stored providers produced the same 2,074,349-byte admission trace
+on x64 and x86. The rootless archive covers authored cameras, actor and text
+templates, background-only rendering, missing background and template sources,
+a missing actor child and a bad opening camera. The session fixture verified
+that direct selection opens a scene excluded from the effective playback order.
+All 43 x64 checks passed with the malformed scenes in a dedicated inspection
+fixture. The standalone x86 renderer and Classic scene editing and save/load
+also passed.
+
+Suite `20261204T125750Z-47b57601` completed 20 fresh Marcus and SDL runs against
+10 retained retail captures. Each host matched 300 retail frame markers in seek
+mode and 300 in playback. SDL matched all 16 retail sound requests. All 600 seek
+canvases matched suite `20261204T124754Z-01aee57c` byte for byte. All 90 comparison
+statuses carried over, including 36 differences and 23 inconclusive results.

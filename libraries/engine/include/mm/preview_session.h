@@ -190,7 +190,9 @@ extern "C"
     MMMovieSceneSource mm_preview_session_scene_source(const MMPreviewSession *);
     /* Select an original or virtual scene using a committed or staged edit journal.
      * The host loads renderer actors using live->context and returns 1/0 or
-     * -1 for allocation failure. The session collects captions and sound events. */
+     * -1 for allocation failure. The session collects captions and sound events.
+     * With no journal, inspect the chunk or live definition directly, retaining
+     * partial admission diagnostics and applying preview-only prop definitions. */
     int mm_preview_session_admit_scene(MMPreviewSession *, MMU32 scene, int preserve_framing,
                                        const MMMovieSceneJournal *, const MMPreviewSceneHost *);
     /* Edit an actor in the open scene. Appearance replacements are evaluated

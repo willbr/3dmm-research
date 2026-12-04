@@ -265,8 +265,30 @@ static bool PreviewMusic(PChunkyFile file, ChunkNumber scene, PGeneralGroup fram
 
 #include "textbox_acid_fixture.h"
 
+static bool InspectionFailures(PChunkyFile file, const MMSceneState &scene, TAGOnFile background)
+{
+    auto starts = GeneralGroup::PggNew(sizeof(SceneEvent));
+    auto frames = GeneralGroup::PggNew(sizeof(SceneEvent));
+    MMU32 absent = 900;
+    SceneEvent actorEvent = {1, sevtAddActr}, backgroundEvent = {1, sevtSetBkgd}, cameraEvent = {1, sevtChngCamera};
+    ChunkNumber number;
+    bool ok = starts && frames && starts->FInsert(0, sizeof(absent), &absent, &actorEvent) &&
+              SceneArchiveFixture::Create(file, &number, scene) && SceneArchiveFixture::WriteEvents(file, number, frames, starts);
+    if (ok)
+    {
+        starts->Delete(0);
+        ok = starts->FInsert(0, sizeof(background), &background, &backgroundEvent) &&
+             frames->FInsert(0, sizeof(absent), &absent, &cameraEvent) &&
+             SceneArchiveFixture::Create(file, &number, scene) && SceneArchiveFixture::WriteEvents(file, number, frames, starts);
+    }
+    ReleasePpo(&starts);
+    ReleasePpo(&frames);
+    return ok && file->FSave(kctgMvie);
+}
+
 int main(int argc, char **argv)
 {
+    const bool inspectionErrors = argc == 5 && std::strcmp(argv[4], "--admission-errors") == 0;
     if (argc != 4 && argc != 5 &&
         !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--batch-font-orders") == 0 ||
                         std::strcmp(argv[5], "--dissolve") == 0 ||
@@ -276,13 +298,13 @@ int main(int argc, char **argv)
                         std::strcmp(argv[5], "--actor-audio") == 0 || std::strcmp(argv[5], "--route-audio") == 0 ||
                         std::strcmp(argv[5], "--static-text") == 0 || std::strcmp(argv[5], "--scrolling-text") == 0 || std::strcmp(argv[5], "--text-acid") == 0)))
     {
-        std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [TEMPLATES "
+        std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [--admission-errors | TEMPLATES "
                              "[--batch|--batch-font-orders|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|"
                              "--actor-audio|--route-audio|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
-    const bool movie = argc >= 5;
+    const bool movie = argc >= 5 && !inspectionErrors;
     const bool fontOrders = argc == 6 && std::strcmp(argv[5], "--batch-font-orders") == 0;
     const bool batch = fontOrders || (argc == 6 && std::strcmp(argv[5], "--batch") == 0);
     const bool dissolveCameraChange = argc == 6 && std::strcmp(argv[5], "--dissolve-camera-change") == 0;
@@ -553,6 +575,8 @@ int main(int argc, char **argv)
     }
     ok =
         ok && SceneArchiveFixture::WriteEvents(file, emptyScene, movie ? secondFrames : frames, starts) && file->FSave(kctgMvie);
+    if (inspectionErrors)
+        ok = ok && InspectionFailures(file, scene, background);
     ReleasePpo(&secondFrames);
     if (movie)
     {

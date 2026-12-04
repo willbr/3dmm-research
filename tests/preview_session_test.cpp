@@ -116,10 +116,13 @@ int main(int argc, char **argv)
     MM::Preview stored(true);
     const MM::Id scene{MM_SCENE_CHUNK, 0};
     const MMMovieSceneJournal journal{};
+    MMMovieSceneJournal emptyOrder{};
+    emptyOrder.order.ready = 1;
     if (!stored.Open(argv[2], argv[1], error) ||
         !stored.AddContent(1, argv[4], error) || !stored.AddContent(1, argv[3], error) ||
         !stored.AddContent(1, argv[5], error) || !stored.Select(scene, error) || !stored.Info().actors ||
         !stored.SelectMovieScene(scene.number, journal, nullptr, error, true) || !stored.Info().actors ||
+        stored.SelectMovieScene(scene.number, emptyOrder, nullptr, error) || error.code != MM::ErrorCode::decode_failed ||
         !stored.Select(scene, error) || !stored.Info().actors)
     {
         std::fprintf(stderr, "Switching between stored movie and asset previews failed: %s\n", error.message.c_str());

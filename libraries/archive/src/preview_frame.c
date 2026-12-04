@@ -940,9 +940,29 @@ static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const
                                  void **out)
 {
     MMPreviewActor *actor = NULL;
-    const int status = mm_preview_frame_open_scene_actor(context, scene, number, journal, &actor);
+    const int status = journal ? mm_preview_frame_open_scene_actor(context, scene, number, journal, &actor) :
+                                 file_actor_open(context, number, &actor);
     *out = actor;
     return status;
+}
+
+static void *new_file_scene_prop(void *context)
+{
+    (void)context;
+    return mm_brender_preview_actor_new();
+}
+
+static int create_file_scene_prop(void *context, void *actor, const MMPreviewLiveProp *prop)
+{
+    MMPreviewSession *session = context;
+    const MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    return mm_brender_preview_prop_create(actor, prop, 1, MM_TEXT_WINDOWS, &session->live.draw_clock, &binding);
+}
+
+static MMU32 file_scene_actor_number(void *context, void *actor)
+{
+    (void)context;
+    return ((const MMPreviewActor *)actor)->number;
 }
 
 int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int preserve,
@@ -953,9 +973,12 @@ int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int pre
     MMBackgroundPreviewServices background = {0};
     MMPreviewSceneHost host = {0};
     MMPreviewAdmissionTag replacement;
-    if (!mm_brender_material_shade()->texture)
+    if (journal && !mm_brender_material_shade()->texture)
         return MM_PREVIEW_ADMIT_CACHE;
     live.actor_release = mm_brender_preview_actor_release;
+    live.actor_new = new_file_scene_prop;
+    live.actor_create = create_file_scene_prop;
+    live.actor_number = file_scene_actor_number;
     mm_brender_preview_background_services(&background);
     host.live = &live;
     host.background = &background;

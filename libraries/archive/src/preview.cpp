@@ -1237,17 +1237,26 @@ try
 {
     error = {};
     Impl::AdmissionHost host = {this, _impl.get(), &error};
-    if (_impl->storedArchives && !_impl->session.assets.live && (asset.type == kctgTmpl || asset.type == kctgBmdl))
+    const bool scene = asset.type == kctgScen;
+    if (_impl->storedArchives && !_impl->session.assets.live && (scene || asset.type == kctgTmpl || asset.type == kctgBmdl))
     {
         Internal::ClearDiagnostic();
         _impl->info = {};
         MMPreviewAdmission diagnostic{};
-        const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
-                                                        &diagnostic);
+        const int result = scene ? mm_preview_frame_admit_scene(&_impl->session, asset.number, preserveFraming, nullptr,
+                                                               nullptr, nullptr, &diagnostic) :
+                                   mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number,
+                                                                 preserveFraming, &diagnostic);
         _impl->PublishInfo();
         _impl->PublishGeometry();
         for (MMU32 i = 0; i < _impl->live.actions.count; ++i)
             _impl->PublishAction(i, *mm_preview_live_action(&_impl->live, i));
+        if (scene)
+        {
+            host.ReadSceneDiagnostics(result);
+            if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
+                return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
+        }
         return host.Result(diagnostic, result);
     }
     _impl->live.actor_view = Impl::ActorCore;
@@ -1274,7 +1283,7 @@ try
     int result;
     if (_impl->storedArchives)
     {
-        // Generic asset inspection can leave a scene loaded with the legacy renderer.
+        // Standalone actor inspection can leave an actor loaded with the legacy renderer.
         if (_impl->live.actors.count && !_impl->UsesFileActors() && mm_movie_scene_order_has(&selection.order, scene))
             _impl->ClearAsset(preserveFraming);
         result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection, backgroundOverride,
@@ -1305,9 +1314,7 @@ try
     }
     _impl->PublishInfo();
     _impl->PublishGeometry();
-    resultHost.missingBackground = _impl->session.has_missing_resource != 0;
-    if (result == MM_PREVIEW_ADMIT_ACTOR_LOAD)
-        resultHost.actorError = _impl->MissingResource("Cannot load the actor route, events or template.");
+    resultHost.ReadSceneDiagnostics(result);
     return resultHost.Result(diagnostic, result);
 }
 catch (const std::bad_alloc &)

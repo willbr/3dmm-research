@@ -55,6 +55,7 @@ MMGraphicsMoviePaletteSource mm_preview_frame_movie_palette(const struct MMPrevi
  * retains the missing-resource key. Returns an MM_PREVIEW_ADMIT status. */
 int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing);
 /* Admit a scene from an effective journal, optionally replacing its background.
+ * With no journal, inspect a SCEN chunk or live definition directly.
  * All inputs are borrowed. Diagnostics describe the failed admission when supplied. */
 int mm_preview_frame_admit_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing,
                                  const struct MMMovieSceneJournal *, const struct MMTag *background_override,

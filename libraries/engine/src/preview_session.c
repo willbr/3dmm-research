@@ -818,6 +818,7 @@ typedef struct SessionSceneLoad
     MMPreviewOwnedPresentationOutput presentation;
     const MMMovieSceneArchiveEdit *sound;
     const MMMovieSceneArchiveEdit *caption;
+    int seek_status;
 } SessionSceneLoad;
 
 static void clear_admitted_scene(void *context, int preserve)
@@ -1157,23 +1158,40 @@ static int admit_scene_presentation(void *context, const MMMovieSceneEvent *even
         mm_preview_presentation_sound_event(event, out->context, out->pause, out->cue);
 }
 
+static int inspect_scene_props(void *context)
+{
+    const SessionSceneLoad *load = context;
+    const int status = mm_preview_live_sync(&load->session->live, load->host->live);
+    return status == MM_PREVIEW_LIVE_MEMORY ? -1 : status == MM_PREVIEW_LIVE_OK;
+}
+
+static int inspect_first_frame(void *context, MMI32 frame)
+{
+    SessionSceneLoad *load = context;
+    load->seek_status = mm_preview_session_seek_frame(load->session, frame, load->host->live);
+    return load->seek_status == MM_PREVIEW_LIVE_OK;
+}
+
 int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preserve,
                                    const MMMovieSceneJournal *journal, const MMPreviewSceneHost *host)
 {
     MMPreviewAdmission admission = {0};
     MMPreviewAdmissionServices services = {0};
     MMPreviewPresentation presentation = playback_presentation(p);
-    const MMPreviewLiveScene *definition = mm_movie_scene_added(journal, number);
-    SessionSceneLoad load;
+    const MMPreviewLiveScene *definition = journal ? mm_movie_scene_added(journal, number) : NULL;
+    SessionSceneLoad load = {0};
     int status;
     if (!definition)
         definition = mm_preview_live_scene(&p->live, number);
-    if (!p->running || ((!p->assets.reader || !p->cache) && !definition))
-        return MM_PREVIEW_ADMIT_CACHE;
-    if (p->live.actors.count && p->live.actor_view != host->actor_view)
-        return MM_PREVIEW_ADMIT_UNSUPPORTED;
-    if (!mm_movie_scene_order_has(&journal->order, number))
-        return MM_PREVIEW_ADMIT_SCENE_HEADER;
+    if (journal)
+    {
+        if (!p->running || ((!p->assets.reader || !p->cache) && !definition))
+            return MM_PREVIEW_ADMIT_CACHE;
+        if (p->live.actors.count && p->live.actor_view != host->actor_view)
+            return MM_PREVIEW_ADMIT_UNSUPPORTED;
+        if (!mm_movie_scene_order_has(&journal->order, number))
+            return MM_PREVIEW_ADMIT_SCENE_HEADER;
+    }
     admission.live = &p->live;
     admission.type = MM_SCENE_CHUNK;
     admission.number = number;
@@ -1183,8 +1201,6 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     load.host = host;
     load.source = mm_preview_session_scene_source(p);
     load.presentation = mm_preview_presentation_output(&presentation);
-    load.sound = mm_movie_scene_archive_journal_find(&p->scene_sounds, number);
-    load.caption = mm_movie_scene_archive_journal_find(&p->scene_captions, number);
     services.context = &load;
     services.allocator = &p->live.actors.storage.allocator;
     services.clear = clear_admitted_scene;
@@ -1192,21 +1208,38 @@ int mm_preview_session_admit_scene(MMPreviewSession *p, MMU32 number, int preser
     services.background_override = host->background_override;
     services.healthy = admission_healthy;
     services.scene = mm_movie_scene_reader(&load.source);
-    services.transition = admit_scene_transition;
-    services.caption = load.caption ? NULL : admit_scene_caption;
-    services.presentation = admit_scene_presentation;
     services.actor_load = admit_scene_actor;
     services.actor_release = release_admitted_actor;
-    services.actor_in_scene = admit_scene_actor_present;
     services.definition = definition;
-    services.sync = admit_added_actors;
-    services.seek = admit_first_frame;
+    if (journal)
+    {
+        load.sound = mm_movie_scene_archive_journal_find(&p->scene_sounds, number);
+        load.caption = mm_movie_scene_archive_journal_find(&p->scene_captions, number);
+        services.transition = admit_scene_transition;
+        services.caption = load.caption ? NULL : admit_scene_caption;
+        services.presentation = admit_scene_presentation;
+        services.actor_in_scene = admit_scene_actor_present;
+        services.sync = admit_added_actors;
+        services.seek = admit_first_frame;
+    }
+    else
+    {
+        services.sync = inspect_scene_props;
+        services.seek = inspect_first_frame;
+    }
     p->has_missing_resource = 0;
     p->live.actor_view = host->actor_view;
     p->live.model_faces = host->model_faces;
     if (host->presentation && host->presentation->begin)
         host->presentation->begin();
     status = mm_preview_admit(&admission, preserve, &services);
+    if (!journal)
+    {
+        admission.seek_status = load.seek_status;
+        if (host->diagnostic)
+            *host->diagnostic = admission;
+        return status;
+    }
     if (status == MM_PREVIEW_ADMIT_OK && load.sound)
     {
         const int sound_status = active_frame_sounds(p, number, load.sound, load.presentation.context, load.presentation.cue);

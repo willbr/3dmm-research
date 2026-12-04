@@ -2759,9 +2759,11 @@ archive on the existing renderer and keep the current view if opening fails.
 Archive Preview's stored mode uses the same native path for TMPL and BMDL
 selection, action poses and 3D text preview materials. The facade publishes the
 action names and cel counts from the admitted table and reports the failed chunk.
-Next, move direct SCEN selection in stored mode to the native scene loader.
-Preserve selection by chunk number for archives without a movie directory and
-verify camera, actor and background diagnostics before switching ACTR inspection.
+Archive Preview's stored mode also inspects SCEN chunks through the native
+scene loader. Direct inspection works by chunk number in archives without a
+movie directory and preserves camera, actor and background diagnostics.
+Next, move standalone ACTR inspection to the native actor loader and verify
+the evaluated actor range, offstage rejection and missing template diagnostics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -39,6 +39,12 @@ struct Preview::Impl::AdmissionHost
         p.cache = impl->session.cache != nullptr;
         return p;
     }
+    void ReadSceneDiagnostics(int result)
+    {
+        missingBackground = impl->session.has_missing_resource != 0;
+        if (result == MM_PREVIEW_ADMIT_ACTOR_LOAD)
+            actorError = impl->MissingResource("Cannot load the actor route, events or template.");
+    }
     bool Result(const MMPreviewAdmission &p, int r)
     {
         if (r == MM_PREVIEW_ADMIT_MEMORY)
@@ -50,6 +56,8 @@ struct Preview::Impl::AdmissionHost
             error->hasChunk = true;
             error->chunk = {p.type, p.number};
         }
+        if (p.seek_status != MM_PREVIEW_LIVE_OK)
+            return LiveHost{nullptr, impl, error}.FrameResult(p.seek_status);
         switch (r)
         {
         case MM_PREVIEW_ADMIT_OK:

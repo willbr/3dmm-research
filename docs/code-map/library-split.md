@@ -3131,6 +3131,11 @@ BMDL selection and action poses. The admission result carries the failed chunk
 to the facade. The facade reads each admitted action's name from the archive
 catalogue and publishes it with the cel count. The live archive provider still
 supplies its own resource bindings and sees the editor's working graph.
+Stored SCEN inspection now uses the same native actor, background and camera
+services as movie scene admission. Direct selection uses the chunk identity
+and the preview's live definitions. It keeps the partial load information and
+opening-frame diagnostics exposed by the facade. Movie scene admission uses
+the supplied edit journal and prepares playback captions and sound cues.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order
