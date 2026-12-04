@@ -1,4 +1,5 @@
 // Headless authoring/native round-trip checks. No application window or UI input.
+#include "archive_file.h"
 #include "storyboard.h"
 #include "storyboard_draft.h"
 #include "storyboard_tools.h"
@@ -689,6 +690,36 @@ int main(int argc, char **argv)
         auto manyPath = path; manyPath.replace_filename(path.stem().u8string() + "-many.vmm");
         check(marcus_save_copy(player.get(), manyPath.u8string().c_str()) && marcus_open(player.get(), manyPath.u8string().c_str(), argv[1], argv[2]) &&
             marcus_select_scene(player.get(), 1) && MarcusGetStoryboard(player.get(), loaded) && loaded.angles.size() == 8, "Reopen paged multi-scene editor data");
+        {
+            const auto saved = MM::V3dmm::ReadBundle(manyPath);
+            const auto inner = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE);
+            MM::V3dmm::Copy(saved.movie, inner->path);
+            MM::Archive directory;
+            check(directory.Open(inner->path.u8string(), readError), "Read the staged storyboard directory");
+            const auto &chunks = directory.Chunks();
+            const auto boardChunk = std::find_if(chunks.rbegin(), chunks.rend(),
+                [](const auto &chunk) { return chunk.id.type == MM_STORYBOARD_CHUNK; });
+            check(boardChunk != chunks.rend(), "Find the last storyboard record");
+            const auto number = boardChunk->id.number;
+            directory.Close();
+            auto writable = MarcusOpenArchive(inner->path, MM_PRIVATE_ARCHIVE_EDIT);
+            check(bool(writable), "Open a writable copy of the storyboard movie");
+            const auto editor = mm_private_archive_editor(writable.get());
+            const unsigned char invalid[20]{};
+            check(editor.put(editor.context, MM_STORYBOARD_CHUNK, number, invalid, sizeof(invalid)) &&
+                mm_private_archive_save(writable.get(), 0), "Corrupt the last storyboard payload");
+            writable.reset();
+            const auto badPath = inner->path.parent_path() / "bad-board.vmm";
+            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(inner->path), saved.dependencies, badPath);
+            const auto revision = marcus_document(player.get());
+            const auto currentBoard = MarcusEncodeBoard(loaded);
+            check(!marcus_open(player.get(), badPath.u8string().c_str(), argv[1], argv[2]) &&
+                std::string(marcus_error(player.get())) == "Unsupported storyboard format.", "Reject the invalid board during staging");
+            check(marcus_document(player.get()) == revision && marcus_info(player.get(), &info) && info.scene == 1 &&
+                MarcusGetStoryboard(player.get(), loaded) && MarcusEncodeBoard(loaded) == currentBoard,
+                "A rejected storyboard retains the live movie, scene, and painting");
+            std::filesystem::remove(badPath);
+        }
         check(marcus_select_scene(player.get(), 0) && marcus_seek(player.get(), 2), "Return to the original saved storyboard");
         checkCameraSnapshot([&] { player.reset(marcus_create()); check(bool(player), "Close the VMM before rendering its snapshot"); });
         player.reset(); player.reset(marcus_create());

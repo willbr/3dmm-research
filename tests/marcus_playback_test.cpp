@@ -53,16 +53,22 @@ void MovieOpenPolicy()
     MarcusMovieOpen movie{};
     const MMArchiveMovieIds live{123, 456, 789, 1, 0};
     MMMovieSourceIds sources{};
-    MMArchiveMovieIds staged{};
+    MarcusMovieState staged{};
+    MarcusMovieDocumentView view{};
+    view.state = &staged;
+    view.sources = &sources;
+    int retained = 0;
+    const auto retain = [](void *p) { ++*static_cast<int *>(p); };
     CHECK(mm_movie_source_ids_init(&sources, nullptr));
     const auto freshCursor = sources.next;
-    marcus_movie_open_seed_ids(MARCUS_OPEN_MOVIE, &live, 100, &staged, &sources);
-    CHECK(staged.next_scene == 0 && !staged.scene_exhausted && sources.next == freshCursor);
-    marcus_movie_open_seed_ids(MARCUS_RELOAD_MOVIE, &live, 100, &staged, &sources);
-    CHECK(staged.next_scene == 123 && staged.scene_exhausted && staged.next_actor_chunk == 456 &&
-          staged.next_actor_id == 789 && sources.next == 100);
-    marcus_movie_open_seed_ids(MARCUS_RESTORE_BASE, &live, 75, &staged, &sources);
-    CHECK(staged.scene_exhausted && staged.next_actor_chunk == 456 && sources.next == 75);
+    CHECK(!marcus_movie_open_begin(MARCUS_OPEN_MOVIE, &live, 100, &view, &retained, retain));
+    CHECK(staged.edit_ids.next_scene == 0 && !staged.edit_ids.scene_exhausted &&
+          sources.next == freshCursor && retained == 0);
+    CHECK(!marcus_movie_open_begin(MARCUS_RELOAD_MOVIE, &live, 100, &view, &retained, retain));
+    CHECK(staged.edit_ids.next_scene == 123 && staged.edit_ids.scene_exhausted && staged.edit_ids.next_actor_chunk == 456 &&
+          staged.edit_ids.next_actor_id == 789 && sources.next == 100 && retained == 1);
+    CHECK(marcus_movie_open_begin(MARCUS_RESTORE_BASE, &live, 75, &view, &retained, retain));
+    CHECK(staged.edit_ids.scene_exhausted && staged.edit_ids.next_actor_chunk == 456 && sources.next == 75 && retained == 1);
     mm_movie_source_ids_clear(&sources, nullptr);
 
     struct Calls

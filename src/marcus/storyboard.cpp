@@ -50,28 +50,11 @@ std::vector<unsigned char> MarcusEncodeBoard(const MarcusStoryboard &board)
     return output;
 }
 
-const char *MarcusBoardReadError(int status)
-{
-    static const char *const messages[] = {
-        nullptr,
-        "Unsupported storyboard format.",
-        "Invalid storyboard size.",
-        "Invalid storyboard paint palette.",
-        "Invalid legacy paint colour.",
-        "Invalid storyboard settings.",
-        "Storyboard resources are missing.",
-        "Cannot read storyboard data.",
-        "Cannot rebuild storyboard data."
-    };
-    static_assert(sizeof(messages) / sizeof(messages[0]) == MARCUS_BOARD_READ_STOPPED + 1, "storyboard diagnostics");
-    return messages[status];
-}
-
 MarcusStoryboard MarcusDecodeBoard(const std::vector<unsigned char> &bytes)
 {
     MarcusBoardWire view;
     const int status = marcus_board_decode(bytes.data(), bytes.size(), &view);
-    Require(status == MARCUS_BOARD_WIRE_OK, MarcusBoardReadError(status));
+    Require(status == MARCUS_BOARD_WIRE_OK, marcus_board_read_error(status));
     return MarcusBoardFromWire(view);
 }
 

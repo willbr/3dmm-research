@@ -2969,13 +2969,18 @@ as an exact array of 256 four-byte entries. Preview and Studio background
 loading share the colour-word byte-order conversion. Preview resolves display
 colours before checking the `TMAP/0` key. Only a candidate for an idle owner
 starts BRender/depth rendering; another owner's live lease rejects the attempt.
-Marcus prepares its scene directory before renderer setup. After root cache
-and shade setup the C89 admission policy mounts the sources, then selects
-the first scene on open or restore and the live selection on reload. It keeps
-framing on restore. Shared C edit cursors merge authored IDs with the floors
-retained on reload or restore and keep exhausted ranges explicit. Marcus
-also retains the descending source cursor across those modes. C publishes
-the candidate in the session slot,
+Before renderer setup, C89 prepares Marcus's scene directory and actor names,
+copies the base rows into the staged document, and resolves declared sources
+with the host. Reload retains the live edit, pose and frame-range journals.
+Open and restore visit the storyboard records in scene chunk order and reserve
+a source ID before each host rebuild. The host regenerates backgrounds from
+editable planes. C attaches the boards only after a complete successful scan.
+After root cache and shade setup the C89 admission policy mounts the sources,
+then selects the first scene on open or restore and the live selection on
+reload. It keeps framing on restore. Shared C edit cursors merge authored IDs
+with the floors retained on reload or restore and keep exhausted ranges
+explicit. Marcus also retains the descending source cursor across those modes.
+C publishes the candidate in the session slot,
 transfers the runtime lease and disposes of the previous session after admission
 succeeds. The C++ facade adopts the same view it passed to staged admission.
 A failed candidate releases its mounts and actors, and the renderer restores

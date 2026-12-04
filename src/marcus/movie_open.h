@@ -29,6 +29,15 @@ typedef enum MarcusMovieOpenMode
     MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE
 } MarcusMovieOpenMode;
 
+struct MarcusBoardWire;
+typedef struct MarcusMoviePreparation
+{
+    void *context;
+    int (*prepare_source)(void *, const MarcusMovieSource *);
+    int (*rebuild_board)(void *, MMU32 scene, MMI32 source, const struct MarcusBoardWire *);
+    int (*attach_boards)(void *);
+} MarcusMoviePreparation;
+
 typedef struct MarcusMovieAdmission
 {
     void *context;
@@ -81,7 +90,6 @@ typedef struct MarcusMoviePublication
 } MarcusMoviePublication;
 
 void marcus_movie_state_init(MarcusMovieState *);
-int marcus_movie_open_keep_framing(MarcusMovieOpenMode);
 
 /* Publish after Preview has admitted the replacement. Staging receives the
  * displaced owners for cleanup. The synchronous host callbacks cannot fail
@@ -89,10 +97,18 @@ int marcus_movie_open_keep_framing(MarcusMovieOpenMode);
 void marcus_movie_open_publish(MarcusMovieOpenMode, const MarcusMovieDocumentView *live,
                                const MarcusMovieDocumentView *staged, const MarcusMoviePublication *);
 
-/* Seed fresh staged cursors. Reopening an existing document keeps previously
- * issued IDs and the descending source allocation cursor. */
-void marcus_movie_open_seed_ids(MarcusMovieOpenMode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
-                                MMArchiveMovieIds *staged_ids, MMMovieSourceIds *staged_sources);
+/* Initialize staging even without a movie reader. Reload retains journals.
+ * Reload and restore keep issued IDs. Return whether to keep edit framing. */
+int marcus_movie_open_begin(MarcusMovieOpenMode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
+                            const MarcusMovieDocumentView *staged, void *context, void (*retain_journals)(void *));
+
+/* Read the directory and resolve content in staging. Open and restore
+ * regenerate boards from editable planes and attach them only after the
+ * full scan succeeds. Callbacks borrow their arguments for the call.
+ * Return NULL on success or a diagnostic; discard staging on failure. */
+const char *marcus_movie_open_prepare(MarcusMovieOpen *, MMArchiveReader *, MarcusMovieOpenMode,
+                                     const MarcusMovieDocumentView *, const MarcusMoviePreparation *,
+                                     const MMPrivateArchiveProfile *, const struct MMTextHost *);
 
 /* Install required mounts on a private preview. Reload uses the live scene
  * selection; open and restore select the first scene if there is a movie.
@@ -102,18 +118,10 @@ int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieOpenMode, MMI32 
 
 void marcus_movie_open_init(MarcusMovieOpen *);
 void marcus_movie_open_dispose(MarcusMovieOpen *);
-const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *);
-
-/* Read into fresh staging owners. Merge the authored IDs into the staged
- * edit cursors only after the complete read succeeds. A failure can leave
- * a staged prefix and returns a diagnostic. */
-const char *marcus_movie_open_read(MarcusMovieOpen *, MMArchiveReader *, MMMovieSceneOrder *, MarcusSceneRows *,
-                                   MMMovieSourceIds *, MMArchiveMovieIds *,
-                                   const MMPrivateArchiveProfile *, const struct MMTextHost *, MarcusActorNames *);
 
 #ifdef __cplusplus
 }
-const char *MarcusReadMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MMMovieSceneOrder &, MarcusSceneRows &, MMMovieSourceIds &,
-                                MMArchiveMovieIds &, MarcusActorNames &);
+const char *MarcusPrepareMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MarcusMovieOpenMode,
+                                   const MarcusMovieDocumentView &, const MarcusMoviePreparation &);
 #endif
 #endif

@@ -54,7 +54,6 @@ MarcusStoryboard MarcusBoardFromWire(const MarcusBoardWire &view);
 std::vector<unsigned char> MarcusEncodeBoard(const MarcusStoryboard &board);
 MarcusStoryboard MarcusDecodeBoard(const std::vector<unsigned char> &bytes);
 MarcusBoardArchive MarcusBoardContent(const MarcusBoardWire &board, const std::string &resources, const std::string &content);
-const char *MarcusBoardReadError(int status);
 using MarcusBoardPalette = std::array<unsigned, 256>;
 using MarcusBoardInks = std::vector<MarcusBoardInk>;
 MarcusBoardInk MarcusBoardMatchColour(const MarcusBoardPalette &palette, unsigned rgb);

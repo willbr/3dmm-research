@@ -50,6 +50,7 @@ enum
  * Returns a wire status or a read error. The caller stages any published work. */
 typedef int MarcusBoardVisit(void *, MMU32 scene, const MarcusBoardWire *);
 int marcus_board_read_archive(MMArchiveReader *, MarcusBoardVisit *, void *context);
+const char *marcus_board_read_error(int status);
 
 /* Copy the generated background and embed current-version editor data. The
  * file being edited is private and the caller discards it on failure. */

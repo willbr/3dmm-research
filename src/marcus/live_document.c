@@ -25,6 +25,17 @@ int marcus_scene_rows_resize(MarcusSceneRows *rows, size_t count)
     return 1;
 }
 
+int marcus_scene_rows_copy(MarcusSceneRows *rows, const MarcusSceneRows *source)
+{
+    if (rows == source)
+        return 1;
+    if (!marcus_scene_rows_resize(rows, source->count))
+        return 0;
+    if (source->count)
+        memcpy(rows->storage.buffers[0].data, source->storage.buffers[0].data, source->count * sizeof(MarcusScene));
+    return 1;
+}
+
 int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *rows, const MarcusSceneRows *base, size_t index,
                                        const MMMoviePoseJournal *poses, const MMMovieActorTrackJournal *tracks,
                                        const MMMovieActorMembershipJournal *members, const MMMovieCameraJournal *cameras)

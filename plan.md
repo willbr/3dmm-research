@@ -2836,9 +2836,15 @@ C89 now publishes Marcus's native document owners and resets the playback,
 frame and placement state after successful admission. Restore keeps framing
 and the audio mix. A fresh open clears undo history and marks the document
 clean. The host supplies worker retirement and swaps its files and services.
-Next, move the staged preparation sequence into C89. Share the mode-specific
-choice to retain edit journals or regenerate storyboard sources before scene
-admission, with the host supplying the file and renderer services.
+The C89 preparation sequence now copies the base scene and actor rows,
+resolves declared sources, and selects which journals to stage. Reload shares
+the live edit, pose and frame-range journals. Open and restore reserve new
+source IDs and regenerate the archived storyboards before scene admission.
+The file and rendering hosts supply source resolution and background generation.
+
+Next, move source dependency policy into C89. Use the counted source keys to
+decide when to record stock V3dmm libraries or resolve the default packages.
+Keep package catalogue access, file materialization and mounting in the host.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

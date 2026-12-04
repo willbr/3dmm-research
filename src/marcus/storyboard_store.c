@@ -220,6 +220,22 @@ int marcus_board_read_archive(MMArchiveReader *reader, MarcusBoardVisit *visit, 
     return MARCUS_BOARD_WIRE_OK;
 }
 
+const char *marcus_board_read_error(int status)
+{
+    switch (status)
+    {
+    case MARCUS_BOARD_WIRE_OK: return NULL;
+    case MARCUS_BOARD_WIRE_FORMAT: return "Unsupported storyboard format.";
+    case MARCUS_BOARD_WIRE_SIZE: return "Invalid storyboard size.";
+    case MARCUS_BOARD_WIRE_PALETTE: return "Invalid storyboard paint palette.";
+    case MARCUS_BOARD_WIRE_LEGACY_COLOUR: return "Invalid legacy paint colour.";
+    case MARCUS_BOARD_WIRE_VALUES: return "Invalid storyboard settings.";
+    case MARCUS_BOARD_READ_LINKS: return "Storyboard resources are missing.";
+    case MARCUS_BOARD_READ_PAYLOAD: return "Cannot read storyboard data.";
+    default: return "Cannot rebuild storyboard data.";
+    }
+}
+
 const char *marcus_board_embed(MMPrivateArchive *target, MMPrivateArchive *source, const MarcusStoredBoard *board)
 {
     const MarcusBoardWire *wire = marcus_stored_board_view(board);

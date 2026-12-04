@@ -28837,3 +28837,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and the comparison statuses matched suite
 `20261204T171832Z-95eee4d2`, including six differences and five inconclusive
 results against retail.
+
+## Movie replacement preparation (4 December 2026)
+
+C89 now prepares the staged scene and actor rows and resolves declared
+movie sources through the host. Reload retains the existing journals.
+Open and restore allocate source IDs and rebuild archived storyboard
+backgrounds, then attach them after the complete scan. A headless test
+corrupted the last storyboard in a two-scene VMM. The open returned the
+expected format diagnostic and preserved the live scene, paint and document
+revision.
+
+All 103 focused x64 checks passed, including strict C89, Marcus and V3dmm.
+The assembly-renderer check passed with the x86 worker configured. Eighteen
+x86 checks, the standalone x86 renderer, 16 Classic checks and 11
+AddressSanitizer checks passed. The Classic and SDL save/load tests produced
+matching reference template traces. Seven Studio screenshots and the actor
+pose hashes matched across the camera cut, rewind, second scene and
+save/reopen.
+
+Suite `20261204T174016Z-fa25bacd` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T172607Z-4291c915`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T174541Z-5f9d8eec` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T173143Z-b8e416a3`, including six differences and five inconclusive
+results against retail.

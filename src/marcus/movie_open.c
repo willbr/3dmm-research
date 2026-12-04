@@ -1,5 +1,6 @@
 #include "movie_open.h"
 #include "sound_sheet.h"
+#include "storyboard_store.h"
 #include "waveform_core.h"
 #include "mm/collections.h"
 #include "mm/content_vfs.h"
@@ -29,7 +30,7 @@ void marcus_movie_state_init(MarcusMovieState *state)
     state->orbit_object = -1;
 }
 
-int marcus_movie_open_keep_framing(MarcusMovieOpenMode mode)
+static int keep_framing(MarcusMovieOpenMode mode)
 {
     return mode == MARCUS_RESTORE_BASE;
 }
@@ -74,7 +75,7 @@ void marcus_movie_open_publish(MarcusMovieOpenMode mode, const MarcusMovieDocume
     host->bind_fonts(host->context);
     mm_preview_session_reset_playback(host->preview);
     mm_graphics_movie_frames_forget(&host->preview->playback.presentation.frames);
-    if (!marcus_movie_open_keep_framing(mode))
+    if (!keep_framing(mode))
     {
         host->reset_mix(host->context);
         live->state->inspection_matched = 0;
@@ -95,27 +96,30 @@ void marcus_movie_open_init(MarcusMovieOpen *movie)
     movie->retail_source = MM_MOVIE_RETAIL_SOURCE_ID;
 }
 
-const MarcusMovieSource *marcus_movie_open_sources(const MarcusMovieOpen *movie)
+static const MarcusMovieSource *movie_sources(const MarcusMovieOpen *movie)
 {
     return (const MarcusMovieSource *)movie->sources.buffers[0].data;
 }
 
-void marcus_movie_open_seed_ids(MarcusMovieOpenMode mode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
-                                MMArchiveMovieIds *staged_ids, MMMovieSourceIds *staged_sources)
+int marcus_movie_open_begin(MarcusMovieOpenMode mode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
+                            const MarcusMovieDocumentView *staged, void *context, void (*retain_journals)(void *))
 {
     const MMArchiveMovieIds empty = {0};
-    *staged_ids = empty;
+    if (mode == MARCUS_RELOAD_MOVIE)
+        retain_journals(context);
+    staged->state->edit_ids = empty;
     if (mode == MARCUS_RELOAD_MOVIE || mode == MARCUS_RESTORE_BASE)
     {
-        *staged_ids = *live_ids;
-        mm_movie_source_ids_limit(staged_sources, live_source_cursor);
+        staged->state->edit_ids = *live_ids;
+        mm_movie_source_ids_limit(staged->sources, live_source_cursor);
     }
+    return keep_framing(mode);
 }
 
 int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mode, MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *host)
 {
-    const MarcusMovieSource *sources = marcus_movie_open_sources(movie);
+    const MarcusMovieSource *sources = movie_sources(movie);
     const MMI32 scene = mode == MARCUS_RELOAD_MOVIE ? live_scene : has_movie ? 0 : -1;
     unsigned flags = MM_MOVIE_SCENE_INITIAL;
     MMU32 i;
@@ -129,14 +133,14 @@ int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieOpenMode mo
     }
     else if (!host->mount_boards(host->context))
         return 0;
-    if (marcus_movie_open_keep_framing(mode))
+    if (keep_framing(mode))
         flags |= MM_MOVIE_SCENE_KEEP_FRAMING;
     return scene < 0 || host->select(host->context, scene, flags);
 }
 
 void marcus_movie_open_dispose(MarcusMovieOpen *movie)
 {
-    const MarcusMovieSource *sources = marcus_movie_open_sources(movie);
+    const MarcusMovieSource *sources = movie_sources(movie);
     MMU32 i;
     for (i = 0; i < movie->source_count; ++i)
         free(sources[i].name);
@@ -225,16 +229,15 @@ static int read_actor(void *context, MMI32 actor, const void *text, MMU32 units,
     return 0;
 }
 
-const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *reader, MMMovieSceneOrder *order,
-                                  MarcusSceneRows *scenes, MMMovieSourceIds *source_ids, MMArchiveMovieIds *edit_ids,
-                                  const MMPrivateArchiveProfile *profile,
-                                  const struct MMTextHost *text, MarcusActorNames *names)
+static const char *read_directory(MarcusMovieOpen *movie, MMArchiveReader *reader, const MarcusMovieDocumentView *staged,
+                                  const MMPrivateArchiveProfile *profile, const struct MMTextHost *text)
 {
     static const MMArchiveMovieOpenSink callbacks = {{NULL, NULL, read_scene, read_source, NULL, NULL}, read_actor};
     MMArchiveMovieOpenSink sink = callbacks;
     MMArchiveDirectoryError detail;
     MMArchiveMovieIds authored_ids;
     const MMChunkTitleIO titles = marcus_archive_title_codec(profile);
+    MarcusSceneRows *scenes = staged->base_scenes;
     MMArchiveNameProfile display;
     MarcusSceneRows prepared;
     MovieRead read;
@@ -247,26 +250,84 @@ const char *marcus_movie_open_read(MarcusMovieOpen *movie, MMArchiveReader *read
     display.unit = profile->unit;
     display.display_encoding = profile->encoding;
     read.movie = movie;
-    read.source_ids = source_ids;
+    read.source_ids = staged->sources;
     read.scenes = &prepared;
-    read.names = names;
+    read.names = staged->base_names;
     read.memory = 0;
     sink.directory.context = &read;
     sink.directory.names = &display;
-    status = mm_archive_reader_scene_order(reader, &sink, order, &authored_ids, &detail);
+    status = mm_archive_reader_scene_order(reader, &sink, staged->base_order, &authored_ids, &detail);
     if (read.memory || status == MM_ARCHIVE_DIRECTORY_MEMORY)
         problem = "Insufficient memory to read the movie directory.";
     else if (status != MM_ARCHIVE_DIRECTORY_OK)
         problem = marcus_archive_directory_error(status, detail.payload_status);
-    else if (!movie->retail_prepared && !mm_movie_source_ids_retail_alias(source_ids, &movie->retail_source))
+    else if (!movie->retail_prepared && !mm_movie_source_ids_retail_alias(staged->sources, &movie->retail_source))
         problem = "No retail source ID is available.";
     else
     {
         const MarcusSceneRows previous = *scenes;
-        mm_archive_movie_ids_merge(edit_ids, &authored_ids);
+        mm_archive_movie_ids_merge(&staged->state->edit_ids, &authored_ids);
         *scenes = prepared;
         prepared = previous;
     }
     marcus_scene_rows_dispose(&prepared);
     return problem;
+}
+
+typedef struct BoardPreparation
+{
+    const MarcusMoviePreparation *host;
+    MMMovieSourceIds *sources;
+    MMI32 retail_source;
+    const char *problem;
+    int rebuilt;
+} BoardPreparation;
+
+static int rebuild_board(void *context, MMU32 scene, const MarcusBoardWire *board)
+{
+    BoardPreparation *prepare = context;
+    MMI32 source;
+    if (!mm_movie_source_ids_take(prepare->sources, prepare->retail_source, &source))
+    {
+        prepare->problem = "No background source IDs are available.";
+        return 0;
+    }
+    if (!prepare->host->rebuild_board(prepare->host->context, scene, source, board))
+        return 0;
+    prepare->rebuilt = 1;
+    return 1;
+}
+
+const char *marcus_movie_open_prepare(MarcusMovieOpen *movie, MMArchiveReader *reader, MarcusMovieOpenMode mode,
+                                     const MarcusMovieDocumentView *staged, const MarcusMoviePreparation *host,
+                                     const MMPrivateArchiveProfile *profile, const struct MMTextHost *text)
+{
+    const char *problem = read_directory(movie, reader, staged, profile, text);
+    const MarcusMovieSource *sources;
+    BoardPreparation boards;
+    MMU32 i;
+    int status;
+    if (problem)
+        return problem;
+    if (!marcus_scene_rows_copy(staged->scenes, staged->base_scenes) ||
+        !marcus_actor_names_copy(staged->names, staged->base_names))
+        return "Insufficient memory to prepare the movie directory.";
+    sources = movie_sources(movie);
+    for (i = 0; i < movie->source_count; ++i)
+        if (!host->prepare_source(host->context, sources + i))
+            return "Cannot prepare movie content.";
+    if (mode == MARCUS_RELOAD_MOVIE)
+        return NULL;
+
+    boards.host = host;
+    boards.sources = staged->sources;
+    boards.retail_source = movie->retail_source;
+    boards.problem = NULL;
+    boards.rebuilt = 0;
+    status = marcus_board_read_archive(reader, rebuild_board, &boards);
+    if (boards.problem)
+        return boards.problem;
+    if (status == MARCUS_BOARD_WIRE_OK && boards.rebuilt && !host->attach_boards(host->context))
+        status = MARCUS_BOARD_READ_STOPPED;
+    return marcus_board_read_error(status);
 }

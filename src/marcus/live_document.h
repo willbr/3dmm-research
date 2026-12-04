@@ -20,6 +20,7 @@ void marcus_scene_rows_dispose(MarcusSceneRows *);
 /* Newly added rows must be initialized by the caller. Failed growth
  * preserves the rows and count. */
 int marcus_scene_rows_resize(MarcusSceneRows *, size_t);
+int marcus_scene_rows_copy(MarcusSceneRows *, const MarcusSceneRows *);
 /* An in-range row can reuse a saved thumbnail while its first frame is
  * still represented by the archive image. */
 int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *, const MarcusSceneRows *base, size_t index,
