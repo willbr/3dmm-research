@@ -2932,9 +2932,15 @@ check and directory reader on a single open input. Ordinary 3MM files
 continue through the native movie loader. SDL Studio also opens a valid
 VMM with a `.3mm` suffix and restores the bundle's per-movie packages.
 
-Next, move VMM and VXP range input onto a shared C89 wide-file adapter.
-Keep dependency inspection and movie extraction tied to the input that
-provided their validated ranges, including offsets above 4 GiB.
+Studio, Marcus and browser poster staging now use shared C89 file ranges
+for VMM and VXP input. The bundle's movie and embedded archives retain the
+file that provided their validated offsets, including offsets above 4 GiB.
+Atomic publication can replace the name while existing readers finish
+reading the old file.
+
+Next, move VMM writing and VXP materialization output onto C89 native
+file services. Preserve private staging, exact transfers and atomic
+publication of finished files.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

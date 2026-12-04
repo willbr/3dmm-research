@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,8 +13,17 @@ namespace MM::V3dmm
 {
 struct Range
 {
+    Range() = default;
+    Range(const std::filesystem::path &file, std::uint64_t offset = 0, std::uint64_t length = 0);
+
     std::filesystem::path file;
     std::uint64_t offset = 0, length = 0;
+
+  private:
+    struct InputFile;
+    // Ranges returned by WholeFile and the bundle reader retain their input.
+    std::shared_ptr<InputFile> input;
+    friend class RangeInput;
 };
 struct Dependency
 {

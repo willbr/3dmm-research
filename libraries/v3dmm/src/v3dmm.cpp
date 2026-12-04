@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
+#include "mm/native_input.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_wire.h"
 #include "mm/vxp_zip.h"
@@ -20,44 +21,69 @@ std::uint64_t Position(MMWide offset)
 {
     return (std::uint64_t(offset.high) << 32) | offset.low;
 }
-class Input
+MMWide Wide(std::uint64_t value)
 {
-  public:
+    return {static_cast<MMU32>(value), mm_signed_word(static_cast<MMU32>(value >> 32))};
+}
+} // namespace
+
+Range::Range(const fs::path &path, std::uint64_t start, std::uint64_t bytes)
+    : file(path), offset(start), length(bytes)
+{
+}
+
+struct Range::InputFile
+{
+    MMNativeInput value{};
+    ~InputFile() { mm_native_input_close(&value); }
+};
+
+class RangeInput
+{
     Range range;
-    std::ifstream stream;
-    explicit Input(const fs::path &path) : range{fs::absolute(path)}, stream(range.file, std::ios::binary | std::ios::ate)
+    MMNativeInputRange view{};
+
+  public:
+    static Range OpenFile(const fs::path &path)
     {
-        if (stream)
-        {
-            const std::streamoff end = stream.tellg();
-            Require(end >= 0 && end <= INT64_MAX, "Invalid v3dmm file length");
-            range.length = static_cast<std::uint64_t>(end);
-        }
+        Range whole(fs::absolute(path));
+        auto input = std::make_shared<Range::InputFile>();
+        if (!mm_native_input_open(&input->value, whole.file.u8string().c_str()))
+            return {};
+        whole.length = Position(input->value.length);
+        whole.input = std::move(input);
+        return whole;
     }
-    explicit Input(Range source) : range(std::move(source)), stream(range.file, std::ios::binary)
+    explicit RangeInput(Range source) : range(std::move(source))
     {
-        auto length = fs::file_size(range.file);
-        Require(bool(stream) && range.offset <= length && range.length <= length - range.offset &&
-                range.offset <= INT64_MAX && range.length <= INT64_MAX - range.offset,
+        if (!range.input)
+            range.input = OpenFile(range.file).input;
+        Require(range.input && mm_native_input_range(&range.input->value, Wide(range.offset), Wide(range.length), &view),
                 "Invalid v3dmm file range");
     }
-    void Read(std::uint64_t offset, void *output, std::size_t length)
+    Range Slice(MMWide offset, MMWide length) const
     {
-        Require(offset <= range.length && length <= range.length - offset, "Truncated v3dmm data");
-        stream.clear();
-        stream.seekg(std::streamoff(range.offset + offset));
-        Require(bool(stream.read(static_cast<char *>(output), std::streamsize(length))), "Cannot read v3dmm data");
+        Range slice = range;
+        slice.offset += Position(offset);
+        slice.length = Position(length);
+        return slice;
     }
     MMVmmReader VmmReader()
     {
-        return {this, {static_cast<MMU32>(range.length), static_cast<MMI32>(range.length >> 32)},
-            [](void *context, MMWide offset, void *bytes, std::size_t count) -> int {
-                try { static_cast<Input *>(context)->Read(Position(offset), bytes, count); return 1; }
-                catch (...) { return 0; }
+        return {&view, view.length, mm_native_input_read_at};
+    }
+    MMZipInput ZipReader()
+    {
+        return {&view, {view.length.low, static_cast<MMU32>(view.length.high)},
+            [](void *context, MMZipSize offset, void *bytes, std::size_t count) {
+                return mm_native_input_read_at(context, {offset.low, mm_signed_word(offset.high)}, bytes, count);
             }};
     }
 };
-void Transfer(Input &input, std::ostream &output)
+
+namespace
+{
+void Transfer(RangeInput &input, std::ostream &output)
 {
     const auto reader = input.VmmReader();
     const MMVmmTransfer transfer{&output, [](void *context, const void *bytes, std::size_t count) -> int {
@@ -69,7 +95,7 @@ void Transfer(Input &input, std::ostream &output)
 }
 void Transfer(const Range &range, std::ostream &output)
 {
-    Input input(range);
+    RangeInput input(range);
     Transfer(input, output);
 }
 
@@ -125,16 +151,11 @@ std::uint64_t PackageSize(MMVxpSize bytes)
 
 struct Zip
 {
-    Input input;
+    RangeInput input;
     MMZip *zip = nullptr;
     explicit Zip(const Range &range) : input(range)
     {
-        const auto size = PackageSize(range.length);
-        const MMZipInput source{&input, {size.low, size.high},
-            [](void *context, MMZipSize offset, void *bytes, std::size_t length) -> int {
-                try { static_cast<Input *>(context)->Read(PackageSize({offset.low, offset.high}), bytes, length); return 1; }
-                catch (...) { return 0; }
-            }};
+        const auto source = input.ZipReader();
         const auto status = mm_zip_open(&source, &zip);
         Require(status == MM_ZIP_OK, mm_vxp_error(status == MM_ZIP_MEMORY ? MM_VXP_MEMORY : MM_VXP_ZIP_OPEN));
     }
@@ -207,16 +228,19 @@ std::string Extension(const std::string &name)
 }
 Range WholeFile(const std::filesystem::path &path)
 {
-    return {fs::absolute(path), 0, fs::file_size(path)};
+    auto range = RangeInput::OpenFile(path);
+    Require(!range.file.empty(), "Cannot open v3dmm input");
+    return range;
 }
 namespace
 {
 std::optional<Bundle> ReadBundleFile(const std::filesystem::path &path, const Limits &limits, bool required)
 {
-    Input input(path);
-    if (!input.stream && !required)
+    auto whole = RangeInput::OpenFile(path);
+    if (whole.file.empty() && !required)
         return std::nullopt;
-    Require(bool(input.stream), "Cannot open VMM input");
+    Require(!whole.file.empty(), "Cannot open VMM input");
+    RangeInput input(std::move(whole));
     const auto reader = input.VmmReader();
     struct Directory
     {
@@ -233,10 +257,10 @@ std::optional<Bundle> ReadBundleFile(const std::filesystem::path &path, const Li
     for (std::size_t i = 0; i < directory.value.count; ++i)
     {
         const auto &entry = directory.value.entries[i];
-        bundle.dependencies.push_back({std::string(entry.name, entry.name_length),
-            {input.range.file, Position(entry.archive_offset), entry.archive_length}});
+        auto archive = input.Slice(entry.archive_offset, Wide(entry.archive_length));
+        bundle.dependencies.push_back({std::string(entry.name, entry.name_length), std::move(archive)});
     }
-    bundle.movie = {input.range.file, Position(directory.value.movie_offset), Position(directory.value.movie_length)};
+    bundle.movie = input.Slice(directory.value.movie_offset, directory.value.movie_length);
     return bundle;
 }
 } // namespace
@@ -273,7 +297,7 @@ void Copy(const Range &range, const std::filesystem::path &output)
     std::error_code ec;
     Require(fs::weakly_canonical(range.file) != destination && !fs::equivalent(range.file, destination, ec),
             "Cannot overwrite v3dmm source data");
-    Input input(range);
+    RangeInput input(range);
     SaveAtomically(destination, [&](const fs::path &candidate) {
         std::ofstream stream(candidate, std::ios::binary | std::ios::trunc);
         Require(bool(stream), "Cannot create v3dmm output");

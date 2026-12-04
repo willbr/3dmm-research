@@ -29353,3 +29353,38 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T202805Z-1ae837a3`, including six differences and five inconclusive
 results against retail.
+
+## Shared C89 VMM and VXP file ranges (4 December 2026)
+
+The V3dmm test opened a sparse VMM with an embedded VXP and inner movie
+above 4 GiB. After renaming another input bundle, it read the original
+package, extracted its content and movie, and rebuilt the original bundle
+byte for byte. It also replaced a standalone VXP while the retained range
+continued to read the old file. Native inspection reported the same
+dependency counts and movie offsets for Batman and CHASE.
+
+All 110 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-five x86 checks, the standalone x86 renderer, 23 Classic
+checks and 15 engine AddressSanitizer checks passed. The AddressSanitizer
+poster fixture covered bounds, exact copying, cancellation and cleanup.
+The POSIX adapter compiled in strict C89 for x86 and x64 Linux.
+Classic and SDL matched the reference save/load trace. Classic passed
+on retry after the intermittent template construction failure.
+
+The nine V3dmm workflow checks passed. The six VMM outputs and seven
+Studio screenshots matched the previous run byte for byte. Marcus
+matched the previous frame for the embedded and renamed bundles and for
+the ordinary 3MM using an installed package.
+
+Suite `20261204T204805Z-e2aaba5e` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T203418Z-c28b82a4`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T205340Z-4577b247` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T203953Z-678f1aa8`, including six differences and five inconclusive
+results against retail.

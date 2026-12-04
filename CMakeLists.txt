@@ -541,7 +541,7 @@ add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/pu
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 set_target_properties(mm-v3dmm PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-v3dmm PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
-target_link_libraries(mm-v3dmm PRIVATE miniz mm-engine-c89 mm-native-movie-publish)
+target_link_libraries(mm-v3dmm PRIVATE miniz mm-engine-c89 mm-native-movie-publish mm-native-input)
 add_library(studio-pack-store STATIC src/studio/pack_store.cpp src/studio/pack_import.cpp src/studio/pack_hash.cpp
   src/studio/pack_archive.cpp)
 include(SQLiteDependency)

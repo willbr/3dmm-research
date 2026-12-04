@@ -1,0 +1,37 @@
+/* Licensed under the MIT License. */
+#ifndef MM_ENGINE_NATIVE_INPUT_H
+#define MM_ENGINE_NATIVE_INPUT_H
+#include "wide.h"
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct MMNativeInput
+{
+    void *file;
+    MMWide length;
+} MMNativeInput;
+
+typedef struct MMNativeInputRange
+{
+    const MMNativeInput *input;
+    MMWide offset, length;
+} MMNativeInputRange;
+
+/* Open a regular file by UTF-8 path and measure the open handle. The input
+ * must be empty before opening. Failure leaves it untouched. The handle
+ * remains bound to this file if its name changes. Close it after all reads. */
+int mm_native_input_open(MMNativeInput *, const char *path);
+void mm_native_input_close(MMNativeInput *);
+
+/* Build a bounded view that borrows an open input. Failure leaves the view
+ * untouched. Reads are exact and positional, with no shared seek position. */
+int mm_native_input_range(const MMNativeInput *, MMWide offset, MMWide length, MMNativeInputRange *);
+int mm_native_input_read_at(void *range, MMWide offset, void *bytes, size_t count);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

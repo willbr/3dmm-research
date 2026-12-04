@@ -3267,6 +3267,13 @@ those reads. Studio requires a valid bundle when the filename is `.vmm`,
 and can also detect one by signature under a `.3mm` filename. The native
 movie runtime uses the staging path for the inner movie and records the
 original path for the title and save name.
+`mm/native_input.h` supplies signed 64-bit file ranges for VMM directories,
+inner movies, embedded and standalone VXP packages, and browser posters.
+It measures the opened file and bounds every relative read. Windows uses
+explicit offsets with overlapped I/O, and POSIX uses `pread`. Range copies
+in the C++ adapter retain the open source through VXP inspection,
+materialization and movie extraction. Windows atomic publication can
+replace a file whose active readers share delete access.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

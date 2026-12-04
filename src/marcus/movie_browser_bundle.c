@@ -1,4 +1,5 @@
 #include "movie_browser_host.h"
+#include "mm/native_input.h"
 #include "mm/vmm_wire.h"
 #include <SDL3/SDL.h>
 
@@ -7,7 +8,7 @@ enum { POSTER_MAX_DEPENDENCIES = 10000 };
 
 typedef struct PosterSource
 {
-    SDL_IOStream *stream;
+    MMNativeInputRange range;
     void *context;
     MarcusBrowserCancelled *cancelled;
     int interrupted;
@@ -29,12 +30,7 @@ static int cancelled(PosterSource *source)
 static int read_at(void *p, MMWide offset, void *bytes, size_t count)
 {
     PosterSource *source = p;
-    Sint64 position;
-    if (offset.high < 0)
-        return 0;
-    position = ((Sint64)offset.high << 32) + offset.low;
-    return SDL_SeekIO(source->stream, position, SDL_IO_SEEK_SET) == position &&
-           SDL_ReadIO(source->stream, bytes, count) == count;
+    return mm_native_input_read_at(&source->range, offset, bytes, count);
 }
 
 static int read_directory_at(void *p, MMWide offset, void *bytes, size_t count)
@@ -109,35 +105,35 @@ int marcus_browser_stage_preview_bundle(const char *path, void *context, MarcusB
                                         MarcusBrowserMovieFile *file)
 {
     PosterSource source;
+    MMNativeInput input = {0};
+    MMWide start = {0, 0};
     MMVmmReader reader;
     MMVmmDirectory directory = {0};
-    Sint64 length;
+    MMVmmResult status;
     int ok = 1;
     char failure[1024];
-    source.stream = SDL_IOFromFile(path, "rb");
-    if (!source.stream)
+    if (!mm_native_input_open(&input, path))
         return 1; /* Let the poster helper report a missing ordinary input. */
     source.context = context;
     source.cancelled = cancellation;
     source.interrupted = 0;
-    length = SDL_GetIOSize(source.stream);
-    if (length >= 0)
+    if (!mm_native_input_range(&input, start, input.length, &source.range))
     {
-        MMVmmResult status;
-        reader.context = &source;
-        reader.length.low = (MMU32)length;
-        reader.length.high = (MMI32)(length >> 32);
-        reader.read_at = read_directory_at;
-        status = mm_vmm_read_input(&reader, POSTER_MAX_DEPENDENCIES, &directory);
-        if (status == MM_VMM_OK)
-            ok = stage_movie(&reader, directory.movie_offset, directory.movie_length, file);
-        else if (status != MM_VMM_NOT_BUNDLE)
-            ok = SDL_SetError("%s", source.interrupted ? "Movie preparation cancelled." : mm_vmm_error(status));
+        mm_native_input_close(&input);
+        return SDL_SetError("Cannot read the bundled movie preview.");
     }
+    reader.context = &source;
+    reader.length = source.range.length;
+    reader.read_at = read_directory_at;
+    status = mm_vmm_read_input(&reader, POSTER_MAX_DEPENDENCIES, &directory);
+    if (status == MM_VMM_OK)
+        ok = stage_movie(&reader, directory.movie_offset, directory.movie_length, file);
+    else if (status != MM_VMM_NOT_BUNDLE)
+        ok = SDL_SetError("%s", source.interrupted ? "Movie preparation cancelled." : mm_vmm_error(status));
     if (!ok)
         SDL_strlcpy(failure, SDL_GetError(), sizeof(failure));
     mm_vmm_dispose(&directory);
-    SDL_CloseIO(source.stream);
+    mm_native_input_close(&input);
     if (!ok)
         SDL_SetError("%s", failure);
     return ok;

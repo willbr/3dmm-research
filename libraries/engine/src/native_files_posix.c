@@ -3,7 +3,11 @@
 #if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
 #include "mm/native_files.h"
+#include "native_input_platform.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,6 +156,49 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
 {
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
+
+int mm_native_input_open(MMNativeInput *input, const char *path)
+{
+    struct stat status;
+    int fd, flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    if (!path || !*path)
+        return 0;
+    do { fd = open(path, flags); } while (fd < 0 && errno == EINTR);
+    if (fd < 0)
+        return 0;
+    if (fstat(fd, &status) || !S_ISREG(status.st_mode) || status.st_size < 0)
+    {
+        close(fd);
+        return 0;
+    }
+    input->file = file_handle(fd);
+    input->length.low = (MMU32)status.st_size;
+    input->length.high = (MMI32)((status.st_size >> 16) >> 16);
+    return 1;
+}
+
+int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
+{
+    off_t offset = (off_t)position.high * 65536 * 65536 + position.low;
+    unsigned char *output = bytes;
+    ssize_t read_count;
+    while (count)
+    {
+        read_count = pread(descriptor(file), output, count, offset);
+        if (read_count < 0 && errno == EINTR)
+            continue;
+        if (read_count <= 0)
+            return 0;
+        output += read_count;
+        offset += read_count;
+        count -= (MMU32)read_count;
+    }
+    return 1;
+}
+
 void *mm_native_file_temporary(void)
 {
     const char suffix[] = "/3mm-XXXXXX";

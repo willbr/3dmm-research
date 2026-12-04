@@ -1,6 +1,7 @@
 /* Native file services converted from Kauai platform_files_win.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/native_files.h"
+#include "native_input_platform.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -92,6 +93,53 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
 {
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
+
+int mm_native_input_open(MMNativeInput *input, const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    HANDLE file;
+    LARGE_INTEGER length;
+    DWORD previous;
+    BOOL changed;
+    if (!wide)
+        return 0;
+    changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+                                 &previous);
+    file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    if (changed)
+        SetThreadErrorMode(previous, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE)
+        return 0;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &length) || length.HighPart < 0)
+    {
+        CloseHandle(file);
+        return 0;
+    }
+    input->file = file;
+    input->length.low = length.LowPart;
+    input->length.high = length.HighPart;
+    return 1;
+}
+
+int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
+{
+    OVERLAPPED operation = {0};
+    DWORD transferred;
+    BOOL ok;
+    operation.Offset = position.low;
+    operation.OffsetHigh = (DWORD)position.high;
+    operation.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!operation.hEvent)
+        return 0;
+    ok = ReadFile(file, bytes, count, NULL, &operation);
+    if (ok || GetLastError() == ERROR_IO_PENDING)
+        ok = GetOverlappedResult(file, &operation, &transferred, TRUE) && transferred == count;
+    CloseHandle(operation.hEvent);
+    return ok != FALSE;
+}
+
 void *mm_native_file_temporary(void)
 {
     static volatile LONG serial;
@@ -168,10 +216,49 @@ int mm_native_path_rename_utf8(const char *source, const char *destination)
     free(to);
     return result;
 }
+
+#ifdef FILE_RENAME_FLAG_POSIX_SEMANTICS
+static int replace_shared_file(const WCHAR *source, const WCHAR *destination)
+{
+    DWORD units = GetFullPathNameW(destination, 0, NULL, NULL);
+    DWORD length, bytes;
+    FILE_RENAME_INFO *rename;
+    HANDLE file;
+    int result = 0;
+    if (!units || units > 32768)
+        return 0;
+    bytes = (DWORD)offsetof(FILE_RENAME_INFO, FileName) + units * sizeof(WCHAR);
+    rename = calloc(1, bytes);
+    if (!rename)
+        return 0;
+    length = GetFullPathNameW(destination, units, rename->FileName, NULL);
+    if (length && length < units)
+    {
+        file = CreateFileW(source, DELETE | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+            rename->FileNameLength = length * sizeof(WCHAR);
+            result = FlushFileBuffers(file) && SetFileInformationByHandle(file, FileRenameInfoEx, rename, bytes);
+            CloseHandle(file);
+        }
+    }
+    free(rename);
+    return result;
+}
+#endif
+
 int mm_native_path_replace_utf8(const char *source, const char *destination)
 {
     WCHAR *from = wide_path(source, NULL), *to = wide_path(destination, NULL);
     int result = from && to && MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#ifdef FILE_RENAME_FLAG_POSIX_SEMANTICS
+    DWORD error = result ? ERROR_SUCCESS : GetLastError();
+    /* Replace the name while readers that shared delete keep the old file. */
+    if (from && to && (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION))
+        result = replace_shared_file(from, to);
+#endif
     free(from);
     free(to);
     return result;

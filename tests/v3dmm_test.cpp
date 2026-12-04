@@ -8,6 +8,14 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#undef small
+#endif
 #include "soc_core.h"
 #undef size
 ASSERTNAME
@@ -68,6 +76,41 @@ void CopyTests(const fs::path &root)
     const auto entries = std::distance(fs::directory_iterator(root), fs::directory_iterator());
     Reject([&] { V::Copy(selection, blocked); });
     Check(fs::is_empty(blocked) && std::distance(fs::directory_iterator(root), fs::directory_iterator()) == entries);
+}
+
+void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)
+{
+    const auto path = root / "wide.vmm";
+    std::string header = "v3dmm\1\2";
+    header.append(3, '\0');
+    header.append("\xff\xff\xff\xff\1\0A", 7);
+    Check(vxp.size() <= UINT32_MAX);
+    for (unsigned byte = 0; byte < 4; ++byte)
+        header += static_cast<char>((static_cast<std::uint32_t>(vxp.size()) >> (8 * byte)) & 0xff);
+    header.append("\1\0B\xf0\x0b", 5);
+#ifdef _WIN32
+    const auto file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD returned;
+    Check(file != INVALID_HANDLE_VALUE);
+    const bool sparse = DeviceIoControl(file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr) != 0;
+    Check(CloseHandle(file) && sparse);
+#endif
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream.write(header.data(), header.size());
+    stream.seekp(static_cast<std::streamoff>(header.size()) + UINT32_MAX);
+    stream.write("\xfe\xeb\xf0\x0b", 4);
+    stream.write(vxp.data(), vxp.size());
+    stream.write("\xfe\xeb", 2);
+    stream.write(movie.data(), movie.size());
+    stream.close();
+    Check(bool(stream));
+
+    const auto bundle = V::ReadBundle(path);
+    Check(bundle.dependencies.size() == 2 && bundle.dependencies[0].archive.length == UINT32_MAX);
+    Check(bundle.dependencies[1].archive.offset > UINT32_MAX && bundle.movie.offset > UINT32_MAX);
+    Check(V::ReadPackage(bundle.dependencies[1].archive).name == name);
+    V::Copy(bundle.movie, root / "wide-inner.3mm");
+    Check(Read(root / "wide-inner.3mm") == movie);
 }
 void Fixture(const fs::path &path, bool empty = false, bool packed = false)
 {
@@ -295,6 +338,27 @@ void Tests(const fs::path &root)
     Check(detected && detected->dependencies.size() == bundle.dependencies.size() &&
           detected->dependencies[1].name == bundle.dependencies[1].name &&
           detected->movie.offset == bundle.movie.offset && detected->movie.length == bundle.movie.length);
+    const auto renamed = root / "renamed-bundle";
+    fs::rename(root / "bundled.3mm", renamed);
+    Write(root / "bundled.3mm", std::string(original.size(), '\0'));
+    Check(!V::ProbeBundle(root / "bundled.3mm"));
+    Check(V::ReadPackage(detected->dependencies[1].archive).name == package.name);
+    V::Copy(detected->movie, root / "retained-inner.3mm");
+    const auto movieBytes = Read(root / "fixture.3mm"), vxpBytes = Read(root / "fixture.vxp");
+    Check(Read(root / "retained-inner.3mm") == movieBytes);
+    fs::create_directory(root / "retained-extract");
+    const auto retainedFiles = V::Materialize(detected->dependencies[1].archive, root / "retained-extract");
+    Check(Read(retainedFiles.at("fixture.3cn")) == movieBytes);
+    V::WriteBundle(detected->movie, detected->dependencies, root / "retained-roundtrip.vmm");
+    Check(Read(root / "retained-roundtrip.vmm") == original);
+    Write(root / "original.vxp", vxpBytes);
+    const auto retainedArchive = V::WholeFile(root / "original.vxp");
+    V::SaveAtomically(root / "original.vxp", [&](const fs::path &candidate) {
+        Write(candidate, std::string(vxpBytes.size(), '\0'));
+    });
+    Check(V::ReadPackage(retainedArchive).name == package.name);
+    Reject([&] { V::ReadPackage(V::WholeFile(root / "original.vxp")); });
+    WideBundleTest(root, vxpBytes, movieBytes, package.name);
     Write(root / "bad.vmm", original.substr(0, original.size() - bundle.movie.length));
     Reject([&] { V::ReadBundle(root / "bad.vmm"); });
     Reject([&] { V::ProbeBundle(root / "bad.vmm"); });

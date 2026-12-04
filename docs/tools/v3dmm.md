@@ -144,11 +144,14 @@ reading and writing. The reader checks the signature and reads the directory
 from the same open input. It bounds directory reads, preserves legacy
 dependency names, and validates embedded archive ranges and the inner movie
 marker. Two 32-bit words carry offsets across the 4 GiB boundary.
+The shared C89 file reader binds those ranges to the opened file. Package
+inspection, extraction and movie staging can continue from that file
+after its original path is renamed or replaced.
 `mm/vxp_package.h` supplies their shared C89 VXP member validation, budgets,
 PhysicsFS duplicate selection and Portable CFG parsing. Both metadata reads and
 extraction use the selected central-directory indices. Miniz supplies ZIP
-directory rows, decompression and CRC checks. File paths, streaming copies and
-the installed-pack store use the existing host adapters.
+directory rows, decompression and CRC checks. The host adapters provide
+paths and the installed-pack store. C89 handles input ranges and block copies.
 Studio activates its per-movie portable set in the VFS and uses the same archive
 enumeration for base content, fixed libraries, thumbnails and portable content.
 Marcus uses that mount policy with read-only Studio preference snapshots and
