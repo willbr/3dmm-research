@@ -29497,3 +29497,35 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T212019Z-7c280401`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 bundled-font loading (4 December 2026)
+
+The ZIP fixture loaded the same bundled font through playback and the
+preview helper and compared caption advances, ascent and cell height. It
+covered Unicode directory and file names, skipped directories and unrelated
+files, and verified size rejection. The AddressSanitizer fixture checked
+the bytes and VFS order, callback stops, and a native symbolic link that
+ordinary open could follow and the no-follow reader rejected. The new
+native code compiled in strict C89 for x86 and x64 Linux.
+
+All 111 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-seven x86 checks, the standalone x86 renderer, 24 Classic
+checks and 16 engine AddressSanitizer checks passed. The archived movie
+corpus extracted 130 movies from 104 ZIPs with matching size and CRC.
+Classic and SDL matched the reference save/load trace on the first run.
+All nine Studio V3dmm workflow checks passed. The six VMM outputs and
+seven Studio screenshots matched the prior run byte for byte, as did
+Marcus's frame for each embedded, renamed and installed-package fixture.
+
+Suite `20261204T213941Z-0cc659e8` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T212717Z-81a4b169`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T214506Z-80275e16` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T213258Z-f243292e`, including six differences and five inconclusive
+results against retail.

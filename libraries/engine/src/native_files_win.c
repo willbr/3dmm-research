@@ -94,25 +94,30 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-int mm_native_input_open(MMNativeInput *input, const char *path)
+static int open_input(MMNativeInput *input, const char *path, int nofollow)
 {
     WCHAR *wide = wide_path(path, NULL);
     HANDLE file;
     LARGE_INTEGER length;
+    BY_HANDLE_FILE_INFORMATION info;
+    DWORD flags = FILE_FLAG_OVERLAPPED;
     DWORD previous;
     BOOL changed;
     if (!wide)
         return 0;
+    if (nofollow)
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                  &previous);
     file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                       NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+                       NULL, OPEN_EXISTING, flags, NULL);
     if (changed)
         SetThreadErrorMode(previous, NULL);
     free(wide);
     if (file == INVALID_HANDLE_VALUE)
         return 0;
-    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &length) || length.HighPart < 0)
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &length) || length.HighPart < 0 ||
+        (nofollow && (!GetFileInformationByHandle(file, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))))
     {
         CloseHandle(file);
         return 0;
@@ -122,6 +127,9 @@ int mm_native_input_open(MMNativeInput *input, const char *path)
     input->length.high = length.HighPart;
     return 1;
 }
+
+int mm_native_input_open(MMNativeInput *input, const char *path) { return open_input(input, path, 0); }
+int mm_native_input_open_nofollow(MMNativeInput *input, const char *path) { return open_input(input, path, 1); }
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {
@@ -412,3 +420,55 @@ int mm_native_directory_next(void *handle, MMNativePathChar *name, MMNativePathI
     entry(&data,name,info); return MM_NATIVE_ENTRY;
 }
 void mm_native_directory_close(void *handle) { if (handle) FindClose(handle); }
+
+int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *name), void *context)
+{
+    WCHAR *wide = wide_path(directory, NULL), *pattern;
+    WIN32_FIND_DATAW data;
+    HANDLE found;
+    char name[1024];
+    size_t length;
+    DWORD error, attributes;
+    int result = 0;
+    if (!wide)
+        return 0;
+    length = wcslen(wide);
+    pattern = length < 32768 ? malloc((length + 3) * sizeof(*pattern)) : NULL;
+    if (!pattern)
+    {
+        free(wide);
+        return 0;
+    }
+    memcpy(pattern, wide, length * sizeof(*pattern));
+    if (wide[length - 1] != L'\\' && wide[length - 1] != L'/')
+        pattern[length++] = L'\\';
+    pattern[length++] = L'*';
+    pattern[length] = 0;
+    found = FindFirstFileW(pattern, &data);
+    error = GetLastError();
+    free(pattern);
+    if (found == INVALID_HANDLE_VALUE)
+    {
+        attributes = GetFileAttributesW(wide);
+        result = (error == ERROR_FILE_NOT_FOUND || error == ERROR_NO_MORE_FILES) &&
+                 attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+    }
+    else
+    {
+        for (;;)
+        {
+            if (!(data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) &&
+                (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1, name, sizeof(name), NULL, NULL) ||
+                 !visit(context, name)))
+                break;
+            if (!FindNextFileW(found, &data))
+            {
+                result = GetLastError() == ERROR_NO_MORE_FILES;
+                break;
+            }
+        }
+        FindClose(found);
+    }
+    free(wide);
+    return result;
+}

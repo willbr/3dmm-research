@@ -1,4 +1,5 @@
 #include "movie_input.h"
+#include "movie_fonts.h"
 #include "movie_browser_worker.h"
 #include "movie_browser_host.h"
 #include "content.h"
@@ -233,6 +234,52 @@ void BrowserPosterStaging(const fs::path &root)
     CHECK(inner.filename() == "movie.3mm" && Read(inner) == movie);
 }
 
+void BundledFontFiles(const fs::path &root, const fs::path &font)
+{
+    const auto path = root / fs::u8path(u8"private-\u03a9");
+    fs::create_directories(path / "nested.ttf");
+    const auto name = fs::u8path(u8"font-\u03a9.TTF");
+    Write(path / name, Read(font));
+    Write(path / "unrelated.txt", "ignored");
+    Write(path / "nested.ttf" / "ignored.ttf", "ignored");
+    std::error_code linkError;
+    fs::create_symlink(path / "unrelated.txt", path / "linked.ttf", linkError);
+
+    MarcusMovieFile movie(fs::path{});
+    movie.LoadFonts(path);
+    const auto entries = movie.fontFiles->Entries("movie-fonts");
+    CHECK(entries.size() == 1 && entries[0].name == name.u8string());
+    const auto families = movie.fonts->Families();
+    CHECK(!families.empty());
+    const auto &family = families[0].name;
+    KauaiFonts::FreeTypeOptions options;
+    options.legacyCellMetrics = true;
+    auto face = movie.fonts->Open(family, options);
+    CHECK(bool(face));
+    const unsigned short sample[] = {'F', 'o', 'n', 't'};
+    KauaiFonts::Metrics expected;
+    CHECK(face->Measure({sample, 4, KauaiFonts::Encoding::utf16}, expected));
+
+    MMCaptionFonts services{};
+    const std::unique_ptr<MarcusMovieFonts, decltype(&marcus_movie_fonts_close)> helper(
+        marcus_movie_fonts_open(path.u8string().c_str(), &services), marcus_movie_fonts_close);
+    CHECK(bool(helper));
+    const MMCaptionStyle style{{family.data(), family.size()}, options.pixels, 0, 0, 0, 0};
+    MMCaptionMetrics actual{};
+    CHECK(services.face(services.context, &style) && services.measure(services.context, sample, 4, &actual));
+    CHECK(actual.advance == expected.advance && actual.ascent == expected.ascent && actual.cell_height == expected.cellHeight);
+
+    const auto invalid = root / "invalid-font-size";
+    fs::create_directory(invalid);
+    Write(invalid / "large.ttf", "");
+    fs::resize_file(invalid / "large.ttf", 16 * 1024 * 1024 + 1);
+    std::string diagnostic;
+    try { movie.LoadFonts(invalid); }
+    catch (const std::exception &error) { diagnostic = error.what(); }
+    CHECK(diagnostic == "Invalid bundled font size: large.ttf" && movie.fontDirectory == path);
+    CHECK(!marcus_movie_fonts_open(invalid.u8string().c_str(), &services));
+}
+
 void Tests(const fs::path &root, const fs::path &font)
 {
     const auto originalDirectories = TemporaryMovies();
@@ -289,6 +336,7 @@ void Tests(const fs::path &root, const fs::path &font)
     }
     if (!font.empty())
     {
+        BundledFontFiles(root, font);
         const auto fontBytes = Read(font);
         Zip(root / "fonts.zip", {{"nested/movie.3mm", "CHN2"}, {"fonts/unrelated-filename.TTF", fontBytes}});
         const auto before = Read(root / "fonts.zip");

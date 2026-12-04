@@ -3288,6 +3288,10 @@ retries across ZIP extraction and working files. The ZIP stage chooses a
 flat movie filename and slot-based font filenames. It disposes only the
 files and directories it created. The host holds that stage through the
 movie and font leases used by preview and playback.
+`movie_font_files.c` uses the native UTF-8 regular-file visitor and
+no-follow reads. It mounts bundled fonts in the C VFS and reads each
+selected file from one bounded input handle in VFS order. Playback and
+the isolated helpers use the same loader and FreeType catalogue adapter.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

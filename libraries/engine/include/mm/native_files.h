@@ -105,6 +105,10 @@ void mm_native_restore_media_errors(MMU32);
 int mm_native_directory_first(const MMNativePathChar *, void **, MMNativePathChar *, MMNativePathInfo *);
 int mm_native_directory_next(void *, MMNativePathChar *, MMNativePathInfo *);
 void mm_native_directory_close(void *);
+/* Visit immediate regular files by their UTF-8 leaf names (native bytes on
+ * POSIX). Skip links and directories. The name is borrowed during the call.
+ * Return zero on enumeration error or if the visitor stops. */
+int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *name), void *context);
 #ifdef __cplusplus
 }
 #endif

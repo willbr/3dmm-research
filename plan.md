@@ -2953,9 +2953,14 @@ reservation policy. The C stage chooses the movie and font filenames,
 rolls back unsuccessful extractions, and owns the files until the last
 preview or playback lease is released.
 
-Next, move bundled font discovery and byte loading onto the shared C89
-file services. Keep the same font limits and catalogue for playback and
-the isolated preview helpers.
+Playback and the isolated preview helpers now share C89 bundled-font
+discovery and byte loading. The loader visits native regular files,
+opens the selected files without following links, and gives bounded
+bytes to FreeType in VFS order.
+
+Next, move font family matching, style selection and bitmap-size ranking
+into shared C89 policy. Preserve catalogue tie order and the existing
+FreeType face options.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

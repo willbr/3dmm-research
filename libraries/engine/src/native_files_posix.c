@@ -159,10 +159,10 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-int mm_native_input_open(MMNativeInput *input, const char *path)
+static int open_input(MMNativeInput *input, const char *path, int nofollow)
 {
     struct stat status;
-    int fd, flags = O_RDONLY | O_NONBLOCK;
+    int fd, flags = O_RDONLY | O_NONBLOCK | (nofollow ? O_NOFOLLOW : 0);
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
 #endif
@@ -181,6 +181,9 @@ int mm_native_input_open(MMNativeInput *input, const char *path)
     input->length.high = (MMI32)((status.st_size >> 16) >> 16);
     return 1;
 }
+
+int mm_native_input_open(MMNativeInput *input, const char *path) { return open_input(input, path, 0); }
+int mm_native_input_open_nofollow(MMNativeInput *input, const char *path) { return open_input(input, path, 1); }
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {
@@ -491,4 +494,34 @@ void mm_native_directory_close(void *handle)
 {
     NativeDirectory *directory = (NativeDirectory *)handle;
     if (directory) { closedir(directory->stream); free(directory->path); free(directory); }
+}
+
+int mm_native_visit_regular_files_utf8(const char *path, int (*visit)(void *, const char *name), void *context)
+{
+    DIR *directory = opendir(path);
+    struct dirent *item;
+    struct stat status;
+    int result = 0;
+    if (!directory)
+        return 0;
+    for (;;)
+    {
+        errno = 0;
+        item = readdir(directory);
+        if (!item)
+        {
+            result = !errno;
+            break;
+        }
+        if (fstatat(dirfd(directory), item->d_name, &status, AT_SYMLINK_NOFOLLOW))
+        {
+            if (errno == ENOENT)
+                continue;
+            break;
+        }
+        if (S_ISREG(status.st_mode) && !visit(context, item->d_name))
+            break;
+    }
+    closedir(directory);
+    return result;
 }

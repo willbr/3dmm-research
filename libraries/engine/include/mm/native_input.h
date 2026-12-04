@@ -24,6 +24,8 @@ typedef struct MMNativeInputRange
  * must be empty before opening. Failure leaves it untouched. The handle
  * remains bound to this file if its name changes. Close it after all reads. */
 int mm_native_input_open(MMNativeInput *, const char *path);
+/* As above, but reject a link at the leaf when opening an enumerated file. */
+int mm_native_input_open_nofollow(MMNativeInput *, const char *path);
 void mm_native_input_close(MMNativeInput *);
 
 /* Build a bounded view that borrows an open input. Failure leaves the view
