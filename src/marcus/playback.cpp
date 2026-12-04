@@ -8,6 +8,7 @@
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_playback.h"
 #include "mm/scene_data.h"
 #include "mm/caption_raster.h"
 #include "mm/caption_runs.h"
@@ -147,14 +148,13 @@ struct MarcusPlayback::Impl
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
         nullptr, mm_sdl_movie_audio_destroy};
-    MMPolledPlayback clock = {};
-    MMGraphicsMovieFrames movieFrames;
+    MMPreviewPlayback state{};
     Impl()
     {
         if (!captionFonts || !mm_caption_scene_init(&captionScene))
             throw std::bad_alloc();
         mm_preview_scene_sound_init(&scene, NULL);
-        mm_graphics_movie_frames_init(&movieFrames);
+        mm_preview_playback_init(&state, -1);
     }
     ~Impl()
     {
@@ -162,20 +162,10 @@ struct MarcusPlayback::Impl
         marcus_caption_sample_clear(&captionSample);
         mm_caption_scene_dispose(&captionScene);
         mm_preview_scene_sound_clear(&scene);
-        mm_graphics_movie_frames_dispose(&movieFrames);
-    }
-    void ClearTransition()
-    {
-        mm_graphics_movie_frames_clear(&movieFrames);
+        mm_preview_playback_dispose(&state);
     }
     bool EnterFrame(Preview &preview, MMI32 frame, int restoreMusic, double fps, MMPolledFrameWait &wait,
                     Error &error);
-    void ResetTiming()
-    {
-        mm_polled_playback_reset(&clock, clock.pacer.fps, clock.was_playing);
-        ClearTransition();
-        mm_caption_presentation_rewind(&captionScene.presentation);
-    }
     static bool CaptionStatus(int status, Error &error)
     {
         switch (status)
@@ -200,7 +190,6 @@ MarcusPlayback::MarcusPlayback() : impl(new Impl)
     impl->audio.reset(mm_sdl_movie_audio_create(MARCUS_MIDI_BANK));
     if (!impl->audio)
         throw std::bad_alloc();
-    mm_polled_playback_reset(&impl->clock, -1, 0);
 }
 MarcusPlayback::~MarcusPlayback() = default;
 void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
@@ -303,7 +292,7 @@ bool MarcusPlayback::RestoreAudio(Preview &preview, const MMMovieSoundSchedule *
         throw std::bad_alloc();
     if (!status)
         return false;
-    impl->clock.restore_music = 0;
+    impl->state.clock.restore_music = 0;
     return true;
 }
 bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserveAudio)
@@ -311,8 +300,7 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
     if (preserveAudio)
     {
         mm_sdl_movie_audio_cut(impl->audio.get());
-        impl->ResetTiming();
-        impl->clock.was_playing = 1;
+        mm_preview_playback_reset(&impl->state, &impl->captionScene, 1);
     }
     else
         Stop();
@@ -339,8 +327,7 @@ bool MarcusPlayback::Select(MM::Preview &preview, MM::Error &error, bool preserv
 void MarcusPlayback::Stop()
 {
     mm_sdl_movie_audio_stop(impl->audio.get());
-    impl->ResetTiming();
-    impl->clock.was_playing = 0;
+    mm_preview_playback_reset(&impl->state, &impl->captionScene, 0);
 }
 bool MarcusPlayback::Audition(Preview &preview, const MMPreviewCue &cue, Error &error)
 {
@@ -382,17 +369,17 @@ bool MarcusPlayback::MixActive() const
 }
 void MarcusPlayback::SetRate(double fps)
 {
-    mm_polled_playback_set_rate(&impl->clock, fps);
+    mm_polled_playback_set_rate(&impl->state.clock, fps);
 }
 void MarcusPlayback::Seek(MM::Preview *preview)
 {
     mm_sdl_movie_audio_clear(impl->audio.get());
-    impl->ResetTiming();
+    mm_preview_playback_reset(&impl->state, &impl->captionScene, impl->state.clock.was_playing);
     if (preview) mm_caption_presentation_observe(&impl->captionScene.presentation, preview->Info().currentFrame);
 }
-const MMPolledPlayback &MarcusPlayback::Clock() const
+MMPolledMovie &MarcusPlayback::Cursor()
 {
-    return impl->clock;
+    return impl->state.cursor;
 }
 int MarcusPlayback::Transition() const
 {
@@ -400,15 +387,15 @@ int MarcusPlayback::Transition() const
 }
 bool MarcusPlayback::Transitioning() const
 {
-    return impl->clock.transition != 0;
+    return impl->state.clock.transition != 0;
 }
 bool MarcusPlayback::PaletteAnimating() const
 {
-    return mm_graphics_movie_frames_has_palette(&impl->movieFrames) != 0;
+    return mm_graphics_movie_frames_has_palette(&impl->state.frames) != 0;
 }
 double MarcusPlayback::FrameSeconds() const
 {
-    return mm_polled_playback_frame_seconds(&impl->clock);
+    return mm_polled_playback_frame_seconds(&impl->state.clock);
 }
 void MarcusPlayback::PresentMovieFrame(int scene, MMPreviewOwnedFrame &frame)
 {
@@ -416,29 +403,28 @@ void MarcusPlayback::PresentMovieFrame(int scene, MMPreviewOwnedFrame &frame)
     const MMPixelSurface surface{image.rgba, static_cast<MMI32>(image.width), static_cast<MMI32>(image.height),
                                  static_cast<MMI32>(image.width * 4), 32};
     const auto indices = frame.indices ? std::size_t(image.width) * image.height : 0;
-    if (!mm_graphics_movie_frames_present(&impl->movieFrames, &impl->clock, scene, &surface,
+    if (!mm_graphics_movie_frames_present(&impl->state.frames, &impl->state.clock, scene, &surface,
                                           frame.indices, indices))
         throw std::bad_alloc();
 }
 void MarcusPlayback::InvalidateMovieFrame()
 {
-    mm_graphics_movie_frames_invalidate(&impl->movieFrames);
+    mm_graphics_movie_frames_invalidate(&impl->state.frames);
 }
 void MarcusPlayback::ForgetMovieFrame()
 {
-    mm_graphics_movie_frames_forget(&impl->movieFrames);
+    mm_graphics_movie_frames_forget(&impl->state.frames);
 }
-void MarcusPlayback::CaptureMovieFrame(int scene, MMGraphicsMovieCapture &capture, const MM::Preview &preview)
+
+int MarcusPlayback::PollMovie(const Preview &preview, int scene, int playing, int loop, double elapsed, int click,
+                              const MMPolledMovieServices &movie, MMPolledMovieResult *result)
 {
-    const auto palette = TransitionPalettes(preview);
-    mm_graphics_movie_frames_capture(&impl->movieFrames, scene, &capture, &palette);
-}
-void MarcusPlayback::BeginTransition(int kind, MMGraphicsMovieCapture &capture, const MM::Preview &incoming)
-{
-    const auto palette = TransitionPalettes(incoming);
-    if (mm_graphics_movie_frames_begin(&impl->movieFrames, &impl->clock, kind, &capture, &palette,
-                                      []() -> MMU32 { return static_cast<MMU32>(SDL_GetTicks()); }) < 0)
+    const MMPreviewMoviePollServices services{movie, TransitionPalettes(preview), nullptr,
+        []() -> MMU32 { return static_cast<MMU32>(SDL_GetTicks()); }};
+    const int status = mm_preview_playback_poll_movie(&impl->state, scene, playing, loop, elapsed, click, &services, result);
+    if (status == MM_PREVIEW_PLAYBACK_MEMORY)
         throw std::bad_alloc();
+    return status;
 }
 bool MarcusPlayback::Impl::EnterFrame(Preview &preview, MMI32 frame, int restoreMusic, double fps,
                                       MMPolledFrameWait &wait, Error &error)
@@ -449,59 +435,42 @@ bool MarcusPlayback::Impl::EnterFrame(Preview &preview, MMI32 frame, int restore
     context.Check();
     return ok;
 }
-bool MarcusPlayback::Update(MM::Preview &preview, bool playing, double elapsed, bool click, bool &advance,
-                            MM::Error &error)
+bool MarcusPlayback::PollFrame(Preview &preview, int playing, double elapsed, int click, int &advance, Error &error)
 {
-    const auto frame = preview.Info().currentFrame;
-    mm_caption_presentation_observe(&impl->captionScene.presentation, frame);
-    advance = false;
-    mm_sdl_movie_audio_update(impl->audio.get(), playing);
-
     struct Services
     {
         Impl &host;
         Preview &preview;
         Error &error;
-        MMI32 frame;
         std::exception_ptr failure;
-    } context{*impl, preview, error, frame, {}};
-    const MMPolledPlaybackServices services{
-        &context,
-        [](void *data, int restoreMusic, double fps, MMPolledFrameWait *wait) -> int {
+    } context{*impl, preview, error, {}};
+    const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
+    const MMPreviewFramePollServices services{
+        &context, &fonts,
+        [](void *data, int playing) { mm_sdl_movie_audio_update(static_cast<Services *>(data)->host.audio.get(), playing); },
+        [](void *data, MMI32 frame, int restoreMusic, double fps, MMPolledFrameWait *wait) -> int {
             auto &ctx = *static_cast<Services *>(data);
-            try { return ctx.host.EnterFrame(ctx.preview, ctx.frame, restoreMusic, fps, *wait, ctx.error); }
+            try { return ctx.host.EnterFrame(ctx.preview, frame, restoreMusic, fps, *wait, ctx.error); }
             catch (...) { ctx.failure = std::current_exception(); return 0; }
         },
-        [](void *data, int *needsScroll) -> int {
+        [](void *data, int status) -> int {
             auto &ctx = *static_cast<Services *>(data);
             try
             {
-                const auto services = mm_caption_font_host_services(ctx.host.captionFonts.get());
-                const int status = mm_caption_scene_measure_scroll(&ctx.host.captionScene, ctx.frame, &services,
-                                                                      needsScroll);
                 mm_caption_font_host_check(ctx.host.captionFonts.get());
                 return Impl::CaptionStatus(status, ctx.error);
             }
             catch (...) { ctx.failure = std::current_exception(); return false; }
         },
-        [](void *data, int *pending) -> int {
-            auto &ctx = *static_cast<Services *>(data);
-            *pending = mm_sdl_movie_audio_pending(ctx.host.audio.get());
-            return 1;
-        },
-        [](void *data) { static_cast<Services *>(data)->host.ClearTransition(); }
+        [](void *data) { return mm_sdl_movie_audio_pending(static_cast<Services *>(data)->host.audio.get()); }
     };
     MMPolledPlaybackUpdate update;
-    if (!mm_polled_playback_update(&impl->clock, playing, elapsed, click, &services, &update))
-    {
-        if (context.failure)
-            std::rethrow_exception(context.failure);
-        return false;
-    }
-    if (update.scroll_step)
-        mm_caption_presentation_scroll(&impl->captionScene.presentation, frame);
-    advance = update.advance != 0;
-    return true;
+    const int status = mm_preview_playback_poll_frame(&impl->state, &impl->captionScene, preview.Info().currentFrame,
+                                                       playing, elapsed, click, &services, &update);
+    if (context.failure)
+        std::rethrow_exception(context.failure);
+    advance = update.advance;
+    return status != 0;
 }
 int MarcusPlayback::CaptionAt(const MarcusCaptionList *list, int x, int y, const std::uint32_t *hiddenCaption) const
 {

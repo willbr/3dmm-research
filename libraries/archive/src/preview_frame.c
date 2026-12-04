@@ -123,7 +123,7 @@ int mm_preview_frame_background(MMPreviewSession *session, const MMTag *tag, int
     mm_brender_preview_background_services(&renderer);
     result = mm_preview_session_background(session, tag, replace, &renderer);
     if (result == MM_PREVIEW_LIVE_OK)
-        mm_graphics_movie_frames_invalidate(&session->playback.frames);
+        mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
     return result;
 }
 
@@ -256,7 +256,7 @@ int mm_preview_frame_load_actor(MMPreviewSession *session, MMU32 number, MMU32 *
     }
     session->live.status.reported_actors = session->live.actors.count;
     file_actor_rendering(&session->live);
-    mm_graphics_movie_frames_invalidate(&session->playback.frames);
+    mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
     *index = session->live.actors.count - 1;
     return 1;
 }
@@ -274,7 +274,7 @@ int mm_preview_frame_seek_actor(MMPreviewSession *session, MMU32 index, MMI32 fr
     if (result > 0)
     {
         mm_preview_live_refresh_geometry(&session->live);
-        mm_graphics_movie_frames_invalidate(&session->playback.frames);
+        mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
     }
     return result;
 }
@@ -504,7 +504,7 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
                 if (file_actor_pose(session, actor, previous, NULL, (MMI32)i) <= 0)
                     file_scene_clear(session, 1);
             }
-            mm_graphics_movie_frames_invalidate(&session->playback.frames);
+            mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
         }
     }
     return result;
@@ -1357,7 +1357,7 @@ static int movie_view(const MMPreviewSession *session, const MMPreviewView *view
     return view->authored && !view->free_camera && !view->display && !options->isolated_bounds &&
            options->only_object < 0 && playback->selected >= 0 && (MMU32)playback->selected < order->count &&
            session->live.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
-           (playback->clock.transition ||
+           (playback->presentation.clock.transition ||
             mm_graphics_movie_transition(rows[playback->selected].scene.transition).duration_ms > 0);
 }
 
@@ -1370,7 +1370,7 @@ static int present_movie_frame(MMPreviewSession *session, MMPreviewImage *image,
     surface.height = (MMI32)image->height;
     surface.pitch = surface.width * 4;
     surface.depth = 32;
-    if (!mm_graphics_movie_frames_present(&playback->frames, &playback->clock, playback->selected, &surface,
+    if (!mm_graphics_movie_frames_present(&playback->presentation.frames, &playback->presentation.clock, playback->selected, &surface,
                                            indices, indices ? (size_t)image->width * image->height : 0))
         return MM_PREVIEW_MEMORY;
     playback->presented_frame = session->live.publication.frame;
@@ -1391,7 +1391,7 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     services.object_corners = options->object_corners;
     services.object_corners_valid = options->object_corners_valid;
     services.output = pixels;
-    if (output->indices || (movie && mm_graphics_movie_frames_has_palette(&session->playback.frames)))
+    if (output->indices || (movie && mm_graphics_movie_frames_has_palette(&session->playback.presentation.frames)))
         services.palette_indices = indices;
     if (view->rasterizer)
     {

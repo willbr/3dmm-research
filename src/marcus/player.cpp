@@ -1,7 +1,6 @@
 #include "player.h"
 #include "mm/actor_archive.h"
 #include "mm/archive_reader.h"
-#include "mm/graphics_transition.h"
 #include "mm/material_resource.h"
 #include "mm/movie_data.h"
 #include "mm/movie_placement_batch.h"
@@ -228,7 +227,6 @@ struct MarcusPlayer
     MarcusWaveformCache waveforms;
     MarcusSoundTimeline soundTimeline;
     int playbackRate = 0, playbackModifier = 0;
-    MMPolledMovie polledMovie{1, 0};
     bool inspectionMatched = false;
     bool preserveEditFraming = false;
     unsigned internalOpenDepth = 0;
@@ -924,7 +922,7 @@ struct RangeEditHost
 
     MMMovieRangeServices Services()
     {
-        return {this, &movie.selected, &movie.polledMovie,
+        return {this, &movie.selected, &movie.playback.Cursor(),
             [](void *p, MMMovieRangeEdit *out) {
                 const auto &info = static_cast<RangeEditHost *>(p)->movie.preview.Info();
                 *out = {info.firstFrame, info.lastFrame, info.currentFrame};
@@ -1020,7 +1018,7 @@ struct SceneCursorHost
 
     MMMovieSceneCursorServices Services()
     {
-        return {this, &movie.selected, &movie.polledMovie, Effect};
+        return {this, &movie.selected, &movie.playback.Cursor(), Effect};
     }
 
     bool Select(MMI32 scene, unsigned flags)
@@ -2760,7 +2758,7 @@ extern "C"
                 return false;
             const auto &scene = player->soundTimeline.Scene(player->selected);
             scene.MovieTime(player->preview.Info().currentFrame, player->playback.FrameSeconds(),
-                            player->polledMovie.finished, *time);
+                            player->playback.Cursor().finished, *time);
             return true;
         });
     }
@@ -2791,7 +2789,7 @@ extern "C"
                 error.message = player->error;
                 return false;
             }
-            player->polledMovie.finished = position.finished;
+            player->playback.Cursor().finished = position.finished;
             return true;
         });
     }
@@ -3064,7 +3062,7 @@ extern "C"
         if (player)
         {
             player->playback.Stop();
-            player->polledMovie.restore_audio = 1;
+            player->playback.Cursor().restore_audio = 1;
         }
     }
     int marcus_audio_stats(MarcusPlayer *player, MarcusAudioStats *stats)
@@ -3114,21 +3112,15 @@ extern "C"
             {
                 MarcusPlayer &movie;
                 MM::Error &error;
-                MMGraphicsMovieCapture capture;
                 std::exception_ptr failure;
-                ~Host() { mm_graphics_movie_capture_dispose(&capture); }
-            } context{*player, error, {}, {}};
+            } context{*player, error, {}};
             const MMPolledMovieServices services{
                 &context,
                 [](void *p, int playing, double elapsed, int click, int *advance) -> int {
                     auto &h = *static_cast<Host *>(p);
                     try
                     {
-                        bool next = false;
-                        const bool ok = h.movie.playback.Update(h.movie.preview, playing != 0, elapsed, click != 0,
-                                                                next, h.error);
-                        *advance = next;
-                        return ok;
+                        return h.movie.playback.PollFrame(h.movie.preview, playing, elapsed, click, *advance, h.error);
                     }
                     catch (...) { h.failure = std::current_exception(); return 0; }
                 },
@@ -3163,9 +3155,6 @@ extern "C"
                                 return 0;
                             }
                             break;
-                        case MM_POLLED_MOVIE_CAPTURE_OUTGOING:
-                            movie.playback.CaptureMovieFrame(value, h.capture, movie.preview);
-                            break;
                         case MM_POLLED_MOVIE_SELECT_SCENE:
                             if (!SelectScene(&movie, value, true, true))
                             {
@@ -3173,12 +3162,11 @@ extern "C"
                                 return 0;
                             }
                             break;
-                        case MM_POLLED_MOVIE_START_TRANSITION:
-                            movie.playback.BeginTransition(value, h.capture, movie.preview);
-                            break;
                         case MM_POLLED_MOVIE_STOP:
                             movie.playback.Stop();
                             break;
+                        default:
+                            return 0;
                         }
                         return 1;
                     }
@@ -3190,8 +3178,8 @@ extern "C"
                     }
                 }};
             MMPolledMovieResult result;
-            const int status = mm_polled_movie_update(&player->polledMovie, &player->playback.Clock(), player->selected,
-                                                      playing, loop, elapsed, click, &services, state ? &result : nullptr);
+            const int status = player->playback.PollMovie(player->preview, player->selected, playing, loop, elapsed,
+                                                           click, services, state ? &result : nullptr);
             if (context.failure)
                 std::rethrow_exception(context.failure);
             if (status == MM_POLLED_MOVIE_INVALID)

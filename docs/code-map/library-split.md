@@ -3010,6 +3010,13 @@ edit IDs and supports rootless archives. The Marcus scene cursor and playback us
 the native order, and the edit journal starts from its original archive slots.
 Marcus projects names for display and uses the same native range lookup as Studio.
 
+The C89 Preview playback driver owns the clock, movie cursor, and rendered
+frame cache. Studio's Preview session and Marcus use it to poll frame waits,
+apply caption scroll steps, and retain outgoing frames across scene changes.
+Studio supplies an on-demand renderer for outgoing frames. Marcus uses the
+already-presented frame and supplies the transition seed. Audio output, scene
+loading, and editor side effects run through host callbacks.
+
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie
 child, and the source field publishes only after successful decoding. Failed child

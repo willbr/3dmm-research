@@ -4,6 +4,7 @@
 #include "mm/movie_timing_snapshot.h"
 #include "mm/movie_sound_schedule.h"
 #include "mm/graphics_transition.h"
+#include "mm/preview_playback.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/scene_data.h"
 #include <stdio.h>
@@ -234,6 +235,48 @@ static void check_polled_movie(void)
     CHECK(!result.playing && result.changed && host.movie.finished && !host.movie.restore_audio);
     CHECK(run_polled_movie(&host, 1, 0, NULL) == MM_POLLED_MOVIE_INVALID && !strcmp(host.trace, "X"));
     CHECK(host.movie.finished && host.movie.restore_audio);
+}
+
+static int prepare_movie_frame(void *context, MMI32 scene)
+{
+    movie_trace(context, 'O', scene);
+    return 1;
+}
+
+static MMU32 movie_ticks(void)
+{
+    return 17;
+}
+
+static void check_preview_movie(void)
+{
+    MMPreviewPlayback state;
+    PolledMovieHost host = {0};
+    MMPreviewMoviePollServices services = {{NULL, movie_poll, movie_position, movie_effect}, {0}, NULL, movie_ticks};
+    MMPolledMovieResult result;
+    unsigned char pixel[4] = {0, 0, 0, 255};
+    MMPixelSurface frame = {NULL, 1, 1, 4, 32};
+    frame.pixels = pixel;
+    services.movie.context = &host;
+    host.advance = 1;
+    host.position.sceneCount = 2;
+    host.position.frame = host.position.lastFrame = 1;
+    host.position.transition = MM_GRAPHICS_MOVIE_DISSOLVE;
+    mm_preview_playback_init(&state, -1);
+
+    CHECK(mm_preview_playback_poll_movie(&state, 0, 1, 0, 200, 1, &services, &result) == 1);
+    CHECK(result.scene_changed && !result.transition && !strcmp(host.trace, "CAP?S"));
+    host.count = host.polls = 0;
+    services.prepare_outgoing = prepare_movie_frame;
+    CHECK(mm_preview_playback_poll_movie(&state, 0, 1, 0, 200, 1, &services, &result) == 0);
+    CHECK(!result.playing && !result.scene_changed && !strcmp(host.trace, "CP?OX"));
+
+    host.count = host.polls = 0;
+    CHECK(mm_graphics_movie_frames_present(&state.frames, &state.clock, 0, &frame, NULL, 0));
+    CHECK(mm_preview_playback_poll_movie(&state, 0, 1, 0, 200, 1, &services, &result) == 1);
+    CHECK(result.scene_changed && result.transition && !strcmp(host.trace, "CAP?OS"));
+    CHECK(state.frames.seed == 17 && state.frames.outgoing.pixels && !state.frames.presented.pixels);
+    mm_preview_playback_dispose(&state);
 }
 
 typedef struct FrameSoundHost
@@ -1337,6 +1380,7 @@ int main(void)
     CHECK(mm_scroll_nominal_seconds(3) == 4.0 / 12);
     check_polled_playback();
     check_polled_movie();
+    check_preview_movie();
     check_alarm_playback();
     check_frame_sound();
     check_sound_output();

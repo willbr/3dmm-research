@@ -2634,9 +2634,12 @@ Studio and Marcus now collect archive scene order through the same native reader
 Marcus uses the original or edited order for scene selection and playback scene
 counts. It projects display names and edited ranges from that order. Rootless
 movies still use index order and register the retail source.
-Next, move Marcus's frame polling and transition handling into the C89 Preview
-session alongside Studio playback, with callbacks for the existing audio output
-and renderer.
+Studio and Marcus now use the same C89 Preview playback state and driver for
+frame polling, caption scrolling, cursor advancement, and transition capture.
+Studio can render an outgoing frame on demand. Marcus uses the frame already
+presented and supplies its transition seed.
+Next, share scene presentation and seek-audio setup so both hosts populate and
+restore the same native caption and cue state at scene entry and on seek.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -434,7 +434,7 @@ static int authored_dissolve(MMPreviewSession *session)
     CHECK(frame.indices && !midpoint.indices && !memcmp(frame.image.rgba, midpoint.image.rgba, pixels * 4));
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && update.transition);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 2000, 0, &update) == 1);
-    CHECK(!update.transition && status->frame == 1 && !session->playback.frames.outgoing.pixels);
+    CHECK(!update.transition && status->frame == 1 && !session->playback.presentation.frames.outgoing.pixels);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
     CHECK(!memcmp(frame.image.rgba, incoming.image.rgba, pixels * 4));
 
@@ -442,8 +442,8 @@ static int authored_dissolve(MMPreviewSession *session)
     CHECK(mm_preview_frame_seek(session, last) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1 && update.transition);
-    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && !session->playback.clock.transition);
-    CHECK(!session->playback.frames.outgoing.pixels);
+    CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK && !session->playback.presentation.clock.transition);
+    CHECK(!session->playback.presentation.frames.outgoing.pixels);
     CHECK(mm_preview_frame_render_owned(session, &view, &frame, 0, NULL) == MM_PREVIEW_OK);
     CHECK(!memcmp(frame.image.rgba, incoming.image.rgba, pixels * 4));
     result = 1;

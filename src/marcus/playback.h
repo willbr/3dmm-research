@@ -4,12 +4,13 @@
 #include "player.h"
 #include <memory>
 namespace KauaiFonts { class FontCatalog; }
-struct MMPolledPlayback;
+struct MMPolledMovie;
+struct MMPolledMovieServices;
+struct MMPolledMovieResult;
 struct MMMovieSoundSchedule;
 struct MMMovieTimingHolds;
 class MarcusSoundTimeline;
 class MarcusWaveformCache;
-struct MMGraphicsMovieCapture;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
 struct MMPreviewOwnedFrame;
@@ -42,9 +43,10 @@ class MarcusPlayback
     // Advance one displayed frame only after its sounds, scrolling and waits
     // have been serviced. The host supplies elapsed milliseconds, so backend
     // timing can be exercised without an application window or UI events.
-    bool Update(MM::Preview &preview, bool playing, double elapsed, bool click, bool &advance,
-                MM::Error &error);
-    const MMPolledPlayback &Clock() const;
+    bool PollFrame(MM::Preview &, int playing, double elapsed, int click, int &advance, MM::Error &);
+    int PollMovie(const MM::Preview &, int scene, int playing, int loop, double elapsed, int click,
+                  const MMPolledMovieServices &, MMPolledMovieResult *);
+    MMPolledMovie &Cursor();
     bool Transitioning() const;
     bool PaletteAnimating() const;
     // Elapsed presentation time within this frame, or a negative incoming
@@ -54,8 +56,6 @@ class MarcusPlayback
     void PresentMovieFrame(int scene, MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
     void ForgetMovieFrame();
-    void CaptureMovieFrame(int scene, MMGraphicsMovieCapture &, const MM::Preview &);
-    void BeginTransition(int kind, MMGraphicsMovieCapture &, const MM::Preview &incoming);
     bool Composite(MM::Preview &preview, bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
     int CaptionAt(const MarcusCaptionList *, int x, int y, const std::uint32_t *hiddenCaption) const;

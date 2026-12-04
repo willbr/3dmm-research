@@ -27544,3 +27544,24 @@ normal playback in suite `20261204T051219Z-ea1c9102`. Seek canvases matched
 text, and scrolling text. SDL matched all 12 observed retail sound requests.
 All 72 comparison statuses matched the previous suite, including existing
 differences in retail pixels, frame timing, and mixed actor audio.
+
+## Shared C89 Preview polling and transitions (4 December 2026)
+
+The native driver fixture exercises scene advancement without a presented
+frame, failure when a required capture is missing, and transfer of a presented
+frame into a seeded dissolve. The SDL and Marcus playback fixtures cover click,
+time, and sound waits, scrolling, loop rewind, pause/resume, transition pixels,
+and carried audio across a scene change.
+
+Twenty-five x64 checks, eleven x86 checks, and six AddressSanitizer checks
+passed. Classic scene editing and save/load passed. The four live Studio
+caption copy and cut saves and sampled clipboard state matched the previous
+build byte for byte.
+
+SDL and Marcus each matched 240 recorded retail frame markers in seek mode and
+240 in normal playback in suite `20261204T052327Z-fc02562d`. Seek canvases for
+dissolve, actor audio, static text, and scrolling text matched the previous
+suite `20261204T051219Z-ea1c9102` byte for byte. SDL matched all 12 observed
+retail sound requests. All 72 comparison statuses matched the previous suite,
+including the existing differences in retail pixels, frame timing, and mixed
+actor audio.

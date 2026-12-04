@@ -685,7 +685,7 @@ static void seek_schedule_tests(void)
     assert(mm_preview_session_restore_audio(&p));
     schedule = p.playback.schedule;
     assert(schedule && mm_movie_sound_schedule_size(schedule) == 2);
-    assert(p.has_missing_resource && p.missing_resource.number == 7 && !p.playback.clock.restore_music);
+    assert(p.has_missing_resource && p.missing_resource.number == 7 && !p.playback.presentation.clock.restore_music);
 
     assert(mm_movie_scene_edits_camera(&p.scene_edits, &camera, &p, apply_seek_edit) == 1);
     assert(mm_movie_sound_schedule_size(schedule) == 2);

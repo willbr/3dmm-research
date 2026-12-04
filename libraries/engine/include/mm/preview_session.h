@@ -10,6 +10,7 @@
 #include "preview_camera.h"
 #include "preview_live.h"
 #include "preview_media.h"
+#include "preview_playback.h"
 #include "preview_scene_sound.h"
 #include "scene_thumbnail.h"
 #include "source.h"
@@ -57,9 +58,7 @@ extern "C"
         MMPreviewSceneSound sound;
         MMPreviewPlaybackAudio audio;
         MMMovieSoundSchedule *schedule;
-        MMPolledPlayback clock;
-        MMPolledMovie cursor;
-        MMGraphicsMovieFrames frames;
+        MMPreviewPlayback presentation;
         MMI32 presented_frame;
     } MMPreviewSessionPlayback;
     typedef struct MMPreviewSession
