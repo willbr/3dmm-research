@@ -1,12 +1,14 @@
 #include <exception>
 #include <memory>
 #include <utility>
+#include "diagnostics.h"
 #include "preview_presentation.h"
 #include "preview_audio_output.h"
 #include "engine_movie_graph.h"
 #include "mm/native_caption.h"
 #include "mm/native_text.h"
 #include "mm/preview_media.h"
+#include "mm/preview_session.h"
 #undef size
 #include "preview_cue_view.h"
 ASSERTNAME
@@ -83,20 +85,17 @@ PreviewPresentationOutput PresentationCollector(PreviewPresentation &out)
         }};
 }
 
-bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
-                      const MMPreviewOwnedPresentationOutput &out, bool soundSheet, bool includeCaptions)
+bool ReadSessionPresentation(const MMPreviewSession &session, Id scene, int mode,
+                             const MMPreviewOwnedPresentationOutput &out)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
-    MMPreviewCaptionText text{};
-    text.bad_string = BadCaptionString;
-    const auto codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
-    const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &out);
+    const MMPreviewSessionPresentationHost host{ClearDiagnostic, BadCaptionString};
+    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &host, &out);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
 }
 
-bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
-                      const PreviewPresentationOutput &out, bool soundSheet, bool includeCaptions)
+template <class Read> bool ReadPublicPresentation(const PreviewPresentationOutput &out, Read read)
 {
     PresentationAdapter output{out, {}};
     const MMPreviewOwnedPresentationOutput services{
@@ -124,14 +123,27 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
             auto &host = *static_cast<PresentationAdapter *>(p);
             return StoreCaption(host.exception, [&] { return host.output.cue(host.output.context, cue); });
         }};
-    const bool result = ReadPresentation(graph, scene, services, soundSheet, includeCaptions);
+    const bool result = read(services);
     if (output.exception) std::rethrow_exception(output.exception);
     return result;
+}
+bool ReadSessionPresentation(const MMPreviewSession &session, Id scene, int mode, const PreviewPresentationOutput &out)
+{
+    return ReadPublicPresentation(out, [&](const MMPreviewOwnedPresentationOutput &services) {
+        return ReadSessionPresentation(session, scene, mode, services);
+    });
 }
 bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
                       PreviewPresentation &out, bool soundSheet, bool includeCaptions)
 {
-    return ReadPresentation(graph, scene, PresentationCollector(out), soundSheet, includeCaptions);
+    return ReadPublicPresentation(PresentationCollector(out), [&](const MMPreviewOwnedPresentationOutput &services) {
+        MMPreviewCaptionText text{};
+        text.bad_string = BadCaptionString;
+        const auto codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
+        const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, &services);
+        if (result == -1) throw std::bad_alloc();
+        return result > 0;
+    });
 }
 bool ReadPresentation(PChunkyFile file, ChunkNumber scene, PreviewPresentation &out, bool soundSheet, bool includeCaptions)
 {

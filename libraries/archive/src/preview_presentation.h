@@ -3,15 +3,14 @@
 #include "mm/preview.h"
 #include "mm/movie_session.h"
 #include "soc_core.h"
+struct MMPreviewSession;
 namespace MM
 {
 namespace Internal
 {
 PreviewPresentationOutput PresentationCollector(PreviewPresentation &);
-bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
-                      const MMPreviewOwnedPresentationOutput &output, bool soundSheet = false, bool includeCaptions = false);
-bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
-                      const PreviewPresentationOutput &output, bool soundSheet = false, bool includeCaptions = false);
+bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const MMPreviewOwnedPresentationOutput &);
+bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const PreviewPresentationOutput &);
 bool ReadPresentation(const MMMovieSessionGraph &, ChunkNumber scene,
                       PreviewPresentation &output, bool soundSheet = false, bool includeCaptions = false);
 bool ReadPresentation(PChunkyFile file, ChunkNumber scene, PreviewPresentation &output, bool soundSheet = false,

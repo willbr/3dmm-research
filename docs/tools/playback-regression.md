@@ -27249,3 +27249,22 @@ static, scrolling and mixed-byte-order cases in suite `20261204T031356Z-93f1efb7
 All canvases matched the pre-change captures in suites
 `20261204T030632Z-22793be4` and `20261204T031459Z-bdfc95dc` byte for byte.
 The pixel differences against retail were the same in both builds.
+
+## Scene presentation dispatch in the C89 Preview session (4 December 2026)
+
+The owned-output fixture checked resets and empty results for a virtual
+scene, errors for a non-scene tag and a missing authored scene, and a
+successful authored timing read while the virtual scene stayed selected.
+The headless metadata fixture reproduced the caption, pause, cue and audio
+snapshots for authored scenes.
+
+Twelve x64 checks, five x86 checks and three AddressSanitizer checks passed.
+Classic Windows scene editing and save/load passed. Four live Studio
+caption copy and cut saves and the sampled clipboard state matched the
+previous build byte for byte.
+
+SDL and Marcus each matched all 180 retail seek frame markers across the
+static caption, scrolling caption and actor-audio cases in suite
+`20261204T032018Z-6db55c9b`. All canvases matched pre-change suites
+`20261204T031356Z-93f1efb7` and `20261204T032118Z-ddabc672` byte for byte.
+The pixel differences against retail were the same in both builds.

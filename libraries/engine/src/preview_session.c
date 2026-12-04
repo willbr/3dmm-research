@@ -2,7 +2,9 @@
 #include "mm/background_preview.h"
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_text.h"
 #include "mm/preview_admission.h"
+#include "mm/scene_data.h"
 #include <stdlib.h>
 #include <string.h>
 #define PALETTE_TYPE 0x474c4352UL
@@ -126,6 +128,39 @@ static int load_palette(MMPreviewSession *p)
         return MM_PREVIEW_SESSION_PALETTE;
     mm_display_palette_resolve_identity(p->palette);
     return resource(p->resources.reader, SHADE_TYPE, NULL) == 1 ? MM_PREVIEW_SESSION_OK : MM_PREVIEW_SESSION_PALETTE;
+}
+
+int mm_preview_session_presentation(const MMPreviewSession *p, MMU32 type, MMU32 number, int mode,
+                                     const MMPreviewSessionPresentationHost *host,
+                                     const MMPreviewOwnedPresentationOutput *out)
+{
+    const int timing = mode == MM_PREVIEW_PRESENTATION_TIMING;
+    const int scene = type == MM_SCENE_CHUNK;
+    const int virtual_scene = scene && mm_preview_live_scene(&p->live, number) != NULL;
+    MMMovieSessionGraph graph;
+    MMPreviewCaptionText text = {0};
+    MMPreviewCaptionCodec codec;
+    if (timing || virtual_scene || !scene || !p->live.status.ready)
+        out->reset(out->context);
+    if (virtual_scene)
+        return 1;
+    if (!scene || !p->live.status.ready)
+        return 0;
+    graph = mm_movie_cache_graph(p->cache);
+    if (!p->assets.reader || !graph.access)
+    {
+        out->reset(out->context);
+        return 0;
+    }
+    if (host)
+    {
+        if (host->begin)
+            host->begin();
+        text.bad_string = host->bad_string;
+    }
+    codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
+    return mm_preview_presentation_owned(&graph, number, mode != MM_PREVIEW_PRESENTATION_SCENE,
+                                         timing, &codec, out);
 }
 
 typedef struct SessionSound

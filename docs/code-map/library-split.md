@@ -2917,6 +2917,10 @@ ties without a quadratic insertion fallback.
 The headless metadata fixture freezes full timeline labels/details/spans, captions/
 properties, pauses, sound sheets/audio bytes, frame cues and rendered/live-state
 isolation across batch, event, scene-audio, actor-audio and text-acid documents.
+The C89 Preview session dispatches presentation, timing and sound sheet
+reads through the retained archive. Virtual scenes publish empty results.
+An authored scene can be read while a different scene is selected. The host
+adapters convert the rows into public objects and report diagnostics.
 The regular asset-preview harness generates and verifies all five documents. C-only
 fault checks cover clone/group ownership, partial output, budgets, extreme frames,
 live isolation and sort stability with/without scratch for counts zero through 64.

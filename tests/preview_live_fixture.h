@@ -1,6 +1,39 @@
 /* Headless live definitions, camera editing and seek preservation probe. */
 #ifndef PREVIEW_LIVE_FIXTURE_H
 #define PREVIEW_LIVE_FIXTURE_H
+#include "mm/preview_media.h"
+
+static bool CheckVirtualPresentation(MM::Preview &preview, MM::Id scene, MM::Error &error)
+{
+    struct
+    {
+        int resets, rows;
+    } probe{};
+    using Probe = decltype(probe);
+    const MMPreviewOwnedPresentationOutput output{
+        &probe,
+        [](void *p) {
+            auto &count = *static_cast<Probe *>(p);
+            ++count.resets;
+            count.rows = 0;
+        },
+        [](void *p, MMI32) { ++static_cast<Probe *>(p)->rows; },
+        [](void *p, MMPreviewOwnedCaption *) { ++static_cast<Probe *>(p)->rows; return 1; },
+        [](void *p, MMI32, MMI32, MMI32) { ++static_cast<Probe *>(p)->rows; return 1; },
+        [](void *p, const MMPreviewCue *) { ++static_cast<Probe *>(p)->rows; return 1; },
+        nullptr};
+    std::vector<MM::PreviewSoundCue> cues(1);
+    return preview.ReadPresentation(output, error) && probe.resets == 1 && !probe.rows &&
+           preview.ReadTimingPresentation(scene, output, error) && probe.resets == 2 && !probe.rows &&
+           preview.ReadSoundCues(scene, cues, error) && cues.empty() &&
+           !preview.ReadTimingPresentation({0x424b4744, scene.number}, output, error) &&
+           probe.resets == 3 && !probe.rows && error.code == MM::ErrorCode::decode_failed &&
+           !preview.ReadTimingPresentation({scene.type, scene.number + 1}, output, error) &&
+           probe.resets == 5 && !probe.rows && error.code == MM::ErrorCode::decode_failed &&
+           preview.ReadTimingPresentation({scene.type, 0}, output, error) && probe.resets == 7 && probe.rows > 0 &&
+           preview.Info().asset == scene && preview.ReadPresentation(output, error) && probe.resets == 8 && !probe.rows;
+}
+
 static bool TestPreviewLive(MM::Preview &preview)
 {
     const auto path = std::getenv("MM_PREVIEW_LIVE_SNAPSHOT");
@@ -128,7 +161,7 @@ static bool TestPreviewLive(MM::Preview &preview)
          state();
     MM::PreviewPresentation presentation;
     ok = ok && preview.ReadPresentation(presentation, error) && presentation.captions.empty() &&
-         presentation.sounds.empty();
+         presentation.sounds.empty() && CheckVirtualPresentation(preview, {0x5343454e, 60000}, error);
     ok = ok && preview.SetDefinitions({}, {}, error);
     const auto cleared = preview.Info();
     const int clearedFields[] = {cleared.scene, cleared.timeline, int(cleared.actors)};

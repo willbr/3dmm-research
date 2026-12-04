@@ -2584,9 +2584,12 @@ Stored Preview captions use one C89 text-format binding for presentation
 metadata, frame rendering and seek timing. The binding reads counted
 Unicode font records in either byte order through the retail ANSI code
 page. The mixed-order fixtures exercise default and per-run fonts.
-Next, move stored scene presentation dispatch into the C89 Preview
-session. Have it select the retained archive, handle virtual scenes and
-publish the owned presentation rows to the host's output adapter.
+The C89 Preview session now dispatches scene presentation, timing and
+sound sheet reads. It handles virtual scenes and publishes rows from the
+retained archive without changing the selected scene or playhead.
+Next, move saved scene thumbnail dispatch into the C89 Preview session.
+Use the same virtual-scene admission and retained archive ownership,
+with the host supplying the destination image buffer.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

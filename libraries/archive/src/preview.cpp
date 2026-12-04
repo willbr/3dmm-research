@@ -115,8 +115,6 @@ struct Preview::Impl
     bool SyncActors(Error &error);
     template <class Output> bool ReadScenePresentation(Id, const Output &, Error &);
     template <class Output> bool ReadSceneTiming(Id, const Output &, Error &);
-    template <class Output> bool StoredPresentation(ChunkNumber scene, const Output &, bool soundSheet = false,
-                            bool includeCaptions = false) const;
     Id Asset() const
     {
         return {live.status.asset_type, live.status.asset_number};
@@ -766,19 +764,6 @@ catch (const std::bad_alloc &)
 {
     return Fail(error, ErrorCode::out_of_memory, "Cannot allocate scene picking.");
 }
-template <class Output>
-bool Preview::Impl::StoredPresentation(ChunkNumber scene, const Output &out, bool soundSheet, bool includeCaptions) const
-{
-    auto reader = session.assets.reader;
-    if (!reader)
-    {
-        out.reset(out.context);
-        return false;
-    }
-    Internal::ClearDiagnostic();
-    const auto graph = mm_movie_cache_graph(session.cache);
-    return Internal::ReadPresentation(graph, scene, out, soundSheet, includeCaptions);
-}
 bool Preview::ReadPresentation(PreviewPresentation &presentation, Error &error)
 {
     return ReadPresentation(_impl->Asset(), presentation, error);
@@ -800,18 +785,8 @@ bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error 
 try
 {
     error = {};
-    if (IsVirtualScene(scene))
-    {
-        output.reset(output.context);
+    if (Internal::ReadSessionPresentation(session, scene, MM_PREVIEW_PRESENTATION_SCENE, output))
         return true;
-    }
-    if (live.status.ready && scene.type == kctgScen)
-    {
-        if (StoredPresentation(scene.number, output))
-            return true;
-    }
-    else
-        output.reset(output.context);
     return Fail(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
 }
 catch (const std::bad_alloc &)
@@ -853,10 +828,7 @@ bool Preview::Impl::ReadSceneTiming(Id scene, const Output &output, Error &error
 try
 {
     error = {};
-    output.reset(output.context);
-    if (IsVirtualScene(scene)) return true;
-    if (!live.status.ready || scene.type != kctgScen ||
-        !StoredPresentation(scene.number, output, true, true))
+    if (!Internal::ReadSessionPresentation(session, scene, MM_PREVIEW_PRESENTATION_TIMING, output))
         return Fail(error, ErrorCode::decode_failed, "Cannot read scene timing.");
     return true;
 }
@@ -881,10 +853,9 @@ try
 {
     error = {};
     cues.clear();
-    if (_impl->IsVirtualScene(scene)) return true;
     PreviewPresentation presentation;
-    if (!_impl->live.status.ready || scene.type != kctgScen ||
-        !_impl->StoredPresentation(scene.number, Internal::PresentationCollector(presentation), true))
+    if (!Internal::ReadSessionPresentation(_impl->session, scene, MM_PREVIEW_PRESENTATION_SOUNDS,
+                                           Internal::PresentationCollector(presentation)))
         return Fail(error, ErrorCode::decode_failed, "Cannot read the scene's sound events.");
     cues = std::move(presentation.sounds);
     Internal::OrderPreviewCues(cues, scene);
