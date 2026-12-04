@@ -47,7 +47,7 @@ class MarcusSoundTimeline
     Schedule schedule;
 
   public:
-    using WaveformReader = std::function<MarcusWaveformInfo(const MMPreviewCue &)>;
+    using AudioReader = std::function<MMMovieAudioTiming(const MMPreviewCue &)>;
     MarcusSoundTimeline();
     void Clear();
     void SetRate(double fps);
@@ -63,6 +63,6 @@ class MarcusSoundTimeline
     MarcusSoundScene Scene(std::size_t index) const { return MarcusSoundScene(*this, index); }
     bool Locate(double seconds, MMMovieSoundPosition &) const;
     void Append(const MarcusScene &scene, const std::vector<MM::PreviewSoundCue> &cues,
-                const WaveformReader &read, const MMMovieTimingHolds &timing = {});
+                const AudioReader &read, const MMMovieTimingHolds &timing = {});
 };
 #endif

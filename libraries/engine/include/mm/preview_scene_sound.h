@@ -60,7 +60,7 @@ typedef struct MMPreviewSoundAnalysis
     void *context;
     const MMCaptionFonts *fonts;
     int (*scene)(void *, size_t, MMMovieTimingRange *, const MMPreviewOwnedPresentationOutput *);
-    int (*cue)(void *, const MMPreviewCue *, MMMovieTimingCue *);
+    int (*cue)(void *, const MMPreviewCue *, MMMovieAudioTiming *);
 } MMPreviewSoundAnalysis;
 /* Build the remaining scenes from a synchronous presentation reader and a
  * media timing reader. Both return positive on success and borrow their
@@ -70,7 +70,7 @@ typedef struct MMPreviewSoundAnalysis
 int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *, size_t count, const MMPreviewSoundAnalysis *,
                                      int *layout_status);
 
-void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *);
+void mm_preview_timing_cue(MMMovieTimingCue *, const MMPreviewCue *, const MMMovieAudioTiming *);
 MMPreviewCue mm_preview_timing_native_cue(const MMMovieTimingCue *);
 /* Emit the active voices in submission order with their 48 kHz playback
  * offsets. The callback borrows the cue and its queue flag reflects the

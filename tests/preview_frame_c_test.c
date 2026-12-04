@@ -587,6 +587,8 @@ static int seek_actor_audio(MMPreviewSession *session)
 {
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave};
+    MMMovieAudioTiming timing;
+    MMPreviewCue cue;
     MMPolledMovieResult update;
     int measures, result = 0;
     audio.context = &sound;
@@ -606,6 +608,14 @@ static int seek_actor_audio(MMPreviewSession *session)
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && sound.count == 4);
     CHECK(sound.requests[3].cue.volume == 32768 && !sound.requests[3].cue.queue &&
           sound_offset(sound.requests + 3, 8002) && sound.measures == measures);
+    cue = sound.requests[0].cue;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.type == MM_SOUND_WAVE && timing.source == 0 &&
+          timing.number == sound.requests[0].number && timing.seconds > 0);
+    cue.silent = 1;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_NONE && !timing.type && !timing.source && !timing.number && !timing.seconds);
+    CHECK(sound.measures == measures + 1 && sound.count == 4);
     result = 1;
 done:
     mm_preview_frame_playback_audio(session, NULL);

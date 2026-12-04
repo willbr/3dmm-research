@@ -770,12 +770,16 @@ static int read_preview_timing_scene(void *p, size_t index, MMMovieTimingRange *
     return 1;
 }
 
-static int read_preview_timing_cue(void *p, const MMPreviewCue *cue, MMMovieTimingCue *out)
+static int read_preview_timing_cue(void *p, const MMPreviewCue *cue, MMMovieAudioTiming *out)
 {
     PreviewTimingInput *input = p;
     ++input->cues;
     CHECK(cue->scene_type == MM_SCENE_CHUNK && cue->scene_number == 20);
-    mm_preview_timing_cue(out, cue);
+    out->kind = MM_SOUND_CLIP_SAMPLED;
+    out->source = (-2147483647L - 1);
+    out->type = 0xffffffffUL;
+    out->number = 0xfedcba98UL;
+    out->seconds = .25;
     return 1;
 }
 
@@ -803,6 +807,9 @@ static void check_preview_timing_input(void)
     mm_movie_sound_schedule_source(schedule, 0, &scene);
     CHECK(scene.range.chunk == 20 && scene.transition == 4 && scene.pause_count == 1 && scene.cue_count == 2);
     CHECK(scene.pauses[0].milliseconds == 400 && scene.cues[0].sound_number == 6 && scene.cues[1].sound_number == 5);
+    CHECK(scene.cues[0].audio_kind == MM_SOUND_CLIP_SAMPLED && scene.cues[0].seconds == .25 &&
+          scene.cues[0].resolved_source == (-2147483647L - 1) && scene.cues[0].resolved_type == 0xffffffffUL &&
+          scene.cues[0].resolved_chunk == 0xfedcba98UL);
     mm_movie_sound_schedule_source(schedule, 1, &scene);
     CHECK(scene.range.chunk == 21 && !scene.transition && !scene.pause_count && !scene.cue_count);
     host.bad_caption = 0;

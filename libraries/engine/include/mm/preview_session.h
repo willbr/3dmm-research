@@ -165,6 +165,10 @@ extern "C"
     int mm_preview_session_sound(MMPreviewSession *, const MMPreviewCue *, const MMPreviewAudioServices *,
                                  void (*source)(void *, MMI32), MMU32 *resolved);
     int mm_preview_session_sound_owned(MMPreviewSession *, const MMPreviewCue *, MMPreviewOwnedAudio *);
+    /* Build seek timing from a temporary owned read. Unplayable clips use
+     * MM_SOUND_CLIP_NONE. A read exception returns 0. */
+    int mm_preview_session_sound_timing(MMPreviewSession *, const MMPreviewCue *, void *measure_context,
+                                        MMPreviewWaveMeasure *, MMMovieAudioTiming *);
     /* Read a counted MSND name through the selected cache's native codec.
      * A local scene child overrides the cue number. Missing names clear out. */
     int mm_preview_session_sound_name(MMPreviewSession *, const MMPreviewCue *, const struct MMStringValue *out);

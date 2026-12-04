@@ -174,7 +174,7 @@ typedef struct WaveKey
 typedef struct MarcusWaveformLength
 {
     WaveKey key;
-    MarcusWaveformInfo info;
+    MMMovieAudioTiming audio;
 } WaveLength;
 
 typedef struct MarcusWaveformPeak
@@ -239,43 +239,51 @@ static int grow_lengths(MarcusWaveformCacheState *cache)
     return 1;
 }
 
-static void silent_info(MarcusWaveformInfo *info, int show_message)
+static void silent_info(MarcusWaveformInfo *info)
 {
     static const char stop[] = "Stop / silence";
     memset(info, 0, sizeof(*info));
     info->kind = MARCUS_WAVEFORM_SILENT;
-    if (show_message)
-        memcpy(info->message, stop, sizeof(stop));
+    memcpy(info->message, stop, sizeof(stop));
 }
 
-static int load(const MarcusWaveformServices *services, MarcusWaveform *wave, MarcusWaveformInfo *info)
+static int describe(const MarcusWaveformServices *services, MMPreviewWaveMeasure *measure, char *message,
+                    size_t capacity, MMMovieAudioTiming *out)
+{
+    const MMPreviewOwnedAudio *audio;
+    const int status = services->open(services->context, &audio, message, capacity);
+    if (status < 0)
+        return status;
+    return mm_preview_owned_audio_timing(audio, status > 0, services->context, measure, out);
+}
+
+typedef char WaveformKinds[(int)MARCUS_WAVEFORM_SAMPLED == MM_SOUND_CLIP_SAMPLED &&
+                           (int)MARCUS_WAVEFORM_MIDI == MM_SOUND_CLIP_MIDI &&
+                           (int)MARCUS_WAVEFORM_SILENT == MM_SOUND_CLIP_SILENT &&
+                           (int)MARCUS_WAVEFORM_UNAVAILABLE == MM_SOUND_CLIP_UNAVAILABLE ? 1 : -1];
+
+static int load_peaks(const MarcusWaveformServices *services, MarcusWaveform *wave, MarcusWaveformInfo *info)
 {
     static const char midi[] = "MIDI notes (no sampled waveform)";
     static const char decode_error[] = "Cannot decode sound waveform.";
     static const char over_budget[] = "Sound exceeds the waveform decode budget.";
-    const MMPreviewOwnedAudio *audio;
+    MMMovieAudioTiming audio;
     const float *stereo;
     size_t frames;
-    int status, kind;
+    int status;
     memset(info, 0, sizeof(*info));
-    info->kind = MARCUS_WAVEFORM_UNAVAILABLE;
-    status = services->open(services->context, &audio, info->message, sizeof(info->message));
-    if (status < 0)
+    status = describe(services, NULL, info->message, sizeof(info->message), &audio);
+    if (status <= 0)
         return status;
-    kind = status ? mm_preview_owned_audio_duration(audio, services->context, wave ? NULL : services->measure,
-                                                      &info->seconds) : MM_SOUND_CLIP_UNAVAILABLE;
-    if (kind < 0)
-        return kind;
-    if (kind == MM_SOUND_CLIP_SILENT)
-        silent_info(info, wave != NULL);
-    else if (kind == MM_SOUND_CLIP_MIDI)
+    info->kind = audio.kind;
+    info->seconds = audio.seconds;
+    if (audio.kind == MM_SOUND_CLIP_SILENT)
+        silent_info(info);
+    else if (audio.kind == MM_SOUND_CLIP_MIDI)
+        memcpy(info->message, midi, sizeof(midi));
+    else if (audio.kind == MM_SOUND_CLIP_SAMPLED)
     {
-        info->kind = MARCUS_WAVEFORM_MIDI;
-        if (wave)
-            memcpy(info->message, midi, sizeof(midi));
-    }
-    else if (kind == MM_SOUND_CLIP_SAMPLED && wave)
-    {
+        info->kind = MARCUS_WAVEFORM_UNAVAILABLE;
         status = services->decode(services->context, &stereo, &frames);
         if (status < 0)
             return status;
@@ -291,23 +299,22 @@ static int load(const MarcusWaveformServices *services, MarcusWaveform *wave, Ma
             info->kind = MARCUS_WAVEFORM_SAMPLED;
         }
     }
-    else if (kind == MM_SOUND_CLIP_SAMPLED)
-        info->kind = MARCUS_WAVEFORM_SAMPLED;
-    info->resolved_source = audio->source;
-    info->resolved_type = audio->type;
-    info->resolved_chunk = audio->number;
+    info->resolved_source = audio.source;
+    info->resolved_type = audio.type;
+    info->resolved_chunk = audio.number;
     return 1;
 }
 
 int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MMPreviewCue *cue,
-                                 const MarcusWaveformServices *services, MarcusWaveformInfo *info)
+                                 const MarcusWaveformServices *services, MMMovieAudioTiming *audio)
 {
     WaveLength value, *entry;
     size_t index;
     int status;
     if (cue->silent)
     {
-        silent_info(info, 0);
+        memset(audio, 0, sizeof(*audio));
+        audio->kind = MM_SOUND_CLIP_SILENT;
         return 1;
     }
     value.key = request_key(cue);
@@ -317,11 +324,11 @@ int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MMPrevie
         entry = cache->lengths[index];
         if (entry)
         {
-            *info = entry->info;
+            *audio = entry->audio;
             return 1;
         }
     }
-    status = load(services, NULL, &value.info);
+    status = describe(services, services->measure, NULL, 0, &value.audio);
     if (status <= 0)
         return status;
     if (cache->length_count == cache->length_capacity / 2 && !grow_lengths(cache))
@@ -333,7 +340,7 @@ int marcus_waveform_cache_length(MarcusWaveformCacheState *cache, const MMPrevie
     index = length_index(cache->lengths, cache->length_capacity, &entry->key);
     cache->lengths[index] = entry;
     ++cache->length_count;
-    *info = entry->info;
+    *audio = entry->audio;
     return 1;
 }
 
@@ -374,7 +381,7 @@ int marcus_waveform_cache_peaks(MarcusWaveformCacheState *cache, const MMPreview
     int status;
     if (cue->silent)
     {
-        silent_info(info, 1);
+        silent_info(info);
         *wave = NULL;
         return 1;
     }
@@ -391,7 +398,7 @@ int marcus_waveform_cache_peaks(MarcusWaveformCacheState *cache, const MMPreview
         if (!entry)
             return 0;
         entry->key = key;
-        status = load(services, &entry->envelope, &entry->info);
+        status = load_peaks(services, &entry->envelope, &entry->info);
         if (status <= 0)
         {
             marcus_waveform_dispose(&entry->envelope);

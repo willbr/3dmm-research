@@ -278,6 +278,22 @@ int mm_preview_session_sound_owned(MMPreviewSession *p, const MMPreviewCue *cue,
     return mm_preview_session_sound(p, cue, &audio, owned_sound_source, &resolved);
 }
 
+int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue, void *measure_context,
+                                    MMPreviewWaveMeasure *measure, MMMovieAudioTiming *out)
+{
+    MMPreviewOwnedAudio audio = {0};
+    const int status = mm_preview_session_sound_owned(p, cue, &audio);
+    memset(out, 0, sizeof(*out));
+    if (status > 0 && !audio.silent)
+    {
+        mm_preview_owned_audio_timing(&audio, 1, measure_context, measure, out);
+        if (out->kind == MM_SOUND_CLIP_UNAVAILABLE)
+            out->kind = MM_SOUND_CLIP_NONE;
+    }
+    mm_preview_owned_audio_dispose(&audio);
+    return status != -1 && status != -2;
+}
+
 int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)
 {
     MMU32 number = cue->number;

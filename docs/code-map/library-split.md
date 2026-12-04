@@ -2986,6 +2986,10 @@ The same Preview session reader supplies both timing producers. It reads
 the retained scene, applies actor track replacements and membership edits,
 and emits added actors' sound cues even in virtual scenes. The audio timing
 mode skips caption decoding when the host has no caption font service.
+The native media reader and Marcus's length cache return a fixed-width record
+with the resolved source, chunk, kind and duration. The shared builder combines
+it with the authored cue for both hosts. Peak reads still supply waveform display
+messages and metadata to Marcus.
 
 Public sound lookup also runs in C: silent cues bypass readiness and source
 publication, imported-scene children take precedence over the first matching movie

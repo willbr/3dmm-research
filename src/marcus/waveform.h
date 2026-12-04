@@ -29,7 +29,7 @@ class MarcusWaveformCache
     MarcusWaveformCache(const MarcusWaveformCache &) = delete;
     MarcusWaveformCache &operator=(const MarcusWaveformCache &) = delete;
     void Clear();
-    MarcusWaveformInfo Length(MM::Preview &, const MMPreviewCue &);
+    MMMovieAudioTiming Length(MM::Preview &, const MMPreviewCue &);
     void Read(MM::Preview &, const MMPreviewCue &, double first, double step, int count,
               MarcusWaveformColumn *, MarcusWaveformInfo &);
     void ReadAsset(MM::Preview &, const MMPreviewCue &, int count, MarcusWaveformColumn *, MarcusWaveformInfo &);

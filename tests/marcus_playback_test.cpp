@@ -258,11 +258,11 @@ void CarryScheduling()
     later.first_frame = -5;
     later.last_frame = 0;
     auto read = [](const MMPreviewCue &cue) {
-        MarcusWaveformInfo audio = {};
-        audio.kind = cue.silent ? MARCUS_WAVEFORM_SILENT : cue.style == MARCUS_SOUND_MUSIC
-                     ? MARCUS_WAVEFORM_MIDI : MARCUS_WAVEFORM_SAMPLED;
+        MMMovieAudioTiming audio = {};
+        audio.kind = cue.silent ? MM_SOUND_CLIP_SILENT : cue.style == MARCUS_SOUND_MUSIC
+                     ? MM_SOUND_CLIP_MIDI : MM_SOUND_CLIP_SAMPLED;
         audio.seconds = cue.number == 4 ? .25 : cue.number == 5 ? 1 : 2;
-        audio.resolved_chunk = cue.number;
+        audio.number = cue.number;
         return audio;
     };
     MM::PreviewSoundCue music, effect, speech, loop;
@@ -355,10 +355,10 @@ void RangeScheduling()
     int reads = 0;
     auto read = [&](const MMPreviewCue &cue) {
         ++reads;
-        MarcusWaveformInfo audio = {};
-        audio.kind = MARCUS_WAVEFORM_SAMPLED;
+        MMMovieAudioTiming audio = {};
+        audio.kind = MM_SOUND_CLIP_SAMPLED;
         audio.seconds = cue.number == 2 ? .75 : 2;
-        audio.resolved_chunk = cue.number;
+        audio.number = cue.number;
         return audio;
     };
     auto build = [&](const std::vector<MarcusScene> &info) {
@@ -424,8 +424,8 @@ void PresentationClock()
     MM::PreviewSoundCue cue;
     cue.frame = 10; cue.style = MARCUS_SOUND_EFFECT;
     auto read = [](const MMPreviewCue &) {
-        MarcusWaveformInfo audio = {};
-        audio.kind = MARCUS_WAVEFORM_SAMPLED; audio.seconds = 20;
+        MMMovieAudioTiming audio = {};
+        audio.kind = MM_SOUND_CLIP_SAMPLED; audio.seconds = 20;
         return audio;
     };
     const MMMovieTimingScroll scrolls[] = {{11, 2}};

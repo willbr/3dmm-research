@@ -1,6 +1,5 @@
 #include "sound_timeline.h"
 #include "playback_scene.h"
-#include "waveform_core.h"
 #include <exception>
 #include <istream>
 #include <new>
@@ -12,7 +11,7 @@ namespace
 struct TimingCueSource
 {
     const std::vector<MM::PreviewSoundCue> &cues;
-    const MarcusSoundTimeline::WaveformReader &audio;
+    const MarcusSoundTimeline::AudioReader &audio;
     std::exception_ptr failure;
 
     static int Read(void *p, std::size_t index, MMMovieTimingCue *out)
@@ -21,8 +20,9 @@ struct TimingCueSource
         try
         {
             const auto cue = source.cues[index].Native();
-            const auto info = source.audio(cue);
-            return marcus_waveform_timing_cue(&cue, &info, out);
+            const auto audio = source.audio(cue);
+            mm_preview_timing_cue(out, &cue, &audio);
+            return 1;
         }
         catch (...) { source.failure = std::current_exception(); return 0; }
     }
@@ -173,7 +173,7 @@ bool MarcusSoundTimeline::Locate(double seconds, MMMovieSoundPosition &position)
 }
 
 void MarcusSoundTimeline::Append(const MarcusScene &info, const std::vector<MM::PreviewSoundCue> &cues,
-                                const WaveformReader &read, const MMMovieTimingHolds &timing)
+                                const AudioReader &read, const MMMovieTimingHolds &timing)
 {
     MMMovieTimingRange range;
     if (!marcus_playback_scene_timing_range(&info, &range))

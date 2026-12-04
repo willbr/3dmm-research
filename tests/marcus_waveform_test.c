@@ -22,7 +22,7 @@ static int open_media(void *p, const MMPreviewOwnedAudio **audio, char *message,
     ++source->opens;
     source->audio.source = -4;
     source->audio.type = 5;
-    source->audio.number = 6;
+    source->audio.number = 0xfedcba98UL;
     source->audio.midi = source->midi;
     source->audio.payload.data = source->midi ? (unsigned char *)&event : NULL;
     source->audio.event_count = source->midi ? 1 : 0;
@@ -60,6 +60,7 @@ static int cache_keys(void)
     MarcusWaveformCacheState cache = {0};
     MMPreviewCue key = {0};
     MarcusWaveformServices services = {NULL, open_media, measure, decode};
+    MMMovieAudioTiming length;
     MarcusWaveformInfo info;
     const MarcusWaveform *wave;
     MarcusWaveformColumn peak;
@@ -72,56 +73,59 @@ static int cache_keys(void)
     media.open_result = 1;
     media.frames = 1;
     services.context = &media;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
-    CHECK(info.kind == MARCUS_WAVEFORM_SAMPLED && info.seconds == 1.0 / 48000);
-    CHECK(info.resolved_source == -4 && info.resolved_type == 5 && info.resolved_chunk == 6);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
+    CHECK(length.kind == MM_SOUND_CLIP_SAMPLED && length.seconds == 1.0 / 48000);
+    CHECK(length.source == -4 && length.type == 5 && length.number == 0xfedcba98UL);
     CHECK(media.opens == 1 && media.measures == 1 && !media.decodes);
     key.frame = 25;
     key.actor = 7;
     key.volume = 0x8000;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && media.opens == 1);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1 && media.opens == 1);
     CHECK(marcus_waveform_cache_peaks(&cache, &key, &services, &wave, &info) == 1);
+    CHECK(info.resolved_source == length.source && info.resolved_type == length.type && info.resolved_chunk == length.number);
     marcus_waveform_read(wave, 0, 1, 1, &peak, 0);
     CHECK(peak.minimum == -.5f && peak.maximum == .75f && media.opens == 2 && media.decodes == 1);
 
     ++key.scene_number;
     media.midi = 1;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
-    CHECK(info.kind == MARCUS_WAVEFORM_MIDI && info.seconds == .125 && !info.message[0]);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
+    CHECK(length.kind == MM_SOUND_CLIP_MIDI && length.seconds == .125);
     CHECK(marcus_waveform_cache_peaks(&cache, &key, &services, &wave, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_MIDI && info.seconds == .125 && info.message[0] && media.opens == 4);
 
     key.source = -1;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
     ++key.scene_number;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && media.opens == 5);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1 && media.opens == 5);
     key.silent = 1;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
-    CHECK(info.kind == MARCUS_WAVEFORM_SILENT && !info.message[0]);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
+    CHECK(length.kind == MM_SOUND_CLIP_SILENT && !length.seconds && !length.number);
     CHECK(marcus_waveform_cache_peaks(&cache, &key, &services, &wave, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_SILENT && info.message[0] && !wave && media.opens == 5);
     key.silent = 0;
     ++key.child;
     media.open_result = -1;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == -1);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == -1);
     media.open_result = 0;
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
-    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && media.opens == 7);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
+    CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1 && media.opens == 7);
+    CHECK(length.kind == MM_SOUND_CLIP_UNAVAILABLE && !length.seconds && length.number == 0xfedcba98UL);
+    CHECK(marcus_waveform_cache_peaks(&cache, &key, &services, &wave, &info) == 1);
     CHECK(info.kind == MARCUS_WAVEFORM_UNAVAILABLE && !strcmp(info.message, "unavailable"));
 
     media.open_result = 1;
     for (i = 100; i < 700; ++i)
     {
         key.number = (MMU32)i;
-        CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1);
+        CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1);
     }
-    CHECK(media.opens == 607);
+    CHECK(media.opens == 608);
     for (i = 699; i >= 100; --i)
     {
         key.number = (MMU32)i;
-        CHECK(marcus_waveform_cache_length(&cache, &key, &services, &info) == 1 && info.seconds == .125);
+        CHECK(marcus_waveform_cache_length(&cache, &key, &services, &length) == 1 && length.seconds == .125);
     }
-    CHECK(media.opens == 607);
+    CHECK(media.opens == 608);
     marcus_waveform_cache_clear(&cache);
     return 1;
 }

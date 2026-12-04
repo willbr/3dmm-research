@@ -2617,8 +2617,12 @@ SDL Preview and Marcus now load native timing presentations through the
 same C89 session reader. Timing reads apply actor track and membership edits
 in both stored and virtual scenes. SDL can request audio timing alone when
 its caption font service is unavailable.
-Next, carry fixed-width resolved audio metadata from the native media
-reader and Marcus's waveform cache directly into the schedule builder.
+The native media reader and Marcus's length cache now supply the same
+fixed-width resolved audio record to the C89 schedule builder. The builder
+combines it with the authored cue and keeps the existing snapshot encoding.
+Waveform display messages stay with the peak cache.
+Next, move SDL Preview's seek schedule creation and invalidation into the
+C89 session so the archive adapter can delegate schedule lifetime and resume.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -688,26 +688,31 @@ static void owned_audio_test(void)
     MMPreviewOwnedAudio audio = {0};
     MMPreviewAudioServices services = mm_preview_owned_audio_services(&audio);
     AudioMeasure measure = {NULL, 0, 1};
+    MMMovieAudioTiming timing;
     const MMMovieAudioEvent *events;
     unsigned char track[300];
-    double seconds;
     size_t at;
     measure.audio = &audio;
     au_setup(&h, 0);
     assert(mm_preview_audio(&h.graph, MM_SOUND_TYPE, 9, &services) == 1);
     assert(audio.type == MM_SOUND_WAVE && audio.number == 10 && audio.wave_bytes == h.length);
     assert(!memcmp(audio.payload.data, h.bytes, h.length) && !audio.event_count);
-    assert(mm_preview_owned_audio_duration(&audio, NULL, NULL, &seconds) == MM_SOUND_CLIP_SAMPLED && !seconds);
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == MM_SOUND_CLIP_SAMPLED &&
-           seconds == .25 && measure.calls == 1);
+    assert(mm_preview_owned_audio_timing(&audio, 1, NULL, NULL, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_SAMPLED && !timing.seconds);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_SAMPLED && timing.seconds == .25 && measure.calls == 1);
+    assert(timing.type == MM_SOUND_WAVE && timing.number == 10);
     measure.result = 0;
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == MM_SOUND_CLIP_UNAVAILABLE &&
-           !seconds && measure.calls == 2);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_UNAVAILABLE && !timing.seconds && measure.calls == 2);
     measure.result = -2;
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == -2 && measure.calls == 3);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == -2 && measure.calls == 3);
     h.fail_read = 1;
     assert(!mm_preview_audio(&h.graph, MM_SOUND_WAVE, 10, &services));
     assert(audio.wave_bytes == h.length && audio.payload.data[0] == 0x5a && audio.payload.data[h.length - 1] == 0);
+    assert(mm_preview_owned_audio_timing(&audio, 0, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_UNAVAILABLE && !timing.seconds && measure.calls == 3);
+    assert(timing.type == MM_SOUND_WAVE && timing.number == 10);
     au_setup(&h, 1);
     for (at = 0; at < sizeof(track); at += 4)
     {
@@ -720,19 +725,19 @@ static void owned_audio_test(void)
     h.length = sizeof(track);
     assert(mm_preview_audio(&h.graph, MM_SOUND_TYPE, 9, &services) == 1);
     assert(audio.midi && audio.type == MM_SOUND_MIDI && !audio.wave_bytes && audio.event_count == 75);
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == MM_SOUND_CLIP_MIDI &&
-           seconds == .375 && measure.calls == 3);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_MIDI && timing.seconds == .375 && measure.calls == 3);
     events = (const MMMovieAudioEvent *)audio.payload.data;
     for (at = 0; at < audio.event_count; ++at)
         assert(events[at].milliseconds == (at + 1) * 5 && events[at].message == 0x00643c90UL);
     audio.event_count = 0;
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == MM_SOUND_CLIP_MIDI &&
-           !seconds && measure.calls == 3);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_MIDI && !timing.seconds && measure.calls == 3);
     h.has_child = 0;
     assert(mm_preview_audio(&h.graph, MM_SOUND_TYPE, 9, &services) == 1);
     assert(audio.silent && !audio.event_count && !audio.payload.data && !audio.type);
-    assert(mm_preview_owned_audio_duration(&audio, &measure, measure_audio, &seconds) == MM_SOUND_CLIP_SILENT &&
-           !seconds && measure.calls == 3);
+    assert(mm_preview_owned_audio_timing(&audio, 1, &measure, measure_audio, &timing) == 1 &&
+           timing.kind == MM_SOUND_CLIP_SILENT && !timing.seconds && measure.calls == 3);
     mm_preview_owned_audio_dispose(&audio);
 }
 static void audio_tests(void)

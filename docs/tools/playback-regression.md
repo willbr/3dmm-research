@@ -27443,3 +27443,22 @@ normal playback in suite `20261204T042327Z-2498be02`. The seek canvases matched
 the pre-change suite `20261204T041320Z-932dcc2a` byte for byte. SDL matched all
 16 observed retail sound requests, and both caption cases were silent. Mixed
 PCM in the audio cases differed from retail for both players.
+
+## Fixed-width audio metadata for seek schedules (4 December 2026)
+
+The native fixtures checked resolved keys and durations for sampled audio,
+MIDI, silence and unavailable media. The schedule fixture carried a signed
+source and high unsigned chunk values into the timing row. The Marcus cache
+fixture checked matching keys for measured lengths and peak displays and kept
+the unavailable-media message on peak reads.
+
+Nineteen x64 checks, eight x86 checks and five AddressSanitizer checks passed.
+Classic scene editing and save/load passed. Four live Studio caption copy and
+cut saves and the sampled clipboard state matched the previous build byte for
+byte.
+
+SDL and Marcus each matched all 120 retail frame markers in seek mode and in
+normal playback in suite `20261204T043354Z-db03f48f`. The seek canvases matched
+the pre-change suite `20261204T042327Z-2498be02` byte for byte. SDL matched all
+16 observed retail sound requests. Mixed PCM differed from retail for both
+players.

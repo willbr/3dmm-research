@@ -1501,28 +1501,11 @@ static int read_seek_scene(void *context, size_t index, MMMovieTimingRange *rang
     return 1;
 }
 
-static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieTimingCue *out)
+static int read_seek_cue(void *context, const MMPreviewCue *cue, MMMovieAudioTiming *out)
 {
     MMPreviewSession *session = context;
     const MMPreviewPlaybackAudio *audio = &session->playback.audio;
-    MMPreviewOwnedAudio media = {0};
-    int status, kind;
-    mm_preview_timing_cue(out, cue);
-    status = mm_preview_session_sound_owned(session, cue, &media);
-    if (status > 0)
-    {
-        kind = mm_preview_owned_audio_duration(&media, audio->context, audio->measure_wave, &out->seconds);
-        if (kind != MM_SOUND_CLIP_SILENT)
-        {
-            out->resolved_type = media.type;
-            out->resolved_chunk = media.number;
-            out->resolved_source = media.source;
-        }
-        if (kind == MM_SOUND_CLIP_SAMPLED || kind == MM_SOUND_CLIP_MIDI)
-            out->audio_kind = kind;
-    }
-    mm_preview_owned_audio_dispose(&media);
-    return status != -1 && status != -2;
+    return mm_preview_session_sound_timing(session, cue, audio->context, audio->measure_wave, out);
 }
 
 static int restore_playback_audio(MMPreviewSession *session)

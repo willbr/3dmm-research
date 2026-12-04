@@ -274,12 +274,12 @@ bool MarcusPlayback::ExtendTiming(MarcusSoundTimeline &timeline, Preview &previe
             }
             catch (...) { host.failure = std::current_exception(); return 0; }
         },
-        [](void *p, const MMPreviewCue *cue, MMMovieTimingCue *out) -> int {
+        [](void *p, const MMPreviewCue *cue, MMMovieAudioTiming *out) -> int {
             auto &host = *static_cast<Context *>(p);
             try
             {
-                const auto info = host.waveforms.Length(host.preview, *cue);
-                return marcus_waveform_timing_cue(cue, &info, out);
+                *out = host.waveforms.Length(host.preview, *cue);
+                return 1;
             }
             catch (...) { host.failure = std::current_exception(); return 0; }
         }};

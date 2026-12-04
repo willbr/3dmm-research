@@ -269,7 +269,11 @@ static int schedule_cue(void *p, size_t index, MMMovieTimingCue *out)
     const ScheduleRead *reader = p;
     const MMPreviewSoundAnalysis *source = reader->source;
     const MMPreviewCue *cue = mm_preview_scene_sound_cues(reader->presentation.sound) + index;
-    return source->cue(source->context, cue, out) > 0;
+    MMMovieAudioTiming audio = {0};
+    if (source->cue(source->context, cue, &audio) <= 0)
+        return 0;
+    mm_preview_timing_cue(out, cue, &audio);
+    return 1;
 }
 
 int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *schedule, size_t count,
@@ -298,7 +302,7 @@ int mm_preview_sound_schedule_extend(MMMovieSoundSchedule *schedule, size_t coun
     return status;
 }
 
-void mm_preview_timing_cue(MMMovieTimingCue *out, const MMPreviewCue *cue)
+void mm_preview_timing_cue(MMMovieTimingCue *out, const MMPreviewCue *cue, const MMMovieAudioTiming *audio)
 {
     memset(out, 0, sizeof(*out));
     out->frame = cue->frame;
@@ -312,6 +316,11 @@ void mm_preview_timing_cue(MMMovieTimingCue *out, const MMPreviewCue *cue)
     out->scene_number = cue->scene_number;
     out->child = cue->child;
     out->motion_cel = cue->motion_cel;
+    out->audio_kind = audio->kind;
+    out->resolved_source = audio->source;
+    out->resolved_type = audio->type;
+    out->resolved_chunk = audio->number;
+    out->seconds = audio->seconds;
     out->flags = (cue->actor_sound ? MM_TIMING_ACTOR_SOUND : 0) | (cue->loop ? MM_TIMING_LOOP : 0) |
                  (cue->queue ? MM_TIMING_QUEUE : 0) | (cue->silent ? MM_TIMING_SILENT : 0) |
                  (cue->motion ? MM_TIMING_MOTION : 0);

@@ -873,22 +873,35 @@ int mm_preview_sound(const MMPreviewCue *cue, int ready, MMU32 scene, const MMCh
     return r;
 }
 
-int mm_preview_owned_audio_duration(const MMPreviewOwnedAudio *audio, void *context,
-                                    MMPreviewWaveMeasure *measure, double *seconds)
+int mm_preview_owned_audio_timing(const MMPreviewOwnedAudio *audio, int available, void *context,
+                                  MMPreviewWaveMeasure *measure, MMMovieAudioTiming *out)
 {
     int status;
-    *seconds = 0;
+    memset(out, 0, sizeof(*out));
+    out->source = audio->source;
+    out->type = audio->type;
+    out->number = audio->number;
+    out->kind = MM_SOUND_CLIP_UNAVAILABLE;
+    if (!available)
+        return 1;
     if (audio->silent)
-        return MM_SOUND_CLIP_SILENT;
-    if (audio->midi)
+        out->kind = MM_SOUND_CLIP_SILENT;
+    else if (audio->midi)
     {
         const MMMovieAudioEvent *events = (const MMMovieAudioEvent *)audio->payload.data;
         if (audio->event_count)
-            *seconds = events[audio->event_count - 1].milliseconds / 1000.0;
-        return MM_SOUND_CLIP_MIDI;
+            out->seconds = events[audio->event_count - 1].milliseconds / 1000.0;
+        out->kind = MM_SOUND_CLIP_MIDI;
     }
-    status = measure ? measure(context, audio->payload.data, audio->wave_bytes, seconds) : 1;
-    return status > 0 ? MM_SOUND_CLIP_SAMPLED : status;
+    else
+    {
+        status = measure ? measure(context, audio->payload.data, audio->wave_bytes, &out->seconds) : 1;
+        if (status < 0)
+            return status;
+        if (status > 0)
+            out->kind = MM_SOUND_CLIP_SAMPLED;
+    }
+    return 1;
 }
 
 void mm_preview_owned_audio_dispose(MMPreviewOwnedAudio *audio)

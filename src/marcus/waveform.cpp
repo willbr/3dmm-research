@@ -21,7 +21,8 @@ struct PreviewAudioHost
             MM::Error error;
             if (host.preview.ReadSoundCueOwned(*cue, *audio, error))
                 return 1;
-            std::snprintf(message, capacity, "%s", error.message.c_str());
+            if (message)
+                std::snprintf(message, capacity, "%s", error.message.c_str());
             return 0;
         }
         catch (...)
@@ -69,13 +70,13 @@ void MarcusWaveformCache::Clear()
 {
     marcus_waveform_cache_clear(&cache);
 }
-MarcusWaveformInfo MarcusWaveformCache::Length(MM::Preview &preview, const MMPreviewCue &cue)
+MMMovieAudioTiming MarcusWaveformCache::Length(MM::Preview &preview, const MMPreviewCue &cue)
 {
-    MarcusWaveformInfo info;
+    MMMovieAudioTiming audio;
     PreviewAudioHost reader{preview};
     const MarcusWaveformAudioHost host{&reader, PreviewAudioHost::Read};
-    reader.Check(marcus_waveform_length(&cache, &cue, &host, &info));
-    return info;
+    reader.Check(marcus_waveform_length(&cache, &cue, &host, &audio));
+    return audio;
 }
 void MarcusWaveformCache::Read(MM::Preview &preview, const MMPreviewCue &cue, double first, double step, int count,
                                MarcusWaveformColumn *columns, MarcusWaveformInfo &info)
