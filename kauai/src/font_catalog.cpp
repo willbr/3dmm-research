@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_catalog.h"
 #include "mm/font_catalog.h"
+#include "mm/font_files.h"
 #include <algorithm>
 #include <exception>
 #include <new>
@@ -14,15 +15,6 @@ struct File
     ~File()
     {
         KauaiFiles::Close(value);
-    }
-};
-struct Directory
-{
-    KauaiFiles::DirectoryHandle value = nullptr;
-    ~Directory()
-    {
-        if (value)
-            KauaiFiles::CloseDirectory(value);
     }
 };
 bool Read(const FontPath &path, std::vector<std::uint8_t> &bytes)
@@ -42,22 +34,6 @@ MMFontCatalogSource CatalogSource(const std::vector<FontSource> &sources)
         const auto &face = (*static_cast<const std::vector<FontSource> *>(context))[index].info;
         *out = {face.family.data(), face.family.size(), face.bitmapPixels, face.bold, face.italic};
     }};
-}
-bool IsFont(const FontPath &path)
-{
-    auto dot = path.find_last_of(static_cast<KauaiFiles::PathChar>('.'));
-    if (dot == FontPath::npos)
-        return false;
-    std::string extension;
-    for (auto i = dot; i < path.size(); ++i)
-    {
-        if (path[i] > 127 || path[i] < 0)
-            return false;
-        const auto ch = static_cast<char>(path[i]);
-        extension.push_back(ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + ('a' - 'A')) : ch);
-    }
-    return extension == ".ttf" || extension == ".otf" || extension == ".ttc" || extension == ".otc" ||
-           extension == ".fon" || extension == ".fnt" || extension == ".dfont";
 }
 } // namespace
 bool FontCatalog::AddFile(const FontPath &path)
@@ -110,54 +86,22 @@ bool FontCatalog::AddMemory(std::vector<std::uint8_t> bytes)
 }
 bool FontCatalog::AddDirectory(const FontPath &path)
 {
-    return AddDirectoryDepth(path, 0);
+    return AddTree(path, 0);
 }
 bool FontCatalog::AddTree(const FontPath &path, unsigned maximumDepth)
 {
-    return maximumDepth <= 32 && AddDirectoryDepth(path, maximumDepth);
-}
-bool FontCatalog::AddDirectoryDepth(const FontPath &path, unsigned depth)
-{
-    try
-    {
-        FontPath prefix = path;
-        if (prefix.empty())
-            return false;
-        if (!KauaiFiles::IsSeparator(prefix.back()))
-            prefix += KauaiFiles::Separator();
-        Directory directory;
-        KauaiFiles::DirectoryEntry entry;
-        auto state =
-            KauaiFiles::First((prefix + static_cast<KauaiFiles::PathChar>('*')).c_str(), &directory.value, &entry);
-        std::vector<FontPath> paths, directories;
-        for (; state == KauaiFiles::Iteration::Entry; state = KauaiFiles::Next(directory.value, &entry))
+    return mm_font_files_visit(path.c_str(), maximumDepth, [](void *context, const MMNativePathChar *file) -> int {
+        try
         {
-            if (entry.info.link ||
-                (entry.name[0] == '.' && (!entry.name[1] || (entry.name[1] == '.' && !entry.name[2]))))
-                continue;
-            if (entry.info.directory)
-            {
-                if (depth)
-                    directories.push_back(prefix + entry.name);
-            }
-            else if (IsFont(entry.name))
-                paths.push_back(prefix + entry.name);
+            // An unreadable or unsupported font does not stop discovery.
+            static_cast<FontCatalog *>(context)->AddFile(file);
+            return 1;
         }
-        if (state == KauaiFiles::Iteration::Error)
-            return false;
-        std::sort(paths.begin(), paths.end());
-        for (const auto &file : paths)
-            AddFile(file);
-        std::sort(directories.begin(), directories.end());
-        bool complete = true;
-        for (const auto &directory : directories)
-            complete = AddDirectoryDepth(directory, depth - 1) && complete;
-        return complete;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+        catch (const std::bad_alloc &)
+        {
+            return 0;
+        }
+    }, this);
 }
 const FontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const
 {

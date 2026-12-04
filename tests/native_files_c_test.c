@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "mm/native_files.h"
+#include "mm/font_files.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,100 @@ static void check_temporary_file(void)
           !memcmp(data, "CHN2", sizeof(data)));
     mm_native_file_close(first);
 }
+typedef struct FontWalk
+{
+    const MMNativePathChar *root;
+    const char *const *expected;
+    size_t count, visited;
+    int reject_first;
+} FontWalk;
+
+static int check_font_path(void *context, const MMNativePathChar *path)
+{
+    FontWalk *walk = context;
+    const char *expected;
+    size_t prefix = length(walk->root);
+    CHECK(!memcmp(path, walk->root, prefix * sizeof(*path)));
+    path += prefix;
+    if (!mm_native_is_separator(walk->root[prefix - 1]))
+        CHECK(mm_native_is_separator(*path++));
+    CHECK(walk->visited < walk->count);
+    expected = walk->expected[walk->visited++];
+    for (; *expected; ++expected, ++path)
+        CHECK(*expected == '/' ? mm_native_is_separator(*path) : *expected == *path);
+    CHECK(!*path);
+    return !walk->reject_first || walk->visited != 1;
+}
+
+static void check_font_walk(const MMNativePathChar *parent)
+{
+    static const char *const expected[] = {
+        ".hidden.otf", "Z.ttf", "a.DFONT", "seven.ttc", "tree.fOn", "a-child/inside.FNT",
+        "a-child/deep/last.otc", "z-child/other.OTF"
+    };
+    static const char *const root_files[] = {"tree.fOn", "side.txt", "a.DFONT", "Z.ttf", ".hidden.otf", "seven.ttc"};
+    MMNativePathChar root[2048], with_separator[2048], a[2048], deep[2048], z[2048], path[2048];
+    MMNativePathChar files[9][2048];
+    MMNativeOpenOptions options;
+    FontWalk walk;
+    size_t i;
+    void *file;
+
+    join(root, parent, "font-walk");
+    join(with_separator, root, "");
+    join(a, root, "a-child");
+    join(deep, a, "deep");
+    join(z, root, "z-child");
+    CHECK(mm_native_make_directory(root) && mm_native_make_directory(z) &&
+          mm_native_make_directory(a) && mm_native_make_directory(deep));
+    for (i = 0; i < sizeof(root_files) / sizeof(root_files[0]); ++i)
+        join(files[i], root, root_files[i]);
+    join(files[6], a, "inside.FNT");
+    join(files[7], deep, "last.otc");
+    join(files[8], z, "other.OTF");
+    mm_native_open_options_init(&options);
+    options.write = 1;
+    options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); ++i)
+    {
+        file = mm_native_file_open(files[i], &options);
+        CHECK(file);
+        mm_native_file_close(file);
+    }
+#ifndef _WIN32
+    join(path, root, "linked.OTF");
+    CHECK(symlink(files[3], path) == 0);
+    join(path, root, "linked-child");
+    CHECK(symlink(a, path) == 0);
+#endif
+    walk.root = root;
+    walk.expected = expected;
+    walk.count = 5;
+    walk.visited = 0;
+    walk.reject_first = 0;
+    CHECK(mm_font_files_visit(root, 0, check_font_path, &walk) && walk.visited == walk.count);
+    walk.root = with_separator;
+    walk.count = sizeof(expected) / sizeof(expected[0]);
+    walk.visited = 0;
+    walk.reject_first = 1;
+    CHECK(!mm_font_files_visit(with_separator, 2, check_font_path, &walk) && walk.visited == walk.count);
+    walk.visited = 0;
+    walk.reject_first = 0;
+    CHECK(mm_font_files_visit(with_separator, 2, check_font_path, &walk) && walk.visited == walk.count);
+    CHECK(!mm_font_files_visit(root, 33, check_font_path, &walk));
+#ifndef _WIN32
+    CHECK(unlink(path) == 0);
+    join(path, root, "linked.OTF");
+    CHECK(unlink(path) == 0);
+#endif
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); ++i)
+        CHECK(mm_native_path_delete(files[i]));
+    CHECK(mm_native_delete_directory(deep) && mm_native_delete_directory(a) && mm_native_delete_directory(z));
+    CHECK(mm_native_delete_directory(root));
+    join(path, root, "missing");
+    CHECK(!mm_font_files_visit(path, 0, check_font_path, &walk));
+}
+
 int main(void)
 {
     MMNativePathChar temp[2048], root[2048], file[2048], moved[2048], nested[2048], output[2048], saved[2048], entry[1024];
@@ -128,6 +223,7 @@ int main(void)
     status=mm_native_directory_first(output,&iterator,entry,&info);
     while(status==MM_NATIVE_ENTRY){CHECK(entry[300]=='X');++entries;status=mm_native_directory_next(iterator,entry,&info);}
     CHECK(status==MM_NATIVE_END&&entries>=2);mm_native_directory_close(iterator);mm_native_directory_close(NULL);
+    check_font_walk(root);
     output[0]='X';CHECK(!mm_native_root_path(26,output,2048)&&output[0]=='X');
 #ifdef _WIN32
     CHECK(mm_native_root_path(25,output,4)&&output[0]=='Z');text(output,"");CHECK(mm_native_volume_kinds(output)==2&&mm_native_root_mask());

@@ -2963,10 +2963,14 @@ style selection, bitmap-size ranking and family enumeration. The catalogue
 keeps the first face when scores tie. The FreeType adapter passes the
 selected collection index and the caller's face options to FreeType.
 
-Next, move installed-font directory discovery to the shared C89 file
-services. Preserve the order of files and subdirectories, traversal depth
-and link filtering so installed and bundled faces still resolve in the
-same order.
+Installed-font discovery now uses the C89 native directory walker. It
+keeps the host's root precedence, visits sorted files before sorted
+subdirectories, skips links inside each root, and retains the configured
+depth limit.
+
+Next, move catalogue source registration and ownership into C89.
+Preserve file path and collection index duplicate checks, shared ownership
+of bundled font bytes, and the independent lifetime of an opened face.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

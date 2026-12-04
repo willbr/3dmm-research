@@ -29560,3 +29560,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T214506Z-80275e16`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 installed-font discovery (4 December 2026)
+
+The native file fixture covered extension matching, mixed-case file order,
+files before subdirectories, traversal depth, missing roots and callback
+rejection in both Windows ANSI and UTF-16 builds. A Windows junction fixture
+confirmed that the walker skipped child links and sorted UTF-16 names by
+code unit. The FreeType host fixture chose the first of two files containing
+the same face. The POSIX walker and fixture built in strict C89 for x86
+and x64 Linux.
+
+All 115 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. Classic and SDL
+matched the save/load reference trace on their first runs. All nine
+Studio V3dmm workflow checks passed, with six VMM outputs and seven Studio
+screenshots matching the prior bytes. Marcus matched all three fixture
+frames for embedded, renamed and installed-package movies.
+
+Suite `20261204T220155Z-17b24e9d` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T215052Z-e279c1bc`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T220735Z-b84bb042` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T215639Z-2667035a`, including six differences and five inconclusive
+results against retail.

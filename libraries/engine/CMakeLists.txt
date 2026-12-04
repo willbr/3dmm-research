@@ -90,11 +90,11 @@ foreach(profile IN LISTS native_users_profiles)
   endforeach()
 endforeach()
 if(WIN32)
-  add_library(mm-native-files STATIC src/native_files_win.c src/native_file_stream.c)
+  add_library(mm-native-files STATIC src/native_files_win.c src/native_file_stream.c src/font_files.c)
   target_include_directories(mm-native-files PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
   target_link_libraries(mm-native-files PUBLIC user32 shell32)
   set_target_properties(mm-native-files PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
-  add_library(mm-native-files-wide STATIC src/native_files_win.c src/native_file_stream.c)
+  add_library(mm-native-files-wide STATIC src/native_files_win.c src/native_file_stream.c src/font_files.c)
   target_include_directories(mm-native-files-wide PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
   target_compile_definitions(mm-native-files-wide PUBLIC UNICODE _UNICODE)
   target_link_libraries(mm-native-files-wide PUBLIC user32 shell32)
@@ -111,7 +111,7 @@ if(WIN32)
   endforeach()
 endif()
 if(NOT WIN32)
-  add_library(mm-native-files STATIC src/native_files_posix.c src/native_file_stream.c)
+  add_library(mm-native-files STATIC src/native_files_posix.c src/native_file_stream.c src/font_files.c)
   target_include_directories(mm-native-files PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
   set_target_properties(mm-native-files PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_executable(engine-native-files-posix-test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
@@ -1267,16 +1267,19 @@ if(ENGINE_C89_COMPILER)
     add_test(NAME engine-native-files-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_win.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
     add_test(NAME engine-native-files-wide-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         -DUNICODE -D_UNICODE "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_win.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
   endif()
   if(NOT WIN32)
     add_test(NAME engine-native-files-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_files_posix.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/font_files.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
   endif()
   add_test(NAME engine-c89-syntax COMMAND "${ENGINE_C89_COMPILER}"

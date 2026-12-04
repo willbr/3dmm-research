@@ -16,7 +16,6 @@ struct FontSource
 class FontCatalog
 {
     std::vector<FontSource> sources;
-    bool AddDirectoryDepth(const FontPath &path, unsigned depth);
 
   public:
     // Reads metadata only. Faces own fresh font bytes when opened, so catalog

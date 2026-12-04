@@ -57,10 +57,11 @@ bool Copy(const FontPath &source, const FontPath &destination)
 }
 struct Cleanup
 {
-    FontPath root, nested, deeper, outline, bitmap;
+    FontPath root, nested, deeper, outline, duplicate, bitmap;
     ~Cleanup()
     {
         KauaiFiles::Delete(outline.c_str());
+        KauaiFiles::Delete(duplicate.c_str());
         KauaiFiles::Delete(bitmap.c_str());
         KauaiFiles::DeleteDirectory(deeper.c_str());
         KauaiFiles::DeleteDirectory(nested.c_str());
@@ -76,17 +77,21 @@ int main(int argc, char **argv)
     fixture.nested = Child(fixture.root, "nested");
     fixture.deeper = Child(fixture.nested, "deeper");
     fixture.outline = Child(fixture.deeper, "outline.ttf");
+    fixture.duplicate = Child(fixture.deeper, "DUPLICATE.TTF");
     fixture.bitmap = Child(fixture.root, "system.fon");
     CHECK(KauaiFiles::MakeDirectory(fixture.root.c_str()));
     CHECK(KauaiFiles::MakeDirectory(fixture.nested.c_str()));
     CHECK(KauaiFiles::MakeDirectory(fixture.deeper.c_str()));
-    CHECK(Copy(Path(argv[1]), fixture.outline) && Copy(Path(argv[2]), fixture.bitmap));
+    CHECK(Copy(Path(argv[1]), fixture.outline) && Copy(Path(argv[1]), fixture.duplicate) &&
+          Copy(Path(argv[2]), fixture.bitmap));
     FontCatalog catalog;
     CHECK(catalog.AddTree(fixture.root, 0) && catalog.Families().empty());
     CHECK(catalog.AddTree(fixture.root, 1) && catalog.Families().empty());
     CHECK(catalog.AddTree(fixture.root, 2) && !catalog.Families().empty());
     CHECK(!catalog.AddTree(fixture.root, 33));
     const auto family = catalog.Families().front().name;
+    const auto *selected = catalog.Find(family, {});
+    CHECK(selected && selected->path == fixture.duplicate);
     FontLocations config;
     config.roots.push_back({fixture.root, true});
     config.systemBitmap = fixture.bitmap;
