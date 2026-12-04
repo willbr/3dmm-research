@@ -13,7 +13,7 @@ extern "C"
         MMWorldRenderServices render;
         void *(*palette)(void *);
         void (*release_palette)(void *, void *);
-        void (*bounds_callback)(void *, int enabled);
+        void (*bounds_callback)(void *, int enabled); /* Optional renderer-wide toggle. */
         void (*raster)(void *, const MMRenderFrame *, const MMWorldPixelView *rgb, const MMWorldPixelView *depth);
         int (*write)(void *, const MMWorldPixels *, void *palette, MMI32 width, MMI32 height);
     } MMWorldExportServices;

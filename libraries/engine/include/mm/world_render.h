@@ -50,6 +50,8 @@ extern "C"
     typedef struct MMWorldRenderServices
     {
         void *context;
+        /* Actor and body callbacks use this context when supplied. */
+        void *actor_context;
         struct MMMovieSession *movie;
         const MMMovieLiveFrame *position;
         MMRenderFrame frame;

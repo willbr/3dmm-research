@@ -49,57 +49,24 @@ long World::_defaultRenderScale = 1;
 
 struct WorldRenderContext
 {
-    PWorld world;
     MMStorageAllocator region_allocator = Group::CollectionAllocator();
     PGraphicsEnvironment destination = nullptr;
     PGraphicsObject gob = nullptr;
     PFilename filename = nullptr;
 };
-static PWorld RenderWorld(void *p)
-{
-    return static_cast<WorldRenderContext *>(p)->world;
-}
 static RC RenderRect(const MMI32 r[4])
 {
     return RC(r[0], r[1], r[2], r[3]);
 }
-static void RenderRectOut(const RC &r, MMI32 out[4])
-{
-    out[0] = r.xpLeft;
-    out[1] = r.ypTop;
-    out[2] = r.xpRight;
-    out[3] = r.ypBottom;
-}
 MMWorldRenderServices World::_RenderServices(void *context, MMMovieSession *movie, const MMMovieLiveFrame *position)
 {
     MMWorldRenderServices s = {};
-    mm_brender_world_services(&s);
+    mm_brender_world_services(&_world, &s);
     s.context = context;
     s.movie = movie;
     s.position = position;
     mm_brender_world_frame(&_world, &s.frame);
     mm_brender_world_camera_view(&_world, &s.camera);
-    if (_bodyGeometry)
-    {
-        s.body = [](void *p, void *actor, MMRenderBody *out) -> int {
-            return mm_brender_body_read_render(actor, out, RenderWorld(p)->_bodyGeometry);
-        };
-        s.prepare_body = [](void *p, const MMRenderBody *body) {
-            mm_brender_body_prepare_render(body, RenderWorld(p)->_bodyGeometry);
-        };
-        s.retain_body = [](void *, void *body) { mm_body_owner_retain(static_cast<MMBodyOwner *>(body)); };
-        s.release_body = [](void *, void *body) { mm_body_owner_release(static_cast<MMBodyOwner *>(body)); };
-    }
-    s.has = [](void *p, int kind) -> int {
-        auto w = RenderWorld(p);
-        return kind == MM_WORLD_BEGIN ? w->_pfnbeginrend != nullptr : w->_pfngetrect != nullptr;
-    };
-    s.begin = [](void *p, void *actor) { RenderWorld(p)->_pfnbeginrend(static_cast<PBACT>(actor)); };
-    s.rect = [](void *p, void *actor, MMI32 out[4]) {
-        RC r;
-        RenderWorld(p)->_pfngetrect(static_cast<PBACT>(actor), &r);
-        RenderRectOut(r, out);
-    };
     s.options = [](void *, int *wire, int *flat, int *noTexture) {
         *wire = World::RenderWireframe();
         *flat = World::FlatShading();
@@ -185,7 +152,6 @@ bool World::_FInit(long dxp, long dyp, long scale, bool fHalfX, bool fHalfY)
     auto s = _BufferServices();
     if (!mm_brender_world_init(&_world, this, dxp, dyp, scale, fHalfX, fHalfY, &s))
         return false;
-    BrZbSetRenderBoundsCallback(_ActorRendered);
     return true;
 }
 
@@ -311,7 +277,7 @@ void World::GetCamera(BMAT34 *pbmat34, BRS *pzrHither, BRS *pzrYon, BRA *paFov)
 void World::Render(MMMovieSession *movie, const MMMovieLiveFrame *position)
 {
     AssertThis(0);
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     auto services = _RenderServices(&context, movie, position);
     mm_world_render(&_world.render, &_world.buffers, &services);
 }
@@ -323,7 +289,7 @@ void World::Render(MMMovieSession *movie, const MMMovieLiveFrame *position)
 void World::Prerender(MMMovieSession *movie, const MMMovieLiveFrame *position)
 {
     AssertThis(0);
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     auto services = _RenderServices(&context, movie, position);
     mm_world_prerender(&_world.render, &_world.buffers, &services);
 }
@@ -340,23 +306,31 @@ void World::Unprerender(void)
     mm_world_buffers_restore_background(&_world.buffers, &buffers);
 }
 
-/***************************************************************************
-    Callback for when a BACT is rendered.  Need to union with dirty
-    region.
-***************************************************************************/
-void World::_ActorRendered(PBACT pbact, PBMDL pbmdl, PBMTL pbmtl, br_uint_8 bStyle, br_matrix4 *pbmat4ModelToScreen,
-                          br_int_32 bounds[4])
+void World::SetBeginRenderCallback(PFNBEGINREND callback)
 {
-    AssertVarMem(pbact);
+    _pfnbeginrend = callback;
+    _world.begin_actor = callback ? +[](MMBRenderWorld *world, PBACT actor) {
+        static_cast<PWorld>(world->owner)->_pfnbeginrend(actor);
+    } : nullptr;
+}
 
-    auto pbwld = static_cast<PWorld>(mm_brender_world_owner(pbact));
-    AssertPo(pbwld, 0);
-    MMI32 input[4] = {bounds[0], bounds[1], bounds[2], bounds[3]}, output[4];
-    if (!mm_world_rendered_bounds(pbwld->_world.buffers.scale, input, output))
-        return;
-    RC rc(output[0], output[1], output[2], output[3]);
-    if (pvNil != pbwld->_pfnbactrend)
-        pbwld->_pfnbactrend(pbact, &rc); // call client callback
+void World::SetActorRenderedCallback(PFNBACTREND callback)
+{
+    _pfnbactrend = callback;
+    _world.record_actor_bounds = callback ? +[](MMBRenderWorld *world, PBACT actor, const MMBodyRect *bounds) {
+        RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+        static_cast<PWorld>(world->owner)->_pfnbactrend(actor, &rect);
+    } : nullptr;
+}
+
+void World::SetGetRcCallback(PFNGETRECT callback)
+{
+    _pfngetrect = callback;
+    _world.read_actor_bounds = callback ? +[](MMBRenderWorld *world, PBACT actor, MMBodyRect *bounds) {
+        RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+        static_cast<PWorld>(world->owner)->_pfngetrect(actor, &rect);
+        *bounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+    } : nullptr;
 }
 
 /***************************************************************************
@@ -369,7 +343,7 @@ void World::MarkRenderedRegn(PGraphicsObject pgob, long dxp, long dyp)
     AssertPo(pgob, 0);
     if (dxp < INT32_MIN || dxp > INT32_MAX || dyp < INT32_MIN || dyp > INT32_MAX)
         return;
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     context.gob = pgob;
     auto services = _RenderServices(&context);
     mm_world_render_mark(&_world.buffers, dxp, dyp, &services);
@@ -387,7 +361,7 @@ void World::Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp)
     AssertVarMem(prcClip);
     if (dxp < INT32_MIN || dxp > INT32_MAX || dyp < INT32_MIN || dyp > INT32_MAX)
         return;
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     context.destination = pgnv;
     auto services = _RenderServices(&context);
     mm_world_render_draw(&_world.buffers, dxp, dyp, &services);
@@ -408,26 +382,7 @@ void World::BindBody(MMBodyOwner *body)
 {
     AssertThis(0);
     Assert(body && mm_body_owner_state(body)->shape.hidden > 0, "Cannot rebind a visible body");
-    const MMBodyRenderBinding binding = {
-        this,
-        [](void *p, void *body) {
-            auto world = static_cast<PWorld>(p);
-            const auto state = mm_body_owner_state(static_cast<MMBodyOwner *>(body));
-            world->AddActor(static_cast<PBACT>(state->shape.actors));
-            world->_bodyGeometry = &mm_kauai_body_renderer()->geometry;
-            world->SetActorRenderedCallback([](PBACT actor, RC *bounds) {
-                const MMBodyRect rect = {bounds->xpLeft, bounds->ypTop, bounds->xpRight, bounds->ypBottom};
-                mm_body_rendered(actor, &rect, &mm_kauai_body_renderer()->geometry);
-            });
-            world->SetGetRcCallback([](PBACT actor, RC *bounds) {
-                MMBodyRect rect;
-                if (mm_body_render_rect(actor, &rect, &mm_kauai_body_renderer()->geometry))
-                    bounds->Set(rect.left, rect.top, rect.right, rect.bottom);
-            });
-        },
-        [](void *p) { static_cast<PWorld>(p)->MarkDirty(); }
-    };
-    mm_body_owner_bind_render(body, &binding);
+    mm_brender_world_bind_body(&_world, body, &mm_kauai_body_renderer()->geometry);
 }
 
 MMBodyOwner *World::PickBody(long x, long y, long *set, const MMBodyGeometryServices &geometry)
@@ -534,9 +489,6 @@ MMWorldExportServices World::_ExportServices(void *context)
     s.render = _RenderServices(context);
     s.palette = [](void *) -> void * { return GraphicsPort::PglclrGetPalette(); };
     s.release_palette = [](void *, void *palette) { static_cast<PDynamicArray>(palette)->Release(); };
-    s.bounds_callback = [](void *, int enabled) {
-        BrZbSetRenderBoundsCallback(enabled ? World::_ActorRendered : nullptr);
-    };
     s.raster = mm_brender_world_raster;
     s.write = [](void *p, const MMWorldPixels *pixels, void *palette, MMI32 width, MMI32 height) -> int {
         // The shared BMP writer consumes four-byte-aligned indexed rows.
@@ -550,7 +502,7 @@ MMWorldExportServices World::_ExportServices(void *context)
 bool World::FWriteBmp(PFilename pfni)
 {
     AssertPo(pfni, 0);
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     context.filename = pfni;
     auto services = _ExportServices(&context);
     return mm_world_export_current(&_world.buffers, &services) != 0;
@@ -562,7 +514,7 @@ bool World::FWriteBmpScaled(PFilename pfni, long scale)
     AssertIn(scale, 1, 17);
     if (scale < 1 || scale > 16)
         return false;
-    WorldRenderContext context = {this};
+    WorldRenderContext context;
     context.filename = pfni;
     auto services = _ExportServices(&context);
     return mm_world_export_scaled(&_world.buffers, scale, &services) != 0;

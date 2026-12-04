@@ -86,14 +86,15 @@ void mm_world_render_dirty(MMWorldRender *r)
 }
 void mm_world_render_styles(void *root, int style, const MMWorldRenderServices *s)
 {
+    void *context = s->actor_context ? s->actor_context : s->context;
     void *actor;
     int old;
-    for (actor = s->child(s->context, root); actor; actor = s->next(s->context, actor))
+    for (actor = s->child(context, root); actor; actor = s->next(context, actor))
     {
-        old = s->style(s->context, actor);
-        if (s->type(s->context, actor) == s->actor_model && old != s->bounding_points && old != s->bounding_edges &&
+        old = s->style(context, actor);
+        if (s->type(context, actor) == s->actor_model && old != s->bounding_points && old != s->bounding_edges &&
             old != s->bounding_faces)
-            s->set_style(s->context, actor, style);
+            s->set_style(context, actor, style);
         mm_world_render_styles(actor, style, s);
     }
 }
@@ -142,6 +143,7 @@ int mm_world_render_clean(const MMWorldBuffers *b)
 int mm_world_render(MMWorldRender *r, MMWorldBuffers *b, const MMWorldRenderServices *s)
 {
     void *actor;
+    void *actor_context = s->actor_context ? s->actor_context : s->context;
     MMI32 rect[4];
     MMPixelRect damage;
     const MMRenderBody *bodies;
@@ -154,24 +156,24 @@ int mm_world_render(MMWorldRender *r, MMWorldBuffers *b, const MMWorldRenderServ
     if (!r->changed)
         return 1;
     frame = s->frame;
-    mm_movie_render_scene_init(&scene, s->movie, NULL, s->context, s->retain_body, s->release_body);
+    mm_movie_render_scene_init(&scene, s->movie, NULL, actor_context, s->retain_body, s->release_body);
     if (s->body)
-        for (actor = s->child(s->context, frame.world); actor; actor = s->next(s->context, actor))
-            if (s->type(s->context, actor) == s->actor_none)
+        for (actor = s->child(actor_context, frame.world); actor; actor = s->next(actor_context, actor))
+            if (s->type(actor_context, actor) == s->actor_none)
             {
                 memset(&body, 0, sizeof(body));
-                if (s->body(s->context, actor, &body) && !mm_movie_render_scene_add(&scene, &body))
+                if (s->body(actor_context, actor, &body) && !mm_movie_render_scene_add(&scene, &body))
                     goto done;
             }
     mm_movie_render_scene_publish(&scene, &s->camera, s->position, &frame);
-    if (s->has(s->context, MM_WORLD_BEGIN))
-        for (actor = s->child(s->context, frame.world); actor; actor = s->next(s->context, actor))
-            if (s->type(s->context, actor) == s->actor_none)
-                s->begin(s->context, actor);
+    if (s->has(actor_context, MM_WORLD_BEGIN))
+        for (actor = s->child(actor_context, frame.world); actor; actor = s->next(actor_context, actor))
+            if (s->type(actor_context, actor) == s->actor_none)
+                s->begin(actor_context, actor);
     bodies = (const MMRenderBody *)frame.scene->storage.buffers[0].data;
     if (s->prepare_body)
         for (index = 0; index < frame.scene->bodies.count; ++index)
-            s->prepare_body(s->context, &bodies[index]);
+            s->prepare_body(actor_context, &bodies[index]);
     if (!mm_world_render_clean(b))
         goto done;
     mm_region_apply(&b->dirty_screen, MM_REGION_UNION, &b->dirty_working, NULL, s->region_allocator);
@@ -182,10 +184,10 @@ int mm_world_render(MMWorldRender *r, MMWorldBuffers *b, const MMWorldRenderServ
         goto done;
     s->render(s->context, &frame);
     mm_world_materials_end(&materials, &s->materials);
-    for (actor = s->child(s->context, frame.world); actor; actor = s->next(s->context, actor))
-        if (s->type(s->context, actor) == s->actor_none && s->has(s->context, MM_WORLD_RECT))
+    for (actor = s->child(actor_context, frame.world); actor; actor = s->next(actor_context, actor))
+        if (s->type(actor_context, actor) == s->actor_none && s->has(actor_context, MM_WORLD_RECT))
         {
-            s->rect(s->context, actor, rect);
+            s->rect(actor_context, actor, rect);
             if (b->scale > 1)
                 for (i = 0; i < 4; ++i)
                 {

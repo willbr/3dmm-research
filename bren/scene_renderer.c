@@ -21,7 +21,7 @@ static void setup_world(void *context)
     root->type = BR_ACTOR_NONE;
     root->t.type = BR_TRANSFORM_MATRIX34;
     BrMatrix34Identity(&root->t.t.mat);
-    root->identifier = (char *)world->owner;
+    root->identifier = (char *)world;
     camera->type = BR_ACTOR_CAMERA;
     camera->t.type = BR_TRANSFORM_MATRIX34;
     camera->type_data = data;
@@ -34,6 +34,35 @@ static void world_changed(void *context)
 {
     MMBRenderWorld *world = context;
     mm_world_render_dirty(&world->render);
+}
+
+static void read_body_bounds(MMBRenderWorld *world, br_actor *actor, MMBodyRect *bounds)
+{
+    mm_body_render_rect(actor, bounds, world->body_geometry);
+}
+
+static void record_body_bounds(MMBRenderWorld *world, br_actor *actor, const MMBodyRect *bounds)
+{
+    mm_body_rendered(actor, bounds, world->body_geometry);
+}
+
+static void attach_body(void *context, void *body)
+{
+    MMBRenderWorld *world = context;
+    BrActorAdd(&world->root, mm_brender_body_root(body));
+    world->body_attached = 1;
+    world->read_actor_bounds = read_body_bounds;
+    world->record_actor_bounds = record_body_bounds;
+}
+
+void mm_brender_world_bind_body(MMBRenderWorld *world, MMBodyOwner *body, const MMBodyGeometryServices *geometry)
+{
+    MMBodyRenderBinding binding;
+    binding.context = world;
+    binding.attach = attach_body;
+    binding.changed = world_changed;
+    world->body_geometry = geometry;
+    mm_body_owner_bind_render(body, &binding);
 }
 
 void mm_brender_world_buffer_services(MMBRenderWorld *world, MMWorldBufferServices *services)
@@ -143,22 +172,68 @@ static void draw(const MMRenderFrame *frame, br_pixelmap *colour, br_pixelmap *d
     BrZbSceneRender((br_actor *)frame->world, (br_actor *)frame->camera, colour, depth);
 }
 
+static void *actor_parent(void *actor)
+{
+    return ((br_actor *)actor)->parent;
+}
+
+static void *actor_owner(void *actor)
+{
+    return ((br_actor *)actor)->identifier;
+}
+
+void mm_brender_world_actor_bounds(br_actor *actor, const br_int_32 bounds[4])
+{
+    MMBRenderWorld *world = mm_world_actor_owner(actor, actor_parent, actor_owner);
+    MMI32 input[4], rect[4];
+    MMBodyRect result;
+    if (!world || !world->record_actor_bounds)
+        return;
+    input[0] = bounds[0];
+    input[1] = bounds[1];
+    input[2] = bounds[2];
+    input[3] = bounds[3];
+    if (mm_world_rendered_bounds(world->buffers.scale, input, rect))
+    {
+        result.left = rect[0];
+        result.top = rect[1];
+        result.right = rect[2];
+        result.bottom = rect[3];
+        world->record_actor_bounds(world, actor, &result);
+    }
+}
+
+static void BR_CALLBACK actor_rendered(br_actor *actor, br_model *model, br_material *material,
+                                       br_uint_8 style, br_matrix4 *model_to_screen, br_int_32 bounds[4])
+{
+    (void)model;
+    (void)material;
+    (void)style;
+    (void)model_to_screen;
+    mm_brender_world_actor_bounds(actor, bounds);
+}
+
 static void render(void *context, const MMRenderFrame *frame)
 {
+    br_renderbounds_cbfn *previous = BrZbSetRenderBoundsCallback(actor_rendered);
     update_camera(context, frame->camera, &frame->scene->camera);
     draw(frame, (br_pixelmap *)frame->colour, (br_pixelmap *)frame->depth);
+    BrZbSetRenderBoundsCallback(previous);
 }
 
 void mm_brender_world_raster(void *context, const MMRenderFrame *frame, const MMWorldPixelView *rgb,
                              const MMWorldPixelView *z)
 {
     br_pixelmap colour, depth;
+    br_renderbounds_cbfn *previous;
     (void)context;
     memset(&colour, 0, sizeof(colour));
     memset(&depth, 0, sizeof(depth));
     mm_brender_pixelmap_bind(&colour, rgb);
     mm_brender_pixelmap_bind(&depth, z);
+    previous = BrZbSetRenderBoundsCallback(NULL);
     draw(frame, &colour, &depth);
+    BrZbSetRenderBoundsCallback(previous);
 }
 
 static void light_init(br_actor *actor, br_light *light, const MMBackgroundLight *source)
@@ -219,21 +294,6 @@ static void *attach_light(void *context, void *world, void *data, const MMBackgr
         light_init(actor, (br_light *)data, source);
     }
     return actor;
-}
-
-static void *actor_parent(void *actor)
-{
-    return ((br_actor *)actor)->parent;
-}
-
-static void *actor_owner(void *actor)
-{
-    return ((br_actor *)actor)->identifier;
-}
-
-void *mm_brender_world_owner(void *actor)
-{
-    return mm_world_actor_owner(actor, actor_parent, actor_owner);
 }
 
 static void *first_child(void *context, const void *actor)
@@ -366,8 +426,66 @@ static void free_materials(void *context, void *p)
     free(p);
 }
 
-void mm_brender_world_services(MMWorldRenderServices *s)
+static int read_world_body(void *context, void *actor, MMRenderBody *out)
 {
+    const MMBRenderWorld *world = context;
+    return mm_brender_body_read_render(actor, out, world->body_geometry);
+}
+
+static void prepare_world_body(void *context, const MMRenderBody *body)
+{
+    const MMBRenderWorld *world = context;
+    mm_brender_body_prepare_render(body, world->body_geometry);
+}
+
+static void retain_world_body(void *context, void *body)
+{
+    (void)context;
+    mm_body_owner_retain(body);
+}
+
+static void release_world_body(void *context, void *body)
+{
+    (void)context;
+    mm_body_owner_release(body);
+}
+
+static int has_actor_callback(void *context, int kind)
+{
+    const MMBRenderWorld *world = context;
+    return kind == MM_WORLD_BEGIN ? world->begin_actor != NULL : world->read_actor_bounds != NULL;
+}
+
+static void begin_world_actor(void *context, void *actor)
+{
+    MMBRenderWorld *world = context;
+    world->begin_actor(world, actor);
+}
+
+static void world_actor_rect(void *context, void *actor, MMI32 rect[4])
+{
+    MMBRenderWorld *world = context;
+    MMBodyRect bounds = {0, 0, 0, 0};
+    world->read_actor_bounds(world, actor, &bounds);
+    rect[0] = bounds.left;
+    rect[1] = bounds.top;
+    rect[2] = bounds.right;
+    rect[3] = bounds.bottom;
+}
+
+void mm_brender_world_services(MMBRenderWorld *world, MMWorldRenderServices *s)
+{
+    s->actor_context = world;
+    if (world->body_attached)
+    {
+        s->body = read_world_body;
+        s->prepare_body = prepare_world_body;
+        s->retain_body = retain_world_body;
+        s->release_body = release_world_body;
+    }
+    s->has = has_actor_callback;
+    s->begin = begin_world_actor;
+    s->rect = world_actor_rect;
     s->actor_none = BR_ACTOR_NONE;
     s->actor_model = BR_ACTOR_MODEL;
     s->bounding_points = BR_RSTYLE_BOUNDING_POINTS;

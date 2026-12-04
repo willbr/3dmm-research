@@ -91,13 +91,15 @@ int mm_world_export_scaled(const MMWorldBuffers *b, MMI32 requested,
     depth_view.row = width * 2;
     depth_view.type = b->z.type;
     depth_view.pixels = span->pixels;
-    s->bounds_callback(s->context, 0);
+    if (s->bounds_callback)
+        s->bounds_callback(s->context, 0);
     render->options(render->context, &wire, &flat, &no_texture);
     ready = mm_world_materials_begin(&materials, flat, no_texture, &render->materials);
     if (ready)
         s->raster(s->context, &render->frame, &rgb_view, &depth_view);
     mm_world_materials_end(&materials, &render->materials);
-    s->bounds_callback(s->context, 1);
+    if (s->bounds_callback)
+        s->bounds_callback(s->context, 1);
     render->flush(render->context);
     if (ready)
         ok = write_pixels(&pixels, width, height, s);

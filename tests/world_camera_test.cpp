@@ -50,6 +50,10 @@ static void Rendered(PBACT actor, RC *rect)
     Value(actor->identifier[0]);
     Record(rect, sizeof(*rect));
 }
+static void BR_CALLBACK UnrelatedBounds(PBACT, PBMDL, PBMTL, br_uint_8, br_matrix4 *, br_int_32[4])
+{
+    CHECK(false);
+}
 struct Access : World
 {
     static void Dirty(PWorld w)
@@ -84,9 +88,9 @@ struct Access : World
         Value(picked ? picked->identifier[0] : 0);
         Value(camera.pick_depth);
     }
-    static void Bounds(PBACT actor, br_int_32 bounds[4])
+    static bool Damage(PWorld w)
     {
-        _ActorRendered(actor, nullptr, nullptr, 0, nullptr, bounds);
+        return !mm_region_empty(&(w->*&Access::_world).buffers.dirty_working);
     }
 };
 static void CheckBodyPicking(br_model *triangle)
@@ -110,14 +114,25 @@ static void CheckBodyPicking(br_model *triangle)
     mm_body_set_model(body, 0, model, &runtime);
     world->BindBody(body);
     mm_body_show(body, &runtime);
+    const auto previous = BrZbSetRenderBoundsCallback(UnrelatedBounds);
     world->Render();
+    CHECK(BrZbSetRenderBoundsCallback(previous) == UnrelatedBounds);
+    const auto &geometry = mm_body_owner_state(body)->geometry;
+    CHECK(mm_body_in_view(&geometry) && Access::Damage(world));
 
     long set = -1;
     CHECK(world->PickBody(16, 12, &set, renderer->geometry) == body && set == 0);
     CHECK(world->ContainsBody(body, 16, 12, &set, renderer->geometry) && set == 0);
     mm_body_hide(body, &runtime);
+    CHECK(!mm_body_in_view(&geometry));
     CHECK(!world->PickBody(16, 12, &set, renderer->geometry) && set == 0);
     CHECK(!world->ContainsBody(body, 16, 12, &set, renderer->geometry) && set == -1);
+    world->SetActorRenderedCallback(nullptr);
+    world->SetGetRcCallback(nullptr);
+    mm_body_show(body, &runtime);
+    world->Render();
+    CHECK(mm_body_in_view(&geometry) && Access::Damage(world));
+    mm_body_hide(body, &runtime);
     mm_body_owner_release(body);
     mm_model_owner_release(model);
     ReleasePpo(&world);
@@ -211,9 +226,9 @@ int main()
         w->SetActorRenderedCallback(Rendered);
         br_int_32 bounds[][4] = {{-5, -3, 8, 7}, {0, 0, 0, 0}, {-8, -8, -3, -3}, {3, 7, 30, 23}};
         for (auto &r : bounds)
-            Access::Bounds(a, r);
+            mm_brender_world_actor_bounds(a, r);
         w->SetActorRenderedCallback(nullptr);
-        Access::Bounds(a, bounds[0]);
+        mm_brender_world_actor_bounds(a, bounds[0]);
         for (int origin = 0; origin < 2; ++origin)
         {
             Access::Origin(w, origin ? 3 : 0, origin ? -2 : 0);

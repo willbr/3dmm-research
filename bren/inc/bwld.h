@@ -49,7 +49,6 @@ class World : public World_PAR
                                           const MMMovieLiveFrame *position = nullptr);
     static long _defaultRenderScale;
     PFNBEGINREND _pfnbeginrend;  // Callback to each actor before rendering
-    const MMBodyGeometryServices *_bodyGeometry = nullptr;
     PFNBACTREND _pfnbactrend;    // Callback when an actor is rendered
     PFNGETRECT _pfngetrect;      // Callback to get an actor's bounding rect
 
@@ -62,8 +61,6 @@ class World : public World_PAR
 #ifdef DEBUG
     MMWorldExportServices _ExportServices(void *context);
 #endif // DEBUG
-    static void BR_CALLBACK _ActorRendered(PBACT pbact, PBMDL pbmdl, PBMTL pbmtl, br_uint_8 bStyle,
-                                           br_matrix4 *pbmat4ModelToScreen, br_int_32 bounds[4]);
 
   public:
     // Constructors and destructors
@@ -90,18 +87,9 @@ class World : public World_PAR
     MMBodyOwner *PickBody(long x, long y, long *set, const MMBodyGeometryServices &);
     bool ContainsBody(MMBodyOwner *, long x, long y, long *set, const MMBodyGeometryServices &);
     bool FClickedActor(long xp, long yp, BACT **ppbact);
-    void SetBeginRenderCallback(PFNBEGINREND pfnbeginrend)
-    {
-        _pfnbeginrend = pfnbeginrend;
-    }
-    void SetActorRenderedCallback(PFNBACTREND pfnbactrend)
-    {
-        _pfnbactrend = pfnbactrend;
-    }
-    void SetGetRcCallback(PFNGETRECT pfngetrect)
-    {
-        _pfngetrect = pfngetrect;
-    }
+    void SetBeginRenderCallback(PFNBEGINREND pfnbeginrend);
+    void SetActorRenderedCallback(PFNBACTREND pfnbactrend);
+    void SetGetRcCallback(PFNGETRECT pfngetrect);
 
     // Rendering stuff
     static bool _fRenderWireframe;

@@ -3181,6 +3181,11 @@ from that record. A camera cut installs the cached images, updates the
 placement state, publishes the pose and marks the world for redraw. Studio
 supplies the tracked allocator, bitmap cache readers and diagnostics.
 The background owner supplies its light teardown services.
+The C89 world attaches visible Studio bodies to the actor tree, retains
+them through the draw snapshot, and submits their meshes and highlight
+transforms. It collects silhouette bounds through a scoped BRender callback
+and passes them to the existing dirty-region policy. Scaled bitmap export
+draws with bounds collection suspended and restores the previous callback.
 The session also runs SDL's playback poll. It applies click, sound, timed,
 and scrolling waits, controls the cursor and audio lifecycle, and owns outgoing
 transition captures. The session validates and caches the original movie order

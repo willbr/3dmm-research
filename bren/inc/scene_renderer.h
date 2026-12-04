@@ -16,10 +16,8 @@ struct br_pixelmap;
 struct MMBackgroundMeshServices;
 struct MMBackgroundPreviewServices;
 
-void *mm_brender_world_owner(void *actor);
 void mm_brender_pixelmap_bind(struct br_pixelmap *, const MMWorldPixelView *);
 void mm_brender_world_raster(void *, const MMRenderFrame *, const MMWorldPixelView *, const MMWorldPixelView *);
-void mm_brender_world_services(MMWorldRenderServices *);
 
 int mm_brender_background_light(void *, MMBackgroundResource *, MMI32, const MMBackgroundLight *);
 void mm_brender_background_light_enable(void *, MMBackgroundResource *, MMI32);

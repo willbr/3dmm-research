@@ -19,6 +19,11 @@ typedef struct MMBRenderWorld
     br_camera camera_data;
     br_pixelmap colour, depth;
     void *owner;
+    const MMBodyGeometryServices *body_geometry;
+    int body_attached;
+    void (*begin_actor)(struct MMBRenderWorld *, br_actor *);
+    void (*read_actor_bounds)(struct MMBRenderWorld *, br_actor *, MMBodyRect *);
+    void (*record_actor_bounds)(struct MMBRenderWorld *, br_actor *, const MMBodyRect *);
 } MMBRenderWorld;
 
 /* Fill the renderer fields before supplying the host bitmap readers and
@@ -30,6 +35,11 @@ void mm_brender_world_camera_set(MMBRenderWorld *, const MMActorMatrix *, MMI32 
                                  unsigned short fov);
 void mm_brender_world_camera_view(const MMBRenderWorld *, MMRenderCamera *);
 void mm_brender_world_frame(MMBRenderWorld *, MMRenderFrame *);
+void mm_brender_world_services(MMBRenderWorld *, MMWorldRenderServices *);
+void mm_brender_world_actor_bounds(br_actor *, const br_int_32 bounds[4]);
+/* All bodies in a world share the geometry provider. The provider and world
+ * outlive the hidden body being bound and any duplicates of it. */
+void mm_brender_world_bind_body(MMBRenderWorld *, MMBodyOwner *, const MMBodyGeometryServices *);
 
 #ifdef __cplusplus
 }

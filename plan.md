@@ -2793,9 +2793,12 @@ Studio now embeds a C89 BRender world record for its buffers, camera, actor
 tree and render state. The C89 binding installs camera images and lights,
 publishes the camera pose and marks the world for redraw after placement.
 Studio supplies tracked bitmap allocation, cache readers and diagnostics.
-Next, move Studio's body render binding into the C89 world. Preserve actor
-render and pick order, silhouette bounds and screen invalidation while
-reducing the remaining Studio world callbacks.
+The C89 world now attaches Studio bodies, retains the draw snapshot in actor
+order and collects the silhouette bounds used for redraws. The BRender bounds
+callback is scoped to each world render. Picking uses the same actor tree.
+Next, share BRender runtime startup and teardown between Studio and Preview.
+Preserve diagnostic routing, the order of shade and highlight release, and
+repeated open and close.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

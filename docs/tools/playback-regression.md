@@ -28519,3 +28519,42 @@ and the background-insertion movie in suite `20261204T151108Z-52a0e897`.
 All 140 seek canvases matched the initial runs byte for byte. Each host
 matched all 70 retail frame markers in seek and 70 in playback. The SDL
 sound traces and all 36 comparison statuses matched the initial runs.
+
+## Studio body rendering and bounds (4 December 2026)
+
+Studio attaches bodies and submits their draw bindings through the C89 world.
+The renderer retains the bodies in actor-tree order while drawing. It scopes
+the BRender bounds callback to the draw, uses silhouette bounds for dirty
+regions and suspends bounds collection for scaled bitmap export.
+
+The SDL world-buffer, camera, render and export traces matched the preceding
+build by SHA-256. The camera fixture checked picking, hide and reattach,
+silhouette damage at scale 2 and restoration of a caller's bounds callback.
+Live Studio matched all seven reference screenshots and actor pose hashes
+around a camera cut, rewind and save and reopen. Studio's authoring workflow
+also passed transforms, keyframes and save and reopen.
+
+All 81 x64 checks passed, including V3dmm and strict C89 syntax. Sixteen
+focused x86 checks and the standalone renderer passed. Thirteen focused
+Classic checks and eight AddressSanitizer checks also passed.
+
+SDL save/load matched the reference template trace. Classic save/load passed
+after retrying the intermittent template-construction fixture. A fresh build
+of the preceding commit reproduced the old trace. In the empty-template
+case without a costume list, the Classic candidate and baseline recovered
+at injected allocations 2 and 3, respectively. The successful payload
+matched byte for byte, and the total numbers of loaded templates and bodies
+matched.
+
+Suite `20261204T151655Z-da239811` completed 20 fresh SDL and Marcus runs
+against 10 retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T150303Z-d8cf5e6d`
+byte for byte. All 90 comparison statuses matched the preceding suite,
+including 36 differences and 23 inconclusive results.
+
+The background-insertion suite `20261204T152255Z-9cbfb98b` matched all ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and the comparison statuses matched suite
+`20261204T151108Z-52a0e897`, with six differences and five inconclusive
+results against retail.
