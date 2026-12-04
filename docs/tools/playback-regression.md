@@ -29654,3 +29654,34 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T221943Z-9a5f5d57`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 platform font locations (4 December 2026)
+
+The Windows ANSI and UTF-16 fixtures verified configured root order,
+ignored empty list entries, user and system paths, and the System bitmap.
+The UTF-16 fixture used a non-ASCII user path. The Linux and macOS policy
+fixtures verified configured, user and shared roots and all five fallback
+families on a Windows harness with controlled environment values. The
+source and fixtures compiled in strict C89 for x86 and x64 Linux and
+ARM64 macOS.
+
+All 115 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-eight x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. Classic and SDL
+matched the reference save/load trace. SDL passed on its third attempt
+after the intermittent template-construction failure. All nine Studio
+V3dmm workflow checks passed. Six VMM outputs, seven Studio screenshots
+and three Marcus fixture frames matched the prior run byte for byte.
+
+Suite `20261204T223535Z-6c3de8d2` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T222444Z-37ccaa09`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261204T224128Z-39bacfb2` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261204T223043Z-7e194342`, including six differences and five inconclusive
+results against retail.

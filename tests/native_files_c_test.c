@@ -3,6 +3,7 @@
 #endif
 #include "mm/native_files.h"
 #include "mm/file_font_host.h"
+#include "mm/file_font_locations.h"
 #include "mm/font_files.h"
 #include "mm/font_sources.h"
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include <time.h>
 #ifdef _WIN32
 #include <process.h>
+#include <windows.h>
 #else
 #include <errno.h>
 #include <sys/types.h>
@@ -330,6 +332,106 @@ static void check_file_font_host(const MMNativePathChar *parent)
     CHECK(mm_native_delete_directory(a) && mm_native_delete_directory(b));
 }
 
+static void check_font_root(const MMFileFontLocations *view, size_t index, const char *expected, int recursive)
+{
+    const MMNativePathChar *path;
+    CHECK(index < view->root_count && view->roots[index].recursive == recursive);
+    path = view->roots[index].path;
+    for (; *expected; ++expected, ++path)
+        CHECK(*path == (unsigned char)*expected);
+    CHECK(!*path);
+}
+
+static void check_default_font_locations(void)
+{
+    MMOwnedFileFontLocations *owner, *next;
+    const MMFileFontLocations *view;
+#ifdef _WIN32
+#ifdef UNICODE
+    static const TCHAR local[] = L"C:\\local-\x4e2d";
+    static const TCHAR local_fonts[] = L"C:\\local-\x4e2d\\Microsoft\\Windows\\Fonts";
+#else
+    static const TCHAR local[] = "C:\\local";
+    static const TCHAR local_fonts[] = "C:\\local\\Microsoft\\Windows\\Fonts";
+#endif
+    MMNativePathChar windows[32768], expected[32768];
+    DWORD count;
+    CHECK(SetEnvironmentVariable(TEXT("KAUAI_FONT_PATH"), TEXT(";C:\\custom-a;;C:\\custom-b;")));
+    CHECK(SetEnvironmentVariable(TEXT("LOCALAPPDATA"), local));
+    owner = mm_file_font_locations_default();
+    CHECK(owner);
+    view = mm_file_font_locations_get(owner);
+    CHECK(view->root_count == 4 && !view->system_family_count);
+    check_font_root(view, 0, "C:\\custom-a", 1);
+    check_font_root(view, 1, "C:\\custom-b", 1);
+    CHECK(!view->roots[2].recursive && length(view->roots[2].path) == sizeof(local_fonts) / sizeof(*local_fonts) - 1 &&
+          !memcmp(view->roots[2].path, local_fonts, sizeof(local_fonts)));
+    count = GetWindowsDirectory((TCHAR *)windows, 32768);
+    CHECK(count && count < 32760);
+    memcpy(expected, windows, count * sizeof(*expected));
+    text(expected + count, "\\Fonts");
+    CHECK(!view->roots[3].recursive && length(view->roots[3].path) == length(expected) &&
+          !memcmp(view->roots[3].path, expected, (length(expected) + 1) * sizeof(*expected)));
+    text(expected + count, "\\Fonts\\vgasys.fon");
+    CHECK(view->system_bitmap && length(view->system_bitmap) == length(expected) &&
+          !memcmp(view->system_bitmap, expected, (length(expected) + 1) * sizeof(*expected)));
+    CHECK(SetEnvironmentVariable(TEXT("KAUAI_FONT_PATH"), NULL));
+    CHECK(SetEnvironmentVariable(TEXT("LOCALAPPDATA"), NULL));
+    next = mm_file_font_locations_default();
+    CHECK(next && mm_file_font_locations_get(next)->root_count == 1);
+    check_font_root(view, 0, "C:\\custom-a", 1);
+#else
+#ifdef __APPLE__
+    static const char *const families[] = {"Helvetica", "Helvetica Neue", "Arial", "DejaVu Sans", "Liberation Sans"};
+#else
+    static const char *const families[] = {"DejaVu Sans", "Liberation Sans", "Noto Sans", "Arial", "Helvetica"};
+#endif
+    size_t i;
+    CHECK(setenv("KAUAI_FONT_PATH", ":/custom-a::/custom-b:", 1) == 0);
+    CHECK(setenv("HOME", "/home/demo/", 1) == 0);
+    CHECK(setenv("XDG_DATA_HOME", "/xdg", 1) == 0);
+    CHECK(setenv("XDG_DATA_DIRS", ":/shared-a::/shared-b:", 1) == 0);
+    owner = mm_file_font_locations_default();
+    CHECK(owner);
+    view = mm_file_font_locations_get(owner);
+    CHECK(!view->system_bitmap && view->system_family_count == sizeof(families) / sizeof(families[0]));
+    for (i = 0; i < view->system_family_count; ++i)
+        CHECK(view->system_families[i].length == strlen(families[i]) &&
+              !strcmp(view->system_families[i].name, families[i]));
+    check_font_root(view, 0, "/custom-a", 1);
+    check_font_root(view, 1, "/custom-b", 1);
+#ifdef __APPLE__
+    CHECK(view->root_count == 5);
+    check_font_root(view, 2, "/home/demo//Library/Fonts", 1);
+    check_font_root(view, 3, "/Library/Fonts", 1);
+    check_font_root(view, 4, "/System/Library/Fonts", 1);
+#else
+    CHECK(view->root_count == 6);
+    check_font_root(view, 2, "/xdg/fonts", 1);
+    check_font_root(view, 3, "/home/demo//.fonts", 1);
+    check_font_root(view, 4, "/shared-a/fonts", 1);
+    check_font_root(view, 5, "/shared-b/fonts", 1);
+#endif
+    CHECK(unsetenv("KAUAI_FONT_PATH") == 0 && unsetenv("XDG_DATA_HOME") == 0 && unsetenv("XDG_DATA_DIRS") == 0);
+    next = mm_file_font_locations_default();
+    CHECK(next);
+    check_font_root(view, 0, "/custom-a", 1);
+    view = mm_file_font_locations_get(next);
+#ifdef __APPLE__
+    CHECK(view->root_count == 3);
+    check_font_root(view, 0, "/home/demo//Library/Fonts", 1);
+#else
+    CHECK(view->root_count == 4);
+    check_font_root(view, 0, "/home/demo//.local/share/fonts", 1);
+    check_font_root(view, 1, "/home/demo//.fonts", 1);
+    check_font_root(view, 2, "/usr/local/share/fonts", 1);
+    check_font_root(view, 3, "/usr/share/fonts", 1);
+#endif
+#endif
+    mm_file_font_locations_destroy(next);
+    mm_file_font_locations_destroy(owner);
+}
+
 int main(void)
 {
     MMNativePathChar temp[2048], root[2048], file[2048], moved[2048], nested[2048], output[2048], saved[2048], entry[1024];
@@ -394,6 +496,7 @@ int main(void)
     CHECK(status==MM_NATIVE_END&&entries>=2);mm_native_directory_close(iterator);mm_native_directory_close(NULL);
     check_font_walk(root);
     check_file_font_host(root);
+    check_default_font_locations();
     output[0]='X';CHECK(!mm_native_root_path(26,output,2048)&&output[0]=='X');
 #ifdef _WIN32
     CHECK(mm_native_root_path(25,output,4)&&output[0]=='Z');text(output,"");CHECK(mm_native_volume_kinds(output)==2&&mm_native_root_mask());

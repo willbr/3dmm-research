@@ -3315,6 +3315,10 @@ It visits roots in the platform's supplied order, selects the System
 alias, publishes the picker family list, and swaps in the replacement
 after successful initialization. The FreeType adapter reports face
 metadata and probes named fallback faces with the legacy metrics.
+`file_font_locations.c` builds the ordered native roots from configured
+paths, user directories and platform defaults. It owns their storage
+through host initialization. On Windows it supplies the legacy System
+bitmap path. On macOS and Linux it supplies the ordered fallback families.
 Model galleries, prop thumbnails and 3D Words previews now use the native
 Preview file owner for stored templates and model resources. The native
 binding enumerates actions, applies the rest pose, and resolves text fonts

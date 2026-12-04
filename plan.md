@@ -2978,9 +2978,13 @@ family list and transactional reconfiguration. It honors an explicit
 bitmap path and probes named fallbacks in order when no path is supplied.
 FreeType still opens and measures the selected faces.
 
-Next, move platform font location discovery into C89. Preserve the order
-of configured, per-user and system directories, along with each
-platform's explicit bitmap or fallback family defaults.
+Platform font location discovery now runs in C89. It keeps the order of
+configured, per-user and system directories, along with the Windows
+System bitmap and the ordered macOS and Linux fallback families.
+
+Next, move font-name conversion to the C89 text services. Preserve
+legacy ANSI and UTF-16 input, reject malformed or lossy names, and keep
+the UTF-8 family names used for catalogue lookup.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

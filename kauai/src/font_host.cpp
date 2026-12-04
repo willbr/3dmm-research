@@ -2,9 +2,11 @@
 #include "font_host.h"
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #ifdef KAUAI_FREETYPE
 #include "font_locations.h"
 #include "font_names.h"
+#include "mm/file_font_locations.h"
 #endif
 namespace KauaiFonts
 {
@@ -15,7 +17,13 @@ ProviderStats stats; // Studio's UI-thread service, like the graphics ports.
 FileFontHost &StudioFonts()
 {
     static FileFontHost host;
-    static const bool initialized = host.Initialize(DefaultFontLocations());
+    static const bool initialized = [] {
+        const std::unique_ptr<MMOwnedFileFontLocations, decltype(&mm_file_font_locations_destroy)> locations{
+            mm_file_font_locations_default(), mm_file_font_locations_destroy};
+        if (!locations)
+            throw std::bad_alloc();
+        return host.Initialize(*mm_file_font_locations_get(locations.get()));
+    }();
     (void)initialized;
     return host;
 }
@@ -27,33 +35,16 @@ FileFontHost::~FileFontHost()
     mm_file_font_host_clear(&host);
 }
 
-bool FileFontHost::Initialize(const FontLocations &locations)
+bool FileFontHost::Initialize(const MMFileFontLocations &locations)
 {
-    try
-    {
-        std::vector<MMFileFontRoot> roots;
-        std::vector<MMFileFontName> fallbacks;
-        roots.reserve(locations.roots.size());
-        for (const auto &root : locations.roots)
-            roots.push_back({root.path.c_str(), root.recursive});
-        fallbacks.reserve(locations.systemFamilies.size());
-        for (const auto &family : locations.systemFamilies)
-            fallbacks.push_back({family.data(), family.size()});
-        const MMFileFontLocations configuration{roots.data(), roots.size(), locations.systemBitmap.c_str(),
-                                                fallbacks.data(), fallbacks.size()};
-        return mm_file_font_host_configure(&host, &configuration, InspectFontSource, [](const MMFontSource *source) -> int {
-            FreeTypeOptions request;
-            request.pixels = MM_FILE_FONT_DEFAULT_PIXELS;
-            request.legacyCellMetrics = true;
-            const auto face = OpenFreeTypeSource(source, request);
-            Metrics metrics;
-            return face && face->Measure({"Ag", 2}, metrics) && metrics.cellHeight > 0;
-        }) != 0;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+    return mm_file_font_host_configure(&host, &locations, InspectFontSource, [](const MMFontSource *source) -> int {
+        FreeTypeOptions request;
+        request.pixels = MM_FILE_FONT_DEFAULT_PIXELS;
+        request.legacyCellMetrics = true;
+        const auto face = OpenFreeTypeSource(source, request);
+        Metrics metrics;
+        return face && face->Measure({"Ag", 2}, metrics) && metrics.cellHeight > 0;
+    }) != 0;
 }
 bool FileFontHost::Families(std::vector<FamilyInfo> &families) const
 {

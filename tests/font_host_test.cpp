@@ -1,7 +1,9 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_host.h"
+#include "font_catalog.h"
 #include "font_locations.h"
 #include "font_names.h"
+#include "mm/file_font_locations.h"
 #include <cstdio>
 #include <cstdlib>
 #define CHECK(value)                                                                                                   \
@@ -92,9 +94,8 @@ int main(int argc, char **argv)
     const auto family = catalog.Families().front().name;
     const auto *selected = catalog.Find(family, {});
     CHECK(selected && selected->path == fixture.duplicate);
-    FontLocations config;
-    config.roots.push_back({fixture.root, true});
-    config.systemBitmap = fixture.bitmap;
+    MMFileFontRoot root{fixture.root.c_str(), 1};
+    MMFileFontLocations config{&root, 1, fixture.bitmap.c_str(), nullptr, 0};
     FileFontHost host;
     std::vector<FamilyInfo> families;
     CHECK(!host.Families(families) && host.Initialize(config) && host.Families(families) && families.size() >= 2);
@@ -107,12 +108,15 @@ int main(int argc, char **argv)
     CHECK(largeSystem && largeSystem->Measure({"AV fj", 5}, largeBitmap));
     CHECK(largeBitmap.cellHeight == bitmapMetrics.cellHeight && largeBitmap.advance == bitmapMetrics.advance);
     // A failed reconfiguration must preserve both the catalog and System face.
+    const auto missing = Child(fixture.root, "missing.fon");
     auto invalid = config;
-    invalid.systemBitmap = Child(fixture.root, "missing.fon");
+    invalid.system_bitmap = missing.c_str();
     CHECK(!host.Initialize(invalid));
     CHECK(host.Open({"System", 6}, 16, false, false, false));
-    config.systemBitmap.clear();
-    config.systemFamilies = {"Not an installed family", family};
+    const MMFileFontName fallbacks[] = {{"Not an installed family", 23}, {family.data(), family.size()}};
+    config.system_bitmap = nullptr;
+    config.system_families = fallbacks;
+    config.system_family_count = sizeof(fallbacks) / sizeof(fallbacks[0]);
     CHECK(host.Initialize(config));
     for (auto encoding : {Encoding::legacyBytes, Encoding::utf16})
     {
@@ -128,7 +132,7 @@ int main(int argc, char **argv)
               expected.ascent == measured.ascent);
         CHECK(alias->Rasterize({"AV fj", 5}, mask) && !mask.coverage.empty());
     }
-    config.roots[0].recursive = false;
+    root.recursive = 0;
     CHECK(!host.Initialize(config)); // The outline lives two levels down.
     CHECK(host.Open({"System", 6}, 16, false, false, false));
 #ifdef _WIN32
@@ -136,9 +140,11 @@ int main(int argc, char **argv)
 #else
     CHECK(setenv("KAUAI_FONT_PATH", argv[3], 1) == 0);
 #endif
-    auto locations = DefaultFontLocations();
-    CHECK(!locations.roots.empty() && locations.roots.front().path == fixture.root &&
-          locations.roots.front().recursive);
+    const std::unique_ptr<MMOwnedFileFontLocations, decltype(&mm_file_font_locations_destroy)> discovered{
+        mm_file_font_locations_default(), mm_file_font_locations_destroy};
+    CHECK(discovered);
+    const auto &locations = *mm_file_font_locations_get(discovered.get());
+    CHECK(locations.root_count && locations.roots[0].path == fixture.root && locations.roots[0].recursive);
     CHECK(StudioFontFamilies(families) && !families.empty());
     CHECK(CreateStudioFace({"System", 6}, 16, false, false, false));
     const auto stats = FontProviderStats();
