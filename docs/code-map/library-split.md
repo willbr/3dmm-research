@@ -8997,6 +8997,11 @@ balloons. For graphical objects it selects a handler ID, checks for
 duplicates before resource lookup, and holds the fetched descriptor
 through the factory call. Kauai supplies virtual world lookups, handler
 allocation, the native factories and exception translation.
+`kidspace_object.c` sequences allocation, descriptor initialization and
+entry into the initial script state. It retains the descriptor and its
+cache, selects the initial location and decodes the hit and animation
+flags. It publishes only a surviving object. Kauai creates the graphics
+node and uses its grid ID to release any live node after a startup error.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

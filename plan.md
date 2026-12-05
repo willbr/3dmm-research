@@ -3376,8 +3376,13 @@ C89 now admits Kidspace world objects. It selects the world when the
 parent is omitted, validates explicit parents and handler IDs before
 resource lookup, and releases the temporary descriptor reference after
 creation or failure. Help balloons share its parent selection.
-Next, move Kidspace graphic-object allocation, initialization and entry
-into the initial script state into C89. Preserve removal during startup.
+C89 now sequences Kidspace graphic-object allocation, initialization and
+entry into the initial script state. It binds the descriptor and cache,
+selects parent-specific placement and reads the initial flags. An object
+removed by its startup script is never published. On a host error, the
+factory releases the construction reference if the object is still live.
+Next, move Kidspace z-plane sibling selection and reorder decisions into
+C89, preserving equal-plane insertion and the existing redraw order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

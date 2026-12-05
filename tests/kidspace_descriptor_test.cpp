@@ -15,6 +15,7 @@
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_modal.h"
 #include "mm/kidspace_mouse.h"
+#include "mm/kidspace_object.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_routing.h"
 #include "mm/kidspace_sound.h"
@@ -1983,6 +1984,81 @@ static void TestWorldCreation(MMKidspaceOwner *owner, MMU32 number)
     check(nullptr, 31, 'E', MM_KIDSPACE_WORLD_HOST_ERROR, "HFCR");
 }
 
+static void TestObjectStartup(MMKidspaceOwner *owner)
+{
+    auto cache = mm_kidspace_owner_binding(owner)->cache;
+    const auto refs = mm_kidspace_owner_services()->references(owner);
+    const auto ownerRefs = refs->count, cacheRefs = cache->references->count;
+    MMKidspaceObjectBinding binding{};
+    CHECK(mm_kidspace_object_bind(owner, 0x1234, &binding));
+    CHECK(binding.owner == owner && binding.cache == cache);
+    CHECK(binding.location.xp == -7 && binding.location.yp == 23 && binding.location.zp == -11);
+    CHECK(!binding.rectangular && !binding.no_hit && !binding.no_child_hit && binding.no_slip);
+    CHECK(refs->count == ownerRefs + 1 && cache->references->count == cacheRefs + 1);
+    mm_resource_cache_release(binding.cache);
+    mm_kidspace_owner_release(binding.owner);
+    CHECK(refs->count == ownerRefs && cache->references->count == cacheRefs);
+
+    struct Host
+    {
+        MMKidspaceOwner *owner;
+        int parent = 0, object = 0;
+        bool live = false;
+        char stop = 0;
+        std::string calls;
+    } host{owner};
+    const MMKidspaceObjectStartupServices services{
+        [](void *context, void *parent, long id, void **out) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(parent == &host.parent && id == 23 && !*out);
+            host.calls += 'A';
+            if (host.stop == 'A')
+                return 0;
+            host.live = true;
+            *out = &host.object;
+            return 1;
+        },
+        [](void *context, void *object, MMKidspaceOwner *descriptor) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.live && object == &host.object && descriptor == host.owner);
+            host.calls += 'I';
+            return host.stop != 'I';
+        },
+        [](void *context, void *object, short state) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.live && object == &host.object && state == 1);
+            host.calls += 'E';
+            if (host.stop == 'R' || host.stop == 'X')
+                host.live = false;
+            if (host.stop == 'E' || host.stop == 'X')
+                return -7;
+            return host.live ? 1 : 0;
+        },
+        [](void *context, void *object) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(object == &host.object);
+            host.calls += host.live ? 'D' : 'd';
+            host.live = false;
+            return 1;
+        }};
+    const auto check = [&](long id, char stop, int expected, const char *calls) {
+        host.stop = stop;
+        host.calls.clear();
+        host.live = false;
+        void *object = &host.parent;
+        CHECK(mm_kidspace_object_create(&host.parent, id, owner, &services, &host, &object) == expected);
+        CHECK(object == (expected > 0 ? &host.object : &host.parent));
+        CHECK(host.live == (expected > 0) && host.calls == calls);
+    };
+    check(23, 0, MM_KIDSPACE_OBJECT_READY, "AIE");
+    check(0, 0, MM_KIDSPACE_OBJECT_BAD_ID, "");
+    check(23, 'A', MM_KIDSPACE_OBJECT_UNAVAILABLE, "A");
+    check(23, 'I', MM_KIDSPACE_OBJECT_UNAVAILABLE, "AID");
+    check(23, 'R', MM_KIDSPACE_OBJECT_REMOVED, "AIE");
+    check(23, 'E', -7, "AIED");
+    check(23, 'X', -7, "AIEd");
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -2045,6 +2121,7 @@ int main()
         const auto descriptor = mm_kidspace_owner_descriptor(owner);
         CHECK(descriptor->kind == 0x12345678);
         TestWorldCreation(owner, number);
+        TestObjectStartup(owner);
         MMKidspaceLocation location;
         mm_kidspace_location(descriptor, 0x1234, &location);
         CHECK(location.hidPar == 0x1234 && location.xp == -7 && location.yp == 23 && location.zp == -11);
@@ -2067,6 +2144,9 @@ int main()
         CHECK(cache->count == 1);
         ReleasePpo(&manager);
         CHECK(!binding->attached && !binding->cache);
+        MMKidspaceObjectBinding detached{};
+        detached.location.zp = 19;
+        CHECK(!mm_kidspace_object_bind(owner, 0, &detached) && detached.location.zp == 19);
         CHECK(mm_kidspace_cursor(descriptor, 0x80, 31, &cursor) && cursor.cnoCurs == 0x11223344);
         mm_kidspace_owner_release(owner);
     }

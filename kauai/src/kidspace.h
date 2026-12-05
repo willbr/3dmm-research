@@ -222,6 +222,7 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
 
     MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
     struct AnimationHost;
+    struct StartupHost;
 
     MMKidspaceOwner *_pgokd = nullptr;
     bool _FindDescriptorChild(ChildChunkID, ChunkTagOrType, ChildChunkIdentification *);

@@ -11,9 +11,11 @@
 
 ***************************************************************************/
 #include <exception>
+#include <memory>
 #include "kidframe.h"
 #include "document_storage_host.h"
 #include "handle_services.h"
+#include "mm/kidspace_object.h"
 #include "mm/kidspace_routing.h"
 #include "mm/pixel_paint.h"
 #include "mm/script_kidspace.h"
@@ -59,6 +61,10 @@ static_assert(MM_KIDSPACE_FILTER_NO_SCRIPT == chidNil && cidNil == 0 && hidNil =
 static_assert(MM_SOUND_WAVE == kctgWave && MM_SOUND_MIDI == kctgMidi &&
                   MM_KIDSPACE_SOUND_NO_CHUNK == cnoNil && siiNil == 0,
               "Kidspace sound constants must match the engine");
+static_assert(MM_KIDSPACE_OBJECT_RECTANGLE == gokkRectangle && MM_KIDSPACE_OBJECT_NO_HIT == gokkNoHitThis &&
+                  MM_KIDSPACE_OBJECT_NO_CHILD_HIT == gokkNoHitKids && MM_KIDSPACE_OBJECT_NO_SLIP == gokkNoSlip &&
+                  MM_KIDSPACE_OBJECT_INITIAL_STATE == ksnoInit,
+              "Kidspace object startup constants must match the engine");
 
 namespace
 {
@@ -258,6 +264,67 @@ static bool FindKidspaceCursor(const MMKidspaceOwner *owner, ulong flags, long s
     return false;
 }
 
+struct KidspaceGraphicObject::StartupHost
+{
+    PWorldOfKidspace world;
+    PResourceCache resources;
+    std::exception_ptr error;
+    long grid = 0;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            if (!error)
+                error = std::current_exception();
+            return MM_KIDSPACE_OBJECT_HOST_ERROR;
+        }
+    }
+
+    static const MMKidspaceObjectStartupServices services;
+};
+
+const MMKidspaceObjectStartupServices KidspaceGraphicObject::StartupHost::services{
+    [](void *context, void *parent, long id, void **out) {
+        auto &host = *static_cast<StartupHost *>(context);
+        return host.Call([&] {
+            GraphicsObjectBlock block(id, static_cast<PGraphicsObject>(parent), fgobNil, kginMark);
+            auto object = NewObj KidspaceGraphicObject(&block);
+            if (!object)
+                return 0;
+            host.grid = object->Grid();
+            *out = object;
+            return 1;
+        });
+    },
+    [](void *context, void *object, MMKidspaceOwner *descriptor) {
+        auto &host = *static_cast<StartupHost *>(context);
+        return host.Call([&] {
+            return static_cast<PKidspaceGraphicObject>(object)->_FInit(host.world, descriptor, host.resources);
+        });
+    },
+    [](void *context, void *object, short state) {
+        return static_cast<StartupHost *>(context)->Call(
+            [&] { return static_cast<PKidspaceGraphicObject>(object)->_FEnterState(state); });
+    },
+    [](void *context, void *) {
+        auto &host = *static_cast<StartupHost *>(context);
+        return host.Call([&] {
+            // Startup scripts may remove the object or its parent before throwing.
+            for (auto root = GraphicsObject::PgobScreen(); root; root = root->PgobNextSib())
+                if (auto object = root->PgobFromGrid(host.grid))
+                {
+                    object->Release();
+                    break;
+                }
+            return 1;
+        });
+    }};
+
 /***************************************************************************
     Create a new kidspace gob as described in the KidspaceGraphicObjectDescriptor with given cno
     in the given ResourceCache.
@@ -268,31 +335,21 @@ PKidspaceGraphicObject KidspaceGraphicObject::PgokNew(PWorldOfKidspace pwoks, PG
     AssertPo(pgobPar, 0);
     Assert(pgokd, "missing Kidspace descriptor");
     AssertPo(prca, 0);
-    GraphicsObjectBlock gcb;
-    PKidspaceGraphicObject pgok;
-
-    if (hidNil == hid)
+    StartupHost host{pwoks, prca, {}};
+    void *object = nullptr;
+    const auto status = mm_kidspace_object_create(pgobPar, hid, pgokd, &host.services, &host, &object);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    if (status == MM_KIDSPACE_OBJECT_BAD_ID)
     {
         Bug("nil handler id");
-        return pvNil;
     }
-
-    gcb.Set(hid, pgobPar, fgobNil, kginMark);
-    if (pvNil == (pgok = NewObj KidspaceGraphicObject(&gcb)))
-        return pvNil;
-
-    if (!pgok->_FInit(pwoks, pgokd, prca))
-    {
-        ReleasePpo(&pgok);
-        return pvNil;
-    }
-    if (!pgok->_FEnterState(ksnoInit))
+    else if (status == MM_KIDSPACE_OBJECT_REMOVED)
     {
         Warn("KidspaceGraphicObject immediately destroyed!");
-        return pvNil;
     }
-
-    AssertPo(pgok, 0);
+    auto pgok = static_cast<PKidspaceGraphicObject>(object);
+    AssertNilOrPo(pgok, 0);
     return pgok;
 }
 
@@ -356,16 +413,9 @@ bool KidspaceGraphicObject::_FInit(PWorldOfKidspace pwoks, ChunkNumber cno, PRes
     AssertBaseThis(0);
     AssertPo(pwoks, 0);
     AssertPo(prca, 0);
-    MMKidspaceOwner *pgokd;
-    bool fRet;
-
-    if (pvNil == (pgokd = pwoks->PgokdFetch(kctgGokd, cno, prca)))
-        return fFalse;
-
-    fRet = _FInit(pwoks, pgokd, prca);
-    mm_kidspace_owner_release(pgokd);
-
-    return fRet;
+    const std::unique_ptr<MMKidspaceOwner, decltype(&mm_kidspace_owner_release)> descriptor(
+        pwoks->PgokdFetch(kctgGokd, cno, prca), mm_kidspace_owner_release);
+    return descriptor && _FInit(pwoks, descriptor.get(), prca);
 }
 
 /***************************************************************************
@@ -377,32 +427,25 @@ bool KidspaceGraphicObject::_FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgok
     AssertPo(pwoks, 0);
     Assert(pgokd, "missing Kidspace descriptor");
     AssertPo(prca, 0);
-    const auto cache = mm_kidspace_owner_binding(pgokd)->cache;
-    if (!cache)
+    MMKidspaceObjectBinding binding;
+    if (!mm_kidspace_object_bind(pgokd, PgobPar()->Hid(), &binding))
         return fFalse;
-    MMKidspaceLocation lop;
-    const auto descriptor = mm_kidspace_owner_descriptor(pgokd);
-    const auto parent = PgobPar()->Hid();
-    const auto parent32 = static_cast<MMI32>(parent);
 
     _pwoks = pwoks;
-    _pgokd = pgokd;
-    mm_kidspace_owner_retain(_pgokd);
-    mm_kidspace_location(descriptor, parent32 == parent ? parent32 : 0, &lop);
-    _placement.registration_x = lop.xp;
-    _placement.registration_y = lop.yp;
+    _pgokd = binding.owner;
+    _resourceCache = binding.cache;
+    _placement.registration_x = binding.location.xp;
+    _placement.registration_y = binding.location.yp;
     _zp = klwMax;
-    _fRect = FPure(descriptor->kind & gokkRectangle);
-    _fNoHit = FPure(descriptor->kind & gokkNoHitThis);
-    _fNoHitKids = FPure(descriptor->kind & gokkNoHitKids);
-    _animation.no_slip = FPure(descriptor->kind & gokkNoSlip);
+    _fRect = binding.rectangular != 0;
+    _fNoHit = binding.no_hit != 0;
+    _fNoHitKids = binding.no_child_hit != 0;
+    _animation.no_slip = binding.no_slip;
 
     _prca = prca;
     _prca->AddRef();
-    _resourceCache = cache;
-    mm_resource_cache_retain(cache);
     AssertThis(0);
-    SetZPlane(lop.zp);
+    SetZPlane(binding.location.zp);
 
     return fTrue;
 }
