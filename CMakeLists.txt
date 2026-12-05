@@ -1175,6 +1175,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/fnidialogwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/gfxwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi.cpp>
+    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_native_win.cpp>
@@ -1193,6 +1194,10 @@ target_link_libraries(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:Winmm>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:comctl32>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:mpr>)
+if(STUDIO_NATIVE_WINDOWS)
+  set_target_properties(kauai PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_link_libraries(kauai PRIVATE gdi32)
+endif()
 if(NOT STUDIO_SDL3)
   target_sources(kauai PRIVATE "${PROJECT_SOURCE_DIR}/kauai/src/sndam.cpp")
   target_link_libraries(kauai PUBLIC 3DMMForever::AudioMan $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:Msacm32>)
@@ -1253,6 +1258,12 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/kauai/src"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/recording_data.c" "${PROJECT_SOURCE_DIR}/tests/recording_data_test.c")
+  if(STUDIO_NATIVE_WINDOWS)
+    add_test(NAME kauai-font-gdi-c89-syntax
+      COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+        -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+        -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c")
+  endif()
   if(TARGET mm-freetype)
     get_target_property(freetype_source freetype SOURCE_DIR)
     get_target_property(freetype_binary freetype BINARY_DIR)

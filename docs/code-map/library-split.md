@@ -3392,6 +3392,11 @@ device context, reads the description and metrics, and provides the
 named table reads. It passes owned SFNT bytes to the FreeType open.
 The returned face can measure and rasterize after the source HFONT is
 deleted.
+`font_gdi_raster.c` owns the Windows GDI raster face's normal and
+monochrome font clones, device context and scratch DIBs. It measures
+and draws counted ANSI and UTF-16 runs and flushes GDI before the
+engine crops the mask or publishes the colour patch. The C++ face
+adapts the text, destination and caller-owned output storage.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

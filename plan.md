@@ -3117,9 +3117,15 @@ selected font and reconstructs its SFNT. It owns the temporary device
 context and hands the font bytes to FreeType. The resulting face
 continues to work after Studio releases the source font.
 
-Next, move the GDI raster face's font clones, device context lifetime
-and text measurement into C89. Preserve normal and monochrome drawing
-for counted ANSI and UTF-16 text.
+The Windows GDI raster face now owns its font clones, device context
+and scratch bitmaps in C89. It measures and draws counted ANSI and
+UTF-16 runs through the normal and monochrome fonts. The C++ face
+adapts the caller's text and output storage.
+
+Next, share counted GDI measurement and text output with the Windows
+graphics port's fallback. Preserve the port's selected font, text
+alignment, palette and pixel synchronization on its borrowed device
+context.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

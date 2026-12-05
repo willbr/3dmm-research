@@ -30553,3 +30553,39 @@ suite `20261205T030328Z-dcfed382`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 Windows GDI raster face (5 December 2026)
+
+The native face matched the previous Windows implementation for 7,840
+mask records and 20,160 colour patches. The fixtures compared crop and
+patch bounds, coverage and paper planes, colour pixels, and preservation
+of the destination. They released the original font handles before
+rendering. Direct tests matched GDI's counted ANSI and UTF-16 metrics,
+including empty runs and embedded zeros. They checked invalid input,
+allocation failure and retry, and release of the cloned fonts and
+device context after 200 pairs of mask and colour draws.
+
+The adapter passed the native strict C89 check and cross-compiled in
+strict C89 for both x86 and x64 Windows in ANSI and Unicode profiles.
+Native SDL passed `pixel-storage-gdi`, all 6,480 packed drawing
+comparisons, and eight selected FreeType face checks. The complete
+`font-gdi` fixture still reported the existing System font metrics
+mismatch at 24 pixels and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The
+30 x86 checks, standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic passed save/load with
+private temporary directories, matched the reference template creation
+trace and produced identical movie-save and template runtime traces.
+The Studio camera workflow matched the retained pixel and actor pose
+hashes through the camera cut, rewind, second scene and save/reopen.
+All nine Studio V3dmm workflow checks passed. Six VMM outputs, nine
+Studio camera screenshots and three Marcus fixture frames matched the
+prior bytes.
+
+The static-caption suite `20261205T031203Z-b5e72b4f`, scrolling-caption
+suite `20261205T031203Z-451d5e17`, and background suite
+`20261205T031203Z-58f0c5d5` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.
