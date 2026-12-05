@@ -6677,6 +6677,12 @@ cases matched across 20,675,560 bytes. Windows comparisons also passed across
 3,024 DrawDib cases and 4,458 decoded frames from 24 AVI files. Evidence is in
 `tmp/c89-dib-raster`.
 
+The CPU video entry points share the destination view and synchronize
+through the host before painting. The Windows AVI path borrows encoded
+bottom-up rows directly and snapshots overlapping pixels before the
+flush. Top-down AVI DIBs and unsupported headers use DrawDib. SDL passes
+its decoded top-down frame to the same sampling code.
+
 `pixel_scroll.c` intersects the scroll rectangle with surface bounds and
 checks that both endpoints are visible. Row and pixel traversal follow the
 movement direction to preserve overlapping source samples without a surface

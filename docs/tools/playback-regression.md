@@ -31280,3 +31280,27 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 video DIB requests (5 December 2026)
+
+Direct AVI drawing matched the decoded path for 24,000 draws, including
+12,000 overlapping inputs and 1,603 rejected destination bounds. Failing
+the snapshot allocation left the overlapping buffers intact and skipped
+the flush. The bounded fixture also checked short headers and top-down
+fallback. The raster modules passed strict C89 on Windows x86 and x64 and
+Linux x64.
+
+Native SDL passed 3,024 DrawDib comparisons and 3,024 top-down fallback
+checks. Its existing 24-pixel System font metrics mismatch still fails
+`font-gdi`. Classic passed eight focused tests. Portable Windows x64
+passed fifteen, including the SDL video host, and x86 passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T072150Z-52aa644d` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

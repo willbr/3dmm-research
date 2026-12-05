@@ -272,7 +272,7 @@ typedef struct SampledCopy
     const unsigned char *input, *target_palette, *indexed_palette;
     const MMU32 *mapping;
     MMI32 sw, sh, dw, dh, target_colours, indexed_colours;
-    int near_size, dib24, raw_copy;
+    int near_size, dib24, bottom_up, raw_copy;
 } SampledCopy;
 
 static int set_geometry(SampledCopy *copy, const MMPixelSurface *dst, const MMPixelSurface *src,
@@ -301,6 +301,8 @@ static void copy_span(void *context, MMI32 y, MMI32 left, MMI32 right)
         sy = copy->from->top + mm_pixel_sample(dy, copy->sh, copy->dh, copy->near_size);
     if (sy < 0 || sy >= src->height)
         return;
+    if (copy->bottom_up)
+        sy = src->height - 1 - sy;
     src_row = copy->input + (size_t)sy * (size_t)src->pitch;
     dst_row = (unsigned char *)dst->pixels + (size_t)y * (size_t)dst->pitch;
     for (x = left; x < right; ++x)
@@ -409,28 +411,86 @@ int mm_pixel_expand_indexed(const MMPixelSurface *target, const MMPixelImage *so
     return 1;
 }
 
-int mm_dib_draw(const MMPixelSurface *target, const MMPixelSurface *frame, size_t frame_bytes, int input_depth,
-                const MMPixelRect *target_rect, const MMPixelRect *clip, const struct MMRegion *region, MMPixelOverlap overlaps)
+static int draw_dib_pixels(const MMDibDrawTarget *draw, const MMPixelSurface *frame, size_t frame_bytes, int input_depth,
+                           int bottom_up)
 {
+    const MMPixelSurface *target = &draw->surface;
     SampledCopy copy = {0};
     MMPixelRect source_rect;
-    if (target->depth != 32 || frame->depth != 32 || (input_depth != 24 && input_depth != 32) ||
+    if (target->depth != 32 || frame->depth != (bottom_up ? input_depth : 32) || (input_depth != 24 && input_depth != 32) ||
         !mm_pixel_surface_valid(target) || !mm_pixel_surface_valid(frame) ||
         (size_t)frame->pitch * (size_t)frame->height > frame_bytes)
         return 0;
     source_rect.left = source_rect.top = 0;
     source_rect.right = frame->width;
     source_rect.bottom = frame->height;
-    if (!set_geometry(&copy, target, frame, &source_rect, target_rect))
+    if (!set_geometry(&copy, target, frame, &source_rect, &draw->rectangle))
         return 0;
     if (!copy.dw || !copy.dh)
         return 1;
-    if (overlaps && overlaps(frame->pixels, frame_bytes, target->pixels, (size_t)target->pitch * (size_t)target->height))
+    if (!bottom_up && draw->overlaps &&
+        draw->overlaps(frame->pixels, frame_bytes, target->pixels, (size_t)target->pitch * (size_t)target->height))
         return 0;
     copy.raw_copy = 1;
     copy.dib24 = input_depth == 24;
-    draw_copy(&copy, clip, region);
+    copy.bottom_up = bottom_up;
+    draw_copy(&copy, draw->clip, draw->region);
     return 1;
+}
+
+int mm_dib_draw(const MMPixelSurface *target, const MMPixelSurface *frame, size_t frame_bytes, int input_depth,
+                const MMPixelRect *target_rect, const MMPixelRect *clip, const struct MMRegion *region, MMPixelOverlap overlaps)
+{
+    MMDibDrawTarget draw;
+    draw.surface = *target;
+    draw.rectangle = *target_rect;
+    draw.clip = clip;
+    draw.region = region;
+    draw.flush = NULL;
+    draw.overlaps = overlaps;
+    return draw_dib_pixels(&draw, frame, frame_bytes, input_depth, 0);
+}
+
+int mm_dib_port_draw_frame(const MMDibDrawTarget *draw, const MMPixelSurface *frame, size_t frame_bytes, int input_depth)
+{
+    if (!draw->surface.pixels || draw->surface.depth != 32)
+        return 0;
+    if (draw->flush)
+        draw->flush();
+    return draw_dib_pixels(draw, frame, frame_bytes, input_depth, 0);
+}
+
+int mm_dib_port_draw_avi(const MMDibDrawTarget *draw, const void *dib, size_t header_bytes)
+{
+    const MMPixelSurface *target = &draw->surface;
+    MMDibInfo info;
+    MMPixelSurface frame;
+    unsigned char *snapshot = NULL;
+    size_t bytes;
+    int drawn;
+
+    if (!target->pixels || target->depth != 32 || !mm_dib_info(dib, header_bytes, &info) || !info.bottom_up)
+        return 0;
+    frame.pixels = (unsigned char *)dib + MM_DIB_RGB_HEADER_BYTES;
+    frame.width = info.width;
+    frame.height = info.height;
+    frame.pitch = info.pitch;
+    frame.depth = info.depth;
+    bytes = info.bytes - MM_DIB_RGB_HEADER_BYTES;
+    if (draw->overlaps && mm_pixel_surface_valid(target) &&
+        draw->overlaps(frame.pixels, bytes, target->pixels, (size_t)target->pitch * (size_t)target->height))
+    {
+        snapshot = malloc(bytes);
+        if (!snapshot)
+            return 0;
+        memcpy(snapshot, frame.pixels, bytes);
+        frame.pixels = snapshot;
+    }
+    if (draw->flush)
+        draw->flush();
+    drawn = draw_dib_pixels(draw, &frame, bytes, info.depth, 1);
+    free(snapshot);
+    return drawn;
 }
 
 static int compare_colour_key(const void *first, const void *second)

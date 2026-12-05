@@ -14,7 +14,7 @@
 #include "sdl_host.h"
 #include "pixel_canvas.h"
 #include "pixel_buffer.h"
-#include "dib_frame.h"
+#include "mm/dib_frame.h"
 #include "studio_font_host.h"
 #endif
 #include "font_gdi_catalog.h"
@@ -1107,23 +1107,10 @@ void GraphicsPort::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, SystemRectangle 
     AssertVarMem(pgdd);
 
 #ifdef KAUAI_SDL3
-    if (_prgbPixels && _cbitPixel == 32 && pbi->biHeight > 0)
-    {
-        std::size_t bytes = 0;
-        KauaiPixels::DibFrame frame;
-        // AVIStreamGetFrame guarantees a complete contiguous DIB. The portable
-        // decoder itself also accepts explicit lengths for bounded callers.
-        if (KauaiPixels::DibFrameBytes(pbi, sizeof(*pbi), bytes) && frame.Read(pbi, bytes))
-        {
-            RC destination(*prcs), clip;
-            if (pgdd->prcsClip)
-                clip = *pgdd->prcsClip;
-            Flush();
-            if (KauaiPixels::DrawDibFrame({_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow}, frame, destination,
-                                          pgdd->prcsClip ? &clip : nullptr, _pregnClip))
-                return;
-        }
-    }
+    MMPixelRect clip;
+    const auto target = _VideoDrawTarget(*prcs, *pgdd, clip);
+    if (mm_dib_port_draw_avi(&target, pbi, sizeof(*pbi)))
+        return;
 #endif
 
     if (!_SetClip(pgdd->prcsClip))

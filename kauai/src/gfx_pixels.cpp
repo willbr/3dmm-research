@@ -3,23 +3,33 @@
 // synchronization, palette activation and color references stay in adapters.
 #include "pixel_canvas.h"
 #include "dib_frame.h"
+#include "mm/dib_frame.h"
 #include "sdl_surface.h"
 #include "text_draw_callback.h"
 #include "frame.h"
 #undef size
 ASSERTNAME
 
+MMDibDrawTarget GraphicsPort::_VideoDrawTarget(const SystemRectangle &rectangle, const GraphicsDrawingData &drawing,
+                                              MMPixelRect &clip)
+{
+    MMPixelSurface target{};
+    if (_prgbPixels)
+        target = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
+    if (const auto bounds = drawing.prcsClip)
+        clip = {bounds->xpLeft, bounds->ypTop, bounds->xpRight, bounds->ypBottom};
+    return {target, {rectangle.left, rectangle.top, rectangle.right, rectangle.bottom},
+            drawing.prcsClip ? &clip : nullptr, _pregnClip ? _pregnClip->Geometry() : nullptr,
+            Flush, KauaiSDL::StorageOverlaps};
+}
+
 bool GraphicsPort::DrawVideoFrame(const KauaiPixels::DibFrame &frame, SystemRectangle *rectangle,
                                   GraphicsDrawingData *drawing)
 {
-    if (!_prgbPixels || _cbitPixel != 32)
-        return false;
-    RC clip;
-    if (drawing->prcsClip)
-        clip = *drawing->prcsClip;
-    Flush();
-    return KauaiPixels::DrawDibFrame({_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow}, frame, RC(*rectangle),
-                                     drawing->prcsClip ? &clip : nullptr, _pregnClip);
+    MMPixelRect clip;
+    const auto target = _VideoDrawTarget(*rectangle, *drawing, clip);
+    const MMPixelSurface input{const_cast<byte *>(frame.pixels.data()), frame.width, frame.height, frame.pitch, 32};
+    return mm_dib_port_draw_frame(&target, &input, frame.pixels.size(), frame.sourceDepth) != 0;
 }
 MMPixelLogicalBrush GraphicsPort::_LogicalPixelBrush(const GraphicsDrawingData &drawing)
 {

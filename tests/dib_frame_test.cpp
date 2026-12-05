@@ -1,9 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "dib_frame.h"
 #include "dib_frame_fixture.h"
+#include "mm/dib_frame.h"
 #include "pixel_canvas.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "kauai_core.h"
 #undef size
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
@@ -63,6 +65,20 @@ int main()
                     for (int byte = 0; byte < 4; ++byte)
                         CHECK(drawn[(y * 3 + x) * 4 + byte] == source[byte]);
                 }
+            std::vector<std::uint8_t> aviPixels(drawn.size(), 0xA5);
+            MMDibDrawTarget avi{{aviPixels.data(), 3, 2, 12, 32}, {0, 0, 3, 2}, nullptr, nullptr, nullptr, nullptr};
+            CHECK(!mm_dib_port_draw_avi(&avi, bytes.data(), MM_DIB_RGB_HEADER_BYTES - 1) && aviPixels[0] == 0xA5);
+            if (bottomUp)
+            {
+                CHECK(mm_dib_port_draw_avi(&avi, bytes.data(), MM_DIB_RGB_HEADER_BYTES) && aviPixels == drawn);
+                auto alias = bytes;
+                avi.surface.pixels = alias.data() + MM_DIB_RGB_HEADER_BYTES;
+                avi.overlaps = [](const void *source, size_t, const void *target, size_t) { return int(source == target); };
+                CHECK(mm_dib_port_draw_avi(&avi, alias.data(), MM_DIB_RGB_HEADER_BYTES));
+                CHECK(!std::memcmp(avi.surface.pixels, drawn.data(), drawn.size()));
+            }
+            else
+                CHECK(!mm_dib_port_draw_avi(&avi, bytes.data(), MM_DIB_RGB_HEADER_BYTES) && aviPixels[0] == 0xA5);
             CHECK(!KauaiPixels::DrawDibFrame({frame.pixels.data(), frame.width, frame.height, frame.pitch}, frame,
                                              bounds));
             CHECK(frame.pixels == prior);

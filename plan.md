@@ -3263,9 +3263,14 @@ Same-size indexed draws keep their original indices. The CPU dispatcher
 selects palette translation and stretch policy, and returns unsupported
 requests to the native port with the same source and destination bounds.
 
-Next, move video DIB request setup into C89. Start with `DrawDib` in
-`gfxwin.cpp` and `DrawVideoFrame` in `gfx_pixels.cpp`. Preserve AVI row
-orientation, clipped destination geometry and native fallback.
+Video DIB drawing now uses a shared C89 destination view. The Windows
+AVI path samples borrowed bottom-up frames directly and copies the source
+only when pixel buffers overlap. SDL decoded frames use the same sampler.
+Formats outside the CPU AVI path still use native DrawDib.
+
+Next, move decoded video frame ownership into C89. Start with
+`DibFrame::Read` and `AviMovie::DecodeFrame`. Preserve transactional frame
+replacement and the SDL host's cached-frame lifetime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -16,6 +16,7 @@ struct MMGdiShape;
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
 #include "mm/font_metrics.h"
+struct MMDibDrawTarget;
 struct MMMaskedBitmap;
 struct MMMaskedDraw;
 #endif
@@ -110,6 +111,7 @@ class GraphicsPort : public GraphicsPort_PAR
                       GraphicsDrawingData *drawing);
     bool _FScrollPixels(SystemRectangle *rectangle, long dx, long dy, GraphicsDrawingData *drawing);
     bool _FDrawPixelMbmp(const MMMaskedBitmap &, const MMMaskedDraw &);
+    MMDibDrawTarget _VideoDrawTarget(const SystemRectangle &, const GraphicsDrawingData &, MMPixelRect &clip);
     bool _PixelOwnPalette() const;
     void _SetPixelBackgroundColor(std::uint32_t color);
     static long _cPortableIndexedPorts;

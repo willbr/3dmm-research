@@ -4,15 +4,13 @@
 #include "mm/pixel_storage.h"
 #include <string.h>
 
-#define DIB_HEADER_BYTES 40
-
 int mm_dib_info(const void *data, size_t available, MMDibInfo *info)
 {
     const unsigned char *header = (const unsigned char *)data;
     MMU32 width, raw_height, depth, height, declared;
     MMI32 pitch;
     size_t bytes;
-    if (!header || available < DIB_HEADER_BYTES || mm_pixel_read(header, 0, 32) != DIB_HEADER_BYTES)
+    if (!header || available < MM_DIB_RGB_HEADER_BYTES || mm_pixel_read(header, 0, 32) != MM_DIB_RGB_HEADER_BYTES)
         return 0;
     width = mm_pixel_read(header, 1, 32);
     raw_height = mm_pixel_read(header, 2, 32);
@@ -26,7 +24,7 @@ int mm_dib_info(const void *data, size_t available, MMDibInfo *info)
         !mm_pixel_layout((MMI32)width, (MMI32)height, (MMI32)depth, 4, &pitch, &bytes))
         return 0;
     declared = mm_pixel_read(header, 5, 32);
-    if (bytes > (size_t)-1 - DIB_HEADER_BYTES || (declared && declared < bytes))
+    if (bytes > (size_t)-1 - MM_DIB_RGB_HEADER_BYTES || (declared && declared < bytes))
         return 0;
 
     info->width = (MMI32)width;
@@ -34,7 +32,7 @@ int mm_dib_info(const void *data, size_t available, MMDibInfo *info)
     info->depth = (MMI32)depth;
     info->pitch = pitch;
     info->bottom_up = (raw_height & 0x80000000UL) == 0;
-    info->bytes = bytes + DIB_HEADER_BYTES;
+    info->bytes = bytes + MM_DIB_RGB_HEADER_BYTES;
     return 1;
 }
 
@@ -48,7 +46,7 @@ int mm_dib_decode(const void *data, size_t bytes, const MMPixelSurface *target)
         target->width != info.width || target->height != info.height || !mm_pixel_surface_valid(target))
         return 0;
 
-    pixels = (const unsigned char *)data + DIB_HEADER_BYTES;
+    pixels = (const unsigned char *)data + MM_DIB_RGB_HEADER_BYTES;
     for (y = 0; y < info.height; ++y)
     {
         source_y = info.bottom_up ? info.height - y - 1 : y;
