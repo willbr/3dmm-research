@@ -211,7 +211,7 @@ static void CheckNativeShapeEdges()
     }
 }
 
-static void CheckMetafileBrushes()
+static void CheckMetafileReplay()
 {
     RC bounds(0, 0, 16, 16);
     auto recording = GraphicsPort::PgptNewPic(&bounds);
@@ -230,11 +230,33 @@ static void CheckMetafileBrushes()
     Check(mm_gdi_offscreen_open(&target, nullptr, &pixels, 32, nullptr, 0, nullptr));
     Check(mm_gdi_dib_select(&target.dib, target.dc));
     const auto dc = static_cast<HDC>(target.dc);
+    Check(PatBlt(dc, 0, 0, 16, 16, BLACKNESS));
+    auto port = GraphicsPort::PgptNew(dc);
+    Check(port);
+    const auto brush = GetCurrentObject(dc, OBJ_BRUSH);
+    const COLORREF ink = RGB(20, 40, 60), background = RGB(60, 40, 20);
+    Check(SetTextColor(dc, ink) != CLR_INVALID && SetBkColor(dc, background) != CLR_INVALID);
+    Check(SetROP2(dc, R2_XORPEN));
+
+    RC clip(2, 2, 14, 14);
+    drawing.prcsClip = &clip;
     SystemRectangle destination{0, 0, 16, 16};
-    Check(PlayEnhMetaFile(dc, picture->Hpic(), &destination));
+    port->DrawPic(picture, &destination, &drawing);
+    RECT actual;
+    Check(GetClipBox(dc, &actual) == SIMPLEREGION && actual.left == 2 && actual.top == 2 &&
+          actual.right == 14 && actual.bottom == 14);
+    Check(GetTextColor(dc) == ink && GetBkColor(dc) == background && GetROP2(dc) == R2_XORPEN &&
+          GetCurrentObject(dc, OBJ_BRUSH) == brush);
+    Check(SelectClipRgn(dc, nullptr) != ERROR);
     Check(GetPixel(dc, 4, 8) == RGB(255, 0, 0) && GetPixel(dc, 12, 8) == RGB(0, 0, 255));
+    Check(GetPixel(dc, 1, 8) == RGB(0, 0, 0) && GetPixel(dc, 14, 8) == RGB(0, 0, 0));
+    ReleasePpo(&port);
     mm_gdi_offscreen_close(&target);
     ReleasePpo(&picture);
+
+    recording = GraphicsPort::PgptNewPic(&bounds);
+    Check(recording);
+    ReleasePpo(&recording);
 }
 
 int main()
@@ -247,7 +269,7 @@ int main()
     CheckNativeBrushes();
     CheckNativeFillPasses();
     CheckNativeShapeEdges();
-    CheckMetafileBrushes();
+    CheckMetafileReplay();
 
     RC rectangle(0, 0, 10, 20);
     HDC recording = CreateEnhMetaFileA(nullptr, nullptr, nullptr, nullptr);

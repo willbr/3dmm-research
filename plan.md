@@ -3208,9 +3208,16 @@ preparation. Masked draws inherit the DC's stretch mode and apply the
 mask OR pass before the colour AND pass. The port supplies offscreen
 storage and synchronizes CPU pixels with GDI at the existing boundaries.
 
-Next, move native scrolling and metafile replay from `gfxwin.cpp` into
-C89. Preserve the scroll clip and the DC state saved before and restored
-after replay.
+Native scrolling and enhanced metafile recording and replay now run in
+C89. Scrolling intersects the original scroll rectangle with the
+selected DC clip. Replay restores the saved DC state after the GDI
+attempt. Metafile recordings retain the legacy bounds marker. Finishing
+returns an owned picture. Discarding closes the recording and releases
+its picture.
+
+Next, move native metafile import and payload access from `picwin.cpp`
+into C89. Preserve EMF and WMF import bounds and the original payload
+bytes when a stored picture is saved again.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

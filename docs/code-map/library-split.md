@@ -6760,6 +6760,11 @@ and indexed colour surfaces for masked draws and issues the `SRCPAINT`
 and `SRCAND` passes in order. The host supplies offscreen allocation,
 palette setup, clipping and pixel synchronization.
 
+`graphics_gdi_transfer.c` also submits native scrolls with the original
+rectangle as both bounds and clip. `picture_gdi.c` owns enhanced metafile
+recording, native handle release and replay. It restores the DC after
+replay and preserves the legacy recording bounds marker.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

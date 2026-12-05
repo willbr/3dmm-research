@@ -18,6 +18,9 @@ typedef struct MMGdiCopySource
  * until the next flush, regardless of the driver's return value. */
 int mm_gdi_copy_pixels(void *dc, const MMPixelRect *destination, const MMPixelRect *source, const MMGdiCopySource *);
 void mm_gdi_draw_dib(void *drawdib, void *dc, void *bitmap_info, const MMPixelRect *destination);
+/* Scroll within these bounds as both the source and destination limit.
+ * The selected DC clip supplies any further destination restriction. */
+void mm_gdi_scroll(void *dc, const MMPixelRect *rectangle, MMI32 dx, MMI32 dy);
 
 typedef enum MMGdiMaskedResult
 {

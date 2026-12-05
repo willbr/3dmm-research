@@ -11,6 +11,7 @@
 
 ***************************************************************************/
 #include "frame.h"
+#include "picture_gdi.h"
 ASSERTNAME
 
 /***************************************************************************
@@ -28,8 +29,7 @@ Picture::Picture(void)
 Picture::~Picture(void)
 {
     AssertBaseThis(0);
-    if (hNil != _hpic)
-        DeleteEnhMetaFile(_hpic);
+    mm_gdi_metafile_release(_hpic);
 }
 
 /***************************************************************************
@@ -65,7 +65,7 @@ PPicture Picture::PpicRead(PDataBlock pblck)
     HPIC handle = SetEnhMetaFileBits(data.PayloadBytes(), const_cast<byte *>(data.Payload()));
     if (!handle) return pvNil;
     PPicture picture = NewObj Picture;
-    if (!picture) { DeleteEnhMetaFile(handle); return pvNil; }
+    if (!picture) { mm_gdi_metafile_release(handle); return pvNil; }
     picture->_hpic = handle;
     picture->_rc = data.Bounds();
     picture->_stored.Swap(data);
@@ -131,7 +131,7 @@ PPicture Picture::PpicReadNative(Filename *pfni)
 
     if (pvNil == (ppic = NewObj Picture))
     {
-        DeleteEnhMetaFile(hpic);
+        mm_gdi_metafile_release(hpic);
         return pvNil;
     }
 

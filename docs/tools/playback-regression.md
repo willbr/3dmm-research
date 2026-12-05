@@ -31037,3 +31037,27 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows scrolling and metafile replay (5 December 2026)
+
+Native SDL passed all 111,780 indexed and RGB scroll comparisons. The
+native SDL and Classic metafile fixture checked clipped replay pixels
+and restoration of the clip, foreground and background colours, raster
+operation and brush. All 960 metafile payloads matched the previous
+recording operations byte for byte. Fault injection
+verified recording cleanup, that `SaveDC` failure skips replay and that
+the saved state is restored after a failed playback attempt.
+
+The native code passed strict C89 for Windows x86 and x64 in ANSI and
+Unicode. Classic passed five focused checks, portable Windows x64 passed
+11 and x86 passed two. The existing 24-pixel System font metrics mismatch
+still fails the native SDL `font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and
+reproduced their retail pixel comparisons. Normal-speed static-caption
+suite `20261205T055028Z-0226b466` matched retail frame sequence and mixed
+PCM for both players and sound requests for SDL. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

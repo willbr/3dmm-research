@@ -24,6 +24,7 @@
 #include "graphics_gdi_fill.h"
 #include "graphics_gdi_shape.h"
 #include "graphics_gdi_transfer.h"
+#include "picture_gdi.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
@@ -528,14 +529,7 @@ GraphicsPort::~GraphicsPort(void)
     Assert(_pixelAccess.locks == 0, "pixels are still locked!");
     if (_fMetaFile)
     {
-        if (hNil != _hdc)
-        {
-            HPIC hpic;
-
-            hpic = CloseEnhMetaFile(_hdc);
-            if (hNil != hpic)
-                DeleteEnhMetaFile(hpic);
-        }
+        mm_gdi_metafile_discard(_hdc);
         goto LDeleteObjects;
     }
     if (_gdiDib.bitmap
@@ -782,29 +776,14 @@ PGraphicsPort GraphicsPort::PgptNewPic(RC *prc)
     AssertVarMem(prc);
     Assert(!prc->FEmpty(), "empty rectangle for metafile GraphicsPort");
     PGraphicsPort pgpt;
-    SystemRectangle rcs;
-    HDC hdc;
-
-    // NOTE: have to use nil for the rect because GDI is messed up -
-    // the rect is supposed to be in hi-metric but the transform seems
-    // to be totally random (scaled by approximately 129/4 in one
-    // direction and 125/4 in the other, but this is not exact).
-    hdc = CreateEnhMetaFile(pvNil, pvNil, pvNil /*&rcs*/, pvNil);
+    const MMPixelRect bounds{prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
+    const auto hdc = static_cast<HDC>(mm_gdi_metafile_begin(&bounds));
     if (hNil == hdc)
         return pvNil;
 
-    // fill the bounding rectangle with the null brush so the metafile
-    // is at least the given size.
-    rcs = *prc;
-    rcs.right++; // empirical GDI hack
-    rcs.bottom++;
-    FillRect(hdc, &rcs, (HBRUSH)GetStockObject(NULL_BRUSH));
-
     if (pvNil == (pgpt = PgptNew(hdc)))
     {
-        HPIC hpic;
-        if (hNil != (hpic = CloseEnhMetaFile(hdc)))
-            DeleteEnhMetaFile(hpic);
+        mm_gdi_metafile_discard(hdc);
         return pvNil;
     }
 
@@ -834,13 +813,13 @@ PPicture GraphicsPort::PpicRelease(void)
         goto LFail;
     }
 
-    hpic = CloseEnhMetaFile(_hdc);
+    hpic = static_cast<HPIC>(mm_gdi_metafile_finish(_hdc));
     _hdc = hNil;
     if (hNil == hpic)
         goto LFail;
     if (pvNil == (ppic = Picture::PpicNew(hpic, &_rcOff)))
     {
-        DeleteEnhMetaFile(hpic);
+        mm_gdi_metafile_release(hpic);
     LFail:
         Release();
         return pvNil;
@@ -1105,7 +1084,8 @@ void GraphicsPort::ScrollRcs(SystemRectangle *prcs, long dxp, long dyp, Graphics
 #endif
     if (!_SetClip(pgdd->prcsClip))
         return;
-    ScrollDC(_hdc, dxp, dyp, prcs, prcs, hNil, pvNil);
+    const MMPixelRect rectangle{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    mm_gdi_scroll(_hdc, &rectangle, dxp, dyp);
     _FinishNativeDraw();
 }
 
@@ -1351,18 +1331,15 @@ void GraphicsPort::DrawPic(PPicture ppic, SystemRectangle *prcs, GraphicsDrawing
     AssertPo(ppic, 0);
     AssertVarMem(prcs);
     AssertVarMem(pgdd);
-    int wLevel;
-
     if (!_SetClip(pgdd->prcsClip))
         return;
-    if ((wLevel = SaveDC(_hdc)) == 0)
+    const MMPixelRect destination{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    if (!mm_gdi_metafile_play(_hdc, ppic->Hpic(), &destination))
     {
         PushErc(ercGfxCantDraw);
         return;
     }
 
-    PlayEnhMetaFile(_hdc, ppic->Hpic(), prcs);
-    RestoreDC(_hdc, wLevel);
     _FinishNativeDraw();
 }
 

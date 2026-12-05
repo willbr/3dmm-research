@@ -14,6 +14,16 @@ static MMI32 extent(MMI32 start, MMI32 end)
     return mm_signed_word((MMU32)end - (MMU32)start);
 }
 
+static RECT native_rect(const MMPixelRect *rectangle)
+{
+    RECT rect;
+    rect.left = rectangle->left;
+    rect.top = rectangle->top;
+    rect.right = rectangle->right;
+    rect.bottom = rectangle->bottom;
+    return rect;
+}
+
 static void set_mono_colours(HDC dc)
 {
     SetTextColor(dc, PALETTERGB(255, 255, 255));
@@ -48,6 +58,12 @@ void mm_gdi_draw_dib(void *drawdib, void *dc, void *bitmap_info, const MMPixelRe
                 (BITMAPINFOHEADER *)bitmap_info, NULL, 0, 0, -1, -1, DDF_BACKGROUNDPAL);
 }
 
+void mm_gdi_scroll(void *dc, const MMPixelRect *rectangle, MMI32 dx, MMI32 dy)
+{
+    RECT rect = native_rect(rectangle);
+    ScrollDC((HDC)dc, dx, dy, &rect, &rect, NULL, NULL);
+}
+
 MMGdiMaskedResult mm_gdi_draw_masked(const MMMaskedBitmap *bitmap, const MMPixelRect *destination,
                                      const MMPixelRect *source, const MMGdiMaskedTransfer *host)
 {
@@ -79,10 +95,7 @@ MMGdiMaskedResult mm_gdi_draw_masked(const MMMaskedBitmap *bitmap, const MMPixel
     status = host->open_surface(&local, 8, &surface);
     if (status != MM_GDI_MASKED_COMPLETE)
         return status;
-    background.left = local.left;
-    background.top = local.top;
-    background.right = local.right;
-    background.bottom = local.bottom;
+    background = native_rect(&local);
     FillRect((HDC)surface.dc, &background, (HBRUSH)GetStockObject(WHITE_BRUSH));
     if (host->surface_drawn)
         host->surface_drawn(surface.owner);
