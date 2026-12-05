@@ -48,6 +48,13 @@ static int array_shape(const MMArray *a)
            a->count * a->width <= a->storage->buffers[0].capacity &&
            (!a->allocated || bitmap(a->count) <= a->storage->buffers[1].capacity);
 }
+void *mm_array_at(const MMArray *a, MMU32 index)
+{
+    if (!array_shape(a) || index >= a->count ||
+        (a->allocated && !(a->storage->buffers[1].data[index / 8] & (1U << (index % 8)))))
+        return NULL;
+    return a->storage->buffers[0].data + index * a->width;
+}
 int mm_array_rotate_left(MMArray *a, MMU32 split)
 {
     if (!array_shape(a) || a->allocated || split > a->count)

@@ -3439,8 +3439,11 @@ C89 now lays out document panes, computes splitter geometry and minimum
 sizes, and turns drag positions into relative dividers or collapsed panes.
 It restarts layout at the survivor after removing a pane below its minimum.
 Kauai supplies pane size queries, placement, and object lifetime callbacks.
-Next, move document pane registration and removal into C89, including the
-split tree's storage, stable pane IDs, and recovery from allocation failure.
+C89 now owns the split tree and pane registration. It reserves both slots
+before linking a split, preserves live pane IDs across table growth, and
+promotes the sibling subtree on removal. Kauai owns the view references.
+Next, move document scroll command routing and scrollbar value updates into
+C89, keeping native scroll controls behind the host interface.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

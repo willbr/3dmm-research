@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_DOCUMENT_PANES_H
 #define MM_ENGINE_DOCUMENT_PANES_H
+#include "collections.h"
 #include "graphics_drag.h"
 
 #ifdef __cplusplus
@@ -23,27 +24,42 @@ typedef struct MMDocumentPane
     int vertical;
 } MMDocumentPane;
 
-typedef MMDocumentPane *(*MMDocumentPaneAt)(void *, MMI32 index);
+typedef struct MMDocumentPaneTree
+{
+    MMCollectionStorage storage;
+    MMU32 slots;
+    MMI32 holes, root;
+    int trash;
+} MMDocumentPaneTree;
 
-/* Find the divider reached by the first left link on the way up from a pane.
- * A right link into the given root ends the search. */
-MMI32 mm_document_pane_edge(void *context, MMDocumentPaneAt, MMI32 pane, MMI32 root);
+/* The tree owns slots and borrows views. Live pane IDs stay fixed until removal.
+ * The caller tracks each view's ID and registers it once. A failed add leaves
+ * IDs, links, bounds and output parameters intact, even if capacity grew. */
+int mm_document_panes_init(MMDocumentPaneTree *, const MMStorageAllocator *, int trash);
+int mm_document_panes_dispose(MMDocumentPaneTree *);
+int mm_document_pane_add(MMDocumentPaneTree *, void *view, MMI32 split, int after, int vertical,
+                         MMI32 divider, MMI32 *index, MMI32 *start);
+/* Remove a leaf and promote its sibling. Return the survivor's ID in start,
+ * or NONE if the tree is now empty. The caller updates and releases the view. */
+int mm_document_pane_remove(MMDocumentPaneTree *, MMI32 index, const void *view, MMI32 *start);
+MMDocumentPane *mm_document_pane_at(MMDocumentPaneTree *, MMI32 index);
+MMU32 mm_document_panes_count(const MMDocumentPaneTree *);
+int mm_document_panes_valid(MMDocumentPaneTree *);
+/* Find the divider reached by the first left link on the way up from a leaf. */
+MMI32 mm_document_pane_edge(MMDocumentPaneTree *, MMI32 index);
 
 typedef struct MMDocumentPaneLayoutServices
 {
-    MMDocumentPaneAt pane;
-    MMI32 (*root)(void *);
     MMPixelPoint (*size)(void *);
     int (*minimum)(void *, void *view, MMPixelPoint *);
-    /* Unlink and release the pane, returning the sibling where layout resumes. */
-    int (*remove)(void *, void *view, MMI32 *restart);
+    int (*release)(void *, void *view);
     int (*place)(void *, void *view, const MMPixelRect *relative);
 } MMDocumentPaneLayoutServices;
 
 /* Lay out fractions, remove panes that fall below their minima and restart
  * at the survivor. Publish pane rectangles after the minimum-size pass.
  * A lone root remains live even if it is smaller than its minimum. */
-int mm_document_panes_layout(MMI32 start, const MMDocumentPaneLayoutServices *, void *context);
+int mm_document_panes_layout(MMDocumentPaneTree *, MMI32 start, const MMDocumentPaneLayoutServices *, void *context);
 
 void mm_document_pane_divider(const MMDocumentPane *, MMPixelPoint window, MMPixelPoint scrollbar,
                               MMPixelRect *bounds, MMPixelRect *divider);

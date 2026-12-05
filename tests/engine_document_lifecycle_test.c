@@ -1156,21 +1156,14 @@ static int layout_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 rig
 
 typedef struct PaneProbe
 {
-    MMDocumentPane panes[5];
+    MMDocumentPaneTree tree;
     MMPixelRect placed[3];
     MMPixelPoint limits[3], size;
-    MMI32 root;
+    MMI32 ids[3];
     char trace[16];
     int count;
 } PaneProbe;
 
-static MMDocumentPane *pane_at(void *context, MMI32 index)
-{
-    PaneProbe *probe = context;
-    return index >= 0 && index < 5 ? &probe->panes[index] : NULL;
-}
-
-static MMI32 pane_root(void *context) { return ((PaneProbe *)context)->root; }
 static MMPixelPoint pane_size(void *context) { return ((PaneProbe *)context)->size; }
 
 static void pane_event(PaneProbe *probe, char event)
@@ -1190,23 +1183,13 @@ static int pane_minimum(void *context, void *view, MMPixelPoint *result)
     return 1;
 }
 
-static int pane_remove(void *context, void *view, MMI32 *restart)
+static int pane_release(void *context, void *view)
 {
     PaneProbe *probe = context;
-    char pane = *(const char *)view;
+    unsigned index = (unsigned)(*(const char *)view - 'a');
+    CHECK(index < 3 && mm_document_pane_at(&probe->tree, probe->ids[index]) == NULL);
+    CHECK(mm_document_panes_valid(&probe->tree));
     pane_event(probe, 'x');
-    if (pane == 'b')
-    {
-        probe->panes[0].right = 4;
-        probe->panes[4].parent = 0;
-    }
-    else
-    {
-        CHECK(pane == 'a');
-        probe->root = 4;
-        probe->panes[4].parent = MM_DOCUMENT_PANE_NONE;
-    }
-    *restart = 4;
     return 1;
 }
 
@@ -1222,29 +1205,16 @@ static int pane_place(void *context, void *view, const MMPixelRect *rect)
 
 static void document_pane_layout(void)
 {
-    static const MMDocumentPaneLayoutServices host = {pane_at, pane_root, pane_size, pane_minimum,
-        pane_remove, pane_place};
+    static const MMDocumentPaneLayoutServices host = {pane_size, pane_minimum, pane_release, pane_place};
     PaneProbe probe = {0};
-    MMDocumentPane *root = &probe.panes[0], *branch = &probe.panes[2];
-    MMDocumentPane *first = &probe.panes[1], *small = &probe.panes[3], *last = &probe.panes[4];
+    MMI32 root, branch;
     MMPixelRect bounds, divider;
     MMPixelPoint scrollbar = {17, 16};
-    root->left = 1;
-    root->right = 2;
-    root->parent = MM_DOCUMENT_PANE_NONE;
-    root->vertical = 1;
-    root->divider = 32768;
-    branch->parent = 0;
-    branch->left = 3;
-    branch->right = 4;
-    branch->divider = 16384;
-    first->parent = 0;
-    small->parent = last->parent = 2;
-    first->left = small->left = last->left = MM_DOCUMENT_PANE_NONE;
-    first->right = small->right = last->right = MM_DOCUMENT_PANE_NONE;
-    first->view = "a";
-    small->view = "b";
-    last->view = "c";
+    CHECK(mm_document_panes_init(&probe.tree, NULL, 1));
+    CHECK(mm_document_pane_add(&probe.tree, "a", MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &probe.ids[0], &root));
+    CHECK(mm_document_pane_add(&probe.tree, "c", probe.ids[0], 1, 1, 32768, &probe.ids[2], &root));
+    CHECK(mm_document_pane_add(&probe.tree, "b", probe.ids[2], 0, 0, 16384, &probe.ids[1], &branch));
+    CHECK(mm_document_panes_valid(&probe.tree) && mm_document_panes_count(&probe.tree) == 3);
     probe.size.x = 85;
     probe.size.y = 49;
     probe.limits[0].x = 20;
@@ -1254,27 +1224,132 @@ static void document_pane_layout(void)
     probe.limits[2].x = 30;
     probe.limits[2].y = 10;
 
-    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "abcABC"));
+    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "abcABC"));
     CHECK(layout_rect(&probe.placed[0], 0, 0, 65536, 32768));
     CHECK(layout_rect(&probe.placed[1], 0, 32768, 16384, 65536));
     CHECK(layout_rect(&probe.placed[2], 16384, 32768, 65536, 65536));
-    CHECK(mm_document_pane_edge(&probe, pane_at, 1, MM_DOCUMENT_PANE_NONE) == 0);
-    CHECK(mm_document_pane_edge(&probe, pane_at, 3, MM_DOCUMENT_PANE_NONE) == 2);
-    CHECK(mm_document_pane_edge(&probe, pane_at, 4, MM_DOCUMENT_PANE_NONE) == MM_DOCUMENT_PANE_NONE);
-    mm_document_pane_divider(branch, probe.size, scrollbar, &bounds, &divider);
+    CHECK(mm_document_pane_edge(&probe.tree, probe.ids[0]) == root);
+    CHECK(mm_document_pane_edge(&probe.tree, probe.ids[1]) == branch);
+    CHECK(mm_document_pane_edge(&probe.tree, probe.ids[2]) == MM_DOCUMENT_PANE_NONE);
+    mm_document_pane_divider(mm_document_pane_at(&probe.tree, branch), probe.size, scrollbar, &bounds, &divider);
     CHECK(layout_rect(&bounds, 0, 24, 85, 49) && layout_rect(&divider, 4, 24, 21, 49));
 
     probe.size.x = 48;
     probe.count = 0;
-    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "abxcC"));
+    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "abxcC"));
     CHECK(layout_rect(&probe.placed[2], 0, 32768, 65536, 65536));
 
     probe.size.x = 10;
     probe.size.y = 5;
-    root->divider = 0;
+    mm_document_pane_at(&probe.tree, root)->divider = 0;
     probe.count = 0;
-    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "axcC"));
-    CHECK(probe.root == 4 && layout_rect(&probe.placed[2], 0, 0, 65536, 65536));
+    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "axcC"));
+    CHECK(probe.tree.root == probe.ids[2] && layout_rect(&probe.placed[2], 0, 0, 65536, 65536));
+    CHECK(mm_document_panes_valid(&probe.tree) && mm_document_panes_count(&probe.tree) == 1);
+    CHECK(mm_document_panes_dispose(&probe.tree));
+}
+
+typedef struct PaneAllocatorProbe
+{
+    unsigned fail_bytes, failures, active;
+} PaneAllocatorProbe;
+
+static void *pane_allocate(void *context, void *old, MMU32 old_size, MMU32 size, int priority)
+{
+    PaneAllocatorProbe *probe = context;
+    void *data;
+    (void)priority;
+    if (size == probe->fail_bytes)
+    {
+        ++probe->failures;
+        return NULL;
+    }
+    data = malloc(size);
+    CHECK(data != NULL);
+    if (old)
+    {
+        memcpy(data, old, old_size);
+        free(old);
+    }
+    else
+        ++probe->active;
+    return data;
+}
+
+static void pane_free(void *context, void *data, MMU32 size)
+{
+    PaneAllocatorProbe *probe = context;
+    (void)size;
+    CHECK(probe->active > 0);
+    --probe->active;
+    free(data);
+}
+
+static void document_pane_registration(void)
+{
+    PaneAllocatorProbe probe = {0};
+    MMStorageAllocator allocator = {NULL, pane_allocate, pane_free};
+    MMDocumentPaneTree tree;
+    int views[6];
+    MMI32 ids[6], starts[6], start, index;
+    int i;
+    allocator.context = &probe;
+    CHECK(mm_document_panes_init(&tree, &allocator, 1));
+    tree.storage.min_grow[0] = tree.storage.min_grow[1] = 0;
+
+    index = 99;
+    start = 98;
+    probe.fail_bytes = 1;
+    CHECK(!mm_document_pane_add(&tree, &views[0], MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &index, &start));
+    CHECK(probe.failures == 1 && probe.active == 1 && index == 99 && start == 98);
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 0);
+    probe.fail_bytes = 0;
+    CHECK(mm_document_pane_add(&tree, &views[0], MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &ids[0], &starts[0]));
+    CHECK(ids[0] == 0 && starts[0] == 0);
+
+    probe.fail_bytes = 3 * sizeof(MMDocumentPane);
+    CHECK(!mm_document_pane_add(&tree, &views[1], ids[0], 1, 0, 32768, &index, &start));
+    CHECK(probe.failures == 2 && index == 99 && start == 98 && tree.root == 0);
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 1);
+    probe.fail_bytes = 0;
+    for (i = 1; i < 4; ++i)
+    {
+        CHECK(mm_document_pane_add(&tree, &views[i], ids[i - 1], 1, i % 2, 32768, &ids[i], &starts[i]));
+        CHECK(ids[i] == 2 * i && starts[i] == ids[i] - 1);
+    }
+
+    mm_document_pane_at(&tree, ids[3])->bounds.right = 65536;
+    probe.fail_bytes = 2;
+    CHECK(!mm_document_pane_add(&tree, &views[4], ids[3], 0, 0, 32768, &index, &start));
+    CHECK(probe.failures == 3 && index == 99 && start == 98 && tree.root == starts[1]);
+    CHECK(tree.storage.buffers[0].capacity == 9 * sizeof(MMDocumentPane));
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 4);
+    for (i = 0; i < 4; ++i)
+        CHECK(mm_document_pane_at(&tree, ids[i])->view == &views[i]);
+    CHECK(mm_document_pane_at(&tree, ids[3])->bounds.right == 65536);
+    CHECK(mm_document_pane_at(&tree, ids[3])->parent == starts[3]);
+
+    probe.fail_bytes = 0;
+    CHECK(mm_document_pane_add(&tree, &views[4], ids[3], 0, 0, 32768, &ids[4], &starts[4]));
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 5);
+    CHECK(mm_document_pane_at(&tree, starts[4])->left == ids[4]);
+    CHECK(!mm_document_pane_remove(&tree, ids[3], &views[4], &start) && start == 98);
+    CHECK(mm_document_pane_remove(&tree, ids[1], &views[1], &start) && start == starts[3]);
+    CHECK(mm_document_pane_at(&tree, starts[3])->parent == starts[1]);
+    CHECK(!mm_document_pane_at(&tree, ids[1]) && !mm_document_pane_at(&tree, starts[2]));
+    CHECK(mm_document_pane_add(&tree, &views[5], ids[0], 0, 0, 32768, &ids[5], &starts[5]));
+    CHECK(starts[5] == ids[1] && ids[5] == starts[2]);
+    CHECK(!mm_document_pane_remove(&tree, ids[1], &views[1], &start) && start == starts[3]);
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 5);
+    CHECK(mm_document_pane_remove(&tree, ids[4], &views[4], &start) && start == ids[3]);
+    CHECK(mm_document_pane_remove(&tree, ids[3], &views[3], &start) && start == ids[2]);
+    CHECK(mm_document_pane_remove(&tree, ids[2], &views[2], &start) && start == starts[5]);
+    CHECK(mm_document_pane_remove(&tree, ids[0], &views[0], &start) && start == ids[5]);
+    CHECK(mm_document_pane_remove(&tree, ids[5], &views[5], &start) && start == MM_DOCUMENT_PANE_NONE);
+    CHECK(mm_document_panes_valid(&tree) && mm_document_panes_count(&tree) == 0 && tree.slots == 0);
+    CHECK(mm_document_pane_add(&tree, &views[0], MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &index, &start));
+    CHECK(index == ids[0] && start == index && mm_document_panes_valid(&tree));
+    CHECK(mm_document_panes_dispose(&tree) && probe.active == 0 && mm_document_panes_count(&tree) == 0);
 }
 
 static void document_split_drag(void)
@@ -1797,6 +1872,7 @@ int main(void)
     graphics_window();
     graphics_activation();
     document_pane_layout();
+    document_pane_registration();
     document_split_drag();
     graphics_layout();
     graphics_coordinates();

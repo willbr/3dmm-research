@@ -289,6 +289,14 @@ int main()
     CHECK(windowWithPanes->Cdsg() == 1 && !windowWithPanes->PgobFromGrid(firstGrid));
     secondPane->GetRc(&paneBounds, cooParent);
     CHECK(paneBounds == expectedFull);
+
+    auto thirdPane = document->PdsgNew(windowWithPanes, secondPane, fdsgVert, krelOne / 2);
+    CHECK(thirdPane && windowWithPanes->Cdsg() == 2);
+    const auto thirdGrid = thirdPane->Grid();
+    thirdPane->Release();
+    CHECK(windowWithPanes->Cdsg() == 1 && !windowWithPanes->PgobFromGrid(thirdGrid));
+    secondPane->GetRc(&paneBounds, cooParent);
+    CHECK(paneBounds == expectedFull);
     windowWithPanes->Release();
     document->Release();
 

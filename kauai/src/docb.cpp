@@ -20,10 +20,7 @@ ASSERTNAME
 #include "document_lifecycle_host.h"
 #include "clipboard_view_host.h"
 
-#define dsnoNil 0
 MMDocumentRegistry DocumentBase::_documents = {};
-
-static_assert(ivNil == MM_DOCUMENT_PANE_NONE, "Document pane nil index");
 
 static MMPixelRect CorePaneRect(const RC &rect)
 {
@@ -1207,14 +1204,17 @@ DocumentMainWindow::DocumentMainWindow(PDocumentBase pdocb, PGraphicsObjectBlock
 {
     AssertPo(pdocb, 0);
     _pdocb = pdocb;
-    _paldsed = pvNil;
-    _idsedRoot = ivNil;
+    const auto allocator = Group::CollectionAllocator();
+    int trash = 0;
+#ifdef DEBUG
+    trash = 1;
+#endif
+    AssertDo(mm_document_panes_init(&_panes, &allocator, trash), "invalid document pane storage");
     AssertThis(fobjAssertFull);
 }
 
 /***************************************************************************
-    Free the DSED tree so we don't bother with the tree manipulations
-    during freeing.  Then call GraphicsObject::Free.
+    Discard the borrowed pane tree before GraphicsObject releases the children.
 ***************************************************************************/
 void DocumentMainWindow::Release(void)
 {
@@ -1223,8 +1223,9 @@ void DocumentMainWindow::Release(void)
     {
         Assert(!FFreeing(), "we're recursing into the destructor!");
         MarkFreeing();
-        ReleasePpo(&_paldsed);
-        _idsedRoot = ivNil;
+        DocumentStorageHost host(&_panes.storage);
+        AssertDo(mm_document_panes_dispose(&_panes), "invalid document pane storage");
+        host.Rethrow();
     }
     DocumentMainWindow_PAR::Release();
 }
@@ -1239,8 +1240,7 @@ bool DocumentMainWindow::_FInit(void)
     // create a lone dsg
     if (pvNil == _pdocb->PdsgNew(this, pvNil, fdsgNil, krelOne))
         return fFalse;
-    AssertPo(_paldsed, 0);
-    Assert(_paldsed->IvMac() > 0, "the DocumentScrollGraphicsObject wasn't added to the DocumentMainWindow");
+    Assert(Cdsg() == 1, "the initial document pane was not registered");
 
     _fCreating = fFalse;
     return fTrue;
@@ -1252,7 +1252,7 @@ bool DocumentMainWindow::_FInit(void)
 void DocumentMainWindow::_NewRc(void)
 {
     AssertThis(0);
-    _Layout(_idsedRoot);
+    _Layout(_panes.root);
 }
 
 /***************************************************************************
@@ -1263,89 +1263,30 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
 {
     AssertThis(fobjAssertFull);
     AssertIn(rel, 0, krelOne + 1);
-    DSED dsed;
-    DSED *qdsed;
-    LegacyLong idsedSplit, idsedPar, idsedEdge, idsedNew;
-
-    ClearPb(&dsed, size(dsed));
-    dsed.left = ivNil;
-    dsed.right = ivNil;
-    dsed.parent = ivNil;
-    if (pvNil == _paldsed || _paldsed->IvMac() == 0)
-    {
-        // this is the first one
-        Assert(pvNil == pdsgSplit, "no DSGs yet, so can't split one");
-        if (pvNil == _paldsed && pvNil == (_paldsed = AllocatedArray::PalNew(size(DSED), 1)))
-            return fFalse;
-        dsed.view = pdsg;
-        if (!_paldsed->FAdd(&dsed, &_idsedRoot))
-            return fFalse;
-        pdsg->_dsno = _idsedRoot + 1;
-        idsedEdge = _idsedRoot;
-        goto LDone;
-    }
-
-    AssertIn(_idsedRoot, 0, _paldsed->IvMac());
-    if ((idsedSplit = pdsgSplit->_dsno) == dsnoNil)
-    {
-        Bug("pdsgSplit is not a registered DocumentScrollGraphicsObject");
+    if (pdsg->_paneIndex != MM_DOCUMENT_PANE_NONE)
         return fFalse;
-    }
-    idsedSplit--;
 
-    if (!_paldsed->FEnsureSpace(2, fgrpNil))
-        return fFalse;
-    AssertDo(_paldsed->FAdd(&dsed, &idsedEdge), 0);
-    AssertDo(_paldsed->FAdd(&dsed, &idsedNew), 0);
-
-    // fix the links on the one being split
-    qdsed = _Qdsed(idsedSplit);
-    Assert(qdsed->view == pdsgSplit, "DSED tree bad");
-    idsedPar = qdsed->parent;
-    qdsed->parent = idsedEdge;
-
-    // fix the links on the parent
-    if (ivNil == idsedPar)
+    const auto split = pdsgSplit ? pdsgSplit->_paneIndex : MM_DOCUMENT_PANE_NONE;
+    if (pdsgSplit)
     {
-        Assert(idsedSplit == _idsedRoot, "corrupt DSED tree");
-        _idsedRoot = idsedEdge;
-    }
-    else
-    {
-        qdsed = _Qdsed(idsedPar);
-        if (qdsed->left == idsedSplit)
-            qdsed->left = idsedEdge;
-        else
+        const auto pane = mm_document_pane_at(&_panes, split);
+        if (!pane || pane->view != pdsgSplit)
         {
-            Assert(qdsed->right == idsedSplit, "DSED tree is trashed");
-            qdsed->right = idsedEdge;
+            Bug("cannot split an unregistered document pane");
+            return fFalse;
         }
     }
 
-    // construct the new node
-    qdsed = _Qdsed(idsedNew);
-    qdsed->parent = idsedEdge;
-    qdsed->view = pdsg;
-    pdsg->_dsno = idsedNew + 1;
-
-    // construct the Edge node
-    qdsed = _Qdsed(idsedEdge);
-    qdsed->vertical = FPure(grfdsg & fdsgVert);
-    qdsed->divider = rel;
-    qdsed->parent = idsedPar;
-    if (grfdsg & fdsgAfter)
+    MMI32 start;
     {
-        qdsed->left = idsedSplit;
-        qdsed->right = idsedNew;
+        DocumentStorageHost host(&_panes.storage);
+        const auto added = mm_document_pane_add(&_panes, pdsg, split, (grfdsg & fdsgAfter) != 0,
+                                                (grfdsg & fdsgVert) != 0, rel, &pdsg->_paneIndex, &start);
+        host.Rethrow();
+        if (!added)
+            return fFalse;
     }
-    else
-    {
-        qdsed->left = idsedNew;
-        qdsed->right = idsedSplit;
-    }
-
-LDone:
-    _Layout(idsedEdge);
+    _Layout(start);
     AssertThis(fobjAssertFull);
     return fTrue;
 }
@@ -1355,102 +1296,20 @@ LDone:
 ***************************************************************************/
 void DocumentMainWindow::RemoveDsg(PDocumentScrollGraphicsObject pdsg)
 {
-    long idsedStart;
-
-    if (!FFreeing())
-    {
-        _RemoveDsg(pdsg, &idsedStart);
-        _Layout(idsedStart);
-    }
-}
-
-/***************************************************************************
-    Remove the DocumentScrollGraphicsObject from the tree and set its _dsno to nil.
-***************************************************************************/
-void DocumentMainWindow::_RemoveDsg(PDocumentScrollGraphicsObject pdsg, long *pidsedStartLayout)
-{
-    AssertThis(0);
-    AssertPo(pdsg, 0);
-    long idsedDel, idsedGrandPar, idsedSib;
-    DSED *qdsed;
-    DSED dsed;
-
-    *pidsedStartLayout = ivNil;
-    if (dsnoNil == pdsg->_dsno)
+    if (FFreeing() || pdsg->_paneIndex == MM_DOCUMENT_PANE_NONE)
         return;
-    if (pvNil == _paldsed)
+
+    MMI32 start;
+    if (!mm_document_pane_remove(&_panes, pdsg->_paneIndex, pdsg, &start))
     {
-        pdsg->_dsno = dsnoNil;
+        Bug("cannot remove an unregistered document pane");
         return;
     }
-
-    // delete the node
-    idsedDel = pdsg->_dsno - 1;
-    pdsg->_dsno = dsnoNil;
-    _paldsed->Get(idsedDel, &dsed);
-    _paldsed->Delete(idsedDel);
-
-    if (ivNil == dsed.parent)
-    {
-        Assert(_idsedRoot == idsedDel, "bad root value");
-        _idsedRoot = ivNil;
-        AssertThis(0);
-        return;
-    }
-
-    // get info from the parent, then delete it
-    qdsed = _Qdsed(dsed.parent);
-    idsedGrandPar = qdsed->parent;
-    if (idsedDel == qdsed->left)
-        idsedSib = qdsed->right;
-    else
-    {
-        Assert(idsedDel == qdsed->right, "DSED tree bad");
-        idsedSib = qdsed->left;
-    }
-    _paldsed->Delete(dsed.parent);
-
-    // fix the sibling and grandparent
-    if (ivNil == idsedGrandPar)
-    {
-        Assert(_idsedRoot == dsed.parent, "DSED root value wrong");
-        _idsedRoot = idsedSib;
-    }
-    else
-    {
-        qdsed = _Qdsed(idsedGrandPar);
-        if (dsed.parent == qdsed->left)
-            qdsed->left = idsedSib;
-        else
-        {
-            Assert(dsed.parent == qdsed->right, "DSED tree bad");
-            qdsed->right = idsedSib;
-        }
-    }
-
-    // fix the sib
-    qdsed = _Qdsed(idsedSib);
-    qdsed->parent = idsedGrandPar;
-
-    *pidsedStartLayout = idsedSib;
-    AssertThis(0);
+    pdsg->_paneIndex = MM_DOCUMENT_PANE_NONE;
+    _Layout(start);
 }
 
-DocumentMainWindow::DSED *DocumentMainWindow::_PaneAt(void *context, MMI32 index)
-{
-    const auto window = static_cast<PDocumentMainWindow>(context);
-    auto panes = window->_paldsed;
-    return panes && index >= 0 && index < panes->IvMac() && !panes->FFree(index) ? window->_Qdsed(index) : nullptr;
-}
-
-long DocumentMainWindow::_IdsedEdge(long idsed, long idsedRoot)
-{
-    // AssertValid uses the same edge lookup.
-    AssertBaseThis(0);
-    return mm_document_pane_edge(this, _PaneAt, idsed, idsedRoot);
-}
-
-void DocumentMainWindow::_Layout(long idsedStart)
+void DocumentMainWindow::_Layout(MMI32 start)
 {
     AssertThis(0);
     struct LayoutHost
@@ -1460,8 +1319,6 @@ void DocumentMainWindow::_Layout(long idsedStart)
         explicit LayoutHost(PDocumentMainWindow window) : window(window), errors(nullptr) {}
     };
     static const MMDocumentPaneLayoutServices services{
-        [](void *context, MMI32 index) { return _PaneAt(static_cast<LayoutHost *>(context)->window, index); },
-        [](void *context) -> MMI32 { return static_cast<LayoutHost *>(context)->window->_idsedRoot; },
         [](void *context) {
             RC bounds;
             static_cast<LayoutHost *>(context)->window->GetRc(&bounds, cooLocal);
@@ -1477,13 +1334,10 @@ void DocumentMainWindow::_Layout(long idsedStart)
                 return 1;
             });
         },
-        [](void *context, void *view, MMI32 *restart) {
-            auto &host = *static_cast<LayoutHost *>(context);
-            return host.errors.Guard([&] {
+        [](void *context, void *view) {
+            return static_cast<LayoutHost *>(context)->errors.Guard([&] {
                 auto pane = static_cast<PDocumentScrollGraphicsObject>(view);
-                long sibling;
-                host.window->_RemoveDsg(pane, &sibling);
-                *restart = sibling;
+                pane->_paneIndex = MM_DOCUMENT_PANE_NONE;
                 ReleasePpo(&pane);
                 return 1;
             });
@@ -1501,7 +1355,7 @@ void DocumentMainWindow::_Layout(long idsedStart)
             });
         }};
     LayoutHost host(this);
-    const auto result = mm_document_panes_layout(idsedStart, &services, &host);
+    const auto result = mm_document_panes_layout(&_panes, start, &services, &host);
     host.errors.Rethrow();
     if (!result)
         Bug("corrupt document pane tree");
@@ -1514,23 +1368,7 @@ void DocumentMainWindow::_Layout(long idsedStart)
 long DocumentMainWindow::Cdsg(void)
 {
     AssertThis(0);
-    long idsed, cdsg;
-    DSED *qdsed;
-
-    if (pvNil == _paldsed)
-        return 0;
-
-    cdsg = 0;
-    for (idsed = _paldsed->IvMac(); idsed-- != 0;)
-    {
-        if (_paldsed->FFree(idsed))
-            continue;
-
-        qdsed = _Qdsed(idsed);
-        if (pvNil != qdsed->view)
-            cdsg++;
-    }
-    return cdsg;
+    return mm_document_panes_count(&_panes);
 }
 
 /***************************************************************************
@@ -1541,8 +1379,8 @@ void DocumentMainWindow::GetRcSplit(PDocumentScrollGraphicsObject pdsg, RC *prcB
 {
     AssertThis(0);
     AssertPo(pdsg, 0);
-    const auto edge = pdsg->_dsno == dsnoNil ? ivNil : _IdsedEdge(pdsg->_dsno - 1, ivNil);
-    if (edge == ivNil)
+    const auto edge = mm_document_pane_edge(&_panes, pdsg->_paneIndex);
+    if (edge == MM_DOCUMENT_PANE_NONE)
     {
         prcBounds->Zero();
         prcSplit->Zero();
@@ -1554,7 +1392,7 @@ void DocumentMainWindow::GetRcSplit(PDocumentScrollGraphicsObject pdsg, RC *prcB
     MMPixelRect bounds, divider;
     const MMPixelPoint size{window.xpRight, window.ypBottom};
     const MMPixelPoint scrollbar{static_cast<MMI32>(ScrollBar::DxpNormal()), static_cast<MMI32>(ScrollBar::DypNormal())};
-    mm_document_pane_divider(_Qdsed(edge), size, scrollbar, &bounds, &divider);
+    mm_document_pane_divider(mm_document_pane_at(&_panes, edge), size, scrollbar, &bounds, &divider);
     *prcBounds = NativePaneRect(bounds);
     *prcSplit = NativePaneRect(divider);
 }
@@ -1567,25 +1405,16 @@ void DocumentMainWindow::MoveSplit(PDocumentScrollGraphicsObject pdsg, long relN
     AssertThis(fobjAssertFull);
     AssertPo(pdsg, 0);
     AssertIn(relNew, 0, krelOne + 1);
-    long idsedEdge;
-    DSED *qdsed;
-
-    if (dsnoNil == pdsg->_dsno)
-        goto LZero;
-
-    idsedEdge = _IdsedEdge(pdsg->_dsno - 1, ivNil);
-    if (ivNil == idsedEdge)
+    const auto edge = mm_document_pane_edge(&_panes, pdsg->_paneIndex);
+    const auto pane = mm_document_pane_at(&_panes, edge);
+    if (!pane)
     {
-    LZero:
         Bug("split can't be moved");
         return;
     }
 
-    // REVIEW shonk: if relNew is 0 or krelOne, we could nuke the
-    // subtree first.  Then layout would be faster.
-    qdsed = _Qdsed(idsedEdge);
-    qdsed->divider = relNew;
-    _Layout(idsedEdge);
+    pane->divider = relNew;
+    _Layout(edge);
     AssertThis(fobjAssertFull);
 }
 
@@ -1597,14 +1426,9 @@ tribool DocumentMainWindow::TVert(PDocumentScrollGraphicsObject pdsg)
 {
     AssertThis(0);
     AssertPo(pdsg, 0);
-    long idsed;
-
-    if (dsnoNil == pdsg->_dsno)
-        return tMaybe;
-    idsed = _IdsedEdge(pdsg->_dsno - 1, ivNil);
-    if (ivNil == idsed)
-        return tMaybe;
-    return _Qdsed(idsed)->vertical ? tYes : tNo;
+    const auto edge = mm_document_pane_edge(&_panes, pdsg->_paneIndex);
+    const auto pane = mm_document_pane_at(&_panes, edge);
+    return pane ? (pane->vertical ? tYes : tNo) : tMaybe;
 }
 
 #ifdef DEBUG
@@ -1613,87 +1437,21 @@ tribool DocumentMainWindow::TVert(PDocumentScrollGraphicsObject pdsg)
 ***************************************************************************/
 void DocumentMainWindow::AssertValid(LegacyUlong grfobj)
 {
-    long cdsed, idsed;
-    DSED dsed;
-    DSED *qdsed;
-
     DocumentMainWindow_PAR::AssertValid(grfobj);
     AssertPo(_pdocb, grfobj & fobjAssertFull);
-
-    if (pvNil == _paldsed || _paldsed->IvMac() == 0)
-    {
-        Assert(ivNil == _idsedRoot, "no paldsed but _idsedRoot not nil");
-        return;
-    }
-    if (ivNil == _idsedRoot)
-    {
-        Assert(0 == _paldsed->IvMac(), "some DSEDs, but nil _idsedRoot");
-        return;
-    }
-
     if (!(grfobj & fobjAssertFull))
         return;
 
-    // count the number of active dseds
-    cdsed = 0;
-    for (idsed = _paldsed->IvMac(); idsed-- != 0;)
+    Assert(mm_document_panes_valid(&_panes), "invalid document pane tree");
+    for (MMU32 index = 0; index < _panes.slots; ++index)
     {
-        if (!_paldsed->FFree(idsed))
-            cdsed++;
-    }
-
-    for (idsed = _idsedRoot; ivNil != idsed;)
-    {
-        Assert(!_paldsed->FFree(idsed), "free node!");
-        dsed = *_Qdsed(idsed);
-
-        // verify the parent pointer
-        Assert(FPure(idsed == _idsedRoot) == FPure(ivNil == dsed.parent), "dsed.parent isn't right");
-        if (ivNil != dsed.parent)
-            Assert(!_paldsed->FFree(dsed.parent), "free node!");
-
-        if (ivNil == dsed.left)
-        {
-            Assert(ivNil == dsed.right, "left nil, but right not");
-            const auto pane = static_cast<PDocumentScrollGraphicsObject>(dsed.view);
-            AssertPo(pane, 0);
-            Assert(pane->_dsno == idsed + 1, "bad _dsno in DocumentScrollGraphicsObject");
-        }
-        else
-        {
-            Assert(!_paldsed->FFree(dsed.left), "free left child!");
-            Assert(ivNil != dsed.right, "non-nil left but nil right");
-            Assert(!_paldsed->FFree(dsed.right), "free right child!");
-            Assert(pvNil == dsed.view, "nil pdsg expected");
-
-            qdsed = _Qdsed(dsed.left);
-            Assert(qdsed->parent == idsed, "left child's parent is wrong");
-            qdsed = _Qdsed(dsed.right);
-            Assert(qdsed->parent == idsed, "right child's parent is wrong");
-        }
-        cdsed--;
-        if (cdsed < 0)
-        {
-            Bug("dsed tree is mangled or has a loop");
-            break;
-        }
-
-        // find the next node
-        if (ivNil != dsed.left)
-        {
-            idsed = dsed.left;
+        const auto pane = mm_document_pane_at(&_panes, index);
+        if (!pane || !pane->view)
             continue;
-        }
-
-        if (ivNil == (idsed = _IdsedEdge(idsed, ivNil)))
-            break;
-        Assert(!_paldsed->FFree(idsed), "bad edge");
-        qdsed = _Qdsed(idsed);
-        idsed = qdsed->right;
-        Assert(ivNil != idsed, "idsedRight is nil");
+        const auto view = static_cast<PDocumentScrollGraphicsObject>(pane->view);
+        AssertPo(view, 0);
+        Assert(view->_paneIndex == static_cast<MMI32>(index), "invalid document pane ID");
     }
-
-    Assert(cdsed == 0, "node count wrong");
 }
 
 /***************************************************************************
@@ -1702,7 +1460,8 @@ void DocumentMainWindow::AssertValid(LegacyUlong grfobj)
 void DocumentMainWindow::MarkMem(void)
 {
     DocumentMainWindow_PAR::MarkMem();
-    MarkMemObj(_paldsed);
+    for (const auto &buffer : _panes.storage.buffers)
+        MarkPv(buffer.data);
 }
 #endif // DEBUG
 
@@ -1738,7 +1497,7 @@ PDocumentScrollGraphicsObject DocumentScrollGraphicsObject::PdsgNew(PDocumentMai
 ***************************************************************************/
 DocumentScrollGraphicsObject::DocumentScrollGraphicsObject(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb)
 {
-    _dsno = dsnoNil;
+    _paneIndex = MM_DOCUMENT_PANE_NONE;
     AssertThis(fobjAssertFull);
 }
 
@@ -1826,7 +1585,7 @@ void DocumentScrollGraphicsObject::Split(ulong grfdsg, long rel)
     PDocumentMainWindow pdmw;
     PDocumentBase pdocb;
 
-    Assert(_dsno != dsnoNil, "why are we splitting an unattached DocumentScrollGraphicsObject?");
+    Assert(_paneIndex != MM_DOCUMENT_PANE_NONE, "why are we splitting an unattached DocumentScrollGraphicsObject?");
     pdmw = Pdmw();
     pdocb = pdmw->Pdocb();
     pdocb->PdsgNew(pdmw, this, grfdsg, rel);

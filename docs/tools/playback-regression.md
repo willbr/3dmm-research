@@ -32547,3 +32547,30 @@ retail pixel comparisons. Static-caption suite
 `20261205T174900Z-28fc4703` kept all twelve prior comparison statuses,
 including matched frame sequence and mixed PCM against retail in both
 players.
+
+## C89 document pane registration and removal (5 December 2026)
+
+The document lifecycle fixture forces allocation failure on initial
+registration and during split growth. It checks that failed growth of the
+occupancy bitmap preserves pane IDs, links and bounds after the slot array
+has moved. A retry succeeds, and subsequent removals promote siblings,
+recycle vacant slots and allow the last pane to be replaced. The live SDL
+geometry test checks promotion after both divider collapse and direct pane
+destruction.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 and x64 each passed nine focused checks. All 41 focused portable
+x64 checks passed, including the full C89 syntax check, collection storage
+and both live window fixtures. Native SDL passed eight of nine checks,
+with the existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte against the preceding build. Fresh SDL and Marcus seeks
+matched all 260 retained canvases and their retail pixel comparisons.
+Static-caption suite
+`20261205T180848Z-2b752faf` kept all twelve prior comparison statuses,
+including matched frame sequence and mixed PCM against retail in both
+players.

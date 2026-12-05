@@ -312,12 +312,7 @@ class DocumentMainWindow : public DocumentMainWindow_PAR
     MARKMEM
 
   protected:
-    // DocumentScrollGraphicsObject edge struct - these form a locally-balanced binary tree
-    // with DSGs as the leafs.  Locally-balanced means that a node has a left
-    // child iff it has a right child.
-    using DSED = MMDocumentPane;
-    PAllocatedArray _paldsed; // the tree of DSEDs
-    LegacyLong _idsedRoot;
+    MMDocumentPaneTree _panes;
     PDocumentBase _pdocb;
 
     DocumentMainWindow(PDocumentBase pdocb, PGraphicsObjectBlock pgcb);
@@ -325,14 +320,7 @@ class DocumentMainWindow : public DocumentMainWindow_PAR
     virtual bool _FInit(void);
     virtual void _NewRc(void);
 
-    void _Layout(long idsedStart);
-    long _IdsedEdge(long idsed, long idsedRoot);
-    void _RemoveDsg(PDocumentScrollGraphicsObject pdsg, long *pidsedStartLayout);
-    DSED *_Qdsed(long idsed)
-    {
-        return (DSED *)_paldsed->QvGet(idsed);
-    }
-    static DSED *_PaneAt(void *context, MMI32 index);
+    void _Layout(MMI32 start);
 
   public:
     static PDocumentMainWindow PdmwNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb);
@@ -369,7 +357,7 @@ class DocumentScrollGraphicsObject : public DocumentScrollGraphicsObject_PAR
     friend DocumentMainWindow;
 
   private:
-    long _dsno; // this is how the DocumentMainWindow refers to this DocumentScrollGraphicsObject
+    MMI32 _paneIndex;
     PDocumentDisplayGraphicsObject _pddg;
 
   protected:

@@ -4,6 +4,156 @@
 #include "mm/graphics_tree.h"
 #include "mm/wide.h"
 
+static MMArray pane_array(MMDocumentPaneTree *tree)
+{
+    MMArray array;
+    array.storage = &tree->storage;
+    array.width = sizeof(MMDocumentPane);
+    array.count = tree->slots;
+    array.free_count = tree->holes;
+    array.allocated = 1;
+    array.trash_unused = tree->trash;
+    return array;
+}
+
+int mm_document_panes_init(MMDocumentPaneTree *tree, const MMStorageAllocator *allocator, int trash)
+{
+    if (mm_storage_init(&tree->storage, allocator) != MM_STORAGE_OK)
+        return 0;
+    tree->storage.min_grow[0] = 128;
+    tree->storage.min_grow[1] = 16;
+    tree->slots = tree->holes = 0;
+    tree->root = MM_DOCUMENT_PANE_NONE;
+    tree->trash = trash;
+    return 1;
+}
+
+int mm_document_panes_dispose(MMDocumentPaneTree *tree)
+{
+    if (mm_storage_dispose(&tree->storage) != MM_STORAGE_OK)
+        return 0;
+    tree->slots = tree->holes = 0;
+    tree->root = MM_DOCUMENT_PANE_NONE;
+    return 1;
+}
+
+MMDocumentPane *mm_document_pane_at(MMDocumentPaneTree *tree, MMI32 index)
+{
+    MMArray array = pane_array(tree);
+    return mm_array_at(&array, (MMU32)index);
+}
+
+MMU32 mm_document_panes_count(const MMDocumentPaneTree *tree)
+{
+    return (tree->slots - (MMU32)tree->holes + 1) / 2;
+}
+
+static MMI32 *child_link(MMDocumentPaneTree *tree, MMI32 parent, MMI32 child)
+{
+    MMDocumentPane *pane;
+    if (parent == MM_DOCUMENT_PANE_NONE)
+        return tree->root == child ? &tree->root : NULL;
+    pane = mm_document_pane_at(tree, parent);
+    if (!pane)
+        return NULL;
+    if (pane->left == child)
+        return &pane->left;
+    return pane->right == child ? &pane->right : NULL;
+}
+
+int mm_document_pane_add(MMDocumentPaneTree *tree, void *view, MMI32 split, int after, int vertical,
+                         MMI32 divider, MMI32 *index, MMI32 *start)
+{
+    static const MMDocumentPane leaf = {{0, 0, 0, 0}, MM_DOCUMENT_PANE_NONE, MM_DOCUMENT_PANE_NONE,
+        MM_DOCUMENT_PANE_NONE, 0, NULL, 0};
+    MMDocumentPane new_pane = leaf, branch = leaf, *old;
+    MMArray array = pane_array(tree);
+    MMI32 *link, parent = MM_DOCUMENT_PANE_NONE;
+    MMU32 branch_id, pane_id;
+    if (!view || divider < 0 || divider > MM_GRAPHICS_RELATIVE_ONE)
+        return 0;
+    new_pane.view = view;
+    if (tree->root == MM_DOCUMENT_PANE_NONE)
+    {
+        if (split != MM_DOCUMENT_PANE_NONE || mm_array_add(&array, &new_pane, &pane_id) != MM_STORAGE_OK)
+            return 0;
+        tree->root = (MMI32)pane_id;
+        branch_id = pane_id;
+    }
+    else
+    {
+        old = mm_document_pane_at(tree, split);
+        if (!old || !old->view || !child_link(tree, old->parent, split))
+            return 0;
+        parent = old->parent;
+
+        /* Reserve both entries before touching links. Reservation may move storage
+         * even if its second allocation fails, so reacquire nodes afterward. */
+        if (mm_array_reserve(&array, 2, 0) != MM_STORAGE_OK ||
+            mm_array_add(&array, &branch, &branch_id) != MM_STORAGE_OK)
+            return 0;
+        new_pane.parent = (MMI32)branch_id;
+        if (mm_array_add(&array, &new_pane, &pane_id) != MM_STORAGE_OK)
+        {
+            mm_array_delete(&array, branch_id, 1);
+            return 0;
+        }
+        branch.left = after ? split : (MMI32)pane_id;
+        branch.right = after ? (MMI32)pane_id : split;
+        branch.parent = parent;
+        branch.divider = divider;
+        branch.vertical = vertical != 0;
+        *(MMDocumentPane *)mm_array_at(&array, branch_id) = branch;
+        old = mm_array_at(&array, (MMU32)split);
+        old->parent = (MMI32)branch_id;
+        /* Existing nodes were live before the reservation and their IDs still
+         * refer to the same records. */
+        link = child_link(tree, parent, split);
+        *link = (MMI32)branch_id;
+    }
+    tree->slots = array.count;
+    tree->holes = array.free_count;
+    *index = (MMI32)pane_id;
+    *start = (MMI32)branch_id;
+    return 1;
+}
+
+int mm_document_pane_remove(MMDocumentPaneTree *tree, MMI32 index, const void *view, MMI32 *start)
+{
+    MMDocumentPane *leaf = mm_document_pane_at(tree, index), *branch, *sibling;
+    MMArray array = pane_array(tree);
+    MMI32 parent, survivor = MM_DOCUMENT_PANE_NONE;
+    MMI32 *link;
+    if (!leaf || !view || leaf->view != view)
+        return 0;
+    parent = leaf->parent;
+    if (parent == MM_DOCUMENT_PANE_NONE)
+    {
+        if (tree->root != index)
+            return 0;
+        tree->root = MM_DOCUMENT_PANE_NONE;
+    }
+    else
+    {
+        branch = mm_document_pane_at(tree, parent);
+        if (!branch || branch->view || (branch->left != index && branch->right != index))
+            return 0;
+        survivor = branch->left == index ? branch->right : branch->left;
+        sibling = mm_document_pane_at(tree, survivor);
+        link = child_link(tree, branch->parent, parent);
+        if (!sibling || survivor == index || sibling->parent != parent || !link)
+            return 0;
+        sibling->parent = branch->parent;
+        *link = survivor;
+        mm_array_delete(&array, (MMU32)parent, 1);
+    }
+    mm_array_delete(&array, (MMU32)index, 1);
+    tree->slots = array.count;
+    tree->holes = array.free_count;
+    *start = survivor;
+    return 1;
+}
+
 static MMI32 add(MMI32 a, MMI32 b)
 {
     return mm_signed_word((MMU32)a + (MMU32)b);
@@ -49,13 +199,14 @@ static void child_bounds(const MMDocumentPane *pane, MMPixelRect *first, MMPixel
         second->left = first->right = add(first->left, fraction(subtract(first->right, first->left), pane->divider));
 }
 
-MMI32 mm_document_pane_edge(void *context, MMDocumentPaneAt at, MMI32 index, MMI32 root)
+static MMI32 pane_edge(MMDocumentPaneTree *tree, MMI32 index, MMI32 root)
 {
-    MMDocumentPane *pane = at(context, index);
-    while (pane && pane->parent != MM_DOCUMENT_PANE_NONE)
+    MMDocumentPane *pane = mm_document_pane_at(tree, index);
+    MMU32 remaining = tree->slots;
+    while (remaining-- && pane && pane->parent != MM_DOCUMENT_PANE_NONE)
     {
         MMI32 parent = pane->parent;
-        pane = at(context, parent);
+        pane = mm_document_pane_at(tree, parent);
         if (!pane)
             break;
         if (pane->left == index)
@@ -67,50 +218,85 @@ MMI32 mm_document_pane_edge(void *context, MMDocumentPaneAt at, MMI32 index, MMI
     return MM_DOCUMENT_PANE_NONE;
 }
 
-static MMI32 next_pane(void *context, MMDocumentPaneAt at, MMI32 index, MMI32 root)
+MMI32 mm_document_pane_edge(MMDocumentPaneTree *tree, MMI32 index)
 {
-    MMDocumentPane *pane = at(context, index);
+    return pane_edge(tree, index, MM_DOCUMENT_PANE_NONE);
+}
+
+static MMI32 next_pane(MMDocumentPaneTree *tree, MMI32 index, MMI32 root)
+{
+    MMDocumentPane *pane = mm_document_pane_at(tree, index);
     MMI32 edge;
     if (!pane)
         return MM_DOCUMENT_PANE_NONE;
     if (pane->left != MM_DOCUMENT_PANE_NONE)
         return pane->left;
-    edge = mm_document_pane_edge(context, at, index, root);
-    pane = edge == MM_DOCUMENT_PANE_NONE ? NULL : at(context, edge);
+    edge = pane_edge(tree, index, root);
+    pane = mm_document_pane_at(tree, edge);
     return pane ? pane->right : MM_DOCUMENT_PANE_NONE;
 }
 
-int mm_document_panes_layout(MMI32 start, const MMDocumentPaneLayoutServices *host, void *context)
+int mm_document_panes_valid(MMDocumentPaneTree *tree)
+{
+    MMI32 index;
+    MMU32 used = 0, leaves = 0;
+    if (tree->holes < 0 || (MMU32)tree->holes > tree->slots)
+        return 0;
+    for (index = tree->root; index != MM_DOCUMENT_PANE_NONE; index = next_pane(tree, index, MM_DOCUMENT_PANE_NONE))
+    {
+        const MMDocumentPane *pane = mm_document_pane_at(tree, index), *left, *right;
+        if (!pane || ++used > tree->slots || (index == tree->root) != (pane->parent == MM_DOCUMENT_PANE_NONE))
+            return 0;
+        if (pane->view)
+        {
+            if (pane->left != MM_DOCUMENT_PANE_NONE || pane->right != MM_DOCUMENT_PANE_NONE)
+                return 0;
+            ++leaves;
+        }
+        else
+        {
+            left = mm_document_pane_at(tree, pane->left);
+            right = mm_document_pane_at(tree, pane->right);
+            if (!left || !right || left == right || left->parent != index || right->parent != index ||
+                pane->divider < 0 || pane->divider > MM_GRAPHICS_RELATIVE_ONE)
+                return 0;
+        }
+    }
+    return used == tree->slots - (MMU32)tree->holes && leaves == mm_document_panes_count(tree);
+}
+
+int mm_document_panes_layout(MMDocumentPaneTree *tree, MMI32 start, const MMDocumentPaneLayoutServices *host,
+                             void *context)
 {
     static const MMPixelRect full = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
     while (start != MM_DOCUMENT_PANE_NONE)
     {
-        MMI32 root = host->root(context), index, restart = MM_DOCUMENT_PANE_NONE;
+        MMI32 index, restart = MM_DOCUMENT_PANE_NONE;
         MMPixelPoint size = host->size(context);
-        MMDocumentPane *pane = host->pane(context, start);
+        MMDocumentPane *pane = mm_document_pane_at(tree, start);
         MMPixelRect first, second;
         if (!pane)
             return 0;
-        if (start == root)
+        if (start == tree->root)
             pane->bounds = full;
         else
         {
-            MMDocumentPane *parent = host->pane(context, pane->parent);
+            MMDocumentPane *parent = mm_document_pane_at(tree, pane->parent);
             if (!parent)
                 return 0;
             child_bounds(parent, &first, &second);
             pane->bounds = start == parent->right ? second : first;
         }
 
-        for (index = start; index != MM_DOCUMENT_PANE_NONE; index = next_pane(context, host->pane, index, start))
+        for (index = start; index != MM_DOCUMENT_PANE_NONE; index = next_pane(tree, index, start))
         {
-            pane = host->pane(context, index);
+            pane = mm_document_pane_at(tree, index);
             if (!pane)
                 return 0;
             if (pane->left != MM_DOCUMENT_PANE_NONE)
             {
-                MMDocumentPane *left = host->pane(context, pane->left);
-                MMDocumentPane *right = host->pane(context, pane->right);
+                MMDocumentPane *left = mm_document_pane_at(tree, pane->left);
+                MMDocumentPane *right = mm_document_pane_at(tree, pane->right);
                 if (!left || !right)
                     return 0;
                 child_bounds(pane, &left->bounds, &right->bounds);
@@ -123,10 +309,12 @@ int mm_document_panes_layout(MMI32 start, const MMDocumentPaneLayoutServices *ho
                 int status = host->minimum(context, view, &minimum);
                 if (status <= 0)
                     return status;
-                if (index != host->root(context) && (subtract(bounds.right, bounds.left) < minimum.x ||
-                                                     subtract(bounds.bottom, bounds.top) < minimum.y))
+                if (index != tree->root && (subtract(bounds.right, bounds.left) < minimum.x ||
+                                             subtract(bounds.bottom, bounds.top) < minimum.y))
                 {
-                    status = host->remove(context, view, &restart);
+                    if (!mm_document_pane_remove(tree, index, view, &restart))
+                        return 0;
+                    status = host->release(context, view);
                     if (status <= 0)
                         return status;
                     break;
@@ -139,9 +327,9 @@ int mm_document_panes_layout(MMI32 start, const MMDocumentPaneLayoutServices *ho
             continue;
         }
 
-        for (index = start; index != MM_DOCUMENT_PANE_NONE; index = next_pane(context, host->pane, index, start))
+        for (index = start; index != MM_DOCUMENT_PANE_NONE; index = next_pane(tree, index, start))
         {
-            pane = host->pane(context, index);
+            pane = mm_document_pane_at(tree, index);
             if (!pane)
                 return 0;
             if (pane->left == MM_DOCUMENT_PANE_NONE)

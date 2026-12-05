@@ -45,6 +45,8 @@ extern "C"
     int mm_array_rotate_left(MMArray *, MMU32 split);
     int mm_array_add(MMArray *, const void *, MMU32 *index);
     int mm_array_pop(MMArray *, void *output);
+    /* Borrow a live entry until the next resize or deletion. */
+    void *mm_array_at(const MMArray *, MMU32 index);
     int mm_group_reserve(MMGroup *, MMU32 additional, MMU32 variable_bytes, int shrink);
     /* Read-only lookup permits a final record with no trailing alignment bytes.
      * Out-of-range indices and allocated holes return MM_GROUP_SLOT_FREE. */
