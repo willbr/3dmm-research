@@ -3035,9 +3035,13 @@ C89 now loads Marcus's bundled fonts and owns their VFS mount and font
 buffers. Playback and timing borrow the movie's catalogue. Isolated preview
 and timing helpers use the same loader for their own catalogues.
 
-Next, move Marcus's caption font-picker family list into C89. Read the
-installed and bundled native catalogues directly and preserve the current
-family ordering, deduplication, and validation of stored font names.
+The Marcus caption picker now builds its family list from the installed
+host and bundled catalogue in C89. It validates names against the native
+caption format and keeps bundled spelling when families are duplicates.
+
+Next, move the installed-font FreeType probe and default catalogue
+initialization into C89. Keep the lazy initialization and shared catalogue
+used by Studio, Marcus, and each isolated helper.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

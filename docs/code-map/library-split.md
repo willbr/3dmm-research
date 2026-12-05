@@ -3301,6 +3301,10 @@ outline filter and preference for less styled faces as the font picker.
 Studio, Marcus and the isolated helpers use this policy through the
 FreeType adapter, which supplies inspected faces and opens the selected
 face with its collection index and requested options.
+`caption_catalog.c` visits the installed and bundled font catalogues in
+C89. It keeps the installed System alias and bundled bitmap families,
+validates each family against the caption format, and publishes the sorted
+list with bundled spelling winning an ASCII case-insensitive tie.
 `font_files.c` walks the host's installed-font search roots through the
 native directory service. It filters extensions, skips child links, and
 visits each directory's files in native lexical order before descending

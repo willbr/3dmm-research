@@ -1,6 +1,7 @@
 #include "caption_catalog.h"
 #include "live_document.h"
 #include "mm/caption_render.h"
+#include "mm/file_font_host.h"
 #include "mm/native_archive_file.h"
 #include "mm/scene_data.h"
 #include <limits.h>
@@ -481,6 +482,15 @@ typedef struct FontCandidate
     size_t bytes, order;
 } FontCandidate;
 
+typedef struct FontCandidates
+{
+    FontCandidate *rows;
+    size_t count;
+    const MMFontSources *bundled;
+    const MMTextHost *encoding;
+    unsigned native_unit;
+} FontCandidates;
+
 static unsigned fold(unsigned c)
 {
     return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
@@ -508,34 +518,69 @@ static int order_fonts(const void *left, const void *right)
     return a->order < b->order ? -1 : a->order != b->order;
 }
 
-int marcus_caption_catalog_fonts(MarcusCaptionList *list, size_t count, const void *p, MarcusCaptionFontRead *read,
+static int collect_font(void *context, const char *name, size_t bytes, int fixed_pitch)
+{
+    FontCandidates *fonts = context;
+    MMMovieTitle font;
+    FontCandidate *row;
+    (void)fixed_pitch;
+    mm_movie_title_init(&font, fonts->native_unit);
+    if (mm_caption_edit_font(name, bytes, fonts->encoding, &font) == MM_CAPTION_EDIT_OK)
+    {
+        row = &fonts->rows[fonts->count];
+        row->name = name;
+        row->bytes = bytes;
+        row->order = fonts->count++;
+    }
+    return 1;
+}
+
+static int collect_bundled_font(void *context, size_t index)
+{
+    const FontCandidates *fonts = context;
+    const MMFontSourceInfo *info = &fonts->bundled->faces[index].info;
+    return collect_font(context, info->face.family, info->face.family_length, info->fixed_pitch);
+}
+
+int marcus_caption_catalog_fonts(MarcusCaptionList *list, const MMFileFontHost *installed, const MMFontSources *bundled,
                                  const MMTextHost *encoding, unsigned native_unit)
 {
-    FontCandidate *candidates = NULL;
+    FontCandidates fonts;
+    MMFontCatalogSource catalog;
     char **names = NULL;
     int selected = 0;
-    size_t i, accepted = 0;
-    if (count > INT_MAX || count > (size_t)-1 / sizeof(*candidates) ||
-        (count && !(candidates = malloc(count * sizeof(*candidates)))))
-        return 0;
-    for (i = 0; i < count; ++i)
+    size_t i, count = bundled ? bundled->count : 0;
+    if (installed)
     {
-        MMMovieTitle font;
-        FontCandidate *row = &candidates[accepted];
-        row->name = read(p, i, &row->bytes);
-        row->order = i;
-        mm_movie_title_init(&font, native_unit);
-        if (mm_caption_edit_font(row->name, row->bytes, encoding, &font) == MM_CAPTION_EDIT_OK)
-            ++accepted;
+        if (installed->installed.count >= (size_t)-1 - count)
+            return 0;
+        count += installed->installed.count + 1; /* Includes the System alias. */
     }
-    if (accepted && !(names = calloc(accepted, sizeof(*names))))
-        goto failed;
-    if (accepted > 1)
-        qsort(candidates, accepted, sizeof(*candidates), order_fonts);
-    for (i = 0; i < accepted; ++i)
+    if (count > INT_MAX || count > (size_t)-1 / sizeof(*fonts.rows))
+        return 0;
+    fonts.rows = count ? malloc(count * sizeof(*fonts.rows)) : NULL;
+    if (count && !fonts.rows)
+        return 0;
+    fonts.count = 0;
+    fonts.bundled = bundled;
+    fonts.encoding = encoding;
+    fonts.native_unit = native_unit;
+    if (installed && !mm_file_font_host_families(installed, collect_font, &fonts))
+        fonts.count = 0;
+    if (bundled)
     {
-        const FontCandidate *font = &candidates[i];
-        if (i + 1 < accepted && !font_key(font, &candidates[i + 1]))
+        catalog = mm_font_sources_catalog(bundled);
+        if (!mm_font_catalog_families(&catalog, 1, collect_bundled_font, &fonts))
+            goto failed;
+    }
+    if (fonts.count && !(names = calloc(fonts.count, sizeof(*names))))
+        goto failed;
+    if (fonts.count > 1)
+        qsort(fonts.rows, fonts.count, sizeof(*fonts.rows), order_fonts);
+    for (i = 0; i < fonts.count; ++i)
+    {
+        const FontCandidate *font = &fonts.rows[i];
+        if (i + 1 < fonts.count && !font_key(font, &fonts.rows[i + 1]))
             continue;
         names[selected] = malloc(font->bytes + 1);
         if (!names[selected])
@@ -543,13 +588,13 @@ int marcus_caption_catalog_fonts(MarcusCaptionList *list, size_t count, const vo
         memcpy(names[selected], font->name, font->bytes);
         names[selected++][font->bytes] = 0;
     }
-    free(candidates);
+    free(fonts.rows);
     clear_fonts(list->font_names, list->font_count);
     list->font_names = names;
     list->font_count = selected;
     return 1;
 failed:
     clear_fonts(names, selected);
-    free(candidates);
+    free(fonts.rows);
     return 0;
 }

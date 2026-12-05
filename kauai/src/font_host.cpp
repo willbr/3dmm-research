@@ -185,19 +185,22 @@ std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bo
 } // namespace KauaiFonts
 
 #ifdef KAUAI_FREETYPE
+const MMFileFontHost *mm_studio_file_font_host(void)
+{
+    try
+    {
+        return KauaiFonts::StudioFonts().NativeHost();
+    }
+    catch (const std::bad_alloc &)
+    {
+        return nullptr;
+    }
+}
+
 MMCaptionFontHost *mm_studio_caption_font_host_create(void)
 {
     const MMCaptionInstalledFonts installed{nullptr,
-        [](void *) -> const MMFileFontHost * {
-            try
-            {
-                return KauaiFonts::StudioFonts().NativeHost();
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
-        },
+        [](void *) { return mm_studio_file_font_host(); },
         [](void *, int opened) {
             if (opened)
                 KauaiFonts::RecordFontFace(true);

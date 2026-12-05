@@ -5,13 +5,11 @@
 #include "mm/preview.h"
 #include "platform_text.h"
 #include "private_archive_host.h"
-#include "font_catalog.h"
-#include "font_host.h"
 #include "movie_fonts.h"
+#include "studio_caption_fonts.h"
 #include <exception>
 #include <new>
 #include <stdexcept>
-#include <vector>
 #include "soc_core.h"
 #undef size
 ASSERTNAME
@@ -89,19 +87,8 @@ void CheckCaptionEdit(int status)
 
 void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *bundled)
 {
-    std::vector<KauaiFonts::FamilyInfo> families;
-    KauaiFonts::StudioFontFamilies(families);
-    if (bundled)
-    {
-        const auto extra = KauaiFonts::ReadFontFamilies(*marcus_bundled_fonts_sources(bundled), true);
-        families.insert(families.end(), extra.begin(), extra.end());
-    }
-    if (!marcus_caption_catalog_fonts(&list, families.size(), &families,
-            [](const void *p, std::size_t index, std::size_t *bytes) {
-                const auto &name = (*static_cast<const std::vector<KauaiFonts::FamilyInfo> *>(p))[index].name;
-                *bytes = name.size();
-                return name.data();
-            }, KauaiText::Services(), sizeof(achar)))
+    if (!marcus_caption_catalog_fonts(&list, mm_studio_file_font_host(), marcus_bundled_fonts_sources(bundled),
+                                      KauaiText::Services(), sizeof(achar)))
         throw std::bad_alloc();
 }
 

@@ -7,6 +7,7 @@
 extern "C" {
 #endif
 
+const MMFileFontHost *mm_studio_file_font_host(void);
 MMCaptionFontHost *mm_studio_caption_font_host_create(void);
 
 #ifdef __cplusplus

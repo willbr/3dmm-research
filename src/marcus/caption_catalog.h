@@ -104,10 +104,11 @@ typedef struct MarcusCaptionSaveHost
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                 const char *text, const MarcusCaptionSaveHost *, MMU32 *draft_scene, int *detail);
 
-typedef const char *MarcusCaptionFontRead(const void *, size_t index, size_t *bytes);
-/* Borrow candidate names while filtering and sorting. The last spelling of
- * an ASCII case-insensitive duplicate wins. Publish only a complete list. */
-int marcus_caption_catalog_fonts(MarcusCaptionList *, size_t count, const void *, MarcusCaptionFontRead *,
+struct MMFileFontHost;
+struct MMFontSources;
+/* Borrow both catalogues during the load. Bundled spelling wins for valid
+ * ASCII case-insensitive duplicates. Publish only a complete list. */
+int marcus_caption_catalog_fonts(MarcusCaptionList *, const struct MMFileFontHost *, const struct MMFontSources *,
                                  const MMTextHost *, unsigned native_unit);
 
 #ifdef __cplusplus

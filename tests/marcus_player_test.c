@@ -7,6 +7,7 @@
 #include "mm/caption_raster.h"
 #include "mm/caption_faces.h"
 #include "mm/caption_scene.h"
+#include "mm/file_font_host.h"
 #include "caption_catalog.h"
 #include "playback_scene.h"
 #include "mm/scene_events.h"
@@ -802,13 +803,6 @@ failed:
     return ok && probe.available == probe.released;
 }
 
-static const char *caption_font_name(const void *p, size_t index, size_t *bytes)
-{
-    const char *name = ((const char *const *)p)[index];
-    *bytes = strlen(name);
-    return name;
-}
-
 static struct MMPrivateArchive *caption_unavailable_copy(void *p)
 {
     ++*(int *)p;
@@ -817,7 +811,17 @@ static struct MMPrivateArchive *caption_unavailable_copy(void *p)
 
 static int check_caption_catalog(MarcusPlayer *player)
 {
-    const char *const names[] = {"Zulu", "ARIAL", "", "Arial Black", "\xc0\xaf", "Arial"};
+    static MMFontSource installed_rows[] = {
+        {{{"Zulu", 4, 0, 0, 0}, 0, 0}, NULL, NULL},
+        {{{"ARIAL", 5, 0, 0, 0}, 0, 0}, NULL, NULL},
+        {{{"Installed Bitmap", 16, 12, 0, 0}, 0, 0}, NULL, NULL}};
+    static MMFontSource bundled_rows[] = {
+        {{{"", 0, 0, 0, 0}, 0, 0}, NULL, NULL},
+        {{{"Arial Black", 11, 0, 0, 0}, 0, 0}, NULL, NULL},
+        {{{"\xc0\xaf", 2, 0, 0, 0}, 0, 0}, NULL, NULL},
+        {{{"Arial", 5, 12, 0, 0}, 0, 0}, NULL, NULL}};
+    MMFileFontHost installed = {{installed_rows, 3, 3, NULL}, {0}, {"ARIAL", 5}, 0};
+    MMFontSources bundled = {bundled_rows, 4, 4, NULL};
     MarcusCaptionList *list = marcus_caption_catalog_create(1, 2, -4, 7, -2);
     MarcusCaptionOptions defaults;
     MarcusCaptionList active = {0};
@@ -828,12 +832,20 @@ static int check_caption_catalog(MarcusPlayer *player)
     int copies = 0, detail, ok = 0;
     CHECK(list && marcus_caption_count(list) == 0);
     CHECK(marcus_caption(list, -1, &defaults) && defaults.first_frame == 3 && defaults.last_frame == 12);
-    CHECK(marcus_caption_catalog_fonts(list, sizeof(names) / sizeof(*names), names, caption_font_name, NULL, 2));
-    CHECK(list->font_count == 3 && !marcus_caption_font_name(list, 3));
+    CHECK(marcus_caption_catalog_fonts(list, &installed, &bundled, NULL, 2));
+    CHECK(list->font_count == 4 && !marcus_caption_font_name(list, 4));
     CHECK(!strcmp(marcus_caption_font_name(list, 0), "Arial"));
     CHECK(!strcmp(marcus_caption_font_name(list, 1), "Arial Black"));
-    CHECK(!strcmp(marcus_caption_font_name(list, 2), "Zulu"));
-    CHECK(marcus_caption_catalog_fonts(list, 0, NULL, caption_font_name, NULL, 2));
+    CHECK(!strcmp(marcus_caption_font_name(list, 2), "System"));
+    CHECK(!strcmp(marcus_caption_font_name(list, 3), "Zulu"));
+    bundled.count = (size_t)-1;
+    CHECK(!marcus_caption_catalog_fonts(list, &installed, &bundled, NULL, 2));
+    CHECK(list->font_count == 4 && !strcmp(marcus_caption_font_name(list, 0), "Arial"));
+    bundled.count = 4;
+    installed.system_family.name = NULL;
+    CHECK(marcus_caption_catalog_fonts(list, &installed, &bundled, NULL, 2));
+    CHECK(list->font_count == 2 && !strcmp(marcus_caption_font_name(list, 0), "Arial"));
+    CHECK(marcus_caption_catalog_fonts(list, NULL, NULL, NULL, 2));
     CHECK(list->font_count == 0 && !marcus_caption_font_name(list, 0));
     entry.options = defaults;
     entry.text = text;

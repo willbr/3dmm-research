@@ -30077,3 +30077,29 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261205T003558Z-1b638f26`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 Marcus caption font picker (5 December 2026)
+
+The existing caption catalogue fixture checked bundled spelling precedence,
+the System alias, installed and bundled bitmap filtering, invalid names,
+and an oversized replacement that leaves the previous list intact. An
+AddressSanitizer probe used the public picker API and the prior C++ family
+assembly. All 101 names matched in order for the plain movie and in
+separate ZIP runs with Arial and VGA System bundled. The public API also
+produced the Arial and System samples. The catalogue compiled in strict
+C89 on Windows, x86 and x64 Linux, and ARM64 macOS.
+
+All 120 focused Windows x64 checks passed after the fixture was corrected
+to use constant initializers. Twenty-nine x86 checks, the standalone x86
+renderer, 25 Classic checks and 19 engine AddressSanitizer checks passed.
+SDL and Classic matched the reference save/load trace on their first runs.
+All nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T005129Z-ae8a45ad` and scrolling-caption
+suite `20261205T005129Z-2fb07ab8` each matched 120 seek canvases from
+`20261205T004215Z-5b0ba3f2` byte for byte. The background suite
+`20261205T005129Z-9314f520` matched all 20 seek canvases from
+`20261205T004215Z-cfb330be`. The three suites matched the retained retail
+frame markers and silent SDL request traces, and reproduced all 54 prior
+comparison statuses, including 18 differences and 15 inconclusive results.

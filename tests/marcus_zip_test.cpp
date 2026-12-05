@@ -4,7 +4,7 @@
 #include "movie_browser_host.h"
 #include "content.h"
 #include "mm/v3dmm.h"
-#include "font_catalog.h"
+#include "font_freetype.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <chrono>
@@ -254,9 +254,9 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
     CHECK(name.u8string() == entry.name && !mm_vfs_next(vfs, "movie-fonts", &cursor, &entry));
     const auto *sources = marcus_bundled_fonts_sources(movie.fonts.get());
     CHECK(sources && sources->count);
-    const auto families = KauaiFonts::ReadFontFamilies(*sources, false);
-    CHECK(!families.empty());
-    const auto &family = families[0].name;
+    const auto &representative = sources->faces[0].info.face;
+    const std::string family(representative.family, representative.family_length);
+    CHECK(!family.empty());
     KauaiFonts::FreeTypeOptions options;
     options.legacyCellMetrics = true;
     auto face = KauaiFonts::OpenFreeTypeSource(&sources->faces[0], options);
