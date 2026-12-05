@@ -3157,9 +3157,15 @@ colour patch in C89. Studio's allocation counters receive the scratch
 buffer changes. Publication still follows successful painting and
 conversion and uses the same clip and region.
 
-Next, move the SDL graphics port's offscreen pixel buffer owner into
-C89. Preserve borrowed window and native bitmap storage, lazy GDI
-mirrors, palette initialization and the allocation diagnostics.
+SDL graphics ports now store their offscreen pixel buffers in C89.
+The C storage service validates the port rectangle, allocates aligned
+rows and reports allocation and release. SDL unbinds window pixels
+before release, and Windows retains its palette bootstrap and lazy GDI
+mirror paths.
+
+Next, move graphics-port pixel lock state and mirror synchronization
+into C89. Keep the existing borrowed bitmap views, flush order, and
+lock diagnostics for SDL and Classic.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

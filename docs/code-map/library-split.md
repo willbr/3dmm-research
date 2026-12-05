@@ -6709,10 +6709,13 @@ guard. The unguarded code differed in 23 overlapping-buffer cases. All 6,480
 crop plans and 9,216 palette updates matched outright. The Windows palette
 oracle also matched 2,408 sequential updates. Evidence is in `tmp/c89-indexed-display`.
 
-`pixel_storage.c` checks row alignment and byte counts for all six packed depths
-and owns zero-initialized offscreen buffers. DIB frame validation shares the
-layout checks. A failed resize leaves the current buffer in place. Kauai's
-`PixelBuffer` adapter maintains its atomic allocation counters.
+`pixel_storage.c` checks rectangle extents, row alignment and byte counts for
+all six packed depths and owns zero-initialized offscreen buffers. DIB frame
+validation shares the layout checks. A failed resize leaves the current buffer
+in place. The portable and native Windows SDL graphics ports embed the C89
+buffer. Windows keeps its GDI bitmap as a separate mirror and uses the original
+device palette bootstrap before the application palette is available. The C
+storage service reports completed changes to Kauai's atomic allocation counters.
 
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears

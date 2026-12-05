@@ -38,7 +38,6 @@ struct Brush;
 struct Brush8;
 struct DibFrame;
 struct PackedSurface;
-class PixelBuffer;
 struct MonochromeBrushState;
 } // namespace KauaiPixels
 namespace KauaiFonts

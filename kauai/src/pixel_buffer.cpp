@@ -29,21 +29,4 @@ void KauaiPixelBufferChanged(std::size_t previousBytes, std::size_t currentBytes
         liveBytes.fetch_sub(previousBytes, std::memory_order_relaxed);
     }
 }
-PixelBuffer::~PixelBuffer()
-{
-    Reset();
-}
-bool PixelBuffer::Init(std::int32_t width, std::int32_t height, std::int32_t depth)
-{
-    const auto oldBytes = storage.bytes;
-    if (!mm_pixel_buffer_init(&storage, width, height, depth, 4))
-        return false;
-    KauaiPixelBufferChanged(oldBytes, storage.bytes);
-    return true;
-}
-void PixelBuffer::Reset()
-{
-    KauaiPixelBufferChanged(storage.bytes, 0);
-    mm_pixel_buffer_reset(&storage);
-}
 } // namespace KauaiPixels

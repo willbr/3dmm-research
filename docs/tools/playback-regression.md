@@ -30809,3 +30809,30 @@ save/load.
 All nine Studio V3dmm checks passed. Six VMM files, nine camera
 screenshots and three Marcus fixture frames matched the preceding
 build byte for byte.
+
+## C89 SDL graphics port storage (5 December 2026)
+
+The portable graphics port checked aligned row pitches and allocation
+counts at all six depths. Oversized rectangles failed without allocating.
+Native Windows SDL initialized 4- and 8-bit ports before the app palette,
+then passed 60 drawing and export comparisons and 111,780 scroll
+comparisons. Injected failures at port creation and GDI bitmap setup freed
+the staged CPU pixels and retained the original GDI object counts.
+
+Windows x64 passed 11 focused checks, x86 passed four and Classic passed
+six. SDL and Classic movie save/load passed. The strict C89 and two
+AddressSanitizer checks passed. The storage code cross-compiled for x86
+and x64 Windows and Linux and ARM64 macOS. Native SDL passed the packed
+drawing checks in `font-gdi`. Its existing 24-pixel System font metrics
+mismatch still fails that fixture. Classic's `font-gdi` fixture passed.
+
+Fresh SDL and Marcus seeks matched all 260 previous canvases pixel for
+pixel for the static caption, scrolling caption and background movies.
+The absolute-seek comparison against the retained retail runs remained
+the same. In the normal-speed static-caption suite
+`20261205T043512Z-cc30f85f`, the new runs matched the retail frame
+sequence and mixed PCM. SDL also matched the sound requests. All twelve
+playback comparison statuses matched the previous suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images,
+and three Marcus fixture frames matched the preceding build byte for byte.

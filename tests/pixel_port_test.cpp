@@ -455,11 +455,13 @@ static bool TextDrawing()
 static bool Run()
 {
     const auto baseline = KauaiPixels::PixelBuffers();
-    RC bounds(10, 20, 43, 23), empty;
+    RC bounds(10, 20, 43, 23), empty(0, 0, 0, 0), overflow(INT32_MIN, 0, INT32_MAX, 1);
     CHECK(!GraphicsPort::PgptNewOffscreen(nullptr, 32));
     CHECK(!GraphicsPort::PgptNewOffscreen(&empty, 32));
+    CHECK(!GraphicsPort::PgptNewOffscreen(&overflow, 32));
     CHECK(!GraphicsPort::PgptNewOffscreen(&bounds, 3));
     CHECK(!GraphicsPort::PgptNewOffscreen(&bounds, 4)); // No host palette bootstrap.
+    CHECK(KauaiPixels::PixelBuffers().allocations == baseline.allocations);
     auto colors = Colors(256, false);
     CHECK(colors);
     GraphicsPort::SetActiveColors(colors, fpalIdentity);
@@ -482,10 +484,14 @@ static bool Run()
     SystemRectangle single = {1, 1, 2, 2};
     for (auto depth : {1, 4, 8, 16, 24, 32})
     {
+        const auto before = KauaiPixels::PixelBuffers();
         auto port = GraphicsPort::PgptNewOffscreen(&bounds, depth);
         CHECK(port && port->CbitPixel() == depth);
         const int pitch = ((33 * depth + 31) / 32) * 4;
         CHECK(port->CbRow() == pitch);
+        const auto during = KauaiPixels::PixelBuffers();
+        CHECK(during.liveBuffers == before.liveBuffers + 1 && during.liveBytes == before.liveBytes + pitch * 3 &&
+              during.allocations == before.allocations + 1);
         PT origin;
         port->GetPtBase(&origin);
         CHECK(origin.xp == 10 && origin.yp == 20);
@@ -526,7 +532,9 @@ static bool Run()
         CHECK(!std::memcmp(pixels, expected.data(), expected.size()));
         port->Unlock();
         ReleasePpo(&port);
-        CHECK(KauaiPixels::PixelBuffers().liveBuffers == baseline.liveBuffers);
+        const auto after = KauaiPixels::PixelBuffers();
+        CHECK(after.liveBuffers == before.liveBuffers && after.liveBytes == before.liveBytes &&
+              after.allocations == during.allocations);
     }
     // Changing the application palette must not overwrite an explicit port
     // palette. Returning to the application palette takes effect on the next draw.

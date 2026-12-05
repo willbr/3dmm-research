@@ -1,6 +1,5 @@
 /* Licensed under the MIT License. */
 #include "mm/font_face.h"
-#include "mm/pixel_storage.h"
 
 void mm_font_face_close(MMFontFace *face)
 {
@@ -45,7 +44,7 @@ typedef struct PackedFacePaint
     const MMFontPlacement *placement;
     MMU32 ink, paper;
     int mode;
-    MMFontScratchChanged scratch_changed;
+    MMPixelBufferChanged scratch_changed;
     MMPixelBuffer snapshot, words;
     MMFontImageBuffer image;
 } PackedFacePaint;
@@ -54,21 +53,10 @@ static int create_packed_scratch(void *context, MMI32 width, MMI32 height, MMI32
 {
     PackedFacePaint *paint = context;
     MMPixelBuffer *buffer = depth == 32 ? &paint->snapshot : &paint->words;
-    size_t previous = buffer->bytes;
-    if (!mm_pixel_buffer_init(buffer, width, height, depth, 4))
+    if (!mm_pixel_buffer_init_tracked(buffer, width, height, depth, 4, paint->scratch_changed))
         return 0;
-    if (paint->scratch_changed)
-        paint->scratch_changed(previous, buffer->bytes);
     *out = buffer->surface;
     return 1;
-}
-
-static void release_packed_scratch(MMPixelBuffer *buffer, MMFontScratchChanged changed)
-{
-    size_t bytes = buffer->bytes;
-    mm_pixel_buffer_reset(buffer);
-    if (changed && bytes)
-        changed(bytes, 0);
 }
 
 static int paint_packed_face(void *context, const MMPixelSurface *source, MMFontPaintImage *out)
@@ -83,7 +71,7 @@ static int paint_packed_face(void *context, const MMPixelSurface *source, MMFont
 
 int mm_font_face_draw_packed(MMFontFace *face, MMFontText text, const MMPixelSurface *surface,
                              const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper,
-                             const MMPixelRect *clip, const struct MMRegion *region, MMFontScratchChanged changed)
+                             const MMPixelRect *clip, const struct MMRegion *region, MMPixelBufferChanged changed)
 {
     PackedFacePaint paint = {0};
     MMFontPackedPaint services = {NULL, create_packed_scratch, paint_packed_face};
@@ -99,8 +87,8 @@ int mm_font_face_draw_packed(MMFontFace *face, MMFontText text, const MMPixelSur
     services.context = &paint;
     drawn = mm_font_draw_packed(surface, clip, region, &services);
     mm_font_image_clear(&paint.image);
-    release_packed_scratch(&paint.words, changed);
-    release_packed_scratch(&paint.snapshot, changed);
+    mm_pixel_buffer_reset_tracked(&paint.words, changed);
+    mm_pixel_buffer_reset_tracked(&paint.snapshot, changed);
     return drawn;
 }
 

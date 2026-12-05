@@ -8,6 +8,16 @@ ASSERTNAME
 void FrameMain(void)
 {
 }
+#if defined(KAUAI_SDL3) && defined(DEBUG)
+class OffscreenTestApp : public ApplicationBase
+{
+  public:
+    void WarnProcApp(PSZS file, long line, PSZS message) override
+    {
+        std::fprintf(stderr, "%s:%ld: %s\n", file, line, message);
+    }
+};
+#endif
 struct Dib
 {
     HDC dc = nullptr;
@@ -207,6 +217,69 @@ int main()
     vwig.hdcApp = GetDC(nullptr);
     if (!vwig.hdcApp)
         return 1;
+#else
+#ifdef DEBUG
+    auto app = NewObj OffscreenTestApp;
+    if (!app)
+        return 1;
+    for (bool bootstrap : {false, true})
+    {
+        auto &allocator = bootstrap ? vdmglob.dmaglPv : vdmglob.dmaglBase;
+        const auto before = KauaiPixels::PixelBuffers();
+        const auto handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        RC bounds(0, 0, 37, 29);
+        vmutxMem.Enter();
+        allocator.cactDo = 0;
+        allocator.cactFail = 1;
+        vmutxMem.Leave();
+        auto port = GraphicsPort::PgptNewOffscreen(&bounds, bootstrap ? 8 : 32);
+        vmutxMem.Enter();
+        allocator.cactFail = 0;
+        vmutxMem.Leave();
+        const auto after = KauaiPixels::PixelBuffers();
+        const auto handlesAfter = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        if (port || after.liveBuffers != before.liveBuffers || after.liveBytes != before.liveBytes ||
+            after.allocations != before.allocations + 1 || handlesAfter != handles)
+        {
+            std::fprintf(stderr, "Offscreen rollback failed at %s allocation: port=%d buffers=%llu bytes=%llu "
+                                 "allocations=%llu GDI objects=%lu/%lu\n",
+                         bootstrap ? "palette bootstrap" : "port", port != nullptr,
+                         static_cast<unsigned long long>(after.liveBuffers),
+                         static_cast<unsigned long long>(after.liveBytes),
+                         static_cast<unsigned long long>(after.allocations - before.allocations), handles, handlesAfter);
+            return 1;
+        }
+        vpers->Flush(bootstrap ? ercOomPv : ercOomNew);
+    }
+    ReleasePpo(&app);
+    std::puts("Offscreen allocation failures released CPU storage and GDI objects.");
+#endif
+    // Before the application palette is installed, indexed ports borrow its colours from GDI.
+    for (const int depth : {4, 8})
+    {
+        const auto before = KauaiPixels::PixelBuffers();
+        RC bounds(-7, -11, 30, 18), local, expected(0, 0, 37, 29);
+        const int pitch = ((37 * depth + 31) / 32) * 4;
+        auto bootstrap = GraphicsPort::PgptNewOffscreen(&bounds, depth);
+        if (!bootstrap || !bootstrap->FHasNativeContext() || !bootstrap->FHasNativeMirror() ||
+            bootstrap->CbitPixel() != depth || bootstrap->CbRow() != pitch ||
+            !bootstrap->PrgbLockPixels(&local) || local != expected)
+        {
+            std::fprintf(stderr, "Offscreen palette bootstrap failed at depth %d.\n", depth);
+            return 1;
+        }
+        const auto during = KauaiPixels::PixelBuffers();
+        if (during.liveBuffers != before.liveBuffers + 1 || during.liveBytes != before.liveBytes + pitch * 29 ||
+            during.allocations != before.allocations + 1)
+            return 1;
+        bootstrap->Unlock();
+        ReleasePpo(&bootstrap);
+        const auto after = KauaiPixels::PixelBuffers();
+        if (after.liveBuffers != before.liveBuffers || after.liveBytes != before.liveBytes ||
+            after.allocations != during.allocations)
+            return 1;
+    }
+    std::puts("Indexed offscreen ports initialized before the application palette at depths 4 and 8.");
 #endif
     auto palette = DynamicArray::PglNew(sizeof(Color), 256);
     if (!palette || !palette->FSetIvMac(256))

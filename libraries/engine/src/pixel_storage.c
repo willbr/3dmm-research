@@ -32,9 +32,11 @@ int mm_pixel_layout(MMI32 width, MMI32 height, MMI32 depth, MMI32 alignment, MMI
     return 1;
 }
 
-int mm_pixel_buffer_init(MMPixelBuffer *owner, MMI32 width, MMI32 height, MMI32 depth, MMI32 alignment)
+int mm_pixel_buffer_init_tracked(MMPixelBuffer *owner, MMI32 width, MMI32 height, MMI32 depth, MMI32 alignment,
+                                 MMPixelBufferChanged changed)
 {
     MMPixelBuffer replacement;
+    size_t previous = owner->bytes;
     if (width <= 0 || height <= 0 ||
         !mm_pixel_layout(width, height, depth, alignment, &replacement.surface.pitch, &replacement.bytes))
         return 0;
@@ -46,12 +48,39 @@ int mm_pixel_buffer_init(MMPixelBuffer *owner, MMI32 width, MMI32 height, MMI32 
     replacement.surface.depth = depth;
     free(owner->surface.pixels);
     *owner = replacement;
+    if (changed)
+        changed(previous, replacement.bytes);
     return 1;
+}
+
+int mm_pixel_buffer_init(MMPixelBuffer *owner, MMI32 width, MMI32 height, MMI32 depth, MMI32 alignment)
+{
+    return mm_pixel_buffer_init_tracked(owner, width, height, depth, alignment, NULL);
+}
+
+void mm_pixel_buffer_reset_tracked(MMPixelBuffer *owner, MMPixelBufferChanged changed)
+{
+    static const MMPixelBuffer empty = {{NULL, 0, 0, 0, 0}, 0};
+    size_t bytes = owner->bytes;
+    free(owner->surface.pixels);
+    *owner = empty;
+    if (changed && bytes)
+        changed(bytes, 0);
 }
 
 void mm_pixel_buffer_reset(MMPixelBuffer *owner)
 {
-    static const MMPixelBuffer empty = {{NULL, 0, 0, 0, 0}, 0};
-    free(owner->surface.pixels);
-    *owner = empty;
+    mm_pixel_buffer_reset_tracked(owner, NULL);
+}
+
+int mm_pixel_buffer_init_rect(MMPixelBuffer *owner, const MMPixelRect *bounds, MMI32 depth, MMPixelBufferChanged changed)
+{
+    MMU32 width, height;
+    if (bounds->right <= bounds->left || bounds->bottom <= bounds->top)
+        return 0;
+    width = (MMU32)bounds->right - (MMU32)bounds->left;
+    height = (MMU32)bounds->bottom - (MMU32)bounds->top;
+    if (width > PIXEL_SIZE_LIMIT || height > PIXEL_SIZE_LIMIT)
+        return 0;
+    return mm_pixel_buffer_init_tracked(owner, (MMI32)width, (MMI32)height, depth, 4, changed);
 }

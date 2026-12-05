@@ -11,6 +11,7 @@
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
 #include "mm/font_metrics.h"
+#include "mm/pixel_storage.h"
 #endif
 struct OLY // pOLYgon
 {
@@ -76,7 +77,7 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FDrawIndexedText(GraphicsDrawingData *, const MMFontPlacement &, const KauaiFonts::Mask &,
                            MMU32 ink, int mode, MMU32 paper);
     Color _rgclrPixels[256]; // Private palette for packed CPU storage.
-    KauaiPixels::PixelBuffer *_pixelBuffer;
+    MMPixelBuffer _pixelBuffer{};
     bool _fPixelColorOnColor;
     std::uint64_t _pixelPaletteVersion = 0;
     bool _pixelOwnPalette = false;

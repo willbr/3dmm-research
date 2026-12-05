@@ -5,8 +5,6 @@
 #include "sdl_host.h"
 #include "font_host.h"
 #include <cstring>
-#include <memory>
-#include <new>
 #include "frame.h"
 #undef size
 ASSERTNAME
@@ -23,28 +21,27 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *bounds, long depth)
 {
     if (!bounds || depth < 1 || depth > 32)
         return nullptr;
-    const auto width = std::int64_t(bounds->xpRight) - bounds->xpLeft;
-    const auto height = std::int64_t(bounds->ypBottom) - bounds->ypTop;
-    if (width <= 0 || height <= 0 || width > INT32_MAX || height > INT32_MAX)
-        return nullptr;
     // Studio installs its palette before requesting indexed drawing surfaces.
     // There is no host device palette to borrow on POSIX.
     if ((depth == 4 || depth == 8) && (!_prgclr || !_cclrPal))
         return nullptr;
-    std::unique_ptr<KauaiPixels::PixelBuffer> storage(new (std::nothrow) KauaiPixels::PixelBuffer);
-    if (!storage || !storage->Init(static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
-                                   static_cast<std::int32_t>(depth)))
+    const MMPixelRect edges{bounds->xpLeft, bounds->ypTop, bounds->xpRight, bounds->ypBottom};
+    MMPixelBuffer storage{};
+    if (!mm_pixel_buffer_init_rect(&storage, &edges, static_cast<MMI32>(depth), KauaiPixels::KauaiPixelBufferChanged))
         return nullptr;
     auto port = NewObj GraphicsPort;
     if (!port)
+    {
+        mm_pixel_buffer_reset_tracked(&storage, KauaiPixels::KauaiPixelBufferChanged);
         return nullptr;
-    port->_pixelBuffer = storage.release();
-    port->_prgbPixels = static_cast<byte *>(port->_pixelBuffer->Pixels());
+    }
+    port->_pixelBuffer = storage;
+    port->_prgbPixels = static_cast<byte *>(storage.surface.pixels);
     port->_cbitPixel = static_cast<LegacyLong>(depth);
     if (depth <= 8) ++_cPortableIndexedPorts;
-    port->_cbRow = port->_pixelBuffer->Pitch();
+    port->_cbRow = storage.surface.pitch;
     port->_ptBase = bounds->PtTopLeft();
-    port->_rcOff.Set(0, 0, static_cast<LegacyLong>(width), static_cast<LegacyLong>(height));
+    port->_rcOff.Set(0, 0, storage.surface.width, storage.surface.height);
     port->_rcClip.Max();
     if (depth == 1)
         port->_rgclrPixels[1] = {255, 255, 255, 0};
@@ -56,7 +53,7 @@ GraphicsPort::~GraphicsPort()
     Assert(_cactLock == 0, "pixels are still locked");
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
     mm_font_face_cache_clear(&_textFace);
-    delete _pixelBuffer;
+    mm_pixel_buffer_reset_tracked(&_pixelBuffer, KauaiPixels::KauaiPixelBufferChanged);
     ReleasePpo(&_pregnClip);
 }
 void GraphicsPort::Flush()
@@ -229,8 +226,8 @@ void GraphicsPort::DrawLine(SystemPoint *first, SystemPoint *last, GraphicsDrawi
 void GraphicsPort::AssertValid(LegacyUlong)
 {
     GraphicsPort_PAR::AssertValid(0);
-    Assert(_pixelBuffer && _pixelBuffer->Pixels() == _prgbPixels, "invalid CPU pixel storage");
-    Assert(_pixelBuffer->Pitch() == _cbRow && _pixelBuffer->Depth() == _cbitPixel, "invalid CPU pixel layout");
+    Assert(_pixelBuffer.surface.pixels && _pixelBuffer.surface.pixels == _prgbPixels, "invalid CPU pixel storage");
+    Assert(_pixelBuffer.surface.pitch == _cbRow && _pixelBuffer.surface.depth == _cbitPixel, "invalid CPU pixel layout");
 }
 void GraphicsPort::MarkStaticMem()
 {
