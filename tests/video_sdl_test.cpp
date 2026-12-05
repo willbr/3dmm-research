@@ -2,6 +2,7 @@
 #include "video_sdl.h"
 #include "avi_fixture.h"
 #include <chrono>
+#include <limits>
 #include <thread>
 #include <cstdio>
 #define CHECK(v)                                                                                                       \
@@ -22,6 +23,8 @@ int main()
     using namespace KauaiVideo;
     SDLPlayback player;
     CHECK(player.Info().frames == 0 && !player.Play(0));
+    CHECK(!player.SetGain(std::numeric_limits<float>::quiet_NaN()) &&
+          !player.SetGain(std::numeric_limits<float>::infinity()));
     for (bool sixteen : {false, true})
     {
         auto bytes = AviFixture::Fixture(true, sixteen);

@@ -31393,3 +31393,33 @@ fidelity differences against retail.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 SDL AVI device lifecycle (5 December 2026)
+
+The C fixture checked the complete callback order and injected failures
+through initialization, open, queue, flush, monitoring, output-format
+query, gain and resume. It also checked invalid output latency, gain
+retention on error, restart accounting, idempotent stop, device queue
+errors, and an audio run completing as a silent run started. An SDL
+probe forced a partial queue, flush and resume failure. Each released
+the paused device, and a retry queued and consumed all 11,025 bytes.
+The C player and fixture passed strict C89 on Windows x86 and x64 and
+Linux x64.
+
+Studio's Movie Techniques clip matched 130 decodes, 131 presentations,
+477,736 PCM bytes queued and consumed, and seven settled and closed
+captures. The AVI corpus matched all 4,458 frames with Windows VfW on
+x86 and x64. Classic passed eight focused tests, portable Windows x64
+passed eighteen and x86 passed six. Native SDL passed seven focused
+tests and still reports its 24-pixel System font metrics mismatch in
+`font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T075721Z-98ce6acb` kept all twelve prior comparison statuses.
+SDL and Marcus matched retail frame sequence and mixed PCM. SDL also
+matched sound requests. The suite recorded the existing SDL timing and
+fidelity differences against retail.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

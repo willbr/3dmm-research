@@ -3283,10 +3283,16 @@ SDL AVI PCM preparation now uses the C89 seek window to queue borrowed
 samples and bounded silence blocks. The device flushes after the complete
 queue and starts its clock with the same input byte count.
 
-Next, move SDL AVI device startup and cleanup into C89. Share the order
-for opening, queuing, flushing, obtaining output latency, applying gain
-and starting the clock. Let SDL supply the device operations and keep the
-existing stop and failure behavior.
+The C89 AVI player now owns device startup, gain, and cleanup. It opens
+the paused device, queues and flushes samples, reads output latency,
+samples the clock, and applies gain before resuming playback. Manual
+stop, natural completion and device failures release the same handle
+through SDL.
+
+Next, move SDL AVI admission and decoded-frame caching into C89.
+Start with first-frame validation and cache invalidation on reopen.
+Preserve cache-hit decode counts, true-colour redraw requests and the
+host's presentation accounting.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

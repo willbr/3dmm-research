@@ -122,6 +122,49 @@ void mm_video_device_stop(MMVideoDeviceClock *);
 int mm_video_device_update(MMVideoDeviceClock *, MMAudioCounter now, MMI32 remaining,
                            void *context, MMI32 (*frame_at)(void *, MMI32), MMU32 *consumed);
 
+typedef struct MMVideoDevicePlayback
+{
+    MMVideoDeviceClock clock;
+    void *device;
+    float gain;
+} MMVideoDevicePlayback;
+
+/* The runtime and timeline callbacks borrow context. Open returns a paused
+ * device or null. Device callbacks take that handle and consume borrowed PCM
+ * synchronously. Boolean callbacks return positive on success. Callbacks
+ * must not re-enter the same player. Silent playback uses now and frame_at. */
+typedef struct MMVideoDeviceServices
+{
+    void *context;
+    MMAudioCounter (*now)(void *);
+    MMI32 (*frame_at)(void *, MMI32);
+    int (*initialize_audio)(void *);
+    void *(*open)(void *, const struct MMAviAudio *);
+    MMVideoPcmWrite write;
+    int (*flush)(void *);
+    int (*monitor)(void *);
+    int (*format)(void *, MMI32 *device_frames, MMI32 *device_frequency);
+    int (*set_gain)(void *, float);
+    int (*resume)(void *);
+    MMI32 (*remaining)(void *);
+    void (*close)(void *);
+} MMVideoDeviceServices;
+
+typedef struct MMVideoDeviceProgress
+{
+    int status;
+    MMU32 consumed;
+} MMVideoDeviceProgress;
+
+void mm_video_playback_init(MMVideoDevicePlayback *);
+/* Stop any prior run and report its final update, even if the new start
+ * fails. A null source or zero sample rate uses the monotonic clock. */
+int mm_video_playback_start(MMVideoDevicePlayback *, const MMVideoDeviceServices *, MMI32 frame, MMI32 frames,
+                            MMI32 first_time, MMI32 end_time, const struct MMAviAudio *, MMVideoDeviceProgress *prior);
+MMVideoDeviceProgress mm_video_playback_update(MMVideoDevicePlayback *, const MMVideoDeviceServices *);
+MMVideoDeviceProgress mm_video_playback_stop(MMVideoDevicePlayback *, const MMVideoDeviceServices *);
+int mm_video_playback_gain(MMVideoDevicePlayback *, const MMVideoDeviceServices *, float);
+
 #ifdef __cplusplus
 }
 #endif

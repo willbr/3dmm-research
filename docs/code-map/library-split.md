@@ -8956,7 +8956,10 @@ between bounded blocks of format-specific silence. The device flushes
 after queuing and the clock advances from consumed input bytes. It preserves
 the output-buffer latency and drains the audio tail before finishing.
 Silent SDL streams use monotonic time.
-The video player supplies timestamps, decoding, device I/O and presentation.
+The C89 player owns the paused device from open through close. It orders
+queue and flush, monitoring, the output-format query, clock sampling, gain
+and resume. Stop reports a last clock update before releasing the device.
+The SDL adapter supplies timestamps, device calls, decoding and presentation.
 `engine-video-playback-test` checks clock wrap, seek alignment, failed-start
 cleanup, audio drain and final-frame duration without a host SDK. The native
 video host and SDL video checks passed. Both SDL Studio builds completed the

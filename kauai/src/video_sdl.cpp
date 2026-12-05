@@ -3,7 +3,6 @@
 #include <SDL3/SDL.h>
 #include "mm/video_playback.h"
 #include <atomic>
-#include <cmath>
 namespace KauaiVideo
 {
 namespace
@@ -36,101 +35,87 @@ void SDLVideoFramePresented()
 struct SDLPlayback::Impl
 {
     AviMovie movie;
-    SDL_AudioStream *stream = nullptr;
     bool initialized = false, audio = false;
-    MMVideoDeviceClock clock{};
-    float gain = 1.0f;
+    MMVideoDevicePlayback playback;
+    static SDL_AudioStream *Device(void *handle)
+    {
+        return static_cast<SDL_AudioStream *>(handle);
+    }
+    const MMVideoDeviceServices services{
+        this,
+        [](void *) {
+            const auto ticks = SDL_GetTicksNS();
+            return mm_audio_counter(static_cast<MMU32>(ticks), static_cast<MMU32>(ticks >> 32));
+        },
+        [](void *context, MMI32 time) { return static_cast<Impl *>(context)->movie.FrameForTime(time); },
+        [](void *context) -> int {
+            auto &initialized = static_cast<Impl *>(context)->initialized;
+            if (!initialized)
+                initialized = SDL_InitSubSystem(SDL_INIT_AUDIO);
+            return initialized;
+        },
+        [](void *, const MMAviAudio *source) -> void * {
+            const SDL_AudioSpec spec{source->bits == 8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE,
+                                     static_cast<int>(source->channels), static_cast<int>(source->rate)};
+            return SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        },
+        [](void *handle, const void *data, MMU32 bytes) -> int {
+            return SDL_PutAudioStreamData(Device(handle), data, static_cast<int>(bytes));
+        },
+        [](void *handle) -> int { return SDL_FlushAudioStream(Device(handle)); },
+        [](void *handle) -> int {
+            return SDL_SetAudioPostmixCallback(SDL_GetAudioStreamDevice(Device(handle)), Postmix, nullptr);
+        },
+        [](void *handle, MMI32 *frames, MMI32 *frequency) -> int {
+            SDL_AudioSpec spec{};
+            int deviceFrames = 0;
+            if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(Device(handle)), &spec, &deviceFrames))
+                return 0;
+            *frames = deviceFrames;
+            *frequency = spec.freq;
+            return 1;
+        },
+        [](void *handle, float gain) -> int { return SDL_SetAudioStreamGain(Device(handle), gain); },
+        [](void *handle) -> int { return SDL_ResumeAudioStreamDevice(Device(handle)); },
+        [](void *handle) -> MMI32 { return SDL_GetAudioStreamQueued(Device(handle)); },
+        [](void *handle) { SDL_DestroyAudioStream(Device(handle)); }};
+    Impl()
+    {
+        mm_video_playback_init(&playback);
+    }
     ~Impl()
     {
         Stop();
         if (initialized)
             SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
-    static MMAudioCounter Now()
+    static void Report(const MMVideoDeviceProgress &progress)
     {
-        const auto ticks = SDL_GetTicksNS();
-        return mm_audio_counter(static_cast<MMU32>(ticks), static_cast<MMU32>(ticks >> 32));
+        if (progress.consumed)
+            consumedAudio += progress.consumed;
+        if (progress.status == MM_VIDEO_FINISHED)
+            ++completed;
     }
     void Update()
     {
-        if (!clock.playing)
-            return;
-        const auto now = Now();
-        const int remaining = stream ? SDL_GetAudioStreamQueued(stream) : 0;
-        MMU32 consumed;
-        const int result = mm_video_device_update(&clock, now, remaining, &movie, [](void *context, MMI32 time) {
-            return static_cast<AviMovie *>(context)->FrameForTime(time);
-        }, &consumed);
-        if (consumed)
-            consumedAudio += consumed;
-        if (result == MM_VIDEO_QUEUE_ERROR || result == MM_VIDEO_FINISHED)
-            StopDevice();
-        if (result == MM_VIDEO_FINISHED)
-            ++completed;
-    }
-    void StopDevice()
-    {
-        if (stream)
-            SDL_DestroyAudioStream(stream);
-        stream = nullptr;
+        Report(mm_video_playback_update(&playback, &services));
     }
     void Stop()
     {
-        Update();
-        mm_video_device_stop(&clock);
-        StopDevice();
+        Report(mm_video_playback_stop(&playback, &services));
     }
     bool Play(std::int32_t frame)
     {
-        Stop();
         const auto info = movie.Info();
-        if (!mm_video_device_prepare(&clock, frame, info.frames, movie.TimeForFrame(frame), movie.TimeForFrame(info.frames)))
-            return false;
         const auto source = movie.Audio();
-        if (audio && source.rate)
-        {
-            if (!initialized)
-            {
-                if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
-                    return false;
-                initialized = true;
-            }
-            MMVideoPcmWindow window;
-            if (!mm_video_pcm_prepare(&source, clock.first_time, clock.duration, &window))
-                return false;
-            const SDL_AudioSpec spec{source.bits == 8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE, static_cast<int>(source.channels),
-                                     static_cast<int>(source.rate)};
-            stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-            if (!stream)
-                return false;
-            const auto write = [](void *context, const void *data, MMU32 bytes) -> int {
-                return SDL_PutAudioStreamData(static_cast<SDL_AudioStream *>(context), data, static_cast<int>(bytes));
-            };
-            if (!mm_video_pcm_queue(&source, &window, stream, write) || !SDL_FlushAudioStream(stream))
-            {
-                StopDevice();
-                return false;
-            }
-            SDL_AudioSpec deviceSpec{};
-            int deviceFrames = 0;
-            if (!SDL_SetAudioPostmixCallback(SDL_GetAudioStreamDevice(stream), Postmix, nullptr) ||
-                !SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &deviceSpec, &deviceFrames) ||
-                deviceSpec.freq <= 0 || deviceFrames <= 0)
-            {
-                StopDevice();
-                return false;
-            }
-            const auto now = Now();
-            if (!SDL_SetAudioStreamGain(stream, gain) || !SDL_ResumeAudioStreamDevice(stream))
-            {
-                StopDevice();
-                return false;
-            }
-            mm_video_device_begin(&clock, now, window.bytes, window.byte_rate, deviceFrames, deviceSpec.freq);
-            queuedAudio += window.bytes;
-        }
-        else
-            mm_video_device_begin(&clock, Now(), 0, 0, 0, 0);
+        MMVideoDeviceProgress prior;
+        const bool success = mm_video_playback_start(&playback, &services, frame, info.frames, movie.TimeForFrame(frame),
+                                                     movie.TimeForFrame(info.frames), audio ? &source : nullptr, &prior);
+        Report(prior);
+        if (!success)
+            return false;
+        if (playback.clock.queued)
+            queuedAudio += playback.clock.queued;
         ++started;
         return true;
     }
@@ -166,7 +151,7 @@ void SDLPlayback::Close()
 {
     impl->Stop();
     impl->movie.Reset();
-    impl->clock.position = 0;
+    impl->playback.clock.position = 0;
 }
 AviInfo SDLPlayback::Info() const
 {
@@ -193,14 +178,7 @@ bool SDLPlayback::Play(std::int32_t frame)
 }
 bool SDLPlayback::SetGain(float gain)
 {
-    if (!std::isfinite(gain) || gain < 0 || gain > 2)
-        return false;
-    if (gain == impl->gain)
-        return true;
-    if (impl->stream && !SDL_SetAudioStreamGain(impl->stream, gain))
-        return false;
-    impl->gain = gain;
-    return true;
+    return mm_video_playback_gain(&impl->playback, &impl->services, gain) != 0;
 }
 void SDLPlayback::Stop()
 {
@@ -209,11 +187,11 @@ void SDLPlayback::Stop()
 bool SDLPlayback::Playing()
 {
     impl->Update();
-    return impl->clock.playing;
+    return impl->playback.clock.playing;
 }
 std::int32_t SDLPlayback::Position()
 {
     impl->Update();
-    return impl->clock.position;
+    return impl->playback.clock.position;
 }
 } // namespace KauaiVideo

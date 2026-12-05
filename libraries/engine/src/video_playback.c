@@ -416,3 +416,96 @@ int mm_video_device_update(MMVideoDeviceClock *clock, MMAudioCounter now, MMI32 
     mm_video_device_stop(clock);
     return MM_VIDEO_FINISHED;
 }
+
+void mm_video_playback_init(MMVideoDevicePlayback *player)
+{
+    MMVideoDevicePlayback empty = {0};
+    empty.gain = 1.0f;
+    *player = empty;
+}
+
+static void close_device(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s)
+{
+    if (player->device)
+    {
+        void *device = player->device;
+        player->device = NULL;
+        s->close(device);
+    }
+}
+
+MMVideoDeviceProgress mm_video_playback_update(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s)
+{
+    MMVideoDeviceProgress progress = {MM_VIDEO_INACTIVE, 0};
+    MMAudioCounter now;
+    MMI32 remaining;
+    if (!player->clock.playing)
+        return progress;
+    now = s->now(s->context);
+    remaining = player->device ? s->remaining(player->device) : 0;
+    progress.status = mm_video_device_update(&player->clock, now, remaining, s->context, s->frame_at,
+                                             &progress.consumed);
+    if (progress.status == MM_VIDEO_QUEUE_ERROR || progress.status == MM_VIDEO_FINISHED)
+        close_device(player, s);
+    return progress;
+}
+
+MMVideoDeviceProgress mm_video_playback_stop(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s)
+{
+    MMVideoDeviceProgress progress = mm_video_playback_update(player, s);
+    mm_video_device_stop(&player->clock);
+    close_device(player, s);
+    return progress;
+}
+
+static int start_audio_device(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s, const MMAviAudio *source)
+{
+    MMVideoPcmWindow window;
+    MMAudioCounter now;
+    MMI32 frames = 0, frequency = 0;
+    void *device;
+    if (s->initialize_audio(s->context) <= 0 ||
+        !mm_video_pcm_prepare(source, player->clock.first_time, player->clock.duration, &window))
+        return 0;
+    device = s->open(s->context, source);
+    if (!device)
+        return 0;
+
+    if (!mm_video_pcm_queue(source, &window, device, s->write) || s->flush(device) <= 0 ||
+        s->monitor(device) <= 0 || s->format(device, &frames, &frequency) <= 0 || frames <= 0 || frequency <= 0)
+        goto fail;
+    now = s->now(s->context);
+    if (s->set_gain(device, player->gain) <= 0 || s->resume(device) <= 0)
+        goto fail;
+    player->device = device;
+    mm_video_device_begin(&player->clock, now, window.bytes, window.byte_rate, (MMU32)frames, (MMU32)frequency);
+    return 1;
+
+fail:
+    s->close(device);
+    return 0;
+}
+
+int mm_video_playback_start(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s, MMI32 frame, MMI32 frames,
+                            MMI32 first_time, MMI32 end_time, const MMAviAudio *source, MMVideoDeviceProgress *prior)
+{
+    *prior = mm_video_playback_stop(player, s);
+    if (!mm_video_device_prepare(&player->clock, frame, frames, first_time, end_time))
+        return 0;
+    if (source && source->rate)
+        return start_audio_device(player, s, source);
+    mm_video_device_begin(&player->clock, s->now(s->context), 0, 0, 0, 0);
+    return 1;
+}
+
+int mm_video_playback_gain(MMVideoDevicePlayback *player, const MMVideoDeviceServices *s, float gain)
+{
+    if (!(gain >= 0.0f && gain <= 2.0f))
+        return 0;
+    if (gain == player->gain)
+        return 1;
+    if (player->device && s->set_gain(player->device, gain) <= 0)
+        return 0;
+    player->gain = gain;
+    return 1;
+}

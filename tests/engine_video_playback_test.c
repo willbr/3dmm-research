@@ -444,6 +444,201 @@ static void test_device(void)
     CHECK(!clock.playing && !consumed && clock.position == 2);
 }
 
+typedef struct DeviceFixture
+{
+    char events[32];
+    size_t count;
+    char fail;
+    int opened;
+    MMI32 remaining, frequency;
+    MMU32 now, queued;
+    float gain;
+} DeviceFixture;
+
+static int record_device(DeviceFixture *host, char action)
+{
+    CHECK(host->count + 1 < sizeof(host->events));
+    host->events[host->count++] = action;
+    return host->fail != action;
+}
+
+static void expect_device(DeviceFixture *host, const char *expected)
+{
+    host->events[host->count] = '\0';
+    CHECK(strcmp(host->events, expected) == 0);
+    host->count = 0;
+}
+
+static MMAudioCounter device_now(void *context)
+{
+    DeviceFixture *host = (DeviceFixture *)context;
+    record_device(host, 'N');
+    return ms(host->now);
+}
+
+static MMI32 device_frame(void *context, MMI32 time)
+{
+    record_device((DeviceFixture *)context, 'P');
+    return time / 100;
+}
+
+static int device_initialize(void *context)
+{
+    return record_device((DeviceFixture *)context, 'I');
+}
+
+static void *device_open(void *context, const MMAviAudio *source)
+{
+    DeviceFixture *host = (DeviceFixture *)context;
+    CHECK(!host->opened && source->rate == 1000 && source->bits == 8);
+    if (!record_device(host, 'O'))
+        return NULL;
+    host->opened = 1;
+    host->queued = 0;
+    return host;
+}
+
+static int device_write(void *handle, const void *data, MMU32 bytes)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    CHECK(host->opened && data && bytes);
+    if (!record_device(host, 'W'))
+        return 0;
+    host->queued += bytes;
+    return 1;
+}
+
+static int device_flush(void *handle)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    CHECK(host->opened && host->queued == 1000);
+    return record_device(host, 'F');
+}
+
+static int device_monitor(void *handle)
+{
+    return record_device((DeviceFixture *)handle, 'M');
+}
+
+static int device_format(void *handle, MMI32 *frames, MMI32 *frequency)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    *frames = 100;
+    *frequency = host->frequency;
+    return record_device(host, 'T');
+}
+
+static int device_gain(void *handle, float gain)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    if (!record_device(host, 'G'))
+        return 0;
+    host->gain = gain;
+    return 1;
+}
+
+static int device_resume(void *handle)
+{
+    return record_device((DeviceFixture *)handle, 'R');
+}
+
+static MMI32 device_remaining(void *handle)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    record_device(host, 'Q');
+    return host->remaining;
+}
+
+static void device_close(void *handle)
+{
+    DeviceFixture *host = (DeviceFixture *)handle;
+    CHECK(host->opened);
+    record_device(host, 'C');
+    host->opened = 0;
+}
+
+static void test_device_playback(void)
+{
+    static const unsigned char pcm[100] = {129};
+    static const struct
+    {
+        char fail;
+        MMI32 frequency;
+        const char *events;
+    } failures[] = {
+        {'I', 1000, "I"}, {'O', 1000, "IO"}, {'W', 1000, "IOWC"}, {'F', 1000, "IOWWWFC"},
+        {'M', 1000, "IOWWWFMC"}, {'T', 1000, "IOWWWFMTC"}, {0, -1, "IOWWWFMTC"},
+        {'G', 1000, "IOWWWFMTNGC"}, {'R', 1000, "IOWWWFMTNGRC"}
+    };
+    DeviceFixture host = {0};
+    const MMAviAudio source = {1000, 250, 1, 8, pcm, sizeof(pcm)};
+    MMVideoDeviceServices services = {NULL, device_now, device_frame, device_initialize,
+                                      device_open, device_write, device_flush, device_monitor,
+                                      device_format, device_gain, device_resume, device_remaining, device_close};
+    MMVideoDevicePlayback player;
+    MMVideoDeviceProgress progress;
+    unsigned i;
+    services.context = &host;
+    mm_video_playback_init(&player);
+    CHECK(player.gain == 1.0f && mm_video_playback_gain(&player, &services, 0.75f));
+    for (i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i)
+    {
+        host.fail = failures[i].fail;
+        host.frequency = failures[i].frequency;
+        CHECK(!mm_video_playback_start(&player, &services, 2, 12, 200, 1200, &source, &progress));
+        CHECK(progress.status == MM_VIDEO_INACTIVE && !progress.consumed);
+        CHECK(!player.device && !host.opened && !player.clock.playing && player.clock.position == 2);
+        expect_device(&host, failures[i].events);
+    }
+
+    host.fail = 0;
+    host.now = 10;
+    CHECK(mm_video_playback_start(&player, &services, 2, 12, 200, 1200, &source, &progress));
+    expect_device(&host, "IOWWWFMTNGR");
+    CHECK(player.device && player.clock.playing && player.clock.queued == 1000 && host.gain == 0.75f);
+    CHECK(mm_audio_count_compare(player.clock.origin, ms(10)) == 0);
+    CHECK(mm_audio_count_compare(player.clock.latency, ms(100)) == 0);
+    host.fail = 'G';
+    CHECK(!mm_video_playback_gain(&player, &services, 0.5f) && player.gain == 0.75f);
+    expect_device(&host, "G");
+    host.fail = 0;
+    CHECK(mm_video_playback_gain(&player, &services, 0.75f));
+    CHECK(mm_video_playback_gain(&player, &services, 0.5f) && player.gain == 0.5f && host.gain == 0.5f);
+    expect_device(&host, "G");
+    host.remaining = 500;
+    CHECK(!mm_video_playback_start(&player, &services, 12, 12, 1200, 1200, &source, &progress));
+    expect_device(&host, "NQPC");
+    CHECK(progress.status == MM_VIDEO_ADVANCED && progress.consumed == 500);
+    CHECK(!player.device && !host.opened && !player.clock.playing && player.clock.position == 6);
+
+    CHECK(mm_video_playback_start(&player, &services, 2, 12, 200, 1200, &source, &progress));
+    expect_device(&host, "IOWWWFMTNGR");
+    host.remaining = -1;
+    progress = mm_video_playback_update(&player, &services);
+    expect_device(&host, "NQC");
+    CHECK(progress.status == MM_VIDEO_QUEUE_ERROR && !progress.consumed && !player.device && !player.clock.playing);
+    progress = mm_video_playback_stop(&player, &services);
+    expect_device(&host, "");
+    CHECK(progress.status == MM_VIDEO_INACTIVE);
+
+    CHECK(mm_video_playback_start(&player, &services, 2, 12, 200, 1200, &source, &progress));
+    expect_device(&host, "IOWWWFMTNGR");
+    host.remaining = 0;
+    host.now += 100;
+    progress = mm_video_playback_update(&player, &services);
+    expect_device(&host, "NQP");
+    CHECK(progress.status == MM_VIDEO_ADVANCED && progress.consumed == 1000 && player.clock.playing);
+    host.now += 100;
+    CHECK(mm_video_playback_start(&player, &services, 2, 12, 200, 1200, NULL, &progress));
+    expect_device(&host, "NQPCN");
+    CHECK(progress.status == MM_VIDEO_FINISHED && !progress.consumed);
+    CHECK(player.clock.playing && !player.clock.queued && !player.device && !host.opened);
+    host.now += 1000;
+    progress = mm_video_playback_update(&player, &services);
+    expect_device(&host, "NP");
+    CHECK(progress.status == MM_VIDEO_FINISHED && !progress.consumed && player.clock.position == 11);
+}
+
 int main(void)
 {
     test_stream();
@@ -451,5 +646,6 @@ int main(void)
     test_pcm();
     test_pcm_queue();
     test_device();
+    test_device_playback();
     return EXIT_SUCCESS;
 }
