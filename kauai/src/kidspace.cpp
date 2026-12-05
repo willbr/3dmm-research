@@ -16,6 +16,7 @@
 #include "handle_services.h"
 #include "mm/kidspace_routing.h"
 #include "mm/kidspace_video.h"
+#include "mm/pixel_paint.h"
 #include "mm/script_kidspace.h"
 #include "mm/sound_resource.h"
 #include "mm/string_wire.h"
@@ -50,6 +51,7 @@ static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xfffffff
               "Kidspace routing constants must match the engine");
 static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPPRESS == kcnoToolTipNoAffect,
               "Kidspace tooltip constants must match the engine");
+static_assert(MM_PIXEL_LOGICAL_CLEAR == kluAcrClear, "Kidspace transparent fill ink must match the engine");
 static_assert(MM_KIDSPACE_FILTER_NO_SCRIPT == chidNil && cidNil == 0 && hidNil == 0,
               "Kidspace command filter constants must match the engine");
 static_assert(MM_SOUND_WAVE == kctgWave && MM_SOUND_MIDI == kctgMidi &&
@@ -1606,9 +1608,7 @@ PGraphicalObjectRepresentationFill GraphicalObjectRepresentationFill::PgorfNew(P
     pgorf->_acrFore.SetFromLw(fill.foreground);
     pgorf->_acrBack.SetFromLw(fill.background);
     CopyPb(fill.pattern, pgorf->_apt.rgb, size(fill.pattern));
-    pgorf->_rc.Set(fill.rect.left, fill.rect.top, fill.rect.right, fill.rect.bottom);
-    pgorf->_dxp = pgorf->_rc.Dxp();
-    pgorf->_dyp = pgorf->_rc.Dyp();
+    mm_kidspace_fill_init(&pgorf->_fill, &fill);
 
     AssertPo(pgorf, 0);
     return pgorf;
@@ -1621,10 +1621,13 @@ void GraphicalObjectRepresentationFill::Draw(PGraphicsEnvironment pgnv, RC *prcC
 {
     AssertThis(0);
     AssertPo(pgnv, 0);
-    RC rc(0, 0, _dxp, _dyp);
+    AssertVarMem(prcClip);
+    const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
+    MMPixelRect bounds;
 
-    if (rc.FIntersect(prcClip) && (_acrFore != kacrClear || _acrBack != kacrClear))
+    if (mm_kidspace_fill_draw_rect(&_fill, &clip, &bounds))
     {
+        RC rc(bounds.left, bounds.top, bounds.right, bounds.bottom);
         pgnv->FillRcApt(&rc, &_apt, _acrFore, _acrBack);
     }
 }
@@ -1635,7 +1638,7 @@ void GraphicalObjectRepresentationFill::Draw(PGraphicsEnvironment pgnv, RC *prcC
 bool GraphicalObjectRepresentationFill::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-    return FIn(xp, 0, _dxp) && FIn(yp, 0, _dyp);
+    return mm_kidspace_fill_contains(&_fill, static_cast<MMI32>(xp), static_cast<MMI32>(yp)) != 0;
 }
 
 /***************************************************************************
@@ -1648,10 +1651,7 @@ void GraphicalObjectRepresentationFill::SetDxpDyp(long dxpPref, long dypPref)
     AssertIn(dxpPref, 0, kcbMax);
     AssertIn(dypPref, 0, kcbMax);
 
-    if ((_dxp = dxpPref) == 0)
-        _dxp = _rc.Dxp();
-    if ((_dyp = dypPref) == 0)
-        _dyp = _rc.Dyp();
+    mm_kidspace_fill_resize(&_fill, static_cast<MMI32>(dxpPref), static_cast<MMI32>(dypPref));
 }
 
 /***************************************************************************
@@ -1662,8 +1662,9 @@ void GraphicalObjectRepresentationFill::GetRc(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    prc->Set(0, 0, _dxp, _dyp);
-    prc->CenterOnRc(&_rc);
+    MMPixelRect bounds;
+    mm_kidspace_fill_bounds(&_fill, &bounds);
+    prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
 }
 
 /***************************************************************************
@@ -1674,8 +1675,11 @@ void GraphicalObjectRepresentationFill::GetRcContent(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    GetRc(prc);
-    prc->OffsetToOrigin();
+    AssertThis(0);
+    AssertVarMem(prc);
+    MMPixelRect bounds;
+    mm_kidspace_fill_content_bounds(&_fill, &bounds);
+    prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
 }
 
 /***************************************************************************

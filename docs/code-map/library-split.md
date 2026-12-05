@@ -8935,6 +8935,9 @@ together.
 It selects non-animation representation children in archive order and
 handles active reuse, forced resets and factory fallback. Kauai supplies
 the live representation key and opens each candidate.
+`kidspace_fill.c` fits FILL dimensions, centers the registered rectangle,
+tests local points, and supplies the clipped rectangle for fills with a
+visible ink. Kauai supplies the existing patterned draw call.
 `kidspace_tile.c` computes the flex extents and content bounds. It scales
 bitmap registration points proportionally and maps hit tests through the
 repeated bitmap segments. It also visits clipped tile cells in draw order

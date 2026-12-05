@@ -3349,9 +3349,11 @@ C89 now owns Kidspace's attached and mouse sound state. Mouse sound
 lookup tries Wave before MIDI and retains the last valid request across
 nested deferral. The existing policy for attached and mouse sounds stops
 previous instances and suppresses new playback.
-Next, move Kidspace FILL representation geometry and draw eligibility
-into C89, preserving registration, preferred dimensions, clipping and
-transparent fills.
+C89 now owns Kidspace FILL registration, preferred dimensions, hit
+testing, and selection of the clipped rectangle for visible fills.
+Next, move Kidspace MBMP and MASK representation policy into C89,
+preserving cache ownership and streaming priority, draw and hit-test
+differences, registration, and missing-bitmap fallbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

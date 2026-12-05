@@ -9,6 +9,7 @@
 #include "kidspace_descriptor.h"
 #include "mm/help_text.h"
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_fill.h"
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
@@ -165,6 +166,54 @@ static void TestVideoResource()
     checkLoad(packed, MM_KIDSPACE_VIDEO_READY, "FOS", 1);
     ReleasePpo(&resources);
     ReleasePpo(&file);
+}
+
+static void TestFillLayout()
+{
+    MMKidspaceFill fill{{-2, -7, 5, 2}, -1, 0x0100ff00, {0xaa, 0x55}};
+    MMKidspaceFillLayout layout;
+    mm_kidspace_fill_init(&layout, &fill);
+    MMPixelRect rect;
+    const auto checkRect = [&](MMI32 left, MMI32 top, MMI32 right, MMI32 bottom) {
+        CHECK(rect.left == left && rect.top == top && rect.right == right && rect.bottom == bottom);
+    };
+    mm_kidspace_fill_bounds(&layout, &rect);
+    checkRect(-2, -7, 5, 2);
+    mm_kidspace_fill_resize(&layout, 8, 2);
+    mm_kidspace_fill_bounds(&layout, &rect);
+    checkRect(-2, -3, 6, -1);
+    mm_kidspace_fill_content_bounds(&layout, &rect);
+    checkRect(0, 0, 8, 2);
+    CHECK(mm_kidspace_fill_contains(&layout, 0, 0) && mm_kidspace_fill_contains(&layout, 7, 1));
+    CHECK(!mm_kidspace_fill_contains(&layout, -1, 0) && !mm_kidspace_fill_contains(&layout, 8, 1));
+    CHECK(!mm_kidspace_fill_contains(&layout, 0, -1) && !mm_kidspace_fill_contains(&layout, 7, 2));
+
+    const MMPixelRect partial{-1, 1, 3, 8}, touching{8, 0, 10, 2}, empty{1, 1, 1, 2};
+    CHECK(mm_kidspace_fill_draw_rect(&layout, &partial, &rect));
+    checkRect(0, 1, 3, 2);
+    CHECK(!mm_kidspace_fill_draw_rect(&layout, &touching, &rect));
+    CHECK(!mm_kidspace_fill_draw_rect(&layout, &empty, &rect));
+    checkRect(0, 1, 3, 2);
+    mm_kidspace_fill_resize(&layout, 0, 2);
+    mm_kidspace_fill_bounds(&layout, &rect);
+    checkRect(-2, -3, 5, -1);
+    mm_kidspace_fill_resize(&layout, 8, 0);
+    mm_kidspace_fill_bounds(&layout, &rect);
+    checkRect(-2, -7, 6, 2);
+
+    fill.background = -1;
+    mm_kidspace_fill_init(&layout, &fill);
+    CHECK(mm_kidspace_fill_contains(&layout, 1, 1));
+    CHECK(!mm_kidspace_fill_draw_rect(&layout, &partial, &rect));
+    checkRect(-2, -7, 6, 2);
+    fill.foreground = -16777216; // Invert is a drawable ink.
+    mm_kidspace_fill_init(&layout, &fill);
+    CHECK(mm_kidspace_fill_draw_rect(&layout, &partial, &rect));
+    checkRect(0, 1, 3, 8);
+    fill.rect.left = fill.rect.right;
+    mm_kidspace_fill_init(&layout, &fill);
+    CHECK(!mm_kidspace_fill_contains(&layout, 0, 0) && !mm_kidspace_fill_draw_rect(&layout, &partial, &rect));
+    checkRect(0, 1, 3, 8);
 }
 
 static void TestFillAndTileResources()
@@ -1621,6 +1670,7 @@ int main()
     }
     TestVideoResource();
     TestFillAndTileResources();
+    TestFillLayout();
     TestTileLayout();
     TestTileDrawing();
     TestRepresentationPlacement();

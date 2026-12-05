@@ -16,6 +16,7 @@
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_fill.h"
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
@@ -73,9 +74,7 @@ class GraphicalObjectRepresentationFill : public GraphicalObjectRepresentationFi
     AbstractColor _acrFore;
     AbstractColor _acrBack;
     AbstractPattern _apt;
-    RC _rc;
-    long _dxp;
-    long _dyp;
+    MMKidspaceFillLayout _fill{};
 
   public:
     static PGraphicalObjectRepresentationFill PgorfNew(PKidspaceGraphicObject pgok, MMResourceCache *cache, ChunkTagOrType ctg, ChunkNumber cno);
