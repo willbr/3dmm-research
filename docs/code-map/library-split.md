@@ -8952,6 +8952,10 @@ starting the first frame. It reports if the host object disappeared
 during dispatch. It also pins the interpreter throughout frame resumption,
 balances deferred placement for surviving objects, and schedules the two
 animation clocks using the delay and no-slip flag left by each script step.
+Its alarm dispatcher uses those clock IDs to route frame advances. For
+other clock IDs it chooses the explicit child or state-specific script
+slot and forwards the clock ID, alarm time and original child argument.
+Kauai supplies the live clock IDs and executes the selected script.
 `kidspace_mouse.c` owns the mouse phases and the event and state-replay
 tables. It orders capture, queued clicks and representation requests under
 the existing deferred placement and sound rules. Kauai supplies capture,

@@ -3338,9 +3338,12 @@ C89 now owns Kidspace command-filter rules and dispatch. It matches exact
 pairs, handler-wide rules, then command-wide rules and passes the target,
 command and four payload words to each script. It reads the live command
 after each script and stops if the filtering object has been removed.
-Next, move Kidspace alarm routing into C89. Preserve the normal and
-no-slip animation clock routes, the state-specific default script slot,
-and the three alarm arguments.
+C89 now routes Kidspace alarms by clock. The normal and no-slip animation
+clocks advance an active animation. Other clocks run the explicit script
+or the current state's alarm slot, passing the three original arguments.
+Next, move Kidspace representation change sequencing into C89. Preserve
+animation-first selection, graphical fallback, relative placement,
+animation cancellation and mouse sound ordering.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

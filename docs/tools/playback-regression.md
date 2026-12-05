@@ -31850,3 +31850,33 @@ retail pixel comparisons. Static-caption suite `20261205T113220Z-aa31bf38`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace alarm routing (5 December 2026)
+
+The engine fixture covers both animation clocks, the missing-animation
+diagnostic route, explicit script selection and the zero and nil fallback
+arguments. The fallback encodes the current state in the selected child
+and forwards the original three words. Both a frame advance and a script
+can remove the target while the command remains handled. Strict C89
+compilation passed on Windows x86 and x64 and Linux x64.
+
+Live Studio opened and closed Movie Techniques by dispatching its explicit
+alarm scripts. The opening canvas, scene browser, selected scene, Help,
+save prompt and Movie Techniques intro, start, project and close matched
+the preceding build. The six settled captures matched outside the hover
+tooltip rectangle. Movie Techniques decoded 130 frames, presented 131 and
+queued and consumed 477,736 PCM bytes. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte.
+
+Classic x86 passed five focused tests and classic x64 passed nine. All
+28 portable x64 tests passed across the suite and the isolated window
+lifecycle rerun. The concurrent lifecycle run timed out with a Visual C++
+runtime dialog open. Native SDL passed eight of nine with the existing
+24-pixel System font metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T115354Z-8842aea5`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

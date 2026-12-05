@@ -843,6 +843,72 @@ static void TestAnimationFrames()
     check({{-1}}, 8, 0, 30, 1, -1, "+[r?-]", -1, 0, 1, 20);
 }
 
+static void TestAnimationAlarms()
+{
+    struct Host
+    {
+        MMKidspaceAnimation *animation = nullptr;
+        MMU32 child = 0;
+        const MMI32 *arguments = nullptr;
+        int advanced = 0, ran = 0, result = 1;
+        int Finish()
+        {
+            if (!result)
+            {
+                delete animation;
+                animation = nullptr;
+            }
+            return result;
+        }
+    } host;
+    const MMKidspaceAlarmServices services{
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            ++host.advanced;
+            return host.Finish();
+        },
+        [](void *context, MMU32 child, const MMI32 *arguments) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.arguments == arguments);
+            ++host.ran;
+            host.child = child;
+            return host.Finish();
+        }};
+    const MMI32 animationClock = 2101, noSlipClock = -2102, scriptClock = 2103;
+    const auto send = [&](MMI32 clock, short state, MMI32 value, MMKidspaceAlarmResult expected,
+                          int advanced, int ran, MMU32 child) {
+        const MMI32 arguments[] = {clock, -156, value};
+        host.advanced = host.ran = 0;
+        host.child = 0;
+        host.arguments = arguments;
+        CHECK(mm_kidspace_animation_alarm(host.animation, animationClock, noSlipClock, state, arguments,
+                                          &services, &host) == expected);
+        CHECK(host.advanced == advanced && host.ran == ran && host.child == child);
+    };
+    host.animation = new MMKidspaceAnimation{&host, 20, 7, 1};
+    send(animationClock, 9, 0, MM_KIDSPACE_ALARM_HANDLED, 1, 0, 0);
+    host.animation->no_slip = 0;
+    send(noSlipClock, 9, 501, MM_KIDSPACE_ALARM_HANDLED, 1, 0, 0);
+    send(scriptClock, 9, -2, MM_KIDSPACE_ALARM_HANDLED, 0, 1, 0xfffffffeU);
+    send(scriptClock, 9, 0, MM_KIDSPACE_ALARM_HANDLED, 0, 1, 0x00090102U);
+    send(scriptClock, -2, -1, MM_KIDSPACE_ALARM_HANDLED, 0, 1, 0xfffe0102U);
+    host.animation->interpreter = nullptr;
+    send(noSlipClock, 9, 501, MM_KIDSPACE_ALARM_NO_ANIMATION, 0, 0, 0);
+    send(animationClock, 9, 0, MM_KIDSPACE_ALARM_NO_ANIMATION, 0, 0, 0);
+    send(scriptClock, 0, -1, MM_KIDSPACE_ALARM_HANDLED, 0, 1, 0x0102U);
+
+    host.result = -1;
+    send(scriptClock, 0, 501, MM_KIDSPACE_ALARM_ERROR, 0, 1, 501);
+    host.animation->interpreter = &host;
+    send(animationClock, 0, 501, MM_KIDSPACE_ALARM_ERROR, 1, 0, 0);
+    host.result = 0;
+    send(noSlipClock, 0, 501, MM_KIDSPACE_ALARM_HANDLED, 1, 0, 0);
+    CHECK(!host.animation);
+    host.animation = new MMKidspaceAnimation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
+    send(scriptClock, 0, 501, MM_KIDSPACE_ALARM_HANDLED, 0, 1, 501);
+    CHECK(!host.animation);
+}
+
 static void TestMouseTransitions()
 {
     using Choice = std::pair<MMU32, MMU32>;
@@ -1369,6 +1435,7 @@ int main()
     TestRepresentationSelection();
     TestAnimationSelection();
     TestAnimationFrames();
+    TestAnimationAlarms();
     TestMouseTransitions();
     TestMouseRouting();
     TestTooltipRouting();

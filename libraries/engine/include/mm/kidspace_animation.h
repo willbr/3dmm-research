@@ -77,6 +77,31 @@ void mm_kidspace_animation_delay(MMKidspaceAnimation *, MMU32 delay);
 int mm_kidspace_animation_advance(MMKidspaceAnimation *, const MMKidspaceAnimationServices *,
                                  const MMKidspaceAnimationFrameServices *, void *context);
 
+#define MM_KIDSPACE_ALARM_SCRIPT_SLOT 0x0102U
+#define MM_KIDSPACE_ALARM_ARGUMENTS 3
+
+enum MMKidspaceAlarmResult
+{
+    MM_KIDSPACE_ALARM_ERROR = -1,
+    MM_KIDSPACE_ALARM_NO_ANIMATION = 0,
+    MM_KIDSPACE_ALARM_HANDLED = 1
+};
+
+typedef struct MMKidspaceAlarmServices
+{
+    /* Either callback may destroy the object. Return a negative result on
+     * a host error. Object removal still counts as a handled alarm. */
+    int (*advance)(void *context);
+    int (*run)(void *context, MMU32 child, const MMI32 *arguments);
+} MMKidspaceAlarmServices;
+
+/* The payload is the clock ID, alarm time and script child. Zero or the
+ * nil child selects the state-specific alarm script. */
+enum MMKidspaceAlarmResult mm_kidspace_animation_alarm(const MMKidspaceAnimation *, MMI32 animation_clock,
+                                                       MMI32 no_slip_clock, short state,
+                                                       const MMI32 arguments[MM_KIDSPACE_ALARM_ARGUMENTS],
+                                                       const MMKidspaceAlarmServices *, void *context);
+
 #ifdef __cplusplus
 }
 #endif

@@ -41,6 +41,7 @@ const long kcmhlGok = -10000;
 
 static_assert(MM_KIDSPACE_ANIMATION_NO_SLOT == chidNil && unsigned(fgokReset) == MM_KIDSPACE_REP_FORCE_RESET,
               "Kidspace animation constants must match the engine");
+static_assert(MM_KIDSPACE_ALARM_SCRIPT_SLOT == kchidAlarm, "Kidspace alarm slot must match the engine");
 static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xffffffffUL && cidNil == 0,
               "Kidspace routing constants must match the engine");
 static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPPRESS == kcnoToolTipNoAffect,
@@ -810,23 +811,28 @@ bool KidspaceGraphicObject::FCmdAlarm(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    ChildChunkID chid;
-    long hid = pcmd->rglw[0];
+    static const MMKidspaceAlarmServices alarms{
+        AnimationHost::services.advance,
+        [](void *context, MMU32 child, const MMI32 *words) {
+            auto &host = *static_cast<AnimationHost *>(context);
+            return host.Call([&] {
+                LegacyLong arguments[MM_KIDSPACE_ALARM_ARGUMENTS];
+                for (int i = 0; i < MM_KIDSPACE_ALARM_ARGUMENTS; ++i)
+                    arguments[i] = words[i];
+                return host.object->FRunScript(child, arguments, MM_KIDSPACE_ALARM_ARGUMENTS);
+            });
+        }};
+    MMI32 arguments[MM_KIDSPACE_ALARM_ARGUMENTS];
+    for (int i = 0; i < MM_KIDSPACE_ALARM_ARGUMENTS; ++i)
+        arguments[i] = pcmd->rglw[i];
 
-    if (_pwoks->PclokAnim()->Hid() == hid || _pwoks->PclokNoSlip()->Hid() == hid)
-    {
-        if (_PscegAnimation())
-            _FAdvanceFrame();
-        else
-            Bug("Alarm sounding without an animation");
-    }
-    else
-    {
-        chid = pcmd->rglw[2];
-        if (chidNil == chid || 0 == chid)
-            chid = ChidFromSnoDchid(_mouse.number, kchidAlarm);
-        FRunScript(chid, &pcmd->rglw[0], 3);
-    }
+    AnimationHost host{this, {}};
+    const auto result = mm_kidspace_animation_alarm(&_animation, _pwoks->PclokAnim()->Hid(),
+                                                    _pwoks->PclokNoSlip()->Hid(), _mouse.number, arguments,
+                                                    &alarms, &host);
+    host.Rethrow();
+    if (result == MM_KIDSPACE_ALARM_NO_ANIMATION)
+        Bug("Alarm sounding without an animation");
 
     return fTrue;
 }

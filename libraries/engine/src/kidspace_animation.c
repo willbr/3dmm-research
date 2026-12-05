@@ -131,3 +131,26 @@ int mm_kidspace_animation_advance(MMKidspaceAnimation *animation, const MMKidspa
     }
     return frame->defer(context, 0) < 0 || status < 0 ? -1 : 1;
 }
+
+enum MMKidspaceAlarmResult mm_kidspace_animation_alarm(const MMKidspaceAnimation *animation, MMI32 animation_clock,
+                                                       MMI32 no_slip_clock, short state,
+                                                       const MMI32 arguments[MM_KIDSPACE_ALARM_ARGUMENTS],
+                                                       const MMKidspaceAlarmServices *host, void *context)
+{
+    MMU32 child;
+    int status;
+    if (arguments[0] == animation_clock || arguments[0] == no_slip_clock)
+    {
+        if (!animation->interpreter)
+            return MM_KIDSPACE_ALARM_NO_ANIMATION;
+        status = host->advance(context);
+    }
+    else
+    {
+        child = (MMU32)arguments[2];
+        if (!child || child == MM_KIDSPACE_ANIMATION_NO_SLOT)
+            child = ((MMU32)(unsigned short)state << 16) | MM_KIDSPACE_ALARM_SCRIPT_SLOT;
+        status = host->run(context, child, arguments);
+    }
+    return status < 0 ? MM_KIDSPACE_ALARM_ERROR : MM_KIDSPACE_ALARM_HANDLED;
+}
