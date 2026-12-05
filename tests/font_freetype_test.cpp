@@ -130,6 +130,28 @@ int main(int argc, char **argv)
         CHECK(!mm_freetype_glyph(native.get(), 'A', &run.layout, &position, nullptr));
         CHECK(!run.layout.pen && position.x == 42 && position.y == 45);
         CHECK(mm_freetype_glyph(native.get(), 'A', &run.layout, &position, &coverage) && run.layout.pen > 0);
+
+        const std::vector<char> longRun(129, 'A');
+        const MMFreeTypeText text{longRun.data(), longRun.size(), 1};
+        const MMFreeTypeText empty{nullptr, 0, 1};
+        const MMFreeTypeText invalid{nullptr, 1, 1};
+        MMFreeTypeMetrics measured;
+        CHECK(mm_freetype_measure(native.get(), nullptr, &text, &measured));
+        CHECK(measured.advance == run.layout.pen * static_cast<MMI32>(longRun.size()));
+        CHECK(!mm_freetype_measure(native.get(), nullptr, &invalid, &measured));
+        CHECK(!measured.advance && measured.cell.cell_height == run.cell.cell_height);
+
+        int allocations = 0;
+        const auto reject = [](void *context, std::size_t, int, MMGlyphPlanes *) -> int {
+            ++*static_cast<int *>(context);
+            return 0;
+        };
+        MMGlyphBounds bounds{42, 45, 49, 50};
+        CHECK(!mm_freetype_rasterize(native.get(), nullptr, &text, 1, 1, &bounds, &allocations, reject));
+        CHECK(allocations == 1 && bounds.left == 42 && bounds.top == 45 && bounds.width == 49 && bounds.height == 50);
+        CHECK(mm_freetype_rasterize(native.get(), nullptr, &empty, 1, 1, &bounds, &allocations, reject));
+        CHECK(allocations == 1 && !bounds.left && !bounds.top && !bounds.width && !bounds.height);
+
         native.reset();
         CHECK(coverage.coverage && coverage.width > 0 && coverage.height > 0);
         mm_glyph_mask_clear(&coverage);

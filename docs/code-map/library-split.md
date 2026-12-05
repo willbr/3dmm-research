@@ -3342,6 +3342,10 @@ the fallback family.
 library, inspects collection faces in index order, resolves cell metrics
 and loads glyphs with the selected charmap and styles. The C++ Kauai face
 keeps its font bytes alive and supplies the text and raster buffers.
+`font_freetype_run.c` consumes decoded characters for measurement or
+rasterization. It owns and releases the positioned glyph masks and passes
+them to the shared compositor. The Kauai face translates the metrics and
+provides the zeroed output planes used by its callers.
 `glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch

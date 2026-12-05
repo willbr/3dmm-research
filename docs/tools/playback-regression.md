@@ -29946,3 +29946,37 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261204T235319Z-461641ad`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 FreeType text runs (5 December 2026)
+
+The font fixture exercised a 129-character run, missing input, a rejected
+output allocation and an empty run. Rejection left the published bounds
+intact. The empty run published zero bounds without allocating a plane.
+The prior wrapper and the C89 service matched 5,040 measurement and 10,080
+rasterization requests across 960 Arial, Cambria, Symbol and Windows
+System bitmap face openings. The comparison included 129-unit UTF-16 runs
+with surrogate pairs, unpaired surrogates and embedded zeros. Empty and
+invalid inputs matched as well. The new run code produced identical bytes
+under AddressSanitizer, and the rejected-allocation fixture passed with the
+instrumented run code. The source compiled in strict C89 for Windows, x86
+and x64 Linux and ARM64 macOS.
+
+All 120 focused Windows x64 checks passed, including strict C89 and asset
+previews. Twenty-nine x86 checks, the standalone x86 renderer, 25 Classic
+checks and 19 engine AddressSanitizer checks passed. SDL and Classic
+matched the reference save/load trace on their first runs. All nine Studio
+V3dmm workflow checks passed. Six VMM outputs, nine Studio screenshots and
+three Marcus fixture frames matched the prior bytes.
+
+Suite `20261205T000801Z-aa07f2a0` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261204T235837Z-04ee6175`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261205T001346Z-7cbedf12` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261205T000432Z-cc10fb2d`, including six differences and five inconclusive
+results against retail.

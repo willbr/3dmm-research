@@ -3019,9 +3019,12 @@ and library handles, and loads positioned glyph masks. It preserves
 Unicode and symbol charmap choices, WinFNT byte charmaps and synthesized
 styles. The existing Kauai face wrapper still supplies bytes and buffers.
 
-Next, move whole text-run measurement and rasterization into C89. Use the
-shared decoder, manage the positioned glyph masks and compose the output
-planes through one C service for both hosts.
+FreeType text-run measurement and rasterization now run through a shared
+C89 service. It consumes the shared decoder's character stream, owns
+temporary glyph masks and composes the host-allocated output planes.
+
+Next, move FreeType source opening and font-byte ownership into C89 so
+caption font services can open bundled and installed faces directly.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

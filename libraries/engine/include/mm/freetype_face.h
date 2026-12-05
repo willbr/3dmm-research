@@ -4,6 +4,7 @@
 #include "font_metrics.h"
 #include "font_sources.h"
 #include "glyph_bitmap.h"
+#include "text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +37,28 @@ void mm_freetype_begin_run(const MMFreeTypeFace *, MMFreeTypeRun *);
 /* Pass both position and mask to render, or neither to measure. The mask must
  * be zeroed or owned. Failure leaves the layout, position and mask intact. */
 int mm_freetype_glyph(MMFreeTypeFace *, MMU32 character, MMGlyphLayout *, MMGlyphPosition *, MMGlyphMask *);
+
+typedef struct MMFreeTypeText
+{
+    const void *data;
+    size_t count;
+    unsigned unit; /* One-byte ANSI or native-endian UTF-16. */
+} MMFreeTypeText;
+
+typedef struct MMFreeTypeMetrics
+{
+    MMFontCellMetrics cell;
+    MMI32 advance;
+} MMFreeTypeMetrics;
+
+/* On failure, publish the face's cell metrics with zero advance. */
+int mm_freetype_measure(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeText *, MMFreeTypeMetrics *);
+
+/* Decode, position and compose a run. The allocator provides zeroed planes
+ * as for mm_glyph_run_compose and must not throw. Failure leaves bounds intact.
+ * Temporary glyph masks are released before returning, including on failure. */
+int mm_freetype_rasterize(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeText *, int opaque, int underline,
+                          MMGlyphBounds *, void *, int (*allocate)(void *, size_t, int, MMGlyphPlanes *));
 
 #ifdef __cplusplus
 }

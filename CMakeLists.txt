@@ -196,7 +196,7 @@ if(STUDIO_SDL3 OR BUILD_SDL_MIDI)
 endif()
 if(KAUAI_FREETYPE OR BUILD_MARCUS)
   include(FreeTypeDependency)
-  add_library(mm-freetype STATIC kauai/src/font_freetype_native.c)
+  add_library(mm-freetype STATIC kauai/src/font_freetype_native.c kauai/src/font_freetype_run.c)
   set_target_properties(mm-freetype PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_link_libraries(mm-freetype PUBLIC mm-engine-c89 PRIVATE freetype)
   add_library(kauai-freetype STATIC kauai/src/font_freetype.cpp kauai/src/font_catalog.cpp)
@@ -1254,7 +1254,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
         -isystem "${freetype_binary}/include" -isystem "${freetype_source}/include"
-        -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_native.c")
+        -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_native.c"
+          "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_run.c")
   endif()
   if(TARGET kauai-sdl-recording)
     add_test(NAME kauai-sdl-recording-c89-syntax

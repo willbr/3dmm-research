@@ -8,20 +8,6 @@ namespace KauaiFonts
 {
 namespace
 {
-struct Glyph
-{
-    MMGlyphPosition position{};
-    MMGlyphMask mask{};
-
-    Glyph() = default;
-    Glyph(Glyph &&other) noexcept : position(other.position), mask(std::exchange(other.mask, {}))
-    {
-    }
-    ~Glyph()
-    {
-        mm_glyph_mask_clear(&mask);
-    }
-};
 using NativeFontData = std::unique_ptr<unsigned char, decltype(&std::free)>;
 
 class FreeTypeFace final : public Face
@@ -30,41 +16,6 @@ class FreeTypeFace final : public Face
     NativeFontData nativeBytes{nullptr, std::free};
     std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> face{nullptr, mm_freetype_close};
     bool underline = false;
-
-    bool Run(Text text, Metrics &metrics, std::vector<Glyph> *glyphs)
-    {
-        MMFreeTypeRun run;
-        mm_freetype_begin_run(face.get(), &run);
-        metrics = {0, run.cell.cell_height, run.cell.ascent, run.cell.leading};
-        std::vector<std::uint32_t> characters;
-        if (!mm_text_host_characters(KauaiText::Services(), text.data, text.units, TextUnit(text.encoding),
-                                     run.byte_charmap, &characters, [](void *context, MMU32 character) -> int {
-            try
-            {
-                static_cast<std::vector<std::uint32_t> *>(context)->push_back(character);
-                return 1;
-            }
-            catch (...)
-            {
-                return 0;
-            }
-        }))
-            return false;
-        for (auto character : characters)
-        {
-            if (glyphs)
-            {
-                Glyph glyph;
-                if (!mm_freetype_glyph(face.get(), character, &run.layout, &glyph.position, &glyph.mask))
-                    return false;
-                glyphs->push_back(std::move(glyph));
-            }
-            else if (!mm_freetype_glyph(face.get(), character, &run.layout, nullptr, nullptr))
-                return false;
-        }
-        metrics.advance = run.layout.pen;
-        return true;
-    }
 
   public:
     bool Init(std::vector<std::uint8_t> data, const FreeTypeOptions &request)
@@ -92,63 +43,44 @@ class FreeTypeFace final : public Face
     }
     bool Measure(Text text, Metrics &metrics) override
     {
-        try
-        {
-            return Run(text, metrics, nullptr);
-        }
-        catch (const std::bad_alloc &)
-        {
-            return false;
-        }
+        const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
+        MMFreeTypeMetrics measured;
+        const bool ok = mm_freetype_measure(face.get(), KauaiText::Services(), &input, &measured);
+        metrics = {measured.advance, measured.cell.cell_height, measured.cell.ascent, measured.cell.leading};
+        return ok;
     }
     bool Rasterize(Text text, Mask &mask, bool opaque) override
     {
         mask = {};
-        try
-        {
-            Metrics metrics;
-            std::vector<Glyph> glyphs;
-            if (!Run(text, metrics, &glyphs))
-                return false;
-            const MMGlyphRun run{metrics.advance, metrics.ascent, metrics.cellHeight, opaque, underline,
-                                 glyphs.size(), &glyphs, [](const void *context, std::size_t i, MMPositionedGlyph *out) {
-                const auto &glyph = (*static_cast<const std::vector<Glyph> *>(context))[i];
-                *out = {glyph.position.x, glyph.position.y, &glyph.mask};
-            }};
-            MMGlyphBounds bounds{};
-            Mask result;
-            if (!mm_glyph_run_compose(&run, &bounds, &result,
-                                      [](void *context, std::size_t size, int opaque, MMGlyphPlanes *planes) -> int {
-                auto &result = *static_cast<Mask *>(context);
-                try
+        const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
+        MMGlyphBounds bounds;
+        Mask result;
+        if (!mm_freetype_rasterize(face.get(), KauaiText::Services(), &input, opaque, underline, &bounds, &result,
+                                  [](void *context, std::size_t size, int opaque, MMGlyphPlanes *planes) -> int {
+            auto &result = *static_cast<Mask *>(context);
+            try
+            {
+                result.coverage.resize(size);
+                planes->coverage = result.coverage.data();
+                if (opaque)
                 {
-                    result.coverage.resize(size);
-                    planes->coverage = result.coverage.data();
-                    if (opaque)
-                    {
-                        result.background.resize(size);
-                        planes->background = result.background.data();
-                    }
-                    return 1;
+                    result.background.resize(size);
+                    planes->background = result.background.data();
                 }
-                catch (...)
-                {
-                    return 0;
-                }
-            }))
-                return false;
-            result.left = bounds.left;
-            result.top = bounds.top;
-            result.width = result.pitch = bounds.width;
-            result.height = bounds.height;
-            mask = std::move(result);
-            return true;
-        }
-        catch (const std::bad_alloc &)
-        {
-            mask = {};
+                return 1;
+            }
+            catch (...)
+            {
+                return 0;
+            }
+        }))
             return false;
-        }
+        result.left = bounds.left;
+        result.top = bounds.top;
+        result.width = result.pitch = bounds.width;
+        result.height = bounds.height;
+        mask = std::move(result);
+        return true;
     }
 };
 } // namespace
