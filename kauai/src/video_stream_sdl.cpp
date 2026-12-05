@@ -40,7 +40,7 @@ class SDLStreamHost final : public StreamHost
         player.Close();
         ReleaseDrawingRequest();
         cached = -1;
-        image = {};
+        image.Reset();
         if (!name)
             return false;
         auto file = FileObject::PfilOpen(name);

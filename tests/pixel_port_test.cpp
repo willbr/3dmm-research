@@ -2,6 +2,7 @@
 // Real CPU/POSIX GraphicsPort, with no window creation or diagnostic UI.
 #include "pixel_buffer.h"
 #include "dib_frame.h"
+#include "dib_frame_fixture.h"
 #include "font_host.h"
 #include "pixel_canvas.h"
 #include "sdl_host.h"
@@ -583,12 +584,11 @@ static bool Run()
     ReleasePpo(&region);
     // Video uses the same port storage, not a display API.
     KauaiPixels::DibFrame frame;
-    frame.width = frame.height = 1;
-    frame.pitch = 4;
-    frame.pixels = {3, 5, 7, 0};
+    const auto dib = MakeDib(1, 1, 32, true);
+    CHECK(frame.Read(dib.data(), dib.size()));
     CHECK(port->DrawVideoFrame(frame, &single, &drawing));
     pixels = port->PrgbLockPixels();
-    CHECK(!std::memcmp(pixels + port->CbRow() + 4, frame.pixels.data(), 4));
+    CHECK(!std::memcmp(pixels + port->CbRow() + 4, frame.Pixels(), 4));
     // Exercise the public POSIX dispatchers as well as their shared draw code.
     std::memset(pixels, 0, port->CbRow() * 3);
     drawing.dxpPen = drawing.dypPen = 1;

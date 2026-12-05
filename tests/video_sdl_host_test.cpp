@@ -67,7 +67,8 @@ int main(int argc, char **argv)
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 32);
     CHECK(host->Info().frames == 3 && host->Info().width == 4);
     GraphicsEnvironment environment(port);
-    for (int i : {0, 1, 2, 0})
+    const auto beforeDraw = KauaiVideo::SDLVideoStats();
+    for (int i : {0, 0, 1, 2, 2, 0})
     {
         CHECK(host->DrawFrame(i, &environment, &bounds));
         const auto p = reinterpret_cast<const std::uint32_t *>(port->PrgbLockPixels());
@@ -75,6 +76,8 @@ int main(int argc, char **argv)
             CHECK((p[pixel] & 0xFFFFFF) == (i ? 0x0B1621u : 0x07F807u));
         port->Unlock();
     }
+    const auto afterDraw = KauaiVideo::SDLVideoStats();
+    CHECK(afterDraw.decoded == beforeDraw.decoded + 4 && afterDraw.presented == beforeDraw.presented + 6);
     CHECK(!port->FHasNativeContext() && !port->FHasNativeMirror());
     CHECK(!host->DrawFrame(-1, &environment, &bounds) && !host->DrawFrame(3, &environment, &bounds));
     CHECK(host->Start(0) && host->Playing());

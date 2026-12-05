@@ -1,7 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "avi_movie.h"
-#include <new>
-#include <utility>
 
 namespace KauaiVideo
 {
@@ -43,25 +41,6 @@ std::int32_t AviMovie::FrameForTime(std::int32_t milliseconds) const
 }
 bool AviMovie::DecodeFrame(std::int32_t frame, KauaiPixels::DibFrame &output)
 {
-    const auto bytes = mm_avi_frame_bytes(data, frame);
-    if (!bytes)
-        return false;
-    try
-    {
-        const auto info = mm_avi_info(data);
-        KauaiPixels::DibFrame next;
-        next.width = info.width;
-        next.height = info.height;
-        next.pitch = info.width * 4;
-        next.pixels.resize(bytes);
-        if (!mm_avi_decode_frame(data, frame, next.pixels.data(), next.pixels.size()))
-            return false;
-        output = std::move(next);
-        return true;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
+    return mm_avi_decode_owned_frame(data, frame, &output.storage) != 0;
 }
 } // namespace KauaiVideo

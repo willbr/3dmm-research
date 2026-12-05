@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/avi_movie.h"
 #include "mm/audio_clock.h"
+#include "mm/dib_frame.h"
 #include "mm/wide.h"
 #include <stdlib.h>
 #include <string.h>
@@ -560,5 +561,35 @@ int mm_avi_decode_frame(MMAviMovie *movie, MMI32 frame, unsigned char *output, s
     packet = &movie->frames[frame];
     for (i = 0; i < required / 4; ++i)
         memcpy(output + i * 4, packet->palette[movie->pixels[i]], 4);
+    return 1;
+}
+
+int mm_avi_decode_owned_frame(MMAviMovie *movie, MMI32 frame, MMDibFrame *output)
+{
+    const size_t required = mm_avi_frame_bytes(movie, frame);
+    const MMPixelSurface *surface = &output->buffer.surface;
+    MMDibFrame replacement = {0};
+    if (!required)
+        return 0;
+
+    if (surface->pixels && surface->width == movie->info.width && surface->height == movie->info.height &&
+        surface->depth == 32 && surface->pitch == movie->info.width * 4 && output->buffer.bytes == required)
+    {
+        if (!mm_avi_decode_frame(movie, frame, surface->pixels, required))
+            return 0;
+        output->source_depth = 32;
+        return 1;
+    }
+
+    if (!mm_pixel_buffer_init(&replacement.buffer, movie->info.width, movie->info.height, 32, 4))
+        return 0;
+    if (!mm_avi_decode_frame(movie, frame, replacement.buffer.surface.pixels, replacement.buffer.bytes))
+    {
+        mm_dib_frame_reset(&replacement);
+        return 0;
+    }
+    replacement.source_depth = 32;
+    mm_dib_frame_reset(output);
+    *output = replacement;
     return 1;
 }

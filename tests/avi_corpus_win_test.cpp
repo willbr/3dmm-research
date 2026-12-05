@@ -42,19 +42,20 @@ int main(int argc, char **argv)
         KauaiPixels::DibFrame frame;
         auto compare = [&](LONG index) {
             auto header = static_cast<BITMAPINFOHEADER *>(AVIStreamGetFrame(decoder, start + index));
-            if (!header || !movie.DecodeFrame(index, frame) || header->biWidth != frame.width ||
-                header->biHeight != frame.height || header->biBitCount != 8)
+            const auto &surface = frame.Surface();
+            if (!header || !movie.DecodeFrame(index, frame) || header->biWidth != surface.width ||
+                header->biHeight != surface.height || header->biBitCount != 8)
                 return false;
             const auto palette =
                 reinterpret_cast<const RGBQUAD *>(reinterpret_cast<const std::uint8_t *>(header) + header->biSize);
             const auto native =
                 reinterpret_cast<const std::uint8_t *>(palette + (header->biClrUsed ? header->biClrUsed : 256));
-            const auto pitch = (frame.width + 3) & ~3;
-            for (int y = 0; y < frame.height; ++y)
-                for (int x = 0; x < frame.width; ++x)
+            const auto pitch = (surface.width + 3) & ~3;
+            for (int y = 0; y < surface.height; ++y)
+                for (int x = 0; x < surface.width; ++x)
                 {
-                    const auto &color = palette[native[(frame.height - 1 - y) * pitch + x]];
-                    const auto p = frame.pixels.data() + y * frame.pitch + x * 4;
+                    const auto &color = palette[native[(surface.height - 1 - y) * pitch + x]];
+                    const auto p = frame.Pixels() + y * surface.pitch + x * 4;
                     if (p[0] != color.rgbBlue || p[1] != color.rgbGreen || p[2] != color.rgbRed || p[3])
                     {
                         std::fprintf(stderr, "Pixel mismatch frame %ld at %d,%d\n", index, x, y);

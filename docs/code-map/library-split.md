@@ -6683,6 +6683,15 @@ bottom-up rows directly and snapshots overlapping pixels before the
 flush. Top-down AVI DIBs and unsupported headers use DrawDib. SDL passes
 its decoded top-down frame to the same sampling code.
 
+`MMDibFrame` owns the decoded pixel buffer and source depth. DIB reads
+decode into replacement storage before publishing it, including when the
+encoded bytes are borrowed from the prior frame. AVI decodes write to an
+existing matching buffer after packet validation, or publish a replacement
+when the layout changes. A decoded AVI frame can outlive its decoder.
+Kauai's `DibFrame` releases the C owner on destruction and exposes its
+surface to the rasterizer. The SDL stream host retains the owner and frame
+index across repeated draws.
+
 `pixel_scroll.c` intersects the scroll rectangle with surface bounds and
 checks that both endpoints are visible. Row and pixel traversal follow the
 movement direction to preserve overlapping source samples without a surface
@@ -8922,7 +8931,7 @@ decoding, palette changes, delta-frame seeking and PCM assembly in C89. It
 owns bounded input, the validated packet index, per-frame palettes, PCM and
 one indexed reference image. It sizes the index and PCM from the validated
 lists, and validates each delta before modifying the reference image. The
-Kauai adapter borrows the PCM and supplies the destination BGRX buffer.
+Kauai adapter borrows the PCM and displays BGRX frames owned by C89.
 `avi-corpus-win-test` uses Windows VfW as a compatibility oracle. All 24
 original clips (4,458 frames) match its decoded pixels, forward/backward seeks,
 fractional timeline conversion and exact PCM on x86 and x64. `avi-movie-test`

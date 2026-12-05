@@ -53,18 +53,26 @@ int main()
     const Bytes pcm{128, 129, 130, 131};
     CHECK(audio.rate == 22050 && audio.pcm_bytes == pcm.size() && !std::memcmp(audio.pcm, pcm.data(), pcm.size()));
     KauaiPixels::DibFrame frame;
+    const std::uint8_t *storage = nullptr;
     for (int index : {0, 1, 2, 0, 2, 1})
     {
-        CHECK(movie.DecodeFrame(index, frame) && frame.sourceDepth == 32 && frame.pitch == 16);
+        CHECK(movie.DecodeFrame(index, frame) && frame.SourceDepth() == 32 && frame.Surface().pitch == 16);
+        CHECK(!storage || frame.Pixels() == storage);
+        storage = frame.Pixels();
         for (int i = 0; i < 16; ++i)
         {
-            CHECK(frame.pixels[i * 4] == (index ? 33 : 7));
-            CHECK(frame.pixels[i * 4 + 1] == (index ? 22 : 248));
-            CHECK(frame.pixels[i * 4 + 2] == (index ? 11 : 7) && frame.pixels[i * 4 + 3] == 0);
+            const auto pixel = frame.Pixels() + i * 4;
+            CHECK(pixel[0] == (index ? 33 : 7));
+            CHECK(pixel[1] == (index ? 22 : 248));
+            CHECK(pixel[2] == (index ? 11 : 7) && pixel[3] == 0);
         }
     }
-    const auto prior = frame.pixels;
-    CHECK(!movie.DecodeFrame(-1, frame) && !movie.DecodeFrame(3, frame) && frame.pixels == prior);
+    const Bytes prior(storage, storage + frame.Bytes());
+    const auto unchanged = [&] {
+        return frame.Pixels() == storage && frame.Bytes() == prior.size() &&
+               !std::memcmp(frame.Pixels(), prior.data(), prior.size());
+    };
+    CHECK(!movie.DecodeFrame(-1, frame) && !movie.DecodeFrame(3, frame) && unchanged());
     CHECK(!movie.Read(nullptr, original.size()) && movie.Info().frames == 3);
     // Unsupported codec, impossible geometry, timeline overflow, missing palette.
     const auto strf = Payload(original, "strf"), strh = Payload(original, "strh");
@@ -90,7 +98,7 @@ int main()
     badPacket[packet] = 0;
     badPacket[packet + 1] = 0x84; // A zero-length skip cannot advance a frame.
     AviMovie broken;
-    CHECK(broken.Read(badPacket.data(), badPacket.size()) && !broken.DecodeFrame(0, frame) && frame.pixels == prior);
+    CHECK(broken.Read(badPacket.data(), badPacket.size()) && !broken.DecodeFrame(0, frame) && unchanged());
     // Restore the outer RIFF length on each truncation so nested bounds are exercised too.
     for (std::size_t n = 0; n < original.size(); ++n)
     {
@@ -108,8 +116,9 @@ int main()
             Put32(bad, i + 4, UINT32_MAX);
             CHECK(!movie.Read(bad.data(), bad.size()) && movie.DecodeFrame(0, frame));
         }
+    CHECK(movie.DecodeFrame(1, frame) && unchanged());
     movie.Reset();
-    CHECK(movie.Info().frames == 0 && movie.Audio().pcm_bytes == 0 && !movie.DecodeFrame(0, frame));
+    CHECK(movie.Info().frames == 0 && movie.Audio().pcm_bytes == 0 && !movie.DecodeFrame(0, frame) && unchanged());
     std::puts("AVI: Video 1 colors/deltas, palette changes, PCM bytes, fractional/nonzero timeline, owned input, seeks "
               "and bounded failure passed.");
 }

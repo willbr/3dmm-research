@@ -31304,3 +31304,32 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 decoded video frame ownership (5 December 2026)
+
+An allocation-failure probe preserved the previous pixels, layout and
+source depth after failed DIB reads and AVI decodes. Matching AVI layouts
+reused storage without allocating, and decoded pixels survived closing
+the movie. The bounded DIB fixture also read an encoded DIB held inside the
+previous frame. The SDL host presented six draws with four decodes.
+Both decoder modules passed strict C89 on Windows x86 and x64 and Linux x64.
+
+The retail AVI corpus matched Windows VfW on all 4,458 decoded frames
+across 24 files, including seeks, timeline conversion and PCM. Studio's
+Movie Techniques clip completed with 130 decodes, 131 presentations and
+477,736 PCM bytes queued and consumed. Native SDL passed its seven other
+focused tests, including 3,024 DrawDib and 3,024 top-down fallback
+comparisons. Its existing 24-pixel System font metrics mismatch still
+fails `font-gdi`. Classic passed eight focused tests, portable Windows
+x64 passed eighteen and x86 passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T073233Z-7f37533c` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite, including SDL's retail timing and playback
+fidelity differences.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

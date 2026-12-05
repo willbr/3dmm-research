@@ -265,10 +265,9 @@ bool DrawDibFrame(const Surface32 &destination, const DibFrame &frame, const RC 
                   Region *region)
 {
     const auto to = RasterSurface(destination);
-    const MMPixelSurface image = {const_cast<byte *>(frame.pixels.data()), frame.width, frame.height, frame.pitch, 32};
     const auto target = RasterRect(rectangle);
     RasterClip clipped(clip, region);
-    return mm_dib_draw(&to, &image, frame.pixels.size(), frame.sourceDepth, &target, clipped.rectangle,
+    return mm_dib_draw(&to, &frame.Surface(), frame.Bytes(), frame.SourceDepth(), &target, clipped.rectangle,
                        clipped.region, StorageOverlaps) != 0;
 }
 bool SnapshotIndexed(const Surface8 &destination, const Surface32 &source, const RC &sourceRect,

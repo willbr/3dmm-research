@@ -3268,9 +3268,15 @@ AVI path samples borrowed bottom-up frames directly and copies the source
 only when pixel buffers overlap. SDL decoded frames use the same sampler.
 Formats outside the CPU AVI path still use native DrawDib.
 
-Next, move decoded video frame ownership into C89. Start with
-`DibFrame::Read` and `AviMovie::DecodeFrame`. Preserve transactional frame
-replacement and the SDL host's cached-frame lifetime.
+Decoded video frames now have a C89 owner shared by the DIB and AVI
+decoders. Failed reads and decodes retain the prior frame. AVI playback
+reuses matching storage, and the SDL host retains the decoded frame
+between draws.
+
+Next, load Studio AVI files directly into C89-owned storage. Adapt
+`FileObject` to the bounded read stream at `SDLStreamHost::Open` and remove
+the temporary full-file copy. Preserve the AVI size limit, validation of
+the first frame, borrowed PCM lifetime and cleanup when reopening.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

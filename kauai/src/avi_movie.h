@@ -3,6 +3,7 @@
 #define KAUAI_AVI_MOVIE_H
 #include "dib_frame.h"
 #include "mm/avi_movie.h"
+#include <vector>
 namespace KauaiVideo
 {
 // Original Studio's AVI 1.0 subset: indexed Video 1 and optional PCM audio.

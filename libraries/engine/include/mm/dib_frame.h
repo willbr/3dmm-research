@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_DIB_FRAME_H
 #define MM_ENGINE_DIB_FRAME_H
-#include "pixel_raster.h"
+#include "pixel_storage.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +19,19 @@ int mm_dib_info(const void *data, size_t available, MMDibInfo *);
 /* Decode a complete 24/32-bit DIB to a disjoint top-down BGRX32 surface of
  * the same dimensions. Zeroes X for 24-bit input and preserves X for 32-bit. */
 int mm_dib_decode(const void *data, size_t bytes, const MMPixelSurface *target);
+
+typedef struct MMDibFrame
+{
+    MMPixelBuffer buffer;
+    MMI32 source_depth;
+} MMDibFrame;
+
+/* An owning frame starts zeroed and must not be copied. Its top-down BGRX
+ * pixels remain valid through failed reads and until replacement or reset.
+ * Read also accepts a complete encoded DIB in the prior frame's storage. */
+int mm_dib_frame_read(MMDibFrame *, const void *data, size_t bytes);
+void mm_dib_frame_reset(MMDibFrame *);
+
 /* Stretch a decoded BGRX32 frame. Input depth selects the legacy 24- or
  * 32-bit sampling rule. With no overlap service the caller supplies disjoint
  * buffers. With a service, overlapping buffers are rejected. */

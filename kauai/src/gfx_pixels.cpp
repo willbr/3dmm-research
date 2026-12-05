@@ -28,8 +28,7 @@ bool GraphicsPort::DrawVideoFrame(const KauaiPixels::DibFrame &frame, SystemRect
 {
     MMPixelRect clip;
     const auto target = _VideoDrawTarget(*rectangle, *drawing, clip);
-    const MMPixelSurface input{const_cast<byte *>(frame.pixels.data()), frame.width, frame.height, frame.pitch, 32};
-    return mm_dib_port_draw_frame(&target, &input, frame.pixels.size(), frame.sourceDepth) != 0;
+    return mm_dib_port_draw_frame(&target, &frame.Surface(), frame.Bytes(), frame.SourceDepth()) != 0;
 }
 MMPixelLogicalBrush GraphicsPort::_LogicalPixelBrush(const GraphicsDrawingData &drawing)
 {

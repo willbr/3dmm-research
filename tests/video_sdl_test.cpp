@@ -27,8 +27,8 @@ int main()
         auto bytes = AviFixture::Fixture(true, sixteen);
         CHECK(player.Open(bytes.data(), bytes.size(), true) && player.Info().frames == 3);
         KauaiPixels::DibFrame image;
-        CHECK(player.DecodeFrame(0, image) && image.width == 4 && image.pixels[0] == 7);
-        CHECK(player.DecodeFrame(2, image) && image.pixels[0] == 33);
+        CHECK(player.DecodeFrame(0, image) && image.Surface().width == 4 && image.Pixels()[0] == 7);
+        CHECK(player.DecodeFrame(2, image) && image.Pixels()[0] == 33);
         const auto before = SDLVideoStats();
         CHECK(player.Play(0) && player.Playing());
         Wait(110);

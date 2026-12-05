@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 typedef struct MMAviMovie MMAviMovie;
+struct MMDibFrame;
 
 typedef struct MMAviInfo
 {
@@ -52,6 +53,10 @@ MMI32 mm_avi_frame_for_time(const MMAviMovie *, MMI32 milliseconds);
  * internal indexed reference frame; packet validation is deferred to decode. */
 size_t mm_avi_frame_bytes(const MMAviMovie *, MMI32 frame);
 int mm_avi_decode_frame(MMAviMovie *, MMI32 frame, unsigned char *output, size_t capacity);
+
+/* Decode into a C-owned frame that can outlive the movie. Reuse storage of
+ * the same layout. Failure preserves the previously published frame. */
+int mm_avi_decode_owned_frame(MMAviMovie *, MMI32 frame, struct MMDibFrame *output);
 
 /* Decode one packet into an existing top-down indexed frame. Skip blocks
  * retain the previous pixels. A failed decode leaves the buffer untouched. */

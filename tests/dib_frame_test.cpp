@@ -40,18 +40,24 @@ int main()
             std::size_t extent = 3;
             CHECK(KauaiPixels::DibFrameBytes(bytes.data(), 40, extent) && extent == bytes.size());
             CHECK(frame.Read(bytes.data(), bytes.size()));
-            CHECK(frame.width == 7 && frame.height == 5 && frame.pitch == 28);
+            const auto &surface = frame.Surface();
+            CHECK(surface.width == 7 && surface.height == 5 && surface.pitch == 28 && frame.SourceDepth() == depth);
             for (int y = 0; y < 5; ++y)
                 for (int x = 0; x < 7; ++x)
                 {
-                    auto pixel = frame.pixels.data() + y * frame.pitch + x * 4;
+                    auto pixel = frame.Pixels() + y * surface.pitch + x * 4;
                     CHECK(pixel[0] == x * 13 + y * 7 && pixel[1] == static_cast<std::uint8_t>(x * 31 + y * 3) &&
                           pixel[2] == x * 5 + y * 19 && pixel[3] == (depth == 32 ? 0x91 : 0));
                 }
-            const auto prior = frame.pixels;
-            const RC bounds(0, 0, frame.width, frame.height);
+            const auto storage = frame.Pixels();
+            const std::vector<std::uint8_t> prior(storage, storage + frame.Bytes());
+            const auto unchanged = [&] {
+                return frame.Pixels() == storage && frame.Bytes() == prior.size() &&
+                       !std::memcmp(frame.Pixels(), prior.data(), prior.size());
+            };
+            const RC bounds(0, 0, surface.width, surface.height);
             std::vector<std::uint8_t> drawn(prior.size(), 0xA5);
-            CHECK(KauaiPixels::DrawDibFrame({drawn.data(), frame.width, frame.height, frame.pitch}, frame, bounds));
+            CHECK(KauaiPixels::DrawDibFrame({drawn.data(), surface.width, surface.height, surface.pitch}, frame, bounds));
             CHECK(drawn == prior);
             drawn.assign(3 * 2 * 4, 0xA5);
             CHECK(KauaiPixels::DrawDibFrame({drawn.data(), 3, 2, 12}, frame, RC(0, 0, 3, 2)));
@@ -60,7 +66,7 @@ int main()
             for (int y = 0; y < 2; ++y)
                 for (int x = 0; x < 3; ++x)
                 {
-                    const auto source = prior.data() + (depth == 24 ? ys24[y] : ys32[y]) * frame.pitch +
+                    const auto source = prior.data() + (depth == 24 ? ys24[y] : ys32[y]) * surface.pitch +
                                         (depth == 24 ? xs24[x] : xs32[x]) * 4;
                     for (int byte = 0; byte < 4; ++byte)
                         CHECK(drawn[(y * 3 + x) * 4 + byte] == source[byte]);
@@ -79,12 +85,12 @@ int main()
             }
             else
                 CHECK(!mm_dib_port_draw_avi(&avi, bytes.data(), MM_DIB_RGB_HEADER_BYTES) && aviPixels[0] == 0xA5);
-            CHECK(!KauaiPixels::DrawDibFrame({frame.pixels.data(), frame.width, frame.height, frame.pitch}, frame,
+            CHECK(!KauaiPixels::DrawDibFrame({surface.pixels, surface.width, surface.height, surface.pitch}, frame,
                                              bounds));
-            CHECK(frame.pixels == prior);
+            CHECK(unchanged());
             for (std::size_t n = 0; n < bytes.size(); ++n)
             {
-                CHECK(!frame.Read(bytes.data(), n) && frame.pixels == prior && frame.width == 7);
+                CHECK(!frame.Read(bytes.data(), n) && unchanged() && surface.width == 7);
                 ++rejected;
             }
             for (const auto &field : {std::pair<unsigned, std::uint32_t>{0, 108},
@@ -98,15 +104,23 @@ int main()
             {
                 auto bad = bytes;
                 PutDib32(bad, field.first, field.second);
-                CHECK(!frame.Read(bad.data(), bad.size()) && frame.pixels == prior);
+                CHECK(!frame.Read(bad.data(), bad.size()) && unchanged());
                 extent = 3;
                 CHECK(!KauaiPixels::DibFrameBytes(bad.data(), 40, extent) && extent == 3);
             }
             auto bad = bytes;
             PutDib32(bad, 4, INT32_MAX);
-            CHECK(!frame.Read(bad.data(), bad.size()) && frame.pixels == prior);
-            CHECK(!frame.Read(nullptr, 100) && frame.pixels == prior && bytes == untouched);
+            CHECK(!frame.Read(bad.data(), bad.size()) && unchanged());
+            CHECK(!frame.Read(nullptr, 100) && unchanged() && bytes == untouched);
         }
+    const auto inner = MakeDib(2, 2, 32, false);
+    auto outer = MakeDib(static_cast<int>(inner.size() / 4), 1, 32, false);
+    std::memcpy(outer.data() + MM_DIB_RGB_HEADER_BYTES, inner.data(), inner.size());
+    KauaiPixels::DibFrame nested;
+    CHECK(nested.Read(outer.data(), outer.size()) && nested.Bytes() == inner.size());
+    CHECK(nested.Read(nested.Pixels(), nested.Bytes()) && nested.Bytes() == inner.size() - MM_DIB_RGB_HEADER_BYTES);
+    CHECK(nested.Surface().width == 2 && nested.Surface().height == 2 &&
+          !std::memcmp(nested.Pixels(), inner.data() + MM_DIB_RGB_HEADER_BYTES, nested.Bytes()));
     std::printf("DIB frames: top/bottom orientation, BGR/BGRX pixels, padding, overflow and %u transactional "
                 "truncation rejections passed.\n",
                 rejected);
