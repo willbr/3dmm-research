@@ -9049,6 +9049,11 @@ the window, and applies framework marks or system invalidation. On scroll
 it finds covering objects, moves pending damage and sequences the exposed
 rectangles. Kauai provides native damage queries, pixel scrolling, Mac
 visibility clipping and repaint callbacks.
+`graphics_window.c` owns the opaque window and port binding and sequences
+screen creation, MDI attachment and activation. The graphics tree resolves
+borrowed ports through the current parent. It releases owned ports after
+their children. Kauai supplies native window and port operations, the
+classic Mac window reference and virtual activation notifications.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

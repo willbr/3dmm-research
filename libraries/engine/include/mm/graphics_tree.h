@@ -13,11 +13,18 @@ typedef struct MMGraphicsBounds
     MMPixelRect absolute, relative, current, visible;
 } MMGraphicsBounds;
 
+typedef struct MMGraphicsWindowBinding
+{
+    void *handle, *port;
+    int inherits_port;
+} MMGraphicsWindowBinding;
+
 typedef struct MMGraphicsTreeNode
 {
     struct MMGraphicsTreeNode *parent, *first_child, *next_sibling;
     void *owner;
     MMGraphicsBounds bounds;
+    MMGraphicsWindowBinding binding;
     MMI32 grid;
     int freeing;
 } MMGraphicsTreeNode;
@@ -48,6 +55,7 @@ int mm_graphics_tree_move(MMGraphicsTree *, MMGraphicsTreeNode *, MMGraphicsTree
 /* Missing nodes leave the output unchanged. A first sibling yields null. */
 int mm_graphics_tree_previous(const MMGraphicsTree *, const MMGraphicsTreeNode *, MMGraphicsTreeNode **);
 MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *);
+void *mm_graphics_tree_port(const MMGraphicsTreeNode *);
 /* The walker only asks for siblings below its root. */
 extern const MMTreeWalkLinks mm_graphics_tree_walk_links;
 
@@ -122,8 +130,7 @@ typedef struct MMGraphicsCleanupServices
     void (*release_cursor)(void *owner);
 } MMGraphicsCleanupServices;
 
-void mm_graphics_tree_finish(MMGraphicsTree *, MMGraphicsTreeNode *, const void *port, const void *parent_port,
-                             int has_window, const MMGraphicsCleanupServices *);
+void mm_graphics_tree_finish(MMGraphicsTree *, MMGraphicsTreeNode *, const MMGraphicsCleanupServices *);
 
 #ifdef __cplusplus
 }

@@ -16,64 +16,12 @@ ASSERTNAME
 
 #define kswKindGob 0x526F
 
-/***************************************************************************
-    Create the screen gob.  If fgobEnsureHwnd is set, ensures that the
-    screen gob has an OS window associated with it.
-***************************************************************************/
-bool GraphicsObject::FInitScreen(ulong grfgob, long ginDef)
+void GraphicsObject::_BindNativeWindow(void *owner, void *window)
 {
-    PGraphicsObject pgob;
-
-    switch (ginDef)
-    {
-    case kginDraw:
-    case kginMark:
-    case kginSysInval:
-        _ginDefGob = ginDef;
-        break;
-    }
-
-    if ((pgob = NewObj GraphicsObject(khidScreen)) == pvNil)
-        return fFalse;
-    Assert(pgob == PgobScreen(), 0);
-
-    if (grfgob & fgobEnsureHwnd)
-    {
-        // REVIEW shonk: create the hwnd and attach it
-        RawRtn();
-    }
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Make the GraphicsObject a wrapper for the given system window.
-***************************************************************************/
-bool GraphicsObject::FAttachHwnd(HWND hwnd)
-{
-    if (_hwnd != hNil)
-    {
-        ReleasePpo(&_pgpt);
-        _ForgetHwnd();
-    }
-    if (hwnd != hNil)
-    {
-        if ((_pgpt = GraphicsPort::PgptNew(&hwnd->port)) == pvNil)
-            return fFalse;
-        _hwnd = hwnd;
-        if (_hwnd->windowKind != dialogKind)
-            _hwnd->windowKind = kswKindGob;
-        _hwnd->refCon = (long)this;
-        SetRcFromHwnd();
-    }
-    return fTrue;
-}
-
-void GraphicsObject::_ForgetHwnd(void)
-{
-    if (_hwnd != hNil)
-        _hwnd->refCon = 0;
-    _hwnd = hNil;
+    const auto hwnd = static_cast<HWND>(window);
+    if (hwnd->windowKind != dialogKind)
+        hwnd->windowKind = kswKindGob;
+    hwnd->refCon = (long)owner;
 }
 
 /***************************************************************************
@@ -103,7 +51,7 @@ HWND GraphicsObject::HwndMdiActive(void)
     if (hwnd->windowKind < userKind)
         return hNil;
     const auto screen = PgobScreen();
-    if (screen && screen->_hwnd == hwnd)
+    if (screen && reinterpret_cast<HWND>(screen->Hwnd()) == hwnd)
         return hNil;
     return hwnd;
 }
@@ -147,7 +95,8 @@ void GraphicsObject::_DestroyHwnd(HWND hwnd)
 ***************************************************************************/
 void GraphicsObject::TrackGrow(PEVT pevt)
 {
-    Assert(_hwnd != hNil, "gob has no hwnd");
+    const auto hwnd = reinterpret_cast<HWND>(Hwnd());
+    Assert(hwnd != hNil, "gob has no hwnd");
     Assert(pevt->what == mouseDown, "wrong EVT");
 
     long lw;
@@ -156,9 +105,9 @@ void GraphicsObject::TrackGrow(PEVT pevt)
 
     GetMinMax(&rc);
     rcs = SystemRectangle(rc);
-    if ((lw = GrowWindow(&_hwnd->port, pevt->where, &rcs)) != 0)
+    if ((lw = GrowWindow(&hwnd->port, pevt->where, &rcs)) != 0)
     {
-        SizeWindow(&_hwnd->port, SwLow(lw), SwHigh(lw), fFalse);
+        SizeWindow(&hwnd->port, SwLow(lw), SwHigh(lw), fFalse);
         _SetRcCur();
     }
 }
@@ -178,7 +127,7 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
 
         const auto window = _WindowAtOffset(&offset);
         if (window)
-            pprt = &window->_hwnd->port;
+            pprt = &reinterpret_cast<HWND>(window->Hwnd())->port;
         else
             GetWMgrPort(&pprt);
         GetPort(&pprtSav);
@@ -232,16 +181,17 @@ void GraphicsObject::Clean(void)
 ***************************************************************************/
 void GraphicsObject::SetHwndName(PSTZ pstz)
 {
-    if (hNil == _hwnd)
+    const auto hwnd = reinterpret_cast<HWND>(Hwnd());
+    if (hNil == hwnd)
     {
         Bug("GraphicsObject doesn't have an hwnd");
         return;
     }
     if (pvNil != vpmubCur)
     {
-        vpmubCur->FChangeListCid(cidChooseWnd, (long)_hwnd, pvNil, (long)_hwnd, pstz);
+        vpmubCur->FChangeListCid(cidChooseWnd, (long)hwnd, pvNil, (long)hwnd, pstz);
     }
-    SetWTitle(&_hwnd->port, (byte *)pstz);
+    SetWTitle(&hwnd->port, (byte *)pstz);
 }
 
 /***************************************************************************
@@ -251,17 +201,6 @@ void GraphicsObject::SetHwndName(PSTZ pstz)
 void GraphicsObject::MakeHwndActive(HWND hwnd)
 {
     Assert(hwnd != hNil, "nil hwnd");
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    gte.Init(PgobScreen(), fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->_hwnd == hwnd)
-        {
-            SelectWindow(&hwnd->port);
-            return;
-        }
-    }
+    if (mm_graphics_window_find(_graphicsTree.first_root, hwnd))
+        SelectWindow(&hwnd->port);
 }

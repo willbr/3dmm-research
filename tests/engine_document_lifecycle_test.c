@@ -3,6 +3,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
+#include "mm/graphics_window.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -780,8 +781,6 @@ typedef struct GraphicsOwner
     MMGraphicsTreeNode node;
     MMReference refs;
     GraphicsLifetime *host;
-    void *port;
-    int window;
     char id;
 } GraphicsOwner;
 
@@ -835,11 +834,9 @@ static int graphics_destroy(void *context, void *pointer)
     static const MMGraphicsCleanupServices cleanup = {graphics_cleanup_issue, graphics_release_port,
         graphics_destroy_window, graphics_dispose_variables, graphics_release_cursor};
     GraphicsOwner *owner = pointer;
-    GraphicsOwner *parent = owner->node.parent ? owner->node.parent->owner : 0;
     GraphicsLifetime *host = context;
     graphics_trace(owner, 'd');
-    mm_graphics_tree_finish(&host->tree, &owner->node, owner->port, parent ? parent->port : 0, owner->window,
-                            &cleanup);
+    mm_graphics_tree_finish(&host->tree, &owner->node, &cleanup);
     return 1;
 }
 
@@ -850,7 +847,7 @@ static void graphics_forget_window(void *context, void *pointer)
     GraphicsOwner *owner = pointer;
     (void)context;
     graphics_trace(owner, 'f');
-    owner->window = 0;
+    owner->node.binding.handle = NULL;
 }
 
 static const MMGraphicsReleaseServices graphics_services = {graphics_invalidate, graphics_release,
@@ -871,8 +868,9 @@ static void graphics_owner_init(GraphicsLifetime *host, GraphicsOwner *owner, ch
 {
     mm_graphics_tree_link(&host->tree, &owner->node, owner, anchor, sibling);
     owner->host = host;
-    owner->port = port;
-    owner->window = window;
+    if (port)
+        owner->node.binding.port = port;
+    owner->node.binding.handle = window ? owner : NULL;
     owner->id = id;
     mm_reference_init(&owner->refs);
 }
@@ -882,7 +880,7 @@ static void graphics_lifetime(void)
     GraphicsLifetime host;
     memset(&host, 0, sizeof(host));
     graphics_owner_init(&host, &host.root, 'a', &host.root, 1, 0, 0);
-    graphics_owner_init(&host, &host.child, 'b', host.root.port, 0, &host.root.node, 0);
+    graphics_owner_init(&host, &host.child, 'b', NULL, 0, &host.root.node, 0);
     mm_reference_add(&host.root.refs);
     mm_reference_add(&host.child.refs);
     CHECK(mm_graphics_tree_release(&host.root.node, &host.root.refs, &graphics_services, &host) == 1);
@@ -898,11 +896,208 @@ static void graphics_lifetime(void)
 
     memset(&host, 0, sizeof(host));
     graphics_owner_init(&host, &host.root, 'a', &host.root, 1, 0, 0);
-    graphics_owner_init(&host, &host.child, 'b', host.root.port, 0, &host.root.node, 0);
+    graphics_owner_init(&host, &host.child, 'b', NULL, 0, &host.root.node, 0);
     graphics_owner_init(&host, &host.peer, 'c', &host.peer, 1, &host.root.node, 1);
     mm_reference_add(&host.root.refs);
     CHECK(mm_graphics_tree_shutdown(&host.tree, &graphics_services, &host) == 1 && !host.tree.first_root);
     CHECK(!strcmp(host.trace, "fara" "faraia" "rbdbvbcb" "dapavaca" "fcrcicdcpcvccc"));
+}
+
+typedef struct WindowProbe WindowProbe;
+typedef struct WindowToken
+{
+    WindowProbe *probe;
+    MMGraphicsTreeNode *bound;
+} WindowToken;
+
+struct WindowProbe
+{
+    MMGraphicsTree tree;
+    MMGraphicsTreeNode screen, child;
+    WindowToken windows[3], ports[3];
+    int used, created, port_status, refresh_status;
+    char trace[24];
+};
+
+static void window_event(WindowProbe *probe, char event)
+{
+    CHECK(probe->used < 23);
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = '\0';
+}
+
+static int window_new_port(void *context, void *window, void **port)
+{
+    WindowProbe *probe = context;
+    CHECK(!((WindowToken *)window)->bound);
+    window_event(probe, 'P');
+    if (probe->port_status > 0)
+    {
+        CHECK(probe->created < 3);
+        probe->ports[probe->created].probe = probe;
+        *port = &probe->ports[probe->created++];
+    }
+    return probe->port_status;
+}
+
+static void window_release_port(void *port) { window_event(((WindowToken *)port)->probe, 'L'); }
+
+static void window_bind(void *owner, void *window)
+{
+    WindowToken *token = window;
+    MMGraphicsTreeNode *node = owner;
+    CHECK(node->binding.handle == window && node->binding.port);
+    token->bound = node;
+    window_event(token->probe, 'B');
+}
+
+static void window_unbind(void *window)
+{
+    WindowToken *token = window;
+    CHECK(token->bound->binding.handle == window);
+    token->bound = NULL;
+    window_event(token->probe, 'U');
+}
+
+static int window_refresh(void *context, void *owner)
+{
+    WindowProbe *probe = context;
+    MMGraphicsTreeNode *node = owner;
+    CHECK(((WindowToken *)node->binding.handle)->bound == node);
+    window_event(probe, 'R');
+    return probe->refresh_status;
+}
+
+static int screen_create(void *context, MMGraphicsTreeNode **node)
+{
+    WindowProbe *probe = context;
+    window_event(probe, 'S');
+    *node = &probe->screen;
+    mm_graphics_tree_link(&probe->tree, *node, *node, NULL, 0);
+    return 1;
+}
+
+static void screen_release(void *context, void *owner)
+{
+    WindowProbe *probe = context;
+    CHECK(owner == &probe->screen && !probe->screen.binding.handle);
+    window_event(probe, 'F');
+    CHECK(mm_graphics_tree_unlink(&probe->tree, owner));
+}
+
+static int mdi_create(void *context, void *title, void **window)
+{
+    WindowProbe *probe = context;
+    CHECK(probe == title);
+    window_event(probe, 'W');
+    *window = &probe->windows[2];
+    return 1;
+}
+
+static void mdi_destroy(void *window)
+{
+    WindowToken *token = window;
+    CHECK(!token->bound);
+    window_event(token->probe, 'X');
+}
+
+static void graphics_window(void)
+{
+    static const MMGraphicsWindowServices host = {window_new_port, window_release_port, window_bind,
+        window_unbind, window_refresh};
+    static const MMGraphicsScreenServices screen = {screen_create, screen_release};
+    static const MMGraphicsMdiServices mdi = {mdi_create, mdi_destroy};
+    WindowProbe probe = {0};
+    long mode = MM_GRAPHICS_DAMAGE_SYSTEM;
+    int index;
+    for (index = 0; index < 3; ++index)
+        probe.windows[index].probe = &probe;
+    CHECK(!mm_graphics_window_open_screen(NULL, 1, MM_GRAPHICS_DAMAGE_MARK, &mode, &host, &screen, &probe));
+    CHECK(mode == MM_GRAPHICS_DAMAGE_SYSTEM && !probe.used && !probe.tree.first_root);
+
+    CHECK(!mm_graphics_window_open_screen(&probe.windows[0], 1, MM_GRAPHICS_DAMAGE_MARK, &mode, &host, &screen, &probe));
+    CHECK(mode == MM_GRAPHICS_DAMAGE_MARK && !strcmp(probe.trace, "SPF") && !probe.tree.first_root);
+    probe.used = 0;
+    probe.port_status = probe.refresh_status = 1;
+    CHECK(mm_graphics_window_open_screen(&probe.windows[0], 1, MM_GRAPHICS_DAMAGE_DEFAULT, &mode, &host, &screen, &probe));
+    CHECK(mode == MM_GRAPHICS_DAMAGE_MARK && !strcmp(probe.trace, "SPBR"));
+    CHECK(mm_graphics_window_find(probe.tree.first_root, &probe.windows[0]) == &probe.screen);
+
+    mm_graphics_tree_link(&probe.tree, &probe.child, &probe.child, &probe.screen, 0);
+    CHECK(mm_graphics_window_attach(&probe.child, NULL, &host, &probe));
+    CHECK(mm_graphics_tree_port(&probe.child) == &probe.ports[0] && !strcmp(probe.trace, "SPBR"));
+    probe.used = 0;
+    probe.port_status = 0;
+    CHECK(!mm_graphics_window_attach(&probe.screen, &probe.windows[1], &host, &probe));
+    CHECK(!strcmp(probe.trace, "LUP") && !probe.screen.binding.handle && !mm_graphics_tree_port(&probe.child));
+    CHECK(!mm_graphics_window_find(probe.tree.first_root, &probe.windows[0]));
+    probe.used = 0;
+    probe.port_status = 1;
+    CHECK(mm_graphics_window_attach(&probe.screen, &probe.windows[1], &host, &probe));
+    CHECK(!strcmp(probe.trace, "PBR") && mm_graphics_tree_port(&probe.child) == &probe.ports[1]);
+
+    probe.used = 0;
+    probe.port_status = 0;
+    CHECK(!mm_graphics_window_open_mdi(&probe.child, &probe, &host, &mdi, &probe));
+    CHECK(!strcmp(probe.trace, "WPX") && !probe.child.binding.handle && !mm_graphics_tree_port(&probe.child));
+    probe.used = 0;
+    probe.port_status = 1;
+    probe.refresh_status = -4;
+    CHECK(mm_graphics_window_open_mdi(&probe.child, &probe, &host, &mdi, &probe) == -4);
+    CHECK(!strcmp(probe.trace, "WPBR") && probe.child.binding.handle == &probe.windows[2]);
+    mm_graphics_window_forget(&probe.child, &host);
+    CHECK(!probe.child.binding.handle && probe.child.binding.port == &probe.ports[2]);
+    mm_graphics_window_drop_port(&probe.child, &host);
+    CHECK(!strcmp(probe.trace, "WPBRUL") && !probe.child.binding.port);
+    CHECK(mm_graphics_window_attach(&probe.screen, NULL, &host, &probe));
+    CHECK(!strcmp(probe.trace, "WPBRULLU"));
+}
+
+typedef struct ActivationProbe
+{
+    MMGraphicsTree tree;
+    MMGraphicsTreeNode *expected_front;
+    int used, active;
+    char trace[10], fail;
+} ActivationProbe;
+
+static void activation_missing(void *owner) { (void)owner; CHECK(0); }
+
+static int activation_changed(void *context, void *owner, int active)
+{
+    ActivationProbe *probe = context;
+    char event = *(const char *)owner;
+    CHECK(probe->tree.first_root == probe->expected_front && active == probe->active && probe->used < 9);
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = '\0';
+    return event == probe->fail ? -5 : 1;
+}
+
+static void graphics_activation(void)
+{
+    static const MMGraphicsActivationServices host = {activation_missing, activation_changed};
+    ActivationProbe probe = {0};
+    MMGraphicsTreeNode root, peer, back, front, leaf;
+    mm_graphics_tree_link(&probe.tree, &peer, "p", NULL, 0);
+    mm_graphics_tree_link(&probe.tree, &root, "r", &peer, 1);
+    mm_graphics_tree_link(&probe.tree, &back, "b", &root, 0);
+    mm_graphics_tree_link(&probe.tree, &front, "f", &root, 0);
+    mm_graphics_tree_link(&probe.tree, &leaf, "l", &front, 0);
+    probe.expected_front = &root;
+    probe.active = 1;
+    CHECK(mm_graphics_window_activate(&probe.tree, &root, 1, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rbfl") && root.next_sibling == &peer);
+
+    CHECK(mm_graphics_tree_move(&probe.tree, &peer, NULL) == MM_GRAPHICS_TREE_MOVED);
+    probe.expected_front = &peer;
+    probe.active = probe.used = 0;
+    CHECK(mm_graphics_window_activate(&probe.tree, &root, 0, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rbfl") && peer.next_sibling == &root);
+
+    probe.used = 0;
+    probe.fail = 'b';
+    CHECK(mm_graphics_window_activate(&probe.tree, &root, 0, &host, &probe) == -5);
+    CHECK(!strcmp(probe.trace, "rb"));
 }
 
 typedef struct GraphicsLayout
@@ -1443,6 +1638,8 @@ int main(void)
     graphics_links();
     graphics_lookup();
     graphics_lifetime();
+    graphics_window();
+    graphics_activation();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

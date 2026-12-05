@@ -32465,3 +32465,31 @@ retail pixel comparisons. Static-caption suite
 `20261205T170546Z-89baebd1` kept all twelve prior comparison statuses,
 including matched frame sequence and mixed PCM against retail in both
 players.
+
+## C89 graphics window attachment and activation (5 December 2026)
+
+The lifecycle fixture checks screen startup, port replacement failure,
+MDI failure cleanup, and borrowed ports across detach and reattach. It
+checks frontmost placement before activation, back-to-front callback
+order, and propagation of a callback error. Live SDL verifies window
+lookup, child port resolution on reattachment and activation callbacks.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed eight checks and classic x64 passed nine. All 40 focused
+portable x64 checks passed, including the full C89 syntax check. Native SDL
+passed eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All nine Studio V3dmm checks passed. Six VMM files, nine camera
+images and three Marcus fixture frames matched byte for byte. The first
+Movie Techniques run matched 14 sampled screens and the frame and PCM
+counters. Twelve icon pixels differed in the first scene capture. The
+repeat matched all 15 sampled screens, the additional settled scene
+capture and the frame and PCM counters.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite
+`20261205T171918Z-b291440d` kept all twelve prior comparison statuses,
+including matched frame sequence and mixed PCM against retail in both
+players.

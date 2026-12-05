@@ -52,7 +52,7 @@ void GraphicsObject::SetHwndName(PString name)
 {
     AssertPo(name, 0);
     std::string utf8;
-    if (KauaiSDL::Main().IsWindow(_hwnd) &&
+    if (KauaiSDL::Main().IsWindow(Hwnd()) &&
         KauaiFonts::TextToUtf8({name->Prgch(), static_cast<std::size_t>(name->Cch()),
                                 sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes},
                                utf8))

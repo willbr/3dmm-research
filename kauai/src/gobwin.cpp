@@ -144,7 +144,7 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
         const auto window = _WindowAtOffset(&offset);
         GetCursorPos(&pts);
         if (window)
-            ScreenToClient(window->_hwnd, &pts);
+            ScreenToClient(window->Hwnd(), &pts);
         *ppt = PT(pts);
         ppt->xp -= offset.xp;
         ppt->yp -= offset.yp;
@@ -184,13 +184,13 @@ void GraphicsObject::Clean(void)
 ***************************************************************************/
 void GraphicsObject::SetHwndName(PString pstn)
 {
-    if (hNil == _hwnd)
+    if (hNil == Hwnd())
     {
         Bug("GraphicsObject doesn't have an hwnd");
         return;
     }
 #ifdef KAUAI_SDL3
-    if (KauaiSDL::Main().IsWindow(_hwnd))
+    if (KauaiSDL::Main().IsWindow(Hwnd()))
     {
         try
         {
@@ -216,9 +216,9 @@ void GraphicsObject::SetHwndName(PString pstn)
 #endif
     if (pvNil != vpmubCur)
     {
-        vpmubCur->FChangeListCid(cidChooseWnd, (long)_hwnd, pvNil, (long)_hwnd, pstn);
+        vpmubCur->FChangeListCid(cidChooseWnd, (long)Hwnd(), pvNil, (long)Hwnd(), pstn);
     }
-    SetWindowText(_hwnd, pstn->Psz());
+    SetWindowText(Hwnd(), pstn->Psz());
 }
 
 /***************************************************************************

@@ -21,6 +21,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
+#include "mm/graphics_window.h"
 #include "mm/script_runtime.h"
 #include "mm/tree_walk.h"
 class Cursor;
@@ -107,14 +108,15 @@ class GraphicsObject : public GraphicsObject_PAR
   private:
     static MMGraphicsTree _graphicsTree;
 
-    CoreNative::WindowHandle _hwnd;   // the OS window (may be nil)
-    PGraphicsPort _pgpt;   // the graphics port (may be shared with the parent)
     PCursor _pcurs; // the cursor to show over this gob
 
     // tree management
     MMGraphicsTreeNode _treeNode{};
     struct LifecycleHost;
-    void _ForgetHwnd(void);
+    static const MMGraphicsWindowServices _windowServices;
+#ifdef MAC
+    static void _BindNativeWindow(void *owner, void *window);
+#endif
 
     static PGraphicsObject _ObjectForNode(const MMGraphicsTreeNode *node)
     {
@@ -186,7 +188,7 @@ class GraphicsObject : public GraphicsObject_PAR
     bool FCreateAndAttachMdi(PString pstnTitle);
     CoreNative::WindowHandle Hwnd(void)
     {
-        return _hwnd;
+        return static_cast<CoreNative::WindowHandle>(_treeNode.binding.handle);
     }
     CoreNative::WindowHandle HwndContainer(void);
     virtual void GetMinMax(RC *prcMinMax);
@@ -239,7 +241,7 @@ class GraphicsObject : public GraphicsObject_PAR
 
     PGraphicsPort Pgpt(void)
     {
-        return _pgpt;
+        return static_cast<PGraphicsPort>(mm_graphics_tree_port(&_treeNode));
     }
     void InvalRc(RC *prc, long gin = kginDefault);
     void ValidRc(RC *prc, long gin = kginDefault);

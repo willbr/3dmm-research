@@ -2,6 +2,7 @@
 #include "sdl_host.h"
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <windows.h>
 #include "frame.h"
@@ -33,6 +34,19 @@ class RedirectedHit : public GraphicsObject
             *local = PT(8, 9);
         return PgobPar();
     }
+};
+
+class WindowActivationProbe : public GraphicsObject
+{
+    std::string &_events;
+    char _activated, _deactivated;
+
+  protected:
+    void _ActivateHwnd(bool active) override { _events += active ? _activated : _deactivated; }
+
+  public:
+    WindowActivationProbe(GraphicsObjectBlock *block, std::string &events, char activated, char deactivated)
+        : GraphicsObject(block), _events(events), _activated(activated), _deactivated(deactivated) {}
 };
 
 int main()
@@ -159,6 +173,24 @@ int main()
     CHECK(child->FGetRcInval(&dirty, kginMark) && dirty == area);
 
     redirect->Release();
+    const auto window = root->Hwnd();
+    CHECK(window && child->Pgpt() == root->Pgpt());
+    CHECK(root->FAttachHwnd(nullptr) && !root->Hwnd() && !child->Pgpt());
+    CHECK(!GraphicsObject::PgobFromHwnd(window));
+    CHECK(root->FAttachHwnd(window) && root->Pgpt() && child->Pgpt() == root->Pgpt());
+    CHECK(GraphicsObject::PgobFromHwnd(window) == root);
+
+    std::string events;
+    GraphicsObjectBlock backBlock(7126, root, fgobNil, kginMark, &parentBounds);
+    GraphicsObjectBlock frontBlock(7127, root, fgobNil, kginMark, &parentBounds);
+    auto back = NewObj WindowActivationProbe(&backBlock, events, 'A', 'a');
+    auto front = NewObj WindowActivationProbe(&frontBlock, events, 'B', 'b');
+    CHECK(back && front);
+    GraphicsObject::ActivateHwnd(window, true);
+    GraphicsObject::ActivateHwnd(window, false);
+    CHECK(events == "ABab");
+    front->Release();
+    back->Release();
     child->Release();
     CHECK(!root->PgobFromGrid(childGrid));
     parent->Release();
@@ -169,5 +201,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds, object lookup, virtual hit testing, scroll damage and encoded title passed.");
+              "bounds, object lookup, virtual hit testing, scroll damage, attachment and activation passed.");
 }

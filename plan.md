@@ -3425,8 +3425,14 @@ window in the existing search scopes and live sibling order. It assigns
 the runtime grid ID when linking a node and keeps it through reordering.
 Kauai supplies handler IDs, virtual class checks and native window handles.
 Classic Mac resolves its graphics object from the window's native reference.
-Next, move graphics window attachment and activation sequencing into C89.
-Kauai supplies native window and port operations and activation callbacks.
+C89 now owns graphics window and port bindings. It sequences screen and
+MDI startup, attachment, failure cleanup, and back-to-front activation
+notifications. Children resolve shared ports through their parents, so
+they follow port replacement. Kauai supplies native window and port
+operations and activation callbacks.
+Next, move graphics rectangle drag tracking into C89, including constrained
+movement and the solid or patterned outline updates. Kauai supplies pointer
+samples and draws the outline.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

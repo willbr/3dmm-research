@@ -49,6 +49,32 @@ static RC NativeGraphicsRect(const MMPixelRect &rect)
     return RC(rect.left, rect.top, rect.right, rect.bottom);
 }
 
+const MMGraphicsWindowServices GraphicsObject::_windowServices{
+    [](void *context, void *window, void **port) {
+        return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+#ifdef MAC
+            *port = GraphicsPort::PgptNew(&static_cast<HWND>(window)->port);
+#else
+            *port = GraphicsPort::PgptNewHwnd(static_cast<CoreNative::WindowHandle>(window));
+#endif
+            return *port ? 1 : 0;
+        });
+    },
+    [](void *port) { static_cast<PGraphicsPort>(port)->Release(); },
+#ifdef MAC
+    _BindNativeWindow,
+    [](void *window) { static_cast<HWND>(window)->refCon = 0; },
+#else
+    nullptr,
+    nullptr,
+#endif
+    [](void *context, void *owner) {
+        return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+            static_cast<PGraphicsObject>(owner)->SetRcFromHwnd();
+            return 1;
+        });
+    }};
+
 /***************************************************************************
     Fill in the elements of the GraphicsObjectBlock.
 ***************************************************************************/
@@ -93,7 +119,7 @@ const MMGraphicsReleaseServices GraphicsObject::LifecycleHost::release{
         delete static_cast<PGraphicsObject>(owner);
         return 1;
     },
-    [](void *, void *owner) { static_cast<PGraphicsObject>(owner)->_ForgetHwnd(); }};
+    [](void *, void *owner) { mm_graphics_window_forget(&static_cast<PGraphicsObject>(owner)->_treeNode, &_windowServices); }};
 
 const MMGraphicsCleanupServices GraphicsObject::LifecycleHost::cleanup{
     [](void *, int issue) {
@@ -106,8 +132,8 @@ const MMGraphicsCleanupServices GraphicsObject::LifecycleHost::cleanup{
             Bug("corrupt gob tree");
         }
     },
-    [](void *owner) { ReleasePpo(&static_cast<PGraphicsObject>(owner)->_pgpt); },
-    [](void *owner) { _DestroyHwnd(static_cast<PGraphicsObject>(owner)->_hwnd); },
+    [](void *owner) { mm_graphics_window_drop_port(&static_cast<PGraphicsObject>(owner)->_treeNode, &_windowServices); },
+    [](void *owner) { _DestroyHwnd(static_cast<PGraphicsObject>(owner)->Hwnd()); },
     [](void *owner) { mm_script_variables_dispose(&static_cast<PGraphicsObject>(owner)->_scriptVariables); },
     [](void *owner) { ReleasePpo(&static_cast<PGraphicsObject>(owner)->_pcurs); }};
 
@@ -119,6 +145,57 @@ void GraphicsObject::ShutDown(void)
     DocumentStorageHost host(nullptr);
     mm_graphics_tree_shutdown(&_graphicsTree, &LifecycleHost::release, &host);
     host.Rethrow();
+}
+
+bool GraphicsObject::FInitScreen(ulong grfgob, long ginDef)
+{
+    static const MMGraphicsScreenServices services{
+        [](void *context, MMGraphicsTreeNode **node) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+#ifdef MAC
+                const auto screen = NewObj GraphicsObject(khidScreen);
+#else
+                GraphicsObjectBlock block(khidScreen, nullptr);
+                const auto screen = NewObj GraphicsObject(&block);
+#endif
+                if (!screen)
+                    return 0;
+                Assert(screen == PgobScreen(), 0);
+                *node = &screen->_treeNode;
+                return 1;
+            });
+        },
+        [](void *context, void *owner) {
+            auto &host = *static_cast<DocumentStorageHost *>(context);
+            const auto original = host.exception;
+            host.Guard([&] {
+                static_cast<PGraphicsObject>(owner)->Release();
+                return 1;
+            });
+            if (original)
+                host.exception = original;
+        }};
+    DocumentStorageHost host(nullptr);
+#ifdef MAC
+    const auto ok = mm_graphics_window_open_screen(nullptr, 0, ginDef, &_ginDefGob, &_windowServices, &services, &host);
+    if (ok > 0 && (grfgob & fgobEnsureHwnd))
+    {
+        RawRtn(); // Preserve the classic Mac screen diagnostic.
+    }
+#else
+    const auto ok = mm_graphics_window_open_screen(_HwndApp(), (grfgob & fgobEnsureHwnd) != 0, ginDef, &_ginDefGob,
+                                                  &_windowServices, &services, &host);
+#endif
+    host.Rethrow();
+    return ok > 0;
+}
+
+bool GraphicsObject::FAttachHwnd(CoreNative::WindowHandle hwnd)
+{
+    DocumentStorageHost host(nullptr);
+    const auto result = mm_graphics_window_attach(&_treeNode, hwnd, &_windowServices, &host);
+    host.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************
@@ -146,8 +223,6 @@ void GraphicsObject::_Init(PGraphicsObjectBlock pgcb)
     mm_graphics_tree_link(&_graphicsTree, &_treeNode, this, pgcb->_pgob ? &pgcb->_pgob->_treeNode : nullptr,
                           (pgcb->_grfgob & fgobSibling) != 0);
 
-    if (const auto parent = PgobPar())
-        _pgpt = parent->_pgpt;
     SetPos(&pgcb->_rcAbs, &pgcb->_rcRel);
     AssertThis(0);
 
@@ -181,9 +256,7 @@ void GraphicsObject::Release(void)
 GraphicsObject::~GraphicsObject(void)
 {
     AssertThis(0);
-    const auto parent = PgobPar();
-    mm_graphics_tree_finish(&_graphicsTree, &_treeNode, _pgpt, parent ? parent->_pgpt : nullptr,
-                            _hwnd != hNil, &LifecycleHost::cleanup);
+    mm_graphics_tree_finish(&_graphicsTree, &_treeNode, &LifecycleHost::cleanup);
 }
 
 /***************************************************************************
@@ -193,24 +266,18 @@ GraphicsObject::~GraphicsObject(void)
 ***************************************************************************/
 void GraphicsObject::ActivateHwnd(CoreNative::WindowHandle hwnd, bool fActive)
 {
-    PGraphicsObject pgob;
-
-    if (pvNil == (pgob = PgobFromHwnd(hwnd)))
-        return;
-
-    // if it's becoming active, bring it to the front in our gob tree.
-    if (fActive)
-        pgob->SendBehind(pvNil);
-
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-
-    gte.Init(pgob, fgteBackToFront);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (grfgte & fgtePre)
-            pgob->_ActivateHwnd(fActive);
-    }
+    static const MMGraphicsActivationServices services{
+        [](void *) { Bug("corrupt gob tree"); },
+        [](void *context, void *owner, int active) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                static_cast<PGraphicsObject>(owner)->_ActivateHwnd(active != 0);
+                return 1;
+            });
+        }};
+    const auto object = PgobFromHwnd(hwnd);
+    DocumentStorageHost host(nullptr);
+    mm_graphics_window_activate(&_graphicsTree, object ? &object->_treeNode : nullptr, fActive, &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -252,7 +319,7 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
     &_coordinateServices,
     [](void *owner) -> long { return static_cast<PGraphicsObject>(owner)->_ginDefault; },
     [](void *owner, int layer, MMPixelRect *out) {
-        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+        const auto hwnd = static_cast<PGraphicsObject>(owner)->Hwnd();
         if (layer == MM_GRAPHICS_DAMAGE_MARK)
         {
             RC marked;
@@ -273,9 +340,10 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
 #endif
 #ifdef MAC
         PPRT previous;
-        native = (*hwnd->updateRgn)->rgnBBox;
+        const auto macWindow = reinterpret_cast<HWND>(hwnd);
+        native = (*macWindow->updateRgn)->rgnBBox;
         GetPort(&previous);
-        SetPort(&hwnd->port);
+        SetPort(&macWindow->port);
         GlobalToLocal((SystemPoint *)&native);
         GlobalToLocal((SystemPoint *)&native + 1);
         SetPort(previous);
@@ -284,7 +352,7 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
     },
     [](void *owner, int action, const MMPixelRect *rect) {
         const auto object = static_cast<PGraphicsObject>(owner);
-        const auto hwnd = object->_hwnd;
+        const auto hwnd = object->Hwnd();
         auto area = rect ? NativeGraphicsRect(*rect) : RC(0, 0, 0, 0);
         switch (action)
         {
@@ -324,7 +392,7 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
     },
     [](void *owner) -> int {
 #ifdef KAUAI_SDL3
-        if (KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->_hwnd))
+        if (KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->Hwnd()))
             return MM_GRAPHICS_SCROLL_SDL;
 #else
         (void)owner;
@@ -339,7 +407,7 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
     },
 #ifdef MAC
     [](void *owner, MMPixelRect *rect) -> int {
-        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+        const auto hwnd = reinterpret_cast<HWND>(static_cast<PGraphicsObject>(owner)->Hwnd());
         auto area = NativeGraphicsRect(*rect);
         HRGN region = hNil;
         const bool visible = FCreateRgn(&region, &area) && FIntersectRgn(region, hwnd->port.visRgn, region) &&
@@ -353,7 +421,7 @@ const MMGraphicsDamageServices GraphicsObject::_damageServices{
 #endif
     [](void *owner, int backend, const MMPixelRect *rect, MMPixelPoint delta) -> int {
         const auto object = static_cast<PGraphicsObject>(owner);
-        const auto hwnd = object->_hwnd;
+        const auto hwnd = object->Hwnd();
         auto area = NativeGraphicsRect(*rect);
 #ifdef KAUAI_SDL3
         if (backend == MM_GRAPHICS_SCROLL_SDL)
@@ -535,7 +603,7 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
 
 void GraphicsObject::_DrawTree(PGraphicsPort port, RC *destination, RC *clip, PRegion region, ulong flags)
 {
-    if (!port && !(port = _pgpt))
+    if (!port && !(port = Pgpt()))
     {
         Bug("no port to draw to");
         return;
@@ -613,17 +681,17 @@ void GraphicsObject::GetPos(RC *prcAbs, RC *prcRel)
 void GraphicsObject::SetRcFromHwnd(void)
 {
     AssertThis(0);
-    Assert(_hwnd != hNil, "no hwnd");
+    Assert(Hwnd() != hNil, "no hwnd");
     _SetRcCur();
 }
 
 const MMGraphicsCoordinateServices GraphicsObject::_coordinateServices{
-    [](void *owner) -> const void * { return static_cast<PGraphicsObject>(owner)->_pgpt; },
-    [](void *owner) -> int { return static_cast<PGraphicsObject>(owner)->_hwnd != hNil; },
+    [](void *owner) -> const void * { return static_cast<PGraphicsObject>(owner)->Pgpt(); },
+    [](void *owner) -> int { return static_cast<PGraphicsObject>(owner)->Hwnd() != hNil; },
     [](void *owner, MMPixelPoint *offset) {
         SystemPoint point = SystemPoint(PT(offset->x, offset->y));
 #if defined(WIN) || defined(MAC)
-        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+        const auto hwnd = static_cast<PGraphicsObject>(owner)->Hwnd();
 #endif
 #ifdef WIN
         ClientToScreen(hwnd, &point);
@@ -631,7 +699,7 @@ const MMGraphicsCoordinateServices GraphicsObject::_coordinateServices{
 #ifdef MAC
         PPRT pprt;
         GetPort(&pprt);
-        SetPort(&hwnd->port);
+        SetPort(&reinterpret_cast<HWND>(hwnd)->port);
         LocalToGlobal(&point);
         SetPort(pprt);
 #endif
@@ -640,7 +708,7 @@ const MMGraphicsCoordinateServices GraphicsObject::_coordinateServices{
         offset->y = mapped.yp;
     },
 #ifdef KAUAI_SDL3
-    [](void *owner) -> int { return KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->_hwnd); },
+    [](void *owner) -> int { return KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->Hwnd()); },
     [](void *, int toDesktop, float *x, float *y) -> int {
         auto &host = KauaiSDL::Main();
         return toDesktop ? host.CanvasToDesktop(*x, *y, *x, *y) : host.DesktopToCanvas(*x, *y, *x, *y);
@@ -685,7 +753,7 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetRc(RC *prc)
     const auto window = static_cast<PGraphicsObject>(
         mm_graphics_coordinates_bounds(&_treeNode, 0, cooHwnd, &_coordinateServices, &bounds));
     *prc = NativeGraphicsRect(bounds);
-    return window ? window->_hwnd : hNil;
+    return window ? window->Hwnd() : hNil;
 }
 
 /***************************************************************************
@@ -707,7 +775,7 @@ CoreNative::WindowHandle GraphicsObject::HwndContainer(void)
 {
     AssertThis(0);
     const auto window = _WindowAtOffset();
-    return window ? window->_hwnd : hNil;
+    return window ? window->Hwnd() : hNil;
 }
 
 /***************************************************************************
@@ -921,7 +989,7 @@ void GraphicsObject::_SetRcCur(void)
         LifecycleHost::release.invalidate,
         [](void *context, void *owner, MMPixelRect *window) {
             return static_cast<DocumentStorageHost *>(context)->Guard([&] {
-                const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+                const auto hwnd = static_cast<PGraphicsObject>(owner)->Hwnd();
                 if (hwnd == hNil)
                     return MM_GRAPHICS_NO_WINDOW;
                 SystemRectangle rcs{};
@@ -987,17 +1055,20 @@ bool GraphicsObject::FCreateAndAttachMdi(PString pstnTitle)
 {
     AssertThis(0);
     AssertPo(pstnTitle, 0);
-    CoreNative::WindowHandle hwnd;
-
-    if ((hwnd = _HwndNewMdi(pstnTitle)) == hNil)
-        return fFalse;
-    if (!FAttachHwnd(hwnd))
-    {
-        _DestroyHwnd(hwnd);
-        return fFalse;
-    }
-    AssertThis(0);
-    return fTrue;
+    static const MMGraphicsMdiServices services{
+        [](void *context, void *title, void **window) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                *window = _HwndNewMdi(static_cast<PString>(title));
+                return *window ? 1 : 0;
+            });
+        },
+        [](void *window) { _DestroyHwnd(static_cast<CoreNative::WindowHandle>(window)); }};
+    DocumentStorageHost host(nullptr);
+    const auto result = mm_graphics_window_open_mdi(&_treeNode, pstnTitle, &_windowServices, &services, &host);
+    host.Rethrow();
+    if (result > 0)
+        AssertThis(0);
+    return result > 0;
 }
 
 /***************************************************************************
@@ -1359,13 +1430,13 @@ long GraphicsObject::LwState(void)
 void GraphicsObject::AssertValid(LegacyUlong grf)
 {
     GraphicsObject_PAR::AssertValid(0);
-    if (hNil != _hwnd)
+    if (hNil != Hwnd())
     {
-        Assert(0 == _CurrentBounds().left && 0 == _CurrentBounds().top, "_hwnd based gob not at (0, 0)");
+        Assert(0 == _CurrentBounds().left && 0 == _CurrentBounds().top, "window-based gob starts away from (0, 0)");
     }
-    if (pvNil != _pgpt)
+    if (pvNil != Pgpt())
     {
-        AssertPo(_pgpt, 0);
+        AssertPo(Pgpt(), 0);
     }
 }
 
@@ -1376,7 +1447,7 @@ void GraphicsObject::MarkMem(void)
 {
     AssertValid(0);
     GraphicsObject_PAR::MarkMem();
-    MarkMemObj(_pgpt);
+    MarkMemObj(Pgpt());
     MarkPv(_scriptVariables.storage.buffers[0].data);
 }
 

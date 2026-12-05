@@ -23,16 +23,19 @@ void mm_graphics_tree_link(MMGraphicsTree *tree, MMGraphicsTreeNode *node, void 
     MMGraphicsTreeNode **link;
     node->owner = owner;
     node->first_child = NULL;
+    node->parent = anchor ? (sibling ? anchor->parent : anchor) : NULL;
+    node->binding.handle = NULL;
+    node->binding.port = NULL;
+    node->binding.inherits_port = node->parent != NULL;
     memset(&node->bounds, 0, sizeof(node->bounds));
     node->grid = mm_signed_word(++tree->last_grid);
     node->freeing = 0;
     if (!anchor)
     {
-        node->parent = node->next_sibling = NULL;
+        node->next_sibling = NULL;
         tree->first_root = node;
         return;
     }
-    node->parent = sibling ? anchor->parent : anchor;
     link = sibling ? &anchor->next_sibling : &anchor->first_child;
     node->next_sibling = *link;
     *link = node;
@@ -88,6 +91,13 @@ MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *node)
         while (child->next_sibling)
             child = child->next_sibling;
     return child;
+}
+
+void *mm_graphics_tree_port(const MMGraphicsTreeNode *node)
+{
+    while (node && node->binding.inherits_port)
+        node = node->parent;
+    return node ? node->binding.port : NULL;
 }
 
 void mm_graphics_bounds_set(MMGraphicsBounds *bounds, const MMPixelRect *absolute, const MMPixelRect *relative)
@@ -280,15 +290,16 @@ int mm_graphics_tree_shutdown(MMGraphicsTree *tree, const MMGraphicsReleaseServi
     return 1;
 }
 
-void mm_graphics_tree_finish(MMGraphicsTree *tree, MMGraphicsTreeNode *node, const void *port, const void *parent_port,
-                             int has_window, const MMGraphicsCleanupServices *host)
+void mm_graphics_tree_finish(MMGraphicsTree *tree, MMGraphicsTreeNode *node, const MMGraphicsCleanupServices *host)
 {
     void *owner = node->owner;
+    int has_window = node->binding.handle != NULL;
+    int own_port = !node->binding.inherits_port && node->binding.port != NULL;
     if (node->first_child)
         host->issue(owner, MM_GRAPHICS_CLEANUP_CHILDREN);
     if (!mm_graphics_tree_unlink(tree, node))
         host->issue(owner, MM_GRAPHICS_CLEANUP_MISSING_NODE);
-    if (port && port != parent_port)
+    if (own_port)
         host->release_port(owner);
     if (has_window)
         host->destroy_window(owner);
