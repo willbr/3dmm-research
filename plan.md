@@ -3497,8 +3497,11 @@ C89 now resolves byte-stream pointer and keyboard hits, measures line
 prefixes with the original tab stops and ignores trailing CR/LF for caret
 placement. It preserves the later byte on equal pixel distances. Kauai
 supplies native font measurement.
-Next, move byte-stream drawing traversal into C89, including tab expansion,
-the painted text runs and trailing background rectangles.
+C89 now paints the indexed byte-stream rows using the same tab and run
+rules as hit testing. It sequences background gaps, text runs, trailing
+background and the selection overlay. Kauai supplies font and draw services.
+Next, move rich-text drawing traversal into C89, including clipped rows,
+styled text runs and embedded objects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

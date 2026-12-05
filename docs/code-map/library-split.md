@@ -3934,6 +3934,11 @@ for keyboard navigation. It trims trailing CR/LF, preserves the line-buffer
 limit and gives the later byte priority on distance ties. Kauai sets the font
 and measures contiguous text runs.
 
+The byte-stream drawing path walks the intersecting indexed rows in C89 and
+uses the same run and tab traversal as measurement. It culls runs against
+the caller's clip, fills gaps and the remaining viewport, then paints the
+selection. Kauai draws the supplied glyph runs and rectangles.
+
 `text_access.c` controls the 512-character stream cache, edit invalidation,
 character/block reads, paragraph/word navigation and counted literal search.
 The document holds the cache range and unit in a persistent C record. The C

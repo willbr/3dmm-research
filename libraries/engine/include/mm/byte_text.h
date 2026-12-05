@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_BYTE_TEXT_H
 #define MM_ENGINE_BYTE_TEXT_H
 #include "piece_table.h"
+#include "pixel_raster.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -61,6 +62,19 @@ extern "C"
      * text runs while C applies tabs and skips CR/LF. Returns 1 on success, or
      * propagates a nonpositive failure with the output intact. */
     int mm_byte_text_measure(const MMByteTextMetrics *, void *characters, MMI32 count, MMI32 *x);
+    typedef struct MMByteTextPaint
+    {
+        int (*fill_background)(void *, const MMPixelRect *);
+        int (*draw_run)(void *, void *characters, MMI32 count, MMI32 x, MMI32 y);
+        int (*draw_selection)(void *);
+    } MMByteTextPaint;
+    /* Paint indexed rows in view-local coordinates, using the original clip
+     * for run culling and the view intersection for the trailing background.
+     * The buffer holds MM_BYTE_TEXT_CACHE_BYTES native units. Paint callbacks
+     * share the metrics context. Failure stops subsequent drawing. */
+    int mm_byte_text_draw(const MMByteTextView *, MMPieceTable *, const MMPixelRect *view, const MMPixelRect *clip,
+                          MMI32 line_height, void *characters, const MMByteTextMetrics *, const MMByteTextPaint *,
+                          int selection_visible);
     /* Both hit functions use a caller buffer for MM_BYTE_TEXT_CACHE_BYTES
      * native units. Point hits use indexed rows; vertical keyboard movement
      * resolves the line containing the supplied byte, even outside the view.

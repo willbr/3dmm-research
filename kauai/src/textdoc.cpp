@@ -325,6 +325,71 @@ bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pi
     return fTrue;
 }
 
+struct TextDocumentByteStreamDisplay::TextMetrics
+{
+    static MMByteTextMetrics Services(TextSelectionGraphicsHost &host)
+    {
+        auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
+        return {&host, static_cast<MMI32>(kdxpIndentTxdd - view->_scrollPosition.horizontal),
+                static_cast<MMI32>(view->_dxpTab), sizeof(achar), SetFont, MeasureRun};
+    }
+
+    static int SetFont(void *context)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        if (!host.graphics)
+        {
+            const auto status = TextSelectionGraphicsHost::Prepare(context);
+            if (status <= 0)
+                return status;
+        }
+        return host.Guard([&] {
+            auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
+            host.graphics->SetFont(view->_onn, view->_grfont, view->_dypFont);
+            return 1;
+        });
+    }
+
+    static int MeasureRun(void *context, void *text, MMI32 count, MMI32 *width)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC bounds;
+            host.graphics->GetRcFromRgch(&bounds, static_cast<achar *>(text), count);
+            *width = bounds.Dxp();
+            return 1;
+        });
+    }
+
+    static int FillBackground(void *context, const MMPixelRect *rect)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC bounds(rect->left, rect->top, rect->right, rect->bottom);
+            host.graphics->FillRc(&bounds, kacrWhite);
+            return 1;
+        });
+    }
+
+    static int DrawRun(void *context, void *text, MMI32 count, MMI32 x, MMI32 y)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            host.graphics->DrawRgch(static_cast<achar *>(text), count, x, y, kacrBlack, kacrWhite);
+            return 1;
+        });
+    }
+
+    static int DrawSelection(void *context)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentByteStreamDisplay *>(host.view)->_InvertSel(host.graphics, fTrue);
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Draw the contents of the gob.
 ***************************************************************************/
@@ -333,29 +398,18 @@ void TextDocumentByteStreamDisplay::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
-    RC rc;
-    long yp;
-    long ln, lnLim;
-    long cchDraw;
-    achar rgch[kcchMaxLine];
 
-    GetRc(&rc, cooLocal);
-    if (!rc.FIntersect(prcClip))
-        return;
-
-    pgnv->SetFont(_onn, _grfont, _dypFont);
-    ln = rc.ypTop / _dypLine;
-    yp = LwMul(ln, _dypLine);
-    lnLim = LwMin(_byteText.lines.count, LwDivAway(rc.ypBottom, _dypLine));
-    for (; ln < lnLim; yp += _dypLine)
-    {
-        _FetchLineLn(ln++, rgch, kcchMaxLine, &cchDraw);
-        _DrawLine(pgnv, prcClip, yp, rgch, cchDraw);
-    }
-    rc.ypTop = yp;
-    pgnv->FillRc(&rc, kacrWhite);
-    if (_selection.visible)
-        _InvertSel(pgnv, fTrue);
+    static const MMByteTextPaint paint{TextMetrics::FillBackground, TextMetrics::DrawRun, TextMetrics::DrawSelection};
+    TextSelectionGraphicsHost host(this, pgnv);
+    const auto metrics = TextMetrics::Services(host);
+    RC bounds;
+    GetRc(&bounds, cooLocal);
+    const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+    const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
+    achar text[kcchMaxLine];
+    mm_byte_text_draw(&_byteText, _pbsf->CorePieces(), &view, &clip, _dypLine, text, &metrics, &paint,
+                      _selection.visible);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -371,77 +425,6 @@ void TextDocumentByteStreamDisplay::_FetchLineLn(long ln, achar *prgch, long cch
     *pcch = count;
     if (pvNil != pichMin)
         *pichMin = first;
-}
-
-/***************************************************************************
-    Draw the line in the given GraphicsEnvironment.
-***************************************************************************/
-void TextDocumentByteStreamDisplay::_DrawLine(PGraphicsEnvironment pgnv, RC *prcClip, long yp, achar *prgch, long cch)
-{
-    AssertThis(0);
-    long xp, xpOrigin, xpPrev;
-    long ich, ichMin;
-    RC rc;
-
-    xpPrev = 0;
-    xp = xpOrigin = kdxpIndentTxdd - _scrollPosition.horizontal;
-    ich = 0;
-    while (ich < cch)
-    {
-        while (ich < cch)
-        {
-            switch (prgch[ich])
-            {
-            case kchTab:
-                xp = xpOrigin + LwRoundAway(xp - xpOrigin + 1, _dxpTab);
-                break;
-            case kchReturn:
-            case kchLineFeed:
-                break;
-            default:
-                goto LNonWhite;
-            }
-            ich++;
-        }
-
-    LNonWhite:
-        // erase any blank portion of the line
-        if (xp > xpPrev && xp > prcClip->xpLeft && xpPrev < prcClip->xpRight)
-        {
-            rc.Set(xpPrev, yp, xp, yp + _dypLine);
-            pgnv->FillRc(&rc, kacrWhite);
-        }
-
-        ichMin = ich;
-        while (ich < cch)
-        {
-            switch (prgch[ich])
-            {
-            case kchTab:
-            case kchReturn:
-            case kchLineFeed:
-                goto LEndRun;
-            }
-            ich++;
-        }
-
-    LEndRun:
-        if (ich > ichMin)
-        {
-            pgnv->GetRcFromRgch(&rc, prgch + ichMin, ich - ichMin);
-            if (xp + rc.Dxp() > prcClip->xpLeft && xp < prcClip->xpRight)
-                pgnv->DrawRgch(prgch + ichMin, ich - ichMin, xp, yp, kacrBlack, kacrWhite);
-            xp += rc.Dxp();
-        }
-        xpPrev = xp;
-    }
-
-    // erase any remaining portion of the line
-    if (xpPrev < prcClip->xpRight)
-    {
-        rc.Set(xpPrev, yp, prcClip->xpRight, yp + _dypLine);
-        pgnv->FillRc(&rc, kacrWhite);
-    }
 }
 
 /***************************************************************************
@@ -665,43 +648,6 @@ long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
     return _XpFromRgch(&gnv, rgch, cch);
 }
 
-struct TextDocumentByteStreamDisplay::HitMetrics
-{
-    static MMByteTextMetrics Services(TextSelectionGraphicsHost &host)
-    {
-        auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
-        return {&host, static_cast<MMI32>(kdxpIndentTxdd - view->_scrollPosition.horizontal),
-                static_cast<MMI32>(view->_dxpTab), sizeof(achar), SetFont, MeasureRun};
-    }
-
-    static int SetFont(void *context)
-    {
-        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
-        if (!host.graphics)
-        {
-            const auto status = TextSelectionGraphicsHost::Prepare(context);
-            if (status <= 0)
-                return status;
-        }
-        return host.Guard([&] {
-            auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
-            host.graphics->SetFont(view->_onn, view->_grfont, view->_dypFont);
-            return 1;
-        });
-    }
-
-    static int MeasureRun(void *context, void *text, MMI32 count, MMI32 *width)
-    {
-        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
-        return host.Guard([&] {
-            RC bounds;
-            host.graphics->GetRcFromRgch(&bounds, static_cast<achar *>(text), count);
-            *width = bounds.Dxp();
-            return 1;
-        });
-    }
-};
-
 /***************************************************************************
     Return the xp location of the end of the given (rgch, cch), assuming
     it starts at the beginning of a line.
@@ -711,7 +657,7 @@ long TextDocumentByteStreamDisplay::_XpFromRgch(PGraphicsEnvironment pgnv, achar
     AssertThis(0);
     AssertPo(pgnv, 0);
     TextSelectionGraphicsHost host(this, pgnv);
-    const auto metrics = HitMetrics::Services(host);
+    const auto metrics = TextMetrics::Services(host);
     MMI32 x = metrics.origin;
     mm_byte_text_measure(&metrics, prgch, cch, &x);
     host.Rethrow();
@@ -725,7 +671,7 @@ long TextDocumentByteStreamDisplay::_IchFromPoint(long xp, long yp)
 {
     AssertThis(0);
     TextSelectionGraphicsHost host(this);
-    const auto metrics = HitMetrics::Services(host);
+    const auto metrics = TextMetrics::Services(host);
     achar text[kcchMaxLine];
     MMI32 result = 0;
     mm_byte_text_hit_point(&_byteText, _pbsf->CorePieces(), xp, yp, _dypLine, text, &metrics, &result);
@@ -740,7 +686,7 @@ long TextDocumentByteStreamDisplay::_IchFromIchXp(long ich, long xp)
 {
     AssertThis(0);
     TextSelectionGraphicsHost host(this);
-    const auto metrics = HitMetrics::Services(host);
+    const auto metrics = TextMetrics::Services(host);
     achar text[kcchMaxLine];
     MMI32 result = 0;
     mm_byte_text_hit_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, xp, text, &metrics, &result);

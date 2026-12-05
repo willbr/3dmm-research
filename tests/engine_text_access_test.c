@@ -1,6 +1,7 @@
 #include "mm/text_access.h"
 #include "mm/byte_text.h"
 #include "mm/document_scroll.h"
+#include "mm/pixel_paint.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -795,6 +796,113 @@ static void byte_hits(void)
     dispose(&h);
 }
 
+typedef struct PaintProbe
+{
+    char trace[20], text[4];
+    MMPixelRect fills[6];
+    MMPixelPoint points[4];
+    unsigned count, runs, fill_count, fail_at;
+} PaintProbe;
+
+static int paint_trace(PaintProbe *probe, char event)
+{
+    CHECK(probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+    return probe->count == probe->fail_at ? -3 : 1;
+}
+
+static int paint_font(void *context)
+{
+    return paint_trace(context, 'f');
+}
+
+static int paint_measure(void *context, void *text, MMI32 count, MMI32 *width)
+{
+    (void)text;
+    CHECK(count == 1);
+    *width = 6;
+    return paint_trace(context, 'm');
+}
+
+static int paint_fill(void *context, const MMPixelRect *rect)
+{
+    PaintProbe *probe = context;
+    CHECK(probe->fill_count < 6);
+    probe->fills[probe->fill_count++] = *rect;
+    return paint_trace(probe, 'b');
+}
+
+static int paint_run(void *context, void *text, MMI32 count, MMI32 x, MMI32 y)
+{
+    PaintProbe *probe = context;
+    CHECK(count == 1 && probe->runs < 4);
+    probe->text[probe->runs] = *(char *)text;
+    probe->points[probe->runs].x = x;
+    probe->points[probe->runs++].y = y;
+    return paint_trace(probe, 'd');
+}
+
+static int paint_selection(void *context)
+{
+    return paint_trace(context, 's');
+}
+
+static void byte_draw(void)
+{
+    static const char input[] = "A\tB\r\nC";
+    static const MMByteTextPaint paint = {paint_fill, paint_run, paint_selection};
+    static const MMPixelRect view_bounds = {0, 0, 30, 35};
+    static const MMPixelRect fills[] = {{11, 0, 23, 10}, {29, 0, 40, 10}, {11, 10, 40, 20}, {8, 20, 30, 31}};
+    static const MMPixelPoint points[] = {{5, 0}, {23, 0}, {5, 10}};
+    MMPixelRect clip = {8, 3, 40, 31};
+    Host h = {0};
+    MMByteTextView view;
+    PaintProbe probe = {0};
+    MMByteTextMetrics metrics = {NULL, 5, 18, 1, paint_font, paint_measure};
+    unsigned short text[MM_BYTE_TEXT_CACHE_BYTES];
+    init(&h, 1);
+    h.characters = sizeof(input) - 1;
+    memcpy(h.text, input, sizeof(input) - 1);
+    open_pieces(&h);
+    CHECK(mm_byte_text_init(&view, NULL, 1));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 4) && view.lines.count == 2);
+    metrics.context = &probe;
+    CHECK(mm_byte_text_draw(&view, &h.pieces, &view_bounds, &clip, 10, text, &metrics, &paint, 1) == 1);
+    CHECK(!strcmp(probe.trace, "fmdbmdbmdbbs"));
+    CHECK(probe.runs == 3 && !memcmp(probe.text, "ABC", 3) && !memcmp(probe.points, points, sizeof(points)));
+    CHECK(probe.fill_count == 4 && !memcmp(probe.fills, fills, sizeof(fills)));
+
+    memset(&probe, 0, sizeof(probe));
+    metrics.origin = -12;
+    clip.bottom = 9;
+    CHECK(mm_byte_text_draw(&view, &h.pieces, &view_bounds, &clip, 10, text, &metrics, &paint, 0) == 1);
+    CHECK(!strcmp(probe.trace, "fmmdbb") && probe.runs == 1 && probe.text[0] == 'B');
+    CHECK(probe.points[0].x == 6 && probe.points[0].y == 0);
+    CHECK(probe.fills[0].left == 12 && probe.fills[0].right == 40);
+    CHECK(probe.fills[1].top == 10 && probe.fills[1].bottom == 9);
+
+    memset(&probe, 0, sizeof(probe));
+    clip.top = 23;
+    clip.bottom = 33;
+    CHECK(mm_byte_text_draw(&view, &h.pieces, &view_bounds, &clip, 10, text, &metrics, &paint, 0) == 1);
+    CHECK(!strcmp(probe.trace, "fb") && probe.fills[0].top == 20 && probe.fills[0].bottom == 33);
+
+    memset(&probe, 0, sizeof(probe));
+    clip.left = view_bounds.right;
+    CHECK(mm_byte_text_draw(&view, &h.pieces, &view_bounds, &clip, 10, text, &metrics, &paint, 1) == 1);
+    CHECK(!probe.count);
+
+    clip.left = 8;
+    clip.top = 3;
+    metrics.origin = 5;
+    probe.fail_at = 3;
+    CHECK(mm_byte_text_draw(&view, &h.pieces, &view_bounds, &clip, 10, text, &metrics, &paint, 1) == -3);
+    CHECK(!strcmp(probe.trace, "fmd") && probe.runs == 1 && !probe.fill_count);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
+
 static void byte_cache_windows(void)
 {
     Host h = {0};
@@ -872,6 +980,7 @@ int main(void)
     byte_vertical_scroll();
     byte_selection_scroll();
     byte_hits();
+    byte_draw();
     byte_cache_windows();
     byte_index_failure();
     puts("Text access checks passed");

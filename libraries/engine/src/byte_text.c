@@ -372,47 +372,125 @@ static int is_line_ending(unsigned ch)
     return ch == 13 || ch == 10;
 }
 
-int mm_byte_text_measure(const MMByteTextMetrics *host, void *characters, MMI32 count, MMI32 *x)
+static int fill_background(const MMByteTextPaint *paint, void *context, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
+{
+    MMPixelRect rect;
+    rect.left = left;
+    rect.top = top;
+    rect.right = right;
+    rect.bottom = bottom;
+    return paint->fill_background(context, &rect);
+}
+
+static int walk_line(const MMByteTextMetrics *host, void *characters, MMI32 count, MMI32 *end_x,
+                      const MMByteTextPaint *paint, const MMPixelRect *clip, MMI32 y, MMI32 bottom)
 {
     unsigned char *text = characters;
-    MMI32 at = 0, first, width;
+    MMI32 at = 0, first, width, x, previous = 0;
     MMU32 advance = 0, tab = (MMU32)host->tab_width;
     unsigned ch;
+    int status;
+    while (at < count)
+    {
+        while (at < count)
+        {
+            ch = text_unit(text, at, host->unit);
+            if (ch == 9)
+            {
+                if (host->tab_width <= 0)
+                    return 0;
+                advance += tab - advance % tab;
+            }
+            else if (!is_line_ending(ch))
+                break;
+            ++at;
+        }
+        x = mm_signed_word((MMU32)host->origin + advance);
+        if (paint && x > previous && x > clip->left && previous < clip->right)
+        {
+            status = fill_background(paint, host->context, previous, y, x, bottom);
+            if (status <= 0)
+                return status;
+        }
+
+        first = at;
+        while (at < count)
+        {
+            ch = text_unit(text, at, host->unit);
+            if (ch == 9 || is_line_ending(ch))
+                break;
+            ++at;
+        }
+        if (at > first)
+        {
+            status = host->measure_run(host->context, text + first * host->unit, at - first, &width);
+            if (status <= 0)
+                return status;
+            advance += (MMU32)width;
+            if (paint && mm_signed_word((MMU32)host->origin + advance) > clip->left && x < clip->right)
+            {
+                status = paint->draw_run(host->context, text + first * host->unit, at - first, x, y);
+                if (status <= 0)
+                    return status;
+            }
+        }
+        previous = mm_signed_word((MMU32)host->origin + advance);
+    }
+    if (paint && previous < clip->right)
+        return fill_background(paint, host->context, previous, y, clip->right, bottom);
+    if (end_x)
+        *end_x = mm_signed_word((MMU32)host->origin + advance);
+    return 1;
+}
+
+int mm_byte_text_measure(const MMByteTextMetrics *host, void *characters, MMI32 count, MMI32 *x)
+{
     int status;
     if ((host->unit != 1 && host->unit != 2) || count < 0)
         return 0;
     status = host->set_font(host->context);
     if (status <= 0)
         return status;
-    while (at < count)
+    return walk_line(host, characters, count, x, NULL, NULL, 0, 0);
+}
+
+int mm_byte_text_draw(const MMByteTextView *v, MMPieceTable *pieces, const MMPixelRect *view, const MMPixelRect *clip,
+                      MMI32 line_height, void *text, const MMByteTextMetrics *host, const MMByteTextPaint *paint,
+                      int selection_visible)
+{
+    MMPixelRect trailing = *view;
+    MMI32 row, limit, y, bottom, first, count;
+    int status;
+    if ((host->unit != 1 && host->unit != 2) || line_height <= 0 || view->top < 0)
+        return 0;
+    mm_pixel_rect_intersect(&trailing, clip);
+    if (trailing.left >= trailing.right || trailing.top >= trailing.bottom)
+        return 1;
+
+    status = host->set_font(host->context);
+    if (status <= 0)
+        return status;
+    row = trailing.top / line_height;
+    y = row * line_height;
+    limit = trailing.bottom / line_height + (trailing.bottom % line_height != 0);
+    limit = minimum(v->lines.count, limit);
+    for (; row < limit; ++row)
     {
-        ch = text_unit(text, at, host->unit);
-        if (ch == 9)
-        {
-            if (host->tab_width <= 0)
-                return 0;
-            advance += tab - advance % tab;
-            ++at;
-        }
-        else if (is_line_ending(ch))
-            ++at;
-        else
-        {
-            first = at;
-            do
-            {
-                ++at;
-                if (at == count)
-                    break;
-                ch = text_unit(text, at, host->unit);
-            } while (ch != 9 && !is_line_ending(ch));
-            status = host->measure_run(host->context, text + first * host->unit, at - first, &width);
-            if (status <= 0)
-                return status;
-            advance += (MMU32)width;
-        }
+        status = mm_byte_text_read_line(v, pieces, row, text, MM_BYTE_TEXT_CACHE_BYTES, host->unit, &first, &count);
+        if (status != MM_DATA_OK && status != MM_DATA_IO)
+            return 0;
+        bottom = mm_signed_word((MMU32)y + (MMU32)line_height);
+        status = walk_line(host, text, count, NULL, paint, clip, y, bottom);
+        if (status <= 0)
+            return status;
+        y = bottom;
     }
-    *x = mm_signed_word((MMU32)host->origin + advance);
+    trailing.top = y;
+    status = paint->fill_background(host->context, &trailing);
+    if (status <= 0)
+        return status;
+    if (selection_visible)
+        return paint->draw_selection(host->context);
     return 1;
 }
 

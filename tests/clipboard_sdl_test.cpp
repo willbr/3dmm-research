@@ -60,7 +60,7 @@ static bool Contents(const std::string &expected)
     return matches;
 }
 template<class Actual, class Expected>
-static bool SelectionPixels(PGraphicsPort port, Actual actual, Expected expected)
+static bool PaintPixels(PGraphicsPort port, Actual actual, Expected expected, std::uint32_t initial = 0xffffffffU)
 {
     constexpr int pixels = 64 * 64;
     auto buffer = reinterpret_cast<std::uint32_t *>(port->PrgbLockPixels());
@@ -71,14 +71,14 @@ static bool SelectionPixels(PGraphicsPort port, Actual actual, Expected expected
         return false;
     }
     const std::vector<std::uint32_t> original(buffer, buffer + pixels);
-    std::fill_n(buffer, pixels, 0xffffffffU);
+    std::fill_n(buffer, pixels, initial);
     actual();
     const std::vector<std::uint32_t> observed(buffer, buffer + pixels);
-    std::fill_n(buffer, pixels, 0xffffffffU);
+    std::fill_n(buffer, pixels, initial);
     expected();
     const bool matches = std::equal(observed.begin(), observed.end(), buffer) &&
-                         std::any_of(observed.begin(), observed.end(), [](std::uint32_t pixel) {
-                             return pixel != 0xffffffffU;
+                         std::any_of(observed.begin(), observed.end(), [initial](std::uint32_t pixel) {
+                             return pixel != initial;
                          });
     std::copy(original.begin(), original.end(), buffer);
     port->Unlock();
@@ -123,8 +123,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         if (!caret.FIntersect(&bounds))
             return false;
         GraphicsEnvironment graphics(this);
-        return SelectionPixels(Pgpt(), [&] { _InvertSel(&graphics); },
-                               [&] { graphics.FillRc(&caret, kacrInvert); });
+        return PaintPixels(Pgpt(), [&] { _InvertSel(&graphics); }, [&] { graphics.FillRc(&caret, kacrInvert); });
     }
     bool CharacterHitsMatch(long first, bool shortDocument)
     {
@@ -180,7 +179,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         RC body(kdxpIndentTxdd - _scrollPosition.horizontal, _dypLine, bounds.xpRight, bounds.ypBottom);
         if (!leading.FIntersect(&bounds) || !body.FIntersect(&bounds))
             return false;
-        return SelectionPixels(Pgpt(), [&] { _InvertIchRange(&graphics, last, first, true); }, [&] {
+        return PaintPixels(Pgpt(), [&] { _InvertIchRange(&graphics, last, first, true); }, [&] {
             graphics.HiliteRc(&leading, kacrWhite);
             graphics.HiliteRc(&body, kacrWhite);
         });
@@ -194,6 +193,42 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         return right - left >= 3 && _IchFromPoint(left, y) == first &&
                _IchFromPoint(right - 1, y) == first + 1 && _IchFromPoint(right + 100, y) == first + 1 &&
                _IchFromPoint(left, y + _dypLine) == first + 3 && _IchFromIchXp(first, right - 1) == first + 1;
+    }
+    bool TabDrawingPixelsMatch()
+    {
+        RC view;
+        GetRc(&view, cooLocal);
+        RC clip(0, 3, view.xpRight - 4, view.ypBottom - 3);
+        GraphicsEnvironment actual(this), expected(this);
+        expected.SetFont(_onn, _grfont, _dypFont);
+        achar a = 'A', b = 'B', c = 'C';
+        RC glyph;
+        expected.GetRcFromRgch(&glyph, &a, 1);
+        const auto origin = kdxpIndentTxdd - _scrollPosition.horizontal;
+        const auto afterA = origin + glyph.Dxp();
+        const auto tab = origin + (glyph.Dxp() / _dxpTab + 1) * _dxpTab;
+        expected.GetRcFromRgch(&glyph, &b, 1);
+        const auto afterB = tab + glyph.Dxp();
+        expected.GetRcFromRgch(&glyph, &c, 1);
+        const auto afterC = origin + glyph.Dxp();
+        if (_byteText.lines.count != 2 || _selection.visible || FirstByte() != 0 || origin <= 0 ||
+            afterB >= clip.xpRight || _dypLine * 2 >= clip.ypBottom)
+            return false;
+        return PaintPixels(Pgpt(), [&] { Draw(&actual, &clip); }, [&] {
+            const auto fill = [&](long left, long top, long right, long bottom) {
+                RC rect(left, top, right, bottom);
+                expected.FillRc(&rect, kacrWhite);
+            };
+            fill(0, 0, origin, _dypLine);
+            expected.DrawRgch(&a, 1, origin, 0, kacrBlack, kacrWhite);
+            fill(afterA, 0, tab, _dypLine);
+            expected.DrawRgch(&b, 1, tab, 0, kacrBlack, kacrWhite);
+            fill(afterB, 0, clip.xpRight, _dypLine);
+            fill(0, _dypLine, origin, _dypLine * 2);
+            expected.DrawRgch(&c, 1, origin, _dypLine, kacrBlack, kacrWhite);
+            fill(afterC, _dypLine, clip.xpRight, _dypLine * 2);
+            fill(0, _dypLine * 2, clip.xpRight, clip.ypBottom);
+        }, 0xff804000U);
     }
 
   protected:
@@ -464,6 +499,12 @@ int main()
 
     CHECK(SelectionTransitions(richView, kginDraw, 0));
     CHECK(SelectionTransitions(byteView, true, byteEnd - 3));
+    achar drawingText[] = {'A', '\t', 'B', '\r', '\n', 'C'};
+    CHECK(byteView->FReplace(drawingText, sizeof(drawingText) / sizeof(drawingText[0]), 0, byteEnd, false));
+    Command resetByteScroll{byteView, cidEndScroll, nullptr, {khidVScroll, 0, 0, 0}};
+    CHECK(byteView->FCmdScroll(&resetByteScroll));
+    resetByteScroll.rglw[0] = khidHScroll;
+    CHECK(byteView->FCmdScroll(&resetByteScroll) && byteView->TabDrawingPixelsMatch());
 
     byteView->Activate(false);
     ReleasePpo(&byteView);

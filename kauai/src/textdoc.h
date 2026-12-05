@@ -76,7 +76,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
 
     // the selection
     struct SelectionHost;
-    struct HitMetrics;
+    struct TextMetrics;
     MMTextSelection _selection{};
     long _xpSel;
     bool _fXpValid;
@@ -99,7 +99,6 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
     bool _FFindNextLineStartCached(long ich, long *pich);
     bool _FFindLineStartCached(long ich, long *pich);
-    void _DrawLine(PGraphicsEnvironment pgnv, RC *prcClip, long yp, achar *prgch, long cch);
     void _SwitchSel(bool fOn, bool fDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, bool fDraw);
     void _InvertIchRange(PGraphicsEnvironment pgnv, long ich1, long ich2, bool fDraw);
