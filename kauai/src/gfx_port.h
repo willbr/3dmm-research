@@ -10,6 +10,7 @@
 #endif
 #ifdef WIN
 #include "font_gdi_selection.h"
+#include "pixel_gdi_dib.h"
 #endif
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
@@ -120,11 +121,10 @@ class GraphicsPort : public GraphicsPort_PAR
 
     HDC _hdc;
     HWND _hwnd;
-    HBMP _hbmp;        // Native bitmap; SDL pixel ports can allocate it on demand.
+    MMGdiDib _gdiDib{};
 #ifdef KAUAI_SDL3
     static bool _fIdentityPaletteRequested;
     static long _cIndexedPortsCreated, _cIndexedContextsCreated, _cIndexedMirrorsCreated;
-    byte *_prgbNative;         // Temporary Windows drawing mirror; not pixel ownership.
     bool _fUseIdentityPalette; // Preserve the logical palette selection from port creation.
     bool _FEnsureNativeContext();
     bool _FEnsureNativePixels();
@@ -232,7 +232,7 @@ class GraphicsPort : public GraphicsPort_PAR
 #ifdef KAUAI_SDL3
     bool FHasNativeMirror() const
     {
-        return _prgbNative != nullptr;
+        return _gdiDib.surface.pixels != nullptr;
     }
     bool FHasNativeContext() const
     {

@@ -8,6 +8,79 @@ ASSERTNAME
 void FrameMain(void)
 {
 }
+
+static bool DibConstruction(const Color *colours)
+{
+    const auto handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    const MMPixelRect bounds{-7, -11, 30, 18};
+    for (const int depth : {1, 4, 8, 16, 24, 32})
+    {
+        MMGdiOffscreen native{};
+        if (!mm_gdi_offscreen_open(&native, nullptr, &bounds, depth, colours, 256, []() -> int { return 1; }))
+            return false;
+        DIBSECTION section{};
+        const auto &surface = native.dib.surface;
+        const int pitch = ((37 * depth + 31) / 32) * 4;
+        bool valid = GetObjectW(native.dib.bitmap, sizeof(section), &section) == sizeof(section) &&
+                     surface.width == 37 && surface.height == 29 && surface.depth == depth && surface.pitch == pitch &&
+                     section.dsBm.bmBits == surface.pixels && section.dsBm.bmWidthBytes == pitch;
+        const auto dc = static_cast<HDC>(native.dc);
+        valid = mm_gdi_dib_select(&native.dib, dc) && valid;
+        if (depth == 16 || depth == 32)
+        {
+            valid = valid && section.dsBmih.biCompression == BI_BITFIELDS &&
+                    section.dsBitfields[0] == (depth == 16 ? 0x7c00u : 0x00ff0000u) &&
+                    section.dsBitfields[1] == (depth == 16 ? 0x03e0u : 0x0000ff00u) &&
+                    section.dsBitfields[2] == (depth == 16 ? 0x001fu : 0x000000ffu);
+        }
+        if (depth == 1)
+        {
+            RGBQUAD table[2]{};
+            valid = valid && GetDIBColorTable(dc, 0, 2, table) == 2 &&
+                    RGB(table[0].rgbRed, table[0].rgbGreen, table[0].rgbBlue) == RGB(0, 0, 0) &&
+                    RGB(table[1].rgbRed, table[1].rgbGreen, table[1].rgbBlue) == RGB(255, 255, 255);
+        }
+        else if (depth == 4 || depth == 8)
+        {
+            const auto index = (1u << depth) - 1;
+            RGBQUAD entry{};
+            valid = valid && GetDIBColorTable(dc, index, 1, &entry) == 1 &&
+                    RGB(entry.rgbRed, entry.rgbGreen, entry.rgbBlue) ==
+                        RGB(colours[index].bRed, colours[index].bGreen, colours[index].bBlue);
+        }
+        if (depth == 32)
+        {
+            const byte red[4] = {0, 0, 255, 0}, blue[4] = {255, 0, 0, 0};
+            auto pixels = static_cast<byte *>(surface.pixels);
+            std::memcpy(pixels, red, sizeof(red));
+            std::memcpy(pixels + 28 * pitch, blue, sizeof(blue));
+            valid = valid && GetPixel(dc, 0, 0) == RGB(255, 0, 0) && GetPixel(dc, 0, 28) == RGB(0, 0, 255);
+        }
+        mm_gdi_offscreen_close(&native);
+        if (!valid || native.dc || native.dib.bitmap || native.dib.surface.pixels)
+        {
+            std::fprintf(stderr, "DIB construction failed at depth %d.\n", depth);
+            return false;
+        }
+    }
+    MMGdiOffscreen rejected{};
+    if (mm_gdi_offscreen_open(&rejected, nullptr, &bounds, 8, nullptr, 0, []() -> int { return 0; }) ||
+        rejected.dc || rejected.dib.bitmap)
+        return false;
+
+    auto screen = GetDC(nullptr);
+    if (!screen)
+        return false;
+    // A screen DC can create a DIB but only memory DCs can select it.
+    byte pixels[4]{};
+    const MMPixelSurface cpu{pixels, 1, 1, 4, 32};
+    MMGdiDib mirror{};
+    const bool selected = mm_gdi_mirror_create(&mirror, screen, &cpu, nullptr) != 0;
+    ReleaseDC(nullptr, screen);
+    return !selected && !mirror.bitmap && !mirror.surface.pixels &&
+           GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == handles;
+}
+
 #if defined(KAUAI_SDL3) && defined(DEBUG)
 class OffscreenTestApp : public ApplicationBase
 {
@@ -17,6 +90,31 @@ class OffscreenTestApp : public ApplicationBase
         std::fprintf(stderr, "%s:%ld: %s\n", file, line, message);
     }
 };
+
+static bool OffscreenAllocationFailure(int depth, DebugMemoryAllocatorGlobals &allocator, LegacyLong error)
+{
+    const auto before = KauaiPixels::PixelBuffers();
+    const auto handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    RC bounds(0, 0, 37, 29);
+    vmutxMem.Enter();
+    allocator.cactDo = 0;
+    allocator.cactFail = 1;
+    vmutxMem.Leave();
+    auto port = GraphicsPort::PgptNewOffscreen(&bounds, depth);
+    vmutxMem.Enter();
+    allocator.cactFail = 0;
+    vmutxMem.Leave();
+    const auto after = KauaiPixels::PixelBuffers();
+    const auto handlesAfter = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    const bool valid = !port && vpers->FIn(error) && after.liveBuffers == before.liveBuffers &&
+                       after.liveBytes == before.liveBytes && after.allocations == before.allocations + 1 &&
+                       handlesAfter == handles;
+    ReleasePpo(&port);
+    vpers->Flush(error);
+    if (!valid)
+        std::fprintf(stderr, "Offscreen rollback failed at depth %d for error %ld.\n", depth, static_cast<long>(error));
+    return valid;
+}
 #endif
 struct Dib
 {
@@ -220,39 +318,9 @@ int main()
 #else
 #ifdef DEBUG
     auto app = NewObj OffscreenTestApp;
-    if (!app)
+    if (!app || !OffscreenAllocationFailure(32, vdmglob.dmaglBase, ercOomNew) ||
+        !OffscreenAllocationFailure(8, vdmglob.dmaglPv, ercOomPv))
         return 1;
-    for (bool bootstrap : {false, true})
-    {
-        auto &allocator = bootstrap ? vdmglob.dmaglPv : vdmglob.dmaglBase;
-        const auto before = KauaiPixels::PixelBuffers();
-        const auto handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-        RC bounds(0, 0, 37, 29);
-        vmutxMem.Enter();
-        allocator.cactDo = 0;
-        allocator.cactFail = 1;
-        vmutxMem.Leave();
-        auto port = GraphicsPort::PgptNewOffscreen(&bounds, bootstrap ? 8 : 32);
-        vmutxMem.Enter();
-        allocator.cactFail = 0;
-        vmutxMem.Leave();
-        const auto after = KauaiPixels::PixelBuffers();
-        const auto handlesAfter = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-        if (port || after.liveBuffers != before.liveBuffers || after.liveBytes != before.liveBytes ||
-            after.allocations != before.allocations + 1 || handlesAfter != handles)
-        {
-            std::fprintf(stderr, "Offscreen rollback failed at %s allocation: port=%d buffers=%llu bytes=%llu "
-                                 "allocations=%llu GDI objects=%lu/%lu\n",
-                         bootstrap ? "palette bootstrap" : "port", port != nullptr,
-                         static_cast<unsigned long long>(after.liveBuffers),
-                         static_cast<unsigned long long>(after.liveBytes),
-                         static_cast<unsigned long long>(after.allocations - before.allocations), handles, handlesAfter);
-            return 1;
-        }
-        vpers->Flush(bootstrap ? ercOomPv : ercOomNew);
-    }
-    ReleasePpo(&app);
-    std::puts("Offscreen allocation failures released CPU storage and GDI objects.");
 #endif
     // Before the application palette is installed, indexed ports borrow its colours from GDI.
     for (const int depth : {4, 8})
@@ -280,6 +348,12 @@ int main()
             return 1;
     }
     std::puts("Indexed offscreen ports initialized before the application palette at depths 4 and 8.");
+#ifdef DEBUG
+    if (!OffscreenAllocationFailure(8, vdmglob.dmaglBase, ercOomNew))
+        return 1;
+    ReleasePpo(&app);
+    std::puts("Offscreen failures released staged CPU pixels, GDI DCs and bitmaps.");
+#endif
 #endif
     auto palette = DynamicArray::PglNew(sizeof(Color), 256);
     if (!palette || !palette->FSetIvMac(256))
@@ -295,6 +369,8 @@ int main()
         return 1;
     Color colors[256];
     std::memcpy(colors, active->QvGet(0), sizeof(colors));
+    if (!DibConstruction(colors))
+        return 1;
     auto recording = CreateEnhMetaFile(nullptr, nullptr, nullptr, nullptr);
     if (!recording)
         return 1;

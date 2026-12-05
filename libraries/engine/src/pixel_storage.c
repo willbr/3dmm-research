@@ -75,12 +75,8 @@ void mm_pixel_buffer_reset(MMPixelBuffer *owner)
 
 int mm_pixel_buffer_init_rect(MMPixelBuffer *owner, const MMPixelRect *bounds, MMI32 depth, MMPixelBufferChanged changed)
 {
-    MMU32 width, height;
-    if (bounds->right <= bounds->left || bounds->bottom <= bounds->top)
+    MMI32 width, height;
+    if (!mm_pixel_rect_extent(bounds, &width, &height))
         return 0;
-    width = (MMU32)bounds->right - (MMU32)bounds->left;
-    height = (MMU32)bounds->bottom - (MMU32)bounds->top;
-    if (width > PIXEL_SIZE_LIMIT || height > PIXEL_SIZE_LIMIT)
-        return 0;
-    return mm_pixel_buffer_init_tracked(owner, (MMI32)width, (MMI32)height, depth, 4, changed);
+    return mm_pixel_buffer_init_tracked(owner, width, height, depth, 4, changed);
 }

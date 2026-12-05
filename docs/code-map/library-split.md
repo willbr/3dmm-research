@@ -6721,7 +6721,14 @@ storage service reports completed changes to Kauai's atomic allocation counters.
 epoch for borrowed bitmap views. For owned Windows SDL ports, it drains
 the native queue before uploading or reading back the mirror, including
 row padding. The C++ adapter calls `GdiFlush`, creates the native mirror
-and reports lock diagnostics.
+through the Windows DIB service and reports lock diagnostics.
+
+`pixel_gdi_dib.c` builds the top-down Windows offscreen and mirror DIBs
+with the shared pixel layout. It fills the black and white table, RGB
+colour table or device palette indices and applies the RGB555 and
+BGRX32 masks. The eager path stages a compatible DC and bitmap. The
+lazy path publishes a bitmap only after selection succeeds, and the
+graphics port releases its owned bitmap after closing its DC.
 
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears

@@ -30861,3 +30861,29 @@ All twelve playback comparison statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows offscreen DIB setup (5 December 2026)
+
+Native SDL and Classic checked top-down DIB construction at all six
+depths, including the RGB555 and BGRX32 masks and the indexed colour
+tables. Native SDL also checked the 4- and 8-bit device-palette bootstrap.
+Injected palette and port allocation failures released the CPU pixels
+and staged GDI objects. Direct GDI fault injection verified cleanup
+after DC and bitmap allocation failures and a successful mirror retry
+on the same DC. The mirror fixture also checked failed bitmap selection.
+
+Windows x64 passed 11 focused checks, x86 passed two and Classic passed
+four, including SDL and Classic movie save/load. The strict C89 and
+two AddressSanitizer checks passed. The Windows DIB builder cross-compiled
+for x86 and x64 in ANSI and Unicode. Native SDL passed 60 mixed drawing
+and export comparisons and 111,780 scroll comparisons. The existing
+24-pixel System font metrics mismatch still fails its `font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases for static
+caption, scrolling caption and background movies. The normal-speed
+static-caption suite `20261205T045348Z-4a299bb2` matched retail frame
+sequence and mixed PCM. SDL matched retail sound requests. All twelve
+playback comparison statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

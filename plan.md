@@ -3168,9 +3168,15 @@ C89 drains queued GDI work before CPU access, uploads and reads back
 the entire mirror, and tracks queued reads of borrowed surfaces.
 The adapter still reports unbalanced locks and calls the native flush.
 
-Next, move Windows offscreen DIB setup and lazy mirror creation into
-C89. Preserve the indexed palette bootstrap, packed format masks,
-and cleanup when device context or bitmap creation fails.
+Windows offscreen DIB setup and lazy mirror creation now share a C89
+builder. It fills the indexed colour or palette index table, sets the
+packed RGB masks and stages the native bitmap for selection. The eager
+path also stages the compatible device context and releases both
+handles if port creation fails.
+
+Next, move Windows graphics port clip selection into C89. Preserve
+the cached region, metafile bounds and the order of clip realization,
+palette updates and pixel upload.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

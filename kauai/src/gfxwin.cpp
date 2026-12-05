@@ -112,7 +112,8 @@ void GraphicsPort::_FinishNativeDraw()
     const int unconditional = 0;
 #endif
 #ifdef KAUAI_SDL3
-    mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, &_pixelBuffer, _prgbNative, Flush);
+    mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, &_pixelBuffer,
+                                _gdiDib.surface.pixels, Flush);
 #else
     mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, nullptr, nullptr, Flush);
 #endif
@@ -148,53 +149,17 @@ bool GraphicsPort::_FEnsureNativeContext()
 }
 bool GraphicsPort::_FEnsureNativePixels()
 {
-    if (!_pixelBuffer.surface.pixels || _prgbNative)
+    if (!_pixelBuffer.surface.pixels || _gdiDib.bitmap)
         return true;
     if (!_FEnsureNativeContext())
         return false;
 
     Assert(_pixelBuffer.surface.depth == _cbitPixel, "Unexpected lazy bitmap format");
-    struct
-    {
-        BITMAPINFOHEADER header;
-        RGBQUAD colors[256];
-    } info = {};
-    info.header.biSize = sizeof(BITMAPINFOHEADER);
-    info.header.biWidth = _rcOff.Dxp();
-    info.header.biHeight = -_rcOff.Dyp();
-    info.header.biPlanes = 1;
-    info.header.biBitCount = static_cast<WORD>(_cbitPixel);
-    info.header.biCompression = (_cbitPixel == 16 || _cbitPixel == 32) ? BI_BITFIELDS : BI_RGB;
-    info.header.biSizeImage = static_cast<DWORD>(_pixelBuffer.bytes);
-    if (_cbitPixel == 16 || _cbitPixel == 32)
-    {
-        auto masks = reinterpret_cast<DWORD *>(info.colors);
-        masks[0] = _cbitPixel == 16 ? 0x7C00 : 0x00FF0000;
-        masks[1] = _cbitPixel == 16 ? 0x03E0 : 0x0000FF00;
-        masks[2] = _cbitPixel == 16 ? 0x001F : 0x000000FF;
-    }
-    else if (_cbitPixel <= 8)
-    {
-        info.header.biClrUsed = 1u << _cbitPixel;
-        CopyPb(_rgclrPixels, info.colors, info.header.biClrUsed * sizeof(Color));
-    }
-    void *pixels = nullptr;
-    auto bitmap = CreateDIBSection(_hdc, reinterpret_cast<BITMAPINFO *>(&info), DIB_RGB_COLORS, &pixels, nullptr, 0);
-    if (!bitmap)
+    if (!mm_gdi_mirror_create(&_gdiDib, _hdc, &_pixelBuffer.surface, _rgclrPixels))
     {
         PushErc(ercGfxCantDraw);
         return false;
     }
-    auto previous = SelectObject(_hdc, bitmap);
-    if (!previous || previous == HGDI_ERROR)
-    {
-        DeleteObject(bitmap);
-        PushErc(ercGfxCantDraw);
-        return false;
-    }
-    DeleteObject(previous);
-    _hbmp = bitmap;
-    _prgbNative = static_cast<byte *>(pixels);
     _fNewClip = true;
     if (_cbitPixel == 8)
         ++_cIndexedMirrorsCreated;
@@ -204,7 +169,7 @@ bool GraphicsPort::_UploadNativePixels()
 {
     if (!_FEnsureNativePixels())
         return false;
-    mm_pixel_mirror_upload(&_pixelBuffer, _prgbNative, Flush);
+    mm_pixel_mirror_upload(&_pixelBuffer, _gdiDib.surface.pixels, Flush);
     return true;
 }
 #endif
@@ -593,7 +558,7 @@ GraphicsPort::~GraphicsPort(void)
         }
         goto LDeleteObjects;
     }
-    if (hNil != _hbmp
+    if (_gdiDib.bitmap
 #ifdef KAUAI_SDL3
         || ownedPixels
 #endif
@@ -601,8 +566,7 @@ GraphicsPort::~GraphicsPort(void)
     {
         if (hNil != _hdc)
             DeleteDC(_hdc);
-        if (hNil != _hbmp)
-            DeleteObject(_hbmp);
+        mm_gdi_dib_clear(&_gdiDib);
 
     LDeleteObjects:
         if (hNil != _hbr)
@@ -671,13 +635,10 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     AssertVarMem(prc);
     Assert(!prc->FEmpty(), "empty rectangle for offscreen");
     PGraphicsPort pgpt;
-    HDC hdc, hdcT;
-    HBMP hbmp, hbmpOld;
-    BITMAPINFO *pbmi;
-    long cclr, cbRow, lwUsage;
-    void *pvBits;
-#ifdef KAUAI_SDL3
+    HDC hdc;
+    MMGdiOffscreen native{};
     const MMPixelRect edges{prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
+#ifdef KAUAI_SDL3
     MMPixelBuffer storage{};
     if (!mm_pixel_buffer_init_rect(&storage, &edges, cbitPixel, KauaiPixels::KauaiPixelBufferChanged))
         return pvNil;
@@ -722,131 +683,31 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     }
 #endif
 
-    hdc = CreateCompatibleDC(vwig.hdcApp);
-    if (hNil == hdc)
+    if (!mm_gdi_offscreen_open(&native, vwig.hdcApp, &edges, cbitPixel, _prgclr, _cclrPal,
+                               []() -> int { return _FEnsureIdentityPalette(); }))
         goto LFail;
-
-    if (cbitPixel > 8)
-        cclr = 0;
-    else
-        cclr = 1L << cbitPixel;
-
-    // the three longs are for 16 and 32 bit dibs.
-    if (!FAllocPv((void **)&pbmi,
-                  size(BITMAPINFO) + LwMul(cclr, LwMax(size(short), size(RGBQUAD))) + LwMul(3, size(long)), fmemClear,
-                  mprNormal))
-    {
-        goto LFail;
-    }
-
-    pbmi->bmiHeader.biSize = size(BITMAPINFOHEADER);
-#ifdef KAUAI_SDL3
-    pbmi->bmiHeader.biWidth = storage.surface.width;
-    pbmi->bmiHeader.biHeight = -storage.surface.height;
-#else
-    pbmi->bmiHeader.biWidth = prc->Dxp();
-    pbmi->bmiHeader.biHeight = -prc->Dyp();
-#endif
-    pbmi->bmiHeader.biPlanes = 1;
-    pbmi->bmiHeader.biBitCount = (short)cbitPixel;
-    pbmi->bmiHeader.biCompression = (cbitPixel == 16 || cbitPixel == 32) ? BI_BITFIELDS : BI_RGB;
-#ifdef KAUAI_SDL3
-    cbRow = storage.surface.pitch;
-    pbmi->bmiHeader.biSizeImage = static_cast<DWORD>(storage.bytes);
-#else
-    cbRow = LwRoundAway(LwMulDivAway(prc->Dxp(), cbitPixel, 8), size(long));
-    pbmi->bmiHeader.biSizeImage = LwMul(prc->Dyp(), cbRow);
-#endif
-    pbmi->bmiHeader.biXPelsPerMeter = 0;
-    pbmi->bmiHeader.biYPelsPerMeter = 0;
-    pbmi->bmiHeader.biClrUsed = cclr;
-    pbmi->bmiHeader.biClrImportant = 0;
-
-    lwUsage = DIB_RGB_COLORS;
-    if (cclr == 0)
-    {
-        long *plw = (long *)&pbmi->bmiColors;
-
-        // set the masks
-        if (cbitPixel == 16)
-        {
-            *plw++ = 0x7C00;
-            *plw++ = 0x03E0;
-            *plw++ = 0x001F;
-        }
-        else if (cbitPixel == 32)
-        {
-            *plw++ = 0x00FF0000;
-            *plw++ = 0x0000FF00;
-            *plw++ = 0x000000FF;
-        }
-    }
-    else if (cclr == 2)
-    {
-        pbmi->bmiColors[1].rgbBlue = 0xFF;
-        pbmi->bmiColors[1].rgbGreen = 0xFF;
-        pbmi->bmiColors[1].rgbRed = 0xFF;
-    }
-    else
-    {
-        if (!_FEnsureIdentityPalette())
-        {
-            FreePpv((void **)&pbmi);
-            goto LFail;
-        }
-        if (_prgclr != pvNil)
-        {
-            CopyPb(_prgclr, pbmi->bmiColors, LwMul(LwMin(cclr, _cclrPal), size(RGBQUAD)));
-        }
-        else
-        {
-            short *psw = (short *)pbmi->bmiColors;
-            long isw;
-
-            lwUsage = DIB_PAL_COLORS;
-            for (isw = 0; isw < cclr;)
-                *psw++ = (short)isw++;
-        }
-    }
-
-    hdcT = GetDC(hNil);
-    Assert(hNil != hdcT, "Failed to GetDC(hNil)");
-    hbmp = CreateDIBSection(hdcT, pbmi, lwUsage, &pvBits, hNil, 0);
-    ReleaseDC(NULL, hdcT);
-
-    FreePpv((void **)&pbmi);
-
-    if (hNil == hbmp)
-        goto LFail;
+    hdc = static_cast<HDC>(native.dc);
     if (pvNil == (pgpt = PgptNew(hdc)))
+        goto LFail;
+    if (!mm_gdi_dib_select(&native.dib, hdc))
     {
-        DeleteObject(hbmp);
+        ReleasePpo(&pgpt);
         goto LFail;
     }
-
-    AssertDo(hbmpOld = (HBMP)SelectObject(hdc, hbmp), "cannot select bitmap");
-    DeleteObject(hbmpOld);
-
-    pgpt->_hbmp = hbmp;
-    pgpt->_prgbPixels = (byte *)pvBits;
+    pgpt->_gdiDib = native.dib;
+    pgpt->_prgbPixels = static_cast<byte *>(native.dib.surface.pixels);
     pgpt->_cbitPixel = cbitPixel;
-    pgpt->_cbRow = cbRow;
+    pgpt->_cbRow = native.dib.surface.pitch;
     pgpt->_ptBase = prc->PtTopLeft();
-#ifdef KAUAI_SDL3
-    pgpt->_rcOff.Set(0, 0, storage.surface.width, storage.surface.height);
-#else
-    pgpt->_rcOff = *prc;
-    pgpt->_rcOff.OffsetToOrigin();
-#endif
+    pgpt->_rcOff.Set(0, 0, native.dib.surface.width, native.dib.surface.height);
     SelectPalette(hdc, _hpalIdentity, fFalse);
     RealizePalette(hdc);
     pgpt->_cactPal = _cactPalCur;
 
 #ifdef KAUAI_SDL3
     pgpt->_pixelBuffer = storage;
-    pgpt->_prgbNative = pgpt->_prgbPixels;
     pgpt->_prgbPixels = static_cast<byte *>(storage.surface.pixels);
-    mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_prgbNative);
+    mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_gdiDib.surface.pixels);
     if (cbitPixel <= 8)
         GetDIBColorTable(hdc, 0, 1u << cbitPixel, reinterpret_cast<RGBQUAD *>(pgpt->_rgclrPixels));
     if (cbitPixel == 8)
@@ -860,8 +721,7 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     return pgpt;
 
 LFail:
-    if (hdc)
-        DeleteDC(hdc);
+    mm_gdi_offscreen_close(&native);
 #ifdef KAUAI_SDL3
     mm_pixel_buffer_reset_tracked(&storage, KauaiPixels::KauaiPixelBufferChanged);
 #endif
@@ -896,7 +756,7 @@ void GraphicsPort::SetOffscreenColors(PDynamicArray pglclr)
     {
         auto colors = static_cast<RGBQUAD *>(pglclr->PvLock(0));
 #ifdef KAUAI_SDL3
-        if (_hbmp)
+        if (_gdiDib.bitmap)
 #endif
             SetDIBColorTable(_hdc, 0, LwMin(pglclr->IvMac(), 1L << _cbitPixel), colors);
 #ifdef KAUAI_SDL3
@@ -926,7 +786,7 @@ long GraphicsPort::CbitPixel(void)
 {
     AssertThis(0);
 
-    if (hNil == _hbmp && 0 == _cbitPixel && (RC_PALETTE & GetDeviceCaps(_hdc, RASTERCAPS)))
+    if (!_gdiDib.bitmap && 0 == _cbitPixel && (RC_PALETTE & GetDeviceCaps(_hdc, RASTERCAPS)))
     {
         _cbitPixel = GetDeviceCaps(_hdc, BITSPIXEL) * GetDeviceCaps(_hdc, PLANES);
     }
@@ -1292,7 +1152,7 @@ void GraphicsPort::_EnsurePalette(void)
         if (!_fOwnPalette && FIn(_cbitPixel, 2, 9))
         {
 #ifdef KAUAI_SDL3
-            if (_hbmp)
+            if (_gdiDib.bitmap)
 #endif
                 SetDIBColorTable(_hdc, 0, LwMin(_cclrPal, 1L << _cbitPixel), (RGBQUAD *)_prgclr);
 #ifdef KAUAI_SDL3
@@ -1939,7 +1799,7 @@ void GraphicsPort::AssertValid(ulong grf)
         if (_pixelBuffer.surface.pixels)
         {
             Assert(_pixelBuffer.surface.pixels == _prgbPixels && _pixelBuffer.surface.depth == _cbitPixel &&
-                   !_hbmp && !_prgbNative && !_hbr && !_nativeFont.font,
+                   !_gdiDib.bitmap && !_hbr && !_nativeFont.font,
                    "Invalid portable-only port");
             return;
         }
