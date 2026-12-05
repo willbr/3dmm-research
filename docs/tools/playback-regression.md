@@ -31619,3 +31619,30 @@ retail pixel comparisons. Static-caption suite `20261205T091751Z-a6ab5676`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace representation placement (5 December 2026)
+
+C89 matched the legacy placement, registration, reference counts and
+callback order across 65,536 operations. The sequence included 32,766
+replacement requests, 21,841 deferral transitions, 2,461 deferred refreshes
+and 5,446 streaming changes. The engine fixture also covers a failed
+measurement, where the candidate's new reference is released and the
+current representation and position are preserved.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed five focused tests and classic x64 passed nine.
+Portable x64 passed 24, including all five Help suites. Native SDL passed
+eight and reproduced the 24-pixel System font metrics mismatch in `font-gdi`.
+
+The opening canvas, scene browser, selected scene, F1 Help and save prompt
+matched the preceding Studio build. Movie Techniques matched its project,
+settled and closed captures, along with 130 decodes, 131 presentations and
+477,736 PCM bytes queued and consumed. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T093514Z-653cb62b`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

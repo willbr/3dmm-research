@@ -36,6 +36,77 @@ END_CMD_MAP(&KidspaceGraphicObject::FCmdAll, pvNil, kgrfcmmAll)
 
 const long kcmhlGok = -10000;
 
+namespace
+{
+struct KidspacePlacementHost
+{
+    PKidspaceGraphicObject object;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            action();
+            return 1;
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return 0;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMKidspacePlacementServices services;
+};
+
+const MMKidspacePlacementServices KidspacePlacementHost::services{
+    [](void *, void *rep) { static_cast<PGraphicalObjectRepresentation>(rep)->AddRef(); },
+    [](void *, void *rep) { static_cast<PGraphicalObjectRepresentation>(rep)->Release(); },
+    [](void *context, void *rep, int streaming) {
+        return static_cast<KidspacePlacementHost *>(context)->Call(
+            [&] { static_cast<PGraphicalObjectRepresentation>(rep)->Stream(streaming != 0); });
+    },
+    [](void *context, void *rep, MMI32 width, MMI32 height, MMPixelRect *bounds) {
+        return static_cast<KidspacePlacementHost *>(context)->Call([&] {
+            auto representation = static_cast<PGraphicalObjectRepresentation>(rep);
+            RC rect;
+            representation->SetDxpDyp(width, height);
+            representation->GetRc(&rect);
+            *bounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+        });
+    },
+    [](void *context, MMPixelRect *bounds) {
+        auto &host = *static_cast<KidspacePlacementHost *>(context);
+        return host.Call([&] {
+            RC rect;
+            host.object->GetRc(&rect, cooParent);
+            *bounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+        });
+    },
+    [](void *context, const MMPixelRect *bounds) {
+        auto &host = *static_cast<KidspacePlacementHost *>(context);
+        return host.Call([&] {
+            RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+            host.object->SetPos(&rect, pvNil);
+        });
+    },
+    [](void *context, void *rep) {
+        return static_cast<KidspacePlacementHost *>(context)->Call(
+            [&] { static_cast<PGraphicalObjectRepresentation>(rep)->GotoNfr(0); });
+    },
+    [](void *context, void *rep) {
+        return static_cast<KidspacePlacementHost *>(context)->Call(
+            [&] { static_cast<PGraphicalObjectRepresentation>(rep)->FPlay(); });
+    }};
+}
+
 static bool FindKidspaceChild(MMResourceCache *cache, ChunkTagOrType parentType, ChunkNumber parentNumber,
                               ChildChunkID slot, ChunkTagOrType type, ChildChunkIdentification *out)
 {
@@ -148,14 +219,14 @@ KidspaceGraphicObject::~KidspaceGraphicObject(void)
             vpsndm->Stop(_siiMouse);
     }
 
-    if (_fStream && _pgokd)
+    if (_placement.streaming && _pgokd)
         mm_kidspace_owner_priority(_pgokd, crepToss);
     mm_kidspace_owner_release(_pgokd);
     if (_resourceCache)
         mm_resource_cache_release(_resourceCache);
     ReleasePpo(&_prca);
     ReleasePpo(&_pscegAnim);
-    ReleasePpo(&_pgorp);
+    mm_kidspace_placement_release(&_placement, &KidspacePlacementHost::services, nullptr);
     ReleasePpo(&_pglcmflt);
 }
 
@@ -200,8 +271,8 @@ bool KidspaceGraphicObject::_FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgok
     _pgokd = pgokd;
     mm_kidspace_owner_retain(_pgokd);
     mm_kidspace_location(descriptor, parent32 == parent ? parent32 : 0, &lop);
-    _dxp = lop.xp;
-    _dyp = lop.yp;
+    _placement.registration_x = lop.xp;
+    _placement.registration_y = lop.yp;
     _zp = klwMax;
     _fRect = FPure(descriptor->kind & gokkRectangle);
     _fNoHit = FPure(descriptor->kind & gokkNoHitThis);
@@ -715,7 +786,7 @@ bool KidspaceGraphicObject::_FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOr
             if ((ctgNil != ctg && ctg != child.type) || kctgAnimation == child.type)
                 continue;
 
-            if (!(grfgok & fgokReset) && _pgorp && child.type == _ckiGorp.ctg && child.number == _ckiGorp.cno)
+            if (!(grfgok & fgokReset) && _PgorpCurrent() && child.type == _ckiGorp.ctg && child.number == _ckiGorp.cno)
             {
                 fSet = fTrue;
                 break;
@@ -939,7 +1010,7 @@ bool KidspaceGraphicObject::FPtIn(long xp, long yp)
     AssertThis(0);
     RC rc;
 
-    if (pvNil == _pgorp || _fNoHit || khidToolTip == Hid())
+    if (pvNil == _PgorpCurrent() || _fNoHit || khidToolTip == Hid())
         return fFalse;
 
     GetRc(&rc, cooLocal);
@@ -949,7 +1020,7 @@ bool KidspaceGraphicObject::FPtIn(long xp, long yp)
     if (_fRect)
         return fTrue;
 
-    return _pgorp->FPtIn(xp, yp);
+    return _PgorpCurrent()->FPtIn(xp, yp);
 }
 
 /***************************************************************************
@@ -978,11 +1049,11 @@ void KidspaceGraphicObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertVarMem(prcClip);
     RC rc;
 
-    if (pvNil != _pgorp)
+    if (pvNil != _PgorpCurrent())
     {
         GetRc(&rc, cooLocal);
         if (rc.FIntersect(prcClip))
-            _pgorp->Draw(pgnv, prcClip);
+            _PgorpCurrent()->Draw(pgnv, prcClip);
     }
 }
 
@@ -1387,8 +1458,10 @@ void KidspaceGraphicObject::GetPtReg(PT *ppt, long coo)
         rc.Zero();
     else
         GetRc(&rc, coo);
-    ppt->xp = rc.xpLeft + _dxp;
-    ppt->yp = rc.ypTop + _dyp;
+    MMI32 x, y;
+    mm_kidspace_placement_registration(&_placement, rc.xpLeft, rc.ypTop, &x, &y);
+    ppt->xp = x;
+    ppt->yp = y;
 }
 
 /***************************************************************************
@@ -1400,8 +1473,8 @@ void KidspaceGraphicObject::GetRcContent(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    if (pvNil != _pgorp)
-        _pgorp->GetRcContent(prc);
+    if (pvNil != _PgorpCurrent())
+        _PgorpCurrent()->GetRcContent(prc);
     else
         GetRc(prc, cooLocal);
 }
@@ -1630,53 +1703,10 @@ void KidspaceGraphicObject::_SetGorp(PGraphicalObjectRepresentation pgorp, long 
 {
     AssertThis(0);
     AssertNilOrPo(pgorp, 0);
-    RC rc, rcNew;
 
-    if (_cactDeferGorp > 0)
-    {
-        if (pvNil != pgorp)
-        {
-            pgorp->AddRef();
-            pgorp->Stream(_fStream);
-        }
-        ReleasePpo(&_pgorp);
-        _pgorp = pgorp;
-
-        GetRc(&rc, cooParent);
-        rc.xpRight = rc.xpLeft;
-        rc.ypBottom = rc.ypTop;
-        rc.Offset(_dxp + dxp, _dyp + dyp);
-        _dxp = _dyp = 0;
-        SetPos(&rc, pvNil);
-        _fGorpDirty = fTrue;
-    }
-    else
-    {
-        if (pvNil != pgorp)
-        {
-            pgorp->AddRef();
-            pgorp->Stream(_fStream);
-            pgorp->SetDxpDyp(_dxpPref, _dypPref);
-            pgorp->GetRc(&rcNew);
-        }
-        else
-            rcNew.Zero();
-        ReleasePpo(&_pgorp);
-        _pgorp = pgorp;
-
-        GetRc(&rc, cooParent);
-        rc.OffsetCopy(&rcNew, _dxp + rc.xpLeft + dxp, _dyp + rc.ypTop + dyp);
-        _dxp = -rcNew.xpLeft;
-        _dyp = -rcNew.ypTop;
-
-        SetPos(&rc, pvNil);
-        if (pvNil != _pgorp)
-        {
-            _pgorp->GotoNfr(0);
-            _pgorp->FPlay();
-        }
-        _fGorpDirty = fFalse;
-    }
+    KidspacePlacementHost host{this, {}};
+    mm_kidspace_placement_set(&_placement, pgorp, static_cast<MMI32>(dxp), static_cast<MMI32>(dyp), &host.services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1686,16 +1716,11 @@ void KidspaceGraphicObject::_DeferGorp(bool fDefer)
 {
     AssertThis(0);
 
-    if (fDefer)
-        _cactDeferGorp++;
-    else if (_cactDeferGorp > 0)
-    {
-        --_cactDeferGorp;
-        if (_cactDeferGorp == 0 && _fGorpDirty)
-            _SetGorp(_pgorp, 0, 0);
-    }
-    else
-        Bug("_cactDeferGorp is bad");
+    const auto update = mm_kidspace_placement_defer(&_placement, fDefer);
+    if (update == MM_KIDSPACE_PLACEMENT_REFRESH)
+        _SetGorp(_PgorpCurrent(), 0, 0);
+    else if (update == MM_KIDSPACE_PLACEMENT_UNBALANCED)
+        Bug("_DeferGorp called without an active deferral");
 
     _DeferSnd(fDefer);
 }
@@ -1707,7 +1732,7 @@ bool KidspaceGraphicObject::FPlay(void)
 {
     AssertThis(0);
 
-    return pvNil != _pgorp && _pgorp->FPlay();
+    return pvNil != _PgorpCurrent() && _PgorpCurrent()->FPlay();
 }
 
 /***************************************************************************
@@ -1717,7 +1742,7 @@ bool KidspaceGraphicObject::FPlaying(void)
 {
     AssertThis(0);
 
-    return pvNil != _pgorp && _pgorp->FPlaying();
+    return pvNil != _PgorpCurrent() && _PgorpCurrent()->FPlaying();
 }
 
 /***************************************************************************
@@ -1727,8 +1752,8 @@ void KidspaceGraphicObject::Stop(void)
 {
     AssertThis(0);
 
-    if (pvNil != _pgorp)
-        _pgorp->Stop();
+    if (pvNil != _PgorpCurrent())
+        _PgorpCurrent()->Stop();
 }
 
 /***************************************************************************
@@ -1738,11 +1763,11 @@ void KidspaceGraphicObject::GotoNfr(long nfr)
 {
     AssertThis(0);
 
-    if (pvNil != _pgorp)
+    if (pvNil != _PgorpCurrent())
     {
-        long nfrOld = _pgorp->NfrCur();
-        _pgorp->GotoNfr(nfr);
-        if (nfrOld != _pgorp->NfrCur())
+        long nfrOld = _PgorpCurrent()->NfrCur();
+        _PgorpCurrent()->GotoNfr(nfr);
+        if (nfrOld != _PgorpCurrent()->NfrCur())
             InvalRc(pvNil, kginMark);
     }
 }
@@ -1754,7 +1779,7 @@ long KidspaceGraphicObject::NfrMac(void)
 {
     AssertThis(0);
 
-    return pvNil == _pgorp ? 0 : _pgorp->NfrMac();
+    return pvNil == _PgorpCurrent() ? 0 : _PgorpCurrent()->NfrMac();
 }
 
 /***************************************************************************
@@ -1764,7 +1789,7 @@ long KidspaceGraphicObject::NfrCur(void)
 {
     AssertThis(0);
 
-    return pvNil == _pgorp ? 0 : _pgorp->NfrCur();
+    return pvNil == _PgorpCurrent() ? 0 : _PgorpCurrent()->NfrCur();
 }
 
 /***************************************************************************
@@ -1869,8 +1894,8 @@ void KidspaceGraphicObject::Suspend(void)
 {
     AssertThis(0);
 
-    if (pvNil != _pgorp)
-        _pgorp->Suspend();
+    if (pvNil != _PgorpCurrent())
+        _PgorpCurrent()->Suspend();
 }
 
 /***************************************************************************
@@ -1880,8 +1905,8 @@ void KidspaceGraphicObject::Resume(void)
 {
     AssertThis(0);
 
-    if (pvNil != _pgorp)
-        _pgorp->Resume();
+    if (pvNil != _PgorpCurrent())
+        _PgorpCurrent()->Resume();
 }
 
 /***************************************************************************
@@ -1891,10 +1916,10 @@ void KidspaceGraphicObject::Resume(void)
 void KidspaceGraphicObject::Stream(bool fStream)
 {
     AssertThis(0);
-    _fStream = FPure(fStream);
 
-    if (pvNil != _pgorp)
-        _pgorp->Stream(fStream);
+    KidspacePlacementHost host{this, {}};
+    mm_kidspace_placement_stream(&_placement, fStream, &host.services, &host);
+    host.Rethrow();
 }
 
 #ifdef DEBUG
@@ -1908,7 +1933,7 @@ void KidspaceGraphicObject::AssertValid(LegacyUlong grf)
     AssertNilOrPo(_pscegAnim, 0);
     AssertVarMem(_resourceCache);
     AssertPo(_prca, 0);
-    AssertNilOrPo(_pgorp, 0);
+    AssertNilOrPo(_PgorpCurrent(), 0);
     AssertNilOrPo(_pglcmflt, 0);
     AssertIn(_gmsCur, gmsNil, kgmsLim);
     if (FIn(_gmsCur, kgmsMinTrack, kgmsLimTrack))
@@ -1932,7 +1957,7 @@ void KidspaceGraphicObject::MarkMem(void)
     MarkMemObj(_prca);
     MarkKidspaceDescriptor(_pgokd);
     mm_resource_cache_mark(_resourceCache);
-    MarkMemObj(_pgorp);
+    MarkMemObj(_PgorpCurrent());
     MarkMemObj(_pglcmflt);
 }
 #endif // DEBUG

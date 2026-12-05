@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
 #include "mm/string_wire.h"
@@ -333,6 +334,130 @@ static void TestTileDrawing()
     CHECK(trace.cells.empty());
 }
 
+static void TestRepresentationPlacement()
+{
+    struct Representation
+    {
+        int references;
+        MMPixelRect bounds;
+    } first{1, {}}, second{1, {-8, 5, 42, 35}}, third{1, {6, -9, 71, 29}};
+    struct Host
+    {
+        MMKidspacePlacement placement;
+        MMPixelRect bounds;
+        void *before, *next;
+        std::string calls;
+        bool failMeasure;
+    } host{{&first, 4, -6, 71, 29, 0, 0, 0}, {100, 50, 140, 70}, &first, &second, {}, false};
+    const MMKidspacePlacementServices services{
+        [](void *context, void *rep) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(rep == host.next && host.placement.representation == host.before);
+            ++static_cast<Representation *>(rep)->references;
+            host.calls += '+';
+        },
+        [](void *context, void *rep) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK((rep == host.before || rep == host.next) && host.placement.representation == host.before);
+            --static_cast<Representation *>(rep)->references;
+            host.calls += '-';
+        },
+        [](void *context, void *rep, int streaming) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(rep == host.next && streaming == host.placement.streaming);
+            host.calls += streaming ? 'S' : 's';
+            return 1;
+        },
+        [](void *context, void *rep, MMI32 width, MMI32 height, MMPixelRect *bounds) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(rep == host.next && host.placement.representation == host.before);
+            CHECK(width == 71 && height == 29);
+            host.calls += 'm';
+            *bounds = static_cast<Representation *>(rep)->bounds;
+            return !host.failMeasure;
+        },
+        [](void *context, MMPixelRect *bounds) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.placement.representation == host.next);
+            host.calls += 'b';
+            *bounds = host.bounds;
+            return 1;
+        },
+        [](void *context, const MMPixelRect *bounds) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.placement.representation == host.next);
+            host.calls += 'p';
+            host.bounds = *bounds;
+            return 1;
+        },
+        [](void *context, void *rep) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(rep == host.next && rep == host.placement.representation);
+            host.calls += 'r';
+            return 1;
+        },
+        [](void *context, void *rep) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(rep == host.next && rep == host.placement.representation);
+            host.calls += 'v';
+            return 1;
+        }};
+    auto &state = host.placement;
+    const auto checkBounds = [&](MMI32 left, MMI32 top, MMI32 right, MMI32 bottom) {
+        CHECK(host.bounds.left == left && host.bounds.top == top && host.bounds.right == right &&
+              host.bounds.bottom == bottom);
+    };
+    const auto checkRegistration = [&](MMI32 x, MMI32 y) {
+        MMI32 actualX, actualY;
+        mm_kidspace_placement_registration(&state, host.bounds.left, host.bounds.top, &actualX, &actualY);
+        CHECK(actualX == x && actualY == y);
+    };
+
+    CHECK(mm_kidspace_placement_set(&state, &second, 3, -2, &services, &host));
+    CHECK(host.calls == "+sm-bprv" && first.references == 0 && second.references == 2 && !state.dirty);
+    checkBounds(99, 47, 149, 77);
+    checkRegistration(107, 42);
+
+    host.before = &second;
+    host.calls.clear();
+    CHECK(mm_kidspace_placement_stream(&state, 1, &services, &host) && host.calls == "S");
+    CHECK(mm_kidspace_placement_defer(&state, 1) == MM_KIDSPACE_PLACEMENT_KEEP);
+    CHECK(mm_kidspace_placement_defer(&state, 1) == MM_KIDSPACE_PLACEMENT_KEEP);
+    host.next = &third;
+    host.calls.clear();
+    CHECK(mm_kidspace_placement_set(&state, &third, -2, 5, &services, &host));
+    CHECK(host.calls == "+S-bp" && second.references == 1 && third.references == 2 && state.dirty);
+    checkBounds(105, 47, 105, 47);
+    CHECK(!state.registration_x && !state.registration_y);
+    CHECK(mm_kidspace_placement_defer(&state, 0) == MM_KIDSPACE_PLACEMENT_KEEP && state.dirty);
+    CHECK(mm_kidspace_placement_defer(&state, 0) == MM_KIDSPACE_PLACEMENT_REFRESH && state.dirty);
+
+    host.before = &third;
+    host.calls.clear();
+    CHECK(mm_kidspace_placement_set(&state, &third, 0, 0, &services, &host));
+    CHECK(host.calls == "+Sm-bprv" && third.references == 2 && !state.dirty);
+    checkBounds(111, 38, 176, 76);
+    checkRegistration(105, 47);
+    CHECK(mm_kidspace_placement_defer(&state, 0) == MM_KIDSPACE_PLACEMENT_UNBALANCED);
+
+    host.failMeasure = true;
+    host.next = &second;
+    host.calls.clear();
+    CHECK(!mm_kidspace_placement_set(&state, &second, 90, 90, &services, &host));
+    CHECK(host.calls == "+Sm-" && state.representation == &third && third.references == 2 && second.references == 1);
+    checkBounds(111, 38, 176, 76);
+    checkRegistration(105, 47);
+
+    host.next = nullptr;
+    host.calls.clear();
+    CHECK(mm_kidspace_placement_set(&state, nullptr, 7, -1, &services, &host));
+    CHECK(host.calls == "-bp" && !state.representation && third.references == 1);
+    checkBounds(112, 46, 112, 46);
+    checkRegistration(112, 46);
+    mm_kidspace_placement_release(&state, &services, &host);
+    CHECK(host.calls == "-bp");
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -423,5 +548,6 @@ int main()
     TestFillAndTileResources();
     TestTileLayout();
     TestTileDrawing();
-    std::puts("Kidspace descriptors, representation resources and tile layout passed.");
+    TestRepresentationPlacement();
+    std::puts("Kidspace descriptors, representation resources, tile layout and placement passed.");
 }

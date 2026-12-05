@@ -3316,9 +3316,11 @@ slot-zero masked-bitmap link after validating each tile axis.
 Kidspace's tiled representation now computes its flex increments,
 content bounds, registration points and hit-test coordinates in C89.
 C89 also places and clips the repeated tiles in the legacy draw order.
-Next, move Kidspace's placement and deferred updates for all graphical
-representations into C89, preserving registration and the order of size,
-position and playback updates.
+Kidspace now owns graphical representation placement, registration and
+the deferred update state in C89. Help keeps its balloon layout override.
+Next, move the ordered selection of graphical representation resources
+into C89, preserving active-representation reuse, forced reset and
+fallback when a candidate fails to load.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

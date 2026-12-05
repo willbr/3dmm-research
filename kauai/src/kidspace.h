@@ -15,6 +15,7 @@
 ***************************************************************************/
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
+#include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 
 namespace GraphicalObjectRepresentation {
@@ -267,12 +268,9 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     CMD_MAP_DEC(KidspaceGraphicObject)
 
   protected:
-    long _dxp; // offset from top-left to the registration point
-    long _dyp;
     long _zp; // z-coord (for placing KidspaceGraphicObject's relative to this one)
 
-    long _dxpPref; // preferred size (if non-zero)
-    long _dypPref;
+    MMKidspacePlacement _placement{};
 
     PWorldOfKidspace _pwoks; // the kidspace world that this KidspaceGraphicObject belongs to
     PResourceCache _prca;   // Chunky resource chain
@@ -287,12 +285,8 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _fNoHit : 1;         // invisible to the mouse
     bool _fNoHitKids : 1;     // children of this KidspaceGraphicObject are invisible to the mouse
     bool _fNoSlip : 1;        // animations shouldn't slip
-    bool _fGorpDirty : 1;     // whether the GraphicalObjectRepresentation changed while deferred
     bool _fMouseSndDirty : 1; // whether playing the mouse sound was deferred
-    bool _fStream : 1;        // once we switch reps, we won't use this one again
 
-    long _cactDeferGorp; // defer marking and positioning the gorp
-    PGraphicalObjectRepresentation _pgorp;        // the graphical representation
     ChunkIdentification _ckiGorp;        // cki of the current gorp
 
     long _dtim;       // current time increment for animation
@@ -337,6 +331,10 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
 
     virtual void _SetGorp(PGraphicalObjectRepresentation pgorp, long dxp, long dyp);
     virtual PGraphicalObjectRepresentation _PgorpNew(MMResourceCache *cache, ChunkTagOrType ctg, ChunkNumber cno);
+    PGraphicalObjectRepresentation _PgorpCurrent() const
+    {
+        return static_cast<PGraphicalObjectRepresentation>(_placement.representation);
+    }
 
     bool _FFindCmflt(long cid, long hid, CMFLT *pcmflt = pvNil, long *picmflt = pvNil);
     bool _FFilterCmd(PCommand pcmd, ChildChunkID chidScript, bool *pfFilter);

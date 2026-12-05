@@ -8937,6 +8937,11 @@ bitmap registration points proportionally and maps hit tests through the
 repeated bitmap segments. It also visits clipped tile cells in draw order
 with their full bitmap destinations. Kauai applies each clip and draws its
 masked bitmap through the graphics environment.
+`kidspace_placement.c` owns the current graphical representation reference,
+streaming preference, registration offset and deferred placement state.
+It sequences representation preparation, position and playback. The host
+supplies virtual representation and graphics-object operations, including
+the Help balloon override when the outermost deferral ends.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

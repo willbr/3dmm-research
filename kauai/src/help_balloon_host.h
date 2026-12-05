@@ -216,7 +216,10 @@ struct Balloon::BalloonHost : TextDocumentFactoryHost
         s.natural = [](void *v, void *p) -> int {
             auto &h = *static_cast<BalloonHost *>(v);
             return h.Guard([&] {
-                static_cast<PTopicGraphicsObject>(p)->GetNaturalSize(&h.owner->_dxpPref, &h.owner->_dypPref);
+                long width, height;
+                static_cast<PTopicGraphicsObject>(p)->GetNaturalSize(&width, &height);
+                h.owner->_placement.preferred_width = static_cast<MMI32>(width);
+                h.owner->_placement.preferred_height = static_cast<MMI32>(height);
                 return 1;
             });
         };
@@ -277,7 +280,7 @@ struct Balloon::BalloonHost : TextDocumentFactoryHost
         s.representation = [](void *v, MMI32 x, MMI32 y) -> int {
             auto &h = *static_cast<BalloonHost *>(v);
             return h.Guard([&] {
-                h.owner->_SetGorp(h.owner->_pgorp, x, y);
+                h.owner->_SetGorp(h.owner->_PgorpCurrent(), x, y);
                 return 1;
             });
         };
@@ -321,8 +324,8 @@ struct Balloon::BalloonHost : TextDocumentFactoryHost
         };
         s.preferred = [](void *v, MMI32 *w, MMI32 *hgt) {
             auto &h = *static_cast<BalloonHost *>(v);
-            *w = h.owner->_dxpPref;
-            *hgt = h.owner->_dypPref;
+            *w = h.owner->_placement.preferred_width;
+            *hgt = h.owner->_placement.preferred_height;
         };
         return s;
     }
