@@ -2202,12 +2202,12 @@ OS/2, hhea and hinted VDMX tables, or the WinFNT header. The logical 96-DPI Syst
 font uses the VGA bitmap with integer enlargement. The original Studio font
 menu/list now uses catalog families, with portable fixed-pitch metadata and the
 existing name-based lookup and user-locale sorting. This path does not enumerate
-GDI fonts or need a device context. `kauai-font-host` owns discovery, selection,
-System policy and statistics behind `font_host.h`. `font_gdi.cpp` now contains
-only the Windows compatibility face/bootstrap. Saved text records retain their original
-encoding and font-name mapping; no record versions or writer changes were added.
-Set `KAUAI_FONT_PROVIDER=gdi` before launching to use native enumeration and the
-compatibility provider. Complex-script shaping and broader localized-name
+GDI fonts or need a device context. The C89 `kauai-font-host` owns provider
+selection, native bootstrap and statistics and uses the shared installed font
+catalog. Saved text records retain their original encoding and font-name mapping.
+In a native Windows build, set `KAUAI_FONT_PROVIDER=gdi` before launching to use
+native enumeration and the compatibility provider. Portable builds use FreeType.
+Complex-script shaping and broader localized-name
 matching remain future work.
 
 Font search roots are private platform backends: Windows uses the per-user and

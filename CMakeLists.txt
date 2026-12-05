@@ -212,12 +212,21 @@ if(KAUAI_FREETYPE OR BUILD_MARCUS)
   install(FILES docs/licenses/freetype-FTL.txt docs/licenses/freetype-LICENSE.txt
           DESTINATION licenses)
 endif()
-add_library(kauai-font-host STATIC kauai/src/font_host.cpp)
+add_library(kauai-font-host STATIC kauai/src/studio_font_host.c)
+set_target_properties(kauai-font-host PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(kauai-font-host PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
-target_link_libraries(kauai-font-host PUBLIC kauai-core)
+target_link_libraries(kauai-font-host PUBLIC mm-engine-c89)
 if(KAUAI_FREETYPE OR BUILD_MARCUS)
-  target_compile_definitions(kauai-font-host PRIVATE KAUAI_FREETYPE)
-  target_link_libraries(kauai-font-host PUBLIC kauai-freetype PRIVATE mm-file-font-host)
+  target_compile_definitions(kauai-font-host PRIVATE KAUAI_FONT_HOST_FREETYPE)
+  target_link_libraries(kauai-font-host PRIVATE mm-freetype mm-native-text)
+endif()
+if(STUDIO_NATIVE_WINDOWS)
+  target_sources(kauai-font-host PRIVATE kauai/src/font_gdi_raster.c)
+  target_compile_definitions(kauai-font-host PRIVATE KAUAI_FONT_HOST_GDI _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(kauai-font-host PRIVATE gdi32)
+  if(KAUAI_FREETYPE)
+    target_compile_definitions(kauai-font-host PRIVATE KAUAI_FONT_HOST_GDI_FREETYPE)
+  endif()
 endif()
 if(STUDIO_SDL3 OR BUILD_SDL_DIALOGS)
   include(ImGuiDependency)
@@ -664,7 +673,7 @@ if(KAUAI_FREETYPE)
   add_executable(font-freetype-test EXCLUDE_FROM_ALL tests/font_freetype_test.cpp)
   target_link_libraries(font-freetype-test PRIVATE kauai-freetype)
   add_executable(font-host-test EXCLUDE_FROM_ALL tests/font_host_test.cpp)
-  target_link_libraries(font-host-test PRIVATE kauai-font-host)
+  target_link_libraries(font-host-test PRIVATE kauai-font-host kauai-freetype mm-file-font-host)
   set(KAUAI_FONT_TEST_TTF "" CACHE FILEPATH "Local TrueType fixture for portable font tests")
   set(KAUAI_FONT_TEST_FON "" CACHE FILEPATH "Local WinFNT fixture for portable font tests")
   set(KAUAI_FONT_TEST_COLLECTION "" CACHE FILEPATH "Optional local font collection fixture for portable font tests")
@@ -1174,9 +1183,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/dlgwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/fnidialogwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/gfxwin.cpp>
-    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_catalog.c>
-    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
@@ -1260,6 +1267,14 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include" -I "${PROJECT_SOURCE_DIR}/kauai/src"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/recording_data.c" "${PROJECT_SOURCE_DIR}/tests/recording_data_test.c")
+  add_test(NAME kauai-font-host-c89-syntax
+    COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+      -D_CRT_SECURE_NO_WARNINGS -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      $<$<BOOL:$<TARGET_EXISTS:mm-freetype>>:-DKAUAI_FONT_HOST_FREETYPE>
+      $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:-DKAUAI_FONT_HOST_GDI>
+      $<$<AND:$<BOOL:${STUDIO_NATIVE_WINDOWS}>,$<BOOL:${KAUAI_FREETYPE}>>:-DKAUAI_FONT_HOST_GDI_FREETYPE>
+      -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/studio_font_host.c"
+    COMMAND_EXPAND_LISTS)
   if(STUDIO_NATIVE_WINDOWS)
     add_test(NAME kauai-font-gdi-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror

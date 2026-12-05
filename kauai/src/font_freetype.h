@@ -35,6 +35,5 @@ FacePtr CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOption
 // Opens the selected source with its collection index and independently owned bytes.
 FacePtr OpenFreeTypeSource(const MMFontSource *, FreeTypeOptions options);
 // Consume an opened native face, without allocating a separate wrapper.
-FacePtr WrapFreeTypeFace(MMFreeTypeFace *, bool underline);
 } // namespace KauaiFonts
 #endif

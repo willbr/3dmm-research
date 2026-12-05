@@ -3147,9 +3147,14 @@ measurement, glyph rasterization, colour painting and release. The
 graphics port calls C89 for run layout and uses the existing face
 cache keys and fallback paths.
 
-Next, move Studio's font provider selection and fallback bookkeeping
-into C89. Keep the installed font catalog, provider order, failure
-handling and diagnostics consistent in SDL and Classic builds.
+The C89 Studio font host now chooses the provider, opens installed
+faces, and records font enumeration, native bootstrap and fallback
+diagnostics. Marcus uses the same installed font service for captions.
+The GDI override is available in native Windows builds.
+
+Next, move the packed-text scratch buffers and their release into C89.
+Keep allocation diagnostics and verify that RGB555 reserved bits,
+clipping and the destination survive allocation or paint failure.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -20,12 +20,12 @@ struct NativeRequest
     }
 };
 
-} // namespace
-
 FacePtr WrapFreeTypeFace(MMFreeTypeFace *handle, bool underline)
 {
     return FacePtr(mm_freetype_bind_face(handle, KauaiText::Services(), underline));
 }
+} // namespace
+
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
 {
     faces.clear();

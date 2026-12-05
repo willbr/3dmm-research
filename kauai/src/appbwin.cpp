@@ -14,8 +14,7 @@
 #ifdef KAUAI_SDL3
 #include "sdl_host.h"
 #include "text_utf8.h"
-#include "font_host.h"
-#include <cstring>
+#include "studio_font_host.h"
 #endif
 #include "frame.h"
 #ifdef KAUAI_SDL3
@@ -35,7 +34,7 @@ bool ApplicationBase::_FBindSDLNativeWindow()
 {
     KauaiSDL::Main().SetDoubleClickTime(GetDoubleClickTime());
     vwig.hwndApp = static_cast<HWND>(KauaiSDL::Main().NativeWindow());
-    if (!std::strcmp(KauaiFonts::StudioFontProvider(), "freetype"))
+    if (mm_studio_font_provider() == MM_STUDIO_FONT_FREETYPE)
         return fTrue;
     if (vwig.hwndApp)
     {

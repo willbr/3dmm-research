@@ -4,7 +4,6 @@
 #include "mm/font_paint.h"
 #include "pixel_canvas.h"
 #include "text_draw_callback.h"
-#include <cstring>
 #include <new>
 #include "frame.h"
 #undef size
@@ -37,11 +36,10 @@ bool GraphicsPort::_FPortableTextFace(FontDescription *font)
     return _FSelectTextFace(key, [](const MMFontFaceKey &key) {
         String family;
         vntl.GetStn(key.family, &family);
-        return KauaiFonts::CreateStudioFace(
-            {family.Prgch(), static_cast<std::size_t>(family.Cch()),
-             sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes},
+        return mm_studio_font_open(
+            {family.Prgch(), static_cast<std::size_t>(family.Cch()), sizeof(achar)},
             key.pixels, (key.style & fontBold) != 0, (key.style & fontItalic) != 0,
-            (key.style & fontUnderline) != 0).release();
+            (key.style & fontUnderline) != 0);
     });
 }
 
@@ -73,7 +71,7 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
     const MMFontDrawRun services{&draw,
         [](void *) -> int {
             // Native GDI quantizes this depth through its own smoothing path.
-            return std::strcmp(KauaiFonts::StudioFontProvider(), "freetype") == 0;
+            return mm_studio_font_provider() == MM_STUDIO_FONT_FREETYPE;
         },
         [](void *context, int paper, MMU32 *rgb) -> int {
             auto &draw = *static_cast<Draw *>(context);

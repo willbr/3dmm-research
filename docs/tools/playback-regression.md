@@ -30752,3 +30752,29 @@ suite `20261205T040457Z-f2581949`, and background suite
 suites byte for byte. The new SDL and Marcus runs matched the retained
 retail frame markers and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 Studio font host (5 December 2026)
+
+The font host now accounts for installed face opens, selected native
+faces and fallback in C89. The Windows SDL lifecycle test passed with
+the FreeType and GDI providers on the native build and with FreeType on
+the portable build, including when `KAUAI_FONT_PROVIDER=gdi` is set.
+The native font fixture checked failed face opens and their counter
+increments, eight selected FreeType faces after source release, borrowed
+DC restoration, and 6,480 packed text drawing comparisons. The existing
+24-pixel System font metric mismatch still fails the complete native SDL
+`font-gdi` fixture. Classic's `font-gdi` fixture passed.
+
+Windows x64 passed 122 focused checks and skipped `marcus-asm`. The 32
+x86 checks and 28 Classic checks passed, along with SDL and Classic
+movie save/load. The font host passed strict C89 on Windows and
+cross-compiled for x86 and x64 Windows and Linux and ARM64 macOS.
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images,
+and three Marcus fixture frames matched the preceding build byte for byte.
+
+The static-caption suite `20261205T041547Z-84e9167b`, scrolling-caption
+suite `20261205T041547Z-b7288e89`, and background suite
+`20261205T041547Z-160426d1` matched all 260 seek canvases from the prior
+suites byte for byte. The new SDL and Marcus runs matched the retained
+retail frame markers and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

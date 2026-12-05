@@ -1,5 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#include "font_host.h"
+#include "studio_font_host.h"
 #include "frame.h"
 #undef size
 ASSERTNAME
@@ -19,12 +19,12 @@ bool FontList::_FInitPortable(void)
             return fail();
         auto storage = table->CoreStrings();
         MMU32 system;
-        const bool built = KauaiFonts::BuildStudioFontList(storage,
+        const bool built = mm_studio_font_build_list(&storage,
             [](void *, const void *left, MMU32 leftCount, const void *right, MMU32 rightCount) -> int {
                 const auto order = FcmpCompareUserRgch(const_cast<achar *>(static_cast<const achar *>(left)), leftCount,
                                                      const_cast<achar *>(static_cast<const achar *>(right)), rightCount);
                 return order == fcmpLt ? -1 : order == fcmpGt ? 1 : 0;
-            }, system);
+            }, &system) != 0;
         table->ApplyCoreStrings(storage);
         if (!built)
             return fail();
@@ -32,7 +32,7 @@ bool FontList::_FInitPortable(void)
         _pgst = table;
         _onnSystem = system;
         _fPortableFonts = true;
-        KauaiFonts::RecordFontEnumeration(true);
+        mm_studio_font_note_enumeration(1);
         AssertThis(0);
         return true;
     }

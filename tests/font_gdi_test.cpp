@@ -191,6 +191,13 @@ int main()
     _putenv_s("KAUAI_FONT_PROVIDER", "gdi");
     if (std::strcmp(KauaiFonts::StudioFontProvider(), "gdi"))
         return 1;
+    const auto beforeNativeOpen = KauaiFonts::FontProviderStats();
+    if (KauaiFonts::CreateStudioFace(nullptr))
+        return 1;
+    const auto afterNativeOpen = KauaiFonts::FontProviderStats();
+    if (afterNativeOpen.nativeBootstraps != beforeNativeOpen.nativeBootstraps + 1 ||
+        afterNativeOpen.native != beforeNativeOpen.native + 1 || afterNativeOpen.fallback != beforeNativeOpen.fallback)
+        return 1;
     const int width = 160, height = 96;
     vwig.hdcApp = GetDC(nullptr);
     if (!vwig.hdcApp || !vntl.FInit())
@@ -416,6 +423,14 @@ int main()
     _putenv_s("KAUAI_FONT_PROVIDER", "freetype");
     if (!std::strcmp(KauaiFonts::StudioFontProvider(), "freetype"))
     {
+        const auto beforeFallback = KauaiFonts::FontProviderStats();
+        if (KauaiFonts::CreateStudioFace(nullptr))
+            return 1;
+        const auto afterFallback = KauaiFonts::FontProviderStats();
+        if (afterFallback.nativeBootstraps != beforeFallback.nativeBootstraps + 1 ||
+            afterFallback.native != beforeFallback.native + 1 || afterFallback.fallback != beforeFallback.fallback + 1 ||
+            afterFallback.portable != beforeFallback.portable)
+            return 1;
         int selectedFaces = 0;
         for (const auto family : {L"Arial", L"System", L"Cambria", L"Yu Gothic"})
             for (int height : {16, 24})

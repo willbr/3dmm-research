@@ -18,7 +18,7 @@
 #include <cstring>
 #include <memory>
 #include "dib_frame.h"
-#include "font_gdi.h"
+#include "studio_font_host.h"
 #endif
 #include "font_gdi_catalog.h"
 #include "font_gdi_raster.h"
@@ -1488,7 +1488,8 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
 
 #ifdef KAUAI_SDL3
     if (_FDrawPixelText(prgch, cch, pts, pgdd, pdsf)) return;
-    if(_prgbPixels && (_cbitPixel==8 || _cbitPixel==32))KauaiFonts::RecordFontFallback(false);
+    if (_prgbPixels && (_cbitPixel == 8 || _cbitPixel == 32))
+        mm_studio_font_note_native_text(0);
 #endif
 
     using KauaiFonts::TextDrawCallback;
@@ -1590,7 +1591,8 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
         prcs->top = placement.logical.top; prcs->bottom = placement.logical.bottom;
         return;
     }
-    if(_prgbPixels)KauaiFonts::RecordFontFallback(true);
+    if (_prgbPixels)
+        mm_studio_font_note_native_text(1);
 #endif
 
     _SetTextProps(pdsf);
@@ -1614,12 +1616,12 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
 #ifdef KAUAI_SDL3
 bool GraphicsPort::_FEnsureTextFace(FontDescription *font)
 {
-    if (std::strcmp(KauaiFonts::StudioFontProvider(), "freetype") == 0)
+    if (mm_studio_font_provider() == MM_STUDIO_FONT_FREETYPE)
         return _FPortableTextFace(font);
     _SetTextProps(font);
     if (!_nativeFont.font) return false;
     const MMFontFaceKey key{0, 0, 0, _nativeFont.font};
-    return _FSelectTextFace(key, [](const MMFontFaceKey &key) { return KauaiFonts::CreateStudioFace(key.native).release(); });
+    return _FSelectTextFace(key, [](const MMFontFaceKey &key) { return mm_studio_font_open_native(key.native); });
 }
 
 #endif
@@ -2025,8 +2027,9 @@ void GraphicsPort::MarkStaticMem(void)
 bool FontList::FInit(void)
 {
 #ifdef KAUAI_SDL3
-    if (std::strcmp(KauaiFonts::StudioFontProvider(), "freetype") == 0) return _FInitPortable();
-    KauaiFonts::RecordFontEnumeration(false);
+    if (mm_studio_font_provider() == MM_STUDIO_FONT_FREETYPE)
+        return _FInitPortable();
+    mm_studio_font_note_enumeration(0);
 #endif
     Assert(hNil != vwig.hdcApp, "No DC");
 

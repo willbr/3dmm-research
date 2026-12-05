@@ -3422,6 +3422,12 @@ colour patch from the mask when the provider has no native painter.
 The GDI and FreeType faces embed the shared handle and release it with
 their native state. The Studio graphics port stores that handle in its
 existing per-port cache.
+`studio_font_host.c` selects the build's font provider, supplies the
+installed catalog to Studio and Marcus captions, and accounts for face
+opens, native text fallback and enumeration. The native Windows path
+tries the selected FreeType face when requested and falls back to the
+GDI face if the open fails. The C host uses two-word counters to keep
+the existing 64-bit Studio diagnostics.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for
