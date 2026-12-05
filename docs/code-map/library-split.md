@@ -3397,10 +3397,10 @@ monochrome font clones, device context and scratch DIBs. It measures
 and draws counted ANSI and UTF-16 runs and flushes GDI before the
 engine crops the mask or publishes the colour patch. The C++ face
 adapts the text, destination and caller-owned output storage.
-The native graphics port shares those counted measurement, alignment
-and text output calls on its own selected font. It still resolves
-palette colours and flushes or copies the destination through its
-normal synchronization path.
+The same C module measures the port's selected font, calculates aligned
+run bounds and sets up native text output. Opaque passes resolve paper
+before ink. Transparent passes keep the last background colour. The
+port supplies palette lookups, diagnostics and destination synchronization.
 `font_gdi_selection.c` builds ANSI and Unicode logical GDI fonts
 from the enumerated attributes or portable pitch. It owns the graphics
 port's selected font, reuses it across alignment changes, and releases

@@ -3236,10 +3236,16 @@ tracks borrowed, window, memory and recording DCs, owns offscreen DIB
 cleanup, and restores the original pen when a borrowed DC still has
 the adapter's null pen selected.
 
-Next, move Windows native text measurement and draw-pass setup into C89.
-Start with `GetRcsFromRgch` and `_DrawGdiText` in `gfxwin.cpp`. Reuse the
-existing font selection and raster helpers, and check alignment, opaque
-backgrounds and packed monochrome fallback against the existing fixtures.
+Windows native text now measures the selected font and computes aligned
+bounds in C89. The draw pass resolves opaque paper before ink, preserves
+the background colour for transparent text and requests black ink for the
+unsupported foreground fallback. The port supplies palette lookups and
+publishes the drawn pixels.
+
+Next, move Windows abstract colour conversion and monochrome background
+handling into C89. Preserve the tagged GDI palette references, fallback
+to RGB on failed palette selection and the background state seen by
+packed monochrome drawing.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

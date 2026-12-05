@@ -839,8 +839,22 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
         },
         [](void *context, MMI32 x, MMI32 y, int opaque, int black) -> int {
             auto &draw = *static_cast<GdiText *>(context);
+            const auto resolve = [](void *context, MMGdiTextColour role, MMU32 *native) -> int {
+                auto &draw = *static_cast<GdiText *>(context);
+                return TextDrawCallback(draw.error, [&] {
+                    if (role == MM_GDI_TEXT_BLACK_INK)
+                        BugVar("Unsupported DrawRgch() foreground color", &draw.drawing->acrFore);
+                    const auto colour = role == MM_GDI_TEXT_PAPER ? draw.drawing->acrBack
+                                      : role == MM_GDI_TEXT_BLACK_INK ? kacrBlack : draw.drawing->acrFore;
+                    *native = draw.port._Scr(colour);
+                    return true;
+                });
+            };
+            const MMGdiText run{draw.text, static_cast<std::size_t>(draw.count), sizeof(achar)};
+            if (!mm_gdi_draw_text_pass(draw.port._nativeContext.dc, run, {x, y}, opaque, black, context, resolve))
+                return 0;
             return TextDrawCallback(draw.error, [&] {
-                draw.port._DrawGdiText(draw.text, draw.count, {x, y}, draw.drawing, opaque != 0, black != 0);
+                draw.port._FinishNativeDraw();
                 return true;
             });
         },
@@ -855,18 +869,6 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
                         &services);
     if (draw.error)
         std::rethrow_exception(draw.error);
-}
-
-void GraphicsPort::_DrawGdiText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
-                                bool opaque, bool black)
-{
-    const MMU32 paper = opaque ? _Scr(drawing->acrBack) : 0;
-    if (black)
-        BugVar("Unsupported DrawRgch() foreground color", &drawing->acrFore);
-    const MMGdiText run{text, static_cast<std::size_t>(count), sizeof(achar)};
-    mm_gdi_draw_text(_nativeContext.dc, run, point.x, point.y, opaque, _Scr(black ? kacrBlack : drawing->acrFore),
-                     opaque ? &paper : nullptr);
-    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -894,15 +896,8 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
 
     _SetTextProps(pdsf);
     const MMGdiText run{prgch, static_cast<std::size_t>(cch), sizeof(achar)};
-    MMFontCellMetrics cell;
-    MMI32 advance;
-    if (!mm_gdi_measure_text(_nativeContext.dc, run, sizeof(achar) == 2, &cell, &advance))
-    {
-        *prcs = {};
-        return;
-    }
     MMPixelRect bounds;
-    const unsigned invalid = mm_font_native_bounds(&cell, advance, pts.x, pts.y, pdsf->tah, pdsf->tav, &bounds);
+    const unsigned invalid = mm_gdi_measure_bounds(_nativeContext.dc, run, {pts.x, pts.y}, pdsf->tah, pdsf->tav, &bounds);
     if (invalid & MM_FONT_INVALID_VERTICAL)
         BugVar("bogus vertical alignment", &pdsf->tav);
     if (invalid & MM_FONT_INVALID_HORIZONTAL)

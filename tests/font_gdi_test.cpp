@@ -29,10 +29,20 @@ static bool BorrowedFontLifetime()
     const auto first = GetCurrentObject(dc, OBJ_FONT);
     if (!first || first == original || first == GetStockObject(SYSTEM_FONT))
         return false;
+    TEXTMETRIC metrics;
+    SIZE extent;
+    if (!GetTextMetrics(dc, &metrics) || !GetTextExtentPoint32(dc, run, 2, &extent))
+        return false;
+    const long height = metrics.tmHeight + metrics.tmExternalLeading;
+    if (bounds.left != 32 || bounds.top != 20 || bounds.right != 32 + extent.cx || bounds.bottom != 20 + height)
+        return false;
     description.tah = tahCenter;
     description.tav = tavBaseline;
     port->GetRcsFromRgch(&bounds, run, 2, {32, 20}, &description);
     if (GetCurrentObject(dc, OBJ_FONT) != first || GetTextAlign(dc) != (TA_CENTER | TA_BASELINE))
+        return false;
+    if (bounds.left != 32 - extent.cx / 2 || bounds.right != bounds.left + extent.cx ||
+        bounds.top != 20 - metrics.tmAscent || bounds.bottom != bounds.top + height)
         return false;
     description.grfont = fontBold;
     port->GetRcsFromRgch(&bounds, run, 2, {32, 20}, &description);

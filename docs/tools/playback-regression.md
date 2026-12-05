@@ -31159,3 +31159,28 @@ comparison statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows native text measurement and output (5 December 2026)
+
+Before-and-after checks on Windows x86 and x64 each matched 960 ANSI and
+UTF-16 runs, including bounds, pixels and GDI colour state. The checks
+covered failed measurement, failed colour resolution and publication after
+an attempted native draw. The raster module passed strict C89 in ANSI
+and Unicode on both architectures.
+
+Classic passed five focused tests, including 4,320 indexed and RGB text
+comparisons. Classic and native SDL each passed 6,480 packed text
+comparisons across monochrome, 4-bit, RGB555 and BGR24 surfaces. The
+existing 24-pixel System font metrics mismatch still fails the native SDL
+`font-gdi` fixture. Portable Windows x64 passed eleven tests and x86
+passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T063523Z-c480d911` matched retail frame sequence and mixed PCM
+for both players and sound requests for SDL. The suite recorded SDL
+fresh and reused the retail and Marcus recordings. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

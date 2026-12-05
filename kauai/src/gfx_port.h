@@ -135,7 +135,6 @@ class GraphicsPort : public GraphicsPort_PAR
 
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);
-    void _DrawGdiText(achar *, long count, SystemPoint, GraphicsDrawingData *, bool opaque, bool black);
     void _DrawNativeRectOval(const SystemRectangle &, GraphicsDrawingData *, bool oval);
     void _Fill(const MMGdiShape &, GraphicsDrawingData *);
     SCR _Scr(AbstractColor acr);
