@@ -249,9 +249,12 @@ MMFontCatalogSource mm_font_sources_catalog(const MMFontSources *sources)
 
 int mm_font_source_read(const MMFontSource *source, MMFontBytes *out)
 {
-    const MMFontBytes *stored = &source->asset->bytes;
+    const MMFontBytes *stored;
     if (source->path)
         return read_file(source->path, out);
+    if (!source->asset)
+        return 0;
+    stored = &source->asset->bytes;
     if (!mm_font_bytes_allocate(out, stored->size))
         return 0;
     memcpy(out->data, stored->data, stored->size);

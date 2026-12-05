@@ -8,6 +8,7 @@
 #include "font_names.h"
 #include "mm/file_font_locations.h"
 #include "mm/freetype_face.h"
+#include "platform_text.h"
 #endif
 namespace KauaiFonts
 {
@@ -39,12 +40,13 @@ FileFontHost::~FileFontHost()
 bool FileFontHost::Initialize(const MMFileFontLocations &locations)
 {
     return mm_file_font_host_configure(&host, &locations, mm_freetype_inspect, [](const MMFontSource *source) -> int {
-        FreeTypeOptions request;
-        request.pixels = MM_FILE_FONT_DEFAULT_PIXELS;
-        request.legacyCellMetrics = true;
-        const auto face = OpenFreeTypeSource(source, request);
-        Metrics metrics;
-        return face && face->Measure({"Ag", 2}, metrics) && metrics.cellHeight > 0;
+        const MMFreeTypeRequest request{MM_FILE_FONT_DEFAULT_PIXELS, 0, 1, 0, 0, 1, 1, nullptr};
+        const std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> face{
+            mm_freetype_open_source(source, &request), mm_freetype_close};
+        const MMFreeTypeText text{"Ag", 2, 1};
+        MMFreeTypeMetrics metrics;
+        return face && mm_freetype_measure(face.get(), KauaiText::Services(), &text, &metrics) &&
+               metrics.cell.cell_height > 0;
     }) != 0;
 }
 bool FileFontHost::Families(std::vector<FamilyInfo> &families) const

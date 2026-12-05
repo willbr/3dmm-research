@@ -26,11 +26,24 @@ typedef struct MMFreeTypeRun
     int byte_charmap;
 } MMFreeTypeRun;
 
+typedef struct MMFreeTypeData
+{
+    const unsigned char *bytes;
+    size_t size;
+    void *owner;
+    void (*release)(void *);
+} MMFreeTypeData;
+
 /* Family bytes are borrowed during each callback. The callback must not throw. */
 int mm_freetype_inspect(const unsigned char *, size_t, int (*report)(void *, const MMFontSourceInfo *), void *);
 
 /* The face borrows the font bytes until close. The request is read during open. */
 MMFreeTypeFace *mm_freetype_open(const unsigned char *, size_t, const MMFreeTypeRequest *);
+/* A descriptor with a release callback is cleared and consumed even on failure.
+ * The callback runs after the face stops using the bytes and must not throw. */
+MMFreeTypeFace *mm_freetype_open_owned(MMFreeTypeData *, const MMFreeTypeRequest *);
+/* Use the source's collection index and retain independently owned font bytes. */
+MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *, const MMFreeTypeRequest *);
 void mm_freetype_close(MMFreeTypeFace *);
 void mm_freetype_begin_run(const MMFreeTypeFace *, MMFreeTypeRun *);
 

@@ -3023,8 +3023,13 @@ FreeType text-run measurement and rasterization now run through a shared
 C89 service. It consumes the shared decoder's character stream, owns
 temporary glyph masks and composes the host-allocated output planes.
 
-Next, move FreeType source opening and font-byte ownership into C89 so
-caption font services can open bundled and installed faces directly.
+C89 now opens FreeType sources at the selected collection index and
+owns their independent font bytes until the face closes. Callers with
+existing buffers can transfer their owners without copying the bytes.
+
+Next, bind caption font services directly to these C89 faces while
+preserving bundled-family precedence, installed-font fallback and cached
+face lifetimes.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

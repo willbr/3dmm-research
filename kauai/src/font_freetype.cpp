@@ -2,45 +2,37 @@
 #include "font_freetype.h"
 #include "mm/freetype_face.h"
 #include "platform_text.h"
-#include <cstdlib>
 #include <utility>
 namespace KauaiFonts
 {
 namespace
 {
-using NativeFontData = std::unique_ptr<unsigned char, decltype(&std::free)>;
+using NativeFace = std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)>;
+
+struct NativeRequest
+{
+    MMFontCellMetrics cellOverride;
+    MMFreeTypeRequest value;
+
+    explicit NativeRequest(const FreeTypeOptions &request)
+        : cellOverride{request.cellMetrics.ascent, request.cellMetrics.cellHeight, request.cellMetrics.externalLeading},
+          value{request.pixels, request.faceIndex, request.bitmapScale, request.bold, request.italic,
+                request.monochrome, request.legacyCellMetrics, request.useCellMetrics ? &cellOverride : nullptr}
+    {
+    }
+};
 
 class FreeTypeFace final : public Face
 {
-    std::vector<std::uint8_t> bytes;
-    NativeFontData nativeBytes{nullptr, std::free};
-    std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> face{nullptr, mm_freetype_close};
-    bool underline = false;
+    NativeFace face;
+    bool underline;
 
   public:
-    bool Init(std::vector<std::uint8_t> data, const FreeTypeOptions &request)
+    FreeTypeFace(NativeFace face, bool underline) : face(std::move(face)), underline(underline)
     {
-        bytes = std::move(data);
-        return InitMemory(bytes.data(), bytes.size(), request);
-    }
-    bool Init(NativeFontData data, std::size_t size, const FreeTypeOptions &request)
-    {
-        nativeBytes = std::move(data);
-        return InitMemory(nativeBytes.get(), size, request);
     }
 
   private:
-    bool InitMemory(const unsigned char *data, std::size_t size, const FreeTypeOptions &request)
-    {
-        const MMFontCellMetrics cellOverride{request.cellMetrics.ascent, request.cellMetrics.cellHeight,
-                                             request.cellMetrics.externalLeading};
-        const MMFreeTypeRequest native{request.pixels, request.faceIndex, request.bitmapScale, request.bold,
-                                       request.italic, request.monochrome, request.legacyCellMetrics,
-                                       request.useCellMetrics ? &cellOverride : nullptr};
-        face.reset(mm_freetype_open(data, size, &native));
-        underline = request.underline;
-        return face != nullptr;
-    }
     bool Measure(Text text, Metrics &metrics) override
     {
         const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
@@ -83,6 +75,14 @@ class FreeTypeFace final : public Face
         return true;
     }
 };
+
+std::unique_ptr<Face> WrapFreeTypeFace(MMFreeTypeFace *handle, bool underline)
+{
+    NativeFace face{handle, mm_freetype_close};
+    if (!face)
+        return nullptr;
+    return std::make_unique<FreeTypeFace>(std::move(face), underline);
+}
 } // namespace
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
 {
@@ -110,10 +110,12 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
 {
     try
     {
-        std::unique_ptr<FreeTypeFace> face(new FreeTypeFace);
-        if (!face->Init(std::move(bytes), options))
-            return nullptr;
-        return face;
+        using FontBytes = std::vector<std::uint8_t>;
+        const NativeRequest native(options);
+        auto owner = std::make_unique<FontBytes>(std::move(bytes));
+        MMFreeTypeData data{owner->data(), owner->size(), owner.release(),
+                            [](void *value) { delete static_cast<FontBytes *>(value); }};
+        return WrapFreeTypeFace(mm_freetype_open_owned(&data, &native.value), options.underline);
     }
     catch (const std::bad_alloc &)
     {
@@ -122,17 +124,10 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
 }
 std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
 {
-    MMFontBytes bytes{};
-    if (!source || !mm_font_source_read(source, &bytes))
-        return nullptr;
-    options.faceIndex = source->info.face_index;
-    NativeFontData data{bytes.data, std::free};
     try
     {
-        auto face = std::make_unique<FreeTypeFace>();
-        if (!face->Init(std::move(data), bytes.size, options))
-            return nullptr;
-        return face;
+        const NativeRequest native(options);
+        return WrapFreeTypeFace(mm_freetype_open_source(source, &native.value), options.underline);
     }
     catch (const std::bad_alloc &)
     {

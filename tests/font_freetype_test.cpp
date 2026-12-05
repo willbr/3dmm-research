@@ -119,10 +119,31 @@ int main(int argc, char **argv)
         }, &reports) && reports == 1);
         MMFreeTypeRequest request{16, 65535, 1, 0, 0, 1, 0, nullptr};
         CHECK(!mm_freetype_open(regularBytes.data(), regularBytes.size(), &request));
+        struct TrackedBytes
+        {
+            MMFontBytes bytes{};
+            int releases = 0;
+        } storage;
+        const auto takeBytes = [&]() -> MMFreeTypeData {
+            if (!mm_font_bytes_allocate(&storage.bytes, regularBytes.size()))
+                return {};
+            std::memcpy(storage.bytes.data, regularBytes.data(), regularBytes.size());
+            return {storage.bytes.data, storage.bytes.size, &storage, [](void *owner) {
+                auto &storage = *static_cast<TrackedBytes *>(owner);
+                mm_font_bytes_clear(&storage.bytes);
+                ++storage.releases;
+            }};
+        };
+        auto data = takeBytes();
+        CHECK(data.bytes && !mm_freetype_open_owned(&data, &request));
+        CHECK(!data.bytes && !data.size && !data.owner && !data.release && storage.releases == 1);
+
         request.face_index = regularInfo.front().faceIndex;
+        data = takeBytes();
+        CHECK(data.bytes);
         std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> native{
-            mm_freetype_open(regularBytes.data(), regularBytes.size(), &request), mm_freetype_close};
-        CHECK(native);
+            mm_freetype_open_owned(&data, &request), mm_freetype_close};
+        CHECK(native && !data.bytes && !data.size && !data.owner && !data.release && storage.releases == 1);
         MMFreeTypeRun run;
         mm_freetype_begin_run(native.get(), &run);
         MMGlyphPosition position{42, 45};
@@ -153,10 +174,13 @@ int main(int argc, char **argv)
         CHECK(allocations == 1 && !bounds.left && !bounds.top && !bounds.width && !bounds.height);
 
         native.reset();
+        CHECK(storage.releases == 2 && !storage.bytes.data);
         CHECK(coverage.coverage && coverage.width > 0 && coverage.height > 0);
         mm_glyph_mask_clear(&coverage);
     }
     std::unique_ptr<Face> bundledFace;
+    std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> nativeBundled{nullptr, mm_freetype_close};
+    const MMFreeTypeRequest sourceRequest{16, 65535, 1, 0, 0, 1, 0, nullptr};
     {
         FontCatalog bundled;
         MMFontBytes bytes{};
@@ -165,9 +189,25 @@ int main(int argc, char **argv)
         CHECK(bundled.AddMemory(bytes) && !bytes.data && bundled.Count() == regularInfo.size());
         bundledFace = bundled.Open(regularInfo.front().family, options);
         CHECK(bundledFace);
+        nativeBundled.reset(mm_freetype_open_source(bundled.Find(regularInfo.front().family, options), &sourceRequest));
+        CHECK(nativeBundled);
     }
     Metrics bundledMetrics;
     CHECK(bundledFace->Measure({"AV fj", 5}, bundledMetrics) && bundledMetrics.cellHeight > 0);
+    const MMFreeTypeText sample{"AV fj", 5, 1};
+    MMFreeTypeMetrics nativeMetrics;
+    CHECK(mm_freetype_measure(nativeBundled.get(), nullptr, &sample, &nativeMetrics));
+    CHECK(nativeMetrics.advance == bundledMetrics.advance && nativeMetrics.cell.cell_height == bundledMetrics.cellHeight);
+    MMFontSource installed{};
+    CHECK(!mm_freetype_open_source(&installed, &sourceRequest));
+    const auto installedSource = catalog.Find(regularInfo.front().family, options);
+    CHECK(installedSource && installedSource->path);
+    installed.info.face_index = installedSource->info.face_index;
+    installed.path = installedSource->path;
+    std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> nativeInstalled{
+        mm_freetype_open_source(&installed, &sourceRequest), mm_freetype_close};
+    CHECK(nativeInstalled && mm_freetype_measure(nativeInstalled.get(), nullptr, &sample, &nativeMetrics));
+    CHECK(nativeMetrics.advance == bundledMetrics.advance && nativeMetrics.cell.cell_height == bundledMetrics.cellHeight);
     const char16_t malformed[] = {'A', 0xd800, 'B', 0xdc00};
     const char16_t replaced[] = {'A', 0xfffd, 'B', 0xfffd};
     Mask beforeReplacement, afterReplacement;

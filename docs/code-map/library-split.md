@@ -3340,8 +3340,10 @@ the shared UTF-8 writer. FreeType supplies the ordered name records and
 the fallback family.
 `mm-freetype` is the optional C89 binding to FreeType. It owns the face and
 library, inspects collection faces in index order, resolves cell metrics
-and loads glyphs with the selected charmap and styles. The C++ Kauai face
-keeps its font bytes alive and supplies the text and raster buffers.
+and loads glyphs with the selected charmap and styles. It opens file or
+bundled sources with independent bytes at the stored collection index.
+The adapter also accepts an existing byte owner and releases it after
+closing the FreeType handles or after a failed open.
 `font_freetype_run.c` consumes decoded characters for measurement or
 rasterization. It owns and releases the positioned glyph masks and passes
 them to the shared compositor. The Kauai face translates the metrics and

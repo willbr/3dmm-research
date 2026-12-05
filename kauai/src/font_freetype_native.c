@@ -15,6 +15,8 @@ struct MMFreeTypeFace
 {
     FT_Library library;
     FT_Face face;
+    void *bytes_owner;
+    void (*release_bytes)(void *);
     MMFontCellMetrics cell;
     MMI32 scale, overstrike;
     int monochrome, byte_charmap, embolden, oblique, slant_bitmap;
@@ -120,6 +122,8 @@ void mm_freetype_close(MMFreeTypeFace *owned)
             FT_Done_Face(owned->face);
         if (owned->library)
             FT_Done_FreeType(owned->library);
+        if (owned->release_bytes)
+            owned->release_bytes(owned->bytes_owner);
         free(owned);
     }
 }
@@ -129,7 +133,7 @@ MMFreeTypeFace *mm_freetype_open(const unsigned char *bytes, size_t size, const 
     MMFreeTypeFace *owned;
     FT_Face face;
     int bold, italic, scalable;
-    if (!bytes || !size || size > LONG_MAX || request->pixels < 1 || request->pixels > 32767 ||
+    if (!request || !bytes || !size || size > LONG_MAX || request->pixels < 1 || request->pixels > 32767 ||
         request->face_index < 0 || request->bitmap_scale < 1 || request->bitmap_scale > 32767)
         return NULL;
     owned = calloc(1, sizeof(*owned));
@@ -158,6 +162,41 @@ MMFreeTypeFace *mm_freetype_open(const unsigned char *bytes, size_t size, const 
 fail:
     mm_freetype_close(owned);
     return NULL;
+}
+
+MMFreeTypeFace *mm_freetype_open_owned(MMFreeTypeData *data, const MMFreeTypeRequest *request)
+{
+    MMFreeTypeData storage, empty = {0};
+    MMFreeTypeFace *face;
+    if (!data || !data->release)
+        return NULL;
+    storage = *data;
+    *data = empty;
+    face = mm_freetype_open(storage.bytes, storage.size, request);
+    if (face)
+    {
+        face->bytes_owner = storage.owner;
+        face->release_bytes = storage.release;
+    }
+    else
+        storage.release(storage.owner);
+    return face;
+}
+
+MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *source, const MMFreeTypeRequest *request)
+{
+    MMFontBytes bytes = {0};
+    MMFreeTypeData data;
+    MMFreeTypeRequest selected;
+    if (!source || !request || !mm_font_source_read(source, &bytes))
+        return NULL;
+    selected = *request;
+    selected.face_index = source->info.face_index;
+    data.bytes = bytes.data;
+    data.size = bytes.size;
+    data.owner = bytes.data;
+    data.release = free;
+    return mm_freetype_open_owned(&data, &selected);
 }
 
 void mm_freetype_begin_run(const MMFreeTypeFace *face, MMFreeTypeRun *run)
