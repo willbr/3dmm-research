@@ -3333,6 +3333,10 @@ Studio and the caption provider open installed faces through the same C89
 request. It converts counted ANSI or UTF-16 family names, selects a source,
 and opens the face using the legacy monochrome metrics. Studio wraps the
 opened native face for the graphics API and records its provider counters.
+The same host builds Studio's portable font list in a staged C89 string
+table. It keeps native collation, fixed-pitch flags and the System index.
+Studio supplies the table's allocation and publishes it after a successful
+build.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

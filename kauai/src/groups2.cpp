@@ -56,6 +56,11 @@ void VirtualStringTable::_ApplyStringStorage(const MMStringTable &storage)
     _ivMac = storage.count;
     _cbstFree = storage.free_count;
 }
+void VirtualStringTable::ApplyCoreStrings(const MMStringTable &storage)
+{
+    Assert(storage.context == this, "wrong string table");
+    _ApplyStringStorage(storage);
+}
 int VirtualStringTable::_ReserveStringStorage(void *context, MMStringTable *storage,
                                              MMU32 strings, MMU32 entries)
 {

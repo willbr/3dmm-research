@@ -473,6 +473,7 @@ class VirtualStringTable : public VirtualStringTable_PAR
     void PutExtra(LegacyLong istn, void *pv);
     bool FFindExtra(void *prgbFind, PString pstn = pvNil, LegacyLong *pistn = pvNil);
     MMStringTable CoreStrings() { return _StringStorage(); }
+    void ApplyCoreStrings(const MMStringTable &storage);
 };
 
 /****************************************

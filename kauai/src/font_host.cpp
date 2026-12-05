@@ -2,7 +2,6 @@
 #include "font_host.h"
 #include <cstdlib>
 #include <cstring>
-#include <new>
 #ifdef KAUAI_FREETYPE
 #include "font_locations.h"
 #include "studio_caption_fonts.h"
@@ -15,26 +14,6 @@ namespace
 ProviderStats stats; // Studio's UI-thread service, like the graphics ports.
 } // namespace
 #ifdef KAUAI_FREETYPE
-bool ReadFileFontFamilies(const MMFileFontHost *host, std::vector<FamilyInfo> &families)
-{
-    families.clear();
-    std::vector<FamilyInfo> result;
-    if (!host || !mm_file_font_host_families(host, [](void *context, const char *name, size_t length, int fixedPitch) -> int {
-        auto &result = *static_cast<std::vector<FamilyInfo> *>(context);
-        try
-        {
-            result.push_back({std::string(name, length), !!fixedPitch});
-            return 1;
-        }
-        catch (const std::bad_alloc &)
-        {
-            return 0;
-        }
-    }, &result))
-        return false;
-    families.swap(result);
-    return true;
-}
 std::unique_ptr<Face> OpenFileFont(const MMFileFontHost *host, Text family, std::int32_t pixels, bool bold, bool italic,
                                    bool underline)
 {
@@ -95,12 +74,14 @@ void RecordFontCreationFallback()
 {
     ++stats.fallback;
 }
-bool StudioFontFamilies(std::vector<FamilyInfo> &families)
+bool BuildStudioFontList(MMStringTable &table, MMStringCompare compare, MMU32 &system)
 {
 #ifdef KAUAI_FREETYPE
-    return ReadFileFontFamilies(mm_studio_file_font_host(), families);
+    return mm_freetype_host_font_list(mm_studio_file_font_host(), KauaiText::Services(), &table, compare, &system);
 #else
-    families.clear();
+    (void)table;
+    (void)compare;
+    (void)system;
     return false;
 #endif
 }

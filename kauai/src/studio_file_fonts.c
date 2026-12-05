@@ -80,6 +80,58 @@ MMFreeTypeFace *mm_freetype_host_open(const MMFileFontHost *host, const MMTextHo
     return mm_freetype_open_legacy_source(source, pixels, bold, italic);
 }
 
+typedef struct StudioFontList
+{
+    MMStringTable *table;
+    const MMTextHost *text;
+    MMStringCompare compare;
+    MMI32 fixed_pitch;
+    int failed;
+} StudioFontList;
+
+static int insert_font_name(void *context, const void *name, size_t bytes)
+{
+    StudioFontList *list = context;
+    const size_t count = bytes / list->table->unit_bytes;
+    MMU32 index;
+    if (!count || count > 255 || mm_strings_find(list->table, name, (MMU32)count, list->compare, NULL, &index))
+        return 1;
+    list->failed = !mm_strings_insert(list->table, index, name, (MMU32)count, &list->fixed_pitch);
+    return !list->failed;
+}
+
+static int add_family(void *context, const char *name, size_t bytes, int fixed_pitch)
+{
+    StudioFontList *list = context;
+    list->fixed_pitch = fixed_pitch != 0;
+    mm_text_name_from_utf8(list->text, name, bytes, list->table->unit_bytes, list, insert_font_name);
+    return !list->failed;
+}
+
+int mm_freetype_host_font_list(const MMFileFontHost *host, const MMTextHost *text, MMStringTable *table,
+                                MMStringCompare compare, MMU32 *system_index)
+{
+    static const char system[] = "System";
+    static const unsigned short system_wide[] = {'S', 'y', 's', 't', 'e', 'm'};
+    StudioFontList list;
+    const void *name;
+    MMU32 index;
+    if (!host || !table || !compare || !system_index || table->count || table->bytes || table->free_count != -1 ||
+        table->stride != 2 * sizeof(MMI32) || (table->unit_bytes != 1 && table->unit_bytes != 2))
+        return 0;
+    list.table = table;
+    list.text = text;
+    list.compare = compare;
+    list.failed = 0;
+    if (!mm_file_font_host_families(host, add_family, &list))
+        return 0;
+    name = table->unit_bytes == 2 ? (const void *)system_wide : (const void *)system;
+    if (!mm_strings_find(table, name, sizeof(system) - 1, compare, NULL, &index))
+        return 0;
+    *system_index = index;
+    return 1;
+}
+
 static MMFileFontHost default_host;
 
 static void clear_default(void)

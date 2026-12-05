@@ -5,7 +5,6 @@
 #include "mm/file_font_host.h"
 namespace KauaiFonts
 {
-bool ReadFileFontFamilies(const MMFileFontHost *, std::vector<FamilyInfo> &families);
 std::unique_ptr<Face> OpenFileFont(const MMFileFontHost *, Text family, std::int32_t pixels, bool bold, bool italic,
                                    bool underline);
 } // namespace KauaiFonts

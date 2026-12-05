@@ -1,6 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_host.h"
-#include "font_names.h"
 #include "frame.h"
 #undef size
 ASSERTNAME
@@ -15,34 +14,19 @@ bool FontList::_FInitPortable(void)
     };
     try
     {
-        std::vector<KauaiFonts::FamilyInfo> families;
-        if (!KauaiFonts::StudioFontFamilies(families))
-            return fail();
         table = StringTable_GST::PgstNew(sizeof(LegacyLong));
         if (!table)
             return fail();
-        for (const auto &family : families)
-        {
-            std::vector<std::uint8_t> encoded;
-            if (!KauaiFonts::NameFromUtf8(
-                    family.name, sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes,
-                    encoded))
-                continue;
-            const auto length = encoded.size() / sizeof(achar);
-            if (!length || length > kcchMaxStn)
-                continue;
-            LegacyLong index;
-            auto name = reinterpret_cast<achar *>(encoded.data());
-            if (table->FFindRgch(name, static_cast<long>(length), &index, fgstUserSorted))
-                continue;
-            LegacyLong flags = family.fixedPitch ? 1 : 0;
-            if (!table->FInsertRgch(index, name, static_cast<long>(length), &flags))
-                return fail();
-        }
-        LegacyLong system;
-        achar systemName[] = {'S', 'y', 's', 't', 'e', 'm', 0};
-        String name(systemName);
-        if (!table->FFindStn(&name, &system, fgstUserSorted))
+        auto storage = table->CoreStrings();
+        MMU32 system;
+        const bool built = KauaiFonts::BuildStudioFontList(storage,
+            [](void *, const void *left, MMU32 leftCount, const void *right, MMU32 rightCount) -> int {
+                const auto order = FcmpCompareUserRgch(const_cast<achar *>(static_cast<const achar *>(left)), leftCount,
+                                                     const_cast<achar *>(static_cast<const achar *>(right)), rightCount);
+                return order == fcmpLt ? -1 : order == fcmpGt ? 1 : 0;
+            }, system);
+        table->ApplyCoreStrings(storage);
+        if (!built)
             return fail();
         ReleasePpo(&_pgst);
         _pgst = table;

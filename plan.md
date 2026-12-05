@@ -3048,9 +3048,14 @@ request. It converts the counted family name, selects the source, and
 opens it with legacy metrics. Studio still records the result through its
 font-provider counters.
 
-Next, move Studio's portable font-list population into C89. Visit the
-installed catalogue directly, preserve native collation and fixed-pitch
-flags, and publish the list with its System entry after a successful build.
+C89 now builds the Studio portable font list from the installed catalogue.
+It converts names to the native string format, uses Studio's collation to
+keep unique rows in order, and preserves each fixed-pitch flag. Studio
+publishes the completed string table and System index together.
+
+Next, move Studio's text placement into C89. Preserve both the reported
+layout rectangle and the glyph cell rectangle, including their different
+positions for odd-width centered text and their range checks.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -3,13 +3,16 @@
 #include "font_catalog.h"
 #include "font_locations.h"
 #include "font_names.h"
+#include "mm/collection_storage.h"
 #include "mm/file_font_locations.h"
 #include "mm/freetype_caption.h"
 #include "mm/freetype_host.h"
+#include "mm/native_text.h"
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <thread>
 #define CHECK(value)                                                                                                   \
     do                                                                                                                 \
@@ -105,9 +108,30 @@ int main(int argc, char **argv)
     MMFileFontLocations config{&root, 1, fixture.bitmap.c_str(), nullptr, 0};
     MMFileFontHost catalogue{};
     const std::unique_ptr<MMFileFontHost, decltype(&mm_file_font_host_clear)> host{&catalogue, mm_file_font_host_clear};
-    std::vector<FamilyInfo> families;
-    CHECK(!ReadFileFontFamilies(host.get(), families) && mm_freetype_host_configure(host.get(), &config) &&
-          ReadFileFontFamilies(host.get(), families) && families.size() >= 2);
+    MMCollectionStorage storage{};
+    CHECK(mm_storage_init(&storage, nullptr) == MM_STORAGE_OK);
+    const std::unique_ptr<MMCollectionStorage, decltype(&mm_storage_dispose)> tableBytes{&storage, mm_storage_dispose};
+    MMStringTable table{};
+    table.stride = 2 * sizeof(MMI32);
+    table.unit_bytes = 1;
+    table.free_count = -1;
+    table.context = &storage;
+    table.reserve = mm_strings_reserve_storage;
+    const auto compare = [](void *, const void *a, MMU32 na, const void *b, MMU32 nb) {
+        return mm_native_text_compare(a, na, b, nb, 0, 1);
+    };
+    MMU32 systemIndex = 77;
+    CHECK(!mm_freetype_host_font_list(host.get(), mm_native_text_host(), &table, compare, &systemIndex));
+    CHECK(!table.count && systemIndex == 77 && mm_freetype_host_configure(host.get(), &config));
+    auto rejected = table;
+    rejected.reserve = [](void *, MMStringTable *, MMU32, MMU32) { return 0; };
+    CHECK(!mm_freetype_host_font_list(host.get(), mm_native_text_host(), &rejected, compare, &systemIndex));
+    CHECK(!rejected.count && systemIndex == 77);
+    CHECK(mm_freetype_host_font_list(host.get(), mm_native_text_host(), &table, compare, &systemIndex));
+    const void *systemName;
+    MMU32 systemLength;
+    CHECK(table.count >= 2 && mm_strings_get(&table, systemIndex, &systemName, &systemLength));
+    CHECK(systemLength == 6 && std::memcmp(systemName, "System", systemLength) == 0);
     CHECK(!OpenFileFont(host.get(), {"Missing family", 14}, 16, false, false, false));
     auto system = OpenFileFont(host.get(), {"System", 6}, 16, false, false, false);
     Metrics bitmapMetrics;
@@ -230,7 +254,6 @@ int main(int argc, char **argv)
     CHECK(!OpenFileFont(&longHost, {wideFamily.data(), wideFamily.size(), Encoding::utf16}, 16, false, false, false));
     wideFamily.back() = 0;
     CHECK(!OpenFileFont(&longHost, {wideFamily.data(), wideFamily.size(), Encoding::utf16}, 16, false, false, false));
-    CHECK(StudioFontFamilies(families) && !families.empty());
     const auto before = FontProviderStats();
     CHECK(CreateStudioFace({"System", 6}, 16, false, false, false));
     CHECK(!CreateStudioFace({"Missing Studio family", 21}, 16, false, false, false));

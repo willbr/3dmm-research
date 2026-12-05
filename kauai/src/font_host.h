@@ -2,12 +2,13 @@
 #ifndef KAUAI_FONT_HOST_H
 #define KAUAI_FONT_HOST_H
 #include "font_services.h"
+#include "mm/string_table.h"
 #include <memory>
 namespace KauaiFonts
 {
 // Host policy and accounting contain no native font handles or device contexts.
 std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline);
-bool StudioFontFamilies(std::vector<FamilyInfo> &families);
+bool BuildStudioFontList(MMStringTable &, MMStringCompare, MMU32 &system);
 struct ProviderStats
 {
     std::uint64_t portable = 0, native = 0, fallback = 0, nativeDraws = 0, nativeMeasurements = 0;

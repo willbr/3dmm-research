@@ -3,6 +3,7 @@
 #define MM_FREETYPE_HOST_H
 #include "file_font_host.h"
 #include "freetype_face.h"
+#include "string_table.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,12 @@ int mm_freetype_host_configure(MMFileFontHost *, const MMFileFontLocations *);
  * with legacy metrics. The caller owns the returned face. */
 MMFreeTypeFace *mm_freetype_host_open(const MMFileFontHost *, const MMTextHost *, const MMFreeTypeText *family,
                                       MMI32 pixels, int bold, int italic);
+
+/* Fill an empty dense staging table with native names and 32-bit fixed-pitch
+ * flags. Compare supplies the host's user collation. On failure, discard the
+ * staging table. The System index is written only on success. */
+int mm_freetype_host_font_list(const MMFileFontHost *, const MMTextHost *, MMStringTable *, MMStringCompare,
+                                MMU32 *system_index);
 
 /* Borrow the process-wide default catalogue. Location discovery can retry on
  * failure. A completed discovery with no usable System face has an empty

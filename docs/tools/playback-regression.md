@@ -30152,3 +30152,27 @@ suite `20261205T010504Z-7b69e4ef`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio portable font list (5 December 2026)
+
+With the C list builder under AddressSanitizer, Studio's public font-list
+API matched the previous population path across all 101 names and
+fixed-pitch flags in order, with System at index 87. The native font-host
+fixture checked missing System and a failed insertion, including that
+the System index remains unpublished on failure. The builder passed strict
+C89 on Windows and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the font-list and
+portable pixel fixtures. The SDL runtime compile check, 30 x86 checks,
+the standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the reference
+save/load trace on their first runs. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+The static-caption suite `20261205T011154Z-88692a64`, scrolling-caption
+suite `20261205T011154Z-d5741cea`, and background suite
+`20261205T011154Z-e65a67eb` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.
