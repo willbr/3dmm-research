@@ -555,7 +555,7 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
     LIN linOld, lin, linT;
 
     _fClear = _ptxtb->AcrBack() == kacrClear;
-    _fXpValid = fFalse;
+    _caretColumn.valid = 0;
     cpMac = _ptxtb->CpMac();
 
     // Find the LIN that contains cp (if there is one) - don't calc any lines
@@ -772,31 +772,6 @@ bool TextDocumentGraphicsObject::_FGetCpFromPt(long xp, long yp, long *pcp, bool
 }
 
 /***************************************************************************
-    Get the cp on the line given by *plin that the xp is in.  If fClosest
-    is true, this finds the cp boundary that the point is closest to (for
-    traditional selection).  If fClosest is false, it finds the character
-    that the xp is over. This only returns false if fClosest is false and
-    the xp is at or before the beginning of the line.
-***************************************************************************/
-bool TextDocumentGraphicsObject::_FGetCpFromXp(long xp, LIN *plin, long *pcp, bool fClosest)
-{
-    AssertThis(0);
-    AssertVarMem(plin);
-    AssertIn(plin->cpMin, 0, _ptxtb->CpMac());
-    AssertIn(plin->ccp, 1, _ptxtb->CpMac() + 1 - plin->cpMin);
-    AssertVarMem(pcp);
-
-    HitHost host(this);
-    const auto line = LayoutHost::Line(*plin);
-    const auto services = host.Services();
-    const auto provider = host.binding.Provider();
-    MMI32 character = -1;
-    const auto status = mm_rich_text_hit_line(&provider, &services, &line, xp, kdxpIndentTxtg,
-                                              _scrollPosition.horizontal, fClosest, &character);
-    return host.Result(status, character, pcp);
-}
-
-/***************************************************************************
     Get the vertical bounds of the line containing cp and the horizontal
     position of the cp on the line.  If fView is true, the values are in
     view coordinates. If fView is false, the values are in logical values
@@ -956,7 +931,7 @@ void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccp
     if (!rc.FEmpty())
         InvalRc(&rc, _fClear || _fMark ? kginMark : kginDraw);
 
-    _fXpValid = fFalse;
+    _caretColumn.valid = 0;
 }
 
 struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
@@ -1009,6 +984,38 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         return host.Guard([&] {
             *offset = host.view->_DxpFromCp(lineStart, character);
             return 1;
+        });
+    }
+
+    static int Length(void *context, MMI32 *length)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { *length = host.view->_ptxtb->CpMac(); return 1; });
+    }
+
+    static int Step(void *context, MMI32 character, int forward, int word, MMI32 *next)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            auto document = host.view->_ptxtb;
+            *next = forward ? document->CpNext(character, word != 0) : document->CpPrev(character, word != 0);
+            return 1;
+        });
+    }
+
+    static int Hit(void *context, const MMRichTextScrollLine *row, MMI32 x, MMI32 *character)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            const MMRichTextLine line{row->character, row->top, row->characters, row->left, row->height, 0};
+            HitHost hit(host.view);
+            const auto services = hit.Services();
+            const auto provider = hit.binding.Provider();
+            const auto status = mm_rich_text_hit_line(&provider, &services, &line, x, kdxpIndentTxtg,
+                                                      host.view->_scrollPosition.horizontal, true, character);
+            hit.Rethrow();
+            hit.binding.Check(status);
+            return status;
         });
     }
 
@@ -1249,7 +1256,7 @@ bool TextDocumentGraphicsObject::FCmdTrackMouse(PCMD_MOUSE pcmd)
                 cp = _ptxtb->CpPrev(cp + 1, fTrue);
             SetSel(cp, _fSelByWord ? _ptxtb->CpNext(cp, fTrue) : cp);
         }
-        _fXpValid = fFalse;
+        _caretColumn.valid = 0;
     }
     _SwitchSel(fTrue); // make sure the selection is on
 
@@ -1425,6 +1432,22 @@ void TextDocumentGraphicsObject::_PaintSelection(PGraphicsEnvironment pgnv, long
         host.Paint(rects, gin, gin);
 }
 
+static int RichNavigationKey(long key)
+{
+    switch (key)
+    {
+    case kvkHome: return MM_TEXT_KEY_HOME;
+    case kvkEnd: return MM_TEXT_KEY_END;
+    case kvkLeft: return MM_TEXT_KEY_LEFT;
+    case kvkRight: return MM_TEXT_KEY_RIGHT;
+    case kvkUp: return MM_TEXT_KEY_UP;
+    case kvkDown: return MM_TEXT_KEY_DOWN;
+    case kvkPageUp: return MM_TEXT_KEY_PAGE_UP;
+    case kvkPageDown: return MM_TEXT_KEY_PAGE_DOWN;
+    default: return MM_TEXT_KEY_NONE;
+    }
+}
+
 /***************************************************************************
     Handle a key down.
 ***************************************************************************/
@@ -1435,42 +1458,22 @@ bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
     AssertVarMem(pcmd);
     ulong grfcust;
     long vkDone;
-    long ichLim;
-    long cact;
-    long dcp, cpT;
+    int navigation;
+    long ichLim = 0;
     Command cmd;
-    LIN lin, linT;
-    long ilin, ilinT;
-    RC rc;
     achar rgch[kcchInsBuf + 1];
 
-    // keep fetching characters until we get a cursor key, delete key or
-    // until the buffer is full.
-    vkDone = vkNil;
-    ichLim = 0;
+    // Keep fetching characters until a navigation or deletion key ends the batch.
     do
     {
         grfcust = pcmd->grfcust;
-        switch (pcmd->vk)
+        vkDone = pcmd->vk;
+        navigation = RichNavigationKey(vkDone);
+        if (navigation != MM_TEXT_KEY_NONE || vkDone == kvkDelete || vkDone == kvkBack)
+            break;
+        if (chNil != pcmd->ch)
         {
-        // these keys all terminate the key fetching loop
-        case kvkHome:
-        case kvkEnd:
-        case kvkLeft:
-        case kvkRight:
-        case kvkUp:
-        case kvkDown:
-        case kvkPageUp:
-        case kvkPageDown:
-        case kvkDelete:
-        case kvkBack:
-            vkDone = pcmd->vk;
-            goto LInsert;
-
-        default:
-            if (chNil == pcmd->ch)
-                break;
-            for (cact = 0; cact < pcmd->cact && ichLim < kcchInsBuf; cact++)
+            for (long cact = 0; cact < pcmd->cact && ichLim < kcchInsBuf; cact++)
             {
                 rgch[ichLim++] = (achar)pcmd->ch;
 #ifdef WIN
@@ -1478,165 +1481,33 @@ bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
                     rgch[ichLim++] = kchLineFeed;
 #endif // WIN
             }
-            break;
         }
-
         pcmd = (PCMD_KEY)&cmd;
     } while (ichLim < kcchInsBuf && vpcex->FGetNextKey(&cmd));
 
-LInsert:
     if (ichLim > 0)
-    {
-        // have some characters to insert
         FReplace(rgch, ichLim, _selection.anchor, _selection.focus);
-    }
 
-    dcp = 0;
-    switch (vkDone)
+    if (navigation != MM_TEXT_KEY_NONE)
     {
-    case kvkHome:
-        if (grfcust & fcustCmd)
-            dcp = -_selection.focus;
-        else
+        static const MMRichTextNavigationServices services{{ScrollHost::Height, ScrollHost::Find},
+                                                          ScrollHost::Length, ScrollHost::Step,
+                                                          ScrollHost::CaretOffset, ScrollHost::Hit};
+        ScrollHost host(this);
+        MMTextSelectionRange next;
+        const auto status = mm_text_selection_rich_navigate(&_selection, &_caretColumn, navigation,
+                                                            FPure(grfcust & fcustCmd), FPure(grfcust & fcustShift),
+                                                            _scrollPosition.horizontal, &services, &host, &next);
+        host.Rethrow();
+        if (status > 0)
         {
-            _FindCp(_selection.focus, &lin);
-            dcp = lin.cpMin - _selection.focus;
-        }
-        _fXpValid = fFalse;
-        goto LSetSel;
-
-    case kvkEnd:
-        if (grfcust & fcustCmd)
-            dcp = _ptxtb->CpMac() - _selection.focus;
-        else
-        {
-            _FindCp(_selection.focus, &lin);
-            cpT = _ptxtb->CpPrev(lin.cpMin + lin.ccp);
-            AssertIn(cpT, _selection.focus, _ptxtb->CpMac());
-            dcp = cpT - _selection.focus;
-        }
-        _fXpValid = fFalse;
-        goto LSetSel;
-
-    case kvkLeft:
-        dcp = _ptxtb->CpPrev(_selection.focus, FPure(grfcust & fcustCmd)) - _selection.focus;
-        _fXpValid = fFalse;
-        goto LSetSel;
-
-    case kvkRight:
-        dcp = _ptxtb->CpNext(_selection.focus, FPure(grfcust & fcustCmd)) - _selection.focus;
-        _fXpValid = fFalse;
-        goto LSetSel;
-
-    case kvkUp:
-    case kvkPageUp:
-    case kvkDown:
-    case kvkPageDown:
-        // get the LIN for _selection.focus and make sure _xpSel is up to date
-        _FindCp(_selection.focus, &lin, &ilin);
-        if (!_fXpValid)
-        {
-            // get the xp of _selection.focus
-            _xpSel = lin.xpLeft + _DxpFromCp(lin.cpMin, _selection.focus);
-            _fXpValid = fTrue;
-        }
-
-        switch (vkDone)
-        {
-        case kvkUp:
-            if (ilin == 0)
-            {
-                dcp = -_selection.focus;
-                goto LSetSel;
-            }
-            _FetchLin(ilin - 1, &lin);
-            break;
-
-        case kvkPageUp:
-            if (ilin == 0)
-            {
-                dcp = -_selection.focus;
-                goto LSetSel;
-            }
-            GetRc(&rc, cooLocal);
-            _FindDyp(LwMax(0, lin.dypTot - rc.Dyp() + lin.dyp), &linT, &ilinT);
-
-            if (linT.cpMin >= lin.cpMin)
-            {
-                // we didn't go anywhere so force going up a line
-                _FetchLin(ilin - 1, &lin);
-            }
-            else if (lin.dypTot + lin.dyp > linT.dypTot + rc.Dyp() && ilinT < ilin - 1)
-            {
-                // the previous line crosses the bottom of the ddg, so move
-                // down one line
-                _FetchLin(ilinT + 1, &lin);
-            }
-            else
-                lin = linT;
-            break;
-
-        case kvkDown:
-            if (lin.cpMin + lin.ccp >= _ptxtb->CpMac())
-            {
-                dcp = _ptxtb->CpMac() - _selection.focus;
-                goto LSetSel;
-            }
-            _FetchLin(ilin + 1, &lin);
-            break;
-
-        case kvkPageDown:
-            if (lin.cpMin + lin.ccp >= _ptxtb->CpMac())
-            {
-                dcp = _ptxtb->CpMac() - _selection.focus;
-                goto LSetSel;
-            }
-
-            GetRc(&rc, cooLocal);
-            _FindDyp(lin.dypTot + rc.Dyp(), &linT, &ilinT);
-
-            if (linT.cpMin <= lin.cpMin)
-            {
-                // we didn't go anywhere so force going down a line
-                _FetchLin(ilin + 1, &lin);
-            }
-            else if (linT.dypTot + linT.dyp > lin.dypTot + rc.Dyp() && ilinT > ilin + 1)
-            {
-                // the line crosses the bottom of the ddg so back up one line
-                Assert(ilinT > 0, 0);
-                _FetchLin(ilinT - 1, &lin);
-            }
-            else
-                lin = linT;
-            break;
-        }
-
-        // we have the line, now find the position on the line
-        _FGetCpFromXp(_xpSel - _scrollPosition.horizontal, &lin, &dcp);
-        dcp -= _selection.focus;
-
-    LSetSel:
-        // move the selection
-        if (grfcust & fcustShift)
-        {
-            // extend selection
-            SetSel(_selection.anchor, _selection.focus + dcp);
+            SetSel(next.anchor, next.focus);
             ShowSel();
         }
-        else
-        {
-            cpT = _selection.focus;
-            if (cpT == _selection.anchor || (grfcust & fcustCmd))
-                cpT += dcp;
-            else if ((dcp > 0) != (cpT > _selection.anchor))
-                cpT = _selection.anchor;
-            SetSel(cpT, cpT);
-            ShowSel();
-        }
-        break;
-
-    case kvkDelete:
-    case kvkBack:
+    }
+    else if (vkDone == kvkDelete || vkDone == kvkBack)
+    {
+        long dcp;
         if (_selection.anchor != _selection.focus)
             dcp = _selection.focus - _selection.anchor;
         else if (vkDone == kvkDelete)
@@ -1649,12 +1520,10 @@ LInsert:
             dcp = _ptxtb->CpPrev(_selection.anchor) - _selection.anchor;
         if (dcp != 0)
             FReplace(pvNil, 0, _selection.anchor, _selection.anchor + dcp);
-        break;
     }
 
     return fTrue;
 }
-
 /***************************************************************************
     Return the maximum scroll value for this view of the doc.
 ***************************************************************************/

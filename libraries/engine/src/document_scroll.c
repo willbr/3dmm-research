@@ -87,11 +87,45 @@ static MMI32 rich_scroll_height(MMWide coordinate)
     return (MMI32)coordinate.low;
 }
 
+int mm_document_rich_page_line(const MMRichTextScrollLine *line, int down, MMI32 height,
+                               MMRichTextScrollFind find, void *context, MMRichTextScrollLine *result)
+{
+    MMRichTextScrollLine next;
+    MMWide top = mm_wide_i32(line->top), page_height = mm_wide_i32(height), edge;
+    MMI32 adjacent = down ? (line->index < 0x7fffffffL ? line->index + 1 : line->index) : line->index - 1;
+    int status;
+    if (down)
+        edge = mm_wide_add(top, page_height);
+    else
+        edge = mm_wide_subtract(mm_wide_add(top, mm_wide_i32(line->height)), page_height);
+    status = find(context, MM_RICH_SCROLL_BY_HEIGHT, rich_scroll_height(edge), &next);
+    if (status <= 0)
+        return status;
+
+    if (down)
+    {
+        if (next.character <= line->character)
+            status = find(context, MM_RICH_SCROLL_BY_INDEX, adjacent, &next);
+        else if (next.index > adjacent &&
+                 mm_wide_compare(mm_wide_add(mm_wide_i32(next.top), mm_wide_i32(next.height)), edge) > 0)
+            status = find(context, MM_RICH_SCROLL_BY_INDEX, next.index - 1, &next);
+    }
+    else
+    {
+        if (next.character >= line->character)
+            status = find(context, MM_RICH_SCROLL_BY_INDEX, adjacent, &next);
+        else if (next.index < adjacent && mm_wide_compare(edge, mm_wide_i32(next.top)) > 0)
+            status = find(context, MM_RICH_SCROLL_BY_INDEX, next.index + 1, &next);
+    }
+    if (status > 0)
+        *result = next;
+    return status;
+}
+
 int mm_document_scroll_rich_text(MMRichTextScrollLine *first, MMI32 action, MMI32 value, MMI32 document_length,
                                  const MMRichTextScrollServices *host, void *context, MMI32 *delta)
 {
     MMRichTextScrollLine next, current;
-    MMWide edge;
     MMI32 height, following = first->index < 0x7fffffffL ? first->index + 1 : first->index;
     int status;
     if ((action == MM_DOC_SCROLL_LINE_UP || action == MM_DOC_SCROLL_PAGE_UP) && first->index <= 0)
@@ -118,15 +152,7 @@ int mm_document_scroll_rich_text(MMRichTextScrollLine *first, MMI32 action, MMI3
         status = host->view_height(context, &height);
         if (status <= 0)
             return status;
-        edge = mm_wide_add(mm_wide_i32(first->top), mm_wide_i32(height));
-        status = host->find(context, MM_RICH_SCROLL_BY_HEIGHT, rich_scroll_height(edge), &next);
-        if (status <= 0)
-            return status;
-        if (next.character <= first->character)
-            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, following, &next);
-        else if (next.index > following &&
-                 mm_wide_compare(mm_wide_add(mm_wide_i32(next.top), mm_wide_i32(next.height)), edge) > 0)
-            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, next.index - 1, &next);
+        status = mm_document_rich_page_line(first, 1, height, host->find, context, &next);
         break;
     case MM_DOC_SCROLL_PAGE_UP:
         status = host->view_height(context, &height);
@@ -135,16 +161,8 @@ int mm_document_scroll_rich_text(MMRichTextScrollLine *first, MMI32 action, MMI3
         status = host->find(context, MM_RICH_SCROLL_BY_INDEX, first->index, &current);
         if (status <= 0)
             return status;
-        edge = mm_wide_add(mm_wide_i32(current.top), mm_wide_i32(current.height));
-        status = host->find(context, MM_RICH_SCROLL_BY_HEIGHT,
-                            rich_scroll_height(mm_wide_subtract(edge, mm_wide_i32(height))), &next);
-        if (status <= 0)
-            return status;
-        if (next.character >= current.character)
-            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, first->index - 1, &next);
-        else if (next.index < first->index - 1 &&
-                 mm_wide_compare(edge, mm_wide_add(mm_wide_i32(next.top), mm_wide_i32(height))) > 0)
-            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, next.index + 1, &next);
+        current.index = first->index;
+        status = mm_document_rich_page_line(&current, 0, height, host->find, context, &next);
         break;
     default:
         return 0;

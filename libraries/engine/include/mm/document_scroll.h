@@ -77,6 +77,11 @@ typedef struct MMRichTextScrollServices
     MMRichTextScrollFind find;
 } MMRichTextScrollServices;
 
+/* Resolve a page move from a cached line. Use the adjacent line when the
+ * viewport is too short to move by a page. The caller checks document ends. */
+int mm_document_rich_page_line(const MMRichTextScrollLine *, int down, MMI32 height,
+                               MMRichTextScrollFind, void *, MMRichTextScrollLine *);
+
 /* Select the first visible line after a line, page or absolute scroll.
  * The current line's height is read from the host as needed. Unhandled
  * actions, stops at the top and failed callbacks leave line and delta intact. */

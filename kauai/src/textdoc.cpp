@@ -940,22 +940,11 @@ LInsert:
             }
         }
     LSetSel:
-        // move the selection
-        if (grfcust & fcustShift)
         {
-            // extend selection
-            SetSel(_selection.anchor, _selection.focus + dich, fTrue);
-            ShowSel(fTrue);
-        }
-        else
-        {
-            long ichAnchor = _selection.anchor;
-
-            if (ichAnchor == _selection.focus)
-                ichAnchor += dich;
-            else if ((dich > 0) != (ichAnchor > _selection.focus))
-                ichAnchor = _selection.focus;
-            SetSel(ichAnchor, ichAnchor, fTrue);
+            MMTextSelectionRange next;
+            mm_text_selection_move_range(&_selection, _selection.focus + dich, FPure(grfcust & fcustShift), 0,
+                                         &next);
+            SetSel(next.anchor, next.focus, fTrue);
             ShowSel(fTrue);
         }
         break;

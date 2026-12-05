@@ -458,6 +458,17 @@ int main()
     CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 3);
     cursor.vk = kvkUp;
     CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 1);
+    cursor.vk = kvkPageDown;
+    cursor.grfcust = fcustShift;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == 1 && richView->Selection().focus > 3);
+    const auto pageFocus = richView->Selection().focus;
+    cursor.vk = kvkPageUp;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == 1 && richView->Selection().focus < pageFocus);
+    cursor.grfcust = fcustCmd;
+    cursor.vk = kvkEnd;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == end && richView->Selection().focus == end);
+    cursor.vk = kvkHome;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == 0 && richView->Selection().focus == 0);
     richView->SetSel(0, end);
     richView->ShowSel();
     CHECK(richView->Vertical() > 0 && richView->CaretIsVisible(end));

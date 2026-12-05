@@ -3508,9 +3508,13 @@ C89 now measures the rich-text prefix for a caret, including paragraph
 indentation, tabs, embedded objects and the line-start inset. Selection,
 scrolling and keyboard movement share the same measurement, and the native
 view uses the C formatter directly.
-Next, move rich-text keyboard navigation decisions into C89. Preserve the
-preferred horizontal position across vertical movement, page boundaries,
-line and document endpoints, and selection extension and collapse.
+C89 now resolves rich-text navigation keys, including line and document
+endpoints, word steps and the preferred column across vertical movement.
+Keyboard and scrollbar page moves share the cached-line targeting rules.
+Rich-text and byte-stream views share selection extension and collapse.
+Next, move byte-stream keyboard navigation into C89. Preserve movement
+across CRLF and isolated LF, page steps based on wholly visible rows, and
+the byte view's preferred-column reset at document boundaries.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

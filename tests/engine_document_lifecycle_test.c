@@ -2091,6 +2091,105 @@ static void rich_text_vertical_scroll(void)
     CHECK(!strcmp(probe.trace, "vy") && probe.key == 0x7fffffffL && first.top == 0x7ffffffeL && delta == 17);
 }
 
+static int rich_key_length(void *context, MMI32 *length)
+{
+    *length = 40;
+    return rich_scroll_trace(context, 'n');
+}
+
+static int rich_key_step(void *context, MMI32 character, int forward, int word, MMI32 *target)
+{
+    MMI32 step = word ? 4 : 1;
+    *target = forward ? character + step : character - step;
+    return rich_scroll_trace(context, word ? 'w' : 's');
+}
+
+static int rich_key_offset(void *context, MMI32 first, MMI32 character, MMI32 *offset)
+{
+    *offset = 4 + (character - first) * 6;
+    return rich_scroll_trace(context, 'o');
+}
+
+static int rich_key_hit(void *context, const MMRichTextScrollLine *line, MMI32 x, MMI32 *target)
+{
+    RichScrollProbe *probe = context;
+    MMI32 column = x <= 0 ? 0 : x / 6;
+    if (column >= line->characters)
+        column = line->characters - 1;
+    *target = line->character + column;
+    probe->key = x;
+    return rich_scroll_trace(probe, 'h');
+}
+
+static void rich_text_keyboard_navigation(void)
+{
+    static const MMRichTextNavigationServices host = {{rich_scroll_view_height, rich_scroll_lookup},
+                                                      rich_key_length, rich_key_step, rich_key_offset, rich_key_hit};
+    static const struct
+    {
+        int key, command, shift, cached;
+        MMI32 anchor, focus, height, next_anchor, next_focus, expected_x;
+        const char *trace;
+    } cases[] = {
+        {MM_TEXT_KEY_HOME, 0, 0, 1, 17, 17, 0, 15, 15, 24, "c"},
+        {MM_TEXT_KEY_END, 0, 0, 1, 17, 17, 0, 21, 21, 24, "cs"},
+        {MM_TEXT_KEY_HOME, 1, 1, 1, 9, 17, 0, 9, 0, 24, ""},
+        {MM_TEXT_KEY_END, 1, 0, 1, 9, 17, 0, 40, 40, 24, "n"},
+        {MM_TEXT_KEY_LEFT, 0, 0, 1, 9, 17, 0, 9, 9, 24, "s"},
+        {MM_TEXT_KEY_RIGHT, 0, 0, 1, 17, 9, 0, 17, 17, 24, "s"},
+        {MM_TEXT_KEY_RIGHT, 1, 0, 1, 17, 9, 0, 13, 13, 24, "w"},
+        {MM_TEXT_KEY_LEFT, 1, 1, 1, 9, 17, 0, 9, 13, 24, "w"},
+        {MM_TEXT_KEY_END, 0, 0, 1, 17, 21, 0, 17, 17, 24, "cs"},
+        {MM_TEXT_KEY_DOWN, 0, 0, 0, 3, 3, 0, 7, 7, 24, "conih"},
+        {MM_TEXT_KEY_DOWN, 0, 1, 1, 3, 7, 0, 3, 11, 24, "cnih"},
+        {MM_TEXT_KEY_UP, 0, 1, 1, 3, 11, 0, 3, 7, 24, "cih"},
+        {MM_TEXT_KEY_PAGE_DOWN, 0, 0, 0, 3, 3, 44, 7, 7, 24, "convyih"},
+        {MM_TEXT_KEY_PAGE_DOWN, 0, 0, 0, 17, 17, 2, 24, 24, 24, "convyih"},
+        {MM_TEXT_KEY_PAGE_UP, 0, 0, 0, 23, 23, 78, 10, 10, 14, "covyih"},
+        {MM_TEXT_KEY_PAGE_UP, 0, 0, 0, 3, 3, 40, 0, 0, 24, "co"},
+        {MM_TEXT_KEY_DOWN, 0, 0, 0, 35, 35, 0, 40, 40, 13, "con"}
+    };
+    RichScrollProbe probe = {0};
+    MMTextCaretColumn column;
+    MMTextSelection selection = {0};
+    MMTextSelectionRange result;
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        probe.count = 0;
+        probe.height = cases[i].height;
+        probe.trace[0] = 0;
+        selection.anchor = cases[i].anchor;
+        selection.focus = cases[i].focus;
+        column.valid = cases[i].cached;
+        column.x = 24;
+        CHECK(mm_text_selection_rich_navigate(&selection, &column, cases[i].key, cases[i].command,
+                                              cases[i].shift, 7, &host, &probe, &result) == 1);
+        CHECK(result.anchor == cases[i].next_anchor && result.focus == cases[i].next_focus);
+        CHECK(column.valid == (cases[i].key >= MM_TEXT_KEY_UP) && column.x == cases[i].expected_x);
+        CHECK(!strcmp(probe.trace, cases[i].trace));
+        if (probe.count && probe.trace[probe.count - 1] == 'h')
+            CHECK(probe.key == column.x - 7);
+    }
+
+    selection.anchor = selection.focus = 3;
+    for (i = 1; i <= 7; ++i)
+    {
+        probe.count = 0;
+        probe.fail_at = i;
+        probe.height = 44;
+        column.valid = 0;
+        result.anchor = result.focus = -1;
+        CHECK(mm_text_selection_rich_navigate(&selection, &column, MM_TEXT_KEY_PAGE_DOWN, 0, 0, 7,
+                                              &host, &probe, &result) == -2);
+        CHECK(probe.count == i && column.valid == (i > 2));
+        CHECK(result.anchor == -1 && result.focus == -1);
+    }
+    CHECK(!mm_text_selection_rich_navigate(&selection, &column, MM_TEXT_KEY_NONE, 0, 0, 7,
+                                           &host, &probe, &result));
+    CHECK(probe.count == 7 && column.valid && result.anchor == -1 && result.focus == -1);
+}
+
 typedef struct RichSelectionProbe
 {
     RichScrollProbe lookup;
@@ -2964,6 +3063,7 @@ int main(void)
     document_split_drag();
     document_scroll_commands();
     rich_text_vertical_scroll();
+    rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();
     rich_selection_rects();

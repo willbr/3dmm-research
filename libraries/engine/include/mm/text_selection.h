@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_TEXT_SELECTION_H
 #define MM_ENGINE_TEXT_SELECTION_H
-#include "pixel_raster.h"
+#include "document_scroll.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +33,43 @@ int mm_text_selection_visibility(MMTextSelection *, int visible, MMI32 mode, int
                                  const MMTextSelectionServices *, void *);
 int mm_text_selection_idle(MMTextSelection *, int active, MMI32 inactive_mode, int defer_draw,
                            const MMTextSelectionServices *, void *);
+
+typedef struct MMTextSelectionRange
+{
+    MMI32 anchor, focus;
+} MMTextSelectionRange;
+
+/* Resolve selection extension or collapse before the view clamps and paints. */
+void mm_text_selection_move_range(const MMTextSelection *, MMI32 target, int extend, int move_past_range,
+                                  MMTextSelectionRange *);
+
+enum MMTextNavigationKey
+{
+    MM_TEXT_KEY_NONE, MM_TEXT_KEY_HOME, MM_TEXT_KEY_END, MM_TEXT_KEY_LEFT, MM_TEXT_KEY_RIGHT,
+    MM_TEXT_KEY_UP, MM_TEXT_KEY_DOWN, MM_TEXT_KEY_PAGE_UP, MM_TEXT_KEY_PAGE_DOWN
+};
+
+typedef struct MMTextCaretColumn
+{
+    MMI32 x;
+    int valid;
+} MMTextCaretColumn;
+
+typedef struct MMRichTextNavigationServices
+{
+    MMRichTextScrollServices lines;
+    int (*length)(void *, MMI32 *);
+    int (*step)(void *, MMI32 character, int forward, int word, MMI32 *);
+    int (*caret_offset)(void *, MMI32 line_start, MMI32 character, MMI32 *);
+    int (*hit)(void *, const MMRichTextScrollLine *, MMI32 local_x, MMI32 *);
+} MMRichTextNavigationServices;
+
+/* Return 1 for a handled key, 0 for unsupported actions, or the callback failure.
+ * A measured column stays cached even if a later lookup or hit fails. Publish
+ * selection endpoints only on success. */
+int mm_text_selection_rich_navigate(const MMTextSelection *, MMTextCaretColumn *, int action,
+                                     int command, int shift, MMI32 horizontal,
+                                     const MMRichTextNavigationServices *, void *, MMTextSelectionRange *);
 
 typedef struct MMTextSelectionEdge
 {

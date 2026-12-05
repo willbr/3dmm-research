@@ -9095,13 +9095,16 @@ size, placement and release.
 vertical then horizontal bars, and shares horizontal line, page and absolute
 movement between the rich-text and byte-stream views. It selects the first
 visible rich-text line and accounts for partially visible lines during page
-movement. It computes both scroll targets for rich-text and byte-stream
+movement. Rich-text keyboard navigation shares that page targeting. It
+computes both scroll targets for rich-text and byte-stream
 selections and shares their horizontal adjustment. When the range is too
 tall or wide, both policies give priority to the active end. The byte-stream
 policy uses the C line index and whole-line count. Kauai supplies view limits,
 rich-text line lookups, caret measurements and native updates.
 `text_selection.c` stores the endpoints, highlight visibility and last
-caret update for both views. It selects endpoint-only or full redraws,
+caret update for both views. It resolves rich-text navigation keys and
+keeps the preferred column across vertical moves. Both views use its
+selection extension and collapse rules. It selects endpoint-only or full redraws,
 publishes changed endpoints between full inversions and compares wrapped
 clock ticks to the blink interval. It also clips the two-pixel caret and
 single-line or multiline selection rectangles. It uses the scrolled

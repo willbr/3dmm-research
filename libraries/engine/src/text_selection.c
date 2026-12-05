@@ -3,6 +3,7 @@
 #include "mm/text_selection.h"
 #include "mm/byte_text.h"
 #include "mm/graphics_damage.h"
+#include "mm/wide.h"
 
 static MMI32 selection_position(MMI32 position, MMI32 last)
 {
@@ -107,6 +108,123 @@ int mm_text_selection_idle(MMTextSelection *selection, int active, MMI32 inactiv
         return 0;
     return mm_text_selection_visibility(selection, !selection->visible, MM_GRAPHICS_DAMAGE_DRAW, defer_draw, 0,
                                         host, context);
+}
+
+void mm_text_selection_move_range(const MMTextSelection *selection, MMI32 target, int extend, int move_past_range,
+                                  MMTextSelectionRange *result)
+{
+    MMI32 anchor = selection->anchor, focus = selection->focus;
+    if (extend)
+        focus = target;
+    else
+    {
+        if (anchor == focus || move_past_range)
+            focus = target;
+        else if ((target > focus) != (focus > anchor))
+            focus = anchor;
+        anchor = focus;
+    }
+    result->anchor = anchor;
+    result->focus = focus;
+}
+
+static int rich_vertical_target(MMI32 focus, MMTextCaretColumn *column, int down, int page, MMI32 horizontal,
+                                 const MMRichTextNavigationServices *host, void *context, MMI32 *target)
+{
+    MMRichTextScrollLine line, next;
+    MMI32 offset, length, height;
+    int status = host->lines.find(context, MM_RICH_SCROLL_BY_CHARACTER, focus, &line);
+    if (status <= 0)
+        return status;
+    if (!column->valid)
+    {
+        status = host->caret_offset(context, line.character, focus, &offset);
+        if (status <= 0)
+            return status;
+        column->x = mm_signed_word((MMU32)line.left + (MMU32)offset);
+        column->valid = 1;
+    }
+
+    if (down)
+    {
+        status = host->length(context, &length);
+        if (status <= 0)
+            return status;
+        if (line.characters >= length - line.character)
+        {
+            *target = length;
+            return 1;
+        }
+    }
+    else if (line.index == 0)
+    {
+        *target = 0;
+        return 1;
+    }
+
+    if (page)
+    {
+        status = host->lines.view_height(context, &height);
+        if (status <= 0)
+            return status;
+        status = mm_document_rich_page_line(&line, down, height, host->lines.find, context, &next);
+    }
+    else
+        status = host->lines.find(context, MM_RICH_SCROLL_BY_INDEX, line.index + (down ? 1 : -1), &next);
+    if (status <= 0)
+        return status;
+    return host->hit(context, &next, mm_signed_word((MMU32)column->x - (MMU32)horizontal), target);
+}
+
+int mm_text_selection_rich_navigate(const MMTextSelection *selection, MMTextCaretColumn *column, int action,
+                                     int command, int shift, MMI32 horizontal,
+                                     const MMRichTextNavigationServices *host, void *context,
+                                     MMTextSelectionRange *result)
+{
+    MMRichTextScrollLine line;
+    MMI32 focus = selection->focus, target = 0;
+    int status = 1, vertical = 0;
+    switch (action)
+    {
+    case MM_TEXT_KEY_HOME:
+    case MM_TEXT_KEY_END:
+        if (command)
+        {
+            if (action == MM_TEXT_KEY_END)
+                status = host->length(context, &target);
+        }
+        else
+        {
+            status = host->lines.find(context, MM_RICH_SCROLL_BY_CHARACTER, focus, &line);
+            if (status <= 0)
+                return status;
+            target = line.character;
+            if (action == MM_TEXT_KEY_END)
+                status = host->step(context, line.character + line.characters, 0, 0, &target);
+        }
+        break;
+    case MM_TEXT_KEY_LEFT:
+    case MM_TEXT_KEY_RIGHT:
+        status = host->step(context, focus, action == MM_TEXT_KEY_RIGHT, command, &target);
+        break;
+    case MM_TEXT_KEY_UP:
+    case MM_TEXT_KEY_DOWN:
+    case MM_TEXT_KEY_PAGE_UP:
+    case MM_TEXT_KEY_PAGE_DOWN:
+        vertical = 1;
+        status = rich_vertical_target(focus, column, action == MM_TEXT_KEY_DOWN || action == MM_TEXT_KEY_PAGE_DOWN,
+                                      action == MM_TEXT_KEY_PAGE_UP || action == MM_TEXT_KEY_PAGE_DOWN,
+                                      horizontal, host, context, &target);
+        break;
+    default:
+        return 0;
+    }
+    if (status <= 0)
+        return status;
+    if (!vertical)
+        column->valid = 0;
+    mm_text_selection_move_range(selection, target, shift, command, result);
+    return 1;
 }
 
 static MMI32 layout_sum(MMI32 a, MMI32 b)

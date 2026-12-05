@@ -499,8 +499,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
     // the selection
     MMTextSelection _selection{};
-    long _xpSel;
-    bool _fXpValid : 1;
+    MMTextCaretColumn _caretColumn{};
     bool _fMark : 1;
     bool _fClear : 1;
     bool _fSelByWord : 1;
@@ -527,7 +526,6 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     void _FindDyp(long dypFind, LIN *plin, long *pilin = pvNil, bool fCalcLines = fTrue);
 
     bool _FGetCpFromPt(long xp, long yp, long *pcp, bool fClosest = fTrue);
-    bool _FGetCpFromXp(long xp, LIN *plin, long *pcp, bool fClosest = fTrue);
     void _GetXpYpFromCp(long cp, LegacyLong *pypMin, LegacyLong *pypLim, LegacyLong *pxp, LegacyLong *pdypBaseLine = pvNil, bool fView = fTrue);
     long _DxpFromCp(long cpLine, long cp);
     void _SwitchSel(bool fOn, long gin = kginDraw);
