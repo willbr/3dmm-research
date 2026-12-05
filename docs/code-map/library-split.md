@@ -8949,7 +8949,9 @@ the Help balloon override when the outermost deferral ends.
 attachment and owns the active interpreter reference and last animation
 slot. When replacing an active interpreter, it clears old alarms before
 starting the first frame. It reports if the host object disappeared
-during dispatch.
+during dispatch. It also pins the interpreter throughout frame resumption,
+balances deferred placement for surviving objects, and schedules the two
+animation clocks using the delay and no-slip flag left by each script step.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

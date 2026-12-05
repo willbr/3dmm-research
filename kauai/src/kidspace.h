@@ -285,13 +285,11 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _fRect : 1;          // whether to use rectangular hit testing exclusively
     bool _fNoHit : 1;         // invisible to the mouse
     bool _fNoHitKids : 1;     // children of this KidspaceGraphicObject are invisible to the mouse
-    bool _fNoSlip : 1;        // animations shouldn't slip
     bool _fMouseSndDirty : 1; // whether playing the mouse sound was deferred
 
     ChunkIdentification _ckiGorp;        // cki of the current gorp
 
-    long _dtim;       // current time increment for animation
-    MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT};
+    MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
     struct AnimationHost;
 
     MMKidspaceOwner *_pgokd = nullptr;

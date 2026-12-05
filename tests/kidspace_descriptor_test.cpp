@@ -646,7 +646,7 @@ static void TestAnimationSelection()
             host.state = nullptr;
             return 0;
         }};
-    MMKidspaceAnimation animation{&host.old, 42};
+    MMKidspaceAnimation animation{&host.old, 42, 0, 0};
     host.state = &animation;
     host.services = &services;
     const auto select = [&](MMU32 slot, MMU32 type, MMU32 flags) {
@@ -681,12 +681,146 @@ static void TestAnimationSelection()
     mm_kidspace_animation_end(&animation, 1, &services, &host);
     CHECK(animation.slot == MM_KIDSPACE_ANIMATION_NO_SLOT && host.events == "k");
 
-    host.state = new MMKidspaceAnimation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT};
+    host.state = new MMKidspaceAnimation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
     host.destroy = true;
     CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_OBJECT_GONE && host.events == "fcas>r");
     CHECK(!host.state && host.candidate == 0);
     ReleasePpo(&resources);
     ReleasePpo(&file);
+}
+
+static void TestAnimationFrames()
+{
+    enum Change { same, replace, remove, destroy };
+    struct Step
+    {
+        int result;
+        Change change = same;
+        int noSlip = -1;
+        MMU32 delay = 0;
+    };
+    struct Host
+    {
+        MMKidspaceAnimation *state = nullptr;
+        std::vector<Step> steps;
+        std::string events;
+        size_t next = 0;
+        MMU32 lateness = 0;
+        MMI32 scheduleDelay = 0;
+        int clock = -1, first = 1, second = 0, deferred = 0, settled = 1;
+    };
+    MMKidspaceAnimationServices services{};
+    services.release = [](void *context, void *interpreter) {
+        auto &host = *static_cast<Host *>(context);
+        auto references = static_cast<int *>(interpreter);
+        CHECK(*references > 0);
+        --*references;
+        host.events += '-';
+    };
+    services.clear_alarms = [](void *context) {
+        auto &host = *static_cast<Host *>(context);
+        CHECK(!host.state->interpreter);
+        host.events += 'k';
+    };
+    const MMKidspaceAnimationFrameServices frames{
+        [](void *context, void *interpreter) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(interpreter == &host.first);
+            ++host.first;
+            host.events += '+';
+        },
+        [](void *context, int defer) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.state && host.deferred != defer);
+            host.deferred = defer;
+            host.events += defer ? '[' : ']';
+            return 1;
+        },
+        [](void *context, void *interpreter) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(interpreter == &host.first && host.first > 0 && host.deferred);
+            CHECK(host.next < (host.steps.size)());
+            const auto step = host.steps[host.next++];
+            host.events += 'r';
+            mm_kidspace_animation_delay(host.state, step.delay);
+            if (step.noSlip >= 0)
+                host.state->no_slip = step.noSlip;
+            if (step.change != same)
+            {
+                CHECK(host.state->interpreter == &host.first && host.first == 2);
+                --host.first;
+                host.state->interpreter = nullptr;
+                if (step.change == replace)
+                {
+                    host.state->interpreter = &host.second;
+                    host.state->slot = 21;
+                    ++host.second;
+                }
+                if (step.change == destroy)
+                {
+                    delete host.state;
+                    host.state = nullptr;
+                }
+            }
+            return step.result;
+        },
+        [](void *context) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.events += '?';
+            return host.state != nullptr;
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(!host.state->interpreter && host.first == 0 && host.state->slot == 20);
+            host.events += 'e';
+            if (!host.settled)
+            {
+                delete host.state;
+                host.state = nullptr;
+            }
+            return host.settled;
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'l';
+            return host.lateness;
+        },
+        [](void *context, int clock, MMI32 delay) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'a';
+            host.clock = clock;
+            host.scheduleDelay = delay;
+            return 1;
+        }};
+    const auto check = [&](std::vector<Step> steps, MMI32 delay, int noSlip, MMU32 late, int settled,
+                           int result, const char *events, int clock, MMI32 scheduled, int active, MMU32 slot) {
+        Host host;
+        host.steps = std::move(steps);
+        host.lateness = late;
+        host.settled = settled;
+        host.state = new MMKidspaceAnimation{&host.first, 20, delay, noSlip};
+        CHECK(mm_kidspace_animation_advance(host.state, &services, &frames, &host) == result);
+        CHECK(host.events == events && host.next == (host.steps.size)() && host.clock == clock &&
+              host.scheduleDelay == scheduled);
+        CHECK(host.first == (active == 1) && host.second == (active == 2));
+        if (host.state)
+        {
+            void *expected = active == 1 ? &host.first : active == 2 ? &host.second : nullptr;
+            CHECK(host.state->interpreter == expected && host.state->slot == slot && !host.deferred);
+            delete host.state;
+        }
+        else
+            CHECK(!result && host.deferred);
+    };
+    check({{1}}, 8, 0, 30, 1, 1, "+[r?a-]", 0, 8, 1, 20);
+    check({{1}, {1, same, -1, 4}, {1}}, 0, 1, 5, 1, 1, "+[r?lr?lr?la-]", 1, 9, 1, 20);
+    check({{1}, {1, same, 0, 7}}, 2, 1, 30, 1, 1, "+[r?lr?a-]", 0, 7, 1, 20);
+    check({{1, replace}, {0}}, 2, 1, 30, 1, 1, "+[r?lr?-]", -1, 0, 2, 21);
+    check({{1, remove}}, 8, 0, 30, 1, 1, "+[r?-]", -1, 0, 0, 20);
+    check({{1, destroy}}, 8, 0, 30, 1, 0, "+[r?-", -1, 0, 0, 20);
+    check({{0}}, 8, 0, 30, 1, 1, "+[r?-k-e]", -1, 0, 0, 20);
+    check({{0}}, 8, 0, 30, 0, 0, "+[r?-k-e", -1, 0, 0, 20);
+    check({{-1}}, 8, 0, 30, 1, -1, "+[r?-]", -1, 0, 1, 20);
 }
 
 int main()
@@ -782,5 +916,6 @@ int main()
     TestRepresentationPlacement();
     TestRepresentationSelection();
     TestAnimationSelection();
+    TestAnimationFrames();
     std::puts("Kidspace descriptors, representations, animation, tile layout and placement passed.");
 }

@@ -11,12 +11,15 @@ struct MMResourceCache;
 
 #define MM_KIDSPACE_ANIMATION_NO_SLOT 0xffffffffUL
 
-/* Initialize with a null interpreter and MM_KIDSPACE_ANIMATION_NO_SLOT. A
- * finished animation keeps its slot so it can be recognized without a restart. */
+/* Initialize the slot to MM_KIDSPACE_ANIMATION_NO_SLOT and other fields to
+ * zero. A finished animation keeps its slot so it can be recognized without
+ * a restart. */
 typedef struct MMKidspaceAnimation
 {
     void *interpreter;
     MMU32 slot;
+    MMI32 delay;
+    int no_slip;
 } MMKidspaceAnimation;
 
 enum MMKidspaceAnimationResult
@@ -51,6 +54,28 @@ enum MMKidspaceAnimationResult mm_kidspace_animation_select(MMKidspaceAnimation 
 void mm_kidspace_animation_release(MMKidspaceAnimation *, const MMKidspaceAnimationServices *, void *context);
 void mm_kidspace_animation_end(MMKidspaceAnimation *, int forget_slot, const MMKidspaceAnimationServices *,
                               void *context);
+
+typedef struct MMKidspaceAnimationFrameServices
+{
+    void (*retain)(void *context, void *interpreter);
+    /* Deferral and scheduling report a negative result on a host error. */
+    int (*defer)(void *context, int defer);
+    /* Return positive for a paused script, zero if it finished, and negative
+     * on a host error. Test the object's identity before reading its state. */
+    int (*resume)(void *context, void *interpreter);
+    int (*alive)(void *context);
+    /* Restore the mouse state after completion. Zero means the object died. */
+    int (*settle)(void *context);
+    MMU32 (*lateness)(void *context);
+    int (*schedule)(void *context, int no_slip, MMI32 delay);
+} MMKidspaceAnimationFrameServices;
+
+/* A zero script delay leaves the preceding delay in effect. */
+void mm_kidspace_animation_delay(MMKidspaceAnimation *, MMU32 delay);
+/* Advance one alarm's work. Return zero if the object disappeared, negative
+ * on a host error, or positive after finishing this step. */
+int mm_kidspace_animation_advance(MMKidspaceAnimation *, const MMKidspaceAnimationServices *,
+                                 const MMKidspaceAnimationFrameServices *, void *context);
 
 #ifdef __cplusplus
 }

@@ -3324,9 +3324,12 @@ tries the next candidate when a factory declines.
 Kidspace now selects and attaches animation scripts in C89 before trying
 static resources. It remembers a completed animation's slot and honors
 object removal during the first frame.
-Next, move animation frame resumption and clock scheduling into C89.
-Preserve no-slip catch-up, deferred placement, and checks for object
-removal or animation replacement during a script step.
+C89 now resumes animation frames and schedules normal and no-slip alarms.
+It preserves deferred placement, catches up using live script timing, and
+checks whether the object survived each step.
+Next, move Kidspace's mouse-state transition tables and traversal into C89.
+Preserve the order of state changes, click dispatch, and representation
+updates through automatic transitions.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

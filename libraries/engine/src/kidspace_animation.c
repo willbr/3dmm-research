@@ -3,6 +3,7 @@
 #include "mm/kidspace_animation.h"
 #include "mm/script_kidspace.h"
 #include "mm/script_resource.h"
+#include "mm/wide.h"
 
 void mm_kidspace_animation_release(MMKidspaceAnimation *animation, const MMKidspaceAnimationServices *host,
                                   void *context)
@@ -67,4 +68,66 @@ enum MMKidspaceAnimationResult mm_kidspace_animation_select(MMKidspaceAnimation 
     if (status < 0)
         return MM_KIDSPACE_ANIMATION_ERROR;
     return status ? MM_KIDSPACE_ANIMATION_SELECTED : MM_KIDSPACE_ANIMATION_OBJECT_GONE;
+}
+
+void mm_kidspace_animation_delay(MMKidspaceAnimation *animation, MMU32 delay)
+{
+    if (delay)
+        animation->delay = mm_signed_word(delay);
+}
+
+int mm_kidspace_animation_advance(MMKidspaceAnimation *animation, const MMKidspaceAnimationServices *host,
+                                 const MMKidspaceAnimationFrameServices *frame, void *context)
+{
+    void *interpreter = animation->interpreter;
+    MMU32 elapsed = 0;
+    int status, finished = 0;
+    if (!interpreter)
+        return 1;
+    frame->retain(context, interpreter);
+    if (frame->defer(context, 1) < 0)
+    {
+        host->release(context, interpreter);
+        return -1;
+    }
+
+    for (;;)
+    {
+        status = frame->resume(context, interpreter);
+        if (!frame->alive(context))
+        {
+            host->release(context, interpreter);
+            return status < 0 ? -1 : 0;
+        }
+        if (status < 0)
+            break;
+        if (!status || !animation->interpreter)
+        {
+            finished = animation->interpreter == interpreter;
+            if (finished)
+                mm_kidspace_animation_end(animation, 0, host, context);
+            break;
+        }
+        /* A paused step can install a replacement. Catch-up still resumes
+         * the interpreter pinned at entry while using the current settings. */
+        if (!animation->no_slip)
+        {
+            status = frame->schedule(context, 0, animation->delay);
+            break;
+        }
+        elapsed += (MMU32)(animation->delay > 1 ? animation->delay : 1);
+        if (elapsed > frame->lateness(context))
+        {
+            status = frame->schedule(context, 1, mm_signed_word(elapsed));
+            break;
+        }
+    }
+    host->release(context, interpreter);
+    if (finished)
+    {
+        status = frame->settle(context);
+        if (!status || (status < 0 && !frame->alive(context)))
+            return status;
+    }
+    return frame->defer(context, 0) < 0 || status < 0 ? -1 : 1;
 }

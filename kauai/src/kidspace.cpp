@@ -115,6 +115,8 @@ struct KidspaceGraphicObject::AnimationHost
 {
     PKidspaceGraphicObject object;
     std::exception_ptr error;
+    PWorldOfKidspace world = nullptr;
+    long grid = 0;
 
     template <class Action> int Call(Action action)
     {
@@ -124,7 +126,8 @@ struct KidspaceGraphicObject::AnimationHost
         }
         catch (...)
         {
-            error = std::current_exception();
+            if (!error)
+                error = std::current_exception();
             return -1;
         }
     }
@@ -136,6 +139,7 @@ struct KidspaceGraphicObject::AnimationHost
     }
 
     static const MMKidspaceAnimationServices services;
+    static const MMKidspaceAnimationFrameServices frames;
 };
 
 const MMKidspaceAnimationServices KidspaceGraphicObject::AnimationHost::services{
@@ -338,7 +342,7 @@ bool KidspaceGraphicObject::_FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgok
     _fRect = FPure(descriptor->kind & gokkRectangle);
     _fNoHit = FPure(descriptor->kind & gokkNoHitThis);
     _fNoHitKids = FPure(descriptor->kind & gokkNoHitKids);
-    _fNoSlip = FPure(descriptor->kind & gokkNoSlip);
+    _animation.no_slip = FPure(descriptor->kind & gokkNoSlip);
 
     _prca = prca;
     _prca->AddRef();
@@ -881,6 +885,45 @@ LAdjust:
     return fTrue;
 }
 
+const MMKidspaceAnimationFrameServices KidspaceGraphicObject::AnimationHost::frames{
+    [](void *, void *interpreter) { static_cast<PGraphicsObjectInterpreter>(interpreter)->AddRef(); },
+    [](void *context, int defer) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] {
+            host.object->_DeferGorp(defer != 0);
+            return 1;
+        });
+    },
+    [](void *context, void *interpreter) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] {
+            bool paused;
+            return static_cast<PGraphicsObjectInterpreter>(interpreter)->FResume(pvNil, &paused) && paused;
+        });
+    },
+    [](void *context) -> int {
+        auto &host = *static_cast<AnimationHost *>(context);
+        if (host.object != host.world->PgobFromGrid(host.grid))
+            return 0;
+        AssertPo(host.object, 0);
+        return 1;
+    },
+    [](void *context) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] { return host.object->_FAdjustGms(_mpgmsgmseEnd); });
+    },
+    [](void *context) -> MMU32 {
+        return static_cast<AnimationHost *>(context)->world->PclokNoSlip()->DtimAlarm();
+    },
+    [](void *context, int noSlip, MMI32 delay) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] {
+            auto clock = noSlip ? host.world->PclokNoSlip() : host.world->PclokAnim();
+            clock->FSetAlarm(delay, host.object);
+            return 1;
+        });
+    }};
+
 /***************************************************************************
     Run the next section of the animation script.
 ***************************************************************************/
@@ -888,70 +931,18 @@ bool KidspaceGraphicObject::_FAdvanceFrame(void)
 {
     AssertThis(0);
 
-    bool fExists, fRet, fPaused;
-    PWorldOfKidspace pwoks = _pwoks;
-    ulong dtim = 0;
-    PGraphicsObjectInterpreter psceg = _PscegAnimation();
-    long grid = Grid();
-
-    if (pvNil == psceg)
+    auto interpreter = _PscegAnimation();
+    if (!interpreter)
     {
         Bug("no animation");
         return fTrue;
     }
-    AssertPo(psceg, 0);
-    psceg->AddRef();
+    AssertPo(interpreter, 0);
 
-    _DeferGorp(fTrue);
-    for (;;)
-    {
-        fRet = psceg->FResume(pvNil, &fPaused);
-        fExists = (this == pwoks->PgobFromGrid(grid));
-
-        if (!fExists)
-        {
-            // this KidspaceGraphicObject went away
-            ReleasePpo(&psceg);
-            return fFalse;
-        }
-
-        AssertThis(0);
-        if (!fRet || !fPaused || !_PscegAnimation())
-        {
-            // Keep the completed animation's slot until it is explicitly reset.
-            if (psceg == _PscegAnimation())
-            {
-                AnimationHost host{this, {}};
-                mm_kidspace_animation_end(&_animation, 0, &host.services, &host);
-                ReleasePpo(&psceg);
-                if (!_FAdjustGms(_mpgmsgmseEnd))
-                    return fFalse;
-            }
-            else
-                ReleasePpo(&psceg);
-
-            goto LSetGorp;
-        }
-
-        if (!_fNoSlip)
-        {
-            _pwoks->PclokAnim()->FSetAlarm(_dtim, this);
-            break;
-        }
-
-        dtim += LwMax(1, _dtim);
-        if (dtim > _pwoks->PclokNoSlip()->DtimAlarm())
-        {
-            _pwoks->PclokNoSlip()->FSetAlarm(dtim, this);
-            break;
-        }
-    }
-    ReleasePpo(&psceg);
-
-LSetGorp:
-    _DeferGorp(fFalse);
-
-    return fTrue;
+    AnimationHost host{this, {}, _pwoks, Grid()};
+    const auto result = mm_kidspace_animation_advance(&_animation, &host.services, &host.frames, &host);
+    host.Rethrow();
+    return result != 0;
 }
 
 /***************************************************************************
@@ -1554,7 +1545,7 @@ void KidspaceGraphicObject::SetNoSlip(bool fNoSlip)
 {
     AssertThis(0);
 
-    _fNoSlip = FPure(fNoSlip);
+    _animation.no_slip = fNoSlip;
 }
 
 /***************************************************************************
@@ -1649,8 +1640,7 @@ bool KidspaceGraphicObject::FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOrT
 {
     AssertThis(0);
 
-    if (dtim != 0)
-        _dtim = dtim;
+    mm_kidspace_animation_delay(&_animation, static_cast<MMU32>(dtim));
     if (grfgok & fgokKillAnim)
     {
         if (!_FAdjustGms(_mpgmsgmseEnd))
