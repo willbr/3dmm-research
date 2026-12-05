@@ -198,60 +198,36 @@ bool GraphicsPort::_FCopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc,
     return _FDrawPackedCopy(input, prcsSrc, prcsDst, pgdd, pgptSrc);
 }
 
-bool GraphicsPort::_FDrawPixelMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, GraphicsDrawingData *pgdd)
+bool GraphicsPort::_FDrawPixelMbmp(const MMMaskedBitmap &bitmap, const MMMaskedDraw &draw)
 {
-    RC rcSrc, rcDst(*prcs), rcClip = rcDst;
-    if (pgdd->prcsClip && !rcClip.FIntersect(pgdd->prcsClip))
-        return true;
-    GetMaskedBitmapBounds(pmbmp, &rcSrc);
-    if (rcSrc.FEmpty())
-        return true;
-    if ((_cbitPixel == 1 || _cbitPixel == 4 || _cbitPixel == 16 || _cbitPixel == 24) && _prgbPixels && _prgclr &&
-        _cclrPal > 0)
+    if (!_prgbPixels)
+        return false;
+    const MMPixelSurface surface{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
+    const bool indexedPalette = _cbitPixel == 4 || _cbitPixel == 8;
+    const MMMaskedPort port{{surface, indexedPalette ? reinterpret_cast<const byte *>(_rgclrPixels) : nullptr,
+                              indexedPalette ? 1 << _cbitPixel : 0},
+                             reinterpret_cast<const byte *>(_prgclr), _cclrPal, _PixelOwnPalette(),
+                             _fPixelColorOnColor, _pregnClip ? _pregnClip->Geometry() : nullptr};
+    struct Draw
     {
-        _EnsurePalette();
-        Flush();
-        if (DrawMaskedBitmapPacked(pmbmp, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel,
-                                _cbitPixel == 4 ? _rgclrPixels : nullptr, _cbitPixel == 4 ? 16 : 0},
-                               rcDst, _prgclr, _cclrPal, &rcClip, _pregnClip, !_fPixelColorOnColor))
-        {
-            if (_cbitPixel == 1)
-            {
-                _SetPixelBackgroundColor(0x02000000); // Legacy PALETTERGB black.
-            }
-            return true;
-        }
-    }
-    if (_cbitPixel == 32 && _prgbPixels && _prgclr && _cclrPal > 0)
-    {
-        Flush();
-        KauaiPixels::Surface32 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-        if (DrawMaskedBitmap32(pmbmp, surface, rcDst, _prgclr, _cclrPal, &rcClip, _pregnClip))
-            return true;
-    }
-    if (_cbitPixel == 8 && _prgbPixels && (rcSrc.Dxp() != rcDst.Dxp() || rcSrc.Dyp() != rcDst.Dyp()))
-    {
-        _EnsurePalette();
-        Flush();
-        KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-        if (!_PixelOwnPalette() && DrawMaskedBitmap8(pmbmp, surface, rcDst, &rcClip, _pregnClip))
-            return true;
-        if (_PixelOwnPalette())
-        {
-            KauaiPixels::MaskedTransfer8 transfer;
-            if (KauaiPixels::ResolveMaskedTransfer8(_prgclr, _cclrPal, _rgclrPixels, 256, transfer) &&
-                DrawMaskedBitmap8(pmbmp, surface, rcDst, transfer, &rcClip, _pregnClip, !_fPixelColorOnColor))
+        GraphicsPort &port;
+        std::exception_ptr error;
+    } context{*this, {}};
+    const MMMaskedPortServices services{&context,
+        [](void *context, int syncPalette) -> int {
+            auto &draw = *static_cast<Draw *>(context);
+            return KauaiFonts::TextDrawCallback(draw.error, [&] {
+                if (syncPalette)
+                    draw.port._EnsurePalette();
+                Flush();
                 return true;
-        }
-    }
-    if (_cbitPixel == 8 && _prgbPixels && rcSrc.Dxp() == rcDst.Dxp() && rcSrc.Dyp() == rcDst.Dyp())
-    {
-        if (!rcClip.FIntersect(&_rcOff))
-            return true;
-        Flush();
-        DrawMaskedBitmap(pmbmp, _prgbPixels, _cbRow, _rcOff.Dyp(), rcDst.xpLeft - rcSrc.xpLeft, rcDst.ypTop - rcSrc.ypTop, &rcClip,
-                    _pregnClip);
-        return true;
-    }
-    return false;
+            });
+        },
+        [](void *context, MMU32 background) {
+            static_cast<Draw *>(context)->port._SetPixelBackgroundColor(background);
+        }};
+    const bool done = mm_masked_draw_port(&bitmap, &draw, &port, &services) != 0;
+    if (context.error)
+        std::rethrow_exception(context.error);
+    return done;
 }

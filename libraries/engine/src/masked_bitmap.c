@@ -743,6 +743,97 @@ int mm_masked_native_big_endian(void)
     return *(const unsigned char *)&one == 0;
 }
 
+int mm_masked_draw_plan(const MMMaskedBitmap *bitmap, int big, const MMMaskedRect *destination,
+                        const MMMaskedRect *clip, MMMaskedDraw *out)
+{
+    MMMaskedDraw draw;
+    draw.destination = draw.clip = *destination;
+    if (clip)
+    {
+        mm_pixel_rect_intersect(&draw.clip, clip);
+        if (draw.clip.left >= draw.clip.right || draw.clip.top >= draw.clip.bottom)
+            return 0;
+    }
+    if (!bitmap->data || bitmap->bytes < 28)
+        return 0;
+    mm_masked_bounds(bitmap, big, &draw.source);
+    if (draw.source.left >= draw.source.right || draw.source.top >= draw.source.bottom)
+        return 0;
+    draw.scaled = (MMU32)destination->right - (MMU32)destination->left !=
+                  (MMU32)draw.source.right - (MMU32)draw.source.left ||
+                  (MMU32)destination->bottom - (MMU32)destination->top !=
+                  (MMU32)draw.source.bottom - (MMU32)draw.source.top;
+    draw.host_big_endian = big;
+    *out = draw;
+    return 1;
+}
+
+static int prepare_port(const MMMaskedPortServices *services, int sync_palette)
+{
+    return !services || !services->prepare || services->prepare(services->context, sync_palette);
+}
+
+/* The legacy host passes a signed 32-bit reference offset into the blit. */
+static int can_translate(MMI32 source, MMI32 destination)
+{
+    const MMWide offset = mm_wide_subtract(mm_wide_i32(destination), mm_wide_i32(source));
+    return offset.high == (mm_signed_word(offset.low) < 0 ? -1 : 0);
+}
+
+int mm_masked_draw_indexed(const MMMaskedBitmap *bitmap, const MMMaskedDraw *draw, const MMPixelSurface *surface,
+                           const struct MMRegion *region, const MMMaskedPortServices *services)
+{
+    MMMaskedRect clip;
+    if (draw->scaled || surface->depth != 8 || !surface->pixels)
+        return 0;
+    if (!mm_pixel_visible_rect(surface, &draw->clip, NULL, &clip))
+        return 1;
+    if (!prepare_port(services, 0))
+        return 0;
+    if (can_translate(draw->source.left, draw->destination.left) && can_translate(draw->source.top, draw->destination.top))
+        mm_masked_blit8(bitmap, draw->host_big_endian, surface->pixels, surface->pitch, surface->height,
+                        draw->destination.left, draw->destination.top, &clip, region);
+    return 1;
+}
+
+int mm_masked_draw_port(const MMMaskedBitmap *bitmap, const MMMaskedDraw *draw, const MMMaskedPort *port,
+                        const MMMaskedPortServices *services)
+{
+    const MMPixelSurface *surface = &port->target.surface;
+    const MMI32 depth = surface->depth;
+    MMMaskedRle source;
+    MMMaskedTransfer transfer;
+    const MMMaskedTransfer *mapping = NULL;
+    int remap;
+
+    if (!surface->pixels)
+        return 0;
+    if (depth == 8 && !draw->scaled)
+        return mm_masked_draw_indexed(bitmap, draw, surface, port->region, services);
+    if (depth != 8 && depth != 32 && depth != 1 && depth != 4 && depth != 16 && depth != 24)
+        return 0;
+    if (depth != 8 && (!port->source_palette || port->source_colours <= 0))
+        return 0;
+    if (!prepare_port(services, depth != 32) || !mm_masked_rle_view(bitmap, draw->host_big_endian, &source))
+        return 0;
+
+    remap = depth != 32 && (depth != 8 || port->private_palette);
+    if (remap)
+    {
+        if (!mm_masked_transfer_resolve(depth, port->source_palette, port->source_colours,
+                                        port->target.palette, port->target.colours, &transfer))
+            return 0;
+        mapping = &transfer;
+    }
+    if (source.width && !mm_masked_stretch(surface, &source, &draw->destination, &draw->clip, port->region,
+                                           depth == 32 ? port->source_palette : NULL,
+                                           depth == 32 ? port->source_colours : 0, mapping, !port->colour_on_colour))
+        return 0;
+    if (depth == 1 && services && services->background)
+        services->background(services->context, 0x02000000UL); /* PALETTERGB black. */
+    return 1;
+}
+
 struct MMMaskedOwner
 {
     MMResourceObject binding;

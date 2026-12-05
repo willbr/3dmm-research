@@ -6630,6 +6630,13 @@ and scaled masked bitmaps. The drawing adapters supply surface, palette and
 region views. The C reader validates every encoded row before drawing and
 decodes only the rows it samples.
 
+The port dispatcher in `masked_bitmap.c` supplies one clipping and scale
+plan for CPU and GDI. Same-size indexed draws retain the original index
+values and respect the visible width before row padding. Scaled CPU
+draws select raw indices, XRGB expansion or palette translation according
+to the destination. The host synchronizes palettes and pixels, publishes
+the monochrome background and handles requests that need native drawing.
+
 The shared RLE loop leaves transparent indexed pixels untouched. Packed masks
 clear transparent bits and set opaque bits inside the clipped bitmap bounds.
 Run writes stop at the last byte in each row, including at a byte-aligned clip

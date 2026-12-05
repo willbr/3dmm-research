@@ -88,6 +88,45 @@ extern "C"
                           const MMMaskedTransfer *, int and_shrink);
     int mm_masked_rle_view(const MMMaskedBitmap *, int host_big, MMMaskedRle *);
     int mm_masked_native_big_endian(void);
+
+    typedef struct MMMaskedDraw
+    {
+        MMMaskedRect source, destination, clip;
+        int scaled, host_big_endian;
+    } MMMaskedDraw;
+
+    /* Prepare common bounds for the CPU and native paths. An empty bitmap or
+     * a destination excluded by the clip has no draw to dispatch. */
+    int mm_masked_draw_plan(const MMMaskedBitmap *, int host_big, const MMMaskedRect *destination,
+                            const MMMaskedRect *clip, MMMaskedDraw *);
+
+    typedef struct MMMaskedPort
+    {
+        MMPixelImage target;
+        const unsigned char *source_palette;
+        MMI32 source_colours;
+        int private_palette, colour_on_colour;
+        const struct MMRegion *region;
+    } MMMaskedPort;
+
+    typedef struct MMMaskedPortServices
+    {
+        void *context;
+        int (*prepare)(void *, int sync_palette);
+        void (*background)(void *, MMU32 tagged_bgr);
+    } MMMaskedPortServices;
+
+    /* Same-size indexed copies keep original indices, including on a port
+     * with a private palette. The visible width excludes row padding. */
+    int mm_masked_draw_indexed(const MMMaskedBitmap *, const MMMaskedDraw *, const MMPixelSurface *,
+                               const struct MMRegion *, const MMMaskedPortServices *);
+
+    /* Dispatch to a CPU draw or return zero for native fallback. Prepare
+     * synchronizes pixels and, where required, the target palette. Services
+     * are optional. Callbacks must not throw. */
+    int mm_masked_draw_port(const MMMaskedBitmap *, const MMMaskedDraw *, const MMMaskedPort *,
+                            const MMMaskedPortServices *);
+
     int mm_masked_write(const MMMaskedBitmap *, const MMStorageWriter *, const MMMaskedServices *);
     typedef struct MMMaskedOwner MMMaskedOwner;
     typedef struct MMMaskedOwnerHost

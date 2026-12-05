@@ -16,6 +16,8 @@ struct MMGdiShape;
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
 #include "mm/font_metrics.h"
+struct MMMaskedBitmap;
+struct MMMaskedDraw;
 #endif
 struct OLY // pOLYgon
 {
@@ -86,7 +88,7 @@ class GraphicsPort : public GraphicsPort_PAR
                            MMU32 ink, int mode, MMU32 paper);
     Color _rgclrPixels[256]; // Private palette for packed CPU storage.
     MMPixelBuffer _pixelBuffer{};
-    bool _fPixelColorOnColor;
+    bool _fPixelColorOnColor = false;
     std::uint64_t _pixelPaletteVersion = 0;
     bool _pixelOwnPalette = false;
     MMPixelMonoBrushCache _monoBrush{};
@@ -107,7 +109,7 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FCopyPixels(PGraphicsPort source, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
                       GraphicsDrawingData *drawing);
     bool _FScrollPixels(SystemRectangle *rectangle, long dx, long dy, GraphicsDrawingData *drawing);
-    bool _FDrawPixelMbmp(PMaskedBitmapMBMP bitmap, SystemRectangle *rectangle, GraphicsDrawingData *drawing);
+    bool _FDrawPixelMbmp(const MMMaskedBitmap &, const MMMaskedDraw &);
     bool _PixelOwnPalette() const;
     void _SetPixelBackgroundColor(std::uint32_t color);
     static long _cPortableIndexedPorts;

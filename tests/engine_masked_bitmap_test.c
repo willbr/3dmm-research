@@ -532,6 +532,71 @@ static void scaled_drawing(void)
     assert(pixels[0] == 0xaf && pixels[1] == 0xaf && pixels[2] == 0x0f);
 }
 
+typedef struct MaskedPortTrace
+{
+    int calls, sync_palette, reject, backgrounds;
+} MaskedPortTrace;
+
+static int masked_port_prepare(void *context, int sync_palette)
+{
+    MaskedPortTrace *trace = context;
+    ++trace->calls;
+    trace->sync_palette = sync_palette;
+    return !trace->reject;
+}
+
+static void masked_port_background(void *context, MMU32 tagged_bgr)
+{
+    MaskedPortTrace *trace = context;
+    assert(tagged_bgr == 0x02000000UL);
+    ++trace->backgrounds;
+}
+
+static void masked_port_drawing(void)
+{
+    static const unsigned char sprite[] = {1, 0, 1};
+    static const unsigned char palette[] = {0, 0, 0, 0, 255, 255, 255, 0};
+    const MMMaskedRect crop = {0, 0, 3, 1}, same = {2, 0, 5, 1}, scaled = {0, 0, 6, 1};
+    const MMMaskedRect excluded = {6, 0, 7, 1};
+    unsigned char pixels[8];
+    MMMaskedPort port = {0};
+    MMMaskedDraw draw;
+    MaskedPortTrace trace = {0};
+    MMMaskedPortServices services = {NULL, masked_port_prepare, masked_port_background};
+    MMMaskedOwner *owner = mm_masked_owner_new(sprite, 3, 1, &crop, 4, -7, 0, 0, 0, NULL);
+    const MMMaskedBitmap *bitmap;
+    const int big = mm_masked_native_big_endian();
+
+    services.context = &trace;
+    assert(owner);
+    bitmap = mm_masked_owner_bitmap(owner);
+    assert(!mm_masked_draw_plan(bitmap, big, &same, &excluded, &draw));
+    assert(mm_masked_draw_plan(bitmap, big, &same, NULL, &draw) && !draw.scaled);
+    port.target.surface.pixels = pixels;
+    port.target.surface.width = 6;
+    port.target.surface.height = 1;
+    port.target.surface.pitch = sizeof(pixels);
+    port.target.surface.depth = 8;
+    port.private_palette = 1;
+    memset(pixels, 0xa5, sizeof(pixels));
+    assert(mm_masked_draw_port(bitmap, &draw, &port, &services));
+    assert(!memcmp(pixels, "\xa5\xa5\x01\xa5\x01\xa5\xa5\xa5", sizeof(pixels)));
+    assert(trace.calls == 1 && !trace.sync_palette && !trace.backgrounds);
+
+    assert(mm_masked_draw_plan(bitmap, big, &scaled, NULL, &draw) && draw.scaled);
+    port.target.surface.depth = 1;
+    port.source_palette = palette;
+    port.source_colours = 2;
+    memset(pixels, 0, sizeof(pixels));
+    trace.reject = 1;
+    assert(!mm_masked_draw_port(bitmap, &draw, &port, &services));
+    assert(trace.calls == 2 && trace.sync_palette && !trace.backgrounds && !pixels[0]);
+    trace.reject = 0;
+    assert(mm_masked_draw_port(bitmap, &draw, &port, &services));
+    assert(trace.calls == 3 && trace.backgrounds == 1 && pixels[0] == 0xcc && !pixels[1]);
+    mm_masked_owner_release(owner);
+}
+
 static void packed_copy(void)
 {
     MMPixelImage source, target;
@@ -1500,6 +1565,7 @@ int main(void)
     imports();
     stream_blitting();
     scaled_drawing();
+    masked_port_drawing();
     packed_copy();
     dib_and_indexed();
     pixel_scroll();

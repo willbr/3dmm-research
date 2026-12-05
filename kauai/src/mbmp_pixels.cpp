@@ -41,13 +41,3 @@ bool DrawMaskedBitmap8(PMaskedBitmapMBMP owner, const KauaiPixels::Surface8 &des
         return false;
     return !bitmap.width || KauaiPixels::DrawRle(destination, bitmap, rectangle, transfer, clip, region, andShrink);
 }
-bool DrawMaskedBitmapPacked(PMaskedBitmapMBMP owner, const KauaiPixels::PackedSurface &destination, const RC &rectangle,
-                                   const Color *palette, LegacyLong colors, const RC *clip, PRegion region,
-                                   bool andShrink)
-{
-    KauaiPixels::RleBitmap8 bitmap;
-    if (!GetRleBitmap(owner, &bitmap))
-        return false;
-    return !bitmap.width ||
-           KauaiPixels::DrawRle(destination, bitmap, rectangle, palette, colors, clip, region, andShrink);
-}

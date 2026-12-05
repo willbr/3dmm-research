@@ -239,8 +239,15 @@ void GraphicsPort::ScrollRcs(SystemRectangle *rectangle, long dx, long dy, Graph
 void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP bitmap, SystemRectangle *rectangle, GraphicsDrawingData *drawing)
 {
     AssertThis(0);
-    AssertPo(bitmap, 0);
-    if (!_FDrawPixelMbmp(bitmap, rectangle, drawing))
+    AssertMaskedBitmap(bitmap);
+    const auto data = mm_masked_owner_bitmap(bitmap);
+    const MMPixelRect destination{rectangle->left, rectangle->top, rectangle->right, rectangle->bottom};
+    const auto clip = drawing->prcsClip;
+    const MMPixelRect clipBounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                       : MMPixelRect{};
+    MMMaskedDraw request;
+    if (mm_masked_draw_plan(data, mm_masked_native_big_endian(), &destination, clip ? &clipBounds : nullptr, &request) &&
+        !_FDrawPixelMbmp(*data, request))
         PushErc(ercGfxCantDraw);
 }
 

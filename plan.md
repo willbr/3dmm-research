@@ -3258,9 +3258,14 @@ indexed doubling, batches clips for the exact SDL blit and falls back to
 the overlap-safe sampler. Scroll damage and graphics views share the
 exposed-strip calculation.
 
-Next, move CPU masked-bitmap request setup into C89. Start with
-`_FDrawPixelMbmp` in `gfx_pixels.cpp`. Preserve palette selection,
-stretch sampling, transparent pixels and the native fallback.
+Masked-bitmap requests now share clipping and scale detection in C89.
+Same-size indexed draws keep their original indices. The CPU dispatcher
+selects palette translation and stretch policy, and returns unsupported
+requests to the native port with the same source and destination bounds.
+
+Next, move video DIB request setup into C89. Start with `DrawDib` in
+`gfxwin.cpp` and `DrawVideoFrame` in `gfx_pixels.cpp`. Preserve AVI row
+orientation, clipped destination geometry and native fallback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

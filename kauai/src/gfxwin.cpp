@@ -1021,35 +1021,29 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
     AssertMaskedBitmap(pmbmp);
     AssertVarMem(prcs);
     AssertVarMem(pgdd);
-    RC rcSrc, rcDst, rcClip;
-
-    rcDst = *prcs;
-    if (pvNil != pgdd->prcsClip)
-    {
-        rcClip = *pgdd->prcsClip;
-        if (!rcClip.FIntersect(&rcDst))
-            return;
-    }
-    else
-        rcClip = rcDst;
-    GetMaskedBitmapBounds(pmbmp, &rcSrc);
-    if (rcSrc.FEmpty())
+    const auto bitmap = mm_masked_owner_bitmap(pmbmp);
+    const MMPixelRect destination{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    const auto clip = pgdd->prcsClip;
+    const MMPixelRect clipBounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                       : MMPixelRect{};
+    MMMaskedDraw request;
+    if (!mm_masked_draw_plan(bitmap, mm_masked_native_big_endian(), &destination, clip ? &clipBounds : nullptr, &request))
         return;
 
 #ifdef KAUAI_SDL3
-    if (_FDrawPixelMbmp(pmbmp, prcs, pgdd))
+    if (_FDrawPixelMbmp(*bitmap, request))
         return;
 #endif
-    if (_cbitPixel == 8 && rcSrc.Dxp() == rcDst.Dxp() && rcSrc.Dyp() == rcDst.Dyp())
+    if (_cbitPixel == 8 && !request.scaled)
     {
         Assert(_prgbPixels != pvNil, 0);
         Assert(_rcOff.xpLeft == 0 && _rcOff.ypTop == 0, "bad _rcOff");
-        if (!rcClip.FIntersect(&_rcOff))
-            return;
-
-        _FlushBeforePixelAccess();
-        DrawMaskedBitmap(pmbmp, _prgbPixels, _cbRow, _rcOff.Dyp(), rcDst.xpLeft - rcSrc.xpLeft, rcDst.ypTop - rcSrc.ypTop, &rcClip,
-                    _pregnClip);
+        const MMPixelSurface surface{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
+        const MMMaskedPortServices services{this, [](void *context, int) -> int {
+            static_cast<GraphicsPort *>(context)->_FlushBeforePixelAccess();
+            return 1;
+        }, nullptr};
+        mm_masked_draw_indexed(bitmap, &request, &surface, _pregnClip ? _pregnClip->Geometry() : nullptr, &services);
     }
     else
     {
@@ -1097,9 +1091,7 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
             },
             GraphicsPort::Flush,
             [](void *context) { static_cast<MaskedDestination *>(context)->port._FinishNativeDraw(); }};
-        const MMPixelRect destination{rcDst.xpLeft, rcDst.ypTop, rcDst.xpRight, rcDst.ypBottom};
-        const MMPixelRect source{rcSrc.xpLeft, rcSrc.ypTop, rcSrc.xpRight, rcSrc.ypBottom};
-        if (mm_gdi_draw_masked(mm_masked_owner_bitmap(pmbmp), &destination, &source, &host) == MM_GDI_MASKED_NO_SURFACE)
+        if (mm_gdi_draw_masked(bitmap, &request.destination, &request.source, &host) == MM_GDI_MASKED_NO_SURFACE)
             Warn("Drawing MaskedBitmapMBMP failed");
     }
 }

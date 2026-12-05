@@ -20,7 +20,7 @@
 #include "mm/masked_bitmap.h"
 class Region;
 typedef Region *PRegion;
-namespace KauaiPixels { struct Surface32; struct PackedSurface; struct Surface8; struct RleBitmap8; struct MaskedTransfer8; }
+namespace KauaiPixels { struct Surface32; struct Surface8; struct RleBitmap8; struct MaskedTransfer8; }
 
 const FileType kftgBmp = 'BMP';
 
@@ -65,8 +65,6 @@ void DrawMaskedBitmap(PMaskedBitmapMBMP, byte *pixels, LegacyLong row, LegacyLon
                       RC *clip = nullptr, PRegion region = nullptr);
 void DrawMaskedBitmapMask(PMaskedBitmapMBMP, byte *pixels, LegacyLong row, LegacyLong height, LegacyLong x, LegacyLong y,
                           RC *clip = nullptr);
-bool DrawMaskedBitmapPacked(PMaskedBitmapMBMP, const KauaiPixels::PackedSurface &, const RC &, const Color *,
-                            LegacyLong colors, const RC *clip = nullptr, PRegion region = nullptr, bool andShrink = false);
 bool DrawMaskedBitmap32(PMaskedBitmapMBMP, const KauaiPixels::Surface32 &, const RC &, const Color *,
                         LegacyLong colors, const RC *clip = nullptr, PRegion region = nullptr);
 bool DrawMaskedBitmap8(PMaskedBitmapMBMP, const KauaiPixels::Surface8 &, const RC &,

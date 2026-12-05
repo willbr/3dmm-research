@@ -31256,3 +31256,27 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 masked-bitmap port requests (5 December 2026)
+
+Before-and-after checks matched pixels, synchronization and return values
+for 36,000 masked draw requests across all six depths. They included
+23,337 fallback decisions. The C fixture checked raw indexed drawing on
+a private palette and publication of the monochrome background only after
+a successful CPU draw. The module passed strict C89 on Windows x86 and
+x64 and Linux x64.
+
+Native SDL passed 29,016 masked-transfer comparisons. Its existing
+24-pixel System font metrics mismatch still fails `font-gdi`. Classic
+passed six focused tests. Portable Windows x64 passed thirteen and x86
+passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T071334Z-87863b73` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.
