@@ -29,6 +29,12 @@ void mm_kidspace_tile_bounds(const MMKidspaceTileLayout *, const MMPixelRect *bi
 /* Coordinates outside the displayed tile leave the zero-based source outputs intact. */
 int mm_kidspace_tile_sample(const MMKidspaceTileLayout *, MMI32 x, MMI32 y, MMI32 *source_x, MMI32 *source_y);
 
+typedef int (*MMKidspaceTileDraw)(void *context, const MMPixelRect *clip, const MMPixelRect *destination);
+/* Visit visible cells in draw order. Each callback receives its cell clip and
+ * the full bitmap destination. Return zero to halt the walk. */
+void mm_kidspace_tile_draw(const MMKidspaceTileLayout *, const MMPixelRect *bitmap, const MMPixelRect *clip,
+                           MMKidspaceTileDraw, void *context);
+
 #ifdef __cplusplus
 }
 #endif

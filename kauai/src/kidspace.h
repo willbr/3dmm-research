@@ -114,20 +114,6 @@ class GraphicalObjectRepresentationBitmap : public GraphicalObjectRepresentation
 /***************************************************************************
     Graphical object tiled bitmap representation.
 ***************************************************************************/
-enum
-{
-    idzpLeftBorder = MM_KIDSPACE_TILE_LEFT_BORDER,
-    idzpRightBorder = MM_KIDSPACE_TILE_RIGHT_BORDER,
-    idzpLeft = MM_KIDSPACE_TILE_LEFT,
-    idzpLeftFlex = MM_KIDSPACE_TILE_LEFT_FLEX,
-    idzpLeftInc = MM_KIDSPACE_TILE_LEFT_INCREMENT,
-    idzpMid = MM_KIDSPACE_TILE_MIDDLE,
-    idzpRightFlex = MM_KIDSPACE_TILE_RIGHT_FLEX,
-    idzpRightInc = MM_KIDSPACE_TILE_RIGHT_INCREMENT,
-    idzpRight = MM_KIDSPACE_TILE_RIGHT,
-    idzpLimGort = MM_KIDSPACE_TILE_PARTS
-};
-
 typedef class GraphicalObjectRepresentationTiled *PGraphicalObjectRepresentationTiled;
 #define GraphicalObjectRepresentationTiled_PAR GraphicalObjectRepresentation
 #define kclsGraphicalObjectRepresentationTiled 'GORT'
@@ -144,7 +130,6 @@ class GraphicalObjectRepresentationTiled : public GraphicalObjectRepresentationT
     bool _fStream;
 
     ~GraphicalObjectRepresentationTiled(void);
-    void _DrawRow(PGraphicsEnvironment pgnv, PMaskedBitmapMBMP pmbmp, RC *prcRow, RC *prcClip, long dxp, long dyp);
 
   public:
     static PGraphicalObjectRepresentationTiled PgortNew(PKidspaceGraphicObject pgok, MMResourceCache *cache, ChunkTagOrType ctg, ChunkNumber cno);

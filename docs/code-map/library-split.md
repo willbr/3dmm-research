@@ -8934,7 +8934,9 @@ slot-zero `MBMP` link and publishes the tile parts and natural dimensions
 together.
 `kidspace_tile.c` computes the flex extents and content bounds. It scales
 bitmap registration points proportionally and maps hit tests through the
-repeated bitmap segments. Kidspace uses the same layout for drawing.
+repeated bitmap segments. It also visits clipped tile cells in draw order
+with their full bitmap destinations. Kauai applies each clip and draws its
+masked bitmap through the graphics environment.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

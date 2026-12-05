@@ -273,6 +273,66 @@ static void TestTileLayout()
     CHECK(mm_kidspace_tile_sample(&layout, 17, 13, &x, &y) && x == 29 && y == 18);
 }
 
+static void TestTileDrawing()
+{
+    struct Cell
+    {
+        MMPixelRect clip, destination;
+    };
+    struct Trace
+    {
+        std::vector<Cell> cells;
+        bool stop;
+    } trace{{}, false};
+    const auto record = [](void *context, const MMPixelRect *clip, const MMPixelRect *destination) -> int {
+        auto &trace = *static_cast<Trace *>(context);
+        trace.cells.push_back({*clip, *destination});
+        return !trace.stop;
+    };
+    const auto matches = [](const MMPixelRect &a, const MMPixelRect &b) {
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+    };
+
+    const MMKidspaceTile tile{{2, 3, 4, 5, 2, 6, 7, 3, 8}, {1, 2, 3, 0, 0, 4, 5, 2, 7}, 18, 14, 0};
+    MMKidspaceTileLayout layout;
+    mm_kidspace_tile_init(&layout, &tile);
+    mm_kidspace_tile_resize(&layout, 40, 24);
+    const MMPixelRect bitmap{-6, -9, 24, 15};
+    const MMPixelRect clip{8, 6, 19, 13};
+    mm_kidspace_tile_draw(&layout, &bitmap, &clip, record, &trace);
+    const Cell expected[] = {
+        {{8, 6, 9, 12}, {0, 0, 30, 24}},    {{9, 6, 14, 12}, {5, 0, 35, 24}},
+        {{14, 6, 16, 12}, {10, 0, 40, 24}}, {{16, 6, 19, 12}, {7, 0, 37, 24}},
+        {{8, 12, 9, 13}, {0, 5, 30, 29}},   {{9, 12, 14, 13}, {5, 5, 35, 29}},
+        {{14, 12, 16, 13}, {10, 5, 40, 29}}, {{16, 12, 19, 13}, {7, 5, 37, 29}},
+    };
+    CHECK((trace.cells.size)() == (std::size)(expected));
+    for (size_t i = 0; i < (std::size)(expected); ++i)
+    {
+        const auto &actual = trace.cells[i];
+        CHECK(matches(actual.clip, expected[i].clip) && matches(actual.destination, expected[i].destination));
+    }
+
+    trace.cells.clear();
+    trace.stop = true;
+    mm_kidspace_tile_draw(&layout, &bitmap, &clip, record, &trace);
+    CHECK((trace.cells.size)() == 1 && matches(trace.cells.front().clip, expected[0].clip));
+
+    const MMKidspaceTile overlapping{{0, 0, 5, 2, 1, -4, 0, 0, 2}, {1, 2, 3, 0, 0, 4, 5, 2, 7}, 3, 14, 0};
+    mm_kidspace_tile_init(&layout, &overlapping);
+    trace.cells.clear();
+    trace.stop = false;
+    const MMPixelRect overlapClip{1, 0, 6, 1};
+    mm_kidspace_tile_draw(&layout, &bitmap, &overlapClip, record, &trace);
+    CHECK((trace.cells.size)() == 2);
+    CHECK(matches(trace.cells[0].clip, {1, 0, 5, 1}) && matches(trace.cells[0].destination, {0, 0, 30, 24}));
+    CHECK(matches(trace.cells[1].clip, {1, 0, 3, 1}) && matches(trace.cells[1].destination, {-2, 0, 28, 24}));
+    trace.cells.clear();
+    const MMPixelRect missedRow{3, 0, 6, 1};
+    mm_kidspace_tile_draw(&layout, &bitmap, &missedRow, record, &trace);
+    CHECK(trace.cells.empty());
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -362,5 +422,6 @@ int main()
     TestVideoResource();
     TestFillAndTileResources();
     TestTileLayout();
+    TestTileDrawing();
     std::puts("Kidspace descriptors, representation resources and tile layout passed.");
 }

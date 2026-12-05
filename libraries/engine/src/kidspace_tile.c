@@ -114,3 +114,120 @@ int mm_kidspace_tile_sample(const MMKidspaceTileLayout *layout, MMI32 x, MMI32 y
     *source_y = sample_axis(&layout->vertical, y);
     return 1;
 }
+
+typedef struct TileSpanVisitor
+{
+    MMI32 clip_start, clip_end;
+    int (*visit)(void *context, MMI32 start, MMI32 end, MMI32 origin);
+    void *context;
+} TileSpanVisitor;
+
+static int visit_span(const TileSpanVisitor *visitor, MMI32 start, MMI32 end, MMI32 offset)
+{
+    MMI32 origin = start + offset;
+    if (start < visitor->clip_start)
+        start = visitor->clip_start;
+    if (end > visitor->clip_end)
+        end = visitor->clip_end;
+    return start >= end || visitor->visit(visitor->context, start, end, origin);
+}
+
+/* The first draw combines a fixed section and its first repetition. Keeping
+ * that group intact also preserves the overlap from a negative middle part. */
+static int visit_group(const TileSpanVisitor *visitor, MMI32 start, MMI32 end, short fixed, short repeat, MMI32 offset)
+{
+    MMI32 first_end = start + fixed + repeat;
+    if (first_end > end)
+        first_end = end;
+    if (!visit_span(visitor, start, first_end, offset))
+        return 0;
+    start = first_end;
+    if (start >= end || visitor->clip_start >= end)
+        return 1;
+    /* Any span left after the first one has a positive repeat thickness. */
+    if (start < visitor->clip_start)
+        start += ((visitor->clip_start - start) / repeat) * repeat;
+    offset -= fixed;
+    for (; start < end && start < visitor->clip_end; start += repeat)
+    {
+        MMI32 next = start + repeat;
+        if (next > end)
+            next = end;
+        if (!visit_span(visitor, start, next, offset))
+            return 0;
+    }
+    return 1;
+}
+
+static int visit_axis(const MMKidspaceTileAxis *axis, const TileSpanVisitor *visitor)
+{
+    const short *parts = axis->parts;
+    short left = parts[MM_KIDSPACE_TILE_LEFT], middle = parts[MM_KIDSPACE_TILE_MIDDLE];
+    short left_repeat = parts[MM_KIDSPACE_TILE_LEFT_FLEX], right_repeat = parts[MM_KIDSPACE_TILE_RIGHT_FLEX];
+    MMI32 left_end = (MMI32)left + axis->left_flex;
+    MMI32 right_start = left_end + middle + axis->right_flex;
+    MMI32 middle_offset = -(MMI32)left - left_repeat;
+    return visit_group(visitor, 0, left_end, left, left_repeat, 0) &&
+           visit_group(visitor, left_end, right_start, middle, right_repeat, middle_offset) &&
+           visit_span(visitor, right_start, axis->extent, middle_offset - middle - right_repeat);
+}
+
+typedef struct TileDrawing
+{
+    TileSpanVisitor horizontal;
+    const MMKidspaceTileAxis *axis;
+    MMU32 bitmap_width, bitmap_height;
+    MMI32 top, bottom, origin_y;
+    MMKidspaceTileDraw draw;
+    void *context;
+} TileDrawing;
+
+static int draw_cell(void *context, MMI32 left, MMI32 right, MMI32 origin_x)
+{
+    TileDrawing *drawing = (TileDrawing *)context;
+    MMPixelRect clip, destination;
+    clip.left = left;
+    clip.right = right;
+    clip.top = drawing->top;
+    clip.bottom = drawing->bottom;
+    destination.left = origin_x;
+    destination.top = drawing->origin_y;
+    destination.right = mm_signed_word((MMU32)origin_x + drawing->bitmap_width);
+    destination.bottom = mm_signed_word((MMU32)drawing->origin_y + drawing->bitmap_height);
+    return drawing->draw(drawing->context, &clip, &destination);
+}
+
+static int draw_row(void *context, MMI32 top, MMI32 bottom, MMI32 origin_y)
+{
+    TileDrawing *drawing = (TileDrawing *)context;
+    drawing->top = top;
+    drawing->bottom = bottom;
+    drawing->origin_y = origin_y;
+    return visit_axis(drawing->axis, &drawing->horizontal);
+}
+
+void mm_kidspace_tile_draw(const MMKidspaceTileLayout *layout, const MMPixelRect *bitmap, const MMPixelRect *clip,
+                          MMKidspaceTileDraw draw, void *context)
+{
+    TileDrawing drawing;
+    TileSpanVisitor vertical;
+    /* The legacy row check uses the layout width. Individual cells still
+     * use the original clip because a negative middle can overlap cells. */
+    if (clip->left >= clip->right || clip->top >= clip->bottom || clip->right <= 0 ||
+        clip->left >= layout->horizontal.extent || layout->horizontal.extent <= 0)
+        return;
+    drawing.horizontal.clip_start = clip->left;
+    drawing.horizontal.clip_end = clip->right;
+    drawing.horizontal.visit = draw_cell;
+    drawing.horizontal.context = &drawing;
+    drawing.axis = &layout->horizontal;
+    drawing.bitmap_width = (MMU32)bitmap->right - (MMU32)bitmap->left;
+    drawing.bitmap_height = (MMU32)bitmap->bottom - (MMU32)bitmap->top;
+    drawing.draw = draw;
+    drawing.context = context;
+    vertical.clip_start = clip->top;
+    vertical.clip_end = clip->bottom;
+    vertical.visit = draw_row;
+    vertical.context = &drawing;
+    visit_axis(&layout->vertical, &vertical);
+}

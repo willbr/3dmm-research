@@ -31590,3 +31590,32 @@ retail pixel comparisons. Static-caption suite `20261205T090736Z-de99c577`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace tile drawing (5 December 2026)
+
+All 35 retail `TILE` records used their original masked-bitmap bounds.
+Across those records and 400 synthetic tiles, the C89 draw walk matched
+34,800 legacy traces and 2,408,556 ordered clip and destination pairs.
+The cases covered negative middle sections, empty clips, partial repeats
+and drawing outside the nominal width when the legacy row check allows
+it. A two-by-two clip near the far corner of the maximum supported layout
+also passed with single-pixel repetitions. Strict C89 compilation passed
+on Windows x86 and x64 and Linux x64.
+
+Classic x64 passed nine focused tests, classic x86 passed five and
+portable x64 passed nineteen. Native SDL passed eight and reproduced the
+existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene and Movie
+Techniques project and closed captures matched. The six settled captures
+differed only where the prior run showed the Play Button hover tooltip.
+Movie Techniques again decoded 130 frames, presented 131 and queued and
+consumed 477,736 bytes of PCM. All nine Studio V3dmm checks passed. Six
+VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T091751Z-a6ab5676`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

@@ -2314,142 +2314,49 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
-    long ypLim, dyp;
-    PMaskedBitmapMBMP pmbmp;
-    RC rcRow;
 
-    if (pvNil == (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
+    auto pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno);
+    if (!pmbmp)
     {
         Warn("Couldn't load kidspace bitmap");
         return;
     }
 
     AssertMaskedBitmap(pmbmp);
-    const auto &axis = _layout.vertical;
-    const auto &parts = axis.parts;
-    dyp = 0;
-
-    // draw the top row
-    ypLim = parts[idzpLeft] + axis.left_flex;
-    rcRow.Set(0, 0, _layout.horizontal.extent, LwMin(ypLim, parts[idzpLeft] + parts[idzpLeftFlex]));
-    _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
-
-    // draw the top flex rows
-    dyp -= parts[idzpLeft];
-    while (rcRow.ypBottom < ypLim)
+    RC rc;
+    GetMaskedBitmapBounds(pmbmp, &rc);
+    const MMPixelRect bitmap{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
+    const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
+    struct TileDrawHost
     {
-        rcRow.ypTop = rcRow.ypBottom;
-        rcRow.ypBottom = LwMin(rcRow.ypTop + parts[idzpLeftFlex], ypLim);
-        _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
-    }
+        PGraphicsEnvironment environment;
+        PMaskedBitmapMBMP bitmap;
+        std::exception_ptr error;
+    } host{pgnv, pmbmp, {}};
 
-    // draw the middle row
-    ypLim = rcRow.ypBottom + parts[idzpMid] + axis.right_flex;
-    rcRow.ypTop = rcRow.ypBottom;
-    rcRow.ypBottom = LwMin(ypLim, rcRow.ypTop + parts[idzpMid] + parts[idzpRightFlex]);
-    dyp -= parts[idzpLeftFlex];
-    _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
-
-    // draw the bottom flex rows
-    dyp -= parts[idzpMid];
-    while (rcRow.ypBottom < ypLim)
-    {
-        rcRow.ypTop = rcRow.ypBottom;
-        rcRow.ypBottom = LwMin(rcRow.ypTop + parts[idzpRightFlex], ypLim);
-        _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
-    }
-
-    // draw the bottom row
-    rcRow.ypTop = rcRow.ypBottom;
-    rcRow.ypBottom = axis.extent;
-    dyp -= parts[idzpRightFlex];
-    _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
-
+    mm_kidspace_tile_draw(
+        &_layout, &bitmap, &clip,
+        [](void *context, const MMPixelRect *cell, const MMPixelRect *destination) -> int {
+            auto &host = *static_cast<TileDrawHost *>(context);
+            RC clip, target;
+            clip.Set(cell->left, cell->top, cell->right, cell->bottom);
+            target.Set(destination->left, destination->top, destination->right, destination->bottom);
+            try
+            {
+                host.environment->ClipRc(&clip);
+                host.environment->DrawMbmp(host.bitmap, &target);
+                return 1;
+            }
+            catch (...)
+            {
+                host.error = std::current_exception();
+                return 0;
+            }
+        },
+        &host);
     ReleaseMaskedBitmap(&pmbmp);
-}
-
-/***************************************************************************
-    Draw a row of the tiled bitmap.
-***************************************************************************/
-void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMaskedBitmapMBMP pmbmp, RC *prcRow, RC *prcClip, long dxp, long dyp)
-{
-    AssertThis(0);
-    AssertPo(pgnv, 0);
-    AssertMaskedBitmap(pmbmp);
-    AssertVarMem(prcRow);
-    AssertVarMem(prcClip);
-    long xpLim;
-    RC rcClip, rc, rcMbmp;
-
-    if (!rcClip.FIntersect(prcRow, prcClip))
-        return;
-
-    GetMaskedBitmapBounds(pmbmp, &rcMbmp);
-    const auto &axis = _layout.horizontal;
-    const auto &parts = axis.parts;
-
-    // draw the left cell
-    xpLim = prcRow->xpLeft + parts[idzpLeft] + axis.left_flex;
-    rc = *prcRow;
-    rc.xpRight = LwMin(xpLim, rc.xpLeft + parts[idzpLeft] + parts[idzpLeftFlex]);
-    dyp += rc.ypTop;
-    if (rcClip.FIntersect(prcClip, &rc))
-    {
-        pgnv->ClipRc(&rcClip);
-        rcMbmp.Offset(rc.xpLeft + dxp - rcMbmp.xpLeft, dyp - rcMbmp.ypTop);
-        pgnv->DrawMbmp(pmbmp, &rcMbmp);
-    }
-
-    // draw the left flex cells
-    dxp -= parts[idzpLeft];
-    while (rc.xpRight < xpLim)
-    {
-        rc.xpLeft = rc.xpRight;
-        rc.xpRight = LwMin(rc.xpLeft + parts[idzpLeftFlex], xpLim);
-        if (rcClip.FIntersect(prcClip, &rc))
-        {
-            pgnv->ClipRc(&rcClip);
-            rcMbmp.Offset(rc.xpLeft + dxp - rcMbmp.xpLeft, dyp - rcMbmp.ypTop);
-            pgnv->DrawMbmp(pmbmp, &rcMbmp);
-        }
-    }
-
-    // draw the middle cell
-    xpLim = rc.xpRight + parts[idzpMid] + axis.right_flex;
-    rc.xpLeft = rc.xpRight;
-    rc.xpRight = LwMin(xpLim, rc.xpLeft + parts[idzpMid] + parts[idzpRightFlex]);
-    dxp -= parts[idzpLeftFlex];
-    if (rcClip.FIntersect(prcClip, &rc))
-    {
-        pgnv->ClipRc(&rcClip);
-        rcMbmp.Offset(rc.xpLeft + dxp - rcMbmp.xpLeft, dyp - rcMbmp.ypTop);
-        pgnv->DrawMbmp(pmbmp, &rcMbmp);
-    }
-
-    // draw the right flex cells
-    dxp -= parts[idzpMid];
-    while (rc.xpRight < xpLim)
-    {
-        rc.xpLeft = rc.xpRight;
-        rc.xpRight = LwMin(rc.xpLeft + parts[idzpRightFlex], xpLim);
-        if (rcClip.FIntersect(prcClip, &rc))
-        {
-            pgnv->ClipRc(&rcClip);
-            rcMbmp.Offset(rc.xpLeft + dxp - rcMbmp.xpLeft, dyp - rcMbmp.ypTop);
-            pgnv->DrawMbmp(pmbmp, &rcMbmp);
-        }
-    }
-
-    // draw the right cell
-    rc.xpLeft = rc.xpRight;
-    rc.xpRight = prcRow->xpRight;
-    dxp -= parts[idzpRightFlex];
-    if (rcClip.FIntersect(prcClip, &rc))
-    {
-        pgnv->ClipRc(&rcClip);
-        rcMbmp.Offset(rc.xpLeft + dxp - rcMbmp.xpLeft, dyp - rcMbmp.ypTop);
-        pgnv->DrawMbmp(pmbmp, &rcMbmp);
-    }
+    if (host.error)
+        std::rethrow_exception(host.error);
 }
 
 /***************************************************************************

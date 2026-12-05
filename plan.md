@@ -3315,9 +3315,10 @@ slot-zero masked-bitmap link after validating each tile axis.
 
 Kidspace's tiled representation now computes its flex increments,
 content bounds, registration points and hit-test coordinates in C89.
-Next, move repeated tile placement and clipping into C89. Preserve the
-order of the masked-bitmap draw calls and their source and destination
-rectangles.
+C89 also places and clips the repeated tiles in the legacy draw order.
+Next, move Kidspace's placement and deferred updates for all graphical
+representations into C89, preserving registration and the order of size,
+position and playback updates.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
