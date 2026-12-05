@@ -30200,3 +30200,28 @@ suite `20261205T011828Z-c7353cc7`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio 32-bit text compositing (5 December 2026)
+
+The native fixture checked clipped masks with row padding, ink and paper
+coverage, preservation of the high byte on untouched and inverted pixels,
+allocation failure, and a mask beyond the signed coordinate range. The
+previous Studio compositor and the C89 implementation matched all 541,800
+paint cases under AddressSanitizer, including bounds, failure state and
+source buffer preservation. The compositor passed strict C89 on Windows
+and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the text services and
+portable pixel fixtures. The SDL runtime compile check, 30 x86 checks,
+the standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the reference
+save/load trace on their first runs. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+The static-caption suite `20261205T012634Z-df9c3b03`, scrolling-caption
+suite `20261205T012634Z-65699cad`, and background suite
+`20261205T012634Z-e505bf39` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

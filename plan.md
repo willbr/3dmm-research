@@ -3057,9 +3057,14 @@ C89 now places Studio text and returns both the reported layout rectangle
 and the glyph cell rectangle. It preserves their distinct origins for
 odd-width centered text and validates every edge before publication.
 
-Next, move the default Studio 32-bit text mask compositor into C89.
-Preserve clipping, transparent and opaque drawing, inversion, and the
-native provider hooks for specialized rendering.
+C89 now composites Studio's default 32-bit text masks. It clips the patch
+to the source surface, blends the glyph and background planes, and handles
+cell fills and inversion. Studio supplies rasterized masks and output
+storage through the existing face interface.
+
+Next, move Studio's packed text surface snapshot and clipped publication
+into C89. Preserve the RGB555 reserved bit, row padding, region clipping,
+and publication only after the face has painted successfully.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -2,6 +2,7 @@
 #include "mm/font_catalog.h"
 #include "mm/glyph_bitmap.h"
 #include "mm/font_metrics.h"
+#include "mm/font_paint.h"
 #include "mm/text.h"
 #include <assert.h>
 #include <string.h>
@@ -502,6 +503,64 @@ static void check_font_placement(void)
     assert(result.cell.top == result.logical.top && result.cell.bottom == -1073741821L);
 }
 
+typedef struct TestPaintPatch
+{
+    MMU32 pixels[6];
+    size_t count;
+    unsigned calls;
+    int deny;
+} TestPaintPatch;
+
+static void *allocate_paint_patch(void *context, size_t count)
+{
+    TestPaintPatch *patch = context;
+    ++patch->calls;
+    patch->count = count;
+    return patch->deny || count > sizeof(patch->pixels) / sizeof(*patch->pixels) ? NULL : patch->pixels;
+}
+
+static void check_font_paint(void)
+{
+    static const unsigned char ink[] = {0, 0, 0, 0, 99, 0, 0, 128, 255, 99, 0, 0, 0, 0, 99};
+    static const unsigned char paper[] = {0, 0, 0, 0, 99, 0, 255, 0, 128, 99, 0, 0, 0, 0, 99};
+    static const MMU32 sample = 0xab102030UL;
+    static MMU32 pixels[] = {0xab102030UL, 0xab102030UL, 0xab102030UL, 0x55,
+                             0xab102030UL, 0xab102030UL, 0xab102030UL, 0x55};
+    const MMPixelSurface source = {pixels, 3, 2, 16, 32};
+    MMFontPlacement placement = {{0, 0, 3, 2}, {1, 0, 3, 1}};
+    MMFontPaintMask mask = {{-2, -1, 4, 3}, 5, ink, paper, sizeof(ink), sizeof(paper)};
+    TestPaintPatch patch = {{0}, 0, 0, 0};
+    MMPixelRect bounds;
+
+    assert(mm_font_paint32(&source, &placement, &mask, 0xff0000, MM_FONT_PAINT_TRANSPARENT, 0,
+                           &patch, allocate_paint_patch, &bounds));
+    assert(patch.count == 6 && bounds.left == 0 && bounds.top == 0 && bounds.right == 3 && bounds.bottom == 2);
+    assert(patch.pixels[0] == sample && patch.pixels[1] == 0x881018 && patch.pixels[2] == 0xff0000);
+    assert(patch.pixels[3] == sample && patch.pixels[4] == sample && patch.pixels[5] == sample);
+    assert(mm_font_paint32(&source, &placement, &mask, 0xff0000, MM_FONT_PAINT_OPAQUE, 0xff,
+                           &patch, allocate_paint_patch, &bounds));
+    assert(patch.pixels[0] == 0xff && patch.pixels[1] == 0x881018 && patch.pixels[2] == 0xff0000);
+    assert(mm_font_paint32(&source, &placement, &mask, 0xff0000, MM_FONT_PAINT_INVERT, 0,
+                           &patch, allocate_paint_patch, &bounds));
+    assert(patch.pixels[0] == 0xabefdfcfUL && patch.pixels[3] == 0xabefdfcfUL);
+
+    mask.paper_bytes = sizeof(paper) - 1;
+    assert(!mm_font_paint32(&source, &placement, &mask, 0, MM_FONT_PAINT_OPAQUE, 0,
+                            &patch, allocate_paint_patch, &bounds));
+    assert(patch.calls == 3);
+    mask.paper_bytes = 0;
+    patch.deny = 1;
+    assert(!mm_font_paint32(&source, &placement, &mask, 0, MM_FONT_PAINT_OPAQUE, 0,
+                            &patch, allocate_paint_patch, &bounds));
+    assert(patch.calls == 4 && bounds.left == 0 && bounds.top == 0 && bounds.right == 3 && bounds.bottom == 2);
+    assert(pixels[0] == sample && pixels[1] == sample && pixels[3] == 0x55);
+
+    mask.bounds.left = placement.cell.left = 2147483647L;
+    assert(mm_font_paint32(&source, &placement, &mask, 0, MM_FONT_PAINT_TRANSPARENT, 0,
+                           &patch, allocate_paint_patch, &bounds));
+    assert(patch.calls == 4 && !bounds.left && !bounds.top && !bounds.right && !bounds.bottom);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -630,6 +689,7 @@ int main(void)
     check_glyph_layout();
     check_font_cell_metrics();
     check_font_placement();
+    check_font_paint();
     check_glyph_composition();
     return 0;
 }

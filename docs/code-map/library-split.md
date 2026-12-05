@@ -3340,6 +3340,10 @@ build.
 `font_metrics.c` also places Studio text. It returns the logical rectangle
 with external leading and the glyph cell rectangle with its own origin
 for odd-width centered runs. It publishes both after checking their edges.
+`pixel_paint.c` composites Studio's default 32-bit text patch from the ink
+and optional paper masks. It uses the logical rectangle for inversion and
+the cell rectangle for opaque fills. It shares RGB coverage blending with
+the pixel painter and leaves the source surface intact.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

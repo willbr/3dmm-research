@@ -1,6 +1,8 @@
 /* Brush and shape policy converted from Kauai pixel_canvas.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/pixel_paint.h"
+#include "mm/font_paint.h"
+#include "mm/wide.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -291,14 +293,30 @@ typedef struct CoveragePaint
     int blend_rgb;
 } CoveragePaint;
 
+static MMU32 blend_rgb32(MMU32 previous, MMU32 colour, MMU32 alpha)
+{
+    MMU32 result = 0, from, to;
+    unsigned shift;
+    if (!alpha)
+        return previous;
+    if (alpha == 255)
+        return colour & RGB_BITS;
+    for (shift = 0; shift < 24; shift += 8)
+    {
+        from = (previous >> shift) & 255;
+        to = (colour >> shift) & 255;
+        result |= ((from * (255 - alpha) + to * alpha + 127) / 255) << shift;
+    }
+    return result;
+}
+
 static void paint_coverage_span(void *context, MMI32 y, MMI32 left, MMI32 right)
 {
     const CoveragePaint *paint = (const CoveragePaint *)context;
     const unsigned char *source = paint->mask->pixels + (size_t)(y - paint->y) * (size_t)paint->mask->pitch;
     unsigned char *row = (unsigned char *)paint->target->pixels + (size_t)y * (size_t)paint->target->pitch;
     MMI32 x;
-    MMU32 alpha, result, previous, from, to;
-    unsigned shift;
+    MMU32 alpha, result, previous;
     for (x = left; x < right; ++x)
     {
         alpha = source[x - paint->x];
@@ -309,21 +327,117 @@ static void paint_coverage_span(void *context, MMI32 y, MMI32 left, MMI32 right)
         }
         else if (alpha)
         {
-            result = paint->sample & RGB_BITS;
+            previous = 0;
             if (alpha != 255)
-            {
                 memcpy(&previous, row + (size_t)x * 4, 4);
-                result = 0;
-                for (shift = 0; shift < 24; shift += 8)
-                {
-                    from = (previous >> shift) & 255;
-                    to = (paint->sample >> shift) & 255;
-                    result |= ((from * (255 - alpha) + to * alpha + 127) / 255) << shift;
-                }
-            }
+            result = blend_rgb32(previous, paint->sample, alpha);
             memcpy(row + (size_t)x * 4, &result, 4);
         }
     }
+}
+
+static int valid_font_mask(const MMFontPaintMask *mask)
+{
+    size_t bytes;
+    if (mask->bounds.width < 0 || mask->bounds.height < 0 || mask->pitch < mask->bounds.width ||
+        (size_t)mask->pitch != (MMU32)mask->pitch || (size_t)mask->bounds.height != (MMU32)mask->bounds.height ||
+        (mask->pitch && (size_t)mask->bounds.height > (size_t)-1 / (size_t)mask->pitch))
+        return 0;
+    bytes = (size_t)mask->pitch * (size_t)mask->bounds.height;
+    return bytes <= mask->ink_bytes && (!bytes || mask->ink) &&
+           (!mask->paper_bytes || (mask->paper && bytes <= mask->paper_bytes));
+}
+
+static MMI32 clip_font_edge(MMWide edge, MMI32 limit)
+{
+    if (edge.high < 0)
+        return 0;
+    if (edge.high > 0 || edge.low > (MMU32)limit)
+        return limit;
+    return (MMI32)edge.low;
+}
+
+static int in_font_rect(const MMPixelRect *rect, MMI32 x, MMI32 y)
+{
+    return x >= rect->left && x < rect->right && y >= rect->top && y < rect->bottom;
+}
+
+int mm_font_paint32(const MMPixelSurface *source, const MMFontPlacement *placement, const MMFontPaintMask *mask,
+                     MMU32 ink, int mode, MMU32 paper, void *context, void *(*allocate)(void *, size_t),
+                     MMPixelRect *out)
+{
+    MMWide origin_x, origin_y;
+    MMPixelRect glyph, bounds, surface;
+    const MMPixelRect *fill = NULL;
+    const unsigned char *src;
+    unsigned char *target;
+    MMI32 x, y;
+    size_t mask_x = 0, mask_y = 0, row_offset, offset, count;
+    MMU32 pixel, alpha;
+    int glyph_visible, covered;
+    if (source->depth != 32 || !mm_pixel_surface_valid(source) || !valid_font_mask(mask) ||
+        (mode != MM_FONT_PAINT_TRANSPARENT && mode != MM_FONT_PAINT_OPAQUE && mode != MM_FONT_PAINT_INVERT))
+        return 0;
+    origin_x = mm_wide_add(mm_wide_i32(placement->cell.left), mm_wide_i32(mask->bounds.left));
+    origin_y = mm_wide_add(mm_wide_i32(placement->cell.top), mm_wide_i32(mask->bounds.top));
+    glyph.left = clip_font_edge(origin_x, source->width);
+    glyph.top = clip_font_edge(origin_y, source->height);
+    glyph.right = clip_font_edge(mm_wide_add(origin_x, mm_wide_i32(mask->bounds.width)), source->width);
+    glyph.bottom = clip_font_edge(mm_wide_add(origin_y, mm_wide_i32(mask->bounds.height)), source->height);
+    bounds = glyph;
+    if (mode == MM_FONT_PAINT_INVERT || (mode == MM_FONT_PAINT_OPAQUE && !mask->paper_bytes))
+    {
+        fill = mode == MM_FONT_PAINT_INVERT ? &placement->logical : &placement->cell;
+        if (fill->left < bounds.left) bounds.left = fill->left;
+        if (fill->top < bounds.top) bounds.top = fill->top;
+        if (fill->right > bounds.right) bounds.right = fill->right;
+        if (fill->bottom > bounds.bottom) bounds.bottom = fill->bottom;
+    }
+    surface.left = surface.top = 0;
+    surface.right = source->width;
+    surface.bottom = source->height;
+    mm_pixel_rect_intersect(&bounds, &surface);
+    if (bounds.left >= bounds.right || bounds.top >= bounds.bottom)
+    {
+        out->left = out->top = out->right = out->bottom = 0;
+        return 1;
+    }
+    /* The validated source has room for at least this many 32-bit pixels. */
+    count = (size_t)(bounds.right - bounds.left) * (size_t)(bounds.bottom - bounds.top);
+    target = allocate(context, count);
+    if (!target)
+        return 0;
+    glyph_visible = glyph.left < glyph.right && glyph.top < glyph.bottom;
+    if (glyph_visible)
+    {
+        mask_x = mm_wide_subtract(mm_wide_i32(glyph.left), origin_x).low;
+        mask_y = mm_wide_subtract(mm_wide_i32(glyph.top), origin_y).low;
+    }
+    for (y = bounds.top; y < bounds.bottom; ++y)
+    {
+        src = (const unsigned char *)source->pixels + (size_t)y * (size_t)source->pitch;
+        row_offset = glyph_visible && y >= glyph.top && y < glyph.bottom
+                         ? (mask_y + (size_t)(y - glyph.top)) * (size_t)mask->pitch + mask_x : 0;
+        for (x = bounds.left; x < bounds.right; ++x)
+        {
+            covered = glyph_visible && in_font_rect(&glyph, x, y);
+            offset = covered ? row_offset + (size_t)(x - glyph.left) : 0;
+            memcpy(&pixel, src + (size_t)x * 4, 4);
+            if (mode == MM_FONT_PAINT_INVERT && in_font_rect(fill, x, y))
+                pixel ^= RGB_BITS;
+            if (mode == MM_FONT_PAINT_OPAQUE)
+            {
+                alpha = fill ? (in_font_rect(fill, x, y) ? 255 : 0) : covered ? mask->paper[offset] : 0;
+                pixel = blend_rgb32(pixel, paper, alpha);
+            }
+            if (covered)
+                pixel = blend_rgb32(pixel, ink, mask->ink[offset]);
+            memcpy(target, &pixel, 4);
+            target += 4;
+        }
+    }
+    *out = bounds;
+    return 1;
 }
 
 int mm_pixel_draw_coverage(const MMPixelSurface *target, const MMPixelCoverage *mask, MMI32 x, MMI32 y, MMU32 sample,
