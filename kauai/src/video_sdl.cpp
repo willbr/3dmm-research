@@ -155,8 +155,16 @@ SDLPlayback::SDLPlayback() : impl(new Impl)
 SDLPlayback::~SDLPlayback() = default;
 bool SDLPlayback::Open(const void *data, std::size_t bytes, bool withAudio)
 {
+    MMMemoryStream source;
+    if (mm_memory_stream_init(&source, data, bytes))
+        return OpenStream(source.stream, withAudio);
     Close();
-    if (!impl->movie.Read(data, bytes))
+    return false;
+}
+bool SDLPlayback::OpenStream(const MMReadStream &source, bool withAudio)
+{
+    Close();
+    if (!impl->movie.ReadStream(source))
         return false;
     KauaiPixels::DibFrame first;
     if (!impl->movie.DecodeFrame(0, first))

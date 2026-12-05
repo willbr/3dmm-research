@@ -50,11 +50,15 @@ int main(int argc, char **argv)
     ReleasePpo(&palette);
 #endif
     CHECK(app.EnsureDrawingPort() && app.EnsureDrawingPort()->CbitPixel() == 8);
+    const auto writeMovie = [&](const AviFixture::Bytes &bytes) {
+        auto file = std::fopen(argv[1], "wb");
+        if (!file)
+            return false;
+        const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+        return std::fclose(file) == 0 && written;
+    };
     const auto bytes = AviFixture::Fixture(true);
-    auto file = std::fopen(argv[1], "wb");
-    CHECK(file);
-    CHECK(std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size());
-    std::fclose(file);
+    CHECK(writeMovie(bytes));
     String path;
     path.SetSzs(argv[1]);
     Filename name;
@@ -64,6 +68,7 @@ int main(int argc, char **argv)
     CHECK(port);
     std::unique_ptr<KauaiVideo::StreamHost> host(KauaiVideo::NewSDLStreamHost(true));
     CHECK(host && host->Open(&name) && host->ControlsPlayback());
+    CHECK(name.FDelete());
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 32);
     CHECK(host->Info().frames == 3 && host->Info().width == 4);
     GraphicsEnvironment environment(port);
@@ -83,8 +88,24 @@ int main(int argc, char **argv)
     CHECK(host->Start(0) && host->Playing());
     host->Stop();
     CHECK(!host->Playing());
-    CHECK(!host->Open(nullptr) && host->Info().frames == 0 && host->TimeForFrame(0) == -1);
+    auto broken = bytes;
+    const auto packet = AviFixture::Payload(broken, "00dc");
+    broken[packet] = 0;
+    broken[packet + 1] = 0x84; // Zero-length skip fails first-frame admission.
+    CHECK(writeMovie(broken));
+    CHECK(host->Start(0) && host->Playing());
+    const auto beforeFailure = KauaiVideo::SDLVideoStats();
+    CHECK(!host->Open(&name) && host->Info().frames == 0 && host->TimeForFrame(0) == -1);
+    CHECK(!host->Playing() && !host->DrawFrame(0, &environment, &bounds));
+    CHECK(KauaiVideo::SDLVideoStats().opened == beforeFailure.opened && name.FDelete());
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 8);
+    auto replacement = bytes;
+    replacement[packet] = 8;
+    CHECK(writeMovie(replacement) && host->Open(&name) && host->DrawFrame(0, &environment, &bounds));
+    const auto pixels = reinterpret_cast<const std::uint32_t *>(port->PrgbLockPixels());
+    CHECK((pixels[0] & 0xFFFFFF) == 0x08F708u);
+    port->Unlock();
+    CHECK(!host->Open(nullptr) && host->Info().frames == 0 && app.EnsureDrawingPort()->CbitPixel() == 8);
     CHECK(host->Open(&name));
     host.reset();
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 8);

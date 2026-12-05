@@ -23,6 +23,10 @@ bool AviMovie::Read(const void *source, std::size_t bytes)
 {
     return mm_avi_read(&data, source, bytes, nullptr) != 0;
 }
+bool AviMovie::ReadStream(const MMReadStream &source)
+{
+    return mm_avi_read_stream(&data, &source, nullptr) != 0;
+}
 AviInfo AviMovie::Info() const
 {
     return mm_avi_info(data);

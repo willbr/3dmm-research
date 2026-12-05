@@ -24,6 +24,7 @@ class SDLPlayback
     ~SDLPlayback();
     // Opening closes the old movie even on failure. Input bytes are copied.
     bool Open(const void *, std::size_t, bool withAudio);
+    bool OpenStream(const MMReadStream &, bool withAudio);
     void Close();
     AviInfo Info() const;
     std::int32_t TimeForFrame(std::int32_t) const;

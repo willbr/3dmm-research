@@ -27,6 +27,7 @@ class AviMovie
     // files over 256 MiB, over 256K frames and images over 16M pixels.
     // Failure preserves the prior movie. Compressed packets are checked on decode.
     bool Read(const void *, std::size_t);
+    bool ReadStream(const MMReadStream &);
     void Reset();
     AviInfo Info() const;
     AviAudio Audio() const; // PCM is borrowed until the next successful read or reset.

@@ -2,8 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_AVI_MOVIE_H
 #define MM_ENGINE_AVI_MOVIE_H
-#include "types.h"
-#include <stddef.h>
+#include "read_stream.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -38,6 +37,9 @@ typedef struct MMAviAllocator
  * its context until close, and must supply aligned storage. Its callbacks
  * must not re-enter the same owner. */
 int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAviAllocator *);
+/* Same ownership and validation as mm_avi_read. The stream is borrowed
+ * only for this call. Payload bytes are read directly into movie storage. */
+int mm_avi_read_stream(MMAviMovie **slot, const MMReadStream *, const MMAviAllocator *);
 void mm_avi_close(MMAviMovie *);
 MMAviInfo mm_avi_info(const MMAviMovie *);
 MMAviAudio mm_avi_audio(const MMAviMovie *);

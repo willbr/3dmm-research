@@ -3273,10 +3273,16 @@ decoders. Failed reads and decodes retain the prior frame. AVI playback
 reuses matching storage, and the SDL host retains the decoded frame
 between draws.
 
-Next, load Studio AVI files directly into C89-owned storage. Adapt
-`FileObject` to the bounded read stream at `SDLStreamHost::Open` and remove
-the temporary full-file copy. Preserve the AVI size limit, validation of
-the first frame, borrowed PCM lifetime and cleanup when reopening.
+Studio now loads AVI files directly into C89-owned storage through the
+bounded read stream. The loader validates the RIFF header and 256 MiB
+limit before allocating and discards incomplete reads. SDL checks the first
+frame before admitting a clip, and playback can continue after the host
+closes the source file.
+
+Next, move SDL AVI PCM preparation into C89. Use the shared seek window
+to send borrowed PCM and the required silence through a device callback.
+Preserve format-specific silence, queue and flush order, failed-start
+cleanup and the device clock's queued byte count.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

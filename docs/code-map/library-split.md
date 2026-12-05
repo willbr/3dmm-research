@@ -8929,9 +8929,12 @@ SDL Studio selects `video_stream_sdl.cpp` for both representation modes.
 `libraries/engine/src/avi_movie.c` supplies AVI 1.0 demuxing, indexed Video 1
 decoding, palette changes, delta-frame seeking and PCM assembly in C89. It
 owns bounded input, the validated packet index, per-frame palettes, PCM and
-one indexed reference image. It sizes the index and PCM from the validated
-lists, and validates each delta before modifying the reference image. The
-Kauai adapter borrows the PCM and displays BGRX frames owned by C89.
+one indexed reference image. Both memory and file sources use the same
+bounded stream reader. It validates the RIFF header and size before
+allocating and reads the payload directly into the movie buffer. It sizes
+the index and PCM from the validated lists and checks each delta before
+modifying the reference image. The Kauai adapter borrows the PCM and
+displays BGRX frames owned by C89.
 `avi-corpus-win-test` uses Windows VfW as a compatibility oracle. All 24
 original clips (4,458 frames) match its decoded pixels, forward/backward seeks,
 fractional timeline conversion and exact PCM on x86 and x64. `avi-movie-test`
@@ -8981,9 +8984,11 @@ host also matched its 60 previous seek images.
 core decoder and SDL audio streams, with stop/restart, relative frame seeks,
 master gain and final-frame duration. Audio-backed playback follows fixed-format
 SDL input consumption, allowing one device buffer for output latency and tail
-draining; silent representations use SDL's monotonic clock. The GUI host loads
-through `FileObject`, caches decoded frames and draws through the SDK-free
-`GraphicsEnvironment::DrawVideoFrame` API. Live videos acquire a paired
+draining; silent representations use SDL's monotonic clock. The GUI host
+borrows a bounded stream from `FileObject` for the synchronous AVI read,
+releases the file after first-frame validation, caches decoded frames and
+draws through the SDK-free `GraphicsEnvironment::DrawVideoFrame` API.
+Live videos acquire a paired
 true-color redraw request so their colours survive the app's intermediate
 buffer; normal indexed redraws resume after release. No native video child
 window, VfW decoder or MCI audio service participates in SDL playback.

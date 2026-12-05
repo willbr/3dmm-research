@@ -450,13 +450,17 @@ static int demux_movie(MMAviMovie *movie, MMU32 bytes)
     return movie_list(&demux, &movi, 0);
 }
 
-int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAviAllocator *allocator)
+int mm_avi_read_stream(MMAviMovie **slot, const MMReadStream *source, const MMAviAllocator *allocator)
 {
-    const unsigned char *p = (const unsigned char *)source;
+    unsigned char header[12];
     MMAviAllocator storage = {0};
     MMAviMovie *next;
-    if (!slot || !p || bytes < 12 || bytes > AVI_MAX_FILE ||
-        !tag(p, "RIFF") || !tag(p + 8, "AVI ") || u32(p + 4) != bytes - 8)
+    MMU32 bytes;
+    if (!slot || !source || source->length > AVI_MAX_FILE)
+        return 0;
+    bytes = source->length;
+    if (!mm_read_exact(source, 0, header, sizeof(header)) ||
+        !tag(header, "RIFF") || !tag(header + 8, "AVI ") || u32(header + 4) != bytes - 8)
         return 0;
     if (allocator)
     {
@@ -472,8 +476,9 @@ int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAvi
     next->file = (unsigned char *)allocate(&storage, bytes);
     if (next->file)
     {
-        memcpy(next->file, p, bytes);
-        if (demux_movie(next, (MMU32)bytes))
+        memcpy(next->file, header, sizeof(header));
+        if (mm_read_exact(source, sizeof(header), next->file + sizeof(header), bytes - sizeof(header)) &&
+            demux_movie(next, bytes))
         {
             mm_avi_close(*slot);
             *slot = next;
@@ -482,6 +487,12 @@ int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAvi
     }
     mm_avi_close(next);
     return 0;
+}
+
+int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAviAllocator *allocator)
+{
+    MMMemoryStream memory;
+    return mm_memory_stream_init(&memory, source, bytes) && mm_avi_read_stream(slot, &memory.stream, allocator);
 }
 
 MMAviInfo mm_avi_info(const MMAviMovie *movie)

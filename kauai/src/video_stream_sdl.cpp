@@ -1,8 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "video_sdl.h"
 #include "video_stream_host.h"
+#include "engine_read_stream.h"
 #include <new>
-#include <vector>
 #include "frame.h"
 ASSERTNAME
 namespace KauaiVideo
@@ -46,19 +46,7 @@ class SDLStreamHost final : public StreamHost
         auto file = FileObject::PfilOpen(name);
         if (!file)
             return false;
-        const auto count = file->FpMac();
-        bool success = false;
-        if (count > 0 && count <= 256 * 1024 * 1024)
-        {
-            try
-            {
-                std::vector<std::uint8_t> bytes(count);
-                success = file->FReadRgb(bytes.data(), count, 0) && player.Open(bytes.data(), count, audio);
-            }
-            catch (const std::bad_alloc &)
-            {
-            }
-        }
+        const bool success = player.OpenStream(EngineReadStream::FromFile(*file), audio);
         ReleasePpo(&file);
         if (success && vpappb)
         {

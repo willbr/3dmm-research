@@ -31333,3 +31333,34 @@ fidelity differences.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Studio AVI file loading (5 December 2026)
+
+The C fixture verified that the AVI payload is read once into the movie's
+own allocation. A file above 256 MiB was rejected before any read or
+allocation. Partial header and payload reads and five injected allocation
+failures preserved the prior movie and its borrowed PCM. The SDL host
+test removed the source file after opening, then decoded and started
+playback. It also checked cleanup when reopening on a malformed first
+packet and a successful reopen with different frame zero pixels. The AVI
+module and its fixture passed strict C89 on Windows x86 and x64 and Linux x64.
+
+All 4,458 decoded frames across 24 original AVI files matched Windows
+VfW on x86 and x64, including seeks, timeline conversion and PCM.
+Studio's Movie Techniques clip matched 130 decodes, 131 presentations
+and 477,736 PCM bytes queued and consumed. An immediate completion capture
+could precede the project's UI update. All six captures after 100 ms
+settling intervals matched, as did the capture after the project closed.
+Classic passed eight focused tests, portable Windows x64 passed eighteen
+and x86 passed five. Native SDL passed seven focused tests and still
+reports its existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T073804Z-8825c34e` kept all twelve prior comparison statuses.
+SDL and Marcus matched retail frame sequence and mixed PCM. SDL also
+matched sound requests, with the existing retail timing and fidelity
+differences recorded in the suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

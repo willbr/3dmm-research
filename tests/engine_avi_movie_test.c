@@ -18,6 +18,9 @@ typedef struct Fixture
     unsigned char wire[512];
     size_t used, first_packet, second_packet;
     int attempts, fail_at, allocations;
+    unsigned char *file_storage;
+    size_t bytes_read;
+    int reads, fail_read;
 } Fixture;
 
 static void put32(unsigned char *p, MMU32 value)
@@ -130,7 +133,11 @@ static void *allocate(void *context, size_t bytes)
         return NULL;
     result = malloc(bytes);
     if (result)
+    {
         ++f->allocations;
+        if (bytes == f->used)
+            f->file_storage = (unsigned char *)result;
+    }
     return result;
 }
 
@@ -142,10 +149,27 @@ static void release(void *context, void *value)
     free(value);
 }
 
+static int read_fixture(void *context, MMU32 offset, void *bytes, size_t count)
+{
+    Fixture *f = (Fixture *)context;
+    CHECK(offset == f->bytes_read && offset <= f->used && count <= f->used - offset);
+    if (offset)
+        CHECK(bytes == f->file_storage + offset);
+    f->bytes_read += count;
+    if (++f->reads == f->fail_read)
+    {
+        memcpy(bytes, f->wire + offset, count / 2);
+        return 0;
+    }
+    memcpy(bytes, f->wire + offset, count);
+    return 1;
+}
+
 static void test_movie(void)
 {
     Fixture f = {0};
     MMAviAllocator allocator = {0, allocate, release};
+    MMReadStream source;
     MMAviMovie *movie = NULL, *original;
     MMAviInfo info;
     MMAviAudio audio;
@@ -155,6 +179,9 @@ static void test_movie(void)
     build(&f);
     CHECK(mm_avi_read(&movie, f.wire, f.used, &allocator));
     CHECK(f.allocations == 5);
+    source.context = &f;
+    source.length = (MMU32)f.used;
+    source.read_at = read_fixture;
     original = movie;
     audio = mm_avi_audio(movie);
     info = mm_avi_info(movie);
@@ -163,11 +190,30 @@ static void test_movie(void)
     CHECK(mm_avi_frame_for_time(movie, 500) == -1 && mm_avi_frame_for_time(movie, 501) == 0);
     CHECK(mm_avi_frame_for_time(movie, (-2147483647L - 1L)) == -4);
     CHECK(audio.rate == 22050 && audio.start == 81 && audio.pcm_bytes == 2 && audio.pcm[1] == 129);
+
+    f.attempts = 0;
+    for (i = 1; i <= 2; ++i)
+    {
+        f.reads = 0;
+        f.bytes_read = 0;
+        f.fail_read = i;
+        CHECK(!mm_avi_read_stream(&movie, &source, &allocator) && f.reads == i);
+        CHECK(movie == original && mm_avi_audio(movie).pcm == audio.pcm && f.allocations == 5);
+    }
+    f.reads = f.attempts = f.fail_read = 0;
+    f.bytes_read = 0;
+    source.length = 256UL * 1024 * 1024 + 1;
+    CHECK(!mm_avi_read_stream(&movie, &source, &allocator) && !f.reads && !f.attempts);
+    source.length = (MMU32)f.used - 1;
+    CHECK(!mm_avi_read_stream(&movie, &source, &allocator) && f.reads == 1 && !f.attempts);
+    CHECK(movie == original && mm_avi_audio(movie).pcm == audio.pcm && f.allocations == 5);
+    source.length = (MMU32)f.used;
     for (i = 1; i <= 5; ++i)
     {
-        f.attempts = 0;
+        f.reads = f.attempts = 0;
+        f.bytes_read = 0;
         f.fail_at = i;
-        CHECK(!mm_avi_read(&movie, f.wire, f.used, &allocator));
+        CHECK(!mm_avi_read_stream(&movie, &source, &allocator));
         CHECK(movie == original && mm_avi_audio(movie).pcm == audio.pcm && f.allocations == 5);
     }
     f.fail_at = 0;
@@ -184,7 +230,12 @@ static void test_movie(void)
 
     f.wire[f.first_packet] = 7;
     f.wire[f.second_packet] = 0;
-    CHECK(mm_avi_read(&movie, f.wire, f.used, &allocator) && f.allocations == 5);
+    f.reads = 0;
+    f.bytes_read = 0;
+    CHECK(mm_avi_read_stream(&movie, &source, &allocator) && f.allocations == 5);
+    CHECK(f.reads == 2 && f.bytes_read == f.used);
+    memset(f.wire, 0, f.used);
+    CHECK(mm_avi_audio(movie).pcm_bytes == 2 && mm_avi_audio(movie).pcm[1] == 129);
     CHECK(!mm_avi_decode_frame(movie, 2, frame, sizeof(frame)));
     CHECK(!memcmp(frame, previous, sizeof(frame)));
     CHECK(mm_avi_decode_frame(movie, 0, frame, sizeof(frame)) && !memcmp(frame, previous, sizeof(frame)));
