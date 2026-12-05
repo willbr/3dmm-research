@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_services.h"
 #include "font_names.h"
+#include "pixel_buffer.h"
 #include "pixel_canvas.h"
 #include <cstdio>
 #include <cstdlib>
@@ -109,7 +110,13 @@ int main()
         auto region = Region::PregnNew(&clip);
         if (!region || !region->FDiffRc(&hole))
             return 1;
+        const auto baseline = KauaiPixels::PixelBuffers();
         if (!DrawPacked(face, {"A", 1}, target, glyph, 0xFF0000, Background::transparent, 0, &clip, region))
+            return 1;
+        const auto drawn = KauaiPixels::PixelBuffers();
+        const auto scratchCount = depth == 16 ? 2u : depth == 24 ? 1u : 0u;
+        if (drawn.liveBuffers != baseline.liveBuffers || drawn.liveBytes != baseline.liveBytes ||
+            drawn.allocations != baseline.allocations + scratchCount)
             return 1;
         const auto offset = pitch + depth / 8;
         if (depth == 16)
@@ -131,8 +138,21 @@ int main()
         if (DrawPacked(face, {"A", 1}, target, glyph, 0, Background::opaque, 0, &clip, region) || packed != before)
             return 1;
         fixture.invalid = false;
+        const auto rejected = KauaiPixels::PixelBuffers();
+        if (rejected.liveBuffers != baseline.liveBuffers || rejected.liveBytes != baseline.liveBytes ||
+            rejected.allocations != drawn.allocations + (depth != 32 ? 1u : 0u))
+            return 1;
+        // Overflow denies the snapshot before any destination read or publish.
+        target.depth = 16;
+        target.width = INT32_MAX;
+        if (DrawPacked(face, {"A", 1}, target, glyph, 0, Background::transparent, 0) || packed != before)
+            return 1;
         target.depth = 4;
         if (DrawPacked(face, {"A", 1}, target, glyph, 0, Background::transparent, 0) || packed != before)
+            return 1;
+        const auto denied = KauaiPixels::PixelBuffers();
+        if (denied.liveBuffers != baseline.liveBuffers || denied.liveBytes != baseline.liveBytes ||
+            denied.allocations != rejected.allocations)
             return 1;
         ReleasePpo(&region);
     }

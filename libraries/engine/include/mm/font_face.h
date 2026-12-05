@@ -45,6 +45,14 @@ int mm_font_face_rasterize(MMFontFace *, MMFontText, int opaque, MMFontMaskBuffe
 int mm_font_face_paint32(MMFontFace *, MMFontText, const MMPixelSurface *, const MMFontPlacement *,
                          MMU32 ink, int mode, MMU32 paper, MMFontImageBuffer *);
 
+typedef void (*MMFontScratchChanged)(size_t previous_bytes, size_t current_bytes);
+
+/* Paint and clip into a packed 16/24/32-bit surface. The destination is
+ * preserved on failure. An optional observer reports scratch storage only. */
+int mm_font_face_draw_packed(MMFontFace *, MMFontText, const MMPixelSurface *, const MMFontPlacement *,
+                             MMU32 ink, int mode, MMU32 paper, const MMPixelRect *, const struct MMRegion *,
+                             MMFontScratchChanged);
+
 /* Measure and place a run, then request a mask if one is supplied. Placement
  * remains available if rasterization fails after successful layout. */
 int mm_font_face_layout(MMFontFace *, MMFontText, MMI32 x, MMI32 y, int horizontal, int vertical,

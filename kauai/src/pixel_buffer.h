@@ -11,6 +11,7 @@ struct BufferStatistics
     std::uint64_t liveBuffers, liveBytes, allocations;
 };
 BufferStatistics PixelBuffers();
+extern "C" void KauaiPixelBufferChanged(std::size_t previousBytes, std::size_t currentBytes);
 // Owned top-down packed pixels, with four-byte row alignment matching Kauai's
 // existing bitmap pitches. Palette metadata is kept by the caller. No native
 // bitmap, device context, window or SDL resource owns this storage.

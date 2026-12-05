@@ -3152,9 +3152,14 @@ faces, and records font enumeration, native bootstrap and fallback
 diagnostics. Marcus uses the same installed font service for captions.
 The GDI override is available in native Windows builds.
 
-Next, move the packed-text scratch buffers and their release into C89.
-Keep allocation diagnostics and verify that RGB555 reserved bits,
-clipping and the destination survive allocation or paint failure.
+Packed text now owns the XRGB snapshot, RGB555 conversion buffer and
+colour patch in C89. Studio's allocation counters receive the scratch
+buffer changes. Publication still follows successful painting and
+conversion and uses the same clip and region.
+
+Next, move the SDL graphics port's offscreen pixel buffer owner into
+C89. Preserve borrowed window and native bitmap storage, lazy GDI
+mirrors, palette initialization and the allocation diagnostics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

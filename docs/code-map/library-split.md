@@ -3422,6 +3422,10 @@ colour patch from the mask when the provider has no native painter.
 The GDI and FreeType faces embed the shared handle and release it with
 their native state. The Studio graphics port stores that handle in its
 existing per-port cache.
+Packed drawing in `font_face.c` owns the XRGB snapshot, RGB555 words
+and painted patch. `pixel_storage.c` allocates the scratch buffers with
+four-byte row alignment. Studio receives allocation and release events
+through the same counters it uses for offscreen surfaces.
 `studio_font_host.c` selects the build's font provider, supplies the
 installed catalog to Studio and Marcus captions, and accounts for face
 opens, native text fallback and enumeration. The native Windows path

@@ -30778,3 +30778,34 @@ suite `20261205T041547Z-b7288e89`, and background suite
 suites byte for byte. The new SDL and Marcus runs matched the retained
 retail frame markers and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 packed text scratch storage (5 December 2026)
+
+The packed text fixture checked two scratch allocations for RGB555,
+one for BGR24 and zero for BGRX32. It checked live counts and bytes
+after drawing and after a rejected paint or invalid scratch layout.
+Allocator failure injection under AddressSanitizer denied each RGB555
+scratch allocation in turn. Both failures preserved the destination
+and released any acquired storage.
+
+The native font fixture passed the borrowed DC lifetime, eight selected
+FreeType faces and 6,480 packed drawing comparisons. Its existing
+24-pixel System metric mismatch still fails the complete native SDL
+`font-gdi` fixture. Classic's `font-gdi` fixture passed. The packed
+face code passed strict C89 on Windows and cross-compiled for x86 and
+x64 Windows and Linux and ARM64 macOS.
+
+The static-caption suite `20261205T042224Z-62500872`, scrolling-caption
+suite `20261205T042224Z-0046ac30`, and background suite
+`20261205T042224Z-9af295c2` matched all 260 seek canvases from the prior
+suites byte for byte. The new SDL and Marcus runs matched the retained
+retail frame markers and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results. These recordings
+preceded the final C89-compatible initialization of the scratch service
+context. The final build passed 123 x64 checks with `marcus-asm` skipped,
+34 x86 checks and 32 Classic checks, including SDL and Classic movie
+save/load.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera
+screenshots and three Marcus fixture frames matched the preceding
+build byte for byte.
