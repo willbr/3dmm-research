@@ -127,6 +127,8 @@ class GraphicsObject : public GraphicsObject_PAR
     MMScriptVariables _scriptVariables;
 
     void _SetRcCur(void);
+    PGraphicsObject _FindByClass(long cls, MMGraphicsSearchScope scope);
+    PGraphicsObject _FindByHid(long hid, MMGraphicsSearchScope scope);
     void _DrawTree(PGraphicsPort, RC *destination, RC *clip, PRegion, ulong flags);
     PGraphicsObject _WindowAtOffset(PT *offset = nullptr) const;
     static const MMGraphicsCoordinateServices _coordinateServices;
@@ -134,9 +136,6 @@ class GraphicsObject : public GraphicsObject_PAR
 
   protected:
     static long _ginDefGob;
-    static long _gridLast;
-
-    long _grid;
     long _ginDefault : 8;
     long _fCreating : 1;
 
@@ -196,7 +195,7 @@ class GraphicsObject : public GraphicsObject_PAR
     // unique gob run-time id.
     long Grid(void)
     {
-        return _grid;
+        return _treeNode.grid;
     }
 
     // tree management

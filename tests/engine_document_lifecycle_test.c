@@ -699,6 +699,81 @@ static void graphics_links(void)
     CHECK(mm_graphics_tree_unlink(&tree, &peer) && !tree.first_root);
 }
 
+typedef struct LookupOwner
+{
+    MMGraphicsTreeNode node;
+    char name;
+    int id;
+} LookupOwner;
+
+typedef struct LookupProbe
+{
+    int requested, count;
+    char visits[12];
+} LookupProbe;
+
+static int lookup_id(const MMGraphicsTreeNode *node, void *key)
+{
+    LookupProbe *probe = key;
+    const LookupOwner *owner = node->owner;
+    CHECK(probe->count < 11);
+    probe->visits[probe->count++] = owner->name;
+    probe->visits[probe->count] = '\0';
+    return owner->id == probe->requested;
+}
+
+static void graphics_lookup(void)
+{
+    static const int ids[] = {10, 20, 30, 20, 90};
+    MMGraphicsTree tree = {0};
+    LookupOwner owners[5];
+    LookupOwner *root = &owners[0], *back = &owners[1], *front = &owners[2], *leaf = &owners[3], *peer = &owners[4];
+    LookupProbe probe = {0};
+    int index;
+    for (index = 0; index < 5; ++index)
+    {
+        LookupOwner *owner = &owners[index];
+        MMGraphicsTreeNode *anchor = index == 3 ? &front->node : index ? &root->node : NULL;
+        mm_graphics_tree_link(&tree, &owner->node, owner, anchor, owner == peer);
+        owner->name = "rbflp"[index];
+        owner->id = ids[index];
+        CHECK(owner->node.grid == index + 1);
+    }
+
+    probe.requested = 10;
+    CHECK(mm_graphics_tree_find(&root->node, MM_GRAPHICS_SEARCH_SUBTREE, lookup_id, &probe) == &root->node);
+    CHECK(!strcmp(probe.visits, "r"));
+    probe.count = 0;
+    CHECK(mm_graphics_tree_find(&leaf->node, MM_GRAPHICS_SEARCH_PARENTS, lookup_id, &probe) == &root->node);
+    CHECK(!strcmp(probe.visits, "fr"));
+
+    probe.count = 0;
+    probe.requested = 20;
+    CHECK(mm_graphics_tree_find(&root->node, MM_GRAPHICS_SEARCH_SUBTREE, lookup_id, &probe) == &leaf->node);
+    CHECK(!strcmp(probe.visits, "rfl"));
+    probe.count = 0;
+    CHECK(mm_graphics_tree_find(&root->node, MM_GRAPHICS_SEARCH_CHILDREN, lookup_id, &probe) == &back->node);
+    CHECK(!strcmp(probe.visits, "fb"));
+
+    probe.count = 0;
+    probe.requested = 90;
+    CHECK(!mm_graphics_tree_find(&root->node, MM_GRAPHICS_SEARCH_SUBTREE, lookup_id, &probe));
+    CHECK(!strcmp(probe.visits, "rflfbr"));
+    CHECK(!mm_graphics_tree_find(NULL, MM_GRAPHICS_SEARCH_SUBTREE, lookup_id, &probe));
+    CHECK(probe.count == 6);
+
+    CHECK(mm_graphics_tree_move(&tree, &front->node, &back->node) == MM_GRAPHICS_TREE_MOVED);
+    probe.count = 0;
+    probe.requested = 20;
+    CHECK(mm_graphics_tree_find(&root->node, MM_GRAPHICS_SEARCH_SUBTREE, lookup_id, &probe) == &back->node);
+    CHECK(!strcmp(probe.visits, "rb"));
+    CHECK(mm_graphics_tree_find_grid(&root->node, 4) == &leaf->node);
+    CHECK(!mm_graphics_tree_find_grid(&back->node, 4));
+    CHECK(mm_graphics_tree_unlink(&tree, &leaf->node) && !mm_graphics_tree_find_grid(&root->node, 4));
+    mm_graphics_tree_link(&tree, &leaf->node, leaf, &front->node, 0);
+    CHECK(leaf->node.grid == 6 && mm_graphics_tree_find_grid(&root->node, 6) == &leaf->node);
+}
+
 typedef struct GraphicsLifetime GraphicsLifetime;
 typedef struct GraphicsOwner
 {
@@ -1366,6 +1441,7 @@ int main(void)
     graphs();
     live_links();
     graphics_links();
+    graphics_lookup();
     graphics_lifetime();
     graphics_layout();
     graphics_coordinates();

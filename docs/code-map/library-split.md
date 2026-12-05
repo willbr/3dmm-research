@@ -9018,6 +9018,10 @@ cleanup. Root shutdown clears the window association before release and
 keeps the shared port alive through child destruction. Kauai reads the
 associated graphics objects and handles diagnostics, invalidation and
 native resource operations.
+The same module assigns each new graphics node a runtime grid ID and
+searches the live tree for the first match. Subtree searches start at the
+requested node. Child and ancestor searches start at the next link. Kauai
+supplies handler IDs, virtual class checks and native window comparisons.
 Graphics nodes also hold the C89 position inputs, resolved rectangles and
 visible rectangles. `graphics_tree.c` applies signed relative positions,
 clips against parent visibility, and traverses descendants in preorder.

@@ -62,6 +62,14 @@ int main()
     GraphicsObjectBlock childBlock(7124, parent, fgobNil, kginMark, &childBounds);
     auto child = NewObj GraphicsObject(&childBlock);
     CHECK(child);
+    const auto childGrid = child->Grid();
+    CHECK(GraphicsObject::PgobFromHwnd(static_cast<CoreNative::WindowHandle>(host.WindowToken())) == root);
+    CHECK(GraphicsObject::PgobFromHidScr(child->Hid()) == child);
+    CHECK(!root->PgobChildFromHid(child->Hid()) && parent->PgobChildFromHid(child->Hid()) == child);
+    CHECK(child->PgobParFromHid(parent->Hid()) == parent);
+    CHECK(root->PgobFromCls(kclsGraphicsObject) == root && root->PgobChildFromCls(kclsGraphicsObject) == parent);
+    CHECK(child->PgobParFromCls(kclsCommandHandler) == parent);
+    CHECK(root->PgobFromGrid(childGrid) == child && !child->PgobFromGrid(parent->Grid()));
     String name = PszLit("Caf\xE9 window");
     root->SetHwndName(&name);
     std::string title;
@@ -152,6 +160,7 @@ int main()
 
     redirect->Release();
     child->Release();
+    CHECK(!root->PgobFromGrid(childGrid));
     parent->Release();
     GraphicsObject::ShutDown();
     ReleasePpo(&app);
@@ -160,5 +169,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds, virtual hit testing, scroll damage and encoded title passed.");
+              "bounds, object lookup, virtual hit testing, scroll damage and encoded title passed.");
 }

@@ -18,12 +18,14 @@ typedef struct MMGraphicsTreeNode
     struct MMGraphicsTreeNode *parent, *first_child, *next_sibling;
     void *owner;
     MMGraphicsBounds bounds;
+    MMI32 grid;
     int freeing;
 } MMGraphicsTreeNode;
 
 typedef struct MMGraphicsTree
 {
     MMGraphicsTreeNode *first_root;
+    MMU32 last_grid;
 } MMGraphicsTree;
 
 enum MMGraphicsTreeMove
@@ -34,8 +36,9 @@ enum MMGraphicsTreeMove
     MM_GRAPHICS_TREE_MOVED = 1
 };
 
-/* Link a fresh node. A null anchor starts an empty forest. Otherwise insert
- * after the anchor or as its first child. Links and owner are borrowed. */
+/* Link a fresh node and assign its runtime grid ID. A null anchor starts an
+ * empty forest. Otherwise insert after the anchor or as its first child.
+ * Links and owner are borrowed. Initialize the forest to zero before use. */
 void mm_graphics_tree_link(MMGraphicsTree *, MMGraphicsTreeNode *, void *owner, MMGraphicsTreeNode *anchor,
                             int sibling);
 /* Unlink preserves the detached node's links for native destruction. */
@@ -47,6 +50,20 @@ int mm_graphics_tree_previous(const MMGraphicsTree *, const MMGraphicsTreeNode *
 MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *);
 /* The walker only asks for siblings below its root. */
 extern const MMTreeWalkLinks mm_graphics_tree_walk_links;
+
+enum MMGraphicsSearchScope
+{
+    MM_GRAPHICS_SEARCH_SUBTREE,
+    MM_GRAPHICS_SEARCH_CHILDREN,
+    MM_GRAPHICS_SEARCH_PARENTS
+};
+
+typedef int (*MMGraphicsTreeMatch)(const MMGraphicsTreeNode *, void *key);
+/* Subtree search includes the root and evaluates the predicate on both
+ * visits to a branch. Child and parent searches exclude the root. Return
+ * the first match in the live order, or null. */
+const MMGraphicsTreeNode *mm_graphics_tree_find(MMGraphicsTreeNode *root, int scope, MMGraphicsTreeMatch, void *key);
+const MMGraphicsTreeNode *mm_graphics_tree_find_grid(MMGraphicsTreeNode *root, long grid);
 
 #define MM_GRAPHICS_RELATIVE_ONE 65536L
 

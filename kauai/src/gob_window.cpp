@@ -70,15 +70,8 @@ PGraphicsObject GraphicsObject::PgobFromHwnd(CoreNative::WindowHandle hwnd)
     // NOTE: we used to use SetProp and GetProp for this, but profiling
     // indicated that GetProp is very slow.
     Assert(hwnd != hNil, "nil hwnd");
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    gte.Init(PgobScreen(), fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->_hwnd == hwnd)
-            return pgob;
-    }
-    return pvNil;
+    const auto matches = [](const MMGraphicsTreeNode *node, void *window) -> int {
+        return _ObjectForNode(node)->_hwnd == static_cast<CoreNative::WindowHandle>(window);
+    };
+    return _ObjectForNode(mm_graphics_tree_find(_graphicsTree.first_root, MM_GRAPHICS_SEARCH_SUBTREE, matches, hwnd));
 }

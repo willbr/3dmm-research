@@ -38,7 +38,6 @@ RTCLASS(GraphicsObjectTreeEnumerator)
 
 MMGraphicsTree GraphicsObject::_graphicsTree{};
 long GraphicsObject::_ginDefGob = kginSysInval;
-long GraphicsObject::_gridLast;
 
 static MMPixelRect CoreGraphicsRect(const RC &rect)
 {
@@ -140,7 +139,6 @@ void GraphicsObject::_Init(PGraphicsObjectBlock pgcb)
     AssertNilOrPo(pgcb->_pgob, 0);
 
     AssertDo(mm_script_variables_init(&_scriptVariables, KauaiCopyAllocator()) == MM_STORAGE_OK, 0);
-    _grid = ++_gridLast;
     _ginDefault = pgcb->_gin;
     _fCreating = fTrue;
 
@@ -1024,23 +1022,21 @@ PGraphicsObject GraphicsObject::PgobFromClsScr(long cls)
     return screen ? screen->PgobFromCls(cls) : pvNil;
 }
 
+PGraphicsObject GraphicsObject::_FindByClass(long cls, MMGraphicsSearchScope scope)
+{
+    AssertThis(0);
+    const auto matches = [](const MMGraphicsTreeNode *node, void *key) -> int {
+        return _ObjectForNode(node)->FIs(*static_cast<const long *>(key));
+    };
+    return _ObjectForNode(mm_graphics_tree_find(&_treeNode, scope, matches, &cls));
+}
+
 /***************************************************************************
     Find a gob in this gob's subtree that is of the given class.
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobFromCls(long cls)
 {
-    AssertThis(0);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->FIs(cls))
-            return pgob;
-    }
-    return pvNil;
+    return _FindByClass(cls, MM_GRAPHICS_SEARCH_SUBTREE);
 }
 
 /***************************************************************************
@@ -1048,15 +1044,7 @@ PGraphicsObject GraphicsObject::PgobFromCls(long cls)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobChildFromCls(long cls)
 {
-    AssertThis(0);
-    PGraphicsObject pgob;
-
-    for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
-    {
-        if (pgob->FIs(cls))
-            return pgob;
-    }
-    return pvNil;
+    return _FindByClass(cls, MM_GRAPHICS_SEARCH_CHILDREN);
 }
 
 /***************************************************************************
@@ -1064,15 +1052,7 @@ PGraphicsObject GraphicsObject::PgobChildFromCls(long cls)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobParFromCls(long cls)
 {
-    AssertThis(0);
-    PGraphicsObject pgob;
-
-    for (pgob = PgobPar(); pvNil != pgob; pgob = pgob->PgobPar())
-    {
-        if (pgob->FIs(cls))
-            return pgob;
-    }
-    return pvNil;
+    return _FindByClass(cls, MM_GRAPHICS_SEARCH_PARENTS);
 }
 
 /***************************************************************************
@@ -1086,23 +1066,21 @@ PGraphicsObject GraphicsObject::PgobFromHidScr(long hid)
     return screen ? screen->PgobFromHid(hid) : pvNil;
 }
 
+PGraphicsObject GraphicsObject::_FindByHid(long hid, MMGraphicsSearchScope scope)
+{
+    AssertThis(0);
+    const auto matches = [](const MMGraphicsTreeNode *node, void *key) -> int {
+        return _ObjectForNode(node)->Hid() == *static_cast<const long *>(key);
+    };
+    return _ObjectForNode(mm_graphics_tree_find(&_treeNode, scope, matches, &hid));
+}
+
 /***************************************************************************
     Find a gob in this gobs subtree having the given hid.
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobFromHid(long hid)
 {
-    AssertThis(0);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->Hid() == hid)
-            return pgob;
-    }
-    return pvNil;
+    return _FindByHid(hid, MM_GRAPHICS_SEARCH_SUBTREE);
 }
 
 /***************************************************************************
@@ -1110,15 +1088,7 @@ PGraphicsObject GraphicsObject::PgobFromHid(long hid)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobChildFromHid(long hid)
 {
-    AssertThis(0);
-    PGraphicsObject pgob;
-
-    for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
-    {
-        if (pgob->Hid() == hid)
-            return pgob;
-    }
-    return pvNil;
+    return _FindByHid(hid, MM_GRAPHICS_SEARCH_CHILDREN);
 }
 
 /***************************************************************************
@@ -1126,15 +1096,7 @@ PGraphicsObject GraphicsObject::PgobChildFromHid(long hid)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobParFromHid(long hid)
 {
-    AssertThis(0);
-    PGraphicsObject pgob;
-
-    for (pgob = PgobPar(); pvNil != pgob; pgob = pgob->PgobPar())
-    {
-        if (pgob->Hid() == hid)
-            return pgob;
-    }
-    return pvNil;
+    return _FindByHid(hid, MM_GRAPHICS_SEARCH_PARENTS);
 }
 
 /***************************************************************************
@@ -1143,17 +1105,7 @@ PGraphicsObject GraphicsObject::PgobParFromHid(long hid)
 PGraphicsObject GraphicsObject::PgobFromGrid(long grid)
 {
     AssertThis(0);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->Grid() == grid)
-            return pgob;
-    }
-    return pvNil;
+    return _ObjectForNode(mm_graphics_tree_find_grid(&_treeNode, grid));
 }
 
 /***************************************************************************

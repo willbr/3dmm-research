@@ -24,6 +24,7 @@ void mm_graphics_tree_link(MMGraphicsTree *tree, MMGraphicsTreeNode *node, void 
     node->owner = owner;
     node->first_child = NULL;
     memset(&node->bounds, 0, sizeof(node->bounds));
+    node->grid = mm_signed_word(++tree->last_grid);
     node->freeing = 0;
     if (!anchor)
     {
@@ -167,6 +168,45 @@ static void *walk_parent(void *node)
 }
 
 const MMTreeWalkLinks mm_graphics_tree_walk_links = {walk_child, walk_sibling, walk_parent};
+
+const MMGraphicsTreeNode *mm_graphics_tree_find(MMGraphicsTreeNode *root, int scope, MMGraphicsTreeMatch match, void *key)
+{
+    if (scope == MM_GRAPHICS_SEARCH_SUBTREE)
+    {
+        MMTreeWalk walk;
+        MMU32 flags;
+        void *node;
+        mm_tree_walk_init(&walk, root, 0);
+        while (mm_tree_walk_next(&walk, &mm_graphics_tree_walk_links, &node, &flags, 0))
+            if (match(node, key))
+                return node;
+    }
+    else if (root && scope == MM_GRAPHICS_SEARCH_CHILDREN)
+    {
+        MMGraphicsTreeNode *child;
+        for (child = root->first_child; child; child = child->next_sibling)
+            if (match(child, key))
+                return child;
+    }
+    else if (root && scope == MM_GRAPHICS_SEARCH_PARENTS)
+    {
+        MMGraphicsTreeNode *parent;
+        for (parent = root->parent; parent; parent = parent->parent)
+            if (match(parent, key))
+                return parent;
+    }
+    return NULL;
+}
+
+static int match_grid(const MMGraphicsTreeNode *node, void *key)
+{
+    return node->grid == *(const long *)key;
+}
+
+const MMGraphicsTreeNode *mm_graphics_tree_find_grid(MMGraphicsTreeNode *root, long grid)
+{
+    return mm_graphics_tree_find(root, MM_GRAPHICS_SEARCH_SUBTREE, match_grid, &grid);
+}
 
 int mm_graphics_tree_update_bounds(MMGraphicsTreeNode *root, const MMGraphicsBoundsServices *host, void *context)
 {

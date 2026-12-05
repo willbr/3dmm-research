@@ -3420,9 +3420,13 @@ object, and routes framework and system damage. It checks for covering
 objects before scrolling, translates pending damage, and publishes the
 exposed strips in the platform's repaint order. Kauai supplies the native
 scroll, visibility and repaint calls.
-Next, move graphics tree lookup by handler ID, grid ID, class and native
-window into C89. Preserve which scopes include the root and the order
-used to select the first match.
+C89 now finds graphics objects by handler ID, grid ID, class and native
+window in the existing search scopes and live sibling order. It assigns
+the runtime grid ID when linking a node and keeps it through reordering.
+Kauai supplies handler IDs, virtual class checks and native window handles.
+Classic Mac resolves its graphics object from the window's native reference.
+Next, move graphics window attachment and activation sequencing into C89.
+Kauai supplies native window and port operations and activation callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
