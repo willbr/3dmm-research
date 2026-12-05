@@ -240,6 +240,11 @@ void String::GetData(void *pv)
     AssertThis(0); AssertPvCb(pv, CbData()); const auto text = StringWireView(_rgch);
     AssertDo(mm_string_wire_get(&text, pv, CbData()), "invalid string serialization");
 }
+MMStringWire String::CoreWire()
+{
+    AssertThis(0);
+    return StringWireView(_rgch);
+}
 bool String::FWrite(PDataBlock pblck, LegacyLong ib)
 {
     AssertThis(0); AssertPo(pblck, 0);

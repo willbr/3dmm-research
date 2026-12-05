@@ -31510,3 +31510,31 @@ fidelity differences against retail.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Kidspace video loading (5 December 2026)
+
+All 25 video records found in 13 retail chunky archives decoded to the
+same counted filenames and window flags as the previous reader. The
+fixture also covered a packed maximum-length name, both UTF-16 byte
+orders, both legacy single-byte encodings, and missing or malformed
+records. Lookup and open failures left the output intact. A failed
+dimension query released the opened player. Strict C89 compilation
+passed on Windows x86 and x64 and Linux x64.
+
+Studio's Movie Techniques clip matched 130 decodes, 131 presentations
+and 477,736 PCM bytes queued and consumed. The closed capture matched
+exactly. The settled-image difference was confined to the Play Button
+tooltip. Classic x64 passed nine focused tests, classic x86 passed
+five, and portable x64 passed nineteen. Native SDL passed eight focused
+tests and still reports its 24-pixel System font metrics mismatch in
+`font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T084034Z-2f604c87` kept all twelve prior comparison statuses.
+SDL and Marcus matched retail frame sequence and mixed PCM. SDL also
+matched sound requests. The suite recorded the existing SDL timing and
+fidelity differences against retail.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

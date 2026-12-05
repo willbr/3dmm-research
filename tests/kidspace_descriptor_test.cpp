@@ -1,8 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mm/kidspace_video.h"
+#include "mm/string_wire.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS) || defined(FRAME_H) || defined(GOB_H)
 #error Kidspace descriptor readers must not import the SDK or GUI
 #endif
@@ -29,6 +32,111 @@ static void Word(std::vector<byte> &bytes, LegacyUlong value, bool big, unsigned
     for (unsigned i = 0; i < count; ++i)
         bytes.push_back(static_cast<byte>(value >> (8 * (big ? count - i - 1 : i))));
 }
+
+static void TestVideoResource()
+{
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    const auto cache = resources->CoreCache();
+    const auto add = [&](const std::vector<byte> &bytes) {
+        ChunkNumber number;
+        CHECK(file->FAddPv(const_cast<byte *>(bytes.data()), static_cast<LegacyLong>((bytes.size)()), 'VIDE', &number));
+        return number;
+    };
+    const auto wire = [](const std::string &name, LegacyUlong encoding, bool big, unsigned width, byte window) {
+        std::vector<byte> bytes{window};
+        Word(bytes, encoding, big, 2);
+        Word(bytes, static_cast<LegacyUlong>((name.size)()), big, width);
+        for (unsigned char ch : name)
+            Word(bytes, ch, big, width);
+        Word(bytes, 0, big, width);
+        return bytes;
+    };
+    struct Host
+    {
+        String name;
+        std::string expected = "test.avi";
+        std::string events;
+        char fail = 0;
+        int windowed = -1;
+    } host;
+    const auto name = host.name.CoreWire();
+    const MMKidspaceVideoServices services{
+        &host,
+        [](void *context) -> int {
+            auto &host = *static_cast<Host *>(context);
+            SZS text;
+            host.name.GetSzs(text);
+            CHECK(host.expected == text);
+            host.events += 'F';
+            return host.fail != 'F';
+        },
+        [](void *context, int windowed) -> void * {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'O';
+            host.windowed = windowed;
+            return host.fail == 'O' ? nullptr : &host;
+        },
+        [](void *context, void *player, MMI32 *width, MMI32 *height) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(player == context);
+            host.events += 'S';
+            *width = 320;
+            *height = 196;
+            return host.fail != 'S';
+        },
+        [](void *context, void *player) {
+            CHECK(player == context);
+            static_cast<Host *>(context)->events += 'R';
+        }};
+    const auto checkLoad = [&](ChunkNumber number, MMKidspaceVideoStatus status, const char *events, int windowed) {
+        host.events.clear();
+        host.windowed = -1;
+        MMKidspaceVideo output{nullptr, 25, 40, -1};
+        CHECK(mm_kidspace_video_load(cache, 'VIDE', number, &name, &services, &output) == status);
+        CHECK(host.events == events && host.windowed == windowed);
+        if (status == MM_KIDSPACE_VIDEO_READY)
+            CHECK(output.player == &host && output.width == 320 && output.height == 196 && output.windowed == windowed);
+        else
+            CHECK(!output.player && output.width == 25 && output.height == 40 && output.windowed == -1);
+    };
+    const auto ansi = wire(host.expected, koskSbWin, false, 1, 0);
+    const auto video = add(ansi);
+    checkLoad(video, MM_KIDSPACE_VIDEO_READY, "FOS", 0);
+    checkLoad(add(wire(host.expected, koskSbMac, true, 1, 0)), MM_KIDSPACE_VIDEO_READY, "FOS", 0);
+    checkLoad(add(wire(host.expected, koskUniWin, false, 2, 1)), MM_KIDSPACE_VIDEO_READY, "FOS", 1);
+    checkLoad(add(wire(host.expected, koskUniMac, true, 2, 0x80)), MM_KIDSPACE_VIDEO_READY, "FOS", 1);
+    host.fail = 'F';
+    checkLoad(video, MM_KIDSPACE_VIDEO_UNAVAILABLE, "F", -1);
+    host.fail = 'O';
+    checkLoad(video, MM_KIDSPACE_VIDEO_UNAVAILABLE, "FO", 0);
+    host.fail = 'S';
+    checkLoad(video, MM_KIDSPACE_VIDEO_UNAVAILABLE, "FOSR", 0);
+    host.fail = 0;
+
+    auto damaged = ansi;
+    damaged.pop_back();
+    checkLoad(add(damaged), MM_KIDSPACE_VIDEO_BAD_NAME, "", -1);
+    damaged = ansi;
+    damaged[4] = 0;
+    checkLoad(add(damaged), MM_KIDSPACE_VIDEO_BAD_NAME, "", -1);
+    damaged = ansi;
+    damaged.push_back(0);
+    checkLoad(add(damaged), MM_KIDSPACE_VIDEO_BAD_NAME, "", -1);
+    checkLoad(add({1}), MM_KIDSPACE_VIDEO_UNAVAILABLE, "", -1);
+    checkLoad(add(std::vector<byte>(518)), MM_KIDSPACE_VIDEO_UNAVAILABLE, "", -1);
+    checkLoad(0xffffff00UL, MM_KIDSPACE_VIDEO_UNAVAILABLE, "", -1);
+
+    host.expected = std::string(251, 'A') + ".avi";
+    const auto packed = add(wire(host.expected, koskUniMac, true, 2, 2));
+    CHECK(file->FPackData('VIDE', packed) && file->FPacked('VIDE', packed));
+    checkLoad(packed, MM_KIDSPACE_VIDEO_READY, "FOS", 1);
+    ReleasePpo(&resources);
+    ReleasePpo(&file);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -115,5 +223,6 @@ int main()
         CHECK(mm_kidspace_cursor(descriptor, 0x80, 31, &cursor) && cursor.cnoCurs == 0x11223344);
         mm_kidspace_owner_release(owner);
     }
-    std::puts("Kidspace descriptors: LE/BE decoding, ordered cache, packed payload, eviction and retained owner passed.");
+    TestVideoResource();
+    std::puts("Kidspace descriptors and video resources: endian decoding, payloads, owner lifetime and open policy passed.");
 }

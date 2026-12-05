@@ -8922,6 +8922,11 @@ frame timing, 32-bit metadata and presentation without exposing VfW/MCI handles.
 `video_playback.c` selects native windows or silent and audio-enabled
 streams. It opens a stream before querying its metadata and publishes
 the initial scheduling and redraw state together.
+`kidspace_video.c` reads packed and unpacked `VIDE` resources through the
+cache and decodes the counted filename with the shared string reader.
+The payload borrow ends before file lookup. It publishes the player,
+dimensions and window flag after the callbacks succeed. Kidspace supplies
+the file lookup and video factory.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

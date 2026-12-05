@@ -362,7 +362,7 @@ target_sources(mm-engine-c89 PRIVATE src/clipboard.c)
 target_sources(mm-engine-c89 PRIVATE src/clock.c)
 target_sources(mm-engine-c89 PRIVATE src/command_dispatch.c)
 target_sources(mm-engine-c89 PRIVATE src/command_macro.c)
-target_sources(mm-engine-c89 PRIVATE src/video_playback.c src/native_avi_stream.c)
+target_sources(mm-engine-c89 PRIVATE src/video_playback.c src/native_avi_stream.c src/kidspace_video.c)
 target_sources(mm-engine-c89 PRIVATE src/avi_movie.c)
 target_sources(mm-engine-c89 PRIVATE src/help_text.c)
 target_sources(mm-engine-c89 PRIVATE src/help_display.c)
@@ -1441,6 +1441,7 @@ if(ENGINE_C89_COMPILER)
     "${engine_command_macro_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/video_playback.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_avi_stream.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_video.c"
     "${engine_video_playback_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/avi_movie.c"
     "${engine_avi_movie_test_source}"

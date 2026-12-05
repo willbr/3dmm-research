@@ -3304,9 +3304,14 @@ MCI, while SDL maps window requests to audio-enabled streams. The shared
 stream opener reads metadata after opening succeeds and publishes the
 initial frame, bounds, and redraw state together.
 
-Next, move Kidspace's video resource decoding and load sequence into
-C89. Preserve the counted filename, window flag, file lookup, and
-representation dimensions published after the clip opens.
+Kidspace now decodes video records and coordinates lookup, open and
+dimension queries in C89. It uses the shared counted-string reader,
+preserves the window flag, and publishes the player and dimensions
+together.
+
+Next, move Kidspace's FILL and TILE resource readers into C89. Preserve
+the byte-order markers, colour and pattern fields, tile thickness rules,
+and lookup of the tiled representation's masked-bitmap child.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

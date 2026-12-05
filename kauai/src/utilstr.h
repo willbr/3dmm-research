@@ -321,6 +321,7 @@ extern const achar vrgchHex[];
 /***************************************************************************
     General string class.
 ***************************************************************************/
+struct MMStringWire;
 typedef class String *PString;
 class String
 {
@@ -475,6 +476,7 @@ class String
     // storing and retrieving strings to other buffers (or file).
     LegacyLong CbData(void);
     void GetData(void *pv);
+    MMStringWire CoreWire();
     bool FSetData(void *pv, LegacyLong cbMax, LegacyLong *pcbRead = pvNil);
     bool FWrite(PDataBlock pblck, LegacyLong ib);
     bool FRead(PDataBlock pblck, LegacyLong ib, LegacyLong *pcbRead = pvNil);

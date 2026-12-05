@@ -10,8 +10,11 @@
     Kidspace class implementations.
 
 ***************************************************************************/
+#include <exception>
 #include "kidframe.h"
 #include "handle_services.h"
+#include "mm/kidspace_video.h"
+#include "mm/string_wire.h"
 ASSERTNAME
 
 namespace GraphicalObjectRepresentation {
@@ -2694,6 +2697,32 @@ PGraphicalObjectRepresentationVideo GraphicalObjectRepresentationVideo::PgorvNew
     return pgorv;
 }
 
+namespace
+{
+struct KidspaceVideoHost
+{
+    PKidspaceGraphicObject gob;
+    String name;
+    Filename path;
+    std::exception_ptr error;
+
+    explicit KidspaceVideoHost(PKidspaceGraphicObject gob) : gob(gob) {}
+
+    template <class Action> auto Guard(Action action) -> decltype(action())
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return {};
+        }
+    }
+};
+}
+
 /***************************************************************************
     Initialize the GraphicalObjectRepresentationVideo - load the movie indicated by (cache, ctg, cno).
 ***************************************************************************/
@@ -2702,39 +2731,50 @@ bool GraphicalObjectRepresentationVideo::_FInit(PKidspaceGraphicObject pgok, MMR
     AssertPo(pgok, 0);
     AssertBaseThis(0);
 
-    String stn;
-    Filename fni;
-    RC rc;
-    struct VideoRecord
+    KidspaceVideoHost host(pgok);
+    const auto filename = host.name.CoreWire();
+    const MMKidspaceVideoServices services{
+        &host,
+        [](void *context) -> int {
+            auto &host = *static_cast<KidspaceVideoHost *>(context);
+            return host.Guard([&] { return host.gob->Pwoks()->FFindFile(&host.name, &host.path); });
+        },
+        [](void *context, int windowed) -> void * {
+            auto &host = *static_cast<KidspaceVideoHost *>(context);
+            return host.Guard([&] { return Video::PgvidNew(&host.path, host.gob, windowed != 0); });
+        },
+        [](void *context, void *player, MMI32 *width, MMI32 *height) {
+            auto &host = *static_cast<KidspaceVideoHost *>(context);
+            return host.Guard([&] {
+                RC rc;
+                static_cast<PVideo>(player)->GetRc(&rc);
+                *width = rc.Dxp();
+                *height = rc.Dyp();
+                return 1;
+            });
+        },
+        [](void *, void *player) {
+            auto video = static_cast<PVideo>(player);
+            ReleasePpo(&video);
+        }};
+    MMKidspaceVideo video;
+    const auto status = mm_kidspace_video_load(cache, ctg, cno, &filename, &services, &video);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    if (status != MM_KIDSPACE_VIDEO_READY)
     {
-        String *name;
-        byte window;
-    } video = {&stn, 0};
-    int read;
-    if (mm_resource_cache_visit_payload(cache, ctg, cno, nullptr, nullptr,
-        [](void *out, const MMReadStream *stream) -> int {
-            auto video = static_cast<VideoRecord *>(out);
-            byte wire[kcbMaxDataStn + 1];
-            if (stream->length < 2 || stream->length > sizeof(wire) || !mm_read_exact(stream, 0, wire, stream->length))
-                return 0;
-            video->window = wire[0];
-            return video->name->FSetData(wire + 1, stream->length - 1);
-        }, &video, &read) != MM_CHUNK_OK || !read)
-    {
-        goto LFail;
-    }
-
-    if (!pgok->Pwoks()->FFindFile(&stn, &fni) || pvNil == (_pgvid = Video::PgvidNew(&fni, pgok, video.window)))
-    {
-    LFail:
+        if (status == MM_KIDSPACE_VIDEO_BAD_NAME)
+        {
+            PushErc(ercStnRead);
+            Warn("bad String data");
+        }
         Warn("couldn't load indicated video");
         return fFalse;
     }
-
-    _pgvid->GetRc(&rc);
-    _dxp = rc.Dxp();
-    _dyp = rc.Dyp();
-    _fHwndBased = FPure(video.window);
+    _pgvid = static_cast<PVideo>(video.player);
+    _dxp = video.width;
+    _dyp = video.height;
+    _fHwndBased = video.windowed != 0;
     return fTrue;
 }
 
