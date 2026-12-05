@@ -3122,10 +3122,15 @@ and scratch bitmaps in C89. It measures and draws counted ANSI and
 UTF-16 runs through the normal and monochrome fonts. The C++ face
 adapts the caller's text and output storage.
 
-Next, share counted GDI measurement and text output with the Windows
-graphics port's fallback. Preserve the port's selected font, text
-alignment, palette and pixel synchronization on its borrowed device
-context.
+The Windows graphics port now shares counted GDI measurement and text
+output with the raster face. C89 maps the alignment and applies native
+text colours to the selected font. The port resolves palette colours
+and keeps its existing pixel synchronization on the borrowed context.
+
+Next, move the Windows graphics port's logical font creation and
+selection cache into C89. Keep the enumerated font attributes, the
+portable catalog's fixed-pitch flag and the selected font lifetime
+across native drawing contexts.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

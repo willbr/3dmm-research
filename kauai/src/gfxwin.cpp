@@ -20,6 +20,7 @@
 #include "dib_frame.h"
 #include "font_gdi.h"
 #endif
+#include "font_gdi_raster.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
@@ -1567,13 +1568,12 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
 void GraphicsPort::_DrawGdiText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
                                 bool opaque, bool black)
 {
-    SetBkMode(_hdc, opaque ? OPAQUE : TRANSPARENT);
-    if (opaque)
-        SetBkColor(_hdc, _Scr(drawing->acrBack));
+    const MMU32 paper = opaque ? _Scr(drawing->acrBack) : 0;
     if (black)
         BugVar("Unsupported DrawRgch() foreground color", &drawing->acrFore);
-    SetTextColor(_hdc, _Scr(black ? kacrBlack : drawing->acrFore));
-    TextOut(_hdc, point.x, point.y, text, count);
+    const MMGdiText run{text, static_cast<std::size_t>(count), sizeof(achar)};
+    mm_gdi_draw_text(_hdc, run, point.x, point.y, opaque, _Scr(black ? kacrBlack : drawing->acrFore),
+                     opaque ? &paper : nullptr);
     _Flush();
 }
 
@@ -1600,16 +1600,16 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
 #endif
 
     _SetTextProps(pdsf);
-    SIZE dpt;
-    TEXTMETRIC txm;
-    if (!_hdc || !GetTextMetrics(_hdc, &txm) || !GetTextExtentPoint32(_hdc, prgch, cch, &dpt))
+    const MMGdiText run{prgch, static_cast<std::size_t>(cch), sizeof(achar)};
+    MMFontCellMetrics cell;
+    MMI32 advance;
+    if (!mm_gdi_measure_text(_hdc, run, sizeof(achar) == 2, &cell, &advance))
     {
         *prcs = {};
         return;
     }
-    const MMFontCellMetrics cell{txm.tmAscent, txm.tmHeight, txm.tmExternalLeading};
     MMPixelRect bounds;
-    const unsigned invalid = mm_font_native_bounds(&cell, dpt.cx, pts.x, pts.y, pdsf->tah, pdsf->tav, &bounds);
+    const unsigned invalid = mm_font_native_bounds(&cell, advance, pts.x, pts.y, pdsf->tah, pdsf->tav, &bounds);
     if (invalid & MM_FONT_INVALID_VERTICAL)
         BugVar("bogus vertical alignment", &pdsf->tav);
     if (invalid & MM_FONT_INVALID_HORIZONTAL)
@@ -1736,18 +1736,6 @@ void GraphicsPort::_SetTextProps(FontDescription *pdsf)
     if (!_FEnsureNativeContext())
         return;
 #endif
-    static int _mptahw[] = {
-        TA_LEFT,   // tahLeft
-        TA_CENTER, // tahCenter
-        TA_RIGHT   // tahRight
-    };
-    static int _mptavw[] = {
-        TA_TOP,      // tavTop
-        TA_TOP,      // tavCenter + code
-        TA_BASELINE, // tavBaseline
-        TA_BOTTOM    // tavBottom
-    };
-
     HFONT hfnt;
 
     if (_hfnt != hNil && pdsf->onn == _dsf.onn && pdsf->grfont == _dsf.grfont && pdsf->dyp == _dsf.dyp)
@@ -1775,9 +1763,7 @@ LSetAlignment:
     // Set the text alignment.
     if (pdsf->tav != _dsf.tav || pdsf->tah != _dsf.tah)
     {
-        const auto horizontal = pdsf->tah >= tahLeft && pdsf->tah < tahLim ? pdsf->tah : tahLeft;
-        const auto vertical = pdsf->tav >= tavTop && pdsf->tav < tavLim ? pdsf->tav : tavTop;
-        SetTextAlign(_hdc, _mptahw[horizontal] | _mptavw[vertical]);
+        mm_gdi_set_text_alignment(_hdc, pdsf->tah, pdsf->tav);
         _dsf.tah = pdsf->tah;
         _dsf.tav = pdsf->tav;
     }

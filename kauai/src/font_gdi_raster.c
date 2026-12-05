@@ -16,6 +16,74 @@ static int select_object(HDC dc, HGDIOBJ object)
     return previous && previous != HGDI_ERROR;
 }
 
+static int valid_text(MMGdiText text)
+{
+    return (text.data || !text.count) && text.count <= INT_MAX && (text.unit == 1 || text.unit == 2);
+}
+
+int mm_gdi_measure_text(void *native_dc, MMGdiText text, int wide_metrics, MMFontCellMetrics *cell, MMI32 *advance)
+{
+    HDC dc = (HDC)native_dc;
+    MMFontCellMetrics measured;
+    SIZE extent;
+    int ok;
+
+    if (!dc || !valid_text(text))
+        return 0;
+    if (wide_metrics)
+    {
+        TEXTMETRICW metrics;
+        if (!GetTextMetricsW(dc, &metrics))
+            return 0;
+        measured.ascent = metrics.tmAscent;
+        measured.cell_height = metrics.tmHeight;
+        measured.leading = metrics.tmExternalLeading;
+    }
+    else
+    {
+        TEXTMETRICA metrics;
+        if (!GetTextMetricsA(dc, &metrics))
+            return 0;
+        measured.ascent = metrics.tmAscent;
+        measured.cell_height = metrics.tmHeight;
+        measured.leading = metrics.tmExternalLeading;
+    }
+    if (text.unit == 1)
+        ok = GetTextExtentPoint32A(dc, text.data, (int)text.count, &extent);
+    else
+        ok = GetTextExtentPoint32W(dc, text.data, (int)text.count, &extent);
+    if (!ok)
+        return 0;
+    *cell = measured;
+    *advance = extent.cx;
+    return 1;
+}
+
+void mm_gdi_set_text_alignment(void *native_dc, int horizontal, int vertical)
+{
+    static const UINT horizontal_flags[] = {TA_LEFT, TA_CENTER, TA_RIGHT};
+    static const UINT vertical_flags[] = {TA_TOP, TA_TOP, TA_BASELINE, TA_BOTTOM};
+    if (horizontal < MM_FONT_ALIGN_LEFT || horizontal > MM_FONT_ALIGN_RIGHT)
+        horizontal = MM_FONT_ALIGN_LEFT;
+    if (vertical < MM_FONT_ALIGN_TOP || vertical > MM_FONT_ALIGN_BOTTOM)
+        vertical = MM_FONT_ALIGN_TOP;
+    SetTextAlign((HDC)native_dc, horizontal_flags[horizontal] | vertical_flags[vertical]);
+}
+
+int mm_gdi_draw_text(void *native_dc, MMGdiText text, MMI32 x, MMI32 y, int opaque, MMU32 ink, const MMU32 *paper)
+{
+    HDC dc = (HDC)native_dc;
+    if (!dc || !valid_text(text))
+        return 0;
+    SetBkMode(dc, opaque ? OPAQUE : TRANSPARENT);
+    if (paper)
+        SetBkColor(dc, *paper);
+    SetTextColor(dc, ink);
+    if (text.unit == 1)
+        return TextOutA(dc, x, y, text.data, (int)text.count);
+    return TextOutW(dc, x, y, text.data, (int)text.count);
+}
+
 MMGdiFace *mm_gdi_face_open(void *native_font)
 {
     LOGFONTW description;
@@ -51,24 +119,11 @@ void mm_gdi_face_close(MMGdiFace *face)
 
 int mm_gdi_face_measure(MMGdiFace *face, MMGdiText text, MMFontCellMetrics *cell, MMI32 *advance)
 {
-    SIZE extent;
-    TEXTMETRICW metrics;
-    int measured;
-
-    if ((!text.data && text.count) || text.count > INT_MAX || (text.unit != 1 && text.unit != 2) ||
-        !select_object(face->dc, face->normal))
+    if (!valid_text(text) || !select_object(face->dc, face->normal))
         return 0;
-    if (text.unit == 1)
-        measured = GetTextExtentPoint32A(face->dc, text.data ? text.data : "", (int)text.count, &extent);
-    else
-        measured = GetTextExtentPoint32W(face->dc, text.data ? text.data : L"", (int)text.count, &extent);
-    if (!measured || !GetTextMetricsW(face->dc, &metrics))
-        return 0;
-    cell->ascent = metrics.tmAscent;
-    cell->cell_height = metrics.tmHeight;
-    cell->leading = metrics.tmExternalLeading;
-    *advance = extent.cx;
-    return 1;
+    if (!text.data)
+        text.data = text.unit == 1 ? (const void *)"" : (const void *)L"";
+    return mm_gdi_measure_text(face->dc, text, 1, cell, advance);
 }
 
 typedef struct GdiBitmap
@@ -111,14 +166,6 @@ static void close_bitmap(const GdiBitmap *bitmap, HDC dc)
         DeleteObject(bitmap->bitmap);
 }
 
-static int draw_text(HDC dc, MMGdiText text, MMI32 x, MMI32 y)
-{
-    const int drawn = text.unit == 1 ? TextOutA(dc, x, y, text.data, (int)text.count)
-                                    : TextOutW(dc, x, y, text.data, (int)text.count);
-    GdiFlush();
-    return drawn;
-}
-
 typedef struct GdiRaster
 {
     HDC dc;
@@ -131,12 +178,11 @@ typedef struct GdiRaster
 static int draw_mask(void *context, int opaque)
 {
     const GdiRaster *raster = context;
-    if (opaque)
-    {
-        SetBkMode(raster->dc, OPAQUE);
-        SetBkColor(raster->dc, RGB(255, 255, 255));
-    }
-    return draw_text(raster->dc, raster->text, raster->origin, raster->origin);
+    const MMU32 white = RGB(255, 255, 255);
+    int drawn = mm_gdi_draw_text(raster->dc, raster->text, raster->origin, raster->origin, opaque, white,
+                                opaque ? &white : NULL);
+    GdiFlush();
+    return drawn;
 }
 
 static int allocate_mask(void *context, size_t bytes, int opaque, MMGlyphPlanes *planes)
@@ -174,9 +220,7 @@ int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMGlyphBo
     if (create_bitmap(&bitmap, face->dc, surface.width, surface.height, &surface) &&
         select_object(face->dc, face->monochrome))
     {
-        SetTextAlign(face->dc, TA_LEFT | TA_TOP);
-        SetBkMode(face->dc, TRANSPARENT);
-        SetTextColor(face->dc, RGB(255, 255, 255));
+        mm_gdi_set_text_alignment(face->dc, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP);
         ok = mm_font_gdi_raster_mask(&surface, raster.origin, opaque, &services, bounds);
     }
     close_bitmap(&bitmap, face->dc);
@@ -187,7 +231,7 @@ typedef struct GdiPaint
 {
     MMGdiFace *face;
     MMGdiText text;
-    COLORREF ink, paper;
+    MMU32 ink, paper;
     void *context;
     void *(*allocate)(void *, size_t);
     GdiBitmap bitmap;
@@ -209,13 +253,13 @@ static int draw_patch(void *context, MMI32 x, MMI32 y, int opaque)
 {
     const GdiPaint *paint = context;
     HDC dc = paint->face->dc;
+    int drawn;
     if (!select_object(dc, paint->face->normal))
         return 0;
-    SetTextAlign(dc, TA_LEFT | TA_TOP);
-    SetBkMode(dc, opaque ? OPAQUE : TRANSPARENT);
-    SetTextColor(dc, paint->ink);
-    SetBkColor(dc, paint->paper);
-    return draw_text(dc, paint->text, x, y);
+    mm_gdi_set_text_alignment(dc, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP);
+    drawn = mm_gdi_draw_text(dc, paint->text, x, y, opaque, paint->ink, &paint->paper);
+    GdiFlush();
+    return drawn;
 }
 
 int mm_gdi_face_paint32(MMGdiFace *face, MMGdiText text, const MMPixelSurface *source,

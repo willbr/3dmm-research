@@ -30589,3 +30589,39 @@ suite `20261205T031203Z-451d5e17`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 counted GDI text on borrowed device contexts (5 December 2026)
+
+Native SDL and Classic each matched all 7,776 graphics-port cases
+against their respective parent builds. The comparison included bounds
+and output pixels for borrowed and offscreen contexts at six depths,
+including alignment, clipping, palette colours and inversion. Direct
+Win32 comparison matched 24 measurements and 720 draws in counted ANSI
+and UTF-16, including empty runs and embedded zeros. Invalid runs left
+the metric outputs and the borrowed device context unchanged.
+
+The raster face still matched all 7,840 masks and 20,160 colour patches.
+Its invalid-input and allocation-failure checks passed, followed by a
+successful retry and release of its three GDI handles. Strict C89 passed
+on native Windows and when cross-compiling for x86 and x64 Windows in
+ANSI and Unicode profiles. Native SDL passed `pixel-storage-gdi`, all
+6,480 packed drawing comparisons, and eight selected FreeType face
+checks. The existing System font metrics mismatch at 24 pixels and
+style 0 still fails the complete `font-gdi` fixture.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The 30
+x86 checks, standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic passed save/load and
+matched the prior movie-save and template traces. Studio's camera
+workflow matched the retained pixel and actor pose hashes.
+All nine Studio V3dmm workflow checks passed. Six VMM outputs, nine
+camera screenshots and three Marcus fixture frames matched the prior
+bytes.
+
+The static-caption suite `20261205T032256Z-e54be3a3`, scrolling-caption
+suite `20261205T032256Z-36da4ae4`, and background suite
+`20261205T032256Z-c1cdc78a` captured SDL again and reused the retained
+retail and Marcus runs. All 260 seek canvases matched the previous
+suites byte for byte. They matched the retained retail frame markers
+and silent SDL request traces, and reproduced all 54 comparison
+statuses, including 18 differences and 15 inconclusive results.
