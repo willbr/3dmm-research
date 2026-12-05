@@ -281,12 +281,9 @@ void GraphicsObject::InvalRc(RC *prc, long gin)
     if (rc.FEmpty())
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-    {
-        rc.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
-    }
-    if (pvNil == pgob)
+    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
         return;
+    rc.Offset(dpt.xp, dpt.yp);
 
     switch (gin)
     {
@@ -341,12 +338,9 @@ void GraphicsObject::ValidRc(RC *prc, long gin)
     if (rc.FEmpty())
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-    {
-        rc.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
-    }
-    if (pvNil == pgob)
+    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
         return;
+    rc.Offset(dpt.xp, dpt.yp);
 
     if (gin != kginSysInval)
     {
@@ -389,13 +383,9 @@ bool GraphicsObject::FGetRcInval(RC *prc, long gin)
     if (rc.FEmpty() || ginNil == gin)
         return fFalse;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-    {
-        dpt.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
-    }
-    rc.Offset(dpt.xp, dpt.yp);
-    if (pvNil == pgob)
+    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
         return fFalse;
+    rc.Offset(dpt.xp, dpt.yp);
 
     if (kginSysInval != gin)
     {
@@ -473,13 +463,9 @@ void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, 
     if (pvNil != prc && !rc.FIntersect(prc))
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-    {
-        dpt.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
-    }
-    rc.Offset(dpt.xp, dpt.yp);
-    if (pvNil == pgob)
+    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
         return;
+    rc.Offset(dpt.xp, dpt.yp);
 
     // check for GOBs on top of this one.
     gte.Init(pgob, fgteBackToFront);
@@ -981,6 +967,38 @@ void GraphicsObject::SetRcFromHwnd(void)
     _SetRcCur();
 }
 
+const MMGraphicsCoordinateServices GraphicsObject::_coordinateServices{
+    [](void *owner) -> const void * { return static_cast<PGraphicsObject>(owner)->_pgpt; },
+    [](void *owner) -> int { return static_cast<PGraphicsObject>(owner)->_hwnd != hNil; },
+    [](void *owner, MMPixelPoint *offset) {
+        SystemPoint point = SystemPoint(PT(offset->x, offset->y));
+#if defined(WIN) || defined(MAC)
+        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+#endif
+#ifdef WIN
+        ClientToScreen(hwnd, &point);
+#endif
+#ifdef MAC
+        PPRT pprt;
+        GetPort(&pprt);
+        SetPort(&hwnd->port);
+        LocalToGlobal(&point);
+        SetPort(pprt);
+#endif
+        const PT mapped(point);
+        offset->x = mapped.xp;
+        offset->y = mapped.yp;
+    },
+#ifdef KAUAI_SDL3
+    [](void *owner) -> int { return KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->_hwnd); },
+    [](void *, int toDesktop, float *x, float *y) -> int {
+        auto &host = KauaiSDL::Main();
+        return toDesktop ? host.CanvasToDesktop(*x, *y, *x, *y) : host.DesktopToCanvas(*x, *y, *x, *y);
+    }};
+#else
+    nullptr, nullptr};
+#endif
+
 /***************************************************************************
     Get the bounding rectangle of the gob in the given coordinates.
 ***************************************************************************/
@@ -988,11 +1006,10 @@ void GraphicsObject::GetRc(RC *prc, long coo)
 {
     AssertThis(0);
     AssertVarMem(prc);
-    PT dpt;
-
-    *prc = NativeGraphicsRect(_CurrentBounds());
-    _HwndGetDptFromCoo(&dpt, coo);
-    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
+    Assert(coo >= cooLocal && coo < cooLim, "bad coo");
+    MMPixelRect bounds;
+    mm_graphics_coordinates_bounds(&_treeNode, 0, coo, &_coordinateServices, &bounds);
+    *prc = NativeGraphicsRect(bounds);
 }
 
 /***************************************************************************
@@ -1002,11 +1019,10 @@ void GraphicsObject::GetRcVis(RC *prc, long coo)
 {
     AssertThis(0);
     AssertVarMem(prc);
-    PT dpt;
-
-    *prc = NativeGraphicsRect(_treeNode.bounds.visible);
-    _HwndGetDptFromCoo(&dpt, coo);
-    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
+    Assert(coo >= cooLocal && coo < cooLim, "bad coo");
+    MMPixelRect bounds;
+    mm_graphics_coordinates_bounds(&_treeNode, 1, coo, &_coordinateServices, &bounds);
+    *prc = NativeGraphicsRect(bounds);
 }
 
 /***************************************************************************
@@ -1015,13 +1031,23 @@ void GraphicsObject::GetRcVis(RC *prc, long coo)
 ***************************************************************************/
 CoreNative::WindowHandle GraphicsObject::_HwndGetRc(RC *prc)
 {
-    PT dpt;
-    CoreNative::WindowHandle hwnd;
+    MMPixelRect bounds;
+    const auto window = static_cast<PGraphicsObject>(
+        mm_graphics_coordinates_bounds(&_treeNode, 0, cooHwnd, &_coordinateServices, &bounds));
+    *prc = NativeGraphicsRect(bounds);
+    return window ? window->_hwnd : hNil;
+}
 
-    *prc = NativeGraphicsRect(_CurrentBounds());
-    hwnd = _HwndGetDptFromCoo(&dpt, cooHwnd);
-    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
-    return hwnd;
+/***************************************************************************
+    Return the window owner and optionally the local to window offset.
+***************************************************************************/
+PGraphicsObject GraphicsObject::_WindowAtOffset(PT *offset) const
+{
+    MMPixelPoint point;
+    const auto window = mm_graphics_coordinates_window(&_treeNode, &_coordinateServices, offset ? &point : nullptr);
+    if (offset)
+        *offset = PT(point.x, point.y);
+    return static_cast<PGraphicsObject>(window);
 }
 
 /***************************************************************************
@@ -1030,15 +1056,8 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetRc(RC *prc)
 CoreNative::WindowHandle GraphicsObject::HwndContainer(void)
 {
     AssertThis(0);
-    PGraphicsObject pgob = this;
-
-    while (pvNil != pgob)
-    {
-        if (hNil != pgob->_hwnd)
-            return pgob->_hwnd;
-        pgob = pgob->PgobPar();
-    }
-    return hNil;
+    const auto window = _WindowAtOffset();
+    return window ? window->_hwnd : hNil;
 }
 
 /***************************************************************************
@@ -1049,23 +1068,10 @@ void GraphicsObject::MapPt(PT *ppt, long cooSrc, long cooDst)
 {
     AssertThis(0);
     AssertVarMem(ppt);
-    PT dpt;
-#ifdef KAUAI_SDL3
-    if (cooSrc == cooDst)
-        return;
-    if ((cooSrc == cooGlobal || cooDst == cooGlobal) && KauaiSDL::Main().IsWindow(_HwndGetDptFromCoo(&dpt, cooHwnd)))
-    {
-        _FMapSDLPoint(ppt, cooSrc, cooDst);
-        return;
-    }
-#endif
-
-    _HwndGetDptFromCoo(&dpt, cooSrc);
-    ppt->xp -= dpt.xp;
-    ppt->yp -= dpt.yp;
-    _HwndGetDptFromCoo(&dpt, cooDst);
-    ppt->xp += dpt.xp;
-    ppt->yp += dpt.yp;
+    Assert(cooSrc >= cooLocal && cooSrc < cooLim && cooDst >= cooLocal && cooDst < cooLim, "bad coo");
+    MMPixelPoint point{ppt->xp, ppt->yp};
+    if (mm_graphics_coordinates_point(&_treeNode, cooSrc, cooDst, &_coordinateServices, &point))
+        *ppt = PT(point.x, point.y);
 }
 
 /***************************************************************************
@@ -1076,121 +1082,10 @@ void GraphicsObject::MapRc(RC *prc, long cooSrc, long cooDst)
 {
     AssertThis(0);
     AssertVarMem(prc);
-    PT dpt;
-#ifdef KAUAI_SDL3
-    if ((cooSrc == cooGlobal || cooDst == cooGlobal) && KauaiSDL::Main().IsWindow(_HwndGetDptFromCoo(&dpt, cooHwnd)))
-    {
-        PT first(prc->xpLeft, prc->ypTop), last(prc->xpRight, prc->ypBottom);
-        if (_FMapSDLPoint(&first, cooSrc, cooDst) && _FMapSDLPoint(&last, cooSrc, cooDst))
-            prc->Set(first.xp, first.yp, last.xp, last.yp);
-        return;
-    }
-#endif
-
-    _HwndGetDptFromCoo(&dpt, cooSrc);
-    prc->Offset(-dpt.xp, -dpt.yp);
-    _HwndGetDptFromCoo(&dpt, cooDst);
-    prc->Offset(dpt.xp, dpt.yp);
-}
-
-/***************************************************************************
-    Get the dxp and dyp to map from local coordinates to coo coordinates.
-    If coo is cooHwnd or cooGlobal, also return the containing hwnd
-    (otherwise return hNil).
-***************************************************************************/
-#ifdef KAUAI_SDL3
-bool GraphicsObject::_FMapSDLPoint(PT *point, long source, long destination)
-{
-    if (source == destination)
-        return true;
-    PT offset, windowOffset;
-    _HwndGetDptFromCoo(&windowOffset, cooHwnd);
-    float x = static_cast<float>(point->xp), y = static_cast<float>(point->yp);
-    if (source == cooGlobal)
-    {
-        if (!KauaiSDL::Main().DesktopToCanvas(x, y, x, y))
-            return false;
-        _HwndGetDptFromCoo(&offset, destination);
-        x += offset.xp - windowOffset.xp;
-        y += offset.yp - windowOffset.yp;
-    }
-    else
-    {
-        _HwndGetDptFromCoo(&offset, source);
-        x += windowOffset.xp - offset.xp;
-        y += windowOffset.yp - offset.yp;
-        if (!KauaiSDL::Main().CanvasToDesktop(x, y, x, y))
-            return false;
-    }
-    // Odd letterbox sizes can place an edge at half a window pixel. Choose
-    // the first integer desktop point inside that logical pixel; reversing
-    // maps to its containing logical pixel instead of rounding twice.
-    const double rx = source == cooGlobal ? std::floor(static_cast<double>(x)) : std::ceil(static_cast<double>(x));
-    const double ry = source == cooGlobal ? std::floor(static_cast<double>(y)) : std::ceil(static_cast<double>(y));
-    if (rx < INT32_MIN || rx > INT32_MAX || ry < INT32_MIN || ry > INT32_MAX)
-        return false;
-    point->xp = static_cast<long>(rx);
-    point->yp = static_cast<long>(ry);
-    return true;
-}
-#endif
-CoreNative::WindowHandle GraphicsObject::_HwndGetDptFromCoo(PT *pdpt, long coo)
-{
-    PGraphicsObject pgob, pgobT;
-    CoreNative::WindowHandle hwnd = hNil;
-
-    switch (coo)
-    {
-    default:
-        Assert(coo == cooLocal, "bad coo");
-        pdpt->xp = pdpt->yp = 0;
-        break;
-
-    case cooParent:
-        pdpt->xp = _CurrentBounds().left;
-        pdpt->yp = _CurrentBounds().top;
-        break;
-
-    case cooGpt:
-        pdpt->xp = pdpt->yp = 0;
-        for (pgob = this; (pgobT = pgob->PgobPar()) != pvNil && pgobT->_pgpt == _pgpt; pgob = pgobT)
-        {
-            pdpt->xp += pgob->_CurrentBounds().left;
-            pdpt->yp += pgob->_CurrentBounds().top;
-        }
-        break;
-
-    case cooHwnd:
-    case cooGlobal:
-        pdpt->xp = pdpt->yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-        {
-            pdpt->xp += pgob->_CurrentBounds().left;
-            pdpt->yp += pgob->_CurrentBounds().top;
-        }
-        if (pvNil != pgob)
-            hwnd = pgob->_hwnd;
-        if (cooGlobal == coo && hNil != hwnd)
-        {
-            // Map from Hwnd to screen
-            SystemPoint pts;
-            pts = SystemPoint(*pdpt);
-#ifdef WIN
-            ClientToScreen(hwnd, &pts);
-#endif // WIN
-#ifdef MAC
-            PPRT pprt;
-            GetPort(&pprt);
-            SetPort(&hwnd->port);
-            LocalToGlobal(&pts);
-            SetPort(pprt);
-#endif // MAC
-            *pdpt = PT(pts);
-        }
-        break;
-    }
-
-    return hwnd;
+    Assert(cooSrc >= cooLocal && cooSrc < cooLim && cooDst >= cooLocal && cooDst < cooLim, "bad coo");
+    auto bounds = CoreGraphicsRect(*prc);
+    if (mm_graphics_coordinates_rect(&_treeNode, cooSrc, cooDst, &_coordinateServices, &bounds))
+        *prc = NativeGraphicsRect(bounds);
 }
 
 /***************************************************************************

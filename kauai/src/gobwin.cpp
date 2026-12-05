@@ -140,21 +140,14 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
     if (ppt != pvNil)
     {
         SystemPoint pts;
-        long xp, yp;
-        PGraphicsObject pgob;
-
-        xp = yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-        {
-            xp += pgob->_CurrentBounds().left;
-            yp += pgob->_CurrentBounds().top;
-        }
+        PT offset;
+        const auto window = _WindowAtOffset(&offset);
         GetCursorPos(&pts);
-        if (pgob != pvNil)
-            ScreenToClient(pgob->_hwnd, &pts);
+        if (window)
+            ScreenToClient(window->_hwnd, &pts);
         *ppt = PT(pts);
-        ppt->xp -= xp;
-        ppt->yp -= yp;
+        ppt->xp -= offset.xp;
+        ppt->yp -= offset.yp;
     }
     if (pfDown != pvNil)
         *pfDown = GetAsyncKeyState(VK_LBUTTON) < 0;

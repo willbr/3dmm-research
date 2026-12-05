@@ -17,6 +17,7 @@
 #define GOB_H
 #include "gfx.h"
 #include "cmd.h"
+#include "mm/graphics_coordinates.h"
 #include "mm/graphics_tree.h"
 #include "mm/script_runtime.h"
 #include "mm/tree_walk.h"
@@ -57,11 +58,11 @@ void ValidHwndRcs(CoreNative::WindowHandle, CoreNative::Rectangle *);
 // coordinates
 enum
 {
-    cooLocal,  // top-left is (0,0)
-    cooParent, // relative to parent
-    cooGpt,    // relative to the UI port
-    cooHwnd,   // relative to the enclosing hwnd
-    cooGlobal, // global coordinates
+    cooLocal = MM_GRAPHICS_LOCAL,    // top-left is (0,0)
+    cooParent = MM_GRAPHICS_PARENT,  // relative to parent
+    cooGpt = MM_GRAPHICS_PORT,       // relative to the UI port
+    cooHwnd = MM_GRAPHICS_WINDOW,    // relative to the enclosing hwnd
+    cooGlobal = MM_GRAPHICS_DESKTOP, // global coordinates
     cooLim
 };
 
@@ -124,10 +125,8 @@ class GraphicsObject : public GraphicsObject_PAR
     MMScriptVariables _scriptVariables;
 
     void _SetRcCur(void);
-    CoreNative::WindowHandle _HwndGetDptFromCoo(PT *pdpt, long coo);
-#ifdef KAUAI_SDL3
-    bool _FMapSDLPoint(PT *, long cooSrc, long cooDst);
-#endif
+    PGraphicsObject _WindowAtOffset(PT *offset = nullptr) const;
+    static const MMGraphicsCoordinateServices _coordinateServices;
 
   protected:
     static long _ginDefGob;

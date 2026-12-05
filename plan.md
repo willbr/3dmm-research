@@ -3400,8 +3400,14 @@ C89 now owns graphics-object position inputs, resolved bounds and visible
 rectangles. It resolves relative edges, clips against the parent's
 visible area, and propagates changes in preorder. Kauai supplies window
 client bounds, invalidation and rectangle-change callbacks.
-Next, move graphics coordinate offsets and mapping into C89 while
-retaining host conversions for native windows and the SDL desktop.
+C89 now resolves graphics-object coordinate offsets and maps points and
+rectangles between local, parent, port, window and desktop coordinates.
+Kauai supplies native window translation and SDL canvas conversion.
+Bounds queries retain native translation. Explicit SDL desktop maps
+retain scaled rounding and apply rectangle changes only when both corners map.
+Next, move graphics point hit-testing into C89. Preserve front-to-back child
+order, local hit coordinates, and the virtual bounds and hit callbacks.
+Kauai continues to obtain the native window and pointer coordinates.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

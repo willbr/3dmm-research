@@ -1,4 +1,5 @@
 #include "mm/document_lifecycle.h"
+#include "mm/graphics_coordinates.h"
 #include "mm/graphics_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -931,6 +932,112 @@ static void graphics_layout(void)
     CHECK(layout_rect(&child->bounds.visible, 0, 0, 101, 81));
 }
 
+typedef struct CoordinateOwner
+{
+    MMGraphicsTreeNode node;
+    const void *port;
+    int window, canvas, maps, reject_map;
+} CoordinateOwner;
+
+static const void *coordinate_port(void *owner) { return ((CoordinateOwner *)owner)->port; }
+static int coordinate_has_window(void *owner) { return ((CoordinateOwner *)owner)->window; }
+static int coordinate_is_canvas(void *owner) { return ((CoordinateOwner *)owner)->canvas; }
+
+static void coordinate_native_desktop(void *owner, MMPixelPoint *offset)
+{
+    CHECK(((CoordinateOwner *)owner)->window);
+    offset->x += 100;
+    offset->y += 200;
+}
+
+static int coordinate_canvas_map(void *pointer, int to_desktop, float *x, float *y)
+{
+    CoordinateOwner *owner = pointer;
+    CHECK(owner->canvas && owner->window);
+    if (++owner->maps == owner->reject_map)
+        return 0;
+    if (to_desktop)
+    {
+        *x = 100.25f + 1.5f * *x;
+        *y = 200.25f + 1.5f * *y;
+    }
+    else
+    {
+        *x = (*x - 100.25f) / 1.5f;
+        *y = (*y - 200.25f) / 1.5f;
+    }
+    return 1;
+}
+
+static void graphics_coordinates(void)
+{
+    static const MMGraphicsCoordinateServices host = {coordinate_port, coordinate_has_window,
+        coordinate_native_desktop, coordinate_is_canvas, coordinate_canvas_map};
+    static const MMPixelRect leaf_current = {7, 5, 17, 35}, leaf_visible = {8, 6, 16, 29};
+    static const MMPixelRect source = {2, 3, 4, 7};
+    MMGraphicsTree tree = {0};
+    CoordinateOwner owners[4];
+    MMGraphicsTreeNode *leaf;
+    MMPixelPoint point;
+    MMPixelRect rect;
+    int i;
+    memset(owners, 0, sizeof(owners));
+    for (i = 0; i < 4; ++i)
+    {
+        mm_graphics_tree_link(&tree, &owners[i].node, &owners[i], i ? &owners[i - 1].node : 0, 0);
+        owners[i].port = &owners[i < 2 ? 0 : 2];
+    }
+    leaf = &owners[3].node;
+    owners[0].window = 1;
+    owners[1].node.bounds.current.left = 17;
+    owners[1].node.bounds.current.top = -9;
+    owners[2].node.bounds.current.left = -4;
+    owners[2].node.bounds.current.top = 21;
+    leaf->bounds.current = leaf_current;
+    leaf->bounds.visible = leaf_visible;
+
+    CHECK(mm_graphics_coordinates_window(leaf, &host, &point) == &owners[0]);
+    CHECK(point.x == 20 && point.y == 17);
+    CHECK(mm_graphics_coordinates_window(leaf, &host, 0) == &owners[0]);
+    CHECK(!mm_graphics_coordinates_bounds(leaf, 0, MM_GRAPHICS_LOCAL, &host, &rect));
+    CHECK(layout_rect(&rect, 0, 0, 10, 30));
+    CHECK(!mm_graphics_coordinates_bounds(leaf, 0, MM_GRAPHICS_PARENT, &host, &rect));
+    CHECK(layout_rect(&rect, 7, 5, 17, 35));
+    CHECK(!mm_graphics_coordinates_bounds(leaf, 0, MM_GRAPHICS_PORT, &host, &rect));
+    CHECK(layout_rect(&rect, 7, 5, 17, 35));
+    CHECK(mm_graphics_coordinates_bounds(leaf, 1, MM_GRAPHICS_WINDOW, &host, &rect) == &owners[0]);
+    CHECK(layout_rect(&rect, 21, 18, 29, 41));
+
+    point.x = 2;
+    point.y = 3;
+    CHECK(mm_graphics_coordinates_point(leaf, MM_GRAPHICS_LOCAL, MM_GRAPHICS_DESKTOP, &host, &point));
+    CHECK(point.x == 122 && point.y == 220);
+    CHECK(mm_graphics_coordinates_point(leaf, MM_GRAPHICS_DESKTOP, MM_GRAPHICS_LOCAL, &host, &point));
+    CHECK(point.x == 2 && point.y == 3);
+
+    owners[0].canvas = 1;
+    CHECK(mm_graphics_coordinates_point(leaf, MM_GRAPHICS_LOCAL, MM_GRAPHICS_DESKTOP, &host, &point));
+    CHECK(point.x == 134 && point.y == 231);
+    CHECK(mm_graphics_coordinates_point(leaf, MM_GRAPHICS_DESKTOP, MM_GRAPHICS_LOCAL, &host, &point));
+    CHECK(point.x == 2 && point.y == 3);
+    CHECK(mm_graphics_coordinates_bounds(leaf, 0, MM_GRAPHICS_DESKTOP, &host, &rect) == &owners[0]);
+    CHECK(layout_rect(&rect, 120, 217, 130, 247));
+
+    rect = source;
+    CHECK(mm_graphics_coordinates_rect(leaf, MM_GRAPHICS_LOCAL, MM_GRAPHICS_DESKTOP, &host, &rect));
+    CHECK(layout_rect(&rect, 134, 231, 137, 237));
+    owners[0].reject_map = owners[0].maps + 2;
+    rect = source;
+    CHECK(!mm_graphics_coordinates_rect(leaf, MM_GRAPHICS_LOCAL, MM_GRAPHICS_DESKTOP, &host, &rect));
+    CHECK(layout_rect(&rect, 2, 3, 4, 7));
+
+    owners[0].window = 0;
+    owners[0].node.bounds.current.left = 100;
+    owners[0].node.bounds.current.top = 50;
+    CHECK(!mm_graphics_coordinates_window(leaf, &host, &point));
+    CHECK(point.x == 120 && point.y == 67);
+}
+
 int main(void)
 {
     graphs();
@@ -938,6 +1045,7 @@ int main(void)
     graphics_links();
     graphics_lifetime();
     graphics_layout();
+    graphics_coordinates();
     ownership();
     queries();
     puts("document lifecycle tests passed");

@@ -173,19 +173,12 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
     if (ppt != pvNil)
     {
         SystemPoint pts;
-        long xp, yp;
-        PGraphicsObject pgob;
+        PT offset;
         PPRT pprtSav, pprt;
 
-        xp = yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
-        {
-            xp += pgob->_CurrentBounds().left;
-            yp += pgob->_CurrentBounds().top;
-        }
-
-        if (pvNil != pgob)
-            pprt = &pgob->_hwnd->port;
+        const auto window = _WindowAtOffset(&offset);
+        if (window)
+            pprt = &window->_hwnd->port;
         else
             GetWMgrPort(&pprt);
         GetPort(&pprtSav);
@@ -194,8 +187,8 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
         SetPort(pprtSav);
 
         *ppt = pts;
-        ppt->xp -= xp;
-        ppt->yp -= yp;
+        ppt->xp -= offset.xp;
+        ppt->yp -= offset.yp;
     }
     if (pfDown != pvNil)
         *pfDown = FPure(Button());

@@ -9024,6 +9024,12 @@ clips against parent visibility, and traverses descendants in preorder.
 It invalidates the root before and after layout before notifying it and
 its children. Kauai measures window client bounds and supplies the
 invalidation and rectangle-change callbacks.
+`graphics_coordinates.c` resolves offsets through live parent links,
+stops port mapping at the port boundary, and finds the nearest window
+owner. It maps points and rectangles through native window translation
+or SDL canvas conversion supplied by Kauai. Bounds queries keep the
+native translation. Explicit canvas maps keep desktop and logical pixel
+rounding and update a rectangle only after both corners map.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live
