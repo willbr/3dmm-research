@@ -473,6 +473,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
   protected:
     struct LayoutHost;
     struct ClipboardHost;
+    struct ScrollHost;
     // line information
     struct LIN
     {

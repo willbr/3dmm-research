@@ -76,6 +76,14 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         _FetchLin(index, &line);
         return line.dypTot;
     }
+    bool CaretIsVisible(long character)
+    {
+        RC bounds;
+        LegacyLong top, bottom, x;
+        GetRc(&bounds, cooLocal);
+        _GetXpYpFromCp(character, &top, &bottom, &x, nullptr);
+        return top >= bounds.ypTop && bottom <= bounds.ypBottom && x >= bounds.xpLeft && x <= bounds.xpRight;
+    }
 };
 
 class ScrollableByteView : public TextDocumentByteStreamDisplay
@@ -266,6 +274,28 @@ int main()
     scroll.rglw[1] = 13;
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
     CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
+
+    auto end = target->CpMac() - 1;
+    richView->SetSel(end, 0);
+    richView->ShowSel();
+    CHECK(richView->Vertical() == 0 && richView->CaretIsVisible(0));
+    CHECK(!richView->CaretIsVisible(end));
+    richView->SetSel(0, end);
+    richView->ShowSel();
+    CHECK(richView->Vertical() > 0 && richView->CaretIsVisible(end));
+    CHECK(!richView->CaretIsVisible(0));
+
+    target->SetDxpDef(400);
+    std::vector<achar> wideText(24, 'M');
+    CHECK(target->FReplaceRgch(wideText.data(), wideText.size(), 0, target->CpMac() - 1, &style));
+    end = target->CpMac() - 1;
+    richView->SetSel(0, end);
+    richView->ShowSel();
+    CHECK(richView->Horizontal() > 0 && richView->CaretIsVisible(end));
+    CHECK(!richView->CaretIsVisible(0));
+    richView->SetSel(end, 0);
+    richView->ShowSel();
+    CHECK(richView->CaretIsVisible(0) && !richView->CaretIsVisible(end));
 
     char byteText[] = "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj\r\n"
                       "k\r\nl\r\nm\r\nn\r\no\r\np\r\nq\r\nr\ns\r\nt";

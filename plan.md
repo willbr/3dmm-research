@@ -3474,8 +3474,12 @@ lookups through the live line cache.
 C89 now scrolls the byte-stream view by line, page or scrollbar thumb
 position. It resolves byte offsets, computes the pixel movement and rebuilds
 the visible line index. Kauai refreshes the bars and moves the view pixels.
-Next, move the rich-text selection scroll-into-view decisions into C89,
-including the choice of the visible line and horizontal adjustment.
+C89 now computes the scroll targets that reveal a rich-text selection.
+It uses the active end when the full selection exceeds the viewport and
+packs earlier lines into the available space. Kauai supplies the line
+cache and caret measurements and applies the scroll.
+Next, move the byte-stream selection scroll-into-view decisions into C89,
+including the active byte, line positions and shared horizontal adjustment.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

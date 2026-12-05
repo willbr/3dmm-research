@@ -9070,7 +9070,9 @@ size, placement and release.
 vertical then horizontal bars, and shares horizontal line, page and absolute
 movement between the rich-text and byte-stream views. It selects the first
 visible rich-text line and accounts for partially visible lines during page
-movement. Kauai supplies view limits, line-cache lookups and native updates.
+movement. It also computes both scroll targets for a rich-text selection,
+showing the active end when the range is too tall or wide. Kauai supplies
+view limits, line-cache lookups, caret measurements and native updates.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.

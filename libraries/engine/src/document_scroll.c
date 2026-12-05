@@ -154,3 +154,112 @@ int mm_document_scroll_rich_text(MMRichTextScrollLine *first, MMI32 action, MMI3
     *first = next;
     return 1;
 }
+
+static MMWide line_bottom(const MMRichTextScrollLine *line)
+{
+    return mm_wide_add(mm_wide_i32(line->top), mm_wide_i32(line->height));
+}
+
+static MMI32 selection_horizontal(const MMPixelRect *view, MMI32 horizontal, MMWide focus, MMWide anchor)
+{
+    MMWide width = mm_wide_subtract(mm_wide_i32(view->right), mm_wide_i32(view->left));
+    MMWide left, right, edge, next;
+    if (mm_wide_compare(focus, anchor) > 0)
+    {
+        left = anchor;
+        right = focus;
+        if (mm_wide_compare(mm_wide_subtract(right, left), width) > 0)
+            left = mm_wide_subtract(right, width);
+    }
+    else
+    {
+        left = focus;
+        right = anchor;
+        if (mm_wide_compare(mm_wide_subtract(right, left), width) > 0)
+            right = mm_wide_add(left, width);
+    }
+
+    edge = mm_wide_add(mm_wide_i32(view->left), mm_wide_i32(horizontal));
+    if (mm_wide_compare(left, edge) < 0)
+        next = mm_wide_subtract(left, mm_wide_i32(view->left));
+    else
+    {
+        edge = mm_wide_add(mm_wide_i32(view->right), mm_wide_i32(horizontal));
+        if (mm_wide_compare(right, edge) <= 0)
+            return horizontal;
+        next = mm_wide_subtract(right, mm_wide_i32(view->right));
+    }
+    if (mm_wide_compare(next, mm_wide_i32(0x7fffffffL)) > 0)
+        return 0x7fffffffL;
+    if (mm_wide_compare(next, mm_wide_i32(-0x7fffffffL - 1)) < 0)
+        return -0x7fffffffL - 1;
+    return mm_signed_word(next.low);
+}
+
+int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 horizontal, MMI32 anchor, MMI32 focus,
+                                      const MMRichTextSelectionScrollServices *host, void *context,
+                                      MMDocumentScroll *target)
+{
+    MMRichTextScrollLine focus_line, anchor_line, preceding;
+    const MMRichTextScrollLine *leading, *trailing;
+    MMPixelRect view;
+    MMWide height, bottom, span, remaining, focus_x, anchor_x;
+    MMI32 vertical = first->character, index, offset, next_horizontal;
+    int status = host->find(context, MM_RICH_SCROLL_BY_CHARACTER, focus, &focus_line);
+    if (status <= 0)
+        return status;
+    status = host->find(context, MM_RICH_SCROLL_BY_CHARACTER, anchor, &anchor_line);
+    if (status <= 0)
+        return status;
+    status = host->view_bounds(context, &view);
+    if (status <= 0)
+        return status;
+
+    leading = focus < anchor ? &focus_line : &anchor_line;
+    trailing = focus < anchor ? &anchor_line : &focus_line;
+    height = mm_wide_subtract(mm_wide_i32(view.bottom), mm_wide_i32(view.top));
+    bottom = mm_wide_add(mm_wide_i32(first->top), height);
+    if (leading->top < first->top || mm_wide_compare(line_bottom(trailing), bottom) >= 0)
+    {
+        span = mm_wide_subtract(line_bottom(trailing), mm_wide_i32(leading->top));
+        if (mm_wide_compare(span, height) > 0)
+        {
+            anchor_line = focus_line;
+            anchor = focus;
+            leading = trailing = &focus_line;
+            span = mm_wide_i32(focus_line.height);
+        }
+        if (leading->top < first->top)
+            vertical = leading->character;
+        else if (mm_wide_compare(line_bottom(trailing), bottom) >= 0)
+        {
+            vertical = leading->character;
+            remaining = mm_wide_subtract(height, span);
+            for (index = leading->index; index > 0; --index)
+            {
+                status = host->find(context, MM_RICH_SCROLL_BY_INDEX, index - 1, &preceding);
+                if (status <= 0)
+                    return status;
+                if (mm_wide_compare(mm_wide_i32(preceding.height), remaining) > 0)
+                    break;
+                vertical -= preceding.characters;
+                remaining = mm_wide_subtract(remaining, mm_wide_i32(preceding.height));
+            }
+        }
+    }
+
+    status = host->caret_offset(context, focus_line.character, focus, &offset);
+    if (status <= 0)
+        return status;
+    focus_x = mm_wide_add(mm_wide_i32(focus_line.left), mm_wide_i32(offset));
+    status = host->caret_offset(context, anchor_line.character, anchor, &offset);
+    if (status <= 0)
+        return status;
+    anchor_x = mm_wide_add(mm_wide_i32(anchor_line.left), mm_wide_i32(offset));
+    next_horizontal = selection_horizontal(&view, horizontal, focus_x, anchor_x);
+    if (next_horizontal == horizontal && vertical == first->character)
+        return 0;
+    target->horizontal = next_horizontal;
+    target->vertical = vertical;
+    return 1;
+}

@@ -1982,15 +1982,15 @@ static void document_scroll_commands(void)
 }
 
 static const MMRichTextScrollLine rich_scroll_lines[] = {
-    {0, 0, 0, 9}, {1, 5, 9, 28}, {2, 9, 37, 8}, {3, 15, 45, 15},
-    {4, 22, 60, 40}, {5, 27, 100, 10}, {6, 35, 110, 20}
+    {0, 0, 0, 9, 2, 5}, {1, 5, 9, 28, 6, 4}, {2, 9, 37, 8, 3, 6}, {3, 15, 45, 15, 8, 7},
+    {4, 22, 60, 40, 4, 5}, {5, 27, 100, 10, 1, 8}, {6, 35, 110, 20, 9, 5}
 };
 
 typedef struct RichScrollProbe
 {
     MMI32 height, key;
     unsigned count, fail_at;
-    char trace[8];
+    char trace[16];
 } RichScrollProbe;
 
 static int rich_scroll_trace(RichScrollProbe *probe, char event)
@@ -2087,6 +2087,98 @@ static void rich_text_vertical_scroll(void)
     first.top = 0x7ffffffeL;
     CHECK(mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_PAGE_DOWN, 0, 40, &host, &probe, &delta) == -2);
     CHECK(!strcmp(probe.trace, "vy") && probe.key == 0x7fffffffL && first.top == 0x7ffffffeL && delta == 17);
+}
+
+typedef struct RichSelectionProbe
+{
+    RichScrollProbe lookup;
+    MMPixelRect bounds;
+    MMI32 measured[2], measure_override;
+    unsigned measurements;
+} RichSelectionProbe;
+
+static int rich_selection_lookup(void *context, int lookup, MMI32 key, MMRichTextScrollLine *line)
+{
+    RichSelectionProbe *probe = context;
+    return rich_scroll_lookup(&probe->lookup, lookup, key, line);
+}
+
+static int rich_selection_bounds(void *context, MMPixelRect *bounds)
+{
+    RichSelectionProbe *probe = context;
+    *bounds = probe->bounds;
+    return rich_scroll_trace(&probe->lookup, 'v');
+}
+
+static int rich_selection_measure(void *context, MMI32 line, MMI32 character, MMI32 *offset)
+{
+    RichSelectionProbe *probe = context;
+    CHECK(character >= line && probe->measurements < 2);
+    probe->measured[probe->measurements++] = character;
+    *offset = probe->measure_override ? probe->measure_override : (character - line) * 10;
+    return rich_scroll_trace(&probe->lookup, 'x');
+}
+
+static void rich_text_show_selection(void)
+{
+    static const MMRichTextSelectionScrollServices host = {
+        rich_selection_lookup, rich_selection_bounds, rich_selection_measure
+    };
+    static const struct
+    {
+        MMI32 first, horizontal, width, height, anchor, focus, status, x, character, measured_anchor;
+        const char *trace;
+    } cases[] = {
+        {0, 0, 70, 55, 9, 8, 0, -1, -1, 9, "ccvxx"},
+        {2, 0, 70, 55, 3, 6, 1, 0, 0, 3, "ccvxx"},
+        {0, 0, 70, 55, 15, 16, 1, 0, 5, 15, "ccviiixx"},
+        {0, 0, 70, 45, 9, 9, 0, -1, -1, 9, "ccviixx"},
+        {0, 0, 70, 12, 0, 23, 1, 0, 22, 23, "ccvixx"},
+        {5, 0, 70, 22, 38, 15, 1, 0, 15, 15, "ccvxx"},
+        {6, 0, 20, 30, 35, 39, 1, 26, 35, 35, "ccvxx"},
+        {6, 20, 20, 30, 39, 35, 1, 6, 35, 39, "ccvxx"},
+        {6, 0, 20, 30, 38, 38, 1, 16, 35, 38, "ccvxx"},
+        {0, 0, 20, 30, 0, 0, 1, -1, 0, 0, "ccvxx"}
+    };
+    RichSelectionProbe probe = {0};
+    MMDocumentScroll target;
+    unsigned i;
+    probe.bounds.left = 3;
+    probe.bounds.top = 7;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        probe.lookup.count = probe.measurements = 0;
+        probe.bounds.right = probe.bounds.left + cases[i].width;
+        probe.bounds.bottom = probe.bounds.top + cases[i].height;
+        target.horizontal = target.vertical = -1;
+        CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[cases[i].first], cases[i].horizontal,
+                                                cases[i].anchor, cases[i].focus, &host, &probe, &target) ==
+              cases[i].status);
+        CHECK(target.horizontal == cases[i].x && target.vertical == cases[i].character);
+        CHECK(probe.measurements == 2 && probe.measured[0] == cases[i].focus &&
+              probe.measured[1] == cases[i].measured_anchor);
+        CHECK(!strcmp(probe.lookup.trace, cases[i].trace));
+    }
+
+    probe.bounds.right = 73;
+    probe.bounds.bottom = 62;
+    target.horizontal = target.vertical = -1;
+    probe.lookup.count = probe.measurements = 0;
+    probe.lookup.fail_at = 4;
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 15, 16, &host, &probe, &target) == -2);
+    CHECK(!strcmp(probe.lookup.trace, "ccvi") && target.horizontal == -1 && target.vertical == -1);
+    probe.lookup.count = probe.measurements = 0;
+    probe.lookup.fail_at = 5;
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 9, 8, &host, &probe, &target) == -2);
+    CHECK(!strcmp(probe.lookup.trace, "ccvxx") && target.horizontal == -1 && target.vertical == -1);
+
+    probe.lookup.count = probe.measurements = 0;
+    probe.lookup.fail_at = 0;
+    probe.bounds.left = 0;
+    probe.bounds.right = 2;
+    probe.measure_override = 0x7fffffffL;
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[6], 0, 35, 35, &host, &probe, &target) == 1);
+    CHECK(target.horizontal == 0x7fffffffL && target.vertical == 35);
 }
 
 static void scrollbar_geometry(void)
@@ -2604,6 +2696,7 @@ int main(void)
     document_split_drag();
     document_scroll_commands();
     rich_text_vertical_scroll();
+    rich_text_show_selection();
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();

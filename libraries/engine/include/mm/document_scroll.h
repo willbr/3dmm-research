@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_DOCUMENT_SCROLL_H
 #define MM_ENGINE_DOCUMENT_SCROLL_H
-#include "types.h"
+#include "pixel_raster.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,7 +57,7 @@ int mm_document_scroll_horizontal(MMDocumentScroll *, MMI32 action, MMI32 width,
 
 typedef struct MMRichTextScrollLine
 {
-    MMI32 index, character, top, height;
+    MMI32 index, character, top, height, left, characters;
 } MMRichTextScrollLine;
 
 enum MMRichTextScrollLookup
@@ -67,12 +67,14 @@ enum MMRichTextScrollLookup
     MM_RICH_SCROLL_BY_HEIGHT
 };
 
+/* Resolve through the live line cache and clamp a lookup past the end to
+ * the last line. The horizontal origin can be signed. */
+typedef int (*MMRichTextScrollFind)(void *, int lookup, MMI32 key, MMRichTextScrollLine *);
+
 typedef struct MMRichTextScrollServices
 {
     int (*view_height)(void *, MMI32 *);
-    /* Resolve through the live line cache and clamp a lookup past the end to
-     * the last line. Return the actual index and nonnegative line geometry. */
-    int (*find)(void *, int lookup, MMI32 key, MMRichTextScrollLine *);
+    MMRichTextScrollFind find;
 } MMRichTextScrollServices;
 
 /* Select the first visible line after a line, page or absolute scroll.
@@ -80,6 +82,20 @@ typedef struct MMRichTextScrollServices
  * actions, stops at the top and failed callbacks leave line and delta intact. */
 int mm_document_scroll_rich_text(MMRichTextScrollLine *, MMI32 action, MMI32 value, MMI32 document_length,
                                  const MMRichTextScrollServices *, void *context, MMI32 *delta);
+
+typedef struct MMRichTextSelectionScrollServices
+{
+    MMRichTextScrollFind find;
+    int (*view_bounds)(void *, MMPixelRect *);
+    int (*caret_offset)(void *, MMI32 line_start, MMI32 character, MMI32 *);
+} MMRichTextSelectionScrollServices;
+
+/* Compute absolute pixel and character scroll targets to reveal the selection.
+ * A selection that cannot fit gives priority to the focus. Returns 1 when
+ * scrolling is needed. An already visible selection or failed callback leaves
+ * the targets intact. */
+int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 horizontal, MMI32 anchor, MMI32 focus,
+                                      const MMRichTextSelectionScrollServices *, void *context, MMDocumentScroll *target);
 
 #ifdef __cplusplus
 }

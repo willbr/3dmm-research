@@ -1038,6 +1038,66 @@ void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccp
     _fXpValid = fFalse;
 }
 
+struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+
+    explicit ScrollHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Bounds(void *context, MMPixelRect *result)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            RC bounds;
+            host.view->GetRc(&bounds, cooLocal);
+            *result = {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+            return 1;
+        });
+    }
+
+    static int Height(void *context, MMI32 *height)
+    {
+        MMPixelRect bounds;
+        const auto status = Bounds(context, &bounds);
+        if (status > 0)
+            *height = bounds.bottom - bounds.top;
+        return status;
+    }
+
+    static int Find(void *context, int lookup, MMI32 key, MMRichTextScrollLine *result)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            LIN line;
+            long index;
+            if (lookup == MM_RICH_SCROLL_BY_CHARACTER)
+                host.view->_FindCp(key, &line, &index);
+            else if (lookup == MM_RICH_SCROLL_BY_HEIGHT)
+                host.view->_FindDyp(key, &line, &index);
+            else
+                host.view->_FetchLin(key, &line, &index);
+            *result = {static_cast<MMI32>(index), static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot),
+                       line.dyp, line.xpLeft, line.ccp};
+            return 1;
+        });
+    }
+
+    static int CaretOffset(void *context, MMI32 lineStart, MMI32 character, MMI32 *offset)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            *offset = host.view->_DxpFromCp(lineStart, character);
+            return 1;
+        });
+    }
+
+    MMRichTextScrollLine First() const
+    {
+        return {static_cast<MMI32>(view->_ilinDisp), static_cast<MMI32>(view->_cpDisp),
+                static_cast<MMI32>(view->_dypDisp), 0, 0, 0};
+    }
+};
+
 /***************************************************************************
     Perform a scroll according to scaHorz and scaVert.
 ***************************************************************************/
@@ -1053,40 +1113,9 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
     dyp = 0;
     if (scaVert != scaNil)
     {
-        struct ScrollHost : DocumentStorageHost
-        {
-            TextDocumentGraphicsObject *view;
-            explicit ScrollHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
-        };
-        static const MMRichTextScrollServices services{
-            [](void *context, MMI32 *height) {
-                auto &host = *static_cast<ScrollHost *>(context);
-                return host.Guard([&] {
-                    RC bounds;
-                    host.view->GetRc(&bounds, cooLocal);
-                    *height = bounds.Dyp();
-                    return 1;
-                });
-            },
-            [](void *context, int lookup, MMI32 key, MMRichTextScrollLine *result) {
-                auto &host = *static_cast<ScrollHost *>(context);
-                return host.Guard([&] {
-                    LIN line;
-                    long index;
-                    if (lookup == MM_RICH_SCROLL_BY_CHARACTER)
-                        host.view->_FindCp(key, &line, &index);
-                    else if (lookup == MM_RICH_SCROLL_BY_HEIGHT)
-                        host.view->_FindDyp(key, &line, &index);
-                    else
-                        host.view->_FetchLin(key, &line, &index);
-                    *result = {static_cast<MMI32>(index), static_cast<MMI32>(line.cpMin),
-                               static_cast<MMI32>(line.dypTot), line.dyp};
-                    return 1;
-                });
-            }};
+        static const MMRichTextScrollServices services{ScrollHost::Height, ScrollHost::Find};
         ScrollHost host(this);
-        MMRichTextScrollLine first{static_cast<MMI32>(_ilinDisp), static_cast<MMI32>(_cpDisp),
-                                   static_cast<MMI32>(_dypDisp), 0};
+        auto first = host.First();
         MMI32 moved = 0;
         const auto result = mm_document_scroll_rich_text(&first, scaVert, scvVert, _ptxtb->CpMac(),
                                                         &services, &host, &moved);
@@ -1398,81 +1427,16 @@ void TextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gin)
 void TextDocumentGraphicsObject::ShowSel(void)
 {
     AssertThis(0);
-    long cpScroll;
-    long ilinOther, ilinAnchor, ilin;
-    long dxpScroll, dypSel;
-    long xpMin, xpLim;
-    RC rc;
-    LIN linOther, linAnchor, lin;
-    long cpAnchor = _cpAnchor;
-
-    // find the lines we want to show
-    _FindCp(_cpOther, &linOther, &ilinOther);
-    _FindCp(_cpAnchor, &linAnchor, &ilinAnchor);
-    linOther.dypTot -= _dypDisp;
-    linAnchor.dypTot -= _dypDisp;
-    GetRc(&rc, cooLocal);
-
-    cpScroll = _cpDisp;
-    if (!FIn(linOther.dypTot, 0, rc.Dyp() - linOther.dyp) || !FIn(linAnchor.dypTot, 0, rc.Dyp() - linAnchor.dyp))
-    {
-        if (_cpOther < cpAnchor)
-            dypSel = linAnchor.dypTot - linOther.dypTot + linAnchor.dyp;
-        else
-            dypSel = linOther.dypTot - linAnchor.dypTot + linOther.dyp;
-        if (dypSel > rc.Dyp())
-        {
-            // just show _cpOther
-            cpAnchor = _cpOther;
-            ilinAnchor = ilinOther;
-            linAnchor = linOther;
-            dypSel = linOther.dyp;
-        }
-
-        if (linOther.dypTot < 0 || linAnchor.dypTot < 0)
-        {
-            // scroll up
-            cpScroll = LwMin(linOther.cpMin, linAnchor.cpMin);
-        }
-        else if (linOther.dypTot + linOther.dyp >= rc.Dyp() || linAnchor.dypTot + linAnchor.dyp >= rc.Dyp())
-        {
-            // scroll down
-            ilin = LwMin(ilinOther, ilinAnchor);
-            cpScroll = LwMin(linOther.cpMin, linAnchor.cpMin);
-            dypSel = rc.Dyp() - dypSel;
-            for (;;)
-            {
-                if (--ilin < 0)
-                    break;
-                _FetchLin(ilin, &lin);
-                if (lin.dyp > dypSel)
-                    break;
-                cpScroll -= lin.ccp;
-                dypSel -= lin.dyp;
-            }
-        }
-    }
-
-    // now do the horizontal stuff
-    xpMin = _DxpFromCp(linOther.cpMin, _cpOther) + linOther.xpLeft - _scrollPosition.horizontal;
-    xpLim = _DxpFromCp(linAnchor.cpMin, cpAnchor) + linAnchor.xpLeft - _scrollPosition.horizontal;
-    if (LwAbs(xpLim - xpMin) > rc.Dxp())
-    {
-        // can't show both
-        if (xpMin > xpLim)
-        {
-            xpLim = xpMin;
-            xpMin = xpLim - rc.Dxp();
-        }
-        else
-            xpLim = xpMin + rc.Dxp();
-    }
-    else
-        SortLw(&xpMin, &xpLim);
-    dxpScroll = LwMax(LwMin(0, rc.xpRight - xpLim), rc.xpLeft - xpMin);
-
-    if (dxpScroll != 0 || cpScroll != _cpDisp)
-        _Scroll(scaToVal, scaToVal, _scrollPosition.horizontal - dxpScroll, cpScroll);
+    static const MMRichTextSelectionScrollServices services{ScrollHost::Find, ScrollHost::Bounds,
+                                                           ScrollHost::CaretOffset};
+    ScrollHost host(this);
+    const auto first = host.First();
+    MMDocumentScroll target;
+    const auto result = mm_document_scroll_rich_selection(&first, _scrollPosition.horizontal, _cpAnchor, _cpOther,
+                                                          &services, &host, &target);
+    host.Rethrow();
+    if (result > 0)
+        _Scroll(scaToVal, scaToVal, target.horizontal, target.vertical);
 }
 
 /***************************************************************************
