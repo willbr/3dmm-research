@@ -14,6 +14,7 @@
 #include "frame.h"
 #include "clipboard_view_host.h"
 #include "document_storage_host.h"
+#include "text_selection_host.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 
@@ -963,15 +964,15 @@ void TextDocumentGraphicsObject::InvalCp(long cp, long ccpIns, long ccpDel)
     AssertIn(cp, 0, _ptxtb->CpMac() + 1);
     AssertIn(ccpIns, 0, _ptxtb->CpMac() + 1 - cp);
     AssertIn(ccpDel, 0, kcbMax);
-    Assert(!_fSelOn, "selection is on in InvalCp!");
+    Assert(!_selection.visible, "selection is on in InvalCp!");
     LegacyLong cpAnchor, cpOther;
 
     // adjust the sel
-    cpAnchor = _cpAnchor;
-    cpOther = _cpOther;
+    cpAnchor = _selection.anchor;
+    cpOther = _selection.focus;
     FAdjustIv(&cpAnchor, cp, ccpIns, ccpDel);
     FAdjustIv(&cpOther, cp, ccpIns, ccpDel);
-    if (cpAnchor != _cpAnchor || cpOther != _cpOther)
+    if (cpAnchor != _selection.anchor || cpOther != _selection.focus)
         SetSel(cpAnchor, cpOther, ginNil);
 
     _ReformatAndDraw(cp, ccpIns, ccpDel);
@@ -980,7 +981,7 @@ void TextDocumentGraphicsObject::InvalCp(long cp, long ccpIns, long ccpDel)
     {
         PAP pap;
 
-        _FetchPap(LwMin(_cpAnchor, _cpOther), &pap);
+        _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
         _ptrul->SetDxpTab(pap.dxpTab);
         _ptrul->SetDxpDoc(_DxpDoc());
     }
@@ -1168,7 +1169,7 @@ void TextDocumentGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertVarMem(prcClip);
 
     DrawLines(pgnv, prcClip, kdxpIndentTxtg - _scrollPosition.horizontal, 0, _ilinDisp);
-    if (_fSelOn)
+    if (_selection.visible)
         _InvertSel(pgnv);
     _SetScrollValues();
 }
@@ -1323,9 +1324,9 @@ bool TextDocumentGraphicsObject::FCmdTrackMouse(PCMD_MOUSE pcmd)
         {
             if (_fSelByWord)
             {
-                cp = (cp < _cpAnchor) ? _ptxtb->CpPrev(cp + 1, fTrue) : _ptxtb->CpNext(cp, fTrue);
+                cp = (cp < _selection.anchor) ? _ptxtb->CpPrev(cp + 1, fTrue) : _ptxtb->CpNext(cp, fTrue);
             }
-            SetSel(_cpAnchor, cp);
+            SetSel(_selection.anchor, cp);
         }
         else
         {
@@ -1343,6 +1344,33 @@ bool TextDocumentGraphicsObject::FCmdTrackMouse(PCMD_MOUSE pcmd)
     return fTrue;
 }
 
+struct TextDocumentGraphicsObject::SelectionHost
+{
+    static int Invert(void *context, MMI32 mode)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentGraphicsObject *>(host.view)->_InvertSel(host.graphics, mode);
+            return 1;
+        });
+    }
+
+    static int InvertRange(void *context, MMI32 from, MMI32 to, MMI32 mode)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentGraphicsObject *>(host.view)->_InvertCpRange(host.graphics, from, to, mode);
+            return 1;
+        });
+    }
+
+    static const MMTextSelectionServices services;
+};
+
+const MMTextSelectionServices TextDocumentGraphicsObject::SelectionHost::services{
+    TextSelectionGraphicsHost::Prepare, Invert, InvertRange, TextSelectionGraphicsHost::Now,
+    TextSelectionGraphicsHost::BlinkInterval};
+
 /***************************************************************************
     Do idle processing.  If this handler has the active selection, make sure
     the selection is on or off according to rglw[0] (non-zero means on)
@@ -1355,12 +1383,10 @@ bool TextDocumentGraphicsObject::FCmdSelIdle(PCommand pcmd)
     // if rglw[1] is this one's hid, don't change the sel state.
     if (pcmd->rglw[1] != Hid())
     {
-        if (!pcmd->rglw[0])
-            _SwitchSel(fFalse, kginDefault);
-        else if (_cpAnchor != _cpOther || _tsSel == 0)
-            _SwitchSel(fTrue);
-        else if (DtsCaret() < TsCurrent() - _tsSel)
-            _SwitchSel(!_fSelOn);
+        TextSelectionGraphicsHost host(this, _pgnv);
+        mm_text_selection_idle(&_selection, pcmd->rglw[0], kginDefault, _fMark || _fClear,
+                              &SelectionHost::services, &host);
+        host.Rethrow();
     }
     pcmd->rglw[0] = fFalse;
     return fFalse;
@@ -1375,8 +1401,8 @@ void TextDocumentGraphicsObject::GetSel(long *pcpAnchor, long *pcpOther)
     AssertVarMem(pcpAnchor);
     AssertVarMem(pcpOther);
 
-    *pcpAnchor = _cpAnchor;
-    *pcpOther = _cpOther;
+    *pcpAnchor = _selection.anchor;
+    *pcpOther = _selection.focus;
 }
 
 /***************************************************************************
@@ -1385,44 +1411,14 @@ void TextDocumentGraphicsObject::GetSel(long *pcpAnchor, long *pcpOther)
 void TextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gin)
 {
     AssertThis(0);
-    long cpMac = _ptxtb->CpMac();
-
-    cpAnchor = LwBound(cpAnchor, 0, cpMac);
-    cpOther = LwBound(cpOther, 0, cpMac);
-
-    if (cpAnchor == _cpAnchor && cpOther == _cpOther)
-        return;
-
-    if (_fSelOn)
-    {
-        if ((_fMark || _fClear) && gin == kginDraw)
-            gin = kginMark;
-        _pgnv->SetGobRc(this);
-        if (_cpAnchor != cpAnchor || _cpAnchor == _cpOther || cpAnchor == cpOther)
-        {
-            _InvertSel(_pgnv, gin);
-            _cpAnchor = cpAnchor;
-            _cpOther = cpOther;
-            _InvertSel(_pgnv, gin);
-            _tsSel = TsCurrent();
-        }
-        else
-        {
-            // they have the same anchor and neither is an insertion
-            _InvertCpRange(_pgnv, _cpOther, cpOther, gin);
-            _cpOther = cpOther;
-        }
-    }
-    else
-    {
-        _cpAnchor = cpAnchor;
-        _cpOther = cpOther;
-        _tsSel = 0L;
-    }
+    TextSelectionGraphicsHost host(this, _pgnv);
+    mm_text_selection_update(&_selection, cpAnchor, cpOther, _ptxtb->CpMac() - 1, gin, _fMark || _fClear,
+                             &SelectionHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
-    Make sure the selection is visible (at least the _cpOther end of it).
+    Make sure the selection is visible (at least the _selection.focus end of it).
 ***************************************************************************/
 void TextDocumentGraphicsObject::ShowSel(void)
 {
@@ -1432,7 +1428,7 @@ void TextDocumentGraphicsObject::ShowSel(void)
     ScrollHost host(this);
     const auto first = host.First();
     MMDocumentScroll target;
-    const auto result = mm_document_scroll_rich_selection(&first, _scrollPosition.horizontal, _cpAnchor, _cpOther,
+    const auto result = mm_document_scroll_rich_selection(&first, _scrollPosition.horizontal, _selection.anchor, _selection.focus,
                                                           &services, &host, &target);
     host.Rethrow();
     if (result > 0)
@@ -1445,12 +1441,10 @@ void TextDocumentGraphicsObject::ShowSel(void)
 void TextDocumentGraphicsObject::HideSel(void)
 {
     AssertThis(0);
-
-    if (!_fSelOn)
-        return;
-
-    _SwitchSel(fFalse);
-    _tsSel = 0;
+    TextSelectionGraphicsHost host(this, _pgnv);
+    mm_text_selection_visibility(&_selection, fFalse, kginDraw, _fMark || _fClear, fTrue,
+                                 &SelectionHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1459,16 +1453,10 @@ void TextDocumentGraphicsObject::HideSel(void)
 void TextDocumentGraphicsObject::_SwitchSel(bool fOn, long gin)
 {
     AssertThis(0);
-
-    if (FPure(fOn) != FPure(_fSelOn))
-    {
-        if ((_fMark || _fClear) && gin == kginDraw)
-            gin = kginMark;
-        _pgnv->SetGobRc(this);
-        _InvertSel(_pgnv, gin);
-        _fSelOn = FPure(fOn);
-        _tsSel = TsCurrent();
-    }
+    TextSelectionGraphicsHost host(this, _pgnv);
+    mm_text_selection_visibility(&_selection, fOn, gin, _fMark || _fClear, fFalse,
+                                 &SelectionHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1481,10 +1469,10 @@ void TextDocumentGraphicsObject::_InvertSel(PGraphicsEnvironment pgnv, long gin)
     RC rc, rcT;
 
     GetRc(&rc, cooLocal);
-    if (_cpAnchor == _cpOther)
+    if (_selection.anchor == _selection.focus)
     {
         // insertion bar
-        _GetXpYpFromCp(_cpAnchor, &rcT.ypTop, &rcT.ypBottom, &rcT.xpLeft);
+        _GetXpYpFromCp(_selection.anchor, &rcT.ypTop, &rcT.ypBottom, &rcT.xpLeft);
         rcT.xpRight = --rcT.xpLeft + 2;
         if (rcT.FIntersect(&rc))
         {
@@ -1495,7 +1483,7 @@ void TextDocumentGraphicsObject::_InvertSel(PGraphicsEnvironment pgnv, long gin)
         }
     }
     else
-        _InvertCpRange(pgnv, _cpAnchor, _cpOther, gin);
+        _InvertCpRange(pgnv, _selection.anchor, _selection.focus, gin);
 }
 
 /***************************************************************************
@@ -1628,7 +1616,7 @@ LInsert:
     if (ichLim > 0)
     {
         // have some characters to insert
-        FReplace(rgch, ichLim, _cpAnchor, _cpOther);
+        FReplace(rgch, ichLim, _selection.anchor, _selection.focus);
     }
 
     dcp = 0;
@@ -1636,35 +1624,35 @@ LInsert:
     {
     case kvkHome:
         if (grfcust & fcustCmd)
-            dcp = -_cpOther;
+            dcp = -_selection.focus;
         else
         {
-            _FindCp(_cpOther, &lin);
-            dcp = lin.cpMin - _cpOther;
+            _FindCp(_selection.focus, &lin);
+            dcp = lin.cpMin - _selection.focus;
         }
         _fXpValid = fFalse;
         goto LSetSel;
 
     case kvkEnd:
         if (grfcust & fcustCmd)
-            dcp = _ptxtb->CpMac() - _cpOther;
+            dcp = _ptxtb->CpMac() - _selection.focus;
         else
         {
-            _FindCp(_cpOther, &lin);
+            _FindCp(_selection.focus, &lin);
             cpT = _ptxtb->CpPrev(lin.cpMin + lin.ccp);
-            AssertIn(cpT, _cpOther, _ptxtb->CpMac());
-            dcp = cpT - _cpOther;
+            AssertIn(cpT, _selection.focus, _ptxtb->CpMac());
+            dcp = cpT - _selection.focus;
         }
         _fXpValid = fFalse;
         goto LSetSel;
 
     case kvkLeft:
-        dcp = _ptxtb->CpPrev(_cpOther, FPure(grfcust & fcustCmd)) - _cpOther;
+        dcp = _ptxtb->CpPrev(_selection.focus, FPure(grfcust & fcustCmd)) - _selection.focus;
         _fXpValid = fFalse;
         goto LSetSel;
 
     case kvkRight:
-        dcp = _ptxtb->CpNext(_cpOther, FPure(grfcust & fcustCmd)) - _cpOther;
+        dcp = _ptxtb->CpNext(_selection.focus, FPure(grfcust & fcustCmd)) - _selection.focus;
         _fXpValid = fFalse;
         goto LSetSel;
 
@@ -1672,12 +1660,12 @@ LInsert:
     case kvkPageUp:
     case kvkDown:
     case kvkPageDown:
-        // get the LIN for _cpOther and make sure _xpSel is up to date
-        _FindCp(_cpOther, &lin, &ilin);
+        // get the LIN for _selection.focus and make sure _xpSel is up to date
+        _FindCp(_selection.focus, &lin, &ilin);
         if (!_fXpValid)
         {
-            // get the xp of _cpOther
-            _xpSel = lin.xpLeft + _DxpFromCp(lin.cpMin, _cpOther);
+            // get the xp of _selection.focus
+            _xpSel = lin.xpLeft + _DxpFromCp(lin.cpMin, _selection.focus);
             _fXpValid = fTrue;
         }
 
@@ -1686,7 +1674,7 @@ LInsert:
         case kvkUp:
             if (ilin == 0)
             {
-                dcp = -_cpOther;
+                dcp = -_selection.focus;
                 goto LSetSel;
             }
             _FetchLin(ilin - 1, &lin);
@@ -1695,7 +1683,7 @@ LInsert:
         case kvkPageUp:
             if (ilin == 0)
             {
-                dcp = -_cpOther;
+                dcp = -_selection.focus;
                 goto LSetSel;
             }
             GetRc(&rc, cooLocal);
@@ -1719,7 +1707,7 @@ LInsert:
         case kvkDown:
             if (lin.cpMin + lin.ccp >= _ptxtb->CpMac())
             {
-                dcp = _ptxtb->CpMac() - _cpOther;
+                dcp = _ptxtb->CpMac() - _selection.focus;
                 goto LSetSel;
             }
             _FetchLin(ilin + 1, &lin);
@@ -1728,7 +1716,7 @@ LInsert:
         case kvkPageDown:
             if (lin.cpMin + lin.ccp >= _ptxtb->CpMac())
             {
-                dcp = _ptxtb->CpMac() - _cpOther;
+                dcp = _ptxtb->CpMac() - _selection.focus;
                 goto LSetSel;
             }
 
@@ -1753,23 +1741,23 @@ LInsert:
 
         // we have the line, now find the position on the line
         _FGetCpFromXp(_xpSel - _scrollPosition.horizontal, &lin, &dcp);
-        dcp -= _cpOther;
+        dcp -= _selection.focus;
 
     LSetSel:
         // move the selection
         if (grfcust & fcustShift)
         {
             // extend selection
-            SetSel(_cpAnchor, _cpOther + dcp);
+            SetSel(_selection.anchor, _selection.focus + dcp);
             ShowSel();
         }
         else
         {
-            cpT = _cpOther;
-            if (cpT == _cpAnchor || (grfcust & fcustCmd))
+            cpT = _selection.focus;
+            if (cpT == _selection.anchor || (grfcust & fcustCmd))
                 cpT += dcp;
-            else if ((dcp > 0) != (cpT > _cpAnchor))
-                cpT = _cpAnchor;
+            else if ((dcp > 0) != (cpT > _selection.anchor))
+                cpT = _selection.anchor;
             SetSel(cpT, cpT);
             ShowSel();
         }
@@ -1777,18 +1765,18 @@ LInsert:
 
     case kvkDelete:
     case kvkBack:
-        if (_cpAnchor != _cpOther)
-            dcp = _cpOther - _cpAnchor;
+        if (_selection.anchor != _selection.focus)
+            dcp = _selection.focus - _selection.anchor;
         else if (vkDone == kvkDelete)
         {
-            dcp = _ptxtb->CpNext(_cpAnchor) - _cpAnchor;
-            if (_cpAnchor + dcp >= _ptxtb->CpMac())
+            dcp = _ptxtb->CpNext(_selection.anchor) - _selection.anchor;
+            if (_selection.anchor + dcp >= _ptxtb->CpMac())
                 dcp = 0;
         }
         else
-            dcp = _ptxtb->CpPrev(_cpAnchor) - _cpAnchor;
+            dcp = _ptxtb->CpPrev(_selection.anchor) - _selection.anchor;
         if (dcp != 0)
-            FReplace(pvNil, 0, _cpAnchor, _cpAnchor + dcp);
+            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + dcp);
         break;
     }
 
@@ -2058,8 +2046,8 @@ struct TextDocumentGraphicsObject::ClipboardHost : ClipboardViewHost
             switch (operation)
             {
             case MM_TEXT_CLIPBOARD_SELECTION:
-                q->anchor = view->_cpAnchor;
-                q->focus = view->_cpOther;
+                q->anchor = view->_selection.anchor;
+                q->focus = view->_selection.focus;
                 break;
             case MM_TEXT_CLIPBOARD_ALLOCATE:
                 q->document = static_cast<PDocumentBase>(
@@ -2211,8 +2199,8 @@ void RichTextDocumentGraphicsObject::SetDxpTab(long dxp)
     ClearPb(&papOld, size(PAP));
     papNew = papOld;
 
-    cpMin = LwMin(cpAnchor = _cpAnchor, cpOther = _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     papNew.dxpTab = (short)dxp;
     _SwitchSel(fFalse, ginNil);
@@ -2232,12 +2220,7 @@ void RichTextDocumentGraphicsObject::SetDxpTab(long dxp)
 void RichTextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gin)
 {
     AssertThis(0);
-    long cpMac = _ptxtb->CpMac();
-
-    cpAnchor = LwBound(cpAnchor, 0, cpMac);
-    cpOther = LwBound(cpOther, 0, cpMac);
-
-    if (cpAnchor == _cpAnchor && cpOther == _cpOther)
+    if (!mm_text_selection_will_change(&_selection, cpAnchor, cpOther, _ptxtb->CpMac() - 1))
         return;
 
     _fValidChp = fFalse;
@@ -2246,7 +2229,7 @@ void RichTextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gi
     {
         PAP pap;
 
-        _FetchPap(LwMin(_cpAnchor, _cpOther), &pap);
+        _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
         _ptrul->SetDxpTab(pap.dxpTab);
     }
 }
@@ -2288,7 +2271,7 @@ void RichTextDocumentGraphicsObject::_EnsureChpIns(void)
 
     if (!_fValidChp)
     {
-        _FetchChpSel(_cpAnchor, _cpOther, &_chpIns);
+        _FetchChpSel(_selection.anchor, _selection.focus, &_chpIns);
         _fValidChp = fTrue;
     }
 }
@@ -2307,7 +2290,7 @@ bool RichTextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, 
 
     HideSel();
     SortLw(&cp1, &cp2);
-    if (cp1 == LwMin(_cpAnchor, _cpOther) && cp2 == LwMax(_cpAnchor, _cpOther))
+    if (cp1 == LwMin(_selection.anchor, _selection.focus) && cp2 == LwMax(_selection.anchor, _selection.focus))
     {
         _EnsureChpIns();
         chp = _chpIns;
@@ -2345,8 +2328,8 @@ bool RichTextDocumentGraphicsObject::FApplyChp(PCHP pchp, PCHP pchpDiff)
     long cpMin, cpLim, cpAnchor, cpOther;
     ulong grfont;
 
-    cpMin = LwMin(cpAnchor = _cpAnchor, cpOther = _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     if (cpMin == cpLim)
     {
@@ -2397,8 +2380,8 @@ bool RichTextDocumentGraphicsObject::FApplyPap(PPAP ppap, PPAP ppapDiff, bool fE
     AssertNilOrVarMem(ppapDiff);
     long cpMin, cpLim, cpAnchor, cpOther;
 
-    cpMin = LwMin(cpAnchor = _cpAnchor, cpOther = _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     _SwitchSel(fFalse, ginNil);
     if (!((PRichTextDocument)_ptxtb)->FApplyPap(cpMin, cpLim - cpMin, ppap, ppapDiff, pvNil, pvNil, fExpand))
@@ -2589,7 +2572,7 @@ bool RichTextDocumentGraphicsObject::FEnablePropCmd(PCommand pcmd, ulong *pgrfed
     String stn, stnT;
 
     _EnsureChpIns();
-    ((PRichTextDocument)_ptxtb)->FetchPap(LwMin(_cpAnchor, _cpOther), &pap);
+    ((PRichTextDocument)_ptxtb)->FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
 
     switch (pcmd->cid)
     {

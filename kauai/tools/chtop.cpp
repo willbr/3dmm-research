@@ -2209,7 +2209,7 @@ PTextRuler HETG::_PtrulNew(PGraphicsObjectBlock pgcb)
     PAP pap;
     long dyp;
 
-    _FetchPap(LwMin(_cpAnchor, _cpOther), &pap);
+    _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
     GetNaturalSize(pvNil, &dyp);
     return HTRU::PhtruNew(pgcb, this, pap.dxpTab, _DxpDoc(), dyp, kdxpIndentTxtg - _scvHorz, vpappb->OnnDefVariable(),
                           12, fontNil);
@@ -2246,8 +2246,8 @@ bool HETG::FInsertPicture(PChunkyResourceFile pcrf, ChunkTagOrType ctg, ChunkNum
     pdlg->FPutStn(kiditNamePicture, &stn);
 
     _SwitchSel(fFalse, ginNil);
-    cpMin = LwMin(_cpAnchor, _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(_selection.anchor, _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     if (kiditOkPicture != pdlg->IditDo(kiditNamePicture))
     {
@@ -2348,8 +2348,8 @@ bool HETG::FInsertButton(PChunkyResourceFile pcrf, ChunkTagOrType ctg, ChunkNumb
     pdlg->FPutLwInEdit(kiditTopicButton, cnoNil);
 
     _SwitchSel(fFalse, ginNil);
-    cpMin = LwMin(_cpAnchor, _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(_selection.anchor, _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     if (kiditOkButton != pdlg->IditDo(kiditNameButton) || !pdlg->FGetLwFromEdit(kiditTopicButton, &lw))
     {
@@ -2444,8 +2444,8 @@ bool HETG::FCmdInsertEdit(PCommand pcmd)
         return fFalse;
 
     _SwitchSel(fFalse, ginNil);
-    cpMin = LwMin(_cpAnchor, _cpOther);
-    cpLim = LwMax(_cpAnchor, _cpOther);
+    cpMin = LwMin(_selection.anchor, _selection.focus);
+    cpLim = LwMax(_selection.anchor, _selection.focus);
 
     if (kiditOkEdit != pdlg->IditDo(kiditWidthEdit))
         goto LFail;
@@ -2478,7 +2478,7 @@ bool HETG::_FCopySel(PDocumentBase *ppdocb)
     AssertNilOrVarMem(ppdocb);
     PHETD phetd;
 
-    if (_cpAnchor == _cpOther)
+    if (_selection.anchor == _selection.focus)
         return fFalse;
 
     if (pvNil == ppdocb)
@@ -2486,8 +2486,8 @@ bool HETG::_FCopySel(PDocumentBase *ppdocb)
 
     if (pvNil != (phetd = HETD::PhetdNew(pvNil, Phetd()->Prca(), pvNil, cnoNil)))
     {
-        long cpMin = LwMin(_cpAnchor, _cpOther);
-        long cpLim = LwMax(_cpAnchor, _cpOther);
+        long cpMin = LwMin(_selection.anchor, _selection.focus);
+        long cpLim = LwMax(_selection.anchor, _selection.focus);
 
         phetd->SetInternal();
         phetd->SuspendUndo();
@@ -2576,14 +2576,14 @@ bool HETG::FCmdGroupText(PCommand pcmd)
     byte bGroup;
     long lw;
 
-    if (_cpAnchor == _cpOther)
+    if (_selection.anchor == _selection.focus)
         return fTrue;
 
     _SwitchSel(fFalse, ginNil);
     pdlg = Dialog::PdlgNew(dlidGroupText);
     if (pvNil == pdlg)
         goto LCancel;
-    Phetd()->FGrouped(LwMin(_cpAnchor, _cpOther), pvNil, pvNil, &bGroup, &cnoTopic, &stnTopic);
+    Phetd()->FGrouped(LwMin(_selection.anchor, _selection.focus), pvNil, pvNil, &bGroup, &cnoTopic, &stnTopic);
     pdlg->FPutLwInEdit(kiditLwGroupText, (long)bGroup);
     pdlg->FPutLwInEdit(kiditTopicGroupText, cnoTopic);
     _TokenizeStn(&stnTopic);
@@ -2613,7 +2613,7 @@ bool HETG::FCmdGroupText(PCommand pcmd)
     }
     ReleasePpo(&pdlg);
 
-    if (Phetd()->FGroupText(cpAnchor = _cpAnchor, cpOther = _cpOther, bGroup, cnoTopic, &stnTopic))
+    if (Phetd()->FGroupText(cpAnchor = _selection.anchor, cpOther = _selection.focus, bGroup, cnoTopic, &stnTopic))
     {
         SetSel(cpAnchor, cpOther);
         ShowSel();
@@ -2652,7 +2652,7 @@ bool HETG::FCmdLineSpacing(PCommand pcmd)
     pdlg = Dialog::PdlgNew(dlidSpacing);
     if (pvNil == pdlg)
         return fTrue;
-    _FetchPap(LwMin(_cpAnchor, _cpOther), &pap);
+    _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
     pdlg->FPutLwInEdit(kiditExtraLineSpace, pap.dypExtraLine);
     pdlg->FPutLwInEdit(kiditNumLineSpace, pap.numLine);
     pdlg->FPutLwInEdit(kiditExtraAfterSpace, pap.dypExtraAfter);
@@ -2707,16 +2707,16 @@ bool HETG::FEnableHetgCmd(PCommand pcmd, ulong *pgrfeds)
     switch (pcmd->cid)
     {
     default:
-        if (_cpAnchor != _cpOther)
+        if (_selection.anchor != _selection.focus)
             *pgrfeds = fedsEnable;
         break;
 
     case cidFormatPicture:
     case cidFormatButton:
     case cidFormatEdit:
-        if (LwAbs(_cpAnchor - _cpOther) > 1)
+        if (LwAbs(_selection.anchor - _selection.focus) > 1)
             break;
-        cp = LwMin(_cpAnchor, _cpOther);
+        cp = LwMin(_selection.anchor, _selection.focus);
         if (!Phetd()->FFetchObject(cp, &cpT, &pv, &cb))
             break;
         if (cp == cpT && cb >= size(ChunkIdentification))
@@ -2765,10 +2765,10 @@ bool HETG::FCmdFormatPicture(PCommand pcmd)
     String stn;
     ChunkIdentification *pcki = (ChunkIdentification *)rgb;
 
-    if (LwAbs(_cpAnchor - _cpOther) > 1)
+    if (LwAbs(_selection.anchor - _selection.focus) > 1)
         return fTrue;
 
-    cp = LwMin(_cpAnchor, _cpOther);
+    cp = LwMin(_selection.anchor, _selection.focus);
     if (!Phetd()->FFetchObject(cp, &cpT, &pv, &cb))
         return fTrue;
 
@@ -2831,10 +2831,10 @@ bool HETG::FCmdFormatButton(PCommand pcmd)
     ChunkIdentification *pcki = (ChunkIdentification *)rgb;
     long *plw = (long *)(pcki + 1);
 
-    if (LwAbs(_cpAnchor - _cpOther) > 1)
+    if (LwAbs(_selection.anchor - _selection.focus) > 1)
         return fTrue;
 
-    cp = LwMin(_cpAnchor, _cpOther);
+    cp = LwMin(_selection.anchor, _selection.focus);
     if (!Phetd()->FFetchObject(cp, &cpT, &pv, &cb))
         return fTrue;
 
@@ -2906,10 +2906,10 @@ bool HETG::FCmdFormatEdit(PCommand pcmd)
     long cp, cpT, cb;
     EditControl ecos;
 
-    if (LwAbs(_cpAnchor - _cpOther) > 1)
+    if (LwAbs(_selection.anchor - _selection.focus) > 1)
         return fTrue;
 
-    cp = LwMin(_cpAnchor, _cpOther);
+    cp = LwMin(_selection.anchor, _selection.focus);
     if (!Phetd()->FFetchObject(cp, &cpT, &pv, &cb))
         return fTrue;
 
@@ -3022,7 +3022,7 @@ bool HETG::FCmdFind(PCommand pcmd)
     {
     case cidReplace:
     case cidReplaceFind:
-        if (!Phetd()->FDoReplace(_cpAnchor, _cpOther, &cpMin, &cpLim))
+        if (!Phetd()->FDoReplace(_selection.anchor, _selection.focus, &cpMin, &cpLim))
         {
             vpappb->TGiveAlertSz(PszLit("Replace failed."), bkOk, cokStop);
             break;
@@ -3038,12 +3038,12 @@ bool HETG::FCmdFind(PCommand pcmd)
     case cidFind:
         if (!_FDoFindDlg())
             break;
-        cpMin = LwMin(_cpAnchor, _cpOther);
+        cpMin = LwMin(_selection.anchor, _selection.focus);
         goto LFind;
 
     case cidFindAgain:
-        cpMin = LwMin(_cpAnchor, _cpOther);
-        cpMin = LwMin(cpMin + 1, LwMax(_cpAnchor, _cpOther));
+        cpMin = LwMin(_selection.anchor, _selection.focus);
+        cpMin = LwMin(cpMin + 1, LwMax(_selection.anchor, _selection.focus));
     LFind:
         if (!Phetd()->FDoFind(cpMin, &cpMin, &cpLim))
         {

@@ -1,6 +1,7 @@
 #include "mm/document_lifecycle.h"
 #include "mm/document_panes.h"
 #include "mm/document_scroll.h"
+#include "mm/text_selection.h"
 #include "mm/graphics_coordinates.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
@@ -2181,6 +2182,129 @@ static void rich_text_show_selection(void)
     CHECK(target.horizontal == 0x7fffffffL && target.vertical == 35);
 }
 
+typedef struct SelectionPaintProbe
+{
+    MMTextSelection selection, inverted[2];
+    MMU32 now, interval;
+    MMI32 mode, from, to;
+    unsigned count, inversions, fail_at;
+    char trace[8];
+} SelectionPaintProbe;
+
+static int selection_paint_trace(SelectionPaintProbe *probe, char event)
+{
+    CHECK(probe->count < sizeof(probe->trace) - 1);
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+    return probe->count == probe->fail_at ? -2 : 1;
+}
+
+static int selection_prepare(void *context)
+{
+    return selection_paint_trace(context, 'p');
+}
+
+static int selection_invert(void *context, MMI32 mode)
+{
+    SelectionPaintProbe *probe = context;
+    CHECK(probe->inversions < 2);
+    probe->inverted[probe->inversions++] = probe->selection;
+    probe->mode = mode;
+    return selection_paint_trace(probe, 'i');
+}
+
+static int selection_invert_range(void *context, MMI32 from, MMI32 to, MMI32 mode)
+{
+    SelectionPaintProbe *probe = context;
+    CHECK(from == probe->selection.focus);
+    probe->from = from;
+    probe->to = to;
+    probe->mode = mode;
+    return selection_paint_trace(probe, 'r');
+}
+
+static int selection_now(void *context, MMU32 *now)
+{
+    SelectionPaintProbe *probe = context;
+    *now = probe->now;
+    return selection_paint_trace(probe, 't');
+}
+
+static int selection_interval(void *context, MMU32 *interval)
+{
+    SelectionPaintProbe *probe = context;
+    *interval = probe->interval;
+    return selection_paint_trace(probe, 'b');
+}
+
+static void text_selection_paint(void)
+{
+    static const MMTextSelectionServices host = {
+        selection_prepare, selection_invert, selection_invert_range, selection_now, selection_interval
+    };
+    SelectionPaintProbe probe = {0};
+    MMTextSelection *selection = &probe.selection;
+    selection->timestamp = 17;
+    CHECK(mm_text_selection_will_change(selection, -2, 20, 10));
+    CHECK(mm_text_selection_update(selection, -2, 20, 10, MM_GRAPHICS_DAMAGE_DRAW, 0, &host, &probe) == 1);
+    CHECK(selection->anchor == 0 && selection->focus == 10 && !selection->timestamp && !probe.count);
+    CHECK(!mm_text_selection_will_change(selection, -5, 22, 10));
+    CHECK(!mm_text_selection_update(selection, -5, 22, 10, MM_GRAPHICS_DAMAGE_DRAW, 0, &host, &probe));
+    CHECK(!probe.count);
+
+    probe.now = 101;
+    CHECK(mm_text_selection_idle(selection, 1, MM_GRAPHICS_DAMAGE_DEFAULT, 0, &host, &probe) == 1);
+    CHECK(selection->visible && selection->timestamp == 101 && !probe.inverted[0].visible);
+    CHECK(!strcmp(probe.trace, "pit") && probe.mode == MM_GRAPHICS_DAMAGE_DRAW);
+    probe.count = probe.inversions = 0;
+    CHECK(!mm_text_selection_idle(selection, 1, MM_GRAPHICS_DAMAGE_DEFAULT, 0, &host, &probe));
+    CHECK(!probe.count);
+    CHECK(mm_text_selection_update(selection, 0, 7, 10, MM_GRAPHICS_DAMAGE_DRAW, 1, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "pr") && probe.mode == MM_GRAPHICS_DAMAGE_MARK);
+    CHECK(probe.from == 10 && probe.to == 7 && selection->focus == 7 && selection->timestamp == 101);
+
+    probe.count = probe.inversions = 0;
+    probe.now = 120;
+    CHECK(mm_text_selection_update(selection, 7, 7, 10, MM_GRAPHICS_DAMAGE_SYSTEM, 1, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "piit") && probe.mode == MM_GRAPHICS_DAMAGE_SYSTEM);
+    CHECK(probe.inverted[0].anchor == 0 && probe.inverted[0].focus == 7);
+    CHECK(probe.inverted[1].anchor == 7 && probe.inverted[1].focus == 7 && probe.inverted[1].timestamp == 101);
+    CHECK(selection->timestamp == 120);
+
+    probe.count = probe.inversions = 0;
+    probe.interval = 20;
+    probe.now = 140;
+    CHECK(!mm_text_selection_idle(selection, 1, MM_GRAPHICS_DAMAGE_DEFAULT, 0, &host, &probe));
+    CHECK(selection->visible && !strcmp(probe.trace, "bt"));
+    probe.count = 0;
+    selection->timestamp = 0xfffffff0UL;
+    probe.now = 8;
+    CHECK(mm_text_selection_idle(selection, 1, MM_GRAPHICS_DAMAGE_DEFAULT, 0, &host, &probe) == 1);
+    CHECK(!selection->visible && selection->timestamp == 8 && !strcmp(probe.trace, "btpit"));
+
+    probe.count = probe.inversions = 0;
+    CHECK(mm_text_selection_visibility(selection, 1, MM_GRAPHICS_DAMAGE_DRAW, 0, 0, &host, &probe) == 1);
+    probe.count = probe.inversions = 0;
+    CHECK(mm_text_selection_idle(selection, 0, MM_GRAPHICS_DAMAGE_DEFAULT, 1, &host, &probe) == 1);
+    CHECK(!selection->visible && probe.mode == MM_GRAPHICS_DAMAGE_DEFAULT && !strcmp(probe.trace, "pit"));
+    probe.count = probe.inversions = 0;
+    CHECK(mm_text_selection_visibility(selection, 1, MM_GRAPHICS_DAMAGE_DRAW, 0, 0, &host, &probe) == 1);
+    probe.count = probe.inversions = 0;
+    CHECK(mm_text_selection_visibility(selection, 0, MM_GRAPHICS_DAMAGE_DRAW, 0, 1, &host, &probe) == 1);
+    CHECK(!selection->visible && !selection->timestamp && !strcmp(probe.trace, "pit"));
+
+    probe.count = probe.inversions = 0;
+    CHECK(mm_text_selection_idle(selection, 1, MM_GRAPHICS_DAMAGE_DEFAULT, 0, &host, &probe) == 1);
+    probe.count = probe.inversions = 0;
+    probe.fail_at = 2;
+    CHECK(mm_text_selection_update(selection, 1, 3, 10, MM_GRAPHICS_DAMAGE_DRAW, 0, &host, &probe) == -2);
+    CHECK(selection->anchor == 7 && selection->focus == 7 && !strcmp(probe.trace, "pi"));
+    probe.count = probe.inversions = 0;
+    probe.fail_at = 3;
+    CHECK(mm_text_selection_update(selection, 1, 3, 10, MM_GRAPHICS_DAMAGE_DRAW, 0, &host, &probe) == -2);
+    CHECK(selection->anchor == 1 && selection->focus == 3 && selection->timestamp == 8 && !strcmp(probe.trace, "pii"));
+}
+
 static void scrollbar_geometry(void)
 {
     static const MMPixelPoint sizes[] = {{17, 23}, {0, 0}, {1, 1}};
@@ -2697,6 +2821,7 @@ int main(void)
     document_scroll_commands();
     rich_text_vertical_scroll();
     rich_text_show_selection();
+    text_selection_paint();
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();

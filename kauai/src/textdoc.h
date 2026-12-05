@@ -18,6 +18,7 @@
 #ifndef TEXTDOC_H
 #define TEXTDOC_H
 #include "mm/byte_text.h"
+#include "mm/text_selection.h"
 
 /***************************************************************************
     Text document.  A doc wrapper for a FileByteStream.
@@ -74,10 +75,8 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     MMByteTextView _byteText;
 
     // the selection
-    long _ichAnchor;
-    long _ichOther;
-    bool _fSelOn : 1;
-    ulong _tsSel;
+    struct SelectionHost;
+    MMTextSelection _selection{};
     long _xpSel;
     bool _fXpValid;
 

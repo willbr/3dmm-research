@@ -32868,3 +32868,33 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T210259Z-e3e22f76` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 rich-text and byte-stream selection updates (5 December 2026)
+
+The document lifecycle fixture checks endpoint clamping, unchanged and hidden
+selections, endpoint-only painting, old and new endpoint visibility during
+full redraws, deferred drawing, callback failures and caret timing across
+clock rollover. The live Windows SDL fixture activates, extends, collapses
+and hides selections in both views. A temporary differential fixture matched
+60,000 selection operations against the preceding endpoints, timestamps and
+paint callback sequence.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic Win32 x86 and x64 each passed ten focused checks. The x64 group
+passed on a serial rerun after `movie-save-load` failed at template setup
+while the playback captures were running.
+All 46 focused portable x64 checks passed, including the full C89 syntax
+check. Native SDL passed eight of nine with the existing 24-pixel System font
+metrics mismatch in `font-gdi`. The optional SDL Help editor build reported
+the same 39 `chtop.cpp` compile errors as the pre-change source and headers.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T212046Z-4a1d30a2` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

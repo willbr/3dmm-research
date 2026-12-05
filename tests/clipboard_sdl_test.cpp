@@ -70,6 +70,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long FirstLine() const { return _ilinDisp; }
     long FirstCharacter() const { return _cpDisp; }
     long Top() const { return _dypDisp; }
+    const MMTextSelection &Selection() const { return _selection; }
     long LineTop(long index)
     {
         LIN line;
@@ -99,6 +100,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
+    const MMTextSelection &Selection() const { return _selection; }
     bool CaretIsVisible(long byte)
     {
         RC bounds;
@@ -117,6 +119,26 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
   private:
     long _delta = 0;
 };
+
+template<class View, class Paint>
+static bool SelectionTransitions(View *view, Paint paint, long anchor)
+{
+    view->SetSel(anchor, anchor + 1, paint);
+    Command idle{view, cidSelIdle, nullptr, {1, -1, 0, 0}};
+    if (view->FCmdSelIdle(&idle) || idle.rglw[0] || !view->Selection().visible)
+        return false;
+
+    const auto timestamp = view->Selection().timestamp;
+    view->SetSel(anchor, anchor + 2, paint);
+    if (view->Selection().anchor != anchor || view->Selection().focus != anchor + 2 ||
+        view->Selection().timestamp != timestamp)
+        return false;
+    view->SetSel(anchor + 1, anchor + 1, paint);
+    if (view->Selection().anchor != anchor + 1 || view->Selection().focus != anchor + 1 ||
+        !view->Selection().visible)
+        return false;
+    return !view->FCmdSelIdle(&idle) && !view->Selection().visible;
+}
 
 int main()
 {
@@ -344,6 +366,9 @@ int main()
     byteView->SetSel(lastLine, byteEnd, false);
     byteView->ShowSel(false);
     CHECK(byteView->CaretIsVisible(byteEnd) && !byteView->CaretIsVisible(lastLine));
+
+    CHECK(SelectionTransitions(richView, kginDraw, 0));
+    CHECK(SelectionTransitions(byteView, true, byteEnd - 3));
 
     byteView->Activate(false);
     ReleasePpo(&byteView);

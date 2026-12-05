@@ -17,6 +17,7 @@
 #define RTXT_H
 #include "rich_text_data.h"
 #include "mm/text_access.h"
+#include "mm/text_selection.h"
 #include "mm/text_store.h"
 #include "mm/text_undo.h"
 
@@ -474,6 +475,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     struct LayoutHost;
     struct ClipboardHost;
     struct ScrollHost;
+    struct SelectionHost;
     // line information
     struct LIN
     {
@@ -494,11 +496,8 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     PGraphicsEnvironment _pgnv;
 
     // the selection
-    long _cpAnchor;
-    long _cpOther;
-    ulong _tsSel;
+    MMTextSelection _selection{};
     long _xpSel;
-    bool _fSelOn : 1;
     bool _fXpValid : 1;
     bool _fMark : 1;
     bool _fClear : 1;

@@ -9075,6 +9075,11 @@ selections and shares their horizontal adjustment. When the range is too
 tall or wide, both policies give priority to the active end. The byte-stream
 policy uses the C line index and whole-line count. Kauai supplies view limits,
 rich-text line lookups, caret measurements and native updates.
+`text_selection.c` stores the endpoints, highlight visibility and last
+caret update for both views. It selects endpoint-only or full redraws,
+publishes changed endpoints between full inversions and compares wrapped
+clock ticks to the blink interval. Kauai sets up the drawing context,
+inverts the rectangles and reads the clock.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.

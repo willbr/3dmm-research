@@ -1491,7 +1491,7 @@ struct TextBoxGobject::ClipboardHost
                 return host.view->TextBoxGobject_PAR::FCmdClip(&cmd);
             }
             case MM_BOX_CLIP_COLLAPSE:
-                host.view->SetSel(host.view->_cpOther, host.view->_cpOther);
+                host.view->SetSel(host.view->_selection.focus, host.view->_selection.focus);
                 break;
             case MM_BOX_CLIP_CUE:
                 if (host.movie)
@@ -1646,7 +1646,7 @@ void TextBoxGobject::Scroll(long scaVert)
 bool TextBoxGobject::FTextSelected(void)
 {
     AssertThis(0);
-    return (_cpAnchor != _cpOther);
+    return (_selection.anchor != _selection.focus);
 }
 
 /****************************************************

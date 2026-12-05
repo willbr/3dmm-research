@@ -15,6 +15,7 @@
 #include "frame.h"
 #include "clipboard_view_host.h"
 #include "document_storage_host.h"
+#include "text_selection_host.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 #include "text_file_host.h"
@@ -359,7 +360,7 @@ void TextDocumentByteStreamDisplay::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     }
     rc.ypTop = yp;
     pgnv->FillRc(&rc, kacrWhite);
-    if (_fSelOn)
+    if (_selection.visible)
         _InvertSel(pgnv, fTrue);
 }
 
@@ -513,6 +514,34 @@ void TextDocumentByteStreamDisplay::_Scroll(long scaHorz, long scaVert, long scv
         _ScrollDxpDyp(dxp, dyp);
 }
 
+struct TextDocumentByteStreamDisplay::SelectionHost
+{
+    static int Invert(void *context, MMI32 mode)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentByteStreamDisplay *>(host.view)->_InvertSel(host.graphics, mode == kginDraw);
+            return 1;
+        });
+    }
+
+    static int InvertRange(void *context, MMI32 from, MMI32 to, MMI32 mode)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentByteStreamDisplay *>(host.view)->_InvertIchRange(host.graphics, from, to,
+                                                                                  mode == kginDraw);
+            return 1;
+        });
+    }
+
+    static const MMTextSelectionServices services;
+};
+
+const MMTextSelectionServices TextDocumentByteStreamDisplay::SelectionHost::services{
+    TextSelectionGraphicsHost::Prepare, Invert, InvertRange, TextSelectionGraphicsHost::Now,
+    TextSelectionGraphicsHost::BlinkInterval};
+
 /***************************************************************************
     Do idle processing.  If this handler has the active selection, make sure
     the selection is on or off according to rglw[0] (non-zero means on)
@@ -525,12 +554,9 @@ bool TextDocumentByteStreamDisplay::FCmdSelIdle(PCommand pcmd)
     // if rglw[1] is this one's hid, don't change the sel state.
     if (pcmd->rglw[1] != Hid())
     {
-        if (!pcmd->rglw[0])
-            _SwitchSel(fFalse, fFalse);
-        else if (_ichAnchor != _ichOther || _tsSel == 0)
-            _SwitchSel(fTrue, fTrue);
-        else if (DtsCaret() < TsCurrent() - _tsSel)
-            _SwitchSel(!_fSelOn, fTrue);
+        TextSelectionGraphicsHost host(this);
+        mm_text_selection_idle(&_selection, pcmd->rglw[0], kginMark, fFalse, &SelectionHost::services, &host);
+        host.Rethrow();
     }
     pcmd->rglw[0] = fFalse;
     return fFalse;
@@ -542,39 +568,10 @@ bool TextDocumentByteStreamDisplay::FCmdSelIdle(PCommand pcmd)
 void TextDocumentByteStreamDisplay::SetSel(long ichAnchor, long ichOther, bool fDraw)
 {
     AssertThis(0);
-    long ichMac = _pbsf->IbMac();
-
-    ichAnchor = LwBound(ichAnchor, 0, ichMac + 1);
-    ichOther = LwBound(ichOther, 0, ichMac + 1);
-
-    if (ichAnchor == _ichAnchor && ichOther == _ichOther)
-        return;
-
-    if (_fSelOn)
-    {
-        GraphicsEnvironment gnv(this);
-
-        if (_ichAnchor != ichAnchor || _ichAnchor == _ichOther || ichAnchor == ichOther)
-        {
-            _InvertSel(&gnv, fDraw);
-            _ichAnchor = ichAnchor;
-            _ichOther = ichOther;
-            _InvertSel(&gnv, fDraw);
-            _tsSel = TsCurrent();
-        }
-        else
-        {
-            // they have the same anchor and neither is an insertion
-            _InvertIchRange(&gnv, _ichOther, ichOther, fDraw);
-            _ichOther = ichOther;
-        }
-    }
-    else
-    {
-        _ichAnchor = ichAnchor;
-        _ichOther = ichOther;
-        _tsSel = 0L;
-    }
+    TextSelectionGraphicsHost host(this);
+    mm_text_selection_update(&_selection, ichAnchor, ichOther, _pbsf->IbMac(), fDraw ? kginDraw : kginMark, fFalse,
+                             &SelectionHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -583,14 +580,10 @@ void TextDocumentByteStreamDisplay::SetSel(long ichAnchor, long ichOther, bool f
 void TextDocumentByteStreamDisplay::_SwitchSel(bool fOn, bool fDraw)
 {
     AssertThis(0);
-    if (FPure(fOn) != FPure(_fSelOn))
-    {
-        GraphicsEnvironment gnv(this);
-
-        _InvertSel(&gnv, fDraw);
-        _fSelOn = FPure(fOn);
-        _tsSel = TsCurrent();
-    }
+    TextSelectionGraphicsHost host(this);
+    mm_text_selection_visibility(&_selection, fOn, fDraw ? kginDraw : kginMark, fFalse, fFalse,
+                                 &SelectionHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -603,14 +596,14 @@ void TextDocumentByteStreamDisplay::_InvertSel(PGraphicsEnvironment pgnv, bool f
     RC rc, rcT;
     long ln;
 
-    if (_ichAnchor == _ichOther)
+    if (_selection.anchor == _selection.focus)
     {
         // insertion bar
-        ln = _LnFromIch(_ichAnchor);
+        ln = _LnFromIch(_selection.anchor);
         if (!FIn(ln, 0, _clnDisp))
             return;
 
-        rc.xpLeft = _XpFromLnIch(pgnv, ln, _ichAnchor) - 1;
+        rc.xpLeft = _XpFromLnIch(pgnv, ln, _selection.anchor) - 1;
         rc.xpRight = rc.xpLeft + 2;
         rc.ypTop = LwMul(ln, _dypLine);
         rc.ypBottom = rc.ypTop + _dypLine;
@@ -624,7 +617,7 @@ void TextDocumentByteStreamDisplay::_InvertSel(PGraphicsEnvironment pgnv, bool f
         }
     }
     else
-        _InvertIchRange(pgnv, _ichAnchor, _ichOther, fDraw);
+        _InvertIchRange(pgnv, _selection.anchor, _selection.focus, fDraw);
 }
 
 /***************************************************************************
@@ -881,25 +874,25 @@ long TextDocumentByteStreamDisplay::_IchFromRgchXp(achar *prgch, long cch, long 
 }
 
 /***************************************************************************
-    Make sure the selection is visible (or at least _ichOther is).
+    Make sure the selection is visible (or at least _selection.focus is).
 ***************************************************************************/
 void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
 {
     AssertThis(0);
-    struct SelectionHost : DocumentStorageHost
+    struct ScrollHost : DocumentStorageHost
     {
         TextDocumentByteStreamDisplay *view;
-        explicit SelectionHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
+        explicit ScrollHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
     };
-    SelectionHost host(this);
+    ScrollHost host(this);
     RC rc;
     GetRc(&rc, cooLocal);
     const MMPixelRect bounds{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
     MMDocumentScroll target;
     const auto result = mm_document_scroll_byte_selection(
-        &_byteText, _pbsf->CorePieces(), _clnDisp, _clnDispWhole, &_scrollPosition, _ichAnchor, _ichOther, &bounds,
+        &_byteText, _pbsf->CorePieces(), _clnDisp, _clnDispWhole, &_scrollPosition, _selection.anchor, _selection.focus, &bounds,
         [](void *context, MMI32 byte, MMI32 *x) {
-            auto &host = *static_cast<SelectionHost *>(context);
+            auto &host = *static_cast<ScrollHost *>(context);
             return host.Guard([&] {
                 *x = host.view->_XpFromIch(byte);
                 return 1;
@@ -957,7 +950,7 @@ bool TextDocumentByteStreamDisplay::FCmdTrackMouse(PCMD_MOUSE pcmd)
     // set the selection
     ich = _IchFromLnXp(yp / _dypLine, xp);
     if (pcmd->cid != cidMouseDown || (pcmd->grfcust & fcustShift))
-        SetSel(_ichAnchor, ich, fTrue);
+        SetSel(_selection.anchor, ich, fTrue);
     else
         SetSel(ich, ich, fTrue);
     _SwitchSel(fTrue, fTrue); // make sure the selection is on
@@ -1030,7 +1023,7 @@ LInsert:
     if (ichLim > 0)
     {
         // have some characters to insert
-        FReplace(rgch, ichLim, _ichAnchor, _ichOther, fTrue);
+        FReplace(rgch, ichLim, _selection.anchor, _selection.focus, fTrue);
     }
 
     dich = 0;
@@ -1040,8 +1033,8 @@ LInsert:
     case kvkHome:
         if (grfcust & fcustCmd)
             dich = -_pbsf->IbMac() - ichLim - 1;
-        else if (_FFindLineStartCached(_ichOther, &ichT))
-            dich = ichT - _ichOther;
+        else if (_FFindLineStartCached(_selection.focus, &ichT))
+            dich = ichT - _selection.focus;
         _fXpValid = fFalse;
         goto LSetSel;
     case kvkEnd:
@@ -1049,27 +1042,27 @@ LInsert:
             dich = _pbsf->IbMac() + ichLim + 1;
         else
         {
-            if (!_FFindNextLineStartCached(_ichOther, &ichT))
+            if (!_FFindNextLineStartCached(_selection.focus, &ichT))
                 ichT = _pbsf->IbMac();
 
             // don't advance past trailing line feed and return characters
-            while (ichT > _ichOther && _FFetchCh(ichT - 1, &ch) && (ch == kchReturn || ch == kchLineFeed))
+            while (ichT > _selection.focus && _FFetchCh(ichT - 1, &ch) && (ch == kchReturn || ch == kchLineFeed))
             {
                 ichT--;
             }
-            dich = ichT - _ichOther;
+            dich = ichT - _selection.focus;
         }
         _fXpValid = fFalse;
         goto LSetSel;
     case kvkLeft:
         dich = -1;
-        while (_FFetchCh(_ichOther + dich, &ch) && ch == kchLineFeed)
+        while (_FFetchCh(_selection.focus + dich, &ch) && ch == kchLineFeed)
             dich--;
         _fXpValid = fFalse;
         goto LSetSel;
     case kvkRight:
         dich = 1;
-        while (_FFetchCh(_ichOther + dich, &ch) && ch == kchLineFeed)
+        while (_FFetchCh(_selection.focus + dich, &ch) && ch == kchLineFeed)
             dich++;
         _fXpValid = fFalse;
         goto LSetSel;
@@ -1088,19 +1081,19 @@ LInsert:
     LLineSel:
         if (!_fXpValid)
         {
-            // get the xp of _ichOther
-            _xpSel = _XpFromIch(_ichOther) + _scrollPosition.horizontal;
+            // get the xp of _selection.focus
+            _xpSel = _XpFromIch(_selection.focus) + _scrollPosition.horizontal;
             _fXpValid = fTrue;
         }
         if (dln > 0)
         {
-            ichMin = _ichOther;
+            ichMin = _selection.focus;
             while (dln-- > 0 && _FFindNextLineStartCached(ichMin, &ichT))
                 ichMin = ichT;
             if (dln >= 0)
             {
                 // goto end of doc
-                dich = _pbsf->IbMac() - _ichOther;
+                dich = _pbsf->IbMac() - _selection.focus;
                 _fXpValid = fFalse;
             }
             else
@@ -1108,21 +1101,21 @@ LInsert:
         }
         else
         {
-            AssertDo(_FFindLineStartCached(_ichOther, &ichT), 0);
+            AssertDo(_FFindLineStartCached(_selection.focus, &ichT), 0);
             ichMin = ichT;
             while (dln++ < 0 && _FFindLineStartCached(ichMin - 1, &ichT))
                 ichMin = ichT;
             if (dln <= 0)
             {
                 // goto top of doc
-                dich = -_ichOther;
+                dich = -_selection.focus;
                 _fXpValid = fFalse;
             }
             else
             {
             LFindIch:
                 // ichMin is the start of the line to move the selection to
-                dich = _IchFromIchXp(ichMin, _xpSel - _scrollPosition.horizontal) - _ichOther;
+                dich = _IchFromIchXp(ichMin, _xpSel - _scrollPosition.horizontal) - _selection.focus;
             }
         }
     LSetSel:
@@ -1130,17 +1123,17 @@ LInsert:
         if (grfcust & fcustShift)
         {
             // extend selection
-            SetSel(_ichAnchor, _ichOther + dich, fTrue);
+            SetSel(_selection.anchor, _selection.focus + dich, fTrue);
             ShowSel(fTrue);
         }
         else
         {
-            long ichAnchor = _ichAnchor;
+            long ichAnchor = _selection.anchor;
 
-            if (ichAnchor == _ichOther)
+            if (ichAnchor == _selection.focus)
                 ichAnchor += dich;
-            else if ((dich > 0) != (ichAnchor > _ichOther))
-                ichAnchor = _ichOther;
+            else if ((dich > 0) != (ichAnchor > _selection.focus))
+                ichAnchor = _selection.focus;
             SetSel(ichAnchor, ichAnchor, fTrue);
             ShowSel(fTrue);
         }
@@ -1152,12 +1145,12 @@ LInsert:
     case kvkBack:
         dich = -1;
     LDelete:
-        if (_ichAnchor != _ichOther)
-            dich = _ichOther - _ichAnchor;
+        if (_selection.anchor != _selection.focus)
+            dich = _selection.focus - _selection.anchor;
         else
-            dich = LwBound(_ichAnchor + dich, 0, _pbsf->IbMac() + 1) - _ichAnchor;
+            dich = LwBound(_selection.anchor + dich, 0, _pbsf->IbMac() + 1) - _selection.anchor;
         if (dich != 0)
-            FReplace(pvNil, 0, _ichAnchor, _ichAnchor + dich, fTrue);
+            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + dich, fTrue);
         break;
     }
 
@@ -1191,16 +1184,16 @@ void TextDocumentByteStreamDisplay::_InvalAllTxdd(long ich, long cchIns, long cc
 void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel)
 {
     AssertThis(0);
-    Assert(!_fSelOn, "why is the sel on during an invalidation?");
+    Assert(!_selection.visible, "why is the sel on during an invalidation?");
     RC rcLoc, rc;
     LegacyLong ichAnchor, ichOther;
     MMI32 lnNew, clnIns, clnDel;
     long yp, dypIns, dypDel;
 
     // adjust the sel
-    ichAnchor = mm_byte_text_rebase(_ichAnchor, ich, cchIns, cchDel);
-    ichOther = mm_byte_text_rebase(_ichOther, ich, cchIns, cchDel);
-    if (ichAnchor != _ichAnchor || ichOther != _ichOther)
+    ichAnchor = mm_byte_text_rebase(_selection.anchor, ich, cchIns, cchDel);
+    ichOther = mm_byte_text_rebase(_selection.focus, ich, cchIns, cchDel);
+    if (ichAnchor != _selection.anchor || ichOther != _selection.focus)
         SetSel(ichAnchor, ichOther, fFalse);
 
     mm_byte_text_invalidate(&_byteText, ich, cchIns, cchDel);
@@ -1298,8 +1291,8 @@ struct TextDocumentByteStreamDisplay::EditHost : ClipboardViewHost
             switch (operation)
             {
             case MM_TEXT_CLIPBOARD_SELECTION:
-                q->anchor = view->_ichAnchor;
-                q->focus = view->_ichOther;
+                q->anchor = view->_selection.anchor;
+                q->focus = view->_selection.focus;
                 break;
             case MM_TEXT_CLIPBOARD_ALLOCATE:
                 q->document = static_cast<PDocumentBase>(TextDocumentByteStream::PtxdcNew());
