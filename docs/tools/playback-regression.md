@@ -32898,3 +32898,30 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T212046Z-4a1d30a2` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 text selection rectangles (5 December 2026)
+
+The document lifecycle fixture checks both views with reversed endpoints,
+partly visible lines, empty results and offscreen carets. It also checks
+the rich-text document edge, byte-stream viewport edge, failed layout
+callbacks and wide caret coordinates. The live Windows SDL fixture compares
+pixels from a rich-text caret and a clipped byte-stream selection against
+direct native drawing of their expected rectangles. A temporary differential
+fixture matched 60,000 cases against the preceding geometry and call order.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic Win32 x86 and x64 each passed ten focused checks. All 46 focused
+portable x64 checks passed, including the full C89 syntax check. Native SDL
+passed eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T213919Z-43ab90a7` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

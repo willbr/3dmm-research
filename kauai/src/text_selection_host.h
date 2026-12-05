@@ -3,6 +3,7 @@
 
 #include <new>
 #include "document_storage_host.h"
+#include "mm/text_selection.h"
 
 struct TextSelectionGraphicsHost : DocumentStorageHost
 {
@@ -48,6 +49,33 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
     {
         auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
         return host.Guard([&] { *interval = DtsCaret(); return 1; });
+    }
+
+    static int Bounds(void *context, MMPixelRect *out)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC bounds;
+            host.view->GetRc(&bounds, cooLocal);
+            *out = {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+            return 1;
+        });
+    }
+
+    void Paint(const MMTextSelectionRects &selection, long caret_mode, long range_mode) const
+    {
+        const auto mode = selection.caret ? caret_mode : range_mode;
+        for (unsigned i = 0; i < selection.count; ++i)
+        {
+            const auto &bounds = selection.rect[i];
+            RC rect(bounds.left, bounds.top, bounds.right, bounds.bottom);
+            if (mode != kginDraw)
+                view->InvalRc(&rect, mode);
+            else if (selection.caret)
+                graphics->FillRc(&rect, kacrInvert);
+            else
+                graphics->HiliteRc(&rect, kacrWhite);
+        }
     }
 };
 

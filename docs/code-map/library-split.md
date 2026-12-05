@@ -9078,8 +9078,11 @@ rich-text line lookups, caret measurements and native updates.
 `text_selection.c` stores the endpoints, highlight visibility and last
 caret update for both views. It selects endpoint-only or full redraws,
 publishes changed endpoints between full inversions and compares wrapped
-clock ticks to the blink interval. Kauai sets up the drawing context,
-inverts the rectangles and reads the clock.
+clock ticks to the blink interval. It also clips the two-pixel caret and
+single-line or multiline selection rectangles. It uses the scrolled
+document width for rich text and the viewport edge for byte-stream text.
+Kauai measures glyph endpoints, sets up the drawing context, paints or
+invalidates the rectangles and reads the clock.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.

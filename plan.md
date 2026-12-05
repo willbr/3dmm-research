@@ -3485,8 +3485,12 @@ C89 now owns the rich-text and byte-stream selection endpoints, visibility
 and caret blink timing. It redraws only the moving endpoint for an anchored
 range and sequences both inversions for selection or caret replacement.
 Kauai supplies the graphics environment, drawing and clock readings.
-Next, move rich-text selection rectangle layout and clipping into C89,
-including caret bounds and selection across multiple lines.
+C89 now clips caret and selection rectangles for both views. It emits the
+first line, middle block and last line in their original paint order and
+respects each view's right boundary. Kauai measures endpoints and paints
+or invalidates the returned rectangles.
+Next, move rich-text point-to-character hit testing into C89, including
+line selection, caret placement and exact character hits.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

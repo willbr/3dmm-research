@@ -1,6 +1,7 @@
 #include "mm/document_lifecycle.h"
 #include "mm/document_panes.h"
 #include "mm/document_scroll.h"
+#include "mm/byte_text.h"
 #include "mm/text_selection.h"
 #include "mm/graphics_coordinates.h"
 #include "mm/graphics_damage.h"
@@ -2305,6 +2306,149 @@ static void text_selection_paint(void)
     CHECK(selection->anchor == 1 && selection->focus == 3 && selection->timestamp == 8 && !strcmp(probe.trace, "pii"));
 }
 
+typedef struct SelectionLayoutProbe
+{
+    MMPixelRect clip;
+    MMTextSelectionEdge edges[6];
+    MMI32 measured[2], rows[2];
+    unsigned count, measurements, fail_at;
+    char trace[6];
+} SelectionLayoutProbe;
+
+static int layout_trace(SelectionLayoutProbe *probe, char event)
+{
+    CHECK(probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+    return probe->count == probe->fail_at ? -2 : 1;
+}
+
+static int layout_bounds(void *context, MMPixelRect *clip)
+{
+    SelectionLayoutProbe *probe = context;
+    *clip = probe->clip;
+    return layout_trace(probe, 'b');
+}
+
+static int layout_rich_measure(void *context, MMI32 at, MMTextSelectionEdge *edge)
+{
+    SelectionLayoutProbe *probe = context;
+    CHECK(at >= 0 && at < 6 && probe->measurements < 2);
+    probe->measured[probe->measurements++] = at;
+    *edge = probe->edges[at];
+    return layout_trace(probe, 'm');
+}
+
+static int layout_width(void *context, MMI32 *width)
+{
+    *width = 27;
+    return layout_trace(context, 'w');
+}
+
+static int layout_byte_measure(void *context, MMI32 line, MMI32 at, MMI32 *x)
+{
+    SelectionLayoutProbe *probe = context;
+    CHECK(probe->measurements < 2);
+    probe->rows[probe->measurements++] = line;
+    *x = line < 0 ? 0 : 3 + (at % 4) * 7;
+    return layout_trace(probe, 'm');
+}
+
+static void rich_selection_rects(void)
+{
+    static const MMRichTextSelectionLayout host = {layout_bounds, layout_rich_measure, layout_width};
+    static const MMPixelRect expected[] = {{7, 3, 23, 10}, {0, 10, 23, 40}, {0, 40, 30, 45}};
+    static const MMPixelRect same_line = {7, 3, 15, 10};
+    static const MMPixelRect caret = {0, 10, 1, 22};
+    static const MMPixelRect extreme = {0x7ffffffeL, 10, 0x7fffffffL, 22};
+    SelectionLayoutProbe probe = {0};
+    MMTextSelectionRects result;
+    probe.clip.right = 50;
+    probe.clip.top = 3;
+    probe.clip.bottom = 45;
+    probe.edges[0].x = 7;
+    probe.edges[0].top = -2;
+    probe.edges[0].bottom = 10;
+    probe.edges[1] = probe.edges[0];
+    probe.edges[1].x = 15;
+    probe.edges[2].top = 10;
+    probe.edges[2].bottom = 22;
+    probe.edges[3].x = 30;
+    probe.edges[3].top = 40;
+    probe.edges[3].bottom = 54;
+    probe.edges[4].top = 45;
+    probe.edges[4].bottom = 60;
+    probe.edges[5].top = 60;
+    probe.edges[5].bottom = 70;
+
+    CHECK(mm_text_selection_rich_rects(3, 0, 1, -4, &host, &probe, &result) == 1);
+    CHECK(result.count == 3 && !result.caret && !memcmp(result.rect, expected, sizeof(expected)));
+    CHECK(probe.measured[0] == 0 && probe.measured[1] == 3 && !strcmp(probe.trace, "mmbw"));
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_rich_rects(0, 1, 0, -4, &host, &probe, &result) == 1);
+    CHECK(result.count == 1 && !result.caret && !memcmp(result.rect, &same_line, sizeof(same_line)));
+    CHECK(!strcmp(probe.trace, "mmb"));
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_rich_rects(2, 2, 1, -4, &host, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &caret, sizeof(caret)));
+    CHECK(!strcmp(probe.trace, "bm"));
+
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_rich_rects(2, 2, 0, -4, &host, &probe, &result) == 1);
+    CHECK(result.count == 0 && !result.caret && !probe.count);
+    CHECK(mm_text_selection_rich_rects(4, 5, 1, -4, &host, &probe, &result) == 1);
+    CHECK(!result.count && !strcmp(probe.trace, "mmb"));
+
+    probe.count = probe.measurements = 0;
+    probe.fail_at = 4;
+    result.count = 99;
+    CHECK(mm_text_selection_rich_rects(0, 3, 0, -4, &host, &probe, &result) == -2);
+    CHECK(result.count == 99 && !strcmp(probe.trace, "mmbw"));
+
+    probe.count = probe.measurements = probe.fail_at = 0;
+    probe.clip.right = probe.edges[2].x = 0x7fffffffL;
+    CHECK(mm_text_selection_rich_rects(2, 2, 1, -4, &host, &probe, &result) == 1);
+    CHECK(result.count == 1 && !memcmp(result.rect, &extreme, sizeof(extreme)));
+}
+
+static void byte_selection_rects(void)
+{
+    static const MMByteTextSelectionLayout host = {layout_bounds, layout_byte_measure};
+    static const MMPixelRect expected[] = {{10, 2, 35, 10}, {3, 10, 35, 20}, {3, 20, 17, 26}};
+    static const MMPixelRect above[] = {{3, 2, 35, 10}, {3, 10, 10, 20}};
+    static const MMPixelRect caret = {9, 2, 11, 10};
+    MMByteTextView text;
+    SelectionLayoutProbe probe = {0};
+    MMTextSelectionRects result;
+    MMI32 offset;
+    probe.clip.top = 2;
+    probe.clip.right = 35;
+    probe.clip.bottom = 26;
+    CHECK(mm_byte_text_init(&text, NULL, 1));
+    for (offset = 4; offset <= 12; offset += 4)
+        CHECK(mm_array_add(&text.lines, &offset, NULL) == MM_STORAGE_OK);
+
+    CHECK(mm_text_selection_byte_rects(&text, 10, 1, 0, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(result.count == 3 && !result.caret && !memcmp(result.rect, expected, sizeof(expected)));
+    CHECK(probe.rows[0] == 0 && probe.rows[1] == 2 && !strcmp(probe.trace, "bmm"));
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_rects(&text, 1, 1, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &caret, sizeof(caret)));
+    CHECK(!strcmp(probe.trace, "mb"));
+
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_rects(&text, 12, 15, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(result.count == 0 && !probe.count);
+    CHECK(mm_text_selection_byte_rects(&text, 12, 12, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(result.count == 0 && !probe.count);
+
+    CHECK(mm_array_delete(&text.lines, 0, 1) == MM_STORAGE_OK);
+    CHECK(mm_text_selection_byte_rects(&text, 0, 9, 0, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(result.count == 2 && !memcmp(result.rect, above, sizeof(above)));
+    CHECK(probe.rows[0] == -1 && probe.rows[1] == 1 && !strcmp(probe.trace, "bmm"));
+    CHECK(mm_byte_text_dispose(&text));
+}
+
 static void scrollbar_geometry(void)
 {
     static const MMPixelPoint sizes[] = {{17, 23}, {0, 0}, {1, 1}};
@@ -2822,6 +2966,8 @@ int main(void)
     rich_text_vertical_scroll();
     rich_text_show_selection();
     text_selection_paint();
+    rich_selection_rects();
+    byte_selection_rects();
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();

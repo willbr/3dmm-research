@@ -1464,26 +1464,7 @@ void TextDocumentGraphicsObject::_SwitchSel(bool fOn, long gin)
 ***************************************************************************/
 void TextDocumentGraphicsObject::_InvertSel(PGraphicsEnvironment pgnv, long gin)
 {
-    AssertThis(0);
-    AssertPo(pgnv, 0);
-    RC rc, rcT;
-
-    GetRc(&rc, cooLocal);
-    if (_selection.anchor == _selection.focus)
-    {
-        // insertion bar
-        _GetXpYpFromCp(_selection.anchor, &rcT.ypTop, &rcT.ypBottom, &rcT.xpLeft);
-        rcT.xpRight = --rcT.xpLeft + 2;
-        if (rcT.FIntersect(&rc))
-        {
-            if (kginDraw == gin)
-                pgnv->FillRc(&rcT, kacrInvert);
-            else
-                InvalRc(&rcT, gin);
-        }
-    }
-    else
-        _InvertCpRange(pgnv, _selection.anchor, _selection.focus, gin);
+    _PaintSelection(pgnv, _selection.anchor, _selection.focus, true, gin);
 }
 
 /***************************************************************************
@@ -1491,66 +1472,42 @@ void TextDocumentGraphicsObject::_InvertSel(PGraphicsEnvironment pgnv, long gin)
 ***************************************************************************/
 void TextDocumentGraphicsObject::_InvertCpRange(PGraphicsEnvironment pgnv, long cp1, long cp2, long gin)
 {
+    _PaintSelection(pgnv, cp1, cp2, false, gin);
+}
+
+void TextDocumentGraphicsObject::_PaintSelection(PGraphicsEnvironment pgnv, long cp1, long cp2, bool drawCaret, long gin)
+{
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertIn(cp1, 0, _ptxtb->CpMac());
     AssertIn(cp2, 0, _ptxtb->CpMac());
-    RC rc1, rc2, rcClip, rcT, rcDoc;
 
-    if (cp1 == cp2)
-        return;
-    SortLw(&cp1, &cp2);
-    _GetXpYpFromCp(cp1, &rc1.ypTop, &rc1.ypBottom, &rc1.xpLeft);
-    _GetXpYpFromCp(cp2, &rc2.ypTop, &rc2.ypBottom, &rc2.xpRight);
-    GetRc(&rcClip, cooLocal);
-    if (rc1.ypTop >= rcClip.ypBottom || rc2.ypBottom <= rcClip.ypTop)
-        return;
-
-    if (rc1.ypTop == rc2.ypTop && rc1.ypBottom == rc2.ypBottom)
-    {
-        // only one line involved
-        rc1.xpRight = rc2.xpRight;
-        if (rcT.FIntersect(&rc1, &rcClip))
-        {
-            if (kginDraw == gin)
-                pgnv->HiliteRc(&rcT, kacrWhite);
-            else
-                InvalRc(&rcT, gin);
-        }
-        return;
-    }
-
-    // invert the sel on the first line
-    rc1.xpRight = kdxpIndentTxtg - _scrollPosition.horizontal + _DxpDoc();
-    if (rcT.FIntersect(&rc1, &rcClip))
-    {
-        if (kginDraw == gin)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT, gin);
-    }
-
-    // invert the main rectangular block
-    rc1.xpLeft = kdxpIndentTxtg - _scrollPosition.horizontal;
-    rc1.ypTop = rc1.ypBottom;
-    rc1.ypBottom = rc2.ypTop;
-    if (rcT.FIntersect(&rc1, &rcClip))
-    {
-        if (kginDraw == gin)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT, gin);
-    }
-
-    // invert the last line
-    rc2.xpLeft = rc1.xpLeft;
-    if (rcT.FIntersect(&rc2, &rcClip))
-    {
-        if (kginDraw == gin)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT, gin);
-    }
+    static const MMRichTextSelectionLayout services{
+        TextSelectionGraphicsHost::Bounds,
+        [](void *context, MMI32 character, MMTextSelectionEdge *edge) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                auto view = static_cast<TextDocumentGraphicsObject *>(host.view);
+                LegacyLong top, bottom, x;
+                view->_GetXpYpFromCp(character, &top, &bottom, &x);
+                *edge = {static_cast<MMI32>(x), static_cast<MMI32>(top), static_cast<MMI32>(bottom)};
+                return 1;
+            });
+        },
+        [](void *context, MMI32 *width) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                *width = static_cast<TextDocumentGraphicsObject *>(host.view)->_DxpDoc();
+                return 1;
+            });
+        }};
+    TextSelectionGraphicsHost host(this, pgnv);
+    MMTextSelectionRects rects;
+    const auto result = mm_text_selection_rich_rects(cp1, cp2, drawCaret, kdxpIndentTxtg - _scrollPosition.horizontal,
+                                                     &services, &host, &rects);
+    host.Rethrow();
+    if (result > 0)
+        host.Paint(rects, gin, gin);
 }
 
 /***************************************************************************

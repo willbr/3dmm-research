@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_host.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -58,6 +59,32 @@ static bool Contents(const std::string &expected)
     ReleasePpo(&document);
     return matches;
 }
+template<class Actual, class Expected>
+static bool SelectionPixels(PGraphicsPort port, Actual actual, Expected expected)
+{
+    constexpr int pixels = 64 * 64;
+    auto buffer = reinterpret_cast<std::uint32_t *>(port->PrgbLockPixels());
+    if (!buffer || port->CbRow() != 64 * sizeof(*buffer))
+    {
+        if (buffer)
+            port->Unlock();
+        return false;
+    }
+    const std::vector<std::uint32_t> original(buffer, buffer + pixels);
+    std::fill_n(buffer, pixels, 0xffffffffU);
+    actual();
+    const std::vector<std::uint32_t> observed(buffer, buffer + pixels);
+    std::fill_n(buffer, pixels, 0xffffffffU);
+    expected();
+    const bool matches = std::equal(observed.begin(), observed.end(), buffer) &&
+                         std::any_of(observed.begin(), observed.end(), [](std::uint32_t pixel) {
+                             return pixel != 0xffffffffU;
+                         });
+    std::copy(original.begin(), original.end(), buffer);
+    port->Unlock();
+    return matches;
+}
+
 class ScrollableRichView : public RichTextDocumentGraphicsObject
 {
   public:
@@ -85,6 +112,20 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         _GetXpYpFromCp(character, &top, &bottom, &x, nullptr);
         return top >= bounds.ypTop && bottom <= bounds.ypBottom && x >= bounds.xpLeft && x <= bounds.xpRight;
     }
+    bool CaretPixelsMatch()
+    {
+        RC bounds, caret;
+        GetRc(&bounds, cooLocal);
+        LegacyLong x;
+        _GetXpYpFromCp(_selection.focus, &caret.ypTop, &caret.ypBottom, &x, nullptr);
+        caret.xpLeft = x - 1;
+        caret.xpRight = x + 1;
+        if (!caret.FIntersect(&bounds))
+            return false;
+        GraphicsEnvironment graphics(this);
+        return SelectionPixels(Pgpt(), [&] { _InvertSel(&graphics); },
+                               [&] { graphics.FillRc(&caret, kacrInvert); });
+    }
 };
 
 class ScrollableByteView : public TextDocumentByteStreamDisplay
@@ -107,6 +148,22 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         GetRc(&bounds, cooLocal);
         const auto x = _XpFromIch(byte);
         return FIn(_LnFromIch(byte), 0, _clnDispWhole) && x >= bounds.xpLeft && x <= bounds.xpRight;
+    }
+    bool ClippedRangePixelsMatch(long first, long last)
+    {
+        RC bounds;
+        GetRc(&bounds, cooLocal);
+        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _clnDisp || bounds.Dyp() <= _dypLine)
+            return false;
+        GraphicsEnvironment graphics(this);
+        RC leading(_XpFromLnIch(&graphics, 0, first), bounds.ypTop, bounds.xpRight, _dypLine);
+        RC body(kdxpIndentTxdd - _scrollPosition.horizontal, _dypLine, bounds.xpRight, bounds.ypBottom);
+        if (!leading.FIntersect(&bounds) || !body.FIntersect(&bounds))
+            return false;
+        return SelectionPixels(Pgpt(), [&] { _InvertIchRange(&graphics, last, first, true); }, [&] {
+            graphics.HiliteRc(&leading, kacrWhite);
+            graphics.HiliteRc(&body, kacrWhite);
+        });
     }
 
   protected:
@@ -309,6 +366,8 @@ int main()
     richView->ShowSel();
     CHECK(richView->Vertical() == 0 && richView->CaretIsVisible(0));
     CHECK(!richView->CaretIsVisible(end));
+    richView->SetSel(0, 0);
+    CHECK(richView->CaretPixelsMatch());
     richView->SetSel(0, end);
     richView->ShowSel();
     CHECK(richView->Vertical() > 0 && richView->CaretIsVisible(end));
@@ -353,6 +412,8 @@ int main()
 
     const auto byteEnd = byteDocument->Pbsf()->IbMac();
     const auto lastLine = byteEnd - 24;
+    byteScroll.rglw[1] = 0;
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->ClippedRangePixelsMatch(1, byteEnd));
     byteView->SetSel(byteEnd, 0, false);
     byteView->ShowSel(false);
     CHECK(byteView->Vertical() == 0 && byteView->CaretIsVisible(0) && !byteView->CaretIsVisible(byteEnd));

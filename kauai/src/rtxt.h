@@ -531,6 +531,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     void _SwitchSel(bool fOn, long gin = kginDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, long gin = kginDraw);
     void _InvertCpRange(PGraphicsEnvironment pgnv, long cp1, long cp2, long gin = kginDraw);
+    void _PaintSelection(PGraphicsEnvironment pgnv, long cp1, long cp2, bool drawCaret, long gin);
 
     virtual long _ScvMax(bool fVert);
     virtual void _Scroll(long scaHorz, long scaVert, long scvHorz = 0, long scvVert = 0);

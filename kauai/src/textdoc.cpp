@@ -591,33 +591,7 @@ void TextDocumentByteStreamDisplay::_SwitchSel(bool fOn, bool fDraw)
 ***************************************************************************/
 void TextDocumentByteStreamDisplay::_InvertSel(PGraphicsEnvironment pgnv, bool fDraw)
 {
-    AssertThis(0);
-    AssertPo(pgnv, 0);
-    RC rc, rcT;
-    long ln;
-
-    if (_selection.anchor == _selection.focus)
-    {
-        // insertion bar
-        ln = _LnFromIch(_selection.anchor);
-        if (!FIn(ln, 0, _clnDisp))
-            return;
-
-        rc.xpLeft = _XpFromLnIch(pgnv, ln, _selection.anchor) - 1;
-        rc.xpRight = rc.xpLeft + 2;
-        rc.ypTop = LwMul(ln, _dypLine);
-        rc.ypBottom = rc.ypTop + _dypLine;
-        GetRc(&rcT, cooLocal);
-        if (rcT.FIntersect(&rc))
-        {
-            if (fDraw)
-                pgnv->FillRc(&rcT, kacrInvert);
-            else
-                InvalRc(&rcT, kginMark);
-        }
-    }
-    else
-        _InvertIchRange(pgnv, _selection.anchor, _selection.focus, fDraw);
+    _PaintSelection(pgnv, _selection.anchor, _selection.focus, true, fDraw);
 }
 
 /***************************************************************************
@@ -625,74 +599,34 @@ void TextDocumentByteStreamDisplay::_InvertSel(PGraphicsEnvironment pgnv, bool f
 ***************************************************************************/
 void TextDocumentByteStreamDisplay::_InvertIchRange(PGraphicsEnvironment pgnv, long ich1, long ich2, bool fDraw)
 {
+    _PaintSelection(pgnv, ich1, ich2, false, fDraw);
+}
+
+void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, long ich1, long ich2, bool drawCaret,
+                                                   bool fDraw)
+{
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertIn(ich1, 0, _pbsf->IbMac() + 1);
     AssertIn(ich2, 0, _pbsf->IbMac() + 1);
-    RC rc, rcClip, rcT;
-    long ln1, ln2, xp2;
 
-    if (ich1 == ich2)
-        return;
-    SortLw(&ich1, &ich2);
-    ln1 = _LnFromIch(ich1);
-    ln2 = _LnFromIch(ich2);
-    if (ln1 >= _clnDisp || ln2 < 0)
-        return;
-
-    GetRc(&rcClip, cooLocal);
-    rc.xpLeft = _XpFromLnIch(pgnv, ln1, ich1);
-    rc.ypTop = LwMul(ln1, _dypLine);
-    rc.ypBottom = LwMul(ln1 + 1, _dypLine);
-    xp2 = _XpFromLnIch(pgnv, ln2, ich2);
-
-    if (ln2 == ln1)
-    {
-        // only one line involved
-        rc.xpRight = xp2;
-        if (rcT.FIntersect(&rc, &rcClip))
-        {
-            if (fDraw)
-                pgnv->HiliteRc(&rcT, kacrWhite);
-            else
-                InvalRc(&rcT);
-        }
-        return;
-    }
-
-    // invert the sel on the first line
-    rc.xpRight = rcClip.xpRight;
-    if (rcT.FIntersect(&rc, &rcClip))
-    {
-        if (fDraw)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT);
-    }
-
-    // invert the main rectangular block
-    rc.xpLeft = kdxpIndentTxdd - _scrollPosition.horizontal;
-    rc.ypTop = rc.ypBottom;
-    rc.ypBottom = LwMul(ln2, _dypLine);
-    if (rcT.FIntersect(&rc, &rcClip))
-    {
-        if (fDraw)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT);
-    }
-
-    // invert the last line
-    rc.ypTop = rc.ypBottom;
-    rc.ypBottom = LwMul(ln2 + 1, _dypLine);
-    rc.xpRight = xp2;
-    if (rcT.FIntersect(&rc, &rcClip))
-    {
-        if (fDraw)
-            pgnv->HiliteRc(&rcT, kacrWhite);
-        else
-            InvalRc(&rcT);
-    }
+    static const MMByteTextSelectionLayout services{
+        TextSelectionGraphicsHost::Bounds,
+        [](void *context, MMI32 line, MMI32 byte, MMI32 *x) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                *x = static_cast<TextDocumentByteStreamDisplay *>(host.view)->_XpFromLnIch(host.graphics, line, byte);
+                return 1;
+            });
+        }};
+    TextSelectionGraphicsHost host(this, pgnv);
+    MMTextSelectionRects rects;
+    const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret,
+                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _clnDisp, _dypLine,
+                                                     &services, &host, &rects);
+    host.Rethrow();
+    if (result > 0)
+        host.Paint(rects, fDraw ? kginDraw : kginMark, fDraw ? kginDraw : kginDefault);
 }
 
 /***************************************************************************

@@ -103,6 +103,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     void _SwitchSel(bool fOn, bool fDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, bool fDraw);
     void _InvertIchRange(PGraphicsEnvironment pgnv, long ich1, long ich2, bool fDraw);
+    void _PaintSelection(PGraphicsEnvironment pgnv, long ich1, long ich2, bool drawCaret, bool fDraw);
     long _LnFromIch(long ich);
     long _IchMinLn(long ln);
     long _XpFromLnIch(PGraphicsEnvironment pgnv, long ln, long ich);
