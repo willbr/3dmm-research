@@ -4,6 +4,7 @@
 #include "pixel_canvas.h"
 #ifdef KAUAI_FREETYPE
 #include "font_freetype.h"
+#include "mm/freetype_host.h"
 #include "mm/font_sfnt.h"
 #endif
 #define NOMINMAX
@@ -22,15 +23,6 @@ struct DcGuard
     {
         if (value)
             DeleteDC(value);
-    }
-};
-struct FileGuard
-{
-    HANDLE value;
-    ~FileGuard()
-    {
-        if (value != INVALID_HANDLE_VALUE)
-            CloseHandle(value);
     }
 };
 std::vector<std::uint8_t> ReadSfnt(HDC dc)
@@ -305,53 +297,20 @@ std::unique_ptr<Face> CreateStudioFace(void *nativeFont)
         TEXTMETRICW metrics = {};
         DcGuard ownedDc = {CreateCompatibleDC(nullptr)};
         HDC dc = ownedDc.value;
-        std::vector<std::uint8_t> bytes;
-        bool valid = dc && GetObjectW(static_cast<HFONT>(nativeFont), sizeof(description), &description);
-        if (valid)
+        if (dc && GetObjectW(static_cast<HFONT>(nativeFont), sizeof(description), &description))
         {
             SelectObject(dc, static_cast<HFONT>(nativeFont));
-            valid = GetTextMetricsW(dc, &metrics) != 0;
-            bytes = ReadSfnt(dc);
-            if (bytes.empty() && _wcsicmp(description.lfFaceName, L"System") == 0)
+            if (GetTextMetricsW(dc, &metrics))
             {
-                wchar_t path[MAX_PATH];
-                const auto length = GetWindowsDirectoryW(path, MAX_PATH);
-                if (length && length + 32 < MAX_PATH)
+                const MMFreeTypeGdiRequest selected{description.lfFaceName, description.lfHeight,
+                    {metrics.tmAscent, metrics.tmHeight, metrics.tmExternalLeading},
+                    description.lfWeight >= FW_BOLD, description.lfItalic != 0};
+                auto face = CreateGdiSelectedFreeTypeFace(ReadSfnt(dc), selected, description.lfUnderline != 0);
+                if (face)
                 {
-                    std::wcscat(path, metrics.tmHeight > 18 ? L"\\Fonts\\8514sys.fon" : L"\\Fonts\\vgasys.fon");
-                    FileGuard ownedFile = {
-                        CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr)};
-                    auto file = ownedFile.value;
-                    if (file != INVALID_HANDLE_VALUE)
-                    {
-                        LARGE_INTEGER size = {};
-                        DWORD read = 0;
-                        if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= INT32_MAX)
-                        {
-                            bytes.resize(static_cast<std::size_t>(size.QuadPart));
-                            if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) ||
-                                read != bytes.size())
-                                bytes.clear();
-                        }
-                    }
+                    RecordFontFace(true);
+                    return face;
                 }
-            }
-        }
-        if (valid && !bytes.empty())
-        {
-            FreeTypeOptions request;
-            const auto pixels = description.lfHeight < 0 ? -std::int64_t(description.lfHeight) : metrics.tmHeight;
-            request.pixels = pixels > 0 && pixels <= 32767 ? static_cast<std::int32_t>(pixels) : 0;
-            request.bold = description.lfWeight >= FW_BOLD;
-            request.italic = description.lfItalic != 0;
-            request.underline = description.lfUnderline != 0;
-            request.useCellMetrics = true;
-            request.cellMetrics = {0, metrics.tmHeight, metrics.tmAscent, metrics.tmExternalLeading};
-            auto face = CreateFreeTypeFace(std::move(bytes), request);
-            if (face)
-            {
-                RecordFontFace(true);
-                return face;
             }
         }
         RecordFontCreationFallback();

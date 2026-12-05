@@ -50,7 +50,19 @@ static void check_utf8_file(void)
     CHECK(file && mm_native_file_read(file, bytes, sizeof(bytes)) && !memcmp(bytes, "CHN2", sizeof(bytes)));
     mm_native_file_close(file);
 #ifdef _WIN32
-    CHECK(_wremove(L"archive-\xd83c\xdfac.3mm") == 0);
+    {
+        static const wchar_t wide_path[] = L"archive-\xd83c\xdfac.3mm";
+        MMFontBytes font = {0};
+        unsigned char *owned;
+        CHECK(mm_font_bytes_read_utf16(wide_path, &font));
+        CHECK(font.size == sizeof(bytes) && !memcmp(font.data, bytes, sizeof(bytes)));
+        owned = font.data;
+        CHECK(!mm_file_font_read_system_bitmap(L"System ", 19, &font));
+        CHECK(_wremove(wide_path) == 0);
+        CHECK(!mm_font_bytes_read_utf16(wide_path, &font));
+        CHECK(font.data == owned && font.size == sizeof(bytes) && !memcmp(font.data, bytes, sizeof(bytes)));
+        mm_font_bytes_clear(&font);
+    }
     options.write = 1;
     options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
     CHECK(!mm_native_file_open_utf8("bad-\xf0\x9f", &options));

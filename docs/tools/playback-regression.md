@@ -30489,3 +30489,38 @@ suite `20261205T024613Z-b06ce09f`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 GDI System bitmap fallback (5 December 2026)
+
+The Windows comparison matched 12 bitmap reads against the previous
+paths. The files contained 7,280 VGA bytes and 9,280 8514 bytes. All 176
+size, cell and style requests matched the previous open, including 32
+rejections. All 104 Studio GDI handle opens matched metrics and both
+coverage planes, with 80 VGA and 24 8514 selections. A failed reconstructed
+SFNT open consumed its bytes without opening the System bitmap. The
+outline path still matched all 120 selected-font reads and 112
+FreeType opens.
+
+Both native file test profiles read a non-ASCII filename and preserved
+the caller's bytes after failure. The changed C code passed the strict
+Windows C89 checks. The font source and location code also cross-compiled
+for x86 and x64 Windows in ANSI and Unicode profiles, x86 and x64 Linux,
+and ARM64 macOS.
+
+Native SDL passed `pixel-storage-gdi` and all 6,480 packed drawing
+comparisons. The complete `font-gdi` fixture still reported the existing
+System font metrics mismatch at 24 pixels and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, the standalone x86 renderer, 25
+Classic checks and 19 engine AddressSanitizer checks passed. SDL and
+Classic matched the reference save/load trace on their first runs. All
+nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T025530Z-114cd092`, scrolling-caption
+suite `20261205T025530Z-0af4507c`, and background suite
+`20261205T025530Z-d8d0d53f` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

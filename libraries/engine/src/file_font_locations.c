@@ -4,6 +4,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <wchar.h>
 #endif
 
 struct MMOwnedFileFontLocations
@@ -73,6 +74,29 @@ static int add_roots(MMOwnedFileFontLocations *owner, const MMNativePathChar *li
 }
 
 #ifdef _WIN32
+static const char *system_bitmap_suffix(MMI32 cell_height)
+{
+    return cell_height > 18 ? "\\Fonts\\8514sys.fon" : "\\Fonts\\vgasys.fon";
+}
+
+int mm_file_font_read_system_bitmap(const wchar_t *family, MMI32 cell_height, MMFontBytes *out)
+{
+    wchar_t path[MAX_PATH], *end;
+    const char *suffix;
+    UINT length;
+    if (!family || _wcsicmp(family, L"System") != 0)
+        return 0;
+    length = GetWindowsDirectoryW(path, MAX_PATH);
+    if (!length || length >= MAX_PATH - 32)
+        return 0;
+    end = path + length;
+    suffix = system_bitmap_suffix(cell_height);
+    while (*suffix)
+        *end++ = (unsigned char)*suffix++;
+    *end = 0;
+    return mm_font_bytes_read_utf16(path, out);
+}
+
 static int discover(MMOwnedFileFontLocations *owner)
 {
     MMNativePathChar path[32768];
@@ -88,7 +112,7 @@ static int discover(MMOwnedFileFontLocations *owner)
     {
         if (!add_root(owner, path, length, "\\Fonts", 0))
             return 0;
-        owner->view.system_bitmap = append_path(path, length, "\\Fonts\\vgasys.fon");
+        owner->view.system_bitmap = append_path(path, length, system_bitmap_suffix(MM_FILE_FONT_DEFAULT_PIXELS));
         if (!owner->view.system_bitmap)
             return 0;
     }

@@ -37,6 +37,10 @@ void *mm_native_file_open(const MMNativePathChar *path, const MMNativeOpenOption
 {
     return open_file(path, o, sizeof(*path) == sizeof(WCHAR));
 }
+void *mm_native_file_open_utf16(const wchar_t *path, const MMNativeOpenOptions *o)
+{
+    return open_file(path, o, 1);
+}
 static WCHAR *wide_path(const char *path, int *result)
 {
     int count;
@@ -68,7 +72,7 @@ void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOption
         return NULL;
     changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                  &previous);
-    file = open_file(wide, o, 1);
+    file = mm_native_file_open_utf16(wide, o);
     if (result)
     {
         error = file ? ERROR_SUCCESS : GetLastError();

@@ -183,20 +183,27 @@ MMFreeTypeFace *mm_freetype_open_owned(MMFreeTypeData *data, const MMFreeTypeReq
     return face;
 }
 
+MMFreeTypeFace *mm_freetype_open_bytes(MMFontBytes *bytes, const MMFreeTypeRequest *request)
+{
+    MMFreeTypeData data;
+    data.bytes = bytes->data;
+    data.size = bytes->size;
+    data.owner = bytes->data;
+    data.release = free;
+    bytes->data = NULL;
+    bytes->size = 0;
+    return mm_freetype_open_owned(&data, request);
+}
+
 MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *source, const MMFreeTypeRequest *request)
 {
     MMFontBytes bytes = {0};
-    MMFreeTypeData data;
     MMFreeTypeRequest selected;
     if (!source || !request || !mm_font_source_read(source, &bytes))
         return NULL;
     selected = *request;
     selected.face_index = source->info.face_index;
-    data.bytes = bytes.data;
-    data.size = bytes.size;
-    data.owner = bytes.data;
-    data.release = free;
-    return mm_freetype_open_owned(&data, &selected);
+    return mm_freetype_open_bytes(&bytes, &selected);
 }
 
 MMFreeTypeFace *mm_freetype_open_legacy_source(const MMFontSource *source, MMI32 pixels, int bold, int italic)

@@ -52,16 +52,11 @@ void mm_font_sources_clear(MMFontSources *sources)
     memset(sources, 0, sizeof(*sources));
 }
 
-static int read_file(const MMNativePathChar *path, MMFontBytes *out)
+static int read_open_file(void *file, MMFontBytes *out)
 {
-    MMNativeOpenOptions options;
     MMFontBytes bytes = {0};
-    void *file;
     MMU32 size;
     int ok;
-    mm_native_open_options_init(&options);
-    options.deny_write = 0;
-    file = mm_native_file_open(path, &options);
     if (!file)
         return 0;
     ok = mm_native_file_size(file, &size) && size <= 2147483647UL &&
@@ -76,6 +71,23 @@ static int read_file(const MMNativePathChar *path, MMFontBytes *out)
     *out = bytes;
     return 1;
 }
+
+static int read_file(const MMNativePathChar *path, MMFontBytes *out)
+{
+    MMNativeOpenOptions options;
+    mm_native_open_options_init(&options);
+    options.deny_write = 0;
+    return read_open_file(mm_native_file_open(path, &options), out);
+}
+
+#ifdef _WIN32
+int mm_font_bytes_read_utf16(const wchar_t *path, MMFontBytes *out)
+{
+    MMNativeOpenOptions options;
+    mm_native_open_options_init(&options);
+    return read_open_file(mm_native_file_open_utf16(path, &options), out);
+}
+#endif
 
 static int reserve_faces(MMFontSources *sources, size_t extra)
 {

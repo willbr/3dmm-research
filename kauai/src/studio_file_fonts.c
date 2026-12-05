@@ -10,6 +10,28 @@
 #include <pthread.h>
 #endif
 
+#ifdef _WIN32
+MMFreeTypeFace *mm_freetype_open_gdi_selected(const MMFreeTypeGdiRequest *selected, MMFreeTypeData *sfnt)
+{
+    MMFreeTypeRequest request = {0};
+    MMFontBytes bitmap = {0};
+    MMI32 pixels = selected->cell.cell_height;
+    if (selected->height < 0)
+        pixels = selected->height >= -32767 ? -selected->height : 0;
+    request.pixels = pixels > 0 && pixels <= 32767 ? pixels : 0;
+    request.bitmap_scale = 1;
+    request.bold = selected->bold;
+    request.italic = selected->italic;
+    request.monochrome = 1;
+    request.cell_override = &selected->cell;
+    if (sfnt)
+        return mm_freetype_open_owned(sfnt, &request);
+    if (!mm_file_font_read_system_bitmap(selected->family, selected->cell.cell_height, &bitmap))
+        return NULL;
+    return mm_freetype_open_bytes(&bitmap, &request);
+}
+#endif
+
 static int probe_system(const MMFontSource *source)
 {
     static const MMFreeTypeText text = {"Ag", 2, 1};

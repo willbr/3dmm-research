@@ -42,6 +42,8 @@ MMFreeTypeFace *mm_freetype_open(const unsigned char *, size_t, const MMFreeType
 /* A descriptor with a release callback is cleared and consumed even on failure.
  * The callback runs after the face stops using the bytes and must not throw. */
 MMFreeTypeFace *mm_freetype_open_owned(MMFreeTypeData *, const MMFreeTypeRequest *);
+/* Consume a C-owned font file buffer, including on failure. */
+MMFreeTypeFace *mm_freetype_open_bytes(MMFontBytes *, const MMFreeTypeRequest *);
 /* Use the source's collection index and retain independently owned font bytes. */
 MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *, const MMFreeTypeRequest *);
 /* Open a monochrome source with legacy cell metrics and an unscaled bitmap. */

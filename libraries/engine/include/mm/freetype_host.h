@@ -18,6 +18,20 @@ int mm_freetype_host_configure(MMFileFontHost *, const MMFileFontLocations *);
 MMFreeTypeFace *mm_freetype_host_open(const MMFileFontHost *, const MMTextHost *, const MMFreeTypeText *family,
                                       MMI32 pixels, int bold, int italic);
 
+#ifdef _WIN32
+typedef struct MMFreeTypeGdiRequest
+{
+    const wchar_t *family;
+    MMI32 height; /* GDI font description height. */
+    MMFontCellMetrics cell;
+    int bold, italic;
+} MMFreeTypeGdiRequest;
+
+/* Consume the reconstructed selected SFNT. A null SFNT requests the
+ * System bitmap fallback. GDI's measured cell metrics override either face. */
+MMFreeTypeFace *mm_freetype_open_gdi_selected(const MMFreeTypeGdiRequest *, MMFreeTypeData *sfnt);
+#endif
+
 /* Fill an empty dense staging table with native names and 32-bit fixed-pitch
  * flags. Compare supplies the host's user collation. On failure, discard the
  * staging table. The System index is written only on success. */

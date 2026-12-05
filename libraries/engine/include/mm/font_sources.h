@@ -44,6 +44,11 @@ typedef int (*MMFontInspect)(const unsigned char *, size_t, int (*face)(void *, 
  * the buffer on success. Clear restores the empty state. */
 int mm_font_bytes_allocate(MMFontBytes *, size_t);
 void mm_font_bytes_clear(MMFontBytes *);
+#ifdef _WIN32
+/* Read an independently owned font buffer using the Windows read-only share.
+ * Failure leaves the output intact. */
+int mm_font_bytes_read_utf16(const wchar_t *, MMFontBytes *);
+#endif
 void mm_font_sources_clear(MMFontSources *);
 
 /* Register all inspected faces or leave the catalogue unchanged. File

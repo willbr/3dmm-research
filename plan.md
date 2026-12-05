@@ -3107,9 +3107,14 @@ retains directory order, replaces collection offsets, zeroes padding and
 updates table and font checksums. Windows supplies the selected directory
 and the named table reads.
 
-Next, move the GDI System bitmap fallback selection and source opening
-into C89. Share the native file services and preserve the selected size
-and measured cell overrides.
+C89 now selects and opens the GDI System bitmap fallback through the
+native file services. The source stays UTF-16 in both Windows build
+profiles. C89 keeps the measured height cutoff, requested pixel size,
+style and cell metrics when it opens the selected SFNT or fallback.
+
+Next, move the GDI font description, metrics query and selected SFNT
+read into a C89 Windows adapter. Give it ownership of the temporary
+device context and font bytes through the FreeType open.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

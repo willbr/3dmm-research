@@ -3383,6 +3383,10 @@ smoothed text. C89 copies the flushed patch into the provider's output.
 retains directory order, assigns new padded offsets, and computes table
 checksums and the head adjustment. GDI reports the selected directory
 and reads each table by tag, including for a face inside a collection.
+`file_font_locations.c` resolves the GDI System bitmap from the measured
+height and reads it through the shared Windows UTF-16 file path.
+`studio_file_fonts.c` opens the reconstructed SFNT or the selected
+System bitmap with GDI's requested size, styles and measured cell.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for
