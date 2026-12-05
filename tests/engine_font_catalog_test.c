@@ -630,6 +630,83 @@ static void check_packed_font_paint(void)
            !memcmp(pixels + 6, original + 6, sizeof(pixels) - 6));
 }
 
+typedef struct TestIndexedPaint
+{
+    const MMPixelSurface *target;
+    const MMPixelRect *clip;
+    MMU32 background;
+    int sequence;
+} TestIndexedPaint;
+
+static void indexed_fill(void *context, const MMPixelRect *bounds)
+{
+    TestIndexedPaint *test = context;
+    MMPixelBrush brush = {{15, 15}, {0, 0}, {255, 255, 255, 255, 255, 255, 255, 255}};
+    assert(test->sequence == 0 && bounds->right == 4 && bounds->bottom == 2);
+    test->sequence = 1;
+    mm_pixel_fill_rect(test->target, &brush, bounds, test->clip, NULL, -1, -1);
+}
+
+static void indexed_prepare(void *context, MMPixelMono *mono, unsigned char *paper_reference)
+{
+    TestIndexedPaint *test = context;
+    test->sequence = test->sequence * 10 + 2;
+    mono->foreground_reference = 1;
+    *paper_reference = 2;
+}
+
+static void indexed_background(void *context, MMU32 background)
+{
+    TestIndexedPaint *test = context;
+    test->sequence = test->sequence * 10 + 3;
+    test->background = background;
+}
+
+static void check_indexed_font_paint(void)
+{
+    static const unsigned char ink[] = {255, 127, 128, 255, 255}, paper[] = {255, 255, 255, 255, 255};
+    static const unsigned char mono_palette[] = {0, 0, 0, 0, 255, 255, 255, 0};
+    static const MMPixelRect clip = {1, 0, 4, 1};
+    unsigned char pixels[] = {0x66, 0x66, 0x77, 0x66, 0x66, 0x88};
+    unsigned char palette[64] = {0};
+    MMPixelImage target = {{NULL, 4, 2, 3, 4}, NULL, 16};
+    MMFontPlacement placement = {{0, 0, 4, 2}, {0, 0, 4, 1}};
+    MMFontPaintMask mask = {{0, 0, 4, 1}, 5, ink, paper, sizeof(ink), sizeof(paper)};
+    TestIndexedPaint test = {NULL, &clip, 0, 0};
+    MMFontIndexedPaint services = {NULL, indexed_fill, indexed_prepare, indexed_background};
+
+    palette[2 * 4 + 2] = palette[3 * 4 + 2] = 153; /* First index wins a tie. */
+    palette[7 * 4] = 255;
+    target.surface.pixels = pixels;
+    target.palette = palette;
+    test.target = &target.surface;
+    services.context = &test;
+    assert(mm_font_draw_indexed(&target, &placement, &mask, 0x990000, MM_FONT_PAINT_OPAQUE, 0xff,
+                                &clip, NULL, &services));
+    assert(test.sequence == 2 && pixels[0] == 0x67 && pixels[1] == 0x22 && pixels[2] == 0x77 && pixels[5] == 0x88);
+
+    memset(pixels, 0x66, sizeof(pixels));
+    test.sequence = 0;
+    assert(mm_font_draw_indexed(&target, &placement, &mask, 0x990000, MM_FONT_PAINT_INVERT, 0,
+                                &clip, NULL, &services));
+    assert(test.sequence == 12 && pixels[0] == 0x69 && pixels[1] == 0x22 && pixels[2] == 0x66);
+
+    memset(pixels, 0xff, sizeof(pixels));
+    test.sequence = 0;
+    target.surface.depth = 1;
+    target.colours = 2;
+    target.palette = mono_palette;
+    assert(mm_font_draw_indexed(&target, &placement, &mask, 0x103050, MM_FONT_PAINT_OPAQUE, 0x103050,
+                                &clip, NULL, &services));
+    assert(test.sequence == 23 && test.background == 0x02503010UL && pixels[0] == 0xbf && pixels[1] == 0xff);
+
+    placement.cell.left = 2147483647L;
+    mask.bounds.left = 1;
+    assert(!mm_font_draw_indexed(&target, &placement, &mask, 0, MM_FONT_PAINT_TRANSPARENT, 0,
+                                 &clip, NULL, &services));
+    assert(test.sequence == 23 && pixels[0] == 0xbf);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -760,6 +837,7 @@ int main(void)
     check_font_placement();
     check_font_paint();
     check_packed_font_paint();
+    check_indexed_font_paint();
     check_glyph_composition();
     return 0;
 }

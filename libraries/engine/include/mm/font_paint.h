@@ -3,6 +3,7 @@
 #define MM_ENGINE_FONT_PAINT_H
 #include "font_metrics.h"
 #include "glyph_bitmap.h"
+#include "pixel_paint.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +47,24 @@ typedef struct MMFontPackedPaint
  * and remain live through the call. Callbacks must not throw. */
 int mm_font_draw_packed(const MMPixelSurface *, const MMPixelRect *, const struct MMRegion *,
                          const MMFontPackedPaint *);
+
+typedef struct MMFontIndexedPaint
+{
+    void *context;
+    /* Use the host's solid brush for its background fill or inversion. */
+    void (*fill)(void *, const MMPixelRect *);
+    /* Flush native drawing, activate the palette and read colour references. */
+    void (*prepare)(void *, MMPixelMono *, unsigned char *paper_reference);
+    void (*background)(void *, MMU32 tagged_bgr);
+} MMFontIndexedPaint;
+
+/* Paint indexed glyphs at the legacy half-coverage threshold. Paper is
+ * painted before ink. A fill or inversion uses the host's rectangle brush.
+ * The target palette stays live through the call and may be refreshed by
+ * the host. Callbacks must not throw. */
+int mm_font_draw_indexed(const MMPixelImage *, const MMFontPlacement *, const MMFontPaintMask *,
+                          MMU32 ink, int mode, MMU32 paper, const MMPixelRect *, const struct MMRegion *,
+                          const MMFontIndexedPaint *);
 
 #ifdef __cplusplus
 }

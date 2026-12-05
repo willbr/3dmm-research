@@ -30251,3 +30251,27 @@ suite `20261205T013357Z-381c0370`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio indexed text drawing (5 December 2026)
+
+The native fixture checked first-index palette ties, the 127/128 coverage
+boundary, paper-before-ink order, inversion, monochrome colour references
+and coordinate failure before drawing. The C89 path validates the mask
+lengths before a fill or write. Under AddressSanitizer, 108,000 differential
+draws matched indexed bytes and row padding, clip and region handling, and
+monochrome background state. The indexed painter passed strict C89 on
+Windows and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the graphics port's
+pixel fixture. The SDL runtime compile check, 30 x86 checks, the standalone
+x86 renderer, 25 Classic checks and 19 engine AddressSanitizer checks passed.
+SDL and Classic matched the reference save/load trace on their first runs.
+All nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T014111Z-d2f1d918`, scrolling-caption
+suite `20261205T014111Z-a0bb8464`, and background suite
+`20261205T014111Z-c0688150` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

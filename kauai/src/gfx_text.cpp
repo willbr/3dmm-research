@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 // Shared Studio text layout and rasterization; native font selection is an adapter.
 #include "font_host.h"
+#include "mm/font_paint.h"
 #include "pixel_canvas.h"
 #include <cstring>
 #include <memory>
@@ -74,10 +75,6 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
     const bool opaque = drawing->acrBack != kacrClear && drawing->acrBack != kacrInvert;
     if (!_FHostText(text, count, point, font, placement, _cbitPixel < 16 ? &mask : nullptr, opaque))
         return false;
-    const auto x = std::int64_t(placement.cell.left) + mask.left;
-    const auto y = std::int64_t(placement.cell.top) + mask.top;
-    if (x < INT32_MIN || x > INT32_MAX || y < INT32_MIN || y > INT32_MAX)
-        return false;
     KauaiPixels::Brush background;
     if (opaque)
     {
@@ -87,29 +84,18 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
         if (!_FGetPixelBrush(&fill, background) || background.foreground.mode != KauaiPixels::InkMode::color)
             return false;
     }
-    if (_cbitPixel < 16 && (drawing->acrBack == kacrInvert || (opaque && mask.background.empty())))
-    {
-        const auto &bounds = drawing->acrBack == kacrInvert ? placement.logical : placement.cell;
-        SystemRectangle rectangle = {bounds.left, bounds.top, bounds.right, bounds.bottom};
-        GraphicsDrawingData fill = *drawing;
-        fill.grfgdd = fgddFill;
-        fill.acrFore = drawing->acrBack;
-        DrawRcs(&rectangle, &fill);
-    }
     RC clip;
     if (drawing->prcsClip)
         clip = *drawing->prcsClip;
-    Flush();
-    KauaiPixels::Coverage8 coverage = {mask.coverage.data(), mask.width, mask.height, mask.pitch};
-    KauaiPixels::Coverage8 backgroundCoverage = {mask.background.data(), mask.width, mask.height, mask.pitch};
+    const auto mode = opaque                           ? KauaiFonts::Background::opaque
+                      : drawing->acrBack == kacrInvert ? KauaiFonts::Background::invert
+                                                       : KauaiFonts::Background::transparent;
     if (_cbitPixel >= 16)
     {
         const KauaiFonts::Text input = {text, static_cast<std::size_t>(count),
                                         sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16
                                                            : KauaiFonts::Encoding::legacyBytes};
-        const auto mode = opaque                           ? KauaiFonts::Background::opaque
-                          : drawing->acrBack == kacrInvert ? KauaiFonts::Background::invert
-                                                           : KauaiFonts::Background::transparent;
+        Flush();
         if (!_fontFace->DrawPacked(input, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel}, placement,
                                    brush.foreground.rgb, mode, background.foreground.rgb,
                                    drawing->prcsClip ? &clip : nullptr, _pregnClip))
@@ -117,56 +103,46 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
     }
     else
     {
-        _EnsurePalette();
-        auto mono = _MonochromeBrushState(drawing);
-        if (_cbitPixel == 1 && opaque)
+        static_assert(sizeof(Color) == 4, "indexed text palette layout");
+        struct IndexedPaint
         {
-            mono.backgroundRgb = background.foreground.rgb;
-            mono.backgroundReference = _PixelColorReference(drawing->acrBack);
-        }
-        const auto nearest = [&](std::uint32_t rgb, AbstractColor origin) -> std::uint32_t {
-            if (_cbitPixel == 1)
-                return KauaiPixels::ResolveMonochromeColor(rgb, _PixelColorReference(origin), mono, _rgclrPixels);
-            long index = 0, distance = klwMax;
-            for (long i = 0; i < (1L << _cbitPixel); ++i)
-            {
-                const auto &color = _rgclrPixels[i];
-                const long red = color.bRed - static_cast<long>((rgb >> 16) & 255);
-                const long green = color.bGreen - static_cast<long>((rgb >> 8) & 255);
-                const long blue = color.bBlue - static_cast<long>(rgb & 255);
-                const long candidate = red * red + green * green + blue * blue;
-                if (candidate < distance)
-                {
-                    index = i;
-                    distance = candidate;
-                }
-            }
-            return static_cast<std::uint8_t>(index);
-        };
-        const auto paint = [&](const KauaiPixels::Coverage8 &source, std::uint32_t rgb, AbstractColor origin) {
-            if (_cbitPixel == 8)
-            {
-                KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-                KauaiPixels::DrawCoverage(surface, source, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
-                                          static_cast<std::uint8_t>(nearest(rgb, origin)),
-                                          drawing->prcsClip ? &clip : nullptr, _pregnClip);
-            }
-            else
-            {
-                KauaiPixels::PackedSurface surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
-                KauaiPixels::DrawCoverage(surface, source, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y),
-                                          nearest(rgb, origin), drawing->prcsClip ? &clip : nullptr, _pregnClip);
-            }
-        };
-        if (opaque)
-            paint(backgroundCoverage, background.foreground.rgb, drawing->acrBack);
-        paint(coverage, brush.foreground.rgb, drawing->acrFore);
-    }
-    if (_cbitPixel == 1 && opaque)
-    {
-        const auto rgb = background.foreground.rgb;
-        _SetPixelBackgroundColor((std::uint32_t(_PixelColorReference(drawing->acrBack)) << 24) | ((rgb & 255) << 16) |
-                                 (rgb & 0xFF00) | ((rgb >> 16) & 255));
+            GraphicsPort &port;
+            GraphicsDrawingData *drawing;
+        } paint{*this, drawing};
+        const MMFontIndexedPaint services{&paint,
+            [](void *context, const MMPixelRect *bounds) {
+                auto &paint = *static_cast<IndexedPaint *>(context);
+                SystemRectangle rectangle{bounds->left, bounds->top, bounds->right, bounds->bottom};
+                GraphicsDrawingData fill = *paint.drawing;
+                fill.grfgdd = fgddFill;
+                fill.acrFore = paint.drawing->acrBack;
+                paint.port.DrawRcs(&rectangle, &fill);
+            },
+            [](void *context, MMPixelMono *mono, unsigned char *paperReference) {
+                auto &paint = *static_cast<IndexedPaint *>(context);
+                paint.port.Flush();
+                paint.port._EnsurePalette();
+                const auto state = paint.port._MonochromeBrushState(paint.drawing);
+                *mono = {state.backgroundRgb, state.backgroundReference, state.foregroundReference,
+                         state.alternateReference, state.collapseEqualColors};
+                if (paint.port._cbitPixel == 1)
+                    *paperReference = paint.port._PixelColorReference(paint.drawing->acrBack);
+            },
+            [](void *context, MMU32 taggedBgr) { static_cast<IndexedPaint *>(context)->port._SetPixelBackgroundColor(taggedBgr); }};
+        const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},
+                                  reinterpret_cast<const unsigned char *>(_rgclrPixels), 1 << _cbitPixel};
+        const MMFontPlacement native{{placement.logical.left, placement.logical.top, placement.logical.right,
+                                      placement.logical.bottom},
+                                     {placement.cell.left, placement.cell.top, placement.cell.right, placement.cell.bottom}};
+        const MMFontPaintMask coverage{{mask.left, mask.top, mask.width, mask.height}, mask.pitch,
+                                       mask.coverage.data(), mask.background.data(), mask.coverage.size(),
+                                       mask.background.size()};
+        const MMPixelRect bounds = drawing->prcsClip ? MMPixelRect{clip.xpLeft, clip.ypTop, clip.xpRight, clip.ypBottom}
+                                                     : MMPixelRect{};
+        if (!mm_font_draw_indexed(&target, &native, &coverage, brush.foreground.rgb, static_cast<int>(mode),
+                                   background.foreground.rgb, drawing->prcsClip ? &bounds : nullptr,
+                                   _pregnClip ? _pregnClip->Geometry() : nullptr, &services))
+            return false;
     }
     if (font->grfont & fontBoxed)
     {

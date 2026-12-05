@@ -3348,6 +3348,10 @@ The packed text path in `pixel_paint.c` also snapshots lower-depth surfaces
 for the font provider and publishes the resulting patch through the
 native pixel copier. RGB555's reserved bit travels through the high byte
 of the snapshot, and Studio supplies the tracked scratch buffers.
+Indexed text coverage uses the same C89 pixel painter for 1-, 4-, and
+8-bit surfaces. It selects palette samples, clips paper and ink, and
+publishes the tagged monochrome background colour. Studio supplies the
+legacy rectangle brush and synchronizes the active palette.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

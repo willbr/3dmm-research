@@ -3067,9 +3067,14 @@ painted patch through the clip and region. It preserves row padding and
 the RGB555 reserved bit on untouched and inverted pixels. The existing
 font providers still supply the painted patch.
 
-Next, move Studio's indexed text drawing into C89 for 1-, 4-, and 8-bit
-destinations. Preserve palette matching, opaque and inverted cells, and
-clipping through the current region.
+C89 now draws Studio text to 1-, 4-, and 8-bit surfaces. It resolves
+palette samples, draws paper before ink at the legacy mask threshold,
+and clips both passes. The graphics port supplies native rectangle
+brushing, palette synchronization, and monochrome background state.
+
+Next, move Studio's text face cache policy into C89. Preserve the portable
+font key and native font handle selection, and replace the active face only
+after its provider opens the replacement successfully.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

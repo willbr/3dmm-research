@@ -554,6 +554,62 @@ int mm_font_draw_packed(const MMPixelSurface *dst, const MMPixelRect *clip, cons
     return copy_font_pixels(dst, &patch, &bounds, clip, region);
 }
 
+static unsigned char indexed_font_colour(const MMPixelImage *target, MMU32 rgb, unsigned char reference,
+                                          const MMPixelMono *mono)
+{
+    return target->surface.depth == 1 ? mm_pixel_monochrome_colour(rgb, reference, mono, target->palette)
+                                      : mm_pixel_nearest(target->palette, target->colours, rgb);
+}
+
+int mm_font_draw_indexed(const MMPixelImage *target, const MMFontPlacement *placement, const MMFontPaintMask *mask,
+                          MMU32 ink_rgb, int mode, MMU32 paper_rgb, const MMPixelRect *clip,
+                          const struct MMRegion *region, const MMFontIndexedPaint *services)
+{
+    const MMPixelSurface *surface = &target->surface;
+    MMPixelMono mono = default_mono;
+    unsigned char paper_reference = 0;
+    MMPixelCoverage coverage;
+    MMWide origin_x, origin_y;
+    MMI32 x, y;
+    if ((surface->depth != 1 && surface->depth != 4 && surface->depth != 8) || !mm_pixel_image_valid(target) ||
+        !valid_font_mask(mask) ||
+        (mode != MM_FONT_PAINT_TRANSPARENT && mode != MM_FONT_PAINT_OPAQUE && mode != MM_FONT_PAINT_INVERT))
+        return 0;
+    origin_x = mm_wide_add(mm_wide_i32(placement->cell.left), mm_wide_i32(mask->bounds.left));
+    origin_y = mm_wide_add(mm_wide_i32(placement->cell.top), mm_wide_i32(mask->bounds.top));
+    x = mm_signed_word(origin_x.low);
+    y = mm_signed_word(origin_y.low);
+    if (origin_x.high != (x < 0 ? -1 : 0) || origin_y.high != (y < 0 ? -1 : 0))
+        return 0;
+
+    if (mode == MM_FONT_PAINT_INVERT || (mode == MM_FONT_PAINT_OPAQUE && !mask->paper_bytes))
+        services->fill(services->context, mode == MM_FONT_PAINT_INVERT ? &placement->logical : &placement->cell);
+    services->prepare(services->context, &mono, &paper_reference);
+    if (surface->depth == 1 && mode == MM_FONT_PAINT_OPAQUE)
+    {
+        mono.background_rgb = paper_rgb;
+        mono.background_reference = paper_reference;
+    }
+    coverage.width = mask->bounds.width;
+    coverage.height = mask->bounds.height;
+    coverage.pitch = mask->pitch;
+    if (mode == MM_FONT_PAINT_OPAQUE && mask->paper_bytes)
+    {
+        coverage.pixels = mask->paper;
+        mm_pixel_draw_coverage(surface, &coverage, x, y, indexed_font_colour(target, paper_rgb, paper_reference, &mono),
+                               0, clip, region);
+    }
+    coverage.pixels = mask->ink;
+    mm_pixel_draw_coverage(surface, &coverage, x, y, indexed_font_colour(target, ink_rgb, mono.foreground_reference, &mono),
+                           0, clip, region);
+    if (surface->depth == 1 && mode == MM_FONT_PAINT_OPAQUE)
+    {
+        const MMU32 bgr = ((paper_rgb & 255) << 16) | (paper_rgb & 0xff00UL) | ((paper_rgb >> 16) & 255);
+        services->background(services->context, ((MMU32)paper_reference << 24) | bgr);
+    }
+    return 1;
+}
+
 int mm_pixel_draw_coverage(const MMPixelSurface *target, const MMPixelCoverage *mask, MMI32 x, MMI32 y, MMU32 sample,
                             int blend_rgb, const MMPixelRect *clip, const struct MMRegion *region)
 {
