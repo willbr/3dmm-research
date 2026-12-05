@@ -3451,8 +3451,11 @@ C89 now stores native scrollbar values, clamps ranges, and maps between
 logical values and thumb positions. It interprets Windows tracking
 notifications and suppresses the extra release command after a final
 position has been queued. Kauai updates the widget and delivers commands.
-Next, move the standard scrollbar, size box and client rectangle geometry
-into C89 using native control dimensions supplied by Kauai.
+C89 now computes the standard scrollbar, size box and client rectangles.
+It preserves the one-pixel border overlaps and reserves the splitter space
+at the start of a document scrollbar. Kauai supplies the control dimensions.
+Next, move native control attachment and teardown into C89, including
+registration failure and unregister-before-destroy ordering.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1552,16 +1552,16 @@ bool DocumentScrollGraphicsObject::_FInit(PDocumentScrollGraphicsObject pdsgSpli
 
     // Create the scroll bars and split boxes
     GraphicsObjectBlock gcb(khidVScroll, this);
-    ScrollBar::GetStandardRc(fscbVert | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel);
-    gcb._rcAbs.ypTop += DocumentScrollWindowSplitter::DypNormal();
+    ScrollBar::GetStandardRc(fscbVert | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel,
+                             DocumentScrollWindowSplitter::DypNormal());
     if (pvNil == ScrollBar::PscbNew(&gcb, fscbVert) || pvNil == DocumentScrollWindowSplitter::PdsspNew(this, fdsspVert))
     {
         return fFalse;
     }
 
     gcb._hid = khidHScroll;
-    ScrollBar::GetStandardRc(fscbHorz | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel);
-    gcb._rcAbs.xpLeft += DocumentScrollWindowSplitter::DxpNormal();
+    ScrollBar::GetStandardRc(fscbHorz | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel,
+                             DocumentScrollWindowSplitter::DxpNormal());
     if (pvNil == ScrollBar::PscbNew(&gcb, fscbHorz) || pvNil == DocumentScrollWindowSplitter::PdsspNew(this, fdsspHorz))
     {
         return fFalse;

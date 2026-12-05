@@ -32628,3 +32628,29 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T184402Z-220bb826` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 scrollbar and size box geometry (5 December 2026)
+
+The document lifecycle fixture checks both scrollbar orientations and all
+16 edge-visibility settings, with splitter insets and unequal, zero and
+one-pixel control dimensions. It checks client offsets for every scrollbar
+combination and the bottom-right size box anchor. The Windows SDL lifecycle
+fixture checks the standard client rectangle and the scrollbar and size box
+bounds reported by Win32 against the system scrollbar dimensions.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 and x64 each passed nine focused checks. All 45 focused portable
+x64 checks passed, including the full C89 syntax check. Native SDL passed
+eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T190215Z-70f9e2bd` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

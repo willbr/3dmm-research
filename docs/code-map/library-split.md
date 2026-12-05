@@ -9070,7 +9070,9 @@ view's limits, vertical text layout and native control updates.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.
-Kauai owns the native widgets and command delivery.
+It also computes the standard scrollbar, size box and client rectangles,
+including border overlaps and document splitter insets. Kauai supplies
+control dimensions and owns the native widgets and command delivery.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

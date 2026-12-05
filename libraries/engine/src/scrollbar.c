@@ -1,9 +1,56 @@
-/* Scrollbar value and tracking policy converted from Kauai ctl.cpp.
+/* Scrollbar geometry, value and tracking policy converted from Kauai ctl.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scrollbar.h"
 #include "mm/document_scroll.h"
-#include "mm/pixel_raster.h"
+#include "mm/graphics_tree.h"
 #include "mm/wide.h"
+
+static const MMPixelRect bottom_right = {MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE,
+    MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
+
+void mm_scrollbar_standard_bounds(MMU32 flags, MMPixelPoint size, MMI32 start_inset,
+                                  MMPixelRect *absolute, MMPixelRect *relative)
+{
+    MMI32 overlap_right = !(flags & MM_SCROLLBAR_SHOW_RIGHT);
+    MMI32 overlap_bottom = !(flags & MM_SCROLLBAR_SHOW_BOTTOM);
+    *relative = bottom_right;
+    if (flags & MM_SCROLLBAR_VERTICAL)
+    {
+        relative->top = 0;
+        absolute->left = -size.x + overlap_right;
+        absolute->top = start_inset - !(flags & MM_SCROLLBAR_SHOW_TOP);
+        absolute->right = overlap_right;
+        absolute->bottom = 1 - size.y + overlap_bottom;
+    }
+    else
+    {
+        relative->left = 0;
+        absolute->left = start_inset - !(flags & MM_SCROLLBAR_SHOW_LEFT);
+        absolute->top = -size.y + overlap_bottom;
+        absolute->right = 1 - size.x + overlap_right;
+        absolute->bottom = overlap_bottom;
+    }
+}
+
+void mm_scrollbar_client_bounds(MMU32 flags, MMPixelPoint size, MMPixelRect *absolute, MMPixelRect *relative)
+{
+    static const MMPixelRect full = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
+    static const MMPixelRect zero = {0, 0, 0, 0};
+    *relative = full;
+    *absolute = zero;
+    if (flags & MM_SCROLLBAR_VERTICAL)
+        absolute->right = -size.x + !(flags & MM_SCROLLBAR_SHOW_RIGHT);
+    if (flags & MM_SCROLLBAR_HORIZONTAL)
+        absolute->bottom = -size.y + !(flags & MM_SCROLLBAR_SHOW_BOTTOM);
+}
+
+void mm_scrollbar_size_box_bounds(MMPixelPoint size, MMPixelRect *absolute, MMPixelRect *relative)
+{
+    *relative = bottom_right;
+    absolute->left = 1 - size.x;
+    absolute->top = 1 - size.y;
+    absolute->right = absolute->bottom = 1;
+}
 
 static MMI32 clamp(MMI32 value, MMI32 minimum, MMI32 maximum)
 {

@@ -57,6 +57,17 @@ class ScrollReceiver : public GraphicsObject
     }
 };
 
+static bool ControlHasBounds(HWND control, HWND window, const RC &expected)
+{
+    RECT rect;
+    if (!GetWindowRect(control, &rect))
+        return false;
+    POINT start{rect.left, rect.top}, end{rect.right, rect.bottom};
+    return ScreenToClient(window, &start) && ScreenToClient(window, &end) &&
+        expected.xpLeft == start.x && expected.ypTop == start.y && expected.xpRight == end.x &&
+        expected.ypBottom == end.y;
+}
+
 static int TestNativeScrollbar(WindowApp *app, HWND window)
 {
     vwig.hinst = GetModuleHandle(nullptr);
@@ -65,14 +76,30 @@ static int TestNativeScrollbar(WindowApp *app, HWND window)
     auto root = GraphicsObject::PgobScreen();
     CHECK(root && root->Hwnd() == window);
 
-    RC bounds(0, 0, 64, 16);
+    RC bounds(4, 3, 60, 43);
     GraphicsObjectBlock parentBlock(7101, root, fgobNil, kginMark, &bounds);
     auto receiver = NewObj ScrollReceiver(&parentBlock);
     CHECK(receiver);
-    GraphicsObjectBlock scrollBlock(khidHScroll, receiver, fgobNil, kginMark, &bounds);
-    auto bar = ScrollBar::PscbNew(&scrollBlock, fscbHorz, 0, -7, 13);
+    GraphicsObjectBlock scrollBlock(khidHScroll, receiver, fgobNil, kginMark);
+    auto bar = ScrollBar::PscbNew(&scrollBlock, fscbHorz | fscbStandardRc | fscbShowRight | fscbShowBottom, 0, -7, 13);
     const auto control = FindWindowExW(window, nullptr, L"ScrollBar", nullptr);
     CHECK(bar && control && Control::PctlFromHctl(control) == bar);
+    const auto width = ScrollBar::DxpNormal(), height = ScrollBar::DypNormal();
+    CHECK(ControlHasBounds(control, window, RC(3, 43 - height, 61 - width, 43)));
+    RC absolute, relative;
+    RC expectedAbsolute(0, 0, -width, -height), expectedRelative(0, 0, krelOne, krelOne);
+    ScrollBar::GetClientRc(fscbVert | fscbHorz | fscbShowRight | fscbShowBottom, &absolute, &relative);
+    CHECK(absolute == expectedAbsolute && relative == expectedRelative);
+
+    auto sizeBox = WindowSizeBox::PwsbNew(root, fgobNil);
+    auto sizeControl = FindWindowExW(window, nullptr, L"ScrollBar", nullptr);
+    if (sizeControl == control)
+        sizeControl = FindWindowExW(window, control, L"ScrollBar", nullptr);
+    RC screen;
+    root->GetRc(&screen, cooLocal);
+    CHECK(sizeBox && sizeControl && Control::PctlFromHctl(sizeControl) == sizeBox);
+    CHECK(ControlHasBounds(sizeControl, window, RC(screen.xpRight + 1 - width, screen.ypBottom + 1 - height,
+                                                    screen.xpRight + 1, screen.ypBottom + 1)));
     CHECK(GetScrollPos(control, SB_CTL) == 7000);
     bar->SetVal(-1, false);
     CHECK(bar->Val() == -1 && GetScrollPos(control, SB_CTL) == 6000);

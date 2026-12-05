@@ -226,30 +226,27 @@ long ScrollBar::DypNormal(void)
 #endif
 }
 
+static MMPixelPoint ScrollbarDimensions(ulong flags = fscbVert | fscbHorz)
+{
+    return {(flags & fscbVert) ? static_cast<MMI32>(ScrollBar::DxpNormal()) : 0,
+            (flags & fscbHorz) ? static_cast<MMI32>(ScrollBar::DypNormal()) : 0};
+}
+
+static RC NativeControlRect(const MMPixelRect &rect)
+{
+    return RC(rect.left, rect.top, rect.right, rect.bottom);
+}
+
 /***************************************************************************
     Get the standard rectangles for document window scroll bars.  grfscb
     should contain fscbHorz or fscbVert.
 ***************************************************************************/
-void ScrollBar::GetStandardRc(ulong grfscb, RC *prcAbs, RC *prcRel)
+void ScrollBar::GetStandardRc(ulong grfscb, RC *prcAbs, RC *prcRel, long startInset)
 {
-    if (FPure(grfscb & fscbVert))
-    {
-        prcRel->ypTop = krelZero;
-        prcRel->xpLeft = prcRel->xpRight = prcRel->ypBottom = krelOne;
-        prcAbs->ypTop = -!(grfscb & fscbShowTop);
-        prcAbs->xpLeft = -ScrollBar::DxpNormal() + !(grfscb & fscbShowRight);
-        prcAbs->xpRight = !(grfscb & fscbShowRight);
-        prcAbs->ypBottom = -ScrollBar::DypNormal() + 1 + !(grfscb & fscbShowBottom);
-    }
-    else
-    {
-        prcRel->xpLeft = krelZero;
-        prcRel->ypTop = prcRel->xpRight = prcRel->ypBottom = krelOne;
-        prcAbs->ypTop = -ScrollBar::DypNormal() + !(grfscb & fscbShowBottom);
-        prcAbs->xpLeft = -!(grfscb & fscbShowLeft);
-        prcAbs->xpRight = -ScrollBar::DxpNormal() + 1 + !(grfscb & fscbShowRight);
-        prcAbs->ypBottom = !(grfscb & fscbShowBottom);
-    }
+    MMPixelRect absolute, relative;
+    mm_scrollbar_standard_bounds(grfscb, ScrollbarDimensions(), startInset, &absolute, &relative);
+    *prcRel = NativeControlRect(relative);
+    *prcAbs = NativeControlRect(absolute);
 }
 
 /***************************************************************************
@@ -258,13 +255,10 @@ void ScrollBar::GetStandardRc(ulong grfscb, RC *prcAbs, RC *prcRel)
 ***************************************************************************/
 void ScrollBar::GetClientRc(ulong grfscb, RC *prcAbs, RC *prcRel)
 {
-    prcRel->ypTop = prcRel->xpLeft = krelZero;
-    prcRel->ypBottom = prcRel->xpRight = krelOne;
-    prcAbs->Zero();
-    if (grfscb & fscbVert)
-        prcAbs->xpRight = -ScrollBar::DxpNormal() + !(grfscb & fscbShowRight);
-    if (grfscb & fscbHorz)
-        prcAbs->ypBottom = -ScrollBar::DypNormal() + !(grfscb & fscbShowBottom);
+    MMPixelRect absolute, relative;
+    mm_scrollbar_client_bounds(grfscb, ScrollbarDimensions(grfscb), &absolute, &relative);
+    *prcRel = NativeControlRect(relative);
+    *prcAbs = NativeControlRect(absolute);
 }
 
 /***************************************************************************
@@ -516,13 +510,11 @@ void ScrollBar::TrackScroll(long sb, long lwVal)
 ***************************************************************************/
 PWindowSizeBox WindowSizeBox::PwsbNew(PGraphicsObject pgob, ulong grfgob)
 {
-    RC rcRel, rcAbs;
+    MMPixelRect absolute, relative;
     PWindowSizeBox pwsb;
-
-    rcRel.xpLeft = rcRel.xpRight = rcRel.ypTop = rcRel.ypBottom = krelOne;
-    rcAbs.xpLeft = -ScrollBar::DxpNormal() + 1;
-    rcAbs.ypTop = -ScrollBar::DypNormal() + 1;
-    rcAbs.xpRight = rcAbs.ypBottom = 1;
+    mm_scrollbar_size_box_bounds(ScrollbarDimensions(), &absolute, &relative);
+    auto rcAbs = NativeControlRect(absolute);
+    auto rcRel = NativeControlRect(relative);
 
     GraphicsObjectBlock gcb(khidSizeBox, pgob, grfgob, kginDefault, &rcAbs, &rcRel);
     if ((pwsb = NewObj WindowSizeBox(&gcb)) == pvNil)

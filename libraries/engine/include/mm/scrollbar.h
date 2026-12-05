@@ -1,12 +1,30 @@
 #ifndef MM_ENGINE_SCROLLBAR_H
 #define MM_ENGINE_SCROLLBAR_H
-#include "types.h"
+#include "pixel_paint.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 enum { MM_SCROLLBAR_THUMB_MAX = 20000 };
+
+enum MMScrollbarLayoutFlags
+{
+    MM_SCROLLBAR_VERTICAL = 1,
+    MM_SCROLLBAR_HORIZONTAL = 2,
+    MM_SCROLLBAR_SHOW_LEFT = 16,
+    MM_SCROLLBAR_SHOW_RIGHT = 32,
+    MM_SCROLLBAR_SHOW_TOP = 64,
+    MM_SCROLLBAR_SHOW_BOTTOM = 128
+};
+
+/* Size is the vertical bar width and horizontal bar height in pixels. An
+ * unshown edge overlaps the parent border by one pixel. The start inset
+ * reserves room for a splitter before the bar, along its scrolling axis. */
+void mm_scrollbar_standard_bounds(MMU32 flags, MMPixelPoint size, MMI32 start_inset,
+                                  MMPixelRect *absolute, MMPixelRect *relative);
+void mm_scrollbar_client_bounds(MMU32 flags, MMPixelPoint size, MMPixelRect *absolute, MMPixelRect *relative);
+void mm_scrollbar_size_box_bounds(MMPixelPoint size, MMPixelRect *absolute, MMPixelRect *relative);
 
 typedef struct MMScrollbar
 {

@@ -59,17 +59,17 @@ class Control : public Control_PAR
 enum
 {
     fscbNil = 0,
-    fscbVert = 1,
-    fscbHorz = 2,
+    fscbVert = MM_SCROLLBAR_VERTICAL,
+    fscbHorz = MM_SCROLLBAR_HORIZONTAL,
     fscbStandardRc = 4,
 
     // These are for GetStandardRc and GetClientRc.  They indicate that
     // the controls should not hide the indicated edge (ie, the edge should
     // be just inside the parent's rectangle).
-    fscbShowLeft = 16,
-    fscbShowRight = 32,
-    fscbShowTop = 64,
-    fscbShowBottom = 128
+    fscbShowLeft = MM_SCROLLBAR_SHOW_LEFT,
+    fscbShowRight = MM_SCROLLBAR_SHOW_RIGHT,
+    fscbShowTop = MM_SCROLLBAR_SHOW_TOP,
+    fscbShowBottom = MM_SCROLLBAR_SHOW_BOTTOM
 };
 #define kgrfscbShowHorz (fscbShowLeft | fscbShowRight)
 #define kgrfscbShowVert (fscbShowTop | fscbShowBottom)
@@ -109,7 +109,7 @@ class ScrollBar : public ScrollBar_PAR
   public:
     static long DxpNormal(void);
     static long DypNormal(void);
-    static void GetStandardRc(ulong grfscb, RC *prcAbs, RC *prcRel);
+    static void GetStandardRc(ulong grfscb, RC *prcAbs, RC *prcRel, long startInset = 0);
     static void GetClientRc(ulong grfscb, RC *prcAbs, RC *prcRel);
     static PScrollBar PscbNew(PGraphicsObjectBlock pgcb, ulong grfscb, long val = 0, long valMin = 0, long valMax = 0);
 

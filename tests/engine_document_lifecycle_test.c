@@ -1980,6 +1980,42 @@ static void document_scroll_commands(void)
     CHECK(delta == 2 && probe.position.horizontal == 0x7fffffffL && probe.position.vertical == 14);
 }
 
+static void scrollbar_geometry(void)
+{
+    static const MMPixelPoint sizes[] = {{17, 23}, {0, 0}, {1, 1}};
+    const MMI32 edge = MM_GRAPHICS_RELATIVE_ONE;
+    unsigned metric;
+    MMU32 shown, bars;
+    for (metric = 0; metric < sizeof(sizes) / sizeof(sizes[0]); ++metric)
+    {
+        MMPixelPoint size = sizes[metric];
+        MMPixelRect absolute, relative;
+        for (shown = 0; shown < 16; ++shown)
+        {
+            MMU32 flags = shown << 4;
+            MMI32 left = shown & 1 ? 0 : 1, right = shown & 2 ? 0 : 1;
+            MMI32 top = shown & 4 ? 0 : 1, bottom = shown & 8 ? 0 : 1;
+
+            mm_scrollbar_standard_bounds(flags | MM_SCROLLBAR_VERTICAL, size, 5, &absolute, &relative);
+            CHECK(layout_rect(&absolute, right - size.x, 5 - top, right, bottom + 1 - size.y));
+            CHECK(layout_rect(&relative, edge, 0, edge, edge));
+            mm_scrollbar_standard_bounds(flags | MM_SCROLLBAR_HORIZONTAL, size, 7, &absolute, &relative);
+            CHECK(layout_rect(&absolute, 7 - left, bottom - size.y, right + 1 - size.x, bottom));
+            CHECK(layout_rect(&relative, 0, edge, edge, edge));
+
+            for (bars = 0; bars < 4; ++bars)
+            {
+                mm_scrollbar_client_bounds(flags | bars, size, &absolute, &relative);
+                CHECK(layout_rect(&absolute, 0, 0, bars & 1 ? right - size.x : 0, bars & 2 ? bottom - size.y : 0));
+                CHECK(layout_rect(&relative, 0, 0, edge, edge));
+            }
+        }
+        mm_scrollbar_size_box_bounds(size, &absolute, &relative);
+        CHECK(layout_rect(&absolute, 1 - size.x, 1 - size.y, 1, 1));
+        CHECK(layout_rect(&relative, edge, edge, edge, edge));
+    }
+}
+
 static void scrollbar_values(void)
 {
     MMScrollbar bar = {0};
@@ -2056,6 +2092,7 @@ int main(void)
     document_pane_registration();
     document_split_drag();
     document_scroll_commands();
+    scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();
     graphics_layout();
