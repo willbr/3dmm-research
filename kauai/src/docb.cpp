@@ -23,6 +23,26 @@ ASSERTNAME
 #define dsnoNil 0
 MMDocumentRegistry DocumentBase::_documents = {};
 
+static_assert(ivNil == MM_DOCUMENT_PANE_NONE, "Document pane nil index");
+
+static MMPixelRect CorePaneRect(const RC &rect)
+{
+    return {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+}
+
+static RC NativePaneRect(const MMPixelRect &rect)
+{
+    return RC(rect.left, rect.top, rect.right, rect.bottom);
+}
+
+static long DragPaneOutline(PGraphicsObject object, const MMDocumentSplitDrag &drag)
+{
+    auto outline = NativePaneRect(drag.outline);
+    const auto &limits = drag.limits;
+    return object->ZpDragRc(&outline, limits.vertical != 0, limits.initial, limits.minimum, limits.limit,
+                            limits.solid_minimum, limits.solid_limit);
+}
+
 BEGIN_CMD_MAP(DocumentDisplayGraphicsObject, GraphicsObject)
 ON_CID_GEN(cidClose, &DocumentDisplayGraphicsObject::FCmdCloseDoc, pvNil)
 ON_CID_GEN(cidSaveAndClose, &DocumentDisplayGraphicsObject::FCmdCloseDoc, pvNil)
@@ -1248,16 +1268,16 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
     LegacyLong idsedSplit, idsedPar, idsedEdge, idsedNew;
 
     ClearPb(&dsed, size(dsed));
-    dsed.idsedLeft = ivNil;
-    dsed.idsedRight = ivNil;
-    dsed.idsedPar = ivNil;
+    dsed.left = ivNil;
+    dsed.right = ivNil;
+    dsed.parent = ivNil;
     if (pvNil == _paldsed || _paldsed->IvMac() == 0)
     {
         // this is the first one
         Assert(pvNil == pdsgSplit, "no DSGs yet, so can't split one");
         if (pvNil == _paldsed && pvNil == (_paldsed = AllocatedArray::PalNew(size(DSED), 1)))
             return fFalse;
-        dsed.pdsg = pdsg;
+        dsed.view = pdsg;
         if (!_paldsed->FAdd(&dsed, &_idsedRoot))
             return fFalse;
         pdsg->_dsno = _idsedRoot + 1;
@@ -1280,9 +1300,9 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
 
     // fix the links on the one being split
     qdsed = _Qdsed(idsedSplit);
-    Assert(qdsed->pdsg == pdsgSplit, "DSED tree bad");
-    idsedPar = qdsed->idsedPar;
-    qdsed->idsedPar = idsedEdge;
+    Assert(qdsed->view == pdsgSplit, "DSED tree bad");
+    idsedPar = qdsed->parent;
+    qdsed->parent = idsedEdge;
 
     // fix the links on the parent
     if (ivNil == idsedPar)
@@ -1293,35 +1313,35 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
     else
     {
         qdsed = _Qdsed(idsedPar);
-        if (qdsed->idsedLeft == idsedSplit)
-            qdsed->idsedLeft = idsedEdge;
+        if (qdsed->left == idsedSplit)
+            qdsed->left = idsedEdge;
         else
         {
-            Assert(qdsed->idsedRight == idsedSplit, "DSED tree is trashed");
-            qdsed->idsedRight = idsedEdge;
+            Assert(qdsed->right == idsedSplit, "DSED tree is trashed");
+            qdsed->right = idsedEdge;
         }
     }
 
     // construct the new node
     qdsed = _Qdsed(idsedNew);
-    qdsed->idsedPar = idsedEdge;
-    qdsed->pdsg = pdsg;
+    qdsed->parent = idsedEdge;
+    qdsed->view = pdsg;
     pdsg->_dsno = idsedNew + 1;
 
     // construct the Edge node
     qdsed = _Qdsed(idsedEdge);
-    qdsed->fVert = FPure(grfdsg & fdsgVert);
-    qdsed->rel = rel;
-    qdsed->idsedPar = idsedPar;
+    qdsed->vertical = FPure(grfdsg & fdsgVert);
+    qdsed->divider = rel;
+    qdsed->parent = idsedPar;
     if (grfdsg & fdsgAfter)
     {
-        qdsed->idsedLeft = idsedSplit;
-        qdsed->idsedRight = idsedNew;
+        qdsed->left = idsedSplit;
+        qdsed->right = idsedNew;
     }
     else
     {
-        qdsed->idsedLeft = idsedNew;
-        qdsed->idsedRight = idsedSplit;
+        qdsed->left = idsedNew;
+        qdsed->right = idsedSplit;
     }
 
 LDone:
@@ -1370,7 +1390,7 @@ void DocumentMainWindow::_RemoveDsg(PDocumentScrollGraphicsObject pdsg, long *pi
     _paldsed->Get(idsedDel, &dsed);
     _paldsed->Delete(idsedDel);
 
-    if (ivNil == dsed.idsedPar)
+    if (ivNil == dsed.parent)
     {
         Assert(_idsedRoot == idsedDel, "bad root value");
         _idsedRoot = ivNil;
@@ -1379,213 +1399,113 @@ void DocumentMainWindow::_RemoveDsg(PDocumentScrollGraphicsObject pdsg, long *pi
     }
 
     // get info from the parent, then delete it
-    qdsed = _Qdsed(dsed.idsedPar);
-    idsedGrandPar = qdsed->idsedPar;
-    if (idsedDel == qdsed->idsedLeft)
-        idsedSib = qdsed->idsedRight;
+    qdsed = _Qdsed(dsed.parent);
+    idsedGrandPar = qdsed->parent;
+    if (idsedDel == qdsed->left)
+        idsedSib = qdsed->right;
     else
     {
-        Assert(idsedDel == qdsed->idsedRight, "DSED tree bad");
-        idsedSib = qdsed->idsedLeft;
+        Assert(idsedDel == qdsed->right, "DSED tree bad");
+        idsedSib = qdsed->left;
     }
-    _paldsed->Delete(dsed.idsedPar);
+    _paldsed->Delete(dsed.parent);
 
     // fix the sibling and grandparent
     if (ivNil == idsedGrandPar)
     {
-        Assert(_idsedRoot == dsed.idsedPar, "DSED root value wrong");
+        Assert(_idsedRoot == dsed.parent, "DSED root value wrong");
         _idsedRoot = idsedSib;
     }
     else
     {
         qdsed = _Qdsed(idsedGrandPar);
-        if (dsed.idsedPar == qdsed->idsedLeft)
-            qdsed->idsedLeft = idsedSib;
+        if (dsed.parent == qdsed->left)
+            qdsed->left = idsedSib;
         else
         {
-            Assert(dsed.idsedPar == qdsed->idsedRight, "DSED tree bad");
-            qdsed->idsedRight = idsedSib;
+            Assert(dsed.parent == qdsed->right, "DSED tree bad");
+            qdsed->right = idsedSib;
         }
     }
 
     // fix the sib
     qdsed = _Qdsed(idsedSib);
-    qdsed->idsedPar = idsedGrandPar;
+    qdsed->parent = idsedGrandPar;
 
     *pidsedStartLayout = idsedSib;
     AssertThis(0);
 }
 
-/***************************************************************************
-    Find the edge corresponding to the given leaf restricted to the subtree
-    pointed to by idsedRoot.  We get to the edge by going up until we
-    either hit the root (return ivNil) or we just went up a left arc (return
-    the parent).
-***************************************************************************/
+DocumentMainWindow::DSED *DocumentMainWindow::_PaneAt(void *context, MMI32 index)
+{
+    const auto window = static_cast<PDocumentMainWindow>(context);
+    auto panes = window->_paldsed;
+    return panes && index >= 0 && index < panes->IvMac() && !panes->FFree(index) ? window->_Qdsed(index) : nullptr;
+}
+
 long DocumentMainWindow::_IdsedEdge(long idsed, long idsedRoot)
 {
-    // Don't call AssertThis because AssertValid calls this
+    // AssertValid uses the same edge lookup.
     AssertBaseThis(0);
-    DSED *qdsed;
-    long idsedPar;
-
-    qdsed = _Qdsed(idsed);
-    idsedPar = qdsed->idsedPar;
-    while (ivNil != idsedPar)
-    {
-        qdsed = _Qdsed(idsedPar);
-        if (qdsed->idsedLeft == idsed)
-        {
-            Assert(ivNil != qdsed->idsedRight, "bad node");
-            return idsedPar;
-        }
-        Assert(qdsed->idsedRight == idsed, "bad DSED tree");
-        if (idsedPar == idsedRoot)
-            return ivNil;
-        idsed = idsedPar;
-        idsedPar = qdsed->idsedPar;
-        // keep going up until we're on a left branch
-    }
-    // we went right all the way up, so we're done
-    return ivNil;
+    return mm_document_pane_edge(this, _PaneAt, idsed, idsedRoot);
 }
 
-/***************************************************************************
-    Find the next dsed to visit in the sub-tree traversal based at
-    idsedStart (pre-order traversal).
-***************************************************************************/
-long DocumentMainWindow::_IdsedNext(long idsed, long idsedRoot)
-{
-    DSED *qdsed;
-
-    qdsed = _Qdsed(idsed);
-    if (ivNil != qdsed->idsedLeft)
-        return qdsed->idsedLeft;
-
-    Assert(ivNil == qdsed->idsedRight, "bad node");
-    Assert(pvNil != qdsed->pdsg, "node should have a dsg");
-
-    if (ivNil == (idsed = _IdsedEdge(idsed, idsedRoot)))
-        return ivNil;
-    return _Qdsed(idsed)->idsedRight;
-}
-
-/***************************************************************************
-    Re-layout the DSGs in the DocumentMainWindow.  If any become too small, delete them.
-***************************************************************************/
 void DocumentMainWindow::_Layout(long idsedStart)
 {
     AssertThis(0);
-    RC rc, rcDsg;
-    long dxpDmw, dypDmw;
-    long idsed;
-    DSED *qdsed;
-    RC rcRel;
-    PDocumentScrollGraphicsObject pdsg;
-
-LRestart:
-    if (ivNil == idsedStart)
-        return;
-
-    GetRc(&rc, cooLocal);
-    dxpDmw = rc.Dxp();
-    dypDmw = rc.Dyp();
-
-    // set rcRel for idsedStart
-    if (idsedStart == _idsedRoot)
+    struct LayoutHost
     {
-        // put full rcRel in the root
-        rcRel.xpLeft = rcRel.ypTop = 0;
-        rcRel.xpRight = rcRel.ypBottom = krelOne;
-    }
-    else
-    {
-        // get the rcRel for this node from its parent
-        idsed = _Qdsed(idsedStart)->idsedPar;
-        Assert(ivNil != idsed, "nil parent but not the root!");
-        _SplitRcRel(idsed, &rcRel, &rc);
-        if (_Qdsed(idsed)->idsedRight == idsedStart)
-            rcRel = rc;
-    }
-    qdsed = _Qdsed(idsedStart);
-    qdsed->rcRel = rcRel;
-
-    for (idsed = idsedStart; ivNil != idsed; idsed = _IdsedNext(idsed, idsedStart))
-    {
-        qdsed = _Qdsed(idsed);
-        if (ivNil != qdsed->idsedLeft)
-        {
-            // internal node - no DocumentScrollGraphicsObject
-            DSED dsed;
-
-            Assert(ivNil != qdsed->idsedRight, "bad node");
-            dsed = *qdsed;
-            _SplitRcRel(idsed, &rcRel, &rc);
-            _Qdsed(dsed.idsedLeft)->rcRel = rcRel;
-            _Qdsed(dsed.idsedRight)->rcRel = rc;
-            continue;
-        }
-
-        // this is a leaf
-        Assert(ivNil == qdsed->idsedRight, "bad node");
-        rcRel = qdsed->rcRel;
-        pdsg = qdsed->pdsg;
-        AssertPo(pdsg, 0);
-        pdsg->GetMinMax(&rc);
-        rcDsg.xpLeft = LwMulDiv(dxpDmw, rcRel.xpLeft, krelOne);
-        rcDsg.xpRight = LwMulDiv(dxpDmw, rcRel.xpRight, krelOne);
-        rcDsg.ypTop = LwMulDiv(dypDmw, rcRel.ypTop, krelOne);
-        rcDsg.ypBottom = LwMulDiv(dypDmw, rcRel.ypBottom, krelOne);
-        if ((rcDsg.Dxp() < rc.xpLeft || rcDsg.Dyp() < rc.ypTop) && idsed != _idsedRoot)
-        {
-            // DocumentScrollGraphicsObject is becoming too small and it's not the only one, so nuke it
-            // and restart this routine from the top.
-
-            // Remove the dsg first so we don't recursively enter _Layout
-            _RemoveDsg(pdsg, &idsedStart);
-            ReleasePpo(&pdsg);
-            goto LRestart;
-        }
-    }
-
-    // now go through and actually set the positions
-    for (idsed = idsedStart; ivNil != idsed; idsed = _IdsedNext(idsed, idsedStart))
-    {
-        qdsed = (DSED *)_paldsed->QvGet(idsed);
-        if (ivNil != qdsed->idsedLeft)
-            continue;
-
-        // this is a leaf
-        Assert(ivNil == qdsed->idsedRight, "bad node");
-        rcRel = qdsed->rcRel;
-        pdsg = qdsed->pdsg;
-        AssertPo(pdsg, 0);
-
-        pdsg->GetPos(pvNil, &rc);
-        if (rc != rcRel)
-            pdsg->SetPos(pvNil, &rcRel);
-    }
+        PDocumentMainWindow window;
+        DocumentStorageHost errors;
+        explicit LayoutHost(PDocumentMainWindow window) : window(window), errors(nullptr) {}
+    };
+    static const MMDocumentPaneLayoutServices services{
+        [](void *context, MMI32 index) { return _PaneAt(static_cast<LayoutHost *>(context)->window, index); },
+        [](void *context) -> MMI32 { return static_cast<LayoutHost *>(context)->window->_idsedRoot; },
+        [](void *context) {
+            RC bounds;
+            static_cast<LayoutHost *>(context)->window->GetRc(&bounds, cooLocal);
+            return MMPixelPoint{bounds.Dxp(), bounds.Dyp()};
+        },
+        [](void *context, void *view, MMPixelPoint *minimum) {
+            return static_cast<LayoutHost *>(context)->errors.Guard([&] {
+                const auto pane = static_cast<PDocumentScrollGraphicsObject>(view);
+                AssertPo(pane, 0);
+                RC limits;
+                pane->GetMinMax(&limits);
+                *minimum = MMPixelPoint{limits.xpLeft, limits.ypTop};
+                return 1;
+            });
+        },
+        [](void *context, void *view, MMI32 *restart) {
+            auto &host = *static_cast<LayoutHost *>(context);
+            return host.errors.Guard([&] {
+                auto pane = static_cast<PDocumentScrollGraphicsObject>(view);
+                long sibling;
+                host.window->_RemoveDsg(pane, &sibling);
+                *restart = sibling;
+                ReleasePpo(&pane);
+                return 1;
+            });
+        },
+        [](void *context, void *view, const MMPixelRect *bounds) {
+            return static_cast<LayoutHost *>(context)->errors.Guard([&] {
+                const auto pane = static_cast<PDocumentScrollGraphicsObject>(view);
+                AssertPo(pane, 0);
+                RC previous;
+                auto relative = NativePaneRect(*bounds);
+                pane->GetPos(nullptr, &previous);
+                if (previous != relative)
+                    pane->SetPos(nullptr, &relative);
+                return 1;
+            });
+        }};
+    LayoutHost host(this);
+    const auto result = mm_document_panes_layout(idsedStart, &services, &host);
+    host.errors.Rethrow();
+    if (!result)
+        Bug("corrupt document pane tree");
     AssertThis(0);
-}
-
-/***************************************************************************
-    Find the two child rc's from the DSED's rc.
-***************************************************************************/
-void DocumentMainWindow::_SplitRcRel(long idsed, RC *prcLeft, RC *prcRight)
-{
-    DSED *qdsed;
-
-    qdsed = _Qdsed(idsed);
-    *prcLeft = qdsed->rcRel;
-    *prcRight = *prcLeft;
-    if (qdsed->fVert)
-    {
-        prcRight->ypTop = prcLeft->ypBottom = prcLeft->ypTop + LwMulDiv(prcLeft->Dyp(), qdsed->rel, krelOne);
-    }
-    else
-    {
-        prcRight->xpLeft = prcLeft->xpRight = prcLeft->xpLeft + LwMulDiv(prcLeft->Dxp(), qdsed->rel, krelOne);
-    }
 }
 
 /***************************************************************************
@@ -1607,7 +1527,7 @@ long DocumentMainWindow::Cdsg(void)
             continue;
 
         qdsed = _Qdsed(idsed);
-        if (pvNil != qdsed->pdsg)
+        if (pvNil != qdsed->view)
             cdsg++;
     }
     return cdsg;
@@ -1621,43 +1541,22 @@ void DocumentMainWindow::GetRcSplit(PDocumentScrollGraphicsObject pdsg, RC *prcB
 {
     AssertThis(0);
     AssertPo(pdsg, 0);
-    RC rc;
-    long idsedEdge;
-    DSED *qdsed;
-    long rel;
-
-    if (dsnoNil == pdsg->_dsno)
-        goto LZero;
-
-    idsedEdge = _IdsedEdge(pdsg->_dsno - 1, ivNil);
-    if (ivNil == idsedEdge)
+    const auto edge = pdsg->_dsno == dsnoNil ? ivNil : _IdsedEdge(pdsg->_dsno - 1, ivNil);
+    if (edge == ivNil)
     {
-    LZero:
         prcBounds->Zero();
         prcSplit->Zero();
         return;
     }
 
-    GetRc(&rc, cooLocal);
-    qdsed = _Qdsed(idsedEdge);
-    prcBounds->xpLeft = LwMulDiv(rc.xpRight, qdsed->rcRel.xpLeft, krelOne);
-    prcBounds->xpRight = LwMulDiv(rc.xpRight, qdsed->rcRel.xpRight, krelOne);
-    prcBounds->ypTop = LwMulDiv(rc.ypBottom, qdsed->rcRel.ypTop, krelOne);
-    prcBounds->ypBottom = LwMulDiv(rc.ypBottom, qdsed->rcRel.ypBottom, krelOne);
-
-    *prcSplit = *prcBounds;
-    if (qdsed->fVert)
-    {
-        rel = qdsed->rcRel.ypTop + LwMulDiv(qdsed->rel, qdsed->rcRel.Dyp(), krelOne);
-        prcSplit->ypBottom = LwMulDiv(rc.ypBottom, rel, krelOne);
-        prcSplit->ypTop = prcSplit->ypBottom - ScrollBar::DypNormal();
-    }
-    else
-    {
-        rel = qdsed->rcRel.xpLeft + LwMulDiv(qdsed->rel, qdsed->rcRel.Dxp(), krelOne);
-        prcSplit->xpRight = LwMulDiv(rc.xpRight, rel, krelOne);
-        prcSplit->xpLeft = prcSplit->xpRight - ScrollBar::DxpNormal();
-    }
+    RC window;
+    GetRc(&window, cooLocal);
+    MMPixelRect bounds, divider;
+    const MMPixelPoint size{window.xpRight, window.ypBottom};
+    const MMPixelPoint scrollbar{static_cast<MMI32>(ScrollBar::DxpNormal()), static_cast<MMI32>(ScrollBar::DypNormal())};
+    mm_document_pane_divider(_Qdsed(edge), size, scrollbar, &bounds, &divider);
+    *prcBounds = NativePaneRect(bounds);
+    *prcSplit = NativePaneRect(divider);
 }
 
 /***************************************************************************
@@ -1685,7 +1584,7 @@ void DocumentMainWindow::MoveSplit(PDocumentScrollGraphicsObject pdsg, long relN
     // REVIEW shonk: if relNew is 0 or krelOne, we could nuke the
     // subtree first.  Then layout would be faster.
     qdsed = _Qdsed(idsedEdge);
-    qdsed->rel = relNew;
+    qdsed->divider = relNew;
     _Layout(idsedEdge);
     AssertThis(fobjAssertFull);
 }
@@ -1705,7 +1604,7 @@ tribool DocumentMainWindow::TVert(PDocumentScrollGraphicsObject pdsg)
     idsed = _IdsedEdge(pdsg->_dsno - 1, ivNil);
     if (ivNil == idsed)
         return tMaybe;
-    return _Qdsed(idsed)->fVert ? tYes : tNo;
+    return _Qdsed(idsed)->vertical ? tYes : tNo;
 }
 
 #ifdef DEBUG
@@ -1749,27 +1648,28 @@ void DocumentMainWindow::AssertValid(LegacyUlong grfobj)
         dsed = *_Qdsed(idsed);
 
         // verify the parent pointer
-        Assert(FPure(idsed == _idsedRoot) == FPure(ivNil == dsed.idsedPar), "dsed.idsedPar isn't right");
-        if (ivNil != dsed.idsedPar)
-            Assert(!_paldsed->FFree(dsed.idsedPar), "free node!");
+        Assert(FPure(idsed == _idsedRoot) == FPure(ivNil == dsed.parent), "dsed.parent isn't right");
+        if (ivNil != dsed.parent)
+            Assert(!_paldsed->FFree(dsed.parent), "free node!");
 
-        if (ivNil == dsed.idsedLeft)
+        if (ivNil == dsed.left)
         {
-            Assert(ivNil == dsed.idsedRight, "left nil, but right not");
-            AssertPo(dsed.pdsg, 0);
-            Assert(dsed.pdsg->_dsno == idsed + 1, "bad _dsno in DocumentScrollGraphicsObject");
+            Assert(ivNil == dsed.right, "left nil, but right not");
+            const auto pane = static_cast<PDocumentScrollGraphicsObject>(dsed.view);
+            AssertPo(pane, 0);
+            Assert(pane->_dsno == idsed + 1, "bad _dsno in DocumentScrollGraphicsObject");
         }
         else
         {
-            Assert(!_paldsed->FFree(dsed.idsedLeft), "free left child!");
-            Assert(ivNil != dsed.idsedRight, "non-nil left but nil right");
-            Assert(!_paldsed->FFree(dsed.idsedRight), "free right child!");
-            Assert(pvNil == dsed.pdsg, "nil pdsg expected");
+            Assert(!_paldsed->FFree(dsed.left), "free left child!");
+            Assert(ivNil != dsed.right, "non-nil left but nil right");
+            Assert(!_paldsed->FFree(dsed.right), "free right child!");
+            Assert(pvNil == dsed.view, "nil pdsg expected");
 
-            qdsed = _Qdsed(dsed.idsedLeft);
-            Assert(qdsed->idsedPar == idsed, "left child's parent is wrong");
-            qdsed = _Qdsed(dsed.idsedRight);
-            Assert(qdsed->idsedPar == idsed, "right child's parent is wrong");
+            qdsed = _Qdsed(dsed.left);
+            Assert(qdsed->parent == idsed, "left child's parent is wrong");
+            qdsed = _Qdsed(dsed.right);
+            Assert(qdsed->parent == idsed, "right child's parent is wrong");
         }
         cdsed--;
         if (cdsed < 0)
@@ -1779,9 +1679,9 @@ void DocumentMainWindow::AssertValid(LegacyUlong grfobj)
         }
 
         // find the next node
-        if (ivNil != dsed.idsedLeft)
+        if (ivNil != dsed.left)
         {
-            idsed = dsed.idsedLeft;
+            idsed = dsed.left;
             continue;
         }
 
@@ -1789,7 +1689,7 @@ void DocumentMainWindow::AssertValid(LegacyUlong grfobj)
             break;
         Assert(!_paldsed->FFree(idsed), "bad edge");
         qdsed = _Qdsed(idsed);
-        idsed = qdsed->idsedRight;
+        idsed = qdsed->right;
         Assert(ivNil != idsed, "idsedRight is nil");
     }
 
@@ -1906,17 +1806,15 @@ bool DocumentScrollGraphicsObject::_FInit(PDocumentScrollGraphicsObject pdsgSpli
 void DocumentScrollGraphicsObject::GetMinMax(RC *prcMinMax)
 {
     AssertThis(0);
-    long dxpScb = ScrollBar::DxpNormal();
-    long dypScb = ScrollBar::DypNormal();
+    const MMPixelPoint scrollbar{static_cast<MMI32>(ScrollBar::DxpNormal()), static_cast<MMI32>(ScrollBar::DypNormal())};
 
     AssertPo(_pddg, 0);
     _pddg->GetMinMax(prcMinMax);
-
-    // impose our own min and add the scroll bar dimensions
-    prcMinMax->xpLeft = dxpScb + LwMax(prcMinMax->xpLeft, DocumentScrollWindowSplitter::DxpNormal() + dxpScb);
-    prcMinMax->ypTop = dypScb + LwMax(prcMinMax->ypTop, DocumentScrollWindowSplitter::DypNormal() + dypScb);
-    prcMinMax->xpRight = LwMax(prcMinMax->xpLeft, dxpScb + prcMinMax->xpRight);
-    prcMinMax->ypBottom = LwMax(prcMinMax->ypTop, dypScb + prcMinMax->ypBottom);
+    const MMPixelPoint splitter{static_cast<MMI32>(DocumentScrollWindowSplitter::DxpNormal()),
+                                static_cast<MMI32>(DocumentScrollWindowSplitter::DypNormal())};
+    auto limits = CorePaneRect(*prcMinMax);
+    mm_document_pane_limits(&limits, scrollbar, splitter);
+    *prcMinMax = NativePaneRect(limits);
 }
 
 /***************************************************************************
@@ -1978,26 +1876,15 @@ PDocumentScrollWindowSplitter DocumentScrollWindowSplitter::PdsspNew(PDocumentSc
     Assert(FPure(grfdssp & fdsspHorz) != FPure(grfdssp & fdsspVert),
            "must specify exactly one of (fdsspVert,fdsspHorz)");
     AssertPo(pdsg, 0);
-    GraphicsObjectBlock gcb((grfdssp & fdsspVert) ? khidDsspVert : khidDsspHorz, pdsg);
-
-    if (grfdssp & fdsspVert)
-    {
-        gcb._rcRel.xpLeft = gcb._rcRel.xpRight = krelOne;
-        gcb._rcRel.ypTop = gcb._rcRel.ypBottom = krelZero;
-        gcb._rcAbs.xpLeft = -ScrollBar::DxpNormal();
-        gcb._rcAbs.ypTop = 0;
-        gcb._rcAbs.xpRight = 0;
-        gcb._rcAbs.ypBottom = DypNormal();
-    }
-    else
-    {
-        gcb._rcRel.xpLeft = gcb._rcRel.xpRight = krelZero;
-        gcb._rcRel.ypTop = gcb._rcRel.ypBottom = krelOne;
-        gcb._rcAbs.xpLeft = 0;
-        gcb._rcAbs.ypTop = -ScrollBar::DypNormal();
-        gcb._rcAbs.xpRight = DxpNormal();
-        gcb._rcAbs.ypBottom = 0;
-    }
+    const bool vertical = (grfdssp & fdsspVert) != 0;
+    GraphicsObjectBlock gcb(vertical ? khidDsspVert : khidDsspHorz, pdsg);
+    const MMPixelPoint scrollbar{static_cast<MMI32>(ScrollBar::DxpNormal()), static_cast<MMI32>(ScrollBar::DypNormal())};
+    const MMPixelPoint splitter{static_cast<MMI32>(DxpNormal()), static_cast<MMI32>(DypNormal())};
+    MMPixelRect absolute, relative;
+    mm_document_pane_control(vertical ? MM_DOCUMENT_SPLIT_VERTICAL : MM_DOCUMENT_SPLIT_HORIZONTAL,
+                             scrollbar, splitter, &absolute, &relative);
+    gcb._rcAbs = NativePaneRect(absolute);
+    gcb._rcRel = NativePaneRect(relative);
     return NewObj DocumentScrollWindowSplitter(&gcb);
 }
 
@@ -2021,42 +1908,23 @@ void DocumentScrollWindowSplitter::MouseDown(long xp, long yp, long cact, ulong 
 {
     AssertThis(0);
 
-    long dzpMinDsg, dzpDsg, zpMin, zpLast, dzp, zp;
-    RC rc;
-    bool fVert = Hid() == khidDsspVert;
-    PDocumentScrollGraphicsObject pdsg = (PDocumentScrollGraphicsObject)PgobPar();
-    PT pt(xp, yp);
-
-    MapPt(&pt, cooLocal, cooParent);
-    pdsg->GetMinMax(&rc);
-    dzpMinDsg = fVert ? rc.ypTop : rc.xpLeft;
-    pdsg->GetRc(&rc, cooLocal);
-    dzpDsg = fVert ? rc.Dyp() : rc.Dxp();
-    if (dzpDsg <= 2 * dzpMinDsg)
+    const bool vertical = Hid() == khidDsspVert;
+    const auto pane = static_cast<PDocumentScrollGraphicsObject>(PgobPar());
+    PT pointer(xp, yp);
+    RC limits, bounds;
+    MapPt(&pointer, cooLocal, cooParent);
+    pane->GetMinMax(&limits);
+    pane->GetRc(&bounds, cooLocal);
+    const auto pixels = CorePaneRect(bounds);
+    const MMPixelPoint minimum{limits.xpLeft, limits.ypTop}, hit{pointer.xp, pointer.yp};
+    const MMPixelPoint splitter{static_cast<MMI32>(DxpNormal()), static_cast<MMI32>(DypNormal())};
+    MMDocumentSplitDrag drag;
+    if (!mm_document_split_begin(&pixels, minimum, hit, splitter, vertical, &drag))
         return;
-
-    if (fVert)
-    {
-        dzp = DypNormal();
-        zpMin = pt.yp - dzp;
-        rc.ypBottom = rc.ypTop + dzp;
-    }
-    else
-    {
-        dzp = DxpNormal();
-        zpMin = pt.xp - dzp;
-        rc.xpRight = rc.xpLeft + dzp;
-    }
-    zpLast = zpMin + dzpDsg;
-
-    zp = pdsg->ZpDragRc(&rc, fVert, zpMin + dzp, zpMin + dzp, zpLast + 1, zpMin + dzpMinDsg, zpLast - dzpMinDsg + 1);
-    if (FIn(zp, zpMin + dzpMinDsg, zpLast - dzpMinDsg + 1))
-    {
-        long rel;
-
-        rel = LwMulDiv(zp - zpMin, krelOne, zpLast - zpMin) + 1;
-        pdsg->Split(fVert, rel);
-    }
+    const auto position = static_cast<MMI32>(DragPaneOutline(pane, drag));
+    MMI32 relative;
+    if (mm_document_split_result(&drag, position, 0, &relative))
+        pane->Split(vertical, relative);
 }
 
 /***************************************************************************
@@ -2072,15 +1940,13 @@ DocumentScrollSplitMover::DocumentScrollSplitMover(PGraphicsObjectBlock pgcb) : 
 PDocumentScrollSplitMover DocumentScrollSplitMover::PdssmNew(PDocumentScrollGraphicsObject pdsg)
 {
     AssertPo(pdsg, 0);
-    PDocumentScrollSplitMover pdssm;
     GraphicsObjectBlock gcb(khidDssm, pdsg);
-
-    gcb._rcRel.xpLeft = gcb._rcRel.xpRight = gcb._rcRel.ypTop = gcb._rcRel.ypBottom = krelOne;
-    gcb._rcAbs.xpLeft = -ScrollBar::DxpNormal();
-    gcb._rcAbs.ypTop = -ScrollBar::DypNormal();
-    gcb._rcAbs.xpRight = gcb._rcAbs.ypBottom = 0;
-    pdssm = NewObj DocumentScrollSplitMover(&gcb);
-    return pdssm;
+    const MMPixelPoint scrollbar{static_cast<MMI32>(ScrollBar::DxpNormal()), static_cast<MMI32>(ScrollBar::DypNormal())};
+    MMPixelRect absolute, relative;
+    mm_document_pane_control(MM_DOCUMENT_SPLIT_MOVER, scrollbar, {0, 0}, &absolute, &relative);
+    gcb._rcAbs = NativePaneRect(absolute);
+    gcb._rcRel = NativePaneRect(relative);
+    return NewObj DocumentScrollSplitMover(&gcb);
 }
 
 /***************************************************************************
@@ -2109,56 +1975,29 @@ void DocumentScrollSplitMover::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 void DocumentScrollSplitMover::MouseDown(long xp, long yp, long cact, ulong grfcust)
 {
     AssertThis(0);
-    long zp, zpMin, zpLast, zpOrig, dzpMinDsg, dzp;
-    RC rc, rcSplit;
-    PDocumentScrollGraphicsObject pdsg;
-    PDocumentMainWindow pdmw;
-    tribool tVert;
-    PT pt(xp, yp);
-
-    tVert = TVert();
-    if (tMaybe == tVert)
+    const auto orientation = TVert();
+    if (tMaybe == orientation)
         return;
 
-    pdsg = (PDocumentScrollGraphicsObject)PgobPar();
-    AssertPo(pdsg, 0);
-    pdsg->GetMinMax(&rc);
-    dzpMinDsg = (tYes == tVert) ? rc.ypTop : rc.xpLeft;
-    pdmw = pdsg->Pdmw();
-    AssertPo(pdmw, 0);
-
-    MapPt(&pt, cooLocal, cooGlobal);
-    pdmw->MapPt(&pt, cooGlobal, cooLocal);
-    pdmw->GetRcSplit(pdsg, &rc, &rcSplit);
-    if (tYes == tVert)
-    {
-        zpOrig = pt.yp;
-        dzp = rcSplit.Dyp();
-        zpMin = zpOrig + rc.ypTop - rcSplit.ypBottom;
-        zpLast = zpOrig + rc.ypBottom - rcSplit.ypBottom;
-    }
-    else
-    {
-        zpOrig = pt.xp;
-        dzp = rcSplit.Dxp();
-        zpMin = zpOrig + rc.xpLeft - rcSplit.xpRight;
-        zpLast = zpOrig + rc.xpRight - rcSplit.xpRight;
-    }
-
-    zp = pdmw->ZpDragRc(&rcSplit, tYes == tVert, zpOrig, zpMin + dzp, zpLast + 1, zpMin + dzpMinDsg,
-                        zpLast + 1 - dzpMinDsg);
-    if (zp != zpOrig)
-    {
-        long rel;
-
-        if (zp < zpMin + dzpMinDsg)
-            rel = 0;
-        else if (zp > zpLast - dzpMinDsg)
-            rel = krelOne;
-        else
-            rel = LwMulDiv(zp - zpMin, krelOne, zpLast - zpMin) + 1;
-        pdmw->MoveSplit(pdsg, rel);
-    }
+    const auto pane = static_cast<PDocumentScrollGraphicsObject>(PgobPar());
+    AssertPo(pane, 0);
+    RC limits, bounds, divider;
+    pane->GetMinMax(&limits);
+    const auto window = pane->Pdmw();
+    AssertPo(window, 0);
+    PT pointer(xp, yp);
+    MapPt(&pointer, cooLocal, cooGlobal);
+    window->MapPt(&pointer, cooGlobal, cooLocal);
+    window->GetRcSplit(pane, &bounds, &divider);
+    const auto pixels = CorePaneRect(bounds), dividerPixels = CorePaneRect(divider);
+    const MMPixelPoint minimum{limits.xpLeft, limits.ypTop}, hit{pointer.xp, pointer.yp};
+    MMDocumentSplitDrag drag;
+    if (!mm_document_split_move_begin(&pixels, &dividerPixels, minimum, hit, orientation == tYes, &drag))
+        return;
+    const auto position = static_cast<MMI32>(DragPaneOutline(window, drag));
+    MMI32 relative;
+    if (mm_document_split_result(&drag, position, 1, &relative))
+        window->MoveSplit(pane, relative);
 }
 
 /***************************************************************************

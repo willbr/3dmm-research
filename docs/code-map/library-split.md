@@ -9058,6 +9058,11 @@ classic Mac window reference and virtual activation notifications.
 changed-strip geometry, and outline cleanup. Kauai samples the pointer
 and draws the inversion passes. The synchronous SDL path pumps device
 input during the drag and presents each complete update.
+`document_panes.c` owns pane layout, divider and splitter geometry, drag
+limits, and collapse decisions. It checks pane minima before publishing
+positions and restarts at the surviving subtree after a removal. Kauai
+supplies the live pane table and the pane size, placement and release
+operations.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

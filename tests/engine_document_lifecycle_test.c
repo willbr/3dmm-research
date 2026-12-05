@@ -1,4 +1,5 @@
 #include "mm/document_lifecycle.h"
+#include "mm/document_panes.h"
 #include "mm/graphics_coordinates.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
@@ -1153,6 +1154,161 @@ static int layout_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 rig
     return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
 }
 
+typedef struct PaneProbe
+{
+    MMDocumentPane panes[5];
+    MMPixelRect placed[3];
+    MMPixelPoint limits[3], size;
+    MMI32 root;
+    char trace[16];
+    int count;
+} PaneProbe;
+
+static MMDocumentPane *pane_at(void *context, MMI32 index)
+{
+    PaneProbe *probe = context;
+    return index >= 0 && index < 5 ? &probe->panes[index] : NULL;
+}
+
+static MMI32 pane_root(void *context) { return ((PaneProbe *)context)->root; }
+static MMPixelPoint pane_size(void *context) { return ((PaneProbe *)context)->size; }
+
+static void pane_event(PaneProbe *probe, char event)
+{
+    CHECK(probe->count < 15);
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = '\0';
+}
+
+static int pane_minimum(void *context, void *view, MMPixelPoint *result)
+{
+    PaneProbe *probe = context;
+    unsigned index = (unsigned)(*(const char *)view - 'a');
+    CHECK(index < 3);
+    pane_event(probe, *(const char *)view);
+    *result = probe->limits[index];
+    return 1;
+}
+
+static int pane_remove(void *context, void *view, MMI32 *restart)
+{
+    PaneProbe *probe = context;
+    char pane = *(const char *)view;
+    pane_event(probe, 'x');
+    if (pane == 'b')
+    {
+        probe->panes[0].right = 4;
+        probe->panes[4].parent = 0;
+    }
+    else
+    {
+        CHECK(pane == 'a');
+        probe->root = 4;
+        probe->panes[4].parent = MM_DOCUMENT_PANE_NONE;
+    }
+    *restart = 4;
+    return 1;
+}
+
+static int pane_place(void *context, void *view, const MMPixelRect *rect)
+{
+    PaneProbe *probe = context;
+    unsigned index = (unsigned)(*(const char *)view - 'a');
+    CHECK(index < 3);
+    pane_event(probe, "ABC"[index]);
+    probe->placed[index] = *rect;
+    return 1;
+}
+
+static void document_pane_layout(void)
+{
+    static const MMDocumentPaneLayoutServices host = {pane_at, pane_root, pane_size, pane_minimum,
+        pane_remove, pane_place};
+    PaneProbe probe = {0};
+    MMDocumentPane *root = &probe.panes[0], *branch = &probe.panes[2];
+    MMDocumentPane *first = &probe.panes[1], *small = &probe.panes[3], *last = &probe.panes[4];
+    MMPixelRect bounds, divider;
+    MMPixelPoint scrollbar = {17, 16};
+    root->left = 1;
+    root->right = 2;
+    root->parent = MM_DOCUMENT_PANE_NONE;
+    root->vertical = 1;
+    root->divider = 32768;
+    branch->parent = 0;
+    branch->left = 3;
+    branch->right = 4;
+    branch->divider = 16384;
+    first->parent = 0;
+    small->parent = last->parent = 2;
+    first->left = small->left = last->left = MM_DOCUMENT_PANE_NONE;
+    first->right = small->right = last->right = MM_DOCUMENT_PANE_NONE;
+    first->view = "a";
+    small->view = "b";
+    last->view = "c";
+    probe.size.x = 85;
+    probe.size.y = 49;
+    probe.limits[0].x = 20;
+    probe.limits[0].y = 15;
+    probe.limits[1].x = 15;
+    probe.limits[1].y = 20;
+    probe.limits[2].x = 30;
+    probe.limits[2].y = 10;
+
+    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "abcABC"));
+    CHECK(layout_rect(&probe.placed[0], 0, 0, 65536, 32768));
+    CHECK(layout_rect(&probe.placed[1], 0, 32768, 16384, 65536));
+    CHECK(layout_rect(&probe.placed[2], 16384, 32768, 65536, 65536));
+    CHECK(mm_document_pane_edge(&probe, pane_at, 1, MM_DOCUMENT_PANE_NONE) == 0);
+    CHECK(mm_document_pane_edge(&probe, pane_at, 3, MM_DOCUMENT_PANE_NONE) == 2);
+    CHECK(mm_document_pane_edge(&probe, pane_at, 4, MM_DOCUMENT_PANE_NONE) == MM_DOCUMENT_PANE_NONE);
+    mm_document_pane_divider(branch, probe.size, scrollbar, &bounds, &divider);
+    CHECK(layout_rect(&bounds, 0, 24, 85, 49) && layout_rect(&divider, 4, 24, 21, 49));
+
+    probe.size.x = 48;
+    probe.count = 0;
+    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "abxcC"));
+    CHECK(layout_rect(&probe.placed[2], 0, 32768, 65536, 65536));
+
+    probe.size.x = 10;
+    probe.size.y = 5;
+    root->divider = 0;
+    probe.count = 0;
+    CHECK(mm_document_panes_layout(0, &host, &probe) == 1 && !strcmp(probe.trace, "axcC"));
+    CHECK(probe.root == 4 && layout_rect(&probe.placed[2], 0, 0, 65536, 65536));
+}
+
+static void document_split_drag(void)
+{
+    MMPixelRect pane = {0, 0, 101, 60}, bounds = {0, 25, 85, 49}, divider = {0, 28, 85, 36};
+    MMPixelRect limits = {9, 20, 15, 38}, absolute, relative;
+    MMPixelPoint minimum = {12, 14}, pointer = {8, 25}, splitter = {8, 6}, scrollbar = {17, 16};
+    MMDocumentSplitDrag drag;
+    MMI32 position = -1;
+
+    mm_document_pane_control(MM_DOCUMENT_SPLIT_VERTICAL, scrollbar, splitter, &absolute, &relative);
+    CHECK(layout_rect(&absolute, -17, 0, 0, 6) && layout_rect(&relative, 65536, 0, 65536, 0));
+    mm_document_pane_limits(&limits, scrollbar, splitter);
+    CHECK(layout_rect(&limits, 42, 38, 42, 54));
+
+    CHECK(mm_document_split_begin(&pane, minimum, pointer, splitter, 0, &drag));
+    CHECK(layout_rect(&drag.outline, 0, 0, 8, 60) && drag.limits.initial == 8 && drag.limits.minimum == 8);
+    CHECK(drag.limits.limit == 102 && drag.limits.solid_minimum == 12 && drag.limits.solid_limit == 90);
+    CHECK(!mm_document_split_result(&drag, 11, 0, &position) && position == -1);
+    CHECK(mm_document_split_result(&drag, 12, 0, &position) && position == 12L * 65536L / 101L + 1L);
+    minimum.y = 30;
+    CHECK(!mm_document_split_begin(&pane, minimum, pointer, splitter, 1, &drag));
+
+    minimum.y = 5;
+    pointer.y = 35;
+    CHECK(mm_document_split_move_begin(&bounds, &divider, minimum, pointer, 1, &drag));
+    CHECK(drag.limits.minimum == 32 && drag.limits.limit == 49);
+    CHECK(drag.limits.solid_minimum == 29 && drag.limits.solid_limit == 44);
+    CHECK(!mm_document_split_result(&drag, 35, 1, &position));
+    CHECK(mm_document_split_result(&drag, 28, 1, &position) && !position);
+    CHECK(mm_document_split_result(&drag, 44, 1, &position) && position == 65536);
+    CHECK(mm_document_split_result(&drag, 40, 1, &position) && position == 16L * 65536L / 24L + 1L);
+}
+
 static void graphics_layout(void)
 {
     static const MMGraphicsBoundsServices services = {layout_invalidate, layout_window, layout_changed};
@@ -1640,6 +1796,8 @@ int main(void)
     graphics_lifetime();
     graphics_window();
     graphics_activation();
+    document_pane_layout();
+    document_split_drag();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

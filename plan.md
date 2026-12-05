@@ -3435,8 +3435,12 @@ patterned outlines. It redraws only the changed strips when the pattern
 stays the same and erases the outline on release. Kauai supplies pointer
 samples and drawing. SDL pumps input and presents complete outline updates
 during the synchronous drag.
-Next, move document splitter placement and divider calculations into C89,
-including minimum pane sizes and when a drag collapses a split.
+C89 now lays out document panes, computes splitter geometry and minimum
+sizes, and turns drag positions into relative dividers or collapsed panes.
+It restarts layout at the survivor after removing a pane below its minimum.
+Kauai supplies pane size queries, placement, and object lifetime callbacks.
+Next, move document pane registration and removal into C89, including the
+split tree's storage, stable pane IDs, and recovery from allocation failure.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

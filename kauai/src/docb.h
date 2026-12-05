@@ -17,6 +17,7 @@
 #define DOCB_H
 #include "mm/document_undo.h"
 #include "mm/document_lifecycle.h"
+#include "mm/document_panes.h"
 #include "mm/document_views.h"
 
 /***************************************************************************
@@ -314,16 +315,7 @@ class DocumentMainWindow : public DocumentMainWindow_PAR
     // DocumentScrollGraphicsObject edge struct - these form a locally-balanced binary tree
     // with DSGs as the leafs.  Locally-balanced means that a node has a left
     // child iff it has a right child.
-    struct DSED
-    {
-        bool fVert; // splits its parent vertically, so the edge is horizontal
-        long rel;   // where it splits its parent
-        RC rcRel;   // current relative rectangle (in the DocumentMainWindow)
-        long idsedLeft;
-        long idsedRight;
-        long idsedPar;
-        PDocumentScrollGraphicsObject pdsg;
-    };
+    using DSED = MMDocumentPane;
     PAllocatedArray _paldsed; // the tree of DSEDs
     LegacyLong _idsedRoot;
     PDocumentBase _pdocb;
@@ -334,14 +326,13 @@ class DocumentMainWindow : public DocumentMainWindow_PAR
     virtual void _NewRc(void);
 
     void _Layout(long idsedStart);
-    long _IdsedNext(long idsed, long idsedRoot);
     long _IdsedEdge(long idsed, long idsedRoot);
     void _RemoveDsg(PDocumentScrollGraphicsObject pdsg, long *pidsedStartLayout);
     DSED *_Qdsed(long idsed)
     {
         return (DSED *)_paldsed->QvGet(idsed);
     }
-    void _SplitRcRel(long idsed, RC *prcLeft, RC *prcRight);
+    static DSED *_PaneAt(void *context, MMI32 index);
 
   public:
     static PDocumentMainWindow PdmwNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb);

@@ -52,6 +52,29 @@ class WindowActivationProbe : public GraphicsObject
         : GraphicsObject(block), _events(events), _activated(activated), _deactivated(deactivated) {}
 };
 
+class SplitPaneProbe : public DocumentScrollGraphicsObject
+{
+  public:
+    explicit SplitPaneProbe(GraphicsObjectBlock *block) : DocumentScrollGraphicsObject(block) {}
+    void GetMinMax(RC *limits) override { limits->Set(5, 5, 1000, 1000); }
+};
+
+class SplitDocumentProbe : public DocumentBase
+{
+  public:
+    SplitDocumentProbe() = default;
+
+    PDocumentScrollGraphicsObject PdsgNew(PDocumentMainWindow window, PDocumentScrollGraphicsObject split,
+                                          ulong flags, long relative) override
+    {
+        GraphicsObjectBlock block(CommandHandler::HidUnique(), window);
+        auto pane = NewObj SplitPaneProbe(&block);
+        if (pane && !window->FAddDsg(pane, split, flags, relative))
+            ReleasePpo(&pane);
+        return pane;
+    }
+};
+
 static SDL_Event dragMotion;
 static int dragPresents;
 static bool dragEventsQueued = true;
@@ -247,6 +270,28 @@ int main()
     CHECK(!host.Pointer().captureRequested);
     CHECK(host.CopyPixels(afterDrag, width, height) && beforeDrag == afterDrag);
 
+    auto document = NewObj SplitDocumentProbe;
+    RC windowBounds(1, 1, 61, 45);
+    GraphicsObjectBlock documentBlock(7128, root, fgobNil, kginMark, &windowBounds);
+    auto windowWithPanes = DocumentMainWindow::PdmwNew(document, &documentBlock);
+    CHECK(windowWithPanes && windowWithPanes->Cdsg() == 1);
+    auto firstPane = static_cast<PDocumentScrollGraphicsObject>(windowWithPanes->PgobChildFromCls(kclsDocumentScrollGraphicsObject));
+    CHECK(firstPane);
+    const auto firstGrid = firstPane->Grid();
+    auto secondPane = document->PdsgNew(windowWithPanes, firstPane, fdsgHorz | fdsgAfter, krelOne / 2);
+    CHECK(secondPane && windowWithPanes->Cdsg() == 2);
+    RC paneBounds, splitBounds, divider, expectedPane(0, 0, 30, 44), expectedFull(0, 0, 60, 44);
+    firstPane->GetRc(&paneBounds, cooParent);
+    windowWithPanes->GetRcSplit(firstPane, &splitBounds, &divider);
+    CHECK(paneBounds == expectedPane && splitBounds == expectedFull && divider.xpRight == 30);
+    CHECK(divider.Dxp() == ScrollBar::DxpNormal());
+    windowWithPanes->MoveSplit(firstPane, 0);
+    CHECK(windowWithPanes->Cdsg() == 1 && !windowWithPanes->PgobFromGrid(firstGrid));
+    secondPane->GetRc(&paneBounds, cooParent);
+    CHECK(paneBounds == expectedFull);
+    windowWithPanes->Release();
+    document->Release();
+
     child->Release();
     CHECK(!root->PgobFromGrid(childGrid));
     parent->Release();
@@ -257,5 +302,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds, object lookup, virtual hit testing, scroll damage, attachment, activation and drag passed.");
+              "bounds, object lookup, hit testing, scroll damage, attachment, activation, drag and pane layout passed.");
 }
