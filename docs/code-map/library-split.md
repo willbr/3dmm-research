@@ -8926,7 +8926,10 @@ the initial scheduling and redraw state together.
 cache and decodes the counted filename with the shared string reader.
 The payload borrow ends before file lookup. It publishes the player,
 dimensions and window flag after the callbacks succeed. Kidspace supplies
-the file lookup and video factory.
+the file lookup and video factory. C89 owns the representation's fitted
+size and player reference. It remembers playback across nested suspension,
+hides windowed output and resumes in the fitted rectangle. Kauai forwards
+to the established player methods and supplies the drawing environment.
 `studio_resource.c` also reads `FILL` and `TILE` representations from the
 cache. It decodes either byte order and validates the flex thickness and
 increment rules for each tile axis. The tile reader resolves the

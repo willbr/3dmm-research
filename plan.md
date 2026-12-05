@@ -3357,8 +3357,12 @@ natural size. Missing resources keep the legacy hit and bounds fallbacks.
 Kidspace TILE now shares C89 bitmap cache ownership and streaming policy
 with MBMP. C89 holds one decoded bitmap through the clipped cell walk and
 preserves the missing-bitmap bounds and hit-test fallbacks.
-Next, move Kidspace video representation sizing and playback lifecycle
-into C89, including suspend and resume behavior for windowed players.
+C89 now owns Kidspace video representation sizing, hit testing, player
+release, and suspend and resume decisions. It preserves the signed
+suspension balance, restarts active playback at the outermost resume, and
+hides windowed players during suspension.
+Next, move Kidspace modal Help sequencing into C89, including video
+suspension, sound pause and resume, and modal command routing.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

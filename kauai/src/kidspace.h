@@ -23,6 +23,7 @@
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_sound.h"
 #include "mm/kidspace_tile.h"
+#include "mm/kidspace_video.h"
 
 namespace GraphicalObjectRepresentation {
 
@@ -152,12 +153,8 @@ class GraphicalObjectRepresentationVideo : public GraphicalObjectRepresentationV
     MARKMEM
 
   protected:
-    PVideo _pgvid;
-    long _dxp;
-    long _dyp;
-    long _cactSuspend;
-    bool _fHwndBased : 1;
-    bool _fPlayOnResume : 1;
+    MMKidspaceVideo _video{};
+    PVideo _Player() const { return static_cast<PVideo>(_video.player); }
 
     ~GraphicalObjectRepresentationVideo(void);
 

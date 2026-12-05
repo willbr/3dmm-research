@@ -15,7 +15,6 @@
 #include "document_storage_host.h"
 #include "handle_services.h"
 #include "mm/kidspace_routing.h"
-#include "mm/kidspace_video.h"
 #include "mm/pixel_paint.h"
 #include "mm/script_kidspace.h"
 #include "mm/sound_resource.h"
@@ -1987,16 +1986,11 @@ PGraphicalObjectRepresentationVideo GraphicalObjectRepresentationVideo::PgorvNew
 
 namespace
 {
-struct KidspaceVideoHost
+struct KidspaceVideoCall
 {
-    PKidspaceGraphicObject gob;
-    String name;
-    Filename path;
     std::exception_ptr error;
 
-    explicit KidspaceVideoHost(PKidspaceGraphicObject gob) : gob(gob) {}
-
-    template <class Action> auto Guard(Action action) -> decltype(action())
+    template <class Action, class Result> Result Guard(Action action, Result failure)
     {
         try
         {
@@ -2005,9 +1999,65 @@ struct KidspaceVideoHost
         catch (...)
         {
             error = std::current_exception();
-            return {};
+            return failure;
         }
     }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static int Size(void *context, void *player, MMI32 *width, MMI32 *height)
+    {
+        return static_cast<KidspaceVideoCall *>(context)->Guard([&] {
+            RC rect;
+            static_cast<PVideo>(player)->GetRc(&rect);
+            *width = rect.Dxp();
+            *height = rect.Dyp();
+            return 1;
+        }, -1);
+    }
+
+    static void ReleasePlayer(void *, void *player) { static_cast<PVideo>(player)->Release(); }
+    static const MMKidspaceVideoPlaybackServices playback;
+};
+
+const MMKidspaceVideoPlaybackServices KidspaceVideoCall::playback{
+    Size,
+    [](void *context, void *player) {
+        return static_cast<KidspaceVideoCall *>(context)->Guard([&] { return static_cast<PVideo>(player)->FPlaying(); }, -1);
+    },
+    [](void *context, void *player, const MMPixelRect *bounds) {
+        return static_cast<KidspaceVideoCall *>(context)->Guard([&] {
+            RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+            return static_cast<PVideo>(player)->FPlay(&rect);
+        }, -1);
+    },
+    [](void *context, void *player) {
+        return static_cast<KidspaceVideoCall *>(context)->Guard([&] {
+            static_cast<PVideo>(player)->Stop();
+            return 1;
+        }, -1);
+    },
+    [](void *context, void *player, const MMPixelRect *bounds) {
+        return static_cast<KidspaceVideoCall *>(context)->Guard([&] {
+            RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+            static_cast<PVideo>(player)->SetRcPlay(&rect);
+            return 1;
+        }, -1);
+    },
+    ReleasePlayer};
+
+struct KidspaceVideoHost
+{
+    PKidspaceGraphicObject gob;
+    String name;
+    Filename path;
+    KidspaceVideoCall calls;
+
+    explicit KidspaceVideoHost(PKidspaceGraphicObject gob) : gob(gob) {}
 };
 }
 
@@ -2025,30 +2075,19 @@ bool GraphicalObjectRepresentationVideo::_FInit(PKidspaceGraphicObject pgok, MMR
         &host,
         [](void *context) -> int {
             auto &host = *static_cast<KidspaceVideoHost *>(context);
-            return host.Guard([&] { return host.gob->Pwoks()->FFindFile(&host.name, &host.path); });
+            return host.calls.Guard([&] { return host.gob->Pwoks()->FFindFile(&host.name, &host.path); }, 0);
         },
         [](void *context, int windowed) -> void * {
             auto &host = *static_cast<KidspaceVideoHost *>(context);
-            return host.Guard([&] { return Video::PgvidNew(&host.path, host.gob, windowed != 0); });
+            return host.calls.Guard([&] { return Video::PgvidNew(&host.path, host.gob, windowed != 0); }, PVideo{});
         },
         [](void *context, void *player, MMI32 *width, MMI32 *height) {
             auto &host = *static_cast<KidspaceVideoHost *>(context);
-            return host.Guard([&] {
-                RC rc;
-                static_cast<PVideo>(player)->GetRc(&rc);
-                *width = rc.Dxp();
-                *height = rc.Dyp();
-                return 1;
-            });
+            return KidspaceVideoCall::Size(&host.calls, player, width, height);
         },
-        [](void *, void *player) {
-            auto video = static_cast<PVideo>(player);
-            ReleasePpo(&video);
-        }};
-    MMKidspaceVideo video;
-    const auto status = mm_kidspace_video_load(cache, ctg, cno, &filename, &services, &video);
-    if (host.error)
-        std::rethrow_exception(host.error);
+        KidspaceVideoCall::ReleasePlayer};
+    const auto status = mm_kidspace_video_load(cache, ctg, cno, &filename, &services, &_video);
+    host.calls.Rethrow();
     if (status != MM_KIDSPACE_VIDEO_READY)
     {
         if (status == MM_KIDSPACE_VIDEO_BAD_NAME)
@@ -2059,10 +2098,6 @@ bool GraphicalObjectRepresentationVideo::_FInit(PKidspaceGraphicObject pgok, MMR
         Warn("couldn't load indicated video");
         return fFalse;
     }
-    _pgvid = static_cast<PVideo>(video.player);
-    _dxp = video.width;
-    _dyp = video.height;
-    _fHwndBased = video.windowed != 0;
     return fTrue;
 }
 
@@ -2071,7 +2106,7 @@ bool GraphicalObjectRepresentationVideo::_FInit(PKidspaceGraphicObject pgok, MMR
 ***************************************************************************/
 GraphicalObjectRepresentationVideo::~GraphicalObjectRepresentationVideo(void)
 {
-    ReleasePpo(&_pgvid);
+    mm_kidspace_video_dispose(&_video, &KidspaceVideoCall::playback, nullptr);
 }
 
 /***************************************************************************
@@ -2081,9 +2116,9 @@ void GraphicalObjectRepresentationVideo::Draw(PGraphicsEnvironment pgnv, RC *prc
 {
     AssertThis(0);
     AssertPo(pgnv, 0);
-    RC rc(0, 0, _dxp, _dyp);
-
-    _pgvid->Draw(pgnv, &rc);
+    RC rc;
+    GraphicalObjectRepresentationVideo::GetRc(&rc);
+    _Player()->Draw(pgnv, &rc);
 }
 
 /***************************************************************************
@@ -2092,11 +2127,11 @@ void GraphicalObjectRepresentationVideo::Draw(PGraphicsEnvironment pgnv, RC *prc
 bool GraphicalObjectRepresentationVideo::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-    return FIn(xp, 0, _dxp) && FIn(yp, 0, _dyp);
+    return mm_kidspace_video_hit(&_video, static_cast<MMI32>(xp), static_cast<MMI32>(yp)) != 0;
 }
 
 /***************************************************************************
-    Set the internal state of the GraphicalObjectRepresentationFill to accomodate the given preferred
+    Set the internal state of the video representation to accommodate the given preferred
     size of the content area.
 ***************************************************************************/
 void GraphicalObjectRepresentationVideo::SetDxpDyp(long dxpPref, long dypPref)
@@ -2104,13 +2139,9 @@ void GraphicalObjectRepresentationVideo::SetDxpDyp(long dxpPref, long dypPref)
     AssertThis(0);
     AssertIn(dxpPref, 0, kcbMax);
     AssertIn(dypPref, 0, kcbMax);
-    RC rc;
-
-    _pgvid->GetRc(&rc);
-    if ((_dxp = dxpPref) == 0)
-        _dxp = rc.Dxp();
-    if ((_dyp = dypPref) == 0)
-        _dyp = rc.Dyp();
+    KidspaceVideoCall call;
+    mm_kidspace_video_resize(&_video, static_cast<MMI32>(dxpPref), static_cast<MMI32>(dypPref), &call.playback, &call);
+    call.Rethrow();
 }
 
 /***************************************************************************
@@ -2121,7 +2152,9 @@ void GraphicalObjectRepresentationVideo::GetRc(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    prc->Set(0, 0, _dxp, _dyp);
+    MMPixelRect bounds;
+    mm_kidspace_video_bounds(&_video, &bounds);
+    prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
 }
 
 /***************************************************************************
@@ -2129,10 +2162,7 @@ void GraphicalObjectRepresentationVideo::GetRc(RC *prc)
 ***************************************************************************/
 void GraphicalObjectRepresentationVideo::GetRcContent(RC *prc)
 {
-    AssertThis(0);
-    AssertVarMem(prc);
-
-    prc->Set(0, 0, _dxp, _dyp);
+    GraphicalObjectRepresentationVideo::GetRc(prc);
 }
 
 /***************************************************************************
@@ -2141,7 +2171,7 @@ void GraphicalObjectRepresentationVideo::GetRcContent(RC *prc)
 long GraphicalObjectRepresentationVideo::NfrMac(void)
 {
     AssertThis(0);
-    return _pgvid->NfrMac();
+    return _Player()->NfrMac();
 }
 
 /***************************************************************************
@@ -2150,7 +2180,7 @@ long GraphicalObjectRepresentationVideo::NfrMac(void)
 long GraphicalObjectRepresentationVideo::NfrCur(void)
 {
     AssertThis(0);
-    return _pgvid->NfrCur();
+    return _Player()->NfrCur();
 }
 
 /***************************************************************************
@@ -2159,7 +2189,7 @@ long GraphicalObjectRepresentationVideo::NfrCur(void)
 void GraphicalObjectRepresentationVideo::GotoNfr(long nfr)
 {
     AssertThis(0);
-    _pgvid->GotoNfr(nfr);
+    _Player()->GotoNfr(nfr);
 }
 
 /***************************************************************************
@@ -2168,7 +2198,10 @@ void GraphicalObjectRepresentationVideo::GotoNfr(long nfr)
 bool GraphicalObjectRepresentationVideo::FPlaying(void)
 {
     AssertThis(0);
-    return (_cactSuspend > 0 && _fPlayOnResume) || _pgvid->FPlaying();
+    KidspaceVideoCall call;
+    const auto result = mm_kidspace_video_playing(&_video, &call.playback, &call);
+    call.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************
@@ -2177,11 +2210,10 @@ bool GraphicalObjectRepresentationVideo::FPlaying(void)
 bool GraphicalObjectRepresentationVideo::FPlay(void)
 {
     AssertThis(0);
-    RC rc(0, 0, _dxp, _dyp);
-
-    if (_cactSuspend > 0 && _fHwndBased)
-        rc.Zero();
-    return _pgvid->FPlay(&rc);
+    KidspaceVideoCall call;
+    const auto result = mm_kidspace_video_play(&_video, &call.playback, &call);
+    call.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************
@@ -2190,7 +2222,7 @@ bool GraphicalObjectRepresentationVideo::FPlay(void)
 void GraphicalObjectRepresentationVideo::Stop(void)
 {
     AssertThis(0);
-    _pgvid->Stop();
+    _Player()->Stop();
 }
 
 /***************************************************************************
@@ -2200,16 +2232,9 @@ void GraphicalObjectRepresentationVideo::Suspend(void)
 {
     AssertThis(0);
 
-    if (0 == _cactSuspend++)
-    {
-        _fPlayOnResume = FPure(_pgvid->FPlaying());
-        _pgvid->Stop();
-        if (_fHwndBased)
-        {
-            RC rc(0, 0, 0, 0);
-            _pgvid->SetRcPlay(&rc);
-        }
-    }
+    KidspaceVideoCall call;
+    mm_kidspace_video_suspend(&_video, &call.playback, &call);
+    call.Rethrow();
 }
 
 /***************************************************************************
@@ -2219,11 +2244,9 @@ void GraphicalObjectRepresentationVideo::Resume(void)
 {
     AssertThis(0);
 
-    if (0 == --_cactSuspend && _fPlayOnResume)
-    {
-        FPlay();
-        _fPlayOnResume = fFalse;
-    }
+    KidspaceVideoCall call;
+    mm_kidspace_video_resume(&_video, &call.playback, &call);
+    call.Rethrow();
 }
 
 #ifdef DEBUG
@@ -2233,7 +2256,7 @@ void GraphicalObjectRepresentationVideo::Resume(void)
 void GraphicalObjectRepresentationVideo::AssertValid(LegacyUlong grf)
 {
     GraphicalObjectRepresentationVideo_PAR::AssertValid(0);
-    AssertPo(_pgvid, 0);
+    AssertPo(_Player(), 0);
 }
 
 /***************************************************************************
@@ -2243,7 +2266,7 @@ void GraphicalObjectRepresentationVideo::MarkMem(void)
 {
     AssertValid(0);
     GraphicalObjectRepresentationVideo_PAR::MarkMem();
-    MarkMemObj(_pgvid);
+    MarkMemObj(_Player());
 }
 #endif // DEBUG
 

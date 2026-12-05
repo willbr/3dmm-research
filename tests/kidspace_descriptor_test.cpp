@@ -127,13 +127,15 @@ static void TestVideoResource()
     const auto checkLoad = [&](ChunkNumber number, MMKidspaceVideoStatus status, const char *events, int windowed) {
         host.events.clear();
         host.windowed = -1;
-        MMKidspaceVideo output{nullptr, 25, 40, -1};
+        MMKidspaceVideo output{nullptr, 25, 40, -1, -2, 1};
         CHECK(mm_kidspace_video_load(cache, 'VIDE', number, &name, &services, &output) == status);
         CHECK(host.events == events && host.windowed == windowed);
         if (status == MM_KIDSPACE_VIDEO_READY)
-            CHECK(output.player == &host && output.width == 320 && output.height == 196 && output.windowed == windowed);
+            CHECK(output.player == &host && output.width == 320 && output.height == 196 && output.windowed == windowed &&
+                  !output.suspend_depth && !output.play_on_resume);
         else
-            CHECK(!output.player && output.width == 25 && output.height == 40 && output.windowed == -1);
+            CHECK(!output.player && output.width == 25 && output.height == 40 && output.windowed == -1 &&
+                  output.suspend_depth == -2 && output.play_on_resume == 1);
     };
     const auto ansi = wire(host.expected, koskSbWin, false, 1, 0);
     const auto video = add(ansi);
@@ -168,6 +170,103 @@ static void TestVideoResource()
     checkLoad(packed, MM_KIDSPACE_VIDEO_READY, "FOS", 1);
     ReleasePpo(&resources);
     ReleasePpo(&file);
+}
+
+static void TestVideoPlayback()
+{
+    struct Host
+    {
+        std::string events;
+        MMPixelRect played{};
+        bool playing = false, failSize = false;
+        int playResult = 1;
+    } host;
+    const MMKidspaceVideoPlaybackServices playback{
+        [](void *context, void *player, MMI32 *width, MMI32 *height) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(player == context);
+            host.events += 'S';
+            *width = 320;
+            *height = 196;
+            return host.failSize ? -1 : 1;
+        },
+        [](void *context, void *player) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(player == context);
+            host.events += 'Q';
+            return host.playing;
+        },
+        [](void *context, void *player, const MMPixelRect *bounds) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(player == context);
+            host.events += 'P';
+            host.played = *bounds;
+            host.playing = host.playResult > 0;
+            return host.playResult;
+        },
+        [](void *context, void *player) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(player == context);
+            host.events += 'T';
+            host.playing = false;
+            return 1;
+        },
+        [](void *context, void *player, const MMPixelRect *bounds) {
+            CHECK(player == context && !bounds->left && !bounds->top && !bounds->right && !bounds->bottom);
+            static_cast<Host *>(context)->events += 'W';
+            return 1;
+        },
+        [](void *context, void *player) {
+            CHECK(player == context);
+            static_cast<Host *>(context)->events += 'R';
+        }};
+    for (int windowed : {0, 1})
+    {
+        host = {};
+        MMKidspaceVideo video{&host, 320, 196, windowed, 0, 0};
+        const auto play = [&] { return mm_kidspace_video_play(&video, &playback, &host); };
+        const auto playing = [&] { return mm_kidspace_video_playing(&video, &playback, &host); };
+        const auto suspend = [&] { return mm_kidspace_video_suspend(&video, &playback, &host); };
+        const auto resume = [&] { return mm_kidspace_video_resume(&video, &playback, &host); };
+        const auto resize = [&](MMI32 w, MMI32 h) { return mm_kidspace_video_resize(&video, w, h, &playback, &host); };
+        CHECK(resize(200, 0) == 1 && resize(0, 154) == 1);
+        CHECK(video.width == 320 && video.height == 154 && host.events == "SS");
+        host.failSize = true;
+        CHECK(resize(512, 400) == -1 && video.width == 320 && video.height == 154);
+        MMPixelRect bounds;
+        mm_kidspace_video_bounds(&video, &bounds);
+        CHECK(!bounds.left && !bounds.top && bounds.right == 320 && bounds.bottom == 154);
+        CHECK(mm_kidspace_video_hit(&video, 319, 153));
+        CHECK(!mm_kidspace_video_hit(&video, 320, 153) && !mm_kidspace_video_hit(&video, 0, -1));
+
+        CHECK(play() == 1 && host.played.right == 320 && host.played.bottom == 154);
+        host.events.clear();
+        CHECK(suspend() == 1 && suspend() == 1 && video.suspend_depth == 2 && video.play_on_resume);
+        CHECK(playing() == 1 && !host.playing && host.events == (windowed ? "QTW" : "QT"));
+        host.events.clear();
+        CHECK(play() == 1 && host.events == "P");
+        CHECK(host.played.right == (windowed ? 0 : 320) && host.played.bottom == (windowed ? 0 : 154));
+        CHECK(resume() == 1 && video.suspend_depth == 1 && host.events == "P");
+        CHECK(resume() == 1 && !video.suspend_depth && !video.play_on_resume && host.events == "PP");
+        CHECK(host.played.right == 320 && host.played.bottom == 154);
+
+        host.playing = false;
+        host.events.clear();
+        CHECK(suspend() == 1 && playing() == 0 && resume() == 1);
+        CHECK(!video.play_on_resume && host.events == (windowed ? "QTWQ" : "QTQ"));
+        host.events.clear();
+        CHECK(resume() == 1 && video.suspend_depth == -1);
+        CHECK(suspend() == 1 && video.suspend_depth == 0 && host.events.empty());
+
+        host.playing = true;
+        CHECK(suspend() == 1);
+        host.playResult = 0;
+        CHECK(resume() == 1 && !video.play_on_resume && host.events.back() == 'P' && !host.playing);
+        host.events.clear();
+        mm_kidspace_video_dispose(&video, &playback, &host);
+        mm_kidspace_video_dispose(&video, &playback, &host);
+        CHECK(!video.player && host.events == "R");
+    }
 }
 
 static void TestFillLayout()
@@ -1791,6 +1890,7 @@ int main()
         mm_kidspace_owner_release(owner);
     }
     TestVideoResource();
+    TestVideoPlayback();
     TestFillAndTileResources();
     TestFillLayout();
     TestBitmapRepresentation();
