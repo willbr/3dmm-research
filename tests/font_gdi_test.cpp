@@ -10,6 +10,49 @@ ASSERTNAME
 void FrameMain(void)
 {
 }
+static bool BorrowedFontLifetime()
+{
+    const auto dc = CreateCompatibleDC(nullptr);
+    const auto original = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, 0, 0, 0, 0, L"Arial");
+    if (!dc || !original || !SelectObject(dc, original))
+        return false;
+    auto port = GraphicsPort::PgptNew(dc);
+    if (!port || GetCurrentObject(dc, OBJ_FONT) != GetStockObject(SYSTEM_FONT) ||
+        GetObjectType(original) != OBJ_FONT)
+        return false;
+
+    FontDescription description{0, 0, 16, tahLeft, tavTop};
+    achar run[] = {'A', 'V'};
+    SystemRectangle bounds;
+    port->GetRcsFromRgch(&bounds, run, 2, {32, 20}, &description);
+    const auto first = GetCurrentObject(dc, OBJ_FONT);
+    if (!first || first == original || first == GetStockObject(SYSTEM_FONT))
+        return false;
+    description.tah = tahCenter;
+    description.tav = tavBaseline;
+    port->GetRcsFromRgch(&bounds, run, 2, {32, 20}, &description);
+    if (GetCurrentObject(dc, OBJ_FONT) != first || GetTextAlign(dc) != (TA_CENTER | TA_BASELINE))
+        return false;
+    description.grfont = fontBold;
+    port->GetRcsFromRgch(&bounds, run, 2, {32, 20}, &description);
+    const auto second = GetCurrentObject(dc, OBJ_FONT);
+    GraphicsPort::Flush();
+    LOGFONTW deleted;
+    if (!second || second == first || GetObjectW(first, sizeof(deleted), &deleted))
+        return false;
+    ReleasePpo(&port);
+    GraphicsPort::Flush();
+    if (GetCurrentObject(dc, OBJ_FONT) != original || GetObjectW(second, sizeof(deleted), &deleted))
+        return false;
+
+    port = GraphicsPort::PgptNew(dc);
+    if (!port)
+        return false;
+    ReleasePpo(&port);
+    return GetCurrentObject(dc, OBJ_FONT) == original && DeleteDC(dc) && DeleteObject(original);
+}
+
 static int PackedText(int depth)
 {
     constexpr int width = 157, height = 91;
@@ -152,6 +195,12 @@ int main()
     vwig.hdcApp = GetDC(nullptr);
     if (!vwig.hdcApp || !vntl.FInit())
         return 1;
+    if (!BorrowedFontLifetime())
+    {
+        std::fprintf(stderr, "Borrowed DC font lifetime check failed.\n");
+        return 1;
+    }
+    std::printf("Borrowed DC restored its original font and released cached replacements.\n");
     auto palette = DynamicArray::PglNew(sizeof(Color), 256);
     if (!palette || !palette->FSetIvMac(256))
         return 1;

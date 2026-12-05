@@ -3127,10 +3127,14 @@ output with the raster face. C89 maps the alignment and applies native
 text colours to the selected font. The port resolves palette colours
 and keeps its existing pixel synchronization on the borrowed context.
 
-Next, move the Windows graphics port's logical font creation and
-selection cache into C89. Keep the enumerated font attributes, the
-portable catalog's fixed-pitch flag and the selected font lifetime
-across native drawing contexts.
+C89 now constructs logical GDI fonts from the enumerated attributes
+or the portable catalog's pitch. It owns the graphics port's selected
+font cache and restores the incoming font when a borrowed context is
+released.
+
+Next, move the Windows native font enumeration and System font
+bootstrap into C89. Preserve family names, enumeration order, native
+font attributes and the Studio catalog's family-number lookup.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

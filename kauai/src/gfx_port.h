@@ -5,6 +5,9 @@
 // opaque; runtime/native adapters include this definition through frame.h.
 #include "win_headers.h"
 #include "gfx.h"
+#ifdef WIN
+#include "font_gdi_selection.h"
+#endif
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
 #include "mm/font_metrics.h"
@@ -142,8 +145,7 @@ class GraphicsPort : public GraphicsPort_PAR
     AbstractColor _acr;   // for bkAcr
     int _wType;           // for bkStock (stock brush)
 
-    HFONT _hfnt;
-    FontDescription _dsf;
+    MMGdiFontSelection _nativeFont{};
 
     bool _fMetaFile : 1;
     bool _fMapIndices : 1; // SelectPalette failed, map indices to RGBs

@@ -3401,6 +3401,11 @@ The native graphics port shares those counted measurement, alignment
 and text output calls on its own selected font. It still resolves
 palette colours and flushes or copies the destination through its
 normal synchronization path.
+`font_gdi_selection.c` builds ANSI and Unicode logical GDI fonts
+from the enumerated attributes or portable pitch. It owns the graphics
+port's selected font, reuses it across alignment changes, and releases
+it after deselection or when the owned context closes. Borrowed
+contexts regain their incoming font on release.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

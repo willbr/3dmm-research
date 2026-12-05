@@ -1176,6 +1176,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/gfxwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c>
+    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_native_win.cpp>
@@ -1262,7 +1263,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
     add_test(NAME kauai-font-gdi-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
         -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
-        -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c")
+        -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c"
+          "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c")
   endif()
   if(TARGET mm-freetype)
     get_target_property(freetype_source freetype SOURCE_DIR)

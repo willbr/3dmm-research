@@ -30625,3 +30625,37 @@ retail and Marcus runs. All 260 seek canvases matched the previous
 suites byte for byte. They matched the retained retail frame markers
 and silent SDL request traces, and reproduced all 54 comparison
 statuses, including 18 differences and 15 inconclusive results.
+
+## C89 logical GDI fonts and selection cache (5 December 2026)
+
+The Windows fixture matched 288 ANSI and UTF-16 logical fonts against
+the old construction rules, including enumerated attributes and the
+portable fixed- and variable-pitch defaults. A cache check exercised 300
+replacements, alignment-only hits, failed creation and selection, and
+borrowed-DC handoff. GDI object counts returned to baseline after
+releasing the cache. The native app fixture confirmed that borrowed and
+window DCs regained their original font, owned offscreen ports released
+their font, and repeated metafile playback retained the drawn text with
+stable GDI object counts after the first replay.
+
+Native SDL and Classic each matched all 7,776 graphics-port records
+against their preceding builds. The native SDL fixture passed the added
+borrowed-font lifetime check, `pixel-storage-gdi`, all 6,480 packed
+drawing comparisons, and eight selected FreeType face checks. The
+existing System font metric mismatch at 24 pixels and style 0 still
+fails the complete `font-gdi` fixture. Strict C89 passed on native
+Windows and for x86 and x64 Windows cross-compiles in ANSI and Unicode.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The 30
+x86 checks, standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the prior
+save/load traces. All nine Studio V3dmm checks passed. Six VMM files,
+nine Studio camera screenshots and three Marcus fixture frames matched
+the prior bytes.
+
+The static-caption suite `20261205T033228Z-5c272fe4`, scrolling-caption
+suite `20261205T033228Z-1fb63a52`, and background suite
+`20261205T033228Z-38fec33e` matched all 260 seek canvases from the prior
+suites byte for byte. The new SDL and Marcus runs matched the retained
+retail frame markers and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

@@ -557,7 +557,6 @@ bool GraphicsPort::_FInit(HDC hdc)
     Assert(hNil != hdc, "Null hdc");
     HPEN hpen;
     HBRUSH hbr;
-    HFONT hfnt;
     HGDIOBJ hobj;
 
     _hdc = hdc;
@@ -571,12 +570,7 @@ bool GraphicsPort::_FInit(HDC hdc)
     if (hNil != (hobj = SelectObject(_hdc, hbr)))
         DeleteObject(hobj);
 
-    hfnt = (HFONT)GetStockObject(SYSTEM_FONT);
-    Assert(hfnt != hNil, "GetStockObject(SYSTEM_FONT) failed");
-    if (hNil != (hobj = SelectObject(_hdc, hfnt)))
-        DeleteObject(hobj);
-    _dsf.tah = tahLim;
-    _dsf.tav = tavLim;
+    mm_gdi_font_selection_init(&_nativeFont, _hdc);
 
     _rcClip.Max();
     SelectClipRgn(_hdc, hNil);
@@ -623,11 +617,14 @@ GraphicsPort::~GraphicsPort(void)
     LDeleteObjects:
         if (hNil != _hbr)
             DeleteObject(_hbr);
-        if (hNil != _hfnt)
-            DeleteObject(_hfnt);
+        mm_gdi_font_selection_clear(&_nativeFont, nullptr);
     }
-    else if (hNil != _hwnd)
-        ReleaseDC(_hwnd, _hdc);
+    else
+    {
+        mm_gdi_font_selection_clear(&_nativeFont, _hdc);
+        if (hNil != _hwnd)
+            ReleaseDC(_hwnd, _hdc);
+    }
 
     ReleasePpo(&_pregnClip);
 }
@@ -718,8 +715,6 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
         pgpt->_ptBase = prc->PtTopLeft();
         pgpt->_rcOff = *prc;
         pgpt->_rcOff.OffsetToOrigin();
-        pgpt->_dsf.tah = tahLim;
-        pgpt->_dsf.tav = tavLim;
         pgpt->_rcClip.Max();
         if (cbitPixel == 1)
             pgpt->_rgclrPixels[1] = {255, 255, 255, 0};
@@ -1623,8 +1618,8 @@ bool GraphicsPort::_FEnsureTextFace(FontDescription *font)
     if (std::strcmp(KauaiFonts::StudioFontProvider(), "freetype") == 0)
         return _FPortableTextFace(font);
     _SetTextProps(font);
-    if (!_hfnt) return false;
-    const MMFontFaceKey key{0, 0, 0, _hfnt};
+    if (!_nativeFont.font) return false;
+    const MMFontFaceKey key{0, 0, 0, _nativeFont.font};
     return _FSelectTextFace(key, [](const MMFontFaceKey &key) { return KauaiFonts::CreateStudioFace(key.native).release(); });
 }
 
@@ -1736,37 +1731,26 @@ void GraphicsPort::_SetTextProps(FontDescription *pdsf)
     if (!_FEnsureNativeContext())
         return;
 #endif
-    HFONT hfnt;
-
-    if (_hfnt != hNil && pdsf->onn == _dsf.onn && pdsf->grfont == _dsf.grfont && pdsf->dyp == _dsf.dyp)
+    struct FontSource
     {
-        goto LSetAlignment;
-    }
-
-    if (hNil == (hfnt = vntl.HfntCreate(pdsf)))
-        goto LError;
-    if (!SelectObject(_hdc, hfnt))
-    {
-        DeleteObject(hfnt);
-    LError:
+        FontDescription *description;
+        std::exception_ptr error;
+    } source{pdsf, {}};
+    const MMGdiFontKey key{pdsf->onn, pdsf->dyp, pdsf->grfont};
+    const auto create = [](void *context) -> void * {
+        auto &source = *static_cast<FontSource *>(context);
+        HFONT font = nullptr;
+        KauaiFonts::TextDrawCallback(source.error, [&] {
+            font = vntl.HfntCreate(source.description);
+            return font != nullptr;
+        });
+        return font;
+    };
+    const bool selected = mm_gdi_font_selection_set(&_nativeFont, _hdc, &key, pdsf->tah, pdsf->tav, &source, create);
+    if (source.error)
+        std::rethrow_exception(source.error);
+    if (!selected)
         PushErc(ercGfxCantSetFont);
-        return;
-    }
-    if (hNil != _hfnt)
-        DeleteObject(_hfnt);
-    _hfnt = hfnt;
-    _dsf.onn = pdsf->onn;
-    _dsf.grfont = pdsf->grfont;
-    _dsf.dyp = pdsf->dyp;
-
-LSetAlignment:
-    // Set the text alignment.
-    if (pdsf->tav != _dsf.tav || pdsf->tah != _dsf.tah)
-    {
-        mm_gdi_set_text_alignment(_hdc, pdsf->tah, pdsf->tav);
-        _dsf.tah = pdsf->tah;
-        _dsf.tav = pdsf->tav;
-    }
 }
 
 
@@ -1998,7 +1982,6 @@ void GraphicsPort::AssertValid(ulong grf)
 {
     GraphicsPort_PAR::AssertValid(0);
     HBRUSH hbr;
-    HFONT hfnt;
 
     AssertIn(_references.count, 1, kcbMax);
     AssertIn(_cactDraw, 0, _cactFlush + 1);
@@ -2009,7 +1992,7 @@ void GraphicsPort::AssertValid(ulong grf)
 #ifdef KAUAI_SDL3
         if (_pixelBuffer)
         {
-            Assert(_pixelBuffer->Depth() == _cbitPixel && !_hbmp && !_prgbNative && !_hbr && !_hfnt,
+            Assert(_pixelBuffer->Depth() == _cbitPixel && !_hbmp && !_prgbNative && !_hbr && !_nativeFont.font,
                    "Invalid portable-only port");
             return;
         }
@@ -2024,12 +2007,8 @@ void GraphicsPort::AssertValid(ulong grf)
         if (hbr != hNil)
             AssertVar(hbr == _hbr, "internal brush mismatch", &hbr);
     }
-    if (hNil != _hfnt)
-    {
-        hfnt = (HFONT)SelectObject(_hdc, _hfnt);
-        if (hfnt != hNil)
-            AssertVar(hfnt == _hfnt, "Internal logical font mismatch", &hfnt);
-    }
+    if (_nativeFont.font)
+        Assert(GetObjectType(_nativeFont.font) == OBJ_FONT, "Invalid logical font");
 }
 
 /***************************************************************************
@@ -2103,27 +2082,22 @@ HFONT FontList::HfntCreate(FontDescription *pdsf)
 {
     AssertThis(0);
     AssertPo(pdsf, 0);
-    LOGFONT lgf;
+    static_assert(int(fontBold) == MM_GDI_FONT_BOLD && int(fontItalic) == MM_GDI_FONT_ITALIC &&
+                  int(fontUnderline) == MM_GDI_FONT_UNDERLINE, "legacy font style bits");
+    LOGFONT attributes;
+    achar family[LF_FACESIZE];
     long cch;
-
 #ifdef KAUAI_SDL3
-    if (_fPortableFonts)
-    {
-        ClearPb(&lgf, size(lgf));
-        lgf.lfCharSet = DEFAULT_CHARSET;
-        lgf.lfPitchAndFamily = FFixedPitch(pdsf->onn) ? FIXED_PITCH : VARIABLE_PITCH;
-    }
-    else
+    const bool portable = _fPortableFonts;
+#else
+    const bool portable = false;
 #endif
-        _pgst->GetExtra(pdsf->onn, &lgf);
-    _pgst->GetRgch(pdsf->onn, lgf.lfFaceName, size(lgf.lfFaceName) / size(achar) - 1, &cch);
-    lgf.lfFaceName[cch] = 0;
-    lgf.lfItalic = FPure(pdsf->grfont & fontItalic);
-    lgf.lfWeight = (pdsf->grfont & fontBold) ? FW_BOLD : FW_NORMAL;
-    lgf.lfUnderline = FPure(pdsf->grfont & fontUnderline);
-    lgf.lfHeight = -pdsf->dyp;
-    lgf.lfWidth = 0;
-    return CreateFontIndirect(&lgf);
+    if (!portable)
+        _pgst->GetExtra(pdsf->onn, &attributes);
+    _pgst->GetRgch(pdsf->onn, family, LF_FACESIZE - 1, &cch);
+    const MMGdiLogicalFont font{portable ? nullptr : &attributes, family, static_cast<std::size_t>(cch),
+                                sizeof(achar), pdsf->dyp, pdsf->grfont, portable && FFixedPitch(pdsf->onn)};
+    return static_cast<HFONT>(mm_gdi_logical_font_open(&font));
 }
 
 /***************************************************************************
