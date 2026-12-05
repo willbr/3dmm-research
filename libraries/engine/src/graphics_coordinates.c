@@ -19,19 +19,26 @@ static void add_origin(MMPixelPoint *offset, const MMGraphicsTreeNode *node)
     offset->y = mm_signed_word((MMU32)offset->y + (MMU32)node->bounds.current.top);
 }
 
-void *mm_graphics_coordinates_window(const MMGraphicsTreeNode *node, const MMGraphicsCoordinateServices *host,
-                                     MMPixelPoint *offset)
+const MMGraphicsTreeNode *mm_graphics_coordinates_window_node(const MMGraphicsTreeNode *node,
+    const MMGraphicsCoordinateServices *host, MMPixelPoint *offset)
 {
     if (offset)
         offset->x = offset->y = 0;
     for (; node; node = node->parent)
     {
         if (host->has_window(node->owner))
-            return node->owner;
+            return node;
         if (offset)
             add_origin(offset, node);
     }
     return NULL;
+}
+
+void *mm_graphics_coordinates_window(const MMGraphicsTreeNode *node, const MMGraphicsCoordinateServices *host,
+                                     MMPixelPoint *offset)
+{
+    const MMGraphicsTreeNode *window = mm_graphics_coordinates_window_node(node, host, offset);
+    return window ? window->owner : NULL;
 }
 
 static void *coordinate_offset(const MMGraphicsTreeNode *node, long space, const MMGraphicsCoordinateServices *host,

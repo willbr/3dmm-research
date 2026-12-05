@@ -674,28 +674,31 @@ HQ GraphicsEnvironment::_HqolyFrame(PPolygon pogn, ulong grfogn)
 ***************************************************************************/
 void GraphicsEnvironment::ScrollRc(RC *prc, long dxp, long dyp, RC *prc1, RC *prc2)
 {
-    AssertThis(0);
-    AssertVarMem(prc);
     AssertNilOrVarMem(prc1);
     AssertNilOrVarMem(prc2);
+    if (FScrollRcPixels(prc, dxp, dyp))
+        GetBadRcForScroll(prc, dxp, dyp, prc1, prc2);
+    else
+    {
+        if (prc1)
+            prc1->Zero();
+        if (prc2)
+            prc2->Zero();
+    }
+}
+
+bool GraphicsEnvironment::FScrollRcPixels(RC *prc, long dxp, long dyp)
+{
+    AssertThis(0);
+    AssertVarMem(prc);
     SystemPoint pts;
     SystemRectangle rcs;
-    PT pt;
-
-    if (!_FMapRcRcs(prc, &rcs) || dxp == 0 && dyp == 0)
-    {
-        if (pvNil != prc1)
-            prc1->Zero();
-        if (pvNil != prc2)
-            prc2->Zero();
-        return;
-    }
-
+    if (!_FMapRcRcs(prc, &rcs) || (dxp == 0 && dyp == 0))
+        return false;
     _MapPtPts(prc->xpLeft + dxp, prc->ypTop + dyp, &pts);
-    pt = pts;
+    const PT pt(pts);
     _pgpt->ScrollRcs(&rcs, pt.xp - rcs.left, pt.yp - rcs.top, &_gdd);
-
-    GetBadRcForScroll(prc, dxp, dyp, prc1, prc2);
+    return true;
 }
 
 /***************************************************************************

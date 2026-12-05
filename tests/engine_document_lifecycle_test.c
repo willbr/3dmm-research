@@ -1,5 +1,6 @@
 #include "mm/document_lifecycle.h"
 #include "mm/graphics_coordinates.h"
+#include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include <stdio.h>
@@ -1232,6 +1233,134 @@ static void graphics_draw(void)
     mm_region_set_rect(&region, NULL);
 }
 
+typedef struct DamageProbe
+{
+    MMGraphicsTreeNode window, child, front;
+    MMPixelRect dirty_mark, dirty_system, areas[16];
+    MMPixelPoint delta;
+    int count, backend, allow_clip;
+    long mode;
+    char events[17];
+} DamageProbe;
+
+static int damage_has_window(void *owner) { return ((MMGraphicsTreeNode *)owner)->parent == NULL; }
+static long damage_mode(void *owner)
+{
+    MMGraphicsTreeNode *node = owner;
+    DamageProbe *probe = (node->parent ? node->parent : node)->owner;
+    return probe->mode;
+}
+
+static void damage_event(DamageProbe *probe, char event, const MMPixelRect *area)
+{
+    CHECK(probe->count < 16);
+    if (area)
+        probe->areas[probe->count] = *area;
+    probe->events[probe->count++] = event;
+    probe->events[probe->count] = '\0';
+}
+
+static void damage_read(void *owner, int layer, MMPixelRect *result)
+{
+    DamageProbe *probe = owner;
+    int marks = layer == MM_GRAPHICS_DAMAGE_MARK;
+    damage_event(probe, marks ? 'm' : 'n', NULL);
+    *result = marks ? probe->dirty_mark : probe->dirty_system;
+}
+
+static void damage_change(void *owner, int action, const MMPixelRect *area)
+{
+    damage_event(owner, "RMUIVFPW"[action], area);
+}
+
+static int damage_backend(void *owner) { return ((DamageProbe *)owner)->backend; }
+
+static int damage_clip(void *owner, MMPixelRect *area)
+{
+    DamageProbe *probe = owner;
+    damage_event(probe, 'C', area);
+    return probe->allow_clip;
+}
+
+static int damage_move(void *owner, int backend, const MMPixelRect *area, MMPixelPoint delta)
+{
+    DamageProbe *probe = owner;
+    CHECK(backend == probe->backend);
+    damage_event(probe, 'S', area);
+    probe->delta = delta;
+    return 1;
+}
+
+static void graphics_damage(void)
+{
+    static const MMGraphicsCoordinateServices coordinates = {0, damage_has_window, 0, 0, 0};
+    static const MMGraphicsDamageServices host = {&coordinates, damage_mode, damage_read, damage_change,
+        damage_backend, damage_clip, damage_move};
+    static const MMPixelRect root_bounds = {0, 0, 100, 80}, child_bounds = {10, 20, 40, 50};
+    static const MMPixelRect visible = {12, 21, 39, 48}, clip = {0, 0, 14, 14};
+    static const MMPixelRect old_mark = {12, 22, 18, 25}, old_system = {0, 0, 20, 30};
+    static const MMPixelRect outside_mark = {4, 5, 6, 7}, above = {15, 25, 30, 28};
+    static const MMPixelPoint delta = {4, 3};
+    const long fallback = MM_GRAPHICS_DAMAGE_DRAW;
+    MMGraphicsTree tree = {0};
+    DamageProbe probe = {0};
+    MMPixelRect result, first, second;
+    mm_graphics_tree_link(&tree, &probe.window, &probe, NULL, 0);
+    mm_graphics_tree_link(&tree, &probe.child, &probe.child, &probe.window, 0);
+    probe.window.bounds.current = probe.window.bounds.visible = root_bounds;
+    probe.child.bounds.current = child_bounds;
+    probe.child.bounds.visible = visible;
+    probe.mode = MM_GRAPHICS_DAMAGE_DEFAULT;
+
+    CHECK(mm_graphics_damage_invalidate(&probe.child, &clip, MM_GRAPHICS_DAMAGE_DEFAULT, fallback, &host));
+    CHECK(!strcmp(probe.events, "R") && layout_rect(&probe.areas[0], 12, 21, 24, 34));
+    mm_graphics_damage_validate(&probe.child, &clip, MM_GRAPHICS_DAMAGE_DRAW, fallback, &host);
+    CHECK(!strcmp(probe.events, "RUV"));
+
+    probe.count = 0;
+    probe.dirty_mark = outside_mark;
+    probe.dirty_system = old_system;
+    CHECK(mm_graphics_damage_bounds(&probe.child, &result, MM_GRAPHICS_DAMAGE_DRAW, fallback, &host));
+    CHECK(!strcmp(probe.events, "mn") && layout_rect(&result, -6, -15, 10, 10));
+
+    probe.count = 0;
+    probe.dirty_mark = old_mark;
+    probe.backend = MM_GRAPHICS_SCROLL_SDL;
+    CHECK(mm_graphics_damage_scroll(&probe.child, &clip, delta, MM_GRAPHICS_DAMAGE_DEFAULT, fallback,
+                                    &first, &second, &host));
+    CHECK(!strcmp(probe.events, "mUMSMMFP") && probe.delta.x == 4 && probe.delta.y == 3);
+    CHECK(layout_rect(&probe.areas[1], 12, 22, 18, 25) && layout_rect(&probe.areas[2], 16, 25, 22, 28));
+    CHECK(layout_rect(&first, 2, 1, 6, 14) && layout_rect(&second, 6, 1, 14, 4));
+
+    probe.count = 0;
+    probe.backend = MM_GRAPHICS_SCROLL_WIN;
+    CHECK(mm_graphics_damage_scroll(&probe.child, &clip, delta, MM_GRAPHICS_DAMAGE_MARK, fallback,
+                                    NULL, NULL, &host));
+    CHECK(!strcmp(probe.events, "mUMSMMVV"));
+
+    probe.count = 0;
+    probe.backend = MM_GRAPHICS_SCROLL_MAC;
+    probe.allow_clip = 1;
+    CHECK(mm_graphics_damage_scroll(&probe.child, &clip, delta, MM_GRAPHICS_DAMAGE_NONE, fallback,
+                                    NULL, NULL, &host));
+    CHECK(!strcmp(probe.events, "mUMCSnVI"));
+
+    probe.count = 0;
+    probe.allow_clip = 0;
+    CHECK(mm_graphics_damage_scroll(&probe.child, &clip, delta, MM_GRAPHICS_DAMAGE_DRAW, fallback,
+                                    &first, &second, &host));
+    CHECK(!strcmp(probe.events, "mUMCUVR"));
+    CHECK(layout_rect(&first, 2, 1, 14, 14) && layout_rect(&second, 0, 0, 0, 0));
+
+    probe.count = 0;
+    mm_graphics_tree_link(&tree, &probe.front, &probe.front, &probe.window, 0);
+    probe.front.bounds.current = probe.front.bounds.visible = above;
+    CHECK(mm_graphics_damage_scroll(&probe.child, &clip, delta, MM_GRAPHICS_DAMAGE_DRAW, fallback,
+                                    &first, &second, &host));
+    CHECK(!strcmp(probe.events, "UVR"));
+    CHECK(layout_rect(&first, 2, 1, 14, 14) && layout_rect(&second, 0, 0, 0, 0));
+}
+
 int main(void)
 {
     graphs();
@@ -1242,6 +1371,7 @@ int main(void)
     graphics_coordinates();
     graphics_hit_test();
     graphics_draw();
+    graphics_damage();
     ownership();
     queries();
     puts("document lifecycle tests passed");

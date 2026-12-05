@@ -18,6 +18,7 @@
 #include "gfx.h"
 #include "cmd.h"
 #include "mm/graphics_coordinates.h"
+#include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include "mm/script_runtime.h"
@@ -41,11 +42,11 @@ enum
 // GraphicsObject invalidation types
 enum
 {
-    ginNil,
-    kginDraw,
-    kginMark,
-    kginSysInval,
-    kginDefault
+    ginNil = MM_GRAPHICS_DAMAGE_NONE,
+    kginDraw = MM_GRAPHICS_DAMAGE_DRAW,
+    kginMark = MM_GRAPHICS_DAMAGE_MARK,
+    kginSysInval = MM_GRAPHICS_DAMAGE_SYSTEM,
+    kginDefault = MM_GRAPHICS_DAMAGE_DEFAULT
 };
 
 const long krelOne = MM_GRAPHICS_RELATIVE_ONE; // denominator for relative rectangles
@@ -129,6 +130,7 @@ class GraphicsObject : public GraphicsObject_PAR
     void _DrawTree(PGraphicsPort, RC *destination, RC *clip, PRegion, ulong flags);
     PGraphicsObject _WindowAtOffset(PT *offset = nullptr) const;
     static const MMGraphicsCoordinateServices _coordinateServices;
+    static const MMGraphicsDamageServices _damageServices;
 
   protected:
     static long _ginDefGob;

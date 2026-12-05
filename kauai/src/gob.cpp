@@ -250,187 +250,172 @@ void GraphicsObject::SendBehind(PGraphicsObject pgobBehind)
     }
 }
 
+const MMGraphicsDamageServices GraphicsObject::_damageServices{
+    &_coordinateServices,
+    [](void *owner) -> long { return static_cast<PGraphicsObject>(owner)->_ginDefault; },
+    [](void *owner, int layer, MMPixelRect *out) {
+        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+        if (layer == MM_GRAPHICS_DAMAGE_MARK)
+        {
+            RC marked;
+            vpappb->FGetMarkedRc(hwnd, &marked);
+            *out = CoreGraphicsRect(marked);
+            return;
+        }
+        SystemRectangle native{};
+#ifdef KAUAI_SDL3
+        if (KauaiSDLBridge::DamageBounds(hwnd, &native))
+        {
+            *out = CoreGraphicsRect(RC(native));
+            return;
+        }
+#endif
+#ifdef WIN
+        GetUpdateRect(hwnd, &native, fFalse);
+#endif
+#ifdef MAC
+        PPRT previous;
+        native = (*hwnd->updateRgn)->rgnBBox;
+        GetPort(&previous);
+        SetPort(&hwnd->port);
+        GlobalToLocal((SystemPoint *)&native);
+        GlobalToLocal((SystemPoint *)&native + 1);
+        SetPort(previous);
+#endif
+        *out = CoreGraphicsRect(RC(native));
+    },
+    [](void *owner, int action, const MMPixelRect *rect) {
+        const auto object = static_cast<PGraphicsObject>(owner);
+        const auto hwnd = object->_hwnd;
+        auto area = rect ? NativeGraphicsRect(*rect) : RC(0, 0, 0, 0);
+        switch (action)
+        {
+        case MM_GRAPHICS_REDRAW:
+            vpappb->UpdateHwnd(hwnd, &area);
+            break;
+        case MM_GRAPHICS_MARK:
+            vpappb->MarkRc(&area, object);
+            break;
+        case MM_GRAPHICS_UNMARK:
+            vpappb->UnmarkRc(&area, object);
+            break;
+        case MM_GRAPHICS_INVALIDATE:
+        case MM_GRAPHICS_VALIDATE:
+        {
+            SystemRectangle native(area);
+            if (action == MM_GRAPHICS_INVALIDATE)
+                InvalHwndRcs(hwnd, &native);
+            else
+                ValidHwndRcs(hwnd, &native);
+            break;
+        }
+        case MM_GRAPHICS_FLUSH_MARKS:
+            vpappb->UpdateMarked();
+            break;
+        case MM_GRAPHICS_PRESENT_SDL:
+#ifdef KAUAI_SDL3
+            KauaiSDLBridge::Update(hwnd);
+#endif
+            break;
+        case MM_GRAPHICS_PRESENT_WIN:
+#ifdef WIN
+            UpdateWindow(hwnd);
+#endif
+            break;
+        }
+    },
+    [](void *owner) -> int {
+#ifdef KAUAI_SDL3
+        if (KauaiSDL::Main().IsWindow(static_cast<PGraphicsObject>(owner)->_hwnd))
+            return MM_GRAPHICS_SCROLL_SDL;
+#else
+        (void)owner;
+#endif
+#ifdef WIN
+        return MM_GRAPHICS_SCROLL_WIN;
+#elif defined(MAC)
+        return MM_GRAPHICS_SCROLL_MAC;
+#else
+        return MM_GRAPHICS_SCROLL_NONE;
+#endif
+    },
+#ifdef MAC
+    [](void *owner, MMPixelRect *rect) -> int {
+        const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+        auto area = NativeGraphicsRect(*rect);
+        HRGN region = hNil;
+        const bool visible = FCreateRgn(&region, &area) && FIntersectRgn(region, hwnd->port.visRgn, region) &&
+                             FRectRgn(region, &area);
+        FreePhrgn(&region);
+        *rect = CoreGraphicsRect(area);
+        return visible;
+    },
+#else
+    nullptr,
+#endif
+    [](void *owner, int backend, const MMPixelRect *rect, MMPixelPoint delta) -> int {
+        const auto object = static_cast<PGraphicsObject>(owner);
+        const auto hwnd = object->_hwnd;
+        auto area = NativeGraphicsRect(*rect);
+#ifdef KAUAI_SDL3
+        if (backend == MM_GRAPHICS_SCROLL_SDL)
+        {
+            GraphicsEnvironment environment(object);
+            const bool moved = environment.FScrollRcPixels(&area, delta.x, delta.y);
+            SystemRectangle native(area);
+            KauaiSDLBridge::ScrollDamage(hwnd, &native, delta.x, delta.y);
+            return moved;
+        }
+#else
+        (void)backend;
+#endif
+#ifdef WIN
+        SystemRectangle native(area);
+        ScrollWindowEx(hwnd, delta.x, delta.y, pvNil, &native, hNil, pvNil, SW_INVALIDATE);
+        return 1;
+#elif defined(MAC)
+        GraphicsEnvironment environment(object);
+        return environment.FScrollRcPixels(&area, delta.x, delta.y);
+#else
+        return 0;
+#endif
+    }};
+
 /***************************************************************************
-    Invalidate the given rc in this gob.  If gin is ginNil, nothing is done.
-    If gin is kginRedraw, the area is redraw.  If gin is kginMark, the area
-    is marked dirty at the framework level.  If gin is kginSysInval, the
-    area is marked dirty at the operating system level.  In all cases,
-    passing pvNil for prc affects the whole gob.
+    Invalidate or validate an object-local rectangle, or the whole visible object.
 ***************************************************************************/
 void GraphicsObject::InvalRc(RC *prc, long gin)
 {
     AssertThis(0);
     AssertNilOrVarMem(prc);
-    PT dpt;
-    RC rc;
-    PGraphicsObject pgob;
-    SystemRectangle rcs;
-
-    if (kginDefault == gin)
-    {
-        gin = _ginDefault;
-        if (kginDefault == gin)
-            gin = _ginDefGob;
-    }
-
-    if (ginNil == gin)
-        return;
-
-    GetRcVis(&rc, cooLocal);
-    if (pvNil != prc)
-        rc.FIntersect(prc);
-    if (rc.FEmpty())
-        return;
-
-    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
-        return;
-    rc.Offset(dpt.xp, dpt.yp);
-
-    switch (gin)
-    {
-    default:
+    const auto clip = prc ? CoreGraphicsRect(*prc) : MMPixelRect{};
+    if (!mm_graphics_damage_invalidate(&_treeNode, prc ? &clip : nullptr, gin, _ginDefGob, &_damageServices))
         Bug("bad gin value");
-        break;
-
-    case kginDraw:
-        // do this so we do whatever the app does during a normal draw, such
-        // as drawing offscreen....
-        vpappb->UpdateHwnd(pgob->_hwnd, &rc);
-        break;
-
-    case kginMark:
-        vpappb->MarkRc(&rc, pgob);
-        break;
-
-    case kginSysInval:
-        rcs = SystemRectangle(rc);
-        InvalHwndRcs(pgob->_hwnd, &rcs);
-        break;
-    }
 }
 
-/***************************************************************************
-    Validate the given rc in this gob.  If gin is ginNil, nothing is done.
-    If gin is kginRedraw, the area is validated at both the framework level
-    and the system level.  If gin is kginMark or kginSysInval, the area is
-    validated only at the given level.  In any case, passing pvNil for prc
-    affects the whole gob.
-***************************************************************************/
 void GraphicsObject::ValidRc(RC *prc, long gin)
 {
     AssertThis(0);
-    RC rc;
-    PT dpt;
-    PGraphicsObject pgob;
-
-    if (kginDefault == gin)
-    {
-        gin = _ginDefault;
-        if (kginDefault == gin)
-            gin = _ginDefGob;
-    }
-
-    if (ginNil == gin)
-        return;
-
-    GetRcVis(&rc, cooLocal);
-    if (pvNil != prc)
-        rc.FIntersect(prc);
-    if (rc.FEmpty())
-        return;
-
-    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
-        return;
-    rc.Offset(dpt.xp, dpt.yp);
-
-    if (gin != kginSysInval)
-    {
-        // do a framework level validation
-        vpappb->UnmarkRc(&rc, pgob);
-    }
-
-    if (gin != kginMark)
-    {
-        // do a system level validation
-        SystemRectangle rcs;
-
-        rcs = SystemRectangle(rc);
-        ValidHwndRcs(pgob->_hwnd, &rcs);
-    }
+    AssertNilOrVarMem(prc);
+    const auto clip = prc ? CoreGraphicsRect(*prc) : MMPixelRect{};
+    mm_graphics_damage_validate(&_treeNode, prc ? &clip : nullptr, gin, _ginDefGob, &_damageServices);
 }
 
 /***************************************************************************
-    Get the dirty portion of this gob.  Return true iff the dirty rectangle
-    is non-empty.  If gin is kginDraw, gets the union of the marked area
-    and system-invalidated area.
+    Get the dirty bounds in object-local coordinates.
 ***************************************************************************/
 bool GraphicsObject::FGetRcInval(RC *prc, long gin)
 {
     AssertThis(0);
     AssertVarMem(prc);
-    RC rc;
-    PGraphicsObject pgob;
-    PT dpt(0, 0);
-
-    prc->Zero();
-    if (kginDefault == gin)
-    {
-        gin = _ginDefault;
-        if (kginDefault == gin)
-            gin = _ginDefGob;
-    }
-
-    GetRcVis(&rc, cooLocal);
-    if (rc.FEmpty() || ginNil == gin)
-        return fFalse;
-
-    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
-        return fFalse;
-    rc.Offset(dpt.xp, dpt.yp);
-
-    if (kginSysInval != gin)
-    {
-        // get any marked area
-        vpappb->FGetMarkedRc(pgob->_hwnd, prc);
-    }
-
-    if (kginMark != gin)
-    {
-        // get any system invalidated area
-        SystemRectangle rcs{};
-        RC rcT;
-
-#ifdef KAUAI_SDL3
-        if (!KauaiSDLBridge::DamageBounds(pgob->_hwnd, &rcs))
-#endif
-#ifdef WIN
-        GetUpdateRect(pgob->_hwnd, &rcs, fFalse);
-#else
-        { rcs = {}; }
-#endif // WIN
-#ifdef MAC
-        PPRT pprt;
-
-        rcs = (*pgob->_hwnd->updateRgn)->rgnBBox;
-        GetPort(&pprt);
-        SetPort(&pgob->_hwnd->port);
-        GlobalToLocal((SystemPoint *)&rcs);
-        GlobalToLocal((SystemPoint *)&rcs + 1);
-        SetPort(pprt);
-#endif // MAC
-        rcT = RC(rcs);
-        if (rcT.FIntersect(&rc))
-            prc->Union(&rcT);
-    }
-    prc->Offset(-dpt.xp, -dpt.yp);
-
-    return !prc->FEmpty();
+    MMPixelRect dirty;
+    const bool found = mm_graphics_damage_bounds(&_treeNode, &dirty, gin, _ginDefGob, &_damageServices) != 0;
+    *prc = NativeGraphicsRect(dirty);
+    return found;
 }
 
 /***************************************************************************
-    Scrolls the given rectangle in the GraphicsObject.  Translates any invalid portion.
-    Handles this being covered by any GOBs or system windows.  If prc is
-    nil, the entire content rectangle is used.
+    Scroll an object-local rectangle and report the exposed rectangles.
 ***************************************************************************/
 void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, RC *prcBad2)
 {
@@ -438,219 +423,22 @@ void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, 
     AssertNilOrVarMem(prc);
     AssertNilOrVarMem(prcBad1);
     AssertNilOrVarMem(prcBad2);
-    RC rc, rcBad1, rcBad2, rcInval, rcT;
-    PT dpt(0, 0);
-    PGraphicsObject pgob, pgobT;
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte, grfgteIn;
-    bool fFound;
-
-    if (kginDefault == gin)
-    {
-        gin = _ginDefault;
-        if (kginDefault == gin)
-            gin = _ginDefGob;
-    }
-
-    if (pvNil != prcBad1)
+    if (prcBad1)
         prcBad1->Zero();
-    if (pvNil != prcBad2)
+    if (prcBad2)
         prcBad2->Zero();
-
-    if (dxp == 0 && dyp == 0)
-        return;
-
-    GetRcVis(&rc, cooLocal);
-    if (pvNil != prc && !rc.FIntersect(prc))
-        return;
-
-    if (pvNil == (pgob = _WindowAtOffset(&dpt)))
-        return;
-    rc.Offset(dpt.xp, dpt.yp);
-
-    // check for GOBs on top of this one.
-    gte.Init(pgob, fgteBackToFront);
-    fFound = fFalse;
-    grfgteIn = fgteNil;
-    while (gte.FNextGob(&pgobT, &grfgte, grfgteIn))
-    {
-        if (!(grfgte & fgtePre))
-            continue;
-
-        if (!fFound)
-        {
-            fFound = pgobT == this;
-            continue;
-        }
-        pgobT->GetRc(&rcT, cooHwnd);
-        if (rcT.FIntersect(&rc))
-        {
-            // there is a GraphicsObject on top of this one, just invalidate the
-            // rectangle to be scrolled
-            pgob->ValidRc(&rc, kginDraw);
-            pgob->InvalRc(&rc, gin);
-            if (pvNil != prcBad1)
-                prcBad1->OffsetCopy(&rc, -dpt.xp, -dpt.yp);
-            return;
-        }
-        grfgteIn = fgteSkipToSib;
-    }
-
-    // translate any marked area
-    if (FGetRcInval(&rcT, kginMark))
-    {
-        // something is marked
-        rcT.Offset(dpt.xp, dpt.yp);
-        if (rcT.FIntersect(&rc))
-        {
-            pgob->ValidRc(&rcT, kginMark);
-            rcT.Offset(dxp, dyp);
-            if (rcT.FIntersect(&rc))
-                pgob->InvalRc(&rcT, kginMark);
-        }
-    }
-
-#ifdef KAUAI_SDL3
-    if (KauaiSDL::Main().IsWindow(pgob->_hwnd))
-    {
-        // SDL presents the port's pixels and owns logical repaint damage.
-        GraphicsEnvironment gnv(pgob);
-        gnv.ScrollRc(&rc, dxp, dyp, &rcBad1, &rcBad2);
-        SystemRectangle scrolling = rc;
-        KauaiSDLBridge::ScrollDamage(pgob->_hwnd, &scrolling, dxp, dyp);
-        if (prcBad1)
-            prcBad1->OffsetCopy(&rcBad1, -dpt.xp, -dpt.yp);
-        if (prcBad2)
-            prcBad2->OffsetCopy(&rcBad2, -dpt.xp, -dpt.yp);
-        switch (gin)
-        {
-        case kginDraw:
-            vpappb->MarkRc(&rcBad1, pgob);
-            vpappb->MarkRc(&rcBad2, pgob);
-            vpappb->UpdateMarked();
-            KauaiSDLBridge::Update(pgob->_hwnd);
-            break;
-        case kginMark:
-            vpappb->MarkRc(&rcBad1, pgob);
-            vpappb->MarkRc(&rcBad2, pgob);
-            break;
-        case kginSysInval:
-            pgob->InvalRc(&rcBad1, kginSysInval);
-            pgob->InvalRc(&rcBad2, kginSysInval);
-            break;
-        case ginNil:
-            break;
-        default:
-            Bug("bad gin");
-            break;
-        }
-        return;
-    }
-#endif
-#ifdef WIN
-    // SW_INVALIDATE invalidates any uncovered stuff and translates any
-    // previously invalid stuff
-    SystemRectangle rcs = SystemRectangle(rc);
-    ScrollWindowEx(pgob->_hwnd, dxp, dyp, pvNil, &rcs, hNil, pvNil, SW_INVALIDATE);
-
-    // compute the bad rectangles
-    GraphicsEnvironment::GetBadRcForScroll(&rc, dxp, dyp, &rcBad1, &rcBad2);
-
-    if (pvNil != prcBad1)
-        prcBad1->OffsetCopy(&rcBad1, -dpt.xp, -dpt.yp);
-    if (pvNil != prcBad2)
-        prcBad2->OffsetCopy(&rcBad2, -dpt.xp, -dpt.yp);
-
-    switch (gin)
-    {
-    default:
+    const auto clip = prc ? CoreGraphicsRect(*prc) : MMPixelRect{};
+    const MMPixelPoint delta{static_cast<MMI32>(dxp), static_cast<MMI32>(dyp)};
+    MMPixelRect first, second;
+    const bool ok = mm_graphics_damage_scroll(&_treeNode, prc ? &clip : nullptr, delta, gin, _ginDefGob,
+                                               prcBad1 ? &first : nullptr, prcBad2 ? &second : nullptr,
+                                               &_damageServices) != 0;
+    if (prcBad1)
+        *prcBad1 = NativeGraphicsRect(first);
+    if (prcBad2)
+        *prcBad2 = NativeGraphicsRect(second);
+    if (!ok)
         Bug("bad gin");
-        break;
-    case kginDraw:
-        UpdateWindow(pgob->_hwnd);
-        break;
-    case kginSysInval:
-        break;
-    case kginMark:
-        vpappb->MarkRc(&rcBad1, pgob);
-        vpappb->MarkRc(&rcBad2, pgob);
-        // fall through
-    case ginNil:
-        if (!rcBad1.FEmpty())
-        {
-            rcs = SystemRectangle(rcBad1);
-            ValidateRect(pgob->_hwnd, &rcs);
-        }
-        if (!rcBad2.FEmpty())
-        {
-            rcs = SystemRectangle(rcBad2);
-            ValidateRect(pgob->_hwnd, &rcs);
-        }
-        break;
-    }
-#endif // WIN
-#ifdef MAC
-    HRGN hrgn;
-
-    // Make sure the vis region intersected with the rectangle to scroll is
-    // a rectangle
-    if (!FCreateRgn(&hrgn, &rc) || !FIntersectRgn(hrgn, pgob->_hwnd->port.visRgn, hrgn) || !FRectRgn(hrgn, &rc))
-    {
-        // there is something on top of this one, just invalidate the
-        // rectangle to be scrolled
-        FreePhrgn(&hrgn);
-        pgob->ValidRc(&rc, kginDraw);
-        pgob->InvalRc(&rc, gin);
-        if (pvNil != prcBad1)
-            prcBad1->OffsetCopy(&rc, -dpt.xp, -dpt.yp);
-        return;
-    }
-    FreePhrgn(&hrgn);
-
-    GraphicsEnvironment gnv(pgob);
-    gnv.ScrollRc(&rc, dxp, dyp, &rcBad1, &rcBad2);
-
-    // translate any invalid area
-    if (FGetRcInval(&rcT, kginSysInval))
-    {
-        // something is invalid
-        rcT.Offset(dpt.xp, dpt.yp);
-        if (rcT.FIntersect(&rc))
-        {
-            pgob->ValidRc(&rcT, kginSysInval);
-            rcT.Offset(dxp, dyp);
-            if (rcT.FIntersect(&rc))
-                pgob->InvalRc(&rcT, kginSysInval);
-        }
-    }
-
-    if (pvNil != prcBad1)
-        prcBad1->OffsetCopy(&rcBad1, -dpt.xp, -dpt.yp);
-    if (pvNil != prcBad2)
-        prcBad2->OffsetCopy(&rcBad2, -dpt.xp, -dpt.yp);
-
-    switch (gin)
-    {
-    default:
-        Bug("bad gin");
-        // fall through
-    case ginNil:
-        break;
-    case kginDraw:
-        vpappb->MarkRc(&rcBad1, pgob);
-        vpappb->MarkRc(&rcBad2, pgob);
-        vpappb->UpdateMarked();
-        break;
-    case kginSysInval:
-        pgob->InvalRc(&rcBad1);
-        pgob->InvalRc(&rcBad2);
-        break;
-    case kginMark:
-        vpappb->MarkRc(&rcBad1, pgob);
-        vpappb->MarkRc(&rcBad2, pgob);
-        break;
-    }
-#endif // MAC
 }
 
 namespace

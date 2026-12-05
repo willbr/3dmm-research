@@ -136,6 +136,20 @@ int main()
     CHECK(root->PgobFromPt(15, 14) == parent);
     redirect->SendBehind(child);
     CHECK(root->PgobFromPt(15, 14, &local) == child && local == childHit);
+
+    root->ValidRc(nullptr, kginDraw);
+    RC area(2, 2, 12, 12), marked(3, 4, 5, 8), shifted(5, 7, 7, 11), dirty;
+    RC first, second, expectedFirst(2, 2, 4, 12), expectedSecond(4, 2, 12, 5);
+    child->InvalRc(&marked, kginMark);
+    child->Scroll(&area, 2, 3, ginNil, &first, &second);
+    CHECK(first == expectedFirst && second == expectedSecond);
+    CHECK(child->FGetRcInval(&dirty, kginMark) && dirty == shifted);
+
+    redirect->BringToFront();
+    child->Scroll(&area, 2, 3, kginMark, &first, &second);
+    CHECK(first == area && second.FEmpty());
+    CHECK(child->FGetRcInval(&dirty, kginMark) && dirty == area);
+
     redirect->Release();
     child->Release();
     parent->Release();
@@ -146,5 +160,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds, virtual hit testing and encoded title passed.");
+              "bounds, virtual hit testing, scroll damage and encoded title passed.");
 }

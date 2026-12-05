@@ -32413,3 +32413,30 @@ Fresh SDL and Marcus seeks matched all 260 retained canvases and their
 retail pixel comparisons. Static-caption suite `20261205T164549Z-ad146012`
 kept all twelve prior comparison statuses, including matched frame
 sequence and mixed PCM against retail in both players.
+
+## C89 graphics scrolling and invalidation (5 December 2026)
+
+The lifecycle fixture checks default invalidation modes, clipped and
+translated damage bounds, exposed strips, and scroll and repaint order for
+SDL, Windows and Mac. It covers the redraw path for a covering object and
+for a Mac visibility region that cannot be scrolled. The live SDL geometry
+test verifies translated framework marks, both exposed strips, and repaint
+when a sibling moves in front of the scrolling object.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed eight checks and classic x64 passed nine. All 40 focused
+portable x64 checks passed, including the full C89 syntax check. Native SDL
+passed eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All nine Studio V3dmm checks passed. Six VMM files, nine camera
+images and three Marcus fixture frames matched byte for byte. The 15 sampled
+Movie Techniques screens and its frame and PCM counters matched the preceding
+build.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite
+`20261205T165746Z-28c726df` kept all twelve prior comparison statuses,
+including matched frame sequence and mixed PCM against retail in both
+players.

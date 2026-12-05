@@ -3415,9 +3415,14 @@ source, destination, visibility and clip rectangles. It skips branches on
 other ports, respects holes in region clips, and stops visiting a subtree
 when the SDL draw hook draws it as one image. Kauai installs the native clip
 and calls the object draw methods.
-Next, move graphics scrolling and invalidation policy into C89. Preserve
-occlusion checks, translation of pending damage, and exposed strips. Kauai
-supplies the native scroll and repaint services.
+C89 now resolves graphics invalidation modes, clips damage to the visible
+object, and routes framework and system damage. It checks for covering
+objects before scrolling, translates pending damage, and publishes the
+exposed strips in the platform's repaint order. Kauai supplies the native
+scroll, visibility and repaint calls.
+Next, move graphics tree lookup by handler ID, grid ID, class and native
+window into C89. Preserve which scopes include the root and the order
+used to select the first match.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

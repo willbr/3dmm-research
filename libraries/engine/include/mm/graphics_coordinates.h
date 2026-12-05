@@ -28,6 +28,8 @@ typedef struct MMGraphicsCoordinateServices
 
 /* The offset is optional. Return the nearest window owner, if any. */
 void *mm_graphics_coordinates_window(const MMGraphicsTreeNode *, const MMGraphicsCoordinateServices *, MMPixelPoint *);
+const MMGraphicsTreeNode *mm_graphics_coordinates_window_node(const MMGraphicsTreeNode *,
+    const MMGraphicsCoordinateServices *, MMPixelPoint *);
 /* Bounds in desktop coordinates use the native window translation. */
 void *mm_graphics_coordinates_bounds(const MMGraphicsTreeNode *, int visible, long space,
                                     const MMGraphicsCoordinateServices *, MMPixelRect *);

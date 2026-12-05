@@ -533,6 +533,7 @@ class GraphicsEnvironment : public GraphicsEnvironment_PAR
     void Line(long xp1, long yp1, long xp2, long yp2, AbstractColor acr);
 
     void ScrollRc(RC *prc, long dxp, long dyp, RC *prc1 = pvNil, RC *prc2 = pvNil);
+    bool FScrollRcPixels(RC *prc, long dxp, long dyp);
     static void GetBadRcForScroll(RC *prc, long dxp, long dyp, RC *prc1, RC *prc2);
 
     // for mapping

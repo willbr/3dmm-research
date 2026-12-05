@@ -9040,6 +9040,11 @@ maps source and destination geometry, and applies visibility and clipping.
 Kauai installs the original region on the port, supplies draw callbacks,
 and can draw an SDL subtree in one call. A region allocation failure
 keeps the fallback draw using the region's bounds.
+`graphics_damage.c` resolves the invalidation mode, maps visible damage to
+the window, and applies framework marks or system invalidation. On scroll
+it finds covering objects, moves pending damage and sequences the exposed
+rectangles. Kauai provides native damage queries, pixel scrolling, Mac
+visibility clipping and repaint callbacks.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live
