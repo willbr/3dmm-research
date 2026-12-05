@@ -32954,3 +32954,31 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T215549Z-e6dba3dc` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 byte-stream hit testing (5 December 2026)
+
+The text access fixture covers indexed pointer hits and line lookup for
+keyboard movement, tab stops, trailing CR/LF, isolated LF, midpoint ties,
+one- and two-byte native buffers and the 512-byte line limit. It checks that
+failed measurements leave the hit untouched. The live Windows SDL view
+checks both hit paths before and after scrolling. A temporary differential
+fixture matched 120,000 hits and their font calls and cache ranges against the
+preceding algorithm.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic Win32 x86 and x64 each passed eleven focused checks. All 46 focused
+portable x64 checks passed, including the full C89 syntax check. Native SDL
+passed eight of nine with the existing 24-pixel System font metrics mismatch
+in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build's isolated capture. All nine Studio
+V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T222131Z-e012c0d9` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

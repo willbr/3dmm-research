@@ -3493,8 +3493,12 @@ C89 now resolves rich-text points to characters and caret boundaries using
 the shared run formatter. It preserves the left-edge miss for exact hits,
 the previous caret on midpoint ties and the document end below the last line.
 Kauai supplies cached lines and native style and font services.
-Next, move byte-stream point-to-byte hit testing into C89, including the
-nearest-byte search on a line and its handling of trailing CR/LF.
+C89 now resolves byte-stream pointer and keyboard hits, measures line
+prefixes with the original tab stops and ignores trailing CR/LF for caret
+placement. It preserves the later byte on equal pixel distances. Kauai
+supplies native font measurement.
+Next, move byte-stream drawing traversal into C89, including tab expansion,
+the painted text runs and trailing background rectangles.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

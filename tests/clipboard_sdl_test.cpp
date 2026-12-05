@@ -185,6 +185,16 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
             graphics.HiliteRc(&body, kacrWhite);
         });
     }
+    bool ByteHitsMatch(long first)
+    {
+        GraphicsEnvironment graphics(this);
+        const auto left = _XpFromLnIch(&graphics, 0, first);
+        const auto right = _XpFromLnIch(&graphics, 0, first + 1);
+        const auto y = _dypLine / 2;
+        return right - left >= 3 && _IchFromPoint(left, y) == first &&
+               _IchFromPoint(right - 1, y) == first + 1 && _IchFromPoint(right + 100, y) == first + 1 &&
+               _IchFromPoint(left, y + _dypLine) == first + 3 && _IchFromIchXp(first, right - 1) == first + 1;
+    }
 
   protected:
     void _ScrollDxpDyp(long dxp, long dyp) override
@@ -417,6 +427,7 @@ int main()
     RC byteBounds(0, 0, 64, 60);
     byteView->SetPos(&byteBounds);
     byteView->Activate(true);
+    CHECK(byteView->ByteHitsMatch(0));
     Command byteScroll{byteView, cidDoScroll, nullptr, {khidVScroll, scaLineDown, 0, 0}};
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->Vertical() == 3 && byteView->FirstByte() == 3);
     CHECK(byteView->Delta() == byteView->LineHeight());
@@ -431,6 +442,7 @@ int main()
     byteScroll.rglw[1] = 8;
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 6 && byteView->Vertical() == 6);
     CHECK(byteView->Delta() == byteView->LineHeight());
+    CHECK(byteView->ByteHitsMatch(6));
 
     const auto byteEnd = byteDocument->Pbsf()->IbMac();
     const auto lastLine = byteEnd - 24;

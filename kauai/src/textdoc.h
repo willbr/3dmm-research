@@ -76,6 +76,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
 
     // the selection
     struct SelectionHost;
+    struct HitMetrics;
     MMTextSelection _selection{};
     long _xpSel;
     bool _fXpValid;
@@ -96,8 +97,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     void _Reformat(long lnMin);
     bool _FFetchCh(long ich, achar *pch);
     void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
-    void _FetchLineIch(long ich, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
-    bool _FFindNextLineStartCached(long ich, long *pich, achar *prgch = pvNil, long cchMax = 0);
+    bool _FFindNextLineStartCached(long ich, long *pich);
     bool _FFindLineStartCached(long ich, long *pich);
     void _DrawLine(PGraphicsEnvironment pgnv, RC *prcClip, long yp, achar *prgch, long cch);
     void _SwitchSel(bool fOn, bool fDraw);
@@ -109,9 +109,8 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     long _XpFromLnIch(PGraphicsEnvironment pgnv, long ln, long ich);
     long _XpFromIch(long ich);
     long _XpFromRgch(PGraphicsEnvironment pgnv, achar *prgch, long cch);
-    long _IchFromLnXp(long ln, long xp);
+    long _IchFromPoint(long xp, long yp);
     long _IchFromIchXp(long ich, long xp);
-    long _IchFromRgchXp(achar *prgch, long cch, long ichMinLine, long xp);
 
     void _InvalAllTxdd(long ich, long cchIns, long cchDel);
     void _InvalIch(long ich, long cchIns, long cchDel);

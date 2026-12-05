@@ -309,20 +309,14 @@ bool TextDocumentByteStreamDisplay::_FFindLineStartCached(long ich, long *pich)
 }
 
 /***************************************************************************
-    Find the next line start after ich.  If prgch is not nil, fills it
-    with the characters between ich and the line start (but not more
-    than cchMax characters).
+    Find the next line start after ich.
 ***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pich, achar *prgch, long cchMax)
+bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pich)
 {
     AssertThis(0);
     AssertVarMem(pich);
-    AssertIn(cchMax, 0, kcbMax);
-    if (prgch)
-        AssertPvCb(prgch, cchMax * size(achar));
     MMI32 next;
-    if (!mm_byte_text_cached_next_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &next, prgch, cchMax,
-                                       sizeof(achar)))
+    if (!mm_byte_text_cached_next_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &next, nullptr, 0, sizeof(achar)))
     {
         TrashVar(pich);
         return fFalse;
@@ -370,31 +364,13 @@ void TextDocumentByteStreamDisplay::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 void TextDocumentByteStreamDisplay::_FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin)
 {
     AssertThis(0);
-    long ichMin, ichLim;
-
-    ichMin = _IchMinLn(ln);
-    ichLim = _IchMinLn(ln + 1);
-    *pcch = LwMin(cchMax, ichLim - ichMin);
-    const int result = mm_byte_text_read(_pbsf->CorePieces(), ichMin, *pcch, prgch, sizeof(achar));
+    MMI32 first = 0, count = 0;
+    const int result = mm_byte_text_read_line(&_byteText, _pbsf->CorePieces(), ln, prgch, cchMax, sizeof(achar),
+                                              &first, &count);
     Assert(result == MM_DATA_OK || result == MM_DATA_IO, "invalid line fetch");
+    *pcch = count;
     if (pvNil != pichMin)
-        *pichMin = ichMin;
-}
-
-/***************************************************************************
-    Fetch the characters for the given line.
-***************************************************************************/
-void TextDocumentByteStreamDisplay::_FetchLineIch(long ich, achar *prgch, long cchMax, long *pcch, long *pichMin)
-{
-    AssertThis(0);
-    long ichMin, ichLim;
-
-    AssertDo(_FFindLineStartCached(ich, &ichMin), 0);
-    if (!_FFindNextLineStartCached(ichMin, &ichLim, prgch, cchMax))
-        ichLim = _pbsf->IbMac();
-    *pcch = LwMin(cchMax, ichLim - ichMin);
-    if (pvNil != pichMin)
-        *pichMin = ichMin;
+        *pichMin = first;
 }
 
 /***************************************************************************
@@ -689,6 +665,43 @@ long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
     return _XpFromRgch(&gnv, rgch, cch);
 }
 
+struct TextDocumentByteStreamDisplay::HitMetrics
+{
+    static MMByteTextMetrics Services(TextSelectionGraphicsHost &host)
+    {
+        auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
+        return {&host, static_cast<MMI32>(kdxpIndentTxdd - view->_scrollPosition.horizontal),
+                static_cast<MMI32>(view->_dxpTab), sizeof(achar), SetFont, MeasureRun};
+    }
+
+    static int SetFont(void *context)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        if (!host.graphics)
+        {
+            const auto status = TextSelectionGraphicsHost::Prepare(context);
+            if (status <= 0)
+                return status;
+        }
+        return host.Guard([&] {
+            auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
+            host.graphics->SetFont(view->_onn, view->_grfont, view->_dypFont);
+            return 1;
+        });
+    }
+
+    static int MeasureRun(void *context, void *text, MMI32 count, MMI32 *width)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC bounds;
+            host.graphics->GetRcFromRgch(&bounds, static_cast<achar *>(text), count);
+            *width = bounds.Dxp();
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Return the xp location of the end of the given (rgch, cch), assuming
     it starts at the beginning of a line.
@@ -696,115 +709,43 @@ long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
 long TextDocumentByteStreamDisplay::_XpFromRgch(PGraphicsEnvironment pgnv, achar *prgch, long cch)
 {
     AssertThis(0);
-    long xp, xpOrigin;
-    long ich, ichMin;
-    RC rc;
-
-    pgnv->SetFont(_onn, _grfont, _dypFont);
-    xp = xpOrigin = kdxpIndentTxdd - _scrollPosition.horizontal;
-    ich = 0;
-    while (ich < cch)
-    {
-        while (ich < cch)
-        {
-            switch (prgch[ich])
-            {
-            case kchTab:
-                xp = xpOrigin + LwRoundAway(xp - xpOrigin + 1, _dxpTab);
-                break;
-            case kchReturn:
-            case kchLineFeed:
-                break;
-            default:
-                goto LNonWhite;
-            }
-            ich++;
-        }
-
-    LNonWhite:
-        ichMin = ich;
-        while (ich < cch)
-        {
-            switch (prgch[ich])
-            {
-            case kchTab:
-            case kchReturn:
-            case kchLineFeed:
-                goto LEndRun;
-            }
-            ich++;
-        }
-
-    LEndRun:
-        if (ich > ichMin)
-        {
-            pgnv->GetRcFromRgch(&rc, prgch + ichMin, ich - ichMin);
-            xp += rc.Dxp();
-        }
-    }
-
-    return xp;
+    AssertPo(pgnv, 0);
+    TextSelectionGraphicsHost host(this, pgnv);
+    const auto metrics = HitMetrics::Services(host);
+    MMI32 x = metrics.origin;
+    mm_byte_text_measure(&metrics, prgch, cch, &x);
+    host.Rethrow();
+    return x;
 }
 
 /***************************************************************************
-    Find the character that is closest to xp on the given line.
+    Find the byte nearest the point in the indexed viewport.
 ***************************************************************************/
-long TextDocumentByteStreamDisplay::_IchFromLnXp(long ln, long xp)
+long TextDocumentByteStreamDisplay::_IchFromPoint(long xp, long yp)
 {
     AssertThis(0);
-    long ichMin, cch;
-    achar rgch[kcchMaxLine];
-
-    if (ln < 0)
-        return 0;
-
-    _FetchLineLn(ln, rgch, kcchMaxLine, &cch, &ichMin);
-    return _IchFromRgchXp(rgch, cch, ichMin, xp);
+    TextSelectionGraphicsHost host(this);
+    const auto metrics = HitMetrics::Services(host);
+    achar text[kcchMaxLine];
+    MMI32 result = 0;
+    mm_byte_text_hit_point(&_byteText, _pbsf->CorePieces(), xp, yp, _dypLine, text, &metrics, &result);
+    host.Rethrow();
+    return result;
 }
 
 /***************************************************************************
-    Find the character that is closest to xp on the same line as the given
-    character.
+    Find the byte nearest the horizontal position on the specified line.
 ***************************************************************************/
 long TextDocumentByteStreamDisplay::_IchFromIchXp(long ich, long xp)
 {
     AssertThis(0);
-    long ichMin, cch;
-    achar rgch[kcchMaxLine];
-
-    _FetchLineIch(ich, rgch, kcchMaxLine, &cch, &ichMin);
-    return _IchFromRgchXp(rgch, cch, ichMin, xp);
-}
-
-/***************************************************************************
-    Find the character that is closest to xp on the given line.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_IchFromRgchXp(achar *prgch, long cch, long ichMinLine, long xp)
-{
-    AssertThis(0);
-    long xpT;
-    long ich, ichMin, ichLim;
-    GraphicsEnvironment gnv(this);
-
-    while (cch > 0 && (prgch[cch - 1] == kchReturn || prgch[cch - 1] == kchLineFeed))
-        cch--;
-    ichLim = ichMinLine + cch;
-    ichMin = ichMinLine;
-    while (ichMin < ichLim)
-    {
-        ich = (ichMin + ichLim) / 2;
-        xpT = _XpFromRgch(&gnv, prgch, ich - ichMinLine);
-        if (xpT < xp)
-            ichMin = ich + 1;
-        else
-            ichLim = ich;
-    }
-    if (ichMin > ichMinLine && LwAbs(xp - _XpFromRgch(&gnv, prgch, ichMin - 1 - ichMinLine)) <
-                                   LwAbs(xp - _XpFromRgch(&gnv, prgch, ichMin - ichMinLine)))
-    {
-        ichMin--;
-    }
-    return ichMin;
+    TextSelectionGraphicsHost host(this);
+    const auto metrics = HitMetrics::Services(host);
+    achar text[kcchMaxLine];
+    MMI32 result = 0;
+    mm_byte_text_hit_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, xp, text, &metrics, &result);
+    host.Rethrow();
+    return result;
 }
 
 /***************************************************************************
@@ -882,7 +823,7 @@ bool TextDocumentByteStreamDisplay::FCmdTrackMouse(PCMD_MOUSE pcmd)
         _Scroll(scaHorz, scaVert);
 
     // set the selection
-    ich = _IchFromLnXp(yp / _dypLine, xp);
+    ich = _IchFromPoint(xp, yp);
     if (pcmd->cid != cidMouseDown || (pcmd->grfcust & fcustShift))
         SetSel(_selection.anchor, ich, fTrue);
     else

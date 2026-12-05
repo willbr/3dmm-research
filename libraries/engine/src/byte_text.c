@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/byte_text.h"
 #include "mm/document_scroll.h"
+#include "mm/wide.h"
 #include <string.h>
 
 static MMI32 minimum(MMI32 a, MMI32 b)
@@ -172,6 +173,24 @@ MMI32 mm_byte_text_line_at(const MMByteTextView *v, MMI32 line, MMI32 end)
         return 0;
     return (MMU32)line < v->lines.count ? rows(v)[line] : end;
 }
+int mm_byte_text_read_line(const MMByteTextView *v, MMPieceTable *pieces, MMI32 row, void *text, MMI32 capacity,
+                           unsigned unit, MMI32 *first, MMI32 *count)
+{
+    MMI32 end = pieces->length, start, next, length;
+    int status;
+    if (row < 0 || capacity < 0 || (unit != 1 && unit != 2))
+        return MM_DATA_ARGUMENT;
+    start = mm_byte_text_line_at(v, row, end);
+    next = (MMU32)row < v->lines.count ? mm_byte_text_line_at(v, row + 1, end) : end;
+    length = minimum(capacity, next - start);
+    status = mm_byte_text_read(pieces, start, length, text, unit);
+    if (status == MM_DATA_OK || status == MM_DATA_IO)
+    {
+        *first = start;
+        *count = length;
+    }
+    return status;
+}
 MMI32 mm_byte_text_line_index(const MMByteTextView *v, MMI32 at, MMI32 visible)
 {
     MMI32 first = 0, end = v->lines.count, mid, offset;
@@ -338,6 +357,131 @@ int mm_byte_text_scroll(MMByteTextView *v, MMPieceTable *pieces, MMI32 action, M
     }
     return ok ? 1 : -1;
 }
+
+static unsigned text_unit(const unsigned char *text, MMI32 index, unsigned unit)
+{
+    unsigned short wide;
+    if (unit == 1)
+        return text[index];
+    memcpy(&wide, text + index * unit, 2);
+    return wide;
+}
+
+static int is_line_ending(unsigned ch)
+{
+    return ch == 13 || ch == 10;
+}
+
+int mm_byte_text_measure(const MMByteTextMetrics *host, void *characters, MMI32 count, MMI32 *x)
+{
+    unsigned char *text = characters;
+    MMI32 at = 0, first, width;
+    MMU32 advance = 0, tab = (MMU32)host->tab_width;
+    unsigned ch;
+    int status;
+    if ((host->unit != 1 && host->unit != 2) || count < 0)
+        return 0;
+    status = host->set_font(host->context);
+    if (status <= 0)
+        return status;
+    while (at < count)
+    {
+        ch = text_unit(text, at, host->unit);
+        if (ch == 9)
+        {
+            if (host->tab_width <= 0)
+                return 0;
+            advance += tab - advance % tab;
+            ++at;
+        }
+        else if (is_line_ending(ch))
+            ++at;
+        else
+        {
+            first = at;
+            do
+            {
+                ++at;
+                if (at == count)
+                    break;
+                ch = text_unit(text, at, host->unit);
+            } while (ch != 9 && !is_line_ending(ch));
+            status = host->measure_run(host->context, text + first * host->unit, at - first, &width);
+            if (status <= 0)
+                return status;
+            advance += (MMU32)width;
+        }
+    }
+    *x = mm_signed_word((MMU32)host->origin + advance);
+    return 1;
+}
+
+static MMU32 pixel_distance(MMI32 a, MMI32 b)
+{
+    return a < b ? (MMU32)b - (MMU32)a : (MMU32)a - (MMU32)b;
+}
+
+static int hit_line(void *text, MMI32 first, MMI32 count, MMI32 x, const MMByteTextMetrics *host, MMI32 *byte)
+{
+    MMI32 low = 0, mid, before, after;
+    int status;
+    while (count > 0 && is_line_ending(text_unit(text, count - 1, host->unit)))
+        --count;
+    while (low < count)
+    {
+        mid = low + (count - low) / 2;
+        status = mm_byte_text_measure(host, text, mid, &after);
+        if (status <= 0)
+            return status;
+        if (after < x)
+            low = mid + 1;
+        else
+            count = mid;
+    }
+    if (low > 0)
+    {
+        status = mm_byte_text_measure(host, text, low - 1, &before);
+        if (status <= 0)
+            return status;
+        status = mm_byte_text_measure(host, text, low, &after);
+        if (status <= 0)
+            return status;
+        if (pixel_distance(x, before) < pixel_distance(x, after))
+            --low;
+    }
+    *byte = first + low;
+    return 1;
+}
+
+int mm_byte_text_hit_point(const MMByteTextView *v, MMPieceTable *pieces, MMI32 x, MMI32 y, MMI32 line_height,
+                            void *text, const MMByteTextMetrics *host, MMI32 *byte)
+{
+    MMI32 row, first, count;
+    int status;
+    if (line_height <= 0 || mm_word_divide(y, line_height, 0, &row) != MM_WORD_DIVIDED)
+        return 0;
+    if (row < 0)
+    {
+        *byte = 0;
+        return 1;
+    }
+    status = mm_byte_text_read_line(v, pieces, row, text, MM_BYTE_TEXT_CACHE_BYTES, host->unit, &first, &count);
+    if (status != MM_DATA_OK && status != MM_DATA_IO)
+        return 0;
+    return hit_line(text, first, count, x, host, byte);
+}
+
+int mm_byte_text_hit_line(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 at, MMI32 x,
+                           void *text, const MMByteTextMetrics *host, MMI32 *byte)
+{
+    MMI32 first, end;
+    if ((host->unit != 1 && host->unit != 2) || !mm_byte_text_cached_line_start(v, pieces, visible, at, &first))
+        return 0;
+    if (!mm_byte_text_next_line(v, pieces, first, &end, text, MM_BYTE_TEXT_CACHE_BYTES, host->unit))
+        end = pieces->length;
+    return hit_line(text, first, minimum(MM_BYTE_TEXT_CACHE_BYTES, end - first), x, host, byte);
+}
+
 int mm_byte_text_finish_edit(MMI32 at, MMI32 inserted, MMI32 deleted, const MMByteTextEditServices *s)
 {
     int r = s->invalidate(s->context, at, inserted, deleted);

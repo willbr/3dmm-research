@@ -29,6 +29,10 @@ extern "C"
     int mm_byte_text_cached_next_line(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 at, MMI32 *next,
                                       void *, MMI32 capacity, unsigned unit);
     int mm_byte_text_read(MMPieceTable *, MMI32 first, MMI32 count, void *, unsigned unit);
+    /* Read an indexed row into native character units, up to capacity. The
+     * first byte and count are available on success or an I/O poison read. */
+    int mm_byte_text_read_line(const MMByteTextView *, MMPieceTable *, MMI32 row, void *, MMI32 capacity,
+                               unsigned unit, MMI32 *first, MMI32 *count);
     void mm_byte_text_invalidate(MMByteTextView *, MMI32 first, MMI32 inserted, MMI32 deleted);
     MMI32 mm_byte_text_line_at(const MMByteTextView *, MMI32 line, MMI32 end);
     MMI32 mm_byte_text_line_index(const MMByteTextView *, MMI32 at, MMI32 visible);
@@ -45,6 +49,26 @@ extern "C"
      * An unhandled action returns 0 and leaves the outputs intact. */
     int mm_byte_text_scroll(MMByteTextView *, MMPieceTable *, MMI32 action, MMI32 value, MMI32 visible,
                              MMI32 whole, MMI32 line_height, MMI32 *first, MMI32 *delta);
+    typedef struct MMByteTextMetrics
+    {
+        void *context;
+        MMI32 origin, tab_width;
+        unsigned unit;
+        int (*set_font)(void *);
+        int (*measure_run)(void *, void *characters, MMI32 count, MMI32 *width);
+    } MMByteTextMetrics;
+    /* Measure native character units from the line origin. The host measures
+     * text runs while C applies tabs and skips CR/LF. Returns 1 on success, or
+     * propagates a nonpositive failure with the output intact. */
+    int mm_byte_text_measure(const MMByteTextMetrics *, void *characters, MMI32 count, MMI32 *x);
+    /* Both hit functions use a caller buffer for MM_BYTE_TEXT_CACHE_BYTES
+     * native units. Point hits use indexed rows; vertical keyboard movement
+     * resolves the line containing the supplied byte, even outside the view.
+     * They trim line endings and choose the later byte on equal distances. */
+    int mm_byte_text_hit_point(const MMByteTextView *, MMPieceTable *, MMI32 x, MMI32 y, MMI32 line_height,
+                                void *characters, const MMByteTextMetrics *, MMI32 *byte);
+    int mm_byte_text_hit_line(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 at, MMI32 x,
+                               void *characters, const MMByteTextMetrics *, MMI32 *byte);
     typedef struct MMByteTextEditServices
     {
         void *context;

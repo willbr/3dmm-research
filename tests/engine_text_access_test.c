@@ -706,6 +706,95 @@ static void byte_selection_scroll(void)
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }
+typedef struct ByteHitProbe
+{
+    unsigned unit, fonts, runs, fail_at;
+} ByteHitProbe;
+
+static int byte_hit_font(void *context)
+{
+    ByteHitProbe *probe = context;
+    ++probe->fonts;
+    return 1;
+}
+
+static int byte_hit_width(void *context, void *text, MMI32 count, MMI32 *width)
+{
+    ByteHitProbe *probe = context;
+    MMI32 i;
+    CHECK(count > 0);
+    for (i = 0; i < count; ++i)
+    {
+        const MMU32 ch = at(text, i, probe->unit);
+        CHECK(ch != 9 && ch != 10 && ch != 13);
+    }
+    *width = count * 6;
+    return ++probe->runs == probe->fail_at ? -3 : 1;
+}
+
+static void byte_hits(void)
+{
+    static const char input[] = "AB\tC\r\n\nD\nE\rF";
+    static const struct
+    {
+        MMI32 x, y, byte;
+    } cases[] = {
+        {-50, 0, 0}, {-1, 2, 0}, {0, 2, 1}, {6, 2, 2}, {13, 2, 3}, {100, 2, 4},
+        {3, 10, 8}, {4, 10, 9}, {99, 10, 10}, {99, 21, 12}, {99, 30, 12}, {99, -10, 0}, {99, -1, 4}
+    };
+    Host h = {0};
+    MMByteTextView view;
+    ByteHitProbe probe = {0};
+    MMByteTextMetrics metrics = {NULL, -3, 18, 1, byte_hit_font, byte_hit_width};
+    unsigned short text[MM_BYTE_TEXT_CACHE_BYTES];
+    MMI32 first, count, result;
+    unsigned i, unit;
+    init(&h, 1);
+    h.characters = sizeof(input) - 1;
+    memcpy(h.text, input, sizeof(input) - 1);
+    open_pieces(&h);
+    CHECK(mm_byte_text_init(&view, NULL, 1));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3) && view.lines.count == 3);
+    metrics.context = &probe;
+    for (unit = 1; unit <= 2; ++unit)
+    {
+        probe.unit = metrics.unit = unit;
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+        {
+            CHECK(mm_byte_text_hit_point(&view, &h.pieces, cases[i].x, cases[i].y, 10, text, &metrics, &result) == 1);
+            CHECK(result == cases[i].byte);
+        }
+        CHECK(mm_byte_text_read_line(&view, &h.pieces, 0, text, MM_BYTE_TEXT_CACHE_BYTES, unit, &first, &count) ==
+              MM_DATA_OK);
+        CHECK(first == 0 && count == 7 && at(text, 2, unit) == 9 && at(text, 6, unit) == 10);
+        CHECK(mm_byte_text_measure(&metrics, text, count, &result) == 1 && result == 21);
+        CHECK(mm_byte_text_hit_line(&view, &h.pieces, 1, 9, 4, text, &metrics, &result) == 1 && result == 9);
+        CHECK(mm_byte_text_hit_line(&view, &h.pieces, 1, 12, 99, text, &metrics, &result) == 1 && result == 12);
+    }
+    CHECK(probe.fonts > 0 && probe.runs > 0);
+    result = -1;
+    probe.fail_at = probe.runs + 1;
+    CHECK(mm_byte_text_hit_point(&view, &h.pieces, 11, 0, 10, text, &metrics, &result) == -3 && result == -1);
+    CHECK(!mm_byte_text_hit_point(&view, &h.pieces, 11, 0, 0, text, &metrics, &result) && result == -1);
+    CHECK(!mm_byte_text_hit_line(&view, &h.pieces, 1, -1, 11, text, &metrics, &result) && result == -1);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+
+    init(&h, 1);
+    h.characters = MM_BYTE_TEXT_CACHE_BYTES + 2;
+    memset(h.text, 'W', h.characters);
+    open_pieces(&h);
+    CHECK(mm_byte_text_init(&view, NULL, 0));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 1));
+    probe.fail_at = 0;
+    CHECK(mm_byte_text_hit_point(&view, &h.pieces, 10000, 0, 12, text, &metrics, &result) == 1);
+    CHECK(result == MM_BYTE_TEXT_CACHE_BYTES);
+    CHECK(mm_byte_text_hit_line(&view, &h.pieces, 1, MM_BYTE_TEXT_CACHE_BYTES + 1, 10000, text, &metrics, &result) == 1);
+    CHECK(result == MM_BYTE_TEXT_CACHE_BYTES);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
+
 static void byte_cache_windows(void)
 {
     Host h = {0};
@@ -782,6 +871,7 @@ int main(void)
     byte_line_index();
     byte_vertical_scroll();
     byte_selection_scroll();
+    byte_hits();
     byte_cache_windows();
     byte_index_failure();
     puts("Text access checks passed");

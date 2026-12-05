@@ -3927,6 +3927,13 @@ prefix of the line index available for a later retry. C89 also rebases the
 selection and sequences byte replacements. The view provides drawing and
 notification callbacks.
 
+The same byte-stream module measures line prefixes, expands tabs and finds
+the closest byte for pointer hits and vertical keyboard movement. The search
+uses indexed rows for pointer coordinates and scans the line containing a byte
+for keyboard navigation. It trims trailing CR/LF, preserves the line-buffer
+limit and gives the later byte priority on distance ties. Kauai sets the font
+and measures contiguous text runs.
+
 `text_access.c` controls the 512-character stream cache, edit invalidation,
 character/block reads, paragraph/word navigation and counted literal search.
 The document holds the cache range and unit in a persistent C record. The C
