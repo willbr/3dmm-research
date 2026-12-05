@@ -5,7 +5,7 @@
 #include "pixel_canvas.h"
 #endif
 #include "mm/font_paint.h"
-#include "pixel_stretch.h"
+#include "mm/pixel_port.h"
 #include <cstring>
 #include "frame.h"
 ASSERTNAME
@@ -112,22 +112,20 @@ void GraphicsPort::_DrawTextFrame(GraphicsDrawingData *drawing, const MMPixelRec
     frame.acrBack = kacrClear;
     DrawRcs(&rectangle, &frame);
 }
+#endif
 
-bool GraphicsPort::_FCopyIndexedDouble(const MMPixelSurface &input, const RC &source, const RC &destination,
-                                       GraphicsDrawingData *drawing)
+#if defined(WIN) && !defined(KAUAI_SDL3)
+bool GraphicsPort::_FCopyIndexedDouble(const MMPixelSurface &input, const SystemRectangle &source,
+                                       const SystemRectangle &destination, GraphicsDrawingData *drawing)
 {
-    RC bounds(0, 0, input.width, input.height), cropped, clip;
-    const auto mode = PlanDoubleStretch(bounds, source, destination, drawing->prcsClip, cropped, clip);
-    if (mode == IndexedDoubleStretch::unavailable)
-        return false;
-    if (mode != IndexedDoubleStretch::clipped)
-    {
-        Flush();
-        const auto stretch = mode == IndexedDoubleStretch::vertical ? DoubleVertStretch : DoubleStretch;
-        stretch(static_cast<byte *>(input.pixels), input.pitch, input.height, &cropped, _prgbPixels, _cbRow,
-                _rcOff.Dyp(), destination.xpLeft, destination.ypTop, &clip, _pregnClip);
-    }
-    return true;
+    const MMPixelSurface target{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
+    const MMPixelRect from{source.left, source.top, source.right, source.bottom};
+    const MMPixelRect to{destination.left, destination.top, destination.right, destination.bottom};
+    const auto clip = drawing->prcsClip;
+    const MMPixelRect clipped = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                    : MMPixelRect{};
+    const MMPixelCopyView view{&from, &to, clip ? &clipped : nullptr, _pregnClip ? _pregnClip->Geometry() : nullptr};
+    return mm_pixel_port_double_indexed(&target, &input, &view, [](void *) { Flush(); }, nullptr) != 0;
 }
 #endif
 
@@ -139,18 +137,11 @@ void GraphicsPort::CopyIndexedPixels(const MMPixelSurface &input, SystemRectangl
     SystemRectangle source{0, 0, input.width, input.height};
     RC bounds(source);
 #ifdef KAUAI_SDL3
-    if (_prgbPixels && _cbitPixel == 8 && !_PixelOwnPalette() &&
-        _FCopyIndexedDouble(input, bounds, RC(*destination), drawing))
+    const MMPixelImage sourceImage{input, reinterpret_cast<const byte *>(_prgclr), 256};
+    if (_FDrawPackedCopy(sourceImage, &source, destination, drawing, nullptr))
         return;
-    if (_prgbPixels && _prgclr)
-    {
-        _fPixelColorOnColor = true;
-        KauaiPixels::PackedSurface pixels{input.pixels, input.width, input.height, input.pitch, 8, _prgclr, 256};
-        if (_FDrawPackedCopy(pixels, &source, destination, drawing))
-            return;
-    }
 #elif defined(WIN)
-    if (_cbitPixel == 8 && !_nativePalette.private_table && _FCopyIndexedDouble(input, bounds, RC(*destination), drawing))
+    if (_cbitPixel == 8 && !_nativePalette.private_table && _FCopyIndexedDouble(input, source, *destination, drawing))
         return;
 #endif
     auto port = PgptNewOffscreen(&bounds, 8);

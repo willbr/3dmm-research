@@ -1,15 +1,13 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef KAUAI_SDL_SURFACE_H
 #define KAUAI_SDL_SURFACE_H
-#include "pixel_canvas.h"
-#include "damage_map.h"
-#include <cstddef>
+#include "mm/pixel_port.h"
 namespace KauaiSDL
 {
 // Exact, non-overlapping 8/32-bit transfers. Unsupported legacy conversions
 // return false before writing so the caller can use Kauai's original policy.
-bool BlitPixels(const KauaiPixels::PackedSurface &destination, const KauaiPixels::PackedSurface &source,
-                const KauaiPixels::DamageRect &sourceRect, const KauaiPixels::DamageRect &destinationRect,
-                const KauaiPixels::DamageRect *clips = nullptr, std::size_t clipCount = 0);
+int StorageOverlaps(const void *source, size_t sourceBytes, const void *target, size_t targetBytes);
+int BlitPixels(const MMPixelImage *destination, const MMPixelImage *source, const MMPixelRect *sourceRect,
+               const MMPixelRect *destinationRect, const MMPixelRect *clips = nullptr, size_t clipCount = 0);
 } // namespace KauaiSDL
 #endif

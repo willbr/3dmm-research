@@ -962,7 +962,7 @@ void GraphicsPort::CopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, S
     {
         const MMPixelSurface source{pgptSrc->_prgbPixels, pgptSrc->_rcOff.Dxp(), pgptSrc->_rcOff.Dyp(), pgptSrc->_cbRow,
                                     8};
-        if (_FCopyIndexedDouble(source, RC(*prcsSrc), RC(*prcsDst), pgdd))
+        if (_FCopyIndexedDouble(source, *prcsSrc, *prcsDst, pgdd))
             return;
     }
 #endif

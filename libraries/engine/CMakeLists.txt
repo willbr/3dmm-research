@@ -316,7 +316,7 @@ endif()
 target_sources(mm-engine-c89 PRIVATE src/bitmap_file.c)
 target_sources(mm-engine-c89 PRIVATE src/depth_bitmap.c)
 target_sources(mm-engine-c89 PRIVATE src/masked_bitmap.c)
-target_sources(mm-engine-c89 PRIVATE src/pixel_raster.c src/pixel_paint.c src/ellipse_geometry.c src/pixel_scroll.c
+target_sources(mm-engine-c89 PRIVATE src/pixel_raster.c src/pixel_paint.c src/ellipse_geometry.c src/pixel_scroll.c src/pixel_port.c
                                     src/dib_frame.c src/indexed_display.c src/pixel_storage.c src/pixel_access.c src/damage_map.c
                                     src/region_scan.c src/region.c src/graphics_view.c src/graphics_transition.c)
 target_sources(mm-engine-c89 PRIVATE src/world_buffers.c)
@@ -1357,6 +1357,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pixel_paint.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ellipse_geometry.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pixel_scroll.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/pixel_port.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/indexed_display.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pixel_storage.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/pixel_access.c"

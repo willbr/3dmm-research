@@ -31232,3 +31232,27 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 packed copy and scroll requests (5 December 2026)
+
+A 20-rectangle blit matched the packed sampler. Injected failures at both
+clip allocation points used the packed fallback and produced the same
+pixels. All 30,000 damage scroll states matched the previous exposed-strip
+calculation. The C modules passed strict C89 on Windows x86 and x64 and
+Linux x64.
+
+Native SDL passed 9,990 indexed and 55,902 packed copy comparisons, 576
+native-palette fallback checks and 111,780 scroll comparisons. Its existing
+24-pixel System font metrics mismatch still fails `font-gdi`. Classic
+passed six focused tests. Portable Windows x64 passed fourteen, including
+SDL blit and damage tests, and x86 passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T070435Z-53b5ff20` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

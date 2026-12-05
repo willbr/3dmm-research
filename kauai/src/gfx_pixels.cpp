@@ -5,8 +5,6 @@
 #include "dib_frame.h"
 #include "sdl_surface.h"
 #include "text_draw_callback.h"
-#include <vector>
-#include <new>
 #include "frame.h"
 #undef size
 ASSERTNAME
@@ -130,82 +128,62 @@ bool GraphicsPort::FGetIndexedPalette(Color *colors)
     BltPb(_rgclrPixels, colors, sizeof(_rgclrPixels));
     return true;
 }
-bool GraphicsPort::_FDrawPackedCopy(const KauaiPixels::PackedSurface &input, SystemRectangle *sourceRect,
-                                    SystemRectangle *destinationRect,
-                                    GraphicsDrawingData *drawing)
+bool GraphicsPort::_FDrawPackedCopy(const MMPixelImage &input, SystemRectangle *sourceRect,
+                                    SystemRectangle *destinationRect, GraphicsDrawingData *drawing,
+                                    PGraphicsPort sourcePort)
 {
-    _EnsurePalette();
-    RC src(*sourceRect), dst(*destinationRect), clip;
-    if (drawing->prcsClip)
-        clip = *drawing->prcsClip;
-    Flush();
-    KauaiPixels::PackedSurface destination = {_prgbPixels,
-                                              _rcOff.Dxp(),
-                                              _rcOff.Dyp(),
-                                              _cbRow,
-                                              _cbitPixel,
-                                              _cbitPixel <= 8 ? _rgclrPixels : nullptr,
-                                              _cbitPixel <= 8 ? 1 << _cbitPixel : 0};
-    if (src.Dxp() == dst.Dxp() && src.Dyp() == dst.Dyp() && src.Dxp() > 0 && src.Dyp() > 0 &&
-        (input.depth == 8 || input.depth == 32) && (destination.depth == 8 || destination.depth == 32))
+    if (!_prgbPixels)
+        return false;
+    const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},
+                              _cbitPixel <= 8 ? reinterpret_cast<const byte *>(_rgclrPixels) : nullptr,
+                              _cbitPixel <= 8 ? 1 << _cbitPixel : 0};
+    const MMPixelRect source{sourceRect->left, sourceRect->top, sourceRect->right, sourceRect->bottom};
+    const MMPixelRect destination{destinationRect->left, destinationRect->top, destinationRect->right,
+                                 destinationRect->bottom};
+    const auto clip = drawing->prcsClip;
+    const MMPixelRect clipBounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                       : MMPixelRect{};
+    const MMPixelCopyView view{&source, &destination, clip ? &clipBounds : nullptr,
+                               _pregnClip ? _pregnClip->Geometry() : nullptr};
+    const bool sharedPalette = !_PixelOwnPalette() && (!sourcePort || !sourcePort->_PixelOwnPalette());
+    struct Copy
     {
-        RC bounds(0, 0, destination.width, destination.height);
-        if (!bounds.FIntersect(&dst) || (drawing->prcsClip && !bounds.FIntersect(&clip)))
-            return true;
-        std::vector<KauaiPixels::DamageRect> clips;
-        const MMPixelRect area{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
-        const auto collect = [](void *context, const MMPixelRect *rect) -> int {
-            auto &list = *static_cast<std::vector<KauaiPixels::DamageRect> *>(context);
-            try
-            {
-                list.push_back({rect->left, rect->top, rect->right, rect->bottom});
+        GraphicsPort &target;
+        PGraphicsPort source;
+        std::exception_ptr error;
+    } copy{*this, sourcePort, {}};
+    const MMPixelPortCopyServices services{&copy,
+        [](void *context) -> int {
+            auto &copy = *static_cast<Copy *>(context);
+            return KauaiFonts::TextDrawCallback(copy.error, [&] {
+                if (copy.source)
+                    copy.source->_EnsurePalette();
+                else if (!_prgclr)
+                    return false;
+                copy.target._fPixelColorOnColor = true;
+                copy.target._EnsurePalette();
                 return true;
-            }
-            catch (const std::bad_alloc &)
-            {
-                return false;
-            }
-        };
-        if (mm_region_visit_rectangles(_pregnClip ? _pregnClip->Geometry() : nullptr, &area, collect, &clips) &&
-            (clips.empty() ||
-             KauaiSDL::BlitPixels(destination, input, {src.xpLeft, src.ypTop, src.xpRight, src.ypBottom},
-                                  {dst.xpLeft, dst.ypTop, dst.xpRight, dst.ypBottom}, clips.data(), clips.size())))
-            return true;
-    }
-    return KauaiPixels::CopyPacked(destination, input, src, dst, drawing->prcsClip ? &clip : nullptr, _pregnClip);
+            });
+        },
+        [](void *) { GraphicsPort::Flush(); },
+        KauaiSDL::StorageOverlaps, KauaiSDL::BlitPixels};
+    const bool drawn = mm_pixel_port_copy(&target, &input, &view, sharedPalette, &services) != 0;
+    if (copy.error)
+        std::rethrow_exception(copy.error);
+    return drawn;
 }
 
 bool GraphicsPort::_FScrollPixels(SystemRectangle *prcs, long dxp, long dyp, GraphicsDrawingData *pgdd)
 {
-    // Reversed rectangles are outside the core API's contract. Preserve the
-    // existing native fallback for those malformed legacy calls.
-    if (_prgbPixels && prcs->left <= prcs->right && prcs->top <= prcs->bottom)
-    {
-        Flush();
-        RC rectangle(*prcs), clip;
-        if (pgdd->prcsClip)
-            clip = *pgdd->prcsClip;
-        if (_cbitPixel == 8)
-        {
-            KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-            if (KauaiPixels::Scroll(surface, rectangle, dxp, dyp, pgdd->prcsClip ? &clip : nullptr, _pregnClip))
-                return true;
-        }
-        else if (_cbitPixel == 32)
-        {
-            KauaiPixels::Surface32 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-            if (KauaiPixels::Scroll(surface, rectangle, dxp, dyp, pgdd->prcsClip ? &clip : nullptr, _pregnClip))
-                return true;
-        }
-        else
-        {
-            KauaiPixels::PackedSurface surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
-            // Preserve the original monochrome byte-edge copy order.
-            if (KauaiPixels::Scroll(surface, rectangle, dxp, dyp, pgdd->prcsClip ? &clip : nullptr, _pregnClip, {true}))
-                return true;
-        }
-    }
-    return false;
+    if (!_prgbPixels)
+        return false;
+    const MMPixelSurface surface{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel};
+    const MMPixelRect rectangle{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    const auto clip = pgdd->prcsClip;
+    const MMPixelRect clipBounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                       : MMPixelRect{};
+    return mm_pixel_port_scroll(&surface, &rectangle, dxp, dyp, clip ? &clipBounds : nullptr,
+                                _pregnClip ? _pregnClip->Geometry() : nullptr, [](void *) { Flush(); }, nullptr) != 0;
 }
 
 bool GraphicsPort::_FCopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, SystemRectangle *prcsDst,
@@ -213,19 +191,11 @@ bool GraphicsPort::_FCopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc,
 {
     if (!_prgbPixels || !pgptSrc->_prgbPixels)
         return false;
-
     const auto depth = pgptSrc->_cbitPixel;
-    const MMPixelSurface source{pgptSrc->_prgbPixels, pgptSrc->_rcOff.Dxp(), pgptSrc->_rcOff.Dyp(), pgptSrc->_cbRow,
-                                depth};
-    if (depth == 8 && _cbitPixel == 8 && !pgptSrc->_PixelOwnPalette() && !_PixelOwnPalette() &&
-        _FCopyIndexedDouble(source, RC(*prcsSrc), RC(*prcsDst), pgdd))
-        return true;
-
-    pgptSrc->_EnsurePalette();
-    const KauaiPixels::PackedSurface input{source.pixels, source.width, source.height, source.pitch, depth,
-                                          depth <= 8 ? pgptSrc->_rgclrPixels : nullptr, depth <= 8 ? 1 << depth : 0};
-    _fPixelColorOnColor = true;
-    return _FDrawPackedCopy(input, prcsSrc, prcsDst, pgdd);
+    const MMPixelImage input{{pgptSrc->_prgbPixels, pgptSrc->_rcOff.Dxp(), pgptSrc->_rcOff.Dyp(), pgptSrc->_cbRow,
+                             depth}, depth <= 8 ? reinterpret_cast<const byte *>(pgptSrc->_rgclrPixels) : nullptr,
+                             depth <= 8 ? 1 << depth : 0};
+    return _FDrawPackedCopy(input, prcsSrc, prcsDst, pgdd, pgptSrc);
 }
 
 bool GraphicsPort::_FDrawPixelMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, GraphicsDrawingData *pgdd)

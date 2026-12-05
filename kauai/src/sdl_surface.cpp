@@ -1,64 +1,61 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_surface.h"
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <memory>
-#include <limits>
 namespace KauaiSDL
 {
-bool BlitPixels(const KauaiPixels::PackedSurface &destination, const KauaiPixels::PackedSurface &source,
-                const KauaiPixels::DamageRect &sourceRect, const KauaiPixels::DamageRect &destinationRect,
-                const KauaiPixels::DamageRect *clips, std::size_t clipCount)
+int StorageOverlaps(const void *source, size_t sourceBytes, const void *target, size_t targetBytes)
 {
-    const auto valid = [](const KauaiPixels::PackedSurface &surface) {
-        return surface.pixels && surface.width > 0 && surface.height > 0 &&
-               (surface.depth == 8 || surface.depth == 32) &&
-               std::int64_t(surface.pitch) >= std::int64_t(surface.width) * (surface.depth / 8) &&
-               std::uint64_t(surface.pitch) * surface.height <= std::numeric_limits<std::size_t>::max() &&
-               (surface.depth != 8 || (surface.palette && surface.colors == 256));
-    };
-    const auto width = std::int64_t(sourceRect.right) - sourceRect.left;
-    const auto height = std::int64_t(sourceRect.bottom) - sourceRect.top;
-    if (!valid(source) || !valid(destination) || width <= 0 || height <= 0 || sourceRect.left < 0 ||
-        sourceRect.top < 0 || sourceRect.right > source.width || sourceRect.bottom > source.height ||
-        width != std::int64_t(destinationRect.right) - destinationRect.left ||
-        height != std::int64_t(destinationRect.bottom) - destinationRect.top ||
-        (source.depth == 32 && destination.depth != 32))
+    const auto from = reinterpret_cast<std::uintptr_t>(source);
+    const auto to = reinterpret_cast<std::uintptr_t>(target);
+    return (from <= to && to - from < sourceBytes) || (to < from && from - to < targetBytes);
+}
+
+int BlitPixels(const MMPixelImage *destination, const MMPixelImage *source, const MMPixelRect *sourceRect,
+               const MMPixelRect *destinationRect, const MMPixelRect *clips, size_t clipCount)
+{
+    const auto &from = source->surface;
+    const auto &to = destination->surface;
+    MMI32 width, height, destinationWidth, destinationHeight;
+    if ((from.depth != 8 && from.depth != 32) || (to.depth != 8 && to.depth != 32) ||
+        !mm_pixel_image_valid(source) || !mm_pixel_image_valid(destination) ||
+        (from.depth == 8 && source->colours != 256) || (to.depth == 8 && destination->colours != 256) ||
+        !mm_pixel_rect_extent(sourceRect, &width, &height) || !width || !height ||
+        !mm_pixel_rect_extent(destinationRect, &destinationWidth, &destinationHeight) ||
+        width != destinationWidth || height != destinationHeight || sourceRect->left < 0 || sourceRect->top < 0 ||
+        sourceRect->right > from.width || sourceRect->bottom > from.height || (from.depth == 32 && to.depth != 32))
         return false;
-    const auto sourceStart = reinterpret_cast<std::uintptr_t>(source.pixels);
-    const auto destinationStart = reinterpret_cast<std::uintptr_t>(destination.pixels);
-    const auto sourceBytes = std::size_t(source.pitch) * source.height;
-    const auto destinationBytes = std::size_t(destination.pitch) * destination.height;
-    if ((sourceStart <= destinationStart && destinationStart - sourceStart < sourceBytes) ||
-        (destinationStart < sourceStart && sourceStart - destinationStart < destinationBytes))
+    if (StorageOverlaps(from.pixels, size_t(from.pitch) * from.height, to.pixels, size_t(to.pitch) * to.height))
         return false;
-    if (destination.depth == 8)
+    if (to.depth == 8)
         for (int i = 0; i < 256; ++i)
-            if (source.palette[i].bRed != destination.palette[i].bRed ||
-                source.palette[i].bGreen != destination.palette[i].bGreen ||
-                source.palette[i].bBlue != destination.palette[i].bBlue)
+            if (mm_pixel_rgb(source->palette + 4 * i) != mm_pixel_rgb(destination->palette + 4 * i))
                 return false;
     const auto format = [](int depth) { return depth == 8 ? SDL_PIXELFORMAT_INDEX8 : SDL_PIXELFORMAT_ARGB8888; };
     using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
-    Surface input(SDL_CreateSurfaceFrom(source.width, source.height, format(source.depth), source.pixels, source.pitch),
+    Surface input(SDL_CreateSurfaceFrom(from.width, from.height, format(from.depth), from.pixels, from.pitch),
                   SDL_DestroySurface);
-    Surface output(SDL_CreateSurfaceFrom(destination.width, destination.height, format(destination.depth),
-                                         destination.pixels, destination.pitch),
+    Surface output(SDL_CreateSurfaceFrom(to.width, to.height, format(to.depth), to.pixels, to.pitch),
                    SDL_DestroySurface);
     if (!input || !output || !SDL_SetSurfaceBlendMode(input.get(), SDL_BLENDMODE_NONE))
         return false;
-    if (source.depth == 8)
+    if (from.depth == 8)
     {
         std::unique_ptr<SDL_Palette, decltype(&SDL_DestroyPalette)> palette(SDL_CreatePalette(256), SDL_DestroyPalette);
         SDL_Color colors[256];
         for (int i = 0; i < 256; ++i)
-            colors[i] = {source.palette[i].bRed, source.palette[i].bGreen, source.palette[i].bBlue, 0};
+        {
+            const auto rgb = source->palette + 4 * i;
+            colors[i] = {rgb[2], rgb[1], rgb[0], 0};
+        }
         if (!palette || !SDL_SetPaletteColors(palette.get(), colors, 0, 256) ||
             !SDL_SetSurfacePalette(input.get(), palette.get()) ||
-            (destination.depth == 8 && !SDL_SetSurfacePalette(output.get(), palette.get())))
+            (to.depth == 8 && !SDL_SetSurfacePalette(output.get(), palette.get())))
             return false;
     }
-    const SDL_Rect src{sourceRect.left, sourceRect.top, int(width), int(height)};
-    const SDL_Rect dst{destinationRect.left, destinationRect.top, int(width), int(height)};
+    const SDL_Rect src{sourceRect->left, sourceRect->top, width, height};
+    const SDL_Rect dst{destinationRect->left, destinationRect->top, width, height};
     if (!clips)
         return SDL_BlitSurface(input.get(), &src, output.get(), &dst);
     for (std::size_t i = 0; i < clipCount; ++i)

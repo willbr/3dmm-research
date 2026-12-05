@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_surface.h"
+#include "pixel_canvas.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,6 +51,8 @@ int main()
                 source[7] = 9;
             }
             PackedSurface input{source.data(), width, height, sourcePitch, sourceDepth, palette, 256};
+            const auto paletteBytes = reinterpret_cast<const byte *>(palette);
+            const MMPixelImage from{{source.data(), width, height, sourcePitch, sourceDepth}, paletteBytes, 256};
             for (const auto &coordinates : {std::pair<RC, RC>{{0, 0, 9, 7}, {0, 0, 9, 7}},
                                             {{1, 1, 8, 7}, {-2, -1, 5, 5}},
                                             {{1, 1, 8, 6}, {4, 3, 11, 8}}})
@@ -62,14 +65,21 @@ int main()
                 CHECK(region && region->FUnionRc(&first) && region->FUnionRc(&second));
                 PackedSurface reference{expected.data(),  width,   height, destinationPitch,
                                         destinationDepth, palette, 256};
-                PackedSurface output{actual.data(), width, height, destinationPitch, destinationDepth, palette, 256};
+                const MMPixelImage output{{actual.data(), width, height, destinationPitch, destinationDepth}, paletteBytes, 256};
                 CHECK(CopyPacked(reference, input, src, dst, nullptr, region));
-                const DamageRect clips[] = {{0, 1, 4, 6}, {6, 0, 9, 7}};
-                CHECK(KauaiSDL::BlitPixels(output, input, {src.xpLeft, src.ypTop, src.xpRight, src.ypBottom},
-                                           {dst.xpLeft, dst.ypTop, dst.xpRight, dst.ypBottom}, clips, 2));
+                const MMPixelRect clips[] = {{0, 1, 4, 6}, {6, 0, 9, 7}};
+                const MMPixelRect sourceRect{src.xpLeft, src.ypTop, src.xpRight, src.ypBottom};
+                const MMPixelRect targetRect{dst.xpLeft, dst.ypTop, dst.xpRight, dst.ypBottom};
+                CHECK(KauaiSDL::BlitPixels(&output, &from, &sourceRect, &targetRect, clips, 2));
                 CHECK(actual == expected);
-                CHECK(!KauaiSDL::BlitPixels(output, output, {0, 0, 9, 7}, {0, 0, 9, 7}));
-                CHECK(!KauaiSDL::BlitPixels(output, input, {0, 0, 8, 7}, {0, 0, 9, 7}));
+                std::fill(actual.begin(), actual.end(), 0xA5);
+                const MMPixelCopyView view{&sourceRect, &targetRect, nullptr, region->Geometry()};
+                const MMPixelPortCopyServices services{nullptr, nullptr, nullptr,
+                                                       KauaiSDL::StorageOverlaps, KauaiSDL::BlitPixels};
+                CHECK(mm_pixel_port_copy(&output, &from, &view, 0, &services) && actual == expected);
+                const MMPixelRect full{0, 0, 9, 7}, smaller{0, 0, 8, 7};
+                CHECK(!KauaiSDL::BlitPixels(&output, &output, &full, &full));
+                CHECK(!KauaiSDL::BlitPixels(&output, &from, &smaller, &full));
                 ReleasePpo(&region);
             }
         }

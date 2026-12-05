@@ -1,6 +1,7 @@
 /* Pixel damage policy converted from Kauai damage_map.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/damage_map.h"
+#include "mm/graphics_view.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -166,7 +167,7 @@ int mm_damage_take(MMDamageMap *map, MMDamageEmit emit, void *context)
 int mm_damage_scroll(MMDamageMap *map, const MMPixelRect *rectangle, MMI32 dx, MMI32 dy)
 {
     MMPixelSurface *surface = &map->mask.surface;
-    MMPixelRect area, pending, exposed;
+    MMPixelRect area, pending, first, second;
     MMI32 width, height;
     if ((!dx && !dy) || !mm_pixel_visible_rect(surface, rectangle, NULL, &area) || !mm_damage_bounds(map, &pending))
         return 1;
@@ -184,17 +185,8 @@ int mm_damage_scroll(MMDamageMap *map, const MMPixelRect *rectangle, MMI32 dx, M
     if (!mm_pixel_scroll(surface, &area, dx, dy, NULL, NULL, 0))
         return 0;
 
-    exposed = area;
-    if (dy > 0)
-        exposed.bottom = area.top + dy;
-    else
-        exposed.top = area.bottom + dy;
-    set_area(map, &exposed, 0);
-    exposed = area;
-    if (dx > 0)
-        exposed.right = area.left + dx;
-    else
-        exposed.left = area.right + dx;
-    set_area(map, &exposed, 0);
+    mm_graphics_scroll_exposed(&area, dx, dy, &first, &second);
+    set_area(map, &first, 0);
+    set_area(map, &second, 0);
     return 1;
 }

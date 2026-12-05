@@ -67,8 +67,11 @@ class GraphicsPort : public GraphicsPort_PAR
     RC _rcOff;
     MMPixelAccess _pixelAccess{};
     void _EnsurePalette(void);
-    bool _FCopyIndexedDouble(const MMPixelSurface &, const RC &source, const RC &destination, GraphicsDrawingData *);
     void _DrawTextFrame(GraphicsDrawingData *, const MMPixelRect &);
+#endif
+#if defined(WIN) && !defined(KAUAI_SDL3)
+    bool _FCopyIndexedDouble(const MMPixelSurface &, const SystemRectangle &source, const SystemRectangle &destination,
+                             GraphicsDrawingData *);
 #endif
 #ifdef KAUAI_SDL3
     MMFontFaceCache _textFace{};
@@ -99,8 +102,8 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FDrawPixelShape(const MMPixelShape &, GraphicsDrawingData *, bool hilite = false);
     static MMPixelLogicalBrush _LogicalPixelBrush(const GraphicsDrawingData &);
     MMPixelMono _MonochromeBrushState(const MMPixelLogicalBrush &, bool selectBrush = false);
-    bool _FDrawPackedCopy(const KauaiPixels::PackedSurface &, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
-                          GraphicsDrawingData *drawing);
+    bool _FDrawPackedCopy(const MMPixelImage &, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
+                          GraphicsDrawingData *drawing, PGraphicsPort sourcePort);
     bool _FCopyPixels(PGraphicsPort source, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
                       GraphicsDrawingData *drawing);
     bool _FScrollPixels(SystemRectangle *rectangle, long dx, long dy, GraphicsDrawingData *drawing);

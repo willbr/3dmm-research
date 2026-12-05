@@ -452,17 +452,12 @@ struct Host::Impl
     }
     bool ExpandPresentation(void *destination) const
     {
-        const KauaiPixels::DamageRect bounds{0, 0, presentationWidth, presentationHeight};
-        const KauaiPixels::PackedSurface input{const_cast<void *>(presentationPixels),
-                                               presentationWidth,
-                                               presentationHeight,
-                                               presentationPitch,
-                                               8,
-                                               presentationColors.data(),
-                                               256};
-        const KauaiPixels::PackedSurface output{destination, presentationWidth, presentationHeight,
-                                                presentationWidth * 4, 32};
-        return BlitPixels(output, input, bounds, bounds);
+        const MMPixelRect bounds{0, 0, presentationWidth, presentationHeight};
+        const MMPixelImage input{{const_cast<void *>(presentationPixels), presentationWidth, presentationHeight,
+                                 presentationPitch, 8}, reinterpret_cast<const unsigned char *>(presentationColors.data()), 256};
+        const MMPixelImage output{{destination, presentationWidth, presentationHeight, presentationWidth * 4, 32},
+                                   nullptr, 0};
+        return BlitPixels(&output, &input, &bounds, &bounds) != 0;
     }
     bool BorrowPresentation(const void *data, int w, int h, int row, const Color *colors, bool nearest,
                             std::uint64_t serial)

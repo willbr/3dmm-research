@@ -3253,9 +3253,14 @@ and depth dispatch. Highlight operations retain the bit masks used by
 each storage format. The port still synchronizes native drawing and
 supplies live monochrome colours when a CPU brush needs them.
 
-Next, move packed copy and scroll request setup into C89. Start with
-`_FDrawPackedCopy`, `_FCopyPixels` and `_FScrollPixels` in `gfx_pixels.cpp`.
-Preserve overlapping copies, exposed-region damage and native fallback.
+Packed copy and scroll requests now use C89. The copy dispatcher selects
+indexed doubling, batches clips for the exact SDL blit and falls back to
+the overlap-safe sampler. Scroll damage and graphics views share the
+exposed-strip calculation.
+
+Next, move CPU masked-bitmap request setup into C89. Start with
+`_FDrawPixelMbmp` in `gfx_pixels.cpp`. Preserve palette selection,
+stretch sampling, transparent pixels and the native fallback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

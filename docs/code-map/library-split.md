@@ -6715,6 +6715,14 @@ guard. The unguarded code differed in 23 overlapping-buffer cases. All 6,480
 crop plans and 9,216 palette updates matched outright. The Windows palette
 oracle also matched 2,408 sequential updates. Evidence is in `tmp/c89-indexed-display`.
 
+`pixel_port.c` dispatches packed copies through indexed doubling, an
+exact SDL blit or the overlap-safe sampler. It collects destination
+region clips as one batch and uses the sampler if batch allocation or
+the blit fails. Its scroll entry preserves native fallback for reversed
+rectangles and the legacy order of monochrome byte and edge writes.
+The host supplies palette synchronization, overlap detection and SDL
+surface access.
+
 `pixel_storage.c` checks rectangle extents, row alignment and byte counts for
 all six packed depths and owns zero-initialized offscreen buffers. DIB frame
 validation shares the layout checks. A failed resize leaves the current buffer
@@ -6801,9 +6809,10 @@ background changes. Inversion and mixed patterns invalidate the snapshot.
 
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
-the newly exposed strips without allocating. It clears pending damage only
-after the rectangle visitor succeeds. Before-and-after comparisons matched
-18,000 damage states, 10,000 buffer states and 134,720 DIB and snapshot cases.
+the strips calculated by the graphics view's exposed-region helper. It clears
+pending damage only after the rectangle visitor succeeds. Before-and-after
+comparisons matched 18,000 damage states, 10,000 buffer states and 134,720
+DIB and snapshot cases.
 Allocation-failure checks covered buffer replacement, damage resize and damage
 copy. Evidence is in `tmp/c89-pixel-storage`.
 
