@@ -3371,6 +3371,10 @@ output, and schedules the outline after the output flush.
 `font_metrics.c` shares alignment offsets between native logical bounds
 and portable placement. GDI supplies the extents and the selected
 font's cell metrics.
+`pixel_paint.c` sizes and crops the GDI face's monochrome raster surface.
+It preserves overhang, retains the ink pass for opaque text, and extracts
+tight coverage and paper planes from the final crop. The GDI face supplies
+the native bitmap, text output and final plane storage.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

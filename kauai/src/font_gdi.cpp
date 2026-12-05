@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_gdi.h"
+#include "mm/font_paint.h"
 #include "pixel_canvas.h"
 #ifdef KAUAI_FREETYPE
 #include "font_freetype.h"
@@ -97,6 +98,15 @@ class GdiFace final : public Face
     HDC dc = nullptr;
     HFONT normal = nullptr, monochrome = nullptr;
 
+    bool Draw(Text text, int x, int y)
+    {
+        const bool drawn = text.encoding == Encoding::legacyBytes
+            ? TextOutA(dc, x, y, static_cast<const char *>(text.data), static_cast<int>(text.units))
+            : TextOutW(dc, x, y, static_cast<const wchar_t *>(text.data), static_cast<int>(text.units));
+        GdiFlush();
+        return drawn;
+    }
+
   public:
     bool Init(HFONT source)
     {
@@ -144,123 +154,79 @@ class GdiFace final : public Face
             return false;
         if (!text.units)
             return true;
-        // Padding includes italic/combining overhang without clipping glyphs to
-        // their advance. The final mask is cropped to the actual nonzero ink.
-        const auto padding = std::max<std::int64_t>(metrics.cellHeight, 2);
-        const auto width = std::int64_t(metrics.advance) + 2 * padding;
-        const auto height = std::int64_t(metrics.cellHeight) + 2 * padding;
-        if (width <= 0 || height <= 0 || width > INT32_MAX / 4 || height > INT32_MAX ||
-            std::uint64_t(width * 4) * height > std::numeric_limits<std::size_t>::max())
+        MMPixelSurface surface;
+        MMI32 origin;
+        if (!mm_font_gdi_mask_surface(metrics.advance, metrics.cellHeight, &surface, &origin))
             return false;
         BITMAPINFO info = {};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = static_cast<LONG>(width);
-        info.bmiHeader.biHeight = -static_cast<LONG>(height);
+        info.bmiHeader.biWidth = surface.width;
+        info.bmiHeader.biHeight = -surface.height;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
-        void *pixels = nullptr;
-        auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-        if (!bitmap || !pixels)
+        auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &surface.pixels, nullptr, 0);
+        if (!bitmap || !surface.pixels)
         {
             if (bitmap)
                 DeleteObject(bitmap);
             return false;
         }
         auto previous = SelectObject(dc, bitmap);
-        std::memset(pixels, 0, static_cast<std::size_t>(width * height * 4));
+        if (!previous || previous == HGDI_ERROR)
+        {
+            DeleteObject(bitmap);
+            return false;
+        }
         SelectObject(dc, monochrome);
         SetTextAlign(dc, TA_LEFT | TA_TOP);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        const auto draw = [&]() {
-            return text.encoding == Encoding::legacyBytes
-                       ? TextOutA(dc, static_cast<int>(padding), static_cast<int>(padding),
-                                  static_cast<const char *>(text.data), static_cast<int>(text.units))
-                       : TextOutW(dc, static_cast<int>(padding), static_cast<int>(padding),
-                                  static_cast<const wchar_t *>(text.data), static_cast<int>(text.units));
-        };
-        bool drawn = draw();
-        GdiFlush();
-        std::vector<std::uint8_t> glyphs;
-        auto data = static_cast<const std::uint32_t *>(pixels);
-        if (opaqueBackground && drawn)
+        struct Raster
         {
-            const auto bytes = static_cast<std::size_t>(width * height);
-            if (bytes > glyphs.max_size())
-                drawn = false;
-            else
-            {
-                try
+            GdiFace &face;
+            Text text;
+            MMI32 origin;
+            Mask &mask;
+        } raster{*this, text, origin, mask};
+        const MMFontGdiMask services{&raster,
+            [](void *context, int opaque) -> int {
+                auto &data = *static_cast<Raster *>(context);
+                if (opaque)
                 {
-                    glyphs.resize(bytes);
+                    SetBkMode(data.face.dc, OPAQUE);
+                    SetBkColor(data.face.dc, RGB(255, 255, 255));
                 }
-                catch (const std::bad_alloc &)
-                {
-                    drawn = false;
-                }
-                if (drawn)
-                {
-                    for (std::size_t i = 0; i < bytes; ++i)
-                        glyphs[i] = (data[i] & 0xFFFFFF) ? 255 : 0;
-                    std::memset(pixels, 0, bytes * 4);
-                    SetBkMode(dc, OPAQUE);
-                    SetBkColor(dc, RGB(255, 255, 255));
-                    drawn = draw();
-                    GdiFlush();
-                }
-            }
-        }
-        std::int32_t left = static_cast<std::int32_t>(width), right = 0, top = static_cast<std::int32_t>(height),
-                     bottom = 0;
-        if (drawn)
-            for (std::int32_t y = 0; y < height; ++y)
-                for (std::int32_t x = 0; x < width; ++x)
-                    if (data[std::size_t(y) * width + x] & 0xFFFFFF)
-                    {
-                        left = std::min(left, x);
-                        right = std::max(right, x + 1);
-                        top = std::min(top, y);
-                        bottom = std::max(bottom, y + 1);
-                    }
-        bool ok = drawn;
-        if (left < right && top < bottom)
-        {
-            mask.width = mask.pitch = right - left;
-            mask.height = bottom - top;
-            mask.left = left - static_cast<std::int32_t>(padding);
-            mask.top = top - static_cast<std::int32_t>(padding);
-            const auto bytes = std::size_t(mask.width) * mask.height;
-            if (bytes > mask.coverage.max_size())
-                ok = false;
-            else
-            {
+                return data.face.Draw(data.text, data.origin, data.origin);
+            },
+            [](void *context, std::size_t bytes, int opaque, MMGlyphPlanes *planes) -> int {
+                auto &mask = static_cast<Raster *>(context)->mask;
+                if (bytes > mask.coverage.max_size())
+                    return 0;
                 try
                 {
                     mask.coverage.resize(bytes);
-                    if (opaqueBackground)
+                    if (opaque)
                         mask.background.resize(bytes);
                 }
                 catch (const std::bad_alloc &)
                 {
-                    ok = false;
+                    return 0;
                 }
-                if (ok)
-                    for (std::int32_t y = 0; y < mask.height; ++y)
-                        for (std::int32_t x = 0; x < mask.width; ++x)
-                        {
-                            const auto source = std::size_t(y + top) * width + x + left;
-                            const auto destination = std::size_t(y) * mask.pitch + x;
-                            mask.coverage[destination] = opaqueBackground            ? glyphs[source]
-                                                         : (data[source] & 0xFFFFFF) ? 255
-                                                                                     : 0;
-                            if (opaqueBackground)
-                                mask.background[destination] = (data[source] & 0xFFFFFF) ? 255 : 0;
-                        }
-            }
-        }
+                *planes = {mask.coverage.data(), opaque ? mask.background.data() : nullptr};
+                return 1;
+            }};
+        MMGlyphBounds bounds;
+        const bool ok = mm_font_gdi_raster_mask(&surface, origin, opaqueBackground, &services, &bounds) != 0;
         SelectObject(dc, previous);
         DeleteObject(bitmap);
-        if (!ok)
+        if (ok)
+        {
+            mask.left = bounds.left;
+            mask.top = bounds.top;
+            mask.width = mask.pitch = bounds.width;
+            mask.height = bounds.height;
+        }
+        else
             mask = {};
         return ok;
     }
@@ -329,11 +295,7 @@ class GdiFace final : public Face
         SetTextColor(dc, RGB((foreground >> 16) & 255, (foreground >> 8) & 255, foreground & 255));
         SetBkColor(dc, RGB((backgroundColor >> 16) & 255, (backgroundColor >> 8) & 255, backgroundColor & 255));
         const auto x = static_cast<int>(placement.cell.left - left), y = static_cast<int>(placement.cell.top - top);
-        const bool drawn =
-            text.encoding == Encoding::legacyBytes
-                ? TextOutA(dc, x, y, static_cast<const char *>(text.data), static_cast<int>(text.units))
-                : TextOutW(dc, x, y, static_cast<const wchar_t *>(text.data), static_cast<int>(text.units));
-        GdiFlush();
+        const bool drawn = Draw(text, x, y);
         if (drawn)
         {
             std::memcpy(image.pixels.data(), pixels, bytes * 4);

@@ -1049,6 +1049,120 @@ static void check_native_font_draw(void)
     }
 }
 
+typedef struct TestGdiMask
+{
+    unsigned char pixels[4 * 28], ink[24], paper[24];
+    int drawn, allocated, deny_pass, deny_allocation, blank;
+} TestGdiMask;
+
+static int draw_gdi_mask(void *context, int opaque)
+{
+    TestGdiMask *mask = context;
+    size_t i;
+    assert(opaque == mask->drawn);
+    ++mask->drawn;
+    for (i = 0; i < sizeof(mask->pixels); ++i)
+        assert(mask->pixels[i] == 0);
+    if (mask->deny_pass == mask->drawn)
+        return 0;
+    mask->pixels[3] = 255; /* The reserved byte contributes no coverage. */
+    if (mask->blank)
+        return 1;
+    if (opaque)
+    {
+        mask->pixels[28 + 2 * 4] = 1;
+        mask->pixels[28 + 4 * 4 + 1] = 2;
+        mask->pixels[56 + 2 * 4 + 2] = 3;
+        mask->pixels[56 + 4 * 4] = 4;
+    }
+    else
+    {
+        mask->pixels[1 * 4 + 1] = 1;
+        mask->pixels[28 + 3 * 4 + 2] = 2;
+        mask->pixels[84 + 5 * 4] = 3;
+    }
+    return 1;
+}
+
+static int allocate_gdi_mask(void *context, size_t bytes, int opaque, MMGlyphPlanes *planes)
+{
+    TestGdiMask *mask = context;
+    assert(bytes == (opaque ? 6 : 20));
+    ++mask->allocated;
+    if (mask->deny_allocation)
+        return 0;
+    planes->coverage = mask->ink;
+    planes->background = opaque ? mask->paper : NULL;
+    return 1;
+}
+
+static void check_gdi_font_mask(void)
+{
+    static const unsigned char expected_ink[] = {
+        255, 0, 0, 0, 0,
+        0, 0, 255, 0, 0,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0, 255
+    };
+    static const unsigned char opaque_ink[] = {0, 255, 0, 0, 0, 0};
+    static const unsigned char opaque_paper[] = {255, 0, 255, 255, 0, 255};
+    MMPixelSurface surface = {NULL, 0, 0, 0, 0};
+    MMGlyphBounds bounds;
+    MMI32 origin;
+    TestGdiMask mask = {0};
+    MMFontGdiMask services = {NULL, draw_gdi_mask, allocate_gdi_mask};
+    services.context = &mask;
+
+    assert(mm_font_gdi_mask_surface(21, 12, &surface, &origin));
+    assert(!surface.pixels && surface.width == 45 && surface.height == 36 &&
+           surface.pitch == 180 && surface.depth == 32 && origin == 12);
+    assert(!mm_font_gdi_mask_surface(2147483647L, 2, &surface, &origin));
+    assert(!mm_font_gdi_mask_surface(0, 2147483647L, &surface, &origin));
+    assert(!mm_font_gdi_mask_surface(-4, 1, &surface, &origin));
+    assert(!mm_font_gdi_mask_surface(0, -4, &surface, &origin));
+    assert(surface.width == 45 && origin == 12);
+    assert(mm_font_gdi_mask_surface(-3, 1, &surface, &origin));
+    assert(surface.width == 1 && surface.height == 5 && origin == 2);
+
+    surface.pixels = mask.pixels;
+    surface.width = 6;
+    surface.height = 4;
+    surface.pitch = 28;
+    memset(mask.pixels, 0xcc, sizeof(mask.pixels));
+    assert(mm_font_gdi_raster_mask(&surface, 3, 0, &services, &bounds));
+    assert(mask.drawn == 1 && mask.allocated == 1);
+    assert(bounds.left == -2 && bounds.top == -3 && bounds.width == 5 && bounds.height == 4);
+    assert(memcmp(mask.ink, expected_ink, sizeof(expected_ink)) == 0);
+    mask.drawn = mask.allocated = 0;
+    assert(mm_font_gdi_raster_mask(&surface, 3, 1, &services, &bounds));
+    assert(mask.drawn == 2 && mask.allocated == 1);
+    assert(bounds.left == -1 && bounds.top == -2 && bounds.width == 3 && bounds.height == 2);
+    assert(memcmp(mask.ink, opaque_ink, sizeof(opaque_ink)) == 0);
+    assert(memcmp(mask.paper, opaque_paper, sizeof(opaque_paper)) == 0);
+
+    mask.drawn = mask.allocated = 0;
+    mask.deny_pass = 1;
+    assert(!mm_font_gdi_raster_mask(&surface, 3, 1, &services, &bounds));
+    assert(mask.drawn == 1 && mask.allocated == 0 && bounds.left == -1 && bounds.width == 3);
+    mask.drawn = 0;
+    mask.deny_pass = 2;
+    assert(!mm_font_gdi_raster_mask(&surface, 3, 1, &services, &bounds));
+    assert(mask.drawn == 2 && mask.allocated == 0 && bounds.top == -2 && bounds.height == 2);
+    mask.drawn = mask.deny_pass = 0;
+    mask.deny_allocation = 1;
+    assert(!mm_font_gdi_raster_mask(&surface, 3, 0, &services, &bounds));
+    assert(mask.drawn == 1 && mask.allocated == 1 && bounds.left == -1 && bounds.width == 3);
+
+    mask.drawn = mask.allocated = 0;
+    mask.blank = 1;
+    assert(mm_font_gdi_raster_mask(&surface, 3, 1, &services, &bounds));
+    assert(mask.drawn == 2 && mask.allocated == 0);
+    assert(!bounds.left && !bounds.top && !bounds.width && !bounds.height);
+    surface.pitch = 20;
+    assert(!mm_font_gdi_raster_mask(&surface, 3, 1, &services, &bounds));
+    assert(mask.drawn == 2 && mask.allocated == 0);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -1185,6 +1299,7 @@ int main(void)
     check_indexed_font_paint();
     check_font_draw_run();
     check_native_font_draw();
+    check_gdi_font_mask();
     check_glyph_composition();
     return 0;
 }

@@ -362,6 +362,122 @@ static int in_font_rect(const MMPixelRect *rect, MMI32 x, MMI32 y)
     return x >= rect->left && x < rect->right && y >= rect->top && y < rect->bottom;
 }
 
+int mm_font_gdi_mask_surface(MMI32 advance, MMI32 cell_height, MMPixelSurface *out, MMI32 *origin)
+{
+    const MMI32 padding = cell_height > 2 ? cell_height : 2;
+    MMPixelSurface surface;
+    MMI32 margin;
+    if (padding > 2147483647L / 3)
+        return 0;
+    margin = padding * 2;
+    if (advance <= -margin || advance > 2147483647L / 4 - margin || cell_height <= -margin)
+        return 0;
+    surface.pixels = NULL;
+    surface.width = advance + margin;
+    surface.height = cell_height + margin;
+    surface.pitch = surface.width * 4;
+    surface.depth = 32;
+    if ((size_t)surface.pitch != (MMU32)surface.pitch || (size_t)surface.height != (MMU32)surface.height ||
+        (size_t)surface.height > (size_t)-1 / (size_t)surface.pitch)
+        return 0;
+    *out = surface;
+    *origin = padding;
+    return 1;
+}
+
+static unsigned char gdi_coverage(const unsigned char *pixel)
+{
+    return (pixel[0] | pixel[1] | pixel[2]) ? 255 : 0;
+}
+
+static void gdi_mask_copy(const MMPixelSurface *surface, const MMPixelRect *rect, unsigned char *plane)
+{
+    MMI32 x, y;
+    const unsigned char *row;
+    for (y = rect->top; y < rect->bottom; ++y)
+    {
+        row = (const unsigned char *)surface->pixels + (size_t)y * surface->pitch;
+        for (x = rect->left; x < rect->right; ++x)
+            *plane++ = gdi_coverage(row + (size_t)x * 4);
+    }
+}
+
+static int gdi_mask_crop(const MMPixelSurface *surface, MMI32 origin, const unsigned char *ink,
+                         const MMFontGdiMask *services, MMGlyphBounds *out)
+{
+    MMPixelRect crop;
+    MMGlyphBounds bounds = {0, 0, 0, 0};
+    MMGlyphPlanes planes = {NULL, NULL};
+    const unsigned char *row;
+    size_t bytes;
+    MMI32 x, y;
+
+    crop.left = surface->width;
+    crop.top = surface->height;
+    crop.right = crop.bottom = 0;
+    for (y = 0; y < surface->height; ++y)
+    {
+        row = (const unsigned char *)surface->pixels + (size_t)y * surface->pitch;
+        for (x = 0; x < surface->width; ++x)
+            if (gdi_coverage(row + (size_t)x * 4))
+            {
+                if (x < crop.left) crop.left = x;
+                if (x >= crop.right) crop.right = x + 1;
+                if (y < crop.top) crop.top = y;
+                crop.bottom = y + 1;
+            }
+    }
+    if (crop.left < crop.right && crop.top < crop.bottom)
+    {
+        bounds.left = crop.left - origin;
+        bounds.top = crop.top - origin;
+        bounds.width = crop.right - crop.left;
+        bounds.height = crop.bottom - crop.top;
+        bytes = (size_t)bounds.width * bounds.height;
+        if (!services->allocate(services->context, bytes, ink != NULL, &planes) ||
+            !planes.coverage || (ink && !planes.background))
+            return 0;
+        gdi_mask_copy(surface, &crop, ink ? planes.background : planes.coverage);
+        if (ink)
+            for (y = crop.top; y < crop.bottom; ++y)
+                memcpy(planes.coverage + (size_t)(y - crop.top) * bounds.width,
+                       ink + (size_t)y * surface->width + crop.left, (size_t)bounds.width);
+    }
+    *out = bounds;
+    return 1;
+}
+
+int mm_font_gdi_raster_mask(const MMPixelSurface *surface, MMI32 origin, int opaque,
+                            const MMFontGdiMask *services, MMGlyphBounds *out)
+{
+    unsigned char *ink = NULL;
+    size_t bytes;
+    MMPixelRect full;
+    int drawn = 1, ok;
+
+    if (origin < 0 || surface->depth != 32 || !mm_pixel_surface_valid(surface))
+        return 0;
+    bytes = (size_t)surface->pitch * surface->height;
+    memset(surface->pixels, 0, bytes);
+    if (!services->draw(services->context, 0))
+        return 0;
+    if (opaque)
+    {
+        ink = malloc((size_t)surface->width * surface->height);
+        if (!ink)
+            return 0;
+        full.left = full.top = 0;
+        full.right = surface->width;
+        full.bottom = surface->height;
+        gdi_mask_copy(surface, &full, ink);
+        memset(surface->pixels, 0, bytes);
+        drawn = services->draw(services->context, 1);
+    }
+    ok = drawn && gdi_mask_crop(surface, origin, ink, services, out);
+    free(ink);
+    return ok;
+}
+
 int mm_font_paint32(const MMPixelSurface *source, const MMFontPlacement *placement, const MMFontPaintMask *mask,
                      MMU32 ink, int mode, MMU32 paper, void *context, void *(*allocate)(void *, size_t),
                      MMPixelRect *out)

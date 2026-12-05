@@ -30395,3 +30395,34 @@ After moving the shared outline adapter into the graphics-port target,
 seek suites `20261205T022212Z-882c1c0d`, `20261205T022212Z-2813179b` and
 `20261205T022212Z-e41b48e6` matched the same 260 canvases and 18 seek
 comparison statuses.
+
+## C89 GDI glyph mask rasterization (5 December 2026)
+
+The native fixture checked overhang padding, empty masks, RGB sampling,
+separate opaque paper coverage, pitch validation and draw or allocation
+failure. Under AddressSanitizer, 150,000 geometry and mask trials matched
+the previous rules, including 96,152 nonempty results, 22,030 empty masks
+and 31,818 rejections. The code passed strict C89 on Windows and
+cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+The instrumented Windows test recorded identical crop coordinates and
+ink and paper hashes for all 7,840 masks from the parent and updated
+builds. It exercised five font families, seven sizes, eight style
+combinations, counted ANSI and UTF-16, and transparent and opaque draws.
+Native SDL passed `pixel-storage-gdi` and all 6,480 packed drawing
+comparisons. The complete `font-gdi` test still reported the existing
+System font metrics mismatch at 24 pixels and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, the standalone x86 renderer, 25
+Classic checks and 19 engine AddressSanitizer checks passed. SDL and
+Classic matched the reference save/load trace on their first runs. All
+nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T022834Z-3afc27b9`, scrolling-caption
+suite `20261205T022834Z-a17bb456`, and background suite
+`20261205T022834Z-719cac7c` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

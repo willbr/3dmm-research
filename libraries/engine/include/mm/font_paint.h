@@ -19,6 +19,26 @@ typedef struct MMFontPaintMask
     size_t ink_bytes, paper_bytes;
 } MMFontPaintMask;
 
+/* Plan a top-down, tightly packed 32-bit GDI mask surface with space for
+ * overhang around the advance and cell. The host attaches its bitmap pixels.
+ * Failure leaves the surface and origin intact. */
+int mm_font_gdi_mask_surface(MMI32 advance, MMI32 cell_height, MMPixelSurface *, MMI32 *origin);
+
+typedef struct MMFontGdiMask
+{
+    void *context;
+    int (*draw)(void *, int opaque);
+    int (*allocate)(void *, size_t bytes, int opaque, MMGlyphPlanes *);
+} MMFontGdiMask;
+
+/* Clear and draw the BGRX scratch surface, then crop to nonzero RGB.
+ * Opaque draws retain the first pass as ink and use the second pass for
+ * paper and crop bounds. The allocator lends separate tight output planes.
+ * An empty crop succeeds without allocation. Failure preserves the bounds.
+ * Draw callbacks must finish writing pixels before returning. Callbacks must
+ * not throw. */
+int mm_font_gdi_raster_mask(const MMPixelSurface *, MMI32 origin, int opaque, const MMFontGdiMask *, MMGlyphBounds *);
+
 /* Compose the clipped patch against borrowed native-order XRGB32 pixels.
  * The allocator lends count contiguous output pixels disjoint from the
  * inputs. A zero paper count uses the glyph cell for opaque fills.
