@@ -2162,7 +2162,9 @@ typedef struct ControlDrawProbe
 {
     MMNativeControlBinding control;
     MMPixelRect current;
+    MMI32 maximum, thumb;
     int fail, active, visible, retire_on_move;
+    int validate_result;
     char trace[16];
     unsigned count;
 } ControlDrawProbe;
@@ -2192,7 +2194,7 @@ static int begin_control_draw(void *context, int direct)
     return 1;
 }
 
-static int begin_control_resize(void *context) { return begin_control_draw(context, 0); }
+static int begin_control_local(void *context) { return begin_control_draw(context, 0); }
 
 static void hide_control(void *handle)
 {
@@ -2255,7 +2257,7 @@ static int copy_control(void *context)
 static void native_control_display(void)
 {
     static const MMNativeControlResizeServices win = {NULL, NULL, NULL, place_control, NULL, invalidate_control};
-    static const MMNativeControlResizeServices mac = {current_control_bounds, begin_control_resize, hide_control,
+    static const MMNativeControlResizeServices mac = {current_control_bounds, begin_control_local, hide_control,
         place_control, restore_control, NULL};
     static const MMNativeControlDrawServices widget = {begin_control_draw, control_visible, show_control,
         draw_control, restore_control, copy_control};
@@ -2293,6 +2295,82 @@ static void native_control_display(void)
     CHECK(mm_native_control_draw(&p, 1, &widget, &p) == -2 && !strcmp(p.trace, "d"));
 }
 
+static void control_maximum(void *handle, MMI32 maximum)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active);
+    p->maximum = maximum;
+    control_step(p, 'm');
+}
+
+static void control_thumb(void *handle, MMI32 thumb)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active && p->maximum == MM_SCROLLBAR_THUMB_MAX);
+    p->thumb = thumb;
+    control_step(p, 't');
+}
+
+static int activation_visible(void *handle)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(!p->active);
+    control_step(p, 'v');
+    return p->visible;
+}
+
+static int validate_control(void *context)
+{
+    ControlDrawProbe *p = context;
+    CHECK(!p->active);
+    control_step(p, 'q');
+    return p->validate_result;
+}
+
+static int invalidate_control_refresh(void *context)
+{
+    ControlDrawProbe *p = context;
+    CHECK(!p->active);
+    control_step(p, 'i');
+    return 1;
+}
+
+static void native_control_activation(void)
+{
+    static const MMNativeScrollbarActivationServices services = {begin_control_local, control_maximum,
+        control_thumb, restore_control, activation_visible, {validate_control, invalidate_control_refresh}};
+    ControlDrawProbe p = {0};
+    MMScrollbar bar = {0};
+    p.validate_result = 1;
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 1, &services, &p) == 1 && p.count == 0);
+    CHECK(mm_scrollbar_set_range(&bar, 25, -50, 50));
+    CHECK(mm_native_control_activate_scrollbar(NULL, &bar, 1, &services, &p) == 1 && p.count == 0);
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 1, &services, &p) == 1);
+    CHECK(!strcmp(p.trace, "lmtrvqi") && p.maximum == MM_SCROLLBAR_THUMB_MAX && p.thumb == 15000);
+
+    p.count = 0;
+    p.visible = 1;
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 0, &services, &p) == 1);
+    CHECK(!strcmp(p.trace, "lmrv") && p.maximum == 0 && p.thumb == 15000);
+    CHECK(bar.minimum == -50 && bar.maximum == 50 && bar.value == 25);
+
+    p.count = 0;
+    p.visible = 0;
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 0, &services, &p) == 1 && !strcmp(p.trace, "lmrvqi"));
+
+    p.count = 0;
+    p.fail = 1;
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 1, &services, &p) == -2 && !strcmp(p.trace, "l"));
+    CHECK(p.maximum == 0);
+    p.fail = 0;
+    p.count = 0;
+    CHECK(mm_native_control_refresh(&services.refresh, &p) == 1 && !strcmp(p.trace, "qi"));
+    p.count = 0;
+    p.validate_result = -3;
+    CHECK(mm_native_control_activate_scrollbar(&p, &bar, 1, &services, &p) == -3);
+    CHECK(!strcmp(p.trace, "lmtrvq") && !p.active);
+}
+
 int main(void)
 {
     graphs();
@@ -2311,6 +2389,7 @@ int main(void)
     scrollbar_tracking();
     native_control_binding();
     native_control_display();
+    native_control_activation();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

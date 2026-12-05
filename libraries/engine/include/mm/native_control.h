@@ -61,6 +61,33 @@ typedef struct MMNativeControlDrawServices
  * Omit visible and show for a size box icon. The handle may be null. */
 int mm_native_control_draw(void *handle, int direct, const MMNativeControlDrawServices *, void *context);
 
+typedef struct MMNativeControlRefreshServices
+{
+    int (*validate)(void *context);
+    int (*invalidate)(void *context);
+} MMNativeControlRefreshServices;
+
+/* Clear the previous damage before requesting a redraw. A failed validation
+ * stops the refresh. */
+int mm_native_control_refresh(const MMNativeControlRefreshServices *, void *context);
+
+struct MMScrollbar;
+typedef struct MMNativeScrollbarActivationServices
+{
+    int (*begin)(void *context);
+    void (*set_maximum)(void *handle, MMI32);
+    void (*set_thumb)(void *handle, MMI32);
+    void (*restore)(void *context);
+    int (*visible)(void *handle);
+    MMNativeControlRefreshServices refresh;
+} MMNativeScrollbarActivationServices;
+
+/* Classic Mac activation restores the thumb on an active, nonempty bar and
+ * refreshes a hidden widget after restoring the port. An inactive bar gets a
+ * native maximum of zero. The host supplies the port and widget operations. */
+int mm_native_control_activate_scrollbar(void *handle, const struct MMScrollbar *, int active,
+                                         const MMNativeScrollbarActivationServices *, void *context);
+
 #ifdef __cplusplus
 }
 #endif

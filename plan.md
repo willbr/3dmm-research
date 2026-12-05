@@ -3460,8 +3460,11 @@ and clears and unregisters the binding before destroying an attached control.
 C89 now sequences native control resize and redraw. Windows invalidates after
 placing the control. Classic Mac skips unchanged bounds, hides the control
 while resizing, and restores the port before copying offscreen draws.
-Next, move control activation refresh into C89, including classic Mac
-scrollbar enablement and size box invalidation.
+C89 now refreshes native controls on activation. It disables an inactive
+classic Mac scrollbar or restores its range and thumb when active. Hidden
+scrollbars and size boxes clear previous damage before requesting a redraw.
+Next, move classic Mac scrollbar mouse tracking into C89, including thumb
+release and line or page command delivery while the pointer is held.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -144,6 +144,10 @@ struct MacControlPort
         });
     }
 
+    static int BeginLocal(void *context) { return Begin(context, 0); }
+
+    static int Visible(void *handle) { return (*static_cast<HControl>(handle))->contrlVis != 0; }
+
     static void Restore(void *context)
     {
         static_cast<MacControlPort *>(context)->active->Restore();
@@ -162,7 +166,27 @@ struct MacControlPort
             return 1;
         });
     }
+
+    static int Validate(void *context)
+    {
+        auto &port = *static_cast<MacControlPort *>(context);
+        return port.errors.Guard([&] {
+            port.owner->ValidRc(pvNil, kginDraw);
+            return 1;
+        });
+    }
+
+    static int Invalidate(void *context)
+    {
+        auto &port = *static_cast<MacControlPort *>(context);
+        return port.errors.Guard([&] {
+            port.owner->InvalRc(pvNil, kginDraw);
+            return 1;
+        });
+    }
 };
+
+static const MMNativeControlRefreshServices kControlRefresh{MacControlPort::Validate, MacControlPort::Invalidate};
 #endif
 
 /***************************************************************************
@@ -184,7 +208,7 @@ void Control::_NewRc(void)
             const auto &rect = (*static_cast<HControl>(handle))->contrlRect;
             *current = {rect.left, rect.top, rect.right, rect.bottom};
         },
-        [](void *context) { return MacControlPort::Begin(context, 0); },
+        MacControlPort::BeginLocal,
         [](void *handle) { HideControl(static_cast<HControl>(handle)); },
         [](void *handle, const MMPixelRect *rect) {
             const auto control = static_cast<HControl>(handle);
@@ -219,7 +243,7 @@ void Control::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
         return;
     static const MMNativeControlDrawServices services{
         MacControlPort::Begin,
-        [](void *handle) -> int { return (*static_cast<HControl>(handle))->contrlVis != 0; },
+        MacControlPort::Visible,
         [](void *handle) { ShowControl(static_cast<HControl>(handle)); },
         [](void *handle) { Draw1Control(static_cast<HControl>(handle)); },
         MacControlPort::Restore,
@@ -426,21 +450,14 @@ void ScrollBar::SetValMinMax(long val, long valMin, long valMax, bool fRedraw)
 ***************************************************************************/
 void ScrollBar::_ActivateHwnd(bool fActive)
 {
-    if (_scroll.minimum < _scroll.maximum)
-    {
-        GraphicsEnvironment gnv(this);
-
-        gnv.Set();
-        SetCtlMax(_Hctl(), (short)(fActive ? MM_SCROLLBAR_THUMB_MAX : 0));
-        if (fActive)
-            SetCtlValue(_Hctl(), (short)mm_scrollbar_thumb(&_scroll));
-        gnv.Restore();
-        if (!(*_Hctl())->contrlVis)
-        {
-            ValidRc(pvNil, kginDraw);
-            InvalRc(pvNil, kginDraw); // this makes it visible
-        }
-    }
+    static const MMNativeScrollbarActivationServices services{
+        MacControlPort::BeginLocal,
+        [](void *handle, MMI32 maximum) { SetCtlMax(static_cast<HControl>(handle), (short)maximum); },
+        [](void *handle, MMI32 thumb) { SetCtlValue(static_cast<HControl>(handle), (short)thumb); },
+        MacControlPort::Restore, MacControlPort::Visible, kControlRefresh};
+    MacControlPort port(this, nullptr);
+    mm_native_control_activate_scrollbar(_Hctl(), &_scroll, fActive, &services, &port);
+    port.errors.Rethrow();
 }
 
 /***************************************************************************
@@ -629,7 +646,8 @@ void WindowSizeBox::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 ***************************************************************************/
 void WindowSizeBox::_ActivateHwnd(bool fActive)
 {
-    ValidRc(pvNil, kginDraw);
-    InvalRc(pvNil, kginDraw);
+    MacControlPort port(this, nullptr);
+    mm_native_control_refresh(&kControlRefresh, &port);
+    port.errors.Rethrow();
 }
 #endif // MAC
