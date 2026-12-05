@@ -141,7 +141,7 @@ bool GraphicsPort::_FEnsureNativeContext()
     }
     SelectPalette(_hdc, _fUseIdentityPalette ? _hpalIdentity : hNil, fFalse);
     RealizePalette(_hdc);
-    _fNewClip = true;
+    mm_gdi_clip_invalidate(&_gdiClip);
     if (_cbitPixel == 1) SetBkColor(_hdc, _monoBackground);
     if (_cbitPixel == 8)
         ++_cIndexedContextsCreated;
@@ -160,7 +160,7 @@ bool GraphicsPort::_FEnsureNativePixels()
         PushErc(ercGfxCantDraw);
         return false;
     }
-    _fNewClip = true;
+    mm_gdi_clip_invalidate(&_gdiClip);
     if (_cbitPixel == 8)
         ++_cIndexedMirrorsCreated;
     return true;
@@ -527,8 +527,7 @@ bool GraphicsPort::_FInit(HDC hdc)
 
     mm_gdi_font_selection_init(&_nativeFont, _hdc);
 
-    _rcClip.Max();
-    SelectClipRgn(_hdc, hNil);
+    mm_gdi_clip_init(&_gdiClip, _hdc);
     SetPolyFillMode(_hdc, WINDING);
     AssertThis(0);
     return fTrue;
@@ -665,7 +664,6 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
         pgpt->_cbRow = storage.surface.pitch;
         pgpt->_ptBase = prc->PtTopLeft();
         pgpt->_rcOff.Set(0, 0, storage.surface.width, storage.surface.height);
-        pgpt->_rcClip.Max();
         if (cbitPixel == 1)
             pgpt->_rgclrPixels[1] = {255, 255, 255, 0};
         else if (cbitPixel <= 8)
@@ -1082,54 +1080,18 @@ void GraphicsPort::_FillPoly(OLY *poly)
 bool GraphicsPort::_SetClip(RC *prcsClip)
 {
     AssertNilOrVarMem(prcsClip);
-    RC rc, rcT;
 #ifdef KAUAI_SDL3
     if (!_FEnsureNativePixels())
         return false;
 #endif
-
-    if (pvNil == prcsClip)
-        rc.Max();
-    else
-        rc = RC(*prcsClip);
-
+    MMPixelRect requested, bounds;
+    if (prcsClip)
+        requested = {prcsClip->xpLeft, prcsClip->ypTop, prcsClip->xpRight, prcsClip->ypBottom};
     if (_fMetaFile)
-    {
-        // in a metafile GraphicsPort, clip to the bounding rectangle
-        rc.FIntersect(&_rcOff);
-    }
-
-    if (_fNewClip || rc != _rcClip)
-    {
-        // have to set the clipping
-        if (_fNewClip || !_rcClip.FMax())
-        {
-            // have to first set the clipping to the _pregnClip
-            HRGN hrgn;
-
-            if (pvNil == _pregnClip)
-                SelectClipRgn(_hdc, hNil);
-            else if (_pregnClip->FIsRc(&rcT) || hNil == (hrgn = _pregnClip->HrgnEnsure()))
-            {
-                rcT.FIntersect(&rc);
-                SelectClipRgn(_hdc, hNil);
-                IntersectClipRect(_hdc, rcT.xpLeft, rcT.ypTop, rcT.xpRight, rcT.ypBottom);
-                _rcClip = rc;
-                goto LClipSet;
-            }
-            else
-                SelectClipRgn(_hdc, hrgn);
-        }
-
-        if (!rc.FMax())
-        {
-            IntersectClipRect(_hdc, rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom);
-        }
-
-    LClipSet:
-        _fNewClip = fFalse;
-        _rcClip = rc;
-    }
+        bounds = {_rcOff.xpLeft, _rcOff.ypTop, _rcOff.xpRight, _rcOff.ypBottom};
+    mm_gdi_clip_set(&_gdiClip, _hdc, prcsClip ? &requested : nullptr, _fMetaFile ? &bounds : nullptr,
+                    _pregnClip ? _pregnClip->Geometry() : nullptr,
+                    [](void *region) -> void * { return static_cast<Region *>(region)->HrgnEnsure(); }, _pregnClip);
 
     _EnsurePalette();
 #ifdef KAUAI_SDL3

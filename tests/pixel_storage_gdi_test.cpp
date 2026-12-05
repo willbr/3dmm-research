@@ -170,6 +170,75 @@ struct Dib
             DeleteDC(dc);
     }
 };
+
+static bool ClipSelection(const Color *colours)
+{
+    Dib canvas;
+    if (!canvas.Init(24, 20, 32, colours))
+        return false;
+    RC frame(3, 2, 20, 17), hole(8, 7, 13, 11);
+    auto region = Region::PregnNew(&frame);
+    if (!region || !region->FDiffRc(&hole))
+    {
+        ReleasePpo(&region);
+        return false;
+    }
+    struct Probe
+    {
+        PRegion region;
+        int requests;
+        bool reject;
+    } probe{region, 0, false};
+    const auto ensure = [](void *context) -> void * {
+        auto &probe = *static_cast<Probe *>(context);
+        ++probe.requests;
+        return probe.reject ? nullptr : probe.region->HrgnEnsure();
+    };
+    MMGdiClip clip{};
+    MMRegion rectangle{};
+    const MMPixelRect frameBounds{3, 2, 20, 17}, narrow{5, 4, 16, 14}, wide{2, 3, 19, 16};
+    const MMPixelRect metafile{4, 4, 11, 12}, outside{30, 20, 35, 25};
+    const MMPixelRect emptyWidth{7, 8, 7, 9}, emptyHeight{4, 3, 5, 3};
+    mm_gdi_clip_init(&clip, canvas.dc);
+    bool valid = clip.rectangle.left == klwMin / 2 && clip.rectangle.right == klwMax / 2 &&
+                 PtVisible(canvas.dc, 0, 0);
+    mm_region_set_rect(&rectangle, &frameBounds);
+    mm_gdi_clip_invalidate(&clip);
+    mm_gdi_clip_set(&clip, canvas.dc, &narrow, nullptr, &rectangle, ensure, &probe);
+    valid = valid && probe.requests == 0 && !PtVisible(canvas.dc, 3, 2) && PtVisible(canvas.dc, 7, 6);
+
+    mm_gdi_clip_invalidate(&clip);
+    mm_gdi_clip_set(&clip, canvas.dc, nullptr, nullptr, region->Geometry(), ensure, &probe);
+    valid = valid && probe.requests == 1 && PtVisible(canvas.dc, 3, 3) && !PtVisible(canvas.dc, 8, 7);
+    mm_gdi_clip_set(&clip, canvas.dc, &narrow, nullptr, region->Geometry(), ensure, &probe);
+    mm_gdi_clip_set(&clip, canvas.dc, &narrow, nullptr, region->Geometry(), ensure, &probe);
+    valid = valid && probe.requests == 1 && !PtVisible(canvas.dc, 3, 3) && PtVisible(canvas.dc, 5, 4);
+    mm_gdi_clip_set(&clip, canvas.dc, &wide, nullptr, region->Geometry(), ensure, &probe);
+    valid = valid && probe.requests == 2 && PtVisible(canvas.dc, 3, 3) && !PtVisible(canvas.dc, 8, 7);
+
+    probe.reject = true;
+    mm_gdi_clip_invalidate(&clip);
+    mm_gdi_clip_set(&clip, canvas.dc, &wide, nullptr, region->Geometry(), ensure, &probe);
+    mm_gdi_clip_set(&clip, canvas.dc, &wide, nullptr, region->Geometry(), ensure, &probe);
+    valid = valid && probe.requests == 3 && PtVisible(canvas.dc, 8, 7) && !PtVisible(canvas.dc, 2, 3);
+
+    mm_gdi_clip_invalidate(&clip);
+    mm_gdi_clip_set(&clip, canvas.dc, &outside, &metafile, nullptr, nullptr, nullptr);
+    valid = valid && clip.rectangle.left == 0 && clip.rectangle.top == 0 && clip.rectangle.right == 0 &&
+            clip.rectangle.bottom == 0 && !PtVisible(canvas.dc, 5, 6);
+    mm_gdi_clip_set(&clip, canvas.dc, nullptr, &metafile, nullptr, nullptr, nullptr);
+    valid = valid && PtVisible(canvas.dc, 4, 4) && !PtVisible(canvas.dc, 11, 12);
+    mm_gdi_clip_set(&clip, canvas.dc, &emptyWidth, nullptr, nullptr, nullptr, nullptr);
+    mm_gdi_clip_set(&clip, canvas.dc, &emptyHeight, nullptr, nullptr, nullptr, nullptr);
+    valid = valid && clip.rectangle.left == emptyWidth.left && !PtVisible(canvas.dc, 5, 6);
+    mm_gdi_clip_set(&clip, canvas.dc, nullptr, nullptr, nullptr, nullptr, nullptr);
+    valid = valid && PtVisible(canvas.dc, 0, 0);
+    ReleasePpo(&region);
+    if (!valid)
+        std::fprintf(stderr, "GDI clip cache, region fallback or metafile bounds changed.\n");
+    return valid;
+}
+
 static bool Same(const byte *expected, const byte *actual, int pitch, int depth, int step)
 {
     for (int y = 0; y < 29; ++y)
@@ -369,7 +438,7 @@ int main()
         return 1;
     Color colors[256];
     std::memcpy(colors, active->QvGet(0), sizeof(colors));
-    if (!DibConstruction(colors))
+    if (!DibConstruction(colors) || !ClipSelection(colors))
         return 1;
     auto recording = CreateEnhMetaFile(nullptr, nullptr, nullptr, nullptr);
     if (!recording)

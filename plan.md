@@ -3174,9 +3174,16 @@ packed RGB masks and stages the native bitmap for selection. The eager
 path also stages the compatible device context and releases both
 handles if port creation fails.
 
-Next, move Windows graphics port clip selection into C89. Preserve
-the cached region, metafile bounds and the order of clip realization,
-palette updates and pixel upload.
+Windows graphics port clip selection now runs in C89. The clip cache
+keeps the selected region when narrowing an open clip and restores it
+when a restriction changes. C89 applies metafile bounds and falls back
+to the bounding rectangle if a complex region cannot be realized.
+Mirror preparation, clip selection, palette updates and pixel upload
+keep their existing order.
+
+Next, move Windows native region construction and cached HRGN lifetime
+into C89. Preserve rectangle ordering, offset reuse and the fallback
+when native region creation fails.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

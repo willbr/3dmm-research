@@ -42,7 +42,6 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *bounds, long depth)
     port->_cbRow = storage.surface.pitch;
     port->_ptBase = bounds->PtTopLeft();
     port->_rcOff.Set(0, 0, storage.surface.width, storage.surface.height);
-    port->_rcClip.Max();
     if (depth == 1)
         port->_rgclrPixels[1] = {255, 255, 255, 0};
     port->_EnsurePalette();

@@ -6730,6 +6730,13 @@ BGRX32 masks. The eager path stages a compatible DC and bitmap. The
 lazy path publishes a bitmap only after selection succeeds, and the
 graphics port releases its owned bitmap after closing its DC.
 
+`graphics_gdi_clip.c` owns the Windows clip rectangle cache and applies
+metafile bounds before realizing the clip. It reuses the selected native
+region when adding a rectangle to an open clip. If complex region
+realization fails, it clips to the region bounds. The graphics port
+prepares the mirror before selecting the clip, then updates the palette
+and uploads pixels.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

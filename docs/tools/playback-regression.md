@@ -30887,3 +30887,27 @@ playback comparison statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows graphics port clip selection (5 December 2026)
+
+Native SDL and Classic checked the initial open clip, rectangular clips,
+cached complex regions, narrower and wider requests, and the bounding
+rectangle fallback when native region realization fails. The DC fixture
+also checked metafile bounds and equivalent empty requests. Native SDL
+passed 60 mixed drawing and export comparisons and 111,780 scroll
+comparisons. The existing 24-pixel System font metrics mismatch still
+fails native SDL's `font-gdi` fixture.
+
+Windows x64 passed 11 focused checks, x86 passed two and Classic passed
+four, including SDL and Classic movie save/load. The clip code passed
+strict C89 on Windows and cross-compiled for x86 and x64 in ANSI and
+Unicode.
+
+Fresh SDL and Marcus seeks reproduced all 260 previous canvases and
+their pixel comparisons with retained retail captures. The normal-speed
+static-caption suite `20261205T050202Z-b08077d8` matched retail frame
+sequence and mixed PCM. SDL matched retail sound requests. All twelve
+playback comparison statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

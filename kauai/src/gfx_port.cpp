@@ -27,7 +27,11 @@ void GraphicsPort::ClipToRegn(PRegion *ppregn)
             _pregnClip->Offset(_ptBase.xp, _ptBase.yp);
     }
     SwapVars(&_pregnClip, ppregn);
+#ifdef WIN
+    mm_gdi_clip_invalidate(&_gdiClip);
+#elif defined(MAC)
     _fNewClip = fTrue;
+#endif
 }
 
 /***************************************************************************

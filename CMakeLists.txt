@@ -1186,6 +1186,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_catalog.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/pixel_gdi_dib.c>
+    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_clip.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_native_win.cpp>
@@ -1283,7 +1284,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_catalog.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c"
-          "${PROJECT_SOURCE_DIR}/kauai/src/pixel_gdi_dib.c")
+          "${PROJECT_SOURCE_DIR}/kauai/src/pixel_gdi_dib.c"
+          "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_clip.c")
   endif()
   if(TARGET mm-freetype)
     get_target_property(freetype_source freetype SOURCE_DIR)

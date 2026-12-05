@@ -10,6 +10,7 @@
 #endif
 #ifdef WIN
 #include "font_gdi_selection.h"
+#include "graphics_gdi_clip.h"
 #include "pixel_gdi_dib.h"
 #endif
 #ifdef KAUAI_SDL3
@@ -52,8 +53,10 @@ class GraphicsPort : public GraphicsPort_PAR
 
   private:
     PRegion _pregnClip;
-    bool _fNewClip : 1; // Shared clipping state; invalidates the selected backend clip.
+#ifdef MAC
+    bool _fNewClip : 1;
     RC _rcClip;
+#endif
     PT _ptBase; // coordinates assigned to top-left of the GraphicsPort
 
 #if defined(WIN) || defined(KAUAI_SDL3)
@@ -122,6 +125,7 @@ class GraphicsPort : public GraphicsPort_PAR
     HDC _hdc;
     HWND _hwnd;
     MMGdiDib _gdiDib{};
+    MMGdiClip _gdiClip{};
 #ifdef KAUAI_SDL3
     static bool _fIdentityPaletteRequested;
     static long _cIndexedPortsCreated, _cIndexedContextsCreated, _cIndexedMirrorsCreated;
