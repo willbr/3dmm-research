@@ -13,9 +13,6 @@
 #include "frame.h"
 ASSERTNAME
 
-// what we set the system max to for scroll bars
-const long _klwMaxScroll = 20000; // should be less than 32K
-
 #ifdef WIN
 achar _szCtlProp[] = PszLit("Control");
 #endif // WIN
@@ -286,7 +283,6 @@ bool ScrollBar::_FCreate(long val, long valMin, long valMax, ulong grfscb)
     CoreNative::WindowHandle hwnd;
     HControl hctl;
 
-    _fVert = FPure(grfscb & fscbVert);
     if ((hwnd = _HwndGetRc(&rc)) == hNil)
     {
         Bug("can only add controls to hwnd based gobs");
@@ -304,11 +300,11 @@ bool ScrollBar::_FCreate(long val, long valMin, long valMax, ulong grfscb)
     ValidRc(pvNil);
 #endif // MAC
 #ifdef WIN
-    hctl = CreateWindow(PszLit("SCROLLBAR"), PszLit(""), (_fVert ? SBS_VERT : SBS_HORZ) | WS_CHILD | WS_VISIBLE,
+    hctl = CreateWindow(PszLit("SCROLLBAR"), PszLit(""), ((grfscb & fscbVert) ? SBS_VERT : SBS_HORZ) | WS_CHILD | WS_VISIBLE,
                         rcs.left, rcs.top, rcs.right - rcs.left, rcs.bottom - rcs.top, hwnd, hNil, vwig.hinst, pvNil);
     if (hctl == hNil || !_FSetHctl(hctl))
         return fFalse;
-    SetScrollRange(hctl, SB_CTL, 0, _klwMaxScroll, fFalse);
+    SetScrollRange(hctl, SB_CTL, 0, MM_SCROLLBAR_THUMB_MAX, fFalse);
     SetScrollPos(hctl, SB_CTL, 0, fFalse);
 #endif // WIN
 
@@ -322,23 +318,21 @@ bool ScrollBar::_FCreate(long val, long valMin, long valMax, ulong grfscb)
 ***************************************************************************/
 void ScrollBar::SetVal(long val, bool fRedraw)
 {
-    long lwCur;
-
-    val = LwMin(_valMax, LwMax(_valMin, val));
-    if (val == _val)
+    if (!mm_scrollbar_set_value(&_scroll, val))
         return;
-    _val = val;
-    lwCur = LwMulDiv(_klwMaxScroll, _val - _valMin, LwMax(1, _valMax - _valMin));
+#if defined(WIN) || defined(MAC)
+    const auto thumb = mm_scrollbar_thumb(&_scroll);
+#endif
 
 #ifdef MAC
     // REVIEW shonk: Mac: implement fRedraw false
     GraphicsEnvironment gnv(this);
     gnv.Set();
-    SetCtlValue(_Hctl(), (short)lwCur);
+    SetCtlValue(_Hctl(), (short)thumb);
     gnv.Restore();
 #endif // MAC
 #ifdef WIN
-    SetScrollPos(_Hctl(), SB_CTL, lwCur, fRedraw);
+    SetScrollPos(_Hctl(), SB_CTL, thumb, fRedraw);
 #endif // WIN
 }
 
@@ -347,31 +341,25 @@ void ScrollBar::SetVal(long val, bool fRedraw)
 ***************************************************************************/
 void ScrollBar::SetValMinMax(long val, long valMin, long valMax, bool fRedraw)
 {
-    long lwCur;
-
-    valMax = LwMax(valMin, valMax);
-    val = LwMin(valMax, LwMax(valMin, val));
-
-    if (val == _val && valMin == _valMin && valMax == _valMax)
+    if (!mm_scrollbar_set_range(&_scroll, val, valMin, valMax))
         return;
-    _val = val;
-    _valMin = valMin;
-    _valMax = valMax;
-    lwCur = LwMulDiv(_klwMaxScroll, _val - _valMin, LwMax(1, _valMax - _valMin));
+#if defined(WIN) || defined(MAC)
+    const auto thumb = mm_scrollbar_thumb(&_scroll);
+#endif
 
 #ifdef MAC
     // REVIEW shonk: Mac: implement fRedraw false
     GraphicsEnvironment gnv(this);
     gnv.Set();
-    if (_valMax == _valMin)
+    if (_scroll.maximum == _scroll.minimum)
         SetCtlMax(_Hctl(), 0);
     else
-        SetCtlMax(_Hctl(), (short)_klwMaxScroll);
-    SetCtlValue(_Hctl(), (short)lwCur);
+        SetCtlMax(_Hctl(), (short)MM_SCROLLBAR_THUMB_MAX);
+    SetCtlValue(_Hctl(), (short)thumb);
     gnv.Restore();
 #endif // MAC
 #ifdef WIN
-    SetScrollPos(_Hctl(), SB_CTL, lwCur, fRedraw);
+    SetScrollPos(_Hctl(), SB_CTL, thumb, fRedraw);
 #endif // WIN
 }
 
@@ -381,18 +369,14 @@ void ScrollBar::SetValMinMax(long val, long valMin, long valMax, bool fRedraw)
 ***************************************************************************/
 void ScrollBar::_ActivateHwnd(bool fActive)
 {
-    if (_valMin < _valMax)
+    if (_scroll.minimum < _scroll.maximum)
     {
         GraphicsEnvironment gnv(this);
-        long lwCur;
 
         gnv.Set();
-        SetCtlMax(_Hctl(), (short)(fActive ? _klwMaxScroll : 0));
+        SetCtlMax(_Hctl(), (short)(fActive ? MM_SCROLLBAR_THUMB_MAX : 0));
         if (fActive)
-        {
-            lwCur = LwMulDiv(_klwMaxScroll, _val - _valMin, LwMax(1, _valMax - _valMin));
-            SetCtlValue(_Hctl(), (short)lwCur);
-        }
+            SetCtlValue(_Hctl(), (short)mm_scrollbar_thumb(&_scroll));
         gnv.Restore();
         if (!(*_Hctl())->contrlVis)
         {
@@ -432,7 +416,7 @@ void ScrollBar::MouseDown(long xp, long yp, long cact, ulong grfcust)
         // note that the _Hctl() has the wrong value so the
         // gob should call SetValue in response to this command
         vpcex->EnqueueCid(cidEndScroll, PgobPar(), pvNil, Hid(),
-                          _valMin + LwMulDiv((long)GetCtlValue(_Hctl()), _valMax - _valMin, _klwMaxScroll));
+                          mm_scrollbar_track_value(&_scroll, GetCtlValue(_Hctl())));
         break;
 
     case inUpButton:
@@ -492,87 +476,39 @@ void ScrollBar::MouseDown(long xp, long yp, long cact, ulong grfcust)
         }
 
         // send the final position - this will get recorded
-        vpcex->EnqueueCid(cidEndScroll, PgobPar(), pvNil, Hid(), _val);
+        vpcex->EnqueueCid(cidEndScroll, PgobPar(), pvNil, Hid(), _scroll.value);
         break;
     }
 }
 #endif // MAC
 
 #ifdef WIN
+static_assert(SB_LINEUP == MM_SCROLLBAR_LINE_UP && SB_LINEDOWN == MM_SCROLLBAR_LINE_DOWN &&
+              SB_PAGEUP == MM_SCROLLBAR_PAGE_UP && SB_PAGEDOWN == MM_SCROLLBAR_PAGE_DOWN &&
+              SB_THUMBPOSITION == MM_SCROLLBAR_THUMB_POSITION && SB_THUMBTRACK == MM_SCROLLBAR_THUMB_TRACK &&
+              SB_TOP == MM_SCROLLBAR_TOP && SB_BOTTOM == MM_SCROLLBAR_BOTTOM && SB_ENDSCROLL == MM_SCROLLBAR_END,
+              "scrollbar notification IDs");
+
 /***************************************************************************
     Called in response to a Win WM_HSCROLL or WM_VSCROLL message.
 ***************************************************************************/
 void ScrollBar::TrackScroll(long sb, long lwVal)
 {
     AssertThis(0);
-    Command cmd;
-    long val;
-
-    ClearPb(&cmd, size(cmd));
-    cmd.cid = cidDoScroll;
-    cmd.pcmh = PgobPar();
-    cmd.rglw[0] = Hid();
-
-    switch (sb)
-    {
-    case SB_LINEUP:
-        cmd.rglw[1] = scaLineUp;
-        break;
-    case SB_LINEDOWN:
-        cmd.rglw[1] = scaLineDown;
-        break;
-
-    case SB_PAGEUP:
-        cmd.rglw[1] = scaPageUp;
-        break;
-    case SB_PAGEDOWN:
-        cmd.rglw[1] = scaPageDown;
-        break;
-    case SB_THUMBTRACK:
-        lwVal = LwMax(0, LwMin(_klwMaxScroll, lwVal));
-        cmd.rglw[1] = scaToVal;
-        cmd.rglw[2] = _valMin + LwMulDiv(lwVal, _valMax - _valMin, _klwMaxScroll);
-        break;
-
-    // these values just push an end-scroll command
-    case SB_THUMBPOSITION:
-        _fSentEndScroll = fFalse;
-        lwVal = LwMax(0, LwMin(_klwMaxScroll, lwVal));
-        val = _valMin + LwMulDiv(lwVal, _valMax - _valMin, _klwMaxScroll);
-        goto LEndScroll;
-    case SB_TOP:
-        _fSentEndScroll = fFalse;
-        val = _valMin;
-        goto LEndScroll;
-    case SB_BOTTOM:
-        _fSentEndScroll = fFalse;
-        val = _valMax;
-        goto LEndScroll;
-    case SB_ENDSCROLL:
-        // NOTE: _fSentEndScroll is so we don't send another EndScroll
-        // here if we've already sent one (in response to an SB_THUMBPOSITION,
-        // SB_TOP or SB_BOTTOM), since this value will generally be wrong.
-        val = _val;
-        goto LEndScroll;
-
-    default:
-        // do nothing
+    MMScrollbarCommand routed;
+    if (!mm_scrollbar_track(&_scroll, sb, lwVal, &routed))
         return;
-    }
 
-    _fSentEndScroll = fFalse;
-    cmd.pcmh->FDoCmd(&cmd);
-    return;
-
-LEndScroll:
-    if (!_fSentEndScroll)
+    Command cmd{PgobPar(), routed.id, pvNil, {Hid(), routed.argument, routed.track_value, 0}};
+    if (routed.id == MM_DOC_SCROLL_END)
     {
-        cmd.cid = cidEndScroll;
-        cmd.rglw[1] = val;
         vpcex->EnqueueCmd(&cmd);
-        _fSentEndScroll = fTrue;
+        mm_scrollbar_end_sent(&_scroll);
     }
+    else
+        cmd.pcmh->FDoCmd(&cmd);
 }
+
 #endif // WIN
 
 /***************************************************************************

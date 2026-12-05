@@ -32601,3 +32601,30 @@ captures and their retail comparisons. Static caption playback suite
 `20261205T182515Z-cbba1c70` and scrolling caption suite
 `20261205T182702Z-397d2c8b` each kept all twelve prior comparison statuses,
 including matched frame sequence and mixed PCM against retail.
+
+## C89 native scrollbar values and tracking (5 December 2026)
+
+The document lifecycle fixture checks reversed ranges, signed endpoints,
+truncation in both directions, thumb clamping, and immediate and queued
+scroll commands. It covers the full signed 32-bit logical range and the
+point at which a successfully queued release suppresses the following
+end-scroll notification. The Windows SDL lifecycle fixture creates a native
+scrollbar, checks the actual Win32 thumb position and passes notifications
+through Kauai's window-message handler into the command handler and queue.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 and x64 each passed nine focused checks. All 45 focused portable
+x64 checks passed, including the full C89 syntax check. Native SDL passed
+eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T184402Z-220bb826` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

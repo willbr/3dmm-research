@@ -9067,6 +9067,10 @@ size, placement and release.
 vertical then horizontal bars, and shares horizontal line, page and absolute
 movement between the rich-text and byte-stream views. Kauai supplies each
 view's limits, vertical text layout and native control updates.
+`scrollbar.c` owns logical ranges and values and converts in both directions
+on the native thumb scale. It distinguishes immediate Windows tracking from
+queued release commands and suppresses a second release after enqueue.
+Kauai owns the native widgets and command delivery.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

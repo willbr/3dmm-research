@@ -361,6 +361,7 @@ target_sources(mm-engine-c89 PRIVATE src/graphics_draw.c src/graphics_damage.c s
 target_sources(mm-engine-c89 PRIVATE src/graphics_drag.c)
 target_sources(mm-engine-c89 PRIVATE src/document_views.c)
 target_sources(mm-engine-c89 PRIVATE src/document_scroll.c)
+target_sources(mm-engine-c89 PRIVATE src/scrollbar.c)
 target_sources(mm-engine-c89 PRIVATE src/document_panes.c)
 target_sources(mm-engine-c89 PRIVATE src/clipboard.c)
 target_sources(mm-engine-c89 PRIVATE src/clock.c)
@@ -1448,6 +1449,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_drag.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_views.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_scroll.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/scrollbar.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_panes.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clock.c"

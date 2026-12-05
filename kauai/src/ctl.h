@@ -18,6 +18,7 @@
 
 #include "core_native.h"
 #include "mm/document_scroll.h"
+#include "mm/scrollbar.h"
 #ifdef MAC
 typedef ControlHandle HControl;
 #else
@@ -93,16 +94,10 @@ class ScrollBar : public ScrollBar_PAR
     RTCLASS_DEC
 
   private:
-    long _val;
-    long _valMin;
-    long _valMax;
-    bool _fVert : 1;
-#ifdef WIN
-    bool _fSentEndScroll : 1;
-#endif // WIN
+    MMScrollbar _scroll;
 
   protected:
-    ScrollBar(PGraphicsObjectBlock pgcb) : Control(pgcb)
+    ScrollBar(PGraphicsObjectBlock pgcb) : Control(pgcb), _scroll{}
     {
     }
     bool _FCreate(long val, long valMin, long valMax, ulong grfscb);
@@ -123,15 +118,15 @@ class ScrollBar : public ScrollBar_PAR
 
     long Val(void)
     {
-        return _val;
+        return _scroll.value;
     }
     long ValMin(void)
     {
-        return _valMin;
+        return _scroll.minimum;
     }
     long ValMax(void)
     {
-        return _valMax;
+        return _scroll.maximum;
     }
 
 #ifdef MAC

@@ -6,6 +6,7 @@
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include "mm/graphics_window.h"
+#include "mm/scrollbar.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1979,6 +1980,69 @@ static void document_scroll_commands(void)
     CHECK(delta == 2 && probe.position.horizontal == 0x7fffffffL && probe.position.vertical == 14);
 }
 
+static void scrollbar_values(void)
+{
+    MMScrollbar bar = {0};
+    const MMI32 lowest = -0x7fffffffL - 1, highest = 0x7fffffffL;
+    CHECK(!mm_scrollbar_set_value(&bar, 100) && mm_scrollbar_thumb(&bar) == 0);
+    CHECK(mm_scrollbar_set_range(&bar, 100, 7, -7));
+    CHECK(bar.minimum == 7 && bar.maximum == 7 && bar.value == 7);
+    CHECK(mm_scrollbar_thumb(&bar) == 0 && mm_scrollbar_track_value(&bar, 10000) == 7);
+    CHECK(!mm_scrollbar_set_range(&bar, -30, 7, 6));
+
+    CHECK(mm_scrollbar_set_range(&bar, 0, -1, 2));
+    CHECK(mm_scrollbar_thumb(&bar) == 6666 && mm_scrollbar_track_value(&bar, 6666) == -1);
+    CHECK(mm_scrollbar_track_value(&bar, 6667) == 0);
+    CHECK(mm_scrollbar_track_value(&bar, -10) == -1 && mm_scrollbar_track_value(&bar, 24000) == 2);
+    CHECK(mm_scrollbar_set_value(&bar, 200) && bar.value == 2 && mm_scrollbar_thumb(&bar) == MM_SCROLLBAR_THUMB_MAX);
+    CHECK(!mm_scrollbar_set_value(&bar, 2));
+
+    CHECK(mm_scrollbar_set_range(&bar, 0, lowest, highest));
+    CHECK(mm_scrollbar_thumb(&bar) == 10000 && mm_scrollbar_track_value(&bar, 10000) == -1);
+    CHECK(mm_scrollbar_set_value(&bar, -1) && mm_scrollbar_thumb(&bar) == 9999);
+    CHECK(mm_scrollbar_track_value(&bar, 0) == lowest && mm_scrollbar_track_value(&bar, MM_SCROLLBAR_THUMB_MAX) == highest);
+}
+
+static void scrollbar_tracking(void)
+{
+    static const MMI32 steps[] = {MM_DOC_SCROLL_LINE_UP, MM_DOC_SCROLL_LINE_DOWN,
+        MM_DOC_SCROLL_PAGE_UP, MM_DOC_SCROLL_PAGE_DOWN};
+    MMScrollbar bar = {0};
+    MMScrollbarCommand command;
+    MMI32 event;
+    CHECK(mm_scrollbar_set_range(&bar, -1, -7, 13));
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_THUMB_POSITION, 15000, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == 8 && command.track_value == 0);
+    /* Until enqueue completes, a release still sees the stored value. */
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_END, 0, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == -1);
+    mm_scrollbar_end_sent(&bar);
+    CHECK(!mm_scrollbar_track(&bar, 99, 0, &command) && command.argument == -1);
+    CHECK(!mm_scrollbar_track(&bar, MM_SCROLLBAR_END, 0, &command));
+
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_TOP, 0, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == -7);
+    mm_scrollbar_end_sent(&bar);
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_BOTTOM, 0, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == 13);
+    mm_scrollbar_end_sent(&bar);
+    CHECK(!mm_scrollbar_track(&bar, MM_SCROLLBAR_END, 0, &command));
+
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_THUMB_TRACK, 9999, &command));
+    CHECK(command.id == MM_DOC_SCROLL_STEP && command.argument == MM_DOC_SCROLL_TO_VALUE && command.track_value == 2);
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_END, 0, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == -1 && command.track_value == 0);
+    mm_scrollbar_end_sent(&bar);
+    for (event = MM_SCROLLBAR_LINE_UP; event <= MM_SCROLLBAR_PAGE_DOWN; ++event)
+    {
+        CHECK(mm_scrollbar_track(&bar, event, 0, &command));
+        CHECK(command.id == MM_DOC_SCROLL_STEP && command.argument == steps[event] && command.track_value == 0);
+    }
+    CHECK(mm_scrollbar_set_value(&bar, 13));
+    CHECK(mm_scrollbar_track(&bar, MM_SCROLLBAR_END, 0, &command));
+    CHECK(command.id == MM_DOC_SCROLL_END && command.argument == 13);
+}
+
 int main(void)
 {
     graphs();
@@ -1992,6 +2056,8 @@ int main(void)
     document_pane_registration();
     document_split_drag();
     document_scroll_commands();
+    scrollbar_values();
+    scrollbar_tracking();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

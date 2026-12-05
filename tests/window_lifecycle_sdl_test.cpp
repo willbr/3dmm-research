@@ -24,6 +24,13 @@ class WindowApp : public ApplicationBase
     {
         _CloseSDLWindow();
     }
+#ifdef WIN
+    void Scroll(HWND window, HWND control, WORD code, WORD thumb)
+    {
+        LRESULT result;
+        _FCommonWndProc(window, WM_HSCROLL, MAKEWPARAM(code, thumb), reinterpret_cast<LPARAM>(control), &result);
+    }
+#endif
 };
 #define CHECK(value)                                                                                                   \
     do                                                                                                                 \
@@ -34,6 +41,69 @@ class WindowApp : public ApplicationBase
             return 1;                                                                                                  \
         }                                                                                                              \
     } while (0)
+
+#ifdef WIN
+class ScrollReceiver : public GraphicsObject
+{
+  public:
+    std::vector<Command> received;
+
+    explicit ScrollReceiver(PGraphicsObjectBlock block) : GraphicsObject(block) {}
+
+    bool FDoCmd(PCommand command) override
+    {
+        received.push_back(*command);
+        return true;
+    }
+};
+
+static int TestNativeScrollbar(WindowApp *app, HWND window)
+{
+    vwig.hinst = GetModuleHandle(nullptr);
+    vpcex = GuiCommandExecutionManager::PgcexNew(10, 10);
+    CHECK(vpcex && vntl.FInit() && GraphicsObject::FInitScreen(0, kginMark));
+    auto root = GraphicsObject::PgobScreen();
+    CHECK(root && root->Hwnd() == window);
+
+    RC bounds(0, 0, 64, 16);
+    GraphicsObjectBlock parentBlock(7101, root, fgobNil, kginMark, &bounds);
+    auto receiver = NewObj ScrollReceiver(&parentBlock);
+    CHECK(receiver);
+    GraphicsObjectBlock scrollBlock(khidHScroll, receiver, fgobNil, kginMark, &bounds);
+    auto bar = ScrollBar::PscbNew(&scrollBlock, fscbHorz, 0, -7, 13);
+    const auto control = FindWindowExW(window, nullptr, L"ScrollBar", nullptr);
+    CHECK(bar && control && Control::PctlFromHctl(control) == bar);
+    CHECK(GetScrollPos(control, SB_CTL) == 7000);
+    bar->SetVal(-1, false);
+    CHECK(bar->Val() == -1 && GetScrollPos(control, SB_CTL) == 6000);
+
+    app->Scroll(window, control, SB_THUMBTRACK, 9999);
+    CHECK(receiver->received.size() == 1);
+    auto command = receiver->received[0];
+    CHECK(command.cid == cidDoScroll && command.pcmh == receiver && !command.pgg);
+    CHECK(command.rglw[0] == khidHScroll && command.rglw[1] == scaToVal && command.rglw[2] == 2);
+    app->Scroll(window, control, SB_THUMBPOSITION, 15000);
+    app->Scroll(window, control, SB_ENDSCROLL, 0);
+    CHECK(receiver->received.size() == 1 && vpcex->FDispatchNextCmd() && !vpcex->FDispatchNextCmd());
+    CHECK(receiver->received.size() == 2);
+    command = receiver->received[1];
+    CHECK(command.cid == cidEndScroll && command.rglw[0] == khidHScroll && command.rglw[1] == 8);
+
+    app->Scroll(window, control, SB_PAGEDOWN, 0);
+    CHECK(receiver->received.size() == 3 && receiver->received[2].rglw[1] == scaPageDown);
+    app->Scroll(window, control, SB_ENDSCROLL, 0);
+    CHECK(vpcex->FDispatchNextCmd() && !vpcex->FDispatchNextCmd());
+    CHECK(receiver->received.size() == 4 && receiver->received[3].rglw[1] == -1);
+    bar->SetValMinMax(0, 4, -4);
+    CHECK(bar->Val() == 4 && bar->ValMin() == 4 && bar->ValMax() == 4);
+    CHECK(GetScrollPos(control, SB_CTL) == 0);
+
+    GraphicsObject::ShutDown();
+    ReleasePpo(&vpcex);
+    return 0;
+}
+#endif
+
 int main()
 {
     auto app = NewObj WindowApp;
@@ -47,6 +117,8 @@ int main()
         const auto window = static_cast<HWND>(host.NativeWindow());
 #ifdef WIN
         CHECK(window && vwig.hwndApp == window && bool(vwig.hdcApp) == nativeFonts);
+        if (cycle == 0)
+            CHECK(TestNativeScrollbar(app, window) == 0);
 #else
         CHECK(window && !nativeFonts);
 #endif

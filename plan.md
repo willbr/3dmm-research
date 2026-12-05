@@ -3447,8 +3447,12 @@ positions and scrollbar values. It ignores intermediate thumb tracking,
 applies the final position on release, and shares horizontal line and page
 movement between rich-text and byte-stream views. Kauai supplies view limits
 and the native scrollbar adapter.
-Next, move scrollbar range clamping and thumb position mapping into C89,
-including the shared value state and the native track-to-value conversion.
+C89 now stores native scrollbar values, clamps ranges, and maps between
+logical values and thumb positions. It interprets Windows tracking
+notifications and suppresses the extra release command after a final
+position has been queued. Kauai updates the widget and delivers commands.
+Next, move the standard scrollbar, size box and client rectangle geometry
+into C89 using native control dimensions supplied by Kauai.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
