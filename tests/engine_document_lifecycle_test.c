@@ -1,5 +1,6 @@
 #include "mm/document_lifecycle.h"
 #include "mm/graphics_coordinates.h"
+#include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1121,6 +1122,116 @@ static void graphics_hit_test(void)
     CHECK(result.x == 8 && result.y == 8 && !strcmp(trace, "RBbFfr"));
 }
 
+typedef struct DrawOwner
+{
+    MMGraphicsTreeNode node;
+    const void *port;
+    int index;
+} DrawOwner;
+
+typedef struct DrawProbe
+{
+    MMGraphicsDrawFrame frames[7];
+    char order[8];
+    int drawn, abort, allocated, deny_allocations;
+} DrawProbe;
+
+static const void *draw_port(void *owner) { return ((DrawOwner *)owner)->port; }
+
+static int draw_node(void *context, void *owner, const MMGraphicsDrawFrame *frame, MMU32 flags)
+{
+    DrawProbe *probe = context;
+    int index = ((DrawOwner *)owner)->index;
+    CHECK(probe->drawn < 7 && flags);
+    probe->frames[index] = *frame;
+    probe->order[probe->drawn++] = "rblpghf"[index];
+    probe->order[probe->drawn] = '\0';
+    return probe->abort ? -1 : index == 1;
+}
+
+static void *draw_allocate(void *context, void *old, MMU32 old_size, MMU32 size, int priority)
+{
+    DrawProbe *probe = context;
+    int fresh = old == NULL;
+    void *result;
+    (void)old_size;
+    (void)priority;
+    if (probe->deny_allocations)
+        return NULL;
+    result = realloc(old, size);
+    if (result && fresh)
+        ++probe->allocated;
+    return result;
+}
+
+static void draw_release(void *context, void *data, MMU32 size)
+{
+    DrawProbe *probe = context;
+    (void)size;
+    CHECK(probe->allocated > 0);
+    --probe->allocated;
+    free(data);
+}
+
+static void graphics_draw(void)
+{
+    static const MMGraphicsDrawServices host = {draw_port, draw_node};
+    static const MMPixelRect positions[] = {{10, 20, 50, 50}, {18, 1, 28, 12}, {1, 1, 6, 6},
+        {2, 2, 6, 6}, {1, 1, 3, 3}, {9, 2, 16, 7}, {2, 3, 14, 16}};
+    static const int parents[] = {-1, 0, 1, 0, 3, 0, 0};
+    static const MMPixelRect dest = {50, 60, 130, 120}, clip = {0, 0, 26, 12};
+    static const MMPixelRect first = {0, 0, 7, 8}, second = {20, 1, 25, 9};
+    static const MMPixelRect front_visible = {5, 6, 12, 14};
+    MMGraphicsTree tree = {0};
+    DrawOwner owners[7];
+    DrawProbe probe = {0};
+    MMStorageAllocator allocator;
+    MMRegion region = {0};
+    MMGraphicsDrawFrame *front = &probe.frames[6];
+    int index;
+    allocator.context = &probe;
+    allocator.resize = draw_allocate;
+    allocator.release = draw_release;
+    for (index = 0; index < 7; ++index)
+    {
+        DrawOwner *owner = &owners[index];
+        MMGraphicsTreeNode *parent = parents[index] < 0 ? NULL : &owners[parents[index]].node;
+        mm_graphics_tree_link(&tree, &owner->node, owner, parent, 0);
+        owner->index = index;
+        owner->port = &owners[index == 3 ? 3 : 0];
+        owner->node.bounds.current = owner->node.bounds.visible = positions[index];
+    }
+    owners[6].node.bounds.visible = front_visible;
+    CHECK(mm_graphics_draw_tree(tree.first_root, &dest, &clip, NULL, NULL,
+                                 MM_GRAPHICS_DRAW_AUTO_VISIBLE, &host, &probe) == MM_GRAPHICS_DRAW_DONE);
+    CHECK(!strcmp(probe.order, "rbhf"));
+    CHECK(layout_rect(&front->source, 0, 0, 12, 13));
+    CHECK(layout_rect(&front->destination, 54, 66, 78, 92));
+    CHECK(front->use_visible && layout_rect(&front->clip, 3, 3, 10, 9));
+
+    probe.drawn = 0;
+    mm_region_set_rect(&region, &first);
+    CHECK(mm_region_apply_rect(&region, MM_REGION_UNION, &second, NULL, 0, NULL) == MM_REGION_UPDATED);
+    CHECK(mm_graphics_draw_tree(tree.first_root, &dest, NULL, &region, &allocator,
+                                 MM_GRAPHICS_DRAW_USE_VISIBLE, &host, &probe) == MM_GRAPHICS_DRAW_DONE);
+    CHECK(!strcmp(probe.order, "rbf") && !probe.allocated);
+    CHECK(front->use_visible && layout_rect(&front->visible, 3, 3, 5, 5));
+    CHECK(layout_rect(&front->clip, 0, 0, 5, 5));
+
+    probe.drawn = 0;
+    probe.abort = 1;
+    CHECK(mm_graphics_draw_tree(tree.first_root, NULL, NULL, &region, &allocator,
+                                 MM_GRAPHICS_DRAW_USE_VISIBLE, &host, &probe) == MM_GRAPHICS_DRAW_HOST_ERROR);
+    CHECK(!strcmp(probe.order, "r") && !probe.allocated);
+
+    probe.drawn = 0;
+    probe.deny_allocations = 1;
+    CHECK(mm_graphics_draw_tree(tree.first_root, NULL, NULL, &region, &allocator,
+                                 MM_GRAPHICS_DRAW_USE_VISIBLE, &host, &probe) == MM_GRAPHICS_DRAW_REGION_FAILED);
+    CHECK(!probe.drawn && !probe.allocated);
+    mm_region_set_rect(&region, NULL);
+}
+
 int main(void)
 {
     graphs();
@@ -1130,6 +1241,7 @@ int main(void)
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();
+    graphics_draw();
     ownership();
     queries();
     puts("document lifecycle tests passed");

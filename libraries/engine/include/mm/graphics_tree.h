@@ -2,6 +2,7 @@
 #define MM_ENGINE_GRAPHICS_TREE_H
 #include "pixel_raster.h"
 #include "reference.h"
+#include "tree_walk.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,6 +45,8 @@ int mm_graphics_tree_move(MMGraphicsTree *, MMGraphicsTreeNode *, MMGraphicsTree
 /* Missing nodes leave the output unchanged. A first sibling yields null. */
 int mm_graphics_tree_previous(const MMGraphicsTree *, const MMGraphicsTreeNode *, MMGraphicsTreeNode **);
 MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *);
+/* The walker only asks for siblings below its root. */
+extern const MMTreeWalkLinks mm_graphics_tree_walk_links;
 
 #define MM_GRAPHICS_RELATIVE_ONE 65536L
 

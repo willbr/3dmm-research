@@ -3410,9 +3410,14 @@ order. A bounds check decides whether to visit children, and the object's
 own hit shape is checked if no child claims the point. Kauai supplies the
 virtual bounds, shape and child hit methods and obtains the native window
 and pointer coordinates.
-Next, move graphics drawing traversal and clipping into C89. Preserve the
-back-to-front order, port boundaries, rectangle and region clips, and the
-SDL hook that can draw a whole subtree. Kauai supplies the drawing calls.
+C89 now walks the graphics draw tree back to front and computes per-object
+source, destination, visibility and clip rectangles. It skips branches on
+other ports, respects holes in region clips, and stops visiting a subtree
+when the SDL draw hook draws it as one image. Kauai installs the native clip
+and calls the object draw methods.
+Next, move graphics scrolling and invalidation policy into C89. Preserve
+occlusion checks, translation of pending damage, and exposed strips. Kauai
+supplies the native scroll and repaint services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

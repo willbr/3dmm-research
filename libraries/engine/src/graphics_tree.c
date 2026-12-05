@@ -1,7 +1,6 @@
 /* Graphics tree linking converted from Kauai gob.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/graphics_tree.h"
-#include "mm/tree_walk.h"
 #include "mm/wide.h"
 #include <stddef.h>
 #include <string.h>
@@ -146,26 +145,31 @@ static void update_bounds(MMGraphicsTreeNode *node, const MMPixelRect *window)
     bounds->visible = clip;
 }
 
-static void *bounds_child(void *node, int backwards)
+static void *walk_child(void *node, int backwards)
 {
-    (void)backwards;
-    return ((MMGraphicsTreeNode *)node)->first_child;
+    return backwards ? mm_graphics_tree_last_child(node) : ((MMGraphicsTreeNode *)node)->first_child;
 }
 
-static void *bounds_sibling(void *node, int backwards)
+static void *walk_sibling(void *pointer, int backwards)
 {
-    (void)backwards;
-    return ((MMGraphicsTreeNode *)node)->next_sibling;
+    MMGraphicsTreeNode *node = pointer;
+    MMGraphicsTreeNode *previous;
+    if (!backwards)
+        return node->next_sibling;
+    if (node->parent && mm_graphics_tree_previous(NULL, node, &previous))
+        return previous;
+    return NULL;
 }
 
-static void *bounds_parent(void *node)
+static void *walk_parent(void *node)
 {
     return ((MMGraphicsTreeNode *)node)->parent;
 }
 
+const MMTreeWalkLinks mm_graphics_tree_walk_links = {walk_child, walk_sibling, walk_parent};
+
 int mm_graphics_tree_update_bounds(MMGraphicsTreeNode *root, const MMGraphicsBoundsServices *host, void *context)
 {
-    static const MMTreeWalkLinks links = {bounds_child, bounds_sibling, bounds_parent};
     MMTreeWalk walk;
     MMU32 flags;
     void *current;
@@ -173,7 +177,7 @@ int mm_graphics_tree_update_bounds(MMGraphicsTreeNode *root, const MMGraphicsBou
     if (status < 0)
         return status;
     mm_tree_walk_init(&walk, root, 0);
-    while (mm_tree_walk_next(&walk, &links, &current, &flags, 0))
+    while (mm_tree_walk_next(&walk, &mm_graphics_tree_walk_links, &current, &flags, 0))
     {
         MMGraphicsTreeNode *node = current;
         MMPixelRect window;

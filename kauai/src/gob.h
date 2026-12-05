@@ -18,6 +18,7 @@
 #include "gfx.h"
 #include "cmd.h"
 #include "mm/graphics_coordinates.h"
+#include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include "mm/script_runtime.h"
 #include "mm/tree_walk.h"
@@ -30,8 +31,8 @@ enum
     fgobSibling = 1,    // for Constructors
     fgobEnsureHwnd = 2, // for FInitScreen
     fgobNoVis = 0,      // for DrawTree
-    fgobAutoVis = 4,    // for DrawTree
-    fgobUseVis = 8,     // for DrawTree
+    fgobAutoVis = MM_GRAPHICS_DRAW_AUTO_VISIBLE,
+    fgobUseVis = MM_GRAPHICS_DRAW_USE_VISIBLE,
 #ifdef KAUAI_SDL3
     fgobUseCache = 16, // presentation pass may reuse an already-rendered subtree
 #endif
@@ -125,6 +126,7 @@ class GraphicsObject : public GraphicsObject_PAR
     MMScriptVariables _scriptVariables;
 
     void _SetRcCur(void);
+    void _DrawTree(PGraphicsPort, RC *destination, RC *clip, PRegion, ulong flags);
     PGraphicsObject _WindowAtOffset(PT *offset = nullptr) const;
     static const MMGraphicsCoordinateServices _coordinateServices;
 

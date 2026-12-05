@@ -11,6 +11,7 @@
 
 ***************************************************************************/
 #include <exception>
+#include <new>
 #ifdef KAUAI_SDL3
 #include "sdl_host.h"
 #include "sdl_studio.h"
@@ -652,12 +653,81 @@ void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, 
 #endif // MAC
 }
 
+namespace
+{
+struct ScopedPortClip
+{
+    PGraphicsPort port;
+    PRegion previous;
+    bool installed;
+
+    ScopedPortClip(PGraphicsPort port, PRegion region) : port(port), previous(region), installed(region != nullptr)
+    {
+        if (installed)
+            port->ClipToRegn(&previous);
+    }
+
+    ~ScopedPortClip()
+    {
+        if (installed)
+            port->ClipToRegn(&previous);
+    }
+};
+
+struct DrawTreeHost
+{
+    PGraphicsPort port;
+    PRegion region;
+    DocumentStorageHost errors{nullptr};
+    alignas(GraphicsEnvironment) unsigned char storage[sizeof(GraphicsEnvironment)];
+    PGraphicsEnvironment environment = nullptr;
+
+    DrawTreeHost(PGraphicsPort port, PRegion region) : port(port), region(region) {}
+    ~DrawTreeHost()
+    {
+        if (environment)
+            environment->~GraphicsEnvironment();
+    }
+
+    static const MMGraphicsDrawServices services;
+};
+
+const MMGraphicsDrawServices DrawTreeHost::services{
+    [](void *owner) -> const void * { return static_cast<PGraphicsObject>(owner)->Pgpt(); },
+    [](void *context, void *owner, const MMGraphicsDrawFrame *frame, MMU32 flags) {
+        auto &host = *static_cast<DrawTreeHost *>(context);
+        return host.errors.Guard([&] {
+            if (!host.environment)
+                host.environment = ::new (host.storage) GraphicsEnvironment(host.port);
+            auto &environment = *host.environment;
+            auto source = NativeGraphicsRect(frame->source);
+            auto destination = NativeGraphicsRect(frame->destination);
+            auto clip = NativeGraphicsRect(frame->clip);
+            environment.SetRcSrc(&source);
+            environment.SetRcDst(&destination);
+            if (frame->use_visible)
+            {
+                auto visible = NativeGraphicsRect(frame->visible);
+                environment.SetRcVis(&visible);
+            }
+            // Install the original region so the port can reuse its native clip.
+            const ScopedPortClip portClip(host.port, host.region);
+            auto object = static_cast<PGraphicsObject>(owner);
+#ifdef KAUAI_SDL3
+            if (object->FDrawSubtree(&environment, &clip, flags))
+                return 1;
+#else
+            (void)flags;
+#endif
+            object->Draw(&environment, &clip);
+            return 0;
+        });
+    }};
+} // namespace
+
 /***************************************************************************
-    Draw the gob and its children into the given port.  If the pgpt is nil,
-    use the GraphicsObject's UI (natural) port.  If the prc is pvNil, use the GraphicsObject's
-    rectangle based at (0, 0).  If prcClip is not nil, only GraphicsObject's that
-    intersect prcClip will be drawn.  prcClip is in the GraphicsObject's local
-    coordinates.
+    Draw into the given port, or the GraphicsObject's natural port.
+    The optional clip is in this object's local coordinates.
 ***************************************************************************/
 void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong grfgob)
 {
@@ -665,247 +735,41 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
     AssertNilOrPo(pgpt, 0);
     AssertNilOrVarMem(prc);
     AssertNilOrVarMem(prcClip);
-    RC rcSrc, rcClip, rcSrcGob, rcClipGob, rcVis, rc;
-    // to translate from this->local to pgob->local coordinates add dpt
-    PT dpt;
-
-    if (pgpt == pvNil && (pgpt = _pgpt) == pvNil)
-    {
-        Bug("no port to draw to");
-        return;
-    }
-    if (pvNil != prc && prc->FEmpty())
-        return;
-
-    dpt = PT(_CurrentBounds().left, _CurrentBounds().top);
-
-    // get the source and clip rectangles in local (this) coordinates
-    rcSrc = NativeGraphicsRect(_CurrentBounds());
-    if (rcSrc.FEmpty())
-        return;
-    rcSrc.OffsetToOrigin();
-    if (pvNil == prcClip)
-        rcClip = rcSrc;
-    else if (!rcClip.FIntersect(prcClip, &rcSrc))
-        return;
-
-    GraphicsEnvironment gnv(pgpt);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte, grfgteIn;
-    PGraphicsObject pgob;
-
-    gte.Init(this, fgteBackToFront);
-    grfgteIn = fgteNil;
-    while (gte.FNextGob(&pgob, &grfgte, grfgteIn))
-    {
-        if (pgob->_pgpt != _pgpt || NativeGraphicsRect(pgob->_CurrentBounds()).FEmpty())
-            goto LNextSib;
-
-        grfgteIn = fgteNil;
-        if (grfgte & fgtePre)
-        {
-            if (grfgob & (fgobAutoVis | fgobUseVis))
-            {
-                pgob->GetRcVis(&rcVis, cooLocal);
-                if (rcVis.FEmpty())
-                    goto LNextSib;
-            }
-
-            // get the source and clip rectangles in local (pgob) coordinates
-            rcSrcGob = NativeGraphicsRect(pgob->_CurrentBounds());
-            dpt.xp -= rcSrcGob.xpLeft;
-            dpt.yp -= rcSrcGob.ypTop;
-            rcSrcGob.OffsetToOrigin();
-            rcClipGob = rcClip + dpt;
-            if (!rcClipGob.FIntersect(&rcSrcGob))
-                goto LOffsetNextSib;
-
-            // set the source rectangle
-            gnv.SetRcSrc(&rcSrcGob);
-
-            // set the dest rc
-            rc = rcSrcGob - dpt;
-            if (pvNil != prc)
-                rc.Map(&rcSrc, prc);
-            gnv.SetRcDst(&rc);
-
-            // set the vis rectangle
-            if (grfgob & (fgobAutoVis | fgobUseVis))
-            {
-                if (!rcVis.FIntersect(&rcClipGob))
-                {
-                LOffsetNextSib:
-                    dpt.xp += pgob->_CurrentBounds().left;
-                    dpt.yp += pgob->_CurrentBounds().top;
-                LNextSib:
-                    grfgteIn = fgteSkipToSib;
-                    continue;
-                }
-
-                if (!(grfgob & fgobUseVis) && rcSrcGob == rcVis)
-                    gnv.SetRcVis(pvNil);
-                else
-                    gnv.SetRcVis(&rcVis);
-                rcClipGob = rcVis;
-            }
-
-            // draw the gob
-#ifdef KAUAI_SDL3
-            if (pgob->FDrawSubtree(&gnv, &rcClipGob, grfgob))
-                goto LOffsetNextSib;
-#endif
-            pgob->Draw(&gnv, &rcClipGob);
-        }
-        if (grfgte & fgtePost)
-        {
-            dpt.xp += pgob->_CurrentBounds().left;
-            dpt.yp += pgob->_CurrentBounds().top;
-        }
-    }
+    _DrawTree(pgpt, prc, prcClip, nullptr, grfgob);
 }
 
-/***************************************************************************
-    Draw the gob and its children into the given port.  If the pgpt is nil,
-    use the GraphicsObject's UI (natural) port.  If the prc is pvNil, use the GraphicsObject's
-    rectangle based at (0, 0).  Only GraphicsObject's that intersect pregn will be
-    drawn.  pregn is in the GraphicsObject's local coordinates.
-***************************************************************************/
 void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulong grfgob)
 {
     AssertThis(0);
     AssertNilOrPo(pgpt, 0);
     AssertNilOrVarMem(prc);
     AssertPo(pregn, 0);
-    RC rcSrc, rcSrcGob, rcClipGob, rcVis, rc;
-    // to translate from this->local to pgob->local coordinates add dpt
-    PT dpt;
+    _DrawTree(pgpt, prc, nullptr, pregn, grfgob);
+}
 
-    if (pgpt == pvNil && (pgpt = _pgpt) == pvNil)
+void GraphicsObject::_DrawTree(PGraphicsPort port, RC *destination, RC *clip, PRegion region, ulong flags)
+{
+    if (!port && !(port = _pgpt))
     {
         Bug("no port to draw to");
         return;
     }
-    if (pvNil != prc && prc->FEmpty())
-        return;
-    if (pregn->FEmpty())
-        return;
-
-    dpt = PT(_CurrentBounds().left, _CurrentBounds().top);
-
-    // get the source rectangle and clip region in local (this) coordinates
-    rcSrc = NativeGraphicsRect(_CurrentBounds());
-    rcSrc.OffsetToOrigin();
-    if (rcSrc.FEmpty())
-        return;
-
-    GraphicsEnvironment gnv(pgpt);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte, grfgteIn;
-    PGraphicsObject pgob;
-    PRegion pregnClip;
-    PRegion pregnClipGob = pvNil;
-
-    if (pvNil == (pregnClip = Region::PregnNew(&rcSrc)) || pvNil == (pregnClipGob = Region::PregnNew()) ||
-        !pregnClip->FIntersect(pregn))
+    int result;
     {
-        goto LFail;
+        DrawTreeHost host{port, region};
+        const auto destRect = destination ? CoreGraphicsRect(*destination) : MMPixelRect{};
+        const auto clipRect = clip ? CoreGraphicsRect(*clip) : MMPixelRect{};
+        result = mm_graphics_draw_tree(&_treeNode, destination ? &destRect : nullptr, clip ? &clipRect : nullptr,
+                                       region ? region->Geometry() : nullptr, &host.errors.provider,
+                                       static_cast<MMU32>(flags), &host.services, &host);
+        host.errors.Rethrow();
     }
-    if (pregnClip->FEmpty())
-        goto LDone;
-
-    gte.Init(this, fgteBackToFront);
-    grfgteIn = fgteNil;
-    while (gte.FNextGob(&pgob, &grfgte, grfgteIn))
+    if (result == MM_GRAPHICS_DRAW_REGION_FAILED)
     {
-        if (pgob->_pgpt != _pgpt || NativeGraphicsRect(pgob->_CurrentBounds()).FEmpty())
-            goto LNextSib;
-
-        grfgteIn = fgteNil;
-        if (grfgte & fgtePre)
-        {
-            if (grfgob & (fgobAutoVis | fgobUseVis))
-            {
-                pgob->GetRcVis(&rcVis, cooLocal);
-                if (rcVis.FEmpty())
-                    goto LNextSib;
-            }
-
-            // get the source and clip rectangles in local (pgob) coordinates
-            rcSrcGob = NativeGraphicsRect(pgob->_CurrentBounds());
-            dpt.xp -= rcSrcGob.xpLeft;
-            dpt.yp -= rcSrcGob.ypTop;
-            rcSrcGob.OffsetToOrigin();
-
-            pregnClipGob->SetRc(&rcSrcGob);
-            pregnClipGob->Offset(-dpt.xp, -dpt.yp);
-            if (!pregnClipGob->FIntersect(pregnClip))
-                goto LFail;
-            if (pregnClipGob->FEmpty(&rcClipGob))
-                goto LOffsetNextSib;
-
-            rcClipGob.Offset(dpt.xp, dpt.yp);
-
-            // set the source rectangle
-            gnv.SetRcSrc(&rcSrcGob);
-
-            // set the dest rc
-            rc = rcSrcGob - dpt;
-            if (pvNil != prc)
-                rc.Map(&rcSrc, prc);
-            gnv.SetRcDst(&rc);
-
-            // set the vis rectangle
-            if (grfgob & (fgobAutoVis | fgobUseVis))
-            {
-                if (!rcVis.FIntersect(&rcClipGob))
-                {
-                LOffsetNextSib:
-                    dpt.xp += pgob->_CurrentBounds().left;
-                    dpt.yp += pgob->_CurrentBounds().top;
-                LNextSib:
-                    grfgteIn = fgteSkipToSib;
-                    continue;
-                }
-
-                if (!(grfgob & fgobUseVis) && rcSrcGob == rcVis)
-                    gnv.SetRcVis(pvNil);
-                else
-                    gnv.SetRcVis(&rcVis);
-            }
-
-            // draw the gob
-            // NOTE: we use pregn and not pregnClip or pregnClipGob for speed.
-            // Using pregn, the cached hrgn stuff kicks in to only require
-            // one hrgn creation. If we use pregnClip we only have one hrgn
-            // creation here, but another one when the offscreen bitmap is
-            // copied to the screen. Using pregnClipGob would cause lots
-            // of hregn creations.
-            pgpt->ClipToRegn(&pregn);
-#ifdef KAUAI_SDL3
-            if (pgob->FDrawSubtree(&gnv, &rcClipGob, grfgob))
-            {
-                pgpt->ClipToRegn(&pregn);
-                goto LOffsetNextSib;
-            }
-#endif
-            pgob->Draw(&gnv, &rcClipGob);
-            pgpt->ClipToRegn(&pregn);
-        }
-        if (grfgte & fgtePost)
-        {
-            dpt.xp += pgob->_CurrentBounds().left;
-            dpt.yp += pgob->_CurrentBounds().top;
-        }
+        RC bounds;
+        region->FEmpty(&bounds);
+        DrawTree(port, destination, &bounds, flags);
     }
-
-LDone:
-    ReleasePpo(&pregnClip);
-    ReleasePpo(&pregnClipGob);
-    return;
-
-LFail:
-    pregn->FEmpty(&rc);
-    DrawTree(pgpt, prc, &rc, grfgob);
 }
 
 /***************************************************************************

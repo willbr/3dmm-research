@@ -9034,6 +9034,12 @@ The same module maps hit-test points to each node's local coordinates,
 visits frontmost children first, and checks the node's shape even when its
 bounds rule out its descendants. Kauai supplies the virtual hit methods
 and the native window and pointer lookup.
+`graphics_draw.c` shares the live tree walker across rectangle and region
+draws. It selects nodes in back-to-front order, checks port boundaries,
+maps source and destination geometry, and applies visibility and clipping.
+Kauai installs the original region on the port, supplies draw callbacks,
+and can draw an SDL subtree in one call. A region allocation failure
+keeps the fallback draw using the region's bounds.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live
