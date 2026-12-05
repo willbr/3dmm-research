@@ -51,6 +51,24 @@ typedef struct MMKidspaceObjectStartupServices
 int mm_kidspace_object_create(void *parent, long id, MMKidspaceOwner *, const MMKidspaceObjectStartupServices *,
                               void *context, void **object);
 
+typedef struct MMKidspaceZPlaneServices
+{
+    /* Integer callbacks return positive on success and negative on error. */
+    int (*first)(void *context, void *object, void **sibling);
+    void *(*next)(void *context, void *sibling);
+    /* Zero means this sibling is a plain graphics object. */
+    int (*read)(void *context, void *sibling, long *plane);
+    int (*previous)(void *context, void *object, void **sibling);
+    int (*move)(void *context, void *object, void *after);
+    int (*redraw)(void *context, void *object);
+} MMKidspaceZPlaneServices;
+
+/* Insert ahead of the first Kidspace sibling with an equal or lower plane.
+ * Preserve the current position when the anchor is the object itself or
+ * its immediate predecessor. A null anchor means move to the front. */
+int mm_kidspace_object_set_z_plane(long *plane, long requested, void *object, const MMKidspaceZPlaneServices *,
+                                  void *context);
+
 #ifdef __cplusplus
 }
 #endif

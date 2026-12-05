@@ -238,8 +238,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     KidspaceGraphicObject(GraphicsObjectBlock *pgcb);
     ~KidspaceGraphicObject(void);
 
-    static PGraphicsObject _PgobBefore(PGraphicsObject pgobPar, long zp);
-
     virtual bool _FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgokd, PResourceCache prca);
     virtual bool _FInit(PWorldOfKidspace pwoks, ChunkNumber cno, PResourceCache prca);
 

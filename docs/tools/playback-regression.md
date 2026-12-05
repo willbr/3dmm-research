@@ -32201,3 +32201,29 @@ Fresh SDL and Marcus seeks matched all 260 retained canvases and their
 retail pixel comparisons. Static-caption suite `20261205T144312Z-636f7ce2`
 kept all twelve prior comparison statuses, including matched frame
 sequence and mixed PCM against retail in both players.
+
+## C89 Kidspace z-plane ordering (5 December 2026)
+
+The Kidspace descriptor fixture checks front and rear moves, equal-plane
+insertion, plain siblings, the self and immediate-predecessor cases, and
+failure during sibling inspection. A live SDL probe reordered a real
+Kidspace tree with a plain sibling and observed invalidation after the
+relink and before the new plane was published. Same-position changes
+preserved sibling order and produced no invalidation.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed six focused checks and classic x64 passed nine.
+All 35 portable x64 checks passed, including the window lifecycle test.
+Native SDL passed eight of nine with the existing 24-pixel System font
+metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, Help, both overwrite choices, and
+save and reopen for fresh and edited movies. Sampled Movie Techniques
+screens, frame counts and PCM counters matched the preceding build.
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T145613Z-e48c1c26`
+kept all twelve prior comparison statuses, including matched frame
+sequence and mixed PCM against retail in both players.

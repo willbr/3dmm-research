@@ -3381,8 +3381,12 @@ entry into the initial script state. It binds the descriptor and cache,
 selects parent-specific placement and reads the initial flags. An object
 removed by its startup script is never published. On a host error, the
 factory releases the construction reference if the object is still live.
-Next, move Kidspace z-plane sibling selection and reorder decisions into
-C89, preserving equal-plane insertion and the existing redraw order.
+C89 now selects the Kidspace z-plane insertion point and decides when
+to relink. It skips plain graphics siblings when comparing planes,
+inserts ahead of an equal plane on a move, and requests redraw after
+relinking and before publishing the new plane.
+Next, move graphics tree enumeration into C89, preserving traversal
+direction, pre- and post-order visits, and subtree skipping.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

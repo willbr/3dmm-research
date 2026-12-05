@@ -354,28 +354,6 @@ PKidspaceGraphicObject KidspaceGraphicObject::PgokNew(PWorldOfKidspace pwoks, PG
 }
 
 /***************************************************************************
-    Static method to find the GraphicsObject that should be before a new KidspaceGraphicObject with
-    this zp.
-***************************************************************************/
-PGraphicsObject KidspaceGraphicObject::_PgobBefore(PGraphicsObject pgobPar, long zp)
-{
-    AssertPo(pgobPar, 0);
-    PGraphicsObject pgobBefore, pgobT;
-
-    // find the place in the GraphicsObject tree to put the KidspaceGraphicObject.
-    for (pgobBefore = pvNil, pgobT = pgobPar->PgobFirstChild(); pgobT != pvNil; pgobT = pgobT->PgobNextSib())
-    {
-        if (pgobT->FIs(kclsKidspaceGraphicObject))
-        {
-            if (((PKidspaceGraphicObject)pgobT)->_zp <= zp)
-                break;
-            pgobBefore = pgobT;
-        }
-    }
-    return pgobBefore;
-}
-
-/***************************************************************************
     Constructor for the Kidspace graphic object.
 ***************************************************************************/
 KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : GraphicsObject(pgcb)
@@ -1152,20 +1130,47 @@ void KidspaceGraphicObject::GetRcContent(RC *prc)
 void KidspaceGraphicObject::SetZPlane(long zp)
 {
     AssertThis(0);
-    PGraphicsObject pgobBefore;
 
-    if (_zp == zp)
-        return;
-
-    pgobBefore = _PgobBefore(PgobPar(), zp);
-    if (pgobBefore == this || pgobBefore == PgobPrevSib())
-    {
-        _zp = zp;
-        return;
-    }
-    SendBehind(pgobBefore);
-    InvalRc(pvNil);
-    _zp = zp;
+    DocumentStorageHost host(nullptr);
+    static const MMKidspaceZPlaneServices services{
+        [](void *context, void *object, void **sibling) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                const auto parent = static_cast<PGraphicsObject>(object)->PgobPar();
+                AssertPo(parent, 0);
+                *sibling = parent->PgobFirstChild();
+                return 1;
+            });
+        },
+        [](void *, void *sibling) -> void * { return static_cast<PGraphicsObject>(sibling)->PgobNextSib(); },
+        [](void *context, void *sibling, long *plane) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                const auto gob = static_cast<PGraphicsObject>(sibling);
+                if (!gob->FIs(kclsKidspaceGraphicObject))
+                    return 0;
+                *plane = static_cast<PKidspaceGraphicObject>(gob)->ZPlane();
+                return 1;
+            });
+        },
+        [](void *context, void *object, void **sibling) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                *sibling = static_cast<PGraphicsObject>(object)->PgobPrevSib();
+                return 1;
+            });
+        },
+        [](void *context, void *object, void *after) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                static_cast<PGraphicsObject>(object)->SendBehind(static_cast<PGraphicsObject>(after));
+                return 1;
+            });
+        },
+        [](void *context, void *object) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                static_cast<PGraphicsObject>(object)->InvalRc(pvNil);
+                return 1;
+            });
+        }};
+    mm_kidspace_object_set_z_plane(&_zp, zp, static_cast<PGraphicsObject>(this), &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************

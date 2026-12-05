@@ -9002,6 +9002,9 @@ entry into the initial script state. It retains the descriptor and its
 cache, selects the initial location and decodes the hit and animation
 flags. It publishes only a surviving object. Kauai creates the graphics
 node and uses its grid ID to release any live node after a startup error.
+C89 also selects the z-plane predecessor and skips relinking when the
+object is already in place. Kauai supplies sibling access, relinking and
+invalidation. C89 publishes the new plane after any redraw request.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

@@ -1,4 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2059,6 +2060,83 @@ static void TestObjectStartup(MMKidspaceOwner *owner)
     check(23, 'X', -7, "AIEd");
 }
 
+static void TestZPlaneOrder()
+{
+    struct Node { long plane; bool kidspace = true; };
+    struct Host
+    {
+        std::vector<Node *> siblings;
+        std::string events;
+        long old_plane = 0;
+        int error = 0;
+    } host;
+    Node object{0}, high{30}, low{2}, equal{8}, plain{0, false};
+    const MMKidspaceZPlaneServices services{
+        [](void *context, void *, void **out) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'F';
+            *out = host.siblings.front();
+            return 1;
+        },
+        [](void *context, void *sibling) -> void * {
+            const auto &nodes = static_cast<Host *>(context)->siblings;
+            const auto next = std::next(std::find(nodes.begin(), nodes.end(), sibling));
+            return next == nodes.end() ? nullptr : *next;
+        },
+        [](void *context, void *sibling, long *plane) {
+            const auto &host = *static_cast<Host *>(context);
+            const auto node = static_cast<Node *>(sibling);
+            if (host.error)
+                return host.error;
+            if (!node->kidspace)
+                return 0;
+            *plane = node->plane;
+            return 1;
+        },
+        [](void *context, void *object, void **out) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'P';
+            const auto found = std::find(host.siblings.begin(), host.siblings.end(), object);
+            *out = found == host.siblings.begin() ? nullptr : *std::prev(found);
+            return 1;
+        },
+        [](void *context, void *object, void *after) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'M';
+            auto &nodes = host.siblings;
+            nodes.erase(std::find(nodes.begin(), nodes.end(), object));
+            nodes.insert(after ? std::next(std::find(nodes.begin(), nodes.end(), after)) : nodes.begin(),
+                         static_cast<Node *>(object));
+            return 1;
+        },
+        [](void *context, void *object) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(static_cast<Node *>(object)->plane == host.old_plane);
+            CHECK(host.events.back() == 'M');
+            host.events += 'R';
+            return 1;
+        }};
+    const auto check = [&](std::vector<Node *> before, long current, long requested, std::vector<Node *> after,
+                           const char *events) {
+        host.siblings = std::move(before);
+        host.events.clear();
+        host.old_plane = current;
+        object.plane = current;
+        const auto status = mm_kidspace_object_set_z_plane(&object.plane, requested, &object, &services, &host);
+        CHECK(status == (host.error ? host.error : 1));
+        CHECK(object.plane == (host.error ? current : requested));
+        CHECK(host.siblings == after && host.events == events);
+    };
+    check({&high, &object, &low}, 8, 8, {&high, &object, &low}, "");
+    check({&high, &plain, &equal, &object}, 2, 8, {&high, &object, &plain, &equal}, "FPMR");
+    check({&high, &object, &plain, &low}, 8, 6, {&high, &object, &plain, &low}, "F");
+    check({&high, &object, &low}, 8, 9, {&high, &object, &low}, "FP");
+    check({&plain, &high, &object, &low}, 8, 40, {&object, &plain, &high, &low}, "FPMR");
+    check({&high, &object, &low, &plain}, 8, -4, {&high, &low, &object, &plain}, "FPMR");
+    host.error = -7;
+    check({&high, &object, &low}, 8, 20, {&high, &object, &low}, "F");
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -2150,6 +2228,7 @@ int main()
         CHECK(mm_kidspace_cursor(descriptor, 0x80, 31, &cursor) && cursor.cnoCurs == 0x11223344);
         mm_kidspace_owner_release(owner);
     }
+    TestZPlaneOrder();
     TestVideoResource();
     TestVideoPlayback();
     TestModalHelp();

@@ -52,3 +52,45 @@ int mm_kidspace_object_create(void *parent, long id, MMKidspaceOwner *descriptor
     }
     return status;
 }
+
+int mm_kidspace_object_set_z_plane(long *plane, long requested, void *object, const MMKidspaceZPlaneServices *host,
+                                  void *context)
+{
+    void *sibling, *after = NULL;
+    int status;
+    if (*plane == requested)
+        return 1;
+    status = host->first(context, object, &sibling);
+    if (status < 0)
+        return status;
+    for (; sibling; sibling = host->next(context, sibling))
+    {
+        long other_plane;
+        status = host->read(context, sibling, &other_plane);
+        if (status < 0)
+            return status;
+        if (status == 0)
+            continue;
+        if (other_plane <= requested)
+            break;
+        after = sibling;
+    }
+    if (after != object)
+    {
+        void *previous;
+        status = host->previous(context, object, &previous);
+        if (status < 0)
+            return status;
+        if (after != previous)
+        {
+            status = host->move(context, object, after);
+            if (status < 0)
+                return status;
+            status = host->redraw(context, object);
+            if (status < 0)
+                return status;
+        }
+    }
+    *plane = requested;
+    return 1;
+}
