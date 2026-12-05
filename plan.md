@@ -3142,9 +3142,14 @@ colour patches. Marcus captions share the FreeType mask allocator.
 The existing callers borrow the tightly packed pixels through painting
 and release the buffers through C89.
 
-Next, move Studio's font-face dispatch into a C89 provider, starting
-with counted measurement and glyph mask rendering. Preserve the
-per-port cache keys, provider fallback and caller-visible metrics.
+Studio's GDI and FreeType faces now share a C89 interface for counted
+measurement, glyph rasterization, colour painting and release. The
+graphics port calls C89 for run layout and uses the existing face
+cache keys and fallback paths.
+
+Next, move Studio's font provider selection and fallback bookkeeping
+into C89. Keep the installed font catalog, provider order, failure
+handling and diagnostics consistent in SDL and Classic builds.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

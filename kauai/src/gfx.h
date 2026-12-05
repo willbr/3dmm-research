@@ -31,6 +31,7 @@ typedef GraphicsEnvironment *PGraphicsEnvironment;
 typedef Picture *PPicture;
 typedef MMMaskedOwner *PMaskedBitmapMBMP;
 #ifdef KAUAI_SDL3
+struct MMFontFace;
 namespace KauaiPixels
 {
 struct Brush;
@@ -42,7 +43,6 @@ struct MonochromeBrushState;
 } // namespace KauaiPixels
 namespace KauaiFonts
 {
-class Face;
 struct Mask;
 } // namespace KauaiFonts
 #endif

@@ -66,7 +66,7 @@ class GraphicsPort : public GraphicsPort_PAR
 #endif
 #ifdef KAUAI_SDL3
     MMFontFaceCache _textFace{};
-    bool _FSelectTextFace(const MMFontFaceKey &, KauaiFonts::Face *(*open)(const MMFontFaceKey &));
+    bool _FSelectTextFace(const MMFontFaceKey &, MMFontFace *(*open)(const MMFontFaceKey &));
     bool _FPortableTextFace(FontDescription *font);
     bool _FEnsureTextFace(FontDescription *font);
     bool _FHostText(achar *text, long count, SystemPoint point, FontDescription *font, MMFontPlacement &placement,

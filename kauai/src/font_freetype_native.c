@@ -13,14 +13,45 @@
 
 struct MMFreeTypeFace
 {
+    MMFontFace provider;
+    const MMTextHost *text_host;
     FT_Library library;
     FT_Face face;
     void *bytes_owner;
     void (*release_bytes)(void *);
     MMFontCellMetrics cell;
     MMI32 scale, overstrike;
-    int monochrome, byte_charmap, embolden, oblique, slant_bitmap;
+    int monochrome, byte_charmap, embolden, oblique, slant_bitmap, underline;
 };
+
+static void close_provider(void *context)
+{
+    mm_freetype_close(context);
+}
+
+static int measure_provider(void *context, MMFontText text, MMFontFaceMetrics *metrics)
+{
+    MMFreeTypeFace *face = context;
+    return mm_freetype_measure(face, face->text_host, &text, metrics);
+}
+
+static int rasterize_provider(void *context, MMFontText text, int opaque, MMFontMaskBuffer *out)
+{
+    MMFreeTypeFace *face = context;
+    return mm_freetype_rasterize_owned(face, face->text_host, &text, opaque, face->underline, out);
+}
+
+MMFontFace *mm_freetype_bind_face(MMFreeTypeFace *face, const MMTextHost *text_host, int underline)
+{
+    static const MMFontFaceOps ops = {close_provider, measure_provider, rasterize_provider, NULL};
+    if (!face)
+        return NULL;
+    face->provider.context = face;
+    face->provider.ops = &ops;
+    face->text_host = text_host;
+    face->underline = underline;
+    return &face->provider;
+}
 
 static MMI32 strike_height(const void *sizes, size_t index)
 {

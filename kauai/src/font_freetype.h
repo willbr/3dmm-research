@@ -31,10 +31,10 @@ struct FontInfo
 // Enumerates all faces in an outline collection or bitmap font resource.
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces);
 // Owns its font bytes and FreeType state. No SDL, GDI or native font handles.
-std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options);
+FacePtr CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options);
 // Opens the selected source with its collection index and independently owned bytes.
-std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *, FreeTypeOptions options);
-// Consume an opened native face, including if allocating the C++ view fails.
-std::unique_ptr<Face> WrapFreeTypeFace(MMFreeTypeFace *, bool underline);
+FacePtr OpenFreeTypeSource(const MMFontSource *, FreeTypeOptions options);
+// Consume an opened native face, without allocating a separate wrapper.
+FacePtr WrapFreeTypeFace(MMFreeTypeFace *, bool underline);
 } // namespace KauaiFonts
 #endif

@@ -24,7 +24,7 @@ bool GraphicsPort::_FSelectTextFace(const MMFontFaceKey &key, KauaiFonts::Face *
             catch (const std::bad_alloc &) { return nullptr; }
             catch (...) { attempt.error = std::current_exception(); return nullptr; }
         },
-        [](void *face) { delete static_cast<KauaiFonts::Face *>(face); }};
+        [](void *face) { mm_font_face_close(static_cast<MMFontFace *>(face)); }};
     const bool ready = mm_font_face_cache_select(&_textFace, &key, &provider) != nullptr;
     if (attempt.error)
         std::rethrow_exception(attempt.error);
@@ -50,42 +50,9 @@ bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDe
 {
     if (count < 0 || !_FEnsureTextFace(font))
         return false;
-    struct Run
-    {
-        KauaiFonts::Face &face;
-        KauaiFonts::Text text;
-        KauaiFonts::Mask *mask;
-        std::exception_ptr error;
-    } run{*static_cast<KauaiFonts::Face *>(_textFace.face),
-          {text, static_cast<std::size_t>(count),
-           sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes}, mask, {}};
-    const MMFontRunProvider provider{&run,
-        [](void *context, MMFontCellMetrics *cell, MMI32 *advance) -> int {
-            auto &run = *static_cast<Run *>(context);
-            KauaiFonts::Metrics metrics;
-            try
-            {
-                if (!run.face.Measure(run.text, metrics))
-                    return 0;
-            }
-            catch (...)
-            {
-                run.error = std::current_exception();
-                return 0;
-            }
-            *cell = {metrics.ascent, metrics.cellHeight, metrics.externalLeading};
-            *advance = metrics.advance;
-            return 1;
-        },
-        mask ? +[](void *context, int opaque) -> int {
-            auto &run = *static_cast<Run *>(context);
-            try { return run.face.Rasterize(run.text, *run.mask, opaque != 0); }
-            catch (...) { run.error = std::current_exception(); return 0; }
-        } : nullptr};
-    const bool ready = mm_font_layout_run(&provider, point.x, point.y, font->tah, font->tav, opaque, &placement) != 0;
-    if (run.error)
-        std::rethrow_exception(run.error);
-    return ready;
+    MMFontText run{text, static_cast<std::size_t>(count), sizeof(achar)};
+    return mm_font_face_layout(static_cast<MMFontFace *>(_textFace.face), run, point.x, point.y,
+                               font->tah, font->tav, opaque, &placement, mask) != 0;
 }
 
 bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
@@ -155,7 +122,7 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
                                                             {cell.left, cell.top, cell.right, cell.bottom}};
                 port.Flush();
                 auto *face = static_cast<KauaiFonts::Face *>(port._textFace.face);
-                return face->DrawPacked(input,
+                return KauaiFonts::DrawPacked(*face, input,
                     {port._prgbPixels, port._rcOff.Dxp(), port._rcOff.Dyp(), port._cbRow, port._cbitPixel},
                     packedPlacement, ink, static_cast<KauaiFonts::Background>(mode), paper,
                     draw.drawing->prcsClip ? &clip : nullptr, port._pregnClip);

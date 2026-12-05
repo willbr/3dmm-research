@@ -197,7 +197,7 @@ void SelectDialogFont(Window &scope)
         auto face = KauaiFonts::CreateStudioFace(name, DialogFont::Pixels, false, false, false);
         KauaiFonts::Metrics metrics;
         const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-        if (!face || !face->Measure({alphabet, sizeof(alphabet) - 1}, metrics))
+        if (!face || !KauaiFonts::Measure(*face, {alphabet, sizeof(alphabet) - 1}, metrics))
             continue;
         scope.fontFamily = family;
         // Windows dialog base units: rounded average alphabet width / 4,

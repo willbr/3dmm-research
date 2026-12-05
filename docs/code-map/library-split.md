@@ -3416,6 +3416,12 @@ patch buffers. Coverage and optional paper share one allocation.
 Studio's GDI and FreeType faces fill those buffers directly, and the
 packed painter borrows the existing colour patch. Marcus captions
 transfer the same FreeType run storage to the caption scene owner.
+`font_face.c` dispatches counted measurement and rasterization through
+the provider's C interface. It places measured runs and composes a
+colour patch from the mask when the provider has no native painter.
+The GDI and FreeType faces embed the shared handle and release it with
+their native state. The Studio graphics port stores that handle in its
+existing per-port cache.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

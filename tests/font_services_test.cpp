@@ -11,26 +11,27 @@
 ASSERTNAME
 void WarnProc(schar *, LegacyLong, schar *) {}
 bool FAssertProc(schar *, LegacyLong, schar *, void *, LegacyLong) { std::abort(); }
-class TestFace : public KauaiFonts::Face
+struct TestFace
 {
-  public:
     bool invalid = false;
-    bool Measure(KauaiFonts::Text, KauaiFonts::Metrics &metrics) override
-    {
-        metrics = {2, 1, 1, 0};
-        return true;
-    }
-    bool Rasterize(KauaiFonts::Text, KauaiFonts::Mask &mask, bool) override
-    {
+    int closes = 0;
+};
+static const MMFontFaceOps testFaceOps{
+    [](void *context) { ++static_cast<TestFace *>(context)->closes; },
+    [](void *, MMFontText, MMFontFaceMetrics *metrics) -> int {
+        *metrics = {{1, 1, 0}, 2};
+        return 1;
+    },
+    [](void *context, MMFontText, int, MMFontMaskBuffer *mask) -> int {
         MMGlyphPlanes planes;
-        if (!mm_font_mask_allocate(static_cast<MMFontMaskBuffer *>(&mask), 2, 0, &planes))
-            return false;
-        mask.bounds = {0, 0, invalid ? 10 : 2, 1};
+        if (!mm_font_mask_allocate(mask, 2, 0, &planes))
+            return 0;
+        mask->bounds = {0, 0, static_cast<TestFace *>(context)->invalid ? 10 : 2, 1};
         planes.coverage[0] = 128;
         planes.coverage[1] = 255;
-        return true;
-    }
-};
+        return 1;
+    },
+    nullptr};
 int main()
 {
     using namespace KauaiFonts;
@@ -76,7 +77,8 @@ int main()
     if (Place(metrics, INT32_MAX, 0, Horizontal::left, Vertical::top, placement) ||
         Place({21, 12, 13, 0}, 0, 0, Horizontal::left, Vertical::top, placement))
         return 1;
-    TestFace face;
+    TestFace fixture;
+    Face face{&fixture, &testFaceOps};
     std::uint32_t pixels[12];
     for (auto &pixel : pixels)
         pixel = 0x112233;
@@ -85,14 +87,14 @@ int main()
     if (!Place({2, 1, 1, 0}, 1, 1, Horizontal::left, Vertical::top, glyph))
         return 1;
     Image32 image;
-    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::transparent, 0, image) ||
+    if (!Paint32(face, {"A", 1}, surface, glyph, 0xFF0000, Background::transparent, 0, image) ||
         image.view.left != 1 || image.view.top != 1 || image.view.width != 2 || image.view.height != 1 ||
         image.Pixels()[0] != 0x881119 || image.Pixels()[1] != 0xFF0000)
         return 1;
-    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::opaque, 0xFF, image) ||
+    if (!Paint32(face, {"A", 1}, surface, glyph, 0xFF0000, Background::opaque, 0xFF, image) ||
         image.Pixels()[0] != 0x80007F)
         return 1;
-    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::invert, 0, image) ||
+    if (!Paint32(face, {"A", 1}, surface, glyph, 0xFF0000, Background::invert, 0, image) ||
         image.Pixels()[0] != 0xF76E66)
         return 1;
     // Frozen half-coverage red over white: preserve untouched packed samples,
@@ -107,7 +109,7 @@ int main()
         auto region = Region::PregnNew(&clip);
         if (!region || !region->FDiffRc(&hole))
             return 1;
-        if (!face.DrawPacked({"A", 1}, target, glyph, 0xFF0000, Background::transparent, 0, &clip, region))
+        if (!DrawPacked(face, {"A", 1}, target, glyph, 0xFF0000, Background::transparent, 0, &clip, region))
             return 1;
         const auto offset = pitch + depth / 8;
         if (depth == 16)
@@ -125,22 +127,25 @@ int main()
         }
         if (packed != before)
             return 1;
-        face.invalid = true;
-        if (face.DrawPacked({"A", 1}, target, glyph, 0, Background::opaque, 0, &clip, region) || packed != before)
+        fixture.invalid = true;
+        if (DrawPacked(face, {"A", 1}, target, glyph, 0, Background::opaque, 0, &clip, region) || packed != before)
             return 1;
-        face.invalid = false;
+        fixture.invalid = false;
         target.depth = 4;
-        if (face.DrawPacked({"A", 1}, target, glyph, 0, Background::transparent, 0) || packed != before)
+        if (DrawPacked(face, {"A", 1}, target, glyph, 0, Background::transparent, 0) || packed != before)
             return 1;
         ReleasePpo(&region);
     }
-    face.invalid = true;
-    if (face.Paint32({"A", 1}, surface, glyph, 0, Background::transparent, 0, image) ||
+    fixture.invalid = true;
+    if (Paint32(face, {"A", 1}, surface, glyph, 0, Background::transparent, 0, image) ||
         image.view.count || image.view.pixels)
         return 1;
     for (auto pixel : pixels)
         if (pixel != 0x112233)
             return 1;
+    mm_font_face_close(&face);
+    if (fixture.closes != 1)
+        return 1;
     std::puts("Font layout: alignment, baseline, external leading and overflow passed.");
     return 0;
 }

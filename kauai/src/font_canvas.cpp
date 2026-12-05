@@ -3,29 +3,28 @@
 #include "mm/font_paint.h"
 #include "pixel_canvas.h"
 #include "pixel_buffer.h"
-#include <exception>
 #include "kauai_core.h"
 #include "region.h"
 #undef size
 ASSERTNAME
 namespace KauaiFonts
 {
-bool Face::DrawPacked(Text text, const KauaiPixels::PackedSurface &destination, const Placement &placement,
-                      std::uint32_t foreground, Background background, std::uint32_t backgroundColor, const RC *clip,
-                      Region *region)
+bool DrawPacked(Face &face, Text text, const KauaiPixels::PackedSurface &destination, const Placement &placement,
+                std::uint32_t foreground, Background background, std::uint32_t backgroundColor, const RC *clip,
+                Region *region)
 {
     struct Paint
     {
         Face &face;
-        Text text;
-        const Placement &placement;
-        std::uint32_t foreground;
-        Background background;
-        std::uint32_t backgroundColor;
+        MMFontText text;
+        MMFontPlacement placement;
+        MMU32 foreground;
+        int mode;
+        MMU32 paper;
         KauaiPixels::PixelBuffer snapshot, words;
         Image32 image;
-        std::exception_ptr error;
-    } paint{*this, text, placement, foreground, background, backgroundColor, {}, {}, {}, {}};
+    } paint{face, NativeText(text), NativePlacement(placement), foreground, static_cast<int>(background),
+            backgroundColor, {}, {}, {}};
     const MMFontPackedPaint services{&paint,
         [](void *context, MMI32 width, MMI32 height, MMI32 depth, MMPixelSurface *out) -> int {
             auto &paint = *static_cast<Paint *>(context);
@@ -37,29 +36,16 @@ bool Face::DrawPacked(Text text, const KauaiPixels::PackedSurface &destination, 
         },
         [](void *context, const MMPixelSurface *source, MMFontPaintImage *out) -> int {
             auto &paint = *static_cast<Paint *>(context);
-            try
-            {
-                const KauaiPixels::Surface32 surface{source->pixels, source->width, source->height, source->pitch};
-                if (!paint.face.Paint32(paint.text, surface, paint.placement, paint.foreground, paint.background,
-                                        paint.backgroundColor, paint.image))
-                    return 0;
-                *out = paint.image.view;
-                return 1;
-            }
-            catch (...)
-            {
-                paint.error = std::current_exception();
+            if (!mm_font_face_paint32(&paint.face, paint.text, source, &paint.placement,
+                                       paint.foreground, paint.mode, paint.paper, &paint.image))
                 return 0;
-            }
+            *out = paint.image.view;
+            return 1;
         }};
     const MMPixelSurface target{destination.pixels, destination.width, destination.height, destination.pitch,
                                  destination.depth};
     const MMPixelRect bounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
                                     : MMPixelRect{};
-    const bool drawn = mm_font_draw_packed(&target, clip ? &bounds : nullptr, region ? region->Geometry() : nullptr,
-                                          &services) != 0;
-    if (paint.error)
-        std::rethrow_exception(paint.error);
-    return drawn;
+    return mm_font_draw_packed(&target, clip ? &bounds : nullptr, region ? region->Geometry() : nullptr, &services) != 0;
 }
 } // namespace KauaiFonts

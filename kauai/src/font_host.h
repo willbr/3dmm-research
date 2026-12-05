@@ -7,7 +7,7 @@
 namespace KauaiFonts
 {
 // Host policy and accounting contain no native font handles or device contexts.
-std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline);
+FacePtr CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline);
 bool BuildStudioFontList(MMStringTable &, MMStringCompare, MMU32 &system);
 struct ProviderStats
 {

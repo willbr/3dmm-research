@@ -4,11 +4,12 @@
 #include <stdlib.h>
 #include <windows.h>
 
-struct MMGdiFace
+typedef struct GdiFace
 {
+    MMFontFace provider;
     HDC dc;
     HFONT normal, monochrome;
-};
+} GdiFace;
 
 static int select_object(HDC dc, HGDIOBJ object)
 {
@@ -84,30 +85,9 @@ int mm_gdi_draw_text(void *native_dc, MMGdiText text, MMI32 x, MMI32 y, int opaq
     return TextOutW(dc, x, y, text.data, (int)text.count);
 }
 
-MMGdiFace *mm_gdi_face_open(void *native_font)
+static void close_face(void *context)
 {
-    LOGFONTW description;
-    MMGdiFace *face;
-
-    if (!native_font || GetObjectW((HFONT)native_font, sizeof(description), &description) != (int)sizeof(description))
-        return NULL;
-    face = calloc(1, sizeof(*face));
-    if (!face)
-        return NULL;
-    face->normal = CreateFontIndirectW(&description);
-    description.lfQuality = NONANTIALIASED_QUALITY;
-    face->monochrome = CreateFontIndirectW(&description);
-    face->dc = CreateCompatibleDC(NULL);
-    if (face->dc && face->normal && face->monochrome)
-        return face;
-    mm_gdi_face_close(face);
-    return NULL;
-}
-
-void mm_gdi_face_close(MMGdiFace *face)
-{
-    if (!face)
-        return;
+    GdiFace *face = context;
     if (face->dc)
         DeleteDC(face->dc);
     if (face->normal)
@@ -117,13 +97,14 @@ void mm_gdi_face_close(MMGdiFace *face)
     free(face);
 }
 
-int mm_gdi_face_measure(MMGdiFace *face, MMGdiText text, MMFontCellMetrics *cell, MMI32 *advance)
+static int measure_face(void *context, MMFontText text, MMFontFaceMetrics *out)
 {
+    GdiFace *face = context;
     if (!valid_text(text) || !select_object(face->dc, face->normal))
         return 0;
     if (!text.data)
         text.data = text.unit == 1 ? (const void *)"" : (const void *)L"";
-    return mm_gdi_measure_text(face->dc, text, 1, cell, advance);
+    return mm_gdi_measure_text(face->dc, text, 1, &out->cell, &out->advance);
 }
 
 typedef struct GdiBitmap
@@ -190,10 +171,10 @@ static int allocate_mask(void *context, size_t bytes, int opaque, MMGlyphPlanes 
     return mm_font_mask_allocate(raster->out, bytes, opaque, planes);
 }
 
-int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMFontMaskBuffer *out)
+static int rasterize_face(void *context, MMFontText text, int opaque, MMFontMaskBuffer *out)
 {
-    MMFontCellMetrics cell;
-    MMI32 advance;
+    GdiFace *face = context;
+    MMFontFaceMetrics metrics;
     MMPixelSurface surface;
     GdiBitmap bitmap = {0};
     GdiRaster raster;
@@ -201,11 +182,11 @@ int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMFontMas
     int ok = 0;
 
     mm_font_mask_clear(out);
-    if (!mm_gdi_face_measure(face, text, &cell, &advance))
+    if (!measure_face(face, text, &metrics))
         return 0;
     if (!text.count)
         return 1;
-    if (!mm_font_gdi_mask_surface(advance, cell.cell_height, &surface, &raster.origin))
+    if (!mm_font_gdi_mask_surface(metrics.advance, metrics.cell.cell_height, &surface, &raster.origin))
         return 0;
     raster.dc = face->dc;
     raster.text = text;
@@ -225,7 +206,7 @@ int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMFontMas
 
 typedef struct GdiPaint
 {
-    MMGdiFace *face;
+    GdiFace *face;
     MMGdiText text;
     MMU32 ink, paper;
     MMFontImageBuffer *out;
@@ -257,18 +238,18 @@ static int draw_patch(void *context, MMI32 x, MMI32 y, int opaque)
     return drawn;
 }
 
-int mm_gdi_face_paint32(MMGdiFace *face, MMGdiText text, const MMPixelSurface *source,
+static int paint_face(void *context, MMFontText text, const MMPixelSurface *source,
                        const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper, MMFontImageBuffer *out)
 {
-    MMFontCellMetrics cell;
-    MMI32 advance;
+    GdiFace *face = context;
+    MMFontFaceMetrics metrics;
     GdiPaint paint = {0};
     MMFontGdiPaint services = {NULL, allocate_image, create_patch, draw_patch};
     MMPixelRect bounds;
     int ok;
 
     mm_font_image_clear(out);
-    if (!mm_gdi_face_measure(face, text, &cell, &advance))
+    if (!measure_face(face, text, &metrics))
         return 0;
     if (!text.count)
         return mm_pixel_surface_valid(source);
@@ -278,11 +259,36 @@ int mm_gdi_face_paint32(MMGdiFace *face, MMGdiText text, const MMPixelSurface *s
     paint.paper = RGB(paper >> 16, paper >> 8, paper);
     paint.out = out;
     services.context = &paint;
-    ok = mm_font_gdi_paint32(source, placement, cell.cell_height, cell.leading, mode, &services, &bounds);
+    ok = mm_font_gdi_paint32(source, placement, metrics.cell.cell_height, metrics.cell.leading, mode, &services, &bounds);
     close_bitmap(&paint.bitmap, face->dc);
     if (ok)
         mm_font_image_set_bounds(out, &bounds);
     else
         mm_font_image_clear(out);
     return ok;
+}
+
+MMFontFace *mm_gdi_face_open(void *native_font)
+{
+    static const MMFontFaceOps ops = {close_face, measure_face, rasterize_face, paint_face};
+    LOGFONTW description;
+    GdiFace *face;
+
+    if (!native_font || GetObjectW((HFONT)native_font, sizeof(description), &description) != (int)sizeof(description))
+        return NULL;
+    face = calloc(1, sizeof(*face));
+    if (!face)
+        return NULL;
+    face->normal = CreateFontIndirectW(&description);
+    description.lfQuality = NONANTIALIASED_QUALITY;
+    face->monochrome = CreateFontIndirectW(&description);
+    face->dc = CreateCompatibleDC(NULL);
+    if (!face->dc || !face->normal || !face->monochrome)
+    {
+        close_face(face);
+        return NULL;
+    }
+    face->provider.context = face;
+    face->provider.ops = &ops;
+    return &face->provider;
 }

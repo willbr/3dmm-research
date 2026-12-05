@@ -263,7 +263,7 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
     CHECK(bool(face));
     const unsigned short sample[] = {'F', 'o', 'n', 't'};
     KauaiFonts::Metrics expected;
-    CHECK(face->Measure({sample, 4, KauaiFonts::Encoding::utf16}, expected));
+    CHECK(KauaiFonts::Measure(*face, {sample, 4, KauaiFonts::Encoding::utf16}, expected));
 
     MMCaptionFonts services{};
     const std::unique_ptr<MarcusMovieFonts, decltype(&marcus_movie_fonts_close)> helper(

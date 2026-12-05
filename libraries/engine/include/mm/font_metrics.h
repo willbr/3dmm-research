@@ -56,19 +56,6 @@ int mm_font_place(const MMFontCellMetrics *, MMI32 advance, MMI32 x, MMI32 y, in
 unsigned mm_font_native_bounds(const MMFontCellMetrics *, MMI32 advance, MMI32 x, MMI32 y,
                                int horizontal, int vertical, MMPixelRect *);
 
-typedef struct MMFontRunProvider
-{
-    void *context;
-    int (*measure)(void *, MMFontCellMetrics *, MMI32 *advance);
-    int (*rasterize)(void *, int opaque); /* Optional for measurement alone. */
-} MMFontRunProvider;
-
-/* Place one measured run, then request its mask if the provider supplies a
- * rasterizer. Measurement or placement failure leaves the rectangles intact.
- * A successful placement remains available if mask production fails. */
-int mm_font_layout_run(const MMFontRunProvider *, MMI32 x, MMI32 y, int horizontal, int vertical, int opaque,
-                       MMFontPlacement *);
-
 #ifdef __cplusplus
 }
 #endif

@@ -87,7 +87,7 @@ std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
     return std::move(view.result);
 }
 
-std::unique_ptr<Face> FontCatalog::Open(const std::string &family, FreeTypeOptions options) const
+FacePtr FontCatalog::Open(const std::string &family, FreeTypeOptions options) const
 {
     return OpenFreeTypeSource(Find(family, options), options);
 }

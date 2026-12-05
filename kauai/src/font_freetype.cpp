@@ -7,8 +7,6 @@ namespace KauaiFonts
 {
 namespace
 {
-using NativeFace = std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)>;
-
 struct NativeRequest
 {
     MMFontCellMetrics cellOverride;
@@ -22,46 +20,11 @@ struct NativeRequest
     }
 };
 
-class FreeTypeFace final : public Face
-{
-    NativeFace face;
-    bool underline;
-
-  public:
-    FreeTypeFace(NativeFace face, bool underline) : face(std::move(face)), underline(underline)
-    {
-    }
-
-  private:
-    bool Measure(Text text, Metrics &metrics) override
-    {
-        const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
-        MMFreeTypeMetrics measured;
-        const bool ok = mm_freetype_measure(face.get(), KauaiText::Services(), &input, &measured);
-        metrics = {measured.advance, measured.cell.cell_height, measured.cell.ascent, measured.cell.leading};
-        return ok;
-    }
-    bool Rasterize(Text text, Mask &mask, bool opaque) override
-    {
-        const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
-        return mm_freetype_rasterize_owned(face.get(), KauaiText::Services(), &input, opaque, underline, &mask) != 0;
-    }
-};
 } // namespace
 
-std::unique_ptr<Face> WrapFreeTypeFace(MMFreeTypeFace *handle, bool underline)
+FacePtr WrapFreeTypeFace(MMFreeTypeFace *handle, bool underline)
 {
-    NativeFace face{handle, mm_freetype_close};
-    if (!face)
-        return nullptr;
-    try
-    {
-        return std::make_unique<FreeTypeFace>(std::move(face), underline);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return nullptr;
-    }
+    return FacePtr(mm_freetype_bind_face(handle, KauaiText::Services(), underline));
 }
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
 {
@@ -85,7 +48,7 @@ bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<Fon
     faces.swap(result);
     return true;
 }
-std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options)
+FacePtr CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options)
 {
     try
     {
@@ -101,7 +64,7 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
         return nullptr;
     }
 }
-std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
+FacePtr OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
 {
     const NativeRequest native(options);
     return WrapFreeTypeFace(mm_freetype_open_source(source, &native.value), options.underline);

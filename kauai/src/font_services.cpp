@@ -4,25 +4,27 @@
 #include "pixel_canvas.h"
 namespace KauaiFonts
 {
-bool Face::Paint32(Text text, const KauaiPixels::Surface32 &destination, const Placement &placement,
-                   std::uint32_t foreground, Background background, std::uint32_t backgroundColor, Image32 &image)
+bool Measure(Face &face, Text text, Metrics &metrics)
 {
-    mm_font_image_clear(&image);
+    MMFontFaceMetrics native{{metrics.ascent, metrics.cellHeight, metrics.externalLeading}, metrics.advance};
+    const bool measured = mm_font_face_measure(&face, NativeText(text), &native) != 0;
+    metrics = {native.advance, native.cell.cell_height, native.cell.ascent, native.cell.leading};
+    return measured;
+}
+bool Rasterize(Face &face, Text text, Mask &mask, bool opaqueBackground)
+{
+    return mm_font_face_rasterize(&face, NativeText(text), opaqueBackground, &mask) != 0;
+}
+bool Paint32(Face &face, Text text, const KauaiPixels::Surface32 &destination, const Placement &placement,
+             std::uint32_t foreground, Background background, std::uint32_t backgroundColor, Image32 &image)
+{
     static_assert(static_cast<int>(Background::transparent) == MM_FONT_PAINT_TRANSPARENT &&
                   static_cast<int>(Background::opaque) == MM_FONT_PAINT_OPAQUE &&
                   static_cast<int>(Background::invert) == MM_FONT_PAINT_INVERT, "text background modes");
     const MMPixelSurface source{destination.pixels, destination.width, destination.height, destination.pitch, 32};
-    if (!mm_pixel_surface_valid(&source) ||
-        (background != Background::transparent && background != Background::opaque && background != Background::invert))
-        return false;
-    Mask mask;
-    if (!Rasterize(text, mask, background == Background::opaque))
-        return false;
-    const MMFontPlacement native{{placement.logical.left, placement.logical.top,
-                                  placement.logical.right, placement.logical.bottom},
-                                 {placement.cell.left, placement.cell.top, placement.cell.right, placement.cell.bottom}};
-    return mm_font_paint32_owned(&source, &native, &mask, foreground, static_cast<int>(background), backgroundColor,
-                                 &image) != 0;
+    const auto native = NativePlacement(placement);
+    return mm_font_face_paint32(&face, NativeText(text), &source, &native, foreground,
+                                 static_cast<int>(background), backgroundColor, &image) != 0;
 }
 bool Place(const Metrics &metrics, std::int32_t x, std::int32_t y, Horizontal horizontal, Vertical vertical,
            Placement &placement)

@@ -14,7 +14,7 @@ namespace
 ProviderStats stats; // Studio's UI-thread service, like the graphics ports.
 } // namespace
 #ifdef KAUAI_FREETYPE
-std::unique_ptr<Face> OpenFileFont(const MMFileFontHost *host, Text family, std::int32_t pixels, bool bold, bool italic,
+FacePtr OpenFileFont(const MMFileFontHost *host, Text family, std::int32_t pixels, bool bold, bool italic,
                                    bool underline)
 {
     const MMFreeTypeText input{family.data, family.units, TextUnit(family.encoding)};
@@ -85,7 +85,7 @@ bool BuildStudioFontList(MMStringTable &table, MMStringCompare compare, MMU32 &s
     return false;
 #endif
 }
-std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline)
+FacePtr CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline)
 {
 #ifdef KAUAI_FREETYPE
     auto face = OpenFileFont(mm_studio_file_font_host(), family, pixels, bold, italic, underline);

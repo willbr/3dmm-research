@@ -40,7 +40,7 @@ class FontCatalog
     // explicitly requested. Use the normal face's pitch when available.
     std::vector<FamilyInfo> Families(bool includeBitmaps = false) const;
     // An unknown family fails; the caller owns any substitution policy.
-    std::unique_ptr<Face> Open(const std::string &family, FreeTypeOptions options) const;
+    FacePtr Open(const std::string &family, FreeTypeOptions options) const;
 };
 } // namespace KauaiFonts
 #endif

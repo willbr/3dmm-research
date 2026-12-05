@@ -17,14 +17,14 @@ constexpr int Pixels = 11;
 constexpr int CellPixels = 13;
 struct Source
 {
-    std::unique_ptr<KauaiFonts::Face> probe;
+    KauaiFonts::FacePtr probe;
 };
 struct Baked
 {
-    std::unique_ptr<KauaiFonts::Face> face;
+    KauaiFonts::FacePtr face;
     KauaiFonts::Metrics metrics;
 };
-inline std::unique_ptr<KauaiFonts::Face> Open(ImFontConfig *source)
+inline KauaiFonts::FacePtr Open(ImFontConfig *source)
 {
     return KauaiFonts::CreateStudioFace(
         {source->FontData, std::strlen(static_cast<const char *>(source->FontData))},
@@ -58,13 +58,15 @@ inline const ImFontLoader *Loader()
         result.FontSrcContainsGlyph = [](ImFontAtlas *, ImFontConfig *source, ImWchar codepoint) {
             std::uint16_t units[2];
             KauaiFonts::Metrics metrics;
-            return static_cast<Source *>(source->FontLoaderData)->probe->Measure(Character(codepoint, units), metrics);
+            return KauaiFonts::Measure(*static_cast<Source *>(source->FontLoaderData)->probe,
+                                        Character(codepoint, units), metrics);
         };
         result.FontBakedSrcLoaderDataSize = sizeof(Baked);
         result.FontBakedInit = [](ImFontAtlas *, ImFontConfig *source, ImFontBaked *font, void *memory) {
             auto data = IM_PLACEMENT_NEW(memory) Baked();
             data->face = Open(source);
-            if (!data->face || !data->face->Measure({"Ag", 2}, data->metrics) || data->metrics.cellHeight <= 0)
+            if (!data->face || !KauaiFonts::Measure(*data->face, {"Ag", 2}, data->metrics) ||
+                data->metrics.cellHeight <= 0)
                 return false;
             const float scale = font->Size / data->metrics.cellHeight;
             font->Ascent = std::round(data->metrics.ascent * scale);
@@ -80,7 +82,7 @@ inline const ImFontLoader *Loader()
             std::uint16_t units[2];
             const auto text = Character(codepoint, units);
             KauaiFonts::Metrics metrics;
-            if (!data.face->Measure(text, metrics))
+            if (!KauaiFonts::Measure(*data.face, text, metrics))
                 return false;
             const float scale = font->Size / data.metrics.cellHeight;
             const float width = std::round(metrics.advance * scale);
@@ -90,7 +92,7 @@ inline const ImFontLoader *Loader()
                 return true;
             }
             KauaiFonts::Mask mask;
-            if (!data.face->Rasterize(text, mask, false))
+            if (!KauaiFonts::Rasterize(*data.face, text, mask))
                 return false;
             const auto &bounds = mask.bounds;
             glyph->Codepoint = codepoint;

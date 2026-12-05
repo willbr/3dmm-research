@@ -273,7 +273,7 @@ static bool TextDrawing()
                                                          (style & fontItalic) != 0, (style & fontUnderline) != 0);
                 CHECK(face);
                 KauaiFonts::Metrics metrics;
-                CHECK(face->Measure(input, metrics));
+                CHECK(KauaiFonts::Measure(*face, input, metrics));
                 for (int horizontal = 0; horizontal < tahLim; ++horizontal)
                     for (int vertical = 0; vertical < tavLim; ++vertical)
                         for (int background : {0, 1, 2})
@@ -313,7 +313,7 @@ static bool TextDrawing()
                                 // clipping and packed-format conversion.
                                 for (auto &pixel : reference)
                                     pixel = depth == 16 ? 0xAD52AD : depth == 24 ? 0x555555 : 0x55555555;
-                                CHECK(face->Paint32(input, {reference.data(), width, height, width * 4}, placement,
+                                CHECK(KauaiFonts::Paint32(*face, input, {reference.data(), width, height, width * 4}, placement,
                                                     0xFFFFFF,
                                                     background == 0   ? KauaiFonts::Background::transparent
                                                     : background == 1 ? KauaiFonts::Background::opaque
@@ -321,7 +321,7 @@ static bool TextDrawing()
                                                     0, image));
                             }
                             else
-                                CHECK(face->Rasterize(input, mask, background == 1));
+                                CHECK(KauaiFonts::Rasterize(*face, input, mask, background == 1));
                             for (int y = 6; y < 59; ++y)
                                 for (int x = 7; x < 109; ++x)
                                 {

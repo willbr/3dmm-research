@@ -1,11 +1,12 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef KAUAI_FONT_SERVICES_H
 #define KAUAI_FONT_SERVICES_H
-#include "mm/font_paint.h"
+#include "mm/font_face.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 #include <string>
+#include <memory>
 class RC;
 class Region;
 namespace KauaiPixels
@@ -39,6 +40,10 @@ struct Text
     std::size_t units;
     Encoding encoding = Encoding::legacyBytes;
 };
+inline MMFontText NativeText(Text text)
+{
+    return {text.data, text.units, TextUnit(text.encoding)};
+}
 // Decode counted host text to UTF-8, preserving empty strings and embedded
 // NULs. Malformed UTF-16 fails; this does not rewrite stored movie strings.
 bool TextToUtf8(Text text, std::string &utf8);
@@ -75,6 +80,12 @@ struct Placement
     Bounds logical; // Includes external leading, for legacy layout and boxes.
     Bounds cell;    // GDI-compatible opaque background and glyph cell origin.
 };
+inline MMFontPlacement NativePlacement(const Placement &placement)
+{
+    const auto &logical = placement.logical;
+    const auto &cell = placement.cell;
+    return {{logical.left, logical.top, logical.right, logical.bottom}, {cell.left, cell.top, cell.right, cell.bottom}};
+}
 enum class Background
 {
     transparent,
@@ -89,25 +100,22 @@ struct Image32 : MMFontImageBuffer
     Image32 &operator=(const Image32 &) = delete;
     const MMU32 *Pixels() const { return static_cast<const MMU32 *>(view.pixels); }
 };
-class Face
+using Face = MMFontFace;
+struct FaceDeleter
 {
-  public:
-    virtual ~Face() = default;
-    virtual bool Measure(Text text, Metrics &metrics) = 0;
-    virtual bool Rasterize(Text text, Mask &mask, bool opaqueBackground = false) = 0;
-    // Optional color rendering preserves backend smoothing, including LCD
-    // blending against existing pixels. Returned image bounds are absolute;
-    // the borrowed destination is read-only and remains unchanged on failure.
-    // Output image storage must be separate from the borrowed destination.
-    virtual bool Paint32(Text, const KauaiPixels::Surface32 &, const Placement &, std::uint32_t, Background,
-                         std::uint32_t, Image32 &);
-    // Paint and clip into RGB555/BGR24/BGRX32 storage. Failure leaves the
-    // destination unchanged. RGB555 requires a Paint32 provider that preserves
-    // the high byte for untouched/inverted pixels and clears it for ink writes
-    // (the default implementation does). Native GDI RGB555 smoothing is separate.
-    bool DrawPacked(Text, const KauaiPixels::PackedSurface &, const Placement &, std::uint32_t, Background,
-                    std::uint32_t, const RC *clip = nullptr, Region *region = nullptr);
+    void operator()(Face *face) const { mm_font_face_close(face); }
 };
+using FacePtr = std::unique_ptr<Face, FaceDeleter>;
+
+bool Measure(Face &, Text, Metrics &);
+bool Rasterize(Face &, Text, Mask &, bool opaqueBackground = false);
+// The destination stays read-only. The patch owns separate storage.
+bool Paint32(Face &, Text, const KauaiPixels::Surface32 &, const Placement &, std::uint32_t, Background,
+             std::uint32_t, Image32 &);
+// Paint and clip into RGB555/BGR24/BGRX32 storage. Failure leaves the
+// destination unchanged. Native GDI RGB555 smoothing uses its own path.
+bool DrawPacked(Face &, Text, const KauaiPixels::PackedSurface &, const Placement &, std::uint32_t, Background,
+                std::uint32_t, const RC *clip = nullptr, Region *region = nullptr);
 bool Place(const Metrics &metrics, std::int32_t x, std::int32_t y, Horizontal horizontal, Vertical vertical,
            Placement &placement);
 } // namespace KauaiFonts

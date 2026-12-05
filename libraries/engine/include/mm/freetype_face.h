@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ENGINE_FREETYPE_FACE_H
 #define MM_ENGINE_FREETYPE_FACE_H
-#include "font_metrics.h"
+#include "font_face.h"
 #include "font_sources.h"
 #include "glyph_bitmap.h"
 #include "text.h"
@@ -55,18 +55,12 @@ void mm_freetype_begin_run(const MMFreeTypeFace *, MMFreeTypeRun *);
  * be zeroed or owned. Failure leaves the layout, position and mask intact. */
 int mm_freetype_glyph(MMFreeTypeFace *, MMU32 character, MMGlyphLayout *, MMGlyphPosition *, MMGlyphMask *);
 
-typedef struct MMFreeTypeText
-{
-    const void *data;
-    size_t count;
-    unsigned unit; /* One-byte ANSI or native-endian UTF-16. */
-} MMFreeTypeText;
+typedef MMFontText MMFreeTypeText;
+typedef MMFontFaceMetrics MMFreeTypeMetrics;
 
-typedef struct MMFreeTypeMetrics
-{
-    MMFontCellMetrics cell;
-    MMI32 advance;
-} MMFreeTypeMetrics;
+/* Transfer an open FreeType face into the shared font interface. The text
+ * host is borrowed until close. Close the returned handle through the interface. */
+MMFontFace *mm_freetype_bind_face(MMFreeTypeFace *, const MMTextHost *, int underline);
 
 /* On failure, publish the face's cell metrics with zero advance. */
 int mm_freetype_measure(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeText *, MMFreeTypeMetrics *);

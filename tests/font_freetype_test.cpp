@@ -70,7 +70,7 @@ int main(int argc, char **argv)
         auto selected = catalog.Open(Family(source), options);
         CHECK(selected);
         Metrics metrics;
-        CHECK(selected->Measure({"AV fj", 5}, metrics) && metrics.cellHeight > 0 && metrics.ascent > 0);
+        CHECK(KauaiFonts::Measure(*selected, {"AV fj", 5}, metrics) && metrics.cellHeight > 0 && metrics.ascent > 0);
     }
     FontPath fixtureDirectory;
     for (auto ch = argv[1]; *ch; ++ch)
@@ -108,7 +108,7 @@ int main(int argc, char **argv)
             options.faceIndex = info.faceIndex;
             auto face = CreateFreeTypeFace(bytes, options);
             Metrics metrics;
-            CHECK(face && face->Measure({"AV fj", 5}, metrics) && metrics.cellHeight > 0);
+            CHECK(face && KauaiFonts::Measure(*face, {"AV fj", 5}, metrics) && metrics.cellHeight > 0);
         }
     }
     options = {};
@@ -184,7 +184,7 @@ int main(int argc, char **argv)
         CHECK(coverage.coverage && coverage.width > 0 && coverage.height > 0);
         mm_glyph_mask_clear(&coverage);
     }
-    std::unique_ptr<Face> bundledFace;
+    FacePtr bundledFace;
     std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> nativeBundled{nullptr, mm_freetype_close};
     const MMFreeTypeRequest sourceRequest{16, 65535, 1, 0, 0, 1, 0, nullptr};
     {
@@ -199,7 +199,7 @@ int main(int argc, char **argv)
         CHECK(nativeBundled);
     }
     Metrics bundledMetrics;
-    CHECK(bundledFace->Measure({"AV fj", 5}, bundledMetrics) && bundledMetrics.cellHeight > 0);
+    CHECK(KauaiFonts::Measure(*bundledFace, {"AV fj", 5}, bundledMetrics) && bundledMetrics.cellHeight > 0);
     const MMFreeTypeText sample{"AV fj", 5, 1};
     MMFreeTypeMetrics nativeMetrics;
     CHECK(mm_freetype_measure(nativeBundled.get(), nullptr, &sample, &nativeMetrics));
@@ -217,8 +217,8 @@ int main(int argc, char **argv)
     const char16_t malformed[] = {'A', 0xd800, 'B', 0xdc00};
     const char16_t replaced[] = {'A', 0xfffd, 'B', 0xfffd};
     Mask beforeReplacement, afterReplacement;
-    CHECK(bundledFace->Rasterize({malformed, 4, Encoding::utf16}, beforeReplacement, true) &&
-          bundledFace->Rasterize({replaced, 4, Encoding::utf16}, afterReplacement, true));
+    CHECK(KauaiFonts::Rasterize(*bundledFace, {malformed, 4, Encoding::utf16}, beforeReplacement, true) &&
+          KauaiFonts::Rasterize(*bundledFace, {replaced, 4, Encoding::utf16}, afterReplacement, true));
     CHECK(beforeReplacement.bounds.left == afterReplacement.bounds.left &&
           beforeReplacement.bounds.top == afterReplacement.bounds.top &&
           beforeReplacement.bounds.width == afterReplacement.bounds.width &&
@@ -236,10 +236,10 @@ int main(int argc, char **argv)
             const char phrase[] = " A Newdream Production";
             Metrics a, b;
             Mask plainInk, boldInk;
-            CHECK(normal && bold && normal->Measure({phrase, sizeof(phrase) - 1}, a) &&
-                  bold->Measure({phrase, sizeof(phrase) - 1}, b));
+            CHECK(normal && bold && KauaiFonts::Measure(*normal, {phrase, sizeof(phrase) - 1}, a) &&
+                  KauaiFonts::Measure(*bold, {phrase, sizeof(phrase) - 1}, b));
             CHECK(b.advance == a.advance + sizeof(phrase) - 1 && b.cellHeight == a.cellHeight && b.ascent == a.ascent);
-            CHECK(normal->Rasterize({"H", 1}, plainInk) && bold->Rasterize({"H", 1}, boldInk));
+            CHECK(KauaiFonts::Rasterize(*normal, {"H", 1}, plainInk) && KauaiFonts::Rasterize(*bold, {"H", 1}, boldInk));
             CHECK(boldInk.bounds.height == plainInk.bounds.height && boldInk.bounds.top == plainInk.bounds.top &&
                   boldInk.bounds.width == plainInk.bounds.width + 1);
         }
@@ -258,15 +258,15 @@ int main(int argc, char **argv)
             const char16_t wide[] = u"AV fj\u00E9";
             Metrics a, b;
             Mask first, again;
-            if (!face->Measure({narrow, 6}, a))
+            if (!KauaiFonts::Measure(*face, {narrow, 6}, a))
             {
                 std::fprintf(stderr, "Measure failed: source=%d style=%d\n", source, style);
                 return 1;
             }
-            CHECK(face->Measure({wide, 6, Encoding::utf16}, b));
+            CHECK(KauaiFonts::Measure(*face, {wide, 6, Encoding::utf16}, b));
             CHECK(a.advance > 0 && a.advance == b.advance && a.cellHeight == b.cellHeight && a.ascent > 0);
-            CHECK(face->Rasterize({narrow, 6}, first, true));
-            CHECK(face->Rasterize({wide, 6, Encoding::utf16}, again, true));
+            CHECK(KauaiFonts::Rasterize(*face, {narrow, 6}, first, true));
+            CHECK(KauaiFonts::Rasterize(*face, {wide, 6, Encoding::utf16}, again, true));
             CHECK(first.bounds.width == again.bounds.width && first.bounds.height == again.bounds.height &&
                   first.bounds.left == again.bounds.left && first.bounds.top == again.bounds.top &&
                   SamePlanes(first, again) && first.bytes != 0);
@@ -279,18 +279,18 @@ int main(int argc, char **argv)
             }
             CHECK(ink);
             Mask repeat;
-            CHECK(face->Rasterize({narrow, 6}, repeat, true));
+            CHECK(KauaiFonts::Rasterize(*face, {narrow, 6}, repeat, true));
             CHECK(SamePlanes(repeat, first));
             std::vector<std::uint32_t> pixels(256 * 128, 0x112233);
             KauaiPixels::Surface32 surface = {pixels.data(), 256, 128, 256 * 4};
             Placement placement;
             CHECK(Place(a, 15, 15, Horizontal::left, Vertical::top, placement));
             Image32 image;
-            CHECK(face->Paint32({narrow, 6}, surface, placement, 0xFF0000, Background::opaque, 0xFFFFFF, image));
+            CHECK(KauaiFonts::Paint32(*face, {narrow, 6}, surface, placement, 0xFF0000, Background::opaque, 0xFFFFFF, image));
             CHECK(image.view.width > 0 && image.view.height > 0 && image.view.count != 0);
             for (auto pixel : pixels)
                 CHECK(pixel == 0x112233);
-            CHECK(!face->Measure({nullptr, 1}, b));
+            CHECK(!KauaiFonts::Measure(*face, {nullptr, 1}, b));
         }
     }
     options = {};
@@ -312,15 +312,15 @@ int main(int argc, char **argv)
     options.legacyCellMetrics = true;
     auto legacy = CreateFreeTypeFace(noWindowsTables, options);
     Metrics genericMetrics, legacyMetrics;
-    CHECK(generic && legacy && generic->Measure({"AV", 2}, genericMetrics) &&
-          legacy->Measure({"AV", 2}, legacyMetrics));
+    CHECK(generic && legacy && KauaiFonts::Measure(*generic, {"AV", 2}, genericMetrics) &&
+          KauaiFonts::Measure(*legacy, {"AV", 2}, legacyMetrics));
     CHECK(genericMetrics.cellHeight == legacyMetrics.cellHeight && genericMetrics.ascent == legacyMetrics.ascent &&
           genericMetrics.externalLeading == legacyMetrics.externalLeading);
     options.legacyCellMetrics = false;
     auto smooth = CreateFreeTypeFace(Read(argv[1]), options);
     CHECK(smooth);
     Mask gray;
-    CHECK(smooth->Rasterize({"AV fj", 5}, gray));
+    CHECK(KauaiFonts::Rasterize(*smooth, {"AV fj", 5}, gray));
     bool fractional = false;
     for (std::size_t i = 0; i < gray.bytes; ++i)
     {
@@ -328,16 +328,16 @@ int main(int argc, char **argv)
         fractional |= alpha != 0 && alpha != 255;
     }
     CHECK(fractional);
-    CHECK(smooth->Rasterize({nullptr, 0}, gray) && !gray.bytes && !gray.planes.coverage && !gray.bounds.width);
-    CHECK(smooth->Rasterize({"AV", 2}, gray, true) && gray.planes.background);
-    CHECK(!smooth->Rasterize({nullptr, 1}, gray) && !gray.bytes && !gray.planes.coverage &&
+    CHECK(KauaiFonts::Rasterize(*smooth, {nullptr, 0}, gray) && !gray.bytes && !gray.planes.coverage && !gray.bounds.width);
+    CHECK(KauaiFonts::Rasterize(*smooth, {"AV", 2}, gray, true) && gray.planes.background);
+    CHECK(!KauaiFonts::Rasterize(*smooth, {nullptr, 1}, gray) && !gray.bytes && !gray.planes.coverage &&
           !gray.planes.background && !gray.bounds.width);
     options.useCellMetrics = true;
     options.cellMetrics = {0, 23, 18, 2};
     auto compatible = CreateFreeTypeFace(Read(argv[1]), options);
     CHECK(compatible);
     Metrics retained;
-    CHECK(compatible->Measure({"AV", 2}, retained));
+    CHECK(KauaiFonts::Measure(*compatible, {"AV", 2}, retained));
     CHECK(retained.cellHeight == 23 && retained.ascent == 18 && retained.externalLeading == 2);
     options = {};
     options.legacyCellMetrics = true;
@@ -347,12 +347,12 @@ int main(int argc, char **argv)
     Metrics originalMetrics, enlargedMetrics;
     Mask originalMask, enlargedMask;
     CHECK(originalBitmap && enlargedBitmap);
-    CHECK(originalBitmap->Measure({"AV", 2}, originalMetrics) && enlargedBitmap->Measure({"AV", 2}, enlargedMetrics));
+    CHECK(KauaiFonts::Measure(*originalBitmap, {"AV", 2}, originalMetrics) && KauaiFonts::Measure(*enlargedBitmap, {"AV", 2}, enlargedMetrics));
     CHECK(enlargedMetrics.advance == originalMetrics.advance * 2 &&
           enlargedMetrics.cellHeight == originalMetrics.cellHeight * 2 &&
           enlargedMetrics.ascent == originalMetrics.ascent * 2);
-    CHECK(originalBitmap->Rasterize({"AV", 2}, originalMask, true) &&
-          enlargedBitmap->Rasterize({"AV", 2}, enlargedMask, true));
+    CHECK(KauaiFonts::Rasterize(*originalBitmap, {"AV", 2}, originalMask, true) &&
+          KauaiFonts::Rasterize(*enlargedBitmap, {"AV", 2}, enlargedMask, true));
     const auto &small = originalMask.bounds;
     const auto &large = enlargedMask.bounds;
     CHECK(large.width == small.width * 2 && large.height == small.height * 2 &&

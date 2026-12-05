@@ -135,10 +135,10 @@ int main(int argc, char **argv)
     CHECK(!OpenFileFont(host.get(), {"Missing family", 14}, 16, false, false, false));
     auto system = OpenFileFont(host.get(), {"System", 6}, 16, false, false, false);
     Metrics bitmapMetrics;
-    CHECK(system && system->Measure({"AV fj", 5}, bitmapMetrics) && bitmapMetrics.cellHeight > 0);
+    CHECK(system && KauaiFonts::Measure(*system, {"AV fj", 5}, bitmapMetrics) && bitmapMetrics.cellHeight > 0);
     auto largeSystem = OpenFileFont(host.get(), {"System", 6}, 24, false, false, false);
     Metrics largeBitmap;
-    CHECK(largeSystem && largeSystem->Measure({"AV fj", 5}, largeBitmap));
+    CHECK(largeSystem && KauaiFonts::Measure(*largeSystem, {"AV fj", 5}, largeBitmap));
     CHECK(largeBitmap.cellHeight == bitmapMetrics.cellHeight && largeBitmap.advance == bitmapMetrics.advance);
     {
         struct Installed
@@ -203,10 +203,10 @@ int main(int argc, char **argv)
         auto alias = OpenFileFont(host.get(), {"System", 6}, 16, true, true, true);
         Metrics expected, measured;
         Mask mask;
-        CHECK(actual && alias && actual->Measure({"AV fj", 5}, expected) && alias->Measure({"AV fj", 5}, measured));
+        CHECK(actual && alias && KauaiFonts::Measure(*actual, {"AV fj", 5}, expected) && KauaiFonts::Measure(*alias, {"AV fj", 5}, measured));
         CHECK(expected.cellHeight == measured.cellHeight && expected.advance == measured.advance &&
               expected.ascent == measured.ascent);
-        CHECK(alias->Rasterize({"AV fj", 5}, mask) && mask.bytes != 0);
+        CHECK(KauaiFonts::Rasterize(*alias, {"AV fj", 5}, mask) && mask.bytes != 0);
     }
     root.recursive = 0;
     CHECK(!mm_freetype_host_configure(host.get(), &config)); // The outline lives two levels down.

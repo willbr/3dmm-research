@@ -349,17 +349,17 @@ int main()
                                     DeleteObject(native); // The host face must own its own font lifetime.
                                     KauaiFonts::Metrics measured;
                                     KauaiFonts::Mask mask;
-                                    if (!face || !face->Measure({text, static_cast<std::size_t>(length)}, measured) ||
+                                    if (!face || !KauaiFonts::Measure(*face, {text, static_cast<std::size_t>(length)}, measured) ||
                                         measured.advance != expected.right - expected.left ||
-                                        !face->Rasterize({text, static_cast<std::size_t>(length)}, mask, true) ||
+                                        !KauaiFonts::Rasterize(*face, {text, static_cast<std::size_t>(length)}, mask, true) ||
                                         !mask.planes.coverage || !mask.planes.background)
                                         return 1;
                                     KauaiFonts::Metrics narrow, wide;
                                     const char16_t unicode[] = u"AV fj";
-                                    if (!face->Measure({"AV fj", 5}, narrow) ||
-                                        !face->Measure({unicode, 5, KauaiFonts::Encoding::utf16}, wide) ||
+                                    if (!KauaiFonts::Measure(*face, {"AV fj", 5}, narrow) ||
+                                        !KauaiFonts::Measure(*face, {unicode, 5, KauaiFonts::Encoding::utf16}, wide) ||
                                         narrow.advance != wide.advance || narrow.cellHeight != wide.cellHeight ||
-                                        face->Measure({nullptr, 1}, wide))
+                                        KauaiFonts::Measure(*face, {nullptr, 1}, wide))
                                         return 1;
                                 }
                                 reference->DrawRgch(const_cast<achar *>(text), length, point, &drawing, &font);
@@ -446,10 +446,10 @@ int main()
                 KauaiFonts::Metrics metrics;
                 KauaiFonts::Mask glyphs;
                 if (!portable || after.portable != before.portable + 1 || after.fallback != before.fallback ||
-                    !portable->Measure({"AV fj\xE9", 6}, metrics) ||
+                    !KauaiFonts::Measure(*portable, {"AV fj\xE9", 6}, metrics) ||
                     metrics.ascent != expected.tmAscent || metrics.cellHeight != expected.tmHeight ||
                     metrics.externalLeading != expected.tmExternalLeading ||
-                    !portable->Rasterize({"AV fj\xE9", 6}, glyphs, true) || !glyphs.bytes)
+                    !KauaiFonts::Rasterize(*portable, {"AV fj\xE9", 6}, glyphs, true) || !glyphs.bytes)
                     return 1;
                 ++selectedFaces;
             }
@@ -556,7 +556,7 @@ int main()
                         TEXTMETRICA expected = {};
                         GetTextMetricsA(sourceDc, &expected);
                         KauaiFonts::Metrics actual;
-                        if (!portable || !portable->Measure({"AV fj", 5}, actual) ||
+                        if (!portable || !KauaiFonts::Measure(*portable, {"AV fj", 5}, actual) ||
                             after.nativeBootstraps != before.nativeBootstraps ||
                             after.portable != before.portable + 1 || actual.cellHeight != expected.tmHeight ||
                             actual.ascent != expected.tmAscent || actual.externalLeading != expected.tmExternalLeading)
