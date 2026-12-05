@@ -3337,6 +3337,9 @@ The same host builds Studio's portable font list in a staged C89 string
 table. It keeps native collation, fixed-pitch flags and the System index.
 Studio supplies the table's allocation and publishes it after a successful
 build.
+`font_metrics.c` also places Studio text. It returns the logical rectangle
+with external leading and the glyph cell rectangle with its own origin
+for odd-width centered runs. It publishes both after checking their edges.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

@@ -30176,3 +30176,27 @@ suite `20261205T011154Z-d5741cea`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio text placement (5 December 2026)
+
+The native font catalogue fixture checked odd-width centering, baseline and
+bottom alignment, external leading, signed coordinate limits, and unchanged
+output on failure. The previous Studio implementation and the native routine
+matched all 362,710 boundary and seeded cases under AddressSanitizer. The
+placement code passed strict C89 on Windows and cross-compiled for x86 and
+x64 Linux and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the Studio font and
+portable pixel fixtures. The SDL runtime compile check, 30 x86 checks,
+the standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the reference
+save/load trace on their first runs. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+The static-caption suite `20261205T011828Z-544871da`, scrolling-caption
+suite `20261205T011828Z-c7353cc7`, and background suite
+`20261205T011828Z-dcec9884` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

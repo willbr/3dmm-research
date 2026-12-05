@@ -129,6 +129,12 @@ static int outline_cell(const MMFontOutlineMetrics *outline, MMFontCellMetrics *
     return 1;
 }
 
+static int valid_cell(const MMFontCellMetrics *cell)
+{
+    return cell->ascent >= 0 && cell->cell_height >= cell->ascent && cell->leading >= 0 &&
+           cell->cell_height <= 2147483647L - cell->leading;
+}
+
 int mm_font_cell_metrics(const MMFontMetricInput *input, MMFontCellMetrics *out)
 {
     MMFontCellMetrics cell;
@@ -147,9 +153,71 @@ int mm_font_cell_metrics(const MMFontMetricInput *input, MMFontCellMetrics *out)
         if (!scale_cell(&cell, input->bitmap_scale))
             return 0;
     }
-    if (cell.ascent < 0 || cell.cell_height < cell.ascent || cell.leading < 0 ||
-        cell.cell_height > 2147483647L - cell.leading)
+    if (!valid_cell(&cell))
         return 0;
     *out = cell;
+    return 1;
+}
+
+/* Both offset and extent are nonnegative, making each bound check safe in
+ * one word. The intermediate start is itself a published edge. */
+static int place_span(MMI32 anchor, MMI32 offset, MMI32 extent, MMI32 *first, MMI32 *last)
+{
+    MMI32 start;
+    if (anchor < (-2147483647L - 1L) + offset)
+        return 0;
+    start = anchor - offset;
+    if (start > 2147483647L - extent)
+        return 0;
+    *first = start;
+    *last = start + extent;
+    return 1;
+}
+
+int mm_font_place(const MMFontCellMetrics *cell, MMI32 advance, MMI32 x, MMI32 y, int horizontal, int vertical,
+                  MMFontPlacement *out)
+{
+    MMFontPlacement placed;
+    MMI32 height, left = 0, cell_left = 0, top = 0, cell_top = 0;
+    if (advance < 0 || !valid_cell(cell))
+        return 0;
+    height = cell->cell_height + cell->leading;
+    switch (horizontal)
+    {
+    case MM_FONT_ALIGN_LEFT:
+        break;
+    case MM_FONT_ALIGN_CENTER:
+        left = advance / 2;
+        cell_left = left + advance % 2;
+        break;
+    case MM_FONT_ALIGN_RIGHT:
+        left = cell_left = advance;
+        break;
+    default:
+        return 0;
+    }
+    switch (vertical)
+    {
+    case MM_FONT_ALIGN_TOP:
+        break;
+    case MM_FONT_ALIGN_MIDDLE:
+        top = cell_top = height / 2;
+        break;
+    case MM_FONT_ALIGN_BASELINE:
+        top = cell_top = cell->ascent;
+        break;
+    case MM_FONT_ALIGN_BOTTOM:
+        top = height;
+        cell_top = cell->cell_height;
+        break;
+    default:
+        return 0;
+    }
+    if (!place_span(x, left, advance, &placed.logical.left, &placed.logical.right) ||
+        !place_span(y, top, height, &placed.logical.top, &placed.logical.bottom) ||
+        !place_span(x, cell_left, advance, &placed.cell.left, &placed.cell.right) ||
+        !place_span(y, cell_top, cell->cell_height, &placed.cell.top, &placed.cell.bottom))
+        return 0;
+    *out = placed;
     return 1;
 }

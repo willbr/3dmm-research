@@ -3053,9 +3053,13 @@ It converts names to the native string format, uses Studio's collation to
 keep unique rows in order, and preserves each fixed-pitch flag. Studio
 publishes the completed string table and System index together.
 
-Next, move Studio's text placement into C89. Preserve both the reported
-layout rectangle and the glyph cell rectangle, including their different
-positions for odd-width centered text and their range checks.
+C89 now places Studio text and returns both the reported layout rectangle
+and the glyph cell rectangle. It preserves their distinct origins for
+odd-width centered text and validates every edge before publication.
+
+Next, move the default Studio 32-bit text mask compositor into C89.
+Preserve clipping, transparent and opaque drawing, inversion, and the
+native provider hooks for specialized rendering.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

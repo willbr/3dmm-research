@@ -464,6 +464,44 @@ static void check_font_cell_metrics(void)
     assert(!cell.ascent && !cell.cell_height && !cell.leading);
 }
 
+static int same_placement(const MMFontPlacement *left, const MMFontPlacement *right)
+{
+    return left->logical.left == right->logical.left && left->logical.top == right->logical.top &&
+           left->logical.right == right->logical.right && left->logical.bottom == right->logical.bottom &&
+           left->cell.left == right->cell.left && left->cell.top == right->cell.top &&
+           left->cell.right == right->cell.right && left->cell.bottom == right->cell.bottom;
+}
+
+static void check_font_placement(void)
+{
+    static const MMFontCellMetrics cell = {9, 12, 3}, tall = {1, 2, 2147483645L};
+    static const MMFontCellMetrics invalid = {1, 2, 2147483647L};
+    static const MMI32 maximum = 2147483647L, minimum = -2147483647L - 1L;
+    static const MMFontPlacement centered = {{20, 31, 41, 46}, {19, 31, 40, 43}};
+    static const MMFontPlacement bottom = {{9, 25, 30, 40}, {9, 28, 30, 40}};
+    MMFontPlacement result;
+
+    assert(mm_font_place(&cell, 21, 30, 40, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_BASELINE, &result));
+    assert(same_placement(&result, &centered));
+    assert(!mm_font_place(&invalid, 21, 30, 40, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_BASELINE, &result));
+    assert(!mm_font_place(&cell, 21, maximum, 0, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &result));
+    assert(!mm_font_place(&cell, 21, 0, 0, -1, MM_FONT_ALIGN_TOP, &result));
+    assert(!mm_font_place(&cell, 21, 0, 0, MM_FONT_ALIGN_LEFT, -1, &result));
+    assert(same_placement(&result, &centered));
+
+    assert(mm_font_place(&cell, 21, 30, 40, MM_FONT_ALIGN_RIGHT, MM_FONT_ALIGN_BOTTOM, &result));
+    assert(same_placement(&result, &bottom));
+    assert(!mm_font_place(&cell, maximum, -1073741825L, 0, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_TOP, &result));
+    assert(same_placement(&result, &bottom));
+    assert(mm_font_place(&cell, maximum, -1073741824L, 0, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_TOP, &result));
+    assert(result.logical.left == minimum + 1 && result.logical.right == 0);
+    assert(result.cell.left == minimum && result.cell.right == -1);
+
+    assert(mm_font_place(&tall, 0, minimum, 0, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_MIDDLE, &result));
+    assert(result.logical.top == -1073741823L && result.logical.bottom == 1073741824L);
+    assert(result.cell.top == result.logical.top && result.cell.bottom == -1073741821L);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -591,6 +629,7 @@ int main(void)
     check_glyph_bitmaps();
     check_glyph_layout();
     check_font_cell_metrics();
+    check_font_placement();
     check_glyph_composition();
     return 0;
 }

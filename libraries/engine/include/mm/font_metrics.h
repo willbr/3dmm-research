@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ENGINE_FONT_METRICS_H
 #define MM_ENGINE_FONT_METRICS_H
-#include "types.h"
+#include "pixel_raster.h"
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -35,6 +35,20 @@ typedef struct MMFontMetricInput
  * VDMX table falls back to the scaled OS/2 extents. WinFNT values are unscaled.
  * Failure leaves the published cell intact. */
 int mm_font_cell_metrics(const MMFontMetricInput *, MMFontCellMetrics *);
+
+enum { MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_RIGHT };
+enum { MM_FONT_ALIGN_TOP, MM_FONT_ALIGN_MIDDLE, MM_FONT_ALIGN_BASELINE, MM_FONT_ALIGN_BOTTOM };
+
+typedef struct MMFontPlacement
+{
+    MMPixelRect logical; /* Includes external leading for layout and boxes. */
+    MMPixelRect cell;    /* Glyph origin and opaque background. */
+} MMFontPlacement;
+
+/* Place a measured run relative to the anchor. Failure preserves both
+ * rectangles. Odd-width centering keeps the legacy logical and cell origins. */
+int mm_font_place(const MMFontCellMetrics *, MMI32 advance, MMI32 x, MMI32 y, int horizontal, int vertical,
+                  MMFontPlacement *);
 
 #ifdef __cplusplus
 }

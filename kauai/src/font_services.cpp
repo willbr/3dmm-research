@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_services.h"
+#include "mm/font_metrics.h"
 #include "pixel_canvas.h"
 #include <algorithm>
 #include <cstring>
@@ -95,59 +96,19 @@ bool Face::Paint32(Text text, const KauaiPixels::Surface32 &destination, const P
 bool Place(const Metrics &metrics, std::int32_t x, std::int32_t y, Horizontal horizontal, Vertical vertical,
            Placement &placement)
 {
-    if (metrics.advance < 0 || metrics.cellHeight < 0 || metrics.ascent < 0 || metrics.ascent > metrics.cellHeight ||
-        metrics.externalLeading < 0)
+    static_assert(static_cast<int>(Horizontal::left) == MM_FONT_ALIGN_LEFT &&
+                  static_cast<int>(Horizontal::center) == MM_FONT_ALIGN_CENTER &&
+                  static_cast<int>(Horizontal::right) == MM_FONT_ALIGN_RIGHT &&
+                  static_cast<int>(Vertical::top) == MM_FONT_ALIGN_TOP &&
+                  static_cast<int>(Vertical::center) == MM_FONT_ALIGN_MIDDLE &&
+                  static_cast<int>(Vertical::baseline) == MM_FONT_ALIGN_BASELINE &&
+                  static_cast<int>(Vertical::bottom) == MM_FONT_ALIGN_BOTTOM, "legacy text alignment values");
+    const MMFontCellMetrics cell{metrics.ascent, metrics.cellHeight, metrics.externalLeading};
+    MMFontPlacement native;
+    if (!mm_font_place(&cell, metrics.advance, x, y, static_cast<int>(horizontal), static_cast<int>(vertical), &native))
         return false;
-    const auto height = std::int64_t(metrics.cellHeight) + metrics.externalLeading;
-    if (height > INT32_MAX)
-        return false;
-    std::int64_t dx = 0, dy = 0, cellDy = 0;
-    switch (horizontal)
-    {
-    case Horizontal::left:
-        break;
-    case Horizontal::center:
-        dx = -metrics.advance / 2;
-        break;
-    case Horizontal::right:
-        dx = -std::int64_t(metrics.advance);
-        break;
-    default:
-        return false;
-    }
-    switch (vertical)
-    {
-    case Vertical::top:
-        break;
-    case Vertical::center:
-        dy = cellDy = -height / 2;
-        break;
-    case Vertical::baseline:
-        dy = cellDy = -std::int64_t(metrics.ascent);
-        break;
-    case Vertical::bottom:
-        dy = -height;
-        cellDy = -std::int64_t(metrics.cellHeight);
-        break;
-    default:
-        return false;
-    }
-    const auto left = x + dx, right = left + metrics.advance;
-    const auto top = y + dy, bottom = top + height;
-    // GDI centers odd-width runs half a pixel to the left of its legacy
-    // reported layout rectangle. Preserve both conventions independently.
-    const auto cellLeft =
-        std::int64_t(x) + (horizontal == Horizontal::center ? -(std::int64_t(metrics.advance) + 1) / 2 : dx);
-    const auto cellRight = cellLeft + metrics.advance;
-    const auto cellTop = y + cellDy, cellBottom = cellTop + metrics.cellHeight;
-    const auto fits = [](std::int64_t value) { return value >= INT32_MIN && value <= INT32_MAX; };
-    if (!fits(left) || !fits(right) || !fits(top) || !fits(bottom) || !fits(cellLeft) || !fits(cellRight) ||
-        !fits(cellTop) || !fits(cellBottom))
-        return false;
-    placement.logical = {static_cast<std::int32_t>(left), static_cast<std::int32_t>(top),
-                         static_cast<std::int32_t>(right), static_cast<std::int32_t>(bottom)};
-    placement.cell = {static_cast<std::int32_t>(cellLeft), static_cast<std::int32_t>(cellTop),
-                      static_cast<std::int32_t>(cellRight), static_cast<std::int32_t>(cellBottom)};
+    placement.logical = {native.logical.left, native.logical.top, native.logical.right, native.logical.bottom};
+    placement.cell = {native.cell.left, native.cell.top, native.cell.right, native.cell.bottom};
     return true;
 }
 } // namespace KauaiFonts
