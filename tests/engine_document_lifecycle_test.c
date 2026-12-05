@@ -2080,6 +2080,117 @@ static void scrollbar_tracking(void)
     CHECK(command.id == MM_DOC_SCROLL_END && command.argument == 13);
 }
 
+typedef struct ScrollPointerProbe
+{
+    MMScrollbar bar;
+    MMI32 part, final_value;
+    int reports, steps, ends, fail_step, fail_sample;
+    char trace[24];
+    unsigned count;
+} ScrollPointerProbe;
+
+static void pointer_step(ScrollPointerProbe *p, char step)
+{
+    CHECK(p->count < sizeof(p->trace) - 1);
+    p->trace[p->count++] = step;
+    p->trace[p->count] = '\0';
+}
+
+static MMI32 pointer_hit(void *context, MMPixelPoint point)
+{
+    ScrollPointerProbe *p = context;
+    pointer_step(p, 'h');
+    if (point.x == 1)
+        return p->part;
+    if (point.x == 3)
+        return MM_DOC_SCROLL_TO_VALUE;
+    return MM_DOC_SCROLL_NONE;
+}
+
+static int pointer_sample(void *context, MMPixelPoint *point)
+{
+    static const MMI32 samples[] = {2, 3, 1};
+    ScrollPointerProbe *p = context;
+    pointer_step(p, 'm');
+    if (p->fail_sample)
+        return -2;
+    if (p->reports == 3)
+        return 0;
+    point->x = samples[p->reports++];
+    return 1;
+}
+
+static void pointer_highlight(void *context, MMI32 action)
+{
+    ScrollPointerProbe *p = context;
+    CHECK(action == MM_DOC_SCROLL_NONE || action == p->part);
+    pointer_step(p, action == MM_DOC_SCROLL_NONE ? '-' : '+');
+}
+
+static MMI32 pointer_thumb(void *context, MMPixelPoint point)
+{
+    CHECK(point.x == 3 && point.y == 5);
+    pointer_step(context, 't');
+    return 12345;
+}
+
+static int pointer_send(void *context, const MMScrollbarCommand *command)
+{
+    ScrollPointerProbe *p = context;
+    CHECK(!command->track_value);
+    if (command->id == MM_DOC_SCROLL_STEP)
+    {
+        CHECK(command->argument == p->part);
+        pointer_step(p, 's');
+        if (p->fail_step)
+            return -3;
+        ++p->steps;
+        mm_scrollbar_set_value(&p->bar, p->bar.value + 3);
+    }
+    else
+    {
+        CHECK(command->id == MM_DOC_SCROLL_END);
+        ++p->ends;
+        p->final_value = command->argument;
+        pointer_step(p, 'e');
+    }
+    return 1;
+}
+
+static void scrollbar_pointer_tracking(void)
+{
+    static const MMScrollbarPointerServices host = {pointer_hit, pointer_sample, pointer_highlight,
+        pointer_thumb, pointer_send};
+    static const MMPixelPoint button = {1, 5}, outside = {2, 5}, thumb = {3, 5};
+    MMI32 action;
+    for (action = MM_DOC_SCROLL_PAGE_UP; action <= MM_DOC_SCROLL_LINE_DOWN; ++action)
+    {
+        ScrollPointerProbe p = {0};
+        CHECK(mm_scrollbar_set_range(&p.bar, 10, -100, 100));
+        p.part = action;
+        CHECK(mm_scrollbar_track_pointer(&p.bar, button, &host, &p) == 1);
+        CHECK(!strcmp(p.trace, "hh+smh-mh-mh+sm-e") && p.steps == 2 && p.ends == 1 && p.final_value == 16);
+    }
+    {
+        ScrollPointerProbe p = {0};
+        CHECK(mm_scrollbar_set_range(&p.bar, 10, -100, 100));
+        CHECK(mm_scrollbar_track_pointer(&p.bar, outside, &host, &p) == 1 && !strcmp(p.trace, "h"));
+        CHECK(mm_scrollbar_track_pointer(&p.bar, thumb, &host, &p) == 1);
+        CHECK(!strcmp(p.trace, "hhte") && p.steps == 0 && p.ends == 1 && p.final_value == 23);
+        CHECK(p.bar.value == 10);
+
+        p.count = p.ends = 0;
+        p.part = MM_DOC_SCROLL_LINE_DOWN;
+        p.fail_sample = 1;
+        CHECK(mm_scrollbar_track_pointer(&p.bar, button, &host, &p) == -2 && !strcmp(p.trace, "hh+sm-"));
+        CHECK(!p.ends);
+        p.count = 0;
+        p.fail_step = 1;
+        CHECK(mm_scrollbar_track_pointer(&p.bar, button, &host, &p) == -3 && !strcmp(p.trace, "hh+s-"));
+        CHECK(!p.ends);
+    }
+}
+
 typedef struct ControlProbe
 {
     MMNativeControlBinding binding;
@@ -2387,6 +2498,7 @@ int main(void)
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();
+    scrollbar_pointer_tracking();
     native_control_binding();
     native_control_display();
     native_control_activation();

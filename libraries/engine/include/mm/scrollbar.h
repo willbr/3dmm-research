@@ -66,6 +66,22 @@ typedef struct MMScrollbarCommand
 int mm_scrollbar_track(MMScrollbar *, MMI32 input, MMI32 thumb, MMScrollbarCommand *);
 void mm_scrollbar_end_sent(MMScrollbar *);
 
+typedef struct MMScrollbarPointerServices
+{
+    /* Return a line/page action, TO_VALUE for the thumb, or NONE. */
+    MMI32 (*hit)(void *context, MMPixelPoint);
+    /* Return positive while held, zero on release, or negative on error. */
+    int (*sample)(void *context, MMPixelPoint *);
+    void (*highlight)(void *context, MMI32 action);
+    MMI32 (*track_thumb)(void *context, MMPixelPoint);
+    int (*send)(void *context, const MMScrollbarCommand *);
+} MMScrollbarPointerServices;
+
+/* Classic Mac pointer tracking. Repeat only while over the original part.
+ * Send a single final command with the last logical value or tracked thumb.
+ * The host keeps the bar live and may update its value during a step. */
+int mm_scrollbar_track_pointer(const MMScrollbar *, MMPixelPoint, const MMScrollbarPointerServices *, void *context);
+
 #ifdef __cplusplus
 }
 #endif

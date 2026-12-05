@@ -131,3 +131,45 @@ void mm_scrollbar_end_sent(MMScrollbar *bar)
 {
     bar->sent_end = 1;
 }
+
+static int send_scroll(const MMScrollbarPointerServices *host, void *context, MMI32 id, MMI32 argument)
+{
+    MMScrollbarCommand command;
+    command.id = id;
+    command.argument = argument;
+    command.track_value = 0;
+    return host->send(context, &command);
+}
+
+int mm_scrollbar_track_pointer(const MMScrollbar *bar, MMPixelPoint point,
+                               const MMScrollbarPointerServices *host, void *context)
+{
+    MMI32 action = host->hit(context, point);
+    int status;
+    if (action == MM_DOC_SCROLL_NONE)
+        return 1;
+    if (action == MM_DOC_SCROLL_TO_VALUE)
+    {
+        MMI32 thumb = host->track_thumb(context, point);
+        return send_scroll(host, context, MM_DOC_SCROLL_END, mm_scrollbar_track_value(bar, thumb));
+    }
+
+    do
+    {
+        int lit = host->hit(context, point) == action;
+        host->highlight(context, lit ? action : MM_DOC_SCROLL_NONE);
+        if (lit)
+        {
+            status = send_scroll(host, context, MM_DOC_SCROLL_STEP, action);
+            if (status <= 0)
+            {
+                host->highlight(context, MM_DOC_SCROLL_NONE);
+                return status;
+            }
+        }
+        status = host->sample(context, &point);
+    } while (status > 0);
+
+    host->highlight(context, MM_DOC_SCROLL_NONE);
+    return status < 0 ? status : send_scroll(host, context, MM_DOC_SCROLL_END, bar->value);
+}

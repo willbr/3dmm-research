@@ -9070,6 +9070,8 @@ view's limits, vertical text layout and native control updates.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.
+It also tracks classic Mac pointer hits, highlight state, repeat commands
+and thumb release using native hit tests and pointer samples from Kauai.
 It also computes the standard scrollbar, size box and client rectangles,
 including border overlaps and document splitter insets. Kauai supplies
 control dimensions and owns the native widgets and command delivery.

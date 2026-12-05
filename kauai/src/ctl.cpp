@@ -444,6 +444,17 @@ void ScrollBar::SetValMinMax(long val, long valMin, long valMax, bool fRedraw)
 #endif // WIN
 }
 
+#if defined(WIN) || defined(MAC)
+static void SendScrollbarCommand(PScrollBar bar, const MMScrollbarCommand &routed)
+{
+    Command cmd{bar->PgobPar(), routed.id, pvNil, {bar->Hid(), routed.argument, routed.track_value, 0}};
+    if (routed.id == MM_DOC_SCROLL_END)
+        vpcex->EnqueueCmd(&cmd);
+    else
+        cmd.pcmh->FDoCmd(&cmd);
+}
+#endif
+
 #ifdef MAC
 /***************************************************************************
     The hwnd has been activated or deactivated - redraw and validate.
@@ -460,99 +471,78 @@ void ScrollBar::_ActivateHwnd(bool fActive)
     port.errors.Rethrow();
 }
 
+static const short kMacScrollbarParts[] = {0, inPageUp, inPageDown, inUpButton, inDownButton, inThumb};
+
+struct MacScrollbarTracking
+{
+    PScrollBar owner;
+    HControl control;
+    GraphicsEnvironment port;
+    DocumentStorageHost errors{nullptr};
+
+    MacScrollbarTracking(PScrollBar owner, HControl control) : owner(owner), control(control), port(owner) {}
+
+    SystemPoint NativePoint(MMPixelPoint point) const
+    {
+        SystemPoint native;
+        native.h = (short)point.x + (*control)->contrlRect.left;
+        native.v = (short)point.y + (*control)->contrlRect.top;
+        return native;
+    }
+};
+
 /***************************************************************************
     Handle mouse tracking for a scroll bar.
 ***************************************************************************/
 void ScrollBar::MouseDown(long xp, long yp, long cact, ulong grfcust)
 {
-    SystemPoint pts;
-    short in;
-    PT pt;
-    bool fDown, fLit;
-    Command cmd;
-
-    GraphicsEnvironment gnv(this);
-
-    pts.h = (short)xp + (*_Hctl())->contrlRect.left;
-    pts.v = (short)yp + (*_Hctl())->contrlRect.top;
-    in = TestControl(_Hctl(), pts);
-    switch (in)
-    {
-    default:
-        break;
-
-    case inThumb:
-        gnv.Set();
-        in = TrackControl(_Hctl(), pts, pvNil);
-        gnv.Restore();
-
-        // send the final position - this will get recorded
-        // note that the _Hctl() has the wrong value so the
-        // gob should call SetValue in response to this command
-        vpcex->EnqueueCid(cidEndScroll, PgobPar(), pvNil, Hid(),
-                          mm_scrollbar_track_value(&_scroll, GetCtlValue(_Hctl())));
-        break;
-
-    case inUpButton:
-    case inDownButton:
-    case inPageUp:
-    case inPageDown:
-        fDown = fTrue;
-        pt.xp = xp;
-        pt.yp = yp;
-        for (;; GetPtMouse(&pt, &fDown))
-        {
-            // get the new hilite state
-            pts.h = (short)pt.xp + (*_Hctl())->contrlRect.left;
-            pts.v = (short)pt.yp + (*_Hctl())->contrlRect.top;
-            fLit = fDown && (TestControl(_Hctl(), pts) == in);
-
-            // hilite the scroll bar appropriately
-            gnv.Set();
-            if (fLit)
-                HiliteControl(_Hctl(), in);
-            else
-                HiliteControl(_Hctl(), 0);
-            gnv.Restore();
-
-            // see if we're done
-            if (!fDown)
-                break;
-
-            if (fLit)
-            {
-                // send the command - this doesn't get recorded
-                ClearPb(&cmd, size(cmd));
-                cmd.cid = cidDoScroll;
-                cmd.pcmh = PgobPar();
-                cmd.rglw[0] = Hid();
-                switch (in)
-                {
-                case inUpButton:
-                    cmd.rglw[1] = scaLineUp;
-                    break;
-                case inPageUp:
-                    cmd.rglw[1] = scaPageUp;
-                    break;
-                case inDownButton:
-                    cmd.rglw[1] = scaLineDown;
-                    break;
-                case inPageDown:
-                    cmd.rglw[1] = scaPageDown;
-                    break;
-                default:
-                    BugVar("what is the in value?", &in);
-                    cmd.rglw[1] = scaNil;
-                    break;
-                }
-                cmd.pcmh->FDoCmd(&cmd);
-            }
-        }
-
-        // send the final position - this will get recorded
-        vpcex->EnqueueCid(cidEndScroll, PgobPar(), pvNil, Hid(), _scroll.value);
-        break;
-    }
+    const auto control = _Hctl();
+    if (!control)
+        return;
+    static const MMScrollbarPointerServices services{
+        [](void *context, MMPixelPoint point) -> MMI32 {
+            auto &host = *static_cast<MacScrollbarTracking *>(context);
+            const auto part = TestControl(host.control, host.NativePoint(point));
+            for (MMI32 action = MM_DOC_SCROLL_PAGE_UP; action <= MM_DOC_SCROLL_TO_VALUE; ++action)
+                if (kMacScrollbarParts[action] == part)
+                    return action;
+            return MM_DOC_SCROLL_NONE;
+        },
+        [](void *context, MMPixelPoint *sample) {
+            auto &host = *static_cast<MacScrollbarTracking *>(context);
+            return host.errors.Guard([&] {
+                PT point;
+                bool held;
+                host.owner->GetPtMouse(&point, &held);
+                if (held)
+                    *sample = {point.xp, point.yp};
+                return held ? 1 : 0;
+            });
+        },
+        [](void *context, MMI32 action) {
+            auto &host = *static_cast<MacScrollbarTracking *>(context);
+            host.port.Set();
+            HiliteControl(host.control, kMacScrollbarParts[action]);
+            host.port.Restore();
+        },
+        [](void *context, MMPixelPoint point) -> MMI32 {
+            auto &host = *static_cast<MacScrollbarTracking *>(context);
+            host.port.Set();
+            TrackControl(host.control, host.NativePoint(point), pvNil);
+            host.port.Restore();
+            return GetCtlValue(host.control);
+        },
+        [](void *context, const MMScrollbarCommand *routed) {
+            auto &host = *static_cast<MacScrollbarTracking *>(context);
+            return host.errors.Guard([&] {
+                SendScrollbarCommand(host.owner, *routed);
+                return 1;
+            });
+        }};
+    MacScrollbarTracking host(this, control);
+    const MMPixelPoint point{static_cast<MMI32>(xp), static_cast<MMI32>(yp)};
+    mm_scrollbar_track_pointer(&_scroll, point, &services, &host);
+    host.errors.Rethrow();
 }
 #endif // MAC
 
@@ -573,14 +563,9 @@ void ScrollBar::TrackScroll(long sb, long lwVal)
     if (!mm_scrollbar_track(&_scroll, sb, lwVal, &routed))
         return;
 
-    Command cmd{PgobPar(), routed.id, pvNil, {Hid(), routed.argument, routed.track_value, 0}};
+    SendScrollbarCommand(this, routed);
     if (routed.id == MM_DOC_SCROLL_END)
-    {
-        vpcex->EnqueueCmd(&cmd);
         mm_scrollbar_end_sent(&_scroll);
-    }
-    else
-        cmd.pcmh->FDoCmd(&cmd);
 }
 
 #endif // WIN

@@ -3463,8 +3463,12 @@ while resizing, and restores the port before copying offscreen draws.
 C89 now refreshes native controls on activation. It disables an inactive
 classic Mac scrollbar or restores its range and thumb when active. Hidden
 scrollbars and size boxes clear previous damage before requesting a redraw.
-Next, move classic Mac scrollbar mouse tracking into C89, including thumb
-release and line or page command delivery while the pointer is held.
+C89 now tracks the classic Mac scrollbar pointer. It repeats line and page
+commands while the pointer stays over the original part, clears highlighting
+on release, and queues the final logical position for recording. Kauai
+supplies the native hit tests, mouse samples and thumb tracking.
+Next, move rich-text vertical scrolling into C89, including line and page
+movement and selection of the first visible line.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
