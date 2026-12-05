@@ -159,6 +159,46 @@ static int test_rich_text_hits(void)
     return 0;
 }
 
+static int test_rich_text_caret_measurement(void)
+{
+    static const MMI32 expected[] = {22, 40, 46, 57, 63, 69, 69, 69, 69};
+    Host h;
+    MMRichTextProvider p = setup(&h, "\tA\001 B\r\nZ\r");
+    MMI32 x;
+    unsigned cp;
+    int calls, fail;
+    h.paragraph.indent = 1;
+    h.paragraph.justification = 2;
+    h.object = 1;
+    h.styleLimit = 2;
+    h.splitStyle = 1;
+    for (cp = 0; cp < sizeof(expected) / sizeof(expected[0]); ++cp)
+    {
+        h.calls = 0;
+        CHECK(!mm_rich_text_measure_caret(&p, 0, (MMI32)cp, 4, &x));
+        CHECK(x == expected[cp]);
+    }
+    calls = h.calls;
+    for (fail = 1; fail <= calls; ++fail)
+    {
+        h.calls = 0;
+        h.failAt = fail;
+        x = -1;
+        CHECK(mm_rich_text_measure_caret(&p, 0, 8, 4, &x) == -73 && x == -1);
+    }
+
+    p = setup(&h, "X\r\001\r");
+    h.paragraph.indent = 3;
+    h.object = 1;
+    h.objectWidth = 0x01000001L;
+    CHECK(!mm_rich_text_measure_caret(&p, 2, 2, 4, &x) && x == 22);
+    x = -1;
+    CHECK(mm_rich_text_measure_caret(&p, 2, 3, 4, &x) == MM_RICH_RUN_STALLED && x == -1);
+    h.styleLimit = 2;
+    CHECK(mm_rich_text_measure_caret(&p, 2, 3, 4, &x) == MM_RICH_RUN_STALLED && x == -1 && h.invalid == 1);
+    return 0;
+}
+
 typedef struct DrawProbe
 {
     char order[16];
@@ -411,6 +451,7 @@ int main(void)
     CHECK(!test_caption_layout());
     CHECK(!test_caption_carets());
     CHECK(!test_rich_text_hits());
+    CHECK(!test_rich_text_caret_measurement());
     CHECK(!test_rich_text_drawing());
     for (ch = 0; ch < 65536U; ++ch)
     {

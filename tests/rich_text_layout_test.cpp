@@ -154,17 +154,19 @@ int main()
     host.largeAt = -1;
 
     host.text = u"\t" + std::u16string(200, u'\u03a9') + u"\r";
-    Host::CharacterProperties style;
-    KauaiTextLayout::CharacterRun<Host> run;
-    run.Init(&style, &host.paragraph, &host, 0, host.CpMac(), 0, 10000, 10000);
-    run.GetNextRun(true);
-    run.GetNextRun(true);
-    KauaiTextLayout::RunData position;
-    run.GetChrd(&position);
-    if (run.CpMin() != 1 || position.cpLimDraw != 129)
+    KauaiTextLayout::LineBinding<Host> binding;
+    binding.host = &host;
+    binding.fetched = {};
+    const auto provider = binding.Provider();
+    const auto paragraph = binding.Paragraph(host.paragraph);
+    MMRichTextRun run = {};
+    binding.Check(mm_rich_text_run_init(&run, &provider, &paragraph, 0, host.CpMac(), 0, 10000, 10000));
+    binding.Check(mm_rich_text_run_next(&run, 1));
+    binding.Check(mm_rich_text_run_next(&run, 1));
+    if (run.cpMin != 1 || run.data.cpLimDraw != 129)
         return 8;
     for (int i = 0; i < 128; ++i)
-        if (run.Prgch()[i] != 0x03a9)
+        if (binding.characters[i] != 0x03a9)
             return 9;
     std::puts("Shared rich-text blank lines, CRLF, tabs, wrapping, paragraph spacing and UTF-16 buffer checks passed");
     RichTextFixture::Run();

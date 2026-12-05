@@ -157,21 +157,26 @@ template<class Ch> void Capture(Trace &trace)
                     if (line.ccp <= 0) throw std::logic_error("empty formatter line");
                     cp += line.ccp; y += line.dyp;
                 }
-                typename Provider<Ch>::CharacterProperties style;
-                KauaiTextLayout::CharacterRun<Provider<Ch>> run;
-                run.Init(&style, &host.paragraph, &host, 0, static_cast<long>(host.text.size()), 0, width, width);
+                KauaiTextLayout::LineBinding<Provider<Ch>> binding;
+                binding.host = &host;
+                binding.fetched = {};
+                const auto provider = binding.Provider();
+                const auto paragraph = binding.Paragraph(host.paragraph);
+                MMRichTextRun run = {};
+                binding.Check(mm_rich_text_run_init(&run, &provider, &paragraph, 0,
+                                                    static_cast<MMI32>(host.text.size()), 0, width, width));
                 for (unsigned n = 0; n < host.text.size() + 3; ++n)
                 {
-                    run.GetNextRun(true);
-                    KauaiTextLayout::RunData data, bop;
-                    run.GetChrd(&data, &bop);
-                    trace.Add(run.CpMin()); trace.Add(run.XpMin()); trace.Add(run.XpBreak());
-                    trace.Add(run.DypAscent()); trace.Add(run.DypDescent());
-                    trace.Add(run.FBreak()); trace.Add(run.FObject());
+                    binding.Check(mm_rich_text_run_next(&run, 1));
+                    const auto &data = run.data;
+                    const auto &bop = run.opportunity;
+                    trace.Add(run.cpMin); trace.Add(run.xpMin); trace.Add(run.xpBreak);
+                    trace.Add(run.ascent); trace.Add(run.descent);
+                    trace.Add(run.lineBreak); trace.Add(run.object);
                     trace.Add(data.cpLim); trace.Add(data.cpLimDraw); trace.Add(data.xpLim); trace.Add(data.xpLimDraw);
                     trace.Add(bop.cpLim); trace.Add(bop.cpLimDraw); trace.Add(bop.xpLim); trace.Add(bop.xpLimDraw);
-                    for (long i = 0; i < data.cpLimDraw - run.CpMin(); ++i) trace.Add(run.Prgch()[i]);
-                    if (run.CpMin() >= static_cast<long>(host.text.size())) break; // includes one EOF call
+                    for (long i = 0; i < data.cpLimDraw - run.cpMin; ++i) trace.Add(binding.characters[i]);
+                    if (run.cpMin >= static_cast<MMI32>(host.text.size())) break; // includes one EOF call
                 }
             }
     // Inject exceptions at every callback of one representative line, including

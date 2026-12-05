@@ -3504,10 +3504,13 @@ C89 now walks cached rich-text rows in paint order, skips clipped rows, and
 dispatches styled runs, embedded objects and line decorations. Studio and
 Marcus captions share the formatted-run traversal. Kauai supplies cached
 lines and native drawing services.
-Next, move rich-text character-to-caret measurement into C89. Preserve the
-line-start inset, tabs, embedded object widths and paragraph breaks used by
-selection, scrolling and keyboard movement. This removes the last caller of
-the C++ `CHR` wrapper in the rich-text view.
+C89 now measures the rich-text prefix for a caret, including paragraph
+indentation, tabs, embedded objects and the line-start inset. Selection,
+scrolling and keyboard movement share the same measurement, and the native
+view uses the C formatter directly.
+Next, move rich-text keyboard navigation decisions into C89. Preserve the
+preferred horizontal position across vertical movement, page boundaries,
+line and document endpoints, and selection extension and collapse.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

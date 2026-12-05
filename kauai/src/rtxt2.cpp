@@ -20,13 +20,8 @@ ASSERTNAME
 
 RTCLASS(TextRuler)
 
-const long kdxpMax = 0x01000000;
-
-/***************************************************************************
-    Character run data.
-***************************************************************************/
 // The native UI and Marcus share the same formatter through different hosts.
-struct NativeTextLayoutHost
+struct TextDocumentGraphicsObject::LayoutHost
 {
     using Character = achar;
     using CharacterProperties = CHP;
@@ -34,6 +29,24 @@ struct NativeTextLayoutHost
     using Rectangle = RC;
     PTextDocumentBase document;
     PGraphicsEnvironment graphics;
+    TextDocumentGraphicsObject *view;
+
+    explicit LayoutHost(TextDocumentGraphicsObject *view)
+        : document(view->_ptxtb), graphics(view->_pgnv), view(view) {}
+
+    static MMRichTextLine Line(const LIN &line)
+    {
+        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
+                line.xpLeft, line.dyp, line.dypAscent};
+    }
+    void FetchChp(long cp, CHP *chp, long *limit)
+    {
+        view->_FetchChp(cp, chp, pvNil, limit);
+    }
+    void FetchPap(long cp, PAP *pap, long *limit)
+    {
+        view->_FetchPap(cp, pap, pvNil, limit);
+    }
     long CpMac()
     {
         return document->CpMac();
@@ -72,20 +85,6 @@ struct NativeTextLayoutHost
     bool FGetObjectRc(long cp, CHP *chp, RC *rc)
     {
         return document->FGetObjectRc(cp, graphics, chp, rc);
-    }
-};
-using CHRD = KauaiTextLayout::RunData;
-class CHR : public KauaiTextLayout::CharacterRun<NativeTextLayoutHost>
-{
-    NativeTextLayoutHost host;
-
-  public:
-    void Init(CHP *chp, PAP *pap, PTextDocumentBase document, PGraphicsEnvironment graphics, long first, long limit,
-              long x, long width, long stop)
-    {
-        host.document = document;
-        host.graphics = graphics;
-        CharacterRun::Init(chp, pap, &host, first, limit, x, width, stop);
     }
 };
 
@@ -695,28 +694,6 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
     Calculate the end of the line, the left position of the line, the height
     of the line and the ascent of the line.
 ***************************************************************************/
-struct TextDocumentGraphicsObject::LayoutHost : NativeTextLayoutHost
-{
-    TextDocumentGraphicsObject *view;
-    explicit LayoutHost(TextDocumentGraphicsObject *view) : view(view)
-    {
-        document = view->_ptxtb;
-        graphics = view->_pgnv;
-    }
-    static MMRichTextLine Line(const LIN &line)
-    {
-        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
-                line.xpLeft, line.dyp, line.dypAscent};
-    }
-    void FetchChp(long cp, CHP *chp, long *limit)
-    {
-        view->_FetchChp(cp, chp, pvNil, limit);
-    }
-    void FetchPap(long cp, PAP *pap, long *limit)
-    {
-        view->_FetchPap(cp, pap, pvNil, limit);
-    }
-};
 void TextDocumentGraphicsObject::_CalcLine(long cpMin, long dypBase, LIN *plin)
 {
     LayoutHost host(this);
@@ -867,42 +844,13 @@ long TextDocumentGraphicsObject::_DxpFromCp(long cpLine, long cp)
     AssertIn(cpLine, 0, _ptxtb->CpMac());
     AssertIn(cp, cpLine, _ptxtb->CpMac());
 
-    CHP chp;
-    PAP pap;
-    CHR chr;
-    long cpCur, cpLimChp, cpLim;
-    long xpCur;
-    CHRD chrd;
-
-    cpLimChp = cpCur = cpLine;
-    cpLim = cp + (cp == cpLine);
-    xpCur = 0;
-    _FetchPap(cpCur, &pap);
-
-    for (;;)
-    {
-        // make sure the chp is valid
-        if (cpCur >= cpLimChp)
-        {
-            _FetchChp(cpCur, &chp, pvNil, &cpLimChp);
-            cpLimChp = LwMin(cpLimChp, cpLim);
-            Assert(cpLimChp > cpCur, "why is cpCur >= cpLimChp?");
-            chr.Init(&chp, &pap, _ptxtb, _pgnv, cpCur, cpLimChp, xpCur, kdxpMax, kdxpMax);
-        }
-
-        chr.GetNextRun();
-        chr.GetChrd(&chrd);
-
-        if (chrd.cpLim >= cp || chr.FBreak())
-        {
-            if (cp == cpLine)
-                return chr.XpMin() + kdxpIndentTxtg;
-            else
-                return chrd.xpLim + kdxpIndentTxtg;
-        }
-        cpCur = chrd.cpLim;
-        xpCur = chrd.xpLim;
-    }
+    LayoutHost host(this);
+    KauaiTextLayout::LineBinding<LayoutHost> binding;
+    binding.host = &host;
+    const auto provider = binding.Provider();
+    MMI32 offset;
+    binding.Check(mm_rich_text_measure_caret(&provider, cpLine, cp, kdxpIndentTxtg, &offset));
+    return offset;
 }
 
 /***************************************************************************

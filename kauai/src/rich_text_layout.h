@@ -19,17 +19,14 @@ struct Line
     long cpMin, dypTot;
     short ccp, xpLeft, dyp, dypAscent;
 };
-struct RunData { long cpLim, cpLimDraw, xpLim, xpLimDraw; };
-
-template<class Host> struct Binding
+template<class Host> struct LineBinding
 {
     using Character = typename Host::Character;
     using CHP = typename Host::CharacterProperties;
     using PAP = typename Host::ParagraphProperties;
     using RC = typename Host::Rectangle;
-    Host *host = nullptr, *initializingHost = nullptr;
+    Host *host = nullptr;
     CHP fetched, style;
-    const CHP *source = &fetched;
     Character characters[MM_RICH_BUFFER];
     Line *line = nullptr;
     std::exception_ptr error;
@@ -54,16 +51,13 @@ template<class Host> struct Binding
     }
     static int Call(void *context, MMRichTextOperation op, MMRichTextRequest *q)
     {
-        Binding &b = *static_cast<Binding *>(context);
+        LineBinding &b = *static_cast<LineBinding *>(context);
         try
         {
             RC rc;
             switch (op)
             {
-            case MM_RICH_COPY_STYLE:
-                b.style = *b.source;
-                if (b.initializingHost) b.host = b.initializingHost;
-                break;
+            case MM_RICH_COPY_STYLE: b.style = b.fetched; break;
             case MM_RICH_SET_FONT: b.host->SetFont(b.style); break;
             case MM_RICH_WARM_FONT: b.host->WarmFont(); break;
             case MM_RICH_MEASURE:
@@ -85,38 +79,21 @@ template<class Host> struct Binding
                     q->top = static_cast<MMI32>(rc.ypTop); q->bottom = static_cast<MMI32>(rc.ypBottom);
                 }
                 break;
-            default: return -1;
-            }
-            return 0;
-        }
-        catch (...) { b.error = std::current_exception(); return -2; }
-    }
-};
-template<class Host> struct LineBinding : Binding<Host>
-{
-    MMRichTextProvider Provider()
-    {
-        auto provider = Binding<Host>::Provider();
-        provider.call = Call;
-        return provider;
-    }
-
-    static int Call(void *context, MMRichTextOperation op, MMRichTextRequest *q)
-    {
-        LineBinding &b = *static_cast<LineBinding *>(context);
-        try
-        {
-            long limit;
-            switch (op)
-            {
             case MM_RICH_FETCH_STYLE:
+            {
+                long limit;
                 b.host->FetchChp(q->cp, &b.fetched, &limit);
-                q->value = static_cast<MMI32>(limit); break;
+                q->value = static_cast<MMI32>(limit);
+                break;
+            }
             case MM_RICH_FETCH_PARAGRAPH:
             {
-                typename Host::ParagraphProperties pap;
+                PAP pap;
+                long limit;
                 b.host->FetchPap(q->cp, &pap, &limit);
-                q->paragraph = Binding<Host>::Paragraph(pap); q->value = static_cast<MMI32>(limit); break;
+                q->paragraph = Paragraph(pap);
+                q->value = static_cast<MMI32>(limit);
+                break;
             }
             case MM_RICH_PUBLISH:
                 if (q->published & 1)
@@ -132,53 +109,12 @@ template<class Host> struct LineBinding : Binding<Host>
                 }
                 break;
             case MM_RICH_INVALID_STYLE: assert(false); break;
-            default: return Binding<Host>::Call(&b, op, q);
+            default: return -1;
             }
             return 0;
         }
         catch (...) { b.error = std::current_exception(); return -2; }
     }
-};
-template<class Host> class CharacterRun
-{
-    Binding<Host> _binding;
-    MMRichTextRun _run = {};
-    static void Copy(RunData *out, const MMRichTextRunData &value)
-    {
-        if (out) { out->cpLim = value.cpLim; out->cpLimDraw = value.cpLimDraw;
-            out->xpLim = value.xpLim; out->xpLimDraw = value.xpLimDraw; }
-    }
-  public:
-    using Character = typename Host::Character;
-    using CHP = typename Host::CharacterProperties;
-    using PAP = typename Host::ParagraphProperties;
-    using RC = typename Host::Rectangle;
-    void Init(CHP *chp, PAP *pap, Host *host, long cpMin, long cpLim,
-              long xpBase, long width, long xpBreak)
-    {
-        _binding.initializingHost = host; _binding.source = chp; _binding.error = nullptr;
-        MMRichTextProvider provider = _binding.Provider();
-        MMRichTextParagraph paragraph = _binding.Paragraph(*pap);
-        _binding.Check(mm_rich_text_run_init(&_run, &provider, &paragraph,
-            static_cast<MMI32>(cpMin), static_cast<MMI32>(cpLim), static_cast<MMI32>(xpBase),
-            static_cast<MMI32>(width), static_cast<MMI32>(xpBreak)));
-    }
-    void GetNextRun(bool mustAdvance = false)
-    {
-        _binding.error = nullptr;
-        _run.provider = _binding.Provider();
-        _binding.Check(mm_rich_text_run_next(&_run, mustAdvance));
-    }
-    bool FBreak() { return _run.lineBreak != 0; }
-    bool FObject() { return _run.object != 0; }
-    long DypAscent() { return _run.ascent; }
-    long DypDescent() { return _run.descent; }
-    long XpMin() { return _run.xpMin; }
-    long XpBreak() { return _run.xpBreak; }
-    long CpMin() { return _run.cpMin; }
-    Character *Prgch() { return _binding.characters; }
-    void GetChrd(RunData *data, RunData *opportunity = nullptr)
-    { Copy(data, _run.data); Copy(opportunity, _run.opportunity); }
 };
 template<class Host> void CalculateLine(Host &host, long width, long cpMin, long y, Line *line)
 {

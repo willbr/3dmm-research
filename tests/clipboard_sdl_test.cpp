@@ -452,6 +452,12 @@ int main()
     CHECK(!richView->CaretIsVisible(end));
     richView->SetSel(0, 0);
     CHECK(richView->CaretPixelsMatch());
+    CMD_KEY cursor = {richView, cidKey, nullptr, chNil, kvkRight, 0, 1};
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 1);
+    cursor.vk = kvkDown;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 3);
+    cursor.vk = kvkUp;
+    CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 1);
     richView->SetSel(0, end);
     richView->ShowSel();
     CHECK(richView->Vertical() > 0 && richView->CaretIsVisible(end));

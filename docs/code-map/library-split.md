@@ -4465,6 +4465,10 @@ The same run formatter resolves Studio pointer positions to exact characters
 or nearest caret boundaries. It handles end-of-line and end-of-document hits,
 remeasures the preceding run prefix for midpoint comparisons, and asks Kauai
 for cached lines and previous-character navigation.
+C89 also measures the prefix for a character-to-caret lookup. It preserves
+paragraph indentation at the first character and includes tab and embedded
+object advances in later positions. Kauai supplies the cached line and maps
+the offset into document or view coordinates for selection and scrolling.
 The drawing path walks cached rows inside the vertical clip and dispatches
 text, embedded objects and per-line decorations. Studio text views and
 Marcus captions use the same formatted-run traversal. The caption path

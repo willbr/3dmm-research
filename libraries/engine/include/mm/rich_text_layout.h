@@ -80,6 +80,11 @@ int mm_rich_text_line(const MMRichTextProvider *, MMI32 width, MMI32 cpMin, MMI3
 typedef int (*MMRichTextRunVisitor)(void *, const MMRichTextRun *);
 enum { MM_RICH_RUN_STALLED = -2 };
 
+/* Measure the prefix from the start of a line to a caret, including the
+ * view inset and paragraph indentation. Return zero on success or a negative
+ * error, leaving x untouched on error. */
+int mm_rich_text_measure_caret(const MMRichTextProvider *, MMI32 first, MMI32 character, MMI32 inset, MMI32 *x);
+
 /* Visit every run on a formatted line, including runs without drawn
  * characters. Zero-initialize the run before its first use. */
 int mm_rich_text_visit_line(MMRichTextRun *, const MMRichTextProvider *, MMI32 first, MMI32 limit,

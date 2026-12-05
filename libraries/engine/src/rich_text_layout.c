@@ -370,6 +370,46 @@ int mm_rich_text_line(const MMRichTextProvider *p, MMI32 width, MMI32 cpMin, MMI
     return call(p, MM_RICH_PUBLISH, &q);
 }
 
+int mm_rich_text_measure_caret(const MMRichTextProvider *p, MMI32 first, MMI32 character, MMI32 inset, MMI32 *x)
+{
+    const MMI32 width = 0x01000000L;
+    MMRichTextRun run;
+    MMRichTextRequest q;
+    MMRichTextParagraph paragraph;
+    MMI32 cp = first, style_limit = first, run_x = 0;
+    /* Measure one unit at line start to resolve paragraph indentation. */
+    MMI32 limit = add(character, character == first);
+    memset(&run, 0, sizeof(run));
+    q.cp = first;
+    TRY(call(p, MM_RICH_FETCH_PARAGRAPH, &q));
+    paragraph = q.paragraph;
+    for (;;)
+    {
+        if (cp >= style_limit)
+        {
+            q.cp = cp;
+            TRY(call(p, MM_RICH_FETCH_STYLE, &q));
+            style_limit = minimum(q.value, limit);
+            if (style_limit <= cp)
+            {
+                TRY(call(p, MM_RICH_INVALID_STYLE, &q));
+                return MM_RICH_RUN_STALLED;
+            }
+            TRY(mm_rich_text_run_init(&run, p, &paragraph, cp, style_limit, run_x, width, width));
+        }
+        TRY(mm_rich_text_run_next(&run, 0));
+        if (run.data.cpLim >= character || run.lineBreak)
+        {
+            *x = add(character == first ? run.xpMin : run.data.xpLim, inset);
+            return 0;
+        }
+        if (run.data.cpLim <= cp)
+            return MM_RICH_RUN_STALLED;
+        cp = run.data.cpLim;
+        run_x = run.data.xpLim;
+    }
+}
+
 int mm_rich_text_visit_line(MMRichTextRun *run, const MMRichTextProvider *p, MMI32 first, MMI32 limit,
                             MMI32 width, MMRichTextRunVisitor visit, void *context)
 {
