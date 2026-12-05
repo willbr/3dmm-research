@@ -46,7 +46,7 @@ enum
     kginDefault
 };
 
-const long krelOne = 0x00010000L; // denominator for relative rectangles
+const long krelOne = MM_GRAPHICS_RELATIVE_ONE; // denominator for relative rectangles
 const long krelZero = 0;
 
 // Native invalidation adapters are implemented by the GUI backend. Public
@@ -108,11 +108,6 @@ class GraphicsObject : public GraphicsObject_PAR
     PGraphicsPort _pgpt;   // the graphics port (may be shared with the parent)
     PCursor _pcurs; // the cursor to show over this gob
 
-    RC _rcCur; // current position
-    RC _rcVis; // current visible rectangle (in its parent)
-    RC _rcAbs; //_rcAbs and _rcRel describe the position of this
-    RC _rcRel; // gob in its parent.
-
     // tree management
     MMGraphicsTreeNode _treeNode{};
     struct LifecycleHost;
@@ -122,6 +117,8 @@ class GraphicsObject : public GraphicsObject_PAR
     {
         return node ? static_cast<PGraphicsObject>(node->owner) : nullptr;
     }
+
+    const MMPixelRect &_CurrentBounds() const { return _treeNode.bounds.current; }
 
     // variables
     MMScriptVariables _scriptVariables;

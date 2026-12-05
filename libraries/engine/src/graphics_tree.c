@@ -1,7 +1,10 @@
 /* Graphics tree linking converted from Kauai gob.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/graphics_tree.h"
+#include "mm/tree_walk.h"
+#include "mm/wide.h"
 #include <stddef.h>
+#include <string.h>
 
 static MMGraphicsTreeNode **siblings(MMGraphicsTree *tree, const MMGraphicsTreeNode *node)
 {
@@ -21,6 +24,7 @@ void mm_graphics_tree_link(MMGraphicsTree *tree, MMGraphicsTreeNode *node, void 
     MMGraphicsTreeNode **link;
     node->owner = owner;
     node->first_child = NULL;
+    memset(&node->bounds, 0, sizeof(node->bounds));
     node->freeing = 0;
     if (!anchor)
     {
@@ -84,6 +88,114 @@ MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *node)
         while (child->next_sibling)
             child = child->next_sibling;
     return child;
+}
+
+void mm_graphics_bounds_set(MMGraphicsBounds *bounds, const MMPixelRect *absolute, const MMPixelRect *relative)
+{
+    static const MMPixelRect zero = {0, 0, 0, 0};
+    bounds->absolute = absolute ? *absolute : zero;
+    bounds->relative = relative ? *relative : zero;
+}
+
+void mm_graphics_bounds_maximize(MMGraphicsBounds *bounds)
+{
+    static const MMPixelRect full = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
+    mm_graphics_bounds_set(bounds, NULL, &full);
+}
+
+static MMI32 relative_edge(MMI32 offset, MMI32 extent, MMI32 ratio)
+{
+    MMU32 magnitude = mm_pixel_muldiv(extent < 0 ? 0U - (MMU32)extent : (MMU32)extent,
+                                      ratio < 0 ? 0U - (MMU32)ratio : (MMU32)ratio, MM_GRAPHICS_RELATIVE_ONE);
+    if ((extent < 0) != (ratio < 0))
+        magnitude = 0U - magnitude;
+    return mm_signed_word((MMU32)offset + magnitude);
+}
+
+static MMI32 subtract_edge(MMI32 edge, MMI32 origin)
+{
+    return mm_signed_word((MMU32)edge - (MMU32)origin);
+}
+
+static void update_bounds(MMGraphicsTreeNode *node, const MMPixelRect *window)
+{
+    /* Match RC::Max and preserve its representable width and height. */
+    MMPixelRect clip = {-1073741823L, -1073741823L, 1073741823L, 1073741823L};
+    MMGraphicsBounds *bounds = &node->bounds;
+    MMPixelRect current = bounds->absolute;
+    if (window)
+        current = *window;
+    else if (node->parent)
+    {
+        const MMGraphicsBounds *parent = &node->parent->bounds;
+        MMI32 width = subtract_edge(parent->current.right, parent->current.left);
+        MMI32 height = subtract_edge(parent->current.bottom, parent->current.top);
+        current.left = relative_edge(current.left, width, bounds->relative.left);
+        current.top = relative_edge(current.top, height, bounds->relative.top);
+        current.right = relative_edge(current.right, width, bounds->relative.right);
+        current.bottom = relative_edge(current.bottom, height, bounds->relative.bottom);
+        clip.left = subtract_edge(parent->visible.left, parent->current.left);
+        clip.top = subtract_edge(parent->visible.top, parent->current.top);
+        clip.right = subtract_edge(parent->visible.right, parent->current.left);
+        clip.bottom = subtract_edge(parent->visible.bottom, parent->current.top);
+    }
+    mm_pixel_rect_intersect(&clip, &current);
+    if (clip.right <= clip.left || clip.bottom <= clip.top)
+        clip.left = clip.top = clip.right = clip.bottom = 0;
+    bounds->current = current;
+    bounds->visible = clip;
+}
+
+static void *bounds_child(void *node, int backwards)
+{
+    (void)backwards;
+    return ((MMGraphicsTreeNode *)node)->first_child;
+}
+
+static void *bounds_sibling(void *node, int backwards)
+{
+    (void)backwards;
+    return ((MMGraphicsTreeNode *)node)->next_sibling;
+}
+
+static void *bounds_parent(void *node)
+{
+    return ((MMGraphicsTreeNode *)node)->parent;
+}
+
+int mm_graphics_tree_update_bounds(MMGraphicsTreeNode *root, const MMGraphicsBoundsServices *host, void *context)
+{
+    static const MMTreeWalkLinks links = {bounds_child, bounds_sibling, bounds_parent};
+    MMTreeWalk walk;
+    MMU32 flags;
+    void *current;
+    int status = host->invalidate(context, root->owner);
+    if (status < 0)
+        return status;
+    mm_tree_walk_init(&walk, root, 0);
+    while (mm_tree_walk_next(&walk, &links, &current, &flags, 0))
+    {
+        MMGraphicsTreeNode *node = current;
+        MMPixelRect window;
+        if (!(flags & MM_TREE_WALK_PRE))
+            continue;
+        status = host->window_bounds(context, node->owner, &window);
+        if (status < 0)
+            return status;
+        if (status == MM_GRAPHICS_WINDOW_UNAVAILABLE)
+            continue;
+        update_bounds(node, status == MM_GRAPHICS_WINDOW_BOUNDS ? &window : NULL);
+        if (flags & MM_TREE_WALK_ROOT)
+        {
+            status = host->invalidate(context, node->owner);
+            if (status < 0)
+                return status;
+        }
+        status = host->changed(context, node->owner);
+        if (status < 0)
+            return status;
+    }
+    return 1;
 }
 
 int mm_graphics_tree_release(MMGraphicsTreeNode *node, MMReference *references,

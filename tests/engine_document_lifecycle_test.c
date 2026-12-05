@@ -827,12 +827,117 @@ static void graphics_lifetime(void)
     CHECK(!strcmp(host.trace, "fara" "faraia" "rbdbvbcb" "dapavaca" "fcrcicdcpcvccc"));
 }
 
+typedef struct GraphicsLayout
+{
+    MMGraphicsTree tree;
+    MMGraphicsTreeNode nodes[4];
+    MMPixelRect invalidated[2];
+    int invalidations, unavailable;
+    char events[10];
+    int used;
+} GraphicsLayout;
+
+static void layout_event(GraphicsLayout *host, char event)
+{
+    CHECK(host->used + 1 < (int)sizeof(host->events));
+    host->events[host->used++] = event;
+    host->events[host->used] = 0;
+}
+
+static int layout_invalidate(void *context, void *owner)
+{
+    GraphicsLayout *host = context;
+    MMGraphicsTreeNode *node = owner;
+    CHECK(host->invalidations < 2);
+    host->invalidated[host->invalidations++] = node->bounds.current;
+    layout_event(host, 'I');
+    return 1;
+}
+
+static int layout_window(void *context, void *owner, MMPixelRect *window)
+{
+    GraphicsLayout *host = context;
+    static const MMPixelRect client = {0, 0, 240, 200};
+    if (owner != &host->nodes[3])
+        return MM_GRAPHICS_NO_WINDOW;
+    if (host->unavailable)
+        return MM_GRAPHICS_WINDOW_UNAVAILABLE;
+    *window = client;
+    return MM_GRAPHICS_WINDOW_BOUNDS;
+}
+
+static int layout_changed(void *context, void *owner)
+{
+    GraphicsLayout *host = context;
+    static const char ids[] = "RCGW";
+    MMGraphicsTreeNode *node = owner;
+    layout_event(host, ids[node - host->nodes]);
+    return 1;
+}
+
+static int layout_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
+{
+    return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
+}
+
+static void graphics_layout(void)
+{
+    static const MMGraphicsBoundsServices services = {layout_invalidate, layout_window, layout_changed};
+    static const MMPixelRect root_position = {10, 20, 111, 101}, child_position = {-2, 3, 12, -5};
+    static const MMPixelRect child_relative = {-32768L, 0, 65536L, 65536L}, grandchild_position = {0, -8, 0, 10};
+    static const MMPixelRect full = {0, 0, 65536L, 65536L}, outside = {200, 300, 221, 322};
+    GraphicsLayout host;
+    MMGraphicsTreeNode *root, *child, *grandchild, *window;
+    memset(&host, 0, sizeof(host));
+    root = &host.nodes[0];
+    child = &host.nodes[1];
+    grandchild = &host.nodes[2];
+    window = &host.nodes[3];
+    mm_graphics_tree_link(&host.tree, root, root, 0, 0);
+    mm_graphics_tree_link(&host.tree, child, child, root, 0);
+    mm_graphics_tree_link(&host.tree, grandchild, grandchild, child, 0);
+    mm_graphics_tree_link(&host.tree, window, window, child, 1);
+    mm_graphics_bounds_set(&root->bounds, &root_position, &full);
+    mm_graphics_bounds_set(&child->bounds, &child_position, &child_relative);
+    mm_graphics_bounds_set(&grandchild->bounds, &grandchild_position, &full);
+    mm_graphics_bounds_set(&window->bounds, &outside, &full);
+    CHECK(mm_graphics_tree_update_bounds(root, &services, &host) == 1);
+    CHECK(!strcmp(host.events, "IIRCGW") && host.invalidations == 2);
+    CHECK(layout_rect(&host.invalidated[0], 0, 0, 0, 0));
+    CHECK(layout_rect(&host.invalidated[1], 10, 20, 111, 101));
+    CHECK(layout_rect(&child->bounds.current, -52, 3, 113, 76));
+    CHECK(layout_rect(&child->bounds.visible, 0, 3, 101, 76));
+    CHECK(layout_rect(&grandchild->bounds.current, 0, -8, 165, 83));
+    CHECK(layout_rect(&grandchild->bounds.visible, 52, 0, 153, 73));
+    CHECK(layout_rect(&window->bounds.current, 0, 0, 240, 200));
+    CHECK(layout_rect(&window->bounds.visible, 0, 0, 240, 200));
+
+    host.invalidations = host.used = 0;
+    host.unavailable = 1;
+    mm_graphics_bounds_set(&child->bounds, &outside, 0);
+    CHECK(mm_graphics_tree_update_bounds(root, &services, &host) == 1);
+    CHECK(!strcmp(host.events, "IIRCG"));
+    CHECK(layout_rect(&window->bounds.current, 0, 0, 240, 200));
+    CHECK(layout_rect(&child->bounds.visible, 0, 0, 0, 0));
+    CHECK(layout_rect(&grandchild->bounds.visible, 0, 0, 0, 0));
+
+    host.invalidations = host.used = 0;
+    mm_graphics_bounds_maximize(&child->bounds);
+    CHECK(mm_graphics_tree_update_bounds(child, &services, &host) == 1);
+    CHECK(!strcmp(host.events, "IICG"));
+    CHECK(layout_rect(&child->bounds.absolute, 0, 0, 0, 0));
+    CHECK(layout_rect(&child->bounds.relative, 0, 0, 65536L, 65536L));
+    CHECK(layout_rect(&child->bounds.current, 0, 0, 101, 81));
+    CHECK(layout_rect(&child->bounds.visible, 0, 0, 101, 81));
+}
+
 int main(void)
 {
     graphs();
     live_links();
     graphics_links();
     graphics_lifetime();
+    graphics_layout();
     ownership();
     queries();
     puts("document lifecycle tests passed");

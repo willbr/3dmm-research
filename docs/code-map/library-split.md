@@ -9018,6 +9018,12 @@ cleanup. Root shutdown clears the window association before release and
 keeps the shared port alive through child destruction. Kauai reads the
 associated graphics objects and handles diagnostics, invalidation and
 native resource operations.
+Graphics nodes also hold the C89 position inputs, resolved rectangles and
+visible rectangles. `graphics_tree.c` applies signed relative positions,
+clips against parent visibility, and traverses descendants in preorder.
+It invalidates the root before and after layout before notifying it and
+its children. Kauai measures window client bounds and supplies the
+invalidation and rectangle-change callbacks.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

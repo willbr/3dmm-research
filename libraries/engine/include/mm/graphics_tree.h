@@ -1,15 +1,22 @@
 #ifndef MM_ENGINE_GRAPHICS_TREE_H
 #define MM_ENGINE_GRAPHICS_TREE_H
+#include "pixel_raster.h"
 #include "reference.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+typedef struct MMGraphicsBounds
+{
+    MMPixelRect absolute, relative, current, visible;
+} MMGraphicsBounds;
+
 typedef struct MMGraphicsTreeNode
 {
     struct MMGraphicsTreeNode *parent, *first_child, *next_sibling;
     void *owner;
+    MMGraphicsBounds bounds;
     int freeing;
 } MMGraphicsTreeNode;
 
@@ -37,6 +44,31 @@ int mm_graphics_tree_move(MMGraphicsTree *, MMGraphicsTreeNode *, MMGraphicsTree
 /* Missing nodes leave the output unchanged. A first sibling yields null. */
 int mm_graphics_tree_previous(const MMGraphicsTree *, const MMGraphicsTreeNode *, MMGraphicsTreeNode **);
 MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *);
+
+#define MM_GRAPHICS_RELATIVE_ONE 65536L
+
+enum MMGraphicsWindowBounds
+{
+    MM_GRAPHICS_NO_WINDOW,
+    MM_GRAPHICS_WINDOW_BOUNDS,
+    MM_GRAPHICS_WINDOW_UNAVAILABLE
+};
+
+typedef struct MMGraphicsBoundsServices
+{
+    int (*invalidate)(void *context, void *owner);
+    int (*window_bounds)(void *context, void *owner, MMPixelRect *);
+    int (*changed)(void *context, void *owner);
+} MMGraphicsBoundsServices;
+
+/* Position inputs are in the parent's coordinates. Null inputs are zero. */
+void mm_graphics_bounds_set(MMGraphicsBounds *, const MMPixelRect *absolute, const MMPixelRect *relative);
+void mm_graphics_bounds_maximize(MMGraphicsBounds *);
+/* Invalidate the root before layout and after publishing its new bounds.
+ * Then notify it and its descendants in preorder. A window measurement
+ * miss preserves that node's bounds. Negative host results stop the walk.
+ * Callbacks keep the current node live. */
+int mm_graphics_tree_update_bounds(MMGraphicsTreeNode *root, const MMGraphicsBoundsServices *, void *);
 
 typedef struct MMGraphicsReleaseServices
 {

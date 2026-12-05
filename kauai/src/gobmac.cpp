@@ -180,8 +180,8 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
         xp = yp = 0;
         for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
         {
-            xp += pgob->_rcCur.xpLeft;
-            yp += pgob->_rcCur.ypTop;
+            xp += pgob->_CurrentBounds().left;
+            yp += pgob->_CurrentBounds().top;
         }
 
         if (pvNil != pgob)

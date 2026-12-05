@@ -39,6 +39,16 @@ MMGraphicsTree GraphicsObject::_graphicsTree{};
 long GraphicsObject::_ginDefGob = kginSysInval;
 long GraphicsObject::_gridLast;
 
+static MMPixelRect CoreGraphicsRect(const RC &rect)
+{
+    return {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+}
+
+static RC NativeGraphicsRect(const MMPixelRect &rect)
+{
+    return RC(rect.left, rect.top, rect.right, rect.bottom);
+}
+
 /***************************************************************************
     Fill in the elements of the GraphicsObjectBlock.
 ***************************************************************************/
@@ -273,7 +283,7 @@ void GraphicsObject::InvalRc(RC *prc, long gin)
 
     for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
-        rc.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
+        rc.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
     }
     if (pvNil == pgob)
         return;
@@ -333,7 +343,7 @@ void GraphicsObject::ValidRc(RC *prc, long gin)
 
     for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
-        rc.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
+        rc.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
     }
     if (pvNil == pgob)
         return;
@@ -381,7 +391,7 @@ bool GraphicsObject::FGetRcInval(RC *prc, long gin)
 
     for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
-        dpt.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
+        dpt.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
     }
     rc.Offset(dpt.xp, dpt.yp);
     if (pvNil == pgob)
@@ -465,7 +475,7 @@ void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, 
 
     for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
-        dpt.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
+        dpt.Offset(pgob->_CurrentBounds().left, pgob->_CurrentBounds().top);
     }
     rc.Offset(dpt.xp, dpt.yp);
     if (pvNil == pgob)
@@ -681,10 +691,10 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
     if (pvNil != prc && prc->FEmpty())
         return;
 
-    dpt = _rcCur.PtTopLeft();
+    dpt = PT(_CurrentBounds().left, _CurrentBounds().top);
 
     // get the source and clip rectangles in local (this) coordinates
-    rcSrc = _rcCur;
+    rcSrc = NativeGraphicsRect(_CurrentBounds());
     if (rcSrc.FEmpty())
         return;
     rcSrc.OffsetToOrigin();
@@ -702,7 +712,7 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
     grfgteIn = fgteNil;
     while (gte.FNextGob(&pgob, &grfgte, grfgteIn))
     {
-        if (pgob->_pgpt != _pgpt || pgob->_rcCur.FEmpty())
+        if (pgob->_pgpt != _pgpt || NativeGraphicsRect(pgob->_CurrentBounds()).FEmpty())
             goto LNextSib;
 
         grfgteIn = fgteNil;
@@ -716,7 +726,7 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
             }
 
             // get the source and clip rectangles in local (pgob) coordinates
-            rcSrcGob = pgob->_rcCur;
+            rcSrcGob = NativeGraphicsRect(pgob->_CurrentBounds());
             dpt.xp -= rcSrcGob.xpLeft;
             dpt.yp -= rcSrcGob.ypTop;
             rcSrcGob.OffsetToOrigin();
@@ -739,8 +749,8 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
                 if (!rcVis.FIntersect(&rcClipGob))
                 {
                 LOffsetNextSib:
-                    dpt.xp += pgob->_rcCur.xpLeft;
-                    dpt.yp += pgob->_rcCur.ypTop;
+                    dpt.xp += pgob->_CurrentBounds().left;
+                    dpt.yp += pgob->_CurrentBounds().top;
                 LNextSib:
                     grfgteIn = fgteSkipToSib;
                     continue;
@@ -762,8 +772,8 @@ void GraphicsObject::DrawTree(PGraphicsPort pgpt, RC *prc, RC *prcClip, ulong gr
         }
         if (grfgte & fgtePost)
         {
-            dpt.xp += pgob->_rcCur.xpLeft;
-            dpt.yp += pgob->_rcCur.ypTop;
+            dpt.xp += pgob->_CurrentBounds().left;
+            dpt.yp += pgob->_CurrentBounds().top;
         }
     }
 }
@@ -794,10 +804,10 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
     if (pregn->FEmpty())
         return;
 
-    dpt = _rcCur.PtTopLeft();
+    dpt = PT(_CurrentBounds().left, _CurrentBounds().top);
 
     // get the source rectangle and clip region in local (this) coordinates
-    rcSrc = _rcCur;
+    rcSrc = NativeGraphicsRect(_CurrentBounds());
     rcSrc.OffsetToOrigin();
     if (rcSrc.FEmpty())
         return;
@@ -821,7 +831,7 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
     grfgteIn = fgteNil;
     while (gte.FNextGob(&pgob, &grfgte, grfgteIn))
     {
-        if (pgob->_pgpt != _pgpt || pgob->_rcCur.FEmpty())
+        if (pgob->_pgpt != _pgpt || NativeGraphicsRect(pgob->_CurrentBounds()).FEmpty())
             goto LNextSib;
 
         grfgteIn = fgteNil;
@@ -835,7 +845,7 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
             }
 
             // get the source and clip rectangles in local (pgob) coordinates
-            rcSrcGob = pgob->_rcCur;
+            rcSrcGob = NativeGraphicsRect(pgob->_CurrentBounds());
             dpt.xp -= rcSrcGob.xpLeft;
             dpt.yp -= rcSrcGob.ypTop;
             rcSrcGob.OffsetToOrigin();
@@ -864,8 +874,8 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
                 if (!rcVis.FIntersect(&rcClipGob))
                 {
                 LOffsetNextSib:
-                    dpt.xp += pgob->_rcCur.xpLeft;
-                    dpt.yp += pgob->_rcCur.ypTop;
+                    dpt.xp += pgob->_CurrentBounds().left;
+                    dpt.yp += pgob->_CurrentBounds().top;
                 LNextSib:
                     grfgteIn = fgteSkipToSib;
                     continue;
@@ -897,8 +907,8 @@ void GraphicsObject::DrawTreeRgn(PGraphicsPort pgpt, RC *prc, Region *pregn, ulo
         }
         if (grfgte & fgtePost)
         {
-            dpt.xp += pgob->_rcCur.xpLeft;
-            dpt.yp += pgob->_rcCur.ypTop;
+            dpt.xp += pgob->_CurrentBounds().left;
+            dpt.yp += pgob->_CurrentBounds().top;
         }
     }
 
@@ -929,9 +939,7 @@ void GraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 void GraphicsObject::Maximize(void)
 {
     AssertThis(0);
-    _rcAbs.Zero();
-    _rcRel.xpLeft = _rcRel.ypTop = krelZero;
-    _rcRel.xpRight = _rcRel.ypBottom = krelOne;
+    mm_graphics_bounds_maximize(&_treeNode.bounds);
     _SetRcCur();
 }
 
@@ -943,16 +951,9 @@ void GraphicsObject::SetPos(RC *prcAbs, RC *prcRel)
     AssertThis(0);
     AssertNilOrVarMem(prcAbs);
     AssertNilOrVarMem(prcRel);
-    if (prcAbs == pvNil)
-        _rcAbs.Zero();
-    else
-        _rcAbs = *prcAbs;
-
-    if (prcRel == pvNil)
-        _rcRel.Zero();
-    else
-        _rcRel = *prcRel;
-
+    const auto absolute = prcAbs ? CoreGraphicsRect(*prcAbs) : MMPixelRect{};
+    const auto relative = prcRel ? CoreGraphicsRect(*prcRel) : MMPixelRect{};
+    mm_graphics_bounds_set(&_treeNode.bounds, &absolute, &relative);
     _SetRcCur();
 }
 
@@ -965,9 +966,9 @@ void GraphicsObject::GetPos(RC *prcAbs, RC *prcRel)
     AssertNilOrVarMem(prcAbs);
     AssertNilOrVarMem(prcRel);
     if (pvNil != prcAbs)
-        *prcAbs = _rcAbs;
+        *prcAbs = NativeGraphicsRect(_treeNode.bounds.absolute);
     if (pvNil != prcRel)
-        *prcRel = _rcRel;
+        *prcRel = NativeGraphicsRect(_treeNode.bounds.relative);
 }
 
 /***************************************************************************
@@ -989,9 +990,9 @@ void GraphicsObject::GetRc(RC *prc, long coo)
     AssertVarMem(prc);
     PT dpt;
 
-    *prc = _rcCur;
+    *prc = NativeGraphicsRect(_CurrentBounds());
     _HwndGetDptFromCoo(&dpt, coo);
-    prc->Offset(dpt.xp - _rcCur.xpLeft, dpt.yp - _rcCur.ypTop);
+    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
 }
 
 /***************************************************************************
@@ -1003,9 +1004,9 @@ void GraphicsObject::GetRcVis(RC *prc, long coo)
     AssertVarMem(prc);
     PT dpt;
 
-    *prc = _rcVis;
+    *prc = NativeGraphicsRect(_treeNode.bounds.visible);
     _HwndGetDptFromCoo(&dpt, coo);
-    prc->Offset(dpt.xp - _rcCur.xpLeft, dpt.yp - _rcCur.ypTop);
+    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
 }
 
 /***************************************************************************
@@ -1017,9 +1018,9 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetRc(RC *prc)
     PT dpt;
     CoreNative::WindowHandle hwnd;
 
-    *prc = _rcCur;
+    *prc = NativeGraphicsRect(_CurrentBounds());
     hwnd = _HwndGetDptFromCoo(&dpt, cooHwnd);
-    prc->Offset(dpt.xp - _rcCur.xpLeft, dpt.yp - _rcCur.ypTop);
+    prc->Offset(dpt.xp - _CurrentBounds().left, dpt.yp - _CurrentBounds().top);
     return hwnd;
 }
 
@@ -1146,16 +1147,16 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetDptFromCoo(PT *pdpt, long coo)
         break;
 
     case cooParent:
-        pdpt->xp = _rcCur.xpLeft;
-        pdpt->yp = _rcCur.ypTop;
+        pdpt->xp = _CurrentBounds().left;
+        pdpt->yp = _CurrentBounds().top;
         break;
 
     case cooGpt:
         pdpt->xp = pdpt->yp = 0;
         for (pgob = this; (pgobT = pgob->PgobPar()) != pvNil && pgobT->_pgpt == _pgpt; pgob = pgobT)
         {
-            pdpt->xp += pgob->_rcCur.xpLeft;
-            pdpt->yp += pgob->_rcCur.ypTop;
+            pdpt->xp += pgob->_CurrentBounds().left;
+            pdpt->yp += pgob->_CurrentBounds().top;
         }
         break;
 
@@ -1164,8 +1165,8 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetDptFromCoo(PT *pdpt, long coo)
         pdpt->xp = pdpt->yp = 0;
         for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
         {
-            pdpt->xp += pgob->_rcCur.xpLeft;
-            pdpt->yp += pgob->_rcCur.ypTop;
+            pdpt->xp += pgob->_CurrentBounds().left;
+            pdpt->yp += pgob->_CurrentBounds().top;
         }
         if (pvNil != pgob)
             hwnd = pgob->_hwnd;
@@ -1284,8 +1285,8 @@ PGraphicsObject GraphicsObject::PgobFromPt(long xp, long yp, PT *pptLocal)
 {
     AssertThis(0);
 
-    xp -= _rcCur.xpLeft;
-    yp -= _rcCur.ypTop;
+    xp -= _CurrentBounds().left;
+    yp -= _CurrentBounds().top;
 
     if (FPtInBounds(xp, yp))
     {
@@ -1378,89 +1379,49 @@ void GraphicsObject::MouseDown(long xp, long yp, long cact, ulong grfcust)
 }
 
 /***************************************************************************
-    Set the _rcCur values based on _rcAbs and _rcRel.  If there is an OS
-    window associated with this GraphicsObject, set _rcCur based on the hwnd.
-    Invalidates the old and new rectangles.
+    Resolve this object's bounds and those of its descendants.
 ***************************************************************************/
 void GraphicsObject::_SetRcCur(void)
 {
-    PGraphicsObject pgob;
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    RC rc, rcVis;
-
-    // invalidate the original rc
-    InvalRc(pvNil);
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (!(grfgte & fgtePre))
-            continue;
-
-        // get the new rc and the rcVis of the parent (in the parent's local
-        // coordinates)
-
-        if (pgob->_hwnd != hNil)
-        {
-            SystemRectangle rcs = {};
-            bool measured = false;
+    static const MMGraphicsBoundsServices services{
+        LifecycleHost::release.invalidate,
+        [](void *context, void *owner, MMPixelRect *window) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                const auto hwnd = static_cast<PGraphicsObject>(owner)->_hwnd;
+                if (hwnd == hNil)
+                    return MM_GRAPHICS_NO_WINDOW;
+                SystemRectangle rcs{};
+                bool measured = false;
 #ifdef KAUAI_SDL3
-            if (KauaiSDL::Main().IsWindow(pgob->_hwnd))
-            {
-                rcs.right = KauaiSDL::Main().Width();
-                rcs.bottom = KauaiSDL::Main().Height();
-                measured = true;
-            }
+                if (KauaiSDL::Main().IsWindow(hwnd))
+                {
+                    rcs.right = KauaiSDL::Main().Width();
+                    rcs.bottom = KauaiSDL::Main().Height();
+                    measured = true;
+                }
 #endif
 #ifdef WIN
-            if (!measured)
-                measured = GetClientRect(pgob->_hwnd, &rcs) != 0;
+                if (!measured)
+                    measured = GetClientRect(hwnd, &rcs) != 0;
 #endif
-            if (!measured)
-            {
-                Bug("Cannot measure graphics object's window");
-                continue;
-            }
-            rc = rcs;
-            rcVis.Max();
-        }
-        else if (const auto parent = pgob->PgobPar())
-        {
-            long dxp;
-            long dyp;
-
-            dxp = parent->_rcCur.Dxp();
-            dyp = parent->_rcCur.Dyp();
-            rc.xpLeft = pgob->_rcAbs.xpLeft + LwMulDiv(dxp, pgob->_rcRel.xpLeft, krelOne);
-            rc.ypTop = pgob->_rcAbs.ypTop + LwMulDiv(dyp, pgob->_rcRel.ypTop, krelOne);
-            rc.xpRight = pgob->_rcAbs.xpRight + LwMulDiv(dxp, pgob->_rcRel.xpRight, krelOne);
-            rc.ypBottom = pgob->_rcAbs.ypBottom + LwMulDiv(dyp, pgob->_rcRel.ypBottom, krelOne);
-            parent->GetRcVis(&rcVis, cooLocal);
-        }
-        else
-        {
-            rc = pgob->_rcAbs;
-            rcVis.Max();
-        }
-
-        // intersect the parents visible portion with the new rc to get
-        // this gob's visible portion
-        rcVis.FIntersect(&rc);
-
-        pgob->_rcCur = rc;
-        pgob->_rcVis = rcVis;
-
-        if (grfgte & fgteRoot)
-        {
-            // invalidate the new rectangle - we do it here so children
-            // can draw and validate themselves if they want
-            InvalRc(pvNil);
-        }
-
-        // tell the gob that it has a new rectangle
-        pgob->_NewRc();
-    }
+                if (!measured)
+                {
+                    Bug("Cannot measure graphics object's window");
+                    return MM_GRAPHICS_WINDOW_UNAVAILABLE;
+                }
+                *window = CoreGraphicsRect(RC(rcs));
+                return MM_GRAPHICS_WINDOW_BOUNDS;
+            });
+        },
+        [](void *context, void *owner) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                static_cast<PGraphicsObject>(owner)->_NewRc();
+                return 1;
+            });
+        }};
+    DocumentStorageHost host(nullptr);
+    mm_graphics_tree_update_bounds(&_treeNode, &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1912,7 +1873,7 @@ void GraphicsObject::AssertValid(LegacyUlong grf)
     GraphicsObject_PAR::AssertValid(0);
     if (hNil != _hwnd)
     {
-        Assert(0 == _rcCur.xpLeft && 0 == _rcCur.ypTop, "_hwnd based gob not at (0, 0)");
+        Assert(0 == _CurrentBounds().left && 0 == _CurrentBounds().top, "_hwnd based gob not at (0, 0)");
     }
     if (pvNil != _pgpt)
     {

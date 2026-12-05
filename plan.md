@@ -3396,8 +3396,12 @@ C89 now sequences graphics-object release, child teardown, unlinking and
 resource cleanup. Final release invalidates the object before draining
 its children. Shutdown clears the root window association and retains the
 root port until its children have released their borrowed links.
-Next, move rectangle propagation through the graphics tree into C89,
-including relative bounds and clipping against the parent's visible area.
+C89 now owns graphics-object position inputs, resolved bounds and visible
+rectangles. It resolves relative edges, clips against the parent's
+visible area, and propagates changes in preorder. Kauai supplies window
+client bounds, invalidation and rectangle-change callbacks.
+Next, move graphics coordinate offsets and mapping into C89 while
+retaining host conversions for native windows and the SDL desktop.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
