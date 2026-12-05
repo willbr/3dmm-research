@@ -6743,6 +6743,12 @@ and releases the old owned brush. The port restores the original brush
 on a borrowed DC if its cached brush remains selected. It releases its
 owned brush after closing an offscreen or metafile DC.
 
+`graphics_gdi_fill.c` applies the Windows brush, colours and raster
+operation for each fill pass. It shares pattern normalization with the
+indexed and packed rasterizers in `pixel_paint.c`. The graphics port
+resolves abstract colour references against the active palette and
+draws and synchronizes the shape on each pass.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

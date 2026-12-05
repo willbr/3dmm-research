@@ -30964,3 +30964,28 @@ statuses matched the previous suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows graphics port fills (5 December 2026)
+
+Native SDL and Classic checked the GDI pass order for two-colour,
+clear and invert fills, including swapped pattern colours and solid
+shortcuts. Both builds passed 87,480 packed-shape comparisons. A direct
+comparison against the previous C engine matched 108,000 indexed and
+packed fill cases, including palette quantization, equal colours and
+highlighting.
+
+The native fill code passed strict C89 for Windows x86 and x64 in ANSI
+and Unicode. Classic passed six focused checks, portable Windows x64
+passed 11 and x86 passed two. Native SDL passed 60
+mixed drawing and export comparisons and 111,780 scroll comparisons.
+Its existing 24-pixel System font metrics mismatch still fails the
+`font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and
+reproduced their retail pixel comparisons. Normal-speed static-caption
+suite `20261205T052649Z-0baf6b5f` matched retail frame sequence and
+mixed PCM for both players and sound requests for SDL. All twelve
+comparison statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

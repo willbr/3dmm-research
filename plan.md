@@ -3191,9 +3191,15 @@ stock brushes in C89. The cache publishes a brush after selection
 succeeds. Borrowed DCs recover their original brush if the port still
 controls the selection. Owned DCs close before their brushes are released.
 
-Next, move the native fill decisions from `gfxwin.cpp` into C89.
-Preserve the solid-pattern shortcuts and pass order for clear, invert and
-two-colour fills, with the packed-raster comparisons as the baseline.
+Windows GDI and the indexed and packed rasterizers now share the C89
+rules for collapsing solid patterns and orienting clear and invert inks.
+The Windows fill adapter selects brushes and applies the GDI drawing
+passes. The graphics port sets the clip, resolves palette references and
+draws the shape for each pass.
+
+Next, move native shape drawing into C89, starting with rectangle and
+oval frames. Preserve the inclusive GDI endpoints and the XOR of the
+outer and inner regions used to draw a frame.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

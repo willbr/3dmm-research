@@ -52,6 +52,32 @@ static void pattern_extremes(const MMPixelColorBrush *brush, int *all_fore, int 
     }
 }
 
+int mm_pixel_normalize_brush(MMPixelColorBrush *brush)
+{
+    const int same = brush->foreground.mode == brush->background.mode &&
+                     (brush->foreground.mode != MM_PIXEL_COLOR || brush->foreground.rgb == brush->background.rgb);
+    int all_fore, all_back;
+    unsigned i;
+    pattern_extremes(brush, &all_fore, &all_back);
+    if (all_fore || same)
+        return 0;
+    if (all_back)
+    {
+        brush->foreground = brush->background;
+        return 0;
+    }
+    if (brush->background.mode == MM_PIXEL_INVERT ||
+        (brush->background.mode == MM_PIXEL_CLEAR && brush->foreground.mode != MM_PIXEL_INVERT))
+    {
+        const MMPixelColorInk former_foreground = brush->foreground;
+        brush->foreground = brush->background;
+        brush->background = former_foreground;
+        for (i = 0; i < sizeof(brush->pattern); ++i)
+            brush->pattern[i] ^= 255;
+    }
+    return 1;
+}
+
 static MMU32 quantise(MMI32 depth, const unsigned char *palette, MMI32 count, MMU32 rgb)
 {
     if (depth <= 8)
@@ -94,8 +120,6 @@ static void resolve_palette_brush(const MMPixelColorBrush *source, MMI32 depth, 
     const MMU32 full = depth == 8 ? 255 : WORD_BITS;
     MMU32 white, black, fore, back;
     MMPixelColorBrush brush;
-    int all_fore, all_back, same;
-    unsigned i;
     solid_pattern(result);
     if (highlight)
     {
@@ -104,25 +128,13 @@ static void resolve_palette_brush(const MMPixelColorBrush *source, MMI32 depth, 
     }
     white = quantise(depth, palette, count, RGB_BITS);
     black = quantise(depth, palette, count, 0);
-    pattern_extremes(source, &all_fore, &all_back);
-    same = source->foreground.mode == source->background.mode &&
-           (source->foreground.mode != MM_PIXEL_COLOR || source->foreground.rgb == source->background.rgb);
-    if (all_fore || same || all_back)
+    brush = *source;
+    if (!mm_pixel_normalize_brush(&brush))
     {
-        result->foreground = solid_ink(all_fore || same ? &source->foreground : &source->background,
-                                      depth, palette, count, full, white);
+        result->foreground = solid_ink(&brush.foreground, depth, palette, count, full, white);
         return;
     }
 
-    brush = *source;
-    if (source->background.mode == MM_PIXEL_INVERT ||
-        (source->background.mode == MM_PIXEL_CLEAR && source->foreground.mode != MM_PIXEL_INVERT))
-    {
-        brush.foreground = source->background;
-        brush.background = source->foreground;
-        for (i = 0; i < sizeof(brush.pattern); ++i)
-            brush.pattern[i] ^= 255;
-    }
     memcpy(result->pattern, brush.pattern, sizeof(result->pattern));
     fore = brush.foreground.mode == MM_PIXEL_CLEAR || brush.foreground.mode == MM_PIXEL_INVERT
              ? white : quantise(depth, palette, count, brush.foreground.rgb);

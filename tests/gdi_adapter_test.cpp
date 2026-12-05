@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include "graphics_gdi_fill.h"
 #include "frame.h"
 ASSERTNAME
 void FrameMain(void)
@@ -137,6 +138,52 @@ static void CheckNativeBrushes()
     std::puts("Native brushes reused matching selections and restored the borrowed DC's brush.");
 }
 
+static void CheckNativeFillPasses()
+{
+    struct FillTrace
+    {
+        HDC dc;
+        std::vector<int> operations;
+        COLORREF background;
+    } trace{CreateCompatibleDC(nullptr), {}, 0};
+    Check(trace.dc);
+    MMGdiBrushSelection selection{};
+    const MMGdiFillServices services{
+        &trace, [](void *, MMU32 colour) { return colour; },
+        [](void *, int, int selected) { Check(selected); },
+        [](void *context) {
+            auto &trace = *static_cast<FillTrace *>(context);
+            trace.operations.push_back(GetROP2(trace.dc));
+            trace.background = GetBkColor(trace.dc) & 0x00FFFFFF;
+        }};
+    const auto check = [&](const MMPixelColorBrush &brush, const std::vector<int> &operations) {
+        trace.operations.clear();
+        mm_gdi_fill(&selection, trace.dc, &brush, &services);
+        Check(trace.operations == operations);
+    };
+    const MMPixelColorInk clear{0, MM_PIXEL_CLEAR}, invert{0, MM_PIXEL_INVERT};
+    const MMPixelColorInk red{RGB(255, 0, 0), MM_PIXEL_COLOR}, blue{RGB(0, 0, 255), MM_PIXEL_COLOR};
+    MMPixelColorBrush brush{red, blue, {0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55}};
+    check(brush, {R2_COPYPEN});
+    Check(trace.background == blue.rgb);
+    brush.background = invert;
+    check(brush, {R2_XORPEN, R2_MERGENOTPEN, R2_MASKPEN});
+    Check(trace.background == red.rgb && selection.key.pattern[0] == 0x55 && selection.key.pattern[1] == 0xAA);
+    brush.background = clear;
+    check(brush, {R2_MERGENOTPEN, R2_MASKPEN});
+    Check(trace.background == red.rgb);
+    brush.foreground = invert;
+    check(brush, {R2_XORPEN});
+    brush.foreground = clear;
+    check(brush, {});
+    brush.background = invert;
+    std::memset(brush.pattern, 0, sizeof(brush.pattern));
+    check(brush, {R2_XORPEN});
+    Check(selection.brush == GetStockObject(WHITE_BRUSH));
+    mm_gdi_brush_clear(&selection, trace.dc);
+    Check(DeleteDC(trace.dc));
+}
+
 static void CheckMetafileBrushes()
 {
     RC bounds(0, 0, 16, 16);
@@ -171,6 +218,7 @@ int main()
 #endif
     CheckNativeRegions();
     CheckNativeBrushes();
+    CheckNativeFillPasses();
     CheckMetafileBrushes();
 
     RC rectangle(0, 0, 10, 20);

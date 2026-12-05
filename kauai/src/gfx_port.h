@@ -192,9 +192,13 @@ class GraphicsPort : public GraphicsPort_PAR
     void _GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, short cch, SystemPoint *ppts, FontDescription *pdsf);
 #endif // MAC
 
-    // low level draw routine
+#ifdef WIN
+    template<class Shape>
+    void _Fill(Shape *shape, GraphicsDrawingData *drawing, void (GraphicsPort::*draw)(Shape *));
+#elif defined(MAC)
     typedef void (GraphicsPort::*PFNDRW)(void *);
     void _Fill(void *pv, GraphicsDrawingData *pgdd, PFNDRW pfn);
+#endif
 
     GraphicsPort(void)
     {

@@ -24,6 +24,10 @@ typedef struct MMPixelColorBrush
     unsigned char pattern[8];
 } MMPixelColorBrush;
 
+/* Return zero for a solid fill and put its ink in foreground. A mixed
+ * pattern puts clear or invert in foreground when either ink uses it. */
+int mm_pixel_normalize_brush(MMPixelColorBrush *);
+
 typedef struct MMPixelInk
 {
     MMU32 and_mask, xor_mask;

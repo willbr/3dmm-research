@@ -21,6 +21,7 @@
 #endif
 #include "font_gdi_catalog.h"
 #include "font_gdi_raster.h"
+#include "graphics_gdi_fill.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
@@ -895,7 +896,7 @@ void GraphicsPort::DrawRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
         pgdd->dypPen * 2 >= prcs->bottom - prcs->top)
     {
         // just fill it
-        _Fill(prcs, pgdd, (PFNDRW)&GraphicsPort::_FillRcs);
+        _Fill(prcs, pgdd, &GraphicsPort::_FillRcs);
     }
     else
         _FrameRcsOval(prcs, pgdd, fFalse);
@@ -928,7 +929,7 @@ void GraphicsPort::DrawOval(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
         pgdd->dypPen * 2 >= prcs->bottom - prcs->top)
     {
         // just fill it
-        _Fill(prcs, pgdd, (PFNDRW)&GraphicsPort::_FillOval);
+        _Fill(prcs, pgdd, &GraphicsPort::_FillOval);
     }
     else
         _FrameRcsOval(prcs, pgdd, fTrue);
@@ -960,7 +961,7 @@ void GraphicsPort::_FrameRcsOval(SystemRectangle *prcs, GraphicsDrawingData *pgd
     switch (CombineRgn(hrgnOutside, hrgnInside, hrgnOutside, RGN_XOR))
     {
     default:
-        _Fill(&hrgnOutside, pgdd, (PFNDRW)&GraphicsPort::_FillRgn);
+        _Fill(&hrgnOutside, pgdd, &GraphicsPort::_FillRgn);
         break;
 
     case NULLREGION:
@@ -996,7 +997,7 @@ void GraphicsPort::DrawPoly(HQ hqoly, GraphicsDrawingData *pgdd)
         return;
     }
 #endif
-    _Fill(polygon, pgdd, (PFNDRW)&GraphicsPort::_FillPoly);
+    _Fill(polygon, pgdd, &GraphicsPort::_FillPoly);
     UnlockHq(hqoly);
 }
 
@@ -1017,7 +1018,7 @@ void GraphicsPort::DrawLine(SystemPoint *ppts1, SystemPoint *ppts2, GraphicsDraw
 #ifdef KAUAI_SDL3
     if (_FDrawPixelPolygon(poly, pgdd)) return;
 #endif
-    _Fill(poly, pgdd, (PFNDRW)&GraphicsPort::_FillPoly);
+    _Fill(poly, pgdd, &GraphicsPort::_FillPoly);
 }
 
 /***************************************************************************
@@ -1130,112 +1131,56 @@ void GraphicsPort::_EnsurePalette(void)
 /***************************************************************************
     Low level routine to fill an object with a color.
 ***************************************************************************/
-void GraphicsPort::_Fill(void *pv, GraphicsDrawingData *pgdd, PFNDRW pfn)
+template<class Shape>
+void GraphicsPort::_Fill(Shape *shape, GraphicsDrawingData *drawing, void (GraphicsPort::*draw)(Shape *))
 {
-    AbstractColor acrFore;
-
-    acrFore = pgdd->acrFore;
-    if (!_SetClip(pgdd->prcsClip))
+    if (!_SetClip(drawing->prcsClip))
         return;
 
-    if (pgdd->grfgdd & fgddPattern)
+    const auto ink = [](AbstractColor colour) -> MMPixelColorInk {
+        if (colour == kacrClear)
+            return {0, MM_PIXEL_CLEAR};
+        if (colour == kacrInvert)
+            return {0, MM_PIXEL_INVERT};
+        return {colour._lu, MM_PIXEL_COLOR};
+    };
+    MMPixelColorBrush brush{};
+    brush.background = brush.foreground = ink(drawing->acrFore);
+    if (drawing->grfgdd & fgddPattern)
     {
-        // patterned fill
-        AbstractColor acrBack = pgdd->acrBack;
-        AbstractPattern apt = pgdd->apt;
-
-        // check for a solid pattern
-        if (apt.FSolidFore() || acrFore == acrBack)
-            goto LFill;
-        if (apt.FSolidBack())
-        {
-            acrFore = acrBack;
-            goto LFill;
-        }
-
-        Assert(acrFore != acrBack, "fore and back colors still equal!");
-        // Make sure we have one of these forms:
-        //   (*, *)
-        //   (clear, *)
-        //   (invert, *)
-        //   (invert, clear)
-        if (acrBack == kacrInvert || acrBack == kacrClear && acrFore != kacrInvert)
-        {
-            // swap them and invert the pattern
-            acrFore = acrBack;
-            acrBack = pgdd->acrFore;
-            apt.Invert();
-        }
-
-        // set the correct brush
-#ifdef KAUAI_SDL3
-        _monoBrushValid = false;
-#endif
-        if (!mm_gdi_brush_pattern(&_nativeBrush, _hdc, apt.rgb))
-            PushErc(ercOomGdi);
-
-        if (acrFore == kacrInvert)
-        {
-            // do (invert, clear)
-            SetTextColor(_hdc, kscrWhite);
-            SetBkColor(_hdc, kscrBlack);
-
-            SetROP2(_hdc, R2_XORPEN);
-            (this->*pfn)(pv);
-
-            if (acrBack != kacrClear)
-            {
-                // need (invert, *), have already done (invert, clear)
-                // so still need to do (clear, *)
-                goto LClear;
-            }
-        }
-        else if (acrFore == kacrClear)
-        {
-        LClear:
-            // do (clear, *)
-            SetTextColor(_hdc, kscrWhite);
-            SetBkColor(_hdc, kscrBlack);
-            SetROP2(_hdc, R2_MERGENOTPEN);
-            (this->*pfn)(pv);
-
-            SetBkColor(_hdc, _Scr(acrBack));
-            SetROP2(_hdc, R2_MASKPEN);
-            (this->*pfn)(pv);
-        }
-        else
-        {
-            // do (*, *)
-            SetTextColor(_hdc, _Scr(acrFore));
-            SetBkColor(_hdc, _Scr(acrBack));
-            SetROP2(_hdc, R2_COPYPEN);
-            (this->*pfn)(pv);
-        }
+        brush.background = ink(drawing->acrBack);
+        CopyPb(drawing->apt.rgb, brush.pattern, sizeof(brush.pattern));
     }
-    else
+
+    struct FillSource
     {
-        // solid color fill
-    LFill:
-        if (acrFore == kacrClear)
-            return; // nothing to do
-
-        if (acrFore == kacrInvert)
-        {
+        GraphicsPort &port;
+        Shape *shape;
+        void (GraphicsPort::*draw)(Shape *);
+    } source{*this, shape, draw};
+    const MMGdiFillServices services{
+        &source,
+        [](void *context, MMU32 key) -> MMU32 {
+            AbstractColor colour;
+            colour._lu = key;
+            return static_cast<FillSource *>(context)->port._Scr(colour);
+        },
+        [](void *context, int resetMonochromeCache, int selected) {
 #ifdef KAUAI_SDL3
-            _monoBrushValid = false;
+            if (resetMonochromeCache)
+                static_cast<FillSource *>(context)->port._monoBrushValid = false;
+#else
+            (void)context;
+            (void)resetMonochromeCache;
 #endif
-            if (!mm_gdi_brush_stock(&_nativeBrush, _hdc, WHITE_BRUSH))
+            if (!selected)
                 PushErc(ercOomGdi);
-            SetROP2(_hdc, R2_XORPEN);
-        }
-        else
-        {
-            if (!mm_gdi_brush_solid(&_nativeBrush, _hdc, acrFore._lu, _Scr(acrFore)))
-                PushErc(ercOomGdi);
-            SetROP2(_hdc, R2_COPYPEN);
-        }
-        (this->*pfn)(pv);
-    }
+        },
+        [](void *context) {
+            const auto &source = *static_cast<FillSource *>(context);
+            (source.port.*source.draw)(source.shape);
+        }};
+    mm_gdi_fill(&_nativeBrush, _hdc, &brush, &services);
 }
 
 /***************************************************************************
