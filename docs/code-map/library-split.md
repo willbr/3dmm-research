@@ -3348,6 +3348,11 @@ closing the FreeType handles or after a failed open.
 rasterization. It owns and releases the positioned glyph masks and passes
 them to the shared compositor. The Kauai face translates the metrics and
 provides the zeroed output planes used by its callers.
+`caption_font_host.c` opens FreeType faces directly for caption layout,
+rasterization and picker samples. It reuses the caption face cache and
+its bundled-before-installed lookup. Each published ink and paper mask
+owns its plane storage independently of the cached face. Studio provides
+its installed catalogue and font-provider counters through callbacks.
 `glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch

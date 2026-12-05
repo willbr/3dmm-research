@@ -196,9 +196,10 @@ if(STUDIO_SDL3 OR BUILD_SDL_MIDI)
 endif()
 if(KAUAI_FREETYPE OR BUILD_MARCUS)
   include(FreeTypeDependency)
-  add_library(mm-freetype STATIC kauai/src/font_freetype_native.c kauai/src/font_freetype_run.c)
+  add_library(mm-freetype STATIC kauai/src/font_freetype_native.c kauai/src/font_freetype_run.c
+    kauai/src/caption_font_host.c)
   set_target_properties(mm-freetype PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-  target_link_libraries(mm-freetype PUBLIC mm-engine-c89 PRIVATE freetype mm-native-files)
+  target_link_libraries(mm-freetype PUBLIC mm-engine-c89 PRIVATE freetype mm-file-font-host mm-native-files)
   add_library(kauai-freetype STATIC kauai/src/font_freetype.cpp kauai/src/font_catalog.cpp)
   target_include_directories(kauai-freetype PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
   target_link_libraries(kauai-freetype PUBLIC kauai-core PRIVATE mm-freetype)
@@ -210,7 +211,6 @@ target_include_directories(kauai-font-host PUBLIC "${PROJECT_SOURCE_DIR}/kauai/s
 target_link_libraries(kauai-font-host PUBLIC kauai-core)
 if(KAUAI_FREETYPE OR BUILD_MARCUS)
   target_compile_definitions(kauai-font-host PRIVATE KAUAI_FREETYPE)
-  target_sources(kauai-font-host PRIVATE kauai/src/caption_font_host.cpp)
   target_link_libraries(kauai-font-host PUBLIC kauai-freetype PRIVATE mm-file-font-host)
 endif()
 if(STUDIO_SDL3 OR BUILD_SDL_DIALOGS)
@@ -1255,7 +1255,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
         -isystem "${freetype_binary}/include" -isystem "${freetype_source}/include"
         -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_native.c"
-          "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_run.c")
+          "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_run.c" "${PROJECT_SOURCE_DIR}/kauai/src/caption_font_host.c")
   endif()
   if(TARGET kauai-sdl-recording)
     add_test(NAME kauai-sdl-recording-c89-syntax

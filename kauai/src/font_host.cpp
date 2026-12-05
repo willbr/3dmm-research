@@ -7,6 +7,7 @@
 #include "font_locations.h"
 #include "font_names.h"
 #include "mm/file_font_locations.h"
+#include "mm/freetype_caption.h"
 #include "mm/freetype_face.h"
 #include "platform_text.h"
 #endif
@@ -89,6 +90,28 @@ std::unique_ptr<Face> FileFontHost::Open(Text family, std::int32_t pixels, bool 
     {
         return nullptr;
     }
+}
+
+MMCaptionFontHost *CreateCaptionFontHost()
+{
+    const MMCaptionInstalledFonts installed{nullptr,
+        [](void *) -> const MMFileFontHost * {
+            try
+            {
+                return StudioFonts().NativeHost();
+            }
+            catch (const std::bad_alloc &)
+            {
+                return nullptr;
+            }
+        },
+        [](void *, int opened) {
+            if (opened)
+                RecordFontFace(true);
+            else
+                RecordFontCreationFallback();
+        }};
+    return mm_caption_font_host_create(KauaiText::Services(), &installed);
 }
 #endif
 const char *StudioFontProvider()

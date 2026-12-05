@@ -34,6 +34,7 @@ class FontCatalog
     {
         return sources.faces[index];
     }
+    const MMFontSources *NativeSources() const { return &sources; }
     const MMFontSource *Find(const std::string &family, const FreeTypeOptions &options) const;
     // One entry per family; outline faces only unless bitmap families are
     // explicitly requested. Use the normal face's pitch when available.

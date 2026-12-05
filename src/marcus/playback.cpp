@@ -13,13 +13,13 @@
 #include "mm/caption_scene.h"
 #include "caption_sample.h"
 #include "caption_catalog.h"
-#include "caption_font_host.h"
+#include "mm/freetype_caption.h"
 #include "font_catalog.h"
+#include "font_host.h"
 #include "mm/graphics_transition.h"
 #include "mm/text_box_runtime.h"
 #include <SDL3/SDL.h>
 #include <cmath>
-#include <exception>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -41,11 +41,17 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
 auto OpenTimingFonts(KauaiFonts::FontCatalog *catalog)
 {
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> fonts{
-        mm_caption_font_host_create(), mm_caption_font_host_destroy};
+        KauaiFonts::CreateCaptionFontHost(), mm_caption_font_host_destroy};
     if (!fonts)
         throw std::bad_alloc();
-    mm_caption_font_host_catalog(fonts.get(), catalog);
+    mm_caption_font_host_catalog(fonts.get(), catalog ? catalog->NativeSources() : nullptr);
     return fonts;
+}
+
+void CheckCaptionFonts(const MMCaptionFontHost *host)
+{
+    if (mm_caption_font_host_memory_failed(host))
+        throw std::bad_alloc();
 }
 
 } // namespace
@@ -54,7 +60,7 @@ struct MarcusPlayback::Impl
     Preview &preview;
     std::shared_ptr<KauaiFonts::FontCatalog> fonts;
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> captionFonts{
-        mm_caption_font_host_create(), mm_caption_font_host_destroy};
+        KauaiFonts::CreateCaptionFontHost(), mm_caption_font_host_destroy};
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
         nullptr, mm_sdl_movie_audio_destroy};
@@ -117,7 +123,7 @@ MarcusPlayback::~MarcusPlayback() = default;
 void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
 {
     impl->preview.ClearCaptionRasters();
-    mm_caption_font_host_catalog(impl->captionFonts.get(), fonts.get());
+    mm_caption_font_host_catalog(impl->captionFonts.get(), fonts ? fonts->NativeSources() : nullptr);
     impl->fonts = std::move(fonts);
 }
 bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
@@ -131,7 +137,7 @@ bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview
                                       mm_sdl_wave_measure, added};
     int layoutStatus;
     const int status = mm_preview_session_extend_seek_schedule(&session, staged, count, &input, &layoutStatus);
-    mm_caption_font_host_check(timingFonts.get());
+    CheckCaptionFonts(timingFonts.get());
     if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
     if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
     if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");
@@ -228,7 +234,7 @@ int MarcusPlayback::PollMovie(int playing, int loop, double elapsed, int click,
     services.ticks = []() -> MMU32 { return static_cast<MMU32>(SDL_GetTicks()); };
     const int status = impl->preview.PollPlayback(playing, loop, elapsed, click, services, result);
     impl->AudioStatus(error);
-    mm_caption_font_host_check(impl->captionFonts.get());
+    CheckCaptionFonts(impl->captionFonts.get());
     if (captionStatus)
         Impl::CaptionStatus(captionStatus, error);
     if (status == MM_PREVIEW_PLAYBACK_MEMORY)
@@ -249,7 +255,7 @@ bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
 {
     const auto services = mm_caption_font_host_services(impl->captionFonts.get());
     const int status = mm_caption_scene_draft_owned(&impl->preview.PlaybackCaptions(), &data, &services);
-    mm_caption_font_host_check(impl->captionFonts.get());
+    CheckCaptionFonts(impl->captionFonts.get());
     return Impl::CaptionStatus(status, error);
 }
 
@@ -267,26 +273,21 @@ bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
 {
     struct SampleHost
     {
-        Impl &playback;
-        KauaiFonts::Mask mask;
-        std::exception_ptr failure;
-    } host{*impl, {}, {}};
+        MMCaptionFontHost *fonts;
+        MMCaptionMaskOwner mask;
+    } host{impl->captionFonts.get(), {}};
     const int status = marcus_caption_sample(&impl->captionSample, family, &host,
         [](void *p, const MMCaptionStyle *style, const char *text, std::size_t length, MarcusCaptionSampleMask *out) -> int {
             auto &host = *static_cast<SampleHost *>(p);
-            try
-            {
-                auto *face = mm_caption_font_host_face(host.playback.captionFonts.get(), *style);
-                auto &mask = host.mask;
-                if (!face || !face->Rasterize({text, length}, mask))
-                    return false;
-                *out = {mask.coverage.data(), mask.coverage.size(), mask.width, mask.height, mask.pitch};
-                return true;
-            }
-            catch (...) { host.failure = std::current_exception(); return false; }
+            if (!mm_caption_font_host_sample(host.fonts, style, text, length, &host.mask))
+                return false;
+            const auto &raster = host.mask.raster;
+            *out = {raster.ink, host.mask.bytes, raster.geometry.width, raster.geometry.height, raster.geometry.pitch};
+            return true;
         }, &image);
-    if (host.failure)
-        std::rethrow_exception(host.failure);
+    if (host.mask.release)
+        host.mask.release(host.mask.owner);
+    CheckCaptionFonts(host.fonts);
     if (status == MM_CAPTION_RASTER_MEMORY)
         throw std::bad_alloc();
     return status == MM_CAPTION_RASTER_OK;
@@ -299,6 +300,6 @@ bool MarcusPlayback::Composite(bool authored, MMPreviewImage &image,
                   "Caption workspace dimensions must agree.");
     const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
     const int status = impl->preview.PaintCaptions(image, authored, hiddenCaption, editDraft, fonts);
-    mm_caption_font_host_check(impl->captionFonts.get());
+    CheckCaptionFonts(impl->captionFonts.get());
     return Impl::CaptionStatus(status, error);
 }

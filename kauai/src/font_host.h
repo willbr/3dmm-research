@@ -3,10 +3,12 @@
 #define KAUAI_FONT_HOST_H
 #include "font_services.h"
 #include <memory>
+struct MMCaptionFontHost;
 namespace KauaiFonts
 {
 // Host policy and accounting contain no native font handles or device contexts.
 std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bold, bool italic, bool underline);
+MMCaptionFontHost *CreateCaptionFontHost();
 bool StudioFontFamilies(std::vector<FamilyInfo> &families);
 struct ProviderStats
 {

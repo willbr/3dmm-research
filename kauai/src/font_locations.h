@@ -16,6 +16,7 @@ class FileFontHost
     FileFontHost &operator=(const FileFontHost &) = delete;
     // Transactional: a failed discovery leaves an existing host usable.
     bool Initialize(const MMFileFontLocations &locations);
+    const MMFileFontHost *NativeHost() const { return &host; }
     bool Families(std::vector<FamilyInfo> &families) const;
     std::unique_ptr<Face> Open(Text family, std::int32_t pixels, bool bold, bool italic, bool underline) const;
 };

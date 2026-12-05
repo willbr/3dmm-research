@@ -4,6 +4,7 @@
 #include "font_locations.h"
 #include "font_names.h"
 #include "mm/file_font_locations.h"
+#include "mm/freetype_caption.h"
 #include <cstdio>
 #include <cstdlib>
 #define CHECK(value)                                                                                                   \
@@ -59,12 +60,13 @@ bool Copy(const FontPath &source, const FontPath &destination)
 }
 struct Cleanup
 {
-    FontPath root, nested, deeper, outline, duplicate, bitmap;
+    FontPath root, nested, deeper, outline, duplicate, bitmap, caption;
     ~Cleanup()
     {
         KauaiFiles::Delete(outline.c_str());
         KauaiFiles::Delete(duplicate.c_str());
         KauaiFiles::Delete(bitmap.c_str());
+        KauaiFiles::Delete(caption.c_str());
         KauaiFiles::DeleteDirectory(deeper.c_str());
         KauaiFiles::DeleteDirectory(nested.c_str());
         KauaiFiles::DeleteDirectory(root.c_str());
@@ -81,6 +83,7 @@ int main(int argc, char **argv)
     fixture.outline = Child(fixture.deeper, "outline.ttf");
     fixture.duplicate = Child(fixture.deeper, "DUPLICATE.TTF");
     fixture.bitmap = Child(fixture.root, "system.fon");
+    fixture.caption = Child(fixture.root, "caption.ttf");
     CHECK(KauaiFiles::MakeDirectory(fixture.root.c_str()));
     CHECK(KauaiFiles::MakeDirectory(fixture.nested.c_str()));
     CHECK(KauaiFiles::MakeDirectory(fixture.deeper.c_str()));
@@ -107,6 +110,49 @@ int main(int argc, char **argv)
     Metrics largeBitmap;
     CHECK(largeSystem && largeSystem->Measure({"AV fj", 5}, largeBitmap));
     CHECK(largeBitmap.cellHeight == bitmapMetrics.cellHeight && largeBitmap.advance == bitmapMetrics.advance);
+    {
+        struct Installed
+        {
+            const MMFileFontHost *host;
+            unsigned attempts, successes;
+        } installed{host.NativeHost(), 0, 0};
+        const MMCaptionInstalledFonts provider{&installed,
+            [](void *p) -> const MMFileFontHost * { return static_cast<Installed *>(p)->host; },
+            [](void *p, int opened) {
+                auto &state = *static_cast<Installed *>(p);
+                ++state.attempts;
+                state.successes += opened != 0;
+            }};
+        std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> caption{
+            mm_caption_font_host_create(nullptr, &provider), mm_caption_font_host_destroy};
+        FontCatalog bundled;
+        CHECK(caption && Copy(Path(argv[1]), fixture.caption) && bundled.AddFile(fixture.caption));
+        mm_caption_font_host_catalog(caption.get(), bundled.NativeSources());
+        const auto services = mm_caption_font_host_services(caption.get());
+        MMCaptionStyle style{{family.data(), family.size()}, 16, 4, 0, 0, 0};
+        const unsigned short text[] = {'A', 'g'};
+        MMCaptionMetrics measured;
+        CHECK(services.face(services.context, &style) && !installed.attempts);
+        CHECK(services.measure(services.context, text, 2, &measured) && measured.advance > 0);
+        MMCaptionMaskOwner mask{};
+        CHECK(services.mask(services.context, text, 2, &mask) && mask.raster.ink && mask.raster.paper && mask.bytes);
+        const auto heldPixel = mask.raster.ink[0];
+        CHECK(KauaiFiles::Delete(fixture.caption.c_str()));
+        CHECK(services.face(services.context, &style) && !installed.attempts);
+        mm_caption_font_host_catalog(caption.get(), bundled.NativeSources());
+        CHECK(!services.face(services.context, &style) && !installed.attempts);
+        CHECK(mask.raster.ink[0] == heldPixel);
+        mask.release(mask.owner);
+
+        mm_caption_font_host_catalog(caption.get(), nullptr);
+        const char absent[] = "Missing caption family";
+        style.font = {absent, sizeof(absent) - 1};
+        CHECK(services.face(services.context, &style) && installed.attempts == 2 && installed.successes == 1);
+        CHECK(services.face(services.context, &style) && installed.attempts == 2);
+        CHECK(mm_caption_font_host_sample(caption.get(), &style, "Ag", 2, &mask));
+        CHECK(mask.raster.ink && !mask.raster.paper && installed.attempts == 2);
+        mask.release(mask.owner);
+    }
     // A failed reconfiguration must preserve both the catalog and System face.
     const auto missing = Child(fixture.root, "missing.fon");
     auto invalid = config;

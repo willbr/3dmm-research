@@ -1,8 +1,9 @@
 #include "movie_fonts.h"
 #include "movie_font_files.h"
 #include "movie_input.h"
-#include "caption_font_host.h"
+#include "mm/freetype_caption.h"
 #include "font_catalog.h"
+#include "font_host.h"
 #include "mm/content_vfs.hpp"
 #include <new>
 #include <stdexcept>
@@ -63,7 +64,7 @@ struct MarcusMovieFonts
 {
     std::shared_ptr<KauaiFonts::FontCatalog> catalog;
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> provider{
-        mm_caption_font_host_create(), mm_caption_font_host_destroy};
+        KauaiFonts::CreateCaptionFontHost(), mm_caption_font_host_destroy};
 };
 
 MarcusMovieFonts *marcus_movie_fonts_open(const char *directory, MMCaptionFonts *out)
@@ -76,7 +77,7 @@ try
     {
         MM::Content::Vfs files;
         owner->catalog = ReadBundledFonts(fs::u8path(directory), files);
-        mm_caption_font_host_catalog(owner->provider.get(), owner->catalog.get());
+        mm_caption_font_host_catalog(owner->provider.get(), owner->catalog->NativeSources());
     }
     *out = mm_caption_font_host_services(owner->provider.get());
     return owner.release();
