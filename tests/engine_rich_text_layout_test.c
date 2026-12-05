@@ -159,6 +159,91 @@ static int test_rich_text_hits(void)
     return 0;
 }
 
+typedef struct DrawProbe
+{
+    char order[16];
+    int count, fail_object, fail_background;
+} DrawProbe;
+
+static int record_draw(DrawProbe *probe, char operation)
+{
+    if (probe->count >= (int)sizeof(probe->order) - 1)
+        return -81;
+    probe->order[probe->count++] = operation;
+    return 0;
+}
+
+static int find_draw_line(void *context, MMI32 index, MMRichTextLine *line)
+{
+    static const MMRichTextLine lines[] = {{0, 0, 5, 0, 16, 12}, {5, 16, 4, 3, 18, 10}};
+    if (index < 0 || index >= 2)
+        return -82;
+    *line = lines[index];
+    return record_draw(context, (char)('0' + index));
+}
+
+static int draw_background(void *context)
+{
+    DrawProbe *probe = context;
+    int status = record_draw(probe, 'b');
+    return status < 0 ? status : probe->fail_background;
+}
+
+static int draw_text(void *context, void *characters, MMI32 count, MMI32 x, MMI32 baseline)
+{
+    unsigned short ch = *(unsigned short *)characters;
+    if (count != 1 || baseline != 26 || (ch == 'A' && x != 7) || (ch == 'B' && x != 24) ||
+        (ch != 'A' && ch != 'B'))
+        return -83;
+    return record_draw(context, (char)ch);
+}
+
+static int draw_object(void *context, MMI32 character, MMI32 x, MMI32 baseline)
+{
+    DrawProbe *probe = context;
+    int status;
+    if (character != 6 || x != 13 || baseline != 26)
+        return -84;
+    status = record_draw(probe, 'o');
+    return status < 0 ? status : probe->fail_object;
+}
+
+static int draw_extra(void *context, MMRichTextLine *line, MMI32 y)
+{
+    if (line->cpMin != 5 || y != 16)
+        return -85;
+    return record_draw(context, 'e');
+}
+
+static int test_rich_text_drawing(void)
+{
+    Host h;
+    DrawProbe probe;
+    MMRichTextProvider p = setup(&h, "HEAD\rA\001B\rTAIL\r");
+    MMRichTextDrawRange range = {0, 3, 0, 100, 4, 0, 16, 34};
+    MMRichTextDrawServices host = {NULL, find_draw_line, draw_background, draw_text, draw_object, draw_extra};
+    host.context = &probe;
+    range.document_length = h.length;
+    h.object = 1;
+    h.styleLimit = 6;
+    h.splitStyle = 1;
+
+    memset(&probe, 0, sizeof(probe));
+    CHECK(!mm_rich_text_draw_lines(&p, &range, &host));
+    CHECK(!strcmp(probe.order, "0b01AoBe"));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_object = -86;
+    CHECK(mm_rich_text_draw_lines(&p, &range, &host) == -86);
+    CHECK(!strcmp(probe.order, "0b01Ao"));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_background = -87;
+    CHECK(mm_rich_text_draw_lines(&p, &range, &host) == -87);
+    CHECK(!strcmp(probe.order, "0b"));
+    return 0;
+}
+
 typedef struct CaptionRuns
 {
     MMI32 x[4], baseline[4];
@@ -326,6 +411,7 @@ int main(void)
     CHECK(!test_caption_layout());
     CHECK(!test_caption_carets());
     CHECK(!test_rich_text_hits());
+    CHECK(!test_rich_text_drawing());
     for (ch = 0; ch < 65536U; ++ch)
     {
         MMU32 expected = ch == '\r' ? 22 : ch == '\n' ? 24 : ch == '\t' ? 52 :

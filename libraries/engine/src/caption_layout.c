@@ -155,60 +155,49 @@ static int provide(void *context, MMRichTextOperation op, MMRichTextRequest *q)
     return 0;
 }
 
-static int emit_line(CaptionLayout *c, const MMRichTextProvider *provider, MMI32 cp, MMI32 y)
+typedef struct CaptionDrawLine
 {
-    MMRichTextParagraph paragraph;
-    MMRichTextRun run;
-    MMCaptionLayoutRun positions;
-    MMI32 limit = cp + c->line.ccp, style_limit = cp, x = 0;
-    MMI32 width = c->input->width;
-    int status;
-    memset(&run, 0, sizeof(run));
-    fetch_paragraph(c, cp, &paragraph);
-    while (cp < limit)
+    CaptionLayout *layout;
+    MMI32 y;
+} CaptionDrawLine;
+
+static int visit_run(void *context, const MMRichTextRun *run)
+{
+    const CaptionDrawLine *draw = context;
+    const CaptionLayout *c = draw->layout;
+    const MMCaptionLayoutServices *services = c->services;
+    MMI32 count = run->data.cpLimDraw - run->cpMin;
+    MMI32 x = c->line.xpLeft + run->xpMin;
+    if (services->position)
     {
-        if (cp >= style_limit)
-        {
-            style_limit = fetch_style(c, cp);
-            if (style_limit > limit)
-                style_limit = limit;
-            status = mm_rich_text_run_init(&run, provider, &paragraph, cp, style_limit, x, width, width);
-            if (status < 0)
-                return status;
-        }
-        status = mm_rich_text_run_next(&run, 1);
+        MMCaptionLayoutRun positions;
+        int status;
+        positions.text = run->provider.characters;
+        positions.first = run->cpMin;
+        positions.drawn = count;
+        positions.end = run->data.cpLim;
+        positions.x = x;
+        positions.right = c->line.xpLeft + run->data.xpLim;
+        positions.top = draw->y;
+        positions.height = c->line.dyp;
+        status = services->position(services->context, &positions);
         if (status < 0)
             return status;
-        if (c->services->position)
-        {
-            positions.text = provider->characters;
-            positions.first = run.cpMin;
-            positions.drawn = run.data.cpLimDraw - run.cpMin;
-            positions.end = run.data.cpLim;
-            positions.x = c->line.xpLeft + run.xpMin;
-            positions.right = c->line.xpLeft + run.data.xpLim;
-            positions.top = y;
-            positions.height = c->line.dyp;
-            status = c->services->position(c->services->context, &positions);
-            if (status < 0)
-                return status;
-        }
-        if (run.data.cpLimDraw > cp)
-        {
-            status = c->services->emit(c->services->context, &c->style, provider->characters,
-                                       run.data.cpLimDraw - run.cpMin, c->line.xpLeft + run.xpMin,
-                                       y + c->line.dypAscent + c->style.offset);
-            if (status < 0)
-                return status;
-        }
-        if (run.lineBreak)
-            break;
-        if (run.data.cpLim <= cp)
-            return MM_CAPTION_LAYOUT_STALLED;
-        cp = run.data.cpLim;
-        x = run.data.xpLim;
     }
+    if (count > 0)
+        return services->emit(services->context, &c->style, run->provider.characters, count, x,
+                              draw->y + c->line.dypAscent + c->style.offset);
     return 0;
+}
+
+static int emit_line(CaptionLayout *c, const MMRichTextProvider *provider, MMI32 cp, MMI32 y)
+{
+    CaptionDrawLine draw;
+    MMRichTextRun run;
+    draw.layout = c;
+    draw.y = y;
+    memset(&run, 0, sizeof(run));
+    return mm_rich_text_visit_line(&run, provider, cp, cp + c->line.ccp, c->input->width, visit_run, &draw);
 }
 
 int mm_caption_layout(const MMCaptionLayoutInput *in, const MMCaptionLayoutServices *s, MMI32 *height)

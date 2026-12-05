@@ -3500,8 +3500,14 @@ supplies native font measurement.
 C89 now paints the indexed byte-stream rows using the same tab and run
 rules as hit testing. It sequences background gaps, text runs, trailing
 background and the selection overlay. Kauai supplies font and draw services.
-Next, move rich-text drawing traversal into C89, including clipped rows,
-styled text runs and embedded objects.
+C89 now walks cached rich-text rows in paint order, skips clipped rows, and
+dispatches styled runs, embedded objects and line decorations. Studio and
+Marcus captions share the formatted-run traversal. Kauai supplies cached
+lines and native drawing services.
+Next, move rich-text character-to-caret measurement into C89. Preserve the
+line-start inset, tabs, embedded object widths and paragraph breaks used by
+selection, scrolling and keyboard movement. This removes the last caller of
+the C++ `CHR` wrapper in the rich-text view.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

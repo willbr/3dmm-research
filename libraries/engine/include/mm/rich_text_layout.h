@@ -77,6 +77,35 @@ int mm_rich_text_run_next(MMRichTextRun *, int mustAdvance);
  * query, then publishes the complete line. The provider owns the output. */
 int mm_rich_text_line(const MMRichTextProvider *, MMI32 width, MMI32 cpMin, MMI32 y);
 
+typedef int (*MMRichTextRunVisitor)(void *, const MMRichTextRun *);
+enum { MM_RICH_RUN_STALLED = -2 };
+
+/* Visit every run on a formatted line, including runs without drawn
+ * characters. Zero-initialize the run before its first use. */
+int mm_rich_text_visit_line(MMRichTextRun *, const MMRichTextProvider *, MMI32 first, MMI32 limit,
+                            MMI32 width, MMRichTextRunVisitor, void *);
+
+typedef struct MMRichTextDrawRange
+{
+    MMI32 first_line, line_limit, document_length, width;
+    MMI32 x, y, clip_top, clip_bottom;
+} MMRichTextDrawRange;
+
+typedef struct MMRichTextDrawServices
+{
+    void *context;
+    int (*find_line)(void *, MMI32 index, MMRichTextLine *);
+    int (*fill_background)(void *);
+    int (*text)(void *, void *characters, MMI32 count, MMI32 x, MMI32 baseline);
+    int (*object)(void *, MMI32 character, MMI32 x, MMI32 baseline);
+    int (*after_line)(void *, MMRichTextLine *, MMI32 y);
+} MMRichTextDrawServices;
+
+/* Walk cached rows in paint order, preserving the initial lookup before the
+ * background fill. The host supplies colors, style offsets and drawing.
+ * Return zero on success or the first negative provider or paint error. */
+int mm_rich_text_draw_lines(const MMRichTextProvider *, const MMRichTextDrawRange *, const MMRichTextDrawServices *);
+
 typedef struct MMRichTextHitServices
 {
     void *context;

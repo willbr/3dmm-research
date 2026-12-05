@@ -33010,3 +33010,31 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T223430Z-f17f34fa` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 rich-text drawing (5 December 2026)
+
+The rich-text fixture checks cached row and background order, clipping at
+both vertical edges, styled runs around an embedded object, baselines, line
+decorations and early exit on a paint failure. The Windows SDL fixture
+compares a clipped rich-text draw with the native glyph and background calls
+for the visible row. Existing caption tests verify the caret positions that
+use the same formatted-run traversal.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 46 focused portable x64 checks passed, including the full C89 syntax
+check. Classic Win32 x86 and x64 each passed eleven focused checks. The x64
+save/load test hit the intermittent template-construction failure while the
+Studio smoke workflow was running and passed in the isolated rerun.
+Native SDL passed eight of nine focused checks with the existing 24-pixel
+System font metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T224731Z-5436f5e4` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

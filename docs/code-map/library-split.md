@@ -4465,12 +4465,17 @@ The same run formatter resolves Studio pointer positions to exact characters
 or nearest caret boundaries. It handles end-of-line and end-of-document hits,
 remeasures the preceding run prefix for midpoint comparisons, and asks Kauai
 for cached lines and previous-character navigation.
+The drawing path walks cached rows inside the vertical clip and dispatches
+text, embedded objects and per-line decorations. Studio text views and
+Marcus captions use the same formatted-run traversal. The caption path
+also receives non-drawing runs for caret placement.
 
-`kauai/src/rich_text_layout.h` now binds native document/graphics providers and
-Marcus caption fonts to this C implementation. It retains typed character/style
-storage, copies the run style and marshals native rectangles/lines. Object queries
-can mutate the run style even on a miss. Provider failures stop C immediately;
-the binding catches C++ exceptions at the boundary and rethrows after C returns.
+`kauai/src/rich_text_layout.h` binds native document and graphics providers.
+It retains typed character and style storage, copies the run style and marshals
+native rectangles and lines. `caption_layout.c` binds Marcus caption fonts.
+Object queries can mutate the run style even on a miss. Provider failures stop
+the traversal immediately. The binding catches C++ exceptions at the boundary
+and rethrows after C returns.
 The first line fields publish before the final paragraph query, preserving partial
 output on failure. Reinitialization and EOF retain the original object/break flag
 behavior; a fresh C run starts with defined zero flags.

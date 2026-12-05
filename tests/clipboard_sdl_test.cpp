@@ -125,6 +125,22 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         GraphicsEnvironment graphics(this);
         return PaintPixels(Pgpt(), [&] { _InvertSel(&graphics); }, [&] { graphics.FillRc(&caret, kacrInvert); });
     }
+    bool ClippedDrawPixelsMatch(achar character)
+    {
+        LIN first, second;
+        _FetchLin(0, &first);
+        _FetchLin(1, &second);
+        RC clip(0, first.dyp, 64, first.dyp + second.dyp);
+        CHP style;
+        _FetchChp(second.cpMin, &style);
+        GraphicsEnvironment actual(this), expected(this);
+        return PaintPixels(Pgpt(), [&] { DrawLines(&actual, &clip, 4, 0, 0); }, [&] {
+            expected.FillRc(&clip, _ptxtb->AcrBack());
+            expected.SetFont(style.onn, style.grfont, style.dypFont, tahLeft, tavBaseline);
+            expected.DrawRgch(&character, 1, 4 + second.xpLeft, first.dyp + second.dypAscent + style.dypOffset,
+                              style.acrFore, style.acrBack);
+        }, 0xffb0b0b0U);
+    }
     bool CharacterHitsMatch(long first, bool shortDocument)
     {
         RC bounds;
@@ -409,6 +425,7 @@ int main()
                             'g', '\r', 'h', '\r', 'i', '\r', 'j', '\r', 'k', '\r', 'l'};
     CHECK(target->FReplaceRgch(verticalText, sizeof(verticalText) / sizeof(verticalText[0]),
                                0, target->CpMac() - 1, &style));
+    CHECK(richView->ClippedDrawPixelsMatch('b'));
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 0 && richView->Vertical() == 0);
     scroll.cid = cidDoScroll;
     scroll.rglw[1] = scaLineUp;

@@ -698,6 +698,16 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
 struct TextDocumentGraphicsObject::LayoutHost : NativeTextLayoutHost
 {
     TextDocumentGraphicsObject *view;
+    explicit LayoutHost(TextDocumentGraphicsObject *view) : view(view)
+    {
+        document = view->_ptxtb;
+        graphics = view->_pgnv;
+    }
+    static MMRichTextLine Line(const LIN &line)
+    {
+        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
+                line.xpLeft, line.dyp, line.dypAscent};
+    }
     void FetchChp(long cp, CHP *chp, long *limit)
     {
         view->_FetchChp(cp, chp, pvNil, limit);
@@ -709,10 +719,7 @@ struct TextDocumentGraphicsObject::LayoutHost : NativeTextLayoutHost
 };
 void TextDocumentGraphicsObject::_CalcLine(long cpMin, long dypBase, LIN *plin)
 {
-    LayoutHost host;
-    host.document = _ptxtb;
-    host.graphics = _pgnv;
-    host.view = this;
+    LayoutHost host(this);
     KauaiTextLayout::Line line;
     KauaiTextLayout::CalculateLine(host, _DxpDoc(), cpMin, dypBase, &line);
     plin->cpMin = line.cpMin;
@@ -729,18 +736,9 @@ struct TextDocumentGraphicsObject::HitHost : DocumentStorageHost
     LayoutHost native;
     KauaiTextLayout::LineBinding<LayoutHost> binding;
 
-    explicit HitHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view)
+    explicit HitHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view), native(view)
     {
-        native.view = view;
-        native.document = view->_ptxtb;
-        native.graphics = view->_pgnv;
         binding.host = &native;
-    }
-
-    static MMRichTextLine Line(const LIN &line)
-    {
-        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
-                line.xpLeft, line.dyp, line.dypAscent};
     }
 
     MMRichTextHitServices Services()
@@ -751,7 +749,7 @@ struct TextDocumentGraphicsObject::HitHost : DocumentStorageHost
                     return host.Guard([&] {
                         LIN line;
                         host.view->_FindDyp(y, &line);
-                        *result = Line(line);
+                        *result = LayoutHost::Line(line);
                         return 0;
                     });
                 },
@@ -812,7 +810,7 @@ bool TextDocumentGraphicsObject::_FGetCpFromXp(long xp, LIN *plin, long *pcp, bo
     AssertVarMem(pcp);
 
     HitHost host(this);
-    const auto line = HitHost::Line(*plin);
+    const auto line = LayoutHost::Line(*plin);
     const auto services = host.Services();
     const auto provider = host.binding.Provider();
     MMI32 character = -1;
@@ -1148,6 +1146,72 @@ void TextDocumentGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     _SetScrollValues();
 }
 
+struct TextDocumentGraphicsObject::DrawHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+    PGraphicsEnvironment graphics;
+    RC *clip;
+    long x;
+    ulong flags;
+    LayoutHost native;
+    KauaiTextLayout::LineBinding<LayoutHost> binding;
+    LIN line;
+
+    DrawHost(TextDocumentGraphicsObject *view, PGraphicsEnvironment graphics, RC *clip, long x, ulong flags)
+        : DocumentStorageHost(nullptr), view(view), graphics(graphics), clip(clip), x(x), flags(flags), native(view)
+    {
+        binding.host = &native;
+    }
+
+    MMRichTextDrawServices Services()
+    {
+        return {this,
+                [](void *context, MMI32 index, MMRichTextLine *result) {
+                    auto &host = *static_cast<DrawHost *>(context);
+                    return host.Guard([&] {
+                        host.view->_FetchLin(index, &host.line);
+                        *result = LayoutHost::Line(host.line);
+                        return 0;
+                    });
+                },
+                [](void *context) {
+                    auto &host = *static_cast<DrawHost *>(context);
+                    return host.Guard([&] {
+                        host.graphics->FillRc(host.clip, host.view->_ptxtb->AcrBack());
+                        return 0;
+                    });
+                },
+                [](void *context, void *characters, MMI32 count, MMI32 x, MMI32 baseline) {
+                    auto &host = *static_cast<DrawHost *>(context);
+                    return host.Guard([&] {
+                        const auto &chp = host.binding.fetched;
+                        host.graphics->SetFont(chp.onn, chp.grfont, chp.dypFont, tahLeft, tavBaseline);
+                        host.graphics->DrawRgch(static_cast<achar *>(characters), count, x, baseline + chp.dypOffset,
+                                                chp.acrFore, chp.acrBack);
+                        return 0;
+                    });
+                },
+                [](void *context, MMI32 character, MMI32 x, MMI32 baseline) {
+                    auto &host = *static_cast<DrawHost *>(context);
+                    return host.Guard([&] {
+                        long left = x;
+                        auto &chp = host.binding.fetched;
+                        host.view->_ptxtb->FDrawObject(character, host.graphics, &left, baseline + chp.dypOffset,
+                                                       &chp, host.clip);
+                        return 0;
+                    });
+                },
+                [](void *context, MMRichTextLine *result, MMI32 y) {
+                    auto &host = *static_cast<DrawHost *>(context);
+                    return host.Guard([&] {
+                        host.view->_DrawLinExtra(host.graphics, host.clip, &host.line, host.x, y, host.flags);
+                        *result = LayoutHost::Line(host.line);
+                        return 0;
+                    });
+                }};
+    }
+};
+
 /***************************************************************************
     Draws some lines of the document.
 ***************************************************************************/
@@ -1155,88 +1219,17 @@ void TextDocumentGraphicsObject::DrawLines(PGraphicsEnvironment pgnv, RC *prcCli
 {
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
-    CHP chp;
-    PAP pap;
-    CHR chr;
-    CHRD chrd;
-    RC rc;
-    long xpBase, xp, yp, xpChr, dxpDoc;
-    long cpLine, cpCur, cpLimChp, cpLim, cpLimLine;
-    LIN lin;
-    long ilin;
 
-    cpLim = _ptxtb->CpMac();
-    dxpDoc = _DxpDoc();
-    _FetchLin(ilinMin, &lin);
-    cpLine = lin.cpMin;
-
-    pgnv->FillRc(prcClip, _ptxtb->AcrBack());
-    yp = dyp;
-    for (ilin = ilinMin; ilin < ilinLim; ilin++)
-    {
-        if (yp >= prcClip->ypBottom || cpLine >= cpLim)
-            break;
-
-        _FetchLin(ilin, &lin);
-        if (yp + lin.dyp <= prcClip->ypTop)
-        {
-            yp += lin.dyp;
-            cpLine += lin.ccp;
-            continue;
-        }
-
-        _FetchPap(cpLine, &pap);
-        xpBase = lin.xpLeft + dxp;
-        cpLimChp = cpCur = cpLine;
-        cpLimLine = cpLine + lin.ccp;
-        xpChr = 0;
-
-        // draw the line
-        for (;;)
-        {
-            // make sure the chp is valid
-            if (cpCur >= cpLimChp)
-            {
-                _FetchChp(cpCur, &chp, pvNil, &cpLimChp);
-                cpLimChp = LwMin(cpLimChp, cpLimLine);
-                Assert(cpLimChp > cpCur, "why is cpCur >= cpLimChp?");
-                chr.Init(&chp, &pap, _ptxtb, _pgnv, cpCur, cpLimChp, xpChr, dxpDoc, dxpDoc);
-            }
-
-            chr.GetNextRun(fTrue);
-            chr.GetChrd(&chrd);
-
-            if (chrd.cpLimDraw > cpCur)
-            {
-                // draw some text
-                xp = xpBase + chr.XpMin();
-
-                if (chr.FObject())
-                {
-                    // draw the object
-                    _ptxtb->FDrawObject(chr.CpMin(), pgnv, &xp, yp + lin.dypAscent + chp.dypOffset, &chp, prcClip);
-                }
-                else
-                {
-                    pgnv->SetFont(chp.onn, chp.grfont, chp.dypFont, tahLeft, tavBaseline);
-
-                    pgnv->DrawRgch(chr.Prgch(), chrd.cpLimDraw - chr.CpMin(), xp, yp + lin.dypAscent + chp.dypOffset,
-                                   chp.acrFore, chp.acrBack);
-                }
-            }
-
-            if (chrd.cpLim >= cpLimLine || chr.FBreak())
-                break;
-
-            cpCur = chrd.cpLim;
-            xpChr = chrd.xpLim;
-        }
-
-        _DrawLinExtra(pgnv, prcClip, &lin, dxp, yp, grftxtg);
-
-        yp += lin.dyp;
-        cpLine = cpLimLine;
-    }
+    const MMRichTextDrawRange range = {static_cast<MMI32>(ilinMin), static_cast<MMI32>(ilinLim),
+                                      static_cast<MMI32>(_ptxtb->CpMac()), static_cast<MMI32>(_DxpDoc()),
+                                      static_cast<MMI32>(dxp), static_cast<MMI32>(dyp),
+                                      static_cast<MMI32>(prcClip->ypTop), static_cast<MMI32>(prcClip->ypBottom)};
+    DrawHost host(this, pgnv, prcClip, dxp, grftxtg);
+    const auto services = host.Services();
+    const auto provider = host.binding.Provider();
+    const auto status = mm_rich_text_draw_lines(&provider, &range, &services);
+    host.Rethrow();
+    host.binding.Check(status);
 }
 
 /***************************************************************************

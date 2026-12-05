@@ -370,6 +370,92 @@ int mm_rich_text_line(const MMRichTextProvider *p, MMI32 width, MMI32 cpMin, MMI
     return call(p, MM_RICH_PUBLISH, &q);
 }
 
+int mm_rich_text_visit_line(MMRichTextRun *run, const MMRichTextProvider *p, MMI32 first, MMI32 limit,
+                            MMI32 width, MMRichTextRunVisitor visit, void *context)
+{
+    MMRichTextParagraph paragraph;
+    MMRichTextRequest q;
+    MMI32 cp = first, style_limit = first, x = 0;
+    q.cp = cp;
+    TRY(call(p, MM_RICH_FETCH_PARAGRAPH, &q));
+    paragraph = q.paragraph;
+    while (cp < limit)
+    {
+        if (cp >= style_limit)
+        {
+            q.cp = cp;
+            TRY(call(p, MM_RICH_FETCH_STYLE, &q));
+            style_limit = minimum(q.value, limit);
+            if (style_limit <= cp)
+            {
+                TRY(call(p, MM_RICH_INVALID_STYLE, &q));
+                return MM_RICH_RUN_STALLED;
+            }
+            TRY(mm_rich_text_run_init(run, p, &paragraph, cp, style_limit, x, width, width));
+        }
+        TRY(mm_rich_text_run_next(run, 1));
+        TRY(visit(context, run));
+        if (run->lineBreak || run->data.cpLim >= limit)
+            break;
+        if (run->data.cpLim <= cp)
+            return MM_RICH_RUN_STALLED;
+        cp = run->data.cpLim;
+        x = run->data.xpLim;
+    }
+    return 0;
+}
+
+typedef struct RichTextDrawPosition
+{
+    const MMRichTextDrawServices *host;
+    MMI32 x, baseline;
+} RichTextDrawPosition;
+
+static int draw_run(void *context, const MMRichTextRun *run)
+{
+    const RichTextDrawPosition *position = context;
+    const MMRichTextDrawServices *host = position->host;
+    MMI32 count = sub(run->data.cpLimDraw, run->cpMin);
+    MMI32 x;
+    if (count <= 0)
+        return 0;
+    x = add(position->x, run->xpMin);
+    if (run->object)
+        return host->object(host->context, run->cpMin, x, position->baseline);
+    return host->text(host->context, run->provider.characters, count, x, position->baseline);
+}
+
+int mm_rich_text_draw_lines(const MMRichTextProvider *p, const MMRichTextDrawRange *range,
+                             const MMRichTextDrawServices *host)
+{
+    MMRichTextRun run;
+    MMRichTextLine line;
+    RichTextDrawPosition position;
+    MMI32 index, cp, limit, y = range->y;
+    memset(&run, 0, sizeof(run));
+    position.host = host;
+    TRY(host->find_line(host->context, range->first_line, &line));
+    cp = line.cpMin;
+    TRY(host->fill_background(host->context));
+    for (index = range->first_line; index < range->line_limit; ++index)
+    {
+        if (y >= range->clip_bottom || cp >= range->document_length)
+            break;
+        TRY(host->find_line(host->context, index, &line));
+        limit = add(cp, line.ccp);
+        if (add(y, line.dyp) > range->clip_top)
+        {
+            position.x = add(range->x, line.xpLeft);
+            position.baseline = add(y, line.dypAscent);
+            TRY(mm_rich_text_visit_line(&run, p, cp, limit, range->width, draw_run, &position));
+            TRY(host->after_line(host->context, &line, y));
+        }
+        y = add(y, line.dyp);
+        cp = limit;
+    }
+    return 0;
+}
+
 int mm_rich_text_hit_line(const MMRichTextProvider *p, const MMRichTextHitServices *host, const MMRichTextLine *line,
                           MMI32 x, MMI32 indent, MMI32 horizontal, int closest, MMI32 *character)
 {
