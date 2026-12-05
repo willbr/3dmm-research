@@ -1768,7 +1768,16 @@ bool ApplicationBase::FModalLoop(long *plwRet)
 
     _fEndModal = fFalse;
     _cactModal++;
-    _Loop();
+    try
+    {
+        _Loop();
+    }
+    catch (...)
+    {
+        _cactModal--;
+        _fEndModal = fFalse;
+        throw;
+    }
     _cactModal--;
     fRet = FPure(_fEndModal);
     _fEndModal = fFalse;

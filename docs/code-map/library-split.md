@@ -8992,6 +8992,10 @@ deferred mouse sound key. It resolves Wave before MIDI and delivers the
 last valid request when the outermost deferral ends. It preserves the
 existing suppression of new object sounds and stops old instances. Kauai
 supplies sound-manager access and virtual mouse sound dispatch.
+`kidspace_modal.c` sequences modal Help. It brackets the temporary world
+and command route with sound and video suspension, and unwinds acquired
+resources after a rejected setup or host error. Kauai enumerates the live
+graphics tree before and after the modal and runs the existing modal loop.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

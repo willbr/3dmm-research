@@ -13,6 +13,7 @@
 #include "mm/kidspace_bitmap.h"
 #include "mm/kidspace_fill.h"
 #include "mm/kidspace_filter.h"
+#include "mm/kidspace_modal.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_routing.h"
@@ -170,6 +171,104 @@ static void TestVideoResource()
     checkLoad(packed, MM_KIDSPACE_VIDEO_READY, "FOS", 1);
     ReleasePpo(&resources);
     ReleasePpo(&file);
+}
+
+static void TestModalHelp()
+{
+    struct Host
+    {
+        std::string events;
+        char decline, fail, cleanupFail;
+        bool suspended = false, pushed = false, paused = false, world = false, routed = false;
+        int selection = -1;
+
+        int Step(char event)
+        {
+            events += event;
+            if (event == fail)
+                return -13;
+            if (event == cleanupFail)
+                return -17;
+            return decline != event;
+        }
+    };
+    const MMKidspaceModalServices services{
+        [](void *context, int suspend) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.suspended != (suspend != 0));
+            CHECK(!host.pushed && !host.paused && !host.world && !host.routed);
+            host.suspended = suspend != 0;
+            return host.Step(suspend ? 'V' : 'v');
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.suspended && !host.pushed);
+            const int status = host.Step('P');
+            host.pushed = status > 0;
+            return status;
+        },
+        [](void *context, void **world) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.pushed && !host.paused && !*world);
+            const int status = host.Step('C');
+            if (status)
+            {
+                *world = &host;
+                host.world = true;
+            }
+            return status;
+        },
+        [](void *context, int pause) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.world && !host.routed && host.paused != (pause != 0));
+            host.paused = pause != 0;
+            return host.Step(pause ? 'A' : 'a');
+        },
+        [](void *context, void *world) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.paused && host.world && (world == &host || !world));
+            host.routed = world != nullptr;
+            return host.Step(world ? 'M' : 'm');
+        },
+        [](void *context, void *world, MMU32 topic) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.routed && world == context && topic == 0xffeedd98U);
+            return host.Step('T');
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.routed && host.paused && host.selection == -1);
+            host.selection = 3;
+            return host.Step('L');
+        },
+        [](void *context, void *world) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.world && world == &host && !host.routed && !host.paused);
+            host.world = false;
+            return host.Step('D');
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.pushed && host.suspended && !host.world && !host.routed);
+            host.pushed = false;
+            return host.Step('p');
+        }};
+    const auto run = [&](char decline, char fail, char cleanupFail, int result, int selection, const char *events) {
+        Host host{{}, decline, fail, cleanupFail};
+        CHECK(mm_kidspace_modal_topic(0xffeedd98U, &services, &host) == result);
+        CHECK(host.events == events && host.selection == selection && !host.suspended);
+    };
+    run(0, 0, 0, 1, 3, "VPCAMTLmaDpv");
+    run('P', 0, 0, 0, -1, "VPv");
+    run('C', 0, 0, 0, -1, "VPCpv");
+    run('T', 0, 0, 0, -1, "VPCAMTmaDpv");
+    run('L', 0, 0, 0, 3, "VPCAMTLmaDpv");
+    run(0, 'V', 0, -13, -1, "Vv");
+    run(0, 'C', 0, -13, -1, "VPCDpv");
+    run(0, 'A', 0, -13, -1, "VPCAaDpv");
+    run(0, 'M', 0, -13, -1, "VPCAMmaDpv");
+    run(0, 'L', 'a', -13, 3, "VPCAMTLmaDpv");
+    run(0, 0, 'p', -17, 3, "VPCAMTLmaDpv");
 }
 
 static void TestVideoPlayback()
@@ -1891,6 +1990,7 @@ int main()
     }
     TestVideoResource();
     TestVideoPlayback();
+    TestModalHelp();
     TestFillAndTileResources();
     TestFillLayout();
     TestBitmapRepresentation();

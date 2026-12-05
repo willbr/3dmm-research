@@ -3361,8 +3361,11 @@ C89 now owns Kidspace video representation sizing, hit testing, player
 release, and suspend and resume decisions. It preserves the signed
 suspension balance, restarts active playback at the outermost resume, and
 hides windowed players during suspension.
-Next, move Kidspace modal Help sequencing into C89, including video
-suspension, sound pause and resume, and modal command routing.
+C89 now sequences Kidspace modal Help, suspending and resuming videos,
+pausing sound, and routing commands through the temporary world. Setup
+and loop failures unwind acquired modal resources before restoring videos.
+Next, move the application modal context stack into C89, preserving the
+command manager, app clock, long-operation depth and nested loop result.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -11,7 +11,9 @@
     default behavior.
 
 ***************************************************************************/
+#include <exception>
 #include "kidframe.h"
+#include "mm/kidspace_modal.h"
 ASSERTNAME
 
 using GraphicalObjectRepresentation::PKidspaceGraphicObject;
@@ -294,6 +296,112 @@ ulong WorldOfKidspace::GrfcustAdjust(ulong grfcust)
     return grfcust;
 }
 
+namespace
+{
+struct KidspaceModalHost
+{
+    PWorldOfKidspace world;
+    PResourceCache resources;
+    long *result;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            if (!error)
+                error = std::current_exception();
+            return -1;
+        }
+    }
+
+    static const MMKidspaceModalServices services;
+};
+
+const MMKidspaceModalServices KidspaceModalHost::services{
+    [](void *context, int suspend) {
+        auto &host = *static_cast<KidspaceModalHost *>(context);
+        return host.Call([&] {
+            GraphicsObjectTreeEnumerator tree;
+            PGraphicsObject object;
+            ulong flags;
+            int result = 1;
+            tree.Init(host.world, fgteNil);
+            while (tree.FNextGob(&object, &flags, fgteNil))
+            {
+                if (!(flags & fgtePre) || !object->FIs(kclsKidspaceGraphicObject))
+                    continue;
+                const int status = host.Call([&] {
+                    const auto gob = static_cast<PKidspaceGraphicObject>(object);
+                    if (suspend)
+                        gob->Suspend();
+                    else
+                        gob->Resume();
+                    return 1;
+                });
+                if (status < 0)
+                    result = status;
+            }
+            return result;
+        });
+    },
+    [](void *context) {
+        return static_cast<KidspaceModalHost *>(context)->Call([] { return vpappb->FPushModal(); });
+    },
+    [](void *context, void **world) {
+        auto &host = *static_cast<KidspaceModalHost *>(context);
+        return host.Call([&] {
+            GraphicsObjectBlock gcb;
+            gcb.Set(CommandHandler::HidUnique(), host.world, fgobNil, kginMark);
+            gcb._rcRel.Set(0, 0, krelOne, krelOne);
+            *world = NewObj WorldOfKidspace(&gcb, host.world->Pstrg());
+            return *world != nullptr;
+        });
+    },
+    [](void *context, int pause) {
+        return static_cast<KidspaceModalHost *>(context)->Call([&] {
+            if (pause)
+                vpsndm->PauseAll();
+            else
+                vpsndm->ResumeAll();
+            return 1;
+        });
+    },
+    [](void *context, void *world) {
+        return static_cast<KidspaceModalHost *>(context)->Call([&] {
+            vpcex->SetModalGob(static_cast<PWorldOfKidspace>(world));
+            return 1;
+        });
+    },
+    [](void *context, void *world, MMU32 topic) {
+        auto &host = *static_cast<KidspaceModalHost *>(context);
+        return host.Call([&] {
+            const auto modal = static_cast<PWorldOfKidspace>(world);
+            return modal->PhbalNew(modal, host.resources, topic) != nullptr;
+        });
+    },
+    [](void *context) {
+        auto &host = *static_cast<KidspaceModalHost *>(context);
+        return host.Call([&] { return vpappb->FModalLoop(host.result); });
+    },
+    [](void *context, void *world) {
+        return static_cast<KidspaceModalHost *>(context)->Call([&] {
+            static_cast<PWorldOfKidspace>(world)->Release();
+            return 1;
+        });
+    },
+    [](void *context) {
+        return static_cast<KidspaceModalHost *>(context)->Call([] {
+            vpappb->PopModal();
+            return 1;
+        });
+    }};
+}
+
 /***************************************************************************
     Do a modal help topic.
 ***************************************************************************/
@@ -303,49 +411,9 @@ bool WorldOfKidspace::FModalTopic(PResourceCache prca, ChunkNumber cnoTopic, lon
     AssertPo(prca, 0);
     AssertVarMem(plwRet);
 
-    GraphicsObjectBlock gcb;
-    PWorldOfKidspace pwoksModal;
-    GraphicsObjectTreeEnumerator gte;
-    PGraphicsObject pgob;
-    ulong grfgte;
-    bool fRet = fFalse;
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (!(grfgte & fgtePre) || !pgob->FIs(kclsKidspaceGraphicObject))
-            continue;
-
-        ((PKidspaceGraphicObject)pgob)->Suspend();
-    }
-
-    if (vpappb->FPushModal())
-    {
-        gcb.Set(CommandHandler::HidUnique(), this, fgobNil, kginMark);
-        gcb._rcRel.Set(0, 0, krelOne, krelOne);
-
-        if (pvNil != (pwoksModal = NewObj WorldOfKidspace(&gcb, _pstrg)))
-        {
-            vpsndm->PauseAll();
-            vpcex->SetModalGob(pwoksModal);
-            if (pvNil != pwoksModal->PhbalNew(pwoksModal, prca, cnoTopic))
-                fRet = FPure(vpappb->FModalLoop(plwRet));
-            vpcex->SetModalGob(pvNil);
-            vpsndm->ResumeAll();
-        }
-
-        ReleasePpo(&pwoksModal);
-        vpappb->PopModal();
-    }
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (!(grfgte & fgtePre) || !pgob->FIs(kclsKidspaceGraphicObject))
-            continue;
-
-        ((PKidspaceGraphicObject)pgob)->Resume();
-    }
-
-    return fRet;
+    KidspaceModalHost host{this, prca, plwRet, {}};
+    const auto status = mm_kidspace_modal_topic(cnoTopic, &host.services, &host);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    return status > 0;
 }

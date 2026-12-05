@@ -32057,3 +32057,35 @@ retail pixel comparisons. Static-caption suite `20261205T131630Z-8827bb85`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace modal Help (5 December 2026)
+
+The engine fixture checks normal completion, abnormal loop exit, setup
+rejection, acquired-resource cleanup and preservation of the first host
+error. A standalone C consumer opened nested modal topics and verified
+that closing the inner topic restored the outer command route, sound
+pause and video suspension. An injected exception in the native modal
+loop restored the depth and allowed a subsequent modal to complete.
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+
+Live Studio exercised the original overwrite Help topic from Save As
+for fresh and edited movies. No returned to the portfolio and preserved
+the existing file bytes. Yes completed the save. Both movies reopened,
+and the original save and discard prompt also completed normally.
+
+Classic x86 passed five focused tests and classic x64 passed nine. The
+34-test portable x64 suite and its separately run window lifecycle test
+passed. Native SDL passed eight of nine with the existing 24-pixel System
+font metrics mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene, Help, save prompt
+and all sampled Movie Techniques screens matched the preceding build.
+Movie Techniques decoded 130 frames, presented 131 and queued and consumed
+477,736 PCM bytes. All nine Studio V3dmm checks passed. Six VMM files, nine
+camera images and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T133512Z-02d85f66`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.
