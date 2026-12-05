@@ -31785,3 +31785,36 @@ retail pixel comparisons. Static-caption suite `20261205T110147Z-e57a5c86`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace tooltip routing (5 December 2026)
+
+The C89 route matched 39,540 traces using 618 cursor records from 700
+descriptors in 13 retail archives. The traces included 6,336 balloon
+requests, 4,224 requests through redirected sources and 3,168 unavailable
+balloons. The fixture covers suppression, missing or invalid sources,
+state changes, failure to create a balloon, and releasing an old tip
+before looking up its replacement. Strict C89 compilation passed on
+Windows x86 and x64 and Linux x64.
+
+In live Studio before and after the change, hovering Play opened the
+tooltip at `(90, 368)` with `224 × 46` bounds. Moving into the workspace
+dismissed it. The bounds, hover capture and dismissal capture matched
+byte for byte.
+
+Classic x86 passed five focused tests and classic x64 passed nine.
+Portable x64 passed 26, including Help, script resources and clock tests.
+Native SDL passed eight and reproduced the 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene, Help and save
+prompt matched the preceding build. Movie Techniques matched its intro,
+start, project, settled and closed captures, with 130 decodes, 131
+presentations and 477,736 PCM bytes queued and consumed. All nine Studio
+V3dmm checks passed. Six VMM files, nine camera images and three Marcus
+fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T111635Z-be2f3838`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

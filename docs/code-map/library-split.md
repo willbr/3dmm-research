@@ -8960,6 +8960,9 @@ command dispatch and representation changes.
 default commands through the graphical object hierarchy. It uses the
 requesting object's state number and checks whether the click origin
 survived before ending sound deferral.
+Tooltip routing uses the source object's current state and modifiers and
+builds the Help topic for the hovered object. Kauai releases the previous
+balloon and supplies the existing Help balloon factory.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

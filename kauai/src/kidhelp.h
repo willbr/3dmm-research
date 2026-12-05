@@ -41,6 +41,16 @@ struct Topic
 typedef Topic *PTopic;
 const ByteOrderMask kbomHtop = 0xFFF00000;
 
+inline MMHelpTopic BalloonTopicData(const Topic &p)
+{
+    return {p.cnoBalloon, p.hidThis, p.hidTarget, p.cnoScript, p.dxp, p.dyp, p.ckiSnd.ctg, p.ckiSnd.cno};
+}
+
+inline Topic BalloonTopicNative(const MMHelpTopic &p)
+{
+    return {p.balloon, p.hid, p.target, p.script, p.width, p.height, {p.sound_type, p.sound_number}};
+}
+
 // help topic on file
 struct TopicFile
 {

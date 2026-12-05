@@ -285,7 +285,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _FFindCmflt(long cid, long hid, CMFLT *pcmflt = pvNil, long *picmflt = pvNil);
     bool _FFilterCmd(PCommand pcmd, ChildChunkID chidScript, bool *pfFilter);
     void _PlayMouseSound(ChildChunkID chid);
-    ChunkNumber _CnoToolTip(void);
     void _DeferGorp(bool fDefer);
     void _DeferSnd(bool fDefer);
 

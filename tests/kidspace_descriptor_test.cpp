@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mm/help_text.h"
 #include "mm/kidspace_animation.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
@@ -41,6 +42,22 @@ static void Word(std::vector<byte> &bytes, LegacyUlong value, bool big, unsigned
 {
     for (unsigned i = 0; i < count; ++i)
         bytes.push_back(static_cast<byte>(value >> (8 * (big ? count - i - 1 : i))));
+}
+
+static void ReadCursorRows(MMKidspaceDescriptor *descriptor, std::initializer_list<MMKidspaceCursor> rows)
+{
+    std::vector<byte> bytes;
+    Word(bytes, 1, false, 2);
+    Word(bytes, 0x0303, false, 2);
+    for (int i = 0; i < 5; ++i)
+        Word(bytes, 0, false);
+    for (const auto &row : rows)
+        for (MMU32 field : {row.grfcustMask, row.grfcust, row.grfbitSno, row.cnoCurs, row.chidScript,
+                            static_cast<MMU32>(row.cidDefault), row.cnoTopic})
+            Word(bytes, field, false);
+    MMMemoryStream stream;
+    CHECK(mm_memory_stream_init(&stream, bytes.data(), (bytes.size)()));
+    CHECK(mm_kidspace_read(descriptor, &stream.stream, nullptr));
 }
 
 static void TestVideoResource()
@@ -930,22 +947,9 @@ static void TestMouseRouting()
         bool kidspace;
         MMKidspaceDescriptor descriptor{};
     } parent{nullptr, true}, bridge{&parent, false}, origin{&bridge, true};
-    const auto read = [](Node &node, std::initializer_list<MMKidspaceCursor> rows) {
-        std::vector<byte> bytes;
-        Word(bytes, 1, false, 2);
-        Word(bytes, 0x0303, false, 2);
-        for (int i = 0; i < 5; ++i)
-            Word(bytes, 0, false);
-        for (const auto &row : rows)
-            for (MMU32 field : {row.grfcustMask, row.grfcust, row.grfbitSno, row.cnoCurs, row.chidScript,
-                                static_cast<MMU32>(row.cidDefault), row.cnoTopic})
-                Word(bytes, field, false);
-        MMMemoryStream stream;
-        CHECK(mm_memory_stream_init(&stream, bytes.data(), (bytes.size)()));
-        CHECK(mm_kidspace_read(&node.descriptor, &stream.stream, nullptr));
-    };
-    read(origin, {{0x130, 0x10, 1 << 3, 0xffffffff, 4, -9, 0}});
-    read(parent, {{0x130, 0x110, 1 << 3, 0, 6, 11, 0}, {0x130, 0x20, 1 << 3, 91, 7, 12, 0}});
+    ReadCursorRows(&origin.descriptor, {{0x130, 0x10, 1 << 3, 0xffffffff, 4, -9, 0}});
+    ReadCursorRows(&parent.descriptor,
+                   {{0x130, 0x110, 1 << 3, 0, 6, 11, 0}, {0x130, 0x20, 1 << 3, 91, 7, 12, 0}});
     const MMKidspaceHierarchy hierarchy{
         [](void *, void *node) -> void * { return static_cast<Node *>(node)->parent; },
         [](void *, void *node) -> int { return static_cast<Node *>(node)->kidspace; },
@@ -1032,6 +1036,106 @@ static void TestMouseRouting()
     CHECK(click(0x20) == 0 && host.calls == "[w");
     mm_kidspace_dispose(&origin.descriptor);
     mm_kidspace_dispose(&parent.descriptor);
+}
+
+static void TestTooltipRouting()
+{
+    struct Node
+    {
+        MMI32 id, source;
+        MMU32 modifiers, state;
+        int kidspace;
+        MMKidspaceDescriptor descriptor{};
+    } origin{67, 67, 0x10, 3, 1}, redirected{72, 72, 0x40, 7, 1}, other{73, 73, 0, 0, 0};
+    ReadCursorRows(&origin.descriptor, {{0x10, 0x10, 1 << 3, 0xffffffff, 0xffffffff, 0, 35},
+                                       {0x10, 0, 1 << 3, 0, 0xffffffff, 0, 0xffffffff}});
+    ReadCursorRows(&redirected.descriptor, {{0x60, 0x40, 1 << 7, 0xffffffff, 0xffffffff, 0, 82},
+                                           {0x60, 0x20, 1 << 7, 0, 0, 0, MM_KIDSPACE_TOOLTIP_SUPPRESS}});
+    struct Host
+    {
+        Node *origin, *redirected, *other;
+        std::string calls;
+        MMI32 redirectOnClear = 0;
+        MMU32 opened = 0;
+        int present = 1, open = 1;
+    } host{&origin, &redirected, &other};
+    const MMKidspaceHierarchy hierarchy{
+        nullptr,
+        [](void *context, void *object) {
+            static_cast<Host *>(context)->calls += 'k';
+            return static_cast<Node *>(object)->kidspace;
+        },
+        [](void *context, void *object) -> const MMKidspaceDescriptor * {
+            static_cast<Host *>(context)->calls += 'd';
+            auto node = static_cast<Node *>(object);
+            CHECK(node->kidspace);
+            return &node->descriptor;
+        }};
+    const MMKidspaceTooltipServices tooltips{
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'c';
+            host.present = 0;
+            if (host.redirectOnClear)
+                host.origin->source = host.redirectOnClear;
+        },
+        [](void *context, void *object, MMI32 *target, MMI32 *source) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.origin == object && !host.present);
+            host.calls += 'i';
+            *target = host.origin->id;
+            *source = host.origin->source;
+        },
+        [](void *context, void *object, MMI32 id) -> void * {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.origin == object);
+            host.calls += 'f';
+            return id == host.redirected->id ? host.redirected : id == host.other->id ? host.other : nullptr;
+        },
+        [](void *context, void *object, MMU32 *modifiers, MMU32 *state) {
+            static_cast<Host *>(context)->calls += 's';
+            auto source = static_cast<Node *>(object);
+            *modifiers = source->modifiers;
+            *state = source->state;
+        },
+        [](void *context, void *object, MMU32 number, const MMHelpTopic *topic) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.origin == object && !host.present && topic->hid == 17 && topic->target == host.origin->id);
+            CHECK(topic->balloon == 0xffffffff && topic->script == 0xffffffff && topic->sound_number == 0xffffffff &&
+                  !topic->sound_type && !topic->width && !topic->height);
+            host.calls += 'o';
+            host.opened = number;
+            host.present = host.open > 0;
+            return host.open;
+        }};
+    const auto test = [&](int result, const char *order, MMU32 requested) {
+        host.opened = 0xffffffff;
+        host.calls.clear();
+        CHECK(mm_kidspace_route_tooltip(&origin, &hierarchy, &tooltips, &host) == result);
+        CHECK(host.calls == order && host.opened == requested);
+    };
+    test(1, "cisdo", 35);
+    CHECK(host.present);
+    origin.modifiers = 0;
+    test(0, "cisd", 0xffffffff);
+    origin.source = 99;
+    test(0, "cif", 0xffffffff);
+    origin.source = other.id;
+    test(0, "cifk", 0xffffffff);
+    host.redirectOnClear = redirected.id;
+    test(1, "cifksdo", 82);
+    host.redirectOnClear = 0;
+    host.open = 0;
+    test(1, "cifksdo", 82);
+    CHECK(!host.present);
+    host.open = -1;
+    test(-1, "cifksdo", 82);
+    redirected.modifiers = 0x20;
+    test(1, "cifksd", 0xffffffff);
+    redirected.state = 3;
+    test(0, "cifksd", 0xffffffff);
+    mm_kidspace_dispose(&origin.descriptor);
+    mm_kidspace_dispose(&redirected.descriptor);
 }
 
 int main()
@@ -1130,5 +1234,6 @@ int main()
     TestAnimationFrames();
     TestMouseTransitions();
     TestMouseRouting();
-    std::puts("Kidspace descriptors, representations, animation and mouse routing passed.");
+    TestTooltipRouting();
+    std::puts("Kidspace descriptors, representations, animation, mouse routing and tooltips passed.");
 }

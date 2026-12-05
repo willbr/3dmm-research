@@ -42,6 +42,8 @@ static_assert(MM_KIDSPACE_ANIMATION_NO_SLOT == chidNil && unsigned(fgokReset) ==
               "Kidspace animation constants must match the engine");
 static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xffffffffUL && cidNil == 0,
               "Kidspace routing constants must match the engine");
+static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPPRESS == kcnoToolTipNoAffect,
+              "Kidspace tooltip constants must match the engine");
 
 namespace
 {
@@ -361,6 +363,7 @@ struct KidspaceGraphicObject::MouseHost
     PKidspaceGraphicObject object;
     std::exception_ptr error;
     long grid = 0;
+    PGraphicsObject *tooltip = nullptr;
 
     template <class Action> int Call(Action action)
     {
@@ -395,6 +398,7 @@ struct KidspaceGraphicObject::MouseHost
     static const MMKidspaceMouseServices services;
     static const MMKidspaceHierarchy hierarchy;
     static const MMKidspaceClickServices clicks;
+    static const MMKidspaceTooltipServices tooltips;
 };
 
 const MMKidspaceMouseServices KidspaceGraphicObject::MouseHost::services{
@@ -500,6 +504,29 @@ const MMKidspaceClickServices KidspaceGraphicObject::MouseHost::clicks{
     [](void *context, void *owner) -> int {
         auto &host = *static_cast<MouseHost *>(context);
         return host.object == Object(owner)->_pwoks->PgobFromGrid(host.grid);
+    }};
+
+const MMKidspaceTooltipServices KidspaceGraphicObject::MouseHost::tooltips{
+    [](void *context) { ReleasePpo(static_cast<MouseHost *>(context)->tooltip); },
+    [](void *, void *origin, MMI32 *target, MMI32 *source) {
+        auto object = Object(origin);
+        *target = static_cast<MMI32>(object->Hid());
+        *source = static_cast<MMI32>(object->_hidToolTipSrc);
+    },
+    [](void *, void *origin, MMI32 id) -> void * { return Object(origin)->_pwoks->PgobFromHid(id); },
+    [](void *, void *source, MMU32 *modifiers, MMU32 *state) {
+        auto object = Object(source);
+        *modifiers = static_cast<MMU32>(object->_pwoks->GrfcustCur());
+        *state = static_cast<MMU32>(object->_mouse.number);
+    },
+    [](void *context, void *origin, MMU32 number, const MMHelpTopic *overrides) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            auto object = Object(origin);
+            auto topic = Help::BalloonTopicNative(*overrides);
+            *host.tooltip = object->_pwoks->PhbalNew(pvNil, object->_prca, number, &topic);
+            return *host.tooltip != nullptr;
+        });
     }};
 
 /***************************************************************************
@@ -1061,61 +1088,10 @@ bool KidspaceGraphicObject::FEnsureToolTip(PGraphicsObject *ppgobCurTip, long xp
     AssertThis(0);
     AssertVarMem(ppgobCurTip);
     AssertNilOrPo(*ppgobCurTip, 0);
-    ChunkNumber cno;
-    Topic htop;
-    PKidspaceGraphicObject pgokSrc;
-
-    ReleasePpo(ppgobCurTip);
-    if (_hidToolTipSrc == Hid())
-        pgokSrc = this;
-    else
-    {
-        if (pvNil == (pgokSrc = (PKidspaceGraphicObject)_pwoks->PgobFromHid(_hidToolTipSrc)) || !pgokSrc->FIs(kclsKidspaceGraphicObject))
-        {
-            // abort tool tip mode
-            return fFalse;
-        }
-    }
-
-    if (cnoNil == (cno = pgokSrc->_CnoToolTip()))
-    {
-        // abort tool tip mode
-        return fFalse;
-    }
-
-    if (kcnoToolTipNoAffect == cno)
-    {
-        // return true to stay in tool tip mode, but don't put up a tool tip
-        return fTrue;
-    }
-
-    // put up the tool tip
-    htop.cnoBalloon = cnoNil;
-    htop.hidThis = khidToolTip;
-    htop.hidTarget = Hid();
-    htop.cnoScript = cnoNil;
-    htop.dxp = 0;
-    htop.dyp = 0;
-    htop.ckiSnd.ctg = ctgNil;
-    htop.ckiSnd.cno = cnoNil;
-
-    *ppgobCurTip = _pwoks->PhbalNew(pvNil, _prca, cno, &htop);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Get the cno for the our tool tip (given the current modifier state).
-***************************************************************************/
-ChunkNumber KidspaceGraphicObject::_CnoToolTip(void)
-{
-    AssertThis(0);
-    MMKidspaceCursor cume;
-
-    if (!FindKidspaceCursor(_pgokd, _pwoks->GrfcustCur(), _mouse.number, &cume))
-        return cnoNil;
-
-    return cume.cnoTopic;
+    MouseHost host{this, {}};
+    host.tooltip = ppgobCurTip;
+    return host.Survived(mm_kidspace_route_tooltip(static_cast<PGraphicsObject>(this), &host.hierarchy,
+                                                  &host.tooltips, &host));
 }
 
 /***************************************************************************

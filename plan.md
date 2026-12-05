@@ -3332,8 +3332,11 @@ capture decisions, and queued click order.
 C89 now routes cursor fallback and click actions through the Kidspace
 hierarchy. It resolves each route's modifiers, script completion and
 default command, and checks whether the click origin survived.
-Next, move Kidspace's tooltip source selection and topic requests into
-C89, preserving redirected sources, suppression, and balloon attachment.
+C89 now selects tooltip sources and topics, handles suppression, and
+builds the Help balloon request for the hovered object.
+Next, move Kidspace command-filter matching and dispatch into C89.
+Preserve handler precedence, script parameter order, and object-lifetime
+checks during filtering.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

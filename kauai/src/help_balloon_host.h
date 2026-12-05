@@ -1,13 +1,5 @@
 #ifndef HELP_BALLOON_HOST_H
 #define HELP_BALLOON_HOST_H
-static MMHelpTopic BalloonTopicData(const Topic &p)
-{
-    return {p.cnoBalloon, p.hidThis, p.hidTarget, p.cnoScript, p.dxp, p.dyp, p.ckiSnd.ctg, p.ckiSnd.cno};
-}
-static Topic BalloonTopicNative(const MMHelpTopic &p)
-{
-    return {p.balloon, p.hid, p.target, p.script, p.width, p.height, {p.sound_type, p.sound_number}};
-}
 static MMMaskedRect BalloonRect(const RC &p)
 {
     return {p.xpLeft, p.ypTop, p.xpRight, p.ypBottom};
