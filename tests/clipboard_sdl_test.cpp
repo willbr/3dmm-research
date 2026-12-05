@@ -66,6 +66,16 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
 
     bool Init() { return _FInit(); }
     long Horizontal() const { return _scrollPosition.horizontal; }
+    long Vertical() const { return _scrollPosition.vertical; }
+    long FirstLine() const { return _ilinDisp; }
+    long FirstCharacter() const { return _cpDisp; }
+    long Top() const { return _dypDisp; }
+    long LineTop(long index)
+    {
+        LIN line;
+        _FetchLin(index, &line);
+        return line.dypTot;
+    }
 };
 
 int main()
@@ -209,6 +219,28 @@ int main()
     scroll.rglw[0] = khidVScroll;
     scroll.rglw[1] = 0;
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 12);
+
+    achar verticalText[] = {'a', '\r', 'b', '\r', 'c', '\r', 'd', '\r', 'e', '\r', 'f', '\r',
+                            'g', '\r', 'h', '\r', 'i', '\r', 'j', '\r', 'k', '\r', 'l'};
+    CHECK(target->FReplaceRgch(verticalText, sizeof(verticalText) / sizeof(verticalText[0]),
+                               0, target->CpMac() - 1, &style));
+    CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 0 && richView->Vertical() == 0);
+    scroll.cid = cidDoScroll;
+    scroll.rglw[1] = scaLineUp;
+    CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 0 && richView->Top() == 0);
+    scroll.rglw[1] = scaLineDown;
+    CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 1 && richView->FirstCharacter() == 2);
+    CHECK(richView->Top() == richView->LineTop(1) && richView->Vertical() == 2);
+    scroll.rglw[1] = scaPageDown;
+    CHECK(richView->FCmdScroll(&scroll));
+    const auto down = richView->FirstLine();
+    CHECK(down > 1 && richView->Top() == richView->LineTop(down) && richView->Vertical() == 2 * down);
+    scroll.rglw[1] = scaPageUp;
+    CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() < down);
+    scroll.cid = cidEndScroll;
+    scroll.rglw[1] = 13;
+    CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
+    CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
     richView->Activate(false);
     plainView->Activate(false);
     ReleasePpo(&richView);

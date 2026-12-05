@@ -3467,8 +3467,12 @@ C89 now tracks the classic Mac scrollbar pointer. It repeats line and page
 commands while the pointer stays over the original part, clears highlighting
 on release, and queues the final logical position for recording. Kauai
 supplies the native hit tests, mouse samples and thumb tracking.
-Next, move rich-text vertical scrolling into C89, including line and page
-movement and selection of the first visible line.
+C89 now selects the first visible line for rich-text vertical scrolls and
+reports the pixel displacement. Page movement accounts for partially
+visible lines and advances at least one line when possible. Kauai resolves
+lookups through the live line cache.
+Next, move byte-stream text vertical scrolling into C89, including line and
+page movement and character positions from the scrollbar thumb.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

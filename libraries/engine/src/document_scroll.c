@@ -76,3 +76,81 @@ int mm_document_scroll_horizontal(MMDocumentScroll *scroll, MMI32 action, MMI32 
     scroll->horizontal = (MMI32)next.low;
     return 1;
 }
+
+static MMI32 rich_scroll_height(MMWide coordinate)
+{
+    if (coordinate.high < 0)
+        return 0;
+    if (coordinate.high || coordinate.low > 0x7fffffffUL)
+        return 0x7fffffffL;
+    return (MMI32)coordinate.low;
+}
+
+int mm_document_scroll_rich_text(MMRichTextScrollLine *first, MMI32 action, MMI32 value, MMI32 document_length,
+                                 const MMRichTextScrollServices *host, void *context, MMI32 *delta)
+{
+    MMRichTextScrollLine next, current;
+    MMWide edge;
+    MMI32 height, following = first->index < 0x7fffffffL ? first->index + 1 : first->index;
+    int status;
+    if ((action == MM_DOC_SCROLL_LINE_UP || action == MM_DOC_SCROLL_PAGE_UP) && first->index <= 0)
+        return 0;
+
+    switch (action)
+    {
+    case MM_DOC_SCROLL_TO_VALUE:
+        if (document_length <= 0)
+            return 0;
+        if (value < 0)
+            value = 0;
+        else if (value >= document_length)
+            value = document_length - 1;
+        status = host->find(context, MM_RICH_SCROLL_BY_CHARACTER, value, &next);
+        break;
+    case MM_DOC_SCROLL_LINE_UP:
+        status = host->find(context, MM_RICH_SCROLL_BY_INDEX, first->index - 1, &next);
+        break;
+    case MM_DOC_SCROLL_LINE_DOWN:
+        status = host->find(context, MM_RICH_SCROLL_BY_INDEX, following, &next);
+        break;
+    case MM_DOC_SCROLL_PAGE_DOWN:
+        status = host->view_height(context, &height);
+        if (status <= 0)
+            return status;
+        edge = mm_wide_add(mm_wide_i32(first->top), mm_wide_i32(height));
+        status = host->find(context, MM_RICH_SCROLL_BY_HEIGHT, rich_scroll_height(edge), &next);
+        if (status <= 0)
+            return status;
+        if (next.character <= first->character)
+            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, following, &next);
+        else if (next.index > following &&
+                 mm_wide_compare(mm_wide_add(mm_wide_i32(next.top), mm_wide_i32(next.height)), edge) > 0)
+            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, next.index - 1, &next);
+        break;
+    case MM_DOC_SCROLL_PAGE_UP:
+        status = host->view_height(context, &height);
+        if (status <= 0)
+            return status;
+        status = host->find(context, MM_RICH_SCROLL_BY_INDEX, first->index, &current);
+        if (status <= 0)
+            return status;
+        edge = mm_wide_add(mm_wide_i32(current.top), mm_wide_i32(current.height));
+        status = host->find(context, MM_RICH_SCROLL_BY_HEIGHT,
+                            rich_scroll_height(mm_wide_subtract(edge, mm_wide_i32(height))), &next);
+        if (status <= 0)
+            return status;
+        if (next.character >= current.character)
+            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, first->index - 1, &next);
+        else if (next.index < first->index - 1 &&
+                 mm_wide_compare(edge, mm_wide_add(mm_wide_i32(next.top), mm_wide_i32(height))) > 0)
+            status = host->find(context, MM_RICH_SCROLL_BY_INDEX, next.index + 1, &next);
+        break;
+    default:
+        return 0;
+    }
+    if (status <= 0)
+        return status;
+    *delta = next.top - first->top;
+    *first = next;
+    return 1;
+}

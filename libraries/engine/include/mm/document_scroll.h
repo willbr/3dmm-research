@@ -55,6 +55,32 @@ int mm_document_scroll_bars(const MMDocumentScroll *, void *, const MMDocumentSc
 int mm_document_scroll_horizontal(MMDocumentScroll *, MMI32 action, MMI32 width, MMI32 value,
                                   void *, MMDocumentScrollMaximum, MMI32 *delta);
 
+typedef struct MMRichTextScrollLine
+{
+    MMI32 index, character, top, height;
+} MMRichTextScrollLine;
+
+enum MMRichTextScrollLookup
+{
+    MM_RICH_SCROLL_BY_INDEX,
+    MM_RICH_SCROLL_BY_CHARACTER,
+    MM_RICH_SCROLL_BY_HEIGHT
+};
+
+typedef struct MMRichTextScrollServices
+{
+    int (*view_height)(void *, MMI32 *);
+    /* Resolve through the live line cache and clamp a lookup past the end to
+     * the last line. Return the actual index and nonnegative line geometry. */
+    int (*find)(void *, int lookup, MMI32 key, MMRichTextScrollLine *);
+} MMRichTextScrollServices;
+
+/* Select the first visible line after a line, page or absolute scroll.
+ * The current line's height is read from the host as needed. Unhandled
+ * actions, stops at the top and failed callbacks leave line and delta intact. */
+int mm_document_scroll_rich_text(MMRichTextScrollLine *, MMI32 action, MMI32 value, MMI32 document_length,
+                                 const MMRichTextScrollServices *, void *context, MMI32 *delta);
+
 #ifdef __cplusplus
 }
 #endif

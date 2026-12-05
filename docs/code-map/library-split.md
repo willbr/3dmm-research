@@ -9065,8 +9065,9 @@ publishing positions. Kauai supplies the allocator and callbacks for pane
 size, placement and release.
 `document_scroll.c` selects the document scroll axis and action, refreshes
 vertical then horizontal bars, and shares horizontal line, page and absolute
-movement between the rich-text and byte-stream views. Kauai supplies each
-view's limits, vertical text layout and native control updates.
+movement between the rich-text and byte-stream views. It selects the first
+visible rich-text line and accounts for partially visible lines during page
+movement. Kauai supplies view limits, line-cache lookups and native updates.
 `scrollbar.c` owns logical ranges and values and converts in both directions
 on the native thumb scale. It distinguishes immediate Windows tracking from
 queued release commands and suppresses a second release after enqueue.

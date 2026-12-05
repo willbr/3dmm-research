@@ -13,6 +13,7 @@
 #include "rich_text_layout.h"
 #include "frame.h"
 #include "clipboard_view_host.h"
+#include "document_storage_host.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 
@@ -1052,92 +1053,50 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
     dyp = 0;
     if (scaVert != scaNil)
     {
-        long cpT;
-        LIN lin, linDisp;
-        long ilin;
-        RC rc;
-
-        switch (scaVert)
+        struct ScrollHost : DocumentStorageHost
         {
-        case scaToVal:
-            cpT = LwBound(scvVert, 0, _ptxtb->CpMac());
-            _FindCp(cpT, &lin, &ilin);
-            dyp = lin.dypTot - _dypDisp;
-            _ilinDisp = ilin;
-            _cpDisp = lin.cpMin;
-            _dypDisp = lin.dypTot;
-            break;
-
-        case scaPageDown:
-            // scroll down a page
-            GetRc(&rc, cooLocal);
-            _FindDyp(rc.Dyp() + _dypDisp, &lin, &ilin);
-
-            if (lin.cpMin <= _cpDisp)
-            {
-                // we didn't go anywhere so force going down a line
-                _FetchLin(_ilinDisp + 1, &lin, &ilin);
-            }
-            else if (lin.dypTot + lin.dyp > _dypDisp + rc.Dyp() && ilin > _ilinDisp + 1)
-            {
-                // the line crosses the bottom of the ddg so back up one
-                Assert(ilin > 0, 0);
-                _FetchLin(ilin - 1, &lin, &ilin);
-            }
-
-            dyp = lin.dypTot - _dypDisp;
-            _ilinDisp = ilin;
-            _cpDisp = lin.cpMin;
-            _dypDisp = lin.dypTot;
-            break;
-
-        case scaLineDown:
-            // scroll down a line
-            _FetchLin(_ilinDisp + 1, &lin, &_ilinDisp);
-            dyp = lin.dypTot - _dypDisp;
-            _cpDisp = lin.cpMin;
-            _dypDisp = lin.dypTot;
-            break;
-
-        case scaPageUp:
-            // scroll down a page
-            if (_ilinDisp <= 0)
-                break;
-            GetRc(&rc, cooLocal);
-            _FetchLin(_ilinDisp, &linDisp);
-            Assert(linDisp.dypTot == _dypDisp, 0);
-
-            // determine where to scroll to - try to keep the top line
-            // visible, but scroll up at least one line
-            dyp = LwMax(0, linDisp.dypTot + linDisp.dyp - rc.Dyp());
-            _FindDyp(dyp, &lin, &ilin);
-            if (lin.cpMin >= linDisp.cpMin)
-            {
-                // we didn't go anywhere so force going up a line
-                _FetchLin(_ilinDisp - 1, &lin, &ilin);
-            }
-            else if (linDisp.dypTot + linDisp.dyp > lin.dypTot + rc.Dyp() && ilin < _ilinDisp - 1)
-            {
-                // the previous disp line crosses the bottom of the ddg, so move
-                // down one line
-                _FetchLin(ilin + 1, &lin, &ilin);
-            }
-
-            dyp = lin.dypTot - _dypDisp;
-            _ilinDisp = ilin;
-            _cpDisp = lin.cpMin;
-            _dypDisp = lin.dypTot;
-            break;
-
-        case scaLineUp:
-            // scroll up a line
-            if (_ilinDisp <= 0)
-                break;
-            _FetchLin(_ilinDisp - 1, &lin, &_ilinDisp);
-            dyp = lin.dypTot - _dypDisp;
-            _cpDisp = lin.cpMin;
-            _dypDisp = lin.dypTot;
-            break;
+            TextDocumentGraphicsObject *view;
+            explicit ScrollHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+        };
+        static const MMRichTextScrollServices services{
+            [](void *context, MMI32 *height) {
+                auto &host = *static_cast<ScrollHost *>(context);
+                return host.Guard([&] {
+                    RC bounds;
+                    host.view->GetRc(&bounds, cooLocal);
+                    *height = bounds.Dyp();
+                    return 1;
+                });
+            },
+            [](void *context, int lookup, MMI32 key, MMRichTextScrollLine *result) {
+                auto &host = *static_cast<ScrollHost *>(context);
+                return host.Guard([&] {
+                    LIN line;
+                    long index;
+                    if (lookup == MM_RICH_SCROLL_BY_CHARACTER)
+                        host.view->_FindCp(key, &line, &index);
+                    else if (lookup == MM_RICH_SCROLL_BY_HEIGHT)
+                        host.view->_FindDyp(key, &line, &index);
+                    else
+                        host.view->_FetchLin(key, &line, &index);
+                    *result = {static_cast<MMI32>(index), static_cast<MMI32>(line.cpMin),
+                               static_cast<MMI32>(line.dypTot), line.dyp};
+                    return 1;
+                });
+            }};
+        ScrollHost host(this);
+        MMRichTextScrollLine first{static_cast<MMI32>(_ilinDisp), static_cast<MMI32>(_cpDisp),
+                                   static_cast<MMI32>(_dypDisp), 0};
+        MMI32 moved = 0;
+        const auto result = mm_document_scroll_rich_text(&first, scaVert, scvVert, _ptxtb->CpMac(),
+                                                        &services, &host, &moved);
+        host.Rethrow();
+        if (result > 0)
+        {
+            _ilinDisp = first.index;
+            _cpDisp = first.character;
+            _dypDisp = first.top;
+            dyp = moved;
         }
 
         AssertIn(_cpDisp, 0, _ptxtb->CpMac());

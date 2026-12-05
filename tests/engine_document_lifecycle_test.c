@@ -1981,6 +1981,114 @@ static void document_scroll_commands(void)
     CHECK(delta == 2 && probe.position.horizontal == 0x7fffffffL && probe.position.vertical == 14);
 }
 
+static const MMRichTextScrollLine rich_scroll_lines[] = {
+    {0, 0, 0, 9}, {1, 5, 9, 28}, {2, 9, 37, 8}, {3, 15, 45, 15},
+    {4, 22, 60, 40}, {5, 27, 100, 10}, {6, 35, 110, 20}
+};
+
+typedef struct RichScrollProbe
+{
+    MMI32 height, key;
+    unsigned count, fail_at;
+    char trace[8];
+} RichScrollProbe;
+
+static int rich_scroll_trace(RichScrollProbe *probe, char event)
+{
+    CHECK(probe->count < sizeof(probe->trace) - 1);
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+    return probe->count == probe->fail_at ? -2 : 1;
+}
+
+static int rich_scroll_view_height(void *context, MMI32 *height)
+{
+    RichScrollProbe *probe = context;
+    *height = probe->height;
+    return rich_scroll_trace(probe, 'v');
+}
+
+static int rich_scroll_lookup(void *context, int lookup, MMI32 key, MMRichTextScrollLine *line)
+{
+    RichScrollProbe *probe = context;
+    unsigned index;
+    CHECK(key >= 0);
+    probe->key = key;
+    for (index = 1; index < sizeof(rich_scroll_lines) / sizeof(rich_scroll_lines[0]); ++index)
+    {
+        const MMRichTextScrollLine *next = &rich_scroll_lines[index];
+        MMI32 limit = lookup == MM_RICH_SCROLL_BY_INDEX ? next->index :
+            lookup == MM_RICH_SCROLL_BY_CHARACTER ? next->character : next->top;
+        if (key < limit)
+            break;
+    }
+    *line = rich_scroll_lines[index - 1];
+    return rich_scroll_trace(probe, "icy"[lookup]);
+}
+
+static void rich_text_vertical_scroll(void)
+{
+    static const MMRichTextScrollServices host = {rich_scroll_view_height, rich_scroll_lookup};
+    static const struct
+    {
+        MMI32 action, input, height, value, expected, final_key;
+        const char *trace;
+    } cases[] = {
+        {MM_DOC_SCROLL_LINE_UP, 1, 0, 0, 0, 0, "i"},
+        {MM_DOC_SCROLL_LINE_DOWN, 1, 0, 0, 2, 2, "i"},
+        {MM_DOC_SCROLL_LINE_DOWN, 6, 0, 0, 6, 7, "i"},
+        {MM_DOC_SCROLL_PAGE_DOWN, 0, 44, 0, 1, 1, "vyi"},
+        {MM_DOC_SCROLL_PAGE_DOWN, 0, 10, 0, 1, 10, "vy"},
+        {MM_DOC_SCROLL_PAGE_DOWN, 1, 15, 0, 2, 2, "vyi"},
+        {MM_DOC_SCROLL_PAGE_DOWN, 6, 40, 0, 6, 7, "vyi"},
+        {MM_DOC_SCROLL_PAGE_UP, 4, 78, 0, 2, 2, "viyi"},
+        {MM_DOC_SCROLL_PAGE_UP, 4, 12, 0, 3, 3, "viyi"},
+        {MM_DOC_SCROLL_PAGE_UP, 2, 200, 0, 0, 0, "viy"},
+        {MM_DOC_SCROLL_TO_VALUE, 0, 0, 18, 3, 18, "c"},
+        {MM_DOC_SCROLL_TO_VALUE, 3, 0, -1, 0, 0, "c"},
+        {MM_DOC_SCROLL_TO_VALUE, 0, 0, 400, 6, 39, "c"}
+    };
+    RichScrollProbe probe = {0};
+    MMRichTextScrollLine first;
+    MMI32 delta;
+    unsigned index;
+    for (index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index)
+    {
+        const MMRichTextScrollLine *expected = &rich_scroll_lines[cases[index].expected];
+        MMI32 previous_top;
+        probe.count = 0;
+        probe.height = cases[index].height;
+        first = rich_scroll_lines[cases[index].input];
+        previous_top = first.top;
+        CHECK(mm_document_scroll_rich_text(&first, cases[index].action, cases[index].value, 40,
+                                           &host, &probe, &delta) == 1);
+        CHECK(first.index == expected->index && first.character == expected->character && first.top == expected->top);
+        CHECK(delta == first.top - previous_top && probe.key == cases[index].final_key);
+        CHECK(!strcmp(probe.trace, cases[index].trace));
+    }
+
+    probe.count = 0;
+    first = rich_scroll_lines[0];
+    delta = 17;
+    CHECK(!mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_PAGE_UP, 0, 40, &host, &probe, &delta));
+    CHECK(!mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_LINE_UP, 0, 40, &host, &probe, &delta));
+    CHECK(!mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_TO_VALUE, 0, 0, &host, &probe, &delta));
+    CHECK(!mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_NONE, 0, 40, &host, &probe, &delta));
+    CHECK(!probe.count && first.index == 0 && delta == 17);
+
+    probe.height = 44;
+    probe.fail_at = 3;
+    CHECK(mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_PAGE_DOWN, 0, 40, &host, &probe, &delta) == -2);
+    CHECK(!strcmp(probe.trace, "vyi") && first.index == 0 && first.character == 0 && first.top == 0 && delta == 17);
+
+    probe.count = 0;
+    probe.fail_at = 2;
+    probe.height = 64;
+    first.top = 0x7ffffffeL;
+    CHECK(mm_document_scroll_rich_text(&first, MM_DOC_SCROLL_PAGE_DOWN, 0, 40, &host, &probe, &delta) == -2);
+    CHECK(!strcmp(probe.trace, "vy") && probe.key == 0x7fffffffL && first.top == 0x7ffffffeL && delta == 17);
+}
+
 static void scrollbar_geometry(void)
 {
     static const MMPixelPoint sizes[] = {{17, 23}, {0, 0}, {1, 1}};
@@ -2495,6 +2603,7 @@ int main(void)
     document_pane_registration();
     document_split_drag();
     document_scroll_commands();
+    rich_text_vertical_scroll();
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();
