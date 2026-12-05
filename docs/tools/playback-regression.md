@@ -30045,3 +30045,35 @@ retail frame markers per host in each mode and the silent SDL sound trace.
 All 20 seek canvases and all comparison statuses matched suite
 `20261205T002405Z-106b0278`, including six differences and five inconclusive
 results against retail.
+
+## Native C89 Marcus bundled font catalogue (5 December 2026)
+
+The ZIP backend fixture checked UTF-8 filenames, ignored entries, the size
+limit and cleanup of a partially loaded replacement. It passed with the
+loader under AddressSanitizer. The Marcus playback fixture used a renamed
+bundled Arial face with wider advances. It verified that the face affected
+live caption pixels and the timing helper's scrolling duration, that the
+frame helper matched the live pixels, and that reopening the plain movie
+restored the installed face. The loader passed strict C89 on Windows and
+cross-compiled as C89 for x86 and x64 Linux and ARM64 macOS.
+
+All 120 focused Windows x64 checks passed, including asset previews and the
+assembly worker when pointed at the rebuilt x86 executable. Twenty-nine x86
+checks, the standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks also passed. SDL and Classic matched the reference
+save/load trace on their first runs. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+Suite `20261205T004215Z-5b0ba3f2` completed 20 fresh SDL and Marcus runs
+against ten retained retail captures. Each host matched 300 retail frame
+markers in seek mode and 300 in playback. SDL matched all 16 retail sound
+requests. All 600 seek canvases matched suite `20261205T002942Z-60325ae2`
+byte for byte. All 90 comparison statuses matched, including the existing
+36 differences and 23 inconclusive results against retail.
+
+The background-insertion suite `20261205T004215Z-cfb330be` matched ten
+retail frame markers per host in each mode and the silent SDL sound trace.
+All 20 seek canvases and all comparison statuses matched suite
+`20261205T003558Z-1b638f26`, including six differences and five inconclusive
+results against retail.

@@ -7,6 +7,7 @@
 namespace KauaiFonts
 {
 using FontPath = std::basic_string<KauaiFiles::PathChar>;
+std::vector<FamilyInfo> ReadFontFamilies(const MMFontSources &, bool includeBitmaps);
 class FontCatalog
 {
     MMFontSources sources{};

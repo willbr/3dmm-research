@@ -7,6 +7,7 @@
 #include "private_archive_host.h"
 #include "font_catalog.h"
 #include "font_host.h"
+#include "movie_fonts.h"
 #include <exception>
 #include <new>
 #include <stdexcept>
@@ -86,13 +87,13 @@ void CheckCaptionEdit(int status)
 
 }
 
-void MarcusReadCaptionFonts(MarcusCaptionList &list, const KauaiFonts::FontCatalog *bundled)
+void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *bundled)
 {
     std::vector<KauaiFonts::FamilyInfo> families;
     KauaiFonts::StudioFontFamilies(families);
     if (bundled)
     {
-        const auto extra = bundled->Families(true);
+        const auto extra = KauaiFonts::ReadFontFamilies(*marcus_bundled_fonts_sources(bundled), true);
         families.insert(families.end(), extra.begin(), extra.end());
     }
     if (!marcus_caption_catalog_fonts(&list, families.size(), &families,

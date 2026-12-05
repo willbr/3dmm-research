@@ -13,9 +13,8 @@
 #include "mm/caption_scene.h"
 #include "caption_sample.h"
 #include "caption_catalog.h"
-#include "mm/freetype_caption.h"
-#include "font_catalog.h"
-#include "font_host.h"
+#include "movie_fonts.h"
+#include "studio_caption_fonts.h"
 #include "mm/graphics_transition.h"
 #include "mm/text_box_runtime.h"
 #include <SDL3/SDL.h>
@@ -38,13 +37,13 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
-auto OpenTimingFonts(KauaiFonts::FontCatalog *catalog)
+auto OpenTimingFonts(const MarcusBundledFonts *catalog)
 {
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> fonts{
-        KauaiFonts::CreateCaptionFontHost(), mm_caption_font_host_destroy};
+        mm_studio_caption_font_host_create(), mm_caption_font_host_destroy};
     if (!fonts)
         throw std::bad_alloc();
-    mm_caption_font_host_catalog(fonts.get(), catalog ? catalog->NativeSources() : nullptr);
+    mm_caption_font_host_catalog(fonts.get(), marcus_bundled_fonts_sources(catalog));
     return fonts;
 }
 
@@ -58,9 +57,9 @@ void CheckCaptionFonts(const MMCaptionFontHost *host)
 struct MarcusPlayback::Impl
 {
     Preview &preview;
-    std::shared_ptr<KauaiFonts::FontCatalog> fonts;
+    std::shared_ptr<MarcusBundledFonts> fonts;
     std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> captionFonts{
-        KauaiFonts::CreateCaptionFontHost(), mm_caption_font_host_destroy};
+        mm_studio_caption_font_host_create(), mm_caption_font_host_destroy};
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
         nullptr, mm_sdl_movie_audio_destroy};
@@ -120,15 +119,15 @@ MarcusPlayback::MarcusPlayback(Preview &preview) : impl(new Impl(preview))
     preview.BindPlaybackAudio(&binding);
 }
 MarcusPlayback::~MarcusPlayback() = default;
-void MarcusPlayback::SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts)
+void MarcusPlayback::SetFonts(std::shared_ptr<MarcusBundledFonts> fonts)
 {
     impl->preview.ClearCaptionRasters();
-    mm_caption_font_host_catalog(impl->captionFonts.get(), fonts ? fonts->NativeSources() : nullptr);
+    mm_caption_font_host_catalog(impl->captionFonts.get(), marcus_bundled_fonts_sources(fonts.get()));
     impl->fonts = std::move(fonts);
 }
 bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
                                   const MMMovieRangeJournal &ranges, std::size_t count,
-                                  KauaiFonts::FontCatalog *fonts, Error &error, const MMMovieSceneDefinitions *added)
+                                  const MarcusBundledFonts *fonts, Error &error, const MMMovieSceneDefinitions *added)
 {
     const auto timingFonts = OpenTimingFonts(fonts);
     const auto captionServices = mm_caption_font_host_services(timingFonts.get());

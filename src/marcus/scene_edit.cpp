@@ -36,7 +36,6 @@ static std::shared_ptr<MarcusMovieFile> WorkingCopy(const std::filesystem::path 
         result->origin = dependencies;
         result->contentOrigin = origin->contentOrigin.empty() ? dependencies->path : origin->contentOrigin;
         result->fonts = origin->fonts;
-        result->fontFiles = origin->fontFiles;
         result->fontDirectory = origin->fontDirectory;
     }
     return result;

@@ -3,7 +3,7 @@
 #include "mm/preview.h"
 #include "player.h"
 #include <memory>
-namespace KauaiFonts { class FontCatalog; }
+struct MarcusBundledFonts;
 struct MMPolledMovie;
 struct MMPreviewPlaybackHost;
 struct MMPolledMovieResult;
@@ -27,9 +27,9 @@ class MarcusPlayback
     bool Auditioning() const;
     static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MMMovieSceneOrder &,
                              const MMMovieRangeJournal &, std::size_t count,
-                             KauaiFonts::FontCatalog *, MM::Error &,
+                             const MarcusBundledFonts *, MM::Error &,
                              const MMMovieSceneDefinitions *added = nullptr);
-    void SetFonts(std::shared_ptr<KauaiFonts::FontCatalog> fonts);
+    void SetFonts(std::shared_ptr<MarcusBundledFonts> fonts);
     void SuspendAudio();
     void Statistics(MarcusAudioStats &stats);
     void Mute(bool muted);

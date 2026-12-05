@@ -7,7 +7,7 @@
 #include "font_locations.h"
 #include "font_names.h"
 #include "mm/file_font_locations.h"
-#include "mm/freetype_caption.h"
+#include "studio_caption_fonts.h"
 #include "mm/freetype_face.h"
 #include "platform_text.h"
 #endif
@@ -92,27 +92,6 @@ std::unique_ptr<Face> FileFontHost::Open(Text family, std::int32_t pixels, bool 
     }
 }
 
-MMCaptionFontHost *CreateCaptionFontHost()
-{
-    const MMCaptionInstalledFonts installed{nullptr,
-        [](void *) -> const MMFileFontHost * {
-            try
-            {
-                return StudioFonts().NativeHost();
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
-        },
-        [](void *, int opened) {
-            if (opened)
-                RecordFontFace(true);
-            else
-                RecordFontCreationFallback();
-        }};
-    return mm_caption_font_host_create(KauaiText::Services(), &installed);
-}
 #endif
 const char *StudioFontProvider()
 {
@@ -204,3 +183,27 @@ std::unique_ptr<Face> CreateStudioFace(Text family, std::int32_t pixels, bool bo
 #endif
 }
 } // namespace KauaiFonts
+
+#ifdef KAUAI_FREETYPE
+MMCaptionFontHost *mm_studio_caption_font_host_create(void)
+{
+    const MMCaptionInstalledFonts installed{nullptr,
+        [](void *) -> const MMFileFontHost * {
+            try
+            {
+                return KauaiFonts::StudioFonts().NativeHost();
+            }
+            catch (const std::bad_alloc &)
+            {
+                return nullptr;
+            }
+        },
+        [](void *, int opened) {
+            if (opened)
+                KauaiFonts::RecordFontFace(true);
+            else
+                KauaiFonts::RecordFontCreationFallback();
+        }};
+    return mm_caption_font_host_create(KauaiText::Services(), &installed);
+}
+#endif

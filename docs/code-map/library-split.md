@@ -3288,10 +3288,12 @@ retries across ZIP extraction and working files. The ZIP stage chooses a
 flat movie filename and slot-based font filenames. It disposes only the
 files and directories it created. The host holds that stage through the
 movie and font leases used by preview and playback.
-`movie_font_files.c` uses the native UTF-8 regular-file visitor and
-no-follow reads. It mounts bundled fonts in the C VFS and reads each
-selected file from one bounded input handle in VFS order. Playback and
-the isolated helpers use the same loader and FreeType catalogue adapter.
+`movie_font_files.c` owns the bundled-font VFS mount and FreeType source
+catalogue together. It uses the native UTF-8 regular-file visitor and reads
+each selected font from one bounded no-follow input handle in VFS order.
+Playback and timing borrow the selected movie's catalogue under its existing
+lease. Isolated helpers use the same loader and own their local catalogue
+for as long as their caption provider needs it.
 `font_catalog.c` selects catalogue faces by family, requested style and
 bitmap strike size. It folds ASCII letters and keeps catalogue order on a
 tie. It also enumerates one representative per family, with the same

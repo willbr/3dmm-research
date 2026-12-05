@@ -1,4 +1,5 @@
 #include "movie_input.h"
+#include "movie_fonts.h"
 #include "archive_file.h"
 #include <exception>
 #include <algorithm>
@@ -85,7 +86,6 @@ MarcusMovieFile::~MarcusMovieFile()
     if (zipStage.directory)
     {
         fonts.reset();
-        fontFiles.reset();
         marcus_zip_stage_close(&zipStage);
     }
     else if (!directory.empty())
@@ -96,6 +96,27 @@ MarcusMovieFile::~MarcusMovieFile()
         fs::remove(path, ignored);
         fs::remove(directory, ignored);
     }
+}
+
+void MarcusMovieFile::LoadFonts(const fs::path &directory)
+{
+    struct Diagnostic
+    {
+        MarcusBundledFontError error{};
+        ~Diagnostic() { marcus_bundled_font_error_clear(&error); }
+    } failure;
+    const auto path = fs::absolute(directory).u8string();
+    std::unique_ptr<MarcusBundledFonts, decltype(&marcus_bundled_fonts_close)> loaded{
+        marcus_bundled_fonts_open(path.c_str(), &failure.error), marcus_bundled_fonts_close};
+    if (!loaded)
+    {
+        if (failure.error.memory)
+            throw std::bad_alloc();
+        throw std::runtime_error(std::string(failure.error.message) + (failure.error.member ? failure.error.member : ""));
+    }
+    std::shared_ptr<MarcusBundledFonts> retained(std::move(loaded));
+    fontDirectory = directory;
+    fonts = std::move(retained);
 }
 std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const fs::path &source)
 {

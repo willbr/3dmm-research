@@ -3031,9 +3031,13 @@ Caption font services now use C89 FreeType faces directly for layout,
 opaque text masks and transparent picker samples. The C cache owns the
 faces and retains bundled-family precedence and installed System fallback.
 
-Next, move the Marcus bundled-font catalogue loader and its ownership
-of the native VFS input into C89. Keep the movie's existing catalogue
-lifetime across playback, timing and preview operations.
+C89 now loads Marcus's bundled fonts and owns their VFS mount and font
+buffers. Playback and timing borrow the movie's catalogue. Isolated preview
+and timing helpers use the same loader for their own catalogues.
+
+Next, move Marcus's caption font-picker family list into C89. Read the
+installed and bundled native catalogues directly and preserve the current
+family ordering, deduplication, and validation of stored font names.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

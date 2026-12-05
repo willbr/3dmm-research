@@ -6,8 +6,7 @@
 namespace MM { class Preview; }
 struct MMPreviewOwnedCaption;
 
-namespace KauaiFonts { class FontCatalog; }
-void MarcusReadCaptionFonts(MarcusCaptionList &, const KauaiFonts::FontCatalog *bundled);
+void MarcusReadCaptionFonts(MarcusCaptionList &, const MarcusBundledFonts *bundled);
 void MarcusReadCaptions(const std::filesystem::path &path, MMU32 archiveScene, const MM::Preview &preview, MarcusCaptionList &list);
 void MarcusDraftCaption(const std::filesystem::path &path, const MarcusCaptionList &list, int index,
                         const MarcusCaptionOptions &options, const char *text, MMPreviewOwnedCaption &);

@@ -56,7 +56,7 @@ const MMFontSource *FontCatalog::Find(const std::string &family, const FreeTypeO
     return &sources.faces[selected];
 }
 
-std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
+std::vector<FamilyInfo> ReadFontFamilies(const MMFontSources &sources, bool includeBitmaps)
 {
     struct FamiliesView
     {
@@ -85,6 +85,11 @@ std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
         throw std::bad_alloc();
     }
     return std::move(view.result);
+}
+
+std::vector<FamilyInfo> FontCatalog::Families(bool includeBitmaps) const
+{
+    return ReadFontFamilies(sources, includeBitmaps);
 }
 
 std::unique_ptr<Face> FontCatalog::Open(const std::string &family, FreeTypeOptions options) const

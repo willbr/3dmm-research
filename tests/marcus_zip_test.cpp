@@ -247,14 +247,19 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
 
     MarcusMovieFile movie(fs::path{});
     movie.LoadFonts(path);
-    const auto entries = movie.fontFiles->Entries("movie-fonts");
-    CHECK(entries.size() == 1 && entries[0].name == name.u8string());
-    const auto families = movie.fonts->Families();
+    const auto *vfs = marcus_bundled_fonts_mounts(movie.fonts.get());
+    size_t cursor = 0;
+    MMVfsMount entry{};
+    CHECK(vfs && mm_vfs_next(vfs, "movie-fonts", &cursor, &entry));
+    CHECK(name.u8string() == entry.name && !mm_vfs_next(vfs, "movie-fonts", &cursor, &entry));
+    const auto *sources = marcus_bundled_fonts_sources(movie.fonts.get());
+    CHECK(sources && sources->count);
+    const auto families = KauaiFonts::ReadFontFamilies(*sources, false);
     CHECK(!families.empty());
     const auto &family = families[0].name;
     KauaiFonts::FreeTypeOptions options;
     options.legacyCellMetrics = true;
-    auto face = movie.fonts->Open(family, options);
+    auto face = KauaiFonts::OpenFreeTypeSource(&sources->faces[0], options);
     CHECK(bool(face));
     const unsigned short sample[] = {'F', 'o', 'n', 't'};
     KauaiFonts::Metrics expected;
@@ -278,6 +283,16 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
     catch (const std::exception &error) { diagnostic = error.what(); }
     CHECK(diagnostic == "Invalid bundled font size: large.ttf" && movie.fontDirectory == path);
     CHECK(!marcus_movie_fonts_open(invalid.u8string().c_str(), &services));
+
+    const auto corrupt = root / "corrupt-font";
+    fs::create_directory(corrupt);
+    fs::copy_file(font, corrupt / "a-valid.ttf");
+    Write(corrupt / "b-corrupt.ttf", "invalid font");
+    diagnostic.clear();
+    try { movie.LoadFonts(corrupt); }
+    catch (const std::exception &error) { diagnostic = error.what(); }
+    CHECK(diagnostic == "Cannot decode bundled font: b-corrupt.ttf" && movie.fontDirectory == path);
+    CHECK(marcus_bundled_fonts_sources(movie.fonts.get()) == sources);
 }
 
 void Tests(const fs::path &root, const fs::path &font)
@@ -345,17 +360,11 @@ void Tests(const fs::path &root, const fs::path &font)
             input.Open((root / "fonts.zip").u8string());
             held = input.Materialize(0);
             directory = held->directory;
-            CHECK(held->fonts && held->fonts->Families().size() > 0);
-            CHECK(held->fontFiles && held->fontFiles->Mounted("movie-fonts"));
-            const auto families = held->fonts->Families().size();
-            MMFontBytes invalid{};
-            CHECK(mm_font_bytes_allocate(&invalid, 3));
-            invalid.data[0] = 0;
-            invalid.data[1] = 1;
-            invalid.data[2] = 2;
-            CHECK(!held->fonts->AddMemory(invalid) && !invalid.data && held->fonts->Families().size() == families);
+            const auto *sources = marcus_bundled_fonts_sources(held->fonts.get());
+            CHECK(sources && sources->count);
+            CHECK(mm_vfs_mounted(marcus_bundled_fonts_mounts(held->fonts.get()), "movie-fonts"));
             KauaiFonts::FreeTypeOptions options;
-            CHECK(bool(held->fonts->Open(held->fonts->Families()[0].name, options)));
+            CHECK(bool(KauaiFonts::OpenFreeTypeSource(&sources->faces[0], options)));
             CHECK(held->fontDirectory == directory / "fonts");
             CHECK(Read(held->fontDirectory / "font-1.ttf") == fontBytes);
         }
