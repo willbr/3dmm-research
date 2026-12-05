@@ -12,6 +12,8 @@ typedef struct Host
     MMRichTextLine line;
     unsigned published;
     int calls, failAt, object, invalid;
+    MMI32 width, documentY, previousAt;
+    int hitFailure, lineCalls, widthCalls, previousCalls, splitStyle;
 } Host;
 static int provide(void *context, MMRichTextOperation op, MMRichTextRequest *q)
 {
@@ -39,7 +41,9 @@ static int provide(void *context, MMRichTextOperation op, MMRichTextRequest *q)
     case MM_RICH_OBJECT:
         q->value = h->object; q->left = 0; q->right = h->objectWidth;
         q->top = -23; q->bottom = 8; break;
-    case MM_RICH_FETCH_STYLE: q->value = h->styleLimit; break;
+    case MM_RICH_FETCH_STYLE:
+        q->value = h->splitStyle && q->cp >= h->styleLimit ? h->length : h->styleLimit;
+        break;
     case MM_RICH_FETCH_PARAGRAPH: q->paragraph = h->paragraph; q->value = h->length; break;
     case MM_RICH_PUBLISH:
         if (q->published & 1)
@@ -64,6 +68,95 @@ static MMRichTextProvider setup(Host *h, const char *text)
     h->line.cpMin = h->line.dypTot = h->line.dypAscent = -99;
     p.context = h; p.call = provide; p.characters = h->buffer; p.unitBytes = 2;
     return p;
+}
+
+static int find_hit_line(void *context, MMI32 y, MMRichTextLine *line)
+{
+    Host *h = context;
+    h->documentY = y;
+    ++h->lineCalls;
+    *line = h->line;
+    return h->hitFailure == 1 ? -91 : 0;
+}
+
+static int hit_width(void *context, MMI32 *width)
+{
+    Host *h = context;
+    ++h->widthCalls;
+    *width = h->width;
+    return h->hitFailure == 2 ? -92 : 0;
+}
+
+static int hit_previous(void *context, MMI32 cp, MMI32 *previous)
+{
+    Host *h = context;
+    ++h->previousCalls;
+    h->previousAt = cp;
+    if (cp > 0)
+        --cp;
+    while (cp > 0 && (mm_rich_text_flags(h->text[cp]) & MM_RICH_IGNORE))
+        --cp;
+    *previous = cp;
+    return h->hitFailure == 3 ? -93 : 0;
+}
+
+static int test_rich_text_hits(void)
+{
+    static const struct
+    {
+        MMI32 x, character;
+        int closest;
+    } cases[] = {{1, 0, 0}, {3, 0, 1}, {4, 1, 1}, {7, 1, 0}, {9, 1, 1}, {10, 2, 1}, {13, 2, 0}, {40, 3, 1}};
+    Host h;
+    MMRichTextHitServices host = {NULL, find_hit_line, hit_width, hit_previous};
+    MMRichTextProvider p = setup(&h, "ABC\r\n");
+    MMI32 character;
+    unsigned i;
+    host.context = &h;
+    h.width = 60;
+    h.styleLimit = 1;
+    h.splitStyle = 1;
+    CHECK(!mm_rich_text_line(&p, h.width, 0, 30));
+    h.calls = 0;
+    character = -1;
+    CHECK(mm_rich_text_hit_point(&p, &host, 11, -1, 40, 25, 14, 3, 0, &character) == 0);
+    CHECK(mm_rich_text_hit_point(&p, &host, 11, 40, 40, 25, 14, 3, 0, &character) == 0);
+    CHECK(!h.lineCalls && !h.widthCalls && !h.calls && character == -1);
+    CHECK(mm_rich_text_hit_point(&p, &host, 11, 5, 40, 25, 14, 3, 0, &character) == 0);
+    CHECK(h.lineCalls == 1 && h.documentY == 30 && !h.widthCalls && !h.calls && character == 0);
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 10, 14, 3, 1, &character) == 1 && character == 0);
+    CHECK(!h.widthCalls && !h.calls);
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        character = -1;
+        CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 11 + cases[i].x, 14, 3, cases[i].closest, &character) == 1);
+        CHECK(character == cases[i].character);
+    }
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 71, 14, 3, 0, &character) == 1);
+    CHECK(character == 3 && h.previousAt == h.length);
+    h.widthCalls = 0;
+    CHECK(mm_rich_text_hit_point(&p, &host, 11, 24, 40, 25, 14, 3, 0, &character) == 1);
+    CHECK(character == h.length - 1 && !h.widthCalls && h.documentY == 49);
+
+    character = -1;
+    h.hitFailure = 1;
+    CHECK(mm_rich_text_hit_point(&p, &host, 20, 5, 40, 25, 14, 3, 1, &character) == -91 && character == -1);
+    h.hitFailure = 2;
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 20, 14, 3, 1, &character) == -92 && character == -1);
+    h.hitFailure = 3;
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 90, 14, 3, 1, &character) == -93 && character == -1);
+    h.hitFailure = h.calls = 0;
+    h.failAt = 1;
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 20, 14, 3, 1, &character) == -73 && character == -1);
+
+    p = setup(&h, "\001X\r");
+    h.object = 1;
+    h.width = 60;
+    CHECK(!mm_rich_text_line(&p, h.width, 0, 0));
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 8, 0, 0, 0, &character) == 1 && character == 0);
+    CHECK(mm_rich_text_hit_line(&p, &host, &h.line, 8, 0, 0, 1, &character) == 1 && character == 1);
+    return 0;
 }
 
 typedef struct CaptionRuns
@@ -232,6 +325,7 @@ int main(void)
     MMU32 ch;
     CHECK(!test_caption_layout());
     CHECK(!test_caption_carets());
+    CHECK(!test_rich_text_hits());
     for (ch = 0; ch < 65536U; ++ch)
     {
         MMU32 expected = ch == '\r' ? 22 : ch == '\n' ? 24 : ch == '\t' ? 52 :

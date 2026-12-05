@@ -473,6 +473,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
   protected:
     struct LayoutHost;
+    struct HitHost;
     struct ClipboardHost;
     struct ScrollHost;
     struct SelectionHost;

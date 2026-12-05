@@ -369,3 +369,100 @@ int mm_rich_text_line(const MMRichTextProvider *p, MMI32 width, MMI32 cpMin, MMI
     q.published = 3;
     return call(p, MM_RICH_PUBLISH, &q);
 }
+
+int mm_rich_text_hit_line(const MMRichTextProvider *p, const MMRichTextHitServices *host, const MMRichTextLine *line,
+                          MMI32 x, MMI32 indent, MMI32 horizontal, int closest, MMI32 *character)
+{
+    MMRichTextParagraph paragraph;
+    MMRichTextRequest q;
+    MMRichTextRun run;
+    MMRichTextRunData edge;
+    MMI32 cp = line->cpMin, limit = add(cp, line->ccp), style_limit = cp, width, previous, run_x = 0;
+    x = sub(x, sub(add(line->xpLeft, indent), horizontal));
+    if (x <= 0)
+    {
+        *character = cp;
+        return !!closest;
+    }
+    TRY(host->document_width(host->context, &width));
+    if (x >= width)
+    {
+        TRY(host->previous_character(host->context, limit, &previous));
+        *character = previous;
+        return 1;
+    }
+
+    memset(&run, 0, sizeof(run));
+    q.cp = cp;
+    TRY(call(p, MM_RICH_FETCH_PARAGRAPH, &q));
+    paragraph = q.paragraph;
+    for (;;)
+    {
+        if (cp >= style_limit)
+        {
+            if (cp >= limit)
+            {
+                TRY(host->previous_character(host->context, limit, &previous));
+                *character = maximum(line->cpMin, previous);
+                return 1;
+            }
+            q.cp = cp;
+            TRY(call(p, MM_RICH_FETCH_STYLE, &q));
+            style_limit = minimum(q.value, limit);
+            if (style_limit <= cp)
+            {
+                TRY(call(p, MM_RICH_INVALID_STYLE, &q));
+                return -1;
+            }
+            TRY(mm_rich_text_run_init(&run, p, &paragraph, cp, style_limit, run_x, width, x));
+        }
+        TRY(mm_rich_text_run_next(&run, 1));
+        edge = run.data;
+        if (run.lineBreak && (edge.xpLim >= run.xpBreak || edge.cpLim >= limit))
+        {
+            TRY(host->previous_character(host->context, edge.cpLim, &previous));
+            if (closest && edge.cpLim < limit)
+            {
+                /* Measure the prefix using the same style so that a tie
+                 * stays on the previous caret boundary. */
+                if (previous > cp)
+                {
+                    TRY(mm_rich_text_run_init(&run, p, &paragraph, cp, previous, run_x, width, x));
+                    TRY(mm_rich_text_run_next(&run, 1));
+                    run_x = run.data.xpLim;
+                }
+                if (sub(x, run_x) > sub(edge.xpLim, x))
+                {
+                    *character = edge.cpLim;
+                    return 1;
+                }
+            }
+            *character = maximum(line->cpMin, previous);
+            return 1;
+        }
+        if (edge.cpLim <= cp)
+            return -1;
+        run_x = edge.xpLim;
+        cp = edge.cpLim;
+    }
+}
+
+int mm_rich_text_hit_point(const MMRichTextProvider *p, const MMRichTextHitServices *host,
+                           MMI32 x, MMI32 y, MMI32 view_bottom, MMI32 top, MMI32 indent, MMI32 horizontal,
+                           int closest, MMI32 *character)
+{
+    MMRichTextLine line;
+    MMRichTextRequest q;
+    MMI32 document_y;
+    if (y < 0 || y >= view_bottom)
+        return 0;
+    document_y = add(top, y);
+    TRY(host->find_line(host->context, document_y, &line));
+    if (document_y >= add(line.dypTot, line.dyp))
+    {
+        TRY(call(p, MM_RICH_LENGTH, &q));
+        *character = sub(q.value, 1);
+        return 1;
+    }
+    return mm_rich_text_hit_line(p, host, &line, x, indent, horizontal, closest, character);
+}

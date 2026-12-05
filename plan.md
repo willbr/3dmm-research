@@ -3489,8 +3489,12 @@ C89 now clips caret and selection rectangles for both views. It emits the
 first line, middle block and last line in their original paint order and
 respects each view's right boundary. Kauai measures endpoints and paints
 or invalidates the returned rectangles.
-Next, move rich-text point-to-character hit testing into C89, including
-line selection, caret placement and exact character hits.
+C89 now resolves rich-text points to characters and caret boundaries using
+the shared run formatter. It preserves the left-edge miss for exact hits,
+the previous caret on midpoint ties and the document end below the last line.
+Kauai supplies cached lines and native style and font services.
+Next, move byte-stream point-to-byte hit testing into C89, including the
+nearest-byte search on a line and its handling of trailing CR/LF.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

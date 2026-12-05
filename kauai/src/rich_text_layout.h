@@ -94,6 +94,13 @@ template<class Host> struct Binding
 };
 template<class Host> struct LineBinding : Binding<Host>
 {
+    MMRichTextProvider Provider()
+    {
+        auto provider = Binding<Host>::Provider();
+        provider.call = Call;
+        return provider;
+    }
+
     static int Call(void *context, MMRichTextOperation op, MMRichTextRequest *q)
     {
         LineBinding &b = *static_cast<LineBinding *>(context);
@@ -178,7 +185,6 @@ template<class Host> void CalculateLine(Host &host, long width, long cpMin, long
     LineBinding<Host> binding;
     binding.host = &host; binding.line = line;
     MMRichTextProvider provider = binding.Provider();
-    provider.call = LineBinding<Host>::Call;
     binding.Check(mm_rich_text_line(&provider, static_cast<MMI32>(width),
                                    static_cast<MMI32>(cpMin), static_cast<MMI32>(y)));
 }

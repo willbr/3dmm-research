@@ -126,6 +126,26 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         return SelectionPixels(Pgpt(), [&] { _InvertSel(&graphics); },
                                [&] { graphics.FillRc(&caret, kacrInvert); });
     }
+    bool CharacterHitsMatch(long first, bool shortDocument)
+    {
+        RC bounds;
+        GetRc(&bounds, cooLocal);
+        LegacyLong top, bottom, left, right;
+        _GetXpYpFromCp(first, &top, &bottom, &left, nullptr);
+        _GetXpYpFromCp(first + 1, nullptr, nullptr, &right, nullptr);
+        if (right - left < 3)
+            return false;
+        const auto y = top + (bottom - top) / 2;
+        long hit = -1;
+        if (_FGetCpFromPt(left, y, &hit, false) || hit != first ||
+            !_FGetCpFromPt(right - 1, y, &hit, false) || hit != first ||
+            !_FGetCpFromPt(right - 1, y, &hit, true) || hit != first + 1)
+            return false;
+        hit = -1;
+        if (_FGetCpFromPt(left + 1, bounds.ypBottom, &hit, true) || hit != -1)
+            return false;
+        return !shortDocument || (_FGetCpFromPt(left, bottom, &hit, false) && hit == _ptxtb->CpMac() - 1);
+    }
 };
 
 class ScrollableByteView : public TextDocumentByteStreamDisplay
@@ -325,6 +345,7 @@ int main()
     CHECK(target->FRedo());
     target->FetchChp(0, &style);
     CHECK(!(style.grfont & fontBold));
+    CHECK(richView->CharacterHitsMatch(0, true));
     target->SetDxpDef(200);
     Command scroll{richView, cidDoScroll, nullptr, {khidHScroll, scaPageDown, 0, 0}};
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 57);
@@ -360,6 +381,7 @@ int main()
     scroll.rglw[1] = 13;
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
     CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
+    CHECK(richView->CharacterHitsMatch(12, false));
 
     auto end = target->CpMac() - 1;
     richView->SetSel(end, 0);

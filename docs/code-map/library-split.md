@@ -4449,6 +4449,10 @@ tabs, embedded objects, indentation, justification, baseline and paragraph spaci
 Its C provider supplies document/style access, font setup/measurement, character
 classes and embedded-object bounds. The caller supplies storage for 128 native
 one- or two-byte character units; formatting allocates no memory.
+The same run formatter resolves Studio pointer positions to exact characters
+or nearest caret boundaries. It handles end-of-line and end-of-document hits,
+remeasures the preceding run prefix for midpoint comparisons, and asks Kauai
+for cached lines and previous-character navigation.
 
 `kauai/src/rich_text_layout.h` now binds native document/graphics providers and
 Marcus caption fonts to this C implementation. It retains typed character/style

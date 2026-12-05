@@ -76,6 +76,25 @@ int mm_rich_text_run_next(MMRichTextRun *, int mustAdvance);
 /* PUBLISH exposes the first three output fields before the final paragraph
  * query, then publishes the complete line. The provider owns the output. */
 int mm_rich_text_line(const MMRichTextProvider *, MMI32 width, MMI32 cpMin, MMI32 y);
+
+typedef struct MMRichTextHitServices
+{
+    void *context;
+    /* Use the live wrapped line cache, including its end-of-document clamp.
+     * Services return zero on success or a negative error, like the provider. */
+    int (*find_line)(void *, MMI32 document_y, MMRichTextLine *);
+    int (*document_width)(void *, MMI32 *);
+    int (*previous_character)(void *, MMI32 character, MMI32 *);
+} MMRichTextHitServices;
+
+/* Return 1 for a hit, 0 for a miss, or a negative error. In exact mode
+ * the left-edge miss still publishes the line start. A point outside the
+ * vertical view and a failed callback leave the result intact. */
+int mm_rich_text_hit_line(const MMRichTextProvider *, const MMRichTextHitServices *, const MMRichTextLine *,
+                          MMI32 x, MMI32 indent, MMI32 horizontal, int closest, MMI32 *character);
+int mm_rich_text_hit_point(const MMRichTextProvider *, const MMRichTextHitServices *,
+                           MMI32 x, MMI32 y, MMI32 view_bottom, MMI32 top, MMI32 indent, MMI32 horizontal,
+                           int closest, MMI32 *character);
 #ifdef __cplusplus
 }
 #endif

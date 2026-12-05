@@ -723,6 +723,58 @@ void TextDocumentGraphicsObject::_CalcLine(long cpMin, long dypBase, LIN *plin)
     plin->dypAscent = line.dypAscent;
 }
 
+struct TextDocumentGraphicsObject::HitHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+    LayoutHost native;
+    KauaiTextLayout::LineBinding<LayoutHost> binding;
+
+    explicit HitHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view)
+    {
+        native.view = view;
+        native.document = view->_ptxtb;
+        native.graphics = view->_pgnv;
+        binding.host = &native;
+    }
+
+    static MMRichTextLine Line(const LIN &line)
+    {
+        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
+                line.xpLeft, line.dyp, line.dypAscent};
+    }
+
+    MMRichTextHitServices Services()
+    {
+        return {this,
+                [](void *context, MMI32 y, MMRichTextLine *result) {
+                    auto &host = *static_cast<HitHost *>(context);
+                    return host.Guard([&] {
+                        LIN line;
+                        host.view->_FindDyp(y, &line);
+                        *result = Line(line);
+                        return 0;
+                    });
+                },
+                [](void *context, MMI32 *width) {
+                    auto &host = *static_cast<HitHost *>(context);
+                    return host.Guard([&] { *width = host.view->_DxpDoc(); return 0; });
+                },
+                [](void *context, MMI32 cp, MMI32 *previous) {
+                    auto &host = *static_cast<HitHost *>(context);
+                    return host.Guard([&] { *previous = host.view->_ptxtb->CpPrev(cp); return 0; });
+                }};
+    }
+
+    bool Result(int status, MMI32 character, long *out)
+    {
+        Rethrow();
+        binding.Check(status);
+        if (character >= 0)
+            *out = character;
+        return status > 0;
+    }
+};
+
 /***************************************************************************
     Get the cp that the point is in.  If fClosest is true, this finds the
     cp boundary that the point is closest to (for traditional selection).
@@ -733,22 +785,15 @@ bool TextDocumentGraphicsObject::_FGetCpFromPt(long xp, long yp, long *pcp, bool
     AssertThis(0);
     AssertVarMem(pcp);
 
-    LIN lin;
-    RC rc;
-
-    GetRc(&rc, cooLocal);
-    if (!FIn(yp, 0, rc.ypBottom))
-        return fFalse;
-
-    _FindDyp(_dypDisp + yp, &lin);
-    if (_dypDisp + yp >= lin.dypTot + lin.dyp)
-    {
-        *pcp = _ptxtb->CpMac() - 1;
-        return fTrue;
-    }
-
-    // we've found the line, now get the cp on the line
-    return _FGetCpFromXp(xp, &lin, pcp, fClosest);
+    RC bounds;
+    GetRc(&bounds, cooLocal);
+    HitHost host(this);
+    const auto services = host.Services();
+    const auto provider = host.binding.Provider();
+    MMI32 character = -1;
+    const auto status = mm_rich_text_hit_point(&provider, &services, xp, yp, bounds.ypBottom, _dypDisp,
+                                               kdxpIndentTxtg, _scrollPosition.horizontal, fClosest, &character);
+    return host.Result(status, character, pcp);
 }
 
 /***************************************************************************
@@ -756,95 +801,24 @@ bool TextDocumentGraphicsObject::_FGetCpFromPt(long xp, long yp, long *pcp, bool
     is true, this finds the cp boundary that the point is closest to (for
     traditional selection).  If fClosest is false, it finds the character
     that the xp is over. This only returns false if fClosest is false and
-    the xp is before the beginning of the line.
+    the xp is at or before the beginning of the line.
 ***************************************************************************/
 bool TextDocumentGraphicsObject::_FGetCpFromXp(long xp, LIN *plin, long *pcp, bool fClosest)
 {
     AssertThis(0);
     AssertVarMem(plin);
     AssertIn(plin->cpMin, 0, _ptxtb->CpMac());
-    AssertVarMem(plin);
     AssertIn(plin->ccp, 1, _ptxtb->CpMac() + 1 - plin->cpMin);
     AssertVarMem(pcp);
 
-    CHP chp;
-    PAP pap;
-    CHR chr;
-    long cpCur, cpLimChp, cpLim;
-    long xpCur, dxpDoc;
-    CHRD chrd;
-
-    xp -= plin->xpLeft + kdxpIndentTxtg - _scrollPosition.horizontal;
-    if (xp <= 0)
-    {
-        *pcp = plin->cpMin;
-        return FPure(fClosest);
-    }
-
-    if (xp >= (dxpDoc = _DxpDoc()))
-    {
-        *pcp = _ptxtb->CpPrev(plin->cpMin + plin->ccp);
-        return fTrue;
-    }
-
-    cpLimChp = cpCur = plin->cpMin;
-    cpLim = cpCur + plin->ccp;
-    xpCur = 0;
-    _FetchPap(cpCur, &pap);
-
-    for (;;)
-    {
-        // make sure the chp is valid
-        if (cpCur >= cpLimChp)
-        {
-            if (cpCur >= cpLim)
-            {
-                // everything fit
-                *pcp = LwMax(plin->cpMin, _ptxtb->CpPrev(cpLim));
-                return fTrue;
-            }
-
-            _FetchChp(cpCur, &chp, pvNil, &cpLimChp);
-            cpLimChp = LwMin(cpLimChp, cpLim);
-            Assert(cpLimChp > cpCur, "why is cpCur >= cpLimChp?");
-            chr.Init(&chp, &pap, _ptxtb, _pgnv, cpCur, cpLimChp, xpCur, dxpDoc, xp);
-        }
-
-        chr.GetNextRun(fTrue);
-        chr.GetChrd(&chrd);
-
-        if (chr.FBreak() && (chrd.xpLim >= chr.XpBreak() || chrd.cpLim >= cpLim))
-        {
-            long cpPrev = _ptxtb->CpPrev(chrd.cpLim);
-
-            if (!fClosest || chrd.cpLim >= cpLim)
-                goto LPrev;
-
-            if (cpPrev > cpCur)
-            {
-                CHRD chrdT;
-
-                // get the length from cpCur to cpPrev
-                chr.Init(&chp, &pap, _ptxtb, _pgnv, cpCur, cpPrev, xpCur, dxpDoc, xp);
-                chr.GetNextRun(fTrue);
-                chr.GetChrd(&chrdT);
-                cpCur = chrdT.cpLim;
-                xpCur = chrdT.xpLim;
-            }
-
-            Assert(xp >= xpCur && chrd.xpLim >= xp, "what?");
-            if (xp - xpCur > chrd.xpLim - xp)
-            {
-                *pcp = chrd.cpLim;
-                return fTrue;
-            }
-        LPrev:
-            *pcp = LwMax(plin->cpMin, cpPrev);
-            return fTrue;
-        }
-        xpCur = chrd.xpLim;
-        cpCur = chrd.cpLim;
-    }
+    HitHost host(this);
+    const auto line = HitHost::Line(*plin);
+    const auto services = host.Services();
+    const auto provider = host.binding.Provider();
+    MMI32 character = -1;
+    const auto status = mm_rich_text_hit_line(&provider, &services, &line, xp, kdxpIndentTxtg,
+                                              _scrollPosition.horizontal, fClosest, &character);
+    return host.Result(status, character, pcp);
 }
 
 /***************************************************************************
