@@ -3379,6 +3379,10 @@ the native bitmap, text output and final plane storage.
 destination pixels, and applies logical-rectangle inversion while
 preserving the high byte. Windows supplies the bitmap and draws the
 smoothed text. C89 copies the flushed patch into the provider's output.
+`font_sfnt.c` rebuilds the GDI-selected face as a standalone font. It
+retains directory order, assigns new padded offsets, and computes table
+checksums and the head adjustment. GDI reports the selected directory
+and reads each table by tag, including for a face inside a collection.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

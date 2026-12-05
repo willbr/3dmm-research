@@ -4,10 +4,132 @@
 #include "mm/font_metrics.h"
 #include "mm/font_face_cache.h"
 #include "mm/font_paint.h"
+#include "mm/font_sfnt.h"
 #include "mm/text.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+
+static const unsigned char rebuilt_sfnt[] = {
+    0, 1, 0, 0, 0, 4, 0, 64, 0, 2, 0, 0,
+    'n', 'a', 'm', 'e', 6, 2, 3, 4, 0, 0, 0, 76, 0, 0, 0, 5,
+    'h', 'e', 'a', 'd', 0x40, 0x26, 0x28, 0x2a, 0, 0, 0, 84, 0, 0, 0, 13,
+    'c', 'v', 't', ' ', 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0,
+    'c', 'm', 'a', 'p', 0xfa, 0xfb, 0xfc, 0, 0, 0, 0, 100, 0, 0, 0, 3,
+    1, 2, 3, 4, 5, 0, 0, 0,
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x91, 0xb6, 0xbb, 0x48, 0x1c, 0, 0, 0,
+    0xfa, 0xfb, 0xfc, 0
+};
+
+typedef struct TestSfnt
+{
+    unsigned char output[2][sizeof(rebuilt_sfnt)];
+    size_t length;
+    unsigned reads, grows, active;
+    int fail_read, zero_tables, change_count, overflow, fail_grow;
+} TestSfnt;
+
+static unsigned char *resize_sfnt(void *context, size_t bytes)
+{
+    TestSfnt *test = context;
+    const unsigned next = test->active ^ 1;
+    ++test->grows;
+    if (test->fail_grow == (int)test->grows || bytes > sizeof(test->output[next]))
+        return NULL;
+    memset(test->output[next], 0xa5, sizeof(test->output[next]));
+    memcpy(test->output[next], test->output[test->active], test->length);
+    memset(test->output[test->active], 0xee, sizeof(test->output[test->active]));
+    test->active = next;
+    test->length = bytes;
+    return test->output[next];
+}
+
+static MMU32 read_sfnt(void *context, const unsigned char *tag, unsigned char *buffer, MMU32 bytes)
+{
+    static const unsigned char head[] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+                                         0x18, 0x19, 0x1a, 0x1b, 0x1c};
+    TestSfnt *test = context;
+    const unsigned char *data;
+    MMU32 count, i;
+    ++test->reads;
+    if (test->fail_read == (int)test->reads)
+        return buffer ? bytes - 1 : MM_FONT_SFNT_READ_ERROR;
+    if (!tag)
+    {
+        assert(buffer && (bytes == 12 || bytes == 76));
+        memcpy(buffer, rebuilt_sfnt, bytes);
+        if (test->zero_tables || (test->change_count && bytes == 76))
+            buffer[5] = 0;
+        if (bytes == 76)
+            for (i = 0; i < 4; ++i)
+                memset(buffer + 16 + i * 16, 0xa1, 12);
+        return bytes;
+    }
+    if (test->overflow)
+        return 0x7fffffffUL - 76;
+    if (memcmp(tag, "name", 4) == 0)
+    {
+        data = rebuilt_sfnt + 76;
+        count = 5;
+    }
+    else if (memcmp(tag, "head", 4) == 0)
+    {
+        data = head;
+        count = sizeof(head);
+    }
+    else if (memcmp(tag, "cmap", 4) == 0)
+    {
+        data = rebuilt_sfnt + 100;
+        count = 3;
+    }
+    else
+    {
+        assert(memcmp(tag, "cvt ", 4) == 0 && !buffer && !bytes);
+        return 0;
+    }
+    if (buffer)
+    {
+        assert(count == bytes);
+        memcpy(buffer, data, bytes);
+    }
+    else
+        assert(!bytes);
+    return count;
+}
+
+static void check_sfnt_rebuild(void)
+{
+    TestSfnt test = {0};
+    MMFontSfntHost host = {NULL, read_sfnt, resize_sfnt};
+    int i;
+    host.context = &test;
+
+    assert(mm_font_sfnt_rebuild(&host));
+    assert(test.reads == 9 && test.grows == 4 && test.length == sizeof(rebuilt_sfnt));
+    assert(memcmp(test.output[test.active], rebuilt_sfnt, sizeof(rebuilt_sfnt)) == 0);
+
+    for (i = 1; i <= 9; ++i)
+    {
+        memset(&test, 0, sizeof(test));
+        test.fail_read = i;
+        assert(!mm_font_sfnt_rebuild(&host) && test.reads == (unsigned)i);
+    }
+    for (i = 1; i <= 4; ++i)
+    {
+        memset(&test, 0, sizeof(test));
+        test.fail_grow = i;
+        assert(!mm_font_sfnt_rebuild(&host) && test.grows == (unsigned)i);
+    }
+    memset(&test, 0, sizeof(test));
+    test.zero_tables = 1;
+    assert(!mm_font_sfnt_rebuild(&host) && test.reads == 1 && !test.grows);
+    memset(&test, 0, sizeof(test));
+    test.change_count = 1;
+    assert(!mm_font_sfnt_rebuild(&host) && test.reads == 2 && test.grows == 1);
+    memset(&test, 0, sizeof(test));
+    test.overflow = 1;
+    assert(!mm_font_sfnt_rebuild(&host) && test.reads == 3 && test.grows == 1);
+}
 
 static const MMFontCatalogFace faces[] = {
     {"Stage", 5, 0, 1, 1}, {"stage", 5, 8, 1, 0}, {"STAGE", 5, 20, 1, 0},
@@ -1349,6 +1471,7 @@ int main(void)
     static const size_t outlines[] = {13, 16, 4, 10, 11};
     FamilyCheck check = {all, sizeof(all) / sizeof(all[0]), 0};
 
+    check_sfnt_rebuild();
     check_selection("stAGe", 14, 1, 0, 1);
     check_selection("Stage", 20, 1, 0, 2);
     check_selection("Stage", 22, 1, 0, 2);

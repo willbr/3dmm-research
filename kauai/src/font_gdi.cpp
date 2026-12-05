@@ -4,6 +4,7 @@
 #include "pixel_canvas.h"
 #ifdef KAUAI_FREETYPE
 #include "font_freetype.h"
+#include "mm/font_sfnt.h"
 #endif
 #define NOMINMAX
 #include <windows.h>
@@ -34,60 +35,35 @@ struct FileGuard
 };
 std::vector<std::uint8_t> ReadSfnt(HDC dc)
 {
-    // GetFontData(0) starts at the selected face's directory in a TTC. Table
-    // offsets can still refer to the collection, so rebuild a standalone SFNT
-    // from the selected face's tables instead of treating that slice as a TTF.
-    std::vector<std::uint8_t> data(12);
-    if (GetFontData(dc, 0, 0, data.data(), 12) != 12)
-        return {};
-    const auto tables = (unsigned(data[4]) << 8) | data[5];
-    if (!tables)
-        return {};
-    const auto directory = std::size_t(12) + std::size_t(tables) * 16;
-    data.resize(directory);
-    if (GetFontData(dc, 0, 0, data.data(), static_cast<DWORD>(directory)) != directory)
-        return {};
-    const auto put = [](std::uint8_t *where, std::uint32_t value) {
-        where[0] = static_cast<std::uint8_t>(value >> 24);
-        where[1] = static_cast<std::uint8_t>(value >> 16);
-        where[2] = static_cast<std::uint8_t>(value >> 8);
-        where[3] = static_cast<std::uint8_t>(value);
-    };
-    const auto checksum = [](const std::uint8_t *bytes, std::size_t count) {
-        std::uint32_t sum = 0;
-        for (std::size_t i = 0; i < count; i += 4)
-        {
-            std::uint32_t word = 0;
-            for (unsigned j = 0; j < 4; ++j)
-                word = (word << 8) | (i + j < count ? bytes[i + j] : 0);
-            sum += word;
-        }
-        return sum;
-    };
-    std::size_t head = 0;
-    for (unsigned i = 0; i < tables; ++i)
+    std::vector<std::uint8_t> data;
+    struct Reader
     {
-        const auto record = std::size_t(12) + i * 16;
-        const DWORD tag = DWORD(data[record]) | (DWORD(data[record + 1]) << 8) | (DWORD(data[record + 2]) << 16) |
-                          (DWORD(data[record + 3]) << 24);
-        const auto bytes = GetFontData(dc, tag, 0, nullptr, 0);
-        const auto offset = (data.size() + 3) & ~std::size_t(3);
-        if (bytes == GDI_ERROR || offset > INT32_MAX || bytes > std::size_t(INT32_MAX) - offset)
-            return {};
-        data.resize((offset + bytes + 3) & ~std::size_t(3), 0);
-        if (bytes && GetFontData(dc, tag, 0, data.data() + offset, bytes) != bytes)
-            return {};
-        if (tag == 0x64616568 && bytes >= 12)
-        {
-            head = offset;
-            put(data.data() + head + 8, 0);
-        }
-        put(data.data() + record + 4, checksum(data.data() + offset, bytes));
-        put(data.data() + record + 8, static_cast<std::uint32_t>(offset));
-        put(data.data() + record + 12, bytes);
-    }
-    if (head)
-        put(data.data() + head + 8, 0xB1B0AFBAu - checksum(data.data(), data.size()));
+        HDC dc;
+        std::vector<std::uint8_t> &data;
+    } reader{dc, data};
+    const MMFontSfntHost host{&reader,
+        [](void *context, const unsigned char *tag, unsigned char *bytes, MMU32 count) -> MMU32 {
+            const auto &reader = *static_cast<Reader *>(context);
+            const DWORD table = tag ? DWORD(tag[0]) | (DWORD(tag[1]) << 8) | (DWORD(tag[2]) << 16) |
+                                          (DWORD(tag[3]) << 24) : 0;
+            return GetFontData(reader.dc, table, 0, bytes, count);
+        },
+        [](void *context, std::size_t count) -> unsigned char * {
+            auto &data = static_cast<Reader *>(context)->data;
+            if (count > data.max_size())
+                return nullptr;
+            try
+            {
+                data.resize(count);
+                return data.data();
+            }
+            catch (const std::bad_alloc &)
+            {
+                return nullptr;
+            }
+        }};
+    if (!mm_font_sfnt_rebuild(&host))
+        return {};
     return data;
 }
 #endif

@@ -3102,9 +3102,14 @@ C89 now clips the GDI colour text patch, snapshots the destination and
 inverts the logical text rectangle when requested. GDI still smooths
 text against that snapshot. C89 publishes the patch after GDI flushes.
 
-Next, move standalone SFNT reconstruction for a GDI-selected face into
-C89. Preserve table order, offsets, checksums and the collection face
-selected by Windows.
+C89 now reconstructs a standalone SFNT from the GDI-selected face. It
+retains directory order, replaces collection offsets, zeroes padding and
+updates table and font checksums. Windows supplies the selected directory
+and the named table reads.
+
+Next, move the GDI System bitmap fallback selection and source opening
+into C89. Share the native file services and preserve the selected size
+and measured cell overrides.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
