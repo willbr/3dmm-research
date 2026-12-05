@@ -140,6 +140,29 @@ static void CheckNativeBrushes()
     std::puts("Native brushes reused matching selections and restored the borrowed DC's brush.");
 }
 
+static void CheckBorrowedPen()
+{
+    const auto dc = CreateCompatibleDC(nullptr);
+    const auto original = CreatePen(PS_SOLID, 3, RGB(30, 50, 70));
+    const auto replacement = CreatePen(PS_SOLID, 2, RGB(70, 50, 30));
+    Check(dc && original && replacement);
+    const auto stock = SelectObject(dc, original);
+    Check(stock && stock != HGDI_ERROR);
+
+    auto port = GraphicsPort::PgptNew(dc);
+    Check(port && GetCurrentObject(dc, OBJ_PEN) == GetStockObject(NULL_PEN));
+    LOGPEN pen;
+    Check(GetObjectW(original, sizeof(pen), &pen) && pen.lopnWidth.x == 3);
+    ReleasePpo(&port);
+    Check(GetCurrentObject(dc, OBJ_PEN) == original);
+
+    port = GraphicsPort::PgptNew(dc);
+    Check(port && SelectObject(dc, replacement) == GetStockObject(NULL_PEN));
+    ReleasePpo(&port);
+    Check(GetCurrentObject(dc, OBJ_PEN) == replacement && SelectObject(dc, stock) == replacement);
+    Check(DeleteObject(original) && DeleteObject(replacement) && DeleteDC(dc));
+}
+
 static void CheckNativeFillPasses()
 {
     struct FillTrace
@@ -339,6 +362,7 @@ int main()
 #endif
     CheckNativeRegions();
     CheckNativeBrushes();
+    CheckBorrowedPen();
     CheckNativeFillPasses();
     CheckNativeShapeEdges();
     CheckMetafileReplay();

@@ -6777,6 +6777,13 @@ mirrors. `indexed_display.c` shares the colour update rules and accepts
 the device's reserved colours. A DC that fails palette selection resolves
 later indexed drawing colours through the active RGB table.
 
+`graphics_gdi_context.c` initializes native drawing state and releases
+borrowed, window, memory and recording DCs according to their acquisition
+path. It takes ownership of staged offscreen DIBs and closes the memory
+DC before freeing their bitmaps. Borrowed and window DCs restore the
+previous pen if the adapter's null pen remains selected. The C++ port
+still binds CPU pixels, selects palettes and coordinates SDL presentation.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

@@ -31135,3 +31135,27 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows drawing contexts (5 December 2026)
+
+Classic and native SDL passed the borrowed-DC pen test, including
+restoration of the caller's pen and preservation of a replacement pen.
+Injected acquisition and selection failures checked window DC release,
+offscreen cleanup and ownership of finished metafiles. The new C module
+passed strict C89 on Windows x86 and x64 in ANSI and Unicode.
+
+Classic passed five focused tests. Portable Windows x64 passed eleven
+after an isolated retry of `marcus-playback`, and x86 passed two. Native
+SDL passed 60 mixed drawing and export comparisons, 111,780 scroll
+comparisons and 87,480 packed shape comparisons. Its existing 24-pixel
+System font metrics mismatch still fails `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T062713Z-a0ccead3` matched retail frame sequence and mixed PCM
+for both players and sound requests for SDL. The suite reused the retail
+reference and the SDL recording from the first attempt. All twelve
+comparison statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

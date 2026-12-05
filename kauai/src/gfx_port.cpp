@@ -28,7 +28,7 @@ void GraphicsPort::ClipToRegn(PRegion *ppregn)
     }
     SwapVars(&_pregnClip, ppregn);
 #ifdef WIN
-    mm_gdi_clip_invalidate(&_gdiClip);
+    mm_gdi_clip_invalidate(&_nativeContext.clip);
 #elif defined(MAC)
     _fNewClip = fTrue;
 #endif

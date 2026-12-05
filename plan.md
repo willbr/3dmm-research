@@ -3231,9 +3231,16 @@ now run in C89. True-colour and indexed displays share the palette update
 rules. Indexed displays supply their system colours, and the offscreen
 identity palette retains explicit device indices.
 
-Next, move Windows drawing context setup and release into C89. Preserve
-the null-pen drawing convention and restore the caller's pen when a
-borrowed DC is released.
+Windows drawing context setup and release now run in C89. The context
+tracks borrowed, window, memory and recording DCs, owns offscreen DIB
+cleanup, and restores the original pen when a borrowed DC still has
+the adapter's null pen selected.
+
+Next, move Windows native text measurement and draw-pass setup into C89.
+Start with `GetRcsFromRgch` and `_DrawGdiText` in `gfxwin.cpp`. Reuse the
+existing font selection and raster helpers, and check alignment, opaque
+backgrounds and packed monochrome fallback against the existing fixtures.
+
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

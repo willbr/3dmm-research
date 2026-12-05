@@ -97,7 +97,7 @@ void GraphicsPort::_FinishNativeDraw()
 #endif
 #ifdef KAUAI_SDL3
     mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, &_pixelBuffer,
-                                _gdiDib.surface.pixels, Flush);
+                                _nativeContext.dib.surface.pixels, Flush);
 #else
     mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, nullptr, nullptr, Flush);
 #endif
@@ -106,44 +106,37 @@ void GraphicsPort::_FinishNativeDraw()
 #ifdef KAUAI_SDL3
 bool GraphicsPort::_FEnsureNativeContext()
 {
-    if (_hdc)
+    if (_nativeContext.dc)
         return true;
     Assert(_pixelBuffer.surface.pixels, "No native context for this port");
     if (_fUseIdentityPalette && !_FEnsureIdentityPalette())
         return false;
-    auto context = CreateCompatibleDC(vwig.hdcApp);
-    if (!context)
+    if (!mm_gdi_context_open_memory(&_nativeContext, vwig.hdcApp))
     {
         PushErc(ercOomGdi);
         return false;
     }
-    if (!_FInit(context))
-    {
-        DeleteDC(context);
-        _hdc = nullptr;
-        return false;
-    }
-    mm_gdi_palette_realize(_hdc, _fUseIdentityPalette ? activePalette.identity : nullptr);
-    mm_gdi_clip_invalidate(&_gdiClip);
-    if (_cbitPixel == 1) SetBkColor(_hdc, _monoBackground);
+    mm_gdi_palette_realize(_nativeContext.dc, _fUseIdentityPalette ? activePalette.identity : nullptr);
+    mm_gdi_clip_invalidate(&_nativeContext.clip);
+    if (_cbitPixel == 1) SetBkColor(_nativeContext.dc, _monoBackground);
     if (_cbitPixel == 8)
         ++_cIndexedContextsCreated;
     return true;
 }
 bool GraphicsPort::_FEnsureNativePixels()
 {
-    if (!_pixelBuffer.surface.pixels || _gdiDib.bitmap)
+    if (!_pixelBuffer.surface.pixels || _nativeContext.dib.bitmap)
         return true;
     if (!_FEnsureNativeContext())
         return false;
 
     Assert(_pixelBuffer.surface.depth == _cbitPixel, "Unexpected lazy bitmap format");
-    if (!mm_gdi_mirror_create(&_gdiDib, _hdc, &_pixelBuffer.surface, _rgclrPixels))
+    if (!mm_gdi_mirror_create(&_nativeContext.dib, _nativeContext.dc, &_pixelBuffer.surface, _rgclrPixels))
     {
         PushErc(ercGfxCantDraw);
         return false;
     }
-    mm_gdi_clip_invalidate(&_gdiClip);
+    mm_gdi_clip_invalidate(&_nativeContext.clip);
     if (_cbitPixel == 8)
         ++_cIndexedMirrorsCreated;
     return true;
@@ -152,7 +145,7 @@ bool GraphicsPort::_UploadNativePixels()
 {
     if (!_FEnsureNativePixels())
         return false;
-    mm_pixel_mirror_upload(&_pixelBuffer, _gdiDib.surface.pixels, Flush);
+    mm_pixel_mirror_upload(&_pixelBuffer, _nativeContext.dib.surface.pixels, Flush);
     return true;
 }
 #endif
@@ -253,7 +246,7 @@ PGraphicsPort GraphicsPort::PgptNew(HDC hdc)
     if (hNil == hdc || pvNil == (pgpt = NewObj GraphicsPort))
         return pvNil;
 
-    if (!pgpt->_FInit(hdc))
+    if (!mm_gdi_context_borrow(&pgpt->_nativeContext, hdc))
         ReleasePpo(&pgpt);
 
     AssertNilOrPo(pgpt, 0);
@@ -268,55 +261,26 @@ PGraphicsPort GraphicsPort::PgptNewHwnd(HWND hwnd)
     Assert(hNil != hwnd, "Null hwnd");
 #ifdef KAUAI_SDL3
     if (KauaiSDL::Main().IsWindow(hwnd))
-    {
-        auto port = PgptNewSDLWindow(hwnd);
-        if (port)
-            port->_hwnd = hwnd;
-        return port;
-    }
+        return PgptNewSDLWindow(hwnd);
 #endif
-    HDC hdc;
-    PGraphicsPort pgpt;
-
-    if (hNil == hwnd || hNil == (hdc = GetDC(hwnd)))
+    if (hNil == hwnd)
     {
         PushErc(ercOomGdi);
         return pvNil;
     }
 
-    if (pvNil == (pgpt = PgptNew(hdc)))
+    auto pgpt = NewObj GraphicsPort;
+    if (!pgpt)
+        return pvNil;
+    if (!mm_gdi_context_open_window(&pgpt->_nativeContext, hwnd))
     {
-        ReleaseDC(hwnd, hdc);
+        PushErc(ercOomGdi);
+        delete pgpt;
         return pvNil;
     }
 
-    pgpt->_hwnd = hwnd;
     AssertPo(pgpt, 0);
     return pgpt;
-}
-
-/***************************************************************************
-    Initialize the GraphicsPort.
-***************************************************************************/
-bool GraphicsPort::_FInit(HDC hdc)
-{
-    Assert(hNil != hdc, "Null hdc");
-    HPEN hpen;
-    HGDIOBJ hobj;
-
-    _hdc = hdc;
-    hpen = (HPEN)GetStockObject(NULL_PEN);
-    Assert(hpen != hNil, "GetStockObject(NULL_PEN) failed");
-    if (hNil != (hobj = SelectObject(_hdc, hpen)))
-        DeleteObject(hobj);
-
-    mm_gdi_brush_stock(&_nativeBrush, _hdc, WHITE_BRUSH);
-    mm_gdi_font_selection_init(&_nativeFont, _hdc);
-
-    mm_gdi_clip_init(&_gdiClip, _hdc);
-    SetPolyFillMode(_hdc, WINDING);
-    AssertThis(0);
-    return fTrue;
 }
 
 /***************************************************************************
@@ -325,39 +289,12 @@ bool GraphicsPort::_FInit(HDC hdc)
 GraphicsPort::~GraphicsPort(void)
 {
 #ifdef KAUAI_SDL3
-    const bool ownedPixels = _pixelBuffer.surface.pixels != nullptr;
     mm_font_face_cache_clear(&_textFace);
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
     mm_pixel_buffer_reset_tracked(&_pixelBuffer, KauaiPixels::KauaiPixelBufferChanged);
 #endif
     Assert(_pixelAccess.locks == 0, "pixels are still locked!");
-    if (_fMetaFile)
-    {
-        mm_gdi_metafile_discard(_hdc);
-        goto LDeleteObjects;
-    }
-    if (_gdiDib.bitmap
-#ifdef KAUAI_SDL3
-        || ownedPixels
-#endif
-    )
-    {
-        if (hNil != _hdc)
-            DeleteDC(_hdc);
-        mm_gdi_dib_clear(&_gdiDib);
-
-    LDeleteObjects:
-        mm_gdi_brush_clear(&_nativeBrush, nullptr);
-        mm_gdi_font_selection_clear(&_nativeFont, nullptr);
-    }
-    else
-    {
-        mm_gdi_brush_clear(&_nativeBrush, _hdc);
-        mm_gdi_font_selection_clear(&_nativeFont, _hdc);
-        if (hNil != _hwnd)
-            ReleaseDC(_hwnd, _hdc);
-    }
-
+    mm_gdi_context_close(&_nativeContext);
     ReleasePpo(&_pregnClip);
 }
 
@@ -384,6 +321,7 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     Assert(!prc->FEmpty(), "empty rectangle for offscreen");
     PGraphicsPort pgpt;
     HDC hdc;
+    const MMPixelSurface *surface;
     MMGdiOffscreen native{};
     const MMPixelRect edges{prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
 #ifdef KAUAI_SDL3
@@ -433,27 +371,27 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     if (!mm_gdi_offscreen_open(&native, vwig.hdcApp, &edges, cbitPixel, _prgclr, _cclrPal,
                                []() -> int { return _FEnsureIdentityPalette(); }))
         goto LFail;
-    hdc = static_cast<HDC>(native.dc);
-    if (pvNil == (pgpt = PgptNew(hdc)))
+    if (pvNil == (pgpt = NewObj GraphicsPort))
         goto LFail;
-    if (!mm_gdi_dib_select(&native.dib, hdc))
+    if (!mm_gdi_context_take_offscreen(&pgpt->_nativeContext, &native))
     {
-        ReleasePpo(&pgpt);
+        delete pgpt;
         goto LFail;
     }
-    pgpt->_gdiDib = native.dib;
-    pgpt->_prgbPixels = static_cast<byte *>(native.dib.surface.pixels);
+    hdc = pgpt->_nativeContext.dc;
+    surface = &pgpt->_nativeContext.dib.surface;
+    pgpt->_prgbPixels = static_cast<byte *>(surface->pixels);
     pgpt->_cbitPixel = cbitPixel;
-    pgpt->_cbRow = native.dib.surface.pitch;
+    pgpt->_cbRow = surface->pitch;
     pgpt->_ptBase = prc->PtTopLeft();
-    pgpt->_rcOff.Set(0, 0, native.dib.surface.width, native.dib.surface.height);
+    pgpt->_rcOff.Set(0, 0, surface->width, surface->height);
     mm_gdi_palette_realize(hdc, activePalette.identity);
     pgpt->_nativePalette.generation = activePalette.generation;
 
 #ifdef KAUAI_SDL3
     pgpt->_pixelBuffer = storage;
     pgpt->_prgbPixels = static_cast<byte *>(storage.surface.pixels);
-    mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_gdiDib.surface.pixels);
+    mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_nativeContext.dib.surface.pixels);
     if (cbitPixel <= 8)
         mm_gdi_palette_read_table(hdc, cbitPixel, reinterpret_cast<byte *>(pgpt->_rgclrPixels));
     if (cbitPixel == 8)
@@ -518,9 +456,9 @@ long GraphicsPort::CbitPixel(void)
 {
     AssertThis(0);
 
-    if (!_gdiDib.bitmap && 0 == _cbitPixel && (RC_PALETTE & GetDeviceCaps(_hdc, RASTERCAPS)))
+    if (!_nativeContext.dib.bitmap && 0 == _cbitPixel && (RC_PALETTE & GetDeviceCaps(_nativeContext.dc, RASTERCAPS)))
     {
-        _cbitPixel = GetDeviceCaps(_hdc, BITSPIXEL) * GetDeviceCaps(_hdc, PLANES);
+        _cbitPixel = GetDeviceCaps(_nativeContext.dc, BITSPIXEL) * GetDeviceCaps(_nativeContext.dc, PLANES);
     }
 
     return _cbitPixel;
@@ -534,19 +472,17 @@ PGraphicsPort GraphicsPort::PgptNewPic(RC *prc)
 {
     AssertVarMem(prc);
     Assert(!prc->FEmpty(), "empty rectangle for metafile GraphicsPort");
-    PGraphicsPort pgpt;
     const MMPixelRect bounds{prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
-    const auto hdc = static_cast<HDC>(mm_gdi_metafile_begin(&bounds));
-    if (hNil == hdc)
+    auto pgpt = NewObj GraphicsPort;
+    if (!pgpt)
         return pvNil;
 
-    if (pvNil == (pgpt = PgptNew(hdc)))
+    if (!mm_gdi_context_open_metafile(&pgpt->_nativeContext, &bounds))
     {
-        mm_gdi_metafile_discard(hdc);
+        delete pgpt;
         return pvNil;
     }
 
-    pgpt->_fMetaFile = fTrue;
     pgpt->_rcOff = *prc;
     return pgpt;
 }
@@ -561,19 +497,18 @@ PPicture GraphicsPort::PpicRelease(void)
     PPicture ppic;
     HPIC hpic;
 
-    if (!_fMetaFile)
+    if (_nativeContext.kind != MM_GDI_CONTEXT_METAFILE)
     {
         Bug("not a MetaFile GraphicsPort");
         goto LFail;
     }
-    if (hNil == _hdc)
+    if (hNil == _nativeContext.dc)
     {
-        Bug("_hdc already nil");
+        Bug("metafile recording already closed");
         goto LFail;
     }
 
-    hpic = static_cast<HPIC>(mm_gdi_metafile_finish(_hdc));
-    _hdc = hNil;
+    hpic = static_cast<HPIC>(mm_gdi_context_finish_metafile(&_nativeContext));
     if (hNil == hpic)
         goto LFail;
     if (pvNil == (ppic = Picture::PpicNew(hpic, &_rcOff)))
@@ -600,7 +535,7 @@ void GraphicsPort::HiliteRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
     if (!_SetClip(pgdd->prcsClip))
         return;
     const MMPixelRect rectangle{prcs->left, prcs->top, prcs->right, prcs->bottom};
-    mm_gdi_invert_rect(_hdc, &rectangle);
+    mm_gdi_invert_rect(_nativeContext.dc, &rectangle);
     _FinishNativeDraw();
 }
 
@@ -622,7 +557,7 @@ void GraphicsPort::DrawRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
 #ifdef KAUAI_SDL3
 std::uint32_t GraphicsPort::_PixelBackgroundColor() const
 {
-    return _hdc ? GetBkColor(_hdc) : _monoBackground;
+    return _nativeContext.dc ? GetBkColor(_nativeContext.dc) : _monoBackground;
 }
 byte GraphicsPort::_PixelColorReference(AbstractColor color)
 {
@@ -729,9 +664,10 @@ bool GraphicsPort::_SetClip(RC *prcsClip)
     MMPixelRect requested, bounds;
     if (prcsClip)
         requested = {prcsClip->xpLeft, prcsClip->ypTop, prcsClip->xpRight, prcsClip->ypBottom};
-    if (_fMetaFile)
+    const bool recording = _nativeContext.kind == MM_GDI_CONTEXT_METAFILE;
+    if (recording)
         bounds = {_rcOff.xpLeft, _rcOff.ypTop, _rcOff.xpRight, _rcOff.ypBottom};
-    mm_gdi_clip_set(&_gdiClip, _hdc, prcsClip ? &requested : nullptr, _fMetaFile ? &bounds : nullptr,
+    mm_gdi_clip_set(&_nativeContext.clip, _nativeContext.dc, prcsClip ? &requested : nullptr, recording ? &bounds : nullptr,
                     _pregnClip ? _pregnClip->Geometry() : nullptr,
                     [](void *region) -> void * { return static_cast<Region *>(region)->HrgnEnsure(); }, _pregnClip);
 
@@ -749,10 +685,10 @@ bool GraphicsPort::_SetClip(RC *prcsClip)
 MMGdiPaletteTarget GraphicsPort::_PaletteTarget()
 {
 #ifdef KAUAI_SDL3
-    return {_hdc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, _gdiDib.bitmap != nullptr,
+    return {_nativeContext.dc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, _nativeContext.dib.bitmap != nullptr,
             reinterpret_cast<byte *>(_rgclrPixels)};
 #else
-    return {_hdc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, 1, nullptr};
+    return {_nativeContext.dc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, 1, nullptr};
 #endif
 }
 
@@ -810,10 +746,10 @@ void GraphicsPort::_Fill(const MMGdiShape &shape, GraphicsDrawingData *drawing)
         },
         [](void *context) {
             const auto &source = *static_cast<FillSource *>(context);
-            mm_gdi_shape_draw(&source.shape, source.port._hdc, source.port._nativeBrush.brush);
+            mm_gdi_shape_draw(&source.shape, source.port._nativeContext.dc, source.port._nativeContext.brush.brush);
             source.port._FinishNativeDraw();
         }};
-    mm_gdi_fill(&_nativeBrush, _hdc, &brush, &services);
+    mm_gdi_fill(&_nativeContext.brush, _nativeContext.dc, &brush, &services);
 }
 
 /***************************************************************************
@@ -832,7 +768,7 @@ void GraphicsPort::ScrollRcs(SystemRectangle *prcs, long dxp, long dyp, Graphics
     if (!_SetClip(pgdd->prcsClip))
         return;
     const MMPixelRect rectangle{prcs->left, prcs->top, prcs->right, prcs->bottom};
-    mm_gdi_scroll(_hdc, &rectangle, dxp, dyp);
+    mm_gdi_scroll(_nativeContext.dc, &rectangle, dxp, dyp);
     _FinishNativeDraw();
 }
 
@@ -928,7 +864,7 @@ void GraphicsPort::_DrawGdiText(achar *text, long count, SystemPoint point, Grap
     if (black)
         BugVar("Unsupported DrawRgch() foreground color", &drawing->acrFore);
     const MMGdiText run{text, static_cast<std::size_t>(count), sizeof(achar)};
-    mm_gdi_draw_text(_hdc, run, point.x, point.y, opaque, _Scr(black ? kacrBlack : drawing->acrFore),
+    mm_gdi_draw_text(_nativeContext.dc, run, point.x, point.y, opaque, _Scr(black ? kacrBlack : drawing->acrFore),
                      opaque ? &paper : nullptr);
     _FinishNativeDraw();
 }
@@ -960,7 +896,7 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
     const MMGdiText run{prgch, static_cast<std::size_t>(cch), sizeof(achar)};
     MMFontCellMetrics cell;
     MMI32 advance;
-    if (!mm_gdi_measure_text(_hdc, run, sizeof(achar) == 2, &cell, &advance))
+    if (!mm_gdi_measure_text(_nativeContext.dc, run, sizeof(achar) == 2, &cell, &advance))
     {
         *prcs = {};
         return;
@@ -980,8 +916,8 @@ bool GraphicsPort::_FEnsureTextFace(FontDescription *font)
     if (mm_studio_font_provider() == MM_STUDIO_FONT_FREETYPE)
         return _FPortableTextFace(font);
     _SetTextProps(font);
-    if (!_nativeFont.font) return false;
-    const MMFontFaceKey key{0, 0, 0, _nativeFont.font};
+    if (!_nativeContext.font.font) return false;
+    const MMFontFaceKey key{0, 0, 0, _nativeContext.font.font};
     return _FSelectTextFace(key, [](const MMFontFaceKey &key) { return mm_studio_font_open_native(key.native); });
 }
 
@@ -1013,7 +949,7 @@ void GraphicsPort::_SetTextProps(FontDescription *pdsf)
         });
         return font;
     };
-    const bool selected = mm_gdi_font_selection_set(&_nativeFont, _hdc, &key, pdsf->tah, pdsf->tav, &source, create);
+    const bool selected = mm_gdi_font_selection_set(&_nativeContext.font, _nativeContext.dc, &key, pdsf->tah, pdsf->tav, &source, create);
     if (source.error)
         std::rethrow_exception(source.error);
     if (!selected)
@@ -1059,10 +995,10 @@ void GraphicsPort::CopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, S
             if (!port->_UploadNativePixels())
                 return 0;
 #endif
-            *dc = port->_hdc;
+            *dc = port->_nativeContext.dc;
             return 1;
         }};
-    if (!mm_gdi_copy_pixels(_hdc, &destination, &source, &input))
+    if (!mm_gdi_copy_pixels(_nativeContext.dc, &destination, &source, &input))
         return;
 
     // GDI may read the source later, so drain the queue before its next CPU write.
@@ -1082,7 +1018,7 @@ void GraphicsPort::DrawPic(PPicture ppic, SystemRectangle *prcs, GraphicsDrawing
     if (!_SetClip(pgdd->prcsClip))
         return;
     const MMPixelRect destination{prcs->left, prcs->top, prcs->right, prcs->bottom};
-    if (!mm_gdi_metafile_play(_hdc, ppic->Hpic(), &destination))
+    if (!mm_gdi_metafile_play(_nativeContext.dc, ppic->Hpic(), &destination))
     {
         PushErc(ercGfxCantDraw);
         return;
@@ -1153,14 +1089,14 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
                     return MM_GDI_MASKED_SKIPPED;
                 }
 #endif
-                *surface = {port, port->_hdc, port->_prgbPixels, port->_cbRow};
+                *surface = {port, port->_nativeContext.dc, port->_prgbPixels, port->_cbRow};
                 return MM_GDI_MASKED_COMPLETE;
             },
 #ifdef KAUAI_SDL3
             [](MMGdiTransferSurface *surface) {
                 auto port = static_cast<GraphicsPort *>(surface->owner);
                 port->_UploadNativePixels();
-                surface->dc = port->_hdc;
+                surface->dc = port->_nativeContext.dc;
             },
             [](void *owner) { static_cast<GraphicsPort *>(owner)->_FinishNativeDraw(); },
 #else
@@ -1173,7 +1109,7 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
             },
             [](void *context) -> void * {
                 const auto &target = *static_cast<MaskedDestination *>(context);
-                return target.port._SetClip(target.clip) ? target.port._hdc : nullptr;
+                return target.port._SetClip(target.clip) ? target.port._nativeContext.dc : nullptr;
             },
             GraphicsPort::Flush,
             [](void *context) { static_cast<MaskedDestination *>(context)->port._FinishNativeDraw(); }};
@@ -1217,7 +1153,7 @@ void GraphicsPort::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, SystemRectangle 
     if (!_SetClip(pgdd->prcsClip))
         return;
     const MMPixelRect destination{prcs->left, prcs->top, prcs->right, prcs->bottom};
-    mm_gdi_draw_dib(hdd, _hdc, pbi, &destination);
+    mm_gdi_draw_dib(hdd, _nativeContext.dc, pbi, &destination);
     _FinishNativeDraw();
 }
 
@@ -1230,31 +1166,31 @@ void GraphicsPort::AssertValid(ulong grf)
     GraphicsPort_PAR::AssertValid(0);
 
     AssertIn(_references.count, 1, kcbMax);
-    if (hNil != _hwnd)
-        AssertVar(IsWindow(_hwnd), "Invalid window handle", &_hwnd);
-    if (hNil == _hdc)
+    if (hNil != _nativeContext.window)
+        AssertVar(IsWindow(_nativeContext.window), "Invalid window handle", &_nativeContext.window);
+    if (hNil == _nativeContext.dc)
     {
 #ifdef KAUAI_SDL3
         if (_pixelBuffer.surface.pixels)
         {
             Assert(_pixelBuffer.surface.pixels == _prgbPixels && _pixelBuffer.surface.depth == _cbitPixel &&
-                   !_gdiDib.bitmap && !_nativeBrush.brush && !_nativeFont.font,
+                   !_nativeContext.dib.bitmap && !_nativeContext.brush.brush && !_nativeContext.font.font,
                    "Invalid portable-only port");
             return;
         }
 #endif
-        Assert(_fMetaFile, "No DC");
+        Assert(_nativeContext.kind == MM_GDI_CONTEXT_METAFILE, "No DC");
         return;
     }
 
-    if (_nativeBrush.brush)
+    if (_nativeContext.brush.brush)
     {
-        auto brush = GetCurrentObject(_hdc, OBJ_BRUSH);
+        auto brush = GetCurrentObject(_nativeContext.dc, OBJ_BRUSH);
         if (brush)
-            AssertVar(brush == _nativeBrush.brush, "internal brush mismatch", &brush);
+            AssertVar(brush == _nativeContext.brush.brush, "internal brush mismatch", &brush);
     }
-    if (_nativeFont.font)
-        Assert(GetObjectType(_nativeFont.font) == OBJ_FONT, "Invalid logical font");
+    if (_nativeContext.font.font)
+        Assert(GetObjectType(_nativeContext.font.font) == OBJ_FONT, "Invalid logical font");
 }
 
 /***************************************************************************
@@ -1362,7 +1298,7 @@ bool GraphicsPort::_PixelOwnPalette() const
 void GraphicsPort::_SetPixelBackgroundColor(std::uint32_t color)
 {
     _monoBackground = color;
-    if (_hdc)
-        SetBkColor(_hdc, color);
+    if (_nativeContext.dc)
+        SetBkColor(_nativeContext.dc, color);
 }
 #endif

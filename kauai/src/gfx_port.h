@@ -9,11 +9,8 @@
 #include "mm/pixel_access.h"
 #endif
 #ifdef WIN
-#include "font_gdi_selection.h"
-#include "graphics_gdi_brush.h"
-#include "graphics_gdi_clip.h"
+#include "graphics_gdi_context.h"
 #include "palette_gdi.h"
-#include "pixel_gdi_dib.h"
 struct MMGdiShape;
 #endif
 #ifdef KAUAI_SDL3
@@ -121,10 +118,7 @@ class GraphicsPort : public GraphicsPort_PAR
     static bool _FEnsureIdentityPalette();
     static MMU32 _pixelFlushEpoch;
 
-    HDC _hdc;
-    HWND _hwnd;
-    MMGdiDib _gdiDib{};
-    MMGdiClip _gdiClip{};
+    MMGdiContext _nativeContext{};
 #ifdef KAUAI_SDL3
     static bool _fIdentityPaletteRequested;
     static long _cIndexedPortsCreated, _cIndexedContextsCreated, _cIndexedMirrorsCreated;
@@ -138,10 +132,6 @@ class GraphicsPort : public GraphicsPort_PAR
     MMGdiPaletteTarget _PaletteTarget();
 
     MMGdiPortPalette _nativePalette{};
-    MMGdiBrushSelection _nativeBrush{};
-    MMGdiFontSelection _nativeFont{};
-
-    bool _fMetaFile : 1;
 
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);
@@ -150,7 +140,6 @@ class GraphicsPort : public GraphicsPort_PAR
     void _Fill(const MMGdiShape &, GraphicsDrawingData *);
     SCR _Scr(AbstractColor acr);
 
-    bool _FInit(HDC hdc);
 #endif // WIN
 
 #ifdef MAC
@@ -215,11 +204,11 @@ class GraphicsPort : public GraphicsPort_PAR
 #ifdef KAUAI_SDL3
     bool FHasNativeMirror() const
     {
-        return _gdiDib.surface.pixels != nullptr;
+        return _nativeContext.dib.surface.pixels != nullptr;
     }
     bool FHasNativeContext() const
     {
-        return _hdc != nullptr;
+        return _nativeContext.dc != nullptr;
     }
     static long CIndexedPortsCreated()
     {
