@@ -3112,9 +3112,14 @@ native file services. The source stays UTF-16 in both Windows build
 profiles. C89 keeps the measured height cutoff, requested pixel size,
 style and cell metrics when it opens the selected SFNT or fallback.
 
-Next, move the GDI font description, metrics query and selected SFNT
-read into a C89 Windows adapter. Give it ownership of the temporary
-device context and font bytes through the FreeType open.
+The C89 Windows adapter now reads the GDI font description, measures the
+selected font and reconstructs its SFNT. It owns the temporary device
+context and hands the font bytes to FreeType. The resulting face
+continues to work after Studio releases the source font.
+
+Next, move the GDI raster face's font clones, device context lifetime
+and text measurement into C89. Preserve normal and monochrome drawing
+for counted ANSI and UTF-16 text.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

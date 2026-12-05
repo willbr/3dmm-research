@@ -1,7 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
 #include "mm/freetype_face.h"
-#include "mm/freetype_host.h"
 #include "platform_text.h"
 #include <utility>
 namespace KauaiFonts
@@ -9,13 +8,6 @@ namespace KauaiFonts
 namespace
 {
 using NativeFace = std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)>;
-
-MMFreeTypeData OwnFontBytes(std::vector<std::uint8_t> bytes)
-{
-    using FontBytes = std::vector<std::uint8_t>;
-    auto owner = std::make_unique<FontBytes>(std::move(bytes));
-    return {owner->data(), owner->size(), owner.release(), [](void *value) { delete static_cast<FontBytes *>(value); }};
-}
 
 struct NativeRequest
 {
@@ -125,8 +117,11 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
 {
     try
     {
+        using FontBytes = std::vector<std::uint8_t>;
         const NativeRequest native(options);
-        MMFreeTypeData data = OwnFontBytes(std::move(bytes));
+        auto owner = std::make_unique<FontBytes>(std::move(bytes));
+        MMFreeTypeData data{owner->data(), owner->size(), owner.release(),
+                            [](void *value) { delete static_cast<FontBytes *>(value); }};
         return WrapFreeTypeFace(mm_freetype_open_owned(&data, &native.value), options.underline);
     }
     catch (const std::bad_alloc &)
@@ -134,22 +129,6 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
         return nullptr;
     }
 }
-#ifdef _WIN32
-std::unique_ptr<Face> CreateGdiSelectedFreeTypeFace(std::vector<std::uint8_t> sfnt, const MMFreeTypeGdiRequest &selected,
-                                                   bool underline)
-{
-    try
-    {
-        MMFreeTypeData data = sfnt.empty() ? MMFreeTypeData{} : OwnFontBytes(std::move(sfnt));
-        return WrapFreeTypeFace(mm_freetype_open_gdi_selected(&selected, data.release ? &data : nullptr), underline);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return nullptr;
-    }
-}
-#endif
-
 std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
 {
     const NativeRequest native(options);

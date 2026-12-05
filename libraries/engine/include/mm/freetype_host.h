@@ -30,6 +30,10 @@ typedef struct MMFreeTypeGdiRequest
 /* Consume the reconstructed selected SFNT. A null SFNT requests the
  * System bitmap fallback. GDI's measured cell metrics override either face. */
 MMFreeTypeFace *mm_freetype_open_gdi_selected(const MMFreeTypeGdiRequest *, MMFreeTypeData *sfnt);
+
+/* Native Windows adapter. Borrow the HFONT for the open, then return an
+ * independent FreeType face. Underline is optional and written on success. */
+MMFreeTypeFace *mm_freetype_open_gdi_font(void *native_font, int *underline);
 #endif
 
 /* Fill an empty dense staging table with native names and 32-bit fixed-pitch

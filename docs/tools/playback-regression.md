@@ -30524,3 +30524,32 @@ suite `20261205T025530Z-0af4507c`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 selected GDI font open (5 December 2026)
+
+The direct C89 open and the Studio caller matched the previous Windows
+open for 240 real selections, including 68 collection faces, 156
+standalone outlines and 16 System bitmaps. Metrics, underline and both
+coverage planes matched after releasing the original device context and
+font. The direct open rejected null and non-font handles and preserved
+the caller's underline value on failure. The adapter passed the native
+strict C89 check and cross-compiled in strict C89 for x86 and x64 Windows.
+
+Native SDL passed eight selected-face checks after releasing the source
+font, `pixel-storage-gdi` and all 6,480 packed drawing comparisons. The
+complete `font-gdi` fixture still reported the existing System font
+metrics mismatch at 24 pixels and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, the standalone x86 renderer, 25
+Classic checks and 19 engine AddressSanitizer checks passed. SDL and
+Classic matched the reference save/load trace on their first runs. All
+nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T030328Z-4a0db829`, scrolling-caption
+suite `20261205T030328Z-dcfed382`, and background suite
+`20261205T030328Z-74720c16` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

@@ -5,60 +5,14 @@
 #ifdef KAUAI_FREETYPE
 #include "font_freetype.h"
 #include "mm/freetype_host.h"
-#include "mm/font_sfnt.h"
 #endif
 #define NOMINMAX
 #include <windows.h>
 #include <cstring>
-#include <cstdlib>
 namespace KauaiFonts
 {
 namespace
 {
-#ifdef KAUAI_FREETYPE
-struct DcGuard
-{
-    HDC value;
-    ~DcGuard()
-    {
-        if (value)
-            DeleteDC(value);
-    }
-};
-std::vector<std::uint8_t> ReadSfnt(HDC dc)
-{
-    std::vector<std::uint8_t> data;
-    struct Reader
-    {
-        HDC dc;
-        std::vector<std::uint8_t> &data;
-    } reader{dc, data};
-    const MMFontSfntHost host{&reader,
-        [](void *context, const unsigned char *tag, unsigned char *bytes, MMU32 count) -> MMU32 {
-            const auto &reader = *static_cast<Reader *>(context);
-            const DWORD table = tag ? DWORD(tag[0]) | (DWORD(tag[1]) << 8) | (DWORD(tag[2]) << 16) |
-                                          (DWORD(tag[3]) << 24) : 0;
-            return GetFontData(reader.dc, table, 0, bytes, count);
-        },
-        [](void *context, std::size_t count) -> unsigned char * {
-            auto &data = static_cast<Reader *>(context)->data;
-            if (count > data.max_size())
-                return nullptr;
-            try
-            {
-                data.resize(count);
-                return data.data();
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
-        }};
-    if (!mm_font_sfnt_rebuild(&host))
-        return {};
-    return data;
-}
-#endif
 struct GdiBitmap32
 {
     HDC dc;
@@ -293,25 +247,13 @@ std::unique_ptr<Face> CreateStudioFace(void *nativeFont)
 #ifdef KAUAI_FREETYPE
     if (std::strcmp(StudioFontProvider(), "freetype") == 0)
     {
-        LOGFONTW description = {};
-        TEXTMETRICW metrics = {};
-        DcGuard ownedDc = {CreateCompatibleDC(nullptr)};
-        HDC dc = ownedDc.value;
-        if (dc && GetObjectW(static_cast<HFONT>(nativeFont), sizeof(description), &description))
+        int underline = 0;
+        auto *native = mm_freetype_open_gdi_font(nativeFont, &underline);
+        auto face = WrapFreeTypeFace(native, underline != 0);
+        if (face)
         {
-            SelectObject(dc, static_cast<HFONT>(nativeFont));
-            if (GetTextMetricsW(dc, &metrics))
-            {
-                const MMFreeTypeGdiRequest selected{description.lfFaceName, description.lfHeight,
-                    {metrics.tmAscent, metrics.tmHeight, metrics.tmExternalLeading},
-                    description.lfWeight >= FW_BOLD, description.lfItalic != 0};
-                auto face = CreateGdiSelectedFreeTypeFace(ReadSfnt(dc), selected, description.lfUnderline != 0);
-                if (face)
-                {
-                    RecordFontFace(true);
-                    return face;
-                }
-            }
+            RecordFontFace(true);
+            return face;
         }
         RecordFontCreationFallback();
     }

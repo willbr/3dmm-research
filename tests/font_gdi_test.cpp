@@ -367,6 +367,45 @@ int main()
     _putenv_s("KAUAI_FONT_PROVIDER", "freetype");
     if (!std::strcmp(KauaiFonts::StudioFontProvider(), "freetype"))
     {
+        int selectedFaces = 0;
+        for (const auto family : {L"Arial", L"System", L"Cambria", L"Yu Gothic"})
+            for (int height : {16, 24})
+            {
+                const auto sourceFont = CreateFontW(-height, 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE,
+                                                    DEFAULT_CHARSET, 0, 0, 0, 0, const_cast<wchar_t *>(family));
+                const auto sourceDc = CreateCompatibleDC(nullptr);
+                if (!sourceFont || !sourceDc || !SelectObject(sourceDc, sourceFont))
+                    return 1;
+                wchar_t selected[LF_FACESIZE] = {};
+                GetTextFaceW(sourceDc, LF_FACESIZE, selected);
+                if (_wcsicmp(selected, family) != 0)
+                {
+                    DeleteDC(sourceDc);
+                    DeleteObject(sourceFont);
+                    continue;
+                }
+                TEXTMETRICW expected = {};
+                if (!GetTextMetricsW(sourceDc, &expected))
+                    return 1;
+                const auto before = KauaiFonts::FontProviderStats();
+                const auto portable = KauaiFonts::CreateStudioFace(sourceFont);
+                const auto after = KauaiFonts::FontProviderStats();
+                // The provider owns its reconstructed bytes after the native
+                // font and both device contexts have been released.
+                if (!DeleteDC(sourceDc) || !DeleteObject(sourceFont))
+                    return 1;
+                KauaiFonts::Metrics metrics;
+                KauaiFonts::Mask glyphs;
+                if (!portable || after.portable != before.portable + 1 || after.fallback != before.fallback ||
+                    !portable->Measure({"AV fj\xE9", 6}, metrics) ||
+                    metrics.ascent != expected.tmAscent || metrics.cellHeight != expected.tmHeight ||
+                    metrics.externalLeading != expected.tmExternalLeading ||
+                    !portable->Rasterize({"AV fj\xE9", 6}, glyphs, true) || glyphs.coverage.empty())
+                    return 1;
+                ++selectedFaces;
+            }
+        std::printf("Selected GDI fonts: %d FreeType face checks after releasing the source font passed.\n",
+                    selectedFaces);
 #ifdef KAUAI_SDL3
         // The portable font provider must also leave packed text independent
         // of a native device context, including the boxed-text frame.
@@ -487,32 +526,6 @@ int main()
                     DeleteObject(sourceFont);
                 }
         std::printf("File font selection: %d cell metric comparisons without native bootstrap passed.\n", cells);
-        const wchar_t *portableFamilies[] = {L"Arial", L"System", L"Cambria", L"Yu Gothic"};
-        for (auto family : portableFamilies)
-        {
-            auto sourceFont = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, 0, 0,
-                                          const_cast<wchar_t *>(family));
-            HDC sourceDc = CreateCompatibleDC(nullptr);
-            if (!sourceFont || !sourceDc)
-                return 1;
-            SelectObject(sourceDc, sourceFont);
-            wchar_t selected[LF_FACESIZE] = {};
-            GetTextFaceW(sourceDc, LF_FACESIZE, selected);
-            if (!_wcsicmp(selected, family))
-            {
-                const auto before = KauaiFonts::FontProviderStats();
-                auto portable = KauaiFonts::CreateStudioFace(sourceFont);
-                const auto after = KauaiFonts::FontProviderStats();
-                KauaiFonts::Metrics metrics;
-                KauaiFonts::Mask glyphs;
-                if (!portable || after.portable != before.portable + 1 || after.fallback != before.fallback ||
-                    !portable->Measure({"AV fj\xE9", 6}, metrics) ||
-                    !portable->Rasterize({"AV fj\xE9", 6}, glyphs, true) || glyphs.coverage.empty())
-                    return 1;
-            }
-            DeleteDC(sourceDc);
-            DeleteObject(sourceFont);
-        }
     }
     actual->Unlock();
     rgbActual->Unlock();

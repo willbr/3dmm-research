@@ -3387,6 +3387,11 @@ and reads each table by tag, including for a face inside a collection.
 height and reads it through the shared Windows UTF-16 file path.
 `studio_file_fonts.c` opens the reconstructed SFNT or the selected
 System bitmap with GDI's requested size, styles and measured cell.
+`font_gdi_native.c` borrows Studio's HFONT, selects it into a temporary
+device context, reads the description and metrics, and provides the
+named table reads. It passes owned SFNT bytes to the FreeType open.
+The returned face can measure and rasterize after the source HFONT is
+deleted.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for
