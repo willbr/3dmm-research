@@ -30128,3 +30128,27 @@ matched the preceding suite's 20 seek canvases. All three matched the
 retained retail frame markers and silent SDL sound request traces. All 54
 comparison statuses matched the previous runs, including the existing 18
 differences and 15 inconclusive results against retail.
+
+## Shared C89 installed-face requests (5 December 2026)
+
+The font-host fixture checked ANSI and UTF-16 family names long enough to
+grow the conversion buffer, rejected malformed UTF-16 and embedded zeros,
+and checked Studio's success and fallback counts. With the native host and
+FreeType opening code under AddressSanitizer, the old and new Studio paths
+matched 480 successful opens, 100 fallback decisions, 960 measured runs and
+1,920 transparent and opaque masks. The host and caption adapter passed
+strict C89 on Windows and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the portable pixel
+fixture. Thirty x86 checks, the standalone x86 renderer, 25 Classic checks
+and 19 engine AddressSanitizer checks passed. SDL and Classic matched the
+reference save/load trace on their first runs. All nine Studio V3dmm
+workflow checks passed. Six VMM outputs, nine Studio screenshots and three
+Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T010504Z-7dbdf560`, scrolling-caption
+suite `20261205T010504Z-7b69e4ef`, and background suite
+`20261205T010504Z-5e4ed465` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

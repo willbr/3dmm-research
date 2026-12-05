@@ -1,9 +1,8 @@
 /* Licensed under the MIT License. */
 #include "mm/freetype_caption.h"
 #include "mm/caption_faces.h"
-#include "mm/freetype_face.h"
+#include "mm/freetype_host.h"
 #include <stdlib.h>
-#include <string.h>
 
 struct MMCaptionFontHost
 {
@@ -41,17 +40,6 @@ void mm_caption_font_host_catalog(MMCaptionFontHost *host, const MMFontSources *
     host->bundle = bundle;
 }
 
-static MMFreeTypeFace *open_face(const MMFontSource *source, const MMCaptionFaceOptions *options)
-{
-    MMFreeTypeRequest request = {0};
-    request.pixels = options->pixels;
-    request.bitmap_scale = 1;
-    request.bold = options->bold;
-    request.italic = options->italic;
-    request.monochrome = request.legacy_cell = 1;
-    return mm_freetype_open_source(source, &request);
-}
-
 static int bundled_face(void *context, const MMCaptionFont *name, const MMCaptionFaceOptions *options, void **out)
 {
     const MMCaptionFontHost *host = context;
@@ -60,45 +48,8 @@ static int bundled_face(void *context, const MMCaptionFont *name, const MMCaptio
     if (!mm_font_catalog_select(&catalog, name->name, name->length, options->pixels, options->bold, options->italic,
                                 &index))
         return MM_CAPTION_FACE_MISSING;
-    *out = open_face(&host->bundle->faces[index], options);
+    *out = mm_freetype_open_legacy_source(&host->bundle->faces[index], options->pixels, options->bold, options->italic);
     return *out ? MM_CAPTION_FACE_READY : MM_CAPTION_FACE_FAILED;
-}
-
-typedef struct CaptionFamilyName
-{
-    char *bytes;
-    size_t length, capacity;
-    char scratch[128];
-} CaptionFamilyName;
-
-static int append_name(void *context, const char *bytes, size_t count)
-{
-    CaptionFamilyName *name = context;
-    size_t capacity;
-    char *grown;
-    if (count > (size_t)-1 - name->length)
-        return 0;
-    if (count > name->capacity - name->length)
-    {
-        capacity = name->capacity <= (size_t)-1 / 2 ? name->capacity * 2 : name->length + count;
-        if (capacity < name->length + count)
-            capacity = name->length + count;
-        if (name->bytes == name->scratch)
-        {
-            grown = malloc(capacity);
-            if (grown)
-                memcpy(grown, name->scratch, name->length);
-        }
-        else
-            grown = realloc(name->bytes, capacity);
-        if (!grown)
-            return 0;
-        name->bytes = grown;
-        name->capacity = capacity;
-    }
-    memcpy(name->bytes + name->length, bytes, count);
-    name->length += count;
-    return 1;
 }
 
 static int installed_face(void *context, const void *name, size_t length, int utf16,
@@ -106,20 +57,12 @@ static int installed_face(void *context, const void *name, size_t length, int ut
 {
     const MMCaptionFontHost *host = context;
     const MMFileFontHost *installed = host->installed.get ? host->installed.get(host->installed.context) : NULL;
-    MMFreeTypeFace *face = NULL;
-    const MMFontSource *source;
-    CaptionFamilyName family;
-    family.bytes = family.scratch;
-    family.length = 0;
-    family.capacity = sizeof(family.scratch);
-    if (installed && mm_text_host_to_utf8(host->text, name, length, utf16 ? 2 : 1, 1, &family, append_name))
-    {
-        source = mm_file_font_host_find(installed, family.bytes, family.length, options->pixels,
-                                       options->bold, options->italic);
-        face = open_face(source, options);
-    }
-    if (family.bytes != family.scratch)
-        free(family.bytes);
+    MMFreeTypeText family;
+    MMFreeTypeFace *face;
+    family.data = name;
+    family.count = length;
+    family.unit = utf16 ? 2 : 1;
+    face = mm_freetype_host_open(installed, host->text, &family, options->pixels, options->bold, options->italic);
     if (host->installed.opened)
         host->installed.opened(host->installed.context, face != NULL);
     *out = face;

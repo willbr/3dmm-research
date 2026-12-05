@@ -3329,6 +3329,10 @@ bitmap path. On macOS and Linux it supplies the ordered fallback families.
 the legacy metrics. It owns the process-wide installed catalogue, retries
 failed location discovery, and publishes the result once on first use.
 Studio faces, Marcus's picker, and caption services borrow this C89 owner.
+Studio and the caption provider open installed faces through the same C89
+request. It converts counted ANSI or UTF-16 family names, selects a source,
+and opens the face using the legacy monochrome metrics. Studio wraps the
+opened native face for the graphics API and records its provider counters.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

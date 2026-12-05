@@ -75,15 +75,22 @@ class FreeTypeFace final : public Face
         return true;
     }
 };
+} // namespace
 
 std::unique_ptr<Face> WrapFreeTypeFace(MMFreeTypeFace *handle, bool underline)
 {
     NativeFace face{handle, mm_freetype_close};
     if (!face)
         return nullptr;
-    return std::make_unique<FreeTypeFace>(std::move(face), underline);
+    try
+    {
+        return std::make_unique<FreeTypeFace>(std::move(face), underline);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return nullptr;
+    }
 }
-} // namespace
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
 {
     faces.clear();
@@ -124,14 +131,7 @@ std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const 
 }
 std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *source, FreeTypeOptions options)
 {
-    try
-    {
-        const NativeRequest native(options);
-        return WrapFreeTypeFace(mm_freetype_open_source(source, &native.value), options.underline);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return nullptr;
-    }
+    const NativeRequest native(options);
+    return WrapFreeTypeFace(mm_freetype_open_source(source, &native.value), options.underline);
 }
 } // namespace KauaiFonts

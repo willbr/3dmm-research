@@ -5,6 +5,7 @@
 #include "mm/font_sources.h"
 #include <memory>
 #include <string>
+struct MMFreeTypeFace;
 namespace KauaiFonts
 {
 struct FreeTypeOptions
@@ -33,5 +34,7 @@ bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<Fon
 std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options);
 // Opens the selected source with its collection index and independently owned bytes.
 std::unique_ptr<Face> OpenFreeTypeSource(const MMFontSource *, FreeTypeOptions options);
+// Consume an opened native face, including if allocating the C++ view fails.
+std::unique_ptr<Face> WrapFreeTypeFace(MMFreeTypeFace *, bool underline);
 } // namespace KauaiFonts
 #endif

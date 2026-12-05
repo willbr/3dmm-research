@@ -199,6 +199,17 @@ MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *source, const MMFree
     return mm_freetype_open_owned(&data, &selected);
 }
 
+MMFreeTypeFace *mm_freetype_open_legacy_source(const MMFontSource *source, MMI32 pixels, int bold, int italic)
+{
+    MMFreeTypeRequest request = {0};
+    request.pixels = pixels;
+    request.bitmap_scale = 1;
+    request.bold = bold;
+    request.italic = italic;
+    request.monochrome = request.legacy_cell = 1;
+    return mm_freetype_open_source(source, &request);
+}
+
 void mm_freetype_begin_run(const MMFreeTypeFace *face, MMFreeTypeRun *run)
 {
     run->cell = face->cell;

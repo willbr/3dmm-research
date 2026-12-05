@@ -5,7 +5,6 @@
 #include <new>
 #ifdef KAUAI_FREETYPE
 #include "font_locations.h"
-#include "font_names.h"
 #include "studio_caption_fonts.h"
 #include "platform_text.h"
 #endif
@@ -39,24 +38,8 @@ bool ReadFileFontFamilies(const MMFileFontHost *host, std::vector<FamilyInfo> &f
 std::unique_ptr<Face> OpenFileFont(const MMFileFontHost *host, Text family, std::int32_t pixels, bool bold, bool italic,
                                    bool underline)
 {
-    try
-    {
-        std::string name;
-        if (!host || !NameToUtf8(family, name))
-            return nullptr;
-        FreeTypeOptions request;
-        request.pixels = pixels;
-        request.bold = bold;
-        request.italic = italic;
-        request.underline = underline;
-        request.legacyCellMetrics = true;
-        const auto source = mm_file_font_host_find(host, name.data(), name.size(), pixels, bold, italic);
-        return OpenFreeTypeSource(source, request);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return nullptr;
-    }
+    const MMFreeTypeText input{family.data, family.units, TextUnit(family.encoding)};
+    return WrapFreeTypeFace(mm_freetype_host_open(host, KauaiText::Services(), &input, pixels, bold, italic), underline);
 }
 
 #endif

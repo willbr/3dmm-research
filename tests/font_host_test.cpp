@@ -216,10 +216,26 @@ int main(int argc, char **argv)
         CHECK(shared == catalogues.front());
     const auto *discoveredFace = mm_file_font_host_find(catalogues.front(), family.data(), family.size(), 16, 0, 0);
     CHECK(discoveredFace && discoveredFace->path == fixture.duplicate);
+    const std::string longFamily(300, 'X');
+    auto longSource = *discoveredFace;
+    longSource.info.face.family = longFamily.data();
+    longSource.info.face.family_length = longFamily.size();
+    MMFileFontHost longHost{};
+    longHost.installed.faces = &longSource;
+    longHost.installed.count = 1;
+    std::vector<unsigned short> wideFamily(longFamily.begin(), longFamily.end());
+    CHECK(OpenFileFont(&longHost, {longFamily.data(), longFamily.size()}, 16, false, false, false));
+    CHECK(OpenFileFont(&longHost, {wideFamily.data(), wideFamily.size(), Encoding::utf16}, 16, false, false, false));
+    wideFamily.push_back(0xd800);
+    CHECK(!OpenFileFont(&longHost, {wideFamily.data(), wideFamily.size(), Encoding::utf16}, 16, false, false, false));
+    wideFamily.back() = 0;
+    CHECK(!OpenFileFont(&longHost, {wideFamily.data(), wideFamily.size(), Encoding::utf16}, 16, false, false, false));
     CHECK(StudioFontFamilies(families) && !families.empty());
+    const auto before = FontProviderStats();
     CHECK(CreateStudioFace({"System", 6}, 16, false, false, false));
+    CHECK(!CreateStudioFace({"Missing Studio family", 21}, 16, false, false, false));
     const auto stats = FontProviderStats();
-    CHECK(stats.portable > 0);
+    CHECK(stats.portable == before.portable + 1 && stats.fallback == before.fallback + 1);
     CHECK(!stats.native && !stats.nativeBootstraps && !stats.nativeDraws && !stats.nativeEnumerations);
     std::puts("Portable font host: discovery depth, bitmap/outline System policy, encoding, reconfiguration and "
               "rendering passed.");

@@ -3043,9 +3043,14 @@ C89 now probes the installed System face and initializes the shared default
 catalogue on first use. Studio, Marcus, and the helpers borrow the same
 catalogue within each process. C89 also releases it at process exit.
 
-Next, move Studio's installed face request into C89. Convert the counted
-family name, select the source, and open the face with its legacy metrics
-through the native host. Keep the Studio font-provider accounting.
+Studio and the caption provider now use the same C89 installed-face
+request. It converts the counted family name, selects the source, and
+opens it with legacy metrics. Studio still records the result through its
+font-provider counters.
+
+Next, move Studio's portable font-list population into C89. Visit the
+installed catalogue directly, preserve native collation and fixed-pitch
+flags, and publish the list with its System entry after a successful build.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

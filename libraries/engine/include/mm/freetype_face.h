@@ -44,6 +44,8 @@ MMFreeTypeFace *mm_freetype_open(const unsigned char *, size_t, const MMFreeType
 MMFreeTypeFace *mm_freetype_open_owned(MMFreeTypeData *, const MMFreeTypeRequest *);
 /* Use the source's collection index and retain independently owned font bytes. */
 MMFreeTypeFace *mm_freetype_open_source(const MMFontSource *, const MMFreeTypeRequest *);
+/* Open a monochrome source with legacy cell metrics and an unscaled bitmap. */
+MMFreeTypeFace *mm_freetype_open_legacy_source(const MMFontSource *, MMI32 pixels, int bold, int italic);
 void mm_freetype_close(MMFreeTypeFace *);
 void mm_freetype_begin_run(const MMFreeTypeFace *, MMFreeTypeRun *);
 
