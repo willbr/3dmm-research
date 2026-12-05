@@ -3197,9 +3197,14 @@ The Windows fill adapter selects brushes and applies the GDI drawing
 passes. The graphics port sets the clip, resolves palette references and
 draws the shape for each pass.
 
-Next, move native shape drawing into C89, starting with rectangle and
-oval frames. Preserve the inclusive GDI endpoints and the XOR of the
-outer and inner regions used to draw a frame.
+Native shape drawing now runs in C89. It preserves the extra right and
+bottom endpoints for filled rectangles and ovals, the original bounds
+for inversion and the XOR of the outer and inner regions for frames.
+Polygon and line draws use the same native fill passes.
+
+Next, move the native bitmap transfers in `gfxwin.cpp` into C89. Preserve
+the stretch mode, source and destination extents, and the two-pass
+composition of masked bitmaps.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -30989,3 +30989,28 @@ comparison statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows graphics port shapes (5 December 2026)
+
+Native SDL and Classic checked the rectangle and oval frame bounds, the
+empty frame from a zero-width and zero-height pen, and the filled-shape
+endpoints when the pen covers the interior. A direct comparison matched
+24,192 rectangle and oval frames against the previous GDI calls. GDI
+fault injection verified that the failed outer, inner and XOR operations
+left no owned regions and allowed a retry.
+
+The native shape code passed strict C89 for Windows x86 and x64 in ANSI
+and Unicode. Native SDL and Classic each passed 87,480 packed-shape
+comparisons. Classic passed six focused checks, portable Windows x64
+passed 11 and x86 passed two. Native SDL also passed 60 mixed drawing
+and export comparisons and 111,780 scroll comparisons. Its existing
+24-pixel System font metrics mismatch still fails the `font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and
+reproduced their retail pixel comparisons. Normal-speed static-caption
+suite `20261205T053521Z-2e77ffcf` matched retail frame sequence and mixed
+PCM for both players and sound requests for SDL. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

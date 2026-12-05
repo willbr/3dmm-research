@@ -6749,6 +6749,11 @@ indexed and packed rasterizers in `pixel_paint.c`. The graphics port
 resolves abstract colour references against the active palette and
 draws and synchronizes the shape on each pass.
 
+`graphics_gdi_shape.c` prepares Windows rectangle and oval frames by
+combining regions with XOR. It releases both regions if the frame is
+empty or GDI fails. It also applies each fill pass to native shapes,
+including borrowed polygon points, and handles rectangle inversion.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

@@ -13,6 +13,7 @@
 #include "graphics_gdi_brush.h"
 #include "graphics_gdi_clip.h"
 #include "pixel_gdi_dib.h"
+struct MMGdiShape;
 #endif
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
@@ -149,11 +150,8 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);
     void _DrawGdiText(achar *, long count, SystemPoint, GraphicsDrawingData *, bool opaque, bool black);
-    void _FillRcs(SystemRectangle *prcs);
-    void _FillOval(SystemRectangle *prcs);
-    void _FillPoly(OLY *poly);
-    void _FillRgn(HRGN *phrgn);
-    void _FrameRcsOval(SystemRectangle *prcs, GraphicsDrawingData *pgdd, bool fOval);
+    void _DrawNativeRectOval(const SystemRectangle &, GraphicsDrawingData *, bool oval);
+    void _Fill(const MMGdiShape &, GraphicsDrawingData *);
     SCR _Scr(AbstractColor acr);
 
     bool _FInit(HDC hdc);
@@ -192,10 +190,7 @@ class GraphicsPort : public GraphicsPort_PAR
     void _GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, short cch, SystemPoint *ppts, FontDescription *pdsf);
 #endif // MAC
 
-#ifdef WIN
-    template<class Shape>
-    void _Fill(Shape *shape, GraphicsDrawingData *drawing, void (GraphicsPort::*draw)(Shape *));
-#elif defined(MAC)
+#ifdef MAC
     typedef void (GraphicsPort::*PFNDRW)(void *);
     void _Fill(void *pv, GraphicsDrawingData *pgdd, PFNDRW pfn);
 #endif

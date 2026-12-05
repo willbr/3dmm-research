@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "graphics_gdi_fill.h"
+#include "graphics_gdi_shape.h"
 #include "frame.h"
 ASSERTNAME
 void FrameMain(void)
@@ -184,6 +185,32 @@ static void CheckNativeFillPasses()
     Check(DeleteDC(trace.dc));
 }
 
+static void CheckNativeShapeEdges()
+{
+    const MMPixelRect rectangle{-3, -2, 13, 14};
+    for (const bool oval : {false, true})
+    {
+        MMGdiShape shape{};
+        Check(mm_gdi_shape_rect_oval(&shape, &rectangle, oval, true, 0, 0) == MM_GDI_SHAPE_EMPTY);
+        Check(shape.kind == MM_GDI_SHAPE_NONE);
+
+        Check(mm_gdi_shape_rect_oval(&shape, &rectangle, oval, true, 2, 3) == MM_GDI_SHAPE_READY);
+        Check(shape.kind == MM_GDI_SHAPE_REGION);
+        const auto ring = static_cast<HRGN>(shape.geometry.region);
+        RECT bounds;
+        Check(GetRgnBox(ring, &bounds) == COMPLEXREGION && bounds.left == -3 && bounds.top == -2 &&
+              bounds.right == (oval ? 12 : 13) && bounds.bottom == (oval ? 13 : 14));
+        Check(PtInRegion(ring, 5, -1) && !PtInRegion(ring, 5, 6) && !PtInRegion(ring, 13, 6));
+        mm_gdi_shape_clear(&shape);
+
+        Check(mm_gdi_shape_rect_oval(&shape, &rectangle, oval, true, 8, 0) == MM_GDI_SHAPE_READY);
+        Check(shape.kind == (oval ? MM_GDI_SHAPE_OVAL : MM_GDI_SHAPE_RECTANGLE));
+        const auto edges = shape.geometry.rectangle;
+        Check(edges.left == -3 && edges.top == -2 && edges.right == 14 && edges.bottom == 15);
+        mm_gdi_shape_clear(&shape);
+    }
+}
+
 static void CheckMetafileBrushes()
 {
     RC bounds(0, 0, 16, 16);
@@ -219,6 +246,7 @@ int main()
     CheckNativeRegions();
     CheckNativeBrushes();
     CheckNativeFillPasses();
+    CheckNativeShapeEdges();
     CheckMetafileBrushes();
 
     RC rectangle(0, 0, 10, 20);

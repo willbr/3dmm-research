@@ -22,6 +22,7 @@
 #include "font_gdi_catalog.h"
 #include "font_gdi_raster.h"
 #include "graphics_gdi_fill.h"
+#include "graphics_gdi_shape.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
@@ -45,20 +46,6 @@ bool GraphicsPort::_fFlushGdi;
 bool GraphicsPort::_fIdentityPaletteRequested;
 long GraphicsPort::_cIndexedPortsCreated, GraphicsPort::_cIndexedContextsCreated, GraphicsPort::_cIndexedMirrorsCreated;
 #endif
-
-HRGN _HrgnNew(SystemRectangle *prcs, bool fOval);
-
-/***************************************************************************
-    Creates a rectangular or oval region according to fOval.
-***************************************************************************/
-HRGN _HrgnNew(SystemRectangle *prcs, long dxpInset, long dypInset, bool fOval)
-{
-    AssertVarMem(prcs);
-    return fOval ? CreateEllipticRgn(prcs->left + dxpInset, prcs->top + dypInset, prcs->right - dxpInset,
-                                     prcs->bottom - dypInset)
-                 : CreateRectRgn(prcs->left + dxpInset, prcs->top + dypInset, prcs->right - dxpInset,
-                                 prcs->bottom - dypInset);
-}
 
 /***************************************************************************
     Get a system color from the abstract color.
@@ -876,7 +863,8 @@ void GraphicsPort::HiliteRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
 #endif
     if (!_SetClip(pgdd->prcsClip))
         return;
-    InvertRect(_hdc, prcs);
+    const MMPixelRect rectangle{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    mm_gdi_invert_rect(_hdc, &rectangle);
     _FinishNativeDraw();
 }
 
@@ -892,14 +880,7 @@ void GraphicsPort::DrawRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
     if (_FDrawPixelRect(prcs, pgdd))
         return;
 #endif
-    if (!(pgdd->grfgdd & fgddFrame) || pgdd->dxpPen * 2 >= prcs->right - prcs->left ||
-        pgdd->dypPen * 2 >= prcs->bottom - prcs->top)
-    {
-        // just fill it
-        _Fill(prcs, pgdd, &GraphicsPort::_FillRcs);
-    }
-    else
-        _FrameRcsOval(prcs, pgdd, fFalse);
+    _DrawNativeRectOval(*prcs, pgdd, false);
 }
 
 #ifdef KAUAI_SDL3
@@ -925,59 +906,32 @@ void GraphicsPort::DrawOval(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
     if (_FDrawPixelOval(prcs, pgdd))
         return;
 #endif
-    if (!(pgdd->grfgdd & fgddFrame) || pgdd->dxpPen * 2 >= prcs->right - prcs->left ||
-        pgdd->dypPen * 2 >= prcs->bottom - prcs->top)
-    {
-        // just fill it
-        _Fill(prcs, pgdd, &GraphicsPort::_FillOval);
-    }
-    else
-        _FrameRcsOval(prcs, pgdd, fTrue);
+    _DrawNativeRectOval(*prcs, pgdd, true);
 }
 
 /***************************************************************************
-    Frames either an SystemRectangle or an oval.  Client should have already handled
-    the case when the pen is big enough to fill the entire rcs/oval.
+    Open the native shape before clipping and execute the fill passes.
 ***************************************************************************/
-void GraphicsPort::_FrameRcsOval(SystemRectangle *prcs, GraphicsDrawingData *pgdd, bool fOval)
+void GraphicsPort::_DrawNativeRectOval(const SystemRectangle &rectangle, GraphicsDrawingData *drawing, bool oval)
 {
-    Assert((pgdd->grfgdd & fgddFrame) && pgdd->dxpPen * 2 < prcs->right - prcs->left &&
-               pgdd->dypPen * 2 < prcs->bottom - prcs->top,
-           "use solid fill");
-
-    // Create a region for the area to fill.  This is faster than
-    // using a polygon.
-    HRGN hrgnInside, hrgnOutside;
-
-    if (hNil == (hrgnOutside = _HrgnNew(prcs, 0, 0, fOval)))
+    const MMPixelRect edges{rectangle.left, rectangle.top, rectangle.right, rectangle.bottom};
+    const bool framed = (drawing->grfgdd & fgddFrame) != 0;
+    const auto horizontalPen = framed ? drawing->dxpPen : 0;
+    const auto verticalPen = framed ? drawing->dypPen : 0;
+    MMGdiShape shape{};
+    switch (mm_gdi_shape_rect_oval(&shape, &edges, oval, framed, horizontalPen, verticalPen))
     {
-        hrgnInside = hNil;
-        goto LError;
-    }
-
-    if (hNil == (hrgnInside = _HrgnNew(prcs, pgdd->dxpPen, pgdd->dypPen, fOval)))
-        goto LError;
-
-    switch (CombineRgn(hrgnOutside, hrgnInside, hrgnOutside, RGN_XOR))
-    {
-    default:
-        _Fill(&hrgnOutside, pgdd, &GraphicsPort::_FillRgn);
+    case MM_GDI_SHAPE_READY:
+        _Fill(shape, drawing);
+        mm_gdi_shape_clear(&shape);
         break;
-
-    case NULLREGION:
+    case MM_GDI_SHAPE_EMPTY:
         break;
-
-    case ERROR:
-    LError:
+    case MM_GDI_SHAPE_FAILED:
         PushErc(ercOomGdi);
         PushErc(ercGfxCantDraw);
         break;
     }
-
-    if (hNil != hrgnInside)
-        DeleteObject(hrgnInside);
-    if (hNil != hrgnOutside)
-        DeleteObject(hrgnOutside);
 }
 
 /***************************************************************************
@@ -997,7 +951,9 @@ void GraphicsPort::DrawPoly(HQ hqoly, GraphicsDrawingData *pgdd)
         return;
     }
 #endif
-    _Fill(polygon, pgdd, &GraphicsPort::_FillPoly);
+    MMGdiShape shape{};
+    mm_gdi_shape_polygon(&shape, polygon->rgpts, polygon->cpts);
+    _Fill(shape, pgdd);
     UnlockHq(hqoly);
 }
 
@@ -1018,55 +974,9 @@ void GraphicsPort::DrawLine(SystemPoint *ppts1, SystemPoint *ppts2, GraphicsDraw
 #ifdef KAUAI_SDL3
     if (_FDrawPixelPolygon(poly, pgdd)) return;
 #endif
-    _Fill(poly, pgdd, &GraphicsPort::_FillPoly);
-}
-
-/***************************************************************************
-    Low level call back to fill a rectangle.  Assumes the current pen
-    is NULL and the brush is set as desired.
-***************************************************************************/
-void GraphicsPort::_FillRcs(SystemRectangle *prcs)
-{
-    AssertVarMem(prcs);
-
-    Rectangle(_hdc, prcs->left, prcs->top, prcs->right + 1, prcs->bottom + 1);
-    _FinishNativeDraw();
-}
-
-/***************************************************************************
-    Low level call back to fill an oval (ellipse).  Assumes the current
-    pen is NULL and the brush is set as desired.
-***************************************************************************/
-void GraphicsPort::_FillOval(SystemRectangle *prcs)
-{
-    AssertVarMem(prcs);
-
-    Ellipse(_hdc, prcs->left, prcs->top, prcs->right + 1, prcs->bottom + 1);
-    _FinishNativeDraw();
-}
-
-/***************************************************************************
-    Low level call back to fill a region.  Assumes the current pen is
-    NULL and the brush is set as desired.
-***************************************************************************/
-void GraphicsPort::_FillRgn(HRGN *phrgn)
-{
-    AssertVarMem(phrgn);
-
-    FillRgn(_hdc, *phrgn, static_cast<HBRUSH>(_nativeBrush.brush));
-    _FinishNativeDraw();
-}
-
-/***************************************************************************
-    Low level call back to fill a polygon.  Assumes the current pen is
-    NULL and the brush is set as desired.
-***************************************************************************/
-void GraphicsPort::_FillPoly(OLY *poly)
-{
-    AssertVarMem(poly);
-
-    Polygon(_hdc, poly->rgpts, poly->cpts);
-    _FinishNativeDraw();
+    MMGdiShape shape{};
+    mm_gdi_shape_polygon(&shape, poly->rgpts, poly->cpts);
+    _Fill(shape, pgdd);
 }
 
 /***************************************************************************
@@ -1131,8 +1041,7 @@ void GraphicsPort::_EnsurePalette(void)
 /***************************************************************************
     Low level routine to fill an object with a color.
 ***************************************************************************/
-template<class Shape>
-void GraphicsPort::_Fill(Shape *shape, GraphicsDrawingData *drawing, void (GraphicsPort::*draw)(Shape *))
+void GraphicsPort::_Fill(const MMGdiShape &shape, GraphicsDrawingData *drawing)
 {
     if (!_SetClip(drawing->prcsClip))
         return;
@@ -1155,9 +1064,8 @@ void GraphicsPort::_Fill(Shape *shape, GraphicsDrawingData *drawing, void (Graph
     struct FillSource
     {
         GraphicsPort &port;
-        Shape *shape;
-        void (GraphicsPort::*draw)(Shape *);
-    } source{*this, shape, draw};
+        const MMGdiShape &shape;
+    } source{*this, shape};
     const MMGdiFillServices services{
         &source,
         [](void *context, MMU32 key) -> MMU32 {
@@ -1178,7 +1086,8 @@ void GraphicsPort::_Fill(Shape *shape, GraphicsDrawingData *drawing, void (Graph
         },
         [](void *context) {
             const auto &source = *static_cast<FillSource *>(context);
-            (source.port.*source.draw)(source.shape);
+            mm_gdi_shape_draw(&source.shape, source.port._hdc, source.port._nativeBrush.brush);
+            source.port._FinishNativeDraw();
         }};
     mm_gdi_fill(&_nativeBrush, _hdc, &brush, &services);
 }
