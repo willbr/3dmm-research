@@ -478,6 +478,68 @@ int mm_font_gdi_raster_mask(const MMPixelSurface *surface, MMI32 origin, int opa
     return ok;
 }
 
+static void invert_gdi_patch(const MMPixelSurface *bitmap, const MMPixelRect *bounds, const MMPixelRect *logical)
+{
+    static const MMPixelBrush invert = {
+        {WORD_BITS, RGB_BITS}, {0, 0}, {255, 255, 255, 255, 255, 255, 255, 255}
+    };
+    MMPixelRect fill = *logical;
+    mm_pixel_rect_intersect(&fill, bounds);
+    if (fill.left >= fill.right || fill.top >= fill.bottom)
+        return;
+    fill.left -= bounds->left;
+    fill.right -= bounds->left;
+    fill.top -= bounds->top;
+    fill.bottom -= bounds->top;
+    mm_pixel_fill_rect(bitmap, &invert, &fill, NULL, NULL, -1, -1);
+}
+
+int mm_font_gdi_paint32(const MMPixelSurface *source, const MMFontPlacement *placement, MMI32 cell_height,
+                        MMI32 leading, int mode, const MMFontGdiPaint *services, MMPixelRect *out)
+{
+    const MMWide padding = mm_wide_i32(cell_height > 2 ? cell_height : 2);
+    MMPixelRect bounds;
+    MMPixelSurface bitmap = {0};
+    unsigned char *target;
+    MMI32 width, height, pitch, y;
+    size_t bytes;
+
+    if (source->depth != 32 || !mm_pixel_surface_valid(source))
+        return 0;
+    bounds.left = clip_font_edge(mm_wide_subtract(mm_wide_i32(placement->cell.left), padding), source->width);
+    bounds.top = clip_font_edge(mm_wide_subtract(mm_wide_i32(placement->cell.top), padding), source->height);
+    bounds.right = clip_font_edge(mm_wide_add(mm_wide_i32(placement->cell.right), padding), source->width);
+    bounds.bottom = clip_font_edge(mm_wide_add(mm_wide_i32(placement->cell.bottom),
+                                               mm_wide_add(mm_wide_i32(leading), padding)), source->height);
+    width = bounds.right - bounds.left;
+    height = bounds.bottom - bounds.top;
+    if (width <= 0 || height <= 0)
+    {
+        out->left = out->top = out->right = out->bottom = 0;
+        return 1;
+    }
+    pitch = width * 4;
+    bytes = (size_t)pitch * height;
+    target = services->allocate(services->context, bytes / 4);
+    if (!target || !services->scratch(services->context, width, height, &bitmap) ||
+        !bitmap.pixels || bitmap.width != width || bitmap.height != height || bitmap.depth != 32 ||
+        bitmap.pitch != pitch)
+        return 0;
+    for (y = 0; y < height; ++y)
+        memcpy((unsigned char *)bitmap.pixels + (size_t)y * pitch,
+               (const unsigned char *)source->pixels + (size_t)(y + bounds.top) * source->pitch +
+                   (size_t)bounds.left * 4,
+               (size_t)pitch);
+    if (mode == MM_FONT_PAINT_INVERT)
+        invert_gdi_patch(&bitmap, &bounds, &placement->logical);
+    if (!services->draw(services->context, placement->cell.left - bounds.left, placement->cell.top - bounds.top,
+                        mode == MM_FONT_PAINT_OPAQUE))
+        return 0;
+    memcpy(target, bitmap.pixels, bytes);
+    *out = bounds;
+    return 1;
+}
+
 int mm_font_paint32(const MMPixelSurface *source, const MMFontPlacement *placement, const MMFontPaintMask *mask,
                      MMU32 ink, int mode, MMU32 paper, void *context, void *(*allocate)(void *, size_t),
                      MMPixelRect *out)

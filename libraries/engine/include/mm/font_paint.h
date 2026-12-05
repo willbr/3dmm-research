@@ -39,6 +39,22 @@ typedef struct MMFontGdiMask
  * not throw. */
 int mm_font_gdi_raster_mask(const MMPixelSurface *, MMI32 origin, int opaque, const MMFontGdiMask *, MMGlyphBounds *);
 
+typedef struct MMFontGdiPaint
+{
+    void *context;
+    void *(*allocate)(void *, size_t count);
+    int (*scratch)(void *, MMI32 width, MMI32 height, MMPixelSurface *);
+    int (*draw)(void *, MMI32 x, MMI32 y, int opaque);
+} MMFontGdiPaint;
+
+/* Snapshot the clipped GDI text patch from the destination. The host lends
+ * disjoint tightly packed XRGB32 scratch and output storage. After any
+ * logical-rectangle inversion, draw paints and flushes the scratch bitmap.
+ * The destination is read-only. Empty bounds succeed without callbacks.
+ * Failure preserves the published rectangle. Callbacks must not throw. */
+int mm_font_gdi_paint32(const MMPixelSurface *, const MMFontPlacement *, MMI32 cell_height, MMI32 leading,
+                        int mode, const MMFontGdiPaint *, MMPixelRect *);
+
 /* Compose the clipped patch against borrowed native-order XRGB32 pixels.
  * The allocator lends count contiguous output pixels disjoint from the
  * inputs. A zero paper count uses the glyph cell for opaque fills.

@@ -3098,9 +3098,13 @@ C89 now sizes and crops GDI glyph masks. It leaves room for overhang,
 retains the transparent ink pass for opaque runs, and crops to the final
 RGB coverage. Windows supplies the bitmap and draws the GDI passes.
 
-Next, move the GDI colour text patch geometry, destination snapshot and
-background inversion into C89. Preserve GDI's native smoothing against
-the destination and the logical bounds used for inversion.
+C89 now clips the GDI colour text patch, snapshots the destination and
+inverts the logical text rectangle when requested. GDI still smooths
+text against that snapshot. C89 publishes the patch after GDI flushes.
+
+Next, move standalone SFNT reconstruction for a GDI-selected face into
+C89. Preserve table order, offsets, checksums and the collection face
+selected by Windows.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

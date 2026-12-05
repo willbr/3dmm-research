@@ -1163,6 +1163,95 @@ static void check_gdi_font_mask(void)
     assert(mask.drawn == 2 && mask.allocated == 0);
 }
 
+typedef struct TestGdiColour
+{
+    MMU32 pixels[35], bitmap[30], output[30];
+    int steps, reject, invert, opaque;
+} TestGdiColour;
+
+static void *allocate_gdi_colour(void *context, size_t count)
+{
+    TestGdiColour *test = context;
+    assert(count == 25);
+    test->steps = test->steps * 10 + 1;
+    return test->reject == 1 ? NULL : test->output;
+}
+
+static int scratch_gdi_colour(void *context, MMI32 width, MMI32 height, MMPixelSurface *bitmap)
+{
+    TestGdiColour *test = context;
+    assert(width == 5 && height == 5);
+    test->steps = test->steps * 10 + 2;
+    bitmap->pixels = test->bitmap;
+    bitmap->width = width;
+    bitmap->height = height;
+    bitmap->pitch = test->reject == 4 ? 24 : 20;
+    bitmap->depth = 32;
+    return test->reject != 2;
+}
+
+static int draw_gdi_colour(void *context, MMI32 x, MMI32 y, int opaque)
+{
+    TestGdiColour *test = context;
+    int col, row;
+    MMU32 expected;
+    assert(x == 2 && y == 1 && opaque == test->opaque);
+    test->steps = test->steps * 10 + 3;
+    for (row = 0; row < 5; ++row)
+        for (col = 0; col < 5; ++col)
+        {
+            expected = test->pixels[row * 7 + col + 1];
+            if (test->invert && col >= 1 && col < 3 && row >= 1 && row < 3)
+                expected ^= 0xffffffUL;
+            assert(test->bitmap[row * 5 + col] == expected);
+        }
+    test->bitmap[5 + 2] = 0x420000abUL;
+    return test->reject != 3;
+}
+
+static void check_gdi_font_colour(void)
+{
+    TestGdiColour test = {0};
+    MMU32 original[35];
+    MMPixelSurface source = {NULL, 6, 5, 28, 32};
+    const MMFontPlacement placement = {{2, 1, 4, 3}, {3, 1, 5, 2}};
+    const MMFontPlacement offscreen = {{0, 0, 0, 0}, {-2147483647L - 1, 0, -2147483647L, 0}};
+    MMFontGdiPaint services = {NULL, allocate_gdi_colour, scratch_gdi_colour, draw_gdi_colour};
+    MMPixelRect bounds;
+    int i, mode;
+    source.pixels = test.pixels;
+    services.context = &test;
+    for (i = 0; i < 35; ++i)
+        original[i] = test.pixels[i] = 0x81010101UL * (MMU32)(i + 1);
+    for (mode = MM_FONT_PAINT_TRANSPARENT; mode <= MM_FONT_PAINT_INVERT; ++mode)
+    {
+        test.steps = 0;
+        test.invert = mode == MM_FONT_PAINT_INVERT;
+        test.opaque = mode == MM_FONT_PAINT_OPAQUE;
+        assert(mm_font_gdi_paint32(&source, &placement, 2, 1, mode, &services, &bounds));
+        assert(test.steps == 123 && bounds.left == 1 && bounds.top == 0 && bounds.right == 6 && bounds.bottom == 5);
+        assert(!memcmp(test.bitmap, test.output, 25 * sizeof(MMU32)) && test.output[7] == 0x420000abUL);
+        assert(!memcmp(original, test.pixels, sizeof(original)));
+    }
+
+    for (i = 1; i <= 4; ++i)
+    {
+        test.reject = i;
+        test.steps = 0;
+        test.output[7] = 0x12345678UL;
+        assert(!mm_font_gdi_paint32(&source, &placement, 2, 1, MM_FONT_PAINT_INVERT, &services, &bounds));
+        assert(test.steps == (i == 1 ? 1 : i == 3 ? 123 : 12));
+        assert(test.output[7] == 0x12345678UL && bounds.left == 1 && bounds.bottom == 5);
+        assert(!memcmp(original, test.pixels, sizeof(original)));
+    }
+    test.steps = 0;
+    assert(mm_font_gdi_paint32(&source, &offscreen, 2147483647L, 1, MM_FONT_PAINT_OPAQUE, &services, &bounds));
+    assert(!test.steps && !bounds.left && !bounds.top && !bounds.right && !bounds.bottom);
+    source.pitch = 23;
+    assert(!mm_font_gdi_paint32(&source, &placement, 2, 1, MM_FONT_PAINT_INVERT, &services, &bounds));
+    assert(!test.steps);
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -1300,6 +1389,7 @@ int main(void)
     check_font_draw_run();
     check_native_font_draw();
     check_gdi_font_mask();
+    check_gdi_font_colour();
     check_glyph_composition();
     return 0;
 }

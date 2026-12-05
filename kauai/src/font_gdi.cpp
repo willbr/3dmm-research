@@ -7,9 +7,7 @@
 #endif
 #define NOMINMAX
 #include <windows.h>
-#include <algorithm>
 #include <cstring>
-#include <limits>
 #include <cstdlib>
 namespace KauaiFonts
 {
@@ -93,6 +91,41 @@ std::vector<std::uint8_t> ReadSfnt(HDC dc)
     return data;
 }
 #endif
+struct GdiBitmap32
+{
+    HDC dc;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ previous = nullptr;
+
+    bool Create(MMI32 width, MMI32 height, MMPixelSurface &surface)
+    {
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void *pixels = nullptr;
+        bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+        if (!bitmap || !pixels)
+            return false;
+        const auto selected = SelectObject(dc, bitmap);
+        if (!selected || selected == HGDI_ERROR)
+            return false;
+        previous = selected;
+        surface = {pixels, width, height, width * 4, 32};
+        return true;
+    }
+
+    ~GdiBitmap32()
+    {
+        if (previous)
+            SelectObject(dc, previous);
+        if (bitmap)
+            DeleteObject(bitmap);
+    }
+};
+
 class GdiFace final : public Face
 {
     HDC dc = nullptr;
@@ -158,25 +191,9 @@ class GdiFace final : public Face
         MMI32 origin;
         if (!mm_font_gdi_mask_surface(metrics.advance, metrics.cellHeight, &surface, &origin))
             return false;
-        BITMAPINFO info = {};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = surface.width;
-        info.bmiHeader.biHeight = -surface.height;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &surface.pixels, nullptr, 0);
-        if (!bitmap || !surface.pixels)
-        {
-            if (bitmap)
-                DeleteObject(bitmap);
+        GdiBitmap32 bitmap{dc};
+        if (!bitmap.Create(surface.width, surface.height, surface))
             return false;
-        }
-        auto previous = SelectObject(dc, bitmap);
-        if (!previous || previous == HGDI_ERROR)
-        {
-            DeleteObject(bitmap);
-            return false;
-        }
         SelectObject(dc, monochrome);
         SetTextAlign(dc, TA_LEFT | TA_TOP);
         SetBkMode(dc, TRANSPARENT);
@@ -217,8 +234,6 @@ class GdiFace final : public Face
             }};
         MMGlyphBounds bounds;
         const bool ok = mm_font_gdi_raster_mask(&surface, origin, opaqueBackground, &services, &bounds) != 0;
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
         if (ok)
         {
             mask.left = bounds.left;
@@ -236,79 +251,64 @@ class GdiFace final : public Face
     {
         image = {};
         Metrics metrics;
-        if (!Measure(text, metrics) || !destination.pixels || destination.width <= 0 || destination.height <= 0 ||
-            destination.width > INT32_MAX / 4 || destination.pitch < destination.width * 4 ||
-            std::uint64_t(destination.pitch) * destination.height > std::numeric_limits<std::size_t>::max())
+        if (!Measure(text, metrics))
             return false;
+        const MMPixelSurface source{destination.pixels, destination.width, destination.height, destination.pitch, 32};
         if (!text.units)
-            return true;
-        const auto padding = std::max<std::int64_t>(metrics.cellHeight, 2);
-        const auto left = std::max<std::int64_t>(0, std::int64_t(placement.cell.left) - padding);
-        const auto top = std::max<std::int64_t>(0, std::int64_t(placement.cell.top) - padding);
-        const auto right = std::min<std::int64_t>(destination.width, std::int64_t(placement.cell.right) + padding);
-        const auto bottom = std::min<std::int64_t>(destination.height, std::int64_t(placement.cell.bottom) +
-                                                                           metrics.externalLeading + padding);
-        if (left >= right || top >= bottom)
-            return true;
-        const auto width = right - left, height = bottom - top;
-        const auto bytes = static_cast<std::size_t>(width * height);
-        if (bytes > image.pixels.max_size())
-            return false;
-        try
+            return mm_pixel_surface_valid(&source) != 0;
+        const auto &logical = placement.logical;
+        const auto &cell = placement.cell;
+        const MMFontPlacement native{{logical.left, logical.top, logical.right, logical.bottom},
+                                     {cell.left, cell.top, cell.right, cell.bottom}};
+        struct Paint
         {
-            image.pixels.resize(bytes);
-        }
-        catch (const std::bad_alloc &)
+            GdiFace &face;
+            Text text;
+            COLORREF ink, paper;
+            Image32 &image;
+            GdiBitmap32 bitmap;
+        } paint{*this, text, RGB((foreground >> 16) & 255, (foreground >> 8) & 255, foreground & 255),
+                RGB((backgroundColor >> 16) & 255, (backgroundColor >> 8) & 255, backgroundColor & 255), image, {dc}};
+        const MMFontGdiPaint services{&paint,
+            [](void *context, std::size_t count) -> void * {
+                auto &pixels = static_cast<Paint *>(context)->image.pixels;
+                if (count > pixels.max_size())
+                    return nullptr;
+                try
+                {
+                    pixels.resize(count);
+                    return pixels.data();
+                }
+                catch (const std::bad_alloc &)
+                {
+                    return nullptr;
+                }
+            },
+            [](void *context, MMI32 width, MMI32 height, MMPixelSurface *surface) -> int {
+                return static_cast<Paint *>(context)->bitmap.Create(width, height, *surface);
+            },
+            [](void *context, MMI32 x, MMI32 y, int opaque) -> int {
+                auto &paint = *static_cast<Paint *>(context);
+                const auto dc = paint.face.dc;
+                SelectObject(dc, paint.face.normal);
+                SetTextAlign(dc, TA_LEFT | TA_TOP);
+                SetBkMode(dc, opaque ? OPAQUE : TRANSPARENT);
+                SetTextColor(dc, paint.ink);
+                SetBkColor(dc, paint.paper);
+                return paint.face.Draw(paint.text, x, y);
+            }};
+        MMPixelRect bounds;
+        if (!mm_font_gdi_paint32(&source, &native, metrics.cellHeight, metrics.externalLeading,
+                                 static_cast<int>(background), &services, &bounds))
         {
-            return false;
-        }
-        BITMAPINFO info = {};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = static_cast<LONG>(width);
-        info.bmiHeader.biHeight = -static_cast<LONG>(height);
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        void *pixels = nullptr;
-        auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-        if (!bitmap || !pixels)
-        {
-            if (bitmap)
-                DeleteObject(bitmap);
             image = {};
             return false;
         }
-        auto previous = SelectObject(dc, bitmap);
-        for (std::int32_t y = 0; y < height; ++y)
-            std::memcpy(static_cast<std::uint32_t *>(pixels) + std::size_t(y) * width,
-                        static_cast<const std::uint8_t *>(destination.pixels) +
-                            std::size_t(y + top) * destination.pitch + left * 4,
-                        static_cast<std::size_t>(width * 4));
-        if (background == Background::invert)
-            for (std::int32_t y = 0; y < height; ++y)
-                for (std::int32_t x = 0; x < width; ++x)
-                    if (x + left >= placement.logical.left && x + left < placement.logical.right &&
-                        y + top >= placement.logical.top && y + top < placement.logical.bottom)
-                        static_cast<std::uint32_t *>(pixels)[std::size_t(y) * width + x] ^= 0xFFFFFF;
-        SelectObject(dc, normal);
-        SetTextAlign(dc, TA_LEFT | TA_TOP);
-        SetBkMode(dc, background == Background::opaque ? OPAQUE : TRANSPARENT);
-        SetTextColor(dc, RGB((foreground >> 16) & 255, (foreground >> 8) & 255, foreground & 255));
-        SetBkColor(dc, RGB((backgroundColor >> 16) & 255, (backgroundColor >> 8) & 255, backgroundColor & 255));
-        const auto x = static_cast<int>(placement.cell.left - left), y = static_cast<int>(placement.cell.top - top);
-        const bool drawn = Draw(text, x, y);
-        if (drawn)
-        {
-            std::memcpy(image.pixels.data(), pixels, bytes * 4);
-            image.left = static_cast<std::int32_t>(left);
-            image.top = static_cast<std::int32_t>(top);
-            image.width = static_cast<std::int32_t>(width);
-            image.height = static_cast<std::int32_t>(height);
-        }
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
-        if (!drawn)
-            image = {};
-        return drawn;
+        image.left = bounds.left;
+        image.top = bounds.top;
+        image.width = bounds.right - bounds.left;
+        image.height = bounds.bottom - bounds.top;
+        return true;
     }
 };
 } // namespace

@@ -30426,3 +30426,35 @@ suite `20261205T022834Z-a17bb456`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 GDI colour text patch (5 December 2026)
+
+The native fixture checked clipping, row pitch, preservation of the high
+byte during inversion, empty patches and failure before publication.
+Under AddressSanitizer, 150,000 differential requests matched the
+previous rules, including 56,698 painted patches, 63,457 empty patches
+and 29,845 rejected requests. The patch code passed strict C89 on Windows
+and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+The instrumented Windows test matched all 20,160 colour patch records
+against the parent build, including bounds, pixel hashes and preservation
+of the destination. A concurrent mask check differed in 12 cases.
+Sequential parent and candidate tests then matched all 7,840 mask
+records and the earlier reference. Native SDL passed `pixel-storage-gdi`
+and all 6,480 packed drawing comparisons. The complete `font-gdi` test
+still reported the existing System font metrics mismatch at 24 pixels
+and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, the standalone x86 renderer, 25
+Classic checks and 19 engine AddressSanitizer checks passed. SDL and
+Classic matched the reference save/load trace on their first runs. All
+nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T023634Z-455ad3c3`, scrolling-caption
+suite `20261205T023634Z-ddcae094`, and background suite
+`20261205T023634Z-2bfd827f` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.
