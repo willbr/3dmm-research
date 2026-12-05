@@ -21,6 +21,7 @@ void mm_graphics_tree_link(MMGraphicsTree *tree, MMGraphicsTreeNode *node, void 
     MMGraphicsTreeNode **link;
     node->owner = owner;
     node->first_child = NULL;
+    node->freeing = 0;
     if (!anchor)
     {
         node->parent = node->next_sibling = NULL;
@@ -83,4 +84,58 @@ MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *node)
         while (child->next_sibling)
             child = child->next_sibling;
     return child;
+}
+
+int mm_graphics_tree_release(MMGraphicsTreeNode *node, MMReference *references,
+                             const MMGraphicsReleaseServices *host, void *context)
+{
+    MMGraphicsTreeNode *child;
+    int status;
+    if (references->count > 0 && mm_reference_drop(references) > 0)
+        return 1;
+
+    node->freeing = 1;
+    if (!node->parent || !node->parent->freeing)
+    {
+        status = host->invalidate(context, node->owner);
+        if (status < 0)
+            return status;
+    }
+    while ((child = node->first_child) != NULL)
+    {
+        status = host->release(context, child->owner);
+        if (status < 0)
+            return status;
+    }
+    return host->destroy(context, node->owner);
+}
+
+int mm_graphics_tree_shutdown(MMGraphicsTree *tree, const MMGraphicsReleaseServices *host, void *context)
+{
+    while (tree->first_root)
+    {
+        void *owner = tree->first_root->owner;
+        int status;
+        host->forget_window(context, owner);
+        status = host->release(context, owner);
+        if (status < 0)
+            return status;
+    }
+    return 1;
+}
+
+void mm_graphics_tree_finish(MMGraphicsTree *tree, MMGraphicsTreeNode *node, const void *port, const void *parent_port,
+                             int has_window, const MMGraphicsCleanupServices *host)
+{
+    void *owner = node->owner;
+    if (node->first_child)
+        host->issue(owner, MM_GRAPHICS_CLEANUP_CHILDREN);
+    if (!mm_graphics_tree_unlink(tree, node))
+        host->issue(owner, MM_GRAPHICS_CLEANUP_MISSING_NODE);
+    if (port && port != parent_port)
+        host->release_port(owner);
+    if (has_window)
+        host->destroy_window(owner);
+    host->dispose_variables(owner);
+    host->release_cursor(owner);
 }

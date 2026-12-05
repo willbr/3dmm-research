@@ -3392,8 +3392,12 @@ C89 now owns graphics forest and node links. It inserts and unlinks roots,
 children and siblings, and reorders siblings within their list. Moving a
 root uses the forest head. A self-move leaves the sibling order unchanged.
 Kauai still supplies invalidation and the existing diagnostics.
-Next, move graphics-object release and child teardown sequencing into
-C89, preserving its invalidation and window cleanup order.
+C89 now sequences graphics-object release, child teardown, unlinking and
+resource cleanup. Final release invalidates the object before draining
+its children. Shutdown clears the root window association and retains the
+root port until its children have released their borrowed links.
+Next, move rectangle propagation through the graphics tree into C89,
+including relative bounds and clipping against the parent's visible area.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

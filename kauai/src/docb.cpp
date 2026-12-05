@@ -1119,7 +1119,7 @@ void DocumentMDIWindow::ActivateNext(PDocumentDisplayGraphicsObject pddg)
     ulong grfgte;
     PGraphicsObject pgob;
 
-    if (_fFreeing)
+    if (FFreeing())
         return;
 
     gte.Init(this, fgteNil);
@@ -1201,8 +1201,8 @@ void DocumentMainWindow::Release(void)
     AssertThis(fobjAssertFull);
     if (_references.count <= 1)
     {
-        Assert(!_fFreeing, "we're recursing into the destructor!");
-        _fFreeing = fTrue;
+        Assert(!FFreeing(), "we're recursing into the destructor!");
+        MarkFreeing();
         ReleasePpo(&_paldsed);
         _idsedRoot = ivNil;
     }
@@ -1337,7 +1337,7 @@ void DocumentMainWindow::RemoveDsg(PDocumentScrollGraphicsObject pdsg)
 {
     long idsedStart;
 
-    if (!_fFreeing)
+    if (!FFreeing())
     {
         _RemoveDsg(pdsg, &idsedStart);
         _Layout(idsedStart);

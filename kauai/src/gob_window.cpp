@@ -45,8 +45,7 @@ bool GraphicsObject::FAttachHwnd(CoreNative::WindowHandle hwnd)
     if (_hwnd != hNil)
     {
         ReleasePpo(&_pgpt);
-        // don't destroy the hwnd - the caller must do that
-        _hwnd = hNil;
+        _ForgetHwnd();
     }
     if (hwnd != hNil)
     {
@@ -56,6 +55,11 @@ bool GraphicsObject::FAttachHwnd(CoreNative::WindowHandle hwnd)
         SetRcFromHwnd();
     }
     return fTrue;
+}
+
+void GraphicsObject::_ForgetHwnd(void)
+{
+    _hwnd = hNil;
 }
 
 /***************************************************************************

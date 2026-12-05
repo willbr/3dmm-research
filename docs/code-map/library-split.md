@@ -9013,8 +9013,11 @@ and preserve each caller's existing visit flags.
 `graphics_tree.c` owns the graphics forest and each object's parent,
 first child and next sibling. It supplies registration, unlinking and
 same-parent reordering, including root moves through the forest head.
-Kauai reads the associated graphics objects and handles diagnostics,
-invalidation and native window cleanup.
+It also sequences final release, child teardown, unlinking and resource
+cleanup. Root shutdown clears the window association before release and
+keeps the shared port alive through child destruction. Kauai reads the
+associated graphics objects and handles diagnostics, invalidation and
+native resource operations.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

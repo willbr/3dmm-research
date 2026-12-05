@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_GRAPHICS_TREE_H
 #define MM_ENGINE_GRAPHICS_TREE_H
+#include "reference.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -9,6 +10,7 @@ typedef struct MMGraphicsTreeNode
 {
     struct MMGraphicsTreeNode *parent, *first_child, *next_sibling;
     void *owner;
+    int freeing;
 } MMGraphicsTreeNode;
 
 typedef struct MMGraphicsTree
@@ -35,6 +37,41 @@ int mm_graphics_tree_move(MMGraphicsTree *, MMGraphicsTreeNode *, MMGraphicsTree
 /* Missing nodes leave the output unchanged. A first sibling yields null. */
 int mm_graphics_tree_previous(const MMGraphicsTree *, const MMGraphicsTreeNode *, MMGraphicsTreeNode **);
 MMGraphicsTreeNode *mm_graphics_tree_last_child(const MMGraphicsTreeNode *);
+
+typedef struct MMGraphicsReleaseServices
+{
+    int (*invalidate)(void *context, void *owner);
+    int (*release)(void *context, void *owner);
+    int (*destroy)(void *context, void *owner);
+    /* Clear the root's window association. Its port stays live through
+     * child teardown because its children can borrow it. */
+    void (*forget_window)(void *context, void *owner);
+} MMGraphicsReleaseServices;
+
+/* Callbacks are synchronous and return positive on success or negative on
+ * error. A retained child may need several releases. Stop on a host error
+ * with the remaining links intact and a finalizing node at zero references.
+ * A terminal destroy may free the node. */
+int mm_graphics_tree_release(MMGraphicsTreeNode *, MMReference *, const MMGraphicsReleaseServices *, void *);
+int mm_graphics_tree_shutdown(MMGraphicsTree *, const MMGraphicsReleaseServices *, void *);
+
+enum MMGraphicsCleanupIssue
+{
+    MM_GRAPHICS_CLEANUP_CHILDREN,
+    MM_GRAPHICS_CLEANUP_MISSING_NODE
+};
+
+typedef struct MMGraphicsCleanupServices
+{
+    void (*issue)(void *owner, int issue);
+    void (*release_port)(void *owner);
+    void (*destroy_window)(void *owner);
+    void (*dispose_variables)(void *owner);
+    void (*release_cursor)(void *owner);
+} MMGraphicsCleanupServices;
+
+void mm_graphics_tree_finish(MMGraphicsTree *, MMGraphicsTreeNode *, const void *port, const void *parent_port,
+                             int has_window, const MMGraphicsCleanupServices *);
 
 #ifdef __cplusplus
 }

@@ -115,6 +115,8 @@ class GraphicsObject : public GraphicsObject_PAR
 
     // tree management
     MMGraphicsTreeNode _treeNode{};
+    struct LifecycleHost;
+    void _ForgetHwnd(void);
 
     static PGraphicsObject _ObjectForNode(const MMGraphicsTreeNode *node)
     {
@@ -136,8 +138,10 @@ class GraphicsObject : public GraphicsObject_PAR
 
     long _grid;
     long _ginDefault : 8;
-    long _fFreeing : 1;
     long _fCreating : 1;
+
+    bool FFreeing() const { return _treeNode.freeing != 0; }
+    void MarkFreeing() { _treeNode.freeing = 1; }
 
     ~GraphicsObject(void);
 

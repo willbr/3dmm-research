@@ -696,11 +696,143 @@ static void graphics_links(void)
     CHECK(mm_graphics_tree_unlink(&tree, &peer) && !tree.first_root);
 }
 
+typedef struct GraphicsLifetime GraphicsLifetime;
+typedef struct GraphicsOwner
+{
+    MMGraphicsTreeNode node;
+    MMReference refs;
+    GraphicsLifetime *host;
+    void *port;
+    int window;
+    char id;
+} GraphicsOwner;
+
+struct GraphicsLifetime
+{
+    MMGraphicsTree tree;
+    GraphicsOwner root, child, peer;
+    char trace[80];
+    int used, fail_child;
+};
+
+static void graphics_trace(GraphicsOwner *owner, char action)
+{
+    GraphicsLifetime *host = owner->host;
+    CHECK(host->used + 2 < (int)sizeof(host->trace));
+    host->trace[host->used++] = action;
+    host->trace[host->used++] = owner->id;
+    host->trace[host->used] = 0;
+}
+
+static int graphics_invalidate(void *context, void *owner)
+{
+    (void)context;
+    CHECK(((GraphicsOwner *)owner)->node.freeing);
+    graphics_trace(owner, 'i');
+    return 1;
+}
+
+static void graphics_cleanup_issue(void *owner, int issue)
+{
+    (void)owner;
+    (void)issue;
+    CHECK(0);
+}
+
+static void graphics_release_port(void *pointer)
+{
+    GraphicsOwner *owner = pointer;
+    MMGraphicsTreeNode *previous;
+    CHECK(!mm_graphics_tree_previous(&owner->host->tree, &owner->node, &previous));
+    CHECK(owner != &owner->host->child && !owner->node.first_child);
+    graphics_trace(owner, 'p');
+}
+
+static void graphics_destroy_window(void *owner) { graphics_trace(owner, 'w'); }
+static void graphics_dispose_variables(void *owner) { graphics_trace(owner, 'v'); }
+static void graphics_release_cursor(void *owner) { graphics_trace(owner, 'c'); }
+
+static int graphics_destroy(void *context, void *pointer)
+{
+    static const MMGraphicsCleanupServices cleanup = {graphics_cleanup_issue, graphics_release_port,
+        graphics_destroy_window, graphics_dispose_variables, graphics_release_cursor};
+    GraphicsOwner *owner = pointer;
+    GraphicsOwner *parent = owner->node.parent ? owner->node.parent->owner : 0;
+    GraphicsLifetime *host = context;
+    graphics_trace(owner, 'd');
+    mm_graphics_tree_finish(&host->tree, &owner->node, owner->port, parent ? parent->port : 0, owner->window,
+                            &cleanup);
+    return 1;
+}
+
+static int graphics_release(void *, void *);
+
+static void graphics_forget_window(void *context, void *pointer)
+{
+    GraphicsOwner *owner = pointer;
+    (void)context;
+    graphics_trace(owner, 'f');
+    owner->window = 0;
+}
+
+static const MMGraphicsReleaseServices graphics_services = {graphics_invalidate, graphics_release,
+    graphics_destroy, graphics_forget_window};
+
+static int graphics_release(void *context, void *pointer)
+{
+    GraphicsOwner *owner = pointer;
+    GraphicsLifetime *host = context;
+    graphics_trace(owner, 'r');
+    if (owner == &host->child && host->fail_child)
+        return -7;
+    return mm_graphics_tree_release(&owner->node, &owner->refs, &graphics_services, context);
+}
+
+static void graphics_owner_init(GraphicsLifetime *host, GraphicsOwner *owner, char id, void *port, int window,
+                                MMGraphicsTreeNode *anchor, int sibling)
+{
+    mm_graphics_tree_link(&host->tree, &owner->node, owner, anchor, sibling);
+    owner->host = host;
+    owner->port = port;
+    owner->window = window;
+    owner->id = id;
+    mm_reference_init(&owner->refs);
+}
+
+static void graphics_lifetime(void)
+{
+    GraphicsLifetime host;
+    memset(&host, 0, sizeof(host));
+    graphics_owner_init(&host, &host.root, 'a', &host.root, 1, 0, 0);
+    graphics_owner_init(&host, &host.child, 'b', host.root.port, 0, &host.root.node, 0);
+    mm_reference_add(&host.root.refs);
+    mm_reference_add(&host.child.refs);
+    CHECK(mm_graphics_tree_release(&host.root.node, &host.root.refs, &graphics_services, &host) == 1);
+    CHECK(host.root.refs.count == 1 && !host.root.node.freeing && !host.used);
+    host.fail_child = 1;
+    CHECK(mm_graphics_tree_release(&host.root.node, &host.root.refs, &graphics_services, &host) == -7);
+    CHECK(host.root.refs.count == 0 && host.root.node.freeing && host.child.refs.count == 2);
+    CHECK(host.root.node.first_child == &host.child.node && !strcmp(host.trace, "iarb"));
+    host.fail_child = 0;
+    CHECK(mm_graphics_tree_release(&host.root.node, &host.root.refs, &graphics_services, &host) == 1);
+    CHECK(host.root.refs.count == 0 && !host.tree.first_root);
+    CHECK(!strcmp(host.trace, "iarb" "iarbrb" "dbvbcb" "dapawavaca"));
+
+    memset(&host, 0, sizeof(host));
+    graphics_owner_init(&host, &host.root, 'a', &host.root, 1, 0, 0);
+    graphics_owner_init(&host, &host.child, 'b', host.root.port, 0, &host.root.node, 0);
+    graphics_owner_init(&host, &host.peer, 'c', &host.peer, 1, &host.root.node, 1);
+    mm_reference_add(&host.root.refs);
+    CHECK(mm_graphics_tree_shutdown(&host.tree, &graphics_services, &host) == 1 && !host.tree.first_root);
+    CHECK(!strcmp(host.trace, "fara" "faraia" "rbdbvbcb" "dapavaca" "fcrcicdcpcvccc"));
+}
+
 int main(void)
 {
     graphs();
     live_links();
     graphics_links();
+    graphics_lifetime();
     ownership();
     queries();
     puts("document lifecycle tests passed");

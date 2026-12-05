@@ -54,9 +54,7 @@ bool GraphicsObject::FAttachHwnd(HWND hwnd)
     if (_hwnd != hNil)
     {
         ReleasePpo(&_pgpt);
-        // don't destroy the hwnd
-        _hwnd = hNil;
-        _hwnd->refCon = 0;
+        _ForgetHwnd();
     }
     if (hwnd != hNil)
     {
@@ -69,6 +67,13 @@ bool GraphicsObject::FAttachHwnd(HWND hwnd)
         SetRcFromHwnd();
     }
     return fTrue;
+}
+
+void GraphicsObject::_ForgetHwnd(void)
+{
+    if (_hwnd != hNil)
+        _hwnd->refCon = 0;
+    _hwnd = hNil;
 }
 
 /***************************************************************************

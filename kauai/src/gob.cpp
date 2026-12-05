@@ -10,12 +10,14 @@
     Graphics object code.
 
 ***************************************************************************/
+#include <exception>
 #ifdef KAUAI_SDL3
 #include "sdl_host.h"
 #include "sdl_studio.h"
 #include <cmath>
 #endif
 #include "frame.h"
+#include "document_storage_host.h"
 #include "handle_services.h"
 ASSERTNAME
 
@@ -58,17 +60,55 @@ void GraphicsObjectBlock::Set(long hid, PGraphicsObject pgob, ulong grfgob, long
         _rcRel = *prcRel;
 }
 
+struct GraphicsObject::LifecycleHost
+{
+    static const MMGraphicsReleaseServices release;
+    static const MMGraphicsCleanupServices cleanup;
+};
+
+const MMGraphicsReleaseServices GraphicsObject::LifecycleHost::release{
+    [](void *context, void *owner) {
+        return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+            static_cast<PGraphicsObject>(owner)->InvalRc(pvNil);
+            return 1;
+        });
+    },
+    [](void *context, void *owner) {
+        return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+            static_cast<PGraphicsObject>(owner)->Release();
+            return 1;
+        });
+    },
+    [](void *, void *owner) {
+        delete static_cast<PGraphicsObject>(owner);
+        return 1;
+    },
+    [](void *, void *owner) { static_cast<PGraphicsObject>(owner)->_ForgetHwnd(); }};
+
+const MMGraphicsCleanupServices GraphicsObject::LifecycleHost::cleanup{
+    [](void *, int issue) {
+        if (issue == MM_GRAPHICS_CLEANUP_CHILDREN)
+        {
+            Bug("gob still has children");
+        }
+        else
+        {
+            Bug("corrupt gob tree");
+        }
+    },
+    [](void *owner) { ReleasePpo(&static_cast<PGraphicsObject>(owner)->_pgpt); },
+    [](void *owner) { _DestroyHwnd(static_cast<PGraphicsObject>(owner)->_hwnd); },
+    [](void *owner) { mm_script_variables_dispose(&static_cast<PGraphicsObject>(owner)->_scriptVariables); },
+    [](void *owner) { ReleasePpo(&static_cast<PGraphicsObject>(owner)->_pcurs); }};
+
 /***************************************************************************
     Static method to shut down all GOBs.
 ***************************************************************************/
 void GraphicsObject::ShutDown(void)
 {
-    while (auto screen = PgobScreen())
-    {
-        screen->FAttachHwnd(hNil);
-        // Releasing the first root advances the forest to its next root.
-        screen->Release();
-    }
+    DocumentStorageHost host(nullptr);
+    mm_graphics_tree_shutdown(&_graphicsTree, &LifecycleHost::release, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -115,29 +155,15 @@ GraphicsObject::GraphicsObject(long hid) : CommandHandler(hid)
 }
 
 /***************************************************************************
-    First tells the app that the gob is dying; then calls Release on all direct
-    child gobs of this GraphicsObject; then calls delete on itself.
+    On final release, invalidate the gob and release its children before
+    destroying it.
 ***************************************************************************/
 void GraphicsObject::Release(void)
 {
     AssertThis(0);
-    PGraphicsObject pgob;
-
-    if (mm_reference_drop(&_references) > 0)
-        return;
-
-    // Mark this gob as being freed (may already be marked)
-    _fFreeing = fTrue;
-
-    // invalidate
-    const auto parent = PgobPar();
-    if (!parent || !parent->_fFreeing)
-        InvalRc(pvNil);
-
-    while (pvNil != (pgob = PgobFirstChild()))
-        pgob->Release();
-
-    delete this;
+    DocumentStorageHost host(nullptr);
+    mm_graphics_tree_release(&_treeNode, &_references, &LifecycleHost::release, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -146,18 +172,9 @@ void GraphicsObject::Release(void)
 GraphicsObject::~GraphicsObject(void)
 {
     AssertThis(0);
-    Assert(!PgobFirstChild(), "gob still has children");
-    if (!mm_graphics_tree_unlink(&_graphicsTree, &_treeNode))
-        Bug("corrupt gob tree");
-
-    // nuke its port and hwnd
     const auto parent = PgobPar();
-    if (pvNil != _pgpt && (!parent || _pgpt != parent->_pgpt))
-        ReleasePpo(&_pgpt);
-    if (_hwnd != hNil)
-        _DestroyHwnd(_hwnd);
-    mm_script_variables_dispose(&_scriptVariables);
-    ReleasePpo(&_pcurs);
+    mm_graphics_tree_finish(&_graphicsTree, &_treeNode, _pgpt, parent ? parent->_pgpt : nullptr,
+                            _hwnd != hNil, &LifecycleHost::cleanup);
 }
 
 /***************************************************************************
