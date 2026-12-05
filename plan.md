@@ -3354,9 +3354,11 @@ testing, and selection of the clipped rectangle for visible fills.
 C89 now owns Kidspace MBMP and MASK cache references, streaming priority,
 registered and content bounds, and hit testing. MBMP draws at its local
 natural size. Missing resources keep the legacy hit and bounds fallbacks.
-Next, finish the Kidspace TILE representation by moving its bitmap
-ownership, fetch and draw dispatch into C89. Preserve its missing-bitmap
-fallbacks and use the shared bitmap cache policy.
+Kidspace TILE now shares C89 bitmap cache ownership and streaming policy
+with MBMP. C89 holds one decoded bitmap through the clipped cell walk and
+preserves the missing-bitmap bounds and hit-test fallbacks.
+Next, move Kidspace video representation sizing and playback lifecycle
+into C89, including suspend and resume behavior for windowed players.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

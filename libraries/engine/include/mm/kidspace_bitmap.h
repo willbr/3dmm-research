@@ -17,6 +17,8 @@ typedef struct MMKidspaceBitmap
 
 void mm_kidspace_bitmap_init(MMKidspaceBitmap *, MMResourceCache *, MMU32 type, MMU32 number, MMResourceBlockReader);
 void mm_kidspace_bitmap_dispose(MMKidspaceBitmap *);
+/* Fetch the bitmap with an owned reference. Release with mm_masked_owner_release. */
+MMMaskedOwner *mm_kidspace_bitmap_fetch(const MMKidspaceBitmap *);
 
 enum { MM_KIDSPACE_BITMAP_MISSING = -1 };
 

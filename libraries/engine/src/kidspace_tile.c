@@ -1,6 +1,7 @@
 /* Kidspace tile layout converted from Kauai kidspace.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/kidspace_tile.h"
+#include "mm/script_kidspace.h"
 #include "mm/wide.h"
 #include <string.h>
 
@@ -230,4 +231,56 @@ void mm_kidspace_tile_draw(const MMKidspaceTileLayout *layout, const MMPixelRect
     vertical.visit = draw_row;
     vertical.context = &drawing;
     visit_axis(&layout->vertical, &vertical);
+}
+
+void mm_kidspace_tiled_bitmap_init(MMKidspaceTiledBitmap *tile, const MMKidspaceTile *record, MMResourceCache *cache,
+                                   MMResourceBlockReader reader)
+{
+    mm_kidspace_tile_init(&tile->layout, record);
+    mm_kidspace_bitmap_init(&tile->bitmap, cache, MM_KIDSPACE_TAG_BITMAP, record->bitmap, reader);
+}
+
+int mm_kidspace_tiled_bitmap_hit(const MMKidspaceTiledBitmap *tile, MMI32 x, MMI32 y)
+{
+    MMI32 source_x, source_y;
+    if (!mm_kidspace_tile_sample(&tile->layout, x, y, &source_x, &source_y))
+        return 0;
+    return mm_kidspace_bitmap_hit(&tile->bitmap, source_x, source_y);
+}
+
+int mm_kidspace_tiled_bitmap_bounds(const MMKidspaceTiledBitmap *tile, MMPixelRect *out)
+{
+    MMPixelRect bitmap;
+    int status = mm_kidspace_bitmap_bounds(&tile->bitmap, 0, &bitmap);
+    mm_kidspace_tile_bounds(&tile->layout, status == MM_KIDSPACE_BITMAP_MISSING ? NULL : &bitmap, out);
+    return status;
+}
+
+typedef struct TiledBitmapDrawing
+{
+    MMMaskedOwner *owner;
+    MMKidspaceTiledBitmapDraw draw;
+    void *context;
+} TiledBitmapDrawing;
+
+static int draw_bitmap_cell(void *context, const MMPixelRect *clip, const MMPixelRect *destination)
+{
+    TiledBitmapDrawing *drawing = (TiledBitmapDrawing *)context;
+    return drawing->draw(drawing->context, drawing->owner, clip, destination);
+}
+
+int mm_kidspace_tiled_bitmap_draw(const MMKidspaceTiledBitmap *tile, const MMPixelRect *clip,
+                                  MMKidspaceTiledBitmapDraw draw, void *context)
+{
+    TiledBitmapDrawing drawing;
+    MMPixelRect bitmap;
+    drawing.owner = mm_kidspace_bitmap_fetch(&tile->bitmap);
+    if (!drawing.owner)
+        return MM_KIDSPACE_BITMAP_MISSING;
+    drawing.draw = draw;
+    drawing.context = context;
+    mm_masked_bounds(mm_masked_owner_bitmap(drawing.owner), mm_masked_native_big_endian(), &bitmap);
+    mm_kidspace_tile_draw(&tile->layout, &bitmap, clip, draw_bitmap_cell, &drawing);
+    mm_masked_owner_release(drawing.owner);
+    return 1;
 }

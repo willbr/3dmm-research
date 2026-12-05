@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_KIDSPACE_TILE_H
 #define MM_ENGINE_KIDSPACE_TILE_H
+#include "kidspace_bitmap.h"
 #include "studio_resource.h"
 
 #ifdef __cplusplus
@@ -34,6 +35,31 @@ typedef int (*MMKidspaceTileDraw)(void *context, const MMPixelRect *clip, const 
  * the full bitmap destination. Return zero to halt the walk. */
 void mm_kidspace_tile_draw(const MMKidspaceTileLayout *, const MMPixelRect *bitmap, const MMPixelRect *clip,
                            MMKidspaceTileDraw, void *context);
+
+typedef struct MMKidspaceTiledBitmap
+{
+    MMKidspaceTileLayout layout;
+    MMKidspaceBitmap bitmap;
+} MMKidspaceTiledBitmap;
+
+/* Initialize from a validated TILE record. Dispose the owned bitmap with
+ * mm_kidspace_bitmap_dispose. Loading remains lazy. */
+void mm_kidspace_tiled_bitmap_init(MMKidspaceTiledBitmap *, const MMKidspaceTile *, MMResourceCache *,
+                                   MMResourceBlockReader);
+/* An outside point misses before lookup. A missing bitmap for an inside
+ * point reports MISSING and counts as a hit. */
+int mm_kidspace_tiled_bitmap_hit(const MMKidspaceTiledBitmap *, MMI32 x, MMI32 y);
+/* A missing bitmap reports MISSING and supplies unregistered tile bounds. */
+int mm_kidspace_tiled_bitmap_bounds(const MMKidspaceTiledBitmap *, MMPixelRect *);
+
+/* Each callback borrows the same decoded bitmap. Return zero to stop the
+ * walk. Callbacks must not throw. */
+typedef int (*MMKidspaceTiledBitmapDraw)(void *context, MMMaskedOwner *, const MMPixelRect *clip,
+                                        const MMPixelRect *destination);
+/* A missing bitmap reports MISSING before testing the clip. Success means
+ * the bitmap loaded, even when the clip excludes every cell. */
+int mm_kidspace_tiled_bitmap_draw(const MMKidspaceTiledBitmap *, const MMPixelRect *clip,
+                                  MMKidspaceTiledBitmapDraw, void *context);
 
 #ifdef __cplusplus
 }

@@ -282,6 +282,58 @@ static void TestBitmapRepresentation()
     held = cached(kctgMask, mask);
     CHECK(held && mm_masked_owner_binding(held)->priority == MM_RESOURCE_NORMAL_PRIORITY);
     ReleaseMaskedBitmap(&held);
+
+    MMKidspaceTile record{{0, 0, 1, 1, 1, 1, 1, 1, 0}, {0, 0, 1, 1, 1, 0, 1, 1, 0}, 4, 3, colour};
+    MMKidspaceTiledBitmap tile;
+    mm_kidspace_tiled_bitmap_init(&tile, &record, cache, ReadCachedMaskedBitmap);
+    mm_kidspace_tile_resize(&tile.layout, 6, 5);
+    CHECK(mm_kidspace_tiled_bitmap_hit(&tile, 6, 0) == 0 && !cached(kctgMbmp, colour));
+    CHECK(mm_kidspace_tiled_bitmap_hit(&tile, 2, 0) == 1 && mm_kidspace_tiled_bitmap_hit(&tile, 3, 0) == 0);
+    CHECK(mm_kidspace_tiled_bitmap_hit(&tile, 2, 2) == 0 && mm_kidspace_tiled_bitmap_hit(&tile, 2, 3) == 1);
+    CHECK(mm_kidspace_tiled_bitmap_bounds(&tile, &bounds) == 1);
+    CHECK(bounds.left == -6 && bounds.top == 2 && bounds.right == 0 && bounds.bottom == 7);
+
+    struct TileDraw
+    {
+        MMMaskedOwner *owner;
+        MMPixelRect clips[6], destinations[6];
+        int count, stop;
+    } trace{};
+    held = cached(kctgMbmp, colour);
+    CHECK(held);
+    trace.owner = held;
+    const MMKidspaceTiledBitmapDraw drawCell = [](void *context, MMMaskedOwner *owner, const MMPixelRect *clip,
+                                                  const MMPixelRect *destination) -> int {
+        auto &trace = *static_cast<TileDraw *>(context);
+        CHECK(owner == trace.owner && trace.count < 6);
+        trace.clips[trace.count] = *clip;
+        trace.destinations[trace.count] = *destination;
+        return ++trace.count != trace.stop;
+    };
+    const MMPixelRect clip{1, 0, 5, 3}, empty{6, 0, 7, 4};
+    CHECK(mm_kidspace_tiled_bitmap_draw(&tile, &clip, drawCell, &trace) == 1 && trace.count == 6);
+    const auto &first = trace.clips[0], &last = trace.clips[5], &destination = trace.destinations[5];
+    CHECK(first.left == 1 && first.top == 0 && first.right == 2 && first.bottom == 2);
+    CHECK(last.left == 3 && last.top == 2 && last.right == 5 && last.bottom == 3);
+    CHECK(destination.left == 1 && destination.top == 1 && destination.right == 5 && destination.bottom == 4);
+    trace.count = 0;
+    trace.stop = 1;
+    CHECK(mm_kidspace_tiled_bitmap_draw(&tile, &clip, drawCell, &trace) == 1 && trace.count == 1);
+    CHECK(mm_kidspace_tiled_bitmap_draw(&tile, &empty, drawCell, &trace) == 1 && trace.count == 1);
+    tile.bitmap.streaming = 1;
+    mm_kidspace_bitmap_dispose(&tile.bitmap);
+    CHECK(mm_masked_owner_binding(held)->priority == MM_RESOURCE_TOSS_PRIORITY);
+    ReleaseMaskedBitmap(&held);
+    CHECK(!cached(kctgMbmp, colour));
+
+    record.bitmap = 0xffffff01U;
+    mm_kidspace_tiled_bitmap_init(&tile, &record, cache, ReadCachedMaskedBitmap);
+    CHECK(mm_kidspace_tiled_bitmap_hit(&tile, 4, 0) == 0);
+    CHECK(mm_kidspace_tiled_bitmap_hit(&tile, 0, 0) == MM_KIDSPACE_BITMAP_MISSING);
+    CHECK(mm_kidspace_tiled_bitmap_draw(&tile, &empty, drawCell, &trace) == MM_KIDSPACE_BITMAP_MISSING);
+    CHECK(mm_kidspace_tiled_bitmap_bounds(&tile, &bounds) == MM_KIDSPACE_BITMAP_MISSING);
+    CHECK(bounds.left == 0 && bounds.top == 0 && bounds.right == 4 && bounds.bottom == 3);
+    mm_kidspace_bitmap_dispose(&tile.bitmap);
     mm_kidspace_bitmap_dispose(&missing);
     ReleasePpo(&file);
 }

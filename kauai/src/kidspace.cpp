@@ -1841,11 +1841,7 @@ PGraphicalObjectRepresentationTiled GraphicalObjectRepresentationTiled::PgortNew
     if (pvNil == (pgort = NewObj GraphicalObjectRepresentationTiled))
         return pvNil;
 
-    mm_kidspace_tile_init(&pgort->_layout, &tile);
-    pgort->_resourceCache = cache;
-    mm_resource_cache_retain(cache);
-    pgort->_ctg = kctgMbmp;
-    pgort->_cno = tile.bitmap;
+    mm_kidspace_tiled_bitmap_init(&pgort->_tile, &tile, cache, ReadCachedMaskedBitmap);
 
     AssertPo(pgort, 0);
     return pgort;
@@ -1856,10 +1852,7 @@ PGraphicalObjectRepresentationTiled GraphicalObjectRepresentationTiled::PgortNew
 ***************************************************************************/
 GraphicalObjectRepresentationTiled::~GraphicalObjectRepresentationTiled(void)
 {
-    if (_fStream && pvNil != _resourceCache && ctgNil != _ctg)
-        mm_resource_cache_priority(_resourceCache, crepToss, _ctg, _cno, ReadCachedMaskedBitmap, rscNil);
-    if (_resourceCache)
-        mm_resource_cache_release(_resourceCache);
+    mm_kidspace_bitmap_dispose(&_tile.bitmap);
 }
 
 /***************************************************************************
@@ -1871,28 +1864,16 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    auto pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno);
-    if (!pmbmp)
-    {
-        Warn("Couldn't load kidspace bitmap");
-        return;
-    }
-
-    AssertMaskedBitmap(pmbmp);
-    RC rc;
-    GetMaskedBitmapBounds(pmbmp, &rc);
-    const MMPixelRect bitmap{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
     const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
     struct TileDrawHost
     {
         PGraphicsEnvironment environment;
-        PMaskedBitmapMBMP bitmap;
         std::exception_ptr error;
-    } host{pgnv, pmbmp, {}};
+    } host{pgnv, {}};
 
-    mm_kidspace_tile_draw(
-        &_layout, &bitmap, &clip,
-        [](void *context, const MMPixelRect *cell, const MMPixelRect *destination) -> int {
+    const auto status = mm_kidspace_tiled_bitmap_draw(
+        &_tile, &clip,
+        [](void *context, MMMaskedOwner *bitmap, const MMPixelRect *cell, const MMPixelRect *destination) -> int {
             auto &host = *static_cast<TileDrawHost *>(context);
             RC clip, target;
             clip.Set(cell->left, cell->top, cell->right, cell->bottom);
@@ -1900,7 +1881,7 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
             try
             {
                 host.environment->ClipRc(&clip);
-                host.environment->DrawMbmp(host.bitmap, &target);
+                host.environment->DrawMbmp(bitmap, &target);
                 return 1;
             }
             catch (...)
@@ -1910,9 +1891,10 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
             }
         },
         &host);
-    ReleaseMaskedBitmap(&pmbmp);
     if (host.error)
         std::rethrow_exception(host.error);
+    if (status == MM_KIDSPACE_BITMAP_MISSING)
+        Warn("Couldn't load kidspace bitmap");
 }
 
 /***************************************************************************
@@ -1921,25 +1903,14 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
 bool GraphicalObjectRepresentationTiled::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-    PMaskedBitmapMBMP pmbmp;
-    RC rc;
-    MMI32 sourceX, sourceY;
     const auto x = static_cast<MMI32>(xp), y = static_cast<MMI32>(yp);
-
-    if (xp != x || yp != y || !mm_kidspace_tile_sample(&_layout, x, y, &sourceX, &sourceY))
+    if (xp != x || yp != y)
         return fFalse;
 
-    if (pvNil == (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
-    {
+    const auto hit = mm_kidspace_tiled_bitmap_hit(&_tile, x, y);
+    if (hit == MM_KIDSPACE_BITMAP_MISSING)
         Warn("Couldn't load kidspace bitmap");
-        return fTrue;
-    }
-    AssertMaskedBitmap(pmbmp);
-
-    GetMaskedBitmapBounds(pmbmp, &rc);
-    const bool inside = MaskedBitmapContains(pmbmp, sourceX + rc.xpLeft, sourceY + rc.ypTop);
-    ReleaseMaskedBitmap(&pmbmp);
-    return inside;
+    return hit != 0;
 }
 
 /***************************************************************************
@@ -1952,7 +1923,7 @@ void GraphicalObjectRepresentationTiled::SetDxpDyp(long dxpPref, long dypPref)
     AssertIn(dxpPref, 0, kcbMax);
     AssertIn(dypPref, 0, kcbMax);
 
-    mm_kidspace_tile_resize(&_layout, static_cast<MMI32>(dxpPref), static_cast<MMI32>(dypPref));
+    mm_kidspace_tile_resize(&_tile.layout, static_cast<MMI32>(dxpPref), static_cast<MMI32>(dypPref));
 }
 
 /***************************************************************************
@@ -1963,21 +1934,10 @@ void GraphicalObjectRepresentationTiled::GetRc(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
     MMPixelRect bounds;
-    auto pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno);
-    if (!pmbmp)
-    {
-        mm_kidspace_tile_bounds(&_layout, nullptr, &bounds);
-        prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
-        Warn("Couldn't load kidspace bitmap");
-        return;
-    }
-    AssertMaskedBitmap(pmbmp);
-    RC rc;
-    GetMaskedBitmapBounds(pmbmp, &rc);
-    ReleaseMaskedBitmap(&pmbmp);
-    const MMPixelRect bitmap{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
-    mm_kidspace_tile_bounds(&_layout, &bitmap, &bounds);
+    const auto status = mm_kidspace_tiled_bitmap_bounds(&_tile, &bounds);
     prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    if (status == MM_KIDSPACE_BITMAP_MISSING)
+        Warn("Couldn't load kidspace bitmap");
 }
 
 /***************************************************************************
@@ -1989,7 +1949,7 @@ void GraphicalObjectRepresentationTiled::GetRcContent(RC *prc)
     AssertVarMem(prc);
 
     MMPixelRect content;
-    mm_kidspace_tile_content_bounds(&_layout, &content);
+    mm_kidspace_tile_content_bounds(&_tile.layout, &content);
     prc->Set(content.left, content.top, content.right, content.bottom);
 }
 
@@ -2000,7 +1960,7 @@ void GraphicalObjectRepresentationTiled::GetRcContent(RC *prc)
 void GraphicalObjectRepresentationTiled::Stream(bool fStream)
 {
     AssertThis(0);
-    _fStream = FPure(fStream);
+    _tile.bitmap.streaming = fStream;
 }
 
 /***************************************************************************

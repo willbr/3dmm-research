@@ -124,12 +124,7 @@ class GraphicalObjectRepresentationTiled : public GraphicalObjectRepresentationT
     RTCLASS_DEC
 
   protected:
-    MMResourceCache *_resourceCache = nullptr;
-    ChunkTagOrType _ctg;
-    ChunkNumber _cno;
-    MMKidspaceTileLayout _layout;
-
-    bool _fStream;
+    MMKidspaceTiledBitmap _tile{};
 
     ~GraphicalObjectRepresentationTiled(void);
 

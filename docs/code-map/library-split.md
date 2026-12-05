@@ -8945,9 +8945,10 @@ destination. MASK participates in hit testing and bounds measurement.
 A missing resource yields an empty rectangle and counts as a hit.
 `kidspace_tile.c` computes the flex extents and content bounds. It scales
 bitmap registration points proportionally and maps hit tests through the
-repeated bitmap segments. It also visits clipped tile cells in draw order
-with their full bitmap destinations. Kauai applies each clip and draws its
-masked bitmap through the graphics environment.
+repeated bitmap segments. The tiled representation uses the shared bitmap
+cache owner and holds one decoded bitmap through the clipped cell walk.
+It preserves unregistered bounds and inside hits when the bitmap is
+missing. Kauai applies each cell clip and draws the borrowed bitmap.
 `kidspace_placement.c` owns the current graphical representation reference,
 its resource key, streaming preference, registration offset and deferred
 placement state. It tries the animation selector before the graphical

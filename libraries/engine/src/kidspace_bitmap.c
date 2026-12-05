@@ -27,7 +27,7 @@ void mm_kidspace_bitmap_dispose(MMKidspaceBitmap *bitmap)
     mm_resource_cache_release(cache);
 }
 
-static MMMaskedOwner *fetch(const MMKidspaceBitmap *bitmap)
+MMMaskedOwner *mm_kidspace_bitmap_fetch(const MMKidspaceBitmap *bitmap)
 {
     return bitmap->cache ? mm_resource_cache_fetch_owned_chunk(bitmap->cache, bitmap->type, bitmap->number,
                                                                bitmap->reader, mm_masked_owner_services()) : NULL;
@@ -46,7 +46,7 @@ int mm_kidspace_bitmap_draw(const MMKidspaceBitmap *bitmap, MMKidspaceBitmapDraw
     MMPixelRect bounds;
     if (bitmap->type != MM_KIDSPACE_TAG_BITMAP)
         return 0;
-    owner = fetch(bitmap);
+    owner = mm_kidspace_bitmap_fetch(bitmap);
     if (!owner)
         return MM_KIDSPACE_BITMAP_MISSING;
     mm_masked_bounds(mm_masked_owner_bitmap(owner), mm_masked_native_big_endian(), &bounds);
@@ -58,7 +58,7 @@ int mm_kidspace_bitmap_draw(const MMKidspaceBitmap *bitmap, MMKidspaceBitmapDraw
 
 int mm_kidspace_bitmap_hit(const MMKidspaceBitmap *bitmap, MMI32 x, MMI32 y)
 {
-    MMMaskedOwner *owner = fetch(bitmap);
+    MMMaskedOwner *owner = mm_kidspace_bitmap_fetch(bitmap);
     const MMMaskedBitmap *pixels;
     MMPixelRect bounds;
     int hit, big;
@@ -75,7 +75,7 @@ int mm_kidspace_bitmap_hit(const MMKidspaceBitmap *bitmap, MMI32 x, MMI32 y)
 
 int mm_kidspace_bitmap_bounds(const MMKidspaceBitmap *bitmap, int content, MMPixelRect *out)
 {
-    MMMaskedOwner *owner = fetch(bitmap);
+    MMMaskedOwner *owner = mm_kidspace_bitmap_fetch(bitmap);
     if (!owner)
     {
         out->left = out->top = out->right = out->bottom = 0;
