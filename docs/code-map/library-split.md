@@ -3365,6 +3365,12 @@ colour before layout and opaque paper after layout, chooses the indexed or
 packed painter, and frames the logical bounds after a successful draw.
 The graphics port supplies brush and surface services and reports whether
 the active provider supports software RGB555 drawing.
+`pixel_paint.c` also sequences the Windows fallback. It clips before
+selecting or measuring the font, inverts and synchronizes before native
+output, and schedules the outline after the output flush.
+`font_metrics.c` shares alignment offsets between native logical bounds
+and portable placement. GDI supplies the extents and the selected
+font's cell metrics.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

@@ -84,6 +84,23 @@ typedef struct MMFontDrawRun
  * logical rectangle after a successful draw. Callbacks must not throw. */
 int mm_font_draw_run(MMI32 depth, int ink, int paper, const MMFontDrawRun *);
 
+typedef struct MMFontNativeDraw
+{
+    void *context;
+    int (*clip)(void *);
+    int (*select_font)(void *);
+    /* Also selects the font when the bounds require native measurement. */
+    int (*bounds)(void *, MMPixelRect *);
+    int (*invert_and_sync)(void *, const MMPixelRect *);
+    int (*output_and_flush)(void *, MMI32 x, MMI32 y, int opaque, int black_ink);
+    void (*outline)(void *, const MMPixelRect *); /* Optional boxed outline. */
+} MMFontNativeDraw;
+
+/* Windows fallback for unsupported software text. Ink and paper use the
+ * MM_PIXEL modes. Failed callbacks stop the sequence. Callbacks must not
+ * throw. The native output uses the anchor except for vertical centering. */
+int mm_font_draw_native(MMI32 x, MMI32 y, int vertical, int ink, int paper, const MMFontNativeDraw *);
+
 #ifdef __cplusplus
 }
 #endif

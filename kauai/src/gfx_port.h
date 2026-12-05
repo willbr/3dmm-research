@@ -58,6 +58,8 @@ class GraphicsPort : public GraphicsPort_PAR
     long _cactLock;
     void _EnsurePalette(void);
     bool _FCopyIndexedDouble(const MMPixelSurface &, const RC &source, const RC &destination, GraphicsDrawingData *);
+    static int _TextColourMode(AbstractColor);
+    void _DrawTextFrame(GraphicsDrawingData *, const MMPixelRect &);
 #endif
 #ifdef KAUAI_SDL3
     MMFontFaceCache _textFace{};
@@ -149,6 +151,7 @@ class GraphicsPort : public GraphicsPort_PAR
 
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);
+    void _DrawGdiText(achar *, long count, SystemPoint, GraphicsDrawingData *, bool opaque, bool black);
     void _SetAptBrush(AbstractPattern *papt);
     void _SetAcrBrush(AbstractColor acr);
     void _SetStockBrush(int wType);

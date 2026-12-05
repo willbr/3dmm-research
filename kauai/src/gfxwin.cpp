@@ -20,6 +20,8 @@
 #include "dib_frame.h"
 #include "font_gdi.h"
 #endif
+#include "mm/font_paint.h"
+#include "text_draw_callback.h"
 #include "frame.h"
 ASSERTNAME
 // The enumeration callback is native implementation detail, not font API.
@@ -1494,70 +1496,85 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
     if(_prgbPixels && (_cbitPixel==8 || _cbitPixel==32))KauaiFonts::RecordFontFallback(false);
 #endif
 
-    AbstractColor acrFore, acrBack;
-    SystemRectangle rcs;
-
-    if (!_SetClip(pgdd->prcsClip))
-        return;
-    acrBack = pgdd->acrBack;
-    if (acrBack == kacrInvert || (pdsf->grfont & fontBoxed) || pdsf->tav == tavCenter)
+    using KauaiFonts::TextDrawCallback;
+    struct GdiText
     {
-        // GetRcsFromRgch calls _SetTextProps, so we don't need to here
-        GetRcsFromRgch(&rcs, prgch, cch, pts, pdsf);
-        if (acrBack == kacrInvert)
-        {
-            GraphicsDrawingData gdd = *pgdd;
-
-            acrBack = kacrClear;
-            gdd.grfgdd = fgddFill;
-            gdd.acrFore = kacrInvert;
-            DrawRcs(&rcs, &gdd);
+        GraphicsPort &port;
+        GraphicsDrawingData *drawing;
+        FontDescription *font;
+        achar *text;
+        long count;
+        SystemPoint anchor;
+        std::exception_ptr error;
+    } draw{*this, pgdd, pdsf, prgch, cch, pts, {}};
+    const MMFontNativeDraw services{&draw,
+        [](void *context) -> int {
+            auto &draw = *static_cast<GdiText *>(context);
+            return TextDrawCallback(draw.error, [&] { return draw.port._SetClip(draw.drawing->prcsClip); });
+        },
+        [](void *context) -> int {
+            auto &draw = *static_cast<GdiText *>(context);
+            return TextDrawCallback(draw.error, [&] {
+                draw.port._SetTextProps(draw.font);
+                return true;
+            });
+        },
+        [](void *context, MMPixelRect *bounds) -> int {
+            auto &draw = *static_cast<GdiText *>(context);
+            return TextDrawCallback(draw.error, [&] {
+                SystemRectangle rcs;
+                draw.port.GetRcsFromRgch(&rcs, draw.text, draw.count, draw.anchor, draw.font);
+                *bounds = {rcs.left, rcs.top, rcs.right, rcs.bottom};
+                return true;
+            });
+        },
+        [](void *context, const MMPixelRect *bounds) -> int {
+            auto &draw = *static_cast<GdiText *>(context);
+            return TextDrawCallback(draw.error, [&] {
+                SystemRectangle rcs{bounds->left, bounds->top, bounds->right, bounds->bottom};
+                GraphicsDrawingData fill = *draw.drawing;
+                fill.grfgdd = fgddFill;
+                fill.acrFore = kacrInvert;
+                draw.port.DrawRcs(&rcs, &fill);
 #ifdef KAUAI_SDL3
-            // The background may have been inverted in CPU storage after
-            // _SetClip uploaded the old pixels for native text drawing.
-            if (!_UploadNativePixels()) return;
+                // Inversion may have changed CPU storage since _SetClip's upload.
+                return draw.port._UploadNativePixels();
+#else
+                return true;
 #endif
-        }
-    }
-    else
-        _SetTextProps(pdsf);
+            });
+        },
+        [](void *context, MMI32 x, MMI32 y, int opaque, int black) -> int {
+            auto &draw = *static_cast<GdiText *>(context);
+            return TextDrawCallback(draw.error, [&] {
+                draw.port._DrawGdiText(draw.text, draw.count, {x, y}, draw.drawing, opaque != 0, black != 0);
+                return true;
+            });
+        },
+        pdsf->grfont & fontBoxed ? +[](void *context, const MMPixelRect *bounds) {
+            auto &draw = *static_cast<GdiText *>(context);
+            TextDrawCallback(draw.error, [&] {
+                draw.port._DrawTextFrame(draw.drawing, *bounds);
+                return true;
+            });
+        } : nullptr};
+    mm_font_draw_native(pts.x, pts.y, pdsf->tav, _TextColourMode(pgdd->acrFore), _TextColourMode(pgdd->acrBack),
+                        &services);
+    if (draw.error)
+        std::rethrow_exception(draw.error);
+}
 
-    if (acrBack == kacrClear)
-        SetBkMode(_hdc, TRANSPARENT);
-    else
-    {
-        SetBkMode(_hdc, OPAQUE);
-        SetBkColor(_hdc, _Scr(acrBack));
-    }
-
-    if (pgdd->acrFore == kacrClear || pgdd->acrFore == kacrInvert)
-    {
-        BugVar("Unsupported DrawRgch() foreground color", &pgdd->acrFore);
-        acrFore = kacrBlack;
-    }
-    else
-        acrFore = pgdd->acrFore;
-    SetTextColor(_hdc, _Scr(acrFore));
-
-    // Windows won't vertically center via text alignment flags, so we need
-    // to do it ourselves.
-    if (pdsf->tav == tavCenter)
-        pts.y = rcs.top;
-
-    TextOut(_hdc, pts.x, pts.y, prgch, cch);
+void GraphicsPort::_DrawGdiText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
+                                bool opaque, bool black)
+{
+    SetBkMode(_hdc, opaque ? OPAQUE : TRANSPARENT);
+    if (opaque)
+        SetBkColor(_hdc, _Scr(drawing->acrBack));
+    if (black)
+        BugVar("Unsupported DrawRgch() foreground color", &drawing->acrFore);
+    SetTextColor(_hdc, _Scr(black ? kacrBlack : drawing->acrFore));
+    TextOut(_hdc, point.x, point.y, text, count);
     _Flush();
-
-    if (pdsf->grfont & fontBoxed)
-    {
-        GraphicsDrawingData gdd = *pgdd;
-
-        gdd.dxpPen = gdd.dypPen = 1;
-        gdd.grfgdd = fgddFrame | fgddPattern;
-        gdd.apt = vaptGray;
-        gdd.apt.MoveOrigin(-_ptBase.xp, -_ptBase.yp);
-        gdd.acrBack = kacrClear;
-        DrawRcs(&rcs, &gdd);
-    }
 }
 
 /***************************************************************************
@@ -1582,67 +1599,22 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
     if(_prgbPixels)KauaiFonts::RecordFontFallback(true);
 #endif
 
+    _SetTextProps(pdsf);
     SIZE dpt;
     TEXTMETRIC txm;
-    long dxp, dyp;
-
-    _SetTextProps(pdsf);
-#ifdef KAUAI_SDL3
-    if (!_hdc)
+    if (!_hdc || !GetTextMetrics(_hdc, &txm) || !GetTextExtentPoint32(_hdc, prgch, cch, &dpt))
     {
         *prcs = {};
         return;
     }
-#endif
-    GetTextMetrics(_hdc, &txm);
-    txm.tmHeight += txm.tmExternalLeading;
-    GetTextExtentPoint32(_hdc, prgch, cch, &dpt);
-
-    switch (pdsf->tav)
-    {
-    default:
+    const MMFontCellMetrics cell{txm.tmAscent, txm.tmHeight, txm.tmExternalLeading};
+    MMPixelRect bounds;
+    const unsigned invalid = mm_font_native_bounds(&cell, dpt.cx, pts.x, pts.y, pdsf->tah, pdsf->tav, &bounds);
+    if (invalid & MM_FONT_INVALID_VERTICAL)
         BugVar("bogus vertical alignment", &pdsf->tav);
-        // Fall through.
-
-    case tavTop:
-        dyp = 0;
-        break;
-
-    case tavCenter:
-        dyp = -(txm.tmHeight / 2);
-        break;
-
-    case tavBaseline:
-        dyp = -txm.tmAscent;
-        break;
-
-    case tavBottom:
-        dyp = -txm.tmHeight;
-        break;
-    }
-
-    switch (pdsf->tah)
-    {
-    default:
+    if (invalid & MM_FONT_INVALID_HORIZONTAL)
         BugVar("bogus horizontal alignment", &pdsf->tah);
-        // Fall through.
-
-    case tahLeft:
-        dxp = 0;
-        break;
-
-    case tahCenter:
-        dxp = -dpt.cx / 2;
-        break;
-
-    case tahRight:
-        dxp = -dpt.cx;
-        break;
-    }
-    prcs->left = pts.x + dxp;
-    prcs->right = pts.x + dpt.cx + dxp;
-    prcs->top = pts.y + dyp;
-    prcs->bottom = pts.y + txm.tmHeight + dyp;
+    *prcs = {bounds.left, bounds.top, bounds.right, bounds.bottom};
 }
 
 #ifdef KAUAI_SDL3
@@ -1769,7 +1741,7 @@ void GraphicsPort::_SetTextProps(FontDescription *pdsf)
         TA_CENTER, // tahCenter
         TA_RIGHT   // tahRight
     };
-    static _mptavw[] = {
+    static int _mptavw[] = {
         TA_TOP,      // tavTop
         TA_TOP,      // tavCenter + code
         TA_BASELINE, // tavBaseline
@@ -1803,7 +1775,9 @@ LSetAlignment:
     // Set the text alignment.
     if (pdsf->tav != _dsf.tav || pdsf->tah != _dsf.tah)
     {
-        SetTextAlign(_hdc, _mptahw[pdsf->tah] | _mptavw[pdsf->tav]);
+        const auto horizontal = pdsf->tah >= tahLeft && pdsf->tah < tahLim ? pdsf->tah : tahLeft;
+        const auto vertical = pdsf->tav >= tavTop && pdsf->tav < tavLim ? pdsf->tav : tavTop;
+        SetTextAlign(_hdc, _mptahw[horizontal] | _mptavw[vertical]);
         _dsf.tah = pdsf->tah;
         _dsf.tav = pdsf->tav;
     }

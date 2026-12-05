@@ -30362,3 +30362,36 @@ suite `20261205T020806Z-949763ba`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 Windows GDI text fallback (5 December 2026)
+
+The native fixture checked font selection, vertical centering, inversion,
+output, boxed outlines and failure ordering. Under AddressSanitizer,
+250,000 paired native and portable bounds cases and 540 fallback sequences
+matched the previous policy. The changed C sources passed strict C89 on
+Windows and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+An instrumented GDI fixture compared the parent and updated builds
+directly. All 12,960 rectangle and pixel hashes matched across 1-, 4-, 8-,
+16-, 24- and 32-bit surfaces. The native SDL build passed
+`pixel-storage-gdi` and 6,480 packed font comparisons. The complete
+`font-gdi` test still reported the previously reproduced System font
+metrics mismatch at 24 pixels and style 0.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, the standalone x86 renderer, 25
+Classic checks and 19 engine AddressSanitizer checks passed. The rebuilt
+SDL and Classic applications matched the reference save/load trace. All
+nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T021730Z-9be25d6f`, scrolling-caption
+suite `20261205T021731Z-c8d3f119`, and background suite
+`20261205T021730Z-e31dfec1` matched all 260 seek canvases from the parent
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.
+After moving the shared outline adapter into the graphics-port target,
+seek suites `20261205T022212Z-882c1c0d`, `20261205T022212Z-2813179b` and
+`20261205T022212Z-e41b48e6` matched the same 260 canvases and 18 seek
+comparison statuses.

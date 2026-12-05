@@ -639,6 +639,30 @@ int mm_font_draw_run(MMI32 depth, int ink_mode, int paper_mode, const MMFontDraw
     return 1;
 }
 
+int mm_font_draw_native(MMI32 x, MMI32 y, int vertical, int ink, int paper, const MMFontNativeDraw *services)
+{
+    MMPixelRect bounds;
+    void *context = services->context;
+    if (!services->clip(context))
+        return 0;
+    if (paper == MM_PIXEL_INVERT || services->outline || vertical == MM_FONT_ALIGN_MIDDLE)
+    {
+        if (!services->bounds(context, &bounds))
+            return 0;
+        if (paper == MM_PIXEL_INVERT && !services->invert_and_sync(context, &bounds))
+            return 0;
+        if (vertical == MM_FONT_ALIGN_MIDDLE)
+            y = bounds.top;
+    }
+    else if (!services->select_font(context))
+        return 0;
+    if (!services->output_and_flush(context, x, y, paper == MM_PIXEL_COLOR, ink != MM_PIXEL_COLOR))
+        return 0;
+    if (services->outline)
+        services->outline(context, &bounds);
+    return 1;
+}
+
 int mm_pixel_draw_coverage(const MMPixelSurface *target, const MMPixelCoverage *mask, MMI32 x, MMI32 y, MMU32 sample,
                             int blend_rgb, const MMPixelRect *clip, const struct MMRegion *region)
 {

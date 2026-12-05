@@ -505,6 +505,30 @@ static void check_font_placement(void)
     assert(result.cell.top == result.logical.top && result.cell.bottom == -1073741821L);
 }
 
+static void check_native_font_bounds(void)
+{
+    static const MMFontCellMetrics cell = {9, 12, 3};
+    static const MMFontCellMetrics negative_height = {2, -12, -3};
+    MMPixelRect bounds;
+    MMFontPlacement placement;
+    int h, v;
+    for (h = MM_FONT_ALIGN_LEFT; h <= MM_FONT_ALIGN_RIGHT; ++h)
+        for (v = MM_FONT_ALIGN_TOP; v <= MM_FONT_ALIGN_BOTTOM; ++v)
+        {
+            assert(!mm_font_native_bounds(&cell, 21, 30, 40, h, v, &bounds));
+            assert(mm_font_place(&cell, 21, 30, 40, h, v, &placement));
+            assert(bounds.left == placement.logical.left && bounds.right == placement.logical.right &&
+                   bounds.top == placement.logical.top && bounds.bottom == placement.logical.bottom);
+        }
+    assert(mm_font_native_bounds(&cell, 21, 30, 40, -1, -1, &bounds) ==
+           (MM_FONT_INVALID_HORIZONTAL | MM_FONT_INVALID_VERTICAL));
+    assert(bounds.left == 30 && bounds.top == 40 && bounds.right == 51 && bounds.bottom == 55);
+    assert(!mm_font_native_bounds(&negative_height, -21, 30, 40, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_MIDDLE, &bounds));
+    assert(bounds.left == 40 && bounds.right == 19 && bounds.top == 47 && bounds.bottom == 32);
+    assert(!mm_font_native_bounds(&cell, 21, 2147483647L, 0, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &bounds));
+    assert(bounds.left == 2147483647L && bounds.right == -2147483628L);
+}
+
 typedef struct TestFontRun
 {
     MMFontPlacement placement;
@@ -860,6 +884,7 @@ typedef struct TestDrawRun
     char events[8], fail;
     size_t count;
     int mask, opaque, mode;
+    MMI32 x, y;
 } TestDrawRun;
 
 static int draw_run_event(TestDrawRun *run, char event)
@@ -954,6 +979,73 @@ static void check_font_draw_run(void)
         services.outline = cases[i].boxed ? draw_run_outline : NULL;
         assert(mm_font_draw_run(cases[i].depth, cases[i].ink, cases[i].paper, &services) == cases[i].ok);
         assert(strcmp(run.events, cases[i].events) == 0 && run.mode == cases[i].mode);
+    }
+}
+
+static int native_text_clip(void *context) { return draw_run_event(context, 'C'); }
+static int native_text_select(void *context) { return draw_run_event(context, 'S'); }
+
+static int native_text_bounds(void *context, MMPixelRect *bounds)
+{
+    bounds->left = 1;
+    bounds->top = 2;
+    bounds->right = 9;
+    bounds->bottom = 10;
+    return draw_run_event(context, 'M');
+}
+
+static int native_text_invert(void *context, const MMPixelRect *bounds)
+{
+    assert(bounds->left == 1 && bounds->top == 2 && bounds->right == 9 && bounds->bottom == 10);
+    return draw_run_event(context, 'I');
+}
+
+static int native_text_output(void *context, MMI32 x, MMI32 y, int opaque, int black_ink)
+{
+    TestDrawRun *run = context;
+    run->x = x;
+    run->y = y;
+    run->opaque = opaque;
+    run->mode = black_ink;
+    return draw_run_event(run, 'T');
+}
+
+static void check_native_font_draw(void)
+{
+    static const struct
+    {
+        int vertical, ink, paper, boxed, ok;
+        char fail;
+        const char *events;
+    } cases[] = {
+        {MM_FONT_ALIGN_TOP,      MM_PIXEL_COLOR,  MM_PIXEL_CLEAR,  0, 1, 0,   "CST"},
+        {MM_FONT_ALIGN_BASELINE, MM_PIXEL_COLOR,  MM_PIXEL_COLOR,  0, 1, 0,   "CST"},
+        {MM_FONT_ALIGN_BOTTOM,   MM_PIXEL_CLEAR,  MM_PIXEL_CLEAR,  1, 1, 0,   "CMTO"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_COLOR,  MM_PIXEL_COLOR,  0, 1, 0,   "CMT"},
+        {MM_FONT_ALIGN_BASELINE, MM_PIXEL_INVERT, MM_PIXEL_INVERT, 0, 1, 0,   "CMIT"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_INVERT, MM_PIXEL_INVERT, 1, 1, 0,   "CMITO"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_COLOR,  MM_PIXEL_INVERT, 1, 0, 'C', "C"},
+        {MM_FONT_ALIGN_TOP,      MM_PIXEL_COLOR,  MM_PIXEL_CLEAR,  0, 0, 'S', "CS"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_COLOR,  MM_PIXEL_INVERT, 1, 0, 'M', "CM"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_COLOR,  MM_PIXEL_INVERT, 1, 0, 'I', "CMI"},
+        {MM_FONT_ALIGN_MIDDLE,   MM_PIXEL_COLOR,  MM_PIXEL_INVERT, 1, 0, 'T', "CMIT"}
+    };
+    MMFontNativeDraw services = {NULL, native_text_clip, native_text_select, native_text_bounds,
+                                 native_text_invert, native_text_output, NULL};
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        TestDrawRun run = {0};
+        run.fail = cases[i].fail;
+        services.context = &run;
+        services.outline = cases[i].boxed ? draw_run_outline : NULL;
+        assert(mm_font_draw_native(30, 40, cases[i].vertical, cases[i].ink, cases[i].paper, &services) == cases[i].ok);
+        assert(strcmp(run.events, cases[i].events) == 0);
+        if (strchr(run.events, 'T'))
+        {
+            assert(run.x == 30 && run.y == (cases[i].vertical == MM_FONT_ALIGN_MIDDLE ? 2 : 40));
+            assert(run.opaque == (cases[i].paper == MM_PIXEL_COLOR) && run.mode == (cases[i].ink != MM_PIXEL_COLOR));
+        }
     }
 }
 
@@ -1085,12 +1177,14 @@ int main(void)
     check_glyph_layout();
     check_font_cell_metrics();
     check_font_placement();
+    check_native_font_bounds();
     check_font_layout_run();
     check_font_face_cache();
     check_font_paint();
     check_packed_font_paint();
     check_indexed_font_paint();
     check_font_draw_run();
+    check_native_font_draw();
     check_glyph_composition();
     return 0;
 }

@@ -174,45 +174,75 @@ static int place_span(MMI32 anchor, MMI32 offset, MMI32 extent, MMI32 *first, MM
     return 1;
 }
 
-int mm_font_place(const MMFontCellMetrics *cell, MMI32 advance, MMI32 x, MMI32 y, int horizontal, int vertical,
-                  MMFontPlacement *out)
+static MMI32 half_toward_zero(MMI32 word)
 {
-    MMFontPlacement placed;
-    MMI32 height, left = 0, cell_left = 0, top = 0, cell_top = 0;
-    if (advance < 0 || !valid_cell(cell))
-        return 0;
-    height = cell->cell_height + cell->leading;
+    return word < 0 ? -(MMI32)((0U - (MMU32)word) / 2U) : word / 2;
+}
+
+static unsigned font_offsets(MMI32 advance, MMI32 height, MMI32 ascent, int horizontal, int vertical,
+                             MMI32 *left, MMI32 *top)
+{
+    unsigned invalid = 0;
+    *left = *top = 0;
     switch (horizontal)
     {
     case MM_FONT_ALIGN_LEFT:
         break;
     case MM_FONT_ALIGN_CENTER:
-        left = advance / 2;
-        cell_left = left + advance % 2;
+        *left = half_toward_zero(advance);
         break;
     case MM_FONT_ALIGN_RIGHT:
-        left = cell_left = advance;
+        *left = advance;
         break;
     default:
-        return 0;
+        invalid |= MM_FONT_INVALID_HORIZONTAL;
+        break;
     }
     switch (vertical)
     {
     case MM_FONT_ALIGN_TOP:
         break;
     case MM_FONT_ALIGN_MIDDLE:
-        top = cell_top = height / 2;
+        *top = half_toward_zero(height);
         break;
     case MM_FONT_ALIGN_BASELINE:
-        top = cell_top = cell->ascent;
+        *top = ascent;
         break;
     case MM_FONT_ALIGN_BOTTOM:
-        top = height;
-        cell_top = cell->cell_height;
+        *top = height;
         break;
     default:
-        return 0;
+        invalid |= MM_FONT_INVALID_VERTICAL;
+        break;
     }
+    return invalid;
+}
+
+unsigned mm_font_native_bounds(const MMFontCellMetrics *cell, MMI32 advance, MMI32 x, MMI32 y,
+                               int horizontal, int vertical, MMPixelRect *out)
+{
+    const MMI32 height = mm_signed_word((MMU32)cell->cell_height + (MMU32)cell->leading);
+    MMI32 left, top;
+    const unsigned invalid = font_offsets(advance, height, cell->ascent, horizontal, vertical, &left, &top);
+    out->left = mm_signed_word((MMU32)x - (MMU32)left);
+    out->right = mm_signed_word((MMU32)out->left + (MMU32)advance);
+    out->top = mm_signed_word((MMU32)y - (MMU32)top);
+    out->bottom = mm_signed_word((MMU32)out->top + (MMU32)height);
+    return invalid;
+}
+
+int mm_font_place(const MMFontCellMetrics *cell, MMI32 advance, MMI32 x, MMI32 y, int horizontal, int vertical,
+                  MMFontPlacement *out)
+{
+    MMFontPlacement placed;
+    MMI32 height, left, cell_left, top, cell_top;
+    if (advance < 0 || !valid_cell(cell))
+        return 0;
+    height = cell->cell_height + cell->leading;
+    if (font_offsets(advance, height, cell->ascent, horizontal, vertical, &left, &top))
+        return 0;
+    cell_left = horizontal == MM_FONT_ALIGN_CENTER ? left + advance % 2 : left;
+    cell_top = vertical == MM_FONT_ALIGN_BOTTOM ? cell->cell_height : top;
     if (!place_span(x, left, advance, &placed.logical.left, &placed.logical.right) ||
         !place_span(y, top, height, &placed.logical.top, &placed.logical.bottom) ||
         !place_span(x, cell_left, advance, &placed.cell.left, &placed.cell.right) ||

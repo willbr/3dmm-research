@@ -4,6 +4,7 @@
 #include "sdl_host.h"
 #include "pixel_canvas.h"
 #endif
+#include "mm/font_paint.h"
 #include "pixel_stretch.h"
 #include <cstring>
 #include "frame.h"
@@ -51,6 +52,30 @@ void GraphicsPort::GetPtBase(PT *ppt)
 }
 
 #if defined(WIN) || defined(KAUAI_SDL3)
+static_assert(int(tahLeft) == MM_FONT_ALIGN_LEFT && int(tahCenter) == MM_FONT_ALIGN_CENTER &&
+              int(tahRight) == MM_FONT_ALIGN_RIGHT && int(tavTop) == MM_FONT_ALIGN_TOP &&
+              int(tavCenter) == MM_FONT_ALIGN_MIDDLE && int(tavBaseline) == MM_FONT_ALIGN_BASELINE &&
+              int(tavBottom) == MM_FONT_ALIGN_BOTTOM, "legacy text alignment values");
+
+int GraphicsPort::_TextColourMode(AbstractColor colour)
+{
+    if (colour == kacrClear)
+        return MM_PIXEL_CLEAR;
+    return colour == kacrInvert ? MM_PIXEL_INVERT : MM_PIXEL_COLOR;
+}
+
+void GraphicsPort::_DrawTextFrame(GraphicsDrawingData *drawing, const MMPixelRect &bounds)
+{
+    SystemRectangle rectangle{bounds.left, bounds.top, bounds.right, bounds.bottom};
+    GraphicsDrawingData frame = *drawing;
+    frame.grfgdd = fgddFrame | fgddPattern;
+    frame.dxpPen = frame.dypPen = 1;
+    frame.apt = vaptGray;
+    frame.apt.MoveOrigin(-_ptBase.xp, -_ptBase.yp);
+    frame.acrBack = kacrClear;
+    DrawRcs(&rectangle, &frame);
+}
+
 bool GraphicsPort::_FCopyIndexedDouble(const MMPixelSurface &input, const RC &source, const RC &destination,
                                        GraphicsDrawingData *drawing)
 {

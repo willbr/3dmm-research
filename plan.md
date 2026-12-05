@@ -3088,9 +3088,15 @@ painting, resolves the paper mode, and schedules boxed outlines after
 successful painting. The graphics port supplies native colour, face and
 surface services. GDI RGB555 still uses its native smoothing path.
 
-Next, move the Windows GDI text fallback sequence and logical bounds
-calculation into C89. Preserve selection of the native font, background
-inversion before text output, and pixel synchronization around GDI draws.
+C89 now sequences the Windows GDI text fallback and shares its logical
+alignment offsets with portable text. The GDI adapter supplies font
+selection and metrics, uploads pixels after background inversion, and
+flushes after native text output. Failed native measurement returns an
+empty rectangle.
+
+Next, move the GDI face's mask geometry and cropping into C89. Preserve
+glyph overhang, the opaque paper pass and the coverage used by indexed
+text drawing.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -3,8 +3,8 @@
 #include "font_host.h"
 #include "mm/font_paint.h"
 #include "pixel_canvas.h"
+#include "text_draw_callback.h"
 #include <cstring>
-#include <exception>
 #include <new>
 #include "frame.h"
 #undef size
@@ -50,10 +50,6 @@ bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDe
 {
     if (count < 0 || !_FEnsureTextFace(font))
         return false;
-    static_assert(int(tahLeft) == MM_FONT_ALIGN_LEFT && int(tahCenter) == MM_FONT_ALIGN_CENTER &&
-                  int(tahRight) == MM_FONT_ALIGN_RIGHT && int(tavTop) == MM_FONT_ALIGN_TOP &&
-                  int(tavCenter) == MM_FONT_ALIGN_MIDDLE && int(tavBaseline) == MM_FONT_ALIGN_BASELINE &&
-                  int(tavBottom) == MM_FONT_ALIGN_BOTTOM, "legacy text alignment values");
     struct Run
     {
         KauaiFonts::Face &face;
@@ -92,33 +88,10 @@ bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDe
     return ready;
 }
 
-namespace
-{
-template <class Operation>
-int TextDrawCallback(std::exception_ptr &error, Operation operation)
-{
-    try
-    {
-        return operation();
-    }
-    catch (...)
-    {
-        error = std::current_exception();
-        return 0;
-    }
-}
-
-int TextColourMode(AbstractColor colour)
-{
-    if (colour == kacrClear)
-        return MM_PIXEL_CLEAR;
-    return colour == kacrInvert ? MM_PIXEL_INVERT : MM_PIXEL_COLOR;
-}
-}
-
 bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
                                    FontDescription *font)
 {
+    using KauaiFonts::TextDrawCallback;
     struct Draw
     {
         GraphicsPort &port;
@@ -191,19 +164,12 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
         font->grfont & fontBoxed ? +[](void *context, const MMPixelRect *bounds) {
             auto &draw = *static_cast<Draw *>(context);
             TextDrawCallback(draw.error, [&] {
-                SystemRectangle rectangle{bounds->left, bounds->top, bounds->right, bounds->bottom};
-                GraphicsDrawingData frame = *draw.drawing;
-                frame.grfgdd = fgddFrame | fgddPattern;
-                frame.dxpPen = frame.dypPen = 1;
-                frame.apt = vaptGray;
-                frame.apt.MoveOrigin(-draw.port._ptBase.xp, -draw.port._ptBase.yp);
-                frame.acrBack = kacrClear;
-                draw.port.DrawRcs(&rectangle, &frame);
+                draw.port._DrawTextFrame(draw.drawing, *bounds);
                 return true;
             });
         } : nullptr};
-    const bool drawn = mm_font_draw_run(_prgbPixels ? _cbitPixel : 0, TextColourMode(drawing->acrFore),
-                                       TextColourMode(drawing->acrBack), &services) != 0;
+    const bool drawn = mm_font_draw_run(_prgbPixels ? _cbitPixel : 0, _TextColourMode(drawing->acrFore),
+                                       _TextColourMode(drawing->acrBack), &services) != 0;
     if (draw.error)
         std::rethrow_exception(draw.error);
     return drawn;

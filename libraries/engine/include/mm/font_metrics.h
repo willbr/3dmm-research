@@ -38,6 +38,7 @@ int mm_font_cell_metrics(const MMFontMetricInput *, MMFontCellMetrics *);
 
 enum { MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_RIGHT };
 enum { MM_FONT_ALIGN_TOP, MM_FONT_ALIGN_MIDDLE, MM_FONT_ALIGN_BASELINE, MM_FONT_ALIGN_BOTTOM };
+enum { MM_FONT_INVALID_HORIZONTAL = 1, MM_FONT_INVALID_VERTICAL = 2 };
 
 typedef struct MMFontPlacement
 {
@@ -49,6 +50,11 @@ typedef struct MMFontPlacement
  * rectangles. Odd-width centering keeps the legacy logical and cell origins. */
 int mm_font_place(const MMFontCellMetrics *, MMI32 advance, MMI32 x, MMI32 y, int horizontal, int vertical,
                   MMFontPlacement *);
+
+/* Place GDI's measured logical bounds with native LONG arithmetic. Invalid
+ * alignments use left or top and return the corresponding diagnostic bits. */
+unsigned mm_font_native_bounds(const MMFontCellMetrics *, MMI32 advance, MMI32 x, MMI32 y,
+                               int horizontal, int vertical, MMPixelRect *);
 
 typedef struct MMFontRunProvider
 {
