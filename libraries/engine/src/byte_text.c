@@ -1,6 +1,7 @@
 /* Byte-stream line formatting converted from Kauai textdoc.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/byte_text.h"
+#include "mm/document_scroll.h"
 #include <string.h>
 
 static MMI32 minimum(MMI32 a, MMI32 b)
@@ -173,7 +174,9 @@ MMI32 mm_byte_text_line_at(const MMByteTextView *v, MMI32 line, MMI32 end)
 }
 MMI32 mm_byte_text_line_index(const MMByteTextView *v, MMI32 at, MMI32 visible)
 {
-    MMI32 first = 0, end = minimum(visible + 1, v->lines.count), mid, offset;
+    MMI32 first = 0, end = v->lines.count, mid, offset;
+    if (visible < end)
+        end = visible + 1;
     while (first < end)
     {
         mid = (first + end) / 2;
@@ -186,6 +189,30 @@ MMI32 mm_byte_text_line_index(const MMByteTextView *v, MMI32 at, MMI32 visible)
             return mid;
     }
     return first - 1;
+}
+int mm_byte_text_cached_line_start(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 at, MMI32 *first)
+{
+    MMI32 line = mm_byte_text_line_index(v, at, visible);
+    if (in(line, 0, visible))
+    {
+        *first = rows(v)[line];
+        return 1;
+    }
+    return mm_byte_text_line_start(v, pieces, at, first);
+}
+int mm_byte_text_cached_next_line(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 at, MMI32 *next,
+                                  void *text, MMI32 capacity, unsigned unit)
+{
+    if (!text || capacity == 0)
+    {
+        MMI32 line = mm_byte_text_line_index(v, at, visible);
+        if (in(line, 0, (MMI32)v->lines.count - 1))
+        {
+            *next = rows(v)[line + 1];
+            return 1;
+        }
+    }
+    return mm_byte_text_next_line(v, pieces, at, next, text, capacity, unit);
 }
 void mm_byte_text_set_first_line(MMByteTextView *v, MMI32 at)
 {
@@ -258,6 +285,58 @@ int mm_byte_text_reformat_edit(MMByteTextView *v, MMPieceTable *pieces, MMI32 vi
     ok = reformat(v, pieces, maximum(0, line - 1), visible, added);
     *changed_line = line;
     return reformat(v, pieces, visible, visible, NULL) && ok;
+}
+MMI32 mm_byte_text_scroll_max(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible)
+{
+    MMI32 first = 0;
+    mm_byte_text_cached_line_start(v, pieces, visible, (MMI32)pieces->length - 1, &first);
+    return first;
+}
+int mm_byte_text_scroll(MMByteTextView *v, MMPieceTable *pieces, MMI32 action, MMI32 value, MMI32 visible,
+                         MMI32 whole, MMI32 line_height, MMI32 *first, MMI32 *delta)
+{
+    MMI32 old, target, at, lines = 0, pixels;
+    int ok = 1;
+    if (!v->lines.count || visible < 0 || whole < 0 || line_height <= 0)
+        return 0;
+    old = target = rows(v)[0];
+    switch (action)
+    {
+    case MM_DOC_SCROLL_TO_VALUE:
+        value = maximum(0, minimum(value, mm_byte_text_scroll_max(v, pieces, visible)));
+        mm_byte_text_cached_line_start(v, pieces, visible, value, &target);
+        at = minimum(old, target);
+        while (lines < visible && mm_byte_text_cached_next_line(v, pieces, visible, at, &at, NULL, 0, 1) &&
+               at <= maximum(old, target))
+            ++lines;
+        break;
+    case MM_DOC_SCROLL_PAGE_DOWN:
+    case MM_DOC_SCROLL_LINE_DOWN:
+        lines = action == MM_DOC_SCROLL_PAGE_DOWN ? maximum(1, whole - 1) : 1;
+        lines = minimum(lines, (MMI32)v->lines.count - 1);
+        target = rows(v)[lines];
+        break;
+    case MM_DOC_SCROLL_PAGE_UP:
+    case MM_DOC_SCROLL_LINE_UP:
+        at = action == MM_DOC_SCROLL_PAGE_UP ? maximum(1, whole - 1) : 1;
+        while (lines < at && mm_byte_text_line_start(v, pieces, target - 1, &target))
+            ++lines;
+        break;
+    default:
+        return 0;
+    }
+
+    pixels = lines <= 0x7fffffffL / line_height ? lines * line_height : 0x7fffffffL;
+    *delta = target < old ? -pixels : pixels;
+    *first = target;
+    if (target != old)
+    {
+        mm_byte_text_set_first_line(v, target);
+        ok = mm_byte_text_reformat(v, pieces, 0, visible);
+        if (!mm_byte_text_reformat(v, pieces, visible, visible))
+            ok = 0;
+    }
+    return ok ? 1 : -1;
 }
 int mm_byte_text_finish_edit(MMI32 at, MMI32 inserted, MMI32 deleted, const MMByteTextEditServices *s)
 {

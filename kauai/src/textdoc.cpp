@@ -289,14 +289,15 @@ bool TextDocumentByteStreamDisplay::_FFetchCh(long ich, achar *pch)
 }
 
 /***************************************************************************
-    Find the start of the line that ich is on.
+    Find the start of the line that ich is on.  This routine assumes
+    that the visible line index is valid and tries to use it.
 ***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindLineStart(long ich, long *pich)
+bool TextDocumentByteStreamDisplay::_FFindLineStartCached(long ich, long *pich)
 {
     AssertThis(0);
     AssertVarMem(pich);
     MMI32 first;
-    if (!mm_byte_text_line_start(&_byteText, _pbsf->CorePieces(), ich, &first))
+    if (!mm_byte_text_cached_line_start(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &first))
     {
         TrashVar(pich);
         return fFalse;
@@ -310,7 +311,7 @@ bool TextDocumentByteStreamDisplay::_FFindLineStart(long ich, long *pich)
     with the characters between ich and the line start (but not more
     than cchMax characters).
 ***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindNextLineStart(long ich, long *pich, achar *prgch, long cchMax)
+bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pich, achar *prgch, long cchMax)
 {
     AssertThis(0);
     AssertVarMem(pich);
@@ -318,52 +319,14 @@ bool TextDocumentByteStreamDisplay::_FFindNextLineStart(long ich, long *pich, ac
     if (prgch)
         AssertPvCb(prgch, cchMax * size(achar));
     MMI32 next;
-    if (!mm_byte_text_next_line(&_byteText, _pbsf->CorePieces(), ich, &next, prgch, cchMax, sizeof(achar)))
+    if (!mm_byte_text_cached_next_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &next, prgch, cchMax,
+                                       sizeof(achar)))
     {
         TrashVar(pich);
         return fFalse;
     }
     *pich = next;
     return fTrue;
-}
-
-/***************************************************************************
-    Find the start of the line that ich is on.  This routine assumes
-    that the visible line index is valid and tries to use it.
-***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindLineStartCached(long ich, long *pich)
-{
-    AssertThis(0);
-    long ln = _LnFromIch(ich);
-
-    if (FIn(ln, 0, _clnDisp))
-    {
-        *pich = _IchMinLn(ln);
-        return fTrue;
-    }
-    return _FFindLineStart(ich, pich);
-}
-
-/***************************************************************************
-    Find the next line start after ich.  If prgch is not nil, fills it
-    with the characters between ich and the line start (but not more
-    than cchMax characters).
-***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pich, achar *prgch, long cchMax)
-{
-    AssertThis(0);
-    if (pvNil == prgch || cchMax == 0)
-    {
-        long ln = _LnFromIch(ich);
-
-        if (FIn(ln, 0, _byteText.lines.count - 1))
-        {
-            *pich = _IchMinLn(ln + 1);
-            return fTrue;
-        }
-    }
-
-    return _FFindNextLineStart(ich, pich, prgch, cchMax);
 }
 
 /***************************************************************************
@@ -509,13 +472,7 @@ void TextDocumentByteStreamDisplay::_DrawLine(PGraphicsEnvironment pgnv, RC *prc
 long TextDocumentByteStreamDisplay::_ScvMax(bool fVert)
 {
     if (fVert)
-    {
-        long ich;
-
-        if (!_FFindLineStartCached(_pbsf->IbMac() - 1, &ich))
-            ich = 0;
-        return ich;
-    }
+        return mm_byte_text_scroll_max(&_byteText, _pbsf->CorePieces(), _clnDisp);
 
     return LwMul(_dxpTab, 100);
 }
@@ -536,65 +493,18 @@ void TextDocumentByteStreamDisplay::_Scroll(long scaHorz, long scaVert, long scv
     dyp = 0;
     if (scaVert != scaNil)
     {
-        long ichMin;
-        long ichMinNew;
-        long cln;
-        long ichT;
-
-        ichMin = _IchMinLn(0);
-        switch (scaVert)
+        MMI32 first, delta;
+        const auto result = mm_byte_text_scroll(&_byteText, _pbsf->CorePieces(), scaVert, scvVert, _clnDisp,
+                                                _clnDispWhole, _dypLine, &first, &delta);
+        if (result)
         {
-        default:
+            _scrollPosition.vertical = first;
+            dyp = delta;
+            if (result < 0)
+                Warn("Reformatting failed");
+        }
+        else
             Bug("bad scaVert");
-            ichMinNew = ichMin;
-            break;
-        case scaToVal:
-            scvVert = LwBound(scvVert, 0, _ScvMax(fTrue) + 1);
-            AssertDo(_FFindLineStartCached(scvVert, &ichMinNew), 0);
-
-            for (cln = 0, ichT = LwMin(ichMin, ichMinNew);
-                 cln < _clnDisp && _FFindNextLineStartCached(ichT, &ichT) && (ichT <= ichMin || ichT <= ichMinNew);)
-            {
-                cln++;
-            }
-
-            if (ichMin > ichMinNew)
-                cln = -cln;
-            dyp = LwMul(cln, _dypLine);
-            break;
-
-        case scaPageDown:
-            cln = LwMax(1, _clnDispWhole - 1);
-            goto LDown;
-        case scaLineDown:
-            cln = 1;
-        LDown:
-            cln = LwMin(cln, _byteText.lines.count - 1);
-            dyp = LwMul(cln, _dypLine);
-            ichMinNew = _IchMinLn(cln);
-            break;
-
-        case scaPageUp:
-            cln = LwMax(1, _clnDispWhole - 1);
-            goto LUp;
-        case scaLineUp:
-            cln = 1;
-        LUp:
-            ichMinNew = ichMin;
-            while (cln-- > 0 && _FFindLineStart(ichMinNew - 1, &ichT))
-            {
-                dyp -= _dypLine;
-                ichMinNew = ichT;
-            }
-            break;
-        }
-        _scrollPosition.vertical = ichMinNew;
-        if (ichMinNew != ichMin)
-        {
-            mm_byte_text_set_first_line(&_byteText, ichMinNew);
-            _Reformat(0);
-            _Reformat(_clnDisp);
-        }
     }
 
     _SetScrollValues();

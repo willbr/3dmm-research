@@ -25,6 +25,9 @@ extern "C"
     int mm_byte_text_fetch(MMByteTextView *, MMPieceTable *, MMI32, unsigned char *);
     int mm_byte_text_line_start(MMByteTextView *, MMPieceTable *, MMI32, MMI32 *);
     int mm_byte_text_next_line(MMByteTextView *, MMPieceTable *, MMI32, MMI32 *, void *, MMI32 capacity, unsigned unit);
+    int mm_byte_text_cached_line_start(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 at, MMI32 *first);
+    int mm_byte_text_cached_next_line(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 at, MMI32 *next,
+                                      void *, MMI32 capacity, unsigned unit);
     int mm_byte_text_read(MMPieceTable *, MMI32 first, MMI32 count, void *, unsigned unit);
     void mm_byte_text_invalidate(MMByteTextView *, MMI32 first, MMI32 inserted, MMI32 deleted);
     MMI32 mm_byte_text_line_at(const MMByteTextView *, MMI32 line, MMI32 end);
@@ -35,6 +38,13 @@ extern "C"
     int mm_byte_text_reformat(MMByteTextView *, MMPieceTable *, MMI32 first_line, MMI32 visible);
     int mm_byte_text_reformat_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
                                   MMI32 deleted, MMI32 *changed_line, MMI32 *added, MMI32 *removed);
+    MMI32 mm_byte_text_scroll_max(MMByteTextView *, MMPieceTable *, MMI32 visible);
+    /* Apply an MMDocumentScrollAction to the live line index. Viewport line
+     * counts can be zero before layout. Line height is positive. The index,
+     * first byte and signed pixel delta are published on success (1) or a partial rebuild (-1).
+     * An unhandled action returns 0 and leaves the outputs intact. */
+    int mm_byte_text_scroll(MMByteTextView *, MMPieceTable *, MMI32 action, MMI32 value, MMI32 visible,
+                             MMI32 whole, MMI32 line_height, MMI32 *first, MMI32 *delta);
     typedef struct MMByteTextEditServices
     {
         void *context;

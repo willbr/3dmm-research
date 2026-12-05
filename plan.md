@@ -3471,8 +3471,11 @@ C89 now selects the first visible line for rich-text vertical scrolls and
 reports the pixel displacement. Page movement accounts for partially
 visible lines and advances at least one line when possible. Kauai resolves
 lookups through the live line cache.
-Next, move byte-stream text vertical scrolling into C89, including line and
-page movement and character positions from the scrollbar thumb.
+C89 now scrolls the byte-stream view by line, page or scrollbar thumb
+position. It resolves byte offsets, computes the pixel movement and rebuilds
+the visible line index. Kauai refreshes the bars and moves the view pixels.
+Next, move the rich-text selection scroll-into-view decisions into C89,
+including the choice of the visible line and horizontal adjustment.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

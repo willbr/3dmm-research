@@ -3917,9 +3917,12 @@ remain work. Evidence and platform limits are in
 
 The byte-stream editor uses `byte_text.c` for its 512-byte cache, CR/LF line
 scanning, direct line reads and visible line starts. A C array owns the 32-bit
-byte offsets. Viewport changes and edits rebuild that index through C89. The
-cache keeps the original overlap and invalidation rules, and line reads can
-widen raw bytes for the native renderer. Allocation failure leaves the valid
+byte offsets. Viewport changes, edits and vertical scrolls rebuild that index
+through C89. Line and page scrolls use the fixed line height and the number
+of whole lines in view. Thumb release maps a byte offset to its line start
+and caps displacement at the number of visible lines. The cache keeps the
+original overlap and invalidation rules, and line reads can widen raw bytes
+for the native renderer. Allocation failure leaves the valid
 prefix of the line index available for a later retry. C89 also rebases the
 selection and sequences byte replacements. The view provides drawing and
 notification callbacks.

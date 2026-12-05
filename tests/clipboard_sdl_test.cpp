@@ -78,6 +78,31 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     }
 };
 
+class ScrollableByteView : public TextDocumentByteStreamDisplay
+{
+  public:
+    ScrollableByteView(PTextDocumentByteStream document, PGraphicsObjectBlock block)
+        : TextDocumentByteStreamDisplay(document, block, document->Pbsf(), vpappb->OnnDefFixed(), fontNil,
+                                        vpappb->DypTextDef()) {}
+
+    bool Init() { return _FInit(); }
+    long Vertical() const { return _scrollPosition.vertical; }
+    long FirstByte() const { return mm_byte_text_line_at(&_byteText, 0, -1); }
+    long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
+    long LineHeight() const { return _dypLine; }
+    long Delta() const { return _delta; }
+
+  protected:
+    void _ScrollDxpDyp(long dxp, long dyp) override
+    {
+        _delta = dyp;
+        TextDocumentByteStreamDisplay::_ScrollDxpDyp(dxp, dyp);
+    }
+
+  private:
+    long _delta = 0;
+};
+
 int main()
 {
     auto &host = KauaiSDL::Main();
@@ -241,6 +266,34 @@ int main()
     scroll.rglw[1] = 13;
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
     CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
+
+    char byteText[] = "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj\r\n"
+                      "k\r\nl\r\nm\r\nn\r\no\r\np\r\nq\r\nr\ns\r\nt";
+    auto byteDocument = TextDocumentByteStream::PtxdcNew();
+    CHECK(byteDocument && byteDocument->Pbsf()->FReplace(byteText, sizeof(byteText) - 1, 0, 0));
+    GraphicsObjectBlock byteBlock(12347, root, fgobNil, ginNil, &bounds);
+    auto byteView = NewObj ScrollableByteView(byteDocument, &byteBlock);
+    CHECK(byteView && byteView->Init());
+    RC byteBounds(0, 0, 64, 60);
+    byteView->SetPos(&byteBounds);
+    byteView->Activate(true);
+    Command byteScroll{byteView, cidDoScroll, nullptr, {khidVScroll, scaLineDown, 0, 0}};
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->Vertical() == 3 && byteView->FirstByte() == 3);
+    CHECK(byteView->Delta() == byteView->LineHeight());
+    const auto page = byteView->PageLines();
+    byteScroll.rglw[1] = scaPageDown;
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 3 * (1 + page));
+    CHECK(byteView->Delta() == page * byteView->LineHeight());
+    byteScroll.rglw[1] = scaPageUp;
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 3 && byteView->Vertical() == 3);
+    CHECK(byteView->Delta() == -page * byteView->LineHeight());
+    byteScroll.cid = cidEndScroll;
+    byteScroll.rglw[1] = 8;
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 6 && byteView->Vertical() == 6);
+    CHECK(byteView->Delta() == byteView->LineHeight());
+    byteView->Activate(false);
+    ReleasePpo(&byteView);
+    ReleasePpo(&byteDocument);
     richView->Activate(false);
     plainView->Activate(false);
     ReleasePpo(&richView);

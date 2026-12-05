@@ -98,8 +98,6 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     bool _FFetchCh(long ich, achar *pch);
     void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
     void _FetchLineIch(long ich, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
-    bool _FFindNextLineStart(long ich, long *pich, achar *prgch = pvNil, long cchMax = 0);
-    bool _FFindLineStart(long ich, long *pich);
     bool _FFindNextLineStartCached(long ich, long *pich, achar *prgch = pvNil, long cchMax = 0);
     bool _FFindLineStartCached(long ich, long *pich);
     void _DrawLine(PGraphicsEnvironment pgnv, RC *prcClip, long yp, achar *prgch, long cch);

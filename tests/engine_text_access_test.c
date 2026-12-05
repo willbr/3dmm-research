@@ -1,5 +1,6 @@
 #include "mm/text_access.h"
 #include "mm/byte_text.h"
+#include "mm/document_scroll.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -570,6 +571,62 @@ static void byte_line_index(void)
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }
+static void byte_vertical_scroll(void)
+{
+    static const char input[] = "A\r\nBB\rC\r\n\nDD\rE\rF\rG\r";
+    static const struct
+    {
+        MMI32 action, value, whole, first, delta;
+    } steps[] = {
+        {MM_DOC_SCROLL_LINE_UP, 0, 3, 0, 0},
+        {MM_DOC_SCROLL_LINE_DOWN, 0, 3, 3, 7},
+        {MM_DOC_SCROLL_PAGE_DOWN, 0, 3, 10, 14},
+        {MM_DOC_SCROLL_PAGE_UP, 0, 3, 3, -14},
+        {MM_DOC_SCROLL_PAGE_UP, 0, 3, 0, -7},
+        {MM_DOC_SCROLL_PAGE_DOWN, 0, 1, 3, 7},
+        {MM_DOC_SCROLL_TO_VALUE, 8, 3, 6, 7},
+        {MM_DOC_SCROLL_TO_VALUE, 8, 3, 6, 0},
+        {MM_DOC_SCROLL_TO_VALUE, 999, 3, 17, 21},
+        {MM_DOC_SCROLL_PAGE_DOWN, 0, 3, 19, 7},
+        {MM_DOC_SCROLL_LINE_DOWN, 0, 3, 19, 0},
+        {MM_DOC_SCROLL_TO_VALUE, 999, 3, 17, -7},
+        {MM_DOC_SCROLL_TO_VALUE, -5, 3, 0, -21}
+    };
+    Host h = {0};
+    MMByteTextView view;
+    MMI32 first = -1, delta = -1;
+    unsigned i;
+    init(&h, 1);
+    h.characters = sizeof(input) - 1;
+    memcpy(h.text, input, sizeof(input) - 1);
+    open_pieces(&h);
+    CHECK(mm_byte_text_init(&view, NULL, 1));
+    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_TO_VALUE, 8, 0, 0, 7, &first, &delta) == 1);
+    CHECK(first == 6 && delta == 0 && view.lines.count == 1);
+    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_TO_VALUE, 0, 0, 0, 7, &first, &delta) == 1);
+    CHECK(first == 0 && delta == 0 && view.lines.count == 1);
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3));
+    CHECK(mm_byte_text_scroll_max(&view, &h.pieces, 3) == 17);
+    first = delta = -1;
+    CHECK(!mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_NONE, 0, 3, 3, 7, &first, &delta));
+    CHECK(first == -1 && delta == -1);
+    for (i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i)
+    {
+        CHECK(mm_byte_text_scroll(&view, &h.pieces, steps[i].action, steps[i].value, 3, steps[i].whole, 7,
+                                  &first, &delta) == 1);
+        CHECK(first == steps[i].first && delta == steps[i].delta);
+        CHECK(mm_byte_text_line_at(&view, 0, -1) == first);
+        CHECK(mm_byte_text_scroll_max(&view, &h.pieces, 3) == 17);
+    }
+    CHECK(mm_piece_table_replace(&h.pieces, 0, 19, NULL, 0) == MM_DATA_OK);
+    mm_byte_text_invalidate(&view, 0, 0, 19);
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3) && view.lines.count == 1);
+    CHECK(mm_byte_text_scroll_max(&view, &h.pieces, 3) == 0);
+    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_TO_VALUE, 999, 3, 3, 7, &first, &delta) == 1);
+    CHECK(first == 0 && delta == 0);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
 static void byte_cache_windows(void)
 {
     Host h = {0};
@@ -612,7 +669,7 @@ static void byte_index_failure(void)
     MMByteTextView view;
     MMStorageAllocator allocator;
     int fail = 0;
-    MMI32 i, partial;
+    MMI32 i, partial, first, delta;
     init(&h, 1);
     h.characters = 128;
     memset(h.text, 13, h.characters);
@@ -621,15 +678,18 @@ static void byte_index_failure(void)
     allocator.resize = resize_lines;
     allocator.release = free_lines;
     CHECK(mm_byte_text_init(&view, &allocator, 1));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3));
     fail = 1;
-    CHECK(!mm_byte_text_reformat(&view, &h.pieces, 0, 100));
+    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_LINE_DOWN, 0, 100, 100, 7, &first, &delta) == -1);
+    CHECK(first == 1 && delta == 7);
     partial = view.lines.count;
     CHECK(partial > 1 && partial < 100);
     for (i = 0; i < partial; ++i)
-        CHECK(mm_byte_text_line_at(&view, i, -1) == i);
+        CHECK(mm_byte_text_line_at(&view, i, -1) == i + 1);
     fail = 0;
-    CHECK(mm_byte_text_reformat(&view, &h.pieces, partial - 1, 100) && view.lines.count == 101);
-    CHECK(mm_byte_text_line_at(&view, 100, -1) == 100);
+    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_LINE_DOWN, 0, 100, 100, 7, &first, &delta) == 1);
+    CHECK(first == 2 && delta == 7 && view.lines.count == 101);
+    CHECK(mm_byte_text_line_at(&view, 100, -1) == 102);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }
@@ -641,6 +701,7 @@ int main(void)
     navigation();
     searches();
     byte_line_index();
+    byte_vertical_scroll();
     byte_cache_windows();
     byte_index_failure();
     puts("Text access checks passed");
