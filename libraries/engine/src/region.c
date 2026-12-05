@@ -169,6 +169,23 @@ static MMI32 add_word(MMI32 a, MMI32 b)
     return mm_signed_word((MMU32)a + (MMU32)b);
 }
 
+void mm_region_native_cache_clear(MMRegionNativeCache *cache)
+{
+    static const MMRegionNativeCache empty_cache = {0};
+    if (cache->handle)
+        cache->release(cache->handle);
+    *cache = empty_cache;
+}
+
+void mm_region_native_cache_offset(MMRegionNativeCache *cache, MMI32 dx, MMI32 dy)
+{
+    if (cache->handle)
+    {
+        cache->dx = add_word(cache->dx, dx);
+        cache->dy = add_word(cache->dy, dy);
+    }
+}
+
 void mm_region_offset(MMRegion *region, MMI32 dx, MMI32 dy)
 {
     region->bounds.left = add_word(region->bounds.left, dx);

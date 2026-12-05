@@ -8961,7 +8961,8 @@ Files in `kauai` (see `CMakeLists.txt`):
 
 Plus Win32 implementations: `appbwin.cpp`, `dlgwin.cpp`, `gfxwin.cpp`,
 `fnidialogwin.cpp`, `menuwin.cpp`, `gobwin.cpp`, `regionwin.cpp`,
-`region_native_win.cpp`, `pic.cpp`, `picwin.cpp`, `midi_stream_win.cpp`. Plus `frame.rc` resources.
+`region_native_win.cpp`, `region_gdi.c`, `pic.cpp`, `picwin.cpp`,
+`midi_stream_win.cpp`. Plus `frame.rc` resources.
 
 Linked deps: `kauai-core`, `3DMMForever::AudioMan`, `Msacm32`,
 `Vfw32`, `Winmm`, `mpr`.
@@ -9536,9 +9537,11 @@ Completed platform steps, kept separate from file-format changes:
    Windows behavior with a documented deterministic portable fallback. Public
    core headers no longer include SDK headers; native interop tokens retain ABI.
 
-5. Geometry owns scanline data and an optional opaque cache lifetime. Native
-   `HRGN` construction, translation and destruction live in `region_native_win.cpp`
-   and `regionwin.cpp` on `kauai`. Native picture rendering/import (`pic.cpp`,
+5. Geometry owns scanline data and tracks pending offsets for its optional
+   opaque cache. `region_gdi.c` constructs, translates and releases native
+   `HRGN` handles. `region_native_win.cpp` adapts the Kauai allocator and
+   `regionwin.cpp` provides the legacy native region operations.
+   Native picture rendering/import (`pic.cpp`,
    `picwin.cpp`) also lives there. `PictureData` in core reads/writes the original
    20-byte picture envelope and preserves the opaque payload, including byte order.
    It cannot render EMF/PICT. Loading a Windows picture and saving it again retains

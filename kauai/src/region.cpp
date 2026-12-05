@@ -72,7 +72,9 @@ PRegion Region::PregnNew(RC *rect)
 Region::~Region()
 {
     mm_region_set_rect(&_region, nullptr);
-    ReleasePpo(&_nativeCache);
+#ifdef WIN
+    mm_region_native_cache_clear(&_nativeCache);
+#endif
 }
 
 void Region::SetRc(RC *rect)
@@ -84,13 +86,17 @@ void Region::SetRc(RC *rect)
     }
     else
         mm_region_set_rect(&_region, nullptr);
-    ReleasePpo(&_nativeCache);
+#ifdef WIN
+    mm_region_native_cache_clear(&_nativeCache);
+#endif
 }
 
 void Region::Offset(LegacyLong dx, LegacyLong dy)
 {
     mm_region_offset(&_region, dx, dy);
-    _dptRgn.Offset(dx, dy);
+#ifdef WIN
+    mm_region_native_cache_offset(&_nativeCache, dx, dy);
+#endif
 }
 
 bool Region::FEmpty(RC *rect)
@@ -176,8 +182,10 @@ bool Region::_FApplyRc(MMRegionOperation operation, RC *rect, PRegion other, boo
 
 bool Region::_FResult(MMRegionResult result)
 {
+#ifdef WIN
     if (result == MM_REGION_UPDATED)
-        ReleasePpo(&_nativeCache);
+        mm_region_native_cache_clear(&_nativeCache);
+#endif
     return result != MM_REGION_FAILED;
 }
 
@@ -194,6 +202,5 @@ void Region::MarkMem()
     Region_PAR::MarkMem();
     MarkPv(_region.bands);
     MarkPv(const_cast<void *>(mm_region_band_data(_region.bands)));
-    MarkMemObj(_nativeCache);
 }
 #endif

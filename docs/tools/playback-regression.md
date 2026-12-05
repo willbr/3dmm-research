@@ -30911,3 +30911,30 @@ playback comparison statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows native region cache (5 December 2026)
+
+The native SDL and Classic GDI fixtures checked band order, cached
+handle reuse across queued offsets, independent handle creation and
+geometry changes that invalidate the cache. The debug allocator check
+failed the temporary rectangle allocation and successfully retried.
+Direct GDI fault injection verified that a failed offset released the
+old handle and rebuilt from translated geometry. When recreation failed
+as well, the cache cleared and a later request realized the region.
+
+The native region code passed strict C89 and cross-compiled for Windows
+x86 and x64 in ANSI and Unicode. Windows x64 passed 11 focused checks,
+x86 passed two, Classic passed five and AddressSanitizer passed two.
+Native SDL passed 60 mixed drawing and export comparisons and 111,780
+scroll comparisons. Its existing 24-pixel System font metrics mismatch
+still fails the `font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and
+reproduced their pixel comparisons with retail. The normal-speed
+static-caption suite `20261205T051110Z-0904da5b` matched retail frame
+sequence and mixed PCM on both ports. SDL matched retail sound requests.
+All twelve playback comparison statuses matched the preceding suite,
+including the existing SDL frame timing difference.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

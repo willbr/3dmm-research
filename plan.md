@@ -3181,9 +3181,14 @@ to the bounding rectangle if a complex region cannot be realized.
 Mirror preparation, clip selection, palette updates and pixel upload
 keep their existing order.
 
-Next, move Windows native region construction and cached HRGN lifetime
-into C89. Preserve rectangle ordering, offset reuse and the fallback
-when native region creation fails.
+Windows native region construction and cached `HRGN` lifetime now run in
+C89. Region creation preserves band order. Translations reuse the handle
+when GDI accepts the offset. A failed offset rebuilds from the translated
+geometry and a failed rebuild leaves the port free to clip to the bounds.
+
+Next, move Windows brush creation, selection and ownership out of
+`gfxwin.cpp` into C89. Preserve solid, pattern and stock brush behavior,
+including which handles the port restores or releases after selection.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

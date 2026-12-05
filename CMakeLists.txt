@@ -1190,6 +1190,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_native_win.cpp>
+    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_gdi.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/menuwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/gobwin.cpp>
 )
@@ -1285,7 +1286,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
           "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_raster.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/font_gdi_selection.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/pixel_gdi_dib.c"
-          "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_clip.c")
+          "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_clip.c"
+          "${PROJECT_SOURCE_DIR}/kauai/src/region_gdi.c")
   endif()
   if(TARGET mm-freetype)
     get_target_property(freetype_source freetype SOURCE_DIR)

@@ -24,6 +24,18 @@ typedef struct MMRegionCursor
     MMI32 clip_left;
 } MMRegionCursor;
 
+/* Optional native realization. Zero-initialize before first use. The handle
+ * and its release operation are installed together by the native host. */
+typedef struct MMRegionNativeCache
+{
+    void *handle;
+    void (*release)(void *);
+    MMI32 dx, dy;
+} MMRegionNativeCache;
+
+void mm_region_native_cache_clear(MMRegionNativeCache *);
+void mm_region_native_cache_offset(MMRegionNativeCache *, MMI32 dx, MMI32 dy);
+
 typedef enum MMRegionResult
 {
     MM_REGION_FAILED,

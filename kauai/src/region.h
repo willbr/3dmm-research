@@ -35,8 +35,9 @@ class Region : public Region_PAR
     friend class RegionScanner;
 
     MMRegion _region{};
-    BASE *_nativeCache = nullptr;
-    PT _dptRgn{0, 0}; // pending translation of the optional runtime cache
+#ifdef WIN
+    MMRegionNativeCache _nativeCache{};
+#endif
 
     Region(void)
     {
