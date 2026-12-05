@@ -1,7 +1,7 @@
 /* Document registry, tree traversal and lifecycle transactions. */
 #ifndef MM_ENGINE_DOCUMENT_LIFECYCLE_H
 #define MM_ENGINE_DOCUMENT_LIFECYCLE_H
-#include "types.h"
+#include "tree_walk.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -18,17 +18,13 @@ extern "C"
         MMDocumentNode *first;
         MMI32 untitled;
     } MMDocumentRegistry;
-    typedef struct MMDocumentTree
-    {
-        MMDocumentNode *root, *current;
-        int state;
-    } MMDocumentTree;
+    typedef MMTreeWalk MMDocumentTree;
     enum
     {
-        MM_DOC_TREE_SKIP = 1,
-        MM_DOC_TREE_PRE = 2,
-        MM_DOC_TREE_POST = 4,
-        MM_DOC_TREE_ROOT = 8
+        MM_DOC_TREE_SKIP = MM_TREE_WALK_SKIP,
+        MM_DOC_TREE_PRE = MM_TREE_WALK_PRE,
+        MM_DOC_TREE_POST = MM_TREE_WALK_POST,
+        MM_DOC_TREE_ROOT = MM_TREE_WALK_ROOT
     };
     enum
     {

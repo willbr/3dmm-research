@@ -3385,8 +3385,11 @@ C89 now selects the Kidspace z-plane insertion point and decides when
 to relink. It skips plain graphics siblings when comparing planes,
 inserts ahead of an equal plane on a move, and requests redraw after
 relinking and before publishing the new plane.
-Next, move graphics tree enumeration into C89, preserving traversal
-direction, pre- and post-order visits, and subtree skipping.
+C89 now walks graphics and document trees with one state machine.
+Graphics traversal preserves both directions, root and leaf flags, and
+subtree skipping. The walker reads the live links between visits.
+Next, move graphics tree linking and sibling reordering into C89, with
+Kauai supplying invalidation and the existing diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

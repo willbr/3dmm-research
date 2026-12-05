@@ -1,12 +1,5 @@
 #include "mm/document_lifecycle.h"
 #include <string.h>
-enum
-{
-    START,
-    DOWN,
-    LEFT,
-    DONE
-};
 void mm_document_register(MMDocumentRegistry *r, MMDocumentNode *n, void *owner, MMDocumentNode *anchor, int sibling)
 {
     memset(n, 0, sizeof(*n));
@@ -41,64 +34,33 @@ int mm_document_unlink(MMDocumentRegistry *r, MMDocumentNode *n)
 }
 void mm_document_tree_init(MMDocumentTree *t, MMDocumentNode *root)
 {
-    t->root = root;
-    t->current = 0;
-    t->state = root ? START : DONE;
+    mm_tree_walk_init(t, root, 0);
 }
+
+static void *document_child(void *node, int backwards)
+{
+    (void)backwards;
+    return ((MMDocumentNode *)node)->child;
+}
+
+static void *document_sibling(void *node, int backwards)
+{
+    (void)backwards;
+    return ((MMDocumentNode *)node)->sibling;
+}
+
+static void *document_parent(void *node)
+{
+    return ((MMDocumentNode *)node)->parent;
+}
+
 int mm_document_tree_next(MMDocumentTree *t, MMDocumentNode **out, MMU32 *flags, MMU32 input)
 {
-    MMDocumentNode *next;
-    *flags = 0;
-    switch (t->state)
-    {
-    case START:
-        t->current = t->root;
-        *flags |= MM_DOC_TREE_ROOT;
-        goto check;
-    case DOWN:
-        if (!(input & MM_DOC_TREE_SKIP) && (next = t->current->child) != 0)
-        {
-            t->current = next;
-            goto check;
-        }
-        /* fall through */
-    case LEFT:
-        if (t->current == t->root)
-        {
-            t->state = DONE;
-            return 0;
-        }
-        next = t->current->sibling;
-        if (next)
-        {
-            t->current = next;
-        check:
-            *flags |= MM_DOC_TREE_PRE;
-            if (!t->current->child)
-            {
-                *flags |= MM_DOC_TREE_POST;
-                t->state = LEFT;
-            }
-            else
-                t->state = DOWN;
-        }
-        else
-        {
-            t->current = t->current->parent;
-            *flags |= MM_DOC_TREE_POST;
-            if (t->current == t->root)
-            {
-                t->state = DONE;
-                *flags |= MM_DOC_TREE_ROOT;
-            }
-            else
-                t->state = LEFT;
-        }
-        break;
-    case DONE:
+    static const MMTreeWalkLinks links = {document_child, document_sibling, document_parent};
+    void *node;
+    if (!mm_tree_walk_next(t, &links, &node, flags, input))
         return 0;
-    }
-    *out = t->current;
+    *out = node;
     return 1;
 }
 int mm_document_internal(MMDocumentNode *n, const MMDocumentLifecycleServices *s)

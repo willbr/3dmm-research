@@ -18,6 +18,7 @@
 #include "gfx.h"
 #include "cmd.h"
 #include "mm/script_runtime.h"
+#include "mm/tree_walk.h"
 class Cursor;
 typedef Cursor *PCursor;
 
@@ -98,8 +99,6 @@ class GraphicsObject : public GraphicsObject_PAR
     CMD_MAP_DEC(GraphicsObject)
     ASSERT
     MARKMEM
-
-    friend class GraphicsObjectTreeEnumerator;
 
   private:
     static PGraphicsObject _pgobScreen;
@@ -328,19 +327,7 @@ class GraphicsObjectTreeEnumerator : public GraphicsObjectTreeEnumerator_PAR
     ASSERT
 
   private:
-    // enumeration states
-    enum
-    {
-        esStart,
-        esGoDown,
-        esGoRight,
-        esDone
-    };
-
-    long _es;
-    bool _fBackWards; // which way to walk sibling lists
-    PGraphicsObject _pgobRoot;
-    PGraphicsObject _pgobCur;
+    MMTreeWalk _tree;
 
   public:
     GraphicsObjectTreeEnumerator(void);

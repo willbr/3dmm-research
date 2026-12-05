@@ -2004,7 +2004,7 @@ void GraphicsObject::MarkGobTree(void)
 ***************************************************************************/
 GraphicsObjectTreeEnumerator::GraphicsObjectTreeEnumerator(void)
 {
-    _es = esDone;
+    mm_tree_walk_init(&_tree, nullptr, 0);
 }
 
 /***************************************************************************
@@ -2012,10 +2012,7 @@ GraphicsObjectTreeEnumerator::GraphicsObjectTreeEnumerator(void)
 ***************************************************************************/
 void GraphicsObjectTreeEnumerator::Init(PGraphicsObject pgob, ulong grfgte)
 {
-    _pgobRoot = pgob;
-    _pgobCur = pvNil;
-    _fBackWards = FPure(grfgte & fgteBackToFront);
-    _es = pgob == pvNil ? esDone : esStart;
+    mm_tree_walk_init(&_tree, pgob, (grfgte & fgteBackToFront) != 0);
 }
 
 /***************************************************************************
@@ -2024,67 +2021,25 @@ void GraphicsObjectTreeEnumerator::Init(PGraphicsObject pgob, ulong grfgte)
 ***************************************************************************/
 bool GraphicsObjectTreeEnumerator::FNextGob(PGraphicsObject *ppgob, ulong *pgrfgteOut, ulong grfgte)
 {
-    PGraphicsObject pgobT;
-
-    *pgrfgteOut = fgteNil;
-    switch (_es)
-    {
-    case esStart:
-        _pgobCur = _pgobRoot;
-        *pgrfgteOut |= fgteRoot;
-        goto LCheckForKids;
-
-    case esGoDown:
-        if (!(grfgte & fgteSkipToSib))
-        {
-            pgobT = _fBackWards ? _pgobCur->PgobLastChild() : _pgobCur->_pgobChd;
-            if (pgobT != pvNil)
-            {
-                _pgobCur = pgobT;
-                goto LCheckForKids;
-            }
-        }
-        // fall through
-    case esGoRight:
-        // go to the sibling (if there is one) or parent
-        if (_pgobCur == _pgobRoot)
-        {
-            _es = esDone;
-            return fFalse;
-        }
-        pgobT = _fBackWards ? _pgobCur->PgobPrevSib() : _pgobCur->_pgobSib;
-        if (pgobT != pvNil)
-        {
-            _pgobCur = pgobT;
-        LCheckForKids:
-            *pgrfgteOut |= fgtePre;
-            if (_pgobCur->_pgobChd == pvNil)
-            {
-                *pgrfgteOut |= fgtePost;
-                _es = esGoRight;
-            }
-            else
-                _es = esGoDown;
-        }
-        else
-        {
-            // no more siblings, go to parent
-            _pgobCur = _pgobCur->_pgobPar;
-            *pgrfgteOut |= fgtePost;
-            if (_pgobCur == _pgobRoot)
-            {
-                _es = esDone;
-                *pgrfgteOut |= fgteRoot;
-            }
-            else
-                _es = esGoRight;
-        }
-        break;
-
-    case esDone:
-        return fFalse;
-    }
-
-    *ppgob = _pgobCur;
-    return fTrue;
+    static const MMTreeWalkLinks links{
+        [](void *node, int backwards) -> void * {
+            const auto gob = static_cast<PGraphicsObject>(node);
+            return backwards ? gob->PgobLastChild() : gob->PgobFirstChild();
+        },
+        [](void *node, int backwards) -> void * {
+            const auto gob = static_cast<PGraphicsObject>(node);
+            return backwards ? gob->PgobPrevSib() : gob->PgobNextSib();
+        },
+        [](void *node) -> void * { return static_cast<PGraphicsObject>(node)->PgobPar(); }};
+    static_assert((MM_TREE_WALK_PRE << 3) == fgtePre && (MM_TREE_WALK_POST << 3) == fgtePost &&
+                      (MM_TREE_WALK_ROOT << 3) == fgteRoot,
+                  "Graphics tree visit flags");
+    void *node;
+    MMU32 flags;
+    const auto found = mm_tree_walk_next(&_tree, &links, &node, &flags,
+                                         (grfgte & fgteSkipToSib) ? MM_TREE_WALK_SKIP : 0);
+    *pgrfgteOut = flags << 3;
+    if (found)
+        *ppgob = static_cast<PGraphicsObject>(node);
+    return found != 0;
 }

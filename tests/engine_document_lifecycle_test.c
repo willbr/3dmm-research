@@ -463,7 +463,7 @@ static unsigned random_value(unsigned *r)
     *r = *r * 1664525UL + 1013904223UL;
     return *r;
 }
-static void expected(Model *m, int id, int root, int skip)
+static void expected(Model *m, int id, int root, int skip, int backwards)
 {
     int i, at = m->used++;
     m->ids[at] = id;
@@ -471,7 +471,7 @@ static void expected(Model *m, int id, int root, int skip)
     if (m->count[id] && id != skip)
     {
         for (i = 0; i < m->count[id]; ++i)
-            expected(m, m->children[id][i], root, skip);
+            expected(m, m->children[id][backwards ? m->count[id] - i - 1 : i], root, skip, backwards);
         at = m->used++;
         m->ids[at] = id;
         m->flags[at] = MM_DOC_TREE_POST | (id == root ? MM_DOC_TREE_ROOT : 0);
@@ -484,7 +484,7 @@ static void compare_tree(Model *m, int root, int skip)
     MMU32 flags, input = 0;
     int i = 0;
     m->used = 0;
-    expected(m, root, root, skip);
+    expected(m, root, root, skip, 0);
     mm_document_tree_init(&t, &m->nodes[root]);
     while (mm_document_tree_next(&t, &out, &flags, input))
     {
@@ -496,6 +496,80 @@ static void compare_tree(Model *m, int root, int skip)
     sentinel = out;
     CHECK(!mm_document_tree_next(&t, &out, &flags, 0) && out == sentinel && !flags);
 }
+
+static void *walk_child(void *node, int backwards)
+{
+    MMDocumentNode *child = ((MMDocumentNode *)node)->child;
+    if (backwards && child)
+        while (child->sibling)
+            child = child->sibling;
+    return child;
+}
+
+static void *walk_sibling(void *node, int backwards)
+{
+    MMDocumentNode *sibling = ((MMDocumentNode *)node)->sibling;
+    if (backwards)
+    {
+        MMDocumentNode *parent = ((MMDocumentNode *)node)->parent;
+        CHECK(parent != 0);
+        sibling = parent->child;
+        if (sibling == node)
+            return 0;
+        while (sibling && sibling->sibling != node)
+            sibling = sibling->sibling;
+    }
+    return sibling;
+}
+
+static void *walk_parent(void *node)
+{
+    return ((MMDocumentNode *)node)->parent;
+}
+
+static const MMTreeWalkLinks walk_links = {walk_child, walk_sibling, walk_parent};
+
+static void compare_backwards(Model *m, int root, int skip)
+{
+    MMTreeWalk tree;
+    void *out = 0, *sentinel;
+    MMU32 flags, input = 0;
+    int i = 0;
+    m->used = 0;
+    expected(m, root, root, skip, 1);
+    mm_tree_walk_init(&tree, &m->nodes[root], 1);
+    while (mm_tree_walk_next(&tree, &walk_links, &out, &flags, input))
+    {
+        CHECK(i < m->used && out == &m->nodes[m->ids[i]] && flags == (MMU32)m->flags[i]);
+        input = skip >= 0 && out == &m->nodes[skip] ? MM_TREE_WALK_SKIP : 0;
+        ++i;
+    }
+    CHECK(i == m->used && flags == 0);
+    sentinel = out;
+    CHECK(!mm_tree_walk_next(&tree, &walk_links, &out, &flags, 0) && out == sentinel && !flags);
+}
+
+static void live_links(void)
+{
+    MMDocumentRegistry registry = {0};
+    MMDocumentNode root, old_child, added;
+    MMTreeWalk tree;
+    void *out;
+    MMU32 flags;
+    mm_document_register(&registry, &root, 0, 0, 0);
+    mm_document_register(&registry, &old_child, 0, &root, 0);
+    mm_tree_walk_init(&tree, &root, 1);
+    CHECK(mm_tree_walk_next(&tree, &walk_links, &out, &flags, 0));
+    CHECK(out == &root && flags == (MM_TREE_WALK_ROOT | MM_TREE_WALK_PRE));
+    CHECK(mm_document_unlink(&registry, &old_child));
+    mm_document_register(&registry, &added, 0, &root, 0);
+    CHECK(mm_tree_walk_next(&tree, &walk_links, &out, &flags, 0));
+    CHECK(out == &added && flags == (MM_TREE_WALK_PRE | MM_TREE_WALK_POST));
+    CHECK(mm_tree_walk_next(&tree, &walk_links, &out, &flags, 0));
+    CHECK(out == &root && flags == (MM_TREE_WALK_ROOT | MM_TREE_WALK_POST));
+    CHECK(!mm_tree_walk_next(&tree, &walk_links, &out, &flags, 0) && out == &root && !flags);
+}
+
 static void graphs(void)
 {
     Model m;
@@ -541,9 +615,13 @@ static void graphs(void)
         }
         for (root = 0; root < 24; ++root)
         {
+            int skip = (int)(random_value(&rng) % 24);
             compare_tree(&m, root, -1);
             compare_tree(&m, root, root);
-            compare_tree(&m, root, (int)(random_value(&rng) % 24));
+            compare_tree(&m, root, skip);
+            compare_backwards(&m, root, -1);
+            compare_backwards(&m, root, root);
+            compare_backwards(&m, root, skip);
         }
         for (i = 23; i >= 0; --i)
         {
@@ -571,6 +649,7 @@ static void graphs(void)
 int main(void)
 {
     graphs();
+    live_links();
     ownership();
     queries();
     puts("document lifecycle tests passed");

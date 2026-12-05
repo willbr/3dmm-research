@@ -356,7 +356,7 @@ target_sources(mm-engine-c89 PRIVATE src/text_access.c src/byte_text.c src/text_
 target_sources(mm-engine-c89 PRIVATE src/text_copy.c)
 target_sources(mm-engine-c89 PRIVATE src/text_undo.c)
 target_sources(mm-engine-c89 PRIVATE src/document_undo.c)
-target_sources(mm-engine-c89 PRIVATE src/document_lifecycle.c)
+target_sources(mm-engine-c89 PRIVATE src/document_lifecycle.c src/tree_walk.c)
 target_sources(mm-engine-c89 PRIVATE src/document_views.c)
 target_sources(mm-engine-c89 PRIVATE src/clipboard.c)
 target_sources(mm-engine-c89 PRIVATE src/clock.c)
@@ -1435,6 +1435,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_undo.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_undo.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_lifecycle.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/tree_walk.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_views.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clock.c"

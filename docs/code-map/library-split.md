@@ -9005,6 +9005,10 @@ node and uses its grid ID to release any live node after a startup error.
 C89 also selects the z-plane predecessor and skips relinking when the
 object is already in place. Kauai supplies sibling access, relinking and
 invalidation. C89 publishes the new plane after any redraw request.
+`tree_walk.c` supplies the shared depth-first walker for graphics and
+document trees. It supports front-to-back and back-to-front traversal,
+combined leaf visits, and subtree skipping. The adapters read live links
+and preserve each caller's existing visit flags.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live
