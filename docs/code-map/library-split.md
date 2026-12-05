@@ -8945,6 +8945,11 @@ streaming preference, registration offset and deferred placement state.
 It sequences representation preparation, position and playback. The host
 supplies virtual representation and graphics-object operations, including
 the Help balloon override when the outermost deferral ends.
+`kidspace_animation.c` selects the exact animation child, stages script
+attachment and owns the active interpreter reference and last animation
+slot. When replacing an active interpreter, it clears old alarms before
+starting the first frame. It reports if the host object disappeared
+during dispatch.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

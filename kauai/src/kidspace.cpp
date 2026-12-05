@@ -14,6 +14,7 @@
 #include "kidframe.h"
 #include "handle_services.h"
 #include "mm/kidspace_video.h"
+#include "mm/script_kidspace.h"
 #include "mm/string_wire.h"
 ASSERTNAME
 
@@ -35,6 +36,9 @@ ON_CID_ALL(cidSelIdle, &KidspaceGraphicObject::FCmdAll, pvNil)
 END_CMD_MAP(&KidspaceGraphicObject::FCmdAll, pvNil, kgrfcmmAll)
 
 const long kcmhlGok = -10000;
+
+static_assert(MM_KIDSPACE_ANIMATION_NO_SLOT == chidNil && unsigned(fgokReset) == MM_KIDSPACE_REP_FORCE_RESET,
+              "Kidspace animation constants must match the engine");
 
 namespace
 {
@@ -106,6 +110,64 @@ const MMKidspacePlacementServices KidspacePlacementHost::services{
             [&] { static_cast<PGraphicalObjectRepresentation>(rep)->FPlay(); });
     }};
 }
+
+struct KidspaceGraphicObject::AnimationHost
+{
+    PKidspaceGraphicObject object;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return -1;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMKidspaceAnimationServices services;
+};
+
+const MMKidspaceAnimationServices KidspaceGraphicObject::AnimationHost::services{
+    [](void *context, MMU32 type, MMU32 number, PScript *script) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] {
+            *script = ScriptInterpreter::FetchScript({host.object->_resourceCache, nullptr}, type, number);
+            return *script != nullptr;
+        });
+    },
+    [](void *context, void **interpreter) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] {
+            *interpreter = host.object->_pwoks->PscegNew(host.object->_prca, host.object);
+            return *interpreter != nullptr;
+        });
+    },
+    [](void *context, void *interpreter, PScript script) {
+        return static_cast<AnimationHost *>(context)->Call(
+            [&] { return static_cast<PGraphicsObjectInterpreter>(interpreter)->FAttachScript(script); });
+    },
+    [](void *, void *interpreter) { static_cast<PGraphicsObjectInterpreter>(interpreter)->Release(); },
+    [](void *context) {
+        auto object = static_cast<AnimationHost *>(context)->object;
+        object->_pwoks->PclokAnim()->RemoveCmh(object);
+        object->_pwoks->PclokNoSlip()->RemoveCmh(object);
+    },
+    [](void *) { Warn("Couldn't attach animation script"); },
+    [](void *context) {
+        auto &host = *static_cast<AnimationHost *>(context);
+        return host.Call([&] { return host.object->_FAdvanceFrame(); });
+    }};
 
 static bool FindKidspaceChild(MMResourceCache *cache, ChunkTagOrType parentType, ChunkNumber parentNumber,
                               ChildChunkID slot, ChunkTagOrType type, ChildChunkIdentification *out)
@@ -199,7 +261,6 @@ PGraphicsObject KidspaceGraphicObject::_PgobBefore(PGraphicsObject pgobPar, long
 ***************************************************************************/
 KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : GraphicsObject(pgcb)
 {
-    _chidAnim = chidNil;
     _siiSound = siiNil;
     _siiMouse = siiNil;
     _hidToolTipSrc = Hid();
@@ -225,7 +286,7 @@ KidspaceGraphicObject::~KidspaceGraphicObject(void)
     if (_resourceCache)
         mm_resource_cache_release(_resourceCache);
     ReleasePpo(&_prca);
-    ReleasePpo(&_pscegAnim);
+    mm_kidspace_animation_release(&_animation, &AnimationHost::services, nullptr);
     mm_kidspace_placement_release(&_placement, &KidspacePlacementHost::services, nullptr);
     ReleasePpo(&_pglcmflt);
 }
@@ -718,50 +779,25 @@ bool KidspaceGraphicObject::_FSetGmsCore(long gms, ulong grfact, bool *pfStable)
 bool KidspaceGraphicObject::_FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOrType ctg, long dxp, long dyp, bool *pfSet)
 {
     AssertThis(0);
-    ChildChunkIdentification kid;
     bool fSet = fFalse;
     bool fKillAnim = FPure(grfgok & fgokKillAnim);
 
     if (chidNil == chid)
         goto LAdjust;
 
-    if (!(grfgok & fgokNoAnim) && (ctgNil == ctg || kctgAnimation == ctg))
     {
-        // animations are allowed - try to start one
-        if (_chidAnim == chid && !(grfgok & fgokReset))
+        AnimationHost host{this, {}};
+        const auto binding = mm_kidspace_owner_binding(_pgokd);
+        const auto status = mm_kidspace_animation_select(&_animation, _resourceCache, binding->type, binding->number,
+                                                         chid, ctg, static_cast<MMU32>(grfgok), &host.services, &host);
+        host.Rethrow();
+        if (status == MM_KIDSPACE_ANIMATION_OBJECT_GONE)
+            return fFalse;
+        if (status == MM_KIDSPACE_ANIMATION_SELECTED)
         {
             fSet = fTrue;
             fKillAnim = fFalse;
             goto LAdjust;
-        }
-
-        if (_FindDescriptorChild(chid, kctgAnimation, &kid))
-        {
-            PScript pscpt;
-            PGraphicsObjectInterpreter psceg = pvNil;
-
-            if (pvNil != (pscpt = ScriptInterpreter::FetchScript({_resourceCache, nullptr}, kid.cki.ctg, kid.cki.cno)) &&
-                pvNil != (psceg = _pwoks->PscegNew(_prca, this)) && psceg->FAttachScript(pscpt))
-            {
-                ScriptInterpreter::ReleaseScript(&pscpt);
-                if (pvNil != _pscegAnim)
-                {
-                    ReleasePpo(&_pscegAnim);
-                    _pwoks->PclokAnim()->RemoveCmh(this);
-                    _pwoks->PclokNoSlip()->RemoveCmh(this);
-                }
-                _pscegAnim = psceg;
-                fSet = fTrue;
-                fKillAnim = fFalse;
-                _chidAnim = chid;
-                if (!_FAdvanceFrame())
-                    return fFalse;
-                goto LAdjust;
-            }
-
-            Warn("Couldn't attach animation script");
-            ReleasePpo(&psceg);
-            ScriptInterpreter::ReleaseScript(&pscpt);
         }
     }
 
@@ -832,10 +868,8 @@ LAdjust:
 
     if (fKillAnim && fSet)
     {
-        ReleasePpo(&_pscegAnim);
-        _pwoks->PclokAnim()->RemoveCmh(this);
-        _pwoks->PclokNoSlip()->RemoveCmh(this);
-        _chidAnim = chidNil;
+        AnimationHost host{this, {}};
+        mm_kidspace_animation_end(&_animation, 1, &host.services, &host);
     }
 
     if (grfgok & fgokMouseSound)
@@ -857,7 +891,7 @@ bool KidspaceGraphicObject::_FAdvanceFrame(void)
     bool fExists, fRet, fPaused;
     PWorldOfKidspace pwoks = _pwoks;
     ulong dtim = 0;
-    PGraphicsObjectInterpreter psceg = _pscegAnim;
+    PGraphicsObjectInterpreter psceg = _PscegAnimation();
     long grid = Grid();
 
     if (pvNil == psceg)
@@ -882,16 +916,13 @@ bool KidspaceGraphicObject::_FAdvanceFrame(void)
         }
 
         AssertThis(0);
-        if (!fRet || !fPaused || pvNil == _pscegAnim)
+        if (!fRet || !fPaused || !_PscegAnimation())
         {
-            // end the animation, but keep _chidAnim set, so we don't restart
-            // this animation until after the animation has been explicitly
-            // killed.
-            if (psceg == _pscegAnim)
+            // Keep the completed animation's slot until it is explicitly reset.
+            if (psceg == _PscegAnimation())
             {
-                ReleasePpo(&_pscegAnim);
-                _pwoks->PclokAnim()->RemoveCmh(this);
-                _pwoks->PclokNoSlip()->RemoveCmh(this);
+                AnimationHost host{this, {}};
+                mm_kidspace_animation_end(&_animation, 0, &host.services, &host);
                 ReleasePpo(&psceg);
                 if (!_FAdjustGms(_mpgmsgmseEnd))
                     return fFalse;
@@ -1086,7 +1117,7 @@ bool KidspaceGraphicObject::FCmdAlarm(PCommand pcmd)
 
     if (_pwoks->PclokAnim()->Hid() == hid || _pwoks->PclokNoSlip()->Hid() == hid)
     {
-        if (pvNil != _pscegAnim)
+        if (_PscegAnimation())
             _FAdvanceFrame();
         else
             Bug("Alarm sounding without an animation");
@@ -1945,7 +1976,7 @@ void KidspaceGraphicObject::AssertValid(LegacyUlong grf)
 {
     KidspaceGraphicObject_PAR::AssertValid(0);
     AssertPo(_pwoks, 0);
-    AssertNilOrPo(_pscegAnim, 0);
+    AssertNilOrPo(_PscegAnimation(), 0);
     AssertVarMem(_resourceCache);
     AssertPo(_prca, 0);
     AssertNilOrPo(_PgorpCurrent(), 0);
@@ -1968,7 +1999,7 @@ void KidspaceGraphicObject::MarkMem(void)
 {
     AssertValid(0);
     KidspaceGraphicObject_PAR::MarkMem();
-    MarkMemObj(_pscegAnim);
+    MarkMemObj(_PscegAnimation());
     MarkMemObj(_prca);
     MarkKidspaceDescriptor(_pgokd);
     mm_resource_cache_mark(_resourceCache);

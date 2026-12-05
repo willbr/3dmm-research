@@ -1,0 +1,58 @@
+#ifndef MM_ENGINE_KIDSPACE_ANIMATION_H
+#define MM_ENGINE_KIDSPACE_ANIMATION_H
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct MMCompiledScript;
+struct MMResourceCache;
+
+#define MM_KIDSPACE_ANIMATION_NO_SLOT 0xffffffffUL
+
+/* Initialize with a null interpreter and MM_KIDSPACE_ANIMATION_NO_SLOT. A
+ * finished animation keeps its slot so it can be recognized without a restart. */
+typedef struct MMKidspaceAnimation
+{
+    void *interpreter;
+    MMU32 slot;
+} MMKidspaceAnimation;
+
+enum MMKidspaceAnimationResult
+{
+    MM_KIDSPACE_ANIMATION_ERROR = -2,
+    MM_KIDSPACE_ANIMATION_OBJECT_GONE = -1,
+    MM_KIDSPACE_ANIMATION_UNAVAILABLE = 0,
+    MM_KIDSPACE_ANIMATION_SELECTED = 1
+};
+
+typedef struct MMKidspaceAnimationServices
+{
+    /* Fetch and create return an owned reference on success. These and attach
+     * return zero on unavailability or a negative result on a host error. */
+    int (*fetch)(void *context, MMU32 type, MMU32 number, struct MMCompiledScript **script);
+    int (*create)(void *context, void **interpreter);
+    int (*attach)(void *context, void *interpreter, struct MMCompiledScript *script);
+    void (*release)(void *context, void *interpreter);
+    void (*clear_alarms)(void *context);
+    void (*attach_failed)(void *context);
+    /* May destroy the object and its animation state. Return zero if the
+     * object disappeared or a negative result on a host error. */
+    int (*advance)(void *context);
+} MMKidspaceAnimationServices;
+
+/* A missing or failed candidate allows graphical fallback. Preparation
+ * failure keeps the old animation and its alarms. */
+enum MMKidspaceAnimationResult mm_kidspace_animation_select(MMKidspaceAnimation *, struct MMResourceCache *,
+                                                             MMU32 descriptor_type, MMU32 descriptor_number,
+                                                             MMU32 slot, MMU32 type, MMU32 flags,
+                                                             const MMKidspaceAnimationServices *, void *context);
+void mm_kidspace_animation_release(MMKidspaceAnimation *, const MMKidspaceAnimationServices *, void *context);
+void mm_kidspace_animation_end(MMKidspaceAnimation *, int forget_slot, const MMKidspaceAnimationServices *,
+                              void *context);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

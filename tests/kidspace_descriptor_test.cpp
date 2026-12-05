@@ -7,9 +7,12 @@
 #include <utility>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mm/kidspace_animation.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
+#include "mm/script_kidspace.h"
+#include "mm/script_resource.h"
 #include "mm/string_wire.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS) || defined(FRAME_H) || defined(GOB_H)
 #error Kidspace descriptor readers must not import the SDK or GUI
@@ -553,6 +556,139 @@ static void TestRepresentationSelection()
     ReleasePpo(&file);
 }
 
+static void TestAnimationSelection()
+{
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    const auto add = [&](ChunkTagOrType type) {
+        byte payload = 0;
+        ChunkNumber number;
+        CHECK(file->FAddPv(&payload, sizeof(payload), type, &number));
+        return number;
+    };
+    const auto descriptor = add('GOKD'), first = add('GLSC'), second = add('GLSC'), still = add('FILL');
+    CHECK(file->FAdoptChild('GOKD', descriptor, 'GLSC', second, 42, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, 'GLSC', first, 42, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, 'FILL', still, 41, false));
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    const auto cache = resources->CoreCache();
+
+    struct Host
+    {
+        MMKidspaceAnimation *state;
+        const MMKidspaceAnimationServices *services = nullptr;
+        MMU32 number;
+        int old = 1, candidate = 0;
+        int fetch = 1, create = 1, attach = 1;
+        bool destroy = false;
+        MMScriptHost script{};
+        std::string events;
+    } host{nullptr, nullptr, first};
+    const MMStorageAllocator allocator{
+        &host,
+        [](void *, void *p, MMU32, MMU32 bytes, int) { return std::realloc(p, bytes); },
+        [](void *context, void *p, MMU32) {
+            static_cast<Host *>(context)->events += 's';
+            std::free(p);
+        }};
+    host.script.objects = &allocator;
+    host.script.unit_bytes = 1;
+    const MMKidspaceAnimationServices services{
+        [](void *context, MMU32 type, MMU32 number, MMCompiledScript **script) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(type == 'GLSC' && number == host.number);
+            host.events += 'f';
+            if (host.fetch > 0)
+            {
+                *script = mm_script_create(&host.script);
+                CHECK(*script);
+            }
+            return host.fetch;
+        },
+        [](void *context, void **interpreter) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'c';
+            if (host.create > 0)
+            {
+                CHECK(host.candidate == 0);
+                ++host.candidate;
+                *interpreter = &host.candidate;
+            }
+            return host.create;
+        },
+        [](void *context, void *interpreter, MMCompiledScript *script) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(interpreter == &host.candidate && script);
+            host.events += 'a';
+            return host.attach;
+        },
+        [](void *context, void *interpreter) {
+            auto &host = *static_cast<Host *>(context);
+            auto references = static_cast<int *>(interpreter);
+            CHECK((*references)-- == 1);
+            host.events += 'r';
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(!host.state->interpreter);
+            host.events += 'k';
+        },
+        [](void *context) { static_cast<Host *>(context)->events += '!'; },
+        [](void *context) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.state->slot == 42 && host.state->interpreter == &host.candidate);
+            host.events += '>';
+            if (!host.destroy)
+                return 1;
+            mm_kidspace_animation_release(host.state, host.services, &host);
+            delete host.state;
+            host.state = nullptr;
+            return 0;
+        }};
+    MMKidspaceAnimation animation{&host.old, 42};
+    host.state = &animation;
+    host.services = &services;
+    const auto select = [&](MMU32 slot, MMU32 type, MMU32 flags) {
+        host.events.clear();
+        return mm_kidspace_animation_select(host.state, cache, 'GOKD', descriptor, slot, type, flags, &services, &host);
+    };
+    CHECK(select(42, 'MBMP', 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
+    CHECK(select(42, 0, MM_KIDSPACE_REP_SKIP_ANIMATION) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
+    CHECK(select(41, 0, 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
+    CHECK(select(MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
+    CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_SELECTED && host.events.empty());
+
+    const auto reset = MM_KIDSPACE_REP_FORCE_RESET;
+    host.fetch = 0;
+    CHECK(select(42, 0, reset) == MM_KIDSPACE_ANIMATION_UNAVAILABLE && host.events == "f!");
+    host.fetch = 1;
+    host.create = 0;
+    CHECK(select(42, 0, reset) == MM_KIDSPACE_ANIMATION_UNAVAILABLE && host.events == "fc!s");
+    host.create = 1;
+    host.attach = 0;
+    CHECK(select(42, 0, reset) == MM_KIDSPACE_ANIMATION_UNAVAILABLE && host.events == "fca!rs");
+    host.attach = -1;
+    CHECK(select(42, 0, reset) == MM_KIDSPACE_ANIMATION_ERROR && host.events == "fcars");
+    CHECK(animation.interpreter == &host.old && animation.slot == 42 && host.old == 1 && host.candidate == 0);
+
+    host.attach = 1;
+    CHECK(select(42, 'GLSC', reset) == MM_KIDSPACE_ANIMATION_SELECTED && host.events == "fcasrk>");
+    CHECK(animation.interpreter == &host.candidate && host.old == 0 && host.candidate == 1);
+    mm_kidspace_animation_end(&animation, 0, &services, &host);
+    CHECK(!animation.interpreter && animation.slot == 42 && host.events == "fcasrk>rk");
+    CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_SELECTED && host.events.empty());
+    mm_kidspace_animation_end(&animation, 1, &services, &host);
+    CHECK(animation.slot == MM_KIDSPACE_ANIMATION_NO_SLOT && host.events == "k");
+
+    host.state = new MMKidspaceAnimation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT};
+    host.destroy = true;
+    CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_OBJECT_GONE && host.events == "fcas>r");
+    CHECK(!host.state && host.candidate == 0);
+    ReleasePpo(&resources);
+    ReleasePpo(&file);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -645,5 +781,6 @@ int main()
     TestTileDrawing();
     TestRepresentationPlacement();
     TestRepresentationSelection();
-    std::puts("Kidspace descriptors, representation selection, tile layout and placement passed.");
+    TestAnimationSelection();
+    std::puts("Kidspace descriptors, representations, animation, tile layout and placement passed.");
 }

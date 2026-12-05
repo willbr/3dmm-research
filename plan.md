@@ -3321,9 +3321,12 @@ the deferred update state in C89. Help keeps its balloon layout override.
 The C89 selector walks graphical representation children in archive order,
 reuses a matching active representation unless reset is requested, and
 tries the next candidate when a factory declines.
-Next, move animation selection and attachment into C89, preserving its
-priority over static resources, fallback, and the first frame's
-object-lifetime check.
+Kidspace now selects and attaches animation scripts in C89 before trying
+static resources. It remembers a completed animation's slot and honors
+object removal during the first frame.
+Next, move animation frame resumption and clock scheduling into C89.
+Preserve no-slip catch-up, deferred placement, and checks for object
+removal or animation replacement during a script step.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

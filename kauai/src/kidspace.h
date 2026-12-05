@@ -15,6 +15,7 @@
 ***************************************************************************/
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
+#include "mm/kidspace_animation.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 
@@ -290,8 +291,8 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     ChunkIdentification _ckiGorp;        // cki of the current gorp
 
     long _dtim;       // current time increment for animation
-    PGraphicsObjectInterpreter _pscegAnim; // animation script
-    ChildChunkID _chidAnim;   // chid of current animation
+    MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT};
+    struct AnimationHost;
 
     MMKidspaceOwner *_pgokd = nullptr;
     bool _FindDescriptorChild(ChildChunkID, ChunkTagOrType, ChildChunkIdentification *);
@@ -328,6 +329,10 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     virtual bool _FSetRep(ChildChunkID chid, ulong grfgok = fgokKillAnim, ChunkTagOrType ctg = ctgNil, long dxp = 0, long dyp = 0,
                           bool *pfSet = pvNil);
     virtual bool _FAdvanceFrame(void);
+    PGraphicsObjectInterpreter _PscegAnimation() const
+    {
+        return static_cast<PGraphicsObjectInterpreter>(_animation.interpreter);
+    }
 
     virtual void _SetGorp(PGraphicalObjectRepresentation pgorp, long dxp, long dyp);
     virtual PGraphicalObjectRepresentation _PgorpNew(MMResourceCache *cache, ChunkTagOrType ctg, ChunkNumber cno);
