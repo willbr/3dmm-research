@@ -1,4 +1,5 @@
 #include "mm/document_lifecycle.h"
+#include "mm/graphics_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -646,10 +647,60 @@ static void graphs(void)
     n = &m.nodes[0];
     CHECK(!mm_document_tree_next(&t, &n, &flags, 0) && n == &m.nodes[0] && !flags);
 }
+static void graphics_links(void)
+{
+    MMGraphicsTree tree = {0};
+    MMGraphicsTreeNode screen, peer, child, second, front, grandchild, detached;
+    MMGraphicsTreeNode *previous;
+    int owner;
+
+    mm_graphics_tree_link(&tree, &screen, &owner, 0, 0);
+    mm_graphics_tree_link(&tree, &peer, 0, &screen, 1);
+    mm_graphics_tree_link(&tree, &child, 0, &screen, 0);
+    mm_graphics_tree_link(&tree, &second, 0, &child, 1);
+    mm_graphics_tree_link(&tree, &front, 0, &screen, 0);
+    mm_graphics_tree_link(&tree, &grandchild, 0, &front, 0);
+    CHECK(tree.first_root == &screen && screen.owner == &owner && !screen.parent && !peer.parent);
+    CHECK(screen.next_sibling == &peer && !peer.next_sibling);
+    CHECK(screen.first_child == &front && front.next_sibling == &child && child.next_sibling == &second);
+    CHECK(front.parent == &screen && child.parent == &screen && second.parent == &screen);
+    CHECK(front.first_child == &grandchild && grandchild.parent == &front);
+    CHECK(mm_graphics_tree_last_child(&screen) == &second && !mm_graphics_tree_last_child(&peer));
+    CHECK(mm_graphics_tree_previous(&tree, &front, &previous) && !previous);
+    CHECK(mm_graphics_tree_previous(&tree, &second, &previous) && previous == &child);
+
+    CHECK(mm_graphics_tree_move(&tree, &front, &grandchild) == MM_GRAPHICS_TREE_WRONG_PARENT);
+    CHECK(mm_graphics_tree_move(&tree, &front, &front) == MM_GRAPHICS_TREE_UNCHANGED);
+    CHECK(mm_graphics_tree_move(&tree, &child, &front) == MM_GRAPHICS_TREE_UNCHANGED);
+    CHECK(mm_graphics_tree_move(&tree, &front, &second) == MM_GRAPHICS_TREE_MOVED);
+    CHECK(screen.first_child == &child && second.next_sibling == &front && !front.next_sibling);
+    CHECK(front.first_child == &grandchild && grandchild.parent == &front);
+    CHECK(mm_graphics_tree_move(&tree, &front, 0) == MM_GRAPHICS_TREE_MOVED);
+    CHECK(screen.first_child == &front && front.next_sibling == &child && child.next_sibling == &second);
+
+    mm_graphics_tree_link(&tree, &detached, 0, &front, 1);
+    CHECK(mm_graphics_tree_unlink(&tree, &detached));
+    CHECK(detached.parent == &screen && detached.next_sibling == &child);
+    CHECK(mm_graphics_tree_move(&tree, &front, &detached) == MM_GRAPHICS_TREE_MISSING_NODE);
+    CHECK(mm_graphics_tree_move(&tree, &detached, &front) == MM_GRAPHICS_TREE_MISSING_NODE);
+    previous = &peer;
+    CHECK(!mm_graphics_tree_previous(&tree, &detached, &previous) && previous == &peer);
+    CHECK(!mm_graphics_tree_unlink(&tree, &detached) && front.next_sibling == &child);
+
+    CHECK(mm_graphics_tree_move(&tree, &screen, &peer) == MM_GRAPHICS_TREE_MOVED);
+    CHECK(tree.first_root == &peer && peer.next_sibling == &screen && !screen.next_sibling);
+    CHECK(mm_graphics_tree_previous(&tree, &screen, &previous) && previous == &peer);
+    CHECK(mm_graphics_tree_move(&tree, &screen, 0) == MM_GRAPHICS_TREE_MOVED);
+    CHECK(tree.first_root == &screen && screen.next_sibling == &peer);
+    CHECK(mm_graphics_tree_unlink(&tree, &screen) && tree.first_root == &peer && screen.next_sibling == &peer);
+    CHECK(mm_graphics_tree_unlink(&tree, &peer) && !tree.first_root);
+}
+
 int main(void)
 {
     graphs();
     live_links();
+    graphics_links();
     ownership();
     queries();
     puts("document lifecycle tests passed");

@@ -356,7 +356,7 @@ target_sources(mm-engine-c89 PRIVATE src/text_access.c src/byte_text.c src/text_
 target_sources(mm-engine-c89 PRIVATE src/text_copy.c)
 target_sources(mm-engine-c89 PRIVATE src/text_undo.c)
 target_sources(mm-engine-c89 PRIVATE src/document_undo.c)
-target_sources(mm-engine-c89 PRIVATE src/document_lifecycle.c src/tree_walk.c)
+target_sources(mm-engine-c89 PRIVATE src/document_lifecycle.c src/tree_walk.c src/graphics_tree.c)
 target_sources(mm-engine-c89 PRIVATE src/document_views.c)
 target_sources(mm-engine-c89 PRIVATE src/clipboard.c)
 target_sources(mm-engine-c89 PRIVATE src/clock.c)
@@ -1301,7 +1301,7 @@ if(ENGINE_C89_COMPILER)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/file_font_host.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/file_font_locations.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_files_c_test.c")
   endif()
-  add_test(NAME engine-c89-syntax COMMAND "${ENGINE_C89_COMPILER}"
+  set(engine_c89_syntax_args
     -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror -fsyntax-only
     "-I${CMAKE_CURRENT_SOURCE_DIR}/include"
     "-I${CMAKE_CURRENT_SOURCE_DIR}/../content/include"
@@ -1436,6 +1436,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_undo.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_lifecycle.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/tree_walk.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_tree.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_views.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clock.c"
@@ -1722,4 +1723,14 @@ if(ENGINE_C89_COMPILER)
     "${engine_sound_resource_test_source}"
     "${engine_sound_payload_test_source}"
     "${engine_test_source}" "${engine_movie_test_source}" "${engine_chunky_test_source}" "${engine_strings_test_source}" "${engine_storage_test_source}" "${engine_collections_test_source}" "${engine_data_stream_test_source}" "${engine_piece_test_source}" "${engine_codec_test_source}" "${engine_block_test_source}" "${engine_owner_test_source}" "${engine_file_policy_test_source}" "${engine_chunk_save_test_source}" "${engine_chunk_heap_test_source}" "${engine_chunk_edit_test_source}" "${engine_chunk_graph_test_source}" "${engine_chunk_ops_test_source}" "${engine_metadata_test_source}" "${engine_forest_test_source}" "${engine_loading_test_source}" "${engine_chunk_storage_test_source}" "${engine_lifecycle_test_source}" "${engine_container_test_source}" "${engine_resource_test_source}" "${engine_chunk_owner_test_source}" "${engine_chunk_table_test_source}" "${engine_tag_test_source}" "${engine_source_test_source}" "${engine_source_names_test_source}" "${engine_movie_owner_test_source}" "${engine_rollcall_storage_test_source}" "${engine_movie_title_root_test_source}" "${engine_scene_data_test_source}" "${engine_actor_data_test_source}" "${engine_actor_track_test_source}" "${engine_actor_motion_test_source}" "${engine_actor_frame_test_source}" "${engine_actor_timeline_test_source}" "${engine_actor_pose_test_source}")
+  # This argument list can exceed the Windows process command-line limit.
+  set(engine_c89_syntax_response "")
+  foreach(arg IN LISTS engine_c89_syntax_args)
+    string(REPLACE "\\" "\\\\" escaped_arg "${arg}")
+    string(REPLACE "\"" "\\\"" escaped_arg "${escaped_arg}")
+    string(APPEND engine_c89_syntax_response "\"${escaped_arg}\"\n")
+  endforeach()
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/engine-c89-syntax.rsp" CONTENT "${engine_c89_syntax_response}")
+  add_test(NAME engine-c89-syntax
+    COMMAND "${ENGINE_C89_COMPILER}" "@${CMAKE_CURRENT_BINARY_DIR}/engine-c89-syntax.rsp")
 endif()

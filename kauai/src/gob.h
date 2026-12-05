@@ -17,6 +17,7 @@
 #define GOB_H
 #include "gfx.h"
 #include "cmd.h"
+#include "mm/graphics_tree.h"
 #include "mm/script_runtime.h"
 #include "mm/tree_walk.h"
 class Cursor;
@@ -101,10 +102,10 @@ class GraphicsObject : public GraphicsObject_PAR
     MARKMEM
 
   private:
-    static PGraphicsObject _pgobScreen;
+    static MMGraphicsTree _graphicsTree;
 
     CoreNative::WindowHandle _hwnd;   // the OS window (may be nil)
-    PGraphicsPort _pgpt;   // the graphics port (may be shared with _pgobPar)
+    PGraphicsPort _pgpt;   // the graphics port (may be shared with the parent)
     PCursor _pcurs; // the cursor to show over this gob
 
     RC _rcCur; // current position
@@ -113,9 +114,12 @@ class GraphicsObject : public GraphicsObject_PAR
     RC _rcRel; // gob in its parent.
 
     // tree management
-    PGraphicsObject _pgobPar;
-    PGraphicsObject _pgobChd;
-    PGraphicsObject _pgobSib;
+    MMGraphicsTreeNode _treeNode{};
+
+    static PGraphicsObject _ObjectForNode(const MMGraphicsTreeNode *node)
+    {
+        return node ? static_cast<PGraphicsObject>(node->owner) : nullptr;
+    }
 
     // variables
     MMScriptVariables _scriptVariables;
@@ -155,7 +159,7 @@ class GraphicsObject : public GraphicsObject_PAR
     static void ShutDown(void);
     static PGraphicsObject PgobScreen(void)
     {
-        return _pgobScreen;
+        return _ObjectForNode(_graphicsTree.first_root);
     }
     static PGraphicsObject PgobFromHwnd(CoreNative::WindowHandle hwnd);
     static PGraphicsObject PgobFromClsScr(long cls);
@@ -194,16 +198,16 @@ class GraphicsObject : public GraphicsObject_PAR
     // tree management
     PGraphicsObject PgobPar(void)
     {
-        return _pgobPar;
+        return _ObjectForNode(_treeNode.parent);
     }
     PGraphicsObject PgobFirstChild(void)
     {
-        return _pgobChd;
+        return _ObjectForNode(_treeNode.first_child);
     }
     PGraphicsObject PgobLastChild(void);
     PGraphicsObject PgobNextSib(void)
     {
-        return _pgobSib;
+        return _ObjectForNode(_treeNode.next_sibling);
     }
     PGraphicsObject PgobPrevSib(void);
     PGraphicsObject PgobFromCls(long cls);

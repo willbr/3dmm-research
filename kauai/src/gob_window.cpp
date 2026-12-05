@@ -2,7 +2,6 @@
 #include "frame.h"
 ASSERTNAME
 
-PGraphicsObject GraphicsObject::_pgobScreen;
 
 /***************************************************************************
     Create the screen gob.  If fgobEnsureHwnd is set, ensures that the
@@ -27,7 +26,7 @@ bool GraphicsObject::FInitScreen(ulong grfgob, long ginDef)
 
     if (pvNil == (pgob = NewObj GraphicsObject(&gcb)))
         return fFalse;
-    Assert(pgob == _pgobScreen, 0);
+    Assert(pgob == PgobScreen(), 0);
 
     if (!pgob->FAttachHwnd(window))
     {
@@ -71,7 +70,7 @@ PGraphicsObject GraphicsObject::PgobFromHwnd(CoreNative::WindowHandle hwnd)
     ulong grfgte;
     PGraphicsObject pgob;
 
-    gte.Init(_pgobScreen, fgteNil);
+    gte.Init(PgobScreen(), fgteNil);
     while (gte.FNextGob(&pgob, &grfgte, fgteNil))
     {
         if (pgob->_hwnd == hwnd)

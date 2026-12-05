@@ -13,7 +13,6 @@
 #include "frame.h"
 ASSERTNAME
 
-PGraphicsObject GraphicsObject::_pgobScreen;
 
 #define kswKindGob 0x526F
 
@@ -36,7 +35,7 @@ bool GraphicsObject::FInitScreen(ulong grfgob, long ginDef)
 
     if ((pgob = NewObj GraphicsObject(khidScreen)) == pvNil)
         return fFalse;
-    Assert(pgob == _pgobScreen, 0);
+    Assert(pgob == PgobScreen(), 0);
 
     if (grfgob & fgobEnsureHwnd)
     {
@@ -98,7 +97,8 @@ HWND GraphicsObject::HwndMdiActive(void)
         return hNil;
     if (hwnd->windowKind < userKind)
         return hNil;
-    if (pvNil != _pgobScreen && _pgobScreen->_hwnd == hwnd)
+    const auto screen = PgobScreen();
+    if (screen && screen->_hwnd == hwnd)
         return hNil;
     return hwnd;
 }
@@ -173,7 +173,7 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
         PPRT pprtSav, pprt;
 
         xp = yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
         {
             xp += pgob->_rcCur.xpLeft;
             yp += pgob->_rcCur.ypTop;
@@ -257,7 +257,7 @@ void GraphicsObject::MakeHwndActive(HWND hwnd)
     ulong grfgte;
     PGraphicsObject pgob;
 
-    gte.Init(_pgobScreen, fgteNil);
+    gte.Init(PgobScreen(), fgteNil);
     while (gte.FNextGob(&pgob, &grfgte, fgteNil))
     {
         if (pgob->_hwnd == hwnd)

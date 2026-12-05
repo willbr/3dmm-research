@@ -33,6 +33,7 @@ END_CMD_MAP_NIL()
 RTCLASS(GraphicsObject)
 RTCLASS(GraphicsObjectTreeEnumerator)
 
+MMGraphicsTree GraphicsObject::_graphicsTree{};
 long GraphicsObject::_ginDefGob = kginSysInval;
 long GraphicsObject::_gridLast;
 
@@ -62,13 +63,11 @@ void GraphicsObjectBlock::Set(long hid, PGraphicsObject pgob, ulong grfgob, long
 ***************************************************************************/
 void GraphicsObject::ShutDown(void)
 {
-    while (pvNil != _pgobScreen)
+    while (auto screen = PgobScreen())
     {
-        _pgobScreen->FAttachHwnd(hNil);
-
-        // freeing the _pgobScreen also updates _pgobScreen to its sibling.
-        // _pgobScreen is really the root of the forest.
-        _pgobScreen->Release();
+        screen->FAttachHwnd(hNil);
+        // Releasing the first root advances the forest to its next root.
+        screen->Release();
     }
 }
 
@@ -94,28 +93,12 @@ void GraphicsObject::_Init(PGraphicsObjectBlock pgcb)
     _ginDefault = pgcb->_gin;
     _fCreating = fTrue;
 
-    if (pvNil == pgcb->_pgob)
-    {
-        Assert(pvNil == _pgobScreen, "screen gob already created");
-        _pgobScreen = this;
-    }
-    else if (pgcb->_grfgob & fgobSibling)
-    {
-        AssertPo(pgcb->_pgob, 0);
-        _pgobPar = pgcb->_pgob->_pgobPar;
-        _pgobSib = pgcb->_pgob->_pgobSib;
-        pgcb->_pgob->_pgobSib = this;
-    }
-    else
-    {
-        AssertPo(pgcb->_pgob, 0);
-        _pgobPar = pgcb->_pgob;
-        _pgobSib = pgcb->_pgob->_pgobChd;
-        pgcb->_pgob->_pgobChd = this;
-    }
+    Assert(pgcb->_pgob || !PgobScreen(), "screen gob already created");
+    mm_graphics_tree_link(&_graphicsTree, &_treeNode, this, pgcb->_pgob ? &pgcb->_pgob->_treeNode : nullptr,
+                          (pgcb->_grfgob & fgobSibling) != 0);
 
-    if (pvNil != _pgobPar)
-        _pgpt = _pgobPar->_pgpt;
+    if (const auto parent = PgobPar())
+        _pgpt = parent->_pgpt;
     SetPos(&pgcb->_rcAbs, &pgcb->_rcRel);
     AssertThis(0);
 
@@ -147,10 +130,11 @@ void GraphicsObject::Release(void)
     _fFreeing = fTrue;
 
     // invalidate
-    if (pvNil == _pgobPar || !_pgobPar->_fFreeing)
+    const auto parent = PgobPar();
+    if (!parent || !parent->_fFreeing)
         InvalRc(pvNil);
 
-    while (pvNil != (pgob = _pgobChd))
+    while (pvNil != (pgob = PgobFirstChild()))
         pgob->Release();
 
     delete this;
@@ -162,21 +146,13 @@ void GraphicsObject::Release(void)
 GraphicsObject::~GraphicsObject(void)
 {
     AssertThis(0);
-    PGraphicsObject *ppgob;
-
-    // remove it from the sibling list
-    Assert(pvNil == _pgobChd, "gob still has children");
-    for (ppgob = pvNil != _pgobPar ? &_pgobPar->_pgobChd : &_pgobScreen; *ppgob != this && pvNil != *ppgob;
-         ppgob = &(*ppgob)->_pgobSib)
-    {
-    }
-    if (*ppgob == this)
-        *ppgob = _pgobSib;
-    else
+    Assert(!PgobFirstChild(), "gob still has children");
+    if (!mm_graphics_tree_unlink(&_graphicsTree, &_treeNode))
         Bug("corrupt gob tree");
 
     // nuke its port and hwnd
-    if (pvNil != _pgpt && (pvNil == _pgobPar || _pgpt != _pgobPar->_pgpt))
+    const auto parent = PgobPar();
+    if (pvNil != _pgpt && (!parent || _pgpt != parent->_pgpt))
         ReleasePpo(&_pgpt);
     if (_hwnd != hNil)
         _DestroyHwnd(_hwnd);
@@ -229,43 +205,21 @@ void GraphicsObject::SendBehind(PGraphicsObject pgobBehind)
 {
     AssertThis(0);
     AssertNilOrPo(pgobBehind, 0);
-    PGraphicsObject pgob;
-
-    if (pvNil != pgobBehind && pgobBehind->_pgobPar != _pgobPar)
+    const auto result = mm_graphics_tree_move(&_graphicsTree, &_treeNode,
+                                              pgobBehind ? &pgobBehind->_treeNode : nullptr);
+    if (result == MM_GRAPHICS_TREE_WRONG_PARENT)
     {
         Bug("don't have the same parent");
-        return;
     }
-
-    pgob = PgobPrevSib();
-    if (pgob == pgobBehind)
-        return; // nothing to do
-
-    // take this gob out of the sibling list
-    if (pvNil == pgob)
+    else if (result == MM_GRAPHICS_TREE_MISSING_NODE)
     {
-        Assert(_pgobPar->_pgobChd == this, "corrupt GraphicsObject tree");
-        _pgobPar->_pgobChd = _pgobSib;
+        Bug("corrupt gob tree");
     }
-    else
+    else if (result == MM_GRAPHICS_TREE_MOVED)
     {
-        Assert(pgob->_pgobSib == this, "corrupt GraphicsObject tree");
-        pgob->_pgobSib = _pgobSib;
+        AssertNilOrPo(pgobBehind, 0);
+        AssertThis(0);
     }
-
-    // now insert it after pgobBehind
-    if (pvNil == pgobBehind)
-    {
-        _pgobSib = _pgobPar->_pgobChd;
-        _pgobPar->_pgobChd = this;
-    }
-    else
-    {
-        _pgobSib = pgobBehind->_pgobSib;
-        pgobBehind->_pgobSib = this;
-        AssertPo(pgobBehind, 0);
-    }
-    AssertThis(0);
 }
 
 /***************************************************************************
@@ -300,7 +254,7 @@ void GraphicsObject::InvalRc(RC *prc, long gin)
     if (rc.FEmpty())
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
         rc.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
     }
@@ -360,7 +314,7 @@ void GraphicsObject::ValidRc(RC *prc, long gin)
     if (rc.FEmpty())
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
         rc.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
     }
@@ -408,7 +362,7 @@ bool GraphicsObject::FGetRcInval(RC *prc, long gin)
     if (rc.FEmpty() || ginNil == gin)
         return fFalse;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
         dpt.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
     }
@@ -492,7 +446,7 @@ void GraphicsObject::Scroll(RC *prc, long dxp, long dyp, long gin, RC *prcBad1, 
     if (pvNil != prc && !rc.FIntersect(prc))
         return;
 
-    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+    for (pgob = this; pvNil != pgob && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
     {
         dpt.Offset(pgob->_rcCur.xpLeft, pgob->_rcCur.ypTop);
     }
@@ -1064,7 +1018,7 @@ CoreNative::WindowHandle GraphicsObject::HwndContainer(void)
     {
         if (hNil != pgob->_hwnd)
             return pgob->_hwnd;
-        pgob = pgob->_pgobPar;
+        pgob = pgob->PgobPar();
     }
     return hNil;
 }
@@ -1181,7 +1135,7 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetDptFromCoo(PT *pdpt, long coo)
 
     case cooGpt:
         pdpt->xp = pdpt->yp = 0;
-        for (pgob = this; (pgobT = pgob->_pgobPar) != pvNil && pgobT->_pgpt == _pgpt; pgob = pgobT)
+        for (pgob = this; (pgobT = pgob->PgobPar()) != pvNil && pgobT->_pgpt == _pgpt; pgob = pgobT)
         {
             pdpt->xp += pgob->_rcCur.xpLeft;
             pdpt->yp += pgob->_rcCur.ypTop;
@@ -1191,7 +1145,7 @@ CoreNative::WindowHandle GraphicsObject::_HwndGetDptFromCoo(PT *pdpt, long coo)
     case cooHwnd:
     case cooGlobal:
         pdpt->xp = pdpt->yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
         {
             pdpt->xp += pgob->_rcCur.xpLeft;
             pdpt->yp += pgob->_rcCur.ypTop;
@@ -1322,7 +1276,7 @@ PGraphicsObject GraphicsObject::PgobFromPt(long xp, long yp, PT *pptLocal)
         // a whack at it
         PGraphicsObject pgob, pgobT;
 
-        for (pgob = _pgobChd; pvNil != pgob; pgob = pgob->_pgobSib)
+        for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
         {
             if (pvNil != (pgobT = pgob->PgobFromPt(xp, yp, pptLocal)))
                 return pgobT;
@@ -1454,18 +1408,18 @@ void GraphicsObject::_SetRcCur(void)
             rc = rcs;
             rcVis.Max();
         }
-        else if (pgob->_pgobPar != pvNil)
+        else if (const auto parent = pgob->PgobPar())
         {
             long dxp;
             long dyp;
 
-            dxp = pgob->_pgobPar->_rcCur.Dxp();
-            dyp = pgob->_pgobPar->_rcCur.Dyp();
+            dxp = parent->_rcCur.Dxp();
+            dyp = parent->_rcCur.Dyp();
             rc.xpLeft = pgob->_rcAbs.xpLeft + LwMulDiv(dxp, pgob->_rcRel.xpLeft, krelOne);
             rc.ypTop = pgob->_rcAbs.ypTop + LwMulDiv(dyp, pgob->_rcRel.ypTop, krelOne);
             rc.xpRight = pgob->_rcAbs.xpRight + LwMulDiv(dxp, pgob->_rcRel.xpRight, krelOne);
             rc.ypBottom = pgob->_rcAbs.ypBottom + LwMulDiv(dyp, pgob->_rcRel.ypBottom, krelOne);
-            pgob->_pgobPar->GetRcVis(&rcVis, cooLocal);
+            parent->GetRcVis(&rcVis, cooLocal);
         }
         else
         {
@@ -1497,22 +1451,13 @@ void GraphicsObject::_SetRcCur(void)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobPrevSib(void)
 {
-    PGraphicsObject pgob;
-
-    pgob = _pgobPar == pvNil ? _pgobScreen : _pgobPar->_pgobChd;
-    if (pgob == this)
-        return pvNil;
-
-    for (; pgob != pvNil && pgob->_pgobSib != this; pgob = pgob->_pgobSib)
-        ;
-
-    if (pgob == pvNil)
+    MMGraphicsTreeNode *previous;
+    if (!mm_graphics_tree_previous(&_graphicsTree, &_treeNode, &previous))
     {
         Bug("corrupt gob tree");
         return pvNil;
     }
-    Assert(pgob->_pgobSib == this, "wrong logic");
-    return pgob;
+    return _ObjectForNode(previous);
 }
 
 /***************************************************************************
@@ -1520,16 +1465,7 @@ PGraphicsObject GraphicsObject::PgobPrevSib(void)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobLastChild(void)
 {
-    PGraphicsObject pgob;
-
-    if ((pgob = _pgobChd) == pvNil)
-        return pvNil;
-
-    for (; pgob->_pgobSib != pvNil; pgob = pgob->_pgobSib)
-        ;
-
-    Assert(pgob->_pgobSib == pvNil, "wrong logic");
-    return pgob;
+    return _ObjectForNode(mm_graphics_tree_last_child(&_treeNode));
 }
 
 /***************************************************************************
@@ -1570,9 +1506,8 @@ PGraphicsObject GraphicsObject::PgobMdiActive(void)
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobFromClsScr(long cls)
 {
-    if (pvNil == _pgobScreen)
-        return pvNil;
-    return _pgobScreen->PgobFromCls(cls);
+    const auto screen = PgobScreen();
+    return screen ? screen->PgobFromCls(cls) : pvNil;
 }
 
 /***************************************************************************
@@ -1602,7 +1537,7 @@ PGraphicsObject GraphicsObject::PgobChildFromCls(long cls)
     AssertThis(0);
     PGraphicsObject pgob;
 
-    for (pgob = _pgobChd; pvNil != pgob; pgob = pgob->_pgobSib)
+    for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
     {
         if (pgob->FIs(cls))
             return pgob;
@@ -1618,7 +1553,7 @@ PGraphicsObject GraphicsObject::PgobParFromCls(long cls)
     AssertThis(0);
     PGraphicsObject pgob;
 
-    for (pgob = _pgobPar; pvNil != pgob; pgob = pgob->_pgobPar)
+    for (pgob = PgobPar(); pvNil != pgob; pgob = pgob->PgobPar())
     {
         if (pgob->FIs(cls))
             return pgob;
@@ -1633,10 +1568,8 @@ PGraphicsObject GraphicsObject::PgobParFromCls(long cls)
 PGraphicsObject GraphicsObject::PgobFromHidScr(long hid)
 {
     Assert(hid != hidNil, "nil hid");
-    if (pvNil == _pgobScreen)
-        return pvNil;
-
-    return _pgobScreen->PgobFromHid(hid);
+    const auto screen = PgobScreen();
+    return screen ? screen->PgobFromHid(hid) : pvNil;
 }
 
 /***************************************************************************
@@ -1666,7 +1599,7 @@ PGraphicsObject GraphicsObject::PgobChildFromHid(long hid)
     AssertThis(0);
     PGraphicsObject pgob;
 
-    for (pgob = _pgobChd; pvNil != pgob; pgob = pgob->_pgobSib)
+    for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
     {
         if (pgob->Hid() == hid)
             return pgob;
@@ -1682,7 +1615,7 @@ PGraphicsObject GraphicsObject::PgobParFromHid(long hid)
     AssertThis(0);
     PGraphicsObject pgob;
 
-    for (pgob = _pgobPar; pvNil != pgob; pgob = pgob->_pgobPar)
+    for (pgob = PgobPar(); pvNil != pgob; pgob = pgob->PgobPar())
     {
         if (pgob->Hid() == hid)
             return pgob;

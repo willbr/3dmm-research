@@ -3388,8 +3388,12 @@ relinking and before publishing the new plane.
 C89 now walks graphics and document trees with one state machine.
 Graphics traversal preserves both directions, root and leaf flags, and
 subtree skipping. The walker reads the live links between visits.
-Next, move graphics tree linking and sibling reordering into C89, with
-Kauai supplying invalidation and the existing diagnostics.
+C89 now owns graphics forest and node links. It inserts and unlinks roots,
+children and siblings, and reorders siblings within their list. Moving a
+root uses the forest head. A self-move leaves the sibling order unchanged.
+Kauai still supplies invalidation and the existing diagnostics.
+Next, move graphics-object release and child teardown sequencing into
+C89, preserving its invalidation and window cleanup order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

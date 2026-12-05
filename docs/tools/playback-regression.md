@@ -32255,3 +32255,33 @@ Fresh SDL and Marcus seeks matched all 260 retained canvases and their
 retail pixel comparisons. Static-caption suite `20261205T151759Z-da675a58`
 kept all twelve prior comparison statuses, including matched frame
 sequence and mixed PCM against retail in both players.
+
+## C89 graphics tree linking and reordering (5 December 2026)
+
+The lifecycle fixture checks root, child and sibling insertion, subtree
+preservation during moves, unlinking, and rejection of cross-parent and
+detached anchors. A native probe verified root and child reordering,
+self-moves, the cross-parent diagnostic and unlinking with live objects.
+The live z-plane probe confirmed that relinking still precedes redraw
+and the new plane is published afterward.
+
+Strict C89 compilation of the new module and lifecycle fixture passed on
+Windows x86 and x64 and Linux x64. CTest runs the full syntax check through
+a compiler response file so the source list fits Windows process limits.
+
+Classic x86 passed eight focused checks and classic x64 passed nine.
+All 39 portable x64 checks passed, including window lifecycle and the
+full strict C89 syntax check.
+Native SDL passed eight of nine with the existing 24-pixel System font
+metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, Help, both overwrite choices, and
+save and reopen for fresh and edited movies. Sampled Movie Techniques
+screens, frame counts and PCM counters matched the preceding build.
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T153032Z-efd29151`
+kept all twelve prior comparison statuses, including matched frame
+sequence and mixed PCM against retail in both players.

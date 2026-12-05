@@ -144,7 +144,7 @@ void GraphicsObject::GetPtMouse(PT *ppt, bool *pfDown)
         PGraphicsObject pgob;
 
         xp = yp = 0;
-        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->_pgobPar)
+        for (pgob = this; pgob != pvNil && pgob->_hwnd == hNil; pgob = pgob->PgobPar())
         {
             xp += pgob->_rcCur.xpLeft;
             yp += pgob->_rcCur.ypTop;
