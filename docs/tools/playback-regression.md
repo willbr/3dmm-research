@@ -32089,3 +32089,32 @@ retail pixel comparisons. Static-caption suite `20261205T133512Z-02d85f66`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 application modal contexts (5 December 2026)
+
+The command dispatch fixture checks stack allocation failure, clock
+creation failure with a supplied manager, rollback after a clock error,
+cleanup after a failed restore, and shutdown with an open modal. A native
+Kauai probe pushed two contexts, forwarded a command to the outer manager,
+and verified clock scales and long-operation depths on both pops. An
+inner loop exception left the caller's result intact and restored the
+outer depth. A subsequent inner loop returned its signed result. Shutdown
+with an open modal returned the original command manager and app clock.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed six focused checks and classic x64 passed nine. All
+35 portable x64 checks passed, including the separately run window
+lifecycle test. Native SDL passed eight of nine with the existing
+24-pixel System font metrics mismatch in `font-gdi`.
+
+Live Studio verified both overwrite choices, fresh and edited movie
+save and reopen, and the original save and discard prompt. All sampled
+Movie Techniques screens and its frame and PCM counters matched the
+preceding build. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T140151Z-5d139f86`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

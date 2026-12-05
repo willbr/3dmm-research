@@ -10,6 +10,7 @@
     Common base application class methods.
 
 ***************************************************************************/
+#include <exception>
 #ifdef KAUAI_SDL3
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include "frame.h"
 #include "clipboard_view_host.h"
 #include "cmd_hooks.h"
+#include "document_storage_host.h"
 #include "mm/audioman.h"
 #ifdef KAUAI_SDL3
 #include "sdl_studio.h"
@@ -43,6 +45,95 @@ END_CMD_MAP_NIL()
 
 RTCLASS(ApplicationBase)
 
+struct ApplicationBase::ModalHost
+{
+    PApplicationBase app;
+    std::exception_ptr error;
+    PCommandHandler buried = nullptr;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            if (!error)
+                error = std::current_exception();
+            return -1;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMAppModalServices services;
+};
+
+const MMAppModalServices ApplicationBase::ModalHost::services{
+    [](void *context, MMAppModalFrame *frame) {
+        auto app = static_cast<ModalHost *>(context)->app;
+        *frame = {vpcex, vpusac, vpusac->LuScale(), app->_cactLongOp};
+    },
+    [](void *context, void *requested, void **commands) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            auto manager = static_cast<PCommandExecutionManager>(requested);
+            if (manager)
+                manager->AddRef();
+            else
+                manager = GuiCommandExecutionManager::PgcexNew(20, 20);
+            *commands = manager;
+            return manager != nullptr;
+        });
+    },
+    [](void *context, void **clock) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            *clock = NewObj UniversalScalableApplicationClock;
+            return *clock != nullptr;
+        });
+    },
+    [](void *context, void *commands) {
+        return static_cast<ModalHost *>(context)->Call(
+            [&] { return static_cast<PCommandExecutionManager>(commands)->FAddCmh(vpappb, kcmhlAppb); });
+    },
+    [](void *context, void *commands) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            static_cast<PCommandExecutionManager>(commands)->RemoveCmh(vpappb, kcmhlAppb);
+            return 1;
+        });
+    },
+    [](void *context, void *commands, int suspend) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            static_cast<PCommandExecutionManager>(commands)->Suspend(suspend != 0);
+            return 1;
+        });
+    },
+    [](void *context, void *clock, MMU32 scale) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            static_cast<PUniversalScalableApplicationClock>(clock)->Scale(scale);
+            return 1;
+        });
+    },
+    [](void *, void *commands) { vpcex = static_cast<PCommandExecutionManager>(commands); },
+    [](void *, void *clock) { vpusac = static_cast<PUniversalScalableApplicationClock>(clock); },
+    [](void *context, long count) { static_cast<ModalHost *>(context)->app->_cactLongOp = count; },
+    [](void *context, void *commands) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            static_cast<PCommandExecutionManager>(commands)->Release();
+            return 1;
+        });
+    },
+    [](void *context, void *clock) {
+        return static_cast<ModalHost *>(context)->Call([&] {
+            static_cast<PUniversalScalableApplicationClock>(clock)->Release();
+            return 1;
+        });
+    }};
+
 /***************************************************************************
     Constructor for the app class.  Assumes that the block is initially
     zeroed.  This implies that the block has to either be allocated
@@ -52,6 +143,8 @@ ApplicationBase::ApplicationBase(void) : CommandHandler(khidApp)
 {
     AssertBaseThis(0);
 
+    const auto allocator = Group::CollectionAllocator();
+    AssertDo(mm_app_modal_init(&_modal, &allocator, Debug(1 +) 0), "invalid modal context allocator");
     vpappb = this;
     Debug(_fCheckForLostMem = fTrue;) _onnDefFixed = _onnDefVariable = onnNil;
 
@@ -59,10 +152,12 @@ ApplicationBase::ApplicationBase(void) : CommandHandler(khidApp)
 }
 
 /***************************************************************************
-    Destructor for the app.  Assumes we don't have to free anything.
+    Release saved modal contexts during app destruction.
 ***************************************************************************/
 ApplicationBase::~ApplicationBase(void)
 {
+    ModalHost host{this, {}};
+    mm_app_modal_dispose(&_modal, &host.services, &host);
     vpappb = pvNil;
 }
 
@@ -455,7 +550,7 @@ bool ApplicationBase::FCmdIdle(PCommand pcmd)
     ++_cactIdle;
 
 #ifdef DEBUG
-    if ((_cactIdle & 0x00FF) == 0 && _fCheckForLostMem && _cactModal <= 0)
+    if ((_cactIdle & 0x00FF) == 0 && _fCheckForLostMem && _modal.loop_depth <= 0)
     {
         UnmarkAllMem();
         UnmarkAllObjs();
@@ -770,7 +865,7 @@ void ApplicationBase::_Loop(void)
     EVT evt;
     Assert(chNil == 0 && vkNil == 0, "nil key events wrong");
 
-    while (!_fQuit && (!_fEndModal || _cactModal <= 0))
+    while (!_fQuit && (!_modal.ending || _modal.loop_depth <= 0))
     {
         // do top of the loop stuff
         TopOfLoop();
@@ -961,8 +1056,6 @@ PCommandHandler ApplicationBase::PcmhFromHid(long hid)
 void ApplicationBase::BuryCmh(PCommandHandler pcmh)
 {
     AssertThis(0);
-    long imodcx;
-    MODCX modcx;
 
     // NOTE: don't do an AssertPo(pcmh, 0)!
     Assert(pvNil != pcmh, 0);
@@ -970,15 +1063,17 @@ void ApplicationBase::BuryCmh(PCommandHandler pcmh)
     if (pvNil != vpcex)
         vpcex->BuryCmh(pcmh);
 
-    if (pvNil != _pglmodcx && 0 < (imodcx = _pglmodcx->IvMac()))
-    {
-        while (imodcx-- > 0)
-        {
-            _pglmodcx->Get(imodcx, &modcx);
-            AssertPo(modcx.pcex, 0);
-            modcx.pcex->BuryCmh(pcmh);
-        }
-    }
+    ModalHost host{this, {}, pcmh};
+    mm_app_modal_visit(&_modal, [](void *context, const MMAppModalFrame *frame) {
+        auto &host = *static_cast<ModalHost *>(context);
+        return host.Call([&] {
+            auto commands = static_cast<PCommandExecutionManager>(frame->commands);
+            AssertPo(commands, 0);
+            commands->BuryCmh(host.buried);
+            return 1;
+        });
+    }, &host);
+    host.Rethrow();
 
     Clock::BuryCmh(pcmh);
     if (pcmh == _pgobMouse)
@@ -1717,41 +1812,12 @@ bool ApplicationBase::FImportClip(long clfm, void *pv, long cb, PDocumentBase *p
 bool ApplicationBase::FPushModal(PCommandExecutionManager pcex)
 {
     AssertThis(0);
-    MODCX modcx;
-    PUniversalScalableApplicationClock pusacNew = pvNil;
-
-    if (pvNil == _pglmodcx && pvNil == (_pglmodcx = DynamicArray::PglNew(size(MODCX))))
-    {
-        return fFalse;
-    }
-
-    modcx.cactLongOp = _cactLongOp;
-    modcx.pcex = vpcex;
-    modcx.pusac = vpusac;
-    modcx.luScale = vpusac->LuScale();
-
-    if (!_pglmodcx->FPush(&modcx))
-        return fFalse;
-
-    if (pcex != pvNil)
-        pcex->AddRef();
-
-    if (pvNil == pcex && pvNil == (pcex = GuiCommandExecutionManager::PgcexNew(20, 20)) ||
-        !pcex->FAddCmh(vpappb, kcmhlAppb) || pvNil == (pusacNew = NewObj UniversalScalableApplicationClock))
-    {
-        ReleasePpo(&pcex);
-        AssertDo(_pglmodcx->FPop(), 0);
-        return fFalse;
-    }
-    modcx.pcex->Suspend();
-    vpcex = pcex;
-    pcex->Suspend(fFalse);
-
-    _cactLongOp = 0;
-    vpusac->Scale(0);
-    vpusac = pusacNew;
-
-    return fTrue;
+    ModalHost host{this, {}};
+    DocumentStorageHost storage(&_modal.storage);
+    const auto status = mm_app_modal_push(&_modal, pcex, &host.services, &host);
+    storage.Rethrow();
+    host.Rethrow();
+    return status > 0;
 }
 
 /***************************************************************************
@@ -1764,27 +1830,21 @@ bool ApplicationBase::FModalLoop(long *plwRet)
 {
     AssertThis(0);
     AssertVarMem(plwRet);
-    bool fRet;
-
-    _fEndModal = fFalse;
-    _cactModal++;
-    try
-    {
-        _Loop();
-    }
-    catch (...)
-    {
-        _cactModal--;
-        _fEndModal = fFalse;
-        throw;
-    }
-    _cactModal--;
-    fRet = FPure(_fEndModal);
-    _fEndModal = fFalse;
-    *plwRet = _lwModal;
+    ModalHost host{this, {}};
+    const auto status = mm_app_modal_loop(
+        &_modal,
+        [](void *context) {
+            auto &host = *static_cast<ModalHost *>(context);
+            return host.Call([&] {
+                host.app->_Loop();
+                return 1;
+            });
+        },
+        &host, plwRet);
+    host.Rethrow();
 
     AssertThis(0);
-    return fRet;
+    return status > 0;
 }
 
 /***************************************************************************
@@ -1795,8 +1855,7 @@ void ApplicationBase::EndModal(long lwRet)
 {
     AssertThis(0);
 
-    _lwModal = lwRet;
-    _fEndModal = fTrue;
+    mm_app_modal_end(&_modal, lwRet);
 }
 
 /***************************************************************************
@@ -1805,23 +1864,11 @@ void ApplicationBase::EndModal(long lwRet)
 void ApplicationBase::PopModal(void)
 {
     AssertThis(0);
-    MODCX modcx;
-
-    if (pvNil == _pglmodcx || !_pglmodcx->FPop(&modcx))
-    {
+    ModalHost host{this, {}};
+    const auto status = mm_app_modal_pop(&_modal, &host.services, &host);
+    host.Rethrow();
+    if (status == 0)
         Bug("Unbalanced call to PopModal");
-        return;
-    }
-
-    SwapVars(&vpcex, &modcx.pcex);
-    SwapVars(&vpusac, &modcx.pusac);
-    modcx.pcex->Suspend();
-    vpcex->Suspend(fFalse);
-    vpusac->Scale(modcx.luScale);
-    _cactLongOp = modcx.cactLongOp;
-
-    ReleasePpo(&modcx.pcex);
-    ReleasePpo(&modcx.pusac);
 }
 
 /***************************************************************************
@@ -1832,7 +1879,7 @@ bool ApplicationBase::FCmdEndModal(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (_cactModal <= 0)
+    if (_modal.loop_depth <= 0)
         return fFalse;
 
     EndModal(pcmd->rglw[0]);
@@ -1847,19 +1894,17 @@ void ApplicationBase::BadModalCmd(PCommand pcmd)
 {
     AssertThis(0);
     AssertPo(pcmd, 0);
-    long imodcx;
-    MODCX modcx;
+    MMAppModalFrame saved;
 
-    if (pvNil == _pglmodcx || 0 >= (imodcx = _pglmodcx->IvMac()))
+    if (!mm_app_modal_top(&_modal, &saved))
     {
         Bug("Don't know what to do with the modal command");
         return;
     }
 
-    _pglmodcx->Get(--imodcx, &modcx);
     if (pvNil != pcmd->pgg)
         pcmd->pgg->AddRef();
-    modcx.pcex->EnqueueCmd(pcmd);
+    static_cast<PCommandExecutionManager>(saved.commands)->EnqueueCmd(pcmd);
 }
 
 /***************************************************************************
@@ -1901,7 +1946,7 @@ void ApplicationBase::AssertValid(LegacyUlong grf)
     AssertNilOrPo(_pglclr, 0);
     AssertNilOrPo(_pglprop, 0);
     AssertNilOrPo(_pglmkrgn, 0);
-    AssertNilOrPo(_pglmodcx, 0);
+    Assert(_modal.frames.storage == &_modal.storage, "invalid modal context storage");
 }
 
 /***************************************************************************
@@ -1939,19 +1984,12 @@ void ApplicationBase::MarkMem(void)
         }
     }
 
-    if (pvNil != _pglmodcx)
-    {
-        long imodcx;
-        MODCX modcx;
-
-        MarkMemObj(_pglmodcx);
-        for (imodcx = _pglmodcx->IvMac(); imodcx-- > 0;)
-        {
-            _pglmodcx->Get(imodcx, &modcx);
-            MarkMemObj(modcx.pcex);
-            MarkMemObj(modcx.pusac);
-        }
-    }
+    MarkPv(_modal.storage.buffers[0].data);
+    mm_app_modal_visit(&_modal, [](void *, const MMAppModalFrame *frame) {
+        MarkMemObj(static_cast<PCommandExecutionManager>(frame->commands));
+        MarkMemObj(static_cast<PUniversalScalableApplicationClock>(frame->clock));
+        return 1;
+    }, nullptr);
 
     GraphicsPort::MarkStaticMem();
     Clock::MarkAllCloks();

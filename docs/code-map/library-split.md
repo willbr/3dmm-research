@@ -8995,7 +8995,15 @@ supplies sound-manager access and virtual mouse sound dispatch.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live
-graphics tree before and after the modal and runs the existing modal loop.
+graphics tree before and after the modal.
+`app_modal.c` owns the application modal stack and loop completion. It
+saves the current command manager, clock scale and long-operation depth,
+switches to a fresh clock, and restores the previous context on pop. It
+also supplies saved manager lookup for deferred commands and traversal for
+handler removal. Shutdown releases any remaining modal resources and returns
+the original app clock to its host. Kauai supplies command manager and clock
+operations, runs the platform event loop and rethrows host exceptions after
+cleanup.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

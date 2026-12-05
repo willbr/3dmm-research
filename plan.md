@@ -3364,8 +3364,12 @@ hides windowed players during suspension.
 C89 now sequences Kidspace modal Help, suspending and resuming videos,
 pausing sound, and routing commands through the temporary world. Setup
 and loop failures unwind acquired modal resources before restoring videos.
-Next, move the application modal context stack into C89, preserving the
-command manager, app clock, long-operation depth and nested loop result.
+C89 now owns application modal contexts and loop completion. A modal
+context saves the command manager, app clock scale and long-operation
+depth. Failed setup unwinds acquired resources and preserves the previous
+route. Nested loops restore their depth and preserve the signed result.
+Next, move long-operation nesting and wait-cursor selection into C89.
+Keep cursor resources and platform cursor updates in the host.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

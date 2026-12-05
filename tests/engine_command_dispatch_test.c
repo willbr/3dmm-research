@@ -1,3 +1,4 @@
+#include "mm/app_modal.h"
 #include "mm/command_dispatch.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -218,6 +219,154 @@ static void test_modal_tree(void)
     CHECK(!mm_command_modal_allows(&modal, &sibling, parent));
 }
 
+typedef struct ModalFixture
+{
+    MMAppModalFrame live;
+    MMU32 clock;
+    int references, filters, release_clock, fail_clock, fail_scale;
+} ModalFixture;
+
+static void modal_snapshot(void *context, MMAppModalFrame *frame)
+{
+    *frame = ((ModalFixture *)context)->live;
+    frame->scale = *(MMU32 *)frame->clock;
+}
+
+static int modal_acquire(void *context, void *requested, void **out)
+{
+    ++((ModalFixture *)context)->references;
+    *out = requested;
+    return 1;
+}
+
+static int modal_clock(void *context, void **out)
+{
+    ModalFixture *fixture = (ModalFixture *)context;
+    if (fixture->fail_clock)
+        return 0;
+    *out = &fixture->clock;
+    return 1;
+}
+
+static int modal_register(void *context, void *commands)
+{
+    (void)commands;
+    ++((ModalFixture *)context)->filters;
+    return 1;
+}
+
+static int modal_unregister(void *context, void *commands)
+{
+    (void)commands;
+    --((ModalFixture *)context)->filters;
+    return 1;
+}
+
+static int modal_suspend(void *context, void *commands, int suspended)
+{
+    (void)context;
+    (void)commands;
+    (void)suspended;
+    return 1;
+}
+
+static int modal_scale(void *context, void *clock, MMU32 scale)
+{
+    ModalFixture *fixture = (ModalFixture *)context;
+    if (fixture->fail_scale)
+        return -7;
+    *(MMU32 *)clock = scale;
+    return 1;
+}
+
+static void modal_set_commands(void *context, void *commands)
+{
+    ((ModalFixture *)context)->live.commands = commands;
+}
+
+static void modal_set_clock(void *context, void *clock)
+{
+    ((ModalFixture *)context)->live.clock = clock;
+}
+
+static void modal_set_long_ops(void *context, long count)
+{
+    ((ModalFixture *)context)->live.long_operations = count;
+}
+
+static int modal_release_commands(void *context, void *commands)
+{
+    (void)commands;
+    --((ModalFixture *)context)->references;
+    return 1;
+}
+
+static int modal_release_clock(void *context, void *clock)
+{
+    CHECK(clock == &((ModalFixture *)context)->clock);
+    ++((ModalFixture *)context)->release_clock;
+    return 1;
+}
+
+static void test_modal_rollback(void)
+{
+    static const MMAppModalServices services = {
+        modal_snapshot, modal_acquire, modal_clock, modal_register, modal_unregister,
+        modal_suspend, modal_scale, modal_set_commands, modal_set_clock, modal_set_long_ops,
+        modal_release_commands, modal_release_clock
+    };
+    Fixture memory = {0};
+    MMStorageAllocator allocator = {0, resize, free_buffer};
+    ModalFixture host = {0};
+    MMAppModal modal;
+    MMAppModalFrame saved;
+    MMU32 root_clock = 90;
+    int root, supplied;
+
+    host.live.commands = &root;
+    host.live.clock = &root_clock;
+    host.live.long_operations = 3;
+    allocator.context = &memory;
+    CHECK(mm_app_modal_init(&modal, &allocator, 1));
+    memory.refuse_growth = 1;
+    CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 0);
+    CHECK(host.references == 0 && host.filters == 0 && !mm_app_modal_top(&modal, &saved));
+
+    memory.refuse_growth = 0;
+    host.fail_clock = 1;
+    CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 0);
+    CHECK(host.references == 0 && host.filters == 0 && host.release_clock == 0);
+    CHECK(host.live.commands == &root && host.live.clock == &root_clock);
+    CHECK(host.live.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
+
+    host.fail_clock = 0;
+    host.fail_scale = 1;
+    CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == -7);
+    CHECK(host.references == 0 && host.filters == 0 && host.release_clock == 1);
+    CHECK(host.live.commands == &root && host.live.clock == &root_clock);
+    CHECK(host.live.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
+
+    host.fail_scale = 0;
+    CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 1);
+    CHECK(mm_app_modal_top(&modal, &saved) && saved.commands == &root && saved.scale == 90);
+    CHECK(host.live.commands == &supplied && host.live.clock == &host.clock);
+    CHECK(host.live.long_operations == 0 && root_clock == 0);
+    host.fail_scale = 1;
+    CHECK(mm_app_modal_pop(&modal, &services, &host) == -7);
+    CHECK(host.references == 0 && host.release_clock == 2);
+    CHECK(host.live.commands == &root && host.live.clock == &root_clock);
+    CHECK(host.live.long_operations == 3 && !mm_app_modal_top(&modal, &saved));
+
+    root_clock = 90;
+    host.fail_scale = 0;
+    CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 1);
+    mm_app_modal_dispose(&modal, &services, &host);
+    CHECK(host.references == 0 && host.release_clock == 3);
+    CHECK(host.live.commands == &root && host.live.clock == &root_clock);
+    CHECK(host.live.long_operations == 3 && root_clock == 90);
+    CHECK(memory.live_buffers == 0);
+}
+
 int main(void)
 {
     Fixture f = {0};
@@ -230,6 +379,7 @@ int main(void)
     test_map();
     test_ids();
     test_modal_tree();
+    test_modal_rollback();
     allocator.context = &f;
     CHECK(mm_commands_init(&f.dispatch, &allocator, 1));
     f.refuse_growth = 1;

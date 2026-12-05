@@ -16,6 +16,7 @@
 #ifndef APPB_H
 #define APPB_H
 #include "gob.h"
+#include "mm/app_modal.h"
 class DocumentBase;
 typedef DocumentBase *PDocumentBase;
 class SoundManager;
@@ -73,15 +74,6 @@ class ApplicationBase : public ApplicationBase_PAR
         long lw;
     };
 
-    // modal context
-    struct MODCX
-    {
-        long cactLongOp;
-        PCommandExecutionManager pcex;
-        PUniversalScalableApplicationClock pusac;
-        ulong luScale;
-    };
-
 #ifdef DEBUG
     bool _fCheckForLostMem : 1; // whether to check for lost mem at idle
     bool _fInAssert : 1;        // whether we're in an assert
@@ -93,7 +85,6 @@ class ApplicationBase : public ApplicationBase_PAR
     bool _fFullScreen : 1;      // when maximized, we hide the caption, etc
     bool _fToolTip : 1;         // whether we're in tool-tip mode
     bool _fForeground : 1;      // whether we're the foreground app
-    bool _fEndModal : 1;        // set to end the topmost modal loop
 
     PDynamicArray _pglmkrgn;        // list of marked regions for fast updating
     long _onnDefFixed;    // default fixed pitch font
@@ -134,9 +125,8 @@ class ApplicationBase : public ApplicationBase_PAR
 
     PDynamicArray _pglprop; // the properties
 
-    PDynamicArray _pglmodcx;   // The modal context stack
-    long _lwModal;   // Return value from modal loop
-    long _cactModal; // how deep we are in application loops
+    MMAppModal _modal{};
+    struct ModalHost;
 
     // initialization, running and clean up
     virtual bool _FInit(ulong grfapp, ulong grfgob, long ginDef);
@@ -351,7 +341,7 @@ class ApplicationBase : public ApplicationBase_PAR
     virtual bool FCmdEndModal(PCommand pcmd);
     long CactModal(void)
     {
-        return _cactModal;
+        return _modal.loop_depth;
     }
     virtual void BadModalCmd(PCommand pcmd);
 
