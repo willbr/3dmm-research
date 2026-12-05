@@ -17,6 +17,7 @@
 #define Control_H
 
 #include "core_native.h"
+#include "mm/document_scroll.h"
 #ifdef MAC
 typedef ControlHandle HControl;
 #else
@@ -76,12 +77,12 @@ enum
 // scroll action
 enum
 {
-    scaNil,
-    scaPageUp,
-    scaPageDown,
-    scaLineUp,
-    scaLineDown,
-    scaToVal,
+    scaNil = MM_DOC_SCROLL_NONE,
+    scaPageUp = MM_DOC_SCROLL_PAGE_UP,
+    scaPageDown = MM_DOC_SCROLL_PAGE_DOWN,
+    scaLineUp = MM_DOC_SCROLL_LINE_UP,
+    scaLineDown = MM_DOC_SCROLL_LINE_DOWN,
+    scaToVal = MM_DOC_SCROLL_TO_VALUE,
 };
 
 typedef class ScrollBar *PScrollBar;

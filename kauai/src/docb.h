@@ -18,6 +18,7 @@
 #include "mm/document_undo.h"
 #include "mm/document_lifecycle.h"
 #include "mm/document_panes.h"
+#include "mm/document_scroll.h"
 #include "mm/document_views.h"
 
 /***************************************************************************
@@ -221,8 +222,7 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
   protected:
     PDocumentBase _pdocb;
     bool _fActive;
-    long _scvVert; // scroll values
-    long _scvHorz;
+    MMDocumentScroll _scrollPosition;
 
     DocumentDisplayGraphicsObject(PDocumentBase pdocb, PGraphicsObjectBlock pgcb);
     ~DocumentDisplayGraphicsObject(void);
@@ -232,6 +232,8 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
     virtual void _NewRc(void);
 
     // scrolling support
+    struct ScrollHost;
+    bool _FScrollHorizontal(long action, long width, long value, long *delta);
     virtual long _ScvMax(bool fVert);
     virtual void _SetScrollValues(void);
     virtual void _Scroll(long scaHorz, long scaVert, long scvHorz = 0, long scvVert = 0);

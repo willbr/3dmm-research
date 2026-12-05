@@ -1,5 +1,6 @@
 #include "mm/document_lifecycle.h"
 #include "mm/document_panes.h"
+#include "mm/document_scroll.h"
 #include "mm/graphics_coordinates.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_draw.h"
@@ -1862,6 +1863,122 @@ static void graphics_damage(void)
     CHECK(layout_rect(&first, 2, 1, 14, 14) && layout_rect(&second, 0, 0, 0, 0));
 }
 
+typedef struct DocumentScrollProbe
+{
+    MMDocumentScroll position;
+    MMI32 arguments[4], maximum[2], values[2];
+    int bars[2], received;
+    char trace[10], fail;
+    unsigned count;
+} DocumentScrollProbe;
+
+static int scroll_trace(DocumentScrollProbe *probe, char event)
+{
+    CHECK(probe->count < sizeof(probe->trace) - 1);
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = '\0';
+    return probe->fail == event ? -2 : 1;
+}
+
+static int document_scroll_apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+{
+    DocumentScrollProbe *probe = context;
+    probe->arguments[0] = horizontal;
+    probe->arguments[1] = vertical;
+    probe->arguments[2] = x;
+    probe->arguments[3] = y;
+    ++probe->received;
+    return scroll_trace(probe, 'a');
+}
+
+static int document_scroll_find(void *context, int axis, void **bar)
+{
+    DocumentScrollProbe *probe = context;
+    int status = scroll_trace(probe, "hv"[axis]);
+    *bar = &probe->bars[axis];
+    return status < 0 ? status : probe->bars[axis];
+}
+
+static int document_scroll_maximum(void *context, int axis, MMI32 *maximum)
+{
+    DocumentScrollProbe *probe = context;
+    *maximum = probe->maximum[axis];
+    return scroll_trace(probe, "HV"[axis]);
+}
+
+static int document_scroll_update(void *context, void *bar, MMI32 value, MMI32 minimum, MMI32 maximum)
+{
+    DocumentScrollProbe *probe = context;
+    int axis = (int *)bar == &probe->bars[1];
+    CHECK(minimum == 0 && maximum == probe->maximum[axis]);
+    probe->values[axis] = value;
+    if (axis == MM_DOC_SCROLL_VERTICAL)
+        probe->position.horizontal = 23;
+    return scroll_trace(probe, "xy"[axis]);
+}
+
+static void document_scroll_commands(void)
+{
+    static const MMDocumentScrollBars services = {document_scroll_find, document_scroll_maximum, document_scroll_update};
+    DocumentScrollProbe probe = {0};
+    const MMI32 vertical = MM_DOC_SCROLL_VERTICAL_CONTROL;
+    MMI32 delta = 91;
+    CHECK(mm_document_scroll_command(MM_DOC_SCROLL_STEP, vertical, MM_DOC_SCROLL_PAGE_DOWN, &probe, document_scroll_apply));
+    CHECK(probe.received == 1 && probe.arguments[0] == 0 && probe.arguments[1] == MM_DOC_SCROLL_PAGE_DOWN);
+    CHECK(probe.arguments[2] == 0 && probe.arguments[3] == 0);
+    CHECK(mm_document_scroll_command(MM_DOC_SCROLL_STEP, vertical, MM_DOC_SCROLL_TO_VALUE, &probe, document_scroll_apply));
+    CHECK(mm_document_scroll_command(0, vertical, MM_DOC_SCROLL_LINE_UP, &probe, document_scroll_apply));
+    CHECK(probe.received == 1);
+    CHECK(mm_document_scroll_command(MM_DOC_SCROLL_END, vertical, -3, &probe, document_scroll_apply));
+    CHECK(probe.received == 2 && probe.arguments[0] == 0 && probe.arguments[1] == MM_DOC_SCROLL_TO_VALUE);
+    CHECK(probe.arguments[2] == 0 && probe.arguments[3] == -3);
+    probe.fail = 'a';
+    CHECK(mm_document_scroll_command(MM_DOC_SCROLL_END, 6, 29, &probe, document_scroll_apply) == -2);
+    CHECK(probe.received == 3 && probe.arguments[0] == MM_DOC_SCROLL_TO_VALUE && probe.arguments[1] == 0);
+    CHECK(probe.arguments[2] == 29 && probe.arguments[3] == 0);
+
+    probe.fail = 0;
+    probe.count = 0;
+    probe.position.horizontal = 7;
+    probe.position.vertical = 14;
+    probe.bars[0] = probe.bars[1] = 1;
+    probe.maximum[0] = 100;
+    probe.maximum[1] = 35;
+    CHECK(mm_document_scroll_bars(&probe.position, &probe, &services) == 1);
+    CHECK(!strcmp(probe.trace, "vVyhHx") && probe.values[0] == 23 && probe.values[1] == 14);
+    probe.count = 0;
+    probe.bars[1] = 0;
+    CHECK(mm_document_scroll_bars(&probe.position, &probe, &services) == 1 && !strcmp(probe.trace, "vhHx"));
+    probe.count = 0;
+    probe.bars[1] = 1;
+    probe.fail = 'V';
+    CHECK(mm_document_scroll_bars(&probe.position, &probe, &services) == -2 && !strcmp(probe.trace, "vV"));
+
+    probe.count = 0;
+    CHECK(!mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_NONE, 67, 0, &probe,
+                                         document_scroll_maximum, &delta));
+    CHECK(probe.count == 0 && delta == 91 && probe.position.horizontal == 23);
+    probe.fail = 'H';
+    CHECK(mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_PAGE_DOWN, 67, 0, &probe,
+                                        document_scroll_maximum, &delta) == -2);
+    CHECK(delta == 91 && probe.position.horizontal == 23);
+    probe.fail = 0;
+    CHECK(mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_PAGE_DOWN, 67, 0, &probe,
+                                        document_scroll_maximum, &delta) == 1);
+    CHECK(delta == 60 && probe.position.horizontal == 83);
+    CHECK(mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_LINE_UP, 67, 0, &probe,
+                                        document_scroll_maximum, &delta) == 1);
+    CHECK(delta == -6 && probe.position.horizontal == 77);
+    CHECK(mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_TO_VALUE, 67, -2, &probe,
+                                        document_scroll_maximum, &delta) == 1);
+    CHECK(delta == -77 && probe.position.horizontal == 0);
+    probe.position.horizontal = 0x7ffffffdL;
+    probe.maximum[0] = 0x7fffffffL;
+    CHECK(mm_document_scroll_horizontal(&probe.position, MM_DOC_SCROLL_PAGE_DOWN, 0x7fffffffL, 0, &probe,
+                                        document_scroll_maximum, &delta) == 1);
+    CHECK(delta == 2 && probe.position.horizontal == 0x7fffffffL && probe.position.vertical == 14);
+}
+
 int main(void)
 {
     graphs();
@@ -1874,6 +1991,7 @@ int main(void)
     document_pane_layout();
     document_pane_registration();
     document_split_drag();
+    document_scroll_commands();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

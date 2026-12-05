@@ -1,0 +1,61 @@
+#ifndef MM_ENGINE_DOCUMENT_SCROLL_H
+#define MM_ENGINE_DOCUMENT_SCROLL_H
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum MMDocumentScrollAction
+{
+    MM_DOC_SCROLL_NONE,
+    MM_DOC_SCROLL_PAGE_UP,
+    MM_DOC_SCROLL_PAGE_DOWN,
+    MM_DOC_SCROLL_LINE_UP,
+    MM_DOC_SCROLL_LINE_DOWN,
+    MM_DOC_SCROLL_TO_VALUE
+};
+
+enum
+{
+    MM_DOC_SCROLL_HORIZONTAL = 0,
+    MM_DOC_SCROLL_VERTICAL = 1,
+    MM_DOC_SCROLL_VERTICAL_CONTROL = 7,
+    MM_DOC_SCROLL_STEP = 100000,
+    MM_DOC_SCROLL_END = 100001
+};
+
+typedef struct MMDocumentScroll
+{
+    MMI32 horizontal, vertical;
+} MMDocumentScroll;
+
+typedef int (*MMDocumentScrollMaximum)(void *, int axis, MMI32 *);
+typedef int (*MMDocumentScrollApply)(void *, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y);
+
+/* Scroll steps apply immediately except thumb tracking. Thumb release applies
+ * an absolute value. Other commands and ignored tracking are handled. */
+int mm_document_scroll_command(MMI32 command, MMI32 control, MMI32 argument, void *, MMDocumentScrollApply);
+
+typedef struct MMDocumentScrollBars
+{
+    int (*find)(void *, int axis, void **bar);
+    MMDocumentScrollMaximum maximum;
+    int (*update)(void *, void *bar, MMI32 value, MMI32 minimum, MMI32 maximum);
+} MMDocumentScrollBars;
+
+/* Update vertical before horizontal. A missing bar skips the maximum query.
+ * Callbacks return positive on success or negative on failure. Find may
+ * return zero for an absent control. */
+int mm_document_scroll_bars(const MMDocumentScroll *, void *, const MMDocumentScrollBars *);
+
+/* Move the horizontal position by a line or page, or to an absolute value.
+ * Position and width are nonnegative document coordinates. Returns zero for
+ * an unrecognised action and leaves state and delta intact on failure. */
+int mm_document_scroll_horizontal(MMDocumentScroll *, MMI32 action, MMI32 width, MMI32 value,
+                                  void *, MMDocumentScrollMaximum, MMI32 *delta);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

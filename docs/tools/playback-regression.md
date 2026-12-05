@@ -32574,3 +32574,30 @@ Static-caption suite
 `20261205T180848Z-2b752faf` kept all twelve prior comparison statuses,
 including matched frame sequence and mixed PCM against retail in both
 players.
+
+## C89 document scroll routing (5 December 2026)
+
+The document lifecycle fixture checks line and page increments, clamping,
+ignored thumb updates, absolute thumb release, and scrollbar refresh
+order. It also checks missing controls and failures in view callbacks.
+The live SDL rich-text view test sends scroll commands through its normal
+handler and checks the displayed horizontal position after each one.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 and x64 each passed nine focused checks. All 45 focused portable
+x64 checks passed, including the full C89 syntax check. `movie-save-load`
+failed a template-construction count during the concurrent run and
+passed on an isolated retry. Native SDL passed eight of nine checks,
+with the existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and
+save and reopen. The first post-playback Movie Techniques sample settled
+one capture later in the concurrent run. All 15 sampled screens matched
+on the isolated repeat, and the frame and PCM counters matched in both runs.
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images and
+three Marcus fixture frames matched the preceding build byte for byte.
+Fresh SDL and Marcus seeks matched all 260 retained canvas
+captures and their retail comparisons. Static caption playback suite
+`20261205T182515Z-cbba1c70` and scrolling caption suite
+`20261205T182702Z-397d2c8b` each kept all twelve prior comparison statuses,
+including matched frame sequence and mixed PCM against retail.

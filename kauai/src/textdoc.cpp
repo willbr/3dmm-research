@@ -443,7 +443,7 @@ void TextDocumentByteStreamDisplay::_DrawLine(PGraphicsEnvironment pgnv, RC *prc
     RC rc;
 
     xpPrev = 0;
-    xp = xpOrigin = kdxpIndentTxdd - _scvHorz;
+    xp = xpOrigin = kdxpIndentTxdd - _scrollPosition.horizontal;
     ich = 0;
     while (ich < cch)
     {
@@ -530,31 +530,8 @@ void TextDocumentByteStreamDisplay::_Scroll(long scaHorz, long scaVert, long scv
     long dxp, dyp;
 
     GetRc(&rc, cooLocal);
-    dxp = 0;
-    switch (scaHorz)
-    {
-    default:
+    if (!_FScrollHorizontal(scaHorz, rc.Dxp(), scvHorz, &dxp))
         Assert(scaHorz == scaNil, "bad scaHorz");
-        break;
-    case scaPageUp:
-        dxp = -LwMulDiv(rc.Dxp(), 9, 10);
-        goto LHorz;
-    case scaPageDown:
-        dxp = LwMulDiv(rc.Dxp(), 9, 10);
-        goto LHorz;
-    case scaLineUp:
-        dxp = -rc.Dxp() / 10;
-        goto LHorz;
-    case scaLineDown:
-        dxp = rc.Dxp() / 10;
-        goto LHorz;
-    case scaToVal:
-        dxp = scvHorz - _scvHorz;
-    LHorz:
-        dxp = LwBound(_scvHorz + dxp, 0, _ScvMax(fFalse) + 1) - _scvHorz;
-        _scvHorz += dxp;
-        break;
-    }
 
     dyp = 0;
     if (scaVert != scaNil)
@@ -611,7 +588,7 @@ void TextDocumentByteStreamDisplay::_Scroll(long scaHorz, long scaVert, long scv
             }
             break;
         }
-        _scvVert = ichMinNew;
+        _scrollPosition.vertical = ichMinNew;
         if (ichMinNew != ichMin)
         {
             mm_byte_text_set_first_line(&_byteText, ichMinNew);
@@ -790,7 +767,7 @@ void TextDocumentByteStreamDisplay::_InvertIchRange(PGraphicsEnvironment pgnv, l
     }
 
     // invert the main rectangular block
-    rc.xpLeft = kdxpIndentTxdd - _scvHorz;
+    rc.xpLeft = kdxpIndentTxdd - _scrollPosition.horizontal;
     rc.ypTop = rc.ypBottom;
     rc.ypBottom = LwMul(ln2, _dypLine);
     if (rcT.FIntersect(&rc, &rcClip))
@@ -886,7 +863,7 @@ long TextDocumentByteStreamDisplay::_XpFromRgch(PGraphicsEnvironment pgnv, achar
     RC rc;
 
     pgnv->SetFont(_onn, _grfont, _dypFont);
-    xp = xpOrigin = kdxpIndentTxdd - _scvHorz;
+    xp = xpOrigin = kdxpIndentTxdd - _scrollPosition.horizontal;
     ich = 0;
     while (ich < cch)
     {
@@ -1035,7 +1012,7 @@ void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
         if (ln < 0 || lnHope < 0)
         {
             // scroll up
-            dichScroll = ichMinLine - _scvVert;
+            dichScroll = ichMinLine - _scrollPosition.vertical;
         }
         else if (ln >= _clnDispWhole || lnHope >= _clnDispWhole)
         {
@@ -1045,7 +1022,7 @@ void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
             // move cln lines back from ichMinLine
             while (cln-- > 0 && _FFindLineStartCached(ichMinLine - 1, &ichMin))
                 ichMinLine = ichMin;
-            dichScroll = ichMinLine - _scvVert;
+            dichScroll = ichMinLine - _scrollPosition.vertical;
         }
     }
 
@@ -1069,7 +1046,7 @@ void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
 
     if (dxpScroll != 0 || dichScroll != 0)
     {
-        _Scroll(scaToVal, scaToVal, _scvHorz - dxpScroll, _scvVert + dichScroll);
+        _Scroll(scaToVal, scaToVal, _scrollPosition.horizontal - dxpScroll, _scrollPosition.vertical + dichScroll);
     }
 }
 
@@ -1251,7 +1228,7 @@ LInsert:
         if (!_fXpValid)
         {
             // get the xp of _ichOther
-            _xpSel = _XpFromIch(_ichOther) + _scvHorz;
+            _xpSel = _XpFromIch(_ichOther) + _scrollPosition.horizontal;
             _fXpValid = fTrue;
         }
         if (dln > 0)
@@ -1284,7 +1261,7 @@ LInsert:
             {
             LFindIch:
                 // ichMin is the start of the line to move the selection to
-                dich = _IchFromIchXp(ichMin, _xpSel - _scvHorz) - _ichOther;
+                dich = _IchFromIchXp(ichMin, _xpSel - _scrollPosition.horizontal) - _ichOther;
             }
         }
     LSetSel:

@@ -3442,8 +3442,13 @@ Kauai supplies pane size queries, placement, and object lifetime callbacks.
 C89 now owns the split tree and pane registration. It reserves both slots
 before linking a split, preserves live pane IDs across table growth, and
 promotes the sibling subtree on removal. Kauai owns the view references.
-Next, move document scroll command routing and scrollbar value updates into
-C89, keeping native scroll controls behind the host interface.
+C89 now routes document scroll commands and updates horizontal scroll
+positions and scrollbar values. It ignores intermediate thumb tracking,
+applies the final position on release, and shares horizontal line and page
+movement between rich-text and byte-stream views. Kauai supplies view limits
+and the native scrollbar adapter.
+Next, move scrollbar range clamping and thumb position mapping into C89,
+including the shared value state and the native track-to-value conversion.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -58,6 +58,16 @@ static bool Contents(const std::string &expected)
     ReleasePpo(&document);
     return matches;
 }
+class ScrollableRichView : public RichTextDocumentGraphicsObject
+{
+  public:
+    ScrollableRichView(PRichTextDocument document, PGraphicsObjectBlock block)
+        : RichTextDocumentGraphicsObject(document, block) {}
+
+    bool Init() { return _FInit(); }
+    long Horizontal() const { return _scrollPosition.horizontal; }
+};
+
 int main()
 {
     auto &host = KauaiSDL::Main();
@@ -166,8 +176,9 @@ int main()
     CHECK(target->FReplaceRgch(targetText, 4, 0, 0, &style));
     target->SetCundbMax(5);
     GraphicsObjectBlock richBlock(12346, root, fgobNil, ginNil, &bounds);
-    auto richView = RichTextDocumentGraphicsObject::PtxrgNew(target, &richBlock);
-    CHECK(richView);
+    auto richView = NewObj ScrollableRichView(target, &richBlock);
+    CHECK(richView && richView->Init());
+    richView->Activate(true);
     richView->SetSel(0, 4);
     Command paste = {richView, cidPaste};
     CHECK(richView->FCmdClip(&paste));
@@ -185,6 +196,19 @@ int main()
     CHECK(target->FRedo());
     target->FetchChp(0, &style);
     CHECK(!(style.grfont & fontBold));
+    target->SetDxpDef(200);
+    Command scroll{richView, cidDoScroll, nullptr, {khidHScroll, scaPageDown, 0, 0}};
+    CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 57);
+    scroll.rglw[1] = scaLineUp;
+    CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 51);
+    scroll.rglw[1] = scaToVal;
+    CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 51);
+    scroll.cid = cidEndScroll;
+    scroll.rglw[1] = 12;
+    CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 12);
+    scroll.rglw[0] = khidVScroll;
+    scroll.rglw[1] = 0;
+    CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 12);
     richView->Activate(false);
     plainView->Activate(false);
     ReleasePpo(&richView);

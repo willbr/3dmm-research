@@ -9063,6 +9063,10 @@ geometry and drag limits. It reserves both slots before linking a split,
 promotes the sibling subtree on removal, and checks pane minima before
 publishing positions. Kauai supplies the allocator and callbacks for pane
 size, placement and release.
+`document_scroll.c` selects the document scroll axis and action, refreshes
+vertical then horizontal bars, and shares horizontal line, page and absolute
+movement between the rich-text and byte-stream views. Kauai supplies each
+view's limits, vertical text layout and native control updates.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

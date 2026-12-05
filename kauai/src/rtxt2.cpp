@@ -772,7 +772,7 @@ bool TextDocumentGraphicsObject::_FGetCpFromXp(long xp, LIN *plin, long *pcp, bo
     long xpCur, dxpDoc;
     CHRD chrd;
 
-    xp -= plin->xpLeft + kdxpIndentTxtg - _scvHorz;
+    xp -= plin->xpLeft + kdxpIndentTxtg - _scrollPosition.horizontal;
     if (xp <= 0)
     {
         *pcp = plin->cpMin;
@@ -868,7 +868,7 @@ void TextDocumentGraphicsObject::_GetXpYpFromCp(long cp, LegacyLong *pypMin, Leg
     if (fView)
     {
         lin.dypTot -= _dypDisp;
-        xp -= _scvHorz;
+        xp -= _scrollPosition.horizontal;
     }
 
     if (pvNil != pypMin)
@@ -1046,31 +1046,8 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
     long dxp, dyp;
 
     GetRc(&rc, cooLocal);
-    dxp = 0;
-    switch (scaHorz)
-    {
-    case scaPageUp:
-        dxp = -LwMulDiv(rc.Dxp(), 9, 10);
-        goto LHorz;
-    case scaPageDown:
-        dxp = LwMulDiv(rc.Dxp(), 9, 10);
-        goto LHorz;
-    case scaLineUp:
-        dxp = -rc.Dxp() / 10;
-        goto LHorz;
-    case scaLineDown:
-        dxp = rc.Dxp() / 10;
-        goto LHorz;
-    case scaToVal:
-        dxp = scvHorz - _scvHorz;
-    LHorz:
-        dxp = LwBound(_scvHorz + dxp, 0, _ScvMax(fFalse) + 1) - _scvHorz;
-        _scvHorz += dxp;
-
-        if (pvNil != _ptrul)
-            _ptrul->SetXpLeft(kdxpIndentTxtg - _scvHorz);
-        break;
-    }
+    if (_FScrollHorizontal(scaHorz, rc.Dxp(), scvHorz, &dxp) && _ptrul)
+        _ptrul->SetXpLeft(kdxpIndentTxtg - _scrollPosition.horizontal);
 
     dyp = 0;
     if (scaVert != scaNil)
@@ -1164,7 +1141,7 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
         }
 
         AssertIn(_cpDisp, 0, _ptxtb->CpMac());
-        _scvVert = _cpDisp;
+        _scrollPosition.vertical = _cpDisp;
     }
 
     _SetScrollValues();
@@ -1202,7 +1179,7 @@ void TextDocumentGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    DrawLines(pgnv, prcClip, kdxpIndentTxtg - _scvHorz, 0, _ilinDisp);
+    DrawLines(pgnv, prcClip, kdxpIndentTxtg - _scrollPosition.horizontal, 0, _ilinDisp);
     if (_fSelOn)
         _InvertSel(pgnv);
     _SetScrollValues();
@@ -1518,8 +1495,8 @@ void TextDocumentGraphicsObject::ShowSel(void)
     }
 
     // now do the horizontal stuff
-    xpMin = _DxpFromCp(linOther.cpMin, _cpOther) + linOther.xpLeft - _scvHorz;
-    xpLim = _DxpFromCp(linAnchor.cpMin, cpAnchor) + linAnchor.xpLeft - _scvHorz;
+    xpMin = _DxpFromCp(linOther.cpMin, _cpOther) + linOther.xpLeft - _scrollPosition.horizontal;
+    xpLim = _DxpFromCp(linAnchor.cpMin, cpAnchor) + linAnchor.xpLeft - _scrollPosition.horizontal;
     if (LwAbs(xpLim - xpMin) > rc.Dxp())
     {
         // can't show both
@@ -1536,7 +1513,7 @@ void TextDocumentGraphicsObject::ShowSel(void)
     dxpScroll = LwMax(LwMin(0, rc.xpRight - xpLim), rc.xpLeft - xpMin);
 
     if (dxpScroll != 0 || cpScroll != _cpDisp)
-        _Scroll(scaToVal, scaToVal, _scvHorz - dxpScroll, cpScroll);
+        _Scroll(scaToVal, scaToVal, _scrollPosition.horizontal - dxpScroll, cpScroll);
 }
 
 /***************************************************************************
@@ -1633,7 +1610,7 @@ void TextDocumentGraphicsObject::_InvertCpRange(PGraphicsEnvironment pgnv, long 
     }
 
     // invert the sel on the first line
-    rc1.xpRight = kdxpIndentTxtg - _scvHorz + _DxpDoc();
+    rc1.xpRight = kdxpIndentTxtg - _scrollPosition.horizontal + _DxpDoc();
     if (rcT.FIntersect(&rc1, &rcClip))
     {
         if (kginDraw == gin)
@@ -1643,7 +1620,7 @@ void TextDocumentGraphicsObject::_InvertCpRange(PGraphicsEnvironment pgnv, long 
     }
 
     // invert the main rectangular block
-    rc1.xpLeft = kdxpIndentTxtg - _scvHorz;
+    rc1.xpLeft = kdxpIndentTxtg - _scrollPosition.horizontal;
     rc1.ypTop = rc1.ypBottom;
     rc1.ypBottom = rc2.ypTop;
     if (rcT.FIntersect(&rc1, &rcClip))
@@ -1852,7 +1829,7 @@ LInsert:
         }
 
         // we have the line, now find the position on the line
-        _FGetCpFromXp(_xpSel - _scvHorz, &lin, &dcp);
+        _FGetCpFromXp(_xpSel - _scrollPosition.horizontal, &lin, &dcp);
         dcp -= _cpOther;
 
     LSetSel:

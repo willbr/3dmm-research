@@ -691,7 +691,7 @@ DocumentDisplayGraphicsObject::DocumentDisplayGraphicsObject(PDocumentBase pdocb
     AssertBasePo(pdocb, 0);
     pdocb->AddRef();
     _pdocb = pdocb;
-    _scvVert = _scvHorz = 0;
+    _scrollPosition = {};
     AssertThis(fobjAssertFull);
 }
 
@@ -958,37 +958,71 @@ bool DocumentDisplayGraphicsObject::FCmdActivateSel(PCommand pcmd)
     return fTrue;
 }
 
-/***************************************************************************
-    Scroll the DCD
-***************************************************************************/
-bool DocumentDisplayGraphicsObject::FCmdScroll(PCommand pcmd)
+static_assert(cidDoScroll == MM_DOC_SCROLL_STEP && cidEndScroll == MM_DOC_SCROLL_END &&
+              khidVScroll == MM_DOC_SCROLL_VERTICAL_CONTROL, "document scroll command IDs");
+
+struct DocumentDisplayGraphicsObject::ScrollHost : DocumentStorageHost
 {
-    bool fVert;
-    long scv;
+    PDocumentDisplayGraphicsObject view;
+    PGraphicsObject pane;
 
-    fVert = (pcmd->rglw[0] == khidVScroll);
-    switch (pcmd->cid)
+    explicit ScrollHost(PDocumentDisplayGraphicsObject view, PGraphicsObject pane = nullptr)
+        : DocumentStorageHost(nullptr), view(view), pane(pane)
     {
-    case cidDoScroll:
-        if (pcmd->rglw[1] == scaToVal)
-            break; // ignore thumb tracking
-
-        if (fVert)
-            _Scroll(scaNil, pcmd->rglw[1]);
-        else
-            _Scroll(pcmd->rglw[1], scaNil);
-        break;
-
-    case cidEndScroll:
-        scv = pcmd->rglw[1];
-        if (fVert)
-            _Scroll(scaNil, scaToVal, 0, scv);
-        else
-            _Scroll(scaToVal, scaNil, scv);
-        break;
     }
 
-    return fTrue;
+    static int Apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            host.view->_Scroll(horizontal, vertical, x, y);
+            return 1;
+        });
+    }
+
+    static int Find(void *context, int axis, void **bar)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            *bar = host.pane->PgobFromHid(axis == MM_DOC_SCROLL_VERTICAL ? khidVScroll : khidHScroll);
+            return *bar ? 1 : 0;
+        });
+    }
+
+    static int Maximum(void *context, int axis, MMI32 *maximum)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            *maximum = host.view->_ScvMax(axis == MM_DOC_SCROLL_VERTICAL);
+            return 1;
+        });
+    }
+
+    static int Update(void *context, void *bar, MMI32 value, MMI32 minimum, MMI32 maximum)
+    {
+        return static_cast<ScrollHost *>(context)->Guard([&] {
+            static_cast<PScrollBar>(bar)->SetValMinMax(value, minimum, maximum);
+            return 1;
+        });
+    }
+};
+
+bool DocumentDisplayGraphicsObject::FCmdScroll(PCommand pcmd)
+{
+    ScrollHost host(this);
+    const auto result = mm_document_scroll_command(pcmd->cid, pcmd->rglw[0], pcmd->rglw[1], &host, ScrollHost::Apply);
+    host.Rethrow();
+    return result > 0;
+}
+
+bool DocumentDisplayGraphicsObject::_FScrollHorizontal(long action, long width, long value, long *delta)
+{
+    ScrollHost host(this);
+    MMI32 moved = 0;
+    const auto result = mm_document_scroll_horizontal(&_scrollPosition, action, width, value, &host, ScrollHost::Maximum, &moved);
+    host.Rethrow();
+    *delta = moved;
+    return result > 0;
 }
 
 /***************************************************************************
@@ -1000,28 +1034,20 @@ void DocumentDisplayGraphicsObject::_Scroll(long scaHorz, long scaVert, long scv
     _SetScrollValues();
 }
 
-/***************************************************************************
-    Set the scroll bar values for the DocumentDisplayGraphicsObject to _scvHorz and _scvVert and
-    the Max values.
-***************************************************************************/
 void DocumentDisplayGraphicsObject::_SetScrollValues(void)
 {
-    PScrollBar pscb;
-    PGraphicsObject pgob;
+    const auto pane = PgobPar();
+    if (!pane || !pane->FIs(kclsDocumentScrollGraphicsObject))
+        return;
 
-    pgob = PgobPar();
-    if (pgob->FIs(kclsDocumentScrollGraphicsObject))
-    {
-        if (pvNil != (pscb = (PScrollBar)pgob->PgobFromHid(khidVScroll)))
-            pscb->SetValMinMax(_scvVert, 0, _ScvMax(fTrue));
-        if (pvNil != (pscb = (PScrollBar)pgob->PgobFromHid(khidHScroll)))
-            pscb->SetValMinMax(_scvHorz, 0, _ScvMax(fFalse));
-    }
+    static const MMDocumentScrollBars services{ScrollHost::Find, ScrollHost::Maximum, ScrollHost::Update};
+    ScrollHost host(this, pane);
+    mm_document_scroll_bars(&_scrollPosition, &host, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************
-    Actually move the bits for a scroll.  The _scvVert and _scvHorz
-    member variables have already been updated.
+    Move the pixels after updating the document scroll position.
 ***************************************************************************/
 void DocumentDisplayGraphicsObject::_ScrollDxpDyp(long dxp, long dyp)
 {
