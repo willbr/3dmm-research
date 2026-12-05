@@ -8952,6 +8952,10 @@ starting the first frame. It reports if the host object disappeared
 during dispatch. It also pins the interpreter throughout frame resumption,
 balances deferred placement for surviving objects, and schedules the two
 animation clocks using the delay and no-slip flag left by each script step.
+`kidspace_mouse.c` owns the mouse phases and the event and state-replay
+tables. It orders capture, queued clicks and representation requests under
+the existing deferred placement and sound rules. Kauai supplies capture,
+command dispatch and representation changes.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

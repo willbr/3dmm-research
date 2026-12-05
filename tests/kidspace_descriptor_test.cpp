@@ -8,6 +8,7 @@
 #include <vector>
 #include "kidspace_descriptor.h"
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
@@ -823,6 +824,103 @@ static void TestAnimationFrames()
     check({{-1}}, 8, 0, 30, 1, -1, "+[r?-]", -1, 0, 1, 20);
 }
 
+static void TestMouseTransitions()
+{
+    using Choice = std::pair<MMU32, MMU32>;
+    struct Host
+    {
+        MMKidspaceMouse *mouse;
+        std::string events;
+        std::vector<Choice> choices;
+        MMKidspaceMouseCapture capture = MM_KIDSPACE_MOUSE_CAPTURE_FREE;
+        MMKidspaceMousePhase selected = MM_KIDSPACE_MOUSE_NONE;
+        bool jump = false, destroy = false;
+    };
+    MMKidspaceMouse mouse{};
+    Host host{&mouse};
+    const MMKidspaceMouseServices services{
+        [](void *context, int defer) -> int {
+            static_cast<Host *>(context)->events += defer ? '[' : ']';
+            return 1;
+        },
+        [](void *context) { return static_cast<Host *>(context)->capture; },
+        [](void *context, int track) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(mm_kidspace_mouse_tracks(host.mouse->phase) == track);
+            host.events += track ? '+' : '-';
+            host.capture = track ? MM_KIDSPACE_MOUSE_CAPTURE_SELF : MM_KIDSPACE_MOUSE_CAPTURE_FREE;
+            return 1;
+        },
+        [](void *context) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.mouse->phase == MM_KIDSPACE_MOUSE_WAIT);
+            host.events += 'c';
+            return 1;
+        },
+        [](void *context, MMU32 child, MMU32 type, int *selected) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'r';
+            host.choices.emplace_back(child, type);
+            const auto phase = host.mouse->phase;
+            if (host.destroy)
+            {
+                delete host.mouse;
+                host.mouse = nullptr;
+                return 0;
+            }
+            if (host.jump && phase == MM_KIDSPACE_MOUSE_ROLL_ON)
+                host.mouse->phase = MM_KIDSPACE_MOUSE_ON;
+            *selected = phase == host.selected;
+            return 1;
+        },
+        [](void *context, MMKidspaceMouseEvent event, MMKidspaceMousePhase phase) {
+            CHECK(event == MM_KIDSPACE_MOUSE_MOVE && phase == MM_KIDSPACE_MOUSE_WAIT);
+            static_cast<Host *>(context)->events += '!';
+        }};
+    const auto reset = [&] {
+        host.events.clear();
+        host.choices.clear();
+    };
+    const auto dispatch = [&](MMKidspaceMouseEvent event, MMKidspaceMousePhase phase, const char *events) {
+        reset();
+        CHECK(mm_kidspace_mouse_dispatch(&mouse, event, &services, &host) == 1);
+        CHECK(mouse.phase == phase && host.events == events);
+    };
+
+    CHECK(mm_kidspace_mouse_enter(&mouse, 3, &services, &host) == 1);
+    CHECK(mouse.phase == MM_KIDSPACE_MOUSE_IDLE && mouse.number == 3 && host.events == "[[rr]]");
+    CHECK((host.choices == std::vector<Choice>{{0x00030010, 'GLSC'}, {0x00030000, 0}}));
+    dispatch(MM_KIDSPACE_MOUSE_MOVE, MM_KIDSPACE_MOUSE_ON, "[rr]");
+    CHECK((host.choices == std::vector<Choice>{{0x00030011, 'GLSC'}, {0x00030001, 0}}));
+    host.selected = MM_KIDSPACE_MOUSE_PRESS_ON;
+    dispatch(MM_KIDSPACE_MOUSE_PRESS, MM_KIDSPACE_MOUSE_PRESS_ON, "[+r]");
+    CHECK((host.choices == std::vector<Choice>{{0x00030017, 'GLSC'}}));
+    dispatch(MM_KIDSPACE_MOUSE_FINISH, MM_KIDSPACE_MOUSE_DOWN_ON, "[r]");
+    dispatch(MM_KIDSPACE_MOUSE_HELD_OUTSIDE, MM_KIDSPACE_MOUSE_DOWN_OFF, "[rr]");
+    dispatch(MM_KIDSPACE_MOUSE_HELD_INSIDE, MM_KIDSPACE_MOUSE_DOWN_ON, "[rr]");
+    dispatch(MM_KIDSPACE_MOUSE_UP_INSIDE, MM_KIDSPACE_MOUSE_WAIT, "[rc]");
+    CHECK((host.choices == std::vector<Choice>{{0x0003001d, 'GLSC'}}));
+    dispatch(MM_KIDSPACE_MOUSE_MOVE, MM_KIDSPACE_MOUSE_WAIT, "[!]");
+    reset();
+    CHECK(mm_kidspace_mouse_set(&mouse, MM_KIDSPACE_MOUSE_ON, &services, &host) == 1);
+    CHECK(host.events == "[-r]" && host.capture == MM_KIDSPACE_MOUSE_CAPTURE_FREE);
+
+    mouse.phase = MM_KIDSPACE_MOUSE_DOWN_ON;
+    host.capture = MM_KIDSPACE_MOUSE_CAPTURE_SELF;
+    host.jump = true;
+    reset();
+    CHECK(mm_kidspace_mouse_enter(&mouse, 4, &services, &host) == 1);
+    CHECK(host.events == "[-rrr+rr]" && mouse.phase == MM_KIDSPACE_MOUSE_DOWN_ON && mouse.number == 4);
+    CHECK((host.choices == std::vector<Choice>{{0x00040010, 'GLSC'}, {0x00040000, 0}, {0x00040011, 'GLSC'},
+                                               {0x00040017, 'GLSC'}, {0x00040003, 0}}));
+    host.mouse = new MMKidspaceMouse{MM_KIDSPACE_MOUSE_ON, 4};
+    host.capture = MM_KIDSPACE_MOUSE_CAPTURE_OTHER;
+    host.destroy = true;
+    reset();
+    CHECK(mm_kidspace_mouse_dispatch(host.mouse, MM_KIDSPACE_MOUSE_PRESS, &services, &host) == 0);
+    CHECK(!host.mouse && host.events == "[r" && host.capture == MM_KIDSPACE_MOUSE_CAPTURE_OTHER);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -917,5 +1015,6 @@ int main()
     TestRepresentationSelection();
     TestAnimationSelection();
     TestAnimationFrames();
-    std::puts("Kidspace descriptors, representations, animation, tile layout and placement passed.");
+    TestMouseTransitions();
+    std::puts("Kidspace descriptors, representations, animation and mouse-state policy passed.");
 }

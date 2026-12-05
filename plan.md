@@ -3327,9 +3327,11 @@ object removal during the first frame.
 C89 now resumes animation frames and schedules normal and no-slip alarms.
 It preserves deferred placement, catches up using live script timing, and
 checks whether the object survived each step.
-Next, move Kidspace's mouse-state transition tables and traversal into C89.
-Preserve the order of state changes, click dispatch, and representation
-updates through automatic transitions.
+Kidspace now uses C89 for mouse phases, automatic transitions, state replay,
+capture decisions, and queued click order.
+Next, move cursor fallback and click action routing through the Kidspace
+object hierarchy into C89. Preserve the modifier rules, the selected script
+or default command, and lifetime checks after click scripts run.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

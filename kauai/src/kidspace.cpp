@@ -268,7 +268,6 @@ KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : Graphi
     _siiSound = siiNil;
     _siiMouse = siiNil;
     _hidToolTipSrc = Hid();
-    _gmsCur = gmsNil;
 }
 
 /***************************************************************************
@@ -354,419 +353,116 @@ bool KidspaceGraphicObject::_FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgok
     return fTrue;
 }
 
-/***************************************************************************
-    This is a table of what relative chid value to use for the
-    representation in the given mouse tracking state. relative means that
-    the actual chid is gotten by putting the current gob state number in
-    the high word.
-***************************************************************************/
-const ChildChunkID _mpgmschidRep[] = {
-    chidNil,
-
-    kchidEnterState, kchidUpOff,    kchidUpOffOn, kchidUpOnOff,   kchidUpOn,      kchidDownUpOff,
-
-    kchidUpDownOn,   kchidDownUpOn, kchidDownOn,  kchidDownOnOff, kchidDownOffOn, kchidDownOff,   chidNil,
-};
-
-/***************************************************************************
-    Return the chid value for the current mouse tracking state.
-***************************************************************************/
-ChildChunkID KidspaceGraphicObject::_ChidMouse(void)
+struct KidspaceGraphicObject::MouseHost
 {
-    AssertThisMem();
-    ChildChunkID chid;
+    PKidspaceGraphicObject object;
+    std::exception_ptr error;
 
-    chid = _mpgmschidRep[_gmsCur];
-    if (chidNil != chid)
-        chid = ChidFromSnoDchid(_sno, chid);
-    return chid;
-}
-
-/***************************************************************************
-    These are the actions that can occur at transitions between mouse
-    tracking states.
-***************************************************************************/
-enum
-{
-    factNil = 0x0,
-    factEnqueueClick = 0x1,
-};
-
-/***************************************************************************
-    The following are the transition tables between the mouse tracking
-    states when given various input.
-***************************************************************************/
-struct GMSE
-{
-    Debug(long gms;) long gmsDst;
-    ulong grfact;
-};
-
-#ifdef DEBUG
-#define _Gmse(gms, gmsDst, grfact)                                                                                     \
-    {                                                                                                                  \
-        gms, gmsDst, grfact                                                                                            \
-    }
-#else //! DEBUG
-#define _Gmse(gms, gmsDst, grfact)                                                                                     \
-    {                                                                                                                  \
-        gmsDst, grfact                                                                                                 \
-    }
-#endif //! DEBUG
-
-/***************************************************************************
-    what to do when an animation ends
-***************************************************************************/
-GMSE _mpgmsgmseEnd[] = {
-    _Gmse(gmsNil, kgmsEnterState, factNil),
-
-    _Gmse(kgmsEnterState, kgmsIdle, factNil), _Gmse(kgmsIdle, kgmsIdle, factNil),
-    _Gmse(kgmsRollOn, kgmsOn, factNil),       _Gmse(kgmsRollOff, kgmsIdle, factNil),
-    _Gmse(kgmsOn, kgmsOn, factNil),           _Gmse(kgmsReleaseOff, kgmsIdle, factNil),
-
-    _Gmse(kgmsPressOn, kgmsDownOn, factNil),  _Gmse(kgmsReleaseOn, kgmsWait, factEnqueueClick),
-    _Gmse(kgmsDownOn, kgmsDownOn, factNil),   _Gmse(kgmsDragOff, kgmsDownOff, factNil),
-    _Gmse(kgmsDragOn, kgmsDownOn, factNil),   _Gmse(kgmsDownOff, kgmsDownOff, factNil),
-    _Gmse(kgmsWait, kgmsWait, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidMouseMove
-***************************************************************************/
-GMSE _mpgmsgmseMove[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    _Gmse(kgmsEnterState, kgmsIdle, factNil),
-    _Gmse(kgmsIdle, kgmsRollOn, factNil),
-    _Gmse(kgmsRollOn, kgmsRollOn, factNil),
-    _Gmse(kgmsRollOff, kgmsIdle, factNil),
-    _Gmse(kgmsOn, kgmsOn, factNil),
-    _Gmse(kgmsReleaseOff, kgmsIdle, factNil),
-
-    // shouldn't get a cidMouseMove when tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsPressOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOn, gmsNil, factNil),
-    _Gmse(kgmsDownOn, gmsNil, factNil),
-    _Gmse(kgmsDragOff, gmsNil, factNil),
-    _Gmse(kgmsDragOn, gmsNil, factNil),
-    _Gmse(kgmsDownOff, gmsNil, factNil),
-    _Gmse(kgmsWait, gmsNil, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidRollOff
-***************************************************************************/
-GMSE _mpgmsgmseRollOff[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    _Gmse(kgmsEnterState, kgmsEnterState, factNil),
-    _Gmse(kgmsIdle, kgmsIdle, factNil),
-    _Gmse(kgmsRollOn, kgmsOn, factNil),
-    _Gmse(kgmsRollOff, kgmsRollOff, factNil),
-    _Gmse(kgmsOn, kgmsRollOff, factNil),
-    _Gmse(kgmsReleaseOff, kgmsReleaseOff, factNil),
-
-    // shouldn't get a cidRollOff when tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsPressOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOn, gmsNil, factNil),
-    _Gmse(kgmsDownOn, gmsNil, factNil),
-    _Gmse(kgmsDragOff, gmsNil, factNil),
-    _Gmse(kgmsDragOn, gmsNil, factNil),
-    _Gmse(kgmsDownOff, gmsNil, factNil),
-
-    // This one can happen if a modal comes up in response to our click
-    _Gmse(kgmsWait, kgmsOn, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidMouseDown
-***************************************************************************/
-GMSE _mpgmsgmseMouseDown[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    _Gmse(kgmsEnterState, kgmsIdle, factNil),
-    _Gmse(kgmsIdle, kgmsRollOn, factNil),
-    _Gmse(kgmsRollOn, kgmsOn, factNil),
-    _Gmse(kgmsRollOff, kgmsIdle, factNil),
-    _Gmse(kgmsOn, kgmsPressOn, factNil),
-    _Gmse(kgmsReleaseOff, kgmsIdle, factNil),
-
-    // shouldn't get a cidMouseDown when tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsPressOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOn, gmsNil, factNil),
-    _Gmse(kgmsDownOn, gmsNil, factNil),
-    _Gmse(kgmsDragOff, gmsNil, factNil),
-    _Gmse(kgmsDragOn, gmsNil, factNil),
-    _Gmse(kgmsDownOff, gmsNil, factNil),
-    _Gmse(kgmsWait, gmsNil, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidTrackMouse with button down and mouse on
-***************************************************************************/
-GMSE _mpgmsgmseDownOn[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    // shouldn't get a cidTrackMouse when not tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsEnterState, gmsNil, factNil),
-    _Gmse(kgmsIdle, gmsNil, factNil),
-    _Gmse(kgmsRollOn, gmsNil, factNil),
-    _Gmse(kgmsRollOff, gmsNil, factNil),
-    _Gmse(kgmsOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOff, gmsNil, factNil),
-
-    _Gmse(kgmsPressOn, kgmsPressOn, factNil),
-    _Gmse(kgmsReleaseOn, kgmsReleaseOn, factNil),
-    _Gmse(kgmsDownOn, kgmsDownOn, factNil),
-    _Gmse(kgmsDragOff, kgmsDownOff, factNil),
-    _Gmse(kgmsDragOn, kgmsDragOn, factNil),
-    _Gmse(kgmsDownOff, kgmsDragOn, factNil),
-    _Gmse(kgmsWait, kgmsOn, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidTrackMouse with button down and mouse off
-***************************************************************************/
-GMSE _mpgmsgmseDownOff[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    // shouldn't get a cidTrackMouse when not tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsEnterState, gmsNil, factNil),
-    _Gmse(kgmsIdle, gmsNil, factNil),
-    _Gmse(kgmsRollOn, gmsNil, factNil),
-    _Gmse(kgmsRollOff, gmsNil, factNil),
-    _Gmse(kgmsOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOff, gmsNil, factNil),
-
-    _Gmse(kgmsPressOn, kgmsDownOn, factNil),
-    _Gmse(kgmsReleaseOn, kgmsReleaseOn, factNil),
-    _Gmse(kgmsDownOn, kgmsDragOff, factNil),
-    _Gmse(kgmsDragOff, kgmsDragOff, factNil),
-    _Gmse(kgmsDragOn, kgmsDownOn, factNil),
-    _Gmse(kgmsDownOff, kgmsDownOff, factNil),
-    _Gmse(kgmsWait, kgmsOn, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidTrackMouse with button up and mouse on
-***************************************************************************/
-GMSE _mpgmsgmseUpOn[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    // shouldn't get a cidTrackMouse when not tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsEnterState, gmsNil, factNil),
-    _Gmse(kgmsIdle, gmsNil, factNil),
-    _Gmse(kgmsRollOn, gmsNil, factNil),
-    _Gmse(kgmsRollOff, gmsNil, factNil),
-    _Gmse(kgmsOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOff, gmsNil, factNil),
-
-    _Gmse(kgmsPressOn, kgmsDownOn, factNil),
-    _Gmse(kgmsReleaseOn, kgmsReleaseOn, factNil),
-    _Gmse(kgmsDownOn, kgmsReleaseOn, factNil),
-    _Gmse(kgmsDragOff, kgmsDownOff, factNil),
-    _Gmse(kgmsDragOn, kgmsDownOn, factNil),
-    _Gmse(kgmsDownOff, kgmsReleaseOff, factNil),
-    _Gmse(kgmsWait, kgmsOn, factNil),
-};
-
-/***************************************************************************
-    what to do when we get a cidTrackMouse with button up and mouse off
-***************************************************************************/
-GMSE _mpgmsgmseUpOff[] = {
-    _Gmse(gmsNil, gmsNil, factNil),
-
-    // shouldn't get a cidTrackMouse when not tracking the mouse,
-    // so all of these cause asserts
-    _Gmse(kgmsEnterState, gmsNil, factNil),
-    _Gmse(kgmsIdle, gmsNil, factNil),
-    _Gmse(kgmsRollOn, gmsNil, factNil),
-    _Gmse(kgmsRollOff, gmsNil, factNil),
-    _Gmse(kgmsOn, gmsNil, factNil),
-    _Gmse(kgmsReleaseOff, gmsNil, factNil),
-
-    _Gmse(kgmsPressOn, kgmsDownOn, factNil),
-    _Gmse(kgmsReleaseOn, kgmsReleaseOn, factNil),
-    _Gmse(kgmsDownOn, kgmsDragOff, factNil),
-    _Gmse(kgmsDragOff, kgmsDownOff, factNil),
-    _Gmse(kgmsDragOn, kgmsDownOn, factNil),
-    _Gmse(kgmsDownOff, kgmsReleaseOff, factNil),
-    _Gmse(kgmsWait, kgmsOn, factNil),
-};
-
-/***************************************************************************
-    We got some input, make sure the mouse tracking state is correct,
-    according to the given transition table.
-
-    CAUTION: this KidspaceGraphicObject may not exist on return. Returns false iff the KidspaceGraphicObject
-    doesn't exist on return.
-***************************************************************************/
-bool KidspaceGraphicObject::_FAdjustGms(GMSE *pmpgmsgmse)
-{
-    AssertThis(0);
-    GMSE gmse;
-    bool fStable = fTrue;
-    Debug(bool fFirst = fTrue;)
-
-        _DeferGorp(fTrue);
-    for (;; Debug(fFirst = fFalse))
+    template <class Action> int Call(Action action)
     {
-        gmse = pmpgmsgmse[_gmsCur];
-        Assert(gmse.gms == _gmsCur, "bad gmse table");
-
-        if (gmsNil == gmse.gmsDst || _gmsCur == gmse.gmsDst)
+        try
         {
-#ifdef DEBUG
-            if (fFirst && gmsNil == gmse.gmsDst)
-            {
-                // Identify which transition table we got handed so future
-                // diagnostics aren't a guessing game. The address compare is
-                // O(N) but only runs on the failure path.
-                const char *pszTable = "<unknown>";
-                if (pmpgmsgmse == _mpgmsgmseEnd) pszTable = "End";
-                else if (pmpgmsgmse == _mpgmsgmseMove) pszTable = "Move";
-                else if (pmpgmsgmse == _mpgmsgmseRollOff) pszTable = "RollOff";
-                else if (pmpgmsgmse == _mpgmsgmseMouseDown) pszTable = "MouseDown";
-                else if (pmpgmsgmse == _mpgmsgmseDownOn) pszTable = "DownOn";
-                else if (pmpgmsgmse == _mpgmsgmseDownOff) pszTable = "DownOff";
-                else if (pmpgmsgmse == _mpgmsgmseUpOn) pszTable = "UpOn";
-                else if (pmpgmsgmse == _mpgmsgmseUpOff) pszTable = "UpOff";
-                String stnDiag;
-                stnDiag.FFormatSz(PszLit("invalid gms change: cur=%d (kgmsCur), table=%s, gob hid=0x%x"),
-                                  _gmsCur, pszTable, Hid());
-                SZS szs;
-                stnDiag.GetSzs(szs);
-                Bug(szs);
-            }
-#endif // DEBUG
-            Assert(!fFirst || gmsNil != gmse.gmsDst, "invalid change in gms");
-
-            if (fStable)
-                break;
-
-            // use the done table from here on out
-            Assert(pmpgmsgmse != _mpgmsgmseEnd, "bug in _mpgmsgmseEnd");
-            pmpgmsgmse = _mpgmsgmseEnd;
-            continue;
+            return action();
         }
-
-        if (!_FSetGmsCore(gmse.gmsDst, gmse.grfact, &fStable))
-            return fFalse;
-
-        if (fStable && _mpgmsgmseEnd == pmpgmsgmse)
-            break;
-
-        AssertThis(0);
-    }
-    _DeferGorp(fFalse);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Set the graphical mouse state. Note that the _gmsCur may end up different
-    than gms. This is similar to _FAdjustGms(_mpgmsgmseEnd), except that
-    the current representation is set before trying to advance.
-
-    CAUTION: this KidspaceGraphicObject may not exist on return. Returns false iff the KidspaceGraphicObject
-    doesn't exist on return.
-***************************************************************************/
-bool KidspaceGraphicObject::_FSetGms(long gms, ulong grfact)
-{
-    AssertThis(0);
-    AssertIn(gms, gmsNil, kgmsLim);
-    GMSE gmse;
-    bool fStable;
-
-    _DeferGorp(fTrue);
-    for (;;)
-    {
-        if (!_FSetGmsCore(gms, grfact, &fStable))
-            return fFalse;
-
-        if (fStable)
-            break;
-
-        Assert(_gmsCur == gms, "bad _gmsCur");
-
-        // Nothing was set so advance
-        gmse = _mpgmsgmseEnd[gms];
-        Assert(gmse.gms == gms, "bad gmse table");
-        Assert(gmse.gmsDst != gms, "bad gmse table");
-
-        // continue to the next state
-        gms = gmse.gmsDst;
-        grfact = gmse.grfact;
-    }
-    _DeferGorp(fFalse);
-    return fTrue;
-}
-
-/***************************************************************************
-    Set the graphical mouse state. Note that _gmsCur may end up different
-    than gms. *pfStable is set to false iff the gms is an auto-advance gms
-    and the representation wasn't set (didn't exist or failed).
-
-    CAUTION: this KidspaceGraphicObject may not exist on return. Returns false iff the KidspaceGraphicObject
-    doesn't exist on return.
-***************************************************************************/
-bool KidspaceGraphicObject::_FSetGmsCore(long gms, ulong grfact, bool *pfStable)
-{
-    AssertThis(0);
-    AssertIn(gms, gmsNil, kgmsLim);
-    AssertVarMem(pfStable);
-    ChildChunkID chid;
-    ChunkTagOrType ctg;
-
-    // set the gms
-    _gmsCur = gms;
-
-    // do the actions
-    if (FIn(gms, kgmsMinTrack, kgmsLimTrack))
-    {
-        if (pvNil == vpcex->PgobTracking())
-            vpcex->TrackMouse(this);
-    }
-    else
-    {
-        if (this == vpcex->PgobTracking())
-            vpcex->EndMouseTracking();
-    }
-    if (grfact & factEnqueueClick)
-    {
-        CMD_MOUSE cmd;
-
-        ClearPb(&cmd, size(cmd));
-        cmd.cid = cidClicked;
-        cmd.pcmh = this;
-        cmd.grfcust = _grfcust;
-        cmd.cact = _cactMouse;
-        vpcex->EnqueueCmd((PCommand)&cmd);
-    }
-
-    // change the representation
-    ctg = (_mpgmsgmseEnd[gms].gmsDst == gms) ? ctgNil : kctgAnimation;
-    chid = _ChidMouse();
-    if (chidNil != chid)
-    {
-        if (!_FSetRep(chid, fgokMouseSound | fgokKillAnim, ctg, 0, 0, pfStable))
+        catch (...)
         {
-            return fFalse;
+            error = std::current_exception();
+            return -1;
         }
-        // we're stable if we didn't require an animation or the rep was set
-        if (ctgNil == ctg)
-            *pfStable = fTrue;
     }
-    else
-        *pfStable = (ctgNil == ctg);
 
-    return fTrue;
+    bool Survived(int result) const
+    {
+        if (error)
+            std::rethrow_exception(error);
+        return result > 0;
+    }
+
+    static const MMKidspaceMouseServices services;
+};
+
+const MMKidspaceMouseServices KidspaceGraphicObject::MouseHost::services{
+    [](void *context, int defer) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            host.object->_DeferGorp(defer != 0);
+            return 1;
+        });
+    },
+    [](void *context) {
+        auto owner = vpcex->PgobTracking();
+        if (!owner)
+            return MM_KIDSPACE_MOUSE_CAPTURE_FREE;
+        return owner == static_cast<MouseHost *>(context)->object ? MM_KIDSPACE_MOUSE_CAPTURE_SELF
+                                                                  : MM_KIDSPACE_MOUSE_CAPTURE_OTHER;
+    },
+    [](void *context, int track) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            if (track)
+                vpcex->TrackMouse(host.object);
+            else
+                vpcex->EndMouseTracking();
+            return 1;
+        });
+    },
+    [](void *context) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            CMD_MOUSE cmd{};
+            cmd.cid = cidClicked;
+            cmd.pcmh = host.object;
+            cmd.grfcust = host.object->_grfcust;
+            cmd.cact = host.object->_cactMouse;
+            vpcex->EnqueueCmd((PCommand)&cmd);
+            return 1;
+        });
+    },
+    [](void *context, MMU32 child, MMU32 type, int *selected) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            bool set;
+            if (!host.object->_FSetRep(child, fgokMouseSound | fgokKillAnim, type, 0, 0, &set))
+                return 0;
+            *selected = set;
+            return 1;
+        });
+    },
+#ifdef DEBUG
+    [](void *context, MMKidspaceMouseEvent event, MMKidspaceMousePhase phase) {
+        static const char *const labels[] = {"End", "Move", "RollOff", "MouseDown", "DownOn", "DownOff", "UpOn", "UpOff"};
+        static_assert(sizeof(labels) / sizeof(labels[0]) == MM_KIDSPACE_MOUSE_EVENTS, "Kidspace event labels");
+        String diagnostic;
+        diagnostic.FFormatSz(PszLit("invalid gms change: cur=%d (kgmsCur), table=%s, gob hid=0x%x"),
+                             int(phase), labels[event], static_cast<MouseHost *>(context)->object->Hid());
+        SZS text;
+        diagnostic.GetSzs(text);
+        Bug(text);
+    }
+#else
+    nullptr
+#endif
+};
+
+/***************************************************************************
+    Adjust the mouse phase in response to input or a completed animation.
+***************************************************************************/
+bool KidspaceGraphicObject::_FAdjustGms(MMKidspaceMouseEvent event)
+{
+    AssertThis(0);
+    MouseHost host{this, {}};
+    return host.Survived(mm_kidspace_mouse_dispatch(&_mouse, event, &host.services, &host));
+}
+
+/***************************************************************************
+    Set a mouse phase and follow automatic transitions as needed.
+***************************************************************************/
+bool KidspaceGraphicObject::_FSetGms(MMKidspaceMousePhase phase)
+{
+    AssertThis(0);
+    AssertIn(phase, MM_KIDSPACE_MOUSE_NONE, MM_KIDSPACE_MOUSE_PHASES);
+    MouseHost host{this, {}};
+    return host.Survived(mm_kidspace_mouse_set(&_mouse, phase, &host.services, &host));
 }
 
 /***************************************************************************
@@ -910,7 +606,7 @@ const MMKidspaceAnimationFrameServices KidspaceGraphicObject::AnimationHost::fra
     },
     [](void *context) {
         auto &host = *static_cast<AnimationHost *>(context);
-        return host.Call([&] { return host.object->_FAdjustGms(_mpgmsgmseEnd); });
+        return host.Call([&] { return host.object->_FAdjustGms(MM_KIDSPACE_MOUSE_FINISH); });
     },
     [](void *context) -> MMU32 {
         return static_cast<AnimationHost *>(context)->world->PclokNoSlip()->DtimAlarm();
@@ -956,87 +652,8 @@ bool KidspaceGraphicObject::_FEnterState(long sno)
     AssertThis(0);
     AssertIn(sno, 0, kswMax);
 
-    struct GMMPE
-    {
-        Debug(long gms;) long gmsPar;
-    };
-
-#ifdef DEBUG
-#define _Gmmpe(gms, gmsPar)                                                                                            \
-    {                                                                                                                  \
-        gms, gmsPar                                                                                                    \
-    }
-#else //! DEBUG
-#define _Gmmpe(gms, gmsPar)                                                                                            \
-    {                                                                                                                  \
-        gmsPar                                                                                                         \
-    }
-#endif //! DEBUG
-
-    // this maps a gms to its parent in the natural traversal tree
-    static GMMPE _mpgmsgmmpe[] = {
-        _Gmmpe(gmsNil, gmsNil),
-
-        _Gmmpe(kgmsEnterState, gmsNil),
-        _Gmmpe(kgmsIdle, kgmsEnterState),
-        _Gmmpe(kgmsRollOn, kgmsIdle),
-        _Gmmpe(kgmsRollOff, kgmsOn),
-        _Gmmpe(kgmsOn, kgmsRollOn),
-        // Note: this is the only strange one - we can't go through kgmsDownOff
-        // because that would require tracking the mouse. If some other button
-        // is currently tracking, we couldn't start tracking and things might
-        // break. Thus, we just go through kgmsIdle.
-        _Gmmpe(kgmsReleaseOff, kgmsIdle),
-
-        _Gmmpe(kgmsPressOn, kgmsOn),
-        _Gmmpe(kgmsReleaseOn, kgmsDownOn),
-        _Gmmpe(kgmsDownOn, kgmsPressOn),
-        _Gmmpe(kgmsDragOff, kgmsDownOn),
-        _Gmmpe(kgmsDragOn, kgmsDownOff),
-        _Gmmpe(kgmsDownOff, kgmsDragOff),
-        _Gmmpe(kgmsWait, kgmsReleaseOn),
-    };
-
-    long rggms[kgmsLim];
-    long igms;
-    long gms, gmsPrev;
-    bool fStable;
-
-    for (gms = _gmsCur, igms = 0; gmsNil != gms;)
-    {
-        rggms[igms++] = gms;
-        Assert(gms == _mpgmsgmmpe[gms].gms, "bad _mpgmsgmmpe");
-        gms = _mpgmsgmmpe[gms].gmsPar;
-    }
-
-    // defer rep changes
-    _DeferGorp(fTrue);
-
-    // change the state number
-    _sno = (short)sno;
-
-    // put it in gmsNil
-    if (!_FSetGmsCore(gmsNil, factNil, &fStable))
-        return fFalse;
-
-    for (gmsPrev = gmsNil; igms-- > 0; gmsPrev = gms)
-    {
-        gms = rggms[igms];
-        if (gmsPrev != _gmsCur)
-            continue;
-
-        if (!_FSetGmsCore(gms, factNil, &fStable))
-            return fFalse;
-
-        AssertThis(0);
-    }
-
-    if (!fStable && !_FAdjustGms(_mpgmsgmseEnd))
-        return fFalse;
-
-    _DeferGorp(fFalse);
-
-    return fTrue;
+    MouseHost host{this, {}};
+    return host.Survived(mm_kidspace_mouse_enter(&_mouse, static_cast<short>(sno), &host.services, &host));
 }
 
 /***************************************************************************
@@ -1117,7 +734,7 @@ bool KidspaceGraphicObject::FCmdAlarm(PCommand pcmd)
     {
         chid = pcmd->rglw[2];
         if (chidNil == chid || 0 == chid)
-            chid = ChidFromSnoDchid(_sno, kchidAlarm);
+            chid = ChidFromSnoDchid(_mouse.number, kchidAlarm);
         FRunScript(chid, &pcmd->rglw[0], 3);
     }
 
@@ -1302,14 +919,14 @@ bool KidspaceGraphicObject::FCmdMouseMove(PCMD_MOUSE pcmd)
 
     pcmd->grfcust = _pwoks->GrfcustAdjust(pcmd->grfcust);
     if (pcmd->cid == cidRollOff)
-        _FAdjustGms(_mpgmsgmseRollOff);
+        _FAdjustGms(MM_KIDSPACE_MOUSE_LEAVE);
     else
     {
         Assert(cidMouseMove == pcmd->cid, "unknown command");
         MMKidspaceCursor cume;
-        bool fCanClick = FindKidspaceCursor(_pgokd, pcmd->grfcust, _sno, &cume);
+        bool fCanClick = FindKidspaceCursor(_pgokd, pcmd->grfcust, _mouse.number, &cume);
 
-        if (!_FAdjustGms(fCanClick ? _mpgmsgmseMove : _mpgmsgmseRollOff))
+        if (!_FAdjustGms(fCanClick ? MM_KIDSPACE_MOUSE_MOVE : MM_KIDSPACE_MOUSE_LEAVE))
             return fTrue;
         SetCursor(pcmd->grfcust);
     }
@@ -1327,7 +944,7 @@ void KidspaceGraphicObject::SetCursor(ulong grfcust)
     PGraphicsObject pgob;
     MMKidspaceCursor cume;
 
-    for (pgok = this; !FindKidspaceCursor(pgok->_pgokd, grfcust, _sno, &cume) || cume.cnoCurs == cnoNil;
+    for (pgok = this; !FindKidspaceCursor(pgok->_pgokd, grfcust, _mouse.number, &cume) || cume.cnoCurs == cnoNil;
          grfcust |= fcustChildGok)
     {
         for (pgob = pgok;;)
@@ -1362,33 +979,31 @@ bool KidspaceGraphicObject::FCmdTrackMouse(PCMD_MOUSE pcmd)
         // first response to mouse down
         MMKidspaceCursor cume;
 
-        if (!FindKidspaceCursor(_pgokd, pcmd->grfcust, _sno, &cume))
+        if (!FindKidspaceCursor(_pgokd, pcmd->grfcust, _mouse.number, &cume))
             return fTrue;
 
         _grfcust = pcmd->grfcust;
         _cactMouse = (short)pcmd->cact;
-        if (!_FAdjustGms(_mpgmsgmseMouseDown))
+        if (!_FAdjustGms(MM_KIDSPACE_MOUSE_PRESS))
             return fTrue;
         SetCursor(pcmd->grfcust);
     }
     else
     {
         Assert(pcmd->cid == cidTrackMouse, 0);
-        bool fIn;
-        GMSE *pmpgmsgmse;
-
-        fIn = FPtIn(pcmd->xp, pcmd->yp);
+        const bool inside = FPtIn(pcmd->xp, pcmd->yp);
+        MMKidspaceMouseEvent event;
         if (pcmd->grfcust & fcustMouse)
         {
             // mouse is down
-            pmpgmsgmse = fIn ? _mpgmsgmseDownOn : _mpgmsgmseDownOff;
+            event = inside ? MM_KIDSPACE_MOUSE_HELD_INSIDE : MM_KIDSPACE_MOUSE_HELD_OUTSIDE;
         }
         else
         {
             // mouse is up
-            pmpgmsgmse = fIn ? _mpgmsgmseUpOn : _mpgmsgmseUpOff;
+            event = inside ? MM_KIDSPACE_MOUSE_UP_INSIDE : MM_KIDSPACE_MOUSE_UP_OUTSIDE;
         }
-        if (!_FAdjustGms(pmpgmsgmse))
+        if (!_FAdjustGms(event))
             return fTrue;
     }
 
@@ -1455,7 +1070,7 @@ ChunkNumber KidspaceGraphicObject::_CnoToolTip(void)
     AssertThis(0);
     MMKidspaceCursor cume;
 
-    if (!FindKidspaceCursor(_pgokd, _pwoks->GrfcustCur(), _sno, &cume))
+    if (!FindKidspaceCursor(_pgokd, _pwoks->GrfcustCur(), _mouse.number, &cume))
         return cnoNil;
 
     return cume.cnoTopic;
@@ -1473,13 +1088,13 @@ void KidspaceGraphicObject::SetHidToolTip(long hidSrc)
 
 /***************************************************************************
     Get the state information for the KidspaceGraphicObject (for testing). High 16 bits are
-    the state number; next 14 bits are _gmsCur; low 2 bits are set.
+    the state number; the next 14 bits are the mouse phase; the low 2 bits are set.
 ***************************************************************************/
 long KidspaceGraphicObject::LwState(void)
 {
     AssertThis(0);
 
-    return (_sno << 16) | (_gmsCur << 2) & 0x0000FFFF | 0x03;
+    return LwHighLow(_mouse.number, static_cast<short>((_mouse.phase << 2) | 0x03));
 }
 
 /***************************************************************************
@@ -1643,7 +1258,7 @@ bool KidspaceGraphicObject::FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOrT
     mm_kidspace_animation_delay(&_animation, static_cast<MMU32>(dtim));
     if (grfgok & fgokKillAnim)
     {
-        if (!_FAdjustGms(_mpgmsgmseEnd))
+        if (!_FAdjustGms(MM_KIDSPACE_MOUSE_FINISH))
             return fTrue;
     }
     return _FSetRep(chid, grfgok, ctg, dxp, dyp);
@@ -1666,15 +1281,15 @@ bool KidspaceGraphicObject::FCmdClicked(PCMD_MOUSE pcmd)
     long grid = Grid();
 
     _DeferSnd(fTrue);
-    if (kgmsWait == _gmsCur)
+    if (_mouse.phase == MM_KIDSPACE_MOUSE_WAIT)
     {
-        if (!_FSetGms(kgmsOn, factNil))
+        if (!_FSetGms(MM_KIDSPACE_MOUSE_ON))
             return fTrue;
     }
 
     for (pgok = this;;)
     {
-        if (FindKidspaceCursor(pgok->_pgokd, pcmd->grfcust, _sno, &cume))
+        if (FindKidspaceCursor(pgok->_pgokd, pcmd->grfcust, _mouse.number, &cume))
             break;
         pgob = pgok->PgobPar();
         if (pvNil == pgob || !pgob->FIs(kclsKidspaceGraphicObject))
@@ -1971,8 +1586,8 @@ void KidspaceGraphicObject::AssertValid(LegacyUlong grf)
     AssertPo(_prca, 0);
     AssertNilOrPo(_PgorpCurrent(), 0);
     AssertNilOrPo(_pglcmflt, 0);
-    AssertIn(_gmsCur, gmsNil, kgmsLim);
-    if (FIn(_gmsCur, kgmsMinTrack, kgmsLimTrack))
+    AssertIn(_mouse.phase, MM_KIDSPACE_MOUSE_NONE, MM_KIDSPACE_MOUSE_PHASES);
+    if (mm_kidspace_mouse_tracks(_mouse.phase))
     {
         Assert(vpcex->PgobTracking() == this || vpappb->CactModal() > 0, "should be tracking the mouse");
     }

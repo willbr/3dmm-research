@@ -16,6 +16,7 @@
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
 
@@ -188,63 +189,6 @@ class GraphicalObjectRepresentationVideo : public GraphicalObjectRepresentationV
 };
 
 /***************************************************************************
-    These are the mouse tracking states for kidspace gobs. gmsNil is an
-    illegal state used in the tables to signal that we should assert.
-
-    In the lists below, tracking indicates that when in the state, we are
-    tracking the mouse. These are static states:
-
-        kgmsIdle (mouse is not over us, _not_ tracking)
-        kgmsOn (mouse is over us, _not_ tracking)
-        kgmsDownOn (mouse is over us, tracking)
-        kgmsDownOff (mouse isn't over us, tracking)
-
-    These are auto-advance states (only animations are allowed):
-
-        kgmsEnterState (entering the state, _not_ tracking)
-        kgmsRollOn (mouse rolled onto us, _not_ tracking)
-        kgmsRollOff (mouse rolled off of us, _not_ tracking)
-        kgmsPressOn (mouse down on us, tracking)
-        kgmsReleaseOn (mouse up on us, tracking)
-        kgmsDragOff (mouse rolled off us, tracking)
-        kgmsDragOn (mouse rolled on us, tracking)
-        kgmsReleaseOff (mouse was released off us, _not_ tracking)
-
-    There is one special state: kgmsWait (tracking). This indicates that
-    we've completed a kgmsReleaseOn and are waiting for a cidClicked command
-    or a cidTrackMouse command to come through. If the former comes through,
-    we handle the click, stop tracking and advance to kgmsOn. If the latter,
-    the cidClicked was filtered out by someone else, so we stop tracking and
-    goto kgmsOn.
-
-***************************************************************************/
-enum
-{
-    gmsNil,
-
-    // non-tracking states
-    kgmsEnterState,
-    kgmsIdle,
-    kgmsRollOn,
-    kgmsRollOff,
-    kgmsOn,
-    kgmsReleaseOff,
-
-    // tracking states
-    kgmsMinTrack,
-    kgmsPressOn = kgmsMinTrack,
-    kgmsReleaseOn,
-    kgmsDownOn,
-    kgmsDragOff,
-    kgmsDragOn,
-    kgmsDownOff,
-    kgmsWait,
-    kgmsLimTrack,
-
-    kgmsLim = kgmsLimTrack
-};
-
-/***************************************************************************
     Graphic Object in Kidspace.  Because of script invocation, the KidspaceGraphicObject
     may be destroyed in just about every method of the KidspaceGraphicObject.  So most methods
     return a boolean indicating whether the KidspaceGraphicObject still exists.
@@ -277,10 +221,9 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     PResourceCache _prca;   // Chunky resource chain
     MMResourceCache *_resourceCache = nullptr; // Descriptor archive cache
 
-    short _sno;       // state number
+    MMKidspaceMouse _mouse{};
     short _cactMouse; // mouse click count of last mouse down
     ulong _grfcust;   // cursor state at last mouse down
-    long _gmsCur;     // gob mouse tracking state
 
     bool _fRect : 1;          // whether to use rectangular hit testing exclusively
     bool _fNoHit : 1;         // invisible to the mouse
@@ -319,9 +262,9 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     virtual bool _FInit(PWorldOfKidspace pwoks, MMKidspaceOwner *pgokd, PResourceCache prca);
     virtual bool _FInit(PWorldOfKidspace pwoks, ChunkNumber cno, PResourceCache prca);
 
-    virtual bool _FAdjustGms(struct GMSE *pmpgmsgmse);
-    virtual bool _FSetGmsCore(long gms, ulong grfact, bool *pfStable);
-    virtual bool _FSetGms(long gms, ulong grfact);
+    struct MouseHost;
+    virtual bool _FAdjustGms(MMKidspaceMouseEvent);
+    virtual bool _FSetGms(MMKidspaceMousePhase);
 
     virtual bool _FEnterState(long sno);
     virtual bool _FSetRep(ChildChunkID chid, ulong grfgok = fgokKillAnim, ChunkTagOrType ctg = ctgNil, long dxp = 0, long dyp = 0,
@@ -343,7 +286,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _FFilterCmd(PCommand pcmd, ChildChunkID chidScript, bool *pfFilter);
     void _PlayMouseSound(ChildChunkID chid);
     ChunkNumber _CnoToolTip(void);
-    ChildChunkID _ChidMouse(void);
     void _DeferGorp(bool fDefer);
     void _DeferSnd(bool fDefer);
 
@@ -356,7 +298,7 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     }
     long Sno(void)
     {
-        return _sno;
+        return _mouse.number;
     }
     void GetPtReg(PT *ppt, long coo = cooParent);
     void GetRcContent(RC *prc);
