@@ -15,7 +15,7 @@
 ***************************************************************************/
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
-#include "mm/studio_resource.h"
+#include "mm/kidspace_tile.h"
 
 namespace GraphicalObjectRepresentation {
 
@@ -139,23 +139,12 @@ class GraphicalObjectRepresentationTiled : public GraphicalObjectRepresentationT
     MMResourceCache *_resourceCache = nullptr;
     ChunkTagOrType _ctg;
     ChunkNumber _cno;
-    short _rgdxp[idzpLimGort];
-    short _rgdyp[idzpLimGort];
-
-    long _dxpLeftFlex;
-    long _dxpRightFlex;
-    long _dypLeftFlex;
-    long _dypRightFlex;
-    long _dxp; // the total width
-    long _dyp; // the total height
+    MMKidspaceTileLayout _layout;
 
     bool _fStream;
 
     ~GraphicalObjectRepresentationTiled(void);
     void _DrawRow(PGraphicsEnvironment pgnv, PMaskedBitmapMBMP pmbmp, RC *prcRow, RC *prcClip, long dxp, long dyp);
-    void _ComputeFlexZp(long *pdzpLeftFlex, long *pdzpRightFlex, long dzp, short *prgdzp);
-    void _MapZpToMbmp(long *pzp, short *prgdzp, long dzpLeftFlex, long dzpRightFlex);
-    void _MapZpFlex(LegacyLong *pzp, short *prgdzp, long dzpLeftFlex, long dzpRightFlex);
 
   public:
     static PGraphicalObjectRepresentationTiled PgortNew(PKidspaceGraphicObject pgok, MMResourceCache *cache, ChunkTagOrType ctg, ChunkNumber cno);

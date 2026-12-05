@@ -31565,3 +31565,28 @@ fidelity differences against retail.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Kidspace tile layout (5 December 2026)
+
+The C89 layout matched the previous resize, registration and hit-test
+algorithms on all 35 retail `TILE` records from 13 archives and two
+synthetic layouts. The comparison covered 518 layouts, 167,832 hit-test
+points and 119,140 registration rectangles, including both collapsed and
+repeated flex segments and the largest supported preferred size. Strict
+C89 compilation passed on Windows x86 and x64 and Linux x64.
+
+Classic x64 passed nine focused tests, classic x86 passed five and
+portable x64 passed nineteen. Native SDL passed eight and reproduced the
+existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene and eight Movie
+Techniques captures matched the preceding build. Movie Techniques again
+decoded 130 frames, presented 131 and queued and consumed 477,736 bytes
+of PCM. All nine Studio V3dmm checks passed. Six VMM files, nine camera
+images and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T090736Z-de99c577`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
 #include "mm/string_wire.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS) || defined(FRAME_H) || defined(GOB_H)
@@ -239,6 +240,39 @@ static void TestFillAndTileResources()
     ReleasePpo(&file);
 }
 
+static void TestTileLayout()
+{
+    const MMKidspaceTile tile{{2, 3, 4, 5, 2, 6, 7, 3, 8}, {1, 2, 3, 0, 0, 4, 5, 2, 7}, 18, 14, 0};
+    MMKidspaceTileLayout layout;
+    mm_kidspace_tile_init(&layout, &tile);
+
+    MMPixelRect bounds;
+    mm_kidspace_tile_bounds(&layout, nullptr, &bounds);
+    CHECK(bounds.left == 0 && bounds.top == 0 && bounds.right == 18 && bounds.bottom == 14);
+    CHECK(layout.horizontal.left_flex == 0 && layout.horizontal.right_flex == 0 && layout.vertical.left_flex == 0 &&
+          layout.vertical.right_flex == 0);
+
+    mm_kidspace_tile_resize(&layout, 40, 24);
+    CHECK(layout.horizontal.left_flex == 12 && layout.horizontal.right_flex == 17 && layout.vertical.left_flex == 0 &&
+          layout.vertical.right_flex == 14);
+    mm_kidspace_tile_content_bounds(&layout, &bounds);
+    CHECK(bounds.left == 2 && bounds.top == 1 && bounds.right == 44 && bounds.bottom == 26);
+    const MMPixelRect bitmap{-6, -9, 24, 15};
+    mm_kidspace_tile_bounds(&layout, &bitmap, &bounds);
+    CHECK(bounds.left == -8 && bounds.top == -12 && bounds.right == 39 && bounds.bottom == 16);
+
+    MMI32 x, y;
+    CHECK(mm_kidspace_tile_sample(&layout, 9, 14, &x, &y) && x == 4 && y == 9);
+    CHECK(mm_kidspace_tile_sample(&layout, 46, 27, &x, &y) && x == 29 && y == 18);
+    CHECK(!mm_kidspace_tile_sample(&layout, 47, 27, &x, &y) && x == 29 && y == 18);
+    CHECK(!mm_kidspace_tile_sample(&layout, -1, 0, &x, &y));
+    CHECK(!mm_kidspace_tile_sample(&layout, 0, 28, &x, &y));
+
+    mm_kidspace_tile_resize(&layout, 0, 0);
+    CHECK(layout.horizontal.extent == 18 && layout.vertical.extent == 14);
+    CHECK(mm_kidspace_tile_sample(&layout, 17, 13, &x, &y) && x == 29 && y == 18);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -327,5 +361,6 @@ int main()
     }
     TestVideoResource();
     TestFillAndTileResources();
-    std::puts("Kidspace descriptors and video resources: endian decoding, payloads, owner lifetime and open policy passed.");
+    TestTileLayout();
+    std::puts("Kidspace descriptors, representation resources and tile layout passed.");
 }

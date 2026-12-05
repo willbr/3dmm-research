@@ -2285,14 +2285,11 @@ PGraphicalObjectRepresentationTiled GraphicalObjectRepresentationTiled::PgortNew
     if (pvNil == (pgort = NewObj GraphicalObjectRepresentationTiled))
         return pvNil;
 
-    CopyPb(tile.columns, pgort->_rgdxp, size(tile.columns));
-    CopyPb(tile.rows, pgort->_rgdyp, size(tile.rows));
+    mm_kidspace_tile_init(&pgort->_layout, &tile);
     pgort->_resourceCache = cache;
     mm_resource_cache_retain(cache);
     pgort->_ctg = kctgMbmp;
     pgort->_cno = tile.bitmap;
-    pgort->_dxp = tile.width;
-    pgort->_dyp = tile.height;
 
     AssertPo(pgort, 0);
     return pgort;
@@ -2328,42 +2325,44 @@ void GraphicalObjectRepresentationTiled::Draw(PGraphicsEnvironment pgnv, RC *prc
     }
 
     AssertMaskedBitmap(pmbmp);
+    const auto &axis = _layout.vertical;
+    const auto &parts = axis.parts;
     dyp = 0;
 
     // draw the top row
-    ypLim = _rgdyp[idzpLeft] + _dypLeftFlex;
-    rcRow.Set(0, 0, _dxp, LwMin(ypLim, _rgdyp[idzpLeft] + _rgdyp[idzpLeftFlex]));
+    ypLim = parts[idzpLeft] + axis.left_flex;
+    rcRow.Set(0, 0, _layout.horizontal.extent, LwMin(ypLim, parts[idzpLeft] + parts[idzpLeftFlex]));
     _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
 
     // draw the top flex rows
-    dyp -= _rgdyp[idzpLeft];
+    dyp -= parts[idzpLeft];
     while (rcRow.ypBottom < ypLim)
     {
         rcRow.ypTop = rcRow.ypBottom;
-        rcRow.ypBottom = LwMin(rcRow.ypTop + _rgdyp[idzpLeftFlex], ypLim);
+        rcRow.ypBottom = LwMin(rcRow.ypTop + parts[idzpLeftFlex], ypLim);
         _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
     }
 
     // draw the middle row
-    ypLim = rcRow.ypBottom + _rgdyp[idzpMid] + _dypRightFlex;
+    ypLim = rcRow.ypBottom + parts[idzpMid] + axis.right_flex;
     rcRow.ypTop = rcRow.ypBottom;
-    rcRow.ypBottom = LwMin(ypLim, rcRow.ypTop + _rgdyp[idzpMid] + _rgdyp[idzpRightFlex]);
-    dyp -= _rgdyp[idzpLeftFlex];
+    rcRow.ypBottom = LwMin(ypLim, rcRow.ypTop + parts[idzpMid] + parts[idzpRightFlex]);
+    dyp -= parts[idzpLeftFlex];
     _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
 
     // draw the bottom flex rows
-    dyp -= _rgdyp[idzpMid];
+    dyp -= parts[idzpMid];
     while (rcRow.ypBottom < ypLim)
     {
         rcRow.ypTop = rcRow.ypBottom;
-        rcRow.ypBottom = LwMin(rcRow.ypTop + _rgdyp[idzpRightFlex], ypLim);
+        rcRow.ypBottom = LwMin(rcRow.ypTop + parts[idzpRightFlex], ypLim);
         _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
     }
 
     // draw the bottom row
     rcRow.ypTop = rcRow.ypBottom;
-    rcRow.ypBottom = _dyp;
-    dyp -= _rgdyp[idzpRightFlex];
+    rcRow.ypBottom = axis.extent;
+    dyp -= parts[idzpRightFlex];
     _DrawRow(pgnv, pmbmp, &rcRow, prcClip, 0, dyp);
 
     ReleaseMaskedBitmap(&pmbmp);
@@ -2386,11 +2385,13 @@ void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMa
         return;
 
     GetMaskedBitmapBounds(pmbmp, &rcMbmp);
+    const auto &axis = _layout.horizontal;
+    const auto &parts = axis.parts;
 
     // draw the left cell
-    xpLim = prcRow->xpLeft + _rgdxp[idzpLeft] + _dxpLeftFlex;
+    xpLim = prcRow->xpLeft + parts[idzpLeft] + axis.left_flex;
     rc = *prcRow;
-    rc.xpRight = LwMin(xpLim, rc.xpLeft + _rgdxp[idzpLeft] + _rgdxp[idzpLeftFlex]);
+    rc.xpRight = LwMin(xpLim, rc.xpLeft + parts[idzpLeft] + parts[idzpLeftFlex]);
     dyp += rc.ypTop;
     if (rcClip.FIntersect(prcClip, &rc))
     {
@@ -2400,11 +2401,11 @@ void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMa
     }
 
     // draw the left flex cells
-    dxp -= _rgdxp[idzpLeft];
+    dxp -= parts[idzpLeft];
     while (rc.xpRight < xpLim)
     {
         rc.xpLeft = rc.xpRight;
-        rc.xpRight = LwMin(rc.xpLeft + _rgdxp[idzpLeftFlex], xpLim);
+        rc.xpRight = LwMin(rc.xpLeft + parts[idzpLeftFlex], xpLim);
         if (rcClip.FIntersect(prcClip, &rc))
         {
             pgnv->ClipRc(&rcClip);
@@ -2414,10 +2415,10 @@ void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMa
     }
 
     // draw the middle cell
-    xpLim = rc.xpRight + _rgdxp[idzpMid] + _dxpRightFlex;
+    xpLim = rc.xpRight + parts[idzpMid] + axis.right_flex;
     rc.xpLeft = rc.xpRight;
-    rc.xpRight = LwMin(xpLim, rc.xpLeft + _rgdxp[idzpMid] + _rgdxp[idzpRightFlex]);
-    dxp -= _rgdxp[idzpLeftFlex];
+    rc.xpRight = LwMin(xpLim, rc.xpLeft + parts[idzpMid] + parts[idzpRightFlex]);
+    dxp -= parts[idzpLeftFlex];
     if (rcClip.FIntersect(prcClip, &rc))
     {
         pgnv->ClipRc(&rcClip);
@@ -2426,11 +2427,11 @@ void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMa
     }
 
     // draw the right flex cells
-    dxp -= _rgdxp[idzpMid];
+    dxp -= parts[idzpMid];
     while (rc.xpRight < xpLim)
     {
         rc.xpLeft = rc.xpRight;
-        rc.xpRight = LwMin(rc.xpLeft + _rgdxp[idzpRightFlex], xpLim);
+        rc.xpRight = LwMin(rc.xpLeft + parts[idzpRightFlex], xpLim);
         if (rcClip.FIntersect(prcClip, &rc))
         {
             pgnv->ClipRc(&rcClip);
@@ -2442,7 +2443,7 @@ void GraphicalObjectRepresentationTiled::_DrawRow(PGraphicsEnvironment pgnv, PMa
     // draw the right cell
     rc.xpLeft = rc.xpRight;
     rc.xpRight = prcRow->xpRight;
-    dxp -= _rgdxp[idzpRightFlex];
+    dxp -= parts[idzpRightFlex];
     if (rcClip.FIntersect(prcClip, &rc))
     {
         pgnv->ClipRc(&rcClip);
@@ -2459,9 +2460,10 @@ bool GraphicalObjectRepresentationTiled::FPtIn(long xp, long yp)
     AssertThis(0);
     PMaskedBitmapMBMP pmbmp;
     RC rc;
-    bool fRet;
+    MMI32 sourceX, sourceY;
+    const auto x = static_cast<MMI32>(xp), y = static_cast<MMI32>(yp);
 
-    if (!FIn(xp, 0, _dxp) || !FIn(yp, 0, _dyp))
+    if (xp != x || yp != y || !mm_kidspace_tile_sample(&_layout, x, y, &sourceX, &sourceY))
         return fFalse;
 
     if (pvNil == (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
@@ -2471,37 +2473,10 @@ bool GraphicalObjectRepresentationTiled::FPtIn(long xp, long yp)
     }
     AssertMaskedBitmap(pmbmp);
 
-    _MapZpToMbmp(&xp, _rgdxp, _dxpLeftFlex, _dxpRightFlex);
-    _MapZpToMbmp(&yp, _rgdyp, _dypLeftFlex, _dypRightFlex);
-
     GetMaskedBitmapBounds(pmbmp, &rc);
-    fRet = MaskedBitmapContains(pmbmp, xp + rc.xpLeft, yp + rc.ypTop);
+    const bool inside = MaskedBitmapContains(pmbmp, sourceX + rc.xpLeft, sourceY + rc.ypTop);
     ReleaseMaskedBitmap(&pmbmp);
-    return fRet;
-}
-
-/***************************************************************************
-    Map the point from flexed coordinates to zero based mbmp coordinates
-    for hit testing.
-***************************************************************************/
-void GraphicalObjectRepresentationTiled::_MapZpToMbmp(long *pzp, short *prgdzp, long dzpLeftFlex, long dzpRightFlex)
-{
-    AssertThis(0);
-    AssertVarMem(pzp);
-    AssertPvCb(prgdzp, LwMul(idzpLimGort, size(short)));
-    long dzp;
-
-    if (*pzp < (dzp = prgdzp[idzpLeft]))
-        ;
-    else if (*pzp < dzp + dzpLeftFlex)
-        *pzp = (*pzp - dzp) % prgdzp[idzpLeftFlex] + dzp;
-    else if ((*pzp += prgdzp[idzpLeftFlex] - dzpLeftFlex) < (dzp += prgdzp[idzpLeftFlex] + prgdzp[idzpMid]))
-    {
-    }
-    else if (*pzp < dzp + dzpRightFlex)
-        *pzp = (*pzp - dzp) % prgdzp[idzpRightFlex] + dzp;
-    else
-        *pzp += prgdzp[idzpRightFlex] - dzpRightFlex;
+    return inside;
 }
 
 /***************************************************************************
@@ -2514,37 +2489,7 @@ void GraphicalObjectRepresentationTiled::SetDxpDyp(long dxpPref, long dypPref)
     AssertIn(dxpPref, 0, kcbMax);
     AssertIn(dypPref, 0, kcbMax);
 
-    dxpPref += _rgdxp[idzpLeftBorder] + _rgdxp[idzpRightBorder];
-    dypPref += _rgdyp[idzpLeftBorder] + _rgdyp[idzpRightBorder];
-    _ComputeFlexZp(&_dxpLeftFlex, &_dxpRightFlex, dxpPref, _rgdxp);
-    _ComputeFlexZp(&_dypLeftFlex, &_dypRightFlex, dypPref, _rgdyp);
-    _dxp = _dxpLeftFlex + _dxpRightFlex + _rgdxp[idzpLeft] + _rgdxp[idzpMid] + _rgdxp[idzpRight];
-    _dyp = _dypLeftFlex + _dypRightFlex + _rgdyp[idzpLeft] + _rgdyp[idzpMid] + _rgdyp[idzpRight];
-}
-
-/***************************************************************************
-    Compute the flex values in one direction.
-***************************************************************************/
-void GraphicalObjectRepresentationTiled::_ComputeFlexZp(long *pdzpLeftFlex, long *pdzpRightFlex, long dzp, short *prgdzp)
-{
-    AssertThis(0);
-    AssertVarMem(pdzpLeftFlex);
-    AssertVarMem(pdzpRightFlex);
-    AssertPvCb(prgdzp, LwMul(idzpLimGort, size(short)));
-
-    *pdzpRightFlex = LwMax(0, dzp - prgdzp[idzpLeft] - prgdzp[idzpMid] - prgdzp[idzpRight]);
-    *pdzpLeftFlex = LwMulDiv(*pdzpRightFlex, prgdzp[idzpLeftFlex], prgdzp[idzpLeftFlex] + prgdzp[idzpRightFlex]);
-    if (*pdzpLeftFlex > 0)
-    {
-        long dzpT = LwRoundToward(*pdzpLeftFlex, prgdzp[idzpLeftFlex]);
-        *pdzpLeftFlex = dzpT + LwMin(prgdzp[idzpLeftFlex], LwRoundAway(*pdzpLeftFlex - dzpT, prgdzp[idzpLeftInc]));
-    }
-    *pdzpRightFlex = LwMax(0, *pdzpRightFlex - *pdzpLeftFlex);
-    if (*pdzpRightFlex > 0)
-    {
-        long dzpT = LwRoundToward(*pdzpRightFlex, prgdzp[idzpRightFlex]);
-        *pdzpRightFlex = dzpT + LwMin(prgdzp[idzpRightFlex], LwRoundAway(*pdzpRightFlex - dzpT, prgdzp[idzpRightInc]));
-    }
+    mm_kidspace_tile_resize(&_layout, static_cast<MMI32>(dxpPref), static_cast<MMI32>(dypPref));
 }
 
 /***************************************************************************
@@ -2554,54 +2499,22 @@ void GraphicalObjectRepresentationTiled::GetRc(RC *prc)
 {
     AssertThis(0);
     AssertVarMem(prc);
-    RC rc;
-    PT pt;
-    PMaskedBitmapMBMP pmbmp;
-
-    prc->Set(0, 0, _dxp, _dyp);
-    if (pvNil == (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
+    MMPixelRect bounds;
+    auto pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno);
+    if (!pmbmp)
     {
+        mm_kidspace_tile_bounds(&_layout, nullptr, &bounds);
+        prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
         Warn("Couldn't load kidspace bitmap");
         return;
     }
     AssertMaskedBitmap(pmbmp);
+    RC rc;
     GetMaskedBitmapBounds(pmbmp, &rc);
     ReleaseMaskedBitmap(&pmbmp);
-
-    pt.xp = -rc.xpLeft;
-    pt.yp = -rc.ypTop;
-
-    // map the point from the MaskedBitmapMBMP to the flexed rectangle, scaling
-    // proportionally if the point is in a flex portion of the MaskedBitmapMBMP
-    _MapZpFlex(&pt.xp, _rgdxp, _dxpLeftFlex, _dxpRightFlex);
-    _MapZpFlex(&pt.yp, _rgdyp, _dypLeftFlex, _dypRightFlex);
-
-    // now make pt the registration point
-    prc->Offset(-pt.xp, -pt.yp);
-}
-
-/***************************************************************************
-    Map the point from MaskedBitmapMBMP coordinates to flexed coordinates for setting the
-    registration point. WARNING: this is not the inverse of _MapZpToMbmp.
-***************************************************************************/
-void GraphicalObjectRepresentationTiled::_MapZpFlex(LegacyLong *pzp, short *prgdzp, long dzpLeftFlex, long dzpRightFlex)
-{
-    AssertThis(0);
-    AssertVarMem(pzp);
-    AssertPvCb(prgdzp, LwMul(idzpLimGort, size(short)));
-    long dzp;
-
-    if (*pzp < (dzp = prgdzp[idzpLeft]))
-        ;
-    else if (*pzp < dzp + prgdzp[idzpLeftFlex])
-        *pzp = LwMulDiv(*pzp - dzp, dzpLeftFlex, prgdzp[idzpLeftFlex]) + dzp;
-    else if ((*pzp += dzpLeftFlex - prgdzp[idzpLeftFlex]) < (dzp += dzpLeftFlex + prgdzp[idzpMid]))
-    {
-    }
-    else if (*pzp < dzp + prgdzp[idzpRightFlex])
-        *pzp = LwMulDiv(*pzp - dzp, dzpRightFlex, prgdzp[idzpRightFlex]) + dzp;
-    else
-        *pzp += dzpRightFlex - prgdzp[idzpRightFlex];
+    const MMPixelRect bitmap{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
+    mm_kidspace_tile_bounds(&_layout, &bitmap, &bounds);
+    prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
 }
 
 /***************************************************************************
@@ -2612,10 +2525,9 @@ void GraphicalObjectRepresentationTiled::GetRcContent(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    prc->xpLeft = _rgdxp[idzpLeftBorder];
-    prc->xpRight = _dxp - _rgdxp[idzpRightBorder];
-    prc->ypTop = _rgdyp[idzpLeftBorder];
-    prc->ypBottom = _dyp - _rgdyp[idzpRightBorder];
+    MMPixelRect content;
+    mm_kidspace_tile_content_bounds(&_layout, &content);
+    prc->Set(content.left, content.top, content.right, content.bottom);
 }
 
 /***************************************************************************

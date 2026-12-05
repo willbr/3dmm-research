@@ -3313,9 +3313,11 @@ Kidspace's FILL and TILE resources now use C89 readers. They decode
 either byte order, retain the colour and pattern fields, and resolve the
 slot-zero masked-bitmap link after validating each tile axis.
 
-Next, move tiled representation layout and point mapping into C89.
-Preserve flex increments, registration points, and the mapping from
-displayed coordinates back to the source bitmap for hit testing.
+Kidspace's tiled representation now computes its flex increments,
+content bounds, registration points and hit-test coordinates in C89.
+Next, move repeated tile placement and clipping into C89. Preserve the
+order of the masked-bitmap draw calls and their source and destination
+rectangles.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
