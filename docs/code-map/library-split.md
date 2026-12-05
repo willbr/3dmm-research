@@ -9004,6 +9004,11 @@ handler removal. Shutdown releases any remaining modal resources and returns
 the original app clock to its host. Kauai supplies command manager and clock
 operations, runs the platform event loop and rethrows host exceptions after
 cleanup.
+The same C89 state owns the long-operation depth. It requests a cursor
+refresh on entry to the first long operation and exit from the last, and
+selects the matching custom cursor or platform default. Modal changes
+reset and restore the depth without a refresh. Kauai retains custom cursor
+references, resource loading and platform cursor updates.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

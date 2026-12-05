@@ -18,12 +18,13 @@ typedef struct MMAppModal
 {
     MMCollectionStorage storage;
     MMArray frames;
-    long loop_depth, result;
+    long loop_depth, result, long_operations;
     int ending;
 } MMAppModal;
 
 typedef struct MMAppModalServices
 {
+    /* Read the active command manager and clock, including its scale. */
     void (*snapshot)(void *context, MMAppModalFrame *);
     /* Acquisition publishes an owned reference. Acquisition and registration
      * can return zero if unavailable. All callbacks returning int use
@@ -37,7 +38,6 @@ typedef struct MMAppModalServices
     int (*scale)(void *context, void *clock, MMU32 scale);
     void (*set_commands)(void *context, void *commands);
     void (*set_clock)(void *context, void *clock);
-    void (*set_long_operations)(void *context, long count);
     int (*release_commands)(void *context, void *commands);
     int (*release_clock)(void *context, void *clock);
 } MMAppModalServices;
@@ -58,6 +58,18 @@ int mm_app_modal_visit(const MMAppModal *, int (*visit)(void *context, const MMA
  * loop returns normally, publish its result and whether it ended modally. */
 int mm_app_modal_loop(MMAppModal *, int (*loop)(void *context), void *context, long *result);
 void mm_app_modal_end(MMAppModal *, long result);
+
+typedef struct MMAppCursorSelection
+{
+    void *custom;
+    int wait;
+} MMAppCursorSelection;
+
+/* Return whether the host should refresh the cursor after a depth change. */
+int mm_app_modal_begin_long_operation(MMAppModal *);
+int mm_app_modal_end_long_operation(MMAppModal *, int all);
+/* A null custom cursor selects the platform default for that slot. */
+MMAppCursorSelection mm_app_modal_cursor(const MMAppModal *, void *normal, void *wait);
 
 #ifdef __cplusplus
 }

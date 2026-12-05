@@ -75,9 +75,8 @@ struct ApplicationBase::ModalHost
 };
 
 const MMAppModalServices ApplicationBase::ModalHost::services{
-    [](void *context, MMAppModalFrame *frame) {
-        auto app = static_cast<ModalHost *>(context)->app;
-        *frame = {vpcex, vpusac, vpusac->LuScale(), app->_cactLongOp};
+    [](void *, MMAppModalFrame *frame) {
+        *frame = {vpcex, vpusac, vpusac->LuScale(), 0};
     },
     [](void *context, void *requested, void **commands) {
         return static_cast<ModalHost *>(context)->Call([&] {
@@ -120,7 +119,6 @@ const MMAppModalServices ApplicationBase::ModalHost::services{
     },
     [](void *, void *commands) { vpcex = static_cast<PCommandExecutionManager>(commands); },
     [](void *, void *clock) { vpusac = static_cast<PUniversalScalableApplicationClock>(clock); },
-    [](void *context, long count) { static_cast<ModalHost *>(context)->app->_cactLongOp = count; },
     [](void *context, void *commands) {
         return static_cast<ModalHost *>(context)->Call([&] {
             static_cast<PCommandExecutionManager>(commands)->Release();
@@ -249,21 +247,21 @@ void ApplicationBase::RefreshCurs(void)
 {
     AssertThis(0);
 
-    PCursor *ppcurs = _cactLongOp > 0 ? &_pcursWait : &_pcurs;
+    const auto cursor = mm_app_modal_cursor(&_modal, _pcurs, _pcursWait);
 
-    if (pvNil != *ppcurs)
-        (*ppcurs)->Set();
+    if (pvNil != cursor.custom)
+        static_cast<PCursor>(cursor.custom)->Set();
     else
     {
 #ifdef KAUAI_SDL3
-        KauaiSDL::Main().SetSystemCursor(_cactLongOp > 0);
+        KauaiSDL::Main().SetSystemCursor(cursor.wait != 0);
 #elif defined(WIN)
-        SetCursor(LoadCursor(hNil, _cactLongOp > 0 ? IDC_WAIT : IDC_ARROW));
+        SetCursor(LoadCursor(hNil, cursor.wait ? IDC_WAIT : IDC_ARROW));
 #endif // WIN
 #if defined(MAC) && !defined(KAUAI_SDL3)
         HCURS hcurs;
 
-        if (_cactLongOp > 0 && hNil != (hcurs = GetCursor(watchCursor)))
+        if (cursor.wait && hNil != (hcurs = GetCursor(watchCursor)))
             SetCursor(*hcurs);
         else
             SetCursor(&qd.arrow);
@@ -278,7 +276,7 @@ void ApplicationBase::BeginLongOp(void)
 {
     AssertThis(0);
 
-    if (_cactLongOp++ == 0)
+    if (mm_app_modal_begin_long_operation(&_modal))
         RefreshCurs();
 }
 
@@ -291,15 +289,7 @@ void ApplicationBase::EndLongOp(bool fAll)
 {
     AssertThis(0);
 
-    if (_cactLongOp == 0)
-        return;
-
-    if (fAll)
-        _cactLongOp = 0;
-    else
-        _cactLongOp--;
-
-    if (_cactLongOp == 0)
+    if (mm_app_modal_end_long_operation(&_modal, fAll))
         RefreshCurs();
 }
 

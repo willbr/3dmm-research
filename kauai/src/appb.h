@@ -109,7 +109,6 @@ class ApplicationBase : public ApplicationBase_PAR
 
     PCursor _pcurs;     // current cursor
     PCursor _pcursWait; // cursor to use for long operations
-    long _cactLongOp; // long operation count
 #ifdef KAUAI_SDL3
     long _cactSDLHide;
     long _cactTrueColorOffscreen;

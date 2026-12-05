@@ -289,11 +289,6 @@ static void modal_set_clock(void *context, void *clock)
     ((ModalFixture *)context)->live.clock = clock;
 }
 
-static void modal_set_long_ops(void *context, long count)
-{
-    ((ModalFixture *)context)->live.long_operations = count;
-}
-
 static int modal_release_commands(void *context, void *commands)
 {
     (void)commands;
@@ -312,7 +307,7 @@ static void test_modal_rollback(void)
 {
     static const MMAppModalServices services = {
         modal_snapshot, modal_acquire, modal_clock, modal_register, modal_unregister,
-        modal_suspend, modal_scale, modal_set_commands, modal_set_clock, modal_set_long_ops,
+        modal_suspend, modal_scale, modal_set_commands, modal_set_clock,
         modal_release_commands, modal_release_clock
     };
     Fixture memory = {0};
@@ -325,9 +320,11 @@ static void test_modal_rollback(void)
 
     host.live.commands = &root;
     host.live.clock = &root_clock;
-    host.live.long_operations = 3;
     allocator.context = &memory;
     CHECK(mm_app_modal_init(&modal, &allocator, 1));
+    CHECK(mm_app_modal_begin_long_operation(&modal));
+    CHECK(!mm_app_modal_begin_long_operation(&modal));
+    CHECK(!mm_app_modal_begin_long_operation(&modal));
     memory.refuse_growth = 1;
     CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 0);
     CHECK(host.references == 0 && host.filters == 0 && !mm_app_modal_top(&modal, &saved));
@@ -337,25 +334,26 @@ static void test_modal_rollback(void)
     CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 0);
     CHECK(host.references == 0 && host.filters == 0 && host.release_clock == 0);
     CHECK(host.live.commands == &root && host.live.clock == &root_clock);
-    CHECK(host.live.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
+    CHECK(modal.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
 
     host.fail_clock = 0;
     host.fail_scale = 1;
     CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == -7);
     CHECK(host.references == 0 && host.filters == 0 && host.release_clock == 1);
     CHECK(host.live.commands == &root && host.live.clock == &root_clock);
-    CHECK(host.live.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
+    CHECK(modal.long_operations == 3 && root_clock == 90 && !mm_app_modal_top(&modal, &saved));
 
     host.fail_scale = 0;
     CHECK(mm_app_modal_push(&modal, &supplied, &services, &host) == 1);
     CHECK(mm_app_modal_top(&modal, &saved) && saved.commands == &root && saved.scale == 90);
     CHECK(host.live.commands == &supplied && host.live.clock == &host.clock);
-    CHECK(host.live.long_operations == 0 && root_clock == 0);
+    CHECK(!mm_app_modal_cursor(&modal, 0, 0).wait && root_clock == 0);
+    CHECK(mm_app_modal_begin_long_operation(&modal));
     host.fail_scale = 1;
     CHECK(mm_app_modal_pop(&modal, &services, &host) == -7);
     CHECK(host.references == 0 && host.release_clock == 2);
     CHECK(host.live.commands == &root && host.live.clock == &root_clock);
-    CHECK(host.live.long_operations == 3 && !mm_app_modal_top(&modal, &saved));
+    CHECK(modal.long_operations == 3 && !mm_app_modal_top(&modal, &saved));
 
     root_clock = 90;
     host.fail_scale = 0;
@@ -363,8 +361,38 @@ static void test_modal_rollback(void)
     mm_app_modal_dispose(&modal, &services, &host);
     CHECK(host.references == 0 && host.release_clock == 3);
     CHECK(host.live.commands == &root && host.live.clock == &root_clock);
-    CHECK(host.live.long_operations == 3 && root_clock == 90);
+    CHECK(modal.long_operations == 3 && root_clock == 90);
     CHECK(memory.live_buffers == 0);
+}
+
+static void test_long_operation_cursor(void)
+{
+    MMAppModal modal = {0};
+    MMAppCursorSelection selection;
+    int normal, wait;
+
+    selection = mm_app_modal_cursor(&modal, &normal, &wait);
+    CHECK(!selection.wait && selection.custom == &normal);
+    selection = mm_app_modal_cursor(&modal, 0, &wait);
+    CHECK(!selection.wait && !selection.custom);
+    CHECK(!mm_app_modal_end_long_operation(&modal, 0));
+
+    CHECK(mm_app_modal_begin_long_operation(&modal));
+    selection = mm_app_modal_cursor(&modal, &normal, &wait);
+    CHECK(selection.wait && selection.custom == &wait);
+    selection = mm_app_modal_cursor(&modal, &normal, 0);
+    CHECK(selection.wait && !selection.custom);
+    CHECK(!mm_app_modal_begin_long_operation(&modal));
+    CHECK(!mm_app_modal_end_long_operation(&modal, 0));
+    CHECK(mm_app_modal_cursor(&modal, 0, 0).wait);
+    CHECK(mm_app_modal_end_long_operation(&modal, 0));
+    CHECK(!mm_app_modal_cursor(&modal, 0, 0).wait);
+
+    CHECK(mm_app_modal_begin_long_operation(&modal));
+    CHECK(!mm_app_modal_begin_long_operation(&modal));
+    CHECK(mm_app_modal_end_long_operation(&modal, 1));
+    CHECK(!mm_app_modal_end_long_operation(&modal, 1));
+    CHECK(!mm_app_modal_cursor(&modal, 0, 0).wait);
 }
 
 int main(void)
@@ -380,6 +408,7 @@ int main(void)
     test_ids();
     test_modal_tree();
     test_modal_rollback();
+    test_long_operation_cursor();
     allocator.context = &f;
     CHECK(mm_commands_init(&f.dispatch, &allocator, 1));
     f.refuse_growth = 1;

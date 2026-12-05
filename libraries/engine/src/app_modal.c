@@ -49,13 +49,13 @@ void mm_app_modal_dispose(MMAppModal *modal, const MMAppModalServices *host, voi
     {
         if (!modal->frames.count)
             host->scale(context, saved.clock, saved.scale);
-        host->set_long_operations(context, saved.long_operations);
+        modal->long_operations = saved.long_operations;
         release_frame(&current, 1, host, context);
     }
     mm_storage_dispose(&modal->storage);
 }
 
-static int activate(const MMAppModalFrame *old, const MMAppModalFrame *next,
+static int activate(MMAppModal *modal, const MMAppModalFrame *old, const MMAppModalFrame *next,
                      const MMAppModalServices *host, void *context)
 {
     int status = host->suspend(context, old->commands, 1);
@@ -65,14 +65,14 @@ static int activate(const MMAppModalFrame *old, const MMAppModalFrame *next,
         status = host->suspend(context, next->commands, 0);
         if (status > 0)
         {
-            host->set_long_operations(context, 0);
+            modal->long_operations = 0;
             status = host->scale(context, old->clock, 0);
             if (status > 0)
             {
                 host->set_clock(context, next->clock);
                 return 1;
             }
-            host->set_long_operations(context, old->long_operations);
+            modal->long_operations = old->long_operations;
         }
         status = cleanup_result(status, host->suspend(context, next->commands, 1));
         host->set_commands(context, old->commands);
@@ -85,6 +85,7 @@ int mm_app_modal_push(MMAppModal *modal, void *requested, const MMAppModalServic
     MMAppModalFrame old, next = {0};
     int status, registered;
     host->snapshot(context, &old);
+    old.long_operations = modal->long_operations;
     if (mm_array_add(&modal->frames, &old, NULL) != MM_STORAGE_OK)
         return 0;
 
@@ -95,7 +96,7 @@ int mm_app_modal_push(MMAppModal *modal, void *requested, const MMAppModalServic
     if (registered)
         status = host->create_clock(context, &next.clock);
     if (status > 0)
-        status = activate(&old, &next, host, context);
+        status = activate(modal, &old, &next, host, context);
     if (status > 0)
         return status;
 
@@ -115,7 +116,7 @@ int mm_app_modal_pop(MMAppModal *modal, const MMAppModalServices *host, void *co
     status = cleanup_result(1, host->suspend(context, current.commands, 1));
     status = cleanup_result(status, host->suspend(context, saved.commands, 0));
     status = cleanup_result(status, host->scale(context, saved.clock, saved.scale));
-    host->set_long_operations(context, saved.long_operations);
+    modal->long_operations = saved.long_operations;
     return release_frame(&current, status, host, context);
 }
 
@@ -168,4 +169,28 @@ void mm_app_modal_end(MMAppModal *modal, long result)
 {
     modal->result = result;
     modal->ending = 1;
+}
+
+int mm_app_modal_begin_long_operation(MMAppModal *modal)
+{
+    return modal->long_operations++ == 0;
+}
+
+int mm_app_modal_end_long_operation(MMAppModal *modal, int all)
+{
+    if (modal->long_operations == 0)
+        return 0;
+    if (all)
+        modal->long_operations = 0;
+    else
+        --modal->long_operations;
+    return modal->long_operations == 0;
+}
+
+MMAppCursorSelection mm_app_modal_cursor(const MMAppModal *modal, void *normal, void *wait)
+{
+    MMAppCursorSelection cursor;
+    cursor.wait = modal->long_operations > 0;
+    cursor.custom = cursor.wait ? wait : normal;
+    return cursor;
 }

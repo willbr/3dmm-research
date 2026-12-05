@@ -3368,8 +3368,12 @@ C89 now owns application modal contexts and loop completion. A modal
 context saves the command manager, app clock scale and long-operation
 depth. Failed setup unwinds acquired resources and preserves the previous
 route. Nested loops restore their depth and preserve the signed result.
-Next, move long-operation nesting and wait-cursor selection into C89.
-Keep cursor resources and platform cursor updates in the host.
+C89 now owns long-operation nesting and selects the active normal or wait
+cursor. The first begin and the final end request a refresh. Modal push
+and pop save and restore the depth without requesting a refresh. Kauai
+still loads cursor resources and applies them through the platform APIs.
+Next, move Kidspace world object creation policy into C89, including
+parent validation, handler ID selection and descriptor lifetime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
