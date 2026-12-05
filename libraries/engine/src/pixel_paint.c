@@ -40,6 +40,24 @@ int mm_pixel_resolve_logical_ink(MMU32 colour, const unsigned char *palette, MMI
     return 1;
 }
 
+int mm_pixel_resolve_logical_brush(const MMPixelLogicalBrush *brush, const unsigned char *palette, MMI32 colours,
+                                   MMPixelColorBrush *out)
+{
+    MMPixelColorBrush resolved = {{0, MM_PIXEL_COLOR}, {0, MM_PIXEL_COLOR}, {0}};
+    if (!mm_pixel_resolve_logical_ink(brush->foreground, palette, colours, &resolved.foreground))
+        return 0;
+    if (brush->pattern)
+    {
+        if (!mm_pixel_resolve_logical_ink(brush->background, palette, colours, &resolved.background))
+            return 0;
+        memcpy(resolved.pattern, brush->pattern, sizeof(resolved.pattern));
+    }
+    else
+        memset(resolved.pattern, 255, sizeof(resolved.pattern));
+    *out = resolved;
+    return 1;
+}
+
 static MMPixelInk ink(MMU32 and_mask, MMU32 xor_mask)
 {
     MMPixelInk result;
@@ -1068,4 +1086,73 @@ int mm_pixel_fill_polygon(const MMPixelSurface *surface, const MMPixelBrush *bru
     mm_pixel_visit_spans(&bounds, region, paint_polygon_span, &paint);
     free(paint.crossings);
     return 1;
+}
+
+static int paint_shape(const MMPixelImage *target, const MMPixelShape *shape, const MMPixelShapePaint *paint,
+                       const MMPixelRect *clip, const struct MMRegion *region, const MMPixelShapeServices *services,
+                       const MMPixelColorBrush *colours, const MMPixelPoint *points)
+{
+    const MMPixelSurface *surface = &target->surface;
+    const int frame = paint->frame && !paint->highlight;
+    const MMI32 frame_x = frame ? paint->pen_x : -1;
+    const MMI32 frame_y = frame ? paint->pen_y : -1;
+    MMPixelBrush brush;
+
+    if (surface->depth == 8 && !mm_pixel_resolve_indexed(colours, target->palette, target->colours,
+                                                        paint->highlight, &brush))
+        return 0;
+    if (services->flush)
+        services->flush(services->context);
+
+    if (surface->depth == 32)
+        mm_pixel_resolve_rgb(colours, &brush);
+    else if (surface->depth != 8)
+    {
+        MMPixelMono mono = default_mono;
+        if (paint->highlight)
+            return mm_pixel_invert_packed_rect(target, &shape->bounds, clip, region);
+        if (surface->depth == 1 && services->monochrome && !services->monochrome(services->context, &mono))
+            return 0;
+        if (!mm_pixel_resolve_packed(target, colours, &mono, &brush))
+            return 0;
+    }
+
+    if (shape->kind == MM_PIXEL_SHAPE_POLYGON)
+        return mm_pixel_fill_polygon(surface, &brush, points, shape->count, clip, region);
+    if (shape->kind == MM_PIXEL_SHAPE_OVAL)
+        return mm_pixel_fill_oval(surface, &brush, &shape->bounds, clip, region, frame_x, frame_y);
+    mm_pixel_fill_rect(surface, &brush, &shape->bounds, clip, region, frame_x, frame_y);
+    return 1;
+}
+
+int mm_pixel_draw_shape(const MMPixelImage *target, const MMPixelShape *shape, const MMPixelShapePaint *paint,
+                        const MMPixelRect *clip, const struct MMRegion *region, const MMPixelShapeServices *services)
+{
+    static const MMPixelLogicalBrush highlight = {MM_PIXEL_LOGICAL_INVERT, 0, NULL};
+    MMPixelColorBrush colours;
+    MMPixelPoint local[32], *points = local;
+    size_t i;
+    int drawn;
+
+    if (!target->surface.pixels || shape->kind < MM_PIXEL_SHAPE_RECT || shape->kind > MM_PIXEL_SHAPE_POLYGON ||
+        (paint->highlight && shape->kind != MM_PIXEL_SHAPE_RECT) ||
+        !mm_pixel_resolve_logical_brush(paint->highlight ? &highlight : &paint->brush,
+                                        paint->palette, paint->colours, &colours))
+        return 0;
+    if (shape->kind != MM_PIXEL_SHAPE_POLYGON)
+        return paint_shape(target, shape, paint, clip, region, services, &colours, NULL);
+    if ((shape->count && (!shape->points || !shape->read_point)) || shape->count > (size_t)-1 / sizeof(*points))
+        return 0;
+    if (shape->count > sizeof(local) / sizeof(*local))
+    {
+        points = malloc(shape->count * sizeof(*points));
+        if (!points)
+            return 0;
+    }
+    for (i = 0; i < shape->count; ++i)
+        shape->read_point(shape->points, i, points + i);
+    drawn = paint_shape(target, shape, paint, clip, region, services, &colours, points);
+    if (points != local)
+        free(points);
+    return drawn;
 }

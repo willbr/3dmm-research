@@ -6689,6 +6689,12 @@ before-and-after cases matched across 60,936,207 bytes. The GDI font test
 reports the same System font metrics mismatch with both versions, after its packed glyph
 drawing comparisons pass. Evidence is in `tmp/c89-pixel-paint`.
 
+The Studio CPU shape entry point in `pixel_paint.c` admits logical
+brushes, dispatches by destination depth and selects the correct
+highlight mask for indexed, packed and XRGB storage. It reads polygon
+vertices through the host's point layout and owns the conversion scratch.
+Monochrome mixed patterns still return to the host for native drawing.
+
 `ellipse_geometry.c` owns fixed-point and large-ellipse subdivision, exact
 row intersections, and filled and framed oval painting. It shares upward
 edge rounding with polygon filling and uses only the clipped row range for

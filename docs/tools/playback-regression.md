@@ -31208,3 +31208,27 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 CPU shape requests (5 December 2026)
+
+Before-and-after checks matched pixels and return values for 60,000 shape
+requests across all six supported depths, including 16,315 decisions to
+fall back. Allocation failure and point-count overflow checks preserved
+the destination. The public pixel-port test compared three- and 65-vertex
+versions of the same polygon. The painter passed strict C89 on Windows
+x86 and x64 and Linux x64.
+
+Native SDL passed 87,480 packed-shape comparisons, 3,840 indexed-shape
+comparisons and 16,808 ellipse-region comparisons. The existing 24-pixel
+System font metrics mismatch still fails `font-gdi`. Classic passed six
+focused tests, portable Windows x64 passed eleven and x86 passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T065308Z-b94f4fb3` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

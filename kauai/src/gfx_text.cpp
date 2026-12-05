@@ -76,17 +76,12 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
         [](void *context, int paper, MMU32 *rgb) -> int {
             auto &draw = *static_cast<Draw *>(context);
             return TextDrawCallback(draw.error, [&] {
-                GraphicsDrawingData fill;
-                auto *brushDrawing = draw.drawing;
-                if (paper)
-                {
-                    fill = *brushDrawing;
-                    fill.grfgdd = fgddFill;
-                    fill.acrFore = brushDrawing->acrBack;
-                    brushDrawing = &fill;
-                }
-                KauaiPixels::Brush brush;
-                if (!draw.port._FGetPixelBrush(brushDrawing, brush) || brush.foreground.mode != KauaiPixels::InkMode::color)
+                const auto logical = paper ? MMPixelLogicalBrush{draw.drawing->acrBack._lu, 0, nullptr}
+                                           : draw.port._LogicalPixelBrush(*draw.drawing);
+                const auto palette = reinterpret_cast<const byte *>(draw.port._prgclr);
+                MMPixelColorBrush brush;
+                if (!mm_pixel_resolve_logical_brush(&logical, palette, draw.port._cclrPal, &brush) ||
+                    brush.foreground.mode != MM_PIXEL_COLOR)
                     return false;
                 *rgb = brush.foreground.rgb;
                 return true;
@@ -165,11 +160,11 @@ bool GraphicsPort::_FDrawIndexedText(GraphicsDrawingData *drawing, const MMFontP
             auto &paint = *static_cast<IndexedPaint *>(context);
             paint.port.Flush();
             paint.port._EnsurePalette();
-            const auto state = paint.port._MonochromeBrushState(paint.drawing);
-            *mono = {state.backgroundRgb, state.backgroundReference, state.foregroundReference,
-                     state.alternateReference, state.collapseEqualColors};
             if (paint.port._cbitPixel == 1)
+            {
+                *mono = paint.port._MonochromeBrushState(paint.port._LogicalPixelBrush(*paint.drawing));
                 *paperReference = paint.port._PixelColorReference(paint.drawing->acrBack);
+            }
         },
         [](void *context, MMU32 taggedBgr) { static_cast<IndexedPaint *>(context)->port._SetPixelBackgroundColor(taggedBgr); }};
     const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},

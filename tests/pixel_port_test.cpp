@@ -610,18 +610,29 @@ static bool Run()
     SystemRectangle oval{1, 0, 5, 3};
     port->DrawOval(&oval, &drawing);
     CHECK(pixels[port->CbRow() + 4 * 2] == 255 && pixels[port->CbRow() + 4 * 32] == 0);
-    std::memset(pixels, 0, port->CbRow() * 3);
-    HQ polygon = hqNil;
-    CHECK(FAllocHq(&polygon, kcbOlyBase + 3 * sizeof(SystemPoint), fmemNil, mprNormal));
-    auto shape = static_cast<OLY *>(PvLockHq(polygon));
-    shape->cpts = 3;
-    shape->rgpts[0] = {1, 0};
-    shape->rgpts[1] = {5, 0};
-    shape->rgpts[2] = {1, 3};
-    UnlockHq(polygon);
-    port->DrawPoly(polygon, &drawing);
-    FreePhq(&polygon);
-    CHECK(pixels[port->CbRow() + 4] == 255 && pixels[port->CbRow() + 4 * 32] == 0);
+    std::vector<byte> triangle;
+    for (long count : {3L, 65L})
+    {
+        std::memset(pixels, 0, port->CbRow() * 3);
+        HQ polygon = hqNil;
+        CHECK(FAllocHq(&polygon, kcbOlyBase + count * sizeof(SystemPoint), fmemNil, mprNormal));
+        auto shape = static_cast<OLY *>(PvLockHq(polygon));
+        shape->cpts = count;
+        for (long i = 0; i < count - 2; ++i)
+            shape->rgpts[i] = {1, 0};
+        shape->rgpts[count - 2] = {5, 0};
+        shape->rgpts[count - 1] = {1, 3};
+        UnlockHq(polygon);
+        port->DrawPoly(polygon, &drawing);
+        FreePhq(&polygon);
+        if (triangle.empty())
+        {
+            CHECK(pixels[port->CbRow() + 4] == 255 && pixels[port->CbRow() + 4 * 32] == 0);
+            triangle.assign(pixels, pixels + port->CbRow() * 3);
+        }
+        else
+            CHECK(!std::memcmp(triangle.data(), pixels, triangle.size()));
+    }
     port->Unlock();
     ReleasePpo(&port);
     ReleasePpo(&colors);

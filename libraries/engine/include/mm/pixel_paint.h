@@ -33,6 +33,16 @@ typedef struct MMPixelColorBrush
     unsigned char pattern[8];
 } MMPixelColorBrush;
 
+typedef struct MMPixelLogicalBrush
+{
+    MMU32 foreground, background;
+    const unsigned char *pattern; /* Eight rows or null for solid foreground. */
+} MMPixelLogicalBrush;
+
+/* Leave the output intact if either logical colour cannot be resolved. */
+int mm_pixel_resolve_logical_brush(const MMPixelLogicalBrush *, const unsigned char *palette, MMI32 colours,
+                                   MMPixelColorBrush *);
+
 /* Return zero for a solid fill and put its ink in foreground. A mixed
  * pattern puts clear or invert in foreground when either ink uses it. */
 int mm_pixel_normalize_brush(MMPixelColorBrush *);
@@ -78,6 +88,44 @@ typedef struct MMPixelPoint
 {
     MMI32 x, y;
 } MMPixelPoint;
+
+typedef enum MMPixelShapeKind
+{
+    MM_PIXEL_SHAPE_RECT,
+    MM_PIXEL_SHAPE_OVAL,
+    MM_PIXEL_SHAPE_POLYGON
+} MMPixelShapeKind;
+
+typedef struct MMPixelShape
+{
+    MMPixelShapeKind kind;
+    MMPixelRect bounds;
+    const void *points;
+    size_t count;
+    void (*read_point)(const void *, size_t index, MMPixelPoint *);
+} MMPixelShape;
+
+typedef struct MMPixelShapePaint
+{
+    MMPixelLogicalBrush brush;
+    const unsigned char *palette; /* Application colours for logical indices. */
+    MMI32 colours, pen_x, pen_y;
+    int frame, highlight;
+} MMPixelShapePaint;
+
+typedef struct MMPixelShapeServices
+{
+    void *context;
+    void (*flush)(void *);
+    int (*monochrome)(void *, MMPixelMono *);
+} MMPixelShapeServices;
+
+/* Draw a Studio CPU shape after admitting its logical colours and geometry.
+ * The host supplies the synchronization boundary and can read the live
+ * monochrome state after that boundary. A failed monochrome callback
+ * stops the draw. Callbacks must not throw. A zero result allows fallback. */
+int mm_pixel_draw_shape(const MMPixelImage *, const MMPixelShape *, const MMPixelShapePaint *,
+                        const MMPixelRect *clip, const struct MMRegion *, const MMPixelShapeServices *);
 
 void mm_pixel_resolve_rgb(const MMPixelColorBrush *, MMPixelBrush *);
 int mm_pixel_resolve_indexed(const MMPixelColorBrush *, const unsigned char *palette, MMI32 count, int highlight,

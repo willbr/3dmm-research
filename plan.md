@@ -3248,10 +3248,14 @@ fallback. The context restores staged paper when a monochrome DC is
 created and reads the live colour after native drawing. The shared pixel
 painter retains the background captured by a reused solid brush.
 
-Next, move CPU shape request setup into C89. Start with the rectangle,
-oval and polygon paths in `gfx_pixels.cpp`. Share depth dispatch and
-brush admission while preserving indexed highlights, frame geometry and
-the native fallback for mixed monochrome patterns.
+CPU rectangle, oval and polygon requests now share C89 brush admission
+and depth dispatch. Highlight operations retain the bit masks used by
+each storage format. The port still synchronizes native drawing and
+supplies live monochrome colours when a CPU brush needs them.
+
+Next, move packed copy and scroll request setup into C89. Start with
+`_FDrawPackedCopy`, `_FCopyPixels` and `_FScrollPixels` in `gfx_pixels.cpp`.
+Preserve overlapping copies, exposed-region damage and native fallback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

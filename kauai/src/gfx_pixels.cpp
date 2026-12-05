@@ -4,6 +4,7 @@
 #include "pixel_canvas.h"
 #include "dib_frame.h"
 #include "sdl_surface.h"
+#include "text_draw_callback.h"
 #include <vector>
 #include <new>
 #include "frame.h"
@@ -22,168 +23,91 @@ bool GraphicsPort::DrawVideoFrame(const KauaiPixels::DibFrame &frame, SystemRect
     return KauaiPixels::DrawDibFrame({_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow}, frame, RC(*rectangle),
                                      drawing->prcsClip ? &clip : nullptr, _pregnClip);
 }
-bool GraphicsPort::_FGetPixelBrush(GraphicsDrawingData *drawing, KauaiPixels::Brush &brush, bool hilite)
+MMPixelLogicalBrush GraphicsPort::_LogicalPixelBrush(const GraphicsDrawingData &drawing)
 {
-    const auto ink = [&](AbstractColor color, KauaiPixels::Ink &result) {
-        MMPixelColorInk resolved;
-        if (!mm_pixel_resolve_logical_ink(color._lu, reinterpret_cast<const byte *>(_prgclr), _cclrPal, &resolved))
-            return false;
-        result.rgb = resolved.rgb;
-        result.mode = static_cast<KauaiPixels::InkMode>(resolved.mode);
-        return true;
-    };
-    if (!ink(hilite ? kacrInvert : drawing->acrFore, brush.foreground))
-        return false;
-    if (!hilite && (drawing->grfgdd & fgddPattern))
+    return {drawing.acrFore._lu, drawing.acrBack._lu, drawing.grfgdd & fgddPattern ? drawing.apt.rgb : nullptr};
+}
+
+MMPixelMono GraphicsPort::_MonochromeBrushState(const MMPixelLogicalBrush &brush, bool selectBrush)
+{
+    auto state = mm_pixel_mono_brush(selectBrush ? &_monoBrush : nullptr, _PixelBackgroundColor(),
+                                     brush.foreground, brush.background, brush.pattern);
+    // Resolve reference tags through the active palette after synchronizing the DC.
+    AbstractColor colour;
+    colour._lu = brush.foreground;
+    state.foreground_reference = _PixelColorReference(colour);
+    if (brush.pattern)
     {
-        if (!ink(drawing->acrBack, brush.background))
-            return false;
-        CopyPb(drawing->apt.rgb, brush.pattern, 8);
+        colour._lu = brush.background;
+        state.alternate_reference = _PixelColorReference(colour);
     }
-    return true;
+    return state;
 }
-KauaiPixels::MonochromeBrushState GraphicsPort::_MonochromeBrushState(GraphicsDrawingData *drawing, bool selectBrush)
+
+bool GraphicsPort::_FDrawPixelShape(const MMPixelShape &shape, GraphicsDrawingData *drawing, bool hilite)
 {
-    if (_cbitPixel != 1)
-        return {};
-    const auto pattern = drawing->grfgdd & fgddPattern ? drawing->apt.rgb : nullptr;
-    const auto state = mm_pixel_mono_brush(selectBrush ? &_monoBrush : nullptr, _PixelBackgroundColor(),
-                                           drawing->acrFore._lu, drawing->acrBack._lu, pattern);
-    return {state.background_rgb, state.background_reference, _PixelColorReference(drawing->acrFore),
-            pattern ? _PixelColorReference(drawing->acrBack) : byte(0), state.collapse_equal_colours != 0};
+    if (!_prgbPixels)
+        return false;
+    _EnsurePalette();
+    const auto palette = reinterpret_cast<const byte *>(_rgclrPixels);
+    const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},
+                              _cbitPixel <= 8 ? palette : nullptr, _cbitPixel <= 8 ? 1 << _cbitPixel : 0};
+    const bool frame = !hilite && shape.kind != MM_PIXEL_SHAPE_POLYGON && (drawing->grfgdd & fgddFrame);
+    const MMPixelShapePaint paint{_LogicalPixelBrush(*drawing), reinterpret_cast<const byte *>(_prgclr),
+                                   _cclrPal, frame ? drawing->dxpPen : 0, frame ? drawing->dypPen : 0,
+                                   frame, hilite};
+    const auto clip = drawing->prcsClip;
+    const MMPixelRect clipBounds = clip ? MMPixelRect{clip->xpLeft, clip->ypTop, clip->xpRight, clip->ypBottom}
+                                       : MMPixelRect{};
+    struct Draw
+    {
+        GraphicsPort &port;
+        const MMPixelLogicalBrush &brush;
+        std::exception_ptr error;
+    } draw{*this, paint.brush, {}};
+    const MMPixelShapeServices services{&draw,
+        [](void *) {
+            // Some bitmap and metafile fallbacks leave GDI work queued.
+            GraphicsPort::Flush();
+        },
+        [](void *context, MMPixelMono *state) -> int {
+            auto &draw = *static_cast<Draw *>(context);
+            return KauaiFonts::TextDrawCallback(draw.error, [&] {
+                *state = draw.port._MonochromeBrushState(draw.brush, true);
+                return true;
+            });
+        }};
+    const bool drawn = mm_pixel_draw_shape(&target, &shape, &paint, clip ? &clipBounds : nullptr,
+                                           _pregnClip ? _pregnClip->Geometry() : nullptr, &services) != 0;
+    if (draw.error)
+        std::rethrow_exception(draw.error);
+    return drawn;
 }
+
 bool GraphicsPort::_FDrawPixelRect(SystemRectangle *rectangle, GraphicsDrawingData *drawing, bool hilite)
 {
-    if (!_prgbPixels)
-        return false;
-    _EnsurePalette();
-    if (_cbitPixel == 8)
-    {
-        KauaiPixels::Brush8 brush;
-        if (!_FGetPixelBrush8(drawing, brush, hilite))
-            return false;
-        RC bounds(*rectangle), clip;
-        if (drawing->prcsClip)
-            clip = *drawing->prcsClip;
-        Flush();
-        KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-        const bool frame = !hilite && (drawing->grfgdd & fgddFrame);
-        KauaiPixels::FillRect(surface, bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                              frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1);
-        return true;
-    }
-    KauaiPixels::Brush brush;
-    if (!_FGetPixelBrush(drawing, brush, hilite))
-        return false;
-    RC bounds(*rectangle), clip;
-    if (drawing->prcsClip)
-        clip = *drawing->prcsClip;
-    // Some legacy bitmap/metafile fallbacks do not record queued GDI draws. While
-    // mixing those with CPU writes, drain GDI unconditionally at this boundary.
-    Flush();
-    const bool frame = !hilite && (drawing->grfgdd & fgddFrame);
-    if (_cbitPixel != 32)
-    {
-        KauaiPixels::PackedSurface surface = {_prgbPixels,
-                                              _rcOff.Dxp(),
-                                              _rcOff.Dyp(),
-                                              _cbRow,
-                                              _cbitPixel,
-                                              _cbitPixel <= 4 ? _rgclrPixels : nullptr,
-                                              _cbitPixel <= 4 ? 1 << _cbitPixel : 0};
-        if (hilite)
-            return KauaiPixels::InvertRect(surface, bounds, drawing->prcsClip ? &clip : nullptr, _pregnClip);
-        return KauaiPixels::FillRect(surface, bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                                     frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1,
-                                     _MonochromeBrushState(drawing, true));
-    }
-    KauaiPixels::Surface32 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-    KauaiPixels::FillRect(surface, bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                          frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1);
-    return true;
+    const MMPixelShape shape{MM_PIXEL_SHAPE_RECT,
+        {rectangle->left, rectangle->top, rectangle->right, rectangle->bottom}, nullptr, 0, nullptr};
+    return _FDrawPixelShape(shape, drawing, hilite);
 }
+
 bool GraphicsPort::_FDrawPixelOval(SystemRectangle *rectangle, GraphicsDrawingData *drawing)
 {
-    if (!_prgbPixels)
-        return false;
-    _EnsurePalette();
-    RC bounds(*rectangle), clip;
-    if (drawing->prcsClip)
-        clip = *drawing->prcsClip;
-    const bool frame = (drawing->grfgdd & fgddFrame) != 0;
-    if (_cbitPixel == 8)
-    {
-        KauaiPixels::Brush8 brush;
-        if (!_FGetPixelBrush8(drawing, brush))
-            return false;
-        Flush();
-        KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-        return KauaiPixels::FillOval(surface, bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                                     frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1);
-    }
-    KauaiPixels::Brush brush;
-    if (!_FGetPixelBrush(drawing, brush))
-        return false;
-    Flush();
-    if (_cbitPixel != 32)
-        return KauaiPixels::FillOval({_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel,
-                                      _cbitPixel <= 4 ? _rgclrPixels : nullptr, _cbitPixel <= 4 ? 1 << _cbitPixel : 0},
-                                     bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                                     frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1,
-                                     _MonochromeBrushState(drawing, true));
-    KauaiPixels::Surface32 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-    return KauaiPixels::FillOval(surface, bounds, brush, drawing->prcsClip ? &clip : nullptr, _pregnClip,
-                                 frame ? drawing->dxpPen : -1, frame ? drawing->dypPen : -1);
+    const MMPixelShape shape{MM_PIXEL_SHAPE_OVAL,
+        {rectangle->left, rectangle->top, rectangle->right, rectangle->bottom}, nullptr, 0, nullptr};
+    return _FDrawPixelShape(shape, drawing);
 }
+
 bool GraphicsPort::_FDrawPixelPolygon(const OLY *polygon, GraphicsDrawingData *drawing)
 {
-    if (!_prgbPixels || polygon->cpts < 0)
+    if (polygon->cpts < 0)
         return false;
-    _EnsurePalette();
-    KauaiPixels::Brush brush;
-    if (!_FGetPixelBrush(drawing, brush))
-        return false;
-    std::vector<KauaiPixels::Point> points;
-    if (static_cast<std::size_t>(polygon->cpts) > points.max_size())
-        return false;
-    try
-    {
-        points.resize(polygon->cpts);
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
-    for (long i = 0; i < polygon->cpts; ++i)
-        points[i] = {static_cast<std::int32_t>(polygon->rgpts[i].x), static_cast<std::int32_t>(polygon->rgpts[i].y)};
-    RC clip;
-    if (drawing->prcsClip)
-        clip = *drawing->prcsClip;
-    Flush();
-    if (_cbitPixel == 8)
-    {
-        KauaiPixels::Brush8 indexed;
-        if (!_FGetPixelBrush8(drawing, indexed))
-            return false;
-        KauaiPixels::Surface8 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-        return KauaiPixels::FillPolygon(surface, points.data(), static_cast<std::size_t>(polygon->cpts), indexed,
-                                        drawing->prcsClip ? &clip : nullptr, _pregnClip);
-    }
-    if (_cbitPixel != 32)
-        return KauaiPixels::FillPolygon(
-            {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel, _cbitPixel <= 4 ? _rgclrPixels : nullptr,
-             _cbitPixel <= 4 ? 1 << _cbitPixel : 0},
-            points.data(), static_cast<std::size_t>(polygon->cpts), brush, drawing->prcsClip ? &clip : nullptr,
-            _pregnClip, _MonochromeBrushState(drawing, true));
-    KauaiPixels::Surface32 surface = {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow};
-    return KauaiPixels::FillPolygon(surface, points.data(), static_cast<std::size_t>(polygon->cpts), brush,
-                                    drawing->prcsClip ? &clip : nullptr, _pregnClip);
-}
-bool GraphicsPort::_FGetPixelBrush8(GraphicsDrawingData *drawing, KauaiPixels::Brush8 &brush, bool hilite)
-{
-    _EnsurePalette();
-    KauaiPixels::Brush rgb;
-    return _FGetPixelBrush(drawing, rgb, hilite) && KauaiPixels::ResolveBrush8(rgb, _rgclrPixels, 256, brush, hilite);
+    const MMPixelShape shape{MM_PIXEL_SHAPE_POLYGON, {}, polygon->rgpts, static_cast<std::size_t>(polygon->cpts),
+        [](const void *points, std::size_t index, MMPixelPoint *point) {
+            const auto &source = static_cast<const SystemPoint *>(points)[index];
+            *point = {source.x, source.y};
+        }};
+    return _FDrawPixelShape(shape, drawing);
 }
 
 bool GraphicsPort::FCopyIndexedSnapshot(PGraphicsPort source, SystemRectangle *sourceRect,

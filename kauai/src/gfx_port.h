@@ -95,10 +95,10 @@ class GraphicsPort : public GraphicsPort_PAR
     byte _PixelColorReference(AbstractColor color);
     bool _FDrawPixelRect(SystemRectangle *rectangle, GraphicsDrawingData *drawing, bool hilite = false);
     bool _FDrawPixelOval(SystemRectangle *rectangle, GraphicsDrawingData *drawing);
-    bool _FGetPixelBrush(GraphicsDrawingData *drawing, KauaiPixels::Brush &brush, bool hilite = false);
-    KauaiPixels::MonochromeBrushState _MonochromeBrushState(GraphicsDrawingData *drawing, bool selectBrush = false);
-    bool _FGetPixelBrush8(GraphicsDrawingData *drawing, KauaiPixels::Brush8 &brush, bool hilite = false);
     bool _FDrawPixelPolygon(const OLY *polygon, GraphicsDrawingData *drawing);
+    bool _FDrawPixelShape(const MMPixelShape &, GraphicsDrawingData *, bool hilite = false);
+    static MMPixelLogicalBrush _LogicalPixelBrush(const GraphicsDrawingData &);
+    MMPixelMono _MonochromeBrushState(const MMPixelLogicalBrush &, bool selectBrush = false);
     bool _FDrawPackedCopy(const KauaiPixels::PackedSurface &, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
                           GraphicsDrawingData *drawing);
     bool _FCopyPixels(PGraphicsPort source, SystemRectangle *sourceRect, SystemRectangle *destinationRect,
