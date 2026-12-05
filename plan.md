@@ -3039,9 +3039,13 @@ The Marcus caption picker now builds its family list from the installed
 host and bundled catalogue in C89. It validates names against the native
 caption format and keeps bundled spelling when families are duplicates.
 
-Next, move the installed-font FreeType probe and default catalogue
-initialization into C89. Keep the lazy initialization and shared catalogue
-used by Studio, Marcus, and each isolated helper.
+C89 now probes the installed System face and initializes the shared default
+catalogue on first use. Studio, Marcus, and the helpers borrow the same
+catalogue within each process. C89 also releases it at process exit.
+
+Next, move Studio's installed face request into C89. Convert the counted
+family name, select the source, and open the face with its legacy metrics
+through the native host. Keep the Studio font-provider accounting.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

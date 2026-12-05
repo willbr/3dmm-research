@@ -3325,6 +3325,10 @@ metadata and probes named fallback faces with the legacy metrics.
 paths, user directories and platform defaults. It owns their storage
 through host initialization. On Windows it supplies the legacy System
 bitmap path. On macOS and Linux it supplies the ordered fallback families.
+`studio_file_fonts.c` probes a named System fallback with FreeType using
+the legacy metrics. It owns the process-wide installed catalogue, retries
+failed location discovery, and publishes the result once on first use.
+Studio faces, Marcus's picker, and caption services borrow this C89 owner.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

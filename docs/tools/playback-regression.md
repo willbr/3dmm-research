@@ -30103,3 +30103,28 @@ suite `20261205T005129Z-2fb07ab8` each matched 120 seek canvases from
 `20261205T004215Z-cfb330be`. The three suites matched the retained retail
 frame markers and silent SDL request traces, and reproduced all 54 prior
 comparison statuses, including 18 differences and 15 inconclusive results.
+
+## Native C89 installed font host (5 December 2026)
+
+The font-host fixture verified that eight concurrent first callers saw one
+fully configured catalogue. It checked font search order, the bitmap and
+outline System choices, and retention of the active host after a failed
+replacement. An AddressSanitizer probe also forced location discovery to
+fail once. The next call retried successfully, and process shutdown cleared
+one catalogue both with a usable System face and with a completed empty
+catalogue. The host passed strict C89 on Windows and cross-compiled as C89
+for x86 and x64 Linux and ARM64 macOS.
+
+All 120 focused Windows x64 checks passed. Thirty x86 checks, the standalone
+x86 renderer, 25 Classic checks and 19 engine AddressSanitizer checks passed.
+SDL and Classic matched the reference save/load trace on their first runs.
+All nine Studio V3dmm workflow checks passed. Six VMM outputs, nine Studio
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T005834Z-abd6a326` and scrolling-caption
+suite `20261205T005834Z-d4802033` matched all 240 seek canvases from the
+preceding caption suites. The background suite `20261205T005834Z-0955cdd7`
+matched the preceding suite's 20 seek canvases. All three matched the
+retained retail frame markers and silent SDL sound request traces. All 54
+comparison statuses matched the previous runs, including the existing 18
+differences and 15 inconclusive results against retail.

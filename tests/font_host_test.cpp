@@ -5,8 +5,12 @@
 #include "font_names.h"
 #include "mm/file_font_locations.h"
 #include "mm/freetype_caption.h"
+#include "mm/freetype_host.h"
+#include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 #define CHECK(value)                                                                                                   \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -99,14 +103,16 @@ int main(int argc, char **argv)
     CHECK(selected && selected->path == fixture.duplicate);
     MMFileFontRoot root{fixture.root.c_str(), 1};
     MMFileFontLocations config{&root, 1, fixture.bitmap.c_str(), nullptr, 0};
-    FileFontHost host;
+    MMFileFontHost catalogue{};
+    const std::unique_ptr<MMFileFontHost, decltype(&mm_file_font_host_clear)> host{&catalogue, mm_file_font_host_clear};
     std::vector<FamilyInfo> families;
-    CHECK(!host.Families(families) && host.Initialize(config) && host.Families(families) && families.size() >= 2);
-    CHECK(!host.Open({"Missing family", 14}, 16, false, false, false));
-    auto system = host.Open({"System", 6}, 16, false, false, false);
+    CHECK(!ReadFileFontFamilies(host.get(), families) && mm_freetype_host_configure(host.get(), &config) &&
+          ReadFileFontFamilies(host.get(), families) && families.size() >= 2);
+    CHECK(!OpenFileFont(host.get(), {"Missing family", 14}, 16, false, false, false));
+    auto system = OpenFileFont(host.get(), {"System", 6}, 16, false, false, false);
     Metrics bitmapMetrics;
     CHECK(system && system->Measure({"AV fj", 5}, bitmapMetrics) && bitmapMetrics.cellHeight > 0);
-    auto largeSystem = host.Open({"System", 6}, 24, false, false, false);
+    auto largeSystem = OpenFileFont(host.get(), {"System", 6}, 24, false, false, false);
     Metrics largeBitmap;
     CHECK(largeSystem && largeSystem->Measure({"AV fj", 5}, largeBitmap));
     CHECK(largeBitmap.cellHeight == bitmapMetrics.cellHeight && largeBitmap.advance == bitmapMetrics.advance);
@@ -115,7 +121,7 @@ int main(int argc, char **argv)
         {
             const MMFileFontHost *host;
             unsigned attempts, successes;
-        } installed{host.NativeHost(), 0, 0};
+        } installed{host.get(), 0, 0};
         const MMCaptionInstalledFonts provider{&installed,
             [](void *p) -> const MMFileFontHost * { return static_cast<Installed *>(p)->host; },
             [](void *p, int opened) {
@@ -157,20 +163,20 @@ int main(int argc, char **argv)
     const auto missing = Child(fixture.root, "missing.fon");
     auto invalid = config;
     invalid.system_bitmap = missing.c_str();
-    CHECK(!host.Initialize(invalid));
-    CHECK(host.Open({"System", 6}, 16, false, false, false));
+    CHECK(!mm_freetype_host_configure(host.get(), &invalid));
+    CHECK(OpenFileFont(host.get(), {"System", 6}, 16, false, false, false));
     const MMFileFontName fallbacks[] = {{"Not an installed family", 23}, {family.data(), family.size()}};
     config.system_bitmap = nullptr;
     config.system_families = fallbacks;
     config.system_family_count = sizeof(fallbacks) / sizeof(fallbacks[0]);
-    CHECK(host.Initialize(config));
+    CHECK(mm_freetype_host_configure(host.get(), &config));
     for (auto encoding : {Encoding::legacyBytes, Encoding::utf16})
     {
         std::vector<std::uint8_t> name;
         CHECK(NameFromUtf8(family, encoding, name));
-        auto actual = host.Open({name.data(), name.size() / (encoding == Encoding::utf16 ? 2 : 1), encoding}, 16, true,
-                                true, true);
-        auto alias = host.Open({"System", 6}, 16, true, true, true);
+        auto actual = OpenFileFont(host.get(), {name.data(), name.size() / (encoding == Encoding::utf16 ? 2 : 1), encoding},
+                                   16, true, true, true);
+        auto alias = OpenFileFont(host.get(), {"System", 6}, 16, true, true, true);
         Metrics expected, measured;
         Mask mask;
         CHECK(actual && alias && actual->Measure({"AV fj", 5}, expected) && alias->Measure({"AV fj", 5}, measured));
@@ -179,8 +185,8 @@ int main(int argc, char **argv)
         CHECK(alias->Rasterize({"AV fj", 5}, mask) && !mask.coverage.empty());
     }
     root.recursive = 0;
-    CHECK(!host.Initialize(config)); // The outline lives two levels down.
-    CHECK(host.Open({"System", 6}, 16, false, false, false));
+    CHECK(!mm_freetype_host_configure(host.get(), &config)); // The outline lives two levels down.
+    CHECK(OpenFileFont(host.get(), {"System", 6}, 16, false, false, false));
 #ifdef _WIN32
     CHECK(_putenv_s("KAUAI_FONT_PATH", argv[3]) == 0);
 #else
@@ -191,6 +197,25 @@ int main(int argc, char **argv)
     CHECK(discovered);
     const auto &locations = *mm_file_font_locations_get(discovered.get());
     CHECK(locations.root_count && locations.roots[0].path == fixture.root && locations.roots[0].recursive);
+    std::array<const MMFileFontHost *, 8> catalogues{};
+    std::array<std::thread, catalogues.size()> readers;
+    std::atomic<bool> start{false};
+    for (std::size_t i = 0; i < readers.size(); ++i)
+        readers[i] = std::thread([&, i] {
+            while (!start)
+                std::this_thread::yield();
+            const auto *shared = mm_studio_file_font_host();
+            if (shared && shared->system_family.name)
+                catalogues[i] = shared;
+        });
+    start = true;
+    for (auto &reader : readers)
+        reader.join();
+    CHECK(catalogues.front());
+    for (const auto *shared : catalogues)
+        CHECK(shared == catalogues.front());
+    const auto *discoveredFace = mm_file_font_host_find(catalogues.front(), family.data(), family.size(), 16, 0, 0);
+    CHECK(discoveredFace && discoveredFace->path == fixture.duplicate);
     CHECK(StudioFontFamilies(families) && !families.empty());
     CHECK(CreateStudioFace({"System", 6}, 16, false, false, false));
     const auto stats = FontProviderStats();
