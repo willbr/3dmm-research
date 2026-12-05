@@ -3132,9 +3132,15 @@ or the portable catalog's pitch. It owns the graphics port's selected
 font cache and restores the incoming font when a borrowed context is
 released.
 
-Next, move the Windows native font enumeration and System font
-bootstrap into C89. Preserve family names, enumeration order, native
-font attributes and the Studio catalog's family-number lookup.
+The C89 Windows font catalog now inserts the stock System face and
+enumerates native TrueType families. It preserves the legacy collation,
+duplicate rows, family numbers and logical font attributes. Studio
+publishes the completed catalog and System index together.
+
+Next, move Studio's glyph mask and colour patch storage into C89
+buffers used by the GDI and FreeType faces. Preserve empty runs, the
+coverage and paper planes, and the packed-pixel output while simplifying
+the C++ face adapters.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

@@ -30659,3 +30659,35 @@ suite `20261205T033228Z-1fb63a52`, and background suite
 suites byte for byte. The new SDL and Marcus runs matched the retained
 retail frame markers and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 native Windows font catalog (5 December 2026)
+
+Native SDL and Classic each matched all 207 catalog entries against
+their prior builds. Family numbers, lookup positions, fixed-pitch flags
+and 4,968 logical font descriptions per build matched. Direct ANSI and
+UTF-16 enumeration each reproduced the 207 native names and their exact
+LOGFONT prefixes. Both profiles resolved System to index 188.
+Injected allocation failures preserved the unpublished System index.
+Studio retained the active catalog after a failed refresh and rebuilt
+it on retry.
+
+The native Windows strict C89 check passed, along with x86 and x64
+Windows cross-compiles in ANSI and Unicode. Native SDL passed
+`pixel-storage-gdi`, the borrowed-font lifetime check, 6,480 packed
+drawing comparisons and eight selected FreeType face checks. The
+existing System font metrics mismatch at 24 pixels and style 0 still
+fails the complete `font-gdi` fixture.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The
+30 x86 checks, standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the prior
+save/load traces. All nine Studio V3dmm checks passed. Six VMM files,
+nine Studio camera screenshots and three Marcus fixture frames matched
+the prior bytes.
+
+The static-caption suite `20261205T034223Z-507eabfc`, scrolling-caption
+suite `20261205T034223Z-f94e6fa0`, and background suite
+`20261205T034223Z-5316a846` matched all 260 seek canvases from the prior
+suites byte for byte. The new SDL and Marcus runs matched the retained
+retail frame markers and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

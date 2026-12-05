@@ -3406,6 +3406,11 @@ from the enumerated attributes or portable pitch. It owns the graphics
 port's selected font, reuses it across alignment changes, and releases
 it after deselection or when the owned context closes. Borrowed
 contexts regain their incoming font on release.
+`font_gdi_catalog.c` builds the Windows native font list in a staging
+string table. It inserts the stock System face, retains GDI's TrueType
+filter and duplicate insertion order, and copies each logical font
+prefix. Studio publishes the table and the resolved System index
+together so a failed refresh leaves the active catalog usable.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

@@ -20,13 +20,12 @@
 #include "dib_frame.h"
 #include "font_gdi.h"
 #endif
+#include "font_gdi_catalog.h"
 #include "font_gdi_raster.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
 ASSERTNAME
-// The enumeration callback is native implementation detail, not font API.
-int CALLBACK _FEnumFont(LOGFONT *plgf, TEXTMETRIC *ptxm, ulong luType, LPARAM luParam);
 
 const SCR kscrBlack = PALETTERGB(0, 0, 0);
 const SCR kscrWhite = PALETTERGB(0xFF, 0xFF, 0xFF);
@@ -2027,52 +2026,35 @@ bool FontList::FInit(void)
 {
 #ifdef KAUAI_SDL3
     if (std::strcmp(KauaiFonts::StudioFontProvider(), "freetype") == 0) return _FInitPortable();
-    _fPortableFonts = false;
     KauaiFonts::RecordFontEnumeration(false);
 #endif
     Assert(hNil != vwig.hdcApp, "No DC");
 
-    LOGFONT lgf;
-    HFONT hfnt;
-
-    if (pvNil == (_pgst = StringTable_GST::PgstNew(offset(LOGFONT, lfFaceName))))
-        goto LFail;
-
-    // Make sure to explicitly add the system font since EnumFonts() won't.
-    // System font always has font number 0.
-    AssertDo(hNil != (hfnt = (HFONT)GetStockObject(SYSTEM_FONT)), "Can't get system font");
-    AssertDo(GetObject(hfnt, size(lgf), &lgf) != 0, "Can't get logical font");
-    if (!_pgst->FAddRgch(lgf.lfFaceName, CchSz(lgf.lfFaceName), &lgf) ||
-        !EnumFonts(vwig.hdcApp, pvNil, _FEnumFont, (LPARAM)_pgst))
+    auto table = StringTable_GST::PgstNew(sizeof(MMGdiFontAttributes));
+    if (!table)
     {
-    LFail:
         PushErc(ercGfxNoFontList);
         return fFalse;
     }
-    AssertDo(_pgst->FFindRgch(lgf.lfFaceName, CchSz(lgf.lfFaceName), &_onnSystem, fgstUserSorted),
-             "system font not found!");
+    auto storage = table->CoreStrings();
+    MMU32 system;
+    const bool built = mm_gdi_build_font_catalog(vwig.hdcApp, &storage, &system) != 0;
+    table->ApplyCoreStrings(storage);
+    if (!built)
+    {
+        ReleasePpo(&table);
+        PushErc(ercGfxNoFontList);
+        return fFalse;
+    }
 
+    ReleasePpo(&_pgst);
+    _pgst = table;
+    _onnSystem = system;
+#ifdef KAUAI_SDL3
+    _fPortableFonts = false;
+#endif
     AssertThis(0);
     return fTrue;
-}
-
-/***************************************************************************
-    -- Font enumuration callback.
-    -- If font is TrueType, it is added to the StringTable_GST.
-***************************************************************************/
-int CALLBACK _FEnumFont(LOGFONT *plgf, TEXTMETRIC *ptxm, ulong luType, LPARAM luParam)
-{
-    long istz;
-    PStringTable_GST pgst = (PStringTable_GST)luParam;
-    AssertPo(pgst, 0);
-
-    if (luType != TRUETYPE_FONTTYPE)
-        return fTrue;
-
-    // AssertDo(!pgst->FFindRgch(plgf->lfFaceName, CchSz(plgf->lfFaceName), &istz, fgstUserSorted),
-    //          "font already in list!");
-    pgst->FFindRgch(plgf->lfFaceName, CchSz(plgf->lfFaceName), &istz, fgstUserSorted);
-    return pgst->FInsertRgch(istz, plgf->lfFaceName, CchSz(plgf->lfFaceName), plgf);
 }
 
 /***************************************************************************
@@ -2084,7 +2066,7 @@ HFONT FontList::HfntCreate(FontDescription *pdsf)
     AssertPo(pdsf, 0);
     static_assert(int(fontBold) == MM_GDI_FONT_BOLD && int(fontItalic) == MM_GDI_FONT_ITALIC &&
                   int(fontUnderline) == MM_GDI_FONT_UNDERLINE, "legacy font style bits");
-    LOGFONT attributes;
+    MMGdiFontAttributes attributes;
     achar family[LF_FACESIZE];
     long cch;
 #ifdef KAUAI_SDL3
@@ -2115,10 +2097,9 @@ bool FontList::FFixedPitch(long onn)
         return (flags & 1) != 0;
     }
 #endif
-    LOGFONT lgf;
-
-    _pgst->GetExtra(onn, &lgf);
-    return (lgf.lfPitchAndFamily & 0x03) == FIXED_PITCH;
+    MMGdiFontAttributes attributes;
+    _pgst->GetExtra(onn, &attributes);
+    return mm_gdi_font_fixed_pitch(&attributes) != 0;
 }
 
 /* HRGN helpers (FCreateRgn / FreePhrgn / FUnionRgn / etc.) live in
