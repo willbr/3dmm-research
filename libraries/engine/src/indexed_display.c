@@ -143,8 +143,8 @@ int mm_indexed_double_draw(const MMPixelSurface *target, const MMPixelSurface *s
     return 1;
 }
 
-int mm_display_palette_set(unsigned char current[1024], size_t *count, const unsigned char *requested,
-                           size_t requested_count, MMU32 flags)
+int mm_display_palette_set_reserved(unsigned char current[1024], size_t *count, const unsigned char *requested,
+                                    size_t requested_count, MMU32 flags, const unsigned char *reserved)
 {
     /* The first and last ten entries are the Windows identity colours. */
     static const unsigned char standard[20][4] = {
@@ -173,10 +173,12 @@ int mm_display_palette_set(unsigned char current[1024], size_t *count, const uns
     updated = (flags & MM_DISPLAY_PALETTE_ANIMATE) && *count < used ? *count : used;
     if (flags & MM_DISPLAY_PALETTE_IDENTITY)
     {
+        if (!reserved)
+            reserved = &standard[0][0];
         for (i = 0; i < 20; ++i)
         {
-            memcpy(current + 4 * (i < 10 ? i : i + 236), standard[i], 4);
-            reserved_red[standard[i][2]] = 1;
+            memcpy(current + 4 * (i < 10 ? i : i + 236), reserved + 4 * i, 4);
+            reserved_red[reserved[4 * i + 2]] = 1;
         }
     }
     for (i = 10; i < updated && i < 246; ++i)
@@ -193,6 +195,12 @@ int mm_display_palette_set(unsigned char current[1024], size_t *count, const uns
     }
     *count = updated;
     return MM_DISPLAY_PALETTE_CHANGED;
+}
+
+int mm_display_palette_set(unsigned char current[1024], size_t *count, const unsigned char *requested,
+                           size_t requested_count, MMU32 flags)
+{
+    return mm_display_palette_set_reserved(current, count, requested, requested_count, flags, NULL);
 }
 
 void mm_display_palette_resolve_identity(unsigned char colours[1024])

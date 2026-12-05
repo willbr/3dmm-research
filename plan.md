@@ -3226,9 +3226,14 @@ and publishes a replacement only after a successful read or encode.
 Kauai supplies the block streams and handle allocation. The legacy Mac
 adapter uses the common big-endian header functions.
 
-Next, move Windows palette creation and selection out of `gfxwin.cpp`.
-Preserve the identity palette's device indices, DIB table updates and
-the RGB fallback when a DC cannot select a palette.
+Windows palette creation, selection, DIB table updates and RGB fallback
+now run in C89. True-colour and indexed displays share the palette update
+rules. Indexed displays supply their system colours, and the offscreen
+identity palette retains explicit device indices.
+
+Next, move Windows drawing context setup and release into C89. Preserve
+the null-pen drawing convention and restore the caller's pen when a
+borrowed DC is released.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

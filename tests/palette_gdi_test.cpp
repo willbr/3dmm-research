@@ -8,6 +8,48 @@ ASSERTNAME
 void FrameMain(void)
 {
 }
+
+static bool NativePaletteSelection()
+{
+    MMGdiPalette palette{};
+    if (!mm_gdi_palette_ensure_identity(&palette, nullptr))
+        return false;
+    const auto identity = static_cast<HPALETTE>(palette.identity);
+    PALETTEENTRY entries[256];
+    if (GetPaletteEntries(identity, 0, 256, entries) != 256)
+        return false;
+    for (unsigned i = 0; i < 256; ++i)
+        if (entries[i].peRed != i || entries[i].peGreen || entries[i].peBlue || entries[i].peFlags != PC_EXPLICIT)
+            return false;
+
+    unsigned char colours[1024]{};
+    colours[17 * 4] = 21;
+    colours[17 * 4 + 1] = 43;
+    colours[17 * 4 + 2] = 65;
+    palette.logical = identity;
+    palette.device_indexed = 1;
+    palette.generation = 1;
+    MMGdiPaletteTarget unavailable{};
+    MMGdiPortPalette port{};
+    if (mm_gdi_palette_resolve(&palette, &port, colours, 256, PALETTEINDEX(17)) != PALETTEINDEX(17))
+        return false;
+    mm_gdi_palette_sync(&port, &unavailable, &palette, colours, 256);
+    if (!port.map_indices || mm_gdi_palette_resolve(&palette, &port, colours, 256, PALETTEINDEX(17)) != RGB(65, 43, 21))
+        return false;
+
+    unsigned char cpuTable[64]{}, privateTable[64]{};
+    privateTable[0] = 123;
+    MMGdiPaletteTarget cpu{nullptr, 4, 1, 0, cpuTable};
+    mm_gdi_palette_private(&port, &cpu, &palette, privateTable, 16);
+    ++palette.generation;
+    mm_gdi_palette_sync(&port, &cpu, &palette, colours, 256);
+    if (!port.private_table || cpuTable[0] != 123)
+        return false;
+    mm_gdi_palette_private(&port, &cpu, &palette, nullptr, 0);
+    mm_gdi_palette_sync(&port, &cpu, &palette, colours, 256);
+    return !port.private_table && !std::memcmp(cpuTable, colours, sizeof(cpuTable)) && DeleteObject(identity);
+}
+
 int main()
 {
 #ifndef KAUAI_SDL3
@@ -15,6 +57,8 @@ int main()
     if (!vwig.hdcApp || (GetDeviceCaps(vwig.hdcApp, RASTERCAPS) & RC_PALETTE))
         return 1; // This oracle compares the original truecolor-display policy.
 #endif
+    if (!NativePaletteSelection())
+        return 1;
     auto requested = DynamicArray::PglNew(sizeof(Color), 300);
     if (!requested)
         return 1;

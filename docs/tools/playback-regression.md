@@ -31110,3 +31110,28 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows palettes (5 December 2026)
+
+Native SDL and Classic each passed 2,408 sequential palette updates,
+including the explicit identity indices, DIB table synchronization and
+RGB fallback after a failed selection. A differential check matched
+100,000 portable updates against the previous engine byte for byte.
+Injected GDI calls covered indexed-display palette creation, device
+static colours, failed resize, animation range and DC selection failure.
+The indexed-display driver path was exercised through injection.
+
+The native palette code passed strict C89 for Windows x86 and x64 in
+ANSI and Unicode. Classic passed six focused checks, portable Windows
+x64 passed 12 and x86 passed two. Native SDL passed 60 mixed drawing
+and export comparisons and 111,780 scroll comparisons. Its existing
+24-pixel System font metrics mismatch still fails `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T061707Z-ad75c8ba` matched retail frame sequence and mixed PCM
+for both players and sound requests for SDL. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

@@ -14,8 +14,6 @@
 #include "sdl_host.h"
 #include "pixel_canvas.h"
 #include "pixel_buffer.h"
-#include "palette_state.h"
-#include <cstring>
 #include "dib_frame.h"
 #include "studio_font_host.h"
 #endif
@@ -24,19 +22,18 @@
 #include "graphics_gdi_fill.h"
 #include "graphics_gdi_shape.h"
 #include "graphics_gdi_transfer.h"
+#include "handle_services.h"
+#include "mm/indexed_display.h"
 #include "picture_gdi.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
 ASSERTNAME
 
-HPAL GraphicsPort::_hpal = hNil;
-HPAL GraphicsPort::_hpalIdentity = hNil;
+static MMGdiPalette activePalette{};
 long GraphicsPort::_cclrPal = 0;
 Color *GraphicsPort::_prgclr = pvNil;
-long GraphicsPort::_cactPalCur = 0;
 MMU32 GraphicsPort::_pixelFlushEpoch = 1;
-bool GraphicsPort::_fPalettized = fFalse;
 
 #ifdef DEBUG
 bool GraphicsPort::_fFlushGdi;
@@ -126,8 +123,7 @@ bool GraphicsPort::_FEnsureNativeContext()
         _hdc = nullptr;
         return false;
     }
-    SelectPalette(_hdc, _fUseIdentityPalette ? _hpalIdentity : hNil, fFalse);
-    RealizePalette(_hdc);
+    mm_gdi_palette_realize(_hdc, _fUseIdentityPalette ? activePalette.identity : nullptr);
     mm_gdi_clip_invalidate(&_gdiClip);
     if (_cbitPixel == 1) SetBkColor(_hdc, _monoBackground);
     if (_cbitPixel == 8)
@@ -162,19 +158,6 @@ bool GraphicsPort::_UploadNativePixels()
 #endif
 
 /***************************************************************************
-    These are the standard windows static colors. We use these on
-    non-palettized displays.
-***************************************************************************/
-static PALETTEENTRY _rgpe[20] = {
-    {0, 0, 0, 0},          {0x80, 0, 0, 0},       {0, 0x80, 0, 0},       {0x80, 0x80, 0, 0},    {0, 0, 0x80, 0},
-    {0x80, 0, 0x80, 0},    {0, 0x80, 0x80, 0},    {0xC0, 0xC0, 0xC0, 0}, {0xC0, 0xDC, 0xC0, 0}, {0xA6, 0xCA, 0xF0, 0},
-
-    {0xFF, 0xFB, 0xF0, 0}, {0xA0, 0xA0, 0xA4, 0}, {0x80, 0x80, 0x80, 0}, {0xFF, 0, 0, 0},       {0, 0xFF, 0, 0},
-    {0xFF, 0xFF, 0, 0},    {0, 0, 0xFF, 0},       {0xFF, 0, 0xFF, 0},    {0, 0xFF, 0xFF, 0},    {0xFF, 0xFF, 0xFF, 0},
-
-};
-
-/***************************************************************************
     Static method to set the current color table.
     While using fpalIdentity the following cautions apply:
 
@@ -195,186 +178,42 @@ void GraphicsPort::SetActiveColors(PDynamicArray pglclr, ulong grfpal)
 {
     AssertNilOrPo(pglclr, 0);
     Assert(pvNil == pglclr || pglclr->CbEntry() == size(Color), "wrong CbEntry");
-#ifdef KAUAI_SDL3
-    static KauaiPixels::PaletteState palette;
-    static_assert(fpalIdentity == KauaiPixels::paletteIdentity && fpalInitAnim == KauaiPixels::paletteInitAnimation &&
-                      fpalAnimate == KauaiPixels::paletteAnimate,
+    static_assert(fpalIdentity == MM_DISPLAY_PALETTE_IDENTITY && fpalInitAnim == MM_DISPLAY_PALETTE_INIT_ANIMATION &&
+                      fpalAnimate == MM_DISPLAY_PALETTE_ANIMATE,
                   "Palette flags changed");
-    if (!_prgclr && !FAllocPv(reinterpret_cast<void **>(&_prgclr), 256 * size(Color), fmemClear, mprNormal))
+    static_assert(sizeof(Color) == 4, "Palette entry layout");
+    if (!_prgclr)
     {
-        PushErc(ercGfxCantSetPalette);
-        return;
-    }
-    const auto count = pglclr ? pglclr->IvMac() : 0;
-    const auto change = palette.Set(count ? static_cast<const Color *>(pglclr->QvGet(0)) : nullptr,
-                                    static_cast<std::size_t>(count), grfpal);
-    if (change != KauaiPixels::PaletteChange::changed)
-        return;
-    std::memcpy(_prgclr, palette.Colors(), 256 * sizeof(Color));
-    _cclrPal = static_cast<long>(palette.Count());
-    _fPalettized = fFalse; // SDL presents RGB pixels independently of the desktop palette.
-    ++_cactPalCur;
-    ++vcactRealize;
-#else
-    byte rgb[size(LOGPALETTE) + 256 * size(PALETTEENTRY)];
-    LOGPALETTE *ppal = (LOGPALETTE *)rgb;
-    PALETTEENTRY pe;
-    long ipe, ipeLim;
-    long cclr;
-    Color clr;
-    byte rgbT[256 / 8];
-
-    if (pvNil == _prgclr)
-    {
-        if (hNil == vwig.hdcApp)
+#ifndef KAUAI_SDL3
+        if (!vwig.hdcApp)
         {
             Bug("Setting palette before vwig.hdcApp is set");
             return;
         }
-        if (!FAllocPv((void **)&_prgclr, LwMul(256, size(Color)), fmemNil, mprNormal))
-        {
-            PushErc(ercGfxCantSetPalette);
-            return;
-        }
-        _fPalettized = FPure(GetDeviceCaps(vwig.hdcApp, RASTERCAPS) & RC_PALETTE);
-    }
-
-    if (grfpal & fpalInitAnim)
-        grfpal &= ~fpalAnimate;
-
-    ppal->palVersion = 0x0300;
-    if (hNil == _hpal && _fPalettized)
-    {
-        grfpal &= ~fpalAnimate;
-
-        // hack to make sure we don't share index space with a small palette
-        // see the MSDN article "The Palette Manager: How and Why"
-        pe.peRed = pe.peGreen = pe.peBlue = 0;
-        pe.peFlags = PC_NOCOLLAPSE;
-        for (ipe = 0; ipe < 256; ipe++)
-            ppal->palPalEntry[ipe] = pe;
-        ppal->palNumEntries = 256;
-        if (hNil == (_hpal = CreatePalette(ppal)))
-        {
-            PushErc(ercGfxCantSetPalette);
-            return;
-        }
-        SelectPalette(vwig.hdcApp, _hpal, fTrue);
-        RealizePalette(vwig.hdcApp);
-        _cclrPal = 256;
-    }
-
-    // need to resize the palette and fill in the entries
-    if (pglclr == pvNil || 0 == (cclr = LwMin(pglclr->IvMac(), 256)))
-    {
-        if (grfpal & fpalAnimate)
-            return;
-
-        if (!_fPalettized)
-        {
-            _cclrPal = 0;
-            goto LDone;
-        }
-
-        if (_cclrPal > 0)
-        {
-            GetSystemPaletteEntries(vwig.hdcApp, 0, 1, ppal->palPalEntry);
-            SetPaletteEntries(_hpal, 0, 1, ppal->palPalEntry);
-            AssertDo(ResizePalette(_hpal, 1), "shrinking palette failed");
-            _cclrPal = 0;
-        }
-        SelectPalette(vwig.hdcApp, _hpal, fFalse);
-        RealizePalette(vwig.hdcApp);
-        goto LDone;
-    }
-
-    if (grfpal & fpalAnimate)
-        cclr = LwMin(cclr, _cclrPal);
-    else if (cclr > _cclrPal && _fPalettized && !ResizePalette(_hpal, cclr))
-    {
-        PushErc(ercGfxCantSetPalette);
-        return;
-    }
-
-    ClearPb(rgbT, size(rgbT));
-    if (grfpal & fpalIdentity)
-    {
-        // get the first 10 and last 10 system palette entries
-        // (the static colors)
-        if (_fPalettized)
-        {
-            // the screen is palettized - get them from the screen
-            GetSystemPaletteEntries(vwig.hdcApp, 0, 10, ppal->palPalEntry);
-            GetSystemPaletteEntries(vwig.hdcApp, 246, 10, ppal->palPalEntry + 246);
-        }
-        else
-        {
-            // the screen is non-palettized - get the standard colors.
-            Assert(size(_rgpe[0]) == size(ppal->palPalEntry[0]), 0);
-            CopyPb(_rgpe, ppal->palPalEntry, 10 * size(_rgpe[0]));
-            CopyPb(_rgpe + 10, ppal->palPalEntry + 246, 10 * size(_rgpe[0]));
-        }
-
-        clr.bZero = 0;
-        for (ipe = 0; ipe < 256; ipe++)
-        {
-            if (ipe == 10)
-                ipe = 246;
-            pe = ppal->palPalEntry[ipe];
-            clr.bRed = pe.peRed;
-            clr.bGreen = pe.peGreen;
-            clr.bBlue = pe.peBlue;
-            _prgclr[ipe] = clr;
-            rgbT[IbFromIbit(pe.peRed)] |= Fbit(pe.peRed);
-        }
-    }
-
-    pe.peFlags = (grfpal & (fpalInitAnim | fpalAnimate)) ? PC_RESERVED : PC_NOCOLLAPSE;
-    ipeLim = LwMin(cclr, 246);
-    for (ipe = 10; ipe < ipeLim; ipe++)
-    {
-        pglclr->Get(ipe, &clr);
-        clr.bZero = 0;
-        if (rgbT[IbFromIbit(clr.bRed)] & Fbit(clr.bRed))
-        {
-            // have to tweak the red component
-            while (clr.bRed > 0 && (rgbT[IbFromIbit(clr.bRed)] & Fbit(clr.bRed)))
-                clr.bRed--;
-            while (rgbT[IbFromIbit(clr.bRed)] & Fbit(clr.bRed))
-                clr.bRed++;
-        }
-        _prgclr[ipe] = clr;
-        pe.peRed = clr.bRed;
-        pe.peGreen = clr.bGreen;
-        pe.peBlue = clr.bBlue;
-        ppal->palPalEntry[ipe] = pe;
-    }
-
-    if (_fPalettized)
-    {
-        if (grfpal & fpalAnimate)
-        {
-            // starting at 10 and doing LwMin(cclr - 10, 236) is necessary
-            // to work around a stupid GDI bug.
-            AnimatePalette(_hpal, 10, LwMin(cclr - 10, 236), ppal->palPalEntry + 10);
-        }
-        else
-        {
-            SetPaletteEntries(_hpal, 0, cclr, ppal->palPalEntry);
-            if (cclr < _cclrPal)
-                AssertDo(ResizePalette(_hpal, cclr), "Shrinking palette failed");
-            _cclrPal = cclr;
-            SelectPalette(vwig.hdcApp, _hpal, fFalse);
-            RealizePalette(vwig.hdcApp);
-        }
-    }
-    else
-        _cclrPal = cclr;
-
-LDone:
-    _cactPalCur++;
-    vcactRealize++;
 #endif
+        if (!FAllocPv(reinterpret_cast<void **>(&_prgclr), 256 * size(Color), fmemClear, mprNormal))
+        {
+            PushErc(ercGfxCantSetPalette);
+            return;
+        }
+#ifndef KAUAI_SDL3
+        activePalette.device_indexed = mm_gdi_palette_device_indexed(vwig.hdcApp);
+#endif
+    }
+
+    const auto requestedCount = pglclr ? pglclr->IvMac() : 0;
+    const auto *requested = requestedCount ? static_cast<const byte *>(pglclr->QvGet(0)) : nullptr;
+    auto count = static_cast<size_t>(_cclrPal);
+    const auto result = mm_gdi_palette_set(&activePalette, vwig.hdcApp, reinterpret_cast<byte *>(_prgclr),
+                                           &count, requested, requestedCount, grfpal);
+    _cclrPal = static_cast<LegacyLong>(count);
+    if (result == MM_GDI_PALETTE_FAILED)
+        PushErc(ercGfxCantSetPalette);
+    else if (result != MM_GDI_PALETTE_UNCHANGED)
+    {
+        Assert(result != MM_GDI_PALETTE_SHRINK_FAILED, "shrinking palette failed");
+        ++vcactRealize;
+    }
 }
 
 /***************************************************************************
@@ -399,43 +238,8 @@ PDynamicArray GraphicsPort::PglclrGetPalette(void)
 ***************************************************************************/
 long GraphicsPort::CclrSetPalette(HWND hwnd, bool fInval)
 {
-    HDC hdc;
-    long lwRet;
-
-    vcactRealize++;
-    if (hNil == _hpal)
-        return 0;
-
-    hdc = GetDC(hwnd);
-    SelectPalette(hdc, _hpal, fFalse);
-    if ((lwRet = RealizePalette(hdc)) > 0 && fInval)
-    {
-        HWND hwndT, hwndT2;
-
-        for (hwndT = hwnd;;)
-        {
-            InvalidateRect(hwndT, pvNil, fFalse);
-            if (hNil != (hwndT2 = GetWindow(hwndT, GW_CHILD)))
-            {
-                hwndT = hwndT2;
-                continue;
-            }
-            while (hwndT != hwnd && hNil == (hwndT2 = GetWindow(hwndT, GW_HWNDNEXT)))
-            {
-                hwndT = GetParent(hwndT);
-                if (hwndT == hNil)
-                {
-                    Bug("why doesn't the window have a parent?");
-                    break;
-                }
-            }
-            if (hwndT == hwnd || hwndT == hNil)
-                break;
-            hwndT = hwndT2;
-        }
-    }
-    ReleaseDC(hwnd, hdc);
-    return lwRet;
+    ++vcactRealize;
+    return mm_gdi_palette_window(hwnd, activePalette.logical, fInval);
 }
 
 /***************************************************************************
@@ -562,43 +366,13 @@ GraphicsPort::~GraphicsPort(void)
 ***************************************************************************/
 SCR GraphicsPort::_Scr(AbstractColor acr)
 {
-    SCR scr;
-    long iclr;
-    Color clr;
-
-    if (!_fMapIndices && _fPalettized)
-        return acr._Scr();
-
-    scr = acr._Scr();
-    if (B3Lw(scr) != 1 || pvNil == _prgclr)
-        return scr;
-
-    iclr = SwLow(scr);
-    if (!FIn(iclr, 0, _cclrPal))
-        return scr;
-    clr = _prgclr[iclr];
-    return RGB(clr.bRed, clr.bGreen, clr.bBlue);
+    return mm_gdi_palette_resolve(&activePalette, &_nativePalette, reinterpret_cast<const byte *>(_prgclr),
+                                  _cclrPal, acr._Scr());
 }
 
 bool GraphicsPort::_FEnsureIdentityPalette()
 {
-    if (_hpalIdentity != hNil)
-        return true;
-    LOGPALETTE *palette;
-    if (!FAllocPv(reinterpret_cast<void **>(&palette), size(LOGPALETTE) + 256 * size(PALETTEENTRY), fmemNil, mprNormal))
-        return false;
-    palette->palVersion = 0x0300;
-    palette->palNumEntries = 256;
-    for (int index = 0; index < 256; ++index)
-    {
-        auto &entry = palette->palPalEntry[index];
-        entry.peRed = static_cast<byte>(index);
-        entry.peGreen = entry.peBlue = 0;
-        entry.peFlags = PC_EXPLICIT;
-    }
-    _hpalIdentity = CreatePalette(palette);
-    FreePpv(reinterpret_cast<void **>(&palette));
-    return _hpalIdentity != hNil;
+    return mm_gdi_palette_ensure_identity(&activePalette, KauaiCopyAllocator()) != 0;
 }
 
 /***************************************************************************
@@ -650,8 +424,8 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
             for (auto &color : pgpt->_rgclrPixels)
                 color.bZero = 0;
         }
-        pgpt->_fUseIdentityPalette = _fIdentityPaletteRequested || _hpalIdentity != hNil;
-        pgpt->_cactPal = _cactPalCur;
+        pgpt->_fUseIdentityPalette = _fIdentityPaletteRequested || activePalette.identity != nullptr;
+        pgpt->_nativePalette.generation = activePalette.generation;
         return pgpt;
     }
 #endif
@@ -673,16 +447,15 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     pgpt->_cbRow = native.dib.surface.pitch;
     pgpt->_ptBase = prc->PtTopLeft();
     pgpt->_rcOff.Set(0, 0, native.dib.surface.width, native.dib.surface.height);
-    SelectPalette(hdc, _hpalIdentity, fFalse);
-    RealizePalette(hdc);
-    pgpt->_cactPal = _cactPalCur;
+    mm_gdi_palette_realize(hdc, activePalette.identity);
+    pgpt->_nativePalette.generation = activePalette.generation;
 
 #ifdef KAUAI_SDL3
     pgpt->_pixelBuffer = storage;
     pgpt->_prgbPixels = static_cast<byte *>(storage.surface.pixels);
     mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_gdiDib.surface.pixels);
     if (cbitPixel <= 8)
-        GetDIBColorTable(hdc, 0, 1u << cbitPixel, reinterpret_cast<RGBQUAD *>(pgpt->_rgclrPixels));
+        mm_gdi_palette_read_table(hdc, cbitPixel, reinterpret_cast<byte *>(pgpt->_rgclrPixels));
     if (cbitPixel == 8)
     {
         ++_cIndexedPortsCreated;
@@ -715,28 +488,14 @@ void GraphicsPort::SetOffscreenColors(PDynamicArray pglclr)
         return;
     }
 
-    if (pvNil == pglclr)
+    const auto target = _PaletteTarget();
+    if (!pglclr)
+        mm_gdi_palette_private(&_nativePalette, &target, &activePalette, nullptr, 0);
+    else if (FIn(_cbitPixel, 2, 9) && pglclr->IvMac())
     {
-        if (!_fOwnPalette)
-            return;
-
-        _fOwnPalette = fFalse;
-        _cactPal = -1; // so we'll set the colors in _EnsurePalette
-        return;
-    }
-
-    if (FIn(_cbitPixel, 2, 9))
-    {
-        auto colors = static_cast<RGBQUAD *>(pglclr->PvLock(0));
-#ifdef KAUAI_SDL3
-        if (_gdiDib.bitmap)
-#endif
-            SetDIBColorTable(_hdc, 0, LwMin(pglclr->IvMac(), 1L << _cbitPixel), colors);
-#ifdef KAUAI_SDL3
-        CopyPb(pglclr->QvGet(0), _rgclrPixels, LwMul(LwMin(pglclr->IvMac(), 1L << _cbitPixel), size(Color)));
-#endif
+        const auto *colors = static_cast<const byte *>(pglclr->PvLock(0));
+        mm_gdi_palette_private(&_nativePalette, &target, &activePalette, colors, pglclr->IvMac());
         pglclr->Unlock();
-        _fOwnPalette = fTrue;
     }
 }
 
@@ -987,32 +746,20 @@ bool GraphicsPort::_SetClip(RC *prcsClip)
 /***************************************************************************
     Make sure the palette is set up correctly in this GraphicsPort.
 ***************************************************************************/
+MMGdiPaletteTarget GraphicsPort::_PaletteTarget()
+{
+#ifdef KAUAI_SDL3
+    return {_hdc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, _gdiDib.bitmap != nullptr,
+            reinterpret_cast<byte *>(_rgclrPixels)};
+#else
+    return {_hdc, static_cast<MMI32>(_cbitPixel), _prgbPixels != nullptr, 1, nullptr};
+#endif
+}
+
 void GraphicsPort::_EnsurePalette(void)
 {
-    if (_cactPal == _cactPalCur || pvNil == _prgclr)
-        return;
-
-    if (_prgbPixels != pvNil)
-    {
-        if (!_fOwnPalette && FIn(_cbitPixel, 2, 9))
-        {
-#ifdef KAUAI_SDL3
-            if (_gdiDib.bitmap)
-#endif
-                SetDIBColorTable(_hdc, 0, LwMin(_cclrPal, 1L << _cbitPixel), (RGBQUAD *)_prgclr);
-#ifdef KAUAI_SDL3
-            CopyPb(_prgclr, _rgclrPixels, LwMul(LwMin(_cclrPal, 1L << _cbitPixel), size(Color)));
-#endif
-        }
-    }
-    else if (!_fMapIndices && hNil != _hpal)
-    {
-        if (!SelectPalette(_hdc, _hpal, fFalse))
-            _fMapIndices = fTrue;
-        else
-            RealizePalette(_hdc);
-    }
-    _cactPal = _cactPalCur;
+    const auto target = _PaletteTarget();
+    mm_gdi_palette_sync(&_nativePalette, &target, &activePalette, reinterpret_cast<const byte *>(_prgclr), _cclrPal);
 }
 
 /***************************************************************************
@@ -1290,7 +1037,8 @@ void GraphicsPort::CopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, S
     if (_FCopyPixels(pgptSrc, prcsSrc, prcsDst, pgdd))
         return;
 #else
-    if (pgptSrc->_cbitPixel == 8 && _cbitPixel == 8 && !pgptSrc->_fOwnPalette && !_fOwnPalette)
+    if (pgptSrc->_cbitPixel == 8 && _cbitPixel == 8 && !pgptSrc->_nativePalette.private_table &&
+        !_nativePalette.private_table)
     {
         const MMPixelSurface source{pgptSrc->_prgbPixels, pgptSrc->_rcOff.Dxp(), pgptSrc->_rcOff.Dyp(), pgptSrc->_cbRow,
                                     8};
@@ -1609,7 +1357,7 @@ bool FontList::FFixedPitch(long onn)
 #ifdef KAUAI_SDL3
 bool GraphicsPort::_PixelOwnPalette() const
 {
-    return _fOwnPalette;
+    return _nativePalette.private_table != 0;
 }
 void GraphicsPort::_SetPixelBackgroundColor(std::uint32_t color)
 {

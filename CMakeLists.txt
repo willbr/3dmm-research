@@ -1191,6 +1191,7 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_fill.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_shape.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_transfer.c>
+    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/palette_gdi.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picture_gdi.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
@@ -1296,6 +1297,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
           "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_fill.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_shape.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_transfer.c"
+          "${PROJECT_SOURCE_DIR}/kauai/src/palette_gdi.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/picture_gdi.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/region_gdi.c")
   endif()

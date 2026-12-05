@@ -154,7 +154,7 @@ void GraphicsPort::CopyIndexedPixels(const MMPixelSurface &input, SystemRectangl
             return;
     }
 #elif defined(WIN)
-    if (_cbitPixel == 8 && !_fOwnPalette && _FCopyIndexedDouble(input, bounds, RC(*destination), drawing))
+    if (_cbitPixel == 8 && !_nativePalette.private_table && _FCopyIndexedDouble(input, bounds, RC(*destination), drawing))
         return;
 #endif
     auto port = PgptNewOffscreen(&bounds, 8);

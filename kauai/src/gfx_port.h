@@ -12,6 +12,7 @@
 #include "font_gdi_selection.h"
 #include "graphics_gdi_brush.h"
 #include "graphics_gdi_clip.h"
+#include "palette_gdi.h"
 #include "pixel_gdi_dib.h"
 struct MMGdiShape;
 #endif
@@ -117,12 +118,8 @@ class GraphicsPort : public GraphicsPort_PAR
 #ifdef DEBUG
     static bool _fFlushGdi;
 #endif
-    static HPAL _hpal;
-    static HPAL _hpalIdentity;
     static bool _FEnsureIdentityPalette();
-    static long _cactPalCur;
     static MMU32 _pixelFlushEpoch;
-    static bool _fPalettized; // whether the screen is palettized
 
     HDC _hdc;
     HWND _hwnd;
@@ -138,14 +135,13 @@ class GraphicsPort : public GraphicsPort_PAR
 #endif
     void _FlushBeforePixelAccess();
     void _FinishNativeDraw();
-    long _cactPal;  // which palette this port has selected
+    MMGdiPaletteTarget _PaletteTarget();
 
+    MMGdiPortPalette _nativePalette{};
     MMGdiBrushSelection _nativeBrush{};
     MMGdiFontSelection _nativeFont{};
 
     bool _fMetaFile : 1;
-    bool _fMapIndices : 1; // SelectPalette failed, map indices to RGBs
-    bool _fOwnPalette : 1; // this offscreen has its own palette
 
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);

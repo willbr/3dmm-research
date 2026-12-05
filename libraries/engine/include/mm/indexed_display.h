@@ -42,6 +42,10 @@ enum
  * may alias current entries. Animation limits updates to the current count. */
 int mm_display_palette_set(unsigned char current[1024], size_t *count, const unsigned char *requested,
                            size_t requested_count, MMU32 flags);
+/* Override the first and last ten identity colours with 20 BGR0 entries.
+ * A null table uses the standard Windows static colours. */
+int mm_display_palette_set_reserved(unsigned char current[1024], size_t *count, const unsigned char *requested,
+                                    size_t requested_count, MMU32 flags, const unsigned char *reserved);
 /* Resolve a complete movie palette in place using Studio's identity colours. */
 void mm_display_palette_resolve_identity(unsigned char colours[1024]);
 /* Copy an authored BGRX range over the base palette, including the reserved

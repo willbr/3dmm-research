@@ -6771,6 +6771,12 @@ Stored picture serialization reuses the original envelope and payload.
 Pictures without stored bytes obtain their payload through the native
 module before writing the envelope.
 
+`palette_gdi.c` creates the logical and explicit-index Windows palettes,
+selects and realizes them, and synchronizes DIB colour tables with CPU
+mirrors. `indexed_display.c` shares the colour update rules and accepts
+the device's reserved colours. A DC that fails palette selection resolves
+later indexed drawing colours through the active RGB table.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only
