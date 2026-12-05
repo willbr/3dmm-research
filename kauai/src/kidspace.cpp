@@ -13,6 +13,7 @@
 #include <exception>
 #include "kidframe.h"
 #include "handle_services.h"
+#include "mm/kidspace_routing.h"
 #include "mm/kidspace_video.h"
 #include "mm/script_kidspace.h"
 #include "mm/string_wire.h"
@@ -39,6 +40,8 @@ const long kcmhlGok = -10000;
 
 static_assert(MM_KIDSPACE_ANIMATION_NO_SLOT == chidNil && unsigned(fgokReset) == MM_KIDSPACE_REP_FORCE_RESET,
               "Kidspace animation constants must match the engine");
+static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xffffffffUL && cidNil == 0,
+              "Kidspace routing constants must match the engine");
 
 namespace
 {
@@ -357,6 +360,7 @@ struct KidspaceGraphicObject::MouseHost
 {
     PKidspaceGraphicObject object;
     std::exception_ptr error;
+    long grid = 0;
 
     template <class Action> int Call(Action action)
     {
@@ -371,14 +375,26 @@ struct KidspaceGraphicObject::MouseHost
         }
     }
 
-    bool Survived(int result) const
+    void Rethrow() const
     {
         if (error)
             std::rethrow_exception(error);
+    }
+
+    bool Survived(int result) const
+    {
+        Rethrow();
         return result > 0;
     }
 
+    static PKidspaceGraphicObject Object(void *pointer)
+    {
+        return static_cast<PKidspaceGraphicObject>(static_cast<PGraphicsObject>(pointer));
+    }
+
     static const MMKidspaceMouseServices services;
+    static const MMKidspaceHierarchy hierarchy;
+    static const MMKidspaceClickServices clicks;
 };
 
 const MMKidspaceMouseServices KidspaceGraphicObject::MouseHost::services{
@@ -443,6 +459,48 @@ const MMKidspaceMouseServices KidspaceGraphicObject::MouseHost::services{
     nullptr
 #endif
 };
+
+const MMKidspaceHierarchy KidspaceGraphicObject::MouseHost::hierarchy{
+    [](void *, void *object) -> void * { return static_cast<PGraphicsObject>(object)->PgobPar(); },
+    [](void *, void *object) -> int { return static_cast<PGraphicsObject>(object)->FIs(kclsKidspaceGraphicObject); },
+    [](void *, void *object) { return mm_kidspace_owner_descriptor(Object(object)->_pgokd); }};
+
+const MMKidspaceClickServices KidspaceGraphicObject::MouseHost::clicks{
+    [](void *context, int defer) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            host.object->_DeferSnd(defer != 0);
+            return 1;
+        });
+    },
+    [](void *context) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] { return host.object->_FSetGms(MM_KIDSPACE_MOUSE_ON); });
+    },
+    [](void *context, void *owner, MMU32 script, const MMI32 *arguments, int *succeeded, MMI32 *result) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            LegacyLong inputs[3]{arguments[0], arguments[1], arguments[2]}, value;
+            tribool status;
+            if (!Object(owner)->FRunScript(script, inputs, 3, &value, &status))
+                return 0;
+            *succeeded = status == tYes;
+            if (*succeeded)
+                *result = value;
+            return 1;
+        });
+    },
+    [](void *context, void *owner, MMI32 command, MMI32 source) {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.Call([&] {
+            vpcex->EnqueueCid(command, pvNil, pvNil, Object(owner)->Hid(), source);
+            return 1;
+        });
+    },
+    [](void *context, void *owner) -> int {
+        auto &host = *static_cast<MouseHost *>(context);
+        return host.object == Object(owner)->_pwoks->PgobFromGrid(host.grid);
+    }};
 
 /***************************************************************************
     Adjust the mouse phase in response to input or a completed animation.
@@ -940,29 +998,13 @@ bool KidspaceGraphicObject::FCmdMouseMove(PCMD_MOUSE pcmd)
 void KidspaceGraphicObject::SetCursor(ulong grfcust)
 {
     AssertThis(0);
-    PKidspaceGraphicObject pgok;
-    PGraphicsObject pgob;
-    MMKidspaceCursor cume;
-
-    for (pgok = this; !FindKidspaceCursor(pgok->_pgokd, grfcust, _mouse.number, &cume) || cume.cnoCurs == cnoNil;
-         grfcust |= fcustChildGok)
-    {
-        for (pgob = pgok;;)
-        {
-            pgob = pgob->PgobPar();
-            if (pvNil == pgob)
-            {
-                vpappb->SetCurs(pvNil);
-                return;
-            }
-            if (pgob->FIs(kclsKidspaceGraphicObject))
-            {
-                pgok = (PKidspaceGraphicObject)pgob;
-                break;
-            }
-        }
-    }
-    vpappb->SetCursCno(pgok->_prca, cume.cnoCurs);
+    MMU32 cursor;
+    auto owner = mm_kidspace_route_cursor(&_mouse, static_cast<PGraphicsObject>(this), static_cast<MMU32>(grfcust),
+                                          &MouseHost::hierarchy, nullptr, &cursor);
+    if (owner)
+        vpappb->SetCursCno(MouseHost::Object(owner)->_prca, cursor);
+    else
+        vpappb->SetCurs(pvNil);
 }
 
 /***************************************************************************
@@ -1271,52 +1313,13 @@ bool KidspaceGraphicObject::FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOrT
 bool KidspaceGraphicObject::FCmdClicked(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
-    PKidspaceGraphicObject pgok;
-    PGraphicsObject pgob;
-    LegacyLong rglw[3];
-    LegacyLong lw;
-    tribool tRet;
-    MMKidspaceCursor cume;
-    long hid = Hid();
-    long grid = Grid();
+    AssertVarMem(pcmd);
 
-    _DeferSnd(fTrue);
-    if (_mouse.phase == MM_KIDSPACE_MOUSE_WAIT)
-    {
-        if (!_FSetGms(MM_KIDSPACE_MOUSE_ON))
-            return fTrue;
-    }
-
-    for (pgok = this;;)
-    {
-        if (FindKidspaceCursor(pgok->_pgokd, pcmd->grfcust, _mouse.number, &cume))
-            break;
-        pgob = pgok->PgobPar();
-        if (pvNil == pgob || !pgob->FIs(kclsKidspaceGraphicObject))
-        {
-            _DeferSnd(fFalse);
-            return fTrue;
-        }
-        pgok = (PKidspaceGraphicObject)pgob;
-    }
-
-    // do the action associated with a mouse click
-    rglw[0] = pcmd->grfcust;
-    rglw[1] = hid;
-    rglw[2] = pcmd->cact;
-
-    if (!pgok->FRunScript(cume.chidScript, rglw, 3, &lw, &tRet))
-        return fTrue;
-    if (cidNil != cume.cidDefault && (tYes != tRet || lw != 0))
-    {
-        // do the default action
-        vpcex->EnqueueCid(cume.cidDefault, pvNil, pvNil, pgok->Hid(), hid);
-    }
-
-    // undefer sound - be careful because this KidspaceGraphicObject may have gone away
-    if (this == pgok || (this == pgok->_pwoks->PgobFromGrid(grid)))
-        _DeferSnd(fFalse);
-
+    const auto id = Hid();
+    MouseHost host{this, {}, Grid()};
+    mm_kidspace_route_click(&_mouse, static_cast<PGraphicsObject>(this), static_cast<MMU32>(pcmd->grfcust),
+                            static_cast<MMI32>(id), static_cast<MMI32>(pcmd->cact), &host.hierarchy, &host.clicks, &host);
+    host.Rethrow();
     return fTrue;
 }
 

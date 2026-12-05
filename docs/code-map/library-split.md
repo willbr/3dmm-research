@@ -8956,6 +8956,10 @@ animation clocks using the delay and no-slip flag left by each script step.
 tables. It orders capture, queued clicks and representation requests under
 the existing deferred placement and sound rules. Kauai supplies capture,
 command dispatch and representation changes.
+`kidspace_routing.c` resolves the cursor owner and routes click scripts and
+default commands through the graphical object hierarchy. It uses the
+requesting object's state number and checks whether the click origin
+survived before ending sound deferral.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

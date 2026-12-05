@@ -10,6 +10,7 @@
 #include "mm/kidspace_animation.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
+#include "mm/kidspace_routing.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
 #include "mm/script_kidspace.h"
@@ -921,6 +922,118 @@ static void TestMouseTransitions()
     CHECK(!host.mouse && host.events == "[r" && host.capture == MM_KIDSPACE_MOUSE_CAPTURE_OTHER);
 }
 
+static void TestMouseRouting()
+{
+    struct Node
+    {
+        Node *parent;
+        bool kidspace;
+        MMKidspaceDescriptor descriptor{};
+    } parent{nullptr, true}, bridge{&parent, false}, origin{&bridge, true};
+    const auto read = [](Node &node, std::initializer_list<MMKidspaceCursor> rows) {
+        std::vector<byte> bytes;
+        Word(bytes, 1, false, 2);
+        Word(bytes, 0x0303, false, 2);
+        for (int i = 0; i < 5; ++i)
+            Word(bytes, 0, false);
+        for (const auto &row : rows)
+            for (MMU32 field : {row.grfcustMask, row.grfcust, row.grfbitSno, row.cnoCurs, row.chidScript,
+                                static_cast<MMU32>(row.cidDefault), row.cnoTopic})
+                Word(bytes, field, false);
+        MMMemoryStream stream;
+        CHECK(mm_memory_stream_init(&stream, bytes.data(), (bytes.size)()));
+        CHECK(mm_kidspace_read(&node.descriptor, &stream.stream, nullptr));
+    };
+    read(origin, {{0x130, 0x10, 1 << 3, 0xffffffff, 4, -9, 0}});
+    read(parent, {{0x130, 0x110, 1 << 3, 0, 6, 11, 0}, {0x130, 0x20, 1 << 3, 91, 7, 12, 0}});
+    const MMKidspaceHierarchy hierarchy{
+        [](void *, void *node) -> void * { return static_cast<Node *>(node)->parent; },
+        [](void *, void *node) -> int { return static_cast<Node *>(node)->kidspace; },
+        [](void *, void *node) -> const MMKidspaceDescriptor * {
+            auto object = static_cast<Node *>(node);
+            CHECK(object->kidspace);
+            return &object->descriptor;
+        }};
+    MMKidspaceMouse mouse{MM_KIDSPACE_MOUSE_ON, 3};
+    MMU32 cursor = 77;
+    CHECK(mm_kidspace_route_cursor(&mouse, &origin, 0x10, &hierarchy, nullptr, &cursor) == &parent && cursor == 0);
+    cursor = 77;
+    CHECK(!mm_kidspace_route_cursor(&mouse, &origin, 0x20, &hierarchy, nullptr, &cursor) && cursor == 77);
+    mouse.number = 2;
+    CHECK(!mm_kidspace_route_cursor(&mouse, &origin, 0x10, &hierarchy, nullptr, &cursor) && cursor == 77);
+
+    struct Host
+    {
+        MMKidspaceMouse *mouse;
+        std::string calls;
+        Node *owner = nullptr;
+        MMU32 modifiers = 0, script = 0;
+        MMI32 command = 0, value = 0;
+        int succeeded = 0, leaveWait = 1, ownerAlive = 1, originAlive = 1;
+    } host{&mouse};
+    const MMKidspaceClickServices clicks{
+        [](void *context, int defer) -> int {
+            static_cast<Host *>(context)->calls += defer ? '[' : ']';
+            return 1;
+        },
+        [](void *context) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'w';
+            CHECK(host.mouse->phase == MM_KIDSPACE_MOUSE_WAIT);
+            host.mouse->phase = MM_KIDSPACE_MOUSE_ON;
+            host.mouse->number = 3;
+            return host.leaveWait;
+        },
+        [](void *context, void *owner, MMU32 script, const MMI32 *arguments, int *succeeded, MMI32 *value) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(static_cast<MMU32>(arguments[0]) == host.modifiers && arguments[1] == 38 && arguments[2] == 2);
+            host.calls += 'r';
+            host.owner = static_cast<Node *>(owner);
+            host.script = script;
+            *succeeded = host.succeeded;
+            if (*succeeded)
+                *value = host.value;
+            return host.ownerAlive;
+        },
+        [](void *context, void *owner, MMI32 command, MMI32 source) -> int {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.owner == owner && source == 38);
+            host.command = command;
+            host.calls += 'p';
+            return 1;
+        },
+        [](void *context, void *owner) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(host.owner == owner);
+            host.calls += '?';
+            return host.originAlive;
+        }};
+    const auto click = [&](MMU32 modifiers) {
+        host.calls.clear();
+        host.modifiers = modifiers;
+        host.owner = nullptr;
+        host.script = host.command = 0;
+        return mm_kidspace_route_click(&mouse, &origin, modifiers, 38, 2, &hierarchy, &clicks, &host);
+    };
+    mouse.phase = MM_KIDSPACE_MOUSE_WAIT;
+    CHECK(click(0x80000010) == 1 && host.calls == "[wrp]" && host.owner == &origin && host.script == 4 &&
+          host.command == -9);
+    CHECK(click(0x20) == 1 && host.calls == "[]" && !host.owner);
+    origin.parent = &parent;
+    host.succeeded = 1;
+    CHECK(click(0x20) == 1 && host.calls == "[r?]" && host.owner == &parent && host.script == 7);
+    host.value = -1;
+    host.originAlive = 0;
+    CHECK(click(0x20) == 0 && host.calls == "[rp?" && host.command == 12);
+    host.ownerAlive = 0;
+    CHECK(click(0x20) == 0 && host.calls == "[r");
+    mouse.phase = MM_KIDSPACE_MOUSE_WAIT;
+    host.leaveWait = 0;
+    CHECK(click(0x20) == 0 && host.calls == "[w");
+    mm_kidspace_dispose(&origin.descriptor);
+    mm_kidspace_dispose(&parent.descriptor);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -1016,5 +1129,6 @@ int main()
     TestAnimationSelection();
     TestAnimationFrames();
     TestMouseTransitions();
-    std::puts("Kidspace descriptors, representations, animation and mouse-state policy passed.");
+    TestMouseRouting();
+    std::puts("Kidspace descriptors, representations, animation and mouse routing passed.");
 }
