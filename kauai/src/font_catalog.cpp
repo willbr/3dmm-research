@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_catalog.h"
+#include "mm/freetype_face.h"
 #include <exception>
 #include <new>
 #include <utility>
@@ -27,12 +28,12 @@ FontCatalog &FontCatalog::operator=(FontCatalog &&other) noexcept
 
 bool FontCatalog::AddFile(const FontPath &path)
 {
-    return mm_font_sources_add_file(&sources, path.c_str(), InspectFontSource) != 0;
+    return mm_font_sources_add_file(&sources, path.c_str(), mm_freetype_inspect) != 0;
 }
 
 bool FontCatalog::AddMemory(MMFontBytes &bytes)
 {
-    return mm_font_sources_add_memory(&sources, &bytes, InspectFontSource) != 0;
+    return mm_font_sources_add_memory(&sources, &bytes, mm_freetype_inspect) != 0;
 }
 
 bool FontCatalog::AddDirectory(const FontPath &path)
@@ -42,7 +43,7 @@ bool FontCatalog::AddDirectory(const FontPath &path)
 
 bool FontCatalog::AddTree(const FontPath &path, unsigned maximumDepth)
 {
-    return mm_font_sources_add_tree(&sources, path.c_str(), maximumDepth, InspectFontSource) != 0;
+    return mm_font_sources_add_tree(&sources, path.c_str(), maximumDepth, mm_freetype_inspect) != 0;
 }
 
 const MMFontSource *FontCatalog::Find(const std::string &family, const FreeTypeOptions &options) const

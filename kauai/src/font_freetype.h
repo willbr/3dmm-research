@@ -29,7 +29,6 @@ struct FontInfo
 };
 // Enumerates all faces in an outline collection or bitmap font resource.
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces);
-int InspectFontSource(const unsigned char *, std::size_t, int (*)(void *, const MMFontSourceInfo *), void *);
 // Owns its font bytes and FreeType state. No SDL, GDI or native font handles.
 std::unique_ptr<Face> CreateFreeTypeFace(std::vector<std::uint8_t> bytes, const FreeTypeOptions &options);
 // Opens the selected source with its collection index and independently owned bytes.

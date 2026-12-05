@@ -7,6 +7,7 @@
 #include "font_locations.h"
 #include "font_names.h"
 #include "mm/file_font_locations.h"
+#include "mm/freetype_face.h"
 #endif
 namespace KauaiFonts
 {
@@ -37,7 +38,7 @@ FileFontHost::~FileFontHost()
 
 bool FileFontHost::Initialize(const MMFileFontLocations &locations)
 {
-    return mm_file_font_host_configure(&host, &locations, InspectFontSource, [](const MMFontSource *source) -> int {
+    return mm_file_font_host_configure(&host, &locations, mm_freetype_inspect, [](const MMFontSource *source) -> int {
         FreeTypeOptions request;
         request.pixels = MM_FILE_FONT_DEFAULT_PIXELS;
         request.legacyCellMetrics = true;

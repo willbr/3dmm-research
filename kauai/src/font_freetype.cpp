@@ -1,73 +1,13 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
-#include "mm/font_catalog.h"
-#include "mm/font_metrics.h"
-#include "mm/glyph_bitmap.h"
+#include "mm/freetype_face.h"
 #include "platform_text.h"
-#include <ft2build.h>
-#include FT_FREETYPE_H
-#include FT_SYNTHESIS_H
-#include FT_TRUETYPE_TABLES_H
-#include FT_SFNT_NAMES_H
-#include FT_WINFONTS_H
 #include <cstdlib>
-#include <limits>
 #include <utility>
 namespace KauaiFonts
 {
 namespace
 {
-struct FontLibrary
-{
-    FT_Library value = nullptr;
-    ~FontLibrary()
-    {
-        if (value)
-            FT_Done_FreeType(value);
-    }
-};
-struct FontFace
-{
-    FT_Face value = nullptr;
-    ~FontFace()
-    {
-        if (value)
-            FT_Done_Face(value);
-    }
-};
-bool LegacyFamily(FT_Face face, std::string &family)
-{
-    const MMFontFaceNames names{face, FT_Get_Sfnt_Name_Count(face),
-                               [](void *context, std::size_t index, MMFontNameRecord *record) -> int {
-        FT_SfntName name = {};
-        if (FT_Get_Sfnt_Name(static_cast<FT_Face>(context), static_cast<FT_UInt>(index), &name))
-            return 0;
-        *record = {name.platform_id, name.encoding_id, name.language_id, name.name_id, name.string, name.string_len};
-        return 1;
-    }, face->family_name};
-    return mm_font_legacy_family(&names, &family, [](void *context, const char *bytes, std::size_t count) -> int {
-        try
-        {
-            static_cast<std::string *>(context)->append(bytes, count);
-            return 1;
-        }
-        catch (...)
-        {
-            return 0;
-        }
-    }) != 0;
-}
-std::vector<std::uint8_t> ReadVdmxTable(FT_Face face)
-{
-    const auto tag = FT_MAKE_TAG('V', 'D', 'M', 'X');
-    FT_ULong size = 0;
-    if (FT_Load_Sfnt_Table(face, tag, 0, nullptr, &size) || size < 6)
-        return {};
-    std::vector<std::uint8_t> bytes(size);
-    if (FT_Load_Sfnt_Table(face, tag, 0, bytes.data(), &size))
-        return {};
-    return bytes;
-}
 struct Glyph
 {
     MMGlyphPosition position{};
@@ -88,38 +28,17 @@ class FreeTypeFace final : public Face
 {
     std::vector<std::uint8_t> bytes;
     NativeFontData nativeBytes{nullptr, std::free};
-    FreeTypeOptions options;
-    FT_Library library = nullptr;
-    FT_Face face = nullptr;
-    Metrics cell;
-    bool LegacyBold() const
-    {
-        return options.bold && !(face->style_flags & FT_STYLE_FLAG_BOLD) &&
-               (options.legacyCellMetrics || options.useCellMetrics);
-    }
-    bool Load(std::uint32_t character, bool render)
-    {
-        if (face->charmap && face->charmap->encoding == FT_ENCODING_MS_SYMBOL && character < 256 &&
-            FT_Get_Char_Index(face, character + 0xF000))
-            character += 0xF000;
-        const auto flags = options.monochrome ? FT_LOAD_TARGET_MONO : FT_LOAD_TARGET_NORMAL;
-        if (FT_Load_Char(face, character, flags))
-            return false;
-        if (options.bold && !(face->style_flags & FT_STYLE_FLAG_BOLD) && !LegacyBold())
-            FT_GlyphSlot_Embolden(face->glyph);
-        if (options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) &&
-            face->glyph->format == FT_GLYPH_FORMAT_OUTLINE)
-            FT_GlyphSlot_Oblique(face->glyph);
-        return !render || face->glyph->format == FT_GLYPH_FORMAT_BITMAP ||
-               !FT_Render_Glyph(face->glyph, options.monochrome ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
-    }
+    std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> face{nullptr, mm_freetype_close};
+    bool underline = false;
+
     bool Run(Text text, Metrics &metrics, std::vector<Glyph> *glyphs)
     {
-        metrics = cell;
+        MMFreeTypeRun run;
+        mm_freetype_begin_run(face.get(), &run);
+        metrics = {0, run.cell.cell_height, run.cell.ascent, run.cell.leading};
         std::vector<std::uint32_t> characters;
-        const bool byteCharmap = face->charmap && face->charmap->encoding == FT_ENCODING_NONE;
         if (!mm_text_host_characters(KauaiText::Services(), text.data, text.units, TextUnit(text.encoding),
-                                     byteCharmap, &characters, [](void *context, MMU32 character) -> int {
+                                     run.byte_charmap, &characters, [](void *context, MMU32 character) -> int {
             try
             {
                 static_cast<std::vector<std::uint32_t> *>(context)->push_back(character);
@@ -131,45 +50,23 @@ class FreeTypeFace final : public Face
             }
         }))
             return false;
-        const bool scalable = FT_IS_SCALABLE(face);
-        const bool legacyBold = LegacyBold();
-        MMGlyphLayout layout{0, cell.ascent, scalable ? 1 : options.bitmapScale, legacyBold};
-        const auto overstrike = legacyBold ? layout.scale : 0;
-        const bool slantBitmap = options.italic && !(face->style_flags & FT_STYLE_FLAG_ITALIC) && !scalable;
         for (auto character : characters)
         {
-            if (!Load(character, glyphs != nullptr))
-                return false;
-            auto slot = face->glyph;
-            MMGlyphPosition position;
-            if (!mm_glyph_layout_step(&layout, slot->advance.x, slot->bitmap_left, slot->bitmap_top,
-                                      glyphs ? &position : nullptr))
-                return false;
             if (glyphs)
             {
-                const auto &bitmap = slot->bitmap;
-                const unsigned mode = bitmap.pixel_mode == FT_PIXEL_MODE_MONO ? MM_GLYPH_BITMAP_MONO :
-                                      bitmap.pixel_mode == FT_PIXEL_MODE_GRAY ? MM_GLYPH_BITMAP_GRAY : 0;
-                const MMGlyphBitmap input{bitmap.buffer, bitmap.width, bitmap.rows, bitmap.pitch, mode, bitmap.num_grays};
                 Glyph glyph;
-                glyph.position = position;
-                if (!mm_glyph_bitmap_prepare(&input, layout.scale, slantBitmap, overstrike, &glyph.mask))
+                if (!mm_freetype_glyph(face.get(), character, &run.layout, &glyph.position, &glyph.mask))
                     return false;
                 glyphs->push_back(std::move(glyph));
             }
+            else if (!mm_freetype_glyph(face.get(), character, &run.layout, nullptr, nullptr))
+                return false;
         }
-        metrics.advance = layout.pen;
+        metrics.advance = run.layout.pen;
         return true;
     }
 
   public:
-    ~FreeTypeFace() override
-    {
-        if (face)
-            FT_Done_Face(face);
-        if (library)
-            FT_Done_FreeType(library);
-    }
     bool Init(std::vector<std::uint8_t> data, const FreeTypeOptions &request)
     {
         bytes = std::move(data);
@@ -184,75 +81,14 @@ class FreeTypeFace final : public Face
   private:
     bool InitMemory(const unsigned char *data, std::size_t size, const FreeTypeOptions &request)
     {
-        if (!size || size > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()) ||
-            request.pixels < 1 || request.pixels > 32767 || request.faceIndex < 0 || request.bitmapScale < 1 ||
-            request.bitmapScale > 32767)
-            return false;
-        options = request;
-        if (FT_Init_FreeType(&library) ||
-            FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), request.faceIndex, &face))
-            return false;
-        if (FT_IS_SCALABLE(face))
-        {
-            if (FT_Set_Pixel_Sizes(face, 0, request.pixels))
-                return false;
-        }
-        else
-        {
-            if (face->num_fixed_sizes < 1)
-                return false;
-            const auto count = static_cast<std::size_t>(face->num_fixed_sizes);
-            const auto chosen = mm_font_bitmap_strike(request.pixels, count, face->available_sizes,
-                                                      [](const void *sizes, std::size_t index) -> MMI32 {
-                return static_cast<const FT_Bitmap_Size *>(sizes)[index].height;
-            });
-            if (chosen == count || FT_Select_Size(face, static_cast<FT_Int>(chosen)))
-                return false;
-        }
-        if (FT_Select_Charmap(face, FT_ENCODING_UNICODE) && !face->charmap && face->num_charmaps > 0 &&
-            FT_Set_Charmap(face, face->charmaps[0]))
-            return false;
-        return ReadCellMetrics(request);
-    }
-    bool ReadCellMetrics(const FreeTypeOptions &request)
-    {
-        const auto &native = face->size->metrics;
-        const bool scalable = FT_IS_SCALABLE(face);
-        MMFontMetricInput input{native.ascender, native.descender, native.height,
-                                scalable ? 1 : request.bitmapScale, nullptr, nullptr, nullptr};
-        MMFontCellMetrics overrideCell{request.cellMetrics.ascent, request.cellMetrics.cellHeight,
-                                       request.cellMetrics.externalLeading};
-        MMFontCellMetrics winfnt{};
-        MMFontOutlineMetrics outline{};
-        std::vector<std::uint8_t> vdmx;
-        if (request.useCellMetrics)
-            input.override_cell = &overrideCell;
-        else if (request.legacyCellMetrics && scalable)
-        {
-            const auto os2 = static_cast<const TT_OS2 *>(FT_Get_Sfnt_Table(face, ft_sfnt_os2));
-            const auto hhea = static_cast<const TT_HoriHeader *>(FT_Get_Sfnt_Table(face, ft_sfnt_hhea));
-            if (os2 && hhea && face->units_per_EM && os2->version != 0xFFFF && (os2->usWinAscent || os2->usWinDescent))
-            {
-                vdmx = ReadVdmxTable(face);
-                outline = {static_cast<unsigned short>(request.pixels), face->units_per_EM, os2->usWinAscent,
-                           os2->usWinDescent, hhea->Ascender, hhea->Descender, hhea->Line_Gap, vdmx.data(), vdmx.size()};
-                input.outline = &outline;
-            }
-        }
-        else if (request.legacyCellMetrics)
-        {
-            FT_WinFNT_HeaderRec header = {};
-            if (!FT_Get_WinFNT_Header(face, &header))
-            {
-                winfnt = {header.ascent, header.pixel_height, header.external_leading};
-                input.winfnt = &winfnt;
-            }
-        }
-        MMFontCellMetrics metrics;
-        if (!mm_font_cell_metrics(&input, &metrics))
-            return false;
-        cell = {0, metrics.cell_height, metrics.ascent, metrics.leading};
-        return true;
+        const MMFontCellMetrics cellOverride{request.cellMetrics.ascent, request.cellMetrics.cellHeight,
+                                             request.cellMetrics.externalLeading};
+        const MMFreeTypeRequest native{request.pixels, request.faceIndex, request.bitmapScale, request.bold,
+                                       request.italic, request.monochrome, request.legacyCellMetrics,
+                                       request.useCellMetrics ? &cellOverride : nullptr};
+        face.reset(mm_freetype_open(data, size, &native));
+        underline = request.underline;
+        return face != nullptr;
     }
     bool Measure(Text text, Metrics &metrics) override
     {
@@ -274,7 +110,7 @@ class FreeTypeFace final : public Face
             std::vector<Glyph> glyphs;
             if (!Run(text, metrics, &glyphs))
                 return false;
-            const MMGlyphRun run{metrics.advance, metrics.ascent, metrics.cellHeight, opaque, options.underline,
+            const MMGlyphRun run{metrics.advance, metrics.ascent, metrics.cellHeight, opaque, underline,
                                  glyphs.size(), &glyphs, [](const void *context, std::size_t i, MMPositionedGlyph *out) {
                 const auto &glyph = (*static_cast<const std::vector<Glyph> *>(context))[i];
                 *out = {glyph.position.x, glyph.position.y, &glyph.mask};
@@ -316,65 +152,23 @@ class FreeTypeFace final : public Face
     }
 };
 } // namespace
-int InspectFontSource(const unsigned char *bytes, std::size_t size, int (*report)(void *, const MMFontSourceInfo *),
-                      void *context)
-{
-    try
-    {
-        if (!size || size > static_cast<std::size_t>(std::numeric_limits<FT_Long>::max()))
-            return false;
-        FontLibrary library;
-        if (FT_Init_FreeType(&library.value))
-            return false;
-        FontFace probe;
-        if (FT_New_Memory_Face(library.value, bytes, static_cast<FT_Long>(size), -1, &probe.value))
-            return false;
-        const auto count = probe.value->num_faces;
-        if (count < 1 || count > INT32_MAX)
-            return false;
-        bool found = false;
-        for (FT_Long index = 0; index < count; ++index)
-        {
-            FontFace face;
-            if (FT_New_Memory_Face(library.value, bytes, static_cast<FT_Long>(size), index, &face.value))
-                return false;
-            std::string family;
-            if (!LegacyFamily(face.value, family))
-                return false;
-            if (family.empty())
-                continue;
-            MMFontSourceInfo info{{family.data(), family.size(), 0, bool(face.value->style_flags & FT_STYLE_FLAG_BOLD),
-                                   bool(face.value->style_flags & FT_STYLE_FLAG_ITALIC)},
-                                  static_cast<std::int32_t>(index), FT_IS_FIXED_WIDTH(face.value) != 0};
-            if (!FT_IS_SCALABLE(face.value))
-            {
-                FT_WinFNT_HeaderRec header = {};
-                if (!FT_Get_WinFNT_Header(face.value, &header))
-                    info.face.bitmap_pixels = header.pixel_height - header.internal_leading;
-                else if (face.value->num_fixed_sizes > 0)
-                    info.face.bitmap_pixels = face.value->available_sizes[0].height;
-            }
-            if (!report(context, &info))
-                return false;
-            found = true;
-        }
-        return found;
-    }
-    catch (const std::bad_alloc &)
-    {
-        return false;
-    }
-}
 bool InspectFreeTypeFont(const std::vector<std::uint8_t> &bytes, std::vector<FontInfo> &faces)
 {
     faces.clear();
     std::vector<FontInfo> result;
-    if (!InspectFontSource(bytes.data(), bytes.size(), [](void *context, const MMFontSourceInfo *info) -> int {
+    if (!mm_freetype_inspect(bytes.data(), bytes.size(), [](void *context, const MMFontSourceInfo *info) -> int {
         auto &rows = *static_cast<std::vector<FontInfo> *>(context);
         const auto &face = info->face;
-        rows.push_back({std::string(face.family, face.family_length), info->face_index, face.bitmap_pixels,
-                        !!face.bold, !!face.italic, !!info->fixed_pitch});
-        return 1;
+        try
+        {
+            rows.push_back({std::string(face.family, face.family_length), info->face_index, face.bitmap_pixels,
+                            !!face.bold, !!face.italic, !!info->fixed_pitch});
+            return 1;
+        }
+        catch (...)
+        {
+            return 0;
+        }
     }, &result))
         return false;
     faces.swap(result);

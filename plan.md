@@ -3014,9 +3014,14 @@ first strike winning a tie. Font inspection uses the C89 legacy family
 selector, which prefers the first usable US English Windows name ID 1
 before falling back to the family supplied by FreeType.
 
-Next, move FreeType face opening, inspection and glyph loading behind a
-C89 adapter. Keep face and library lifetimes paired and preserve the
-charmap choices and synthesized styles used by both hosts.
+The C89 FreeType adapter opens and inspects faces, owns the paired face
+and library handles, and loads positioned glyph masks. It preserves
+Unicode and symbol charmap choices, WinFNT byte charmaps and synthesized
+styles. The existing Kauai face wrapper still supplies bytes and buffers.
+
+Next, move whole text-run measurement and rasterization into C89. Use the
+shared decoder, manage the positioned glyph masks and compose the output
+planes through one C service for both hosts.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

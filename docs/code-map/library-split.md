@@ -3338,6 +3338,10 @@ first strike on a tie. It also reads the first usable US English Windows
 legacy family name, replaces unpaired UTF-16 surrogates and encodes it with
 the shared UTF-8 writer. FreeType supplies the ordered name records and
 the fallback family.
+`mm-freetype` is the optional C89 binding to FreeType. It owns the face and
+library, inspects collection faces in index order, resolves cell metrics
+and loads glyphs with the selected charmap and styles. The C++ Kauai face
+keeps its font bytes alive and supplies the text and raster buffers.
 `glyph_bitmap.c` expands packed mono or grayscale glyphs into top-down
 coverage, applying integer enlargement, bitmap italic skew and legacy
 bold overstrike. The FreeType adapter supplies the bitmap and its pitch

@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "font_freetype.h"
 #include "font_catalog.h"
+#include "mm/freetype_face.h"
 #include "pixel_canvas.h"
 #include <fstream>
 #include <iterator>
@@ -110,6 +111,29 @@ int main(int argc, char **argv)
     const auto regularBytes = Read(argv[1]);
     std::vector<FontInfo> regularInfo;
     CHECK(InspectFreeTypeFont(regularBytes, regularInfo) && !regularInfo.empty());
+    {
+        int reports = 0;
+        CHECK(!mm_freetype_inspect(regularBytes.data(), regularBytes.size(), [](void *context, const MMFontSourceInfo *) {
+            ++*static_cast<int *>(context);
+            return 0;
+        }, &reports) && reports == 1);
+        MMFreeTypeRequest request{16, 65535, 1, 0, 0, 1, 0, nullptr};
+        CHECK(!mm_freetype_open(regularBytes.data(), regularBytes.size(), &request));
+        request.face_index = regularInfo.front().faceIndex;
+        std::unique_ptr<MMFreeTypeFace, decltype(&mm_freetype_close)> native{
+            mm_freetype_open(regularBytes.data(), regularBytes.size(), &request), mm_freetype_close};
+        CHECK(native);
+        MMFreeTypeRun run;
+        mm_freetype_begin_run(native.get(), &run);
+        MMGlyphPosition position{42, 45};
+        MMGlyphMask coverage{};
+        CHECK(!mm_freetype_glyph(native.get(), 'A', &run.layout, &position, nullptr));
+        CHECK(!run.layout.pen && position.x == 42 && position.y == 45);
+        CHECK(mm_freetype_glyph(native.get(), 'A', &run.layout, &position, &coverage) && run.layout.pen > 0);
+        native.reset();
+        CHECK(coverage.coverage && coverage.width > 0 && coverage.height > 0);
+        mm_glyph_mask_clear(&coverage);
+    }
     std::unique_ptr<Face> bundledFace;
     {
         FontCatalog bundled;
