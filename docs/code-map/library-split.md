@@ -6754,6 +6754,12 @@ combining regions with XOR. It releases both regions if the frame is
 empty or GDI fails. It also applies each fill pass to native shapes,
 including borrowed polygon points, and handles rectangle inversion.
 
+`graphics_gdi_transfer.c` applies signed source and destination extents
+for Windows bitmap copies and DIB draws. It stages the monochrome mask
+and indexed colour surfaces for masked draws and issues the `SRCPAINT`
+and `SRCAND` passes in order. The host supplies offscreen allocation,
+palette setup, clipping and pixel synchronization.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

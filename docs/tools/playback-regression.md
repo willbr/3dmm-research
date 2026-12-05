@@ -31014,3 +31014,26 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows bitmap transfers (5 December 2026)
+
+Native SDL and Classic each passed 29,016 masked bitmap comparisons at
+five pixel depths under `BLACKONWHITE` and `COLORONCOLOR`. Native SDL
+also passed 9,990 indexed copy comparisons, 55,902 packed copy comparisons
+and 3,024 native DrawDib comparisons. Direct GDI checks covered mirrored
+source extents, palette and upload order, the mask OR and colour AND
+passes, and cleanup when clipping or surface allocation stops a draw.
+
+The transfer code passed strict C89 for Windows x86 and x64 in ANSI and
+Unicode. Classic passed six focused checks, portable Windows x64 passed
+11 and x86 passed two. Native SDL passed nine of ten checks, with the
+existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and
+reproduced their retail pixel comparisons. Normal-speed static-caption
+suite `20261205T054420Z-6faf62ca` matched retail frame sequence and mixed
+PCM for both players and sound requests for SDL. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

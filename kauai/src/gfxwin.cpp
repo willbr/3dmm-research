@@ -23,13 +23,11 @@
 #include "font_gdi_raster.h"
 #include "graphics_gdi_fill.h"
 #include "graphics_gdi_shape.h"
+#include "graphics_gdi_transfer.h"
 #include "mm/font_paint.h"
 #include "text_draw_callback.h"
 #include "frame.h"
 ASSERTNAME
-
-const SCR kscrBlack = PALETTERGB(0, 0, 0);
-const SCR kscrWhite = PALETTERGB(0xFF, 0xFF, 0xFF);
 
 HPAL GraphicsPort::_hpal = hNil;
 HPAL GraphicsPort::_hpalIdentity = hNil;
@@ -1322,17 +1320,22 @@ void GraphicsPort::CopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, S
 #endif
     if (!_SetClip(pgdd->prcsClip))
         return;
-    SetTextColor(_hdc, kscrWhite);
-    SetBkColor(_hdc, kscrBlack);
-    pgptSrc->_EnsurePalette();
-    SetStretchBltMode(_hdc, COLORONCOLOR);
+    const MMPixelRect source{prcsSrc->left, prcsSrc->top, prcsSrc->right, prcsSrc->bottom};
+    const MMPixelRect destination{prcsDst->left, prcsDst->top, prcsDst->right, prcsDst->bottom};
+    const MMGdiCopySource input{
+        pgptSrc,
+        [](void *context) { static_cast<GraphicsPort *>(context)->_EnsurePalette(); },
+        [](void *context, void **dc) -> int {
+            auto port = static_cast<GraphicsPort *>(context);
 #ifdef KAUAI_SDL3
-    if (!pgptSrc->_UploadNativePixels())
-        return;
+            if (!port->_UploadNativePixels())
+                return 0;
 #endif
-    StretchBlt(_hdc, prcsDst->left, prcsDst->top, prcsDst->right - prcsDst->left, prcsDst->bottom - prcsDst->top,
-               pgptSrc->_hdc, prcsSrc->left, prcsSrc->top, prcsSrc->right - prcsSrc->left,
-               prcsSrc->bottom - prcsSrc->top, SRCCOPY);
+            *dc = port->_hdc;
+            return 1;
+        }};
+    if (!mm_gdi_copy_pixels(_hdc, &destination, &source, &input))
+        return;
 
     // GDI may read the source later, so drain the queue before its next CPU write.
     pgptSrc->_pixelAccess.draw_epoch = _pixelFlushEpoch;
@@ -1405,65 +1408,54 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
     }
     else
     {
-        // need to create a temporary offscreen GraphicsPort for the Mask, set the Mask
-        // area to white in this GraphicsPort, then create an offscreen GraphicsPort for the
-        // actual MaskedBitmapMBMP graphic, then blt to this GraphicsPort.
-        PT ptSrc;
-        PGraphicsPort pgpt;
-
-        ptSrc = rcSrc.PtTopLeft();
-        rcSrc.OffsetToOrigin();
-        if (pvNil == (pgpt = GraphicsPort::PgptNewOffscreen(&rcSrc, 1)))
+        struct MaskedDestination
         {
+            GraphicsPort &port;
+            RC *clip;
+        } target{*this, pgdd->prcsClip};
+        const MMGdiMaskedTransfer host{
+            &target,
+            [](const MMPixelRect *bounds, int depth, MMGdiTransferSurface *surface) {
+                RC rectangle(bounds->left, bounds->top, bounds->right, bounds->bottom);
+                auto port = GraphicsPort::PgptNewOffscreen(&rectangle, depth);
+                if (!port)
+                    return MM_GDI_MASKED_NO_SURFACE;
+                Assert(port->_rcOff == rectangle, 0);
+#ifdef KAUAI_SDL3
+                if (depth == 8 && !port->_FEnsureNativePixels())
+                {
+                    ReleasePpo(&port);
+                    return MM_GDI_MASKED_SKIPPED;
+                }
+#endif
+                *surface = {port, port->_hdc, port->_prgbPixels, port->_cbRow};
+                return MM_GDI_MASKED_COMPLETE;
+            },
+#ifdef KAUAI_SDL3
+            [](MMGdiTransferSurface *surface) {
+                auto port = static_cast<GraphicsPort *>(surface->owner);
+                port->_UploadNativePixels();
+                surface->dc = port->_hdc;
+            },
+            [](void *owner) { static_cast<GraphicsPort *>(owner)->_FinishNativeDraw(); },
+#else
+            nullptr,
+            nullptr,
+#endif
+            [](void *owner) {
+                auto port = static_cast<GraphicsPort *>(owner);
+                ReleasePpo(&port);
+            },
+            [](void *context) -> void * {
+                const auto &target = *static_cast<MaskedDestination *>(context);
+                return target.port._SetClip(target.clip) ? target.port._hdc : nullptr;
+            },
+            GraphicsPort::Flush,
+            [](void *context) { static_cast<MaskedDestination *>(context)->port._FinishNativeDraw(); }};
+        const MMPixelRect destination{rcDst.xpLeft, rcDst.ypTop, rcDst.xpRight, rcDst.ypBottom};
+        const MMPixelRect source{rcSrc.xpLeft, rcSrc.ypTop, rcSrc.xpRight, rcSrc.ypBottom};
+        if (mm_gdi_draw_masked(mm_masked_owner_bitmap(pmbmp), &destination, &source, &host) == MM_GDI_MASKED_NO_SURFACE)
             Warn("Drawing MaskedBitmapMBMP failed");
-            return;
-        }
-        Assert(pgpt->_rcOff == rcSrc, 0);
-        DrawMaskedBitmapMask(pmbmp, pgpt->_prgbPixels, pgpt->_cbRow, rcSrc.Dyp(), -ptSrc.xp, -ptSrc.yp, &rcSrc);
-#ifdef KAUAI_SDL3
-        pgpt->_UploadNativePixels();
-#endif
-
-        // set the mask bits to white
-        if (!_SetClip(pgdd->prcsClip))
-        {
-            ReleasePpo(&pgpt);
-            return;
-        }
-        SetTextColor(_hdc, kscrWhite);
-        SetBkColor(_hdc, kscrBlack);
-        StretchBlt(_hdc, rcDst.xpLeft, rcDst.ypTop, rcDst.Dxp(), rcDst.Dyp(), pgpt->_hdc, 0, 0, rcSrc.Dxp(),
-                   rcSrc.Dyp(), SRCPAINT);
-        ReleasePpo(&pgpt);
-
-        if (pvNil == (pgpt = GraphicsPort::PgptNewOffscreen(&rcSrc, 8)))
-        {
-            Warn("Drawing MaskedBitmapMBMP failed");
-            return;
-        }
-        SystemRectangle rcs = rcSrc;
-#ifdef KAUAI_SDL3
-        if (!pgpt->_FEnsureNativePixels())
-        {
-            ReleasePpo(&pgpt);
-            return;
-        }
-#endif
-        FillRect(pgpt->_hdc, &rcs, (HBRUSH)GetStockObject(WHITE_BRUSH));
-#ifdef KAUAI_SDL3
-        pgpt->_FinishNativeDraw();
-#endif
-
-        Flush();
-        DrawMaskedBitmap(pmbmp, pgpt->_prgbPixels, pgpt->_cbRow, rcSrc.Dyp(), -ptSrc.xp, -ptSrc.yp, &rcSrc);
-#ifdef KAUAI_SDL3
-        pgpt->_UploadNativePixels();
-#endif
-
-        StretchBlt(_hdc, rcDst.xpLeft, rcDst.ypTop, rcDst.Dxp(), rcDst.Dyp(), pgpt->_hdc, 0, 0, rcSrc.Dxp(),
-                   rcSrc.Dyp(), SRCAND);
-        _FinishNativeDraw();
-        ReleasePpo(&pgpt);
     }
 }
 
@@ -1499,10 +1491,8 @@ void GraphicsPort::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, SystemRectangle 
 
     if (!_SetClip(pgdd->prcsClip))
         return;
-    SetTextColor(_hdc, kscrWhite);
-    SetBkColor(_hdc, kscrBlack);
-    DrawDibDraw(hdd, _hdc, prcs->left, prcs->top, prcs->right - prcs->left, prcs->bottom - prcs->top, pbi, pvNil, 0, 0,
-                -1, -1, DDF_BACKGROUNDPAL);
+    const MMPixelRect destination{prcs->left, prcs->top, prcs->right, prcs->bottom};
+    mm_gdi_draw_dib(hdd, _hdc, pbi, &destination);
     _FinishNativeDraw();
 }
 

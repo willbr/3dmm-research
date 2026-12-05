@@ -3202,9 +3202,15 @@ bottom endpoints for filled rectangles and ovals, the original bounds
 for inversion and the XOR of the outer and inner regions for frames.
 Polygon and line draws use the same native fill passes.
 
-Next, move the native bitmap transfers in `gfxwin.cpp` into C89. Preserve
-the stretch mode, source and destination extents, and the two-pass
-composition of masked bitmaps.
+Native Windows bitmap copies, DIB draws and masked bitmap transfers now
+run in C89. The copy path sets `COLORONCOLOR` after source palette
+preparation. Masked draws inherit the DC's stretch mode and apply the
+mask OR pass before the colour AND pass. The port supplies offscreen
+storage and synchronizes CPU pixels with GDI at the existing boundaries.
+
+Next, move native scrolling and metafile replay from `gfxwin.cpp` into
+C89. Preserve the scroll clip and the DC state saved before and restored
+after replay.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
