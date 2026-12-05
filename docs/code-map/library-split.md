@@ -3344,6 +3344,10 @@ for odd-width centered runs. It publishes both after checking their edges.
 and optional paper masks. It uses the logical rectangle for inversion and
 the cell rectangle for opaque fills. It shares RGB coverage blending with
 the pixel painter and leaves the source surface intact.
+The packed text path in `pixel_paint.c` also snapshots lower-depth surfaces
+for the font provider and publishes the resulting patch through the
+native pixel copier. RGB555's reserved bit travels through the high byte
+of the snapshot, and Studio supplies the tracked scratch buffers.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

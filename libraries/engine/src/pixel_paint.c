@@ -440,6 +440,120 @@ int mm_font_paint32(const MMPixelSurface *source, const MMFontPlacement *placeme
     return 1;
 }
 
+static int disjoint_font_pixels(const void *source, size_t source_bytes, const void *target, size_t target_bytes)
+{
+    (void)source;
+    (void)source_bytes;
+    (void)target;
+    (void)target_bytes;
+    return 0;
+}
+
+static int copy_font_pixels(const MMPixelSurface *dst, const MMPixelSurface *src, const MMPixelRect *bounds,
+                            const MMPixelRect *clip, const struct MMRegion *region)
+{
+    MMPixelImage from = {0}, to = {0};
+    MMPixelRect source;
+    from.surface = *src;
+    to.surface = *dst;
+    source.left = source.top = 0;
+    source.right = src->width;
+    source.bottom = src->height;
+    return mm_pixel_copy(&to, &from, &source, bounds, clip, region, MM_PIXEL_COPY_ALLOW_EMPTY, disjoint_font_pixels);
+}
+
+static int font_scratch(const MMFontPackedPaint *services, MMI32 width, MMI32 height, MMI32 depth, MMPixelSurface *out)
+{
+    return services->scratch(services->context, width, height, depth, out) &&
+           out->width == width && out->height == height && out->depth == depth && mm_pixel_surface_valid(out);
+}
+
+/* Carry the RGB555 reserved bit in the high byte of the native-order XRGB
+ * word so inversion and transparent coverage preserve it. */
+static void mark_font_555(const MMPixelSurface *src, const MMPixelSurface *dst)
+{
+    MMI32 x, y;
+    MMU32 rgb;
+    for (y = 0; y < src->height; ++y)
+    {
+        const unsigned char *in = (const unsigned char *)src->pixels + (size_t)y * (size_t)src->pitch;
+        unsigned char *row = (unsigned char *)dst->pixels + (size_t)y * (size_t)dst->pitch;
+        for (x = 0; x < src->width; ++x)
+        {
+            unsigned char *word = row + (size_t)x * 4;
+            memcpy(&rgb, word, 4);
+            rgb |= (mm_pixel_read(in, x, 16) & 0x8000UL) << 16;
+            memcpy(word, &rgb, 4);
+        }
+    }
+}
+
+static void pack_font_555(const MMPixelSurface *src, const MMPixelSurface *dst)
+{
+    MMI32 x, y;
+    MMU32 rgb;
+    for (y = 0; y < src->height; ++y)
+    {
+        const unsigned char *in = (const unsigned char *)src->pixels + (size_t)y * (size_t)src->pitch;
+        unsigned char *row = (unsigned char *)dst->pixels + (size_t)y * (size_t)dst->pitch;
+        for (x = 0; x < src->width; ++x)
+        {
+            memcpy(&rgb, in + (size_t)x * 4, 4);
+            mm_pixel_write(row, x, 16, mm_pixel_rgb555(rgb) | ((rgb >> 16) & 0x8000UL));
+        }
+    }
+}
+
+int mm_font_draw_packed(const MMPixelSurface *dst, const MMPixelRect *clip, const struct MMRegion *region,
+                         const MMFontPackedPaint *services)
+{
+    MMPixelSurface snapshot, patch, words;
+    MMFontPaintImage image = {0};
+    MMPixelRect bounds;
+    if (dst->depth != 16 && dst->depth != 24 && dst->depth != 32)
+        return 0;
+    snapshot = *dst;
+    if (dst->depth != 32)
+    {
+        bounds.left = bounds.top = 0;
+        bounds.right = dst->width;
+        bounds.bottom = dst->height;
+        if (!font_scratch(services, dst->width, dst->height, 32, &snapshot) ||
+            !copy_font_pixels(&snapshot, dst, &bounds, NULL, NULL))
+            return 0;
+        if (dst->depth == 16)
+            mark_font_555(dst, &snapshot);
+    }
+    if (!services->paint(services->context, &snapshot, &image) ||
+        image.width < 0 || image.height < 0 || image.width > 2147483647L / 4 ||
+        image.left > 2147483647L - image.width || image.top > 2147483647L - image.height)
+        return 0;
+    if (!image.width || !image.height)
+        return 1;
+    if (!image.pixels || (size_t)image.width != (MMU32)image.width ||
+        (size_t)image.height != (MMU32)image.height || (size_t)image.height > image.count / (size_t)image.width)
+        return 0;
+    bounds.left = image.left;
+    bounds.top = image.top;
+    bounds.right = image.left + image.width;
+    bounds.bottom = image.top + image.height;
+    patch.pixels = (void *)image.pixels;
+    patch.width = image.width;
+    patch.height = image.height;
+    patch.pitch = image.width * 4;
+    patch.depth = 32;
+    if (!mm_pixel_surface_valid(&patch))
+        return 0;
+    if (dst->depth == 16)
+    {
+        if (!font_scratch(services, image.width, image.height, 16, &words))
+            return 0;
+        pack_font_555(&patch, &words);
+        patch = words;
+    }
+    return copy_font_pixels(dst, &patch, &bounds, clip, region);
+}
+
 int mm_pixel_draw_coverage(const MMPixelSurface *target, const MMPixelCoverage *mask, MMI32 x, MMI32 y, MMU32 sample,
                             int blend_rgb, const MMPixelRect *clip, const struct MMRegion *region)
 {

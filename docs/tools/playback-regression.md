@@ -30225,3 +30225,29 @@ suite `20261205T012634Z-65699cad`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio packed text drawing (5 December 2026)
+
+The native fixture verified that a packed RGB555 draw preserves the
+reserved bit on untouched pixels, clears it on painted pixels, and respects
+the clip and row padding. Rejected painting and scratch allocation left
+the destination intact. With the C implementation under AddressSanitizer,
+36,000 differential draws matched snapshots, published bytes, provider
+failures and allocation counts across RGB555, BGR24 and XRGB32. The packed
+path passed strict C89 on Windows and cross-compiled for x86 and x64 Linux
+and ARM64 macOS.
+
+All 121 focused Windows x64 checks passed, including the packed text and
+portable pixel fixtures. The SDL runtime compile check, 30 x86 checks,
+the standalone x86 renderer, 25 Classic checks and 19 engine
+AddressSanitizer checks passed. SDL and Classic matched the reference
+save/load trace on their first runs. All nine Studio V3dmm workflow checks
+passed. Six VMM outputs, nine Studio screenshots and three Marcus fixture
+frames matched the prior bytes.
+
+The static-caption suite `20261205T013357Z-3d08f149`, scrolling-caption
+suite `20261205T013357Z-381c0370`, and background suite
+`20261205T013357Z-b66505f7` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

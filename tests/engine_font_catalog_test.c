@@ -561,6 +561,75 @@ static void check_font_paint(void)
     assert(patch.calls == 4 && !bounds.left && !bounds.top && !bounds.right && !bounds.bottom);
 }
 
+typedef struct TestPackedPaint
+{
+    MMU32 snapshot[6], patch[6];
+    unsigned char words[16];
+    int deny_paint, deny_words, paints, buffers;
+} TestPackedPaint;
+
+static int packed_scratch(void *context, MMI32 width, MMI32 height, MMI32 depth, MMPixelSurface *out)
+{
+    TestPackedPaint *test = context;
+    assert(width == 3 && height == 2 && (depth == 32 || depth == 16));
+    ++test->buffers;
+    if (depth == 16 && test->deny_words)
+        return 0;
+    out->pixels = depth == 32 ? (void *)test->snapshot : (void *)test->words;
+    out->width = width;
+    out->height = height;
+    out->pitch = depth == 32 ? 12 : 8;
+    out->depth = depth;
+    return 1;
+}
+
+static int packed_paint(void *context, const MMPixelSurface *source, MMFontPaintImage *out)
+{
+    TestPackedPaint *test = context;
+    ++test->paints;
+    assert(source->pixels == test->snapshot && source->depth == 32);
+    assert(test->snapshot[0] == 0x800000ffUL && test->snapshot[1] == 0x8000ff00UL &&
+           test->snapshot[2] == 0x80ff0000UL);
+    if (test->deny_paint)
+        return 0;
+    memcpy(test->patch, test->snapshot, sizeof(test->patch));
+    test->patch[0] = 0xff0000UL; /* Outside the clip. */
+    test->patch[2] = 0xff0000UL; /* Repainting drops the reserved bit. */
+    out->pixels = test->patch;
+    out->count = 6;
+    out->left = out->top = 0;
+    out->width = 3;
+    out->height = 2;
+    return 1;
+}
+
+static void check_packed_font_paint(void)
+{
+    static const unsigned char original[] = {31, 128, 224, 131, 0, 252, 93, 94,
+                                             31, 128, 224, 131, 0, 252, 95, 96};
+    unsigned char pixels[sizeof(original)];
+    MMPixelSurface target = {NULL, 3, 2, 8, 16};
+    static const MMPixelRect clip = {1, 0, 3, 1};
+    TestPackedPaint test = {{0}, {0}, {0}, 0, 0, 0, 0};
+    MMFontPackedPaint services = {NULL, packed_scratch, packed_paint};
+
+    memcpy(pixels, original, sizeof(pixels));
+    target.pixels = pixels;
+    services.context = &test;
+    test.deny_paint = 1;
+    assert(!mm_font_draw_packed(&target, &clip, NULL, &services));
+    assert(test.buffers == 1 && test.paints == 1 && !memcmp(pixels, original, sizeof(pixels)));
+    test.deny_paint = 0;
+    test.deny_words = 1;
+    assert(!mm_font_draw_packed(&target, &clip, NULL, &services));
+    assert(test.buffers == 3 && test.paints == 2 && !memcmp(pixels, original, sizeof(pixels)));
+    test.deny_words = 0;
+    assert(mm_font_draw_packed(&target, &clip, NULL, &services));
+    assert(test.buffers == 5 && test.paints == 3);
+    assert(!memcmp(pixels, original, 5) && pixels[5] == 124 &&
+           !memcmp(pixels + 6, original + 6, sizeof(pixels) - 6));
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -690,6 +759,7 @@ int main(void)
     check_font_cell_metrics();
     check_font_placement();
     check_font_paint();
+    check_packed_font_paint();
     check_glyph_composition();
     return 0;
 }

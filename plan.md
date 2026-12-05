@@ -3062,9 +3062,14 @@ to the source surface, blends the glyph and background planes, and handles
 cell fills and inversion. Studio supplies rasterized masks and output
 storage through the existing face interface.
 
-Next, move Studio's packed text surface snapshot and clipped publication
-into C89. Preserve the RGB555 reserved bit, row padding, region clipping,
-and publication only after the face has painted successfully.
+C89 now prepares Studio's packed text surface snapshot and publishes the
+painted patch through the clip and region. It preserves row padding and
+the RGB555 reserved bit on untouched and inverted pixels. The existing
+font providers still supply the painted patch.
+
+Next, move Studio's indexed text drawing into C89 for 1-, 4-, and 8-bit
+destinations. Preserve palette matching, opaque and inverted cells, and
+clipping through the current region.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
