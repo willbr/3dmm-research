@@ -125,6 +125,15 @@ static int TestNativeScrollbar(WindowApp *app, HWND window)
     bar->SetVal(-1, false);
     CHECK(bar->Val() == -1 && GetScrollPos(control, SB_CTL) == 6000);
 
+    RC shifted(9, 5, 63, 46);
+    CHECK(ValidateRect(control, nullptr));
+    receiver->SetPos(&shifted, nullptr);
+    CHECK(ControlHasBounds(control, window, RC(8, 46 - height, 64 - width, 46)));
+    CHECK(GetUpdateRect(control, nullptr, FALSE));
+    CHECK(ValidateRect(control, nullptr) && !GetUpdateRect(control, nullptr, FALSE));
+    receiver->SetPos(&shifted, nullptr);
+    CHECK(GetUpdateRect(control, nullptr, FALSE));
+
     app->Scroll(window, control, SB_THUMBTRACK, 9999);
     CHECK(receiver->received.size() == 1);
     auto command = receiver->received[0];

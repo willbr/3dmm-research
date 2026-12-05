@@ -3457,8 +3457,11 @@ at the start of a document scrollbar. Kauai supplies the control dimensions.
 C89 now owns native control attachment and teardown. It publishes the handle
 after successful registration, destroys handles whose registration fails,
 and clears and unregisters the binding before destroying an attached control.
-Next, move native control resize and redraw sequencing into C89, including
-the Windows invalidation and classic Mac visibility paths.
+C89 now sequences native control resize and redraw. Windows invalidates after
+placing the control. Classic Mac skips unchanged bounds, hides the control
+while resizing, and restores the port before copying offscreen draws.
+Next, move control activation refresh into C89, including classic Mac
+scrollbar enablement and size box invalidation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

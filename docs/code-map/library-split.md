@@ -9074,8 +9074,10 @@ It also computes the standard scrollbar, size box and client rectangles,
 including border overlaps and document splitter insets. Kauai supplies
 control dimensions and owns the native widgets and command delivery.
 `native_control.c` owns the native control binding and sequences registration,
-failure cleanup and unregister-before-destroy teardown. Kauai implements
-the native association and destruction calls.
+failure cleanup and unregister-before-destroy teardown. Its resize path
+orders Windows moves and invalidation and the classic Mac hide and place
+operations. It also selects when classic Mac shows or draws a control and
+restores the port before copying a draw. Kauai implements the native calls.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

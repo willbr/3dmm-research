@@ -2158,6 +2158,141 @@ static void native_control_binding(void)
     CHECK(!strcmp(probe.trace, "BDBUDBUD") && second.destroyed && probe.binding.handle == NULL);
 }
 
+typedef struct ControlDrawProbe
+{
+    MMNativeControlBinding control;
+    MMPixelRect current;
+    int fail, active, visible, retire_on_move;
+    char trace[16];
+    unsigned count;
+} ControlDrawProbe;
+
+static void control_step(ControlDrawProbe *p, char step)
+{
+    CHECK(p->count < sizeof(p->trace) - 1);
+    p->trace[p->count++] = step;
+    p->trace[p->count] = '\0';
+}
+
+static void current_control_bounds(void *handle, MMPixelRect *bounds)
+{
+    ControlDrawProbe *p = handle;
+    control_step(p, 'b');
+    *bounds = p->current;
+}
+
+static int begin_control_draw(void *context, int direct)
+{
+    ControlDrawProbe *p = context;
+    CHECK(!p->active);
+    control_step(p, direct ? 'd' : 'l');
+    if (p->fail)
+        return -2;
+    p->active = 1;
+    return 1;
+}
+
+static int begin_control_resize(void *context) { return begin_control_draw(context, 0); }
+
+static void hide_control(void *handle)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active);
+    control_step(p, 'h');
+    p->visible = 0;
+}
+
+static void place_control(void *handle, const MMPixelRect *bounds)
+{
+    ControlDrawProbe *p = handle;
+    control_step(p, 'm');
+    p->current = *bounds;
+    if (p->retire_on_move)
+        p->control.handle = NULL;
+}
+
+static void restore_control(void *context)
+{
+    ControlDrawProbe *p = context;
+    CHECK(p->active);
+    p->active = 0;
+    control_step(p, 'r');
+}
+
+static void invalidate_control(void *handle) { control_step(handle, 'i'); }
+
+static int control_visible(void *handle)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active);
+    control_step(p, 'v');
+    return p->visible;
+}
+
+static void show_control(void *handle)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active && !p->visible);
+    p->visible = 1;
+    control_step(p, 's');
+}
+
+static void draw_control(void *handle)
+{
+    ControlDrawProbe *p = handle;
+    CHECK(p->active);
+    control_step(p, 'p');
+}
+
+static int copy_control(void *context)
+{
+    ControlDrawProbe *p = context;
+    CHECK(!p->active);
+    control_step(p, 'c');
+    return 1;
+}
+
+static void native_control_display(void)
+{
+    static const MMNativeControlResizeServices win = {NULL, NULL, NULL, place_control, NULL, invalidate_control};
+    static const MMNativeControlResizeServices mac = {current_control_bounds, begin_control_resize, hide_control,
+        place_control, restore_control, NULL};
+    static const MMNativeControlDrawServices widget = {begin_control_draw, control_visible, show_control,
+        draw_control, restore_control, copy_control};
+    static const MMNativeControlDrawServices icon = {begin_control_draw, NULL, NULL,
+        draw_control, restore_control, copy_control};
+    static const MMPixelRect bounds = {4, 5, 24, 8};
+    ControlDrawProbe p = {0};
+    CHECK(mm_native_control_resize(&p.control, &bounds, &win, &p) == 1);
+    CHECK(mm_native_control_draw(NULL, 1, &widget, &p) == 1 && p.count == 0);
+    p.control.handle = &p;
+    CHECK(mm_native_control_resize(&p.control, &bounds, &win, &p) == 1);
+    CHECK(mm_native_control_resize(&p.control, &bounds, &win, &p) == 1 && !strcmp(p.trace, "mimi"));
+    p.retire_on_move = 1;
+    CHECK(mm_native_control_resize(&p.control, &bounds, &win, &p) == 1 && !strcmp(p.trace, "mimim"));
+
+    p.count = 0;
+    p.control.handle = &p;
+    p.retire_on_move = 0;
+    p.visible = 1;
+    CHECK(mm_native_control_resize(&p.control, &bounds, &mac, &p) == 1 && !strcmp(p.trace, "b"));
+    p.current.top = 8;
+    p.fail = 1;
+    CHECK(mm_native_control_resize(&p.control, &bounds, &mac, &p) == -2 && !strcmp(p.trace, "bbl"));
+    CHECK(p.visible && p.current.top == 8);
+    p.fail = 0;
+    p.count = 0;
+    CHECK(mm_native_control_resize(&p.control, &bounds, &mac, &p) == 1 && !strcmp(p.trace, "blhmr"));
+    CHECK(!p.visible && !p.active && layout_rect(&p.current, 4, 5, 24, 8));
+    p.count = 0;
+    CHECK(mm_native_control_draw(&p, 1, &widget, &p) == 1 && !strcmp(p.trace, "dvsr"));
+    CHECK(mm_native_control_draw(&p, 0, &widget, &p) == 1 && !strcmp(p.trace, "dvsrlvprc"));
+    CHECK(mm_native_control_draw(&p, 0, &icon, &p) == 1 && !strcmp(p.trace, "dvsrlvprclprc"));
+    p.count = 0;
+    p.fail = 1;
+    CHECK(mm_native_control_draw(&p, 1, &widget, &p) == -2 && !strcmp(p.trace, "d"));
+}
+
 int main(void)
 {
     graphs();
@@ -2175,6 +2310,7 @@ int main(void)
     scrollbar_values();
     scrollbar_tracking();
     native_control_binding();
+    native_control_display();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();

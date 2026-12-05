@@ -10,8 +10,15 @@
     Standard controls.
 
 ***************************************************************************/
+#ifdef MAC
+#include <exception>
+#include <new>
+#endif
 #include "frame.h"
 ASSERTNAME
+#ifdef MAC
+#include "document_storage_host.h"
+#endif
 
 #ifdef WIN
 achar _szCtlProp[] = PszLit("Control");
@@ -102,79 +109,124 @@ PControl Control::PctlFromHctl(HControl hctl)
 #endif
 }
 
+#ifdef MAC
+struct MacControlPort
+{
+    PGraphicsObject owner;
+    PGraphicsEnvironment destination;
+    RC *clip;
+    alignas(GraphicsEnvironment) unsigned char storage[sizeof(GraphicsEnvironment)];
+    PGraphicsEnvironment active = nullptr;
+    bool ownsPort = false;
+    DocumentStorageHost errors{nullptr};
+
+    MacControlPort(PGraphicsObject owner, PGraphicsEnvironment destination, RC *clip = nullptr)
+        : owner(owner), destination(destination), clip(clip)
+    {
+    }
+
+    ~MacControlPort()
+    {
+        if (ownsPort)
+            active->~GraphicsEnvironment();
+    }
+
+    static int Begin(void *context, int direct)
+    {
+        auto &port = *static_cast<MacControlPort *>(context);
+        return port.errors.Guard([&] {
+            port.active = direct ? port.destination : ::new (port.storage) GraphicsEnvironment(port.owner);
+            port.ownsPort = !direct;
+            if (port.clip)
+                port.active->ClipRc(port.clip);
+            port.active->Set();
+            return 1;
+        });
+    }
+
+    static void Restore(void *context)
+    {
+        static_cast<MacControlPort *>(context)->active->Restore();
+    }
+
+    static int Copy(void *context)
+    {
+        auto &port = *static_cast<MacControlPort *>(context);
+        return port.errors.Guard([&] {
+            RC visible;
+            if (port.clip)
+                visible = *port.clip;
+            else
+                port.owner->GetRcVis(&visible, cooLocal);
+            port.destination->CopyPixels(port.active, &visible, &visible);
+            return 1;
+        });
+    }
+};
+#endif
+
 /***************************************************************************
     The control may have been moved - move the OS control.
 ***************************************************************************/
 void Control::_NewRc(void)
 {
-    RC rc;
-    SystemRectangle rcs;
-    CoreNative::WindowHandle hwnd;
-
-    const auto hctl = _Hctl();
-    if (hctl == hNil)
+#if defined(WIN) || defined(MAC)
+    if (!_Hctl())
         return;
-
-    hwnd = _HwndGetRc(&rc);
+    RC rc;
+    const auto hwnd = _HwndGetRc(&rc);
     Assert(hwnd != hNil, "control isn't based in an hwnd");
-    rcs = SystemRectangle(rc);
+    const auto native = SystemRectangle(rc);
+    const MMPixelRect bounds{native.left, native.top, native.right, native.bottom};
 #ifdef MAC
-    SystemRectangle rcsOld = (*hctl)->contrlRect;
-
-    if (!EqualRect(&rcs, &rcsOld))
-    {
-        GraphicsEnvironment gnv(this);
-
-        // clip out everything - hide it, then move and size it
-        // don't make it visible again - we do that in the Draw
-        // routine
-        rc.Zero();
-        gnv.ClipRc(&rc);
-        gnv.Set();
-        HideControl(hctl);
-        MoveControl(hctl, rcs.left, rcs.top);
-        SizeControl(hctl, rcs.right - rcs.left, rcs.bottom - rcs.top);
-        gnv.Restore();
-    }
-#endif // MAC
-#ifdef WIN
-    MoveWindow(hctl, rcs.left, rcs.top, rcs.right - rcs.left, rcs.bottom - rcs.top, fFalse);
-    InvalidateRect(hctl, pvNil, fFalse);
-#endif // WIN
+    static const MMNativeControlResizeServices services{
+        [](void *handle, MMPixelRect *current) {
+            const auto &rect = (*static_cast<HControl>(handle))->contrlRect;
+            *current = {rect.left, rect.top, rect.right, rect.bottom};
+        },
+        [](void *context) { return MacControlPort::Begin(context, 0); },
+        [](void *handle) { HideControl(static_cast<HControl>(handle)); },
+        [](void *handle, const MMPixelRect *rect) {
+            const auto control = static_cast<HControl>(handle);
+            MoveControl(control, rect->left, rect->top);
+            SizeControl(control, rect->right - rect->left, rect->bottom - rect->top);
+        },
+        MacControlPort::Restore,
+        nullptr};
+    RC empty(0, 0, 0, 0);
+    MacControlPort port(this, nullptr, &empty);
+    mm_native_control_resize(&_control, &bounds, &services, &port);
+    port.errors.Rethrow();
+#else
+    static const MMNativeControlResizeServices services{
+        nullptr, nullptr, nullptr,
+        [](void *handle, const MMPixelRect *rect) {
+            MoveWindow(static_cast<HControl>(handle), rect->left, rect->top, rect->right - rect->left,
+                       rect->bottom - rect->top, fFalse);
+        },
+        nullptr,
+        [](void *handle) { InvalidateRect(static_cast<HControl>(handle), pvNil, fFalse); }};
+    mm_native_control_resize(&_control, &bounds, &services, nullptr);
+#endif
+#endif
 }
 
 #ifdef MAC
-/***************************************************************************
-    Draw routine for a control.
-***************************************************************************/
 void Control::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 {
     const auto hctl = _Hctl();
-    if (hctl == hNil)
+    if (!hctl)
         return;
-    if (pgnv->Pgpt() == Pgpt())
-    {
-        pgnv->Set();
-        if (!(*hctl)->contrlVis)
-            ShowControl(hctl);
-        else
-            Draw1Control(hctl);
-        pgnv->Restore();
-    }
-    else
-    {
-        RC rc;
-        GraphicsEnvironment gnv(this);
-
-        gnv.Set();
-        if (!(*hctl)->contrlVis)
-            ShowControl(hctl);
-        else
-            Draw1Control(hctl);
-        gnv.Restore();
-        GetRcVis(&rc, cooLocal);
-        pgnv->CopyPixels(&gnv, &rc, &rc);
-    }
+    static const MMNativeControlDrawServices services{
+        MacControlPort::Begin,
+        [](void *handle) -> int { return (*static_cast<HControl>(handle))->contrlVis != 0; },
+        [](void *handle) { ShowControl(static_cast<HControl>(handle)); },
+        [](void *handle) { Draw1Control(static_cast<HControl>(handle)); },
+        MacControlPort::Restore,
+        MacControlPort::Copy};
+    MacControlPort port(this, pgnv);
+    mm_native_control_draw(hctl, pgnv->Pgpt() == Pgpt(), &services, &port);
+    port.errors.Rethrow();
 }
 #endif // MAC
 
@@ -559,30 +611,17 @@ PWindowSizeBox WindowSizeBox::PwsbNew(PGraphicsObject pgob, ulong grfgob)
 ***************************************************************************/
 void WindowSizeBox::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 {
-    CoreNative::WindowHandle hwnd;
-    RC rc;
-
-    hwnd = PgobPar()->Hwnd();
+    const auto hwnd = PgobPar()->Hwnd();
     Assert(hwnd != hNil, "hwnd nil");
-    GetRcVis(&rc, cooLocal);
-
-    if (pgnv->Pgpt() == Pgpt())
-    {
-        pgnv->ClipRc(&rc);
-        pgnv->Set();
-        DrawGrowIcon(&hwnd->port);
-        pgnv->Restore();
-    }
-    else
-    {
-        GraphicsEnvironment gnv(this);
-
-        gnv.ClipRc(&rc);
-        gnv.Set();
-        DrawGrowIcon(&hwnd->port);
-        gnv.Restore();
-        pgnv->CopyPixels(&gnv, &rc, &rc);
-    }
+    RC visible;
+    GetRcVis(&visible, cooLocal);
+    static const MMNativeControlDrawServices services{
+        MacControlPort::Begin, nullptr, nullptr,
+        [](void *handle) { DrawGrowIcon(&static_cast<CoreNative::WindowHandle>(handle)->port); },
+        MacControlPort::Restore, MacControlPort::Copy};
+    MacControlPort port(this, pgnv, &visible);
+    mm_native_control_draw(hwnd, pgnv->Pgpt() == Pgpt(), &services, &port);
+    port.errors.Rethrow();
 }
 
 /***************************************************************************
