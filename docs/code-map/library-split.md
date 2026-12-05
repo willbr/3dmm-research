@@ -8938,6 +8938,11 @@ the live representation key and opens each candidate.
 `kidspace_fill.c` fits FILL dimensions, centers the registered rectangle,
 tests local points, and supplies the clipped rectangle for fills with a
 visible ink. Kauai supplies the existing patterned draw call.
+`kidspace_bitmap.c` owns the retained cache reference for MBMP and MASK
+and lowers the resource's priority when a streaming representation ends.
+It supplies registered bounds, local hit tests and an unscaled MBMP draw
+destination. MASK participates in hit testing and bounds measurement.
+A missing resource yields an empty rectangle and counts as a hit.
 `kidspace_tile.c` computes the flex extents and content bounds. It scales
 bitmap registration points proportionally and maps hit tests through the
 repeated bitmap segments. It also visits clipped tile cells in draw order

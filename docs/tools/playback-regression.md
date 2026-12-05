@@ -31973,3 +31973,32 @@ retail pixel comparisons. Static-caption suite `20261205T124407Z-db137df9`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace bitmap representations (5 December 2026)
+
+The probe used 3,618 bitmap child links from 700 Kidspace descriptors in
+13 retail archives. It matched registered and content bounds for 3,017
+decoded MBMPs and 87 decoded MASKs, 3,017 draw destinations and 200,320
+point tests. It also compared 26 injected missing resources. The fixture
+verifies lazy lookup, MASK hit testing without draw dispatch, and eviction
+of a streamed bitmap when its last retained reference is released. A
+standalone C consumer passed with a real typed resource cache. Strict C89
+compilation passed on Windows x86 and x64 and Linux x64.
+
+Classic x86 passed five focused tests and classic x64 passed nine. The
+34-test portable x64 suite included `masked-bitmap` and `mbmp-pixels` and
+passed alongside the separately run window lifecycle test. Native SDL
+passed eight of nine with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene, Help, save prompt
+and all sampled Movie Techniques screens matched the preceding build.
+Movie Techniques decoded 130 frames, presented 131 and queued and consumed
+477,736 PCM bytes. All nine Studio V3dmm checks passed. Six VMM files, nine
+camera images and three Marcus fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T125622Z-3d38e6a3`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

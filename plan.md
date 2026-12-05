@@ -3351,9 +3351,12 @@ nested deferral. The existing policy for attached and mouse sounds stops
 previous instances and suppresses new playback.
 C89 now owns Kidspace FILL registration, preferred dimensions, hit
 testing, and selection of the clipped rectangle for visible fills.
-Next, move Kidspace MBMP and MASK representation policy into C89,
-preserving cache ownership and streaming priority, draw and hit-test
-differences, registration, and missing-bitmap fallbacks.
+C89 now owns Kidspace MBMP and MASK cache references, streaming priority,
+registered and content bounds, and hit testing. MBMP draws at its local
+natural size. Missing resources keep the legacy hit and bounds fallbacks.
+Next, finish the Kidspace TILE representation by moving its bitmap
+ownership, fetch and draw dispatch into C89. Preserve its missing-bitmap
+fallbacks and use the shared bitmap cache policy.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

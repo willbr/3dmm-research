@@ -52,6 +52,9 @@ static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xfffffff
 static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPPRESS == kcnoToolTipNoAffect,
               "Kidspace tooltip constants must match the engine");
 static_assert(MM_PIXEL_LOGICAL_CLEAR == kluAcrClear, "Kidspace transparent fill ink must match the engine");
+static_assert(MM_KIDSPACE_TAG_BITMAP == kctgMbmp && ctgNil == 0 && rscNil == 0 &&
+                  int(crepToss) == MM_RESOURCE_TOSS_PRIORITY,
+              "Kidspace bitmap cache constants must match the engine");
 static_assert(MM_KIDSPACE_FILTER_NO_SCRIPT == chidNil && cidNil == 0 && hidNil == 0,
               "Kidspace command filter constants must match the engine");
 static_assert(MM_SOUND_WAVE == kctgWave && MM_SOUND_MIDI == kctgMidi &&
@@ -1694,10 +1697,7 @@ PGraphicalObjectRepresentationBitmap GraphicalObjectRepresentationBitmap::PgorbN
     if (pvNil == (pgorb = NewObj GraphicalObjectRepresentationBitmap))
         return pvNil;
 
-    pgorb->_resourceCache = cache;
-    mm_resource_cache_retain(cache);
-    pgorb->_ctg = ctg;
-    pgorb->_cno = cno;
+    mm_kidspace_bitmap_init(&pgorb->_bitmap, cache, ctg, cno, ReadCachedMaskedBitmap);
     AssertPo(pgorb, 0);
     return pgorb;
 }
@@ -1707,10 +1707,7 @@ PGraphicalObjectRepresentationBitmap GraphicalObjectRepresentationBitmap::PgorbN
 ***************************************************************************/
 GraphicalObjectRepresentationBitmap::~GraphicalObjectRepresentationBitmap(void)
 {
-    if (_fStream && pvNil != _resourceCache && ctgNil != _ctg)
-        mm_resource_cache_priority(_resourceCache, crepToss, _ctg, _cno, ReadCachedMaskedBitmap, rscNil);
-    if (_resourceCache)
-        mm_resource_cache_release(_resourceCache);
+    mm_kidspace_bitmap_dispose(&_bitmap);
 }
 
 /***************************************************************************
@@ -1721,21 +1718,30 @@ void GraphicalObjectRepresentationBitmap::Draw(PGraphicsEnvironment pgnv, RC *pr
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
-    PMaskedBitmapMBMP pmbmp;
-    RC rc;
 
-    if (kctgMbmp != _ctg)
-        return;
-
-    if (pvNil != (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
+    struct DrawHost
     {
-        AssertMaskedBitmap(pmbmp);
-        GetMaskedBitmapBounds(pmbmp, &rc);
-        rc.OffsetToOrigin();
-        pgnv->DrawMbmp(pmbmp, &rc);
-        ReleaseMaskedBitmap(&pmbmp);
-    }
-    else
+        PGraphicsEnvironment graphics;
+        std::exception_ptr error;
+    } host{pgnv, {}};
+    const auto status = mm_kidspace_bitmap_draw(
+        &_bitmap,
+        [](void *context, MMMaskedOwner *bitmap, const MMPixelRect *destination) {
+            auto &host = *static_cast<DrawHost *>(context);
+            try
+            {
+                RC rect(destination->left, destination->top, destination->right, destination->bottom);
+                host.graphics->DrawMbmp(bitmap, &rect);
+            }
+            catch (...)
+            {
+                host.error = std::current_exception();
+            }
+        },
+        &host);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    if (status == MM_KIDSPACE_BITMAP_MISSING)
         Warn("Couldn't load kidspace bitmap");
 }
 
@@ -1745,21 +1751,10 @@ void GraphicalObjectRepresentationBitmap::Draw(PGraphicsEnvironment pgnv, RC *pr
 bool GraphicalObjectRepresentationBitmap::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-    PMaskedBitmapMBMP pmbmp;
-    RC rc;
-    bool fRet;
-
-    if (pvNil == (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
-    {
+    const auto hit = mm_kidspace_bitmap_hit(&_bitmap, static_cast<MMI32>(xp), static_cast<MMI32>(yp));
+    if (hit == MM_KIDSPACE_BITMAP_MISSING)
         Warn("Couldn't load kidspace bitmap");
-        return fTrue;
-    }
-
-    AssertMaskedBitmap(pmbmp);
-    GetMaskedBitmapBounds(pmbmp, &rc);
-    fRet = MaskedBitmapContains(pmbmp, xp + rc.xpLeft, yp + rc.ypTop);
-    ReleaseMaskedBitmap(&pmbmp);
-    return fRet;
+    return hit != 0;
 }
 
 /***************************************************************************
@@ -1775,6 +1770,14 @@ void GraphicalObjectRepresentationBitmap::SetDxpDyp(long dxpPref, long dypPref)
     // GraphicalObjectRepresentationBitmap's are not resizeable, so we do nothing
 }
 
+static void GetKidspaceBitmapBounds(const MMKidspaceBitmap &bitmap, bool content, RC *rect)
+{
+    MMPixelRect bounds;
+    if (mm_kidspace_bitmap_bounds(&bitmap, content, &bounds) == MM_KIDSPACE_BITMAP_MISSING)
+        Warn("Couldn't load kidspace bitmap");
+    rect->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
+}
+
 /***************************************************************************
     Get the natural rectangle.
 ***************************************************************************/
@@ -1782,20 +1785,7 @@ void GraphicalObjectRepresentationBitmap::GetRc(RC *prc)
 {
     AssertThis(0);
     AssertVarMem(prc);
-
-    PMaskedBitmapMBMP pmbmp;
-
-    if (pvNil != (pmbmp = FetchMaskedBitmap(_resourceCache, _ctg, _cno)))
-    {
-        AssertMaskedBitmap(pmbmp);
-        GetMaskedBitmapBounds(pmbmp, prc);
-        ReleaseMaskedBitmap(&pmbmp);
-    }
-    else
-    {
-        Warn("Couldn't load kidspace bitmap");
-        prc->Zero();
-    }
+    GetKidspaceBitmapBounds(_bitmap, false, prc);
 }
 
 /***************************************************************************
@@ -1806,8 +1796,7 @@ void GraphicalObjectRepresentationBitmap::GetRcContent(RC *prc)
     AssertThis(0);
     AssertVarMem(prc);
 
-    GetRc(prc);
-    prc->OffsetToOrigin();
+    GetKidspaceBitmapBounds(_bitmap, true, prc);
 }
 
 /***************************************************************************
@@ -1817,7 +1806,7 @@ void GraphicalObjectRepresentationBitmap::GetRcContent(RC *prc)
 void GraphicalObjectRepresentationBitmap::Stream(bool fStream)
 {
     AssertThis(0);
-    _fStream = FPure(fStream);
+    _bitmap.streaming = fStream;
 }
 
 /***************************************************************************

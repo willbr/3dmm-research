@@ -16,6 +16,7 @@
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_bitmap.h"
 #include "mm/kidspace_fill.h"
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
@@ -97,10 +98,7 @@ class GraphicalObjectRepresentationBitmap : public GraphicalObjectRepresentation
     RTCLASS_DEC
 
   protected:
-    MMResourceCache *_resourceCache = nullptr;
-    ChunkTagOrType _ctg;
-    ChunkNumber _cno;
-    bool _fStream;
+    MMKidspaceBitmap _bitmap{};
 
     ~GraphicalObjectRepresentationBitmap(void);
 

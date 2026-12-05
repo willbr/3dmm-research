@@ -665,7 +665,8 @@ target_sources(mm-engine-c89 PRIVATE src/script_resource.c src/script_runtime.c 
                                      src/script_dialect.c src/script_disassemble.c src/lexer.c src/chunky_lexer.c
                                      src/chunky_source.c src/chunky_collection.c src/chunky_assembly.c
                                      src/chunky_listing.c src/chunky_decompile.c)
-target_sources(mm-engine-c89 PRIVATE src/studio_resource.c src/kidspace_fill.c src/kidspace_tile.c src/kidspace_placement.c
+target_sources(mm-engine-c89 PRIVATE src/studio_resource.c src/kidspace_fill.c src/kidspace_bitmap.c src/kidspace_tile.c
+                                     src/kidspace_placement.c
                                      src/kidspace_animation.c src/kidspace_mouse.c src/kidspace_routing.c
                                      src/kidspace_filter.c src/kidspace_sound.c)
 target_sources(mm-engine-c89 PRIVATE src/audioman.c)
@@ -1622,6 +1623,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_decompile.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_resource.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_fill.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_bitmap.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_tile.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_placement.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_animation.c"

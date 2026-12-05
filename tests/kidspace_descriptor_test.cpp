@@ -7,8 +7,10 @@
 #include <utility>
 #include <vector>
 #include "kidspace_descriptor.h"
+#include "mbmp.h"
 #include "mm/help_text.h"
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_bitmap.h"
 #include "mm/kidspace_fill.h"
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
@@ -214,6 +216,74 @@ static void TestFillLayout()
     mm_kidspace_fill_init(&layout, &fill);
     CHECK(!mm_kidspace_fill_contains(&layout, 0, 0) && !mm_kidspace_fill_draw_rect(&layout, &partial, &rect));
     checkRect(0, 1, 3, 8);
+}
+
+static void TestBitmapRepresentation()
+{
+    const byte source[] = {1, 2, 0, 4, 5, 0, 7, 8, 9, 10, 11, 12};
+    const RC image(0, 0, 4, 3);
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    const auto add = [&](ChunkTagOrType type, bool mask) {
+        auto owner = NewMaskedBitmap(source, 4, 3, &image, 4, -2, 0, mask ? fmbmpMask : fmbmpNil, 31);
+        DataBlock block;
+        ChunkNumber number;
+        CHECK(owner && file->FAdd(MaskedBitmapSize(owner), type, &number, &block));
+        CHECK(WriteMaskedBitmap(owner, &block));
+        ReleaseMaskedBitmap(&owner);
+        return number;
+    };
+    const auto colour = add(kctgMbmp, false), mask = add(kctgMask, true);
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    auto cache = resources->CoreCache();
+    MMKidspaceBitmap sprite, stencil, missing;
+    mm_kidspace_bitmap_init(&sprite, cache, kctgMbmp, colour, ReadCachedMaskedBitmap);
+    mm_kidspace_bitmap_init(&stencil, cache, kctgMask, mask, ReadCachedMaskedBitmap);
+    mm_kidspace_bitmap_init(&missing, cache, kctgMbmp, 0xffffff01U, ReadCachedMaskedBitmap);
+    ReleasePpo(&resources);
+    const auto cached = [&](MMU32 type, MMU32 number) {
+        return static_cast<PMaskedBitmapMBMP>(mm_resource_cache_find(cache, type, number, ReadCachedMaskedBitmap, 0));
+    };
+
+    int drawn = 0;
+    const MMKidspaceBitmapDraw draw = [](void *context, MMMaskedOwner *owner, const MMPixelRect *rect) {
+        CHECK(owner && rect->left == 0 && rect->top == 0 && rect->right == 4 && rect->bottom == 3);
+        ++*static_cast<int *>(context);
+    };
+    CHECK(!cached(kctgMbmp, colour) && !cached(kctgMask, mask));
+    CHECK(mm_kidspace_bitmap_draw(&stencil, draw, &drawn) == 0 && !cached(kctgMask, mask));
+    CHECK(mm_kidspace_bitmap_draw(&sprite, draw, &drawn) == 1 && drawn == 1);
+    for (const auto *bitmap : {&sprite, &stencil})
+    {
+        MMPixelRect bounds;
+        CHECK(mm_kidspace_bitmap_bounds(bitmap, 0, &bounds) == 1);
+        CHECK(bounds.left == -4 && bounds.top == 2 && bounds.right == 0 && bounds.bottom == 5);
+        CHECK(mm_kidspace_bitmap_bounds(bitmap, 1, &bounds) == 1);
+        CHECK(bounds.left == 0 && bounds.top == 0 && bounds.right == 4 && bounds.bottom == 3);
+        CHECK(mm_kidspace_bitmap_hit(bitmap, 0, 0) == 1 && mm_kidspace_bitmap_hit(bitmap, 3, 2) == 1);
+        CHECK(mm_kidspace_bitmap_hit(bitmap, 2, 0) == 0 && mm_kidspace_bitmap_hit(bitmap, 1, 1) == 0);
+        CHECK(mm_kidspace_bitmap_hit(bitmap, -1, 0) == 0 && mm_kidspace_bitmap_hit(bitmap, 4, 0) == 0);
+    }
+    MMPixelRect bounds{1, 2, 3, 4};
+    CHECK(mm_kidspace_bitmap_draw(&missing, draw, &drawn) == MM_KIDSPACE_BITMAP_MISSING && drawn == 1);
+    CHECK(mm_kidspace_bitmap_hit(&missing, 2, 1) == MM_KIDSPACE_BITMAP_MISSING);
+    CHECK(mm_kidspace_bitmap_bounds(&missing, 0, &bounds) == MM_KIDSPACE_BITMAP_MISSING);
+    CHECK(bounds.left == 0 && bounds.top == 0 && bounds.right == 0 && bounds.bottom == 0);
+
+    auto held = cached(kctgMbmp, colour);
+    CHECK(held && mm_masked_owner_binding(held)->priority == MM_RESOURCE_NORMAL_PRIORITY);
+    sprite.streaming = 1;
+    mm_kidspace_bitmap_dispose(&sprite);
+    CHECK(mm_masked_owner_binding(held)->priority == MM_RESOURCE_TOSS_PRIORITY);
+    ReleaseMaskedBitmap(&held);
+    CHECK(!cached(kctgMbmp, colour));
+    mm_kidspace_bitmap_dispose(&stencil);
+    held = cached(kctgMask, mask);
+    CHECK(held && mm_masked_owner_binding(held)->priority == MM_RESOURCE_NORMAL_PRIORITY);
+    ReleaseMaskedBitmap(&held);
+    mm_kidspace_bitmap_dispose(&missing);
+    ReleasePpo(&file);
 }
 
 static void TestFillAndTileResources()
@@ -1671,6 +1741,7 @@ int main()
     TestVideoResource();
     TestFillAndTileResources();
     TestFillLayout();
+    TestBitmapRepresentation();
     TestTileLayout();
     TestTileDrawing();
     TestRepresentationPlacement();
