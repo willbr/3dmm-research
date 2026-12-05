@@ -3,22 +3,21 @@
 #ifndef PICTURE_DATA_H
 #define PICTURE_DATA_H
 #include "kauai_core.h"
+#include "mm/picture_data.h"
 
 // Stored native picture envelope: four signed 32-bit bounds and a 32-bit
 // total byte count, followed by opaque native bytes. Windows META uses little
 // endian; historical Mac PICT uses big endian. No GDI decoding takes place.
 class PictureData
 {
-    HQ _bytes = hqNil;
-    LegacyLong _count = 0;
-    RC _bounds = RC(0, 0, 0, 0);
+    MMPictureData _record{};
 
   public:
-    static constexpr LegacyLong HeaderBytes = 20;
+    static constexpr LegacyLong HeaderBytes = MM_PICTURE_HEADER_BYTES;
     PictureData() = default;
     ~PictureData()
     {
-        FreePhq(&_bytes);
+        mm_picture_data_clear(&_record);
     }
     PictureData(const PictureData &) = delete;
     PictureData &operator=(const PictureData &) = delete;
@@ -28,19 +27,20 @@ class PictureData
     bool FWrite(PDataBlock block) const;
     LegacyLong CbOnFile() const
     {
-        return _count;
+        return _record.length;
     }
     RC Bounds() const
     {
-        return _bounds;
+        const auto &bounds = _record.bounds;
+        return RC(bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
     const byte *Payload() const
     {
-        return _bytes ? static_cast<const byte *>(QvFromHq(_bytes)) + HeaderBytes : pvNil;
+        return _record.handle ? static_cast<const byte *>(QvFromHq(_record.handle)) + HeaderBytes : pvNil;
     }
     LegacyLong PayloadBytes() const
     {
-        return _count ? _count - HeaderBytes : 0;
+        return _record.length ? _record.length - HeaderBytes : 0;
     }
 };
 #endif

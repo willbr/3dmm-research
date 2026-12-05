@@ -9575,11 +9575,12 @@ Completed platform steps, kept separate from file-format changes:
    opaque cache. `region_gdi.c` constructs, translates and releases native
    `HRGN` handles. `region_native_win.cpp` adapts the Kauai allocator and
    `regionwin.cpp` provides the legacy native region operations.
-   Native picture rendering/import (`pic.cpp`,
-   `picwin.cpp`) also lives there. `PictureData` in core reads/writes the original
-   20-byte picture envelope and preserves the opaque payload, including byte order.
-   It cannot render EMF/PICT. Loading a Windows picture and saving it again retains
-   its stored bytes. BMP header structures are fixed-width and SDK-independent.
+   Native picture rendering and import use the Kauai Windows adapter and
+   `picture_gdi.c`. The SDK-free `picture_data.c` in the C89 engine owns and
+   validates the 20-byte envelope and opaque payload. `PictureData` adapts
+   Kauai blocks and handles. Both the little-endian Windows and big-endian
+   Mac forms preserve their stored bytes when saved. BMP header structures
+   are fixed-width and SDK-independent.
 6. `LegacyLong`/`LegacyUlong` explicitly retain 32-bit Kauai words on LP64 and
    remain `long`/`unsigned long` on Windows. BRender C scalars/colours follow the
    same width contract. Wire-layout assertions, exact integer multiply/divide,

@@ -31086,3 +31086,27 @@ matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 shared picture envelope (5 December 2026)
+
+The picture-data fixtures checked little-endian Windows and big-endian
+Mac envelopes, exact saves, rejected bounds and lengths, and replacement
+from a borrowed payload. Fault injection verified that allocation, lock,
+read and write failures preserved the previous record. The legacy Mac
+adapter uses the C header functions. Native Mac runtime execution remains
+unverified.
+
+The shared module passed strict C89 for Windows x86 and x64 and Linux
+x64. Classic passed six focused checks, portable Windows x64 passed 13
+including `picture-portable`, and x86 passed two. The existing 24-pixel
+System font metrics mismatch still fails the native SDL `font-gdi`
+fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T060653Z-da6e5e92` matched retail frame sequence and mixed PCM
+for both players and sound requests for SDL. All twelve comparison
+statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

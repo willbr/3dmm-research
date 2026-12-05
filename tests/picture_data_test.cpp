@@ -55,6 +55,16 @@ int main()
         Check(!loaded.FRead(&block, big != 0));
         // Failure must leave the previously loaded payload intact.
         Check(loaded.PayloadBytes() == sizeof(payload) && !std::memcmp(loaded.Payload(), payload, sizeof(payload)));
+        Check(block.FWriteRgb(original, sizeof(original), 0));
+        Check(block.FWriteRgb(original + 4, 4, 12)); // Bottom equals top.
+        Check(!loaded.FRead(&block, big != 0));
+        read = loaded.Bounds();
+        Check(read == bounds && !std::memcmp(loaded.Payload(), payload, sizeof(payload)));
+
+        RC replacement(-20, -5, 10, 25);
+        Check(loaded.FInit(replacement, loaded.Payload(), loaded.PayloadBytes(), big != 0));
+        read = loaded.Bounds();
+        Check(read == replacement && !std::memcmp(loaded.Payload(), payload, sizeof(payload)));
     }
     ReleasePpo(&file);
     return 0;

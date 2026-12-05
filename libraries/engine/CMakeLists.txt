@@ -658,6 +658,7 @@ target_sources(mm-engine-c89 PRIVATE src/body_runtime.c src/body_geometry.c src/
 target_sources(mm-engine-c89 PRIVATE src/template_create.c)
 target_sources(mm-engine-c89 PRIVATE src/template_runtime.c)
 target_sources(mm-engine-c89 PRIVATE src/action_definition.c)
+target_sources(mm-engine-c89 PRIVATE src/picture_data.c)
 target_sources(mm-engine-c89 PRIVATE src/font_resource.c)
 target_sources(mm-engine-c89 PRIVATE src/script_resource.c src/script_runtime.c src/script_strings.c src/script_vm.c
                                      src/script_kidspace.c src/script_compile.c src/script_infix.c
@@ -1595,6 +1596,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/template_create.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/template_runtime.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/action_definition.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/picture_data.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/font_resource.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/script_resource.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/random.c"

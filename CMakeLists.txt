@@ -1022,7 +1022,7 @@ target_sources(kauai-core
     # WinMM output remains on the gui target in midi_stream_win.cpp.
     "${PROJECT_SOURCE_DIR}/kauai/src/midi.cpp"
     "${PROJECT_SOURCE_DIR}/kauai/src/mididev2.cpp"
-    # Fixed picture envelope and opaque payload; native decoding is on kauai.
+    # Picture envelope adapter for Kauai blocks and allocation tracking.
     "${PROJECT_SOURCE_DIR}/kauai/src/picture_data.cpp"
     "${PROJECT_SOURCE_DIR}/kauai/src/dialog_resource.cpp"
     "${PROJECT_SOURCE_DIR}/kauai/src/dialog_session.cpp"

@@ -3220,9 +3220,15 @@ run in C89. WMF import validates the declared size against the stream
 before allocating or converting the file. Stored pictures retain their
 original envelope and payload when saved again.
 
-Next, move the shared picture envelope from `picture_data.cpp` into the
-C89 engine. Preserve the Windows and Mac byte order, bounds validation
-and original payload bytes across native and portable hosts.
+The C89 engine now owns the shared Windows and Mac picture envelope.
+It validates the bounds and record length, stores the original wire bytes
+and publishes a replacement only after a successful read or encode.
+Kauai supplies the block streams and handle allocation. The legacy Mac
+adapter uses the common big-endian header functions.
+
+Next, move Windows palette creation and selection out of `gfxwin.cpp`.
+Preserve the identity palette's device indices, DIB table updates and
+the RGB fallback when a DC cannot select a palette.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

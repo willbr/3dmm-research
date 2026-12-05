@@ -61,20 +61,22 @@ PPicture Picture::PpicRead(PDataBlock pblck)
 {
     AssertPo(pblck, fblckReadable);
     HPIC hpic;
-    PICH pich;
+    byte header[MM_PICTURE_HEADER_BYTES];
+    MMPixelRect bounds;
     PPicture ppic;
-    RC rc;
     bool fT;
 
-    if (!pblck->FUnpackData() || pblck->Cb() <= size(PICH) + size(Picture) || !pblck->FReadRgb(&pich, size(PICH), 0) ||
-        pich.rc.FEmpty() || pich.cb != pblck->Cb())
+    if (!pblck->FUnpackData() || pblck->Cb() <= MM_PICTURE_HEADER_BYTES + size(Picture) ||
+        !pblck->FReadRgb(header, sizeof(header), 0) ||
+        !mm_picture_header_decode(header, pblck->Cb(), true, &bounds))
     {
         return pvNil;
     }
-    if (hNil == (hpic = (HPIC)NewHandle(pich.cb - size(PICH))))
+    const LegacyLong payload = pblck->Cb() - MM_PICTURE_HEADER_BYTES;
+    if (hNil == (hpic = (HPIC)NewHandle(payload)))
         return pvNil;
     HLock((HN)hpic);
-    fT = pblck->FReadRgb(*hpic, pich.cb - size(PICH), size(PICH));
+    fT = pblck->FReadRgb(*hpic, payload, MM_PICTURE_HEADER_BYTES);
     HUnlock((HN)hpic);
     if (!fT || pvNil == (ppic = NewObj Picture))
     {
@@ -83,7 +85,7 @@ PPicture Picture::PpicRead(PDataBlock pblck)
     }
 
     ppic->_hpic = hpic;
-    ppic->_rc = pich.rc;
+    ppic->_rc.Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
     AssertPo(ppic, 0);
     return ppic;
 }
@@ -94,7 +96,7 @@ PPicture Picture::PpicRead(PDataBlock pblck)
 LegacyLong Picture::CbOnFile(void)
 {
     AssertThis(0);
-    return GetHandleSize((HN)_hpic) + size(PICH);
+    return GetHandleSize((HN)_hpic) + MM_PICTURE_HEADER_BYTES;
 }
 
 /***************************************************************************
@@ -106,17 +108,18 @@ bool Picture::FWrite(PDataBlock pblck)
     AssertPo(pblck, 0);
     LegacyLong cb;
     bool fT;
-    PICH pich;
+    byte header[MM_PICTURE_HEADER_BYTES];
     achar ch;
 
     cb = GetHandleSize((HN)_hpic);
-    if ((pich.cb = cb + size(PICH)) != pblck->Cb())
+    const MMPixelRect bounds{_rc.xpLeft, _rc.ypTop, _rc.xpRight, _rc.ypBottom};
+    if (cb <= 0 || cb > MM_STORAGE_LIMIT - MM_PICTURE_HEADER_BYTES || cb + MM_PICTURE_HEADER_BYTES != pblck->Cb() ||
+        !mm_picture_header_encode(header, pblck->Cb(), true, &bounds))
         return fFalse;
 
     ch = HGetState((HN)_hpic);
     HLock((HN)_hpic);
-    pich.rc = _rc;
-    fT = pblck->FWriteRgb(&pich, size(PICH), 0) && pblck->FWriteRgb(*_hpic, cb, size(PICH));
+    fT = pblck->FWriteRgb(header, sizeof(header), 0) && pblck->FWriteRgb(*_hpic, cb, MM_PICTURE_HEADER_BYTES);
     HSetState((HN)_hpic, ch);
     return fT;
 }
