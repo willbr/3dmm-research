@@ -1173,42 +1173,31 @@ PGraphicsObject GraphicsObject::PgobFromPtGlobal(long xp, long yp, PT *pptLocal)
     Determine which gob in the tree starting with this GraphicsObject the given point
     is in.  This may return pvNil if no gob claims to contain the given
     point.  xp, yp is assumed to be in this gob's parent's coordinates.
-    This is recursive, so a GraphicsObject can build it's own world and hit testing
-    method.
+    Child GraphicsObjects can supply their own hit testing method.
 ***************************************************************************/
 PGraphicsObject GraphicsObject::PgobFromPt(long xp, long yp, PT *pptLocal)
 {
     AssertThis(0);
-
-    xp -= _CurrentBounds().left;
-    yp -= _CurrentBounds().top;
-
-    if (FPtInBounds(xp, yp))
-    {
-        // the point is in our bounding rectangle, so give the children
-        // a whack at it
-        PGraphicsObject pgob, pgobT;
-
-        for (pgob = PgobFirstChild(); pvNil != pgob; pgob = pgob->PgobNextSib())
-        {
-            if (pvNil != (pgobT = pgob->PgobFromPt(xp, yp, pptLocal)))
-                return pgobT;
-        }
-    }
-
-    // call FPtIn whether or not FInBounds returned true so a parent can will some
-    // extra space to a child
-    if (FPtIn(xp, yp))
-    {
-        if (pptLocal != pvNil)
-        {
-            pptLocal->xp = xp;
-            pptLocal->yp = yp;
-        }
-        return this;
-    }
-
-    return pvNil;
+    static const MMGraphicsHitServices services{
+        [](void *owner, MMPixelPoint local) -> int {
+            return static_cast<PGraphicsObject>(owner)->FPtInBounds(local.x, local.y);
+        },
+        [](void *owner, MMPixelPoint local) -> int {
+            return static_cast<PGraphicsObject>(owner)->FPtIn(local.x, local.y);
+        },
+        [](void *owner, MMPixelPoint parent, MMPixelPoint *local) -> void * {
+            PT point;
+            auto hit = static_cast<PGraphicsObject>(owner)->PgobFromPt(parent.x, parent.y, local ? &point : nullptr);
+            if (hit && local)
+                *local = MMPixelPoint{point.xp, point.yp};
+            return hit;
+        }};
+    MMPixelPoint local;
+    auto hit = mm_graphics_hit_test(&_treeNode, {static_cast<MMI32>(xp), static_cast<MMI32>(yp)}, &services,
+                                    pptLocal ? &local : nullptr);
+    if (hit && pptLocal)
+        *pptLocal = PT(local.x, local.y);
+    return static_cast<PGraphicsObject>(hit);
 }
 
 /***************************************************************************

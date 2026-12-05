@@ -19,6 +19,22 @@ void FrameMain(void)
             return 1;                                                                                                  \
         }                                                                                                              \
     } while (0)
+
+class RedirectedHit : public GraphicsObject
+{
+  public:
+    explicit RedirectedHit(GraphicsObjectBlock *block) : GraphicsObject(block) {}
+
+    PGraphicsObject PgobFromPt(long xp, long yp, PT *local) override
+    {
+        if (xp != 5 || yp != 7)
+            return nullptr;
+        if (local)
+            *local = PT(8, 9);
+        return PgobPar();
+    }
+};
+
 int main()
 {
     auto &host = KauaiSDL::Main();
@@ -112,6 +128,15 @@ int main()
         root->MapPt(&border, cooLocal, cooGlobal);
         CHECK(!GraphicsObject::PgobFromPtGlobal(border.xp, border.yp, &local) && local == border);
     }
+    GraphicsObjectBlock redirectBlock(7125, parent, fgobNil, kginMark, &childBounds);
+    auto redirect = NewObj RedirectedHit(&redirectBlock);
+    CHECK(redirect);
+    PT local, redirectHit(8, 9), childHit(2, 3);
+    CHECK(root->PgobFromPt(15, 14, &local) == parent && local == redirectHit);
+    CHECK(root->PgobFromPt(15, 14) == parent);
+    redirect->SendBehind(child);
+    CHECK(root->PgobFromPt(15, 14, &local) == child && local == childHit);
+    redirect->Release();
     child->Release();
     parent->Release();
     GraphicsObject::ShutDown();
@@ -121,5 +146,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds and encoded title passed.");
+              "bounds, virtual hit testing and encoded title passed.");
 }

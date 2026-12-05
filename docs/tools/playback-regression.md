@@ -32364,3 +32364,28 @@ Fresh SDL and Marcus seeks matched all 260 retained canvases and their
 retail pixel comparisons. Static-caption suite `20261205T162113Z-4044c969`
 kept all twelve prior comparison statuses, including matched frame
 sequence and mixed PCM against retail in both players.
+
+## C89 graphics hit testing (5 December 2026)
+
+The lifecycle fixture checks nested local coordinates, front-to-back order
+after a sibling move, subtree pruning, fallback to the object's hit shape and
+preservation of the output on a miss. The live SDL geometry test checks that a
+child can redirect the target and return custom coordinates through its virtual
+hit method. Moving the child behind a sibling restores the sibling's hit.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed eight checks and classic x64 passed nine. All 40
+focused portable x64 checks passed, including window geometry, window
+lifecycle and the full C89 syntax check. Native SDL passed eight of nine
+checks, with the existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and
+save and reopen. The 15 sampled Movie Techniques screens and its frame
+and PCM counters matched the preceding build. All nine Studio V3dmm checks
+passed. Six VMM files, nine camera images and three Marcus fixture frames
+matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T163354Z-4f53645e`
+kept all twelve prior comparison statuses, including matched frame
+sequence and mixed PCM against retail in both players.

@@ -178,3 +178,34 @@ int mm_graphics_coordinates_rect(const MMGraphicsTreeNode *node, long source, lo
         translate_rect(rect, map.delta);
     return 1;
 }
+
+void *mm_graphics_hit_test(const MMGraphicsTreeNode *node, MMPixelPoint parent, const MMGraphicsHitServices *host,
+                          MMPixelPoint *local)
+{
+    const MMGraphicsTreeNode *child;
+    MMPixelPoint origin, point, child_point;
+    void *hit;
+    origin.x = node->bounds.current.left;
+    origin.y = node->bounds.current.top;
+    point = difference(parent, origin);
+    if (host->in_bounds(node->owner, point))
+    {
+        for (child = node->first_child; child; child = child->next_sibling)
+        {
+            MMPixelPoint *output = local ? &child_point : NULL;
+            hit = host->hit_child ? host->hit_child(child->owner, point, output)
+                                  : mm_graphics_hit_test(child, point, host, output);
+            if (hit)
+            {
+                if (local)
+                    *local = child_point;
+                return hit;
+            }
+        }
+    }
+    if (!host->contains(node->owner, point))
+        return NULL;
+    if (local)
+        *local = point;
+    return node->owner;
+}

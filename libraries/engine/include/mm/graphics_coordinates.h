@@ -38,6 +38,21 @@ int mm_graphics_coordinates_point(const MMGraphicsTreeNode *, long source, long 
 int mm_graphics_coordinates_rect(const MMGraphicsTreeNode *, long source, long destination,
                                  const MMGraphicsCoordinateServices *, MMPixelRect *);
 
+typedef struct MMGraphicsHitServices
+{
+    int (*in_bounds)(void *owner, MMPixelPoint local);
+    int (*contains)(void *owner, MMPixelPoint local);
+    /* Optional host dispatch for a child with its own hit-test method.
+     * A hit supplies local coordinates if requested. */
+    void *(*hit_child)(void *owner, MMPixelPoint parent, MMPixelPoint *local);
+} MMGraphicsHitServices;
+
+/* Search frontmost children first, then check the node's own hit shape
+ * even if its bounds excluded its children. Return the hit owner and its
+ * local coordinates. On a miss, leave the optional output untouched. */
+void *mm_graphics_hit_test(const MMGraphicsTreeNode *, MMPixelPoint parent, const MMGraphicsHitServices *,
+                          MMPixelPoint *local);
+
 #ifdef __cplusplus
 }
 #endif

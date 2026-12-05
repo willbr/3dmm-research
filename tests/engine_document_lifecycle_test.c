@@ -1038,6 +1038,89 @@ static void graphics_coordinates(void)
     CHECK(point.x == 120 && point.y == 67);
 }
 
+typedef struct HitOwner
+{
+    MMGraphicsTreeNode node;
+    char *trace;
+    char bounds_event, shape_event;
+    MMPixelPoint expected;
+    int in_bounds, contains;
+} HitOwner;
+
+static void hit_event(HitOwner *owner, MMPixelPoint point, char event)
+{
+    size_t length = strlen(owner->trace);
+    CHECK(length < 15);
+    CHECK(point.x == owner->expected.x && point.y == owner->expected.y);
+    owner->trace[length] = event;
+    owner->trace[length + 1] = '\0';
+}
+
+static int hit_bounds(void *pointer, MMPixelPoint point)
+{
+    HitOwner *owner = pointer;
+    hit_event(owner, point, owner->bounds_event);
+    return owner->in_bounds;
+}
+
+static int hit_shape(void *pointer, MMPixelPoint point)
+{
+    HitOwner *owner = pointer;
+    hit_event(owner, point, owner->shape_event);
+    return owner->contains;
+}
+
+static void graphics_hit_test(void)
+{
+    static const MMGraphicsHitServices host = {hit_bounds, hit_shape, 0};
+    static const MMPixelPoint input = {23, 34};
+    static const MMPixelPoint origins[] = {{10, 20}, {3, 4}, {5, 6}, {2, -1}};
+    static const MMPixelPoint expected[] = {{13, 14}, {10, 10}, {8, 8}, {6, 9}};
+    static const int parents[] = {-1, 0, 0, 2};
+    MMGraphicsTree tree = {0};
+    HitOwner owners[4];
+    HitOwner *root = &owners[0], *back = &owners[1], *front = &owners[2], *leaf = &owners[3];
+    MMPixelPoint result = {0, 0};
+    char trace[16] = "";
+    int index;
+    for (index = 0; index < 4; ++index)
+    {
+        HitOwner *owner = &owners[index];
+        MMGraphicsTreeNode *parent = parents[index] < 0 ? 0 : &owners[parents[index]].node;
+        mm_graphics_tree_link(&tree, &owner->node, owner, parent, 0);
+        owner->node.bounds.current.left = origins[index].x;
+        owner->node.bounds.current.top = origins[index].y;
+        owner->trace = trace;
+        owner->bounds_event = "RBFL"[index];
+        owner->shape_event = "rbfl"[index];
+        owner->expected = expected[index];
+        owner->in_bounds = owner->contains = 1;
+    }
+
+    CHECK(mm_graphics_hit_test(&root->node, input, &host, &result) == leaf);
+    CHECK(result.x == 6 && result.y == 9 && !strcmp(trace, "RFLl"));
+
+    CHECK(mm_graphics_tree_move(&tree, &back->node, 0) == MM_GRAPHICS_TREE_MOVED);
+    trace[0] = '\0';
+    CHECK(mm_graphics_hit_test(&root->node, input, &host, &result) == back);
+    CHECK(result.x == 10 && result.y == 10 && !strcmp(trace, "RBb"));
+
+    front->in_bounds = back->contains = 0;
+    trace[0] = '\0';
+    CHECK(mm_graphics_hit_test(&root->node, input, &host, &result) == front);
+    CHECK(result.x == 8 && result.y == 8 && !strcmp(trace, "RBbFf"));
+
+    front->contains = 0;
+    trace[0] = '\0';
+    CHECK(mm_graphics_hit_test(&root->node, input, &host, 0) == root);
+    CHECK(!strcmp(trace, "RBbFfr"));
+
+    root->contains = 0;
+    trace[0] = '\0';
+    CHECK(!mm_graphics_hit_test(&root->node, input, &host, &result));
+    CHECK(result.x == 8 && result.y == 8 && !strcmp(trace, "RBbFfr"));
+}
+
 int main(void)
 {
     graphs();
@@ -1046,6 +1129,7 @@ int main(void)
     graphics_lifetime();
     graphics_layout();
     graphics_coordinates();
+    graphics_hit_test();
     ownership();
     queries();
     puts("document lifecycle tests passed");

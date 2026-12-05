@@ -9030,6 +9030,10 @@ owner. It maps points and rectangles through native window translation
 or SDL canvas conversion supplied by Kauai. Bounds queries keep the
 native translation. Explicit canvas maps keep desktop and logical pixel
 rounding and update a rectangle only after both corners map.
+The same module maps hit-test points to each node's local coordinates,
+visits frontmost children first, and checks the node's shape even when its
+bounds rule out its descendants. Kauai supplies the virtual hit methods
+and the native window and pointer lookup.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

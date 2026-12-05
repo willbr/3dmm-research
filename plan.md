@@ -3405,9 +3405,14 @@ rectangles between local, parent, port, window and desktop coordinates.
 Kauai supplies native window translation and SDL canvas conversion.
 Bounds queries retain native translation. Explicit SDL desktop maps
 retain scaled rounding and apply rectangle changes only when both corners map.
-Next, move graphics point hit-testing into C89. Preserve front-to-back child
-order, local hit coordinates, and the virtual bounds and hit callbacks.
-Kauai continues to obtain the native window and pointer coordinates.
+C89 now searches the graphics tree for pointer hits in front-to-back child
+order. A bounds check decides whether to visit children, and the object's
+own hit shape is checked if no child claims the point. Kauai supplies the
+virtual bounds, shape and child hit methods and obtains the native window
+and pointer coordinates.
+Next, move graphics drawing traversal and clipping into C89. Preserve the
+back-to-front order, port boundaries, rectangle and region clips, and the
+SDL hook that can draw a whole subtree. Kauai supplies the drawing calls.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
