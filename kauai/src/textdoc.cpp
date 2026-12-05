@@ -274,57 +274,6 @@ void TextDocumentByteStreamDisplay::_Reformat(long lnMin)
         Warn("Reformatting failed");
 }
 
-/***************************************************************************
-    Fetch a character of the stream through the cache.
-***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFetchCh(long ich, achar *pch)
-{
-    AssertThis(0);
-    unsigned char value;
-    if (!mm_byte_text_fetch(&_byteText, _pbsf->CorePieces(), ich, &value))
-    {
-        TrashVar(pch);
-        return fFalse;
-    }
-    *pch = static_cast<achar>(value);
-    return fTrue;
-}
-
-/***************************************************************************
-    Find the start of the line that ich is on.  This routine assumes
-    that the visible line index is valid and tries to use it.
-***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindLineStartCached(long ich, long *pich)
-{
-    AssertThis(0);
-    AssertVarMem(pich);
-    MMI32 first;
-    if (!mm_byte_text_cached_line_start(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &first))
-    {
-        TrashVar(pich);
-        return fFalse;
-    }
-    *pich = first;
-    return fTrue;
-}
-
-/***************************************************************************
-    Find the next line start after ich.
-***************************************************************************/
-bool TextDocumentByteStreamDisplay::_FFindNextLineStartCached(long ich, long *pich)
-{
-    AssertThis(0);
-    AssertVarMem(pich);
-    MMI32 next;
-    if (!mm_byte_text_cached_next_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, &next, nullptr, 0, sizeof(achar)))
-    {
-        TrashVar(pich);
-        return fFalse;
-    }
-    *pich = next;
-    return fTrue;
-}
-
 struct TextDocumentByteStreamDisplay::TextMetrics
 {
     static MMByteTextMetrics Services(TextSelectionGraphicsHost &host)
@@ -634,18 +583,13 @@ long TextDocumentByteStreamDisplay::_XpFromLnIch(PGraphicsEnvironment pgnv, long
 long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
 {
     AssertThis(0);
-    long ichMin, cch;
-    achar rgch[kcchMaxLine];
-
-    if (!_FFindLineStartCached(ich, &ichMin))
-        return 0;
-
-    GraphicsEnvironment gnv(this);
-
-    cch = LwMin(kcchMaxLine, ich - ichMin);
-    const int result = mm_byte_text_read(_pbsf->CorePieces(), ichMin, cch, rgch, sizeof(achar));
-    Assert(result == MM_DATA_OK || result == MM_DATA_IO, "invalid line fetch");
-    return _XpFromRgch(&gnv, rgch, cch);
+    TextSelectionGraphicsHost host(this);
+    const auto metrics = TextMetrics::Services(host);
+    achar text[kcchMaxLine];
+    MMI32 x = 0;
+    mm_byte_text_measure_caret(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, text, &metrics, &x);
+    host.Rethrow();
+    return x;
 }
 
 /***************************************************************************
@@ -675,21 +619,6 @@ long TextDocumentByteStreamDisplay::_IchFromPoint(long xp, long yp)
     achar text[kcchMaxLine];
     MMI32 result = 0;
     mm_byte_text_hit_point(&_byteText, _pbsf->CorePieces(), xp, yp, _dypLine, text, &metrics, &result);
-    host.Rethrow();
-    return result;
-}
-
-/***************************************************************************
-    Find the byte nearest the horizontal position on the specified line.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_IchFromIchXp(long ich, long xp)
-{
-    AssertThis(0);
-    TextSelectionGraphicsHost host(this);
-    const auto metrics = TextMetrics::Services(host);
-    achar text[kcchMaxLine];
-    MMI32 result = 0;
-    mm_byte_text_hit_line(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, xp, text, &metrics, &result);
     host.Rethrow();
     return result;
 }
@@ -789,179 +718,38 @@ bool TextDocumentByteStreamDisplay::FCmdTrackMouse(PCMD_MOUSE pcmd)
 bool TextDocumentByteStreamDisplay::FCmdKey(PCMD_KEY pcmd)
 {
     AssertThis(0);
-    const long kcchInsBuf = 64;
-    AssertThis(0);
     AssertVarMem(pcmd);
-    ulong grfcust;
-    long vkDone;
-    long dich, dln, ichLim, ichT, ichMin;
-    achar ch;
-    long cact;
-    Command cmd;
-    achar rgch[kcchInsBuf + 1];
+    auto input = CollectTextKeys(pcmd);
+    if (input.count > 0)
+        FReplace(input.characters, input.count, _selection.anchor, _selection.focus, fTrue);
 
-    // keep fetching characters until we get a cursor key, delete key or
-    // until the buffer is full.
-    vkDone = vkNil;
-    ichLim = 0;
-    do
+    if (input.navigation != MM_TEXT_KEY_NONE)
     {
-        grfcust = pcmd->grfcust;
-        switch (pcmd->vk)
+        TextSelectionGraphicsHost host(this);
+        const auto metrics = TextMetrics::Services(host);
+        achar text[kcchMaxLine];
+        const MMByteTextNavigationLayout layout{static_cast<MMI32>(_clnDisp), static_cast<MMI32>(_clnDispWhole),
+                                               _scrollPosition.horizontal, text, &metrics};
+        MMTextSelectionRange next;
+        const auto status = mm_byte_text_navigate(&_byteText, _pbsf->CorePieces(), &layout, &_selection,
+                                                 &_caretColumn, input.navigation, FPure(input.modifiers & fcustCmd),
+                                                 FPure(input.modifiers & fcustShift), &next);
+        host.Rethrow();
+        if (status > 0)
         {
-        // these keys all terminate the key fetching loop
-        case kvkHome:
-        case kvkEnd:
-        case kvkLeft:
-        case kvkRight:
-        case kvkUp:
-        case kvkDown:
-        case kvkPageUp:
-        case kvkPageDown:
-        case kvkDelete:
-        case kvkBack:
-            vkDone = pcmd->vk;
-            goto LInsert;
-
-        default:
-            if (chNil == pcmd->ch)
-                break;
-            for (cact = 0; cact < pcmd->cact && ichLim < kcchInsBuf; cact++)
-            {
-                rgch[ichLim++] = (achar)pcmd->ch;
-#ifdef WIN
-                if ((achar)pcmd->ch == kchReturn)
-                    rgch[ichLim++] = kchLineFeed;
-#endif // WIN
-            }
-            break;
-        }
-
-        pcmd = (PCMD_KEY)&cmd;
-    } while (ichLim < kcchInsBuf && vpcex->FGetNextKey(&cmd));
-
-LInsert:
-    if (ichLim > 0)
-    {
-        // have some characters to insert
-        FReplace(rgch, ichLim, _selection.anchor, _selection.focus, fTrue);
-    }
-
-    dich = 0;
-    dln = 0;
-    switch (vkDone)
-    {
-    case kvkHome:
-        if (grfcust & fcustCmd)
-            dich = -_pbsf->IbMac() - ichLim - 1;
-        else if (_FFindLineStartCached(_selection.focus, &ichT))
-            dich = ichT - _selection.focus;
-        _fXpValid = fFalse;
-        goto LSetSel;
-    case kvkEnd:
-        if (grfcust & fcustCmd)
-            dich = _pbsf->IbMac() + ichLim + 1;
-        else
-        {
-            if (!_FFindNextLineStartCached(_selection.focus, &ichT))
-                ichT = _pbsf->IbMac();
-
-            // don't advance past trailing line feed and return characters
-            while (ichT > _selection.focus && _FFetchCh(ichT - 1, &ch) && (ch == kchReturn || ch == kchLineFeed))
-            {
-                ichT--;
-            }
-            dich = ichT - _selection.focus;
-        }
-        _fXpValid = fFalse;
-        goto LSetSel;
-    case kvkLeft:
-        dich = -1;
-        while (_FFetchCh(_selection.focus + dich, &ch) && ch == kchLineFeed)
-            dich--;
-        _fXpValid = fFalse;
-        goto LSetSel;
-    case kvkRight:
-        dich = 1;
-        while (_FFetchCh(_selection.focus + dich, &ch) && ch == kchLineFeed)
-            dich++;
-        _fXpValid = fFalse;
-        goto LSetSel;
-
-    case kvkUp:
-        dln = -1;
-        goto LLineSel;
-    case kvkDown:
-        dln = 1;
-        goto LLineSel;
-    case kvkPageUp:
-        dln = -LwMax(1, _clnDispWhole - 1);
-        goto LLineSel;
-    case kvkPageDown:
-        dln = LwMax(1, _clnDispWhole - 1);
-    LLineSel:
-        if (!_fXpValid)
-        {
-            // get the xp of _selection.focus
-            _xpSel = _XpFromIch(_selection.focus) + _scrollPosition.horizontal;
-            _fXpValid = fTrue;
-        }
-        if (dln > 0)
-        {
-            ichMin = _selection.focus;
-            while (dln-- > 0 && _FFindNextLineStartCached(ichMin, &ichT))
-                ichMin = ichT;
-            if (dln >= 0)
-            {
-                // goto end of doc
-                dich = _pbsf->IbMac() - _selection.focus;
-                _fXpValid = fFalse;
-            }
-            else
-                goto LFindIch;
-        }
-        else
-        {
-            AssertDo(_FFindLineStartCached(_selection.focus, &ichT), 0);
-            ichMin = ichT;
-            while (dln++ < 0 && _FFindLineStartCached(ichMin - 1, &ichT))
-                ichMin = ichT;
-            if (dln <= 0)
-            {
-                // goto top of doc
-                dich = -_selection.focus;
-                _fXpValid = fFalse;
-            }
-            else
-            {
-            LFindIch:
-                // ichMin is the start of the line to move the selection to
-                dich = _IchFromIchXp(ichMin, _xpSel - _scrollPosition.horizontal) - _selection.focus;
-            }
-        }
-    LSetSel:
-        {
-            MMTextSelectionRange next;
-            mm_text_selection_move_range(&_selection, _selection.focus + dich, FPure(grfcust & fcustShift), 0,
-                                         &next);
             SetSel(next.anchor, next.focus, fTrue);
             ShowSel(fTrue);
         }
-        break;
-
-    case kvkDelete:
-        dich = 1;
-        goto LDelete;
-    case kvkBack:
-        dich = -1;
-    LDelete:
+    }
+    else if (input.key == kvkDelete || input.key == kvkBack)
+    {
+        long delta = input.key == kvkDelete ? 1 : -1;
         if (_selection.anchor != _selection.focus)
-            dich = _selection.focus - _selection.anchor;
+            delta = _selection.focus - _selection.anchor;
         else
-            dich = LwBound(_selection.anchor + dich, 0, _pbsf->IbMac() + 1) - _selection.anchor;
-        if (dich != 0)
-            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + dich, fTrue);
-        break;
+            delta = LwBound(_selection.anchor + delta, 0, _pbsf->IbMac() + 1) - _selection.anchor;
+        if (delta != 0)
+            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + delta, fTrue);
     }
 
     return fTrue;
@@ -1047,7 +835,7 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
     if (!rc.FEmpty())
         InvalRc(&rc, kginDraw);
 
-    _fXpValid = fFalse;
+    _caretColumn.valid = 0;
 }
 
 struct TextDocumentByteStreamDisplay::EditHost : ClipboardViewHost

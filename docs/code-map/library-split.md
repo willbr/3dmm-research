@@ -9101,6 +9101,11 @@ selections and shares their horizontal adjustment. When the range is too
 tall or wide, both policies give priority to the active end. The byte-stream
 policy uses the C line index and whole-line count. Kauai supplies view limits,
 rich-text line lookups, caret measurements and native updates.
+`byte_text.c` resolves byte-stream navigation keys from the live line index
+and piece table. It shares the whole-line page step with scrollbar movement
+and measures caret prefixes for both keyboard movement and selection reveal.
+Native font measurement uses the same provider as byte-stream drawing and
+hit testing.
 `text_selection.c` stores the endpoints, highlight visibility and last
 caret update for both views. It resolves rich-text navigation keys and
 keeps the preferred column across vertical moves. Both views use its

@@ -208,7 +208,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         const auto y = _dypLine / 2;
         return right - left >= 3 && _IchFromPoint(left, y) == first &&
                _IchFromPoint(right - 1, y) == first + 1 && _IchFromPoint(right + 100, y) == first + 1 &&
-               _IchFromPoint(left, y + _dypLine) == first + 3 && _IchFromIchXp(first, right - 1) == first + 1;
+               _IchFromPoint(left, y + _dypLine) == first + 3;
     }
     bool TabDrawingPixelsMatch()
     {
@@ -515,6 +515,26 @@ int main()
 
     const auto byteEnd = byteDocument->Pbsf()->IbMac();
     const auto lastLine = byteEnd - 24;
+    byteView->SetSel(1, 1, false);
+    CMD_KEY byteCursor{byteView, cidKey, nullptr, chNil, kvkRight, 0, 1};
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().focus == 3);
+    byteCursor.vk = kvkLeft;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().focus == 1);
+    byteCursor.vk = kvkDown;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().focus == 4);
+    byteCursor.vk = kvkPageDown;
+    byteCursor.grfcust = fcustShift;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().anchor == 4 &&
+          byteView->Selection().focus == 4 + page * 3);
+    byteCursor.vk = kvkPageUp;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().anchor == 4 && byteView->Selection().focus == 4);
+    byteView->SetSel(0, byteEnd, false);
+    byteCursor.vk = kvkEnd;
+    byteCursor.grfcust = fcustCmd;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().anchor == byteEnd &&
+          byteView->Selection().focus == byteEnd);
+    byteCursor.vk = kvkHome;
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().anchor == 0 && byteView->Selection().focus == 0);
     byteScroll.rglw[1] = 0;
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->ClippedRangePixelsMatch(1, byteEnd));
     byteView->SetSel(byteEnd, 0, false);

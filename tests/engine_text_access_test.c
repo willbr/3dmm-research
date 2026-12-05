@@ -796,6 +796,89 @@ static void byte_hits(void)
     dispose(&h);
 }
 
+static void byte_keyboard_navigation(void)
+{
+    static const char input[] = "AB\tC\r\n\nD\nE\rF";
+    static const struct
+    {
+        int key, command, shift, cached, remains_cached;
+        MMI32 whole, anchor, focus, next_anchor, next_focus, column_x;
+    } cases[] = {
+        {MM_TEXT_KEY_LEFT, 0, 0, 1, 0, 7, 7, 7, 4, 4, 17},
+        {MM_TEXT_KEY_RIGHT, 0, 1, 1, 0, 7, 1, 4, 1, 7, 17},
+        {MM_TEXT_KEY_RIGHT, 1, 0, 1, 0, 7, 7, 7, 9, 9, 17},
+        {MM_TEXT_KEY_RIGHT, 0, 0, 0, 0, 7, 9, 7, 9, 9, 17},
+        {MM_TEXT_KEY_LEFT, 0, 0, 0, 0, 7, 0, 0, -1, -1, 17},
+        {MM_TEXT_KEY_HOME, 0, 0, 1, 0, 7, 5, 5, 0, 0, 17},
+        {MM_TEXT_KEY_END, 0, 0, 1, 0, 7, 2, 2, 4, 4, 17},
+        {MM_TEXT_KEY_END, 0, 0, 1, 0, 7, 5, 5, 5, 5, 17},
+        {MM_TEXT_KEY_END, 0, 0, 1, 0, 7, 11, 11, 12, 12, 17},
+        {MM_TEXT_KEY_END, 1, 0, 1, 0, 7, 2, 12, 12, 12, 17},
+        {MM_TEXT_KEY_HOME, 1, 1, 0, 0, 7, 11, 7, 11, 0, 17},
+        {MM_TEXT_KEY_DOWN, 0, 0, 0, 1, 7, 2, 2, 10, 10, 17},
+        {MM_TEXT_KEY_DOWN, 0, 1, 1, 1, 7, 2, 10, 2, 12, 17},
+        {MM_TEXT_KEY_UP, 0, 1, 1, 1, 7, 2, 12, 2, 10, 17},
+        {MM_TEXT_KEY_PAGE_DOWN, 0, 0, 0, 1, 1, 2, 2, 10, 10, 17},
+        {MM_TEXT_KEY_PAGE_DOWN, 0, 0, 0, 1, 3, 2, 2, 12, 12, 17},
+        {MM_TEXT_KEY_PAGE_DOWN, 0, 0, 0, 0, 4, 2, 2, 12, 12, 17},
+        {MM_TEXT_KEY_PAGE_UP, 0, 0, 1, 1, 3, 12, 12, 2, 2, 17},
+        {MM_TEXT_KEY_UP, 0, 0, 0, 0, 7, 2, 2, 0, 0, 17},
+        {MM_TEXT_KEY_DOWN, 0, 0, 0, 0, 7, 12, 12, 12, 12, 11}
+    };
+    Host h = {0};
+    MMByteTextView view;
+    ByteHitProbe probe = {0};
+    MMByteTextMetrics metrics = {NULL, -3, 18, 1, byte_hit_font, byte_hit_width};
+    MMByteTextNavigationLayout layout = {1, 0, 8, NULL, NULL};
+    unsigned short text[MM_BYTE_TEXT_CACHE_BYTES];
+    MMTextSelection selection = {0};
+    MMTextCaretColumn column;
+    MMTextSelectionRange result;
+    unsigned i, unit;
+    init(&h, 1);
+    h.characters = sizeof(input) - 1;
+    memcpy(h.text, input, h.characters);
+    open_pieces(&h);
+    CHECK(mm_byte_text_init(&view, NULL, 1));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 1));
+    metrics.context = &probe;
+    layout.characters = text;
+    layout.metrics = &metrics;
+    for (unit = 1; unit <= 2; ++unit)
+    {
+        probe.unit = metrics.unit = unit;
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+        {
+            probe.fonts = 0;
+            layout.whole = cases[i].whole;
+            selection.anchor = cases[i].anchor;
+            selection.focus = cases[i].focus;
+            column.valid = cases[i].cached;
+            column.x = 17;
+            CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, cases[i].key,
+                                        cases[i].command, cases[i].shift, &result) == 1);
+            CHECK(result.anchor == cases[i].next_anchor && result.focus == cases[i].next_focus);
+            CHECK(column.valid == cases[i].remains_cached && column.x == cases[i].column_x);
+            if (cases[i].key < MM_TEXT_KEY_UP)
+                CHECK(!probe.fonts);
+        }
+    }
+
+    selection.anchor = selection.focus = 2;
+    result.anchor = result.focus = -1;
+    column.valid = 0;
+    probe.fail_at = probe.runs + 1;
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN, 0, 0, &result) == -3);
+    CHECK(result.anchor == -1 && result.focus == -1 && !column.valid);
+    column.valid = 1;
+    column.x = 17;
+    probe.fail_at = probe.runs + 1;
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN, 0, 0, &result) == -3);
+    CHECK(result.anchor == -1 && result.focus == -1 && column.valid && column.x == 17);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
+
 typedef struct PaintProbe
 {
     char trace[20], text[4];
@@ -980,6 +1063,7 @@ int main(void)
     byte_vertical_scroll();
     byte_selection_scroll();
     byte_hits();
+    byte_keyboard_navigation();
     byte_draw();
     byte_cache_windows();
     byte_index_failure();

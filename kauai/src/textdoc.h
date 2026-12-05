@@ -78,8 +78,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     struct SelectionHost;
     struct TextMetrics;
     MMTextSelection _selection{};
-    long _xpSel;
-    bool _fXpValid;
+    MMTextCaretColumn _caretColumn{};
 
     // the font
     long _onn;
@@ -95,10 +94,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     virtual void _Activate(bool fActive);
 
     void _Reformat(long lnMin);
-    bool _FFetchCh(long ich, achar *pch);
     void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
-    bool _FFindNextLineStartCached(long ich, long *pich);
-    bool _FFindLineStartCached(long ich, long *pich);
     void _SwitchSel(bool fOn, bool fDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, bool fDraw);
     void _InvertIchRange(PGraphicsEnvironment pgnv, long ich1, long ich2, bool fDraw);
@@ -109,7 +105,6 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     long _XpFromIch(long ich);
     long _XpFromRgch(PGraphicsEnvironment pgnv, achar *prgch, long cch);
     long _IchFromPoint(long xp, long yp);
-    long _IchFromIchXp(long ich, long xp);
 
     void _InvalAllTxdd(long ich, long cchIns, long cchDel);
     void _InvalIch(long ich, long cchIns, long cchDel);

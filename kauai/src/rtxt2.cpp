@@ -1432,71 +1432,27 @@ void TextDocumentGraphicsObject::_PaintSelection(PGraphicsEnvironment pgnv, long
         host.Paint(rects, gin, gin);
 }
 
-static int RichNavigationKey(long key)
-{
-    switch (key)
-    {
-    case kvkHome: return MM_TEXT_KEY_HOME;
-    case kvkEnd: return MM_TEXT_KEY_END;
-    case kvkLeft: return MM_TEXT_KEY_LEFT;
-    case kvkRight: return MM_TEXT_KEY_RIGHT;
-    case kvkUp: return MM_TEXT_KEY_UP;
-    case kvkDown: return MM_TEXT_KEY_DOWN;
-    case kvkPageUp: return MM_TEXT_KEY_PAGE_UP;
-    case kvkPageDown: return MM_TEXT_KEY_PAGE_DOWN;
-    default: return MM_TEXT_KEY_NONE;
-    }
-}
-
 /***************************************************************************
     Handle a key down.
 ***************************************************************************/
 bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
 {
-    const long kcchInsBuf = 64;
     AssertThis(0);
     AssertVarMem(pcmd);
-    ulong grfcust;
-    long vkDone;
-    int navigation;
-    long ichLim = 0;
-    Command cmd;
-    achar rgch[kcchInsBuf + 1];
+    auto input = CollectTextKeys(pcmd);
+    if (input.count > 0)
+        FReplace(input.characters, input.count, _selection.anchor, _selection.focus);
 
-    // Keep fetching characters until a navigation or deletion key ends the batch.
-    do
-    {
-        grfcust = pcmd->grfcust;
-        vkDone = pcmd->vk;
-        navigation = RichNavigationKey(vkDone);
-        if (navigation != MM_TEXT_KEY_NONE || vkDone == kvkDelete || vkDone == kvkBack)
-            break;
-        if (chNil != pcmd->ch)
-        {
-            for (long cact = 0; cact < pcmd->cact && ichLim < kcchInsBuf; cact++)
-            {
-                rgch[ichLim++] = (achar)pcmd->ch;
-#ifdef WIN
-                if ((achar)pcmd->ch == kchReturn)
-                    rgch[ichLim++] = kchLineFeed;
-#endif // WIN
-            }
-        }
-        pcmd = (PCMD_KEY)&cmd;
-    } while (ichLim < kcchInsBuf && vpcex->FGetNextKey(&cmd));
-
-    if (ichLim > 0)
-        FReplace(rgch, ichLim, _selection.anchor, _selection.focus);
-
-    if (navigation != MM_TEXT_KEY_NONE)
+    if (input.navigation != MM_TEXT_KEY_NONE)
     {
         static const MMRichTextNavigationServices services{{ScrollHost::Height, ScrollHost::Find},
                                                           ScrollHost::Length, ScrollHost::Step,
                                                           ScrollHost::CaretOffset, ScrollHost::Hit};
         ScrollHost host(this);
         MMTextSelectionRange next;
-        const auto status = mm_text_selection_rich_navigate(&_selection, &_caretColumn, navigation,
-                                                            FPure(grfcust & fcustCmd), FPure(grfcust & fcustShift),
+        const auto status = mm_text_selection_rich_navigate(&_selection, &_caretColumn, input.navigation,
+                                                            FPure(input.modifiers & fcustCmd),
+                                                            FPure(input.modifiers & fcustShift),
                                                             _scrollPosition.horizontal, &services, &host, &next);
         host.Rethrow();
         if (status > 0)
@@ -1505,12 +1461,12 @@ bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
             ShowSel();
         }
     }
-    else if (vkDone == kvkDelete || vkDone == kvkBack)
+    else if (input.key == kvkDelete || input.key == kvkBack)
     {
         long dcp;
         if (_selection.anchor != _selection.focus)
             dcp = _selection.focus - _selection.anchor;
-        else if (vkDone == kvkDelete)
+        else if (input.key == kvkDelete)
         {
             dcp = _ptxtb->CpNext(_selection.anchor) - _selection.anchor;
             if (_selection.anchor + dcp >= _ptxtb->CpMac())

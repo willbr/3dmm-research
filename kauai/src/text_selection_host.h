@@ -5,6 +5,58 @@
 #include "document_storage_host.h"
 #include "mm/text_selection.h"
 
+inline int TextNavigationKey(long key)
+{
+    switch (key)
+    {
+    case kvkHome: return MM_TEXT_KEY_HOME;
+    case kvkEnd: return MM_TEXT_KEY_END;
+    case kvkLeft: return MM_TEXT_KEY_LEFT;
+    case kvkRight: return MM_TEXT_KEY_RIGHT;
+    case kvkUp: return MM_TEXT_KEY_UP;
+    case kvkDown: return MM_TEXT_KEY_DOWN;
+    case kvkPageUp: return MM_TEXT_KEY_PAGE_UP;
+    case kvkPageDown: return MM_TEXT_KEY_PAGE_DOWN;
+    default: return MM_TEXT_KEY_NONE;
+    }
+}
+
+struct TextKeyInput
+{
+    static constexpr long limit = 64;
+    achar characters[limit + 1];
+    long count, key;
+    ulong modifiers;
+    int navigation;
+};
+
+inline TextKeyInput CollectTextKeys(PCMD_KEY key)
+{
+    Command next;
+    TextKeyInput input{};
+    do
+    {
+        input.key = key->vk;
+        input.modifiers = key->grfcust;
+        input.navigation = TextNavigationKey(input.key);
+        if (input.navigation != MM_TEXT_KEY_NONE || input.key == kvkDelete || input.key == kvkBack)
+            break;
+        if (key->ch != chNil)
+        {
+            for (long repeat = 0; repeat < key->cact && input.count < TextKeyInput::limit; ++repeat)
+            {
+                input.characters[input.count++] = static_cast<achar>(key->ch);
+#ifdef WIN
+                if (static_cast<achar>(key->ch) == kchReturn)
+                    input.characters[input.count++] = kchLineFeed;
+#endif
+            }
+        }
+        key = reinterpret_cast<PCMD_KEY>(&next);
+    } while (input.count < TextKeyInput::limit && vpcex->FGetNextKey(&next));
+    return input;
+}
+
 struct TextSelectionGraphicsHost : DocumentStorageHost
 {
     PGraphicsObject view;

@@ -311,6 +311,11 @@ MMI32 mm_byte_text_scroll_max(MMByteTextView *v, MMPieceTable *pieces, MMI32 vis
     mm_byte_text_cached_line_start(v, pieces, visible, (MMI32)pieces->length - 1, &first);
     return first;
 }
+
+static MMI32 page_lines(MMI32 whole)
+{
+    return whole > 1 ? whole - 1 : 1;
+}
 int mm_byte_text_scroll(MMByteTextView *v, MMPieceTable *pieces, MMI32 action, MMI32 value, MMI32 visible,
                          MMI32 whole, MMI32 line_height, MMI32 *first, MMI32 *delta)
 {
@@ -331,13 +336,13 @@ int mm_byte_text_scroll(MMByteTextView *v, MMPieceTable *pieces, MMI32 action, M
         break;
     case MM_DOC_SCROLL_PAGE_DOWN:
     case MM_DOC_SCROLL_LINE_DOWN:
-        lines = action == MM_DOC_SCROLL_PAGE_DOWN ? maximum(1, whole - 1) : 1;
+        lines = action == MM_DOC_SCROLL_PAGE_DOWN ? page_lines(whole) : 1;
         lines = minimum(lines, (MMI32)v->lines.count - 1);
         target = rows(v)[lines];
         break;
     case MM_DOC_SCROLL_PAGE_UP:
     case MM_DOC_SCROLL_LINE_UP:
-        at = action == MM_DOC_SCROLL_PAGE_UP ? maximum(1, whole - 1) : 1;
+        at = action == MM_DOC_SCROLL_PAGE_UP ? page_lines(whole) : 1;
         while (lines < at && mm_byte_text_line_start(v, pieces, target - 1, &target))
             ++lines;
         break;
@@ -454,6 +459,21 @@ int mm_byte_text_measure(const MMByteTextMetrics *host, void *characters, MMI32 
     return walk_line(host, characters, count, x, NULL, NULL, 0, 0);
 }
 
+int mm_byte_text_measure_caret(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 byte,
+                                void *text, const MMByteTextMetrics *host, MMI32 *x)
+{
+    MMI32 first, count;
+    int status;
+    if ((host->unit != 1 && host->unit != 2) ||
+        !mm_byte_text_cached_line_start(v, pieces, visible, byte, &first))
+        return 0;
+    count = minimum(byte - first, MM_BYTE_TEXT_CACHE_BYTES);
+    status = mm_byte_text_read(pieces, first, count, text, host->unit);
+    if (status != MM_DATA_OK && status != MM_DATA_IO)
+        return 0;
+    return mm_byte_text_measure(host, text, count, x);
+}
+
 int mm_byte_text_draw(const MMByteTextView *v, MMPieceTable *pieces, const MMPixelRect *view, const MMPixelRect *clip,
                       MMI32 line_height, void *text, const MMByteTextMetrics *host, const MMByteTextPaint *paint,
                       int selection_visible)
@@ -558,6 +578,93 @@ int mm_byte_text_hit_line(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible
     if (!mm_byte_text_next_line(v, pieces, first, &end, text, MM_BYTE_TEXT_CACHE_BYTES, host->unit))
         end = pieces->length;
     return hit_line(text, first, minimum(MM_BYTE_TEXT_CACHE_BYTES, end - first), x, host, byte);
+}
+
+static int byte_vertical_target(MMByteTextView *v, MMPieceTable *pieces, const MMByteTextNavigationLayout *layout,
+                                 MMTextCaretColumn *column, MMI32 focus, int down, MMI32 steps, MMI32 *target)
+{
+    MMI32 at = focus, next, x;
+    int status;
+    if (!column->valid)
+    {
+        status = mm_byte_text_measure_caret(v, pieces, layout->visible, focus, layout->characters, layout->metrics, &x);
+        if (status <= 0)
+            return status;
+        column->x = mm_signed_word((MMU32)x + (MMU32)layout->horizontal);
+        column->valid = 1;
+    }
+    if (!down && !mm_byte_text_cached_line_start(v, pieces, layout->visible, at, &at))
+        return 0;
+    for (; steps > 0; --steps)
+    {
+        status = down ? mm_byte_text_cached_next_line(v, pieces, layout->visible, at, &next, NULL, 0, 1) :
+                        mm_byte_text_cached_line_start(v, pieces, layout->visible, at - 1, &next);
+        if (!status)
+        {
+            *target = down ? (MMI32)pieces->length : 0;
+            column->valid = 0;
+            return 1;
+        }
+        at = next;
+    }
+    x = mm_signed_word((MMU32)column->x - (MMU32)layout->horizontal);
+    return mm_byte_text_hit_line(v, pieces, layout->visible, at, x, layout->characters, layout->metrics, target);
+}
+
+int mm_byte_text_navigate(MMByteTextView *v, MMPieceTable *pieces, const MMByteTextNavigationLayout *layout,
+                          const MMTextSelection *selection, MMTextCaretColumn *column, int action, int command,
+                          int shift, MMTextSelectionRange *result)
+{
+    MMI32 focus = selection->focus, target = focus, step, length = (MMI32)pieces->length;
+    int status, vertical = 0, move_past_range = 0;
+    unsigned char ch;
+    switch (action)
+    {
+    case MM_TEXT_KEY_HOME:
+        if (command)
+            target = 0;
+        else
+            mm_byte_text_cached_line_start(v, pieces, layout->visible, focus, &target);
+        break;
+    case MM_TEXT_KEY_END:
+        if (command)
+        {
+            target = length;
+            /* Command-End collapses toward the end even if focus is there. */
+            move_past_range = focus == length;
+        }
+        else
+        {
+            if (!mm_byte_text_cached_next_line(v, pieces, layout->visible, focus, &target, NULL, 0, 1))
+                target = length;
+            while (target > focus && mm_byte_text_fetch(v, pieces, target - 1, &ch) && is_line_ending(ch))
+                --target;
+        }
+        break;
+    case MM_TEXT_KEY_LEFT:
+    case MM_TEXT_KEY_RIGHT:
+        step = action == MM_TEXT_KEY_RIGHT ? 1 : -1;
+        for (target = focus + step; mm_byte_text_fetch(v, pieces, target, &ch) && ch == 10; target += step)
+            ;
+        break;
+    case MM_TEXT_KEY_UP:
+    case MM_TEXT_KEY_DOWN:
+    case MM_TEXT_KEY_PAGE_UP:
+    case MM_TEXT_KEY_PAGE_DOWN:
+        vertical = 1;
+        step = action == MM_TEXT_KEY_PAGE_UP || action == MM_TEXT_KEY_PAGE_DOWN ? page_lines(layout->whole) : 1;
+        status = byte_vertical_target(v, pieces, layout, column, focus,
+                                      action == MM_TEXT_KEY_DOWN || action == MM_TEXT_KEY_PAGE_DOWN, step, &target);
+        if (status <= 0)
+            return status;
+        break;
+    default:
+        return 0;
+    }
+    if (!vertical)
+        column->valid = 0;
+    mm_text_selection_move_range(selection, target, shift, move_past_range, result);
+    return 1;
 }
 
 int mm_byte_text_finish_edit(MMI32 at, MMI32 inserted, MMI32 deleted, const MMByteTextEditServices *s)

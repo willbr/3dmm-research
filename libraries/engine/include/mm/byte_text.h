@@ -2,7 +2,7 @@
 #ifndef MM_ENGINE_BYTE_TEXT_H
 #define MM_ENGINE_BYTE_TEXT_H
 #include "piece_table.h"
-#include "pixel_raster.h"
+#include "text_selection.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -62,6 +62,10 @@ extern "C"
      * text runs while C applies tabs and skips CR/LF. Returns 1 on success, or
      * propagates a nonpositive failure with the output intact. */
     int mm_byte_text_measure(const MMByteTextMetrics *, void *characters, MMI32 count, MMI32 *x);
+    /* Measure the prefix of the cached or scanned line containing a byte. The
+     * caller supplies a buffer for MM_BYTE_TEXT_CACHE_BYTES native units. */
+    int mm_byte_text_measure_caret(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 byte,
+                                    void *characters, const MMByteTextMetrics *, MMI32 *x);
     typedef struct MMByteTextPaint
     {
         int (*fill_background)(void *, const MMPixelRect *);
@@ -83,6 +87,18 @@ extern "C"
                                 void *characters, const MMByteTextMetrics *, MMI32 *byte);
     int mm_byte_text_hit_line(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 at, MMI32 x,
                                void *characters, const MMByteTextMetrics *, MMI32 *byte);
+    typedef struct MMByteTextNavigationLayout
+    {
+        MMI32 visible, whole, horizontal;
+        void *characters;
+        const MMByteTextMetrics *metrics;
+    } MMByteTextNavigationLayout;
+    /* Resolve a key through the live line index and piece table. The layout
+     * supplies the same buffer and font metrics as hit testing. Publish the
+     * selection range only on success. The view applies its selection clamp. */
+    int mm_byte_text_navigate(MMByteTextView *, MMPieceTable *, const MMByteTextNavigationLayout *,
+                              const MMTextSelection *, MMTextCaretColumn *, int action, int command, int shift,
+                              MMTextSelectionRange *);
     typedef struct MMByteTextEditServices
     {
         void *context;

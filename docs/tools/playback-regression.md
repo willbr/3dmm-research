@@ -33093,3 +33093,30 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T231251Z-74e391a9` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 byte-stream keyboard navigation (5 December 2026)
+
+The text access fixture checks CRLF and isolated LF steps, line and document
+endpoints, selection extension and collapse, page movement, preferred-column
+resets and font failures. The live Windows SDL view checks CRLF traversal,
+arrow and Shift+Page movement, Ctrl+Home and End, and selection reveal. A
+temporary differential fixture matched 160,000 key results, font traces and
+cache ranges against the preceding byte-stream view, including empty streams,
+long lines, off-screen rows and both native character widths.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 46 focused portable x64 checks passed, including the full C89 syntax
+check. Classic Win32 x86 and x64 each passed eleven focused checks.
+Native SDL passed eight of nine focused checks with the existing 24-pixel
+System font metrics mismatch in `font-gdi`.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T232611Z-a7c7ddfb` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

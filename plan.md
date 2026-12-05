@@ -3512,9 +3512,14 @@ C89 now resolves rich-text navigation keys, including line and document
 endpoints, word steps and the preferred column across vertical movement.
 Keyboard and scrollbar page moves share the cached-line targeting rules.
 Rich-text and byte-stream views share selection extension and collapse.
-Next, move byte-stream keyboard navigation into C89. Preserve movement
-across CRLF and isolated LF, page steps based on wholly visible rows, and
-the byte view's preferred-column reset at document boundaries.
+C89 now resolves byte-stream navigation through the live line index and
+piece table. It skips LF bytes during horizontal steps, trims line endings
+for End, and uses wholly visible rows for page movement. Keyboard moves
+and selection reveal share caret measurement. Vertical moves retain the
+preferred column until they fall back to the start or end of the stream.
+Next, move keyboard edit decisions into C89 for both document views,
+including typed input batching, CRLF insertion and Backspace and Delete
+ranges at the document boundaries.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
