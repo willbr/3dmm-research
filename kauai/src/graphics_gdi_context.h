@@ -30,6 +30,8 @@ typedef struct MMGdiContext
     struct HWND__ *window;
     MMGdiContextKind kind;
     void *previous_pen;
+    MMU32 background;
+    int background_set;
     MMGdiDib dib;
     MMGdiClip clip;
     MMGdiBrushSelection brush;
@@ -38,7 +40,9 @@ typedef struct MMGdiContext
 
 int mm_gdi_context_borrow(MMGdiContext *, void *dc);
 int mm_gdi_context_open_window(MMGdiContext *, void *window);
-int mm_gdi_context_open_memory(MMGdiContext *, void *reference_dc);
+/* Open the lazy mirror context, realize its palette and restore any
+ * staged monochrome background colour. */
+int mm_gdi_context_open_memory(MMGdiContext *, void *reference_dc, void *palette, MMI32 depth);
 int mm_gdi_context_open_metafile(MMGdiContext *, const MMPixelRect *bounds);
 /* Consume a staged DC and bitmap once both are present. If bitmap
  * selection fails, close the staged resources before returning. */
@@ -48,6 +52,11 @@ int mm_gdi_context_take_offscreen(MMGdiContext *, MMGdiOffscreen *);
  * cached drawing objects until context close. */
 void *mm_gdi_context_finish_metafile(MMGdiContext *);
 void mm_gdi_context_close(MMGdiContext *);
+
+/* An attached DC supplies the live colour, including changes by native
+ * drawing. Without a DC, the staged colour defaults to untagged white. */
+MMU32 mm_gdi_context_background(const MMGdiContext *);
+void mm_gdi_context_set_background(MMGdiContext *, MMU32 colour);
 
 #ifdef __cplusplus
 }

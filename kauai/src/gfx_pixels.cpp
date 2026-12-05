@@ -25,22 +25,11 @@ bool GraphicsPort::DrawVideoFrame(const KauaiPixels::DibFrame &frame, SystemRect
 bool GraphicsPort::_FGetPixelBrush(GraphicsDrawingData *drawing, KauaiPixels::Brush &brush, bool hilite)
 {
     const auto ink = [&](AbstractColor color, KauaiPixels::Ink &result) {
-        if (color == kacrClear)
-            result.mode = KauaiPixels::InkMode::clear;
-        else if (color == kacrInvert)
-            result.mode = KauaiPixels::InkMode::invert;
-        else
-        {
-            if (B3Lw(color._lu) == kbIndexAcr)
-            {
-                if (!_prgclr || B0Lw(color._lu) >= _cclrPal)
-                    return false;
-                const auto &entry = _prgclr[B0Lw(color._lu)];
-                result.rgb = (std::uint32_t(entry.bRed) << 16) | (std::uint32_t(entry.bGreen) << 8) | entry.bBlue;
-            }
-            else
-                result.rgb = color._lu & 0xFFFFFF;
-        }
+        MMPixelColorInk resolved;
+        if (!mm_pixel_resolve_logical_ink(color._lu, reinterpret_cast<const byte *>(_prgclr), _cclrPal, &resolved))
+            return false;
+        result.rgb = resolved.rgb;
+        result.mode = static_cast<KauaiPixels::InkMode>(resolved.mode);
         return true;
     };
     if (!ink(hilite ? kacrInvert : drawing->acrFore, brush.foreground))
@@ -55,44 +44,13 @@ bool GraphicsPort::_FGetPixelBrush(GraphicsDrawingData *drawing, KauaiPixels::Br
 }
 KauaiPixels::MonochromeBrushState GraphicsPort::_MonochromeBrushState(GraphicsDrawingData *drawing, bool selectBrush)
 {
-    KauaiPixels::MonochromeBrushState state;
     if (_cbitPixel != 1)
-        return state;
-    {
-        auto color = _PixelBackgroundColor();
-        if (selectBrush)
-        {
-            auto ink = drawing->acrFore;
-            bool solid = true;
-            if ((drawing->grfgdd & fgddPattern) && drawing->acrFore != drawing->acrBack)
-            {
-                if (drawing->apt.FSolidBack())
-                    ink = drawing->acrBack;
-                else
-                    solid = drawing->apt.FSolidFore();
-            }
-            if (!solid || ink == kacrInvert)
-                _monoBrushValid = false;
-            else if (ink != kacrClear)
-            {
-                if (!_monoBrushValid || _monoBrushColor != ink)
-                {
-                    _monoBrushColor = ink;
-                    _monoBrushBackground = color;
-                    _monoBrushValid = true;
-                }
-                color = _monoBrushBackground;
-            }
-        }
-        state.backgroundRgb = ((color & 0xFFu) << 16) | (color & 0xFF00u) | ((color >> 16) & 0xFFu);
-        state.backgroundReference = B3Lw(color);
-    }
-    const auto reference = [&](AbstractColor color) { return _PixelColorReference(color); };
-    state.foregroundReference = reference(drawing->acrFore);
-    if (drawing->grfgdd & fgddPattern)
-        state.alternateReference = reference(drawing->acrBack);
-    state.collapseEqualColors = (drawing->grfgdd & fgddPattern) && drawing->acrFore == drawing->acrBack;
-    return state;
+        return {};
+    const auto pattern = drawing->grfgdd & fgddPattern ? drawing->apt.rgb : nullptr;
+    const auto state = mm_pixel_mono_brush(selectBrush ? &_monoBrush : nullptr, _PixelBackgroundColor(),
+                                           drawing->acrFore._lu, drawing->acrBack._lu, pattern);
+    return {state.background_rgb, state.background_reference, _PixelColorReference(drawing->acrFore),
+            pattern ? _PixelColorReference(drawing->acrBack) : byte(0), state.collapse_equal_colours != 0};
 }
 bool GraphicsPort::_FDrawPixelRect(SystemRectangle *rectangle, GraphicsDrawingData *drawing, bool hilite)
 {

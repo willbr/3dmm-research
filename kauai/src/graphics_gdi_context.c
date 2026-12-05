@@ -1,6 +1,7 @@
 /* Graphics port DC lifetime moved from Kauai gfxwin.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "graphics_gdi_context.h"
+#include "palette_gdi.h"
 #include "picture_gdi.h"
 #include <windows.h>
 
@@ -34,9 +35,33 @@ int mm_gdi_context_open_window(MMGdiContext *context, void *native_window)
     return window && attach(context, GetDC(window), MM_GDI_CONTEXT_WINDOW, window);
 }
 
-int mm_gdi_context_open_memory(MMGdiContext *context, void *reference_dc)
+static MMU32 staged_background(const MMGdiContext *context)
 {
-    return attach(context, CreateCompatibleDC((HDC)reference_dc), MM_GDI_CONTEXT_MEMORY, NULL);
+    return context->background_set ? context->background : RGB(255, 255, 255);
+}
+
+int mm_gdi_context_open_memory(MMGdiContext *context, void *reference_dc, void *palette, MMI32 depth)
+{
+    if (!attach(context, CreateCompatibleDC((HDC)reference_dc), MM_GDI_CONTEXT_MEMORY, NULL))
+        return 0;
+    mm_gdi_palette_realize(context->dc, palette);
+    mm_gdi_clip_invalidate(&context->clip);
+    if (depth == 1)
+        SetBkColor(context->dc, staged_background(context));
+    return 1;
+}
+
+MMU32 mm_gdi_context_background(const MMGdiContext *context)
+{
+    return context->dc ? GetBkColor(context->dc) : staged_background(context);
+}
+
+void mm_gdi_context_set_background(MMGdiContext *context, MMU32 colour)
+{
+    context->background = colour;
+    context->background_set = 1;
+    if (context->dc)
+        SetBkColor(context->dc, colour);
 }
 
 int mm_gdi_context_open_metafile(MMGdiContext *context, const MMPixelRect *bounds)

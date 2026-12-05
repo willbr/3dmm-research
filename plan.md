@@ -3242,10 +3242,16 @@ the background colour for transparent text and requests black ink for the
 unsupported foreground fallback. The port supplies palette lookups and
 publishes the drawn pixels.
 
-Next, move Windows abstract colour conversion and monochrome background
-handling into C89. Preserve the tagged GDI palette references, fallback
-to RGB on failed palette selection and the background state seen by
-packed monochrome drawing.
+Windows logical colour conversion and monochrome background handling now
+run in C89. The GDI palette resolver preserves tagged references and RGB
+fallback. The context restores staged paper when a monochrome DC is
+created and reads the live colour after native drawing. The shared pixel
+painter retains the background captured by a reused solid brush.
+
+Next, move CPU shape request setup into C89. Start with the rectangle,
+oval and polygon paths in `gfx_pixels.cpp`. Share depth dispatch and
+brush admission while preserving indexed highlights, frame geometry and
+the native fallback for mixed monochrome patterns.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -44,15 +44,6 @@ long GraphicsPort::_cIndexedPortsCreated, GraphicsPort::_cIndexedContextsCreated
 #endif
 
 /***************************************************************************
-    Get a system color from the abstract color.
-***************************************************************************/
-SCR AbstractColor::_Scr(void)
-{
-    AssertThis(facrRgb | facrIndex);
-    return B3Lw(_lu) == kbIndexAcr ? PALETTEINDEX(B0Lw(_lu)) : PALETTERGB(B2Lw(_lu), B1Lw(_lu), B0Lw(_lu));
-}
-
-/***************************************************************************
     Draw a DIB using DrawDibDraw.
 ***************************************************************************/
 void GraphicsEnvironment::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, RC *prc)
@@ -111,14 +102,12 @@ bool GraphicsPort::_FEnsureNativeContext()
     Assert(_pixelBuffer.surface.pixels, "No native context for this port");
     if (_fUseIdentityPalette && !_FEnsureIdentityPalette())
         return false;
-    if (!mm_gdi_context_open_memory(&_nativeContext, vwig.hdcApp))
+    if (!mm_gdi_context_open_memory(&_nativeContext, vwig.hdcApp,
+                                    _fUseIdentityPalette ? activePalette.identity : nullptr, _cbitPixel))
     {
         PushErc(ercOomGdi);
         return false;
     }
-    mm_gdi_palette_realize(_nativeContext.dc, _fUseIdentityPalette ? activePalette.identity : nullptr);
-    mm_gdi_clip_invalidate(&_nativeContext.clip);
-    if (_cbitPixel == 1) SetBkColor(_nativeContext.dc, _monoBackground);
     if (_cbitPixel == 8)
         ++_cIndexedContextsCreated;
     return true;
@@ -303,8 +292,9 @@ GraphicsPort::~GraphicsPort(void)
 ***************************************************************************/
 SCR GraphicsPort::_Scr(AbstractColor acr)
 {
-    return mm_gdi_palette_resolve(&activePalette, &_nativePalette, reinterpret_cast<const byte *>(_prgclr),
-                                  _cclrPal, acr._Scr());
+    AssertPo(&acr, facrRgb | facrIndex);
+    return mm_gdi_palette_colour(&activePalette, &_nativePalette, reinterpret_cast<const byte *>(_prgclr),
+                                 _cclrPal, acr._lu);
 }
 
 bool GraphicsPort::_FEnsureIdentityPalette()
@@ -557,11 +547,13 @@ void GraphicsPort::DrawRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
 #ifdef KAUAI_SDL3
 std::uint32_t GraphicsPort::_PixelBackgroundColor() const
 {
-    return _nativeContext.dc ? GetBkColor(_nativeContext.dc) : _monoBackground;
+    return mm_gdi_context_background(&_nativeContext);
 }
 byte GraphicsPort::_PixelColorReference(AbstractColor color)
 {
-    return color == kacrClear || color == kacrInvert ? byte(0) : B3Lw(_Scr(color));
+    AssertPo(&color, mm_pixel_logical_colour_mode(color._lu) == MM_PIXEL_COLOR ? (facrRgb | facrIndex) : facrNil);
+    return mm_gdi_palette_reference(&activePalette, &_nativePalette, reinterpret_cast<const byte *>(_prgclr),
+                                    _cclrPal, color._lu);
 }
 #endif
 
@@ -707,11 +699,8 @@ void GraphicsPort::_Fill(const MMGdiShape &shape, GraphicsDrawingData *drawing)
         return;
 
     const auto ink = [](AbstractColor colour) -> MMPixelColorInk {
-        if (colour == kacrClear)
-            return {0, MM_PIXEL_CLEAR};
-        if (colour == kacrInvert)
-            return {0, MM_PIXEL_INVERT};
-        return {colour._lu, MM_PIXEL_COLOR};
+        const auto mode = mm_pixel_logical_colour_mode(colour._lu);
+        return {mode == MM_PIXEL_COLOR ? colour._lu : 0, mode};
     };
     MMPixelColorBrush brush{};
     brush.background = brush.foreground = ink(drawing->acrFore);
@@ -736,7 +725,7 @@ void GraphicsPort::_Fill(const MMGdiShape &shape, GraphicsDrawingData *drawing)
         [](void *context, int resetMonochromeCache, int selected) {
 #ifdef KAUAI_SDL3
             if (resetMonochromeCache)
-                static_cast<FillSource *>(context)->port._monoBrushValid = false;
+                static_cast<FillSource *>(context)->port._monoBrush.valid = 0;
 #else
             (void)context;
             (void)resetMonochromeCache;
@@ -865,8 +854,8 @@ void GraphicsPort::DrawRgch(achar *prgch, long cch, SystemPoint pts, GraphicsDra
                 return true;
             });
         } : nullptr};
-    mm_font_draw_native(pts.x, pts.y, pdsf->tav, _TextColourMode(pgdd->acrFore), _TextColourMode(pgdd->acrBack),
-                        &services);
+    mm_font_draw_native(pts.x, pts.y, pdsf->tav, mm_pixel_logical_colour_mode(pgdd->acrFore._lu),
+                        mm_pixel_logical_colour_mode(pgdd->acrBack._lu), &services);
     if (draw.error)
         std::rethrow_exception(draw.error);
 }
@@ -1292,8 +1281,6 @@ bool GraphicsPort::_PixelOwnPalette() const
 }
 void GraphicsPort::_SetPixelBackgroundColor(std::uint32_t color)
 {
-    _monoBackground = color;
-    if (_nativeContext.dc)
-        SetBkColor(_nativeContext.dc, color);
+    mm_gdi_context_set_background(&_nativeContext, color);
 }
 #endif

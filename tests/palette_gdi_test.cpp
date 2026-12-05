@@ -31,10 +31,19 @@ static bool NativePaletteSelection()
     palette.generation = 1;
     MMGdiPaletteTarget unavailable{};
     MMGdiPortPalette port{};
-    if (mm_gdi_palette_resolve(&palette, &port, colours, 256, PALETTEINDEX(17)) != PALETTEINDEX(17))
+    const auto indexed = static_cast<MMU32>(AbstractColor(byte(17)).LwGet());
+    const auto rgb = static_cast<MMU32>(AbstractColor(65, 43, 21).LwGet());
+    if (mm_gdi_palette_colour(&palette, &port, colours, 256, indexed) != PALETTEINDEX(17) ||
+        mm_gdi_palette_reference(&palette, &port, colours, 256, indexed) != 1 ||
+        mm_gdi_palette_colour(&palette, &port, colours, 256, rgb) != PALETTERGB(65, 43, 21) ||
+        mm_gdi_palette_reference(&palette, &port, colours, 256, rgb) != 2)
         return false;
     mm_gdi_palette_sync(&port, &unavailable, &palette, colours, 256);
-    if (!port.map_indices || mm_gdi_palette_resolve(&palette, &port, colours, 256, PALETTEINDEX(17)) != RGB(65, 43, 21))
+    if (!port.map_indices || mm_gdi_palette_colour(&palette, &port, colours, 256, indexed) != RGB(65, 43, 21) ||
+        mm_gdi_palette_reference(&palette, &port, colours, 256, indexed) != 0 ||
+        mm_gdi_palette_colour(&palette, &port, colours, 17, indexed) != PALETTEINDEX(17) ||
+        mm_gdi_palette_reference(&palette, &port, colours, 256, MM_PIXEL_LOGICAL_CLEAR) != 0 ||
+        mm_gdi_palette_reference(&palette, &port, colours, 256, MM_PIXEL_LOGICAL_INVERT) != 0)
         return false;
 
     unsigned char cpuTable[64]{}, privateTable[64]{};

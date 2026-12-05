@@ -6774,15 +6774,24 @@ module before writing the envelope.
 `palette_gdi.c` creates the logical and explicit-index Windows palettes,
 selects and realizes them, and synchronizes DIB colour tables with CPU
 mirrors. `indexed_display.c` shares the colour update rules and accepts
-the device's reserved colours. A DC that fails palette selection resolves
-later indexed drawing colours through the active RGB table.
+the device's reserved colours. The GDI module converts logical RGB and
+indexed colours to native references and uses the active RGB table when
+the DC cannot select the palette. Packed drawing compares the reference
+tag along with the colour channels.
 
 `graphics_gdi_context.c` initializes native drawing state and releases
 borrowed, window, memory and recording DCs according to their acquisition
 path. It takes ownership of staged offscreen DIBs and closes the memory
 DC before freeing their bitmaps. Borrowed and window DCs restore the
-previous pen if the adapter's null pen remains selected. The C++ port
-still binds CPU pixels, selects palettes and coordinates SDL presentation.
+previous pen if the adapter's null pen remains selected. The lazy mirror
+realizes its palette and applies the staged monochrome background. Once
+the DC exists, its live background is the source for packed drawing.
+The C++ port binds CPU pixels and coordinates SDL presentation.
+
+`pixel_paint.c` resolves the shared logical colour words for CPU drawing
+and snapshots the monochrome background when a new solid brush is
+selected. Reusing the same brush retains that snapshot through later
+background changes. Inversion and mixed patterns invalidate the snapshot.
 
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears

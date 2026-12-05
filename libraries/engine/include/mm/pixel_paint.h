@@ -18,6 +18,15 @@ typedef struct MMPixelColorInk
     int mode;
 } MMPixelColorInk;
 
+/* Legacy logical colour words carry an RGB value, a palette index, or an
+ * exact clear or invert sentinel. These values are also used in movie data. */
+#define MM_PIXEL_LOGICAL_INDEX_TAG 0xfeU
+#define MM_PIXEL_LOGICAL_CLEAR 0xffffffffUL
+#define MM_PIXEL_LOGICAL_INVERT 0xff000000UL
+
+int mm_pixel_logical_colour_mode(MMU32 colour);
+int mm_pixel_resolve_logical_ink(MMU32 colour, const unsigned char *palette, MMI32 count, MMPixelColorInk *);
+
 typedef struct MMPixelColorBrush
 {
     MMPixelColorInk foreground, background;
@@ -46,6 +55,18 @@ typedef struct MMPixelMono
     unsigned char background_reference, foreground_reference, alternate_reference;
     int collapse_equal_colours;
 } MMPixelMono;
+
+typedef struct MMPixelMonoBrushCache
+{
+    MMU32 colour, background;
+    int valid;
+} MMPixelMonoBrushCache;
+
+/* Decode a tagged BGR background for monochrome drawing. A supplied cache
+ * takes the current background when selecting a new solid logical colour.
+ * A null pattern means solid foreground. A null cache reads live state. */
+MMPixelMono mm_pixel_mono_brush(MMPixelMonoBrushCache *, MMU32 background, MMU32 foreground, MMU32 alternate,
+                                const unsigned char *pattern);
 
 typedef struct MMPixelCoverage
 {

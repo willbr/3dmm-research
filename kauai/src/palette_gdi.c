@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "palette_gdi.h"
 #include "mm/indexed_display.h"
+#include "mm/pixel_paint.h"
 #include "mm/wide.h"
 #include <string.h>
 #include <windows.h>
@@ -299,13 +300,23 @@ void mm_gdi_palette_read_table(void *dc, MMI32 depth, unsigned char *colours)
         GetDIBColorTable((HDC)dc, 0, 1U << depth, (RGBQUAD *)colours);
 }
 
-MMU32 mm_gdi_palette_resolve(const MMGdiPalette *state, const MMGdiPortPalette *port, const unsigned char *colours,
-                             size_t count, MMU32 native_colour)
+MMU32 mm_gdi_palette_colour(const MMGdiPalette *state, const MMGdiPortPalette *port, const unsigned char *colours,
+                            size_t count, MMU32 logical_colour)
 {
-    const MMU32 index = native_colour & 0xffffU;
+    const MMU32 index = logical_colour & 255U;
     const unsigned char *colour;
-    if ((state->device_indexed && !port->map_indices) || (native_colour >> 24) != 1 || !colours || index >= count)
-        return native_colour;
+    if ((logical_colour >> 24) != MM_PIXEL_LOGICAL_INDEX_TAG)
+        return PALETTERGB(logical_colour >> 16, logical_colour >> 8, logical_colour);
+    if ((state->device_indexed && !port->map_indices) || !colours || index >= count)
+        return PALETTEINDEX(index);
     colour = colours + 4 * index;
     return RGB(colour[2], colour[1], colour[0]);
+}
+
+unsigned char mm_gdi_palette_reference(const MMGdiPalette *state, const MMGdiPortPalette *port,
+                                       const unsigned char *colours, size_t count, MMU32 logical_colour)
+{
+    if (mm_pixel_logical_colour_mode(logical_colour) != MM_PIXEL_COLOR)
+        return 0;
+    return (unsigned char)(mm_gdi_palette_colour(state, port, colours, count, logical_colour) >> 24);
 }

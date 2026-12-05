@@ -11,6 +11,35 @@
 
 static const MMPixelMono default_mono = {RGB_BITS, 0, 0, 0, 1};
 
+int mm_pixel_logical_colour_mode(MMU32 colour)
+{
+    if (colour == MM_PIXEL_LOGICAL_CLEAR)
+        return MM_PIXEL_CLEAR;
+    return colour == MM_PIXEL_LOGICAL_INVERT ? MM_PIXEL_INVERT : MM_PIXEL_COLOR;
+}
+
+int mm_pixel_resolve_logical_ink(MMU32 colour, const unsigned char *palette, MMI32 count, MMPixelColorInk *ink)
+{
+    MMPixelColorInk resolved;
+
+    resolved.rgb = 0;
+    resolved.mode = mm_pixel_logical_colour_mode(colour);
+    if (resolved.mode == MM_PIXEL_COLOR)
+    {
+        if ((colour >> 24) == MM_PIXEL_LOGICAL_INDEX_TAG)
+        {
+            const MMI32 index = (MMI32)(colour & 255U);
+            if (!palette || index >= count)
+                return 0;
+            resolved.rgb = mm_pixel_rgb(palette + 4 * index);
+        }
+        else
+            resolved.rgb = colour & RGB_BITS;
+    }
+    *ink = resolved;
+    return 1;
+}
+
 static MMPixelInk ink(MMU32 and_mask, MMU32 xor_mask)
 {
     MMPixelInk result;
@@ -41,15 +70,53 @@ static void solid_pattern(MMPixelBrush *brush)
     memset(brush->pattern, 255, sizeof(brush->pattern));
 }
 
-static void pattern_extremes(const MMPixelColorBrush *brush, int *all_fore, int *all_back)
+static void pattern_extremes(const unsigned char *pattern, int *all_fore, int *all_back)
 {
     unsigned i;
     *all_fore = *all_back = 1;
-    for (i = 0; i < sizeof(brush->pattern); ++i)
+    for (i = 0; i < 8; ++i)
     {
-        *all_fore &= brush->pattern[i] == 255;
-        *all_back &= brush->pattern[i] == 0;
+        *all_fore &= pattern[i] == 255;
+        *all_back &= pattern[i] == 0;
     }
+}
+
+MMPixelMono mm_pixel_mono_brush(MMPixelMonoBrushCache *cache, MMU32 background, MMU32 foreground, MMU32 alternate,
+                                const unsigned char *pattern)
+{
+    MMPixelMono state = default_mono;
+    const int equal = foreground == alternate;
+    int solid = 1;
+
+    if (cache)
+    {
+        if (pattern && !equal)
+        {
+            int all_back;
+            pattern_extremes(pattern, &solid, &all_back);
+            if (all_back)
+            {
+                foreground = alternate;
+                solid = 1;
+            }
+        }
+        if (!solid || foreground == MM_PIXEL_LOGICAL_INVERT)
+            cache->valid = 0;
+        else if (foreground != MM_PIXEL_LOGICAL_CLEAR)
+        {
+            if (!cache->valid || cache->colour != foreground)
+            {
+                cache->colour = foreground;
+                cache->background = background;
+                cache->valid = 1;
+            }
+            background = cache->background;
+        }
+    }
+    state.background_rgb = ((background & 255U) << 16) | (background & 0xff00U) | ((background >> 16) & 255U);
+    state.background_reference = (unsigned char)(background >> 24);
+    state.collapse_equal_colours = pattern && equal;
+    return state;
 }
 
 int mm_pixel_normalize_brush(MMPixelColorBrush *brush)
@@ -58,7 +125,7 @@ int mm_pixel_normalize_brush(MMPixelColorBrush *brush)
                      (brush->foreground.mode != MM_PIXEL_COLOR || brush->foreground.rgb == brush->background.rgb);
     int all_fore, all_back;
     unsigned i;
-    pattern_extremes(brush, &all_fore, &all_back);
+    pattern_extremes(brush->pattern, &all_fore, &all_back);
     if (all_fore || same)
         return 0;
     if (all_back)
@@ -188,7 +255,7 @@ int mm_pixel_resolve_packed(const MMPixelImage *image, const MMPixelColorBrush *
 
     if (!state)
         state = &default_mono;
-    pattern_extremes(brush, &all_fore, &all_back);
+    pattern_extremes(brush->pattern, &all_fore, &all_back);
     same = brush->foreground.mode == brush->background.mode &&
            (brush->foreground.mode != MM_PIXEL_COLOR ||
             (state->collapse_equal_colours && brush->foreground.rgb == brush->background.rgb &&

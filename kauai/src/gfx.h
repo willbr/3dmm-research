@@ -184,9 +184,6 @@ class AbstractColor
   private:
     LegacyUlong _lu;
 
-#ifdef WIN
-    SCR _Scr(void);
-#endif // WIN
 #ifdef MAC
     void _SetFore(void);
     void _SetBack(void);

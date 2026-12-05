@@ -68,7 +68,6 @@ class GraphicsPort : public GraphicsPort_PAR
     MMPixelAccess _pixelAccess{};
     void _EnsurePalette(void);
     bool _FCopyIndexedDouble(const MMPixelSurface &, const RC &source, const RC &destination, GraphicsDrawingData *);
-    static int _TextColourMode(AbstractColor);
     void _DrawTextFrame(GraphicsDrawingData *, const MMPixelRect &);
 #endif
 #ifdef KAUAI_SDL3
@@ -87,10 +86,10 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _fPixelColorOnColor;
     std::uint64_t _pixelPaletteVersion = 0;
     bool _pixelOwnPalette = false;
-    bool _monoBrushValid = false;
-    AbstractColor _monoBrushColor;
-    LegacyUlong _monoBrushBackground = 0x00FFFFFF;
+    MMPixelMonoBrushCache _monoBrush{};
+#ifndef WIN
     LegacyUlong _monoBackground = 0x00FFFFFF;
+#endif
     // Adapter hooks retain the legacy packed BGR/reference color encoding.
     std::uint32_t _PixelBackgroundColor() const;
     byte _PixelColorReference(AbstractColor color);

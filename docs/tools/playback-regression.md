@@ -31184,3 +31184,27 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows colour and monochrome background (5 December 2026)
+
+Before-and-after checks matched all 16,777,216 explicit RGB colours,
+526,336 indexed palette combinations and 100,000 monochrome brush state
+transitions. Native DC checks covered staged colour tags, explicit black,
+the default white background and changes to the live DC background.
+The Windows modules passed strict C89 on x86 and x64 in ANSI and Unicode.
+The shared pixel painter also passed strict C89 for Linux x64.
+
+Native SDL and Classic passed 2,408 palette updates and 6,480 packed text
+comparisons each. Classic passed six focused tests. The existing 24-pixel
+System font metrics mismatch still fails native SDL `font-gdi`. Portable
+Windows x64 passed eleven focused tests and x86 passed two.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T064444Z-2f742e53` used the retained retail recording and fresh
+SDL and Marcus recordings. Both matched retail frame sequence and mixed
+PCM. SDL also matched sound requests. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

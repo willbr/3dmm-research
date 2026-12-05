@@ -48,8 +48,14 @@ void mm_gdi_palette_sync(MMGdiPortPalette *, const MMGdiPaletteTarget *, const M
 void mm_gdi_palette_private(MMGdiPortPalette *, const MMGdiPaletteTarget *, const MMGdiPalette *,
                              const unsigned char *colours, size_t count);
 void mm_gdi_palette_read_table(void *dc, MMI32 depth, unsigned char *colours);
-MMU32 mm_gdi_palette_resolve(const MMGdiPalette *, const MMGdiPortPalette *, const unsigned char *colours,
-                             size_t count, MMU32 native_colour);
+/* Resolve a logical RGB or indexed word to its tagged native reference,
+ * using the active BGR0 table if the DC cannot use a palette index. */
+MMU32 mm_gdi_palette_colour(const MMGdiPalette *, const MMGdiPortPalette *, const unsigned char *colours,
+                            size_t count, MMU32 logical_colour);
+/* The tag is significant for monochrome comparison. Clear and invert
+ * have no colour reference. */
+unsigned char mm_gdi_palette_reference(const MMGdiPalette *, const MMGdiPortPalette *, const unsigned char *colours,
+                                       size_t count, MMU32 logical_colour);
 
 #ifdef __cplusplus
 }

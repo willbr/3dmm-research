@@ -133,8 +133,8 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
                 return true;
             });
         } : nullptr};
-    const bool drawn = mm_font_draw_run(_prgbPixels ? _cbitPixel : 0, _TextColourMode(drawing->acrFore),
-                                       _TextColourMode(drawing->acrBack), &services) != 0;
+    const bool drawn = mm_font_draw_run(_prgbPixels ? _cbitPixel : 0, mm_pixel_logical_colour_mode(drawing->acrFore._lu),
+                                       mm_pixel_logical_colour_mode(drawing->acrBack._lu), &services) != 0;
     if (draw.error)
         std::rethrow_exception(draw.error);
     return drawn;

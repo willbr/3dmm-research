@@ -98,12 +98,8 @@ static_assert(int(tahLeft) == MM_FONT_ALIGN_LEFT && int(tahCenter) == MM_FONT_AL
               int(tavCenter) == MM_FONT_ALIGN_MIDDLE && int(tavBaseline) == MM_FONT_ALIGN_BASELINE &&
               int(tavBottom) == MM_FONT_ALIGN_BOTTOM, "legacy text alignment values");
 
-int GraphicsPort::_TextColourMode(AbstractColor colour)
-{
-    if (colour == kacrClear)
-        return MM_PIXEL_CLEAR;
-    return colour == kacrInvert ? MM_PIXEL_INVERT : MM_PIXEL_COLOR;
-}
+static_assert(kbIndexAcr == MM_PIXEL_LOGICAL_INDEX_TAG && kluAcrClear == MM_PIXEL_LOGICAL_CLEAR &&
+              kluAcrInvert == MM_PIXEL_LOGICAL_INVERT, "legacy logical colour tags");
 
 void GraphicsPort::_DrawTextFrame(GraphicsDrawingData *drawing, const MMPixelRect &bounds)
 {
