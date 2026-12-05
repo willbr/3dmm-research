@@ -8963,6 +8963,11 @@ survived before ending sound deferral.
 Tooltip routing uses the source object's current state and modifiers and
 builds the Help topic for the hovered object. Kauai releases the previous
 balloon and supplies the existing Help balloon factory.
+`kidspace_filter.c` owns the sorted command-filter rules and dispatches
+exact-pair, handler-wide and command-wide scripts in that order. It reads
+the live command before each lookup and stops when a script consumes the
+command or removes the filtering object. Kauai validates the child script,
+updates command-handler registration and executes the selected script.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

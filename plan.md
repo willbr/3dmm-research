@@ -3334,9 +3334,13 @@ hierarchy. It resolves each route's modifiers, script completion and
 default command, and checks whether the click origin survived.
 C89 now selects tooltip sources and topics, handles suppression, and
 builds the Help balloon request for the hovered object.
-Next, move Kidspace command-filter matching and dispatch into C89.
-Preserve handler precedence, script parameter order, and object-lifetime
-checks during filtering.
+C89 now owns Kidspace command-filter rules and dispatch. It matches exact
+pairs, handler-wide rules, then command-wide rules and passes the target,
+command and four payload words to each script. It reads the live command
+after each script and stops if the filtering object has been removed.
+Next, move Kidspace alarm routing into C89. Preserve the normal and
+no-slip animation clock routes, the state-specific default script slot,
+and the three alarm arguments.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

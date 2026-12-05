@@ -31818,3 +31818,35 @@ retail pixel comparisons. Static-caption suite `20261205T111635Z-be2f3838`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace command filters (5 December 2026)
+
+The engine fixture checks exact, handler-wide and command-wide rules,
+their six script arguments, and changes a script can make to the live
+target or rule table. It also covers missing scripts, allocation failure,
+and removal of the filtering object. Removing the target now skips the
+handler-wide lookup. Updating a pending rule retries failed registration.
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+
+Live Studio opened Cut/Copy/Paste and dismissed it with an outside click
+twice, exercising registration, dispatch and removal of its filter.
+Classic x86 passed five focused tests, classic x64 passed nine, and
+portable x64 passed 28, including command dispatch and command macros.
+The serial native SDL run passed eight and reproduced the 24-pixel System
+font metrics mismatch in `font-gdi`. Its window lifecycle test passed
+both in isolation and in the serial suite after a concurrent run hit a
+debug heap assertion.
+
+Studio's opening canvas, scene browser, selected scene, Help, save prompt
+and Movie Techniques intro, start, project and close matched the preceding
+build. The six settled captures differed only within the hover tooltip
+rectangle. Movie Techniques decoded 130 frames, presented 131 and queued
+and consumed 477,736 PCM bytes. All nine Studio V3dmm checks passed. Six
+VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T113220Z-aa31bf38`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

@@ -16,6 +16,7 @@
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_tile.h"
@@ -243,14 +244,8 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     ChunkIdentification _ckiMouseSnd;   // for deferred playing of the mouse sound
     long _cactDeferSnd; // defer starting the mouse sound if this is > 0
 
-    // cid/hid filtering
-    struct CMFLT
-    {
-        long cid;
-        long hid;
-        ChildChunkID chidScript;
-    };
-    PDynamicArray _pglcmflt; // list of cmd filtering structs, sorted by cid
+    MMKidspaceFilters _commandFilters{};
+    struct FilterHost;
 
     long _hidToolTipSrc; // get the tool tip info from this KidspaceGraphicObject
 
@@ -282,8 +277,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
         return static_cast<PGraphicalObjectRepresentation>(_placement.representation);
     }
 
-    bool _FFindCmflt(long cid, long hid, CMFLT *pcmflt = pvNil, long *picmflt = pvNil);
-    bool _FFilterCmd(PCommand pcmd, ChildChunkID chidScript, bool *pfFilter);
     void _PlayMouseSound(ChildChunkID chid);
     void _DeferGorp(bool fDefer);
     void _DeferSnd(bool fDefer);

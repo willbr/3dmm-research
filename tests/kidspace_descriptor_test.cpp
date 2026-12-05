@@ -9,6 +9,7 @@
 #include "kidspace_descriptor.h"
 #include "mm/help_text.h"
 #include "mm/kidspace_animation.h"
+#include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_routing.h"
@@ -1138,6 +1139,142 @@ static void TestTooltipRouting()
     mm_kidspace_dispose(&redirected.descriptor);
 }
 
+static void TestCommandFilters()
+{
+    enum Change { keep, dropTarget, retarget, replaceRule, destroy };
+    struct Host
+    {
+        MMKidspaceFilters *filters;
+        const MMKidspaceFilterUpdateServices *updates = nullptr;
+        MMKidspaceFilterCommand command{42, 88, {-1, 2, -3, 4}, 1};
+        std::vector<MMU32> scripts;
+        int registered = 0, unregistered = 0, missing = 0, badKey = 0;
+        bool failRegistration = false, failAllocation = true;
+        MMU32 consume = 0, fail = 0, changeScript = 0;
+        Change change = keep;
+    } host{};
+    const MMStorageAllocator allocator{
+        &host,
+        [](void *context, void *p, MMU32, MMU32 bytes, int) -> void * {
+            return static_cast<Host *>(context)->failAllocation ? nullptr : std::realloc(p, bytes);
+        },
+        [](void *, void *p, MMU32) { std::free(p); }};
+    const MMKidspaceFilterUpdateServices updates{
+        [](void *, MMU32 script) -> int { return script != 900; },
+        [](void *context, MMKidspaceFilterNotice notice) {
+            auto &host = *static_cast<Host *>(context);
+            if (notice == MM_KIDSPACE_FILTER_MISSING_SCRIPT)
+                ++host.missing;
+            else
+                ++host.badKey;
+        },
+        [](void *context, int active) -> int {
+            auto &host = *static_cast<Host *>(context);
+            if (active)
+            {
+                ++host.registered;
+                return !host.failRegistration;
+            }
+            ++host.unregistered;
+            return 1;
+        }};
+    const MMKidspaceFilterDispatchServices dispatch{
+        [](void *context, MMKidspaceFilterCommand *out) { *out = static_cast<Host *>(context)->command; },
+        [](void *context, MMU32 script, const MMI32 *args, int *succeeded, MMI32 *value) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(args[0] == (host.command.has_handler ? host.command.handler : 0) && args[1] == host.command.command);
+            CHECK(!std::memcmp(args + 2, host.command.arguments, sizeof(host.command.arguments)));
+            host.scripts.push_back(script);
+            *succeeded = script != host.fail;
+            *value = script == host.consume || script == host.fail ? -7 : 0;
+            if (script == host.changeScript)
+            {
+                switch (host.change)
+                {
+                case dropTarget: host.command.has_handler = 0; break;
+                case retarget: host.command.handler = 99; break;
+                case replaceRule:
+                    CHECK(mm_kidspace_filters_set(host.filters, 0, 88, 112, host.updates, &host));
+                    break;
+                case destroy:
+                    mm_kidspace_filters_dispose(host.filters);
+                    delete host.filters;
+                    host.filters = nullptr;
+                    return 0;
+                case keep: break;
+                }
+            }
+            return 1;
+        }};
+    MMKidspaceFilters filters;
+    CHECK(mm_kidspace_filters_init(&filters, &allocator, 1));
+    host.filters = &filters;
+    host.updates = &updates;
+    const auto set = [&](MMI32 command, MMI32 handler, MMU32 script) {
+        return mm_kidspace_filters_set(host.filters, command, handler, script, &updates, &host);
+    };
+    const auto send = [&](int expected, std::initializer_list<MMU32> scripts) {
+        host.scripts.clear();
+        CHECK(mm_kidspace_filters_dispatch(host.filters, &dispatch, &host) == expected);
+        CHECK(host.scripts == std::vector<MMU32>(scripts));
+    };
+    CHECK(!set(42, 88, 101) && !filters.rows.count && !host.registered);
+    host.failAllocation = false;
+    host.failRegistration = true;
+    CHECK(!set(42, 88, 101) && filters.rows.count == 1 && !filters.registered);
+    host.failRegistration = false;
+    CHECK(set(42, 88, 101) && host.registered == 2 && filters.registered);
+    CHECK(set(42, 0, 103) && set(0, 99, 104) && set(0, 88, 102) && set(-3, 0, 105));
+    CHECK(set(42, 88, 101) && filters.rows.count == 5 && host.registered == 6);
+    CHECK(!set(0, 0, 199) && host.badKey == 1 && host.registered == 6);
+
+    host.consume = 101;
+    send(1, {101});
+    host.fail = 101;
+    host.consume = 102;
+    send(1, {101, 102});
+    host.consume = 103;
+    send(1, {101, 102, 103});
+    host.changeScript = 101;
+    host.change = dropTarget;
+    send(1, {101, 103});
+    host.command.has_handler = 1;
+    host.change = retarget;
+    host.consume = 104;
+    send(1, {101, 104});
+    host.command.handler = 88;
+    host.change = replaceRule;
+    host.consume = 112;
+    send(1, {101, 112});
+    CHECK(host.registered == 6);
+
+    CHECK(set(42, 88, 900) && host.missing == 1 && filters.rows.count == 4 && !host.unregistered);
+    send(1, {112});
+    host.command.command = -3;
+    host.command.has_handler = 0;
+    host.consume = 0;
+    send(0, {105});
+    const auto nil = MM_KIDSPACE_FILTER_NO_SCRIPT;
+    CHECK(set(0, 0, nil) && !filters.rows.count && !filters.storage.buffers[0].data && host.unregistered == 1);
+    send(0, {});
+    CHECK(set(42, 0, 103) && set(42, 0, nil) && !filters.rows.count && host.unregistered == 2);
+    mm_kidspace_filters_dispose(&filters);
+
+    host.command = {42, 88, {1, 2, 3, 4}, 1};
+    host.change = destroy;
+    host.changeScript = 101;
+    for (MMU32 script : {0, 101})
+    {
+        host.filters = new MMKidspaceFilters;
+        CHECK(mm_kidspace_filters_init(host.filters, &allocator, 1));
+        CHECK(set(42, 88, 101) && set(42, 0, 103));
+        host.fail = 0;
+        host.consume = script;
+        send(script != 0, {101});
+        CHECK(!host.filters);
+    }
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -1235,5 +1372,6 @@ int main()
     TestMouseTransitions();
     TestMouseRouting();
     TestTooltipRouting();
-    std::puts("Kidspace descriptors, representations, animation, mouse routing and tooltips passed.");
+    TestCommandFilters();
+    std::puts("Kidspace descriptors, representations, animation, routing and command filters passed.");
 }

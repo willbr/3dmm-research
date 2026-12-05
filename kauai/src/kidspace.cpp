@@ -12,6 +12,7 @@
 ***************************************************************************/
 #include <exception>
 #include "kidframe.h"
+#include "document_storage_host.h"
 #include "handle_services.h"
 #include "mm/kidspace_routing.h"
 #include "mm/kidspace_video.h"
@@ -44,6 +45,8 @@ static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xfffffff
               "Kidspace routing constants must match the engine");
 static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPPRESS == kcnoToolTipNoAffect,
               "Kidspace tooltip constants must match the engine");
+static_assert(MM_KIDSPACE_FILTER_NO_SCRIPT == chidNil && cidNil == 0 && hidNil == 0,
+              "Kidspace command filter constants must match the engine");
 
 namespace
 {
@@ -270,6 +273,8 @@ PGraphicsObject KidspaceGraphicObject::_PgobBefore(PGraphicsObject pgobPar, long
 ***************************************************************************/
 KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : GraphicsObject(pgcb)
 {
+    const auto allocator = Group::CollectionAllocator();
+    AssertDo(mm_kidspace_filters_init(&_commandFilters, &allocator, Debug(1 +) 0), "invalid filter allocator");
     _siiSound = siiNil;
     _siiMouse = siiNil;
     _hidToolTipSrc = Hid();
@@ -296,7 +301,7 @@ KidspaceGraphicObject::~KidspaceGraphicObject(void)
     ReleasePpo(&_prca);
     mm_kidspace_animation_release(&_animation, &AnimationHost::services, nullptr);
     mm_kidspace_placement_release(&_placement, &KidspacePlacementHost::services, nullptr);
-    ReleasePpo(&_pglcmflt);
+    mm_kidspace_filters_dispose(&_commandFilters);
 }
 
 /***************************************************************************
@@ -826,172 +831,113 @@ bool KidspaceGraphicObject::FCmdAlarm(PCommand pcmd)
     return fTrue;
 }
 
+struct KidspaceGraphicObject::FilterHost
+{
+    PKidspaceGraphicObject object;
+    PCommand command;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return -1;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMKidspaceFilterUpdateServices updates;
+    static const MMKidspaceFilterDispatchServices dispatch;
+};
+
+const MMKidspaceFilterUpdateServices KidspaceGraphicObject::FilterHost::updates{
+    [](void *context, MMU32 script) {
+        auto &host = *static_cast<FilterHost *>(context);
+        return host.Call([&] {
+            ChildChunkIdentification child;
+            return host.object->_FindDescriptorChild(script, kctgScript, &child);
+        });
+    },
+    [](void *, MMKidspaceFilterNotice notice) {
+        if (notice == MM_KIDSPACE_FILTER_MISSING_SCRIPT)
+        {
+            Warn("script doesn't exist (for filtering)");
+        }
+        else
+        {
+            Bug("can't filter on (cidNil, hidNil)!");
+        }
+    },
+    [](void *context, int active) {
+        auto &host = *static_cast<FilterHost *>(context);
+        return host.Call([&] {
+            vpcex->RemoveCmh(host.object, kcmhlGok);
+            return !active || vpcex->FAddCmh(host.object, kcmhlGok, kgrfcmmAll);
+        });
+    }};
+
+const MMKidspaceFilterDispatchServices KidspaceGraphicObject::FilterHost::dispatch{
+    [](void *context, MMKidspaceFilterCommand *out) {
+        const auto command = static_cast<FilterHost *>(context)->command;
+        out->command = command->cid;
+        out->has_handler = command->pcmh != pvNil;
+        out->handler = out->has_handler ? command->pcmh->Hid() : hidNil;
+        for (int i = 0; i < kclwCmd; ++i)
+            out->arguments[i] = command->rglw[i];
+    },
+    [](void *context, MMU32 script, const MMI32 *words, int *succeeded, MMI32 *result) {
+        auto &host = *static_cast<FilterHost *>(context);
+        return host.Call([&] {
+            LegacyLong arguments[2 + kclwCmd], value;
+            for (int i = 0; i < 2 + kclwCmd; ++i)
+                arguments[i] = words[i];
+            tribool status;
+            const bool exists = host.object->FRunScript(script, arguments, 2 + kclwCmd, &value, &status);
+            *succeeded = status == tYes;
+            if (*succeeded)
+                *result = value;
+            return exists;
+        });
+    }};
+
 /***************************************************************************
-    For command filtering.
-    CAUTION: this KidspaceGraphicObject may not exist on return.
+    Filter a command. The object may disappear while its script runs.
 ***************************************************************************/
 bool KidspaceGraphicObject::FCmdAll(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    CMFLT cmflt;
-    bool fFiltered;
 
-    if (pvNil == _pglcmflt)
-        return fFalse;
-
-    if (pvNil != pcmd->pcmh)
-    {
-        if (_FFindCmflt(pcmd->cid, pcmd->pcmh->Hid(), &cmflt) && _FFilterCmd(pcmd, cmflt.chidScript, &fFiltered))
-        {
-            return fFiltered;
-        }
-
-        if (_FFindCmflt(cidNil, pcmd->pcmh->Hid(), &cmflt) && _FFilterCmd(pcmd, cmflt.chidScript, &fFiltered))
-        {
-            return fFiltered;
-        }
-    }
-
-    if (_FFindCmflt(pcmd->cid, hidNil, &cmflt) && _FFilterCmd(pcmd, cmflt.chidScript, &fFiltered))
-    {
-        return fFiltered;
-    }
-
-    return fFalse;
+    FilterHost host{this, pcmd, {}};
+    const auto filtered = mm_kidspace_filters_dispatch(&_commandFilters, &host.dispatch, &host);
+    host.Rethrow();
+    return filtered > 0;
 }
 
 /***************************************************************************
-    Determine if the command should be filtered out by calling the indicated
-    script and checking its return value. This returns true iff the command
-    is filtered out or the KidspaceGraphicObject goes away, in which case *pfFilter is set
-    to whether the command was filtered.
-***************************************************************************/
-bool KidspaceGraphicObject::_FFilterCmd(PCommand pcmd, ChildChunkID chidScript, bool *pfFilter)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-    AssertVarMem(pfFilter);
-    LegacyLong rglw[6];
-    LegacyLong lw;
-    bool fGokExists;
-    tribool tRet;
-
-    rglw[0] = (pvNil == pcmd->pcmh) ? hidNil : pcmd->pcmh->Hid();
-    rglw[1] = pcmd->cid;
-    rglw[2] = pcmd->rglw[0];
-    rglw[3] = pcmd->rglw[1];
-    rglw[4] = pcmd->rglw[2];
-    rglw[5] = pcmd->rglw[3];
-    fGokExists = FRunScript(chidScript, rglw, 6, &lw, &tRet);
-    *pfFilter = FPure(lw) && tRet == tYes;
-
-    return !fGokExists || *pfFilter;
-}
-
-/***************************************************************************
-    Filter on a command id and/or a handler id. Either cid or hid may be
-    nil. To turn off filtering for a (cid, hid), use chidNil for chidScript.
-    If both cid and hid are nil, chidScript should be nil. If the cid, hid
-    and chidScript are all nil, we turn off all filtering.
+    Add, update or remove the filter for a command and handler pair.
 ***************************************************************************/
 bool KidspaceGraphicObject::FFilterCidHid(long cid, long hid, ChildChunkID chidScript)
 {
     AssertThis(0);
-    CMFLT cmflt;
-    long icmflt;
-    ChildChunkIdentification kid;
 
-    if (chidNil == chidScript ||
-        !_FindDescriptorChild(chidScript, kctgScript, &kid))
-    {
-        // turn off filtering
-        if (chidNil != chidScript)
-            Warn("script doesn't exist (for filtering)");
-
-        if (cidNil != cid || hidNil != hid)
-        {
-            if (!_FFindCmflt(cid, hid, pvNil, &icmflt))
-                return fTrue;
-            _pglcmflt->Delete(icmflt);
-            if (0 < _pglcmflt->IvMac())
-                return fTrue;
-        }
-
-        // release the filters and remove ourself from the command handler list
-        ReleasePpo(&_pglcmflt);
-        vpcex->RemoveCmh(this, kcmhlGok);
-        return fTrue;
-    }
-
-    if (cidNil == cid && hidNil == hid)
-    {
-        Bug("can't filter on (cidNil, hidNil)!");
-        return fFalse;
-    }
-
-    if (_FFindCmflt(cid, hid, &cmflt, &icmflt))
-    {
-        cmflt.chidScript = chidScript;
-        _pglcmflt->Put(icmflt, &cmflt);
-        return fTrue;
-    }
-
-    if (pvNil == _pglcmflt && pvNil == (_pglcmflt = DynamicArray::PglNew(size(CMFLT))))
-        return fFalse;
-
-    cmflt.cid = cid;
-    cmflt.hid = hid;
-    cmflt.chidScript = chidScript;
-    if (!_pglcmflt->FInsert(icmflt, &cmflt))
-        return fFalse;
-
-    vpcex->RemoveCmh(this, kcmhlGok);
-    return vpcex->FAddCmh(this, kcmhlGok, kgrfcmmAll);
-}
-
-/***************************************************************************
-    Look for the given (cid, hid) pair in the filtering map.
-***************************************************************************/
-bool KidspaceGraphicObject::_FFindCmflt(long cid, long hid, CMFLT *pcmflt, long *picmflt)
-{
-    AssertThis(0);
-    Assert(cid != cidNil || hid != hidNil, "cid and hid are both nil!");
-    AssertNilOrVarMem(pcmflt);
-    AssertNilOrVarMem(picmflt);
-    long ivMin, ivLim, iv;
-    CMFLT cmflt;
-
-    ivMin = 0;
-    if (pvNil != _pglcmflt)
-    {
-        for (ivLim = _pglcmflt->IvMac(); ivMin < ivLim;)
-        {
-            iv = (ivMin + ivLim) / 2;
-            _pglcmflt->Get(iv, &cmflt);
-            if (cmflt.cid < cid)
-                ivMin = iv + 1;
-            else if (cmflt.cid > cid)
-                ivLim = iv;
-            else if (cmflt.hid < hid)
-                ivMin = iv + 1;
-            else if (cmflt.hid > hid)
-                ivLim = iv;
-            else
-            {
-                if (pvNil != pcmflt)
-                    *pcmflt = cmflt;
-                if (pvNil != picmflt)
-                    *picmflt = iv;
-                return fTrue;
-            }
-        }
-    }
-
-    TrashVar(pcmflt);
-    if (pvNil != picmflt)
-        *picmflt = ivMin;
-    return fFalse;
+    FilterHost host{this, nullptr, {}};
+    DocumentStorageHost storage(&_commandFilters.storage);
+    const auto updated = mm_kidspace_filters_set(&_commandFilters, static_cast<MMI32>(cid), static_cast<MMI32>(hid),
+                                                 chidScript, &host.updates, &host);
+    storage.Rethrow();
+    host.Rethrow();
+    return updated > 0;
 }
 
 /***************************************************************************
@@ -1564,7 +1510,6 @@ void KidspaceGraphicObject::AssertValid(LegacyUlong grf)
     AssertVarMem(_resourceCache);
     AssertPo(_prca, 0);
     AssertNilOrPo(_PgorpCurrent(), 0);
-    AssertNilOrPo(_pglcmflt, 0);
     AssertIn(_mouse.phase, MM_KIDSPACE_MOUSE_NONE, MM_KIDSPACE_MOUSE_PHASES);
     if (mm_kidspace_mouse_tracks(_mouse.phase))
     {
@@ -1588,7 +1533,7 @@ void KidspaceGraphicObject::MarkMem(void)
     MarkKidspaceDescriptor(_pgokd);
     mm_resource_cache_mark(_resourceCache);
     MarkMemObj(_PgorpCurrent());
-    MarkMemObj(_pglcmflt);
+    MarkPv(_commandFilters.storage.buffers[0].data);
 }
 #endif // DEBUG
 
