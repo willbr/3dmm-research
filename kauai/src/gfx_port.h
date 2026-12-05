@@ -7,6 +7,7 @@
 #include "gfx.h"
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
+#include "mm/font_metrics.h"
 #endif
 struct OLY // pOLYgon
 {
@@ -63,7 +64,7 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FSelectTextFace(const MMFontFaceKey &, KauaiFonts::Face *(*open)(const MMFontFaceKey &));
     bool _FPortableTextFace(FontDescription *font);
     bool _FEnsureTextFace(FontDescription *font);
-    bool _FHostText(achar *text, long count, SystemPoint point, FontDescription *font, KauaiFonts::Placement &placement,
+    bool _FHostText(achar *text, long count, SystemPoint point, FontDescription *font, MMFontPlacement &placement,
                     KauaiFonts::Mask *mask = nullptr, bool opaque = false);
     bool _FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
                          FontDescription *font);

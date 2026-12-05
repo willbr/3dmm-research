@@ -3356,6 +3356,10 @@ legacy rectangle brush and synchronizes the active palette.
 It matches portable family, size and style or the borrowed native handle.
 The font provider opens the new face before C89 releases the old one. C89
 also calls the owning provider to release the active face on port teardown.
+`font_metrics.c` sequences Studio text measurement, placement and optional
+rasterization. It requests the mask after placing the run, and the graphics
+port uses the same C89 placement for bounds and indexed drawing. Studio
+supplies the face's measurement and raster callbacks and handles fallback.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

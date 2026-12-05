@@ -221,3 +221,14 @@ int mm_font_place(const MMFontCellMetrics *cell, MMI32 advance, MMI32 x, MMI32 y
     *out = placed;
     return 1;
 }
+
+int mm_font_layout_run(const MMFontRunProvider *provider, MMI32 x, MMI32 y, int horizontal, int vertical, int opaque,
+                       MMFontPlacement *out)
+{
+    MMFontCellMetrics cell;
+    MMI32 advance;
+    if (!provider->measure(provider->context, &cell, &advance) ||
+        !mm_font_place(&cell, advance, x, y, horizontal, vertical, out))
+        return 0;
+    return !provider->rasterize || provider->rasterize(provider->context, opaque);
+}

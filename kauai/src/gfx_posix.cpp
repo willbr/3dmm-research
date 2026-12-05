@@ -285,7 +285,7 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *rectangle, achar *text, long 
 {
     AssertThis(0);
     AssertPo(font, 0);
-    KauaiFonts::Placement placement;
+    MMFontPlacement placement;
     if (_FHostText(text, count, point, font, placement))
         *rectangle = {placement.logical.left, placement.logical.top, placement.logical.right, placement.logical.bottom};
     else

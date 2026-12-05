@@ -46,19 +46,50 @@ bool GraphicsPort::_FPortableTextFace(FontDescription *font)
 }
 
 bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDescription *font,
-                              KauaiFonts::Placement &placement, KauaiFonts::Mask *mask, bool opaque)
+                              MMFontPlacement &placement, KauaiFonts::Mask *mask, bool opaque)
 {
     if (count < 0 || !_FEnsureTextFace(font))
         return false;
-    const KauaiFonts::Text input = {text, static_cast<std::size_t>(count),
-                                    sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16
-                                                       : KauaiFonts::Encoding::legacyBytes};
-    KauaiFonts::Metrics metrics;
-    auto *face = static_cast<KauaiFonts::Face *>(_textFace.face);
-    return face->Measure(input, metrics) &&
-           KauaiFonts::Place(metrics, point.x, point.y, static_cast<KauaiFonts::Horizontal>(font->tah),
-                             static_cast<KauaiFonts::Vertical>(font->tav), placement) &&
-           (!mask || face->Rasterize(input, *mask, opaque));
+    static_assert(int(tahLeft) == MM_FONT_ALIGN_LEFT && int(tahCenter) == MM_FONT_ALIGN_CENTER &&
+                  int(tahRight) == MM_FONT_ALIGN_RIGHT && int(tavTop) == MM_FONT_ALIGN_TOP &&
+                  int(tavCenter) == MM_FONT_ALIGN_MIDDLE && int(tavBaseline) == MM_FONT_ALIGN_BASELINE &&
+                  int(tavBottom) == MM_FONT_ALIGN_BOTTOM, "legacy text alignment values");
+    struct Run
+    {
+        KauaiFonts::Face &face;
+        KauaiFonts::Text text;
+        KauaiFonts::Mask *mask;
+        std::exception_ptr error;
+    } run{*static_cast<KauaiFonts::Face *>(_textFace.face),
+          {text, static_cast<std::size_t>(count),
+           sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes}, mask, {}};
+    const MMFontRunProvider provider{&run,
+        [](void *context, MMFontCellMetrics *cell, MMI32 *advance) -> int {
+            auto &run = *static_cast<Run *>(context);
+            KauaiFonts::Metrics metrics;
+            try
+            {
+                if (!run.face.Measure(run.text, metrics))
+                    return 0;
+            }
+            catch (...)
+            {
+                run.error = std::current_exception();
+                return 0;
+            }
+            *cell = {metrics.ascent, metrics.cellHeight, metrics.externalLeading};
+            *advance = metrics.advance;
+            return 1;
+        },
+        mask ? +[](void *context, int opaque) -> int {
+            auto &run = *static_cast<Run *>(context);
+            try { return run.face.Rasterize(run.text, *run.mask, opaque != 0); }
+            catch (...) { run.error = std::current_exception(); return 0; }
+        } : nullptr};
+    const bool ready = mm_font_layout_run(&provider, point.x, point.y, font->tah, font->tav, opaque, &placement) != 0;
+    if (run.error)
+        std::rethrow_exception(run.error);
+    return ready;
 }
 
 bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
@@ -76,7 +107,7 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
     KauaiPixels::Brush brush;
     if (!_FGetPixelBrush(drawing, brush) || brush.foreground.mode != KauaiPixels::InkMode::color)
         return false;
-    KauaiFonts::Placement placement;
+    MMFontPlacement placement;
     KauaiFonts::Mask mask;
     const bool opaque = drawing->acrBack != kacrClear && drawing->acrBack != kacrInvert;
     if (!_FHostText(text, count, point, font, placement, _cbitPixel < 16 ? &mask : nullptr, opaque))
@@ -101,9 +132,13 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
         const KauaiFonts::Text input = {text, static_cast<std::size_t>(count),
                                         sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16
                                                            : KauaiFonts::Encoding::legacyBytes};
+        const KauaiFonts::Placement packedPlacement{{placement.logical.left, placement.logical.top,
+                                                     placement.logical.right, placement.logical.bottom},
+                                                    {placement.cell.left, placement.cell.top,
+                                                     placement.cell.right, placement.cell.bottom}};
         Flush();
         auto *face = static_cast<KauaiFonts::Face *>(_textFace.face);
-        if (!face->DrawPacked(input, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel}, placement,
+        if (!face->DrawPacked(input, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel}, packedPlacement,
                                    brush.foreground.rgb, mode, background.foreground.rgb,
                                    drawing->prcsClip ? &clip : nullptr, _pregnClip))
             return false;
@@ -138,15 +173,12 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
             [](void *context, MMU32 taggedBgr) { static_cast<IndexedPaint *>(context)->port._SetPixelBackgroundColor(taggedBgr); }};
         const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},
                                   reinterpret_cast<const unsigned char *>(_rgclrPixels), 1 << _cbitPixel};
-        const MMFontPlacement native{{placement.logical.left, placement.logical.top, placement.logical.right,
-                                      placement.logical.bottom},
-                                     {placement.cell.left, placement.cell.top, placement.cell.right, placement.cell.bottom}};
         const MMFontPaintMask coverage{{mask.left, mask.top, mask.width, mask.height}, mask.pitch,
                                        mask.coverage.data(), mask.background.data(), mask.coverage.size(),
                                        mask.background.size()};
         const MMPixelRect bounds = drawing->prcsClip ? MMPixelRect{clip.xpLeft, clip.ypTop, clip.xpRight, clip.ypBottom}
                                                      : MMPixelRect{};
-        if (!mm_font_draw_indexed(&target, &native, &coverage, brush.foreground.rgb, static_cast<int>(mode),
+        if (!mm_font_draw_indexed(&target, &placement, &coverage, brush.foreground.rgb, static_cast<int>(mode),
                                    background.foreground.rgb, drawing->prcsClip ? &bounds : nullptr,
                                    _pregnClip ? _pregnClip->Geometry() : nullptr, &services))
             return false;

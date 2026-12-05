@@ -43,7 +43,6 @@ struct MonochromeBrushState;
 namespace KauaiFonts
 {
 class Face;
-struct Placement;
 struct Mask;
 } // namespace KauaiFonts
 #endif

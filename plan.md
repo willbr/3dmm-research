@@ -3077,9 +3077,15 @@ family, size and style or the selected native font handle. It retains the
 active face when a replacement fails and releases it through its provider
 after a successful replacement or when the port closes.
 
-Next, move Studio's text measurement, placement and optional rasterization
-sequence into C89. Preserve the measurement-only path, opaque glyph masks
-and the fallback when the font provider cannot complete a request.
+C89 now sequences Studio text measurement, placement and optional
+rasterization. It requests a mask only after successful placement, and
+passes the opaque-background request to the provider. Studio uses the
+native placement for text bounds and indexed drawing and retains the
+platform fallback for failed requests.
+
+Next, move Studio's text drawing dispatch into C89. Route indexed and
+packed surfaces, resolve paper mode, and schedule the boxed outline after
+successful drawing. Preserve the native GDI compatibility fallback.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

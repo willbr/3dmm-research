@@ -1572,7 +1572,7 @@ void GraphicsPort::GetRcsFromRgch(SystemRectangle *prcs, achar *prgch, long cch,
     AssertPo(pdsf, 0);
 
 #ifdef KAUAI_SDL3
-    KauaiFonts::Placement placement;
+    MMFontPlacement placement;
     if (_prgbPixels && _FHostText(prgch, cch, pts, pdsf, placement))
     {
         prcs->left = placement.logical.left; prcs->right = placement.logical.right;

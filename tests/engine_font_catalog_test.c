@@ -505,6 +505,63 @@ static void check_font_placement(void)
     assert(result.cell.top == result.logical.top && result.cell.bottom == -1073741821L);
 }
 
+typedef struct TestFontRun
+{
+    MMFontPlacement placement;
+    MMI32 expected_bottom;
+    int measured, rasterized, opaque;
+    int reject_measure, reject_raster;
+} TestFontRun;
+
+static int measure_font_run(void *context, MMFontCellMetrics *cell, MMI32 *advance)
+{
+    TestFontRun *run = context;
+    ++run->measured;
+    if (run->reject_measure)
+        return 0;
+    cell->ascent = 9;
+    cell->cell_height = 12;
+    cell->leading = 3;
+    *advance = 21;
+    return 1;
+}
+
+static int rasterize_font_run(void *context, int opaque)
+{
+    TestFontRun *run = context;
+    assert(run->measured > run->rasterized);
+    assert(run->placement.logical.left == 20 && run->placement.cell.left == 19);
+    assert(run->placement.logical.bottom == run->expected_bottom);
+    ++run->rasterized;
+    run->opaque = opaque;
+    return !run->reject_raster;
+}
+
+static void check_font_layout_run(void)
+{
+    TestFontRun run = {0};
+    MMFontRunProvider provider = {NULL, measure_font_run, NULL};
+    provider.context = &run;
+    assert(mm_font_layout_run(&provider, 30, 40, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_BASELINE, 1, &run.placement));
+    assert(run.measured == 1 && run.rasterized == 0);
+    assert(run.placement.logical.left == 20 && run.placement.logical.bottom == 46);
+    assert(run.placement.cell.left == 19 && run.placement.cell.bottom == 43);
+    provider.rasterize = rasterize_font_run;
+    run.reject_measure = 1;
+    assert(!mm_font_layout_run(&provider, 0, 0, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, 0, &run.placement));
+    assert(run.measured == 2 && run.rasterized == 0 && run.placement.logical.bottom == 46);
+    run.reject_measure = 0;
+    assert(!mm_font_layout_run(&provider, 2147483647L, 0, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, 0, &run.placement));
+    assert(run.measured == 3 && run.rasterized == 0 && run.placement.logical.bottom == 46);
+    run.expected_bottom = 56;
+    assert(mm_font_layout_run(&provider, 30, 50, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_BASELINE, 1, &run.placement));
+    assert(run.measured == 4 && run.rasterized == 1 && run.opaque == 1 && run.placement.logical.bottom == 56);
+    run.reject_raster = 1;
+    run.expected_bottom = 71;
+    assert(!mm_font_layout_run(&provider, 30, 65, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_BASELINE, 0, &run.placement));
+    assert(run.measured == 5 && run.rasterized == 2 && run.opaque == 0 && run.placement.logical.bottom == 71);
+}
+
 typedef struct TestFaceCache
 {
     MMFontFaceCache cache;
@@ -926,6 +983,7 @@ int main(void)
     check_glyph_layout();
     check_font_cell_metrics();
     check_font_placement();
+    check_font_layout_run();
     check_font_face_cache();
     check_font_paint();
     check_packed_font_paint();
