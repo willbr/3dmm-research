@@ -6737,6 +6737,12 @@ realization fails, it clips to the region bounds. The graphics port
 prepares the mirror before selecting the clip, then updates the palette
 and uploads pixels.
 
+`graphics_gdi_brush.c` creates and caches the Windows solid, monochrome
+pattern and stock brushes. Successful selection publishes the new handle
+and releases the old owned brush. The port restores the original brush
+on a borrowed DC if its cached brush remains selected. It releases its
+owned brush after closing an offscreen or metafile DC.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

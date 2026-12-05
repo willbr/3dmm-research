@@ -30938,3 +30938,29 @@ including the existing SDL frame timing difference.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows graphics port brushes (5 December 2026)
+
+Native SDL and Classic verified cached solid, monochrome pattern and
+stock brushes through the graphics port. The fixture checked restoration
+of a borrowed DC's original brush, preservation of a newer caller
+selection and the replayed colours from an owned metafile DC. Direct GDI
+fault injection verified that creation and selection failures kept the
+active brush, freed staged handles and allowed retry.
+
+Both native builds passed 87,480 packed-shape comparisons covering
+patterns, clipping, highlighted and inverted pixels, and untouched row
+padding. Native SDL also passed 60 mixed drawing and export comparisons
+and 111,780 scroll comparisons. Its existing 24-pixel System font metrics
+mismatch still fails the `font-gdi` fixture. Classic passed six focused
+checks, portable Windows x64 passed 11 and x86 passed two. The native brush
+code passed strict C89 for Windows x86 and x64 in ANSI and Unicode.
+
+Fresh SDL and Marcus seeks reproduced all 260 retained canvases and
+their retail pixel comparisons. The normal-speed static-caption suite
+`20261205T051943Z-b666bd24` matched retail frame sequence and mixed PCM
+for SDL and Marcus, and sound requests for SDL. All twelve comparison
+statuses matched the previous suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

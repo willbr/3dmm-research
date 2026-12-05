@@ -6,15 +6,27 @@
 #include <vector>
 #include "frame.h"
 ASSERTNAME
-void WarnProc(schar *file, LegacyLong line, schar *message)
+void FrameMain(void)
 {
-    std::fprintf(stderr, "%s:%" LEGACY_PRId ": %s\n", file, line, message);
 }
-bool FAssertProc(schar *file, LegacyLong line, schar *message, void *, LegacyLong)
+
+#ifdef DEBUG
+class GdiAdapterTestApp : public ApplicationBase
 {
-    WarnProc(file, line, message);
-    std::exit(1);
-}
+  public:
+    void WarnProcApp(PSZS file, long line, PSZS message) override
+    {
+        std::fprintf(stderr, "%s:%ld: %s\n", file, line, message);
+    }
+
+    bool FAssertProcApp(PSZS file, long line, PSZS message, void *, long) override
+    {
+        WarnProcApp(file, line, message);
+        std::exit(1);
+    }
+};
+#endif
+
 static void CheckAtLine(bool condition, int line)
 {
     if (!condition)
@@ -75,9 +87,91 @@ static void CheckNativeRegions()
     std::puts("Native regions preserved band order, offset reuse, invalidation and allocation retry.");
 }
 
+static void CheckNativeBrushes()
+{
+    const auto dc = CreateCompatibleDC(nullptr);
+    const auto original = CreateSolidBrush(RGB(30, 60, 90));
+    const auto white = GetStockObject(WHITE_BRUSH);
+    Check(dc && original && SelectObject(dc, original));
+    auto port = GraphicsPort::PgptNew(dc);
+    LOGBRUSH brush;
+    Check(port && GetCurrentObject(dc, OBJ_BRUSH) == white && GetObjectW(original, sizeof(brush), &brush));
+
+    SystemRectangle rectangle{0, 0, 8, 8};
+    GraphicsDrawingData drawing{};
+    drawing.acrFore = kacrRed;
+    port->DrawRcs(&rectangle, &drawing);
+    const auto solid = GetCurrentObject(dc, OBJ_BRUSH);
+    Check(solid && solid != original && solid != white && GetObjectW(solid, sizeof(brush), &brush) &&
+          brush.lbStyle == BS_SOLID && (brush.lbColor & 0x00FFFFFF) == RGB(255, 0, 0));
+    port->DrawRcs(&rectangle, &drawing);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) == solid);
+
+    drawing.grfgdd = fgddPattern;
+    drawing.acrBack = kacrBlue;
+    drawing.apt = {{0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55}};
+    port->DrawRcs(&rectangle, &drawing);
+    const auto pattern = GetCurrentObject(dc, OBJ_BRUSH);
+    Check(pattern && pattern != solid && pattern != white && GetObjectW(pattern, sizeof(brush), &brush) &&
+          brush.lbStyle == BS_PATTERN);
+    port->DrawRcs(&rectangle, &drawing);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) == pattern);
+
+    drawing.grfgdd = fgddFill;
+    drawing.acrFore = kacrInvert;
+    port->DrawRcs(&rectangle, &drawing);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) == white);
+    drawing.acrFore = kacrGreen;
+    port->DrawRcs(&rectangle, &drawing);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) != white);
+    ReleasePpo(&port);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) == original);
+
+    port = GraphicsPort::PgptNew(dc);
+    Check(port && GetCurrentObject(dc, OBJ_BRUSH) == white);
+    port->DrawRcs(&rectangle, &drawing);
+    const auto replacement = GetStockObject(BLACK_BRUSH);
+    Check(replacement && SelectObject(dc, replacement));
+    ReleasePpo(&port);
+    Check(GetCurrentObject(dc, OBJ_BRUSH) == replacement && DeleteObject(original) && DeleteDC(dc));
+    std::puts("Native brushes reused matching selections and restored the borrowed DC's brush.");
+}
+
+static void CheckMetafileBrushes()
+{
+    RC bounds(0, 0, 16, 16);
+    auto recording = GraphicsPort::PgptNewPic(&bounds);
+    Check(recording);
+    SystemRectangle left{0, 0, 8, 16}, right{8, 0, 16, 16};
+    GraphicsDrawingData drawing{};
+    drawing.acrFore = kacrRed;
+    recording->DrawRcs(&left, &drawing);
+    drawing.acrFore = kacrBlue;
+    recording->DrawRcs(&right, &drawing);
+    auto picture = recording->PpicRelease();
+    Check(picture);
+
+    MMGdiOffscreen target{};
+    const MMPixelRect pixels{0, 0, 16, 16};
+    Check(mm_gdi_offscreen_open(&target, nullptr, &pixels, 32, nullptr, 0, nullptr));
+    Check(mm_gdi_dib_select(&target.dib, target.dc));
+    const auto dc = static_cast<HDC>(target.dc);
+    SystemRectangle destination{0, 0, 16, 16};
+    Check(PlayEnhMetaFile(dc, picture->Hpic(), &destination));
+    Check(GetPixel(dc, 4, 8) == RGB(255, 0, 0) && GetPixel(dc, 12, 8) == RGB(0, 0, 255));
+    mm_gdi_offscreen_close(&target);
+    ReleasePpo(&picture);
+}
+
 int main()
 {
+#ifdef DEBUG
+    auto app = NewObj GdiAdapterTestApp;
+    Check(app != nullptr);
+#endif
     CheckNativeRegions();
+    CheckNativeBrushes();
+    CheckMetafileBrushes();
 
     RC rectangle(0, 0, 10, 20);
     HDC recording = CreateEnhMetaFileA(nullptr, nullptr, nullptr, nullptr);
@@ -99,5 +193,8 @@ int main()
     ReleasePpo(&picture);
     ReleasePpo(&loaded);
     ReleasePpo(&file);
+#ifdef DEBUG
+    ReleasePpo(&app);
+#endif
     return 0;
 }

@@ -10,6 +10,7 @@
 #endif
 #ifdef WIN
 #include "font_gdi_selection.h"
+#include "graphics_gdi_brush.h"
 #include "graphics_gdi_clip.h"
 #include "pixel_gdi_dib.h"
 #endif
@@ -138,20 +139,7 @@ class GraphicsPort : public GraphicsPort_PAR
     void _FinishNativeDraw();
     long _cactPal;  // which palette this port has selected
 
-    // selected brush and its related info
-    enum // brush kind
-    {
-        bkNil,
-        bkApt,
-        bkAcr,
-        bkStock
-    };
-    HBRUSH _hbr;
-    long _bk;
-    AbstractPattern _apt; // for bkApt
-    AbstractColor _acr;   // for bkAcr
-    int _wType;           // for bkStock (stock brush)
-
+    MMGdiBrushSelection _nativeBrush{};
     MMGdiFontSelection _nativeFont{};
 
     bool _fMetaFile : 1;
@@ -161,10 +149,6 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _SetClip(RC *prcsClip);
     void _SetTextProps(FontDescription *pdsf);
     void _DrawGdiText(achar *, long count, SystemPoint, GraphicsDrawingData *, bool opaque, bool black);
-    void _SetAptBrush(AbstractPattern *papt);
-    void _SetAcrBrush(AbstractColor acr);
-    void _SetStockBrush(int wType);
-
     void _FillRcs(SystemRectangle *prcs);
     void _FillOval(SystemRectangle *prcs);
     void _FillPoly(OLY *poly);

@@ -3186,9 +3186,14 @@ C89. Region creation preserves band order. Translations reuse the handle
 when GDI accepts the offset. A failed offset rebuilds from the translated
 geometry and a failed rebuild leaves the port free to clip to the bounds.
 
-Next, move Windows brush creation, selection and ownership out of
-`gfxwin.cpp` into C89. Preserve solid, pattern and stock brush behavior,
-including which handles the port restores or releases after selection.
+The Windows graphics port now creates and selects solid, pattern and
+stock brushes in C89. The cache publishes a brush after selection
+succeeds. Borrowed DCs recover their original brush if the port still
+controls the selection. Owned DCs close before their brushes are released.
+
+Next, move the native fill decisions from `gfxwin.cpp` into C89.
+Preserve the solid-pattern shortcuts and pass order for clear, invert and
+two-colour fills, with the packed-raster comparisons as the baseline.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

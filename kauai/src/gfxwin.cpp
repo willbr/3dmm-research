@@ -511,7 +511,6 @@ bool GraphicsPort::_FInit(HDC hdc)
 {
     Assert(hNil != hdc, "Null hdc");
     HPEN hpen;
-    HBRUSH hbr;
     HGDIOBJ hobj;
 
     _hdc = hdc;
@@ -520,11 +519,7 @@ bool GraphicsPort::_FInit(HDC hdc)
     if (hNil != (hobj = SelectObject(_hdc, hpen)))
         DeleteObject(hobj);
 
-    hbr = (HBRUSH)GetStockObject(WHITE_BRUSH);
-    Assert(hbr != hNil, "GetStockObject(WHITE_BRUSH) failed");
-    if (hNil != (hobj = SelectObject(_hdc, hbr)))
-        DeleteObject(hobj);
-
+    mm_gdi_brush_stock(&_nativeBrush, _hdc, WHITE_BRUSH);
     mm_gdi_font_selection_init(&_nativeFont, _hdc);
 
     mm_gdi_clip_init(&_gdiClip, _hdc);
@@ -568,12 +563,12 @@ GraphicsPort::~GraphicsPort(void)
         mm_gdi_dib_clear(&_gdiDib);
 
     LDeleteObjects:
-        if (hNil != _hbr)
-            DeleteObject(_hbr);
+        mm_gdi_brush_clear(&_nativeBrush, nullptr);
         mm_gdi_font_selection_clear(&_nativeFont, nullptr);
     }
     else
     {
+        mm_gdi_brush_clear(&_nativeBrush, _hdc);
         mm_gdi_font_selection_clear(&_nativeFont, _hdc);
         if (hNil != _hwnd)
             ReleaseDC(_hwnd, _hdc);
@@ -1057,7 +1052,7 @@ void GraphicsPort::_FillRgn(HRGN *phrgn)
 {
     AssertVarMem(phrgn);
 
-    FillRgn(_hdc, *phrgn, _hbr);
+    FillRgn(_hdc, *phrgn, static_cast<HBRUSH>(_nativeBrush.brush));
     _FinishNativeDraw();
 }
 
@@ -1173,7 +1168,11 @@ void GraphicsPort::_Fill(void *pv, GraphicsDrawingData *pgdd, PFNDRW pfn)
         }
 
         // set the correct brush
-        _SetAptBrush(&apt);
+#ifdef KAUAI_SDL3
+        _monoBrushValid = false;
+#endif
+        if (!mm_gdi_brush_pattern(&_nativeBrush, _hdc, apt.rgb))
+            PushErc(ercOomGdi);
 
         if (acrFore == kacrInvert)
         {
@@ -1222,12 +1221,17 @@ void GraphicsPort::_Fill(void *pv, GraphicsDrawingData *pgdd, PFNDRW pfn)
 
         if (acrFore == kacrInvert)
         {
-            _SetStockBrush(WHITE_BRUSH);
+#ifdef KAUAI_SDL3
+            _monoBrushValid = false;
+#endif
+            if (!mm_gdi_brush_stock(&_nativeBrush, _hdc, WHITE_BRUSH))
+                PushErc(ercOomGdi);
             SetROP2(_hdc, R2_XORPEN);
         }
         else
         {
-            _SetAcrBrush(acrFore);
+            if (!mm_gdi_brush_solid(&_nativeBrush, _hdc, acrFore._lu, _Scr(acrFore)))
+                PushErc(ercOomGdi);
             SetROP2(_hdc, R2_COPYPEN);
         }
         (this->*pfn)(pv);
@@ -1403,101 +1407,6 @@ bool GraphicsPort::_FEnsureTextFace(FontDescription *font)
 }
 
 #endif
-
-/***************************************************************************
-    Select a monochrome patterned brush corresponding to the AbstractPattern.
-***************************************************************************/
-void GraphicsPort::_SetAptBrush(AbstractPattern *papt)
-{
-#ifdef KAUAI_SDL3
-    _monoBrushValid = false;
-#endif
-    AssertVarMem(papt);
-    short rgw[8];
-    long iw;
-    HBRUSH hbr;
-    HBITMAP hbmp;
-
-    if (_bk == bkApt && _apt == *papt)
-        return;
-
-    // create and select the brush
-    for (iw = 0; iw < 8; iw++)
-        rgw[iw] = ~papt->rgb[iw];
-    if (hNil == (hbmp = CreateBitmap(8, 8, 1, 1, rgw)))
-        goto LError;
-    hbr = CreatePatternBrush(hbmp);
-    DeleteObject(hbmp);
-    if (hNil == hbr)
-        goto LError;
-    if (!SelectObject(_hdc, hbr))
-    {
-        DeleteObject(hbr);
-    LError:
-        PushErc(ercOomGdi);
-        return;
-    }
-    if (hNil != _hbr)
-        DeleteObject(_hbr);
-    _hbr = hbr;
-    _bk = bkApt;
-    _apt = *papt;
-}
-
-/***************************************************************************
-    Select a solid brush corresponding to the acr.
-***************************************************************************/
-void GraphicsPort::_SetAcrBrush(AbstractColor acr)
-{
-    HBRUSH hbr;
-
-    if (_bk == bkAcr && _acr == acr)
-        return;
-
-    if (hNil == (hbr = CreateSolidBrush(_Scr(acr))))
-        goto LError;
-    if (!SelectObject(_hdc, hbr))
-    {
-        DeleteObject(hbr);
-    LError:
-        PushErc(ercOomGdi);
-        return;
-    }
-    if (hNil != _hbr)
-        DeleteObject(_hbr);
-    _hbr = hbr;
-    _bk = bkAcr;
-    _acr = acr;
-}
-
-/***************************************************************************
-    Select a stock brush.
-***************************************************************************/
-void GraphicsPort::_SetStockBrush(int wType)
-{
-#ifdef KAUAI_SDL3
-    _monoBrushValid = false;
-#endif
-    HBRUSH hbr;
-
-    if (_bk == bkStock && _wType == wType)
-        return;
-
-    if (hNil == (hbr = (HBRUSH)GetStockObject(wType)))
-        goto LError;
-    if (!SelectObject(_hdc, hbr))
-    {
-        DeleteObject(hbr);
-    LError:
-        PushErc(ercOomGdi);
-        return;
-    }
-    if (hNil != _hbr)
-        DeleteObject(_hbr);
-    _hbr = hbr;
-    _bk = bkStock;
-    _wType = wType;
-}
 
 /***************************************************************************
     Select a font corresponding to the FontDescription.  Also, set the alignment as
@@ -1750,7 +1659,6 @@ void GraphicsPort::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, SystemRectangle 
 void GraphicsPort::AssertValid(ulong grf)
 {
     GraphicsPort_PAR::AssertValid(0);
-    HBRUSH hbr;
 
     AssertIn(_references.count, 1, kcbMax);
     if (hNil != _hwnd)
@@ -1761,7 +1669,7 @@ void GraphicsPort::AssertValid(ulong grf)
         if (_pixelBuffer.surface.pixels)
         {
             Assert(_pixelBuffer.surface.pixels == _prgbPixels && _pixelBuffer.surface.depth == _cbitPixel &&
-                   !_gdiDib.bitmap && !_hbr && !_nativeFont.font,
+                   !_gdiDib.bitmap && !_nativeBrush.brush && !_nativeFont.font,
                    "Invalid portable-only port");
             return;
         }
@@ -1770,11 +1678,11 @@ void GraphicsPort::AssertValid(ulong grf)
         return;
     }
 
-    if (hNil != _hbr)
+    if (_nativeBrush.brush)
     {
-        hbr = (HBRUSH)SelectObject(_hdc, _hbr);
-        if (hbr != hNil)
-            AssertVar(hbr == _hbr, "internal brush mismatch", &hbr);
+        auto brush = GetCurrentObject(_hdc, OBJ_BRUSH);
+        if (brush)
+            AssertVar(brush == _nativeBrush.brush, "internal brush mismatch", &brush);
     }
     if (_nativeFont.font)
         Assert(GetObjectType(_nativeFont.font) == OBJ_FONT, "Invalid logical font");
