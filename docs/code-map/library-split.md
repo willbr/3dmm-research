@@ -6765,6 +6765,12 @@ rectangle as both bounds and clip. `picture_gdi.c` owns enhanced metafile
 recording, native handle release and replay. It restores the DC after
 replay and preserves the legacy recording bounds marker.
 
+The same picture module reads ANSI and UTF-16 EMF paths, validates WMF
+stream lengths and converts native frame coordinates to logical bounds.
+Stored picture serialization reuses the original envelope and payload.
+Pictures without stored bytes obtain their payload through the native
+module before writing the envelope.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

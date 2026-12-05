@@ -40,9 +40,6 @@ class Picture : public Picture_PAR
     RC _rc;
 
     Picture(void);
-#ifdef WIN
-    static CoreNative::PictureHandle _HpicReadWmf(Filename *pfni);
-#endif // WIN
 
   public:
     ~Picture(void);

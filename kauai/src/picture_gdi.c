@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "picture_gdi.h"
 #include "mm/wide.h"
+#include <string.h>
 #include <windows.h>
 
 static RECT native_rect(const MMPixelRect *rectangle)
@@ -43,6 +44,88 @@ void mm_gdi_metafile_release(void *picture)
 {
     if (picture)
         DeleteEnhMetaFile((HENHMETAFILE)picture);
+}
+
+void *mm_gdi_metafile_open_emf(const void *path, unsigned path_unit)
+{
+    if (path && path_unit == 1)
+        return GetEnhMetaFileA((LPCSTR)path);
+    if (path && path_unit == 2)
+        return GetEnhMetaFileW((LPCWSTR)path);
+    return NULL;
+}
+
+static MMU32 little_word(const unsigned char *bytes)
+{
+    return (MMU32)bytes[0] | ((MMU32)bytes[1] << 8);
+}
+
+static MMU32 little_dword(const unsigned char *bytes)
+{
+    return little_word(bytes) | (little_word(bytes + 2) << 16);
+}
+
+void *mm_gdi_metafile_open_wmf(const MMReadStream *stream, const MMStorageAllocator *allocator)
+{
+    enum { HEADER_BYTES = 18, PLACEABLE_BYTES = 22 };
+    unsigned char header[HEADER_BYTES];
+    MMU32 offset, words, bytes;
+    MMCollectionStorage storage;
+    HENHMETAFILE picture = NULL;
+    unsigned char *payload;
+
+    if (!mm_read_exact(stream, 0, header, 4))
+        return NULL;
+    /* Legacy conversion derives bounds from the converted EMF. Skip the
+     * placeable header without passing its bounds or mapping mode to GDI. */
+    offset = little_dword(header) == 0x9AC6CDD7UL ? PLACEABLE_BYTES : 0;
+    if (!mm_read_exact(stream, offset, header, sizeof(header)) ||
+        little_word(header + 2) != HEADER_BYTES / 2 || little_word(header + 4) < 0x0300)
+        return NULL;
+    words = little_dword(header + 6);
+    if (words <= HEADER_BYTES / 2 || words >= MM_STORAGE_LIMIT / 2)
+        return NULL;
+    bytes = words * 2;
+    if (bytes > stream->length - offset || mm_storage_init(&storage, allocator) != MM_STORAGE_OK ||
+        mm_storage_resize_exact(&storage, 0, bytes, MM_STORAGE_NORMAL) != MM_STORAGE_OK)
+        return NULL;
+
+    payload = storage.buffers[0].data;
+    memcpy(payload, header, sizeof(header));
+    if (mm_read_exact(stream, offset + HEADER_BYTES, payload + HEADER_BYTES, bytes - HEADER_BYTES))
+        picture = SetWinMetaFileBits(bytes, payload, NULL, NULL);
+    mm_storage_dispose(&storage);
+    return picture;
+}
+
+void *mm_gdi_metafile_from_bits(const void *bytes, MMU32 length)
+{
+    return bytes && length ? SetEnhMetaFileBits(length, (const BYTE *)bytes) : NULL;
+}
+
+MMU32 mm_gdi_metafile_bits(void *picture, void *bytes, MMU32 capacity)
+{
+    return GetEnhMetaFileBits((HENHMETAFILE)picture, capacity, (BYTE *)bytes);
+}
+
+static MMI32 frame_points(MMI32 value)
+{
+    const MMU32 magnitude = value < 0 ? 0U - (MMU32)value : (MMU32)value;
+    const MMU32 points = mm_pixel_muldiv(magnitude, 72, 2540);
+    return mm_signed_word(value < 0 ? 0U - points : points);
+}
+
+int mm_gdi_metafile_bounds(void *picture, MMPixelRect *bounds)
+{
+    ENHMETAHEADER header;
+    if (GetEnhMetaFileHeader((HENHMETAFILE)picture, sizeof(header), &header) <
+        offsetof(ENHMETAHEADER, rclFrame) + sizeof(header.rclFrame))
+        return 0;
+    bounds->left = frame_points(header.rclFrame.left);
+    bounds->top = frame_points(header.rclFrame.top);
+    bounds->right = frame_points(header.rclFrame.right);
+    bounds->bottom = frame_points(header.rclFrame.bottom);
+    return 1;
 }
 
 int mm_gdi_metafile_play(void *native_dc, void *picture, const MMPixelRect *destination)

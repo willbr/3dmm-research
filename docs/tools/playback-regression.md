@@ -31061,3 +31061,28 @@ statuses matched the preceding suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Windows metafile import (5 December 2026)
+
+Native SDL and Classic matched imported EMF, ordinary WMF and placeable
+WMF bounds and payloads against the original GDI operations. Both checked
+byte-for-byte saves of stored pictures and rejected truncated or wrapped
+WMF lengths. Fault injection covered allocation, read and conversion
+failure. A differential check matched 40,000 signed frame coordinates,
+including both 32-bit limits, against the prior conversion.
+
+Native metafile code passed strict C89 for Windows x86 and x64 in ANSI
+and Unicode. Classic passed five focused checks, portable Windows x64
+passed 12 including `picture-portable`, and x86 passed two. The existing
+24-pixel System font metrics mismatch still fails the native SDL
+`font-gdi` fixture.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T055913Z-7c211be5` captured SDL and reused the retained retail
+and Marcus runs. It matched retail frame sequence and mixed PCM for both
+players and sound requests for SDL. All twelve comparison statuses
+matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

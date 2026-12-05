@@ -7,6 +7,7 @@
 #include "graphics_gdi_fill.h"
 #include "graphics_gdi_shape.h"
 #include "frame.h"
+#undef size
 ASSERTNAME
 void FrameMain(void)
 {
@@ -259,6 +260,77 @@ static void CheckMetafileReplay()
     ReleasePpo(&recording);
 }
 
+static std::vector<byte> NativeMetafileBits(HENHMETAFILE picture)
+{
+    const auto size = GetEnhMetaFileBits(picture, 0, nullptr);
+    Check(size != 0);
+    std::vector<byte> bytes(size);
+    Check(GetEnhMetaFileBits(picture, size, bytes.data()) == size);
+    return bytes;
+}
+
+static void CheckMetafileImport(std::vector<byte> &wire, FileType type, HENHMETAFILE expected)
+{
+    Filename path;
+    Check(path.FGetTemp() && path.FChangeFtg(type));
+    auto file = FileObject::PfilCreate(&path);
+    Check(file && file->FWriteRgb(wire.data(), static_cast<LegacyLong>(wire.size()), 0));
+    ReleasePpo(&file);
+    auto picture = Picture::PpicReadNative(&path);
+    if (!expected)
+    {
+        Check(!picture && path.FDelete());
+        return;
+    }
+
+    ENHMETAHEADER header;
+    Check(picture && GetEnhMetaFileHeader(expected, sizeof(header), &header));
+    RC bounds;
+    picture->GetRc(&bounds);
+    RC points(LwMulDiv(header.rclFrame.left, 72, 2540), LwMulDiv(header.rclFrame.top, 72, 2540),
+              LwMulDiv(header.rclFrame.right, 72, 2540), LwMulDiv(header.rclFrame.bottom, 72, 2540));
+    Check(bounds == points && NativeMetafileBits(picture->Hpic()) == NativeMetafileBits(expected));
+    ReleasePpo(&picture);
+    Check(path.FDelete());
+}
+
+static void CheckNativePictureImport()
+{
+    RECT frame{-337, -567, 2752, 4477};
+    const auto emfRecording = CreateEnhMetaFileA(nullptr, nullptr, &frame, nullptr);
+    Check(emfRecording && Rectangle(emfRecording, 0, 0, 10, 20));
+    const auto emf = CloseEnhMetaFile(emfRecording);
+    Check(emf);
+    auto emfBytes = NativeMetafileBits(emf);
+    CheckMetafileImport(emfBytes, kftgEnhMeta, emf);
+    Check(DeleteEnhMetaFile(emf));
+
+    const auto wmfRecording = CreateMetaFileA(nullptr);
+    Check(wmfRecording && Rectangle(wmfRecording, -10, 2, 45, 61));
+    const auto wmf = CloseMetaFile(wmfRecording);
+    Check(wmf);
+    const auto size = GetMetaFileBitsEx(wmf, 0, nullptr);
+    Check(size > 18);
+    std::vector<byte> wmfBytes(size);
+    Check(GetMetaFileBitsEx(wmf, size, wmfBytes.data()) == size && DeleteMetaFile(wmf));
+    const auto converted = SetWinMetaFileBits(size, wmfBytes.data(), nullptr, nullptr);
+    Check(converted);
+    CheckMetafileImport(wmfBytes, kftgMeta, converted);
+    std::vector<byte> placeable(22);
+    placeable[0] = 0xD7;
+    placeable[1] = 0xCD;
+    placeable[2] = 0xC6;
+    placeable[3] = 0x9A;
+    placeable.insert(placeable.end(), wmfBytes.begin(), wmfBytes.end());
+    CheckMetafileImport(placeable, kftgMeta, converted);
+    Check(DeleteEnhMetaFile(converted));
+
+    wmfBytes[9] |= 0x80;
+    CheckMetafileImport(wmfBytes, kftgMeta, nullptr);
+    placeable.pop_back();
+    CheckMetafileImport(placeable, kftgMeta, nullptr);
+}
+
 int main()
 {
 #ifdef DEBUG
@@ -270,6 +342,7 @@ int main()
     CheckNativeFillPasses();
     CheckNativeShapeEdges();
     CheckMetafileReplay();
+    CheckNativePictureImport();
 
     RC rectangle(0, 0, 10, 20);
     HDC recording = CreateEnhMetaFileA(nullptr, nullptr, nullptr, nullptr);

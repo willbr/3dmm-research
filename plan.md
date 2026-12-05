@@ -3215,9 +3215,14 @@ attempt. Metafile recordings retain the legacy bounds marker. Finishing
 returns an owned picture. Discarding closes the recording and releases
 its picture.
 
-Next, move native metafile import and payload access from `picwin.cpp`
-into C89. Preserve EMF and WMF import bounds and the original payload
-bytes when a stored picture is saved again.
+Native EMF and WMF import, frame bounds conversion and payload access now
+run in C89. WMF import validates the declared size against the stream
+before allocating or converting the file. Stored pictures retain their
+original envelope and payload when saved again.
+
+Next, move the shared picture envelope from `picture_data.cpp` into the
+C89 engine. Preserve the Windows and Mac byte order, bounds validation
+and original payload bytes across native and portable hosts.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 
