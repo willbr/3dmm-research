@@ -90,6 +90,33 @@ extern "C"
     enum MMKidspaceRepresentationStatus mm_kidspace_tile_load(MMResourceCache *, MMU32 type, MMU32 number,
                                                               MMKidspaceTile *);
 
+    enum MMKidspaceSelectionStatus
+    {
+        MM_KIDSPACE_SELECT_STOPPED = -1,
+        MM_KIDSPACE_SELECT_UNAVAILABLE = 0,
+        MM_KIDSPACE_SELECT_REUSED = 1,
+        MM_KIDSPACE_SELECT_LOADED = 2
+    };
+    typedef struct MMKidspaceRepresentationChoice
+    {
+        MMU32 type, number;
+        void *representation;
+    } MMKidspaceRepresentationChoice;
+    typedef struct MMKidspaceSelectionServices
+    {
+        /* Return nonzero with the live representation's key, if present. */
+        int (*current)(void *context, MMU32 *type, MMU32 *number);
+        /* Load an owned reference on success. Zero tries the next candidate;
+         * a negative result stops traversal. */
+        int (*load)(void *context, MMU32 type, MMU32 number, void **representation);
+    } MMKidspaceSelectionServices;
+    /* Try the descriptor's non-animation children in chunk index order. A
+     * zero type accepts any non-animation type. Only LOADED publishes a choice. */
+    enum MMKidspaceSelectionStatus mm_kidspace_rep_select(const MMChunkAccess *, MMU32 descriptor_type,
+                                                          MMU32 descriptor_number, MMU32 slot, MMU32 type, int reset,
+                                                          const MMKidspaceSelectionServices *, void *context,
+                                                          MMKidspaceRepresentationChoice *);
+
     typedef struct MMStudioCursor
     {
         int width, height, pitch, hot_x, hot_y;

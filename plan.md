@@ -3318,9 +3318,12 @@ content bounds, registration points and hit-test coordinates in C89.
 C89 also places and clips the repeated tiles in the legacy draw order.
 Kidspace now owns graphical representation placement, registration and
 the deferred update state in C89. Help keeps its balloon layout override.
-Next, move the ordered selection of graphical representation resources
-into C89, preserving active-representation reuse, forced reset and
-fallback when a candidate fails to load.
+The C89 selector walks graphical representation children in archive order,
+reuses a matching active representation unless reset is requested, and
+tries the next candidate when a factory declines.
+Next, move animation selection and attachment into C89, preserving its
+priority over static resources, fallback, and the first frame's
+object-lifetime check.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

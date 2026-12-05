@@ -4,6 +4,7 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 #include "kidspace_descriptor.h"
 #include "mm/kidspace_placement.h"
@@ -458,6 +459,100 @@ static void TestRepresentationPlacement()
     CHECK(host.calls == "-bp");
 }
 
+static void TestRepresentationSelection()
+{
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    const auto add = [&](ChunkTagOrType type) {
+        byte payload = 0;
+        ChunkNumber number;
+        CHECK(file->FAddPv(&payload, sizeof(payload), type, &number));
+        return number;
+    };
+    const auto descriptor = add('GOKD');
+    using Key = std::pair<MMU32, MMU32>;
+    const Key fill{'FILL', add('FILL')}, animation{'GLSC', add('GLSC')}, first{'MBMP', add('MBMP')},
+        second{'MBMP', add('MBMP')}, tile{'TILE', add('TILE')}, other{'UNKN', add('UNKN')};
+    for (const auto &key : {tile, second, other, animation, first, fill})
+        CHECK(file->FAdoptChild('GOKD', descriptor, key.first, key.second, 19, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, first.first, first.second, 20, false));
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    const auto chunks = mm_resource_cache_chunks(resources->CoreCache());
+
+    struct Host
+    {
+        Key live{}, available{}, activateAfterMiss{}, stop{};
+        std::vector<Key> attempts;
+        int currentReads = 0;
+        int representation = 0;
+    } host;
+    const MMKidspaceSelectionServices services{
+        [](void *context, MMU32 *type, MMU32 *number) -> int {
+            auto &host = *static_cast<Host *>(context);
+            ++host.currentReads;
+            *type = host.live.first;
+            *number = host.live.second;
+            return *type != 0;
+        },
+        [](void *context, MMU32 type, MMU32 number, void **out) -> int {
+            auto &host = *static_cast<Host *>(context);
+            const Key key{type, number};
+            host.attempts.push_back(key);
+            if (key == host.stop)
+                return -1;
+            if (key != host.available)
+            {
+                if (host.activateAfterMiss.first)
+                    host.live = host.activateAfterMiss;
+                return 0;
+            }
+            *out = &host.representation;
+            return 1;
+        }};
+    MMKidspaceRepresentationChoice choice;
+    int untouched;
+    auto select = [&](MMU32 slot, MMU32 type, int reset, MMU32 parent) {
+        host.attempts.clear();
+        host.currentReads = 0;
+        choice = {123, 456, &untouched};
+        return mm_kidspace_rep_select(&chunks, 'GOKD', parent, slot, type, reset, &services, &host, &choice);
+    };
+    const auto outputUntouched = [&] {
+        return choice.type == 123 && choice.number == 456 && choice.representation == &untouched;
+    };
+
+    host.available = second;
+    CHECK(select(19, 0, 0, descriptor) == MM_KIDSPACE_SELECT_LOADED);
+    CHECK((host.attempts == std::vector<Key>{fill, first, second}) && host.currentReads == 3);
+    CHECK(choice.type == second.first && choice.number == second.second && choice.representation == &host.representation);
+
+    host.activateAfterMiss = second;
+    CHECK(select(19, 0, 0, descriptor) == MM_KIDSPACE_SELECT_REUSED && outputUntouched());
+    CHECK((host.attempts == std::vector<Key>{fill, first}) && host.currentReads == 3);
+    CHECK(select(19, 'MBMP', 1, descriptor) == MM_KIDSPACE_SELECT_LOADED);
+    CHECK((host.attempts == std::vector<Key>{first, second}) && host.currentReads == 0);
+
+    host.stop = first;
+    CHECK(select(19, 0, 0, descriptor) == MM_KIDSPACE_SELECT_STOPPED && outputUntouched());
+    CHECK((host.attempts == std::vector<Key>{fill, first}) && host.currentReads == 2);
+
+    host.stop = {};
+    host.live = {};
+    host.activateAfterMiss = {};
+    CHECK(select(19, 0, 0, descriptor) == MM_KIDSPACE_SELECT_LOADED);
+    host.available = {};
+    CHECK(select(19, 0, 0, descriptor) == MM_KIDSPACE_SELECT_UNAVAILABLE && outputUntouched());
+    CHECK((host.attempts == std::vector<Key>{fill, first, second, tile, other}));
+    CHECK(select(19, 'GLSC', 0, descriptor) == MM_KIDSPACE_SELECT_UNAVAILABLE && outputUntouched());
+    CHECK(host.attempts.empty() && host.currentReads == 0);
+    CHECK(select(18, 0, 0, descriptor) == MM_KIDSPACE_SELECT_UNAVAILABLE && host.attempts.empty());
+    CHECK(select(0xffffffff, 0, 0, descriptor) == MM_KIDSPACE_SELECT_UNAVAILABLE && host.attempts.empty());
+    CHECK(select(19, 0, 0, descriptor + 1) == MM_KIDSPACE_SELECT_UNAVAILABLE && host.attempts.empty());
+    ReleasePpo(&resources);
+    ReleasePpo(&file);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -549,5 +644,6 @@ int main()
     TestTileLayout();
     TestTileDrawing();
     TestRepresentationPlacement();
-    std::puts("Kidspace descriptors, representation resources, tile layout and placement passed.");
+    TestRepresentationSelection();
+    std::puts("Kidspace descriptors, representation selection, tile layout and placement passed.");
 }

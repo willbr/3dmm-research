@@ -160,6 +160,42 @@ enum MMKidspaceRepresentationStatus mm_kidspace_tile_load(MMResourceCache *cache
     return MM_KIDSPACE_REP_READY;
 }
 
+enum MMKidspaceSelectionStatus mm_kidspace_rep_select(const MMChunkAccess *chunks, MMU32 descriptor_type,
+                                                      MMU32 descriptor_number, MMU32 slot, MMU32 type, int reset,
+                                                      const MMKidspaceSelectionServices *host, void *context,
+                                                      MMKidspaceRepresentationChoice *choice)
+{
+    MMU32 parent, row, current_type, current_number;
+    MMChunkChild child;
+    int status;
+    if (slot == 0xffffffffUL || type == MM_KIDSPACE_TAG_ANIMATION ||
+        mm_chunk_find(chunks, descriptor_type, descriptor_number, &parent) != MM_CHUNK_OK)
+        return MM_KIDSPACE_SELECT_UNAVAILABLE;
+    status = mm_chunk_find_child(chunks, parent, slot, 0, 0, &row);
+    if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
+        return MM_KIDSPACE_SELECT_UNAVAILABLE;
+    for (; mm_chunk_child_at(chunks, parent, row, &child) == MM_CHUNK_OK && child.slot == slot; ++row)
+    {
+        void *representation;
+        if ((type && type != child.type) || child.type == MM_KIDSPACE_TAG_ANIMATION)
+            continue;
+        if (!reset && host->current(context, &current_type, &current_number) &&
+            child.type == current_type && child.number == current_number)
+            return MM_KIDSPACE_SELECT_REUSED;
+        status = host->load(context, child.type, child.number, &representation);
+        if (status < 0)
+            return MM_KIDSPACE_SELECT_STOPPED;
+        if (status)
+        {
+            choice->type = child.type;
+            choice->number = child.number;
+            choice->representation = representation;
+            return MM_KIDSPACE_SELECT_LOADED;
+        }
+    }
+    return MM_KIDSPACE_SELECT_UNAVAILABLE;
+}
+
 void mm_kidspace_dispose(MMKidspaceDescriptor *descriptor)
 {
     mm_storage_dispose(&descriptor->storage);

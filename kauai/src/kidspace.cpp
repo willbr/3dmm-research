@@ -719,7 +719,6 @@ bool KidspaceGraphicObject::_FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOr
 {
     AssertThis(0);
     ChildChunkIdentification kid;
-    PGraphicalObjectRepresentation pgorp;
     bool fSet = fFalse;
     bool fKillAnim = FPure(grfgok & fgokKillAnim);
 
@@ -766,42 +765,58 @@ bool KidspaceGraphicObject::_FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOr
         }
     }
 
-    if (kctgAnimation == ctg)
-        goto LAdjust;
-
     {
-        const auto chunks = mm_resource_cache_chunks(_resourceCache);
-        MMU32 parent, first;
-        const auto binding = mm_kidspace_owner_binding(_pgokd);
-        if (mm_chunk_find(&chunks, binding->type, binding->number, &parent) != MM_CHUNK_OK)
-            goto LAdjust;
-        const int status = mm_chunk_find_child(&chunks, parent, chid, 0, 0, &first);
-        if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
-            goto LAdjust;
-
-        MMChunkChild child;
-        for (MMU32 row = first; mm_chunk_child_at(&chunks, parent, row, &child) == MM_CHUNK_OK && child.slot == chid;
-             ++row)
+        struct RepresentationHost
         {
-            if ((ctgNil != ctg && ctg != child.type) || kctgAnimation == child.type)
-                continue;
-
-            if (!(grfgok & fgokReset) && _PgorpCurrent() && child.type == _ckiGorp.ctg && child.number == _ckiGorp.cno)
+            PKidspaceGraphicObject object;
+            std::exception_ptr error;
+        } host{this, {}};
+        static const MMKidspaceSelectionServices services{
+            [](void *context, MMU32 *type, MMU32 *number) -> int {
+                auto object = static_cast<RepresentationHost *>(context)->object;
+                if (!object->_PgorpCurrent())
+                    return 0;
+                *type = object->_ckiGorp.ctg;
+                *number = object->_ckiGorp.cno;
+                return 1;
+            },
+            [](void *context, MMU32 type, MMU32 number, void **out) -> int {
+                auto &host = *static_cast<RepresentationHost *>(context);
+                try
+                {
+                    *out = host.object->_PgorpNew(host.object->_resourceCache, type, number);
+                    return *out != nullptr;
+                }
+                catch (...)
+                {
+                    host.error = std::current_exception();
+                    return -1;
+                }
+            }};
+        const auto chunks = mm_resource_cache_chunks(_resourceCache);
+        const auto binding = mm_kidspace_owner_binding(_pgokd);
+        MMKidspaceRepresentationChoice choice;
+        const auto status = mm_kidspace_rep_select(&chunks, binding->type, binding->number, chid, ctg,
+                                                   (grfgok & fgokReset) != 0, &services, &host, &choice);
+        if (host.error)
+            std::rethrow_exception(host.error);
+        if (status == MM_KIDSPACE_SELECT_LOADED)
+        {
+            auto representation = static_cast<PGraphicalObjectRepresentation>(choice.representation);
+            try
             {
-                fSet = fTrue;
-                break;
+                _SetGorp(representation, dxp, dyp);
             }
-
-            if (pvNil != (pgorp = _PgorpNew(_resourceCache, child.type, child.number)))
+            catch (...)
             {
-                _SetGorp(pgorp, dxp, dyp);
-                ReleasePpo(&pgorp);
-                _ckiGorp = {child.type, child.number};
-                dxp = dyp = 0;
-                fSet = fTrue;
-                break;
+                representation->Release();
+                throw;
             }
+            representation->Release();
+            _ckiGorp = {choice.type, choice.number};
+            dxp = dyp = 0;
         }
+        fSet = status == MM_KIDSPACE_SELECT_LOADED || status == MM_KIDSPACE_SELECT_REUSED;
     }
 
 LAdjust:
