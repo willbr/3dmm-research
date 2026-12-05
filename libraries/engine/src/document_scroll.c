@@ -1,6 +1,7 @@
 /* Document scroll policy converted from Kauai docb.cpp, rtxt2.cpp and textdoc.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/document_scroll.h"
+#include "mm/byte_text.h"
 #include "mm/wide.h"
 
 int mm_document_scroll_command(MMI32 command, MMI32 control, MMI32 argument, void *context,
@@ -260,6 +261,69 @@ int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 h
     if (next_horizontal == horizontal && vertical == first->character)
         return 0;
     target->horizontal = next_horizontal;
+    target->vertical = vertical;
+    return 1;
+}
+
+int mm_document_scroll_byte_selection(MMByteTextView *text, MMPieceTable *pieces, MMI32 visible, MMI32 whole,
+                                       const MMDocumentScroll *current, MMI32 anchor, MMI32 focus, const MMPixelRect *view,
+                                       MMByteTextCaretX caret_x, void *context, MMDocumentScroll *target)
+{
+    MMI32 focus_line, anchor_line, first, end, at, line_start, lines, x_focus, x_anchor, horizontal;
+    MMI32 vertical = current->vertical;
+    MMWide origin;
+    int status;
+    if (visible < 0 || whole < 0 || (MMU32)anchor > pieces->length || (MMU32)focus > pieces->length)
+        return 0;
+
+    focus_line = mm_byte_text_line_index(text, focus, visible);
+    anchor_line = mm_byte_text_line_index(text, anchor, visible);
+    if (focus_line < 0 || focus_line >= whole || anchor_line < 0 || anchor_line >= whole)
+    {
+        first = focus < anchor ? focus : anchor;
+        end = focus < anchor ? anchor : focus;
+        if (!mm_byte_text_cached_line_start(text, pieces, visible, first, &line_start))
+            return 0;
+
+        at = first;
+        lines = 0;
+        while (lines < whole && mm_byte_text_cached_next_line(text, pieces, visible, at, &at, NULL, 0, 1) && at < end)
+            ++lines;
+        if (lines >= whole)
+        {
+            if (!mm_byte_text_cached_line_start(text, pieces, visible, focus, &line_start))
+                return 0;
+            anchor = focus;
+            anchor_line = focus_line;
+            lines = 0;
+        }
+
+        if (focus_line < 0 || anchor_line < 0)
+            vertical = line_start;
+        else if (focus_line >= whole || anchor_line >= whole)
+        {
+            /* Keep as many preceding lines in view as the selection allows. */
+            for (; lines < whole - 1; ++lines)
+            {
+                if (!mm_byte_text_cached_line_start(text, pieces, visible, line_start - 1, &line_start))
+                    break;
+            }
+            vertical = line_start;
+        }
+    }
+
+    status = caret_x(context, focus, &x_focus);
+    if (status <= 0)
+        return status;
+    status = caret_x(context, anchor, &x_anchor);
+    if (status <= 0)
+        return status;
+    origin = mm_wide_i32(current->horizontal);
+    horizontal = selection_horizontal(view, current->horizontal, mm_wide_add(origin, mm_wide_i32(x_focus)),
+                                      mm_wide_add(origin, mm_wide_i32(x_anchor)));
+    if (horizontal == current->horizontal && vertical == current->vertical)
+        return 0;
+    target->horizontal = horizontal;
     target->vertical = vertical;
     return 1;
 }

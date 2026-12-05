@@ -14,6 +14,7 @@
 ***************************************************************************/
 #include "frame.h"
 #include "clipboard_view_host.h"
+#include "document_storage_host.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 #include "text_file_host.h"
@@ -885,79 +886,29 @@ long TextDocumentByteStreamDisplay::_IchFromRgchXp(achar *prgch, long cch, long 
 void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
 {
     AssertThis(0);
-    long ln, lnHope;
-    long dxpScroll, dichScroll;
-    long xpMin, xpLim;
+    struct SelectionHost : DocumentStorageHost
+    {
+        TextDocumentByteStreamDisplay *view;
+        explicit SelectionHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
+    };
+    SelectionHost host(this);
     RC rc;
-    long ichAnchor = _ichAnchor;
-
-    // find the lines we want to show
-    ln = _LnFromIch(_ichOther);
-    lnHope = _LnFromIch(ichAnchor);
     GetRc(&rc, cooLocal);
-
-    dichScroll = 0;
-    if (!FIn(ln, 0, _clnDispWhole) || !FIn(lnHope, 0, _clnDispWhole))
-    {
-        // count the number of lines between _ichOther and ichAnchor
-        long ichMinLine, ich;
-        long ichMin = LwMin(ichAnchor, _ichOther);
-        long ichLim = LwMax(ichAnchor, _ichOther);
-        long cln = 0;
-
-        AssertDo(_FFindLineStartCached(ichMin, &ichMinLine), 0);
-        for (ich = ichMin; cln < _clnDispWhole && _FFindNextLineStartCached(ich, &ich) && ich < ichLim; cln++)
-        {
-        }
-
-        if (cln >= _clnDispWhole)
-        {
-            // just show _ichOther
-            AssertDo(_FFindLineStartCached(_ichOther, &ichMinLine), 0);
-            ichAnchor = _ichOther;
-            lnHope = ln;
-            cln = 0;
-        }
-
-        if (ln < 0 || lnHope < 0)
-        {
-            // scroll up
-            dichScroll = ichMinLine - _scrollPosition.vertical;
-        }
-        else if (ln >= _clnDispWhole || lnHope >= _clnDispWhole)
-        {
-            // scroll down
-            cln = LwMax(0, _clnDispWhole - cln - 1);
-
-            // move cln lines back from ichMinLine
-            while (cln-- > 0 && _FFindLineStartCached(ichMinLine - 1, &ichMin))
-                ichMinLine = ichMin;
-            dichScroll = ichMinLine - _scrollPosition.vertical;
-        }
-    }
-
-    // now do the horizontal stuff
-    xpMin = _XpFromIch(_ichOther);
-    xpLim = _XpFromIch(ichAnchor);
-    if (LwAbs(xpLim - xpMin) > rc.Dxp())
-    {
-        // can't show both
-        if (xpMin > xpLim)
-        {
-            xpLim = xpMin;
-            xpMin = xpLim - rc.Dxp();
-        }
-        else
-            xpLim = xpMin + rc.Dxp();
-    }
-    else
-        SortLw(&xpMin, &xpLim);
-    dxpScroll = LwMax(LwMin(0, rc.xpRight - xpLim), rc.xpLeft - xpMin);
-
-    if (dxpScroll != 0 || dichScroll != 0)
-    {
-        _Scroll(scaToVal, scaToVal, _scrollPosition.horizontal - dxpScroll, _scrollPosition.vertical + dichScroll);
-    }
+    const MMPixelRect bounds{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
+    MMDocumentScroll target;
+    const auto result = mm_document_scroll_byte_selection(
+        &_byteText, _pbsf->CorePieces(), _clnDisp, _clnDispWhole, &_scrollPosition, _ichAnchor, _ichOther, &bounds,
+        [](void *context, MMI32 byte, MMI32 *x) {
+            auto &host = *static_cast<SelectionHost *>(context);
+            return host.Guard([&] {
+                *x = host.view->_XpFromIch(byte);
+                return 1;
+            });
+        },
+        &host, &target);
+    host.Rethrow();
+    if (result > 0)
+        _Scroll(scaToVal, scaToVal, target.horizontal, target.vertical);
 }
 
 /***************************************************************************

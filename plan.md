@@ -3478,8 +3478,11 @@ C89 now computes the scroll targets that reveal a rich-text selection.
 It uses the active end when the full selection exceeds the viewport and
 packs earlier lines into the available space. Kauai supplies the line
 cache and caret measurements and applies the scroll.
-Next, move the byte-stream selection scroll-into-view decisions into C89,
-including the active byte, line positions and shared horizontal adjustment.
+C89 now uses the byte-stream line index and whole-line count to reveal the
+selection, with priority for the active end. Rich-text and byte-stream views
+share the horizontal scroll adjustment. Kauai measures the caret positions.
+Next, move rich-text selection updates and redraw sequencing into C89,
+including the choice of a full selection redraw or an endpoint-only update.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

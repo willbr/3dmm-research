@@ -97,6 +97,17 @@ typedef struct MMRichTextSelectionScrollServices
 int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 horizontal, MMI32 anchor, MMI32 focus,
                                       const MMRichTextSelectionScrollServices *, void *context, MMDocumentScroll *target);
 
+struct MMByteTextView;
+struct MMPieceTable;
+typedef int (*MMByteTextCaretX)(void *, MMI32 byte, MMI32 *local_x);
+
+/* Use the byte view's live line index and wholly visible line count. The
+ * caret callback reports viewport-local pixels. Returns 1 when scrolling is
+ * needed. An already visible selection or failed callback leaves the targets intact. */
+int mm_document_scroll_byte_selection(struct MMByteTextView *, struct MMPieceTable *, MMI32 visible, MMI32 whole,
+                                       const MMDocumentScroll *current, MMI32 anchor, MMI32 focus, const MMPixelRect *,
+                                       MMByteTextCaretX, void *context, MMDocumentScroll *target);
+
 #ifdef __cplusplus
 }
 #endif

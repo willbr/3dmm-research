@@ -99,6 +99,13 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
+    bool CaretIsVisible(long byte)
+    {
+        RC bounds;
+        GetRc(&bounds, cooLocal);
+        const auto x = _XpFromIch(byte);
+        return FIn(_LnFromIch(byte), 0, _clnDispWhole) && x >= bounds.xpLeft && x <= bounds.xpRight;
+    }
 
   protected:
     void _ScrollDxpDyp(long dxp, long dyp) override
@@ -298,7 +305,7 @@ int main()
     CHECK(richView->CaretIsVisible(0) && !richView->CaretIsVisible(end));
 
     char byteText[] = "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj\r\n"
-                      "k\r\nl\r\nm\r\nn\r\no\r\np\r\nq\r\nr\ns\r\nt";
+                      "k\r\nl\r\nm\r\nn\r\no\r\np\r\nq\r\nr\ns\r\nMMMMMMMMMMMMMMMMMMMMMMMM";
     auto byteDocument = TextDocumentByteStream::PtxdcNew();
     CHECK(byteDocument && byteDocument->Pbsf()->FReplace(byteText, sizeof(byteText) - 1, 0, 0));
     GraphicsObjectBlock byteBlock(12347, root, fgobNil, ginNil, &bounds);
@@ -321,6 +328,23 @@ int main()
     byteScroll.rglw[1] = 8;
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 6 && byteView->Vertical() == 6);
     CHECK(byteView->Delta() == byteView->LineHeight());
+
+    const auto byteEnd = byteDocument->Pbsf()->IbMac();
+    const auto lastLine = byteEnd - 24;
+    byteView->SetSel(byteEnd, 0, false);
+    byteView->ShowSel(false);
+    CHECK(byteView->Vertical() == 0 && byteView->CaretIsVisible(0) && !byteView->CaretIsVisible(byteEnd));
+    byteView->SetSel(0, byteEnd, false);
+    byteView->ShowSel(false);
+    CHECK(byteView->Vertical() > 0 && byteView->CaretIsVisible(byteEnd) && !byteView->CaretIsVisible(0));
+    CHECK(!byteView->CaretIsVisible(lastLine));
+    byteView->SetSel(byteEnd, lastLine, false);
+    byteView->ShowSel(false);
+    CHECK(byteView->CaretIsVisible(lastLine) && !byteView->CaretIsVisible(byteEnd));
+    byteView->SetSel(lastLine, byteEnd, false);
+    byteView->ShowSel(false);
+    CHECK(byteView->CaretIsVisible(byteEnd) && !byteView->CaretIsVisible(lastLine));
+
     byteView->Activate(false);
     ReleasePpo(&byteView);
     ReleasePpo(&byteDocument);
