@@ -3279,10 +3279,14 @@ limit before allocating and discards incomplete reads. SDL checks the first
 frame before admitting a clip, and playback can continue after the host
 closes the source file.
 
-Next, move SDL AVI PCM preparation into C89. Use the shared seek window
-to send borrowed PCM and the required silence through a device callback.
-Preserve format-specific silence, queue and flush order, failed-start
-cleanup and the device clock's queued byte count.
+SDL AVI PCM preparation now uses the C89 seek window to queue borrowed
+samples and bounded silence blocks. The device flushes after the complete
+queue and starts its clock with the same input byte count.
+
+Next, move SDL AVI device startup and cleanup into C89. Share the order
+for opening, queuing, flushing, obtaining output latency, applying gain
+and starting the clock. Let SDL supply the device operations and keep the
+existing stop and failure behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

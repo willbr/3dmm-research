@@ -1,4 +1,5 @@
 #include "mm/video_playback.h"
+#include "mm/avi_movie.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -321,6 +322,87 @@ static void test_pcm(void)
     CHECK(!mm_video_pcm_window(-1, 3, 44100, 4, 0, 119, &window));
 }
 
+typedef struct PcmQueue
+{
+    unsigned char bytes[14000];
+    const unsigned char *borrowed;
+    MMU32 used, copy;
+    unsigned writes, source_writes, fail_at;
+} PcmQueue;
+
+static int write_pcm(void *context, const void *bytes, MMU32 count)
+{
+    PcmQueue *queue = (PcmQueue *)context;
+    CHECK(count && count <= sizeof(queue->bytes) - queue->used);
+    if (bytes == queue->borrowed)
+    {
+        CHECK(count == queue->copy);
+        ++queue->source_writes;
+    }
+    else
+        CHECK(count <= 4096);
+    if (++queue->writes == queue->fail_at)
+        return -1;
+    memcpy(queue->bytes + queue->used, bytes, count);
+    queue->used += count;
+    return 1;
+}
+
+static void test_pcm_queue(void)
+{
+    static const MMI32 starts[] = {0, 1105, 2500};
+    unsigned char source_bytes[776], expected[14000];
+    MMAviAudio source = {0};
+    MMVideoPcmWindow window;
+    PcmQueue queue;
+    unsigned i, j, failure, writes;
+    source.rate = 1000;
+    source.start = 1100;
+    source.pcm = source_bytes;
+    for (i = 0; i < sizeof(source_bytes); ++i)
+        source_bytes[i] = (unsigned char)(1 + i % 97);
+    for (source.bits = 8; source.bits <= 16; source.bits += 8)
+        for (source.channels = 1; source.channels <= 2; ++source.channels)
+            for (j = 0; j < sizeof(starts) / sizeof(starts[0]); ++j)
+            {
+                source.pcm_bytes = sizeof(source_bytes);
+                CHECK(mm_video_pcm_prepare(&source, starts[j], 3300, &window));
+                CHECK(window.bytes == 3300 * source.channels * (source.bits / 8));
+                memset(expected, source.bits == 8 ? 128 : 0, window.bytes);
+                memcpy(expected + window.destination_offset, source.pcm + window.source_offset, window.copy_bytes);
+                memset(&queue, 0, sizeof(queue));
+                queue.borrowed = source.pcm + window.source_offset;
+                queue.copy = window.copy_bytes;
+                CHECK(mm_video_pcm_queue(&source, &window, &queue, write_pcm));
+                CHECK(queue.used == window.bytes && !memcmp(queue.bytes, expected, window.bytes));
+                CHECK(queue.source_writes == (window.copy_bytes ? 1u : 0u));
+                if (j == 0)
+                {
+                    CHECK(window.destination_offset && window.copy_bytes);
+                    writes = queue.writes;
+                    for (failure = 1; failure <= writes; ++failure)
+                    {
+                        queue.used = queue.writes = queue.source_writes = 0;
+                        queue.fail_at = failure;
+                        CHECK(!mm_video_pcm_queue(&source, &window, &queue, write_pcm));
+                        CHECK(queue.writes == failure && queue.used < window.bytes);
+                    }
+                }
+            }
+
+    memset(&queue, 0, sizeof(queue));
+    source.bits = 8;
+    source.channels = 1;
+    source.pcm = NULL;
+    CHECK(!mm_video_pcm_prepare(&source, 0, 10, &window));
+    source.pcm_bytes = 0;
+    CHECK(mm_video_pcm_prepare(&source, 0, 10, &window));
+    CHECK(mm_video_pcm_queue(&source, &window, &queue, write_pcm));
+    CHECK(queue.used == 10 && queue.bytes[0] == 128 && queue.bytes[9] == 128);
+    window.copy_bytes = 1;
+    CHECK(!mm_video_pcm_queue(&source, &window, &queue, write_pcm) && queue.writes == 1);
+}
+
 static MMI32 frame_at(void *context, MMI32 time)
 {
     *(MMI32 *)context = time;
@@ -367,6 +449,7 @@ int main(void)
     test_stream();
     test_window();
     test_pcm();
+    test_pcm_queue();
     test_device();
     return EXIT_SUCCESS;
 }

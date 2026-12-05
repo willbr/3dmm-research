@@ -4,8 +4,6 @@
 #include "mm/video_playback.h"
 #include <atomic>
 #include <cmath>
-#include <cstring>
-#include <new>
 namespace KauaiVideo
 {
 namespace
@@ -98,29 +96,17 @@ struct SDLPlayback::Impl
                 initialized = true;
             }
             MMVideoPcmWindow window;
-            const MMU32 alignment = source.channels * (source.bits / 8);
-            if (!mm_video_pcm_window(clock.first_time, clock.duration, source.rate, alignment, source.start,
-                                     static_cast<MMU32>(source.pcm_bytes), &window))
+            if (!mm_video_pcm_prepare(&source, clock.first_time, clock.duration, &window))
                 return false;
             const SDL_AudioSpec spec{source.bits == 8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE, static_cast<int>(source.channels),
                                      static_cast<int>(source.rate)};
             stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
             if (!stream)
                 return false;
-            try
-            {
-                std::vector<std::uint8_t> pcm(window.bytes, source.bits == 8 ? 128 : 0);
-                if (window.copy_bytes)
-                    std::memcpy(pcm.data() + window.destination_offset, source.pcm + window.source_offset,
-                                window.copy_bytes);
-                if (!SDL_PutAudioStreamData(stream, pcm.data(), static_cast<int>(window.bytes)) ||
-                    !SDL_FlushAudioStream(stream))
-                {
-                    StopDevice();
-                    return false;
-                }
-            }
-            catch (const std::bad_alloc &)
+            const auto write = [](void *context, const void *data, MMU32 bytes) -> int {
+                return SDL_PutAudioStreamData(static_cast<SDL_AudioStream *>(context), data, static_cast<int>(bytes));
+            };
+            if (!mm_video_pcm_queue(&source, &window, stream, write) || !SDL_FlushAudioStream(stream))
             {
                 StopDevice();
                 return false;

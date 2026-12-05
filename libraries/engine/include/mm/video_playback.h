@@ -86,11 +86,20 @@ typedef struct MMVideoPcmWindow
     MMU32 bytes, byte_rate, source_offset, destination_offset, copy_bytes;
 } MMVideoPcmWindow;
 
-/* Plan the fixed-format queue and its copy from source PCM. The host fills
- * all other bytes with format-appropriate silence. Source start is measured
- * in sample frames. Queue size fits a signed 32-bit device count. */
+/* Plan the fixed-format queue and its copy from source PCM. Source start is
+ * measured in sample frames. Queue size fits a signed 32-bit device count. */
 int mm_video_pcm_window(MMI32 first_time, MMI32 duration, MMU32 rate, MMU32 alignment,
                         MMU32 source_start, MMU32 source_bytes, MMVideoPcmWindow *);
+
+struct MMAviAudio;
+int mm_video_pcm_prepare(const struct MMAviAudio *, MMI32 first_time, MMI32 duration, MMVideoPcmWindow *);
+
+/* Queue the prepared window in playback order, borrowing the source PCM and
+ * using bounded blocks of silence. Each write consumes the bytes synchronously
+ * and returns positive on success. On failure the device must discard any
+ * bytes already queued. The device is flushed only after a successful queue. */
+typedef int (*MMVideoPcmWrite)(void *, const void *, MMU32);
+int mm_video_pcm_queue(const struct MMAviAudio *, const MMVideoPcmWindow *, void *, MMVideoPcmWrite);
 
 typedef struct MMVideoDeviceClock
 {

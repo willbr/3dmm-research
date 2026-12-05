@@ -1,6 +1,8 @@
 /* Video policy converted from Kauai video.cpp, video_sdl.cpp and video_window.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/video_playback.h"
+#include "mm/avi_movie.h"
+#include <string.h>
 
 static MMPixelRect video_bounds(MMI32 width, MMI32 height, const MMPixelRect *bounds)
 {
@@ -294,6 +296,51 @@ int mm_video_pcm_window(MMI32 first_time, MMI32 duration, MMU32 rate, MMU32 alig
     next.copy_bytes = count * alignment;
     *window = next;
     return 1;
+}
+
+int mm_video_pcm_prepare(const MMAviAudio *source, MMI32 first_time, MMI32 duration, MMVideoPcmWindow *window)
+{
+    if (!source || !window || (source->bits != 8 && source->bits != 16) ||
+        (source->channels != 1 && source->channels != 2) ||
+        source->pcm_bytes > 0xffffffffUL || (source->pcm_bytes && !source->pcm))
+        return 0;
+    return mm_video_pcm_window(first_time, duration, source->rate, source->channels * (source->bits / 8),
+                               source->start, (MMU32)source->pcm_bytes, window);
+}
+
+static int queue_silence(void *context, MMVideoPcmWrite write, const unsigned char *silence, MMU32 block, MMU32 bytes)
+{
+    MMU32 count;
+    while (bytes)
+    {
+        count = bytes < block ? bytes : block;
+        if (write(context, silence, count) <= 0)
+            return 0;
+        bytes -= count;
+    }
+    return 1;
+}
+
+int mm_video_pcm_queue(const MMAviAudio *source, const MMVideoPcmWindow *window, void *context, MMVideoPcmWrite write)
+{
+    unsigned char silence[4096];
+    MMU32 offset, copy;
+    if (!source || !window || !write || (source->bits != 8 && source->bits != 16) ||
+        window->bytes > 0x7fffffffUL || window->destination_offset > window->bytes)
+        return 0;
+    offset = window->destination_offset;
+    copy = window->copy_bytes;
+    if (copy > window->bytes - offset ||
+        (copy && (!source->pcm || window->source_offset > source->pcm_bytes ||
+                  copy > source->pcm_bytes - window->source_offset)))
+        return 0;
+    if (copy != window->bytes)
+        memset(silence, source->bits == 8 ? 128 : 0, sizeof(silence));
+    if (!copy)
+        return queue_silence(context, write, silence, sizeof(silence), window->bytes);
+    return queue_silence(context, write, silence, sizeof(silence), offset) &&
+           write(context, source->pcm + window->source_offset, copy) > 0 &&
+           queue_silence(context, write, silence, sizeof(silence), window->bytes - offset - copy);
 }
 
 int mm_video_device_prepare(MMVideoDeviceClock *clock, MMI32 frame, MMI32 frames,

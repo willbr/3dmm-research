@@ -8951,9 +8951,11 @@ retail sound requests.
 `video_playback.c` owns Studio's native and SDL stream scheduling. It handles
 start, stop, seek, command-filter registration order, redraw suppression and
 frame bounds. Silent native streams use Kauai's wrapping millisecond clock.
-For SDL, C89 also computes the PCM seek window and advances frame time from the
-device's consumed input bytes. It preserves the output-buffer latency and
-drains the audio tail before finishing. Silent SDL streams use monotonic time.
+For SDL, C89 also computes the PCM seek window and queues borrowed samples
+between bounded blocks of format-specific silence. The device flushes
+after queuing and the clock advances from consumed input bytes. It preserves
+the output-buffer latency and drains the audio tail before finishing.
+Silent SDL streams use monotonic time.
 The video player supplies timestamps, decoding, device I/O and presentation.
 `engine-video-playback-test` checks clock wrap, seek alignment, failed-start
 cleanup, audio drain and final-frame duration without a host SDK. The native

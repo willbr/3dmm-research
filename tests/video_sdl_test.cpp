@@ -37,6 +37,7 @@ int main()
         CHECK(!player.Playing() && stopped < 2);
         Wait(80);
         CHECK(player.Position() == stopped);
+        const auto replay = SDLVideoStats();
         CHECK(player.Play(0));
         // An emulated audio device can progress slower than wall time. The
         // player must follow that device, including the complete final frame.
@@ -49,7 +50,9 @@ int main()
         CHECK(!player.Playing() && player.Position() == 2);
         auto after = SDLVideoStats();
         CHECK(after.started == before.started + 2 && after.completed == before.completed + 1);
-        CHECK(after.consumedAudioBytes > before.consumedAudioBytes &&
+        const unsigned alignment = sixteen ? 2 : 1;
+        CHECK(after.queuedAudioBytes == replay.queuedAudioBytes + 11025 * alignment &&
+              after.consumedAudioBytes == replay.consumedAudioBytes + 11025 * alignment &&
               after.audibleAudioFrames > before.audibleAudioFrames);
         CHECK(player.Play(2)); // Seek/resume at the final frame, including fractional frame times.
         Wait(50);
@@ -59,6 +62,9 @@ int main()
         while (player.Playing() && std::chrono::steady_clock::now() < deadline)
             Wait(2);
         CHECK(!player.Playing() && player.Position() == 2);
+        const auto afterSeek = SDLVideoStats();
+        CHECK(afterSeek.queuedAudioBytes == after.queuedAudioBytes + 3683 * alignment &&
+              afterSeek.consumedAudioBytes == after.consumedAudioBytes + 3683 * alignment);
         CHECK(!player.Play(-1) && !player.Play(3));
         CHECK(!player.SetGain(-1) && !player.SetGain(3));
         CHECK(player.SetGain(0));
