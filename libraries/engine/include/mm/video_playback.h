@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+enum MMVideoRepresentation { MM_VIDEO_NATIVE_WINDOW, MM_VIDEO_SILENT_STREAM, MM_VIDEO_AUDIO_STREAM };
+enum MMVideoRepresentation mm_video_representation(int sdl, int windowed);
+
 typedef struct MMVideoStream
 {
     MMI32 width, height, frames, frame, marked;
@@ -15,6 +18,18 @@ typedef struct MMVideoStream
     MMPixelRect bounds;
     int playing;
 } MMVideoStream;
+
+/* Open and describe the source synchronously. A missing open callback denotes
+ * an unavailable host. Positive status is success, zero is refusal, and a
+ * negative value is a host error. Publish initial playback state on success. */
+typedef struct MMVideoStreamOpenServices
+{
+    void *context;
+    int (*open)(void *, void *source);
+    int (*info)(void *, MMI32 *width, MMI32 *height, MMI32 *frames);
+} MMVideoStreamOpenServices;
+
+int mm_video_stream_open(MMVideoStream *, const MMVideoStreamOpenServices *, void *source);
 
 /* UI-thread callbacks. A negative result is a host error. Bind/start return
  * positive on success. Controls/playing return positive for true. A missing

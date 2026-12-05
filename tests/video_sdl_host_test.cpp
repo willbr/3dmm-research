@@ -121,7 +121,29 @@ int main(int argc, char **argv)
     CHECK(host->Open(&name));
     host.reset();
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 8);
+    vpcex = CommandExecutionManager::PcexNew(20, 20);
+    auto base = NewObj GraphicsObject(CommandHandler::HidUnique());
+    CHECK(vpcex && base);
+    for (bool windowed : {false, true})
+    {
+        const auto before = KauaiVideo::SDLVideoStats();
+        auto video = Video::PgvidNew(&name, base, windowed);
+        CHECK(video && video->FIs(kclsVideoStream) && video->NfrMac() == 3 && video->NfrCur() == 0);
+        RC source;
+        video->GetRc(&source);
+        CHECK(source.Dxp() == 4 && source.Dyp() == 4);
+        CHECK(video->FPlay() && video->FPlaying());
+        const auto playing = KauaiVideo::SDLVideoStats();
+        CHECK(playing.opened == before.opened + 1 && playing.started == before.started + 1 &&
+              playing.queuedAudioBytes == before.queuedAudioBytes + (windowed ? 11025 : 0));
+        ReleasePpo(&video);
+    }
     CHECK(name.FDelete());
+    vpers->Clear();
+    CHECK(!Video::PgvidNew(&name, base, false) && vpers->FIn(ercCantOpenVideo));
+    CHECK(app.EnsureDrawingPort()->CbitPixel() == 8);
+    ReleasePpo(&base);
+    ReleasePpo(&vpcex);
     ReleasePpo(&port);
     std::puts("SDL video host: bounded file loading, cached frame seeks, actual portable GraphicsEnvironment pixels, "
               "no native mirrors, playback and released handles passed.");

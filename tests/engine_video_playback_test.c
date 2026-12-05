@@ -15,6 +15,62 @@ static void check(int condition, int line)
 }
 #define CHECK(condition) check((condition), __LINE__)
 
+typedef struct StreamOpenFixture
+{
+    int open_status, info_status;
+    unsigned opens, queries;
+    void *source;
+} StreamOpenFixture;
+
+static int open_stream(void *context, void *source)
+{
+    StreamOpenFixture *host = (StreamOpenFixture *)context;
+    CHECK(source == host->source);
+    ++host->opens;
+    return host->open_status;
+}
+
+static int stream_info(void *context, MMI32 *width, MMI32 *height, MMI32 *frames)
+{
+    StreamOpenFixture *host = (StreamOpenFixture *)context;
+    CHECK(host->opens > host->queries);
+    ++host->queries;
+    *width = 320;
+    *height = 200;
+    *frames = 37;
+    return host->info_status;
+}
+
+static void test_stream_open(void)
+{
+    StreamOpenFixture host = {0};
+    MMVideoStreamOpenServices services = {NULL, NULL, stream_info};
+    MMVideoStream stream = {0};
+    CHECK(mm_video_representation(0, 0) == MM_VIDEO_SILENT_STREAM);
+    CHECK(mm_video_representation(0, 1) == MM_VIDEO_NATIVE_WINDOW);
+    CHECK(mm_video_representation(1, 0) == MM_VIDEO_SILENT_STREAM);
+    CHECK(mm_video_representation(1, 1) == MM_VIDEO_AUDIO_STREAM);
+
+    services.context = &host;
+    host.source = &stream;
+    stream.frame = 9;
+    stream.marked = 4;
+    CHECK(!mm_video_stream_open(&stream, &services, host.source) && !host.opens && !host.queries);
+    services.open = open_stream;
+    CHECK(!mm_video_stream_open(&stream, &services, host.source) && host.opens == 1 && !host.queries);
+    host.open_status = -2;
+    CHECK(mm_video_stream_open(&stream, &services, host.source) == -2 && host.opens == 2 && !host.queries);
+    host.open_status = 1;
+    host.info_status = -3;
+    CHECK(mm_video_stream_open(&stream, &services, host.source) == -3 && host.opens == 3 && host.queries == 1);
+    CHECK(stream.frame == 9 && stream.marked == 4 && !stream.frames && !stream.width && !stream.height);
+    host.info_status = 1;
+    CHECK(mm_video_stream_open(&stream, &services, host.source) == 1 && host.opens == 4 && host.queries == 2);
+    CHECK(stream.frames == 37 && stream.width == 320 && stream.height == 200);
+    CHECK(!stream.frame && stream.marked == -1 && !stream.origin && !stream.playing);
+    CHECK(!stream.bounds.left && !stream.bounds.top && stream.bounds.right == 320 && stream.bounds.bottom == 200);
+}
+
 typedef struct Fixture
 {
     MMU32 time, sampled;
@@ -805,6 +861,7 @@ static void test_native_avi(void)
 
 int main(void)
 {
+    test_stream_open();
     test_stream();
     test_window();
     test_pcm();

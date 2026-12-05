@@ -31481,3 +31481,32 @@ fidelity differences against retail.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 Studio video representation selection (5 December 2026)
+
+The C fixture checked all four combinations of host and window request.
+It verified that metadata is queried only after a successful open and
+that refusal or a host error preserves the initial state. Classic Studio's
+public factory opened both an MCI window and a windowless VfW stream on
+x86 and x64, and reported the original video-open error for missing
+files. The SDL factory opened streams for both requests. The window
+request queued 11,025 PCM bytes and the silent request queued zero.
+The C code and fixture passed strict C89 on Windows x86 and x64 and
+Linux x64.
+
+Studio's Movie Techniques clip matched 130 decodes, 131 presentations,
+477,736 PCM bytes queued and consumed, and all seven settled and closed
+captures. The Windows VfW oracle matched all 4,458 frames on x86 and
+x64. Classic x64 passed eight focused tests, classic x86 passed four,
+and portable x64 passed eighteen. Native SDL passed seven focused tests
+and still reports its 24-pixel System font metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T082852Z-3b478e68` kept all twelve prior comparison statuses.
+SDL and Marcus matched retail frame sequence and mixed PCM. SDL also
+matched sound requests. The suite recorded the existing SDL timing and
+fidelity differences against retail.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

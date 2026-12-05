@@ -48,6 +48,24 @@ struct VideoStream::PlaybackHost
             std::rethrow_exception(error);
     }
 
+    MMVideoStreamOpenServices OpenServices()
+    {
+        return {
+            this,
+            video->_host ? OpenStream : nullptr,
+            [](void *context, MMI32 *width, MMI32 *height, MMI32 *frames) {
+                auto &host = *static_cast<PlaybackHost *>(context);
+                return host.Guard([&] {
+                    const auto info = host.video->_host->Info();
+                    *width = info.width;
+                    *height = info.height;
+                    *frames = info.frames;
+                    return 1;
+                });
+            }
+        };
+    }
+
     MMVideoStreamServices Services()
     {
         return {
@@ -122,6 +140,12 @@ struct VideoStream::PlaybackHost
             return 1;
         });
     }
+
+    static int OpenStream(void *context, void *source)
+    {
+        auto &host = *static_cast<PlaybackHost *>(context);
+        return host.Guard([&] { return host.video->_host->Open(static_cast<Filename *>(source)); });
+    }
 };
 
 static MMPixelRect VideoBounds(const RC &rectangle)
@@ -140,12 +164,14 @@ PVideo Video::PgvidNew(PFilename pfni, PGraphicsObject pgobBase, bool fHwndBased
     AssertPo(pgobBase, 0);
 
 #ifdef KAUAI_SDL3
-    return VideoStream::PgvdsNew(pfni, pgobBase, hid, fHwndBased);
+    constexpr bool sdl = true;
 #else
-    if (fHwndBased)
-        return VideoWindow::PgvdwNew(pfni, pgobBase, hid);
-    return VideoStream::PgvdsNew(pfni, pgobBase, hid);
+    constexpr bool sdl = false;
 #endif
+    const auto representation = mm_video_representation(sdl, fHwndBased);
+    if (representation == MM_VIDEO_NATIVE_WINDOW)
+        return VideoWindow::PgvdwNew(pfni, pgobBase, hid);
+    return VideoStream::PgvdsNew(pfni, pgobBase, hid, representation == MM_VIDEO_AUDIO_STREAM);
 }
 
 /***************************************************************************
@@ -159,7 +185,7 @@ Video::Video(long hid) : Video_PAR(hid)
 /***************************************************************************
     Constructor for video stream class.
 ***************************************************************************/
-VideoStream::VideoStream(long hid, bool withAudio) : VideoStream_PAR(hid)
+VideoStream::VideoStream(long hid, bool withAudio) : VideoStream_PAR(hid), _playback{}, _pgobBase(nullptr), _host(nullptr)
 {
     AssertBaseThis(0);
 
@@ -191,13 +217,15 @@ bool VideoStream::_FInit(PFilename pfni, PGraphicsObject pgobBase)
     AssertPo(pgobBase, 0);
 
     _pgobBase = pgobBase;
-    if (!_host || !_host->Open(pfni))
+    PlaybackHost host(this);
+    const auto services = host.OpenServices();
+    const int status = mm_video_stream_open(&_playback, &services, pfni);
+    host.Rethrow();
+    if (status <= 0)
     {
         PushErc(ercCantOpenVideo);
         return fFalse;
     }
-    const auto info = _host->Info();
-    mm_video_stream_init(&_playback, info.width, info.height, info.frames);
     return fTrue;
 }
 

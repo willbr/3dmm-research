@@ -120,6 +120,26 @@ int main(int argc, char **argv)
     CHECK(!host->Open(&missingFile) && host->Info().frames == 0 && host->Info().width == 0);
     CHECK(host->Open(&filename)); // Reopening after failure owns fresh handles.
     host.reset();
+#ifndef KAUAI_SDL3
+    HWND window = CreateWindowEx(0, PszLit("STATIC"), PszLit("AVI fixture parent"), WS_OVERLAPPEDWINDOW,
+                                 0, 0, 160, 120, nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+    auto base = NewObj GraphicsObject(CommandHandler::HidUnique());
+    CHECK(window && base && base->FAttachHwnd(window));
+    for (bool windowed : {false, true})
+    {
+        auto video = Video::PgvidNew(&filename, base, windowed);
+        CHECK(video && video->FIs(windowed ? kclsVideoWindow : kclsVideoStream));
+        RC source;
+        video->GetRc(&source);
+        CHECK(source.Dxp() == 16 && source.Dyp() == 8 && video->NfrMac() >= length);
+        ReleasePpo(&video);
+        vpers->Clear();
+        CHECK(!Video::PgvidNew(&missingFile, base, windowed) && vpers->FIn(ercCantOpenVideo));
+    }
+    CHECK(base->FAttachHwnd(nullptr));
+    ReleasePpo(&base);
+    CHECK(DestroyWindow(window));
+#endif
     CHECK(filename.FDelete());
     AVIFileExit();
 #ifndef KAUAI_SDL3

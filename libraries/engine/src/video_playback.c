@@ -4,6 +4,13 @@
 #include "mm/avi_movie.h"
 #include <string.h>
 
+enum MMVideoRepresentation mm_video_representation(int sdl, int windowed)
+{
+    if (!windowed)
+        return MM_VIDEO_SILENT_STREAM;
+    return sdl ? MM_VIDEO_AUDIO_STREAM : MM_VIDEO_NATIVE_WINDOW;
+}
+
 static MMPixelRect video_bounds(MMI32 width, MMI32 height, const MMPixelRect *bounds)
 {
     MMPixelRect full;
@@ -22,6 +29,22 @@ void mm_video_stream_init(MMVideoStream *stream, MMI32 width, MMI32 height, MMI3
     stream->frames = frames;
     stream->marked = -1;
     mm_video_stream_bounds(stream, NULL);
+}
+
+int mm_video_stream_open(MMVideoStream *stream, const MMVideoStreamOpenServices *s, void *source)
+{
+    MMI32 width, height, frames;
+    int status;
+    if (!s->open)
+        return 0;
+    status = s->open(s->context, source);
+    if (status <= 0)
+        return status;
+    status = s->info(s->context, &width, &height, &frames);
+    if (status <= 0)
+        return status;
+    mm_video_stream_init(stream, width, height, frames);
+    return 1;
 }
 
 void mm_video_stream_bounds(MMVideoStream *stream, const MMPixelRect *bounds)

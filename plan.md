@@ -3299,9 +3299,14 @@ decoder and DrawDib handles through a C89 owner. It validates the relative
 frame range and translates the stream timeline before calling VfW. The
 Windows adapter supplies the SDK calls and draws the borrowed DIB.
 
-Next, move Studio's video representation selection and stream
-initialization into C89. Preserve native MCI windows, native windowless
-streams, SDL's audio selection, and the error reported when opening fails.
+Studio now selects its video representation in C89. Native windows use
+MCI, while SDL maps window requests to audio-enabled streams. The shared
+stream opener reads metadata after opening succeeds and publishes the
+initial frame, bounds, and redraw state together.
+
+Next, move Kidspace's video resource decoding and load sequence into
+C89. Preserve the counted filename, window flag, file lookup, and
+representation dimensions published after the clip opens.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

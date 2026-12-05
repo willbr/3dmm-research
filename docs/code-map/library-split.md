@@ -8919,6 +8919,9 @@ the actual `DrawDibDraw` implementation.
 The GUI video API is also SDK-free: `video_stream_host.h` describes relative
 frame timing, 32-bit metadata and presentation without exposing VfW/MCI handles.
 `video.cpp` connects command scheduling to the C89 playback state.
+`video_playback.c` selects native windows or silent and audio-enabled
+streams. It opens a stream before querying its metadata and publishes
+the initial scheduling and redraw state together.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`
