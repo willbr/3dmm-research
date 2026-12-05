@@ -1,5 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "video_stream_host.h"
+#include "mm/native_avi_stream.h"
+#include "mm/wide.h"
 #include <new>
 #include "frame.h"
 ASSERTNAME
@@ -7,31 +9,41 @@ namespace KauaiVideo
 {
 namespace
 {
+const MMNativeAviServices services{
+    nullptr,
+    [](void *source) -> void * {
+        String path;
+        static_cast<Filename *>(source)->GetStnPath(&path);
+        PAVIFILE file = nullptr;
+        return AVIFileOpen(&file, path.Psz(), OF_READ | OF_SHARE_DENY_WRITE, nullptr) == 0 ? file : nullptr;
+    },
+    [](void *file) -> void * {
+        PAVISTREAM stream = nullptr;
+        return AVIFileGetStream(static_cast<PAVIFILE>(file), &stream, streamtypeVIDEO, 0) == 0 ? stream : nullptr;
+    },
+    [](void *stream) -> void * { return AVIStreamGetFrameOpen(static_cast<PAVISTREAM>(stream), nullptr); },
+    [](void *file, MMI32 *width, MMI32 *height) -> int {
+        AVIFILEINFO description;
+        if (AVIFileInfo(static_cast<PAVIFILE>(file), &description, sizeof(description)) != 0)
+            return 0;
+        *width = mm_signed_word(description.dwWidth);
+        *height = mm_signed_word(description.dwHeight);
+        return 1;
+    },
+    [](void *stream) -> MMI32 { return AVIStreamLength(static_cast<PAVISTREAM>(stream)); },
+    [](void *stream) -> MMI32 { return AVIStreamStart(static_cast<PAVISTREAM>(stream)); },
+    [](void *) -> void * { return DrawDibOpen(); },
+    [](void *drawing) { DrawDibClose(static_cast<HDRAWDIB>(drawing)); },
+    [](void *decoder) { AVIStreamGetFrameClose(static_cast<PGETFRAME>(decoder)); },
+    [](void *stream) { AVIStreamRelease(static_cast<PAVISTREAM>(stream)); },
+    [](void *file) { AVIFileRelease(static_cast<PAVIFILE>(file)); },
+    [](void *stream, MMI32 sample) -> MMI32 { return AVIStreamSampleToTime(static_cast<PAVISTREAM>(stream), sample); },
+    [](void *stream, MMI32 time) -> MMI32 { return AVIStreamTimeToSample(static_cast<PAVISTREAM>(stream), time); },
+    [](void *decoder, MMI32 sample) { return AVIStreamGetFrame(static_cast<PGETFRAME>(decoder), sample); }};
+
 class AviStreamHost final : public StreamHost
 {
-    PAVIFILE file = nullptr;
-    PAVISTREAM stream = nullptr;
-    PGETFRAME decoder = nullptr;
-    HDRAWDIB drawing = nullptr;
-    LegacyLong start = 0;
-    StreamInfo info;
-    void Close()
-    {
-        if (drawing)
-            DrawDibClose(drawing);
-        if (decoder)
-            AVIStreamGetFrameClose(decoder);
-        if (stream)
-            AVIStreamRelease(stream);
-        if (file)
-            AVIFileRelease(file);
-        drawing = nullptr;
-        decoder = nullptr;
-        stream = nullptr;
-        file = nullptr;
-        start = 0;
-        info = {};
-    }
+    MMNativeAviStream avi{};
 
   public:
     AviStreamHost()
@@ -40,70 +52,33 @@ class AviStreamHost final : public StreamHost
     }
     ~AviStreamHost() override
     {
-        Close();
+        mm_native_avi_close(&avi, &services);
         AVIFileExit();
     }
     bool Open(Filename *filename) override
     {
-        Close();
-        if (!filename)
-            return false;
-        String path;
-        filename->GetStnPath(&path);
-        AVIFILEINFO description;
-        if (AVIFileOpen(&file, path.Psz(), OF_READ | OF_SHARE_DENY_WRITE, nullptr) != 0)
-        {
-            file = nullptr;
-            return false;
-        }
-        if (AVIFileGetStream(file, &stream, streamtypeVIDEO, 0) != 0)
-        {
-            stream = nullptr;
-            Close();
-            return false;
-        }
-        if (!(decoder = AVIStreamGetFrameOpen(stream, nullptr)) ||
-            AVIFileInfo(file, &description, sizeof(description)) != 0)
-        {
-            Close();
-            return false;
-        }
-        const auto length = AVIStreamLength(stream), first = AVIStreamStart(stream);
-        if (length < 0 || first < 0 || !(drawing = DrawDibOpen()))
-        {
-            Close();
-            return false;
-        }
-        info = {length, static_cast<LegacyLong>(description.dwWidth), static_cast<LegacyLong>(description.dwHeight)};
-        start = first;
-        return true;
+        return mm_native_avi_open(&avi, &services, filename) != 0;
     }
     StreamInfo Info() const override
     {
-        return info;
+        return {avi.frames, avi.width, avi.height};
     }
     LegacyLong TimeForFrame(LegacyLong frame) override
     {
-        const auto sample = std::int64_t(frame) + start;
-        return stream && sample >= INT32_MIN && sample <= INT32_MAX
-                   ? AVIStreamSampleToTime(stream, static_cast<LONG>(sample))
-                   : -1;
+        return mm_native_avi_time_for_frame(&avi, &services, frame);
     }
     LegacyLong FrameForTime(LegacyUlong milliseconds) override
     {
-        return stream ? AVIStreamTimeToSample(stream, static_cast<LONG>(milliseconds)) - start : -1;
+        return mm_native_avi_frame_for_time(&avi, &services, milliseconds);
     }
     bool DrawFrame(LegacyLong frame, GraphicsEnvironment *environment, RC *rectangle) override
     {
-        if (!decoder || !environment || !rectangle || frame < 0 || frame >= info.frames)
+        if (!environment || !rectangle)
             return false;
-        const auto sample = std::int64_t(frame) + start;
-        if (sample > INT32_MAX)
-            return false;
-        auto pixels = static_cast<BITMAPINFOHEADER *>(AVIStreamGetFrame(decoder, static_cast<LONG>(sample)));
+        auto pixels = static_cast<BITMAPINFOHEADER *>(mm_native_avi_frame(&avi, &services, frame));
         if (!pixels)
             return false;
-        environment->DrawDib(drawing, pixels, rectangle);
+        environment->DrawDib(static_cast<HDRAWDIB>(avi.drawing), pixels, rectangle);
         return true;
     }
 };

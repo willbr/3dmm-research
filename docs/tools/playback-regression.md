@@ -31455,3 +31455,29 @@ fidelity differences against retail.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 native AVI stream ownership (5 December 2026)
+
+The C fixture checked every acquisition point and reverse-order cleanup,
+including a failed reopen over a live stream. It also checked relative
+frame bounds, signed VfW timestamps, an overflowing sample address, and
+a decoder returning no frame. Strict C89 checks passed on Windows x86
+and x64 and Linux x64.
+
+The native Windows host fixture passed on x86 and x64 with a first sample
+of 3. On both architectures the native Studio comparison matched drawing
+and timing for all 4,458 frames across 24 retail AVI clips, plus three
+seeks per clip. The Windows VfW corpus comparison also passed. Classic
+x64 passed eight focused tests, classic x86 passed four and portable x64
+passed eighteen. Native SDL passed seven focused tests and still reports
+its 24-pixel System font metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Normal-speed static-caption suite
+`20261205T081556Z-bffcdcba` kept all twelve prior comparison statuses.
+SDL and Marcus matched retail frame sequence and mixed PCM. SDL also
+matched sound requests. The suite recorded the existing SDL timing and
+fidelity differences against retail.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

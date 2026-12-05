@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "video_stream_host.h"
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <vector>
 #include "frame.h"
@@ -80,6 +81,9 @@ int main(int argc, char **argv)
     CHECK(info.width == 16 && info.height == 8 && info.frames == length && length >= 3);
     for (LONG frame = 0; frame < length; ++frame)
         CHECK(host->TimeForFrame(frame) == AVIStreamSampleToTime(stream, frame + start));
+    for (LONG frame : {-1L, length})
+        CHECK(host->TimeForFrame(frame) == AVIStreamSampleToTime(stream, frame + start));
+    CHECK(host->TimeForFrame((std::numeric_limits<LegacyLong>::max)()) == -1);
     for (unsigned milliseconds : {0u, 1u, 39u, 40u, 79u, 80u, 120u, 1000u, 0xFFFFFFFFu})
         CHECK(host->FrameForTime(milliseconds) ==
               AVIStreamTimeToSample(stream, static_cast<LONG>(milliseconds)) - start);
@@ -112,7 +116,8 @@ int main(int argc, char **argv)
     String missing = path;
     CHECK(missing.FAppendSz(PszLit("-missing.avi")));
     Filename missingFile;
-    CHECK(missingFile.FBuildFromPath(&missing) && !host->Open(&missingFile) && host->Info().frames == 0);
+    CHECK(missingFile.FBuildFromPath(&missing) && host->Open(&filename));
+    CHECK(!host->Open(&missingFile) && host->Info().frames == 0 && host->Info().width == 0);
     CHECK(host->Open(&filename)); // Reopening after failure owns fresh handles.
     host.reset();
     CHECK(filename.FDelete());

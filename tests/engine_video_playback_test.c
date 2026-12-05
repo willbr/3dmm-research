@@ -1,5 +1,6 @@
 #include "mm/video_playback.h"
 #include "mm/avi_movie.h"
+#include "mm/native_avi_stream.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -639,6 +640,169 @@ static void test_device_playback(void)
     CHECK(progress.status == MM_VIDEO_FINISHED && !progress.consumed && player.clock.position == 11);
 }
 
+enum { AVI_FILE, AVI_STREAM, AVI_DECODER, AVI_DRAWING, AVI_HANDLES };
+struct NativeAviFixture;
+typedef struct NativeAviHandle
+{
+    struct NativeAviFixture *fixture;
+    int kind;
+} NativeAviHandle;
+
+typedef struct NativeAviFixture
+{
+    NativeAviHandle handles[AVI_HANDLES];
+    char events[32], fail;
+    unsigned count, live;
+    MMI32 first, length, argument, sample;
+    unsigned char dib;
+} NativeAviFixture;
+
+static int avi_note(NativeAviFixture *f, char event)
+{
+    CHECK(f->count + 1 < sizeof(f->events));
+    f->events[f->count++] = event;
+    return f->fail != event;
+}
+
+static void avi_expect(NativeAviFixture *f, const char *expected)
+{
+    f->events[f->count] = '\0';
+    CHECK(strcmp(f->events, expected) == 0);
+    f->count = 0;
+}
+
+static NativeAviFixture *avi_fixture(void *handle, int kind)
+{
+    NativeAviHandle *mock = (NativeAviHandle *)handle;
+    CHECK(mock->kind == kind && (mock->fixture->live & (1u << kind)));
+    return mock->fixture;
+}
+
+static void *avi_acquire(NativeAviFixture *f, int kind, char event)
+{
+    CHECK(!(f->live & (1u << kind)));
+    if (!avi_note(f, event))
+        return NULL;
+    f->live |= 1u << kind;
+    return &f->handles[kind];
+}
+
+static void avi_release(void *handle, int kind, char event)
+{
+    NativeAviFixture *f = avi_fixture(handle, kind);
+    avi_note(f, event);
+    f->live &= ~(1u << kind);
+}
+
+static void *avi_file(void *source) { return avi_acquire((NativeAviFixture *)source, AVI_FILE, 'F'); }
+static void *avi_stream(void *file) { return avi_acquire(avi_fixture(file, AVI_FILE), AVI_STREAM, 'S'); }
+static void *avi_decoder(void *stream) { return avi_acquire(avi_fixture(stream, AVI_STREAM), AVI_DECODER, 'D'); }
+static void *avi_drawing(void *context) { return avi_acquire((NativeAviFixture *)context, AVI_DRAWING, 'G'); }
+static void avi_close_drawing(void *drawing) { avi_release(drawing, AVI_DRAWING, 'g'); }
+static void avi_close_decoder(void *decoder) { avi_release(decoder, AVI_DECODER, 'd'); }
+static void avi_close_stream(void *stream) { avi_release(stream, AVI_STREAM, 's'); }
+static void avi_close_file(void *file) { avi_release(file, AVI_FILE, 'f'); }
+
+static int avi_dimensions(void *file, MMI32 *width, MMI32 *height)
+{
+    *width = 640;
+    *height = 480;
+    return avi_note(avi_fixture(file, AVI_FILE), 'I');
+}
+
+static MMI32 avi_length(void *stream)
+{
+    NativeAviFixture *f = avi_fixture(stream, AVI_STREAM);
+    return avi_note(f, 'L') ? f->length : -1;
+}
+
+static MMI32 avi_first(void *stream)
+{
+    NativeAviFixture *f = avi_fixture(stream, AVI_STREAM);
+    return avi_note(f, 'B') ? f->first : -1;
+}
+
+static MMI32 avi_sample_to_time(void *stream, MMI32 sample)
+{
+    avi_note(avi_fixture(stream, AVI_STREAM), 'T');
+    return sample;
+}
+
+static MMI32 avi_time_to_sample(void *stream, MMI32 time)
+{
+    NativeAviFixture *f = avi_fixture(stream, AVI_STREAM);
+    avi_note(f, 'R');
+    f->argument = time;
+    return f->sample;
+}
+
+static void *avi_frame(void *decoder, MMI32 sample)
+{
+    NativeAviFixture *f = avi_fixture(decoder, AVI_DECODER);
+    f->argument = sample;
+    return avi_note(f, 'P') ? &f->dib : NULL;
+}
+
+static void test_native_avi(void)
+{
+    static const struct
+    {
+        char fail;
+        const char *events;
+    } failures[] = {{'F', "F"}, {'S', "FSf"}, {'D', "FSDsf"}, {'I', "FSDIdsf"},
+                    {'L', "FSDILBdsf"}, {'B', "FSDILBdsf"}, {'G', "FSDILBGdsf"}};
+    NativeAviFixture f = {0};
+    MMNativeAviStream avi = {0};
+    MMNativeAviServices services = {NULL, avi_file, avi_stream, avi_decoder, avi_dimensions, avi_length, avi_first,
+                                     avi_drawing, avi_close_drawing, avi_close_decoder, avi_close_stream, avi_close_file,
+                                     avi_sample_to_time, avi_time_to_sample, avi_frame};
+    unsigned i;
+    services.context = &f;
+    for (i = 0; i < AVI_HANDLES; ++i)
+    {
+        f.handles[i].fixture = &f;
+        f.handles[i].kind = (int)i;
+    }
+    f.first = f.length = 3;
+    for (i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i)
+    {
+        f.fail = failures[i].fail;
+        CHECK(!mm_native_avi_open(&avi, &services, &f) && !f.live);
+        CHECK(!avi.file && !avi.stream && !avi.decoder && !avi.drawing);
+        CHECK(!avi.width && !avi.height && !avi.frames && !avi.start);
+        avi_expect(&f, failures[i].events);
+    }
+    f.fail = 0;
+    CHECK(mm_native_avi_open(&avi, &services, &f) && f.live == 15);
+    avi_expect(&f, "FSDILBG");
+    CHECK(avi.width == 640 && avi.height == 480 && avi.start == 3 && avi.frames == 3);
+    CHECK(mm_native_avi_time_for_frame(&avi, &services, -1) == 2);
+    CHECK(mm_native_avi_time_for_frame(&avi, &services, avi.frames) == 6);
+    CHECK(mm_native_avi_time_for_frame(&avi, &services, 0x7fffffffL) == -1);
+    f.sample = -1;
+    CHECK(mm_native_avi_frame_for_time(&avi, &services, 0xffffffffUL) == -4 && f.argument == -1);
+    f.sample = -2147483647L - 1L;
+    CHECK(mm_native_avi_frame_for_time(&avi, &services, 0) == 0x7ffffffdL);
+    CHECK(!mm_native_avi_frame(&avi, &services, -1) && !mm_native_avi_frame(&avi, &services, avi.frames));
+    CHECK(mm_native_avi_frame(&avi, &services, 2) == &f.dib && f.argument == 5);
+    f.fail = 'P';
+    CHECK(!mm_native_avi_frame(&avi, &services, 0) && f.argument == 3);
+    avi_expect(&f, "TTRRPP");
+    f.fail = 'S';
+    CHECK(!mm_native_avi_open(&avi, &services, &f) && !f.live);
+    avi_expect(&f, "gdsfFSf");
+    CHECK(mm_native_avi_time_for_frame(&avi, &services, 0) == -1);
+    CHECK(mm_native_avi_frame_for_time(&avi, &services, 0) == -1 && !mm_native_avi_frame(&avi, &services, 0));
+    f.fail = 0;
+    f.first = 0x7fffffffL;
+    CHECK(mm_native_avi_open(&avi, &services, &f));
+    CHECK(mm_native_avi_frame(&avi, &services, 0) == &f.dib && f.argument == f.first);
+    CHECK(!mm_native_avi_frame(&avi, &services, 1));
+    CHECK(!mm_native_avi_open(&avi, &services, NULL) && !f.live);
+    mm_native_avi_close(&avi, &services);
+    avi_expect(&f, "FSDILBGPgdsf");
+}
+
 int main(void)
 {
     test_stream();
@@ -647,5 +811,6 @@ int main(void)
     test_pcm_queue();
     test_device();
     test_device_playback();
+    test_native_avi();
     return EXIT_SUCCESS;
 }

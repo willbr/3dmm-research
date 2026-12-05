@@ -3294,10 +3294,14 @@ validates the first frame, while drawing fills a single-frame cache on
 demand. Failed decodes preserve the cached frame. Reopening releases it,
 and the Studio adapter retains redraw and presentation accounting.
 
-Next, move native Studio AVI stream admission and handle cleanup into
-C89. Start with the file, stream, decoder and DrawDib acquisition order
-and the relative frame range. Keep the VfW calls and native rasterizer
-behind the Windows adapter.
+The native Studio AVI stream now opens and releases its file, stream,
+decoder and DrawDib handles through a C89 owner. It validates the relative
+frame range and translates the stream timeline before calling VfW. The
+Windows adapter supplies the SDK calls and draws the borrowed DIB.
+
+Next, move Studio's video representation selection and stream
+initialization into C89. Preserve native MCI windows, native windowless
+streams, SDL's audio selection, and the error reported when opening fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
