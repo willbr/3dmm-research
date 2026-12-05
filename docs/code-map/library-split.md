@@ -8927,6 +8927,11 @@ cache and decodes the counted filename with the shared string reader.
 The payload borrow ends before file lookup. It publishes the player,
 dimensions and window flag after the callbacks succeed. Kidspace supplies
 the file lookup and video factory.
+`studio_resource.c` also reads `FILL` and `TILE` representations from the
+cache. It decodes either byte order and validates the flex thickness and
+increment rules for each tile axis. The tile reader resolves the
+slot-zero `MBMP` link and publishes the tile parts and natural dimensions
+together.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

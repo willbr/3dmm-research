@@ -3309,9 +3309,13 @@ dimension queries in C89. It uses the shared counted-string reader,
 preserves the window flag, and publishes the player and dimensions
 together.
 
-Next, move Kidspace's FILL and TILE resource readers into C89. Preserve
-the byte-order markers, colour and pattern fields, tile thickness rules,
-and lookup of the tiled representation's masked-bitmap child.
+Kidspace's FILL and TILE resources now use C89 readers. They decode
+either byte order, retain the colour and pattern fields, and resolve the
+slot-zero masked-bitmap link after validating each tile axis.
+
+Next, move tiled representation layout and point mapping into C89.
+Preserve flex increments, registration points, and the mapping from
+displayed coordinates back to the source bitmap for hit testing.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

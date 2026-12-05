@@ -1,7 +1,8 @@
-/* Studio Kidspace descriptor and monochrome cursor resources. */
+/* Studio Kidspace descriptors, representations and monochrome cursors. */
 #ifndef MM_ENGINE_STUDIO_RESOURCE_H
 #define MM_ENGINE_STUDIO_RESOURCE_H
 #include "collection_storage.h"
+#include "pixel_raster.h"
 #include "resource_cache.h"
 #ifdef __cplusplus
 extern "C"
@@ -49,6 +50,45 @@ extern "C"
     void mm_kidspace_owner_retain(MMKidspaceOwner *);
     void mm_kidspace_owner_release(MMKidspaceOwner *);
     void mm_kidspace_owner_priority(MMKidspaceOwner *, MMI32 priority);
+
+    enum MMKidspaceRepresentationStatus
+    {
+        MM_KIDSPACE_REP_MISSING_BITMAP = -2,
+        MM_KIDSPACE_REP_BAD_RECORD = -1,
+        MM_KIDSPACE_REP_UNAVAILABLE = 0,
+        MM_KIDSPACE_REP_READY = 1
+    };
+    typedef struct MMKidspaceFill
+    {
+        MMPixelRect rect;
+        MMI32 foreground, background;
+        unsigned char pattern[8];
+    } MMKidspaceFill;
+    enum MMKidspaceTilePart
+    {
+        MM_KIDSPACE_TILE_LEFT_BORDER,
+        MM_KIDSPACE_TILE_RIGHT_BORDER,
+        MM_KIDSPACE_TILE_LEFT,
+        MM_KIDSPACE_TILE_LEFT_FLEX,
+        MM_KIDSPACE_TILE_LEFT_INCREMENT,
+        MM_KIDSPACE_TILE_MIDDLE,
+        MM_KIDSPACE_TILE_RIGHT_FLEX,
+        MM_KIDSPACE_TILE_RIGHT_INCREMENT,
+        MM_KIDSPACE_TILE_RIGHT,
+        MM_KIDSPACE_TILE_PARTS
+    };
+    typedef struct MMKidspaceTile
+    {
+        short columns[MM_KIDSPACE_TILE_PARTS], rows[MM_KIDSPACE_TILE_PARTS];
+        MMI32 width, height;
+        MMU32 bitmap;
+    } MMKidspaceTile;
+    /* Read exact-size decoded payloads. TILE also resolves the slot-zero MBMP
+     * link. The caller owns the resource cache, and failure preserves output. */
+    enum MMKidspaceRepresentationStatus mm_kidspace_fill_load(MMResourceCache *, MMU32 type, MMU32 number,
+                                                              MMKidspaceFill *);
+    enum MMKidspaceRepresentationStatus mm_kidspace_tile_load(MMResourceCache *, MMU32 type, MMU32 number,
+                                                              MMKidspaceTile *);
 
     typedef struct MMStudioCursor
     {

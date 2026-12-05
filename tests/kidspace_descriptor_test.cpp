@@ -1,6 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 #include "kidspace_descriptor.h"
@@ -137,6 +139,106 @@ static void TestVideoResource()
     ReleasePpo(&file);
 }
 
+static void TestFillAndTileResources()
+{
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    const auto cache = resources->CoreCache();
+    const auto add = [&](ChunkTagOrType type, std::vector<byte> bytes) {
+        ChunkNumber number;
+        CHECK(file->FAddPv(bytes.data(), static_cast<LegacyLong>((bytes.size)()), type, &number));
+        return number;
+    };
+    const auto bitmap = add('MBMP', {0});
+    const auto otherBitmap = add('MBMP', {1});
+    const auto otherType = add('MZ  ', {0});
+    for (bool big : {false, true})
+    {
+        std::vector<byte> fillBytes;
+        const byte pattern[] = {0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01};
+        Word(fillBytes, 1, big, 2);
+        Word(fillBytes, 0xcdef, big, 2); // The platform marker is opaque.
+        for (MMI32 field : {-7, -3, 29, 15, -16711681, 0x123456})
+            Word(fillBytes, static_cast<MMU32>(field), big);
+        fillBytes.insert(fillBytes.end(), std::begin(pattern), std::end(pattern));
+        MMKidspaceFill fill{};
+        const auto fillNumber = add('FILL', fillBytes);
+        CHECK(mm_kidspace_fill_load(cache, 'FILL', fillNumber, &fill) == MM_KIDSPACE_REP_READY);
+        CHECK(fill.rect.left == -7 && fill.rect.top == -3 && fill.rect.right == 29 && fill.rect.bottom == 15);
+        CHECK(fill.foreground == -16711681 && fill.background == 0x123456);
+        CHECK(!std::memcmp(fill.pattern, pattern, sizeof(pattern)));
+        fillBytes[0] = fillBytes[1] = 0;
+        fill.foreground = 70;
+        CHECK(mm_kidspace_fill_load(cache, 'FILL', add('FILL', fillBytes), &fill) == MM_KIDSPACE_REP_BAD_RECORD);
+        CHECK(fill.foreground == 70 && !std::memcmp(fill.pattern, pattern, sizeof(pattern)));
+        fillBytes.pop_back();
+        CHECK(mm_kidspace_fill_load(cache, 'FILL', add('FILL', fillBytes), &fill) == MM_KIDSPACE_REP_UNAVAILABLE);
+
+        const short parts[][9] = {{2, 3, 7, 9, 1, -8, 0, 0, 5}, {4, 2, 6, 0, 0, 8, 10, 3, 7}};
+        std::vector<byte> tileBytes;
+        Word(tileBytes, 1, big, 2);
+        Word(tileBytes, 0x1234, big, 2);
+        for (const auto &axis : parts)
+            for (short thickness : axis)
+                Word(tileBytes, static_cast<MMU32>(thickness), big, 2);
+        const auto tileNumber = add('TILE', tileBytes);
+        MMKidspaceTile tile{};
+        tile.width = 70;
+        tile.bitmap = 99;
+        tile.columns[0] = 55;
+        CHECK(file->FAdoptChild('TILE', tileNumber, 'MZ  ', otherType, 0, false));
+        CHECK(file->FAdoptChild('TILE', tileNumber, 'MBMP', bitmap, 1, false));
+        CHECK(mm_kidspace_tile_load(cache, 'TILE', tileNumber, &tile) == MM_KIDSPACE_REP_MISSING_BITMAP);
+        CHECK(tile.width == 70 && tile.bitmap == 99 && tile.columns[0] == 55);
+        CHECK(file->FAdoptChild('TILE', tileNumber, 'MBMP', otherBitmap, 0, false));
+        CHECK(file->FAdoptChild('TILE', tileNumber, 'MBMP', bitmap, 0, false));
+        CHECK(mm_kidspace_tile_load(cache, 'TILE', tileNumber, &tile) == MM_KIDSPACE_REP_READY);
+        CHECK(tile.width == 4 && tile.height == 21 && tile.bitmap == bitmap);
+        CHECK(!std::memcmp(tile.columns, parts[0], sizeof(tile.columns)) &&
+              !std::memcmp(tile.rows, parts[1], sizeof(tile.rows)));
+
+        const auto checkBadAxis = [&](int axis, MMKidspaceTilePart part, short value) {
+            auto bad = tileBytes;
+            std::vector<byte> field;
+            Word(field, static_cast<MMU32>(value), big, 2);
+            const auto offset = 4 + (axis * 9 + part) * 2;
+            bad[offset] = field[0];
+            bad[offset + 1] = field[1];
+            CHECK(mm_kidspace_tile_load(cache, 'TILE', add('TILE', bad), &tile) == MM_KIDSPACE_REP_BAD_RECORD);
+            CHECK(tile.width == 4 && tile.height == 21 && tile.bitmap == bitmap && tile.columns[0] == 2);
+        };
+        checkBadAxis(0, MM_KIDSPACE_TILE_LEFT_BORDER, -1);
+        checkBadAxis(1, MM_KIDSPACE_TILE_RIGHT_BORDER, -1);
+        checkBadAxis(0, MM_KIDSPACE_TILE_LEFT, -1);
+        checkBadAxis(1, MM_KIDSPACE_TILE_RIGHT, -1);
+        checkBadAxis(0, MM_KIDSPACE_TILE_RIGHT_FLEX, -1);
+        checkBadAxis(1, MM_KIDSPACE_TILE_LEFT_FLEX, -1);
+        checkBadAxis(0, MM_KIDSPACE_TILE_LEFT_FLEX, 0);
+        checkBadAxis(0, MM_KIDSPACE_TILE_LEFT_INCREMENT, 0);
+        checkBadAxis(0, MM_KIDSPACE_TILE_RIGHT_INCREMENT, 1);
+        checkBadAxis(1, MM_KIDSPACE_TILE_LEFT_INCREMENT, -1);
+        checkBadAxis(1, MM_KIDSPACE_TILE_RIGHT_INCREMENT, 11);
+        auto badTile = tileBytes;
+        badTile.push_back(1);
+        CHECK(mm_kidspace_tile_load(cache, 'TILE', add('TILE', badTile), &tile) == MM_KIDSPACE_REP_UNAVAILABLE);
+        badTile = tileBytes;
+        badTile[0] = badTile[1] = 0;
+        CHECK(mm_kidspace_tile_load(cache, 'TILE', add('TILE', badTile), &tile) == MM_KIDSPACE_REP_BAD_RECORD);
+    }
+
+    std::vector<byte> compressible(36);
+    compressible[0] = 1;
+    const auto packed = add('FILL', compressible);
+    CHECK(file->FPackData('FILL', packed) && file->FPacked('FILL', packed));
+    MMKidspaceFill fill{};
+    CHECK(mm_kidspace_fill_load(cache, 'FILL', packed, &fill) == MM_KIDSPACE_REP_READY);
+    CHECK(!fill.rect.left && !fill.rect.bottom && !fill.foreground && !fill.background);
+    ReleasePpo(&resources);
+    ReleasePpo(&file);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -224,5 +326,6 @@ int main()
         mm_kidspace_owner_release(owner);
     }
     TestVideoResource();
+    TestFillAndTileResources();
     std::puts("Kidspace descriptors and video resources: endian decoding, payloads, owner lifetime and open policy passed.");
 }

@@ -15,6 +15,7 @@
 ***************************************************************************/
 #ifndef KIDSPACE_H
 #define KIDSPACE_H
+#include "mm/studio_resource.h"
 
 namespace GraphicalObjectRepresentation {
 
@@ -115,16 +116,16 @@ class GraphicalObjectRepresentationBitmap : public GraphicalObjectRepresentation
 ***************************************************************************/
 enum
 {
-    idzpLeftBorder,
-    idzpRightBorder,
-    idzpLeft,
-    idzpLeftFlex,
-    idzpLeftInc,
-    idzpMid,
-    idzpRightFlex,
-    idzpRightInc,
-    idzpRight,
-    idzpLimGort
+    idzpLeftBorder = MM_KIDSPACE_TILE_LEFT_BORDER,
+    idzpRightBorder = MM_KIDSPACE_TILE_RIGHT_BORDER,
+    idzpLeft = MM_KIDSPACE_TILE_LEFT,
+    idzpLeftFlex = MM_KIDSPACE_TILE_LEFT_FLEX,
+    idzpLeftInc = MM_KIDSPACE_TILE_LEFT_INCREMENT,
+    idzpMid = MM_KIDSPACE_TILE_MIDDLE,
+    idzpRightFlex = MM_KIDSPACE_TILE_RIGHT_FLEX,
+    idzpRightInc = MM_KIDSPACE_TILE_RIGHT_INCREMENT,
+    idzpRight = MM_KIDSPACE_TILE_RIGHT,
+    idzpLimGort = MM_KIDSPACE_TILE_PARTS
 };
 
 typedef class GraphicalObjectRepresentationTiled *PGraphicalObjectRepresentationTiled;
@@ -135,15 +136,6 @@ class GraphicalObjectRepresentationTiled : public GraphicalObjectRepresentationT
     RTCLASS_DEC
 
   protected:
-    // a TILE chunk
-    struct GOTIL
-    {
-        short bo;
-        short osk;
-        short rgdxp[idzpLimGort];
-        short rgdyp[idzpLimGort];
-    };
-
     MMResourceCache *_resourceCache = nullptr;
     ChunkTagOrType _ctg;
     ChunkNumber _cno;

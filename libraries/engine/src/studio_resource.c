@@ -1,7 +1,8 @@
-/* Converted from Kauai kidspace_descriptor.cpp and cursor_data.cpp.
+/* Converted from Kauai kidspace_descriptor.cpp, kidspace.cpp and cursor_data.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/studio_resource.h"
 #include "mm/collections.h"
+#include "mm/script_kidspace.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +21,13 @@ static MMI32 signed_word(const unsigned char *p, int big)
     return value <= 0x7fffffffUL ? (MMI32)value : -1 - (MMI32)(0xffffffffUL - value);
 }
 
+static int record_order(const unsigned char *p)
+{
+    if (p[0] == 0 && p[1] == 1)
+        return 1;
+    return p[0] == 1 && p[1] == 0 ? 0 : -1;
+}
+
 int mm_kidspace_read(MMKidspaceDescriptor *descriptor, const MMReadStream *stream, const MMStorageAllocator *allocator)
 {
     unsigned char header[KIDSPACE_HEADER];
@@ -29,8 +37,8 @@ int mm_kidspace_read(MMKidspaceDescriptor *descriptor, const MMReadStream *strea
     if (stream->length < KIDSPACE_HEADER + KIDSPACE_LOCATION || stream->length % 4 ||
         !mm_read_exact(stream, 0, header, sizeof(header)))
         return 0;
-    big = header[0] == 0 && header[1] == 1;
-    if (!big && (header[0] != 1 || header[1] != 0))
+    big = record_order(header);
+    if (big < 0)
         return 0;
     if (mm_storage_init(&descriptor->storage, allocator) != MM_STORAGE_OK)
         return 0;
@@ -55,6 +63,101 @@ int mm_kidspace_read(MMKidspaceDescriptor *descriptor, const MMReadStream *strea
 fail:
     mm_storage_dispose(&descriptor->storage);
     return 0;
+}
+
+static enum MMKidspaceRepresentationStatus load_representation(MMResourceCache *cache, MMU32 type, MMU32 number,
+                                                               MMReadReceiver receive, void *out)
+{
+    int read;
+    if (mm_resource_cache_visit_payload(cache, type, number, NULL, NULL, receive, out, &read) != MM_CHUNK_OK)
+        return MM_KIDSPACE_REP_UNAVAILABLE;
+    return (enum MMKidspaceRepresentationStatus)read;
+}
+
+static int read_fill(void *out, const MMReadStream *stream)
+{
+    unsigned char wire[36];
+    MMKidspaceFill *fill = (MMKidspaceFill *)out;
+    int big;
+    if (stream->length != sizeof(wire) || !mm_read_exact(stream, 0, wire, sizeof(wire)))
+        return MM_KIDSPACE_REP_UNAVAILABLE;
+    big = record_order(wire);
+    if (big < 0)
+        return MM_KIDSPACE_REP_BAD_RECORD;
+    fill->rect.left = signed_word(wire + 4, big);
+    fill->rect.top = signed_word(wire + 8, big);
+    fill->rect.right = signed_word(wire + 12, big);
+    fill->rect.bottom = signed_word(wire + 16, big);
+    fill->foreground = signed_word(wire + 20, big);
+    fill->background = signed_word(wire + 24, big);
+    memcpy(fill->pattern, wire + 28, sizeof(fill->pattern));
+    return MM_KIDSPACE_REP_READY;
+}
+
+enum MMKidspaceRepresentationStatus mm_kidspace_fill_load(MMResourceCache *cache, MMU32 type, MMU32 number,
+                                                          MMKidspaceFill *fill)
+{
+    return load_representation(cache, type, number, read_fill, fill);
+}
+
+static short tile_word(const unsigned char *p, int big)
+{
+    unsigned word = big ? ((unsigned)p[0] << 8) | p[1] : ((unsigned)p[1] << 8) | p[0];
+    return word <= 0x7fffU ? (short)word : (short)(-1 - (MMI32)(0xffffU - word));
+}
+
+static int valid_tile_axis(const short *part)
+{
+    short left_flex = part[MM_KIDSPACE_TILE_LEFT_FLEX], right_flex = part[MM_KIDSPACE_TILE_RIGHT_FLEX];
+    short left_inc = part[MM_KIDSPACE_TILE_LEFT_INCREMENT], right_inc = part[MM_KIDSPACE_TILE_RIGHT_INCREMENT];
+    return part[MM_KIDSPACE_TILE_LEFT_BORDER] >= 0 && part[MM_KIDSPACE_TILE_RIGHT_BORDER] >= 0 &&
+           part[MM_KIDSPACE_TILE_LEFT] >= 0 && part[MM_KIDSPACE_TILE_RIGHT] >= 0 &&
+           left_flex >= 0 && right_flex >= 0 && (left_flex || right_flex) &&
+           left_inc >= (left_flex > 0) && left_inc <= left_flex &&
+           right_inc >= (right_flex > 0) && right_inc <= right_flex;
+}
+
+static MMI32 tile_extent(const short *part)
+{
+    return (MMI32)part[MM_KIDSPACE_TILE_LEFT] + part[MM_KIDSPACE_TILE_MIDDLE] + part[MM_KIDSPACE_TILE_RIGHT];
+}
+
+static int read_tile(void *out, const MMReadStream *stream)
+{
+    unsigned char wire[4 + 4 * MM_KIDSPACE_TILE_PARTS];
+    MMKidspaceTile *tile = (MMKidspaceTile *)out;
+    unsigned i;
+    int big;
+    if (stream->length != sizeof(wire) || !mm_read_exact(stream, 0, wire, sizeof(wire)))
+        return MM_KIDSPACE_REP_UNAVAILABLE;
+    big = record_order(wire);
+    if (big < 0)
+        return MM_KIDSPACE_REP_BAD_RECORD;
+    for (i = 0; i < MM_KIDSPACE_TILE_PARTS; ++i)
+    {
+        tile->columns[i] = tile_word(wire + 4 + 2 * i, big);
+        tile->rows[i] = tile_word(wire + 4 + 2 * (MM_KIDSPACE_TILE_PARTS + i), big);
+    }
+    if (!valid_tile_axis(tile->columns) || !valid_tile_axis(tile->rows))
+        return MM_KIDSPACE_REP_BAD_RECORD;
+    tile->width = tile_extent(tile->columns);
+    tile->height = tile_extent(tile->rows);
+    return MM_KIDSPACE_REP_READY;
+}
+
+enum MMKidspaceRepresentationStatus mm_kidspace_tile_load(MMResourceCache *cache, MMU32 type, MMU32 number,
+                                                          MMKidspaceTile *tile)
+{
+    MMKidspaceTile next;
+    MMChunkAccess chunks;
+    enum MMKidspaceRepresentationStatus status = load_representation(cache, type, number, read_tile, &next);
+    if (status != MM_KIDSPACE_REP_READY)
+        return status;
+    chunks = mm_resource_cache_chunks(cache);
+    if (mm_chunk_link_number(&chunks, type, number, 0, MM_KIDSPACE_TAG_BITMAP, &next.bitmap) != MM_CHUNK_OK)
+        return MM_KIDSPACE_REP_MISSING_BITMAP;
+    *tile = next;
+    return MM_KIDSPACE_REP_READY;
 }
 
 void mm_kidspace_dispose(MMKidspaceDescriptor *descriptor)

@@ -63,16 +63,6 @@ static bool FindKidspaceCursor(const MMKidspaceOwner *owner, ulong flags, long s
     return false;
 }
 
-template <class Record>
-static bool ReadKidspaceRecord(MMResourceCache *cache, ChunkTagOrType type, ChunkNumber number, Record &record)
-{
-    int read;
-    return mm_resource_cache_visit_payload(cache, type, number, nullptr, nullptr,
-        [](void *out, const MMReadStream *stream) -> int {
-            return stream->length == sizeof(Record) && mm_read_exact(stream, 0, out, sizeof(Record));
-        }, &record, &read) == MM_CHUNK_OK && read;
-}
-
 /***************************************************************************
     Create a new kidspace gob as described in the KidspaceGraphicObjectDescriptor with given cno
     in the given ResourceCache.
@@ -2024,19 +2014,6 @@ void GraphicalObjectRepresentation::Stream(bool fStream)
     AssertThis(0);
 }
 
-// a FILL chunk
-struct GOKFL
-{
-    short bo;
-    short osk;
-    RC rc;
-    LegacyLong lwAcrFore;
-    LegacyLong lwAcrBack;
-    byte rgbPat[8];
-};
-static_assert(sizeof(GOKFL) == 36, "FILL chunks use 32-bit rectangles and colors");
-const ByteOrderMask kbomGokfl = 0x5FFF0000;
-
 /***************************************************************************
     Static method to create a new fill representation.
 ***************************************************************************/
@@ -2045,17 +2022,16 @@ PGraphicalObjectRepresentationFill GraphicalObjectRepresentationFill::PgorfNew(P
     AssertPo(pgok, 0);
     AssertVarMem(cache);
 
-    GOKFL gokfl;
+    MMKidspaceFill fill;
     PGraphicalObjectRepresentationFill pgorf;
 
-    if (!ReadKidspaceRecord(cache, ctg, cno, gokfl))
+    const auto status = mm_kidspace_fill_load(cache, ctg, cno, &fill);
+    if (status == MM_KIDSPACE_REP_UNAVAILABLE)
     {
         Warn("couldn't load indicated fill");
         return pvNil;
     }
-    if (kboOther == gokfl.bo)
-        SwapBytesBom(&gokfl, kbomGokfl);
-    if (kboCur != gokfl.bo)
+    if (status != MM_KIDSPACE_REP_READY)
     {
         Warn("Bad FILL chunk");
         return pvNil;
@@ -2064,12 +2040,12 @@ PGraphicalObjectRepresentationFill GraphicalObjectRepresentationFill::PgorfNew(P
     if (pvNil == (pgorf = NewObj GraphicalObjectRepresentationFill))
         return pvNil;
 
-    pgorf->_acrFore.SetFromLw(gokfl.lwAcrFore);
-    pgorf->_acrBack.SetFromLw(gokfl.lwAcrBack);
-    CopyPb(gokfl.rgbPat, pgorf->_apt.rgb, size(gokfl.rgbPat));
-    pgorf->_rc = gokfl.rc;
-    pgorf->_dxp = gokfl.rc.Dxp();
-    pgorf->_dyp = gokfl.rc.Dyp();
+    pgorf->_acrFore.SetFromLw(fill.foreground);
+    pgorf->_acrBack.SetFromLw(fill.background);
+    CopyPb(fill.pattern, pgorf->_apt.rgb, size(fill.pattern));
+    pgorf->_rc.Set(fill.rect.left, fill.rect.top, fill.rect.right, fill.rect.bottom);
+    pgorf->_dxp = pgorf->_rc.Dxp();
+    pgorf->_dyp = pgorf->_rc.Dyp();
 
     AssertPo(pgorf, 0);
     return pgorf;
@@ -2285,61 +2261,38 @@ PGraphicalObjectRepresentationTiled GraphicalObjectRepresentationTiled::PgortNew
     AssertPo(pgok, 0);
     AssertVarMem(cache);
 
-    GOTIL gotil;
+    MMKidspaceTile tile;
     PGraphicalObjectRepresentationTiled pgort;
-    ChildChunkIdentification kid;
 
-    if (!ReadKidspaceRecord(cache, ctg, cno, gotil))
+    const auto status = mm_kidspace_tile_load(cache, ctg, cno, &tile);
+    if (status == MM_KIDSPACE_REP_UNAVAILABLE)
     {
         Warn("couldn't load indicated tile chunk");
         return pvNil;
     }
 
-    if (kboOther == gotil.bo)
-        SwapBytesRgsw(&gotil, size(gotil) / size(short));
-
-#pragma warning(push)
-#pragma warning(disable : 4804)
-    if (kboCur != gotil.bo || gotil.rgdxp[idzpLeftBorder] < 0 || gotil.rgdxp[idzpRightBorder] < 0 ||
-        gotil.rgdxp[idzpLeft] < 0 || gotil.rgdxp[idzpRight] < 0 || gotil.rgdxp[idzpLeftFlex] < 0 ||
-        gotil.rgdxp[idzpRightFlex] < 0 || gotil.rgdxp[idzpLeftFlex] + gotil.rgdxp[idzpRightFlex] <= 0 ||
-        /* FIXME(bruxisma): This is comparing an integer with a boolean */
-        gotil.rgdxp[idzpLeftInc] < (gotil.rgdxp[idzpLeftFlex] > 0) ||
-        /* FIXME(bruxisma): This is comparing an integer with a boolean */
-        gotil.rgdxp[idzpRightInc] < (gotil.rgdxp[idzpRightFlex] > 0) ||
-        gotil.rgdxp[idzpLeftInc] > gotil.rgdxp[idzpLeftFlex] ||
-        gotil.rgdxp[idzpRightInc] > gotil.rgdxp[idzpRightFlex] ||
-
-        gotil.rgdyp[idzpLeftBorder] < 0 || gotil.rgdyp[idzpRightBorder] < 0 || gotil.rgdyp[idzpLeft] < 0 ||
-        gotil.rgdyp[idzpRight] < 0 || gotil.rgdyp[idzpLeftFlex] < 0 || gotil.rgdyp[idzpRightFlex] < 0 ||
-        gotil.rgdyp[idzpLeftFlex] + gotil.rgdyp[idzpRightFlex] <= 0 ||
-        /* FIXME(bruxisma): This is comparing an integer with a boolean */
-        gotil.rgdyp[idzpLeftInc] < (gotil.rgdyp[idzpLeftFlex] > 0) ||
-        /* FIXME(bruxisma): This is comparing an integer with a boolean */
-        gotil.rgdyp[idzpRightInc] < (gotil.rgdyp[idzpRightFlex] > 0) ||
-        gotil.rgdyp[idzpLeftInc] > gotil.rgdyp[idzpLeftFlex] || gotil.rgdyp[idzpRightInc] > gotil.rgdyp[idzpRightFlex])
-    {
-        Warn("Bad TILE chunk");
-        return pvNil;
-    }
-#pragma warning(pop)
-    if (!FindKidspaceChild(cache, ctg, cno, 0, kctgMbmp, &kid))
+    if (status == MM_KIDSPACE_REP_MISSING_BITMAP)
     {
         Warn("no child MaskedBitmapMBMP of TILE chunk");
+        return pvNil;
+    }
+    if (status != MM_KIDSPACE_REP_READY)
+    {
+        Warn("Bad TILE chunk");
         return pvNil;
     }
 
     if (pvNil == (pgort = NewObj GraphicalObjectRepresentationTiled))
         return pvNil;
 
-    CopyPb(gotil.rgdxp, pgort->_rgdxp, size(gotil.rgdxp));
-    CopyPb(gotil.rgdyp, pgort->_rgdyp, size(gotil.rgdyp));
+    CopyPb(tile.columns, pgort->_rgdxp, size(tile.columns));
+    CopyPb(tile.rows, pgort->_rgdyp, size(tile.rows));
     pgort->_resourceCache = cache;
     mm_resource_cache_retain(cache);
-    pgort->_ctg = kid.cki.ctg;
-    pgort->_cno = kid.cki.cno;
-    pgort->_dxp = pgort->_rgdxp[idzpLeft] + pgort->_rgdxp[idzpMid] + pgort->_rgdxp[idzpRight];
-    pgort->_dyp = pgort->_rgdyp[idzpLeft] + pgort->_rgdyp[idzpMid] + pgort->_rgdyp[idzpRight];
+    pgort->_ctg = kctgMbmp;
+    pgort->_cno = tile.bitmap;
+    pgort->_dxp = tile.width;
+    pgort->_dyp = tile.height;
 
     AssertPo(pgort, 0);
     return pgort;
