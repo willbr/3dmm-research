@@ -142,6 +142,8 @@ class Host
     void ObservePresentations(void (*observer)());
     bool Poll(Event &event, int timeoutMs = 0);
     void Mouse(float &x, float &y, bool &down) const;
+    // Sample during a synchronous drag while normal event dispatch is paused.
+    bool SampleDragMouse(float &x, float &y, bool &down);
     std::uint32_t Modifiers() const;
     bool PointerInside() const;
     void SetDoubleClickTime(std::uint32_t milliseconds);

@@ -1012,6 +1012,64 @@ void Host::Mouse(float &x, float &y, bool &down) const
     y = impl->mouseY;
     down = impl->mouseDown;
 }
+bool Host::SampleDragMouse(float &x, float &y, bool &down)
+{
+    if (!impl->renderer)
+        return false;
+    SDL_PumpEvents();
+    struct DragSample
+    {
+        SDL_WindowID window;
+        bool held, ready, positioned;
+        float x, y;
+    } sample{SDL_GetWindowID(impl->window), impl->mouseDown, false, false, 0, 0};
+    SDL_FilterEvents(
+        [](void *context, SDL_Event *event) {
+            auto &sample = *static_cast<DragSample *>(context);
+            if (sample.ready)
+                return true;
+            // Preserve release and window lifecycle events for regular dispatch.
+            if (event->type == SDL_EVENT_QUIT ||
+                ((event->type == SDL_EVENT_WINDOW_FOCUS_LOST || event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) &&
+                 event->window.windowID == sample.window) ||
+                (event->type == SDL_EVENT_MOUSE_BUTTON_UP && event->button.windowID == sample.window &&
+                 event->button.button == SDL_BUTTON_LEFT))
+            {
+                sample.held = false;
+                sample.ready = true;
+                return true;
+            }
+            if (event->type == SDL_EVENT_MOUSE_MOTION && event->motion.windowID == sample.window && sample.held)
+            {
+                sample.x = event->motion.x;
+                sample.y = event->motion.y;
+            }
+            else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.windowID == sample.window &&
+                     event->button.button == SDL_BUTTON_LEFT)
+            {
+                sample.x = event->button.x;
+                sample.y = event->button.y;
+                sample.held = true;
+            }
+            else
+                return true;
+            sample.ready = sample.positioned = true;
+            return false;
+        },
+        &sample);
+    if (sample.positioned)
+    {
+        float cx, cy;
+        if (!SDL_RenderCoordinatesFromWindow(impl->renderer, sample.x, sample.y, &cx, &cy) ||
+            !std::isfinite(cx) || !std::isfinite(cy))
+            return false;
+        impl->mouseX = cx + impl->source.x;
+        impl->mouseY = cy + impl->source.y;
+    }
+    impl->mouseDown = sample.held;
+    Mouse(x, y, down);
+    return true;
+}
 std::uint32_t Host::Modifiers() const
 {
     return impl->modifiers;

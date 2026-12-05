@@ -32493,3 +32493,30 @@ retail pixel comparisons. Static-caption suite
 `20261205T171918Z-b291440d` kept all twelve prior comparison statuses,
 including matched frame sequence and mixed PCM against retail in both
 players.
+
+## C89 graphics rectangle dragging (5 December 2026)
+
+The graphics fixture checks both axes, range limits, repeated pointer samples,
+overlapping and separate outlines, and both inversion styles. The simulated
+pixels return to their initial values after release and a sampling error.
+The live SDL geometry test queues a press, a motion and a release. It checks
+the final coordinate and rectangle, cleanup of the requested mouse capture,
+and the framebuffer after the outline is erased.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 and x64 each passed nine focused checks. All 40 focused portable
+x64 checks passed, including the full C89 syntax check. The live SDL geometry
+test passed three consecutive repeats. Native SDL passed eight of nine
+checks, with the existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All nine Studio V3dmm checks passed. Six VMM files, nine camera
+images and three Marcus fixture frames matched byte for byte. All 15 sampled
+Movie Techniques screens and the frame and PCM counters matched the preceding
+build.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite
+`20261205T173634Z-f2bf8083` kept all twelve prior comparison statuses,
+including matched frame sequence and mixed PCM against retail in both
+players.

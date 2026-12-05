@@ -9054,6 +9054,10 @@ screen creation, MDI attachment and activation. The graphics tree resolves
 borrowed ports through the current parent. It releases owned ports after
 their children. Kauai supplies native window and port operations, the
 classic Mac window reference and virtual activation notifications.
+`graphics_drag.c` owns one-axis drag limits, outline style selection,
+changed-strip geometry, and outline cleanup. Kauai samples the pointer
+and draws the inversion passes. The synchronous SDL path pumps device
+input during the drag and presents each complete update.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

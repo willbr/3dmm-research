@@ -3430,9 +3430,13 @@ MDI startup, attachment, failure cleanup, and back-to-front activation
 notifications. Children resolve shared ports through their parents, so
 they follow port replacement. Kauai supplies native window and port
 operations and activation callbacks.
-Next, move graphics rectangle drag tracking into C89, including constrained
-movement and the solid or patterned outline updates. Kauai supplies pointer
-samples and draws the outline.
+C89 now constrains rectangle drags to one axis and sequences solid and
+patterned outlines. It redraws only the changed strips when the pattern
+stays the same and erases the outline on release. Kauai supplies pointer
+samples and drawing. SDL pumps input and presents complete outline updates
+during the synchronous drag.
+Next, move document splitter placement and divider calculations into C89,
+including minimum pane sizes and when a drag collapses a split.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

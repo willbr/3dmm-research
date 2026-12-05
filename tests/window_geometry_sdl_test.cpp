@@ -1,9 +1,12 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_host.h"
+#include <SDL3/SDL.h>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
+#include <vector>
 #include <windows.h>
 #include "frame.h"
 #undef size
@@ -48,6 +51,25 @@ class WindowActivationProbe : public GraphicsObject
     WindowActivationProbe(GraphicsObjectBlock *block, std::string &events, char activated, char deactivated)
         : GraphicsObject(block), _events(events), _activated(activated), _deactivated(deactivated) {}
 };
+
+static SDL_Event dragMotion;
+static int dragPresents;
+static bool dragEventsQueued = true;
+
+static void advanceDrag()
+{
+    ++dragPresents;
+    if (dragPresents == 1)
+        dragEventsQueued = SDL_PushEvent(&dragMotion);
+    if (dragPresents == 2)
+        dragEventsQueued = KauaiSDL::Main().PushPointer(20, 20, false) && dragEventsQueued;
+}
+
+static void CALLBACK releaseDragOnTimeout(HWND window, UINT, UINT_PTR timer, DWORD)
+{
+    KillTimer(window, timer);
+    KauaiSDL::Main().PushPointer(20, 20, false);
+}
 
 int main()
 {
@@ -191,6 +213,40 @@ int main()
     CHECK(events == "ABab");
     front->Release();
     back->Release();
+
+    CHECK(host.SetWindowSize(64, 48) && host.Raise());
+    SDL_Event pending;
+    while (SDL_PollEvent(&pending))
+    {
+    }
+    float desktopX, desktopY;
+    CHECK(host.CanvasToDesktop(20, 20, desktopX, desktopY));
+    POINT endpoint{static_cast<LONG>(std::ceil(desktopX)), static_cast<LONG>(std::ceil(desktopY))};
+    CHECK(ScreenToClient(nativeWindow, &endpoint));
+    dragMotion.type = SDL_EVENT_MOUSE_MOTION;
+    dragMotion.motion.windowID = host.WindowID();
+    dragMotion.motion.state = SDL_BUTTON_LMASK;
+    dragMotion.motion.x = static_cast<float>(endpoint.x);
+    dragMotion.motion.y = static_cast<float>(endpoint.y);
+    std::vector<std::uint32_t> beforeDrag, afterDrag;
+    int width, height;
+    CHECK(host.CopyPixels(beforeDrag, width, height));
+    CHECK(host.PushPointer(12, 20, true));
+    const auto timer = SetTimer(nativeWindow, 1038, 500, releaseDragOnTimeout);
+    CHECK(timer);
+    host.ObservePresentations(advanceDrag);
+    RC bar(11, 12, 14, 28), expectedBar(19, 12, 22, 28);
+    const auto position = root->ZpDragRc(&bar, false, 12, 4, 32, 8, 16);
+    host.ObservePresentations(nullptr);
+    KillTimer(nativeWindow, timer);
+    if (position != 20 || !(bar == expectedBar) || dragPresents != 3)
+        std::fprintf(stderr, "Drag ended at %ld with rectangle %ld,%ld,%ld,%ld after %d presentations\n", position,
+                     static_cast<long>(bar.xpLeft), static_cast<long>(bar.ypTop), static_cast<long>(bar.xpRight),
+                     static_cast<long>(bar.ypBottom), dragPresents);
+    CHECK(position == 20 && bar == expectedBar && dragPresents == 3 && dragEventsQueued);
+    CHECK(!host.Pointer().captureRequested);
+    CHECK(host.CopyPixels(afterDrag, width, height) && beforeDrag == afterDrag);
+
     child->Release();
     CHECK(!root->PgobFromGrid(childGrid));
     parent->Release();
@@ -201,5 +257,5 @@ int main()
     vwig.hwndApp = nullptr;
 #endif
     std::puts("SDL gob geometry: nested local/parent/port/window/global mapping, scaled rectangles, fixed canvas "
-              "bounds, object lookup, virtual hit testing, scroll damage, attachment and activation passed.");
+              "bounds, object lookup, virtual hit testing, scroll damage, attachment, activation and drag passed.");
 }

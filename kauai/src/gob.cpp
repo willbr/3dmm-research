@@ -18,6 +18,7 @@
 #include <cmath>
 #endif
 #include "frame.h"
+#include "mm/graphics_drag.h"
 #include "document_storage_host.h"
 #include "handle_services.h"
 ASSERTNAME
@@ -1258,107 +1259,85 @@ bool GraphicsObject::FCmdMouseMove(PCMD_MOUSE pcmd)
 ***************************************************************************/
 long GraphicsObject::ZpDragRc(RC *prc, bool fVert, long zp, long zpMin, long zpLim, long zpMinActive, long zpLimActive)
 {
-    RC rcBound, rcActive;
-    PT pt, dpt;
-    bool fActive, fActiveNew, fDown;
-    GraphicsEnvironment gnv(this);
-
-    if (fVert)
+    struct DragHost
     {
-        pt.xp = 0;
-        pt.yp = zp;
-        rcBound.Set(0, zpMin, 1, zpLim);
-        rcActive.Set(0, zpMinActive, 1, zpLimActive);
-    }
-    else
-    {
-        pt.xp = zp;
-        pt.yp = 0;
-        rcBound.Set(zpMin, 0, zpLim, 1);
-        rcActive.Set(zpMinActive, 0, zpLimActive, 1);
-    }
-
-    // draw the initial bar
-    fActive = rcActive.FPtIn(pt.xp, pt.yp);
-    if (fActive)
-        gnv.FillRc(prc, kacrInvert);
-    else
-        gnv.FillRcApt(prc, &vaptGray, kacrInvert, kacrClear);
-
-    for (;;)
-    {
-        GetPtMouse(&dpt, &fDown);
-        if (!fDown)
-            break;
-
-        // pin the pt to rcBound
-        rcBound.PinPt(&dpt);
-        Assert(dpt.xp == 0 || dpt.yp == 0, "bad pinned point");
-        if (pt == dpt)
-            continue;
-
-        // move the bar
-        fActiveNew = rcActive.FPtIn(dpt.xp, dpt.yp);
-        dpt -= pt;
-        if (FPure(fActive) == FPure(fActiveNew))
-        {
-            // invert the two pieces of the difference between
-            // the new and old rectangles
-            RC rc1, rc2;
-            long dzp;
-
-            rc1 = *prc;
-            if (fVert)
-                rc1.Transform(fptTranspose);
-            rc2 = rc1;
-            Assert(dpt.xp == 0 || dpt.yp == 0, "bad pinned point");
-            dzp = dpt.xp + dpt.yp;
-            rc1.Offset(dzp, 0);
-            if (dzp < 0)
-                SortLw(&rc1.xpRight, &rc2.xpLeft);
-            else
-                SortLw(&rc2.xpRight, &rc1.xpLeft);
-            if (fVert)
+        PGraphicsObject object;
+        GraphicsEnvironment &environment;
+#ifdef KAUAI_SDL3
+        bool onSdlCanvas;
+#endif
+    };
+    static const MMGraphicsDragServices services{
+        [](void *context, MMPixelPoint *sample) -> int {
+            auto &host = *static_cast<DragHost *>(context);
+            PT point;
+            bool held;
+#ifdef KAUAI_SDL3
+            if (host.onSdlCanvas)
             {
-                rc1.Transform(fptTranspose);
-                rc2.Transform(fptTranspose);
-            }
-            if (fActive)
-            {
-                gnv.FillRc(&rc1, kacrInvert);
-                gnv.FillRc(&rc2, kacrInvert);
+                float x, y;
+                if (!KauaiSDL::Main().SampleDragMouse(x, y, held))
+                    return -1;
+                if (!held)
+                    return 0;
+                point = PT(static_cast<LegacyLong>(x), static_cast<LegacyLong>(y));
+                host.object->MapPt(&point, cooHwnd, cooLocal);
             }
             else
-            {
-                gnv.FillRcApt(&rc1, &vaptGray, kacrInvert, kacrClear);
-                gnv.FillRcApt(&rc2, &vaptGray, kacrInvert, kacrClear);
-            }
-            *prc += dpt;
+#endif
+                host.object->GetPtMouse(&point, &held);
+            if (!held)
+                return 0;
+            *sample = MMPixelPoint{point.xp, point.yp};
+            return 1;
+        },
+        [](void *context, const MMPixelRect *rect, int solid) {
+            auto &environment = static_cast<DragHost *>(context)->environment;
+            auto outline = NativeGraphicsRect(*rect);
+            if (solid)
+                environment.FillRc(&outline, kacrInvert);
+            else
+                environment.FillRcApt(&outline, &vaptGray, kacrInvert, kacrClear);
+        },
+#ifdef KAUAI_SDL3
+        [](void *context) {
+            if (static_cast<DragHost *>(context)->onSdlCanvas)
+                KauaiSDL::Main().Present(true);
         }
-        else if (fActive)
-        {
-            // just draw the two
-            gnv.FillRc(prc, kacrInvert);
-            *prc += dpt;
-            gnv.FillRcApt(prc, &vaptGray, kacrInvert, kacrClear);
-        }
-        else
-        {
-            // just draw the two
-            gnv.FillRcApt(prc, &vaptGray, kacrInvert, kacrClear);
-            *prc += dpt;
-            gnv.FillRc(prc, kacrInvert);
-        }
-        fActive = fActiveNew;
-        pt += dpt;
-    }
+#else
+        nullptr
+#endif
+    };
 
-    // erase the current bar
-    if (fActive)
-        gnv.FillRc(prc, kacrInvert);
-    else
-        gnv.FillRcApt(prc, &vaptGray, kacrInvert, kacrClear);
-    return fVert ? pt.yp : pt.xp;
+    GraphicsEnvironment environment(this);
+    DragHost host{this, environment
+#ifdef KAUAI_SDL3
+                  , KauaiSDL::Main().IsWindow(HwndContainer())
+#endif
+    };
+#ifdef KAUAI_SDL3
+    struct ScopedCapture
+    {
+        bool added;
+        explicit ScopedCapture(bool enabled) : added(enabled && !KauaiSDL::Main().Pointer().captureRequested)
+        {
+            if (added)
+                KauaiSDL::Main().CapturePointer(true);
+        }
+        ~ScopedCapture()
+        {
+            if (added)
+                KauaiSDL::Main().CapturePointer(false);
+        }
+    } capture(host.onSdlCanvas);
+#endif
+    const MMGraphicsDrag drag{static_cast<MMI32>(zp), static_cast<MMI32>(zpMin), static_cast<MMI32>(zpLim),
+                              static_cast<MMI32>(zpMinActive), static_cast<MMI32>(zpLimActive), fVert};
+    auto rect = CoreGraphicsRect(*prc);
+    MMI32 position;
+    mm_graphics_drag_rect(&rect, &drag, &services, &host, &position);
+    *prc = NativeGraphicsRect(rect);
+    return position;
 }
 
 /***************************************************************************

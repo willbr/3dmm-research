@@ -2,6 +2,7 @@
 #include "mm/dib_frame.h"
 #include "mm/damage_map.h"
 #include "mm/ellipse_geometry.h"
+#include "mm/graphics_drag.h"
 #include "mm/graphics_transition.h"
 #include "mm/graphics_view.h"
 #include "mm/indexed_display.h"
@@ -1099,6 +1100,95 @@ static void graphics_view(void)
         assert(polygon[i].x == expected[i].x && polygon[i].y == expected[i].y);
 }
 
+typedef struct DragFrame
+{
+    MMPixelRect rect;
+    int solid;
+} DragFrame;
+
+typedef struct DragTrace
+{
+    const MMPixelPoint *samples;
+    unsigned held_samples, next_sample;
+    int stop_status;
+    DragFrame frames[16];
+    unsigned count, presents;
+    unsigned char pixels[64][64];
+} DragTrace;
+
+static int drag_sample(void *context, MMPixelPoint *point)
+{
+    DragTrace *trace = context;
+    *point = trace->samples[trace->next_sample];
+    return trace->next_sample++ < trace->held_samples ? 1 : trace->stop_status;
+}
+
+static void drag_invert(void *context, const MMPixelRect *rect, int solid)
+{
+    DragTrace *trace = context;
+    MMI32 x, y;
+    assert(trace->count < 16);
+    trace->frames[trace->count].rect = *rect;
+    trace->frames[trace->count++].solid = solid;
+    for (y = rect->top; y < rect->bottom; ++y)
+        for (x = rect->left; x < rect->right; ++x)
+        {
+            assert(x >= -16 && x < 48 && y >= -16 && y < 48);
+            if (solid || ((MMU32)(x + y) & 1U))
+                trace->pixels[y + 16][x + 16] ^= 1;
+        }
+}
+
+static void drag_present(void *context) { ++((DragTrace *)context)->presents; }
+
+static void check_drag(const MMGraphicsDrag *drag, MMPixelRect rect, const MMPixelPoint *samples, unsigned held,
+                       int stop_status, int expected_position, const DragFrame *frames, unsigned count,
+                       unsigned presents)
+{
+    static const MMGraphicsDragServices host = {drag_sample, drag_invert, drag_present};
+    static const unsigned char empty[64][64] = {{0}};
+    DragTrace trace;
+    MMI32 position;
+    unsigned i;
+    memset(&trace, 0, sizeof(trace));
+    trace.samples = samples;
+    trace.held_samples = held;
+    trace.stop_status = stop_status;
+    assert(mm_graphics_drag_rect(&rect, drag, &host, &trace, &position) == (stop_status < 0 ? stop_status : 1));
+    assert(position == expected_position && trace.count == count && trace.presents == presents);
+    assert(trace.next_sample == held + 1 && !memcmp(trace.pixels, empty, sizeof(empty)));
+    for (i = 0; i < count; ++i)
+    {
+        const MMPixelRect *actual = &trace.frames[i].rect;
+        const MMPixelRect *expected = &frames[i].rect;
+        assert(actual->left == expected->left && actual->top == expected->top && actual->right == expected->right &&
+               actual->bottom == expected->bottom && trace.frames[i].solid == frames[i].solid);
+    }
+    assert(rect.left == frames[count - 1].rect.left && rect.top == frames[count - 1].rect.top &&
+           rect.right == frames[count - 1].rect.right && rect.bottom == frames[count - 1].rect.bottom);
+}
+
+static void graphics_drag(void)
+{
+    static const MMGraphicsDrag horizontal = {10, 4, 24, 8, 18, 0};
+    static const MMPixelRect horizontal_rect = {10, 5, 16, 8};
+    static const MMPixelPoint horizontal_samples[] = {{10, 20}, {13, -26}, {9, 26}, {50, 26}, {30, 26}, {19, 1}, {0, 0}};
+    static const DragFrame horizontal_frames[] = {
+        {{10, 5, 16, 8}, 1}, {{16, 5, 19, 8}, 1}, {{10, 5, 13, 8}, 1}, {{9, 5, 13, 8}, 1}, {{15, 5, 19, 8}, 1},
+        {{9, 5, 15, 8}, 1}, {{23, 5, 29, 8}, 0}, {{19, 5, 23, 8}, 0}, {{25, 5, 29, 8}, 0}, {{19, 5, 25, 8}, 0}};
+    static const MMGraphicsDrag vertical = {-5, -10, 11, -3, 4, 1};
+    static const MMPixelRect vertical_rect = {2, -5, 7, -2};
+    static const MMPixelPoint vertical_samples[] = {{22, -9}, {-3, 0}, {17, 3}, {0, -20}, {0, 5}};
+    static const DragFrame vertical_frames[] = {
+        {{2, -5, 7, -2}, 0}, {{2, -9, 7, -6}, 0}, {{2, -5, 7, -2}, 0}, {{2, -9, 7, -6}, 0}, {{2, 0, 7, 3}, 1},
+        {{2, 3, 7, 6}, 1}, {{2, 0, 7, 3}, 1}, {{2, 3, 7, 6}, 1}, {{2, -10, 7, -7}, 0}, {{2, -10, 7, -7}, 0}};
+    static const MMGraphicsDrag immediate_release = {30, 4, 24, 8, 18, 0};
+    static const DragFrame immediate_frames[] = {{{10, 5, 16, 8}, 0}, {{10, 5, 16, 8}, 0}};
+    check_drag(&horizontal, horizontal_rect, horizontal_samples, 6, 0, 19, horizontal_frames, 10, 6);
+    check_drag(&vertical, vertical_rect, vertical_samples, 4, -3, -10, vertical_frames, 10, 6);
+    check_drag(&immediate_release, horizontal_rect, horizontal_samples, 0, 0, 30, immediate_frames, 2, 2);
+}
+
 typedef struct TransitionTrace
 {
     MMU32 now;
@@ -1578,6 +1668,7 @@ int main(void)
     region_bands();
     region_ownership();
     graphics_view();
+    graphics_drag();
     graphics_transitions();
     graphics_dissolve();
     movie_transition_indexed();

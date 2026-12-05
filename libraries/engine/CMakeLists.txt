@@ -358,6 +358,7 @@ target_sources(mm-engine-c89 PRIVATE src/text_undo.c)
 target_sources(mm-engine-c89 PRIVATE src/document_undo.c)
 target_sources(mm-engine-c89 PRIVATE src/document_lifecycle.c src/tree_walk.c src/graphics_tree.c src/graphics_coordinates.c)
 target_sources(mm-engine-c89 PRIVATE src/graphics_draw.c src/graphics_damage.c src/graphics_window.c)
+target_sources(mm-engine-c89 PRIVATE src/graphics_drag.c)
 target_sources(mm-engine-c89 PRIVATE src/document_views.c)
 target_sources(mm-engine-c89 PRIVATE src/clipboard.c)
 target_sources(mm-engine-c89 PRIVATE src/clock.c)
@@ -1442,6 +1443,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_draw.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_damage.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_window.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/graphics_drag.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/document_views.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clipboard.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/clock.c"
