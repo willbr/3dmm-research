@@ -33120,3 +33120,31 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T232611Z-a7c7ddfb` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 keyboard edit dispatch (5 December 2026)
+
+The text replacement fixture checks native byte and wide input, full batches,
+CRLF at the batch boundary, terminal key order, refused insertions and callback
+failures. It checks directed deletion ranges, rich-text character steps and
+the byte-stream endpoints. The live Windows SDL views check queued key
+dispatch, rich-text CRLF deletion and final paragraph protection, byte-stream
+deletion and platform Return handling. A temporary differential fixture
+matched 160,000 key batches, edit ranges and callback traces against the
+preceding implementation.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 47 focused portable x64 checks passed, including the full C89 syntax
+check. Classic Win32 x86 and x64 each passed twelve focused checks.
+Native SDL passed nine of ten focused checks with the existing 24-pixel
+System font metrics mismatch in `font-gdi`.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T234030Z-9c3d98b2` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

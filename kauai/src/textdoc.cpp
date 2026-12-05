@@ -712,6 +712,53 @@ bool TextDocumentByteStreamDisplay::FCmdTrackMouse(PCMD_MOUSE pcmd)
     return fTrue;
 }
 
+struct TextDocumentByteStreamDisplay::KeyHost : TextSelectionGraphicsHost
+{
+    explicit KeyHost(TextDocumentByteStreamDisplay *view) : TextSelectionGraphicsHost(view) {}
+
+    static int Replace(void *context, void *text, MMI32 count, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<KeyHost *>(context);
+        return host.Guard([&] {
+            return static_cast<TextDocumentByteStreamDisplay *>(host.view)->FReplace(static_cast<achar *>(text),
+                                                                                    count, anchor, focus, fTrue);
+        });
+    }
+
+    static int Length(void *context, MMI32 *length)
+    {
+        auto &host = *static_cast<KeyHost *>(context);
+        return host.Guard([&] {
+            *length = static_cast<TextDocumentByteStreamDisplay *>(host.view)->_pbsf->IbMac();
+            return 1;
+        });
+    }
+
+    static int Navigate(void *context, const MMTextKeyEvent *key)
+    {
+        auto &host = *static_cast<KeyHost *>(context);
+        return host.Guard([&] {
+            auto &view = *static_cast<TextDocumentByteStreamDisplay *>(host.view);
+            const auto metrics = TextMetrics::Services(host);
+            achar text[kcchMaxLine];
+            const MMByteTextNavigationLayout layout{static_cast<MMI32>(view._clnDisp),
+                                                   static_cast<MMI32>(view._clnDispWhole),
+                                                   view._scrollPosition.horizontal, text, &metrics};
+            MMTextSelectionRange next;
+            const auto status = mm_byte_text_navigate(&view._byteText, view._pbsf->CorePieces(), &layout,
+                                                     &view._selection, &view._caretColumn, key->action,
+                                                     FPure(key->modifiers & fcustCmd),
+                                                     FPure(key->modifiers & fcustShift), &next);
+            if (status > 0)
+            {
+                view.SetSel(next.anchor, next.focus, fTrue);
+                view.ShowSel(fTrue);
+            }
+            return status;
+        });
+    }
+};
+
 /***************************************************************************
     Handle a key down.
 ***************************************************************************/
@@ -719,39 +766,10 @@ bool TextDocumentByteStreamDisplay::FCmdKey(PCMD_KEY pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    auto input = CollectTextKeys(pcmd);
-    if (input.count > 0)
-        FReplace(input.characters, input.count, _selection.anchor, _selection.focus, fTrue);
-
-    if (input.navigation != MM_TEXT_KEY_NONE)
-    {
-        TextSelectionGraphicsHost host(this);
-        const auto metrics = TextMetrics::Services(host);
-        achar text[kcchMaxLine];
-        const MMByteTextNavigationLayout layout{static_cast<MMI32>(_clnDisp), static_cast<MMI32>(_clnDispWhole),
-                                               _scrollPosition.horizontal, text, &metrics};
-        MMTextSelectionRange next;
-        const auto status = mm_byte_text_navigate(&_byteText, _pbsf->CorePieces(), &layout, &_selection,
-                                                 &_caretColumn, input.navigation, FPure(input.modifiers & fcustCmd),
-                                                 FPure(input.modifiers & fcustShift), &next);
-        host.Rethrow();
-        if (status > 0)
-        {
-            SetSel(next.anchor, next.focus, fTrue);
-            ShowSel(fTrue);
-        }
-    }
-    else if (input.key == kvkDelete || input.key == kvkBack)
-    {
-        long delta = input.key == kvkDelete ? 1 : -1;
-        if (_selection.anchor != _selection.focus)
-            delta = _selection.focus - _selection.anchor;
-        else
-            delta = LwBound(_selection.anchor + delta, 0, _pbsf->IbMac() + 1) - _selection.anchor;
-        if (delta != 0)
-            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + delta, fTrue);
-    }
-
+    static const MMTextKeyEditServices services{NextTextKey<KeyHost>, KeyHost::Replace, KeyHost::Navigate,
+                                              KeyHost::Length, nullptr};
+    KeyHost host(this);
+    DispatchTextKeys(pcmd, false, _selection, services, host);
     return fTrue;
 }
 

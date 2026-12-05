@@ -43,10 +43,11 @@ typedef struct MMTextSelectionRange
 void mm_text_selection_move_range(const MMTextSelection *, MMI32 target, int extend, int move_past_range,
                                   MMTextSelectionRange *);
 
-enum MMTextNavigationKey
+enum MMTextKeyAction
 {
     MM_TEXT_KEY_NONE, MM_TEXT_KEY_HOME, MM_TEXT_KEY_END, MM_TEXT_KEY_LEFT, MM_TEXT_KEY_RIGHT,
-    MM_TEXT_KEY_UP, MM_TEXT_KEY_DOWN, MM_TEXT_KEY_PAGE_UP, MM_TEXT_KEY_PAGE_DOWN
+    MM_TEXT_KEY_UP, MM_TEXT_KEY_DOWN, MM_TEXT_KEY_PAGE_UP, MM_TEXT_KEY_PAGE_DOWN,
+    MM_TEXT_KEY_BACKSPACE, MM_TEXT_KEY_DELETE
 };
 
 typedef struct MMTextCaretColumn

@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_TEXT_REPLACE_H
 #define MM_ENGINE_TEXT_REPLACE_H
 #include "text_format.h"
+#include "text_selection.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -73,6 +74,31 @@ extern "C"
      * Copying is disabled if this wrapper's translation replaces the source owner. */
     int mm_text_replace_formatted_location(unsigned unit, int system, const MMTextReplaceRequest *,
                                            const MMTextReplaceRichServices *);
+
+    enum { MM_TEXT_KEY_BATCH_LIMIT = 64, MM_TEXT_KEY_BATCH_CAPACITY = MM_TEXT_KEY_BATCH_LIMIT + 1 };
+    typedef struct MMTextKeyEvent
+    {
+        int action;
+        MMU32 character, modifiers;
+        MMI32 repeat;
+    } MMTextKeyEvent;
+
+    typedef struct MMTextKeyEditServices
+    {
+        int (*next)(void *, MMTextKeyEvent *);
+        int (*replace)(void *, void *characters, MMI32 count, MMI32 anchor, MMI32 focus);
+        int (*navigate)(void *, const MMTextKeyEvent *);
+        int (*length)(void *, MMI32 *);
+        int (*step)(void *, MMI32 character, int forward, int word, MMI32 *);
+    } MMTextKeyEditServices;
+
+    /* Buffer typed units until the batch fills or an action is consumed. The
+     * caller supplies MM_TEXT_KEY_BATCH_CAPACITY units of writable storage.
+     * With CRLF enabled, a CR in the last slot may use the extra unit for LF.
+     * Replacement may update the live selection before the action. A refused
+     * insertion still allows the action. A negative callback stops dispatch. */
+    int mm_text_edit_keys(const MMTextKeyEvent *, unsigned unit, int crlf, int rich, void *buffer,
+                          const MMTextSelection *, const MMTextKeyEditServices *, void *);
 #ifdef __cplusplus
 }
 #endif

@@ -1019,6 +1019,32 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         });
     }
 
+    static int Replace(void *context, void *text, MMI32 count, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { return host.view->FReplace(static_cast<achar *>(text), count, anchor, focus); });
+    }
+
+    static int Navigate(void *context, const MMTextKeyEvent *key)
+    {
+        static const MMRichTextNavigationServices services{{Height, Find}, Length, Step, CaretOffset, Hit};
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            auto &view = *host.view;
+            MMTextSelectionRange next;
+            const auto status = mm_text_selection_rich_navigate(&view._selection, &view._caretColumn, key->action,
+                                                                FPure(key->modifiers & fcustCmd),
+                                                                FPure(key->modifiers & fcustShift),
+                                                                view._scrollPosition.horizontal, &services, &host, &next);
+            if (status > 0)
+            {
+                view.SetSel(next.anchor, next.focus);
+                view.ShowSel();
+            }
+            return status;
+        });
+    }
+
     MMRichTextScrollLine First() const
     {
         return {static_cast<MMI32>(view->_ilinDisp), static_cast<MMI32>(view->_cpDisp),
@@ -1439,47 +1465,13 @@ bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    auto input = CollectTextKeys(pcmd);
-    if (input.count > 0)
-        FReplace(input.characters, input.count, _selection.anchor, _selection.focus);
-
-    if (input.navigation != MM_TEXT_KEY_NONE)
-    {
-        static const MMRichTextNavigationServices services{{ScrollHost::Height, ScrollHost::Find},
-                                                          ScrollHost::Length, ScrollHost::Step,
-                                                          ScrollHost::CaretOffset, ScrollHost::Hit};
-        ScrollHost host(this);
-        MMTextSelectionRange next;
-        const auto status = mm_text_selection_rich_navigate(&_selection, &_caretColumn, input.navigation,
-                                                            FPure(input.modifiers & fcustCmd),
-                                                            FPure(input.modifiers & fcustShift),
-                                                            _scrollPosition.horizontal, &services, &host, &next);
-        host.Rethrow();
-        if (status > 0)
-        {
-            SetSel(next.anchor, next.focus);
-            ShowSel();
-        }
-    }
-    else if (input.key == kvkDelete || input.key == kvkBack)
-    {
-        long dcp;
-        if (_selection.anchor != _selection.focus)
-            dcp = _selection.focus - _selection.anchor;
-        else if (input.key == kvkDelete)
-        {
-            dcp = _ptxtb->CpNext(_selection.anchor) - _selection.anchor;
-            if (_selection.anchor + dcp >= _ptxtb->CpMac())
-                dcp = 0;
-        }
-        else
-            dcp = _ptxtb->CpPrev(_selection.anchor) - _selection.anchor;
-        if (dcp != 0)
-            FReplace(pvNil, 0, _selection.anchor, _selection.anchor + dcp);
-    }
-
+    static const MMTextKeyEditServices services{NextTextKey<ScrollHost>, ScrollHost::Replace, ScrollHost::Navigate,
+                                              ScrollHost::Length, ScrollHost::Step};
+    ScrollHost host(this);
+    DispatchTextKeys(pcmd, true, _selection, services, host);
     return fTrue;
 }
+
 /***************************************************************************
     Return the maximum scroll value for this view of the doc.
 ***************************************************************************/

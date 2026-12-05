@@ -547,6 +547,206 @@ static void long_locations(void)
             released(&h);
         }
 }
+typedef struct KeyboardProbe
+{
+    MMTextSelection selection;
+    MMTextKeyEvent queued[3], navigated;
+    MMTextSelectionRange range;
+    MMU32 text[MM_TEXT_KEY_BATCH_CAPACITY];
+    unsigned unit, queued_count, reads, effects;
+    MMI32 length, count;
+    int reject_read, insert_status;
+    char trace[16];
+} KeyboardProbe;
+
+static void key_trace(KeyboardProbe *probe, char action)
+{
+    CHECK(probe->effects + 1 < sizeof(probe->trace));
+    probe->trace[probe->effects++] = action;
+    probe->trace[probe->effects] = 0;
+}
+
+static int key_next(void *context, MMTextKeyEvent *out)
+{
+    KeyboardProbe *probe = context;
+    key_trace(probe, 'q');
+    if (probe->reads >= probe->queued_count)
+    {
+        out->action = MM_TEXT_KEY_DELETE;
+        return probe->reject_read;
+    }
+    *out = probe->queued[probe->reads++];
+    return 1;
+}
+
+static int key_replace(void *context, void *text, MMI32 count, MMI32 anchor, MMI32 focus)
+{
+    KeyboardProbe *probe = context;
+    const unsigned char *bytes = text;
+    MMI32 i, first = anchor < focus ? anchor : focus, end = anchor > focus ? anchor : focus;
+    key_trace(probe, count ? 'i' : 'd');
+    probe->range.anchor = anchor;
+    probe->range.focus = focus;
+    if (count)
+    {
+        CHECK(count <= MM_TEXT_KEY_BATCH_CAPACITY);
+        probe->count = count;
+        for (i = 0; i < count; ++i)
+        {
+            if (probe->unit == 1)
+                probe->text[i] = bytes[i];
+            else
+            {
+                unsigned short wide;
+                memcpy(&wide, bytes + i * 2, 2);
+                probe->text[i] = wide;
+            }
+        }
+        if (probe->insert_status <= 0)
+            return probe->insert_status;
+    }
+    probe->selection.anchor = probe->selection.focus = first + count;
+    probe->length += count - (end - first);
+    return 1;
+}
+
+static int key_navigate(void *context, const MMTextKeyEvent *key)
+{
+    KeyboardProbe *probe = context;
+    key_trace(probe, 'n');
+    probe->navigated = *key;
+    return 1;
+}
+
+static int key_length(void *context, MMI32 *length)
+{
+    KeyboardProbe *probe = context;
+    key_trace(probe, 'l');
+    *length = probe->length;
+    return 1;
+}
+
+static int key_step(void *context, MMI32 at, int forward, int word, MMI32 *target)
+{
+    KeyboardProbe *probe = context;
+    CHECK(!word);
+    key_trace(probe, 's');
+    *target = forward ? at + 2 : at - 2;
+    if (*target < 0)
+        *target = 0;
+    if (*target > probe->length)
+        *target = probe->length;
+    return 1;
+}
+
+static const MMTextKeyEditServices keys = {key_next, key_replace, key_navigate, key_length, key_step};
+
+static void keyboard_batches(void)
+{
+    static const MMTextKeyEvent cr = {MM_TEXT_KEY_NONE, 13, 0, 3};
+    static const MMTextKeyEvent right = {MM_TEXT_KEY_RIGHT, 'X', 9, 3};
+    static const MMTextKeyEvent del = {MM_TEXT_KEY_DELETE, 'X', 0, 4};
+    MMTextKeyEvent first = {MM_TEXT_KEY_NONE, 0x170U, 0, 63};
+    KeyboardProbe probe = {0};
+    unsigned short text[MM_TEXT_KEY_BATCH_CAPACITY];
+    unsigned unit;
+    int status;
+    for (unit = 1; unit <= 2; ++unit)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.unit = unit;
+        probe.insert_status = 1;
+        probe.queued_count = 2;
+        probe.queued[0] = cr;
+        probe.queued[1] = right;
+        CHECK(mm_text_edit_keys(&first, unit, 1, 0, text, &probe.selection, &keys, &probe) == 1);
+        CHECK(!strcmp(probe.trace, "qi") && probe.reads == 1 && probe.count == 65);
+        CHECK(probe.text[0] == (unit == 1 ? 'p' : 0x170U) && probe.text[62] == probe.text[0] &&
+              probe.text[63] == 13 && probe.text[64] == 10);
+    }
+
+    for (status = -2; status <= 1; ++status)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.unit = 1;
+        probe.insert_status = status;
+        probe.queued_count = 2;
+        probe.queued[1] = right;
+        probe.selection.anchor = 2;
+        probe.selection.focus = 1;
+        probe.length = 10;
+        CHECK(mm_text_edit_keys(&cr, 1, 0, 1, text, &probe.selection, &keys, &probe) == (status < 0 ? status : 1));
+        CHECK(!strcmp(probe.trace, status < 0 ? "qqi" : "qqin"));
+        CHECK(probe.count == 3 && probe.text[0] == 13 && probe.text[2] == 13);
+        CHECK(probe.range.anchor == 2 && probe.range.focus == 1);
+        CHECK(probe.selection.focus == (status > 0 ? 4 : 1));
+        if (status >= 0)
+            CHECK(probe.navigated.action == right.action && probe.navigated.modifiers == right.modifiers);
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    probe.unit = 1;
+    probe.insert_status = 1;
+    probe.queued_count = 1;
+    probe.queued[0] = del;
+    probe.length = 10;
+    probe.selection.anchor = 3;
+    probe.selection.focus = 1;
+    CHECK(mm_text_edit_keys(&cr, 1, 1, 0, text, &probe.selection, &keys, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "qild") && probe.count == 6 && probe.range.anchor == 7 && probe.range.focus == 8);
+
+    memset(&probe, 0, sizeof(probe));
+    probe.unit = 1;
+    probe.reject_read = -3;
+    CHECK(mm_text_edit_keys(&cr, 1, 1, 0, text, &probe.selection, &keys, &probe) == -3);
+    CHECK(!strcmp(probe.trace, "q") && !probe.count);
+    probe.effects = 0;
+    probe.reject_read = 0;
+    probe.insert_status = 1;
+    CHECK(mm_text_edit_keys(&cr, 1, 1, 0, text, &probe.selection, &keys, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "qi") && probe.count == 6);
+}
+
+static void keyboard_deletion_ranges(void)
+{
+    static const struct
+    {
+        int rich, action;
+        MMI32 anchor, focus, target;
+        const char *trace;
+    } cases[] = {
+        {1, MM_TEXT_KEY_DELETE, 6, 3, 3, "d"},
+        {1, MM_TEXT_KEY_BACKSPACE, 2, 7, 7, "d"},
+        {1, MM_TEXT_KEY_DELETE, 3, 3, 5, "sld"},
+        {1, MM_TEXT_KEY_DELETE, 8, 8, 0, "sl"},
+        {1, MM_TEXT_KEY_BACKSPACE, 3, 3, 1, "sd"},
+        {1, MM_TEXT_KEY_BACKSPACE, 0, 0, 0, "s"},
+        {0, MM_TEXT_KEY_DELETE, 1, 1, 2, "ld"},
+        {0, MM_TEXT_KEY_DELETE, 10, 10, 0, "l"},
+        {0, MM_TEXT_KEY_BACKSPACE, 10, 10, 9, "ld"},
+        {0, MM_TEXT_KEY_BACKSPACE, 0, 0, 0, "l"},
+        {0, MM_TEXT_KEY_BACKSPACE, 7, 2, 2, "d"}
+    };
+    KeyboardProbe probe;
+    MMTextKeyEvent key = {0};
+    unsigned char text[MM_TEXT_KEY_BATCH_CAPACITY];
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.unit = 1;
+        probe.length = 10;
+        probe.selection.anchor = cases[i].anchor;
+        probe.selection.focus = cases[i].focus;
+        key.action = cases[i].action;
+        CHECK(mm_text_edit_keys(&key, 1, 0, cases[i].rich, text, &probe.selection, &keys, &probe) == 1);
+        CHECK(!strcmp(probe.trace, cases[i].trace));
+        CHECK(probe.range.focus == cases[i].target);
+        if (strchr(probe.trace, 'd'))
+            CHECK(probe.range.anchor == cases[i].anchor);
+    }
+}
+
 int main(void)
 {
     base_cases();
@@ -554,6 +754,8 @@ int main(void)
     formatted_cases();
     formatted_locations();
     long_locations();
+    keyboard_batches();
+    keyboard_deletion_ranges();
     puts("Text replacement checks passed");
     return 0;
 }

@@ -77,6 +77,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     // the selection
     struct SelectionHost;
     struct TextMetrics;
+    struct KeyHost;
     MMTextSelection _selection{};
     MMTextCaretColumn _caretColumn{};
 

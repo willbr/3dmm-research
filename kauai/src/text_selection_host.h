@@ -3,9 +3,9 @@
 
 #include <new>
 #include "document_storage_host.h"
-#include "mm/text_selection.h"
+#include "mm/text_replace.h"
 
-inline int TextNavigationKey(long key)
+inline int TextKeyAction(long key)
 {
     switch (key)
     {
@@ -17,44 +17,42 @@ inline int TextNavigationKey(long key)
     case kvkDown: return MM_TEXT_KEY_DOWN;
     case kvkPageUp: return MM_TEXT_KEY_PAGE_UP;
     case kvkPageDown: return MM_TEXT_KEY_PAGE_DOWN;
+    case kvkBack: return MM_TEXT_KEY_BACKSPACE;
+    case kvkDelete: return MM_TEXT_KEY_DELETE;
     default: return MM_TEXT_KEY_NONE;
     }
 }
 
-struct TextKeyInput
+inline MMTextKeyEvent DecodeTextKey(LegacyLong key, LegacyLong character, LegacyLong modifiers, LegacyLong repeat)
 {
-    static constexpr long limit = 64;
-    achar characters[limit + 1];
-    long count, key;
-    ulong modifiers;
-    int navigation;
-};
+    return {TextKeyAction(key), static_cast<MMU32>(character), static_cast<MMU32>(modifiers), static_cast<MMI32>(repeat)};
+}
 
-inline TextKeyInput CollectTextKeys(PCMD_KEY key)
+template<class Host> int NextTextKey(void *context, MMTextKeyEvent *key)
 {
-    Command next;
-    TextKeyInput input{};
-    do
-    {
-        input.key = key->vk;
-        input.modifiers = key->grfcust;
-        input.navigation = TextNavigationKey(input.key);
-        if (input.navigation != MM_TEXT_KEY_NONE || input.key == kvkDelete || input.key == kvkBack)
-            break;
-        if (key->ch != chNil)
-        {
-            for (long repeat = 0; repeat < key->cact && input.count < TextKeyInput::limit; ++repeat)
-            {
-                input.characters[input.count++] = static_cast<achar>(key->ch);
+    auto &host = *static_cast<Host *>(context);
+    return host.Guard([&] {
+        Command next;
+        if (!vpcex->FGetNextKey(&next))
+            return 0;
+        *key = DecodeTextKey(next.rglw[1], next.rglw[0], next.rglw[2], next.rglw[3]);
+        return 1;
+    });
+}
+
+template<class Host>
+void DispatchTextKeys(PCMD_KEY key, bool rich, const MMTextSelection &selection,
+                      const MMTextKeyEditServices &services, Host &host)
+{
 #ifdef WIN
-                if (static_cast<achar>(key->ch) == kchReturn)
-                    input.characters[input.count++] = kchLineFeed;
+    constexpr int crlf = 1;
+#else
+    constexpr int crlf = 0;
 #endif
-            }
-        }
-        key = reinterpret_cast<PCMD_KEY>(&next);
-    } while (input.count < TextKeyInput::limit && vpcex->FGetNextKey(&next));
-    return input;
+    const auto first = DecodeTextKey(key->vk, key->ch, key->grfcust, key->cact);
+    achar text[MM_TEXT_KEY_BATCH_CAPACITY];
+    mm_text_edit_keys(&first, sizeof(achar), crlf, rich, text, &selection, &services, &host);
+    host.Rethrow();
 }
 
 struct TextSelectionGraphicsHost : DocumentStorageHost

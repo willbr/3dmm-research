@@ -3966,6 +3966,11 @@ Copying is requested only if translation preserves the original owner. Rich
 unformatted file replacement translates before checking the size limit and
 setting up undo, then releases its retained view before adjusting properties.
 The nested base operation still performs its own translation and copy decision.
+Keyboard edits in both document views use the same C89 batch and dispatcher.
+It preserves typed repeats and Windows CRLF pairs, replaces the live selection
+before dispatching the terminating key, and chooses the range for Backspace
+or Delete. Rich text steps by character and protects its final paragraph
+mark. The byte-stream view steps by byte and clamps at the stream boundaries.
 
 Formatted replacement generates deltas before undo, selects contained old
 paragraph ranges, reserves space before setup, and calls virtual unformatted

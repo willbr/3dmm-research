@@ -560,6 +560,52 @@ int main()
     resetByteScroll.rglw[0] = khidHScroll;
     CHECK(byteView->FCmdScroll(&resetByteScroll) && byteView->TabDrawingPixelsMatch());
 
+    achar keyText[] = {'A', '\r', '\n', 'B'};
+    CHECK(richView->FReplace(keyText, 4, 0, target->CpMac() - 1));
+    richView->SetSel(0, 0);
+    CMD_KEY richKey{richView, cidKey, nullptr, 'X', vkNil, 0, 2};
+    vpcex->PushCid(cidKey, richView, nullptr, chNil, kvkBack, 0, 1);
+    CHECK(richView->FCmdKey(&richKey) && target->CpMac() == 6 && richView->Selection().focus == 1);
+    achar richAfter[6];
+    target->FetchRgch(0, 6, richAfter);
+    CHECK(richAfter[0] == 'X' && richAfter[1] == 'A' && richAfter[2] == '\r' && richAfter[3] == '\n');
+    richView->SetSel(2, 2);
+    richKey.ch = chNil;
+    richKey.vk = kvkDelete;
+    CHECK(richView->FCmdKey(&richKey) && target->CpMac() == 4 && richView->Selection().focus == 2);
+    target->FetchRgch(0, 4, richAfter);
+    CHECK(richAfter[0] == 'X' && richAfter[1] == 'A' && richAfter[2] == 'B' && richAfter[3] == '\r');
+    richView->SetSel(3, 3);
+    CHECK(richView->FCmdKey(&richKey) && target->CpMac() == 4);
+
+    auto byteStream = byteDocument->Pbsf();
+    CHECK(byteView->FReplace(keyText, 4, 0, byteStream->IbMac(), fTrue));
+    byteView->SetSel(1, 1, fTrue);
+    CMD_KEY byteKey{byteView, cidKey, nullptr, chNil, kvkDelete, 0, 1};
+    CHECK(byteView->FCmdKey(&byteKey) && byteStream->IbMac() == 3);
+    char byteAfter[4];
+    byteStream->FetchRgb(0, 3, byteAfter);
+    CHECK(byteAfter[0] == 'A' && byteAfter[1] == '\n' && byteAfter[2] == 'B');
+    byteView->SetSel(2, 2, fTrue);
+    byteKey.vk = kvkBack;
+    CHECK(byteView->FCmdKey(&byteKey) && byteStream->IbMac() == 2 && byteView->Selection().focus == 1);
+    byteView->SetSel(2, 2, fTrue);
+    byteKey.vk = kvkDelete;
+    CHECK(byteView->FCmdKey(&byteKey) && byteStream->IbMac() == 2);
+    byteKey.vk = vkNil;
+    byteKey.ch = kchReturn;
+    vpcex->PushCid(cidKey, byteView, nullptr, chNil, kvkEnd, fcustCmd, 1);
+    CHECK(byteView->FCmdKey(&byteKey));
+#ifdef WIN
+    CHECK(byteStream->IbMac() == 4);
+    byteStream->FetchRgb(0, 4, byteAfter);
+    CHECK(byteAfter[3] == '\n');
+#else
+    CHECK(byteStream->IbMac() == 3);
+    byteStream->FetchRgb(0, 3, byteAfter);
+#endif
+    CHECK(byteAfter[0] == 'A' && byteAfter[1] == 'B' && byteAfter[2] == '\r');
+
     byteView->Activate(false);
     ReleasePpo(&byteView);
     ReleasePpo(&byteDocument);

@@ -1,5 +1,96 @@
 #include "mm/text_replace.h"
 #include "mm/wide.h"
+#include <string.h>
+
+static void store_key_unit(unsigned char *buffer, MMI32 at, unsigned unit, MMU32 character)
+{
+    if (unit == 1)
+        buffer[at] = (unsigned char)character;
+    else
+    {
+        unsigned short wide = (unsigned short)character;
+        memcpy(buffer + at * unit, &wide, unit);
+    }
+}
+
+static int delete_key(int forward, int rich, const MMTextSelection *selection,
+                      const MMTextKeyEditServices *host, void *context)
+{
+    MMI32 anchor = selection->anchor, target = selection->focus, length;
+    int status;
+    if (anchor == target)
+    {
+        if (rich)
+        {
+            status = host->step(context, anchor, forward, 0, &target);
+            if (status <= 0)
+                return status;
+            if (forward)
+            {
+                status = host->length(context, &length);
+                if (status <= 0)
+                    return status;
+                if (target >= length)
+                    return 1;
+            }
+        }
+        else
+        {
+            status = host->length(context, &length);
+            if (status <= 0)
+                return status;
+            if (forward && anchor < length)
+                target = anchor + 1;
+            else if (!forward && anchor > 0)
+                target = anchor - 1;
+        }
+    }
+    return target == anchor ? 1 : host->replace(context, NULL, 0, anchor, target);
+}
+
+int mm_text_edit_keys(const MMTextKeyEvent *first, unsigned unit, int crlf, int rich, void *buffer,
+                      const MMTextSelection *selection, const MMTextKeyEditServices *host, void *context)
+{
+    MMTextKeyEvent key = *first, next;
+    MMU32 character, mask = unit == 1 ? 255U : 65535U;
+    MMI32 used = 0, repeat;
+    int status;
+    if (unit != 1 && (unit != 2 || sizeof(unsigned short) != 2))
+        return 0;
+    while (key.action == MM_TEXT_KEY_NONE)
+    {
+        if (key.character)
+        {
+            character = key.character & mask;
+            for (repeat = 0; repeat < key.repeat && used < MM_TEXT_KEY_BATCH_LIMIT; ++repeat)
+            {
+                store_key_unit(buffer, used++, unit, character);
+                if (crlf && character == 13)
+                    store_key_unit(buffer, used++, unit, 10);
+            }
+        }
+        if (used >= MM_TEXT_KEY_BATCH_LIMIT)
+            break;
+        status = host->next(context, &next);
+        if (status < 0)
+            return status;
+        if (!status)
+            break;
+        key = next;
+    }
+    if (used)
+    {
+        status = host->replace(context, buffer, used, selection->anchor, selection->focus);
+        if (status < 0)
+            return status;
+    }
+    if (key.action == MM_TEXT_KEY_DELETE || key.action == MM_TEXT_KEY_BACKSPACE)
+        return delete_key(key.action == MM_TEXT_KEY_DELETE, rich, selection, host, context);
+    if (key.action != MM_TEXT_KEY_NONE)
+        return host->navigate(context, &key);
+    return 1;
+}
+
 static void drop(MMTextLocation *p, const MMTextReplaceBaseServices *s)
 {
     if (p->file)

@@ -3517,9 +3517,13 @@ piece table. It skips LF bytes during horizontal steps, trims line endings
 for End, and uses wholly visible rows for page movement. Keyboard moves
 and selection reveal share caret measurement. Vertical moves retain the
 preferred column until they fall back to the start or end of the stream.
-Next, move keyboard edit decisions into C89 for both document views,
-including typed input batching, CRLF insertion and Backspace and Delete
-ranges at the document boundaries.
+C89 now batches typed input and dispatches keyboard edits for both views.
+It keeps Windows CRLF pairs intact at the batch edge and applies insertion
+before the terminating navigation or deletion. Backspace and Delete use
+character steps in rich text and byte steps in the stream view.
+Next, move rich-text cached-line lookup and lazy line calculation into C89.
+Preserve character, height and index lookup, offset publication for reused
+lines, and the cache behavior when a lookup reaches the last line.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
