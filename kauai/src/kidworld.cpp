@@ -13,7 +13,9 @@
 ***************************************************************************/
 #include <exception>
 #include "kidframe.h"
+#include "mm/command_dispatch.h"
 #include "mm/kidspace_modal.h"
+#include "mm/kidspace_world.h"
 ASSERTNAME
 
 using GraphicalObjectRepresentation::PKidspaceGraphicObject;
@@ -78,13 +80,9 @@ bool WorldOfKidspace::FGobIn(PGraphicsObject pgob)
     AssertThis(0);
     AssertPo(pgob, 0);
 
-    for (; pgob != this; pgob = pgob->PgobPar())
-    {
-        if (pgob == pvNil)
-            return fFalse;
-    }
-
-    return fTrue;
+    return pgob && mm_command_modal_allows(static_cast<PGraphicsObject>(this), pgob, [](void *object) -> void * {
+        return static_cast<PGraphicsObject>(object)->PgobPar();
+    });
 }
 
 /***************************************************************************
@@ -98,6 +96,75 @@ MMKidspaceOwner *WorldOfKidspace::PgokdFetch(ChunkTagOrType ctg, ChunkNumber cno
     return FetchKidspaceDescriptor(prca->Resources(), ctg, cno);
 }
 
+namespace
+{
+struct KidspaceCreationHost
+{
+    PWorldOfKidspace world;
+    PResourceCache resources;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (...)
+        {
+            if (!error)
+                error = std::current_exception();
+            return MM_KIDSPACE_WORLD_HOST_ERROR;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMKidspaceWorldServices services;
+};
+
+const MMKidspaceWorldServices KidspaceCreationHost::services{
+    [](void *context, void *object) {
+        auto &host = *static_cast<KidspaceCreationHost *>(context);
+        return host.Call([&] { return host.world->FGobIn(static_cast<PGraphicsObject>(object)); });
+    },
+    [](void *context, long *id) {
+        return static_cast<KidspaceCreationHost *>(context)->Call([&] {
+            *id = CommandHandler::HidUnique();
+            return 1;
+        });
+    },
+    [](void *context, long id) {
+        auto &host = *static_cast<KidspaceCreationHost *>(context);
+        return host.Call([&] { return host.world->PcmhFromHid(id) != nullptr; });
+    },
+    [](void *context, MMU32 number, MMKidspaceOwner **descriptor) {
+        auto &host = *static_cast<KidspaceCreationHost *>(context);
+        return host.Call([&] {
+            *descriptor = host.world->PgokdFetch(kctgGokd, number, host.resources);
+            return *descriptor != nullptr;
+        });
+    },
+    [](void *context, void *parent, long id, MMKidspaceOwner *descriptor, void **object) {
+        auto &host = *static_cast<KidspaceCreationHost *>(context);
+        return host.Call([&] {
+            *object = KidspaceGraphicObject::PgokNew(host.world, static_cast<PGraphicsObject>(parent), id, descriptor,
+                                                     host.resources);
+            return *object != nullptr;
+        });
+    },
+    [](void *context, MMKidspaceOwner *descriptor) {
+        return static_cast<KidspaceCreationHost *>(context)->Call([&] {
+            mm_kidspace_owner_release(descriptor);
+            return 1;
+        });
+    }};
+}
+
 /***************************************************************************
     Create a new gob in this kidspace world.
 ***************************************************************************/
@@ -105,33 +172,21 @@ PKidspaceGraphicObject WorldOfKidspace::PgokNew(PGraphicsObject pgobPar, long hi
 {
     AssertThis(0);
     AssertNilOrPo(pgobPar, 0);
-    MMKidspaceOwner *pgokd;
-    PKidspaceGraphicObject pgok;
-
-    if (pgobPar == pvNil)
-        pgobPar = this;
-    else if (!FGobIn(pgobPar))
+    static_assert(hidNil == 0, "Kidspace world handler sentinel");
+    KidspaceCreationHost host{this, prca, {}};
+    void *object = nullptr;
+    const auto status = mm_kidspace_world_create(static_cast<PGraphicsObject>(this), pgobPar, hid, cnoGokd,
+                                                 &host.services, &host, &object);
+    host.Rethrow();
+    if (status == MM_KIDSPACE_WORLD_BAD_PARENT)
     {
-        // parent isn't in this kidspace world
         Bug("Parent is not in this kidspace world");
-        return pvNil;
     }
-
-    if (hidNil == hid)
-        hid = CommandHandler::HidUnique();
-    else if (pvNil != PcmhFromHid(hid))
+    else if (status == MM_KIDSPACE_WORLD_DUPLICATE_ID)
     {
         BugVar("command handler with this ID already exists", &hid);
-        return pvNil;
     }
-
-    if (pvNil == (pgokd = PgokdFetch(kctgGokd, cnoGokd, prca)))
-        return pvNil;
-
-    pgok = KidspaceGraphicObject::PgokNew(this, pgobPar, hid, pgokd, prca);
-    mm_kidspace_owner_release(pgokd);
-
-    return pgok;
+    return static_cast<PKidspaceGraphicObject>(object);
 }
 
 /***************************************************************************
@@ -156,16 +211,18 @@ PBalloon WorldOfKidspace::PhbalNew(PGraphicsObject pgobPar, PResourceCache prca,
     AssertPo(prca, 0);
     AssertNilOrVarMem(phtop);
 
-    if (pgobPar == pvNil)
-        pgobPar = this;
-    else if (!FGobIn(pgobPar))
+    KidspaceCreationHost host{this, prca, {}};
+    void *parent;
+    const auto status = mm_kidspace_world_parent(static_cast<PGraphicsObject>(this), pgobPar, host.services.contains,
+                                                 &host, &parent);
+    host.Rethrow();
+    if (status <= 0)
     {
-        // parent isn't in this kidspace world
         Bug("Parent is not in this kidspace world");
         return pvNil;
     }
 
-    return Balloon::PhbalCreate(this, pgobPar, prca, cnoTopic, phtop);
+    return Balloon::PhbalCreate(this, static_cast<PGraphicsObject>(parent), prca, cnoTopic, phtop);
 }
 
 /***************************************************************************

@@ -3372,8 +3372,12 @@ C89 now owns long-operation nesting and selects the active normal or wait
 cursor. The first begin and the final end request a refresh. Modal push
 and pop save and restore the depth without requesting a refresh. Kauai
 still loads cursor resources and applies them through the platform APIs.
-Next, move Kidspace world object creation policy into C89, including
-parent validation, handler ID selection and descriptor lifetime.
+C89 now admits Kidspace world objects. It selects the world when the
+parent is omitted, validates explicit parents and handler IDs before
+resource lookup, and releases the temporary descriptor reference after
+creation or failure. Help balloons share its parent selection.
+Next, move Kidspace graphic-object allocation, initialization and entry
+into the initial script state into C89. Preserve removal during startup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

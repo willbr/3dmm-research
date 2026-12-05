@@ -8992,6 +8992,11 @@ deferred mouse sound key. It resolves Wave before MIDI and delivers the
 last valid request when the outermost deferral ends. It preserves the
 existing suppression of new object sounds and stops old instances. Kauai
 supplies sound-manager access and virtual mouse sound dispatch.
+`kidspace_world.c` resolves the parent for graphical objects and Help
+balloons. For graphical objects it selects a handler ID, checks for
+duplicates before resource lookup, and holds the fetched descriptor
+through the factory call. Kauai supplies virtual world lookups, handler
+allocation, the native factories and exception translation.
 `kidspace_modal.c` sequences modal Help. It brackets the temporary world
 and command route with sound and video suspension, and unwinds acquired
 resources after a rejected setup or host error. Kauai enumerates the live

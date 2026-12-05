@@ -21,6 +21,7 @@
 #include "mm/sound_resource.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
+#include "mm/kidspace_world.h"
 #include "mm/script_kidspace.h"
 #include "mm/script_resource.h"
 #include "mm/string_wire.h"
@@ -1902,6 +1903,86 @@ static void TestObjectSounds()
     ReleasePpo(&file);
 }
 
+static void TestWorldCreation(MMKidspaceOwner *owner, MMU32 number)
+{
+    struct Host
+    {
+        MMKidspaceOwner *owner;
+        MMU32 number;
+        int world = 0, child = 0, outside = 0, object = 0;
+        void *parent = nullptr;
+        long id = 0;
+        std::string calls;
+        char stop = 0;
+    } host{owner, number};
+    const MMKidspaceWorldServices services{
+        [](void *context, void *parent) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'P';
+            return parent == &host.world || parent == &host.child;
+        },
+        [](void *context, long *id) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'U';
+            *id = -13;
+            return 1;
+        },
+        [](void *context, long id) -> int {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'H';
+            return id == 17;
+        },
+        [](void *context, MMU32 number, MMKidspaceOwner **out) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'F';
+            CHECK(host.number == number && !*out);
+            if (host.stop == 'F')
+                return 0;
+            mm_kidspace_owner_retain(host.owner);
+            *out = host.owner;
+            return 1;
+        },
+        [](void *context, void *parent, long id, MMKidspaceOwner *descriptor, void **out) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'C';
+            CHECK(descriptor == host.owner && !*out);
+            host.parent = parent;
+            host.id = id;
+            if (host.stop == 'E')
+                return static_cast<int>(MM_KIDSPACE_WORLD_HOST_ERROR);
+            if (host.stop == 'C')
+                return 0;
+            *out = &host.object;
+            return 1;
+        },
+        [](void *context, MMKidspaceOwner *descriptor) {
+            auto &host = *static_cast<Host *>(context);
+            host.calls += 'R';
+            CHECK(descriptor == host.owner);
+            mm_kidspace_owner_release(descriptor);
+            return 1;
+        }};
+    const auto refs = mm_kidspace_owner_services()->references(owner);
+    const auto baseline = refs->count;
+    const auto check = [&](void *parent, long handler, char stop, int expected, const char *calls) {
+        host.stop = stop;
+        host.calls.clear();
+        void *object = &host.outside;
+        CHECK(mm_kidspace_world_create(&host.world, parent, handler, number, &services, &host, &object) == expected);
+        CHECK(object == (expected > 0 ? &host.object : &host.outside));
+        CHECK(host.calls == calls && refs->count == baseline);
+    };
+    check(nullptr, 0, 0, MM_KIDSPACE_WORLD_READY, "UFCR");
+    CHECK(host.parent == &host.world && host.id == -13);
+    check(&host.child, 31, 0, MM_KIDSPACE_WORLD_READY, "PHFCR");
+    CHECK(host.parent == &host.child && host.id == 31);
+    check(&host.outside, 0, 0, MM_KIDSPACE_WORLD_BAD_PARENT, "P");
+    check(&host.child, 17, 0, MM_KIDSPACE_WORLD_DUPLICATE_ID, "PH");
+    check(nullptr, 31, 'F', MM_KIDSPACE_WORLD_UNAVAILABLE, "HF");
+    check(nullptr, 31, 'C', MM_KIDSPACE_WORLD_UNAVAILABLE, "HFCR");
+    check(nullptr, 31, 'E', MM_KIDSPACE_WORLD_HOST_ERROR, "HFCR");
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -1963,6 +2044,7 @@ int main()
         CHECK(binding->cache == cache && binding->type == 'GOKD' && binding->number == number && binding->attached);
         const auto descriptor = mm_kidspace_owner_descriptor(owner);
         CHECK(descriptor->kind == 0x12345678);
+        TestWorldCreation(owner, number);
         MMKidspaceLocation location;
         mm_kidspace_location(descriptor, 0x1234, &location);
         CHECK(location.hidPar == 0x1234 && location.xp == -7 && location.yp == 23 && location.zp == -11);

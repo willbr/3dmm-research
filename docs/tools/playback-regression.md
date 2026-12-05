@@ -32144,3 +32144,32 @@ Fresh SDL and Marcus seeks matched all 260 retained canvases and their
 retail pixel comparisons. Static-caption suite `20261205T141659Z-6349d06e`
 kept all twelve prior comparison statuses, including matched frame
 sequence and mixed PCM against retail in both players.
+
+## C89 Kidspace world object creation (5 December 2026)
+
+The Kidspace descriptor fixture checks default and explicit parents,
+generated and explicit IDs, rejection of foreign parents and duplicate
+IDs, descriptor lookup failure, and refcount balance after factory
+decline or host error. A native Kauai probe built two sibling worlds,
+created objects under the default world and an explicit child, and verified
+that foreign parents and duplicate IDs were rejected before descriptor
+lookup. It checked Help balloon parent admission and propagation of a
+virtual containment error. Releasing the tree restored the descriptor's
+original reference count.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic x86 passed six focused checks and classic x64 passed nine.
+All 35 portable x64 checks passed, including the window lifecycle test.
+Native SDL passed eight of nine with the existing 24-pixel System font
+metrics mismatch in `font-gdi`.
+
+Live Studio passed scene selection, Help, fresh and edited movie saves,
+both overwrite choices, and reopen. Sampled Movie Techniques screens,
+frame counts and PCM counters matched the preceding build. All nine Studio
+V3dmm checks passed. Six VMM files, nine camera images and three Marcus
+fixture frames matched byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T143034Z-cdae0996`
+kept all twelve prior comparison statuses, including matched frame
+sequence and mixed PCM against retail in both players.
