@@ -3,6 +3,9 @@
 #include "font_host.h"
 #define NOMINMAX
 #include <windows.h>
+#ifdef WIN
+#include <commctrl.h>
+#endif
 #include <SDL3/SDL_video.h>
 #include <cstring>
 #include <cstdio>
@@ -68,6 +71,24 @@ static bool ControlHasBounds(HWND control, HWND window, const RC &expected)
         expected.ypBottom == end.y;
 }
 
+struct ControlTeardownProbe
+{
+    int destroyed = 0;
+    bool unregistered = false;
+};
+
+static LRESULT CALLBACK ObserveControlTeardown(HWND window, UINT message, WPARAM word, LPARAM data,
+                                                UINT_PTR, DWORD_PTR context)
+{
+    if (message == WM_DESTROY)
+    {
+        auto &probe = *reinterpret_cast<ControlTeardownProbe *>(context);
+        ++probe.destroyed;
+        probe.unregistered = Control::PctlFromHctl(window) == nullptr;
+    }
+    return DefSubclassProc(window, message, word, data);
+}
+
 static int TestNativeScrollbar(WindowApp *app, HWND window)
 {
     vwig.hinst = GetModuleHandle(nullptr);
@@ -125,7 +146,13 @@ static int TestNativeScrollbar(WindowApp *app, HWND window)
     CHECK(bar->Val() == 4 && bar->ValMin() == 4 && bar->ValMax() == 4);
     CHECK(GetScrollPos(control, SB_CTL) == 0);
 
+    static ControlTeardownProbe barTeardown, sizeBoxTeardown;
+    CHECK(SetWindowSubclass(control, ObserveControlTeardown, 1, reinterpret_cast<DWORD_PTR>(&barTeardown)));
+    CHECK(SetWindowSubclass(sizeControl, ObserveControlTeardown, 1, reinterpret_cast<DWORD_PTR>(&sizeBoxTeardown)));
+    bar->Release();
+    CHECK(barTeardown.destroyed == 1 && barTeardown.unregistered && !IsWindow(control));
     GraphicsObject::ShutDown();
+    CHECK(sizeBoxTeardown.destroyed == 1 && sizeBoxTeardown.unregistered && !IsWindow(sizeControl));
     ReleasePpo(&vpcex);
     return 0;
 }

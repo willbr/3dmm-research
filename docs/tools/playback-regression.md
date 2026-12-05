@@ -32654,3 +32654,29 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T190215Z-70f9e2bd` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 native control attachment and teardown (5 December 2026)
+
+The document lifecycle fixture forces registration failure and checks that
+the incoming handle is destroyed while the binding stays empty. It covers
+retry, duplicate attachment, release order and release reentered from
+destruction. The native Windows SDL lifecycle fixture observes `WM_DESTROY`
+for the scrollbar and size box and confirms lookup already returns no
+owner. Both windows are gone when their release finishes.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Classic Win32 x86 and x64 each passed nine focused checks. All 45 focused
+portable x64 checks passed, including the full C89 syntax check. Native SDL
+passed eight of nine checks, with the existing 24-pixel System font metrics
+mismatch in `font-gdi`.
+
+Live Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261205T191540Z-ae48f0d7` kept all 24 prior static and scrolling comparison
+statuses, including matched frame sequence and mixed PCM against retail.

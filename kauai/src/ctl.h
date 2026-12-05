@@ -18,6 +18,7 @@
 
 #include "core_native.h"
 #include "mm/document_scroll.h"
+#include "mm/native_control.h"
 #include "mm/scrollbar.h"
 #ifdef MAC
 typedef ControlHandle HControl;
@@ -34,7 +35,7 @@ class Control : public Control_PAR
     RTCLASS_DEC
 
   private:
-    HControl _hctl;
+    MMNativeControlBinding _control;
 
   protected:
     Control(PGraphicsObjectBlock pgcb);
@@ -43,7 +44,7 @@ class Control : public Control_PAR
     virtual void _NewRc(void);
     HControl _Hctl(void)
     {
-        return _hctl;
+        return static_cast<HControl>(_control.handle);
     }
     bool _FSetHctl(HControl hctl);
 

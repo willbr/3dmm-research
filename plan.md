@@ -3454,8 +3454,11 @@ position has been queued. Kauai updates the widget and delivers commands.
 C89 now computes the standard scrollbar, size box and client rectangles.
 It preserves the one-pixel border overlaps and reserves the splitter space
 at the start of a document scrollbar. Kauai supplies the control dimensions.
-Next, move native control attachment and teardown into C89, including
-registration failure and unregister-before-destroy ordering.
+C89 now owns native control attachment and teardown. It publishes the handle
+after successful registration, destroys handles whose registration fails,
+and clears and unregisters the binding before destroying an attached control.
+Next, move native control resize and redraw sequencing into C89, including
+the Windows invalidation and classic Mac visibility paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

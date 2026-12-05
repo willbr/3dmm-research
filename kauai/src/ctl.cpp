@@ -21,12 +21,44 @@ RTCLASS(Control)
 RTCLASS(ScrollBar)
 RTCLASS(WindowSizeBox)
 
+#if defined(WIN) || defined(MAC)
+static const MMNativeControlServices kControlServices{
+    [](void *owner, void *handle) noexcept -> int {
+#ifdef MAC
+        SetCRefCon(static_cast<HControl>(handle), (long)owner);
+        return 1;
+#else
+        return SetProp(static_cast<HControl>(handle), _szCtlProp, owner) != 0;
+#endif
+    },
+    [](void *handle) noexcept {
+#ifdef MAC
+        SetCRefCon(static_cast<HControl>(handle), 0);
+#else
+        RemoveProp(static_cast<HControl>(handle), _szCtlProp);
+#endif
+    },
+    [](void *owner, void *handle) noexcept {
+#ifdef MAC
+        RC rc;
+        GraphicsEnvironment gnv(static_cast<PControl>(owner));
+        rc.Zero();
+        gnv.ClipRc(&rc);
+        gnv.Set();
+        DisposeControl(static_cast<HControl>(handle));
+        gnv.Restore();
+#else
+        (void)owner;
+        DestroyWindow(static_cast<HControl>(handle));
+#endif
+    }};
+#endif
+
 /***************************************************************************
     Constructor for a control.
 ***************************************************************************/
-Control::Control(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb)
+Control::Control(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb), _control{}
 {
-    _hctl = hNil;
 }
 
 /***************************************************************************
@@ -34,24 +66,9 @@ Control::Control(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb)
 ***************************************************************************/
 Control::~Control(void)
 {
-    if (_hctl != hNil)
-    {
-#ifdef MAC
-        RC rc;
-        GraphicsEnvironment gnv(this);
-
-        rc.Zero();
-        gnv.ClipRc(&rc);
-        gnv.Set();
-        DisposeControl(_hctl);
-        gnv.Restore();
-#endif // MAC
-#ifdef WIN
-        RemoveProp(_hctl, _szCtlProp);
-        DestroyWindow(_hctl);
-#endif // WIN
-        _hctl = hNil;
-    }
+#if defined(WIN) || defined(MAC)
+    mm_native_control_release(&_control, this, &kControlServices);
+#endif
 }
 
 /***************************************************************************
@@ -59,22 +76,12 @@ Control::~Control(void)
 ***************************************************************************/
 bool Control::_FSetHctl(HControl hctl)
 {
-    Assert(_hctl == hNil, "Control already has an OS control");
-    if (hctl != hNil)
-    {
-#ifdef MAC
-        SetCRefCon(hctl, (long)this);
-#endif // MAC
-#ifdef WIN
-        if (!SetProp(hctl, _szCtlProp, (HANDLE)this))
-        {
-            DestroyWindow(hctl);
-            return fFalse;
-        }
-#endif // WIN
-        _hctl = hctl;
-    }
-    return fTrue;
+    Assert(_Hctl() == hNil, "Control already has an OS control");
+#if defined(WIN) || defined(MAC)
+    return mm_native_control_attach(&_control, this, hctl, &kControlServices) > 0;
+#else
+    return hctl == hNil;
+#endif
 }
 
 /***************************************************************************
@@ -82,6 +89,8 @@ bool Control::_FSetHctl(HControl hctl)
 ***************************************************************************/
 PControl Control::PctlFromHctl(HControl hctl)
 {
+    if (hctl == hNil)
+        return pvNil;
 #ifdef MAC
     return (PControl)GetCRefCon(hctl);
 #endif // MAC
@@ -102,14 +111,15 @@ void Control::_NewRc(void)
     SystemRectangle rcs;
     CoreNative::WindowHandle hwnd;
 
-    if (_hctl == hNil)
+    const auto hctl = _Hctl();
+    if (hctl == hNil)
         return;
 
     hwnd = _HwndGetRc(&rc);
     Assert(hwnd != hNil, "control isn't based in an hwnd");
     rcs = SystemRectangle(rc);
 #ifdef MAC
-    SystemRectangle rcsOld = (*_hctl)->contrlRect;
+    SystemRectangle rcsOld = (*hctl)->contrlRect;
 
     if (!EqualRect(&rcs, &rcsOld))
     {
@@ -121,15 +131,15 @@ void Control::_NewRc(void)
         rc.Zero();
         gnv.ClipRc(&rc);
         gnv.Set();
-        HideControl(_hctl);
-        MoveControl(_hctl, rcs.left, rcs.top);
-        SizeControl(_hctl, rcs.right - rcs.left, rcs.bottom - rcs.top);
+        HideControl(hctl);
+        MoveControl(hctl, rcs.left, rcs.top);
+        SizeControl(hctl, rcs.right - rcs.left, rcs.bottom - rcs.top);
         gnv.Restore();
     }
 #endif // MAC
 #ifdef WIN
-    MoveWindow(_hctl, rcs.left, rcs.top, rcs.right - rcs.left, rcs.bottom - rcs.top, fFalse);
-    InvalidateRect(_hctl, pvNil, fFalse);
+    MoveWindow(hctl, rcs.left, rcs.top, rcs.right - rcs.left, rcs.bottom - rcs.top, fFalse);
+    InvalidateRect(hctl, pvNil, fFalse);
 #endif // WIN
 }
 
@@ -139,15 +149,16 @@ void Control::_NewRc(void)
 ***************************************************************************/
 void Control::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 {
-    if (_hctl == hNil)
+    const auto hctl = _Hctl();
+    if (hctl == hNil)
         return;
     if (pgnv->Pgpt() == Pgpt())
     {
         pgnv->Set();
-        if (!(*_hctl)->contrlVis)
-            ShowControl(_hctl);
+        if (!(*hctl)->contrlVis)
+            ShowControl(hctl);
         else
-            Draw1Control(_hctl);
+            Draw1Control(hctl);
         pgnv->Restore();
     }
     else
@@ -156,10 +167,10 @@ void Control::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
         GraphicsEnvironment gnv(this);
 
         gnv.Set();
-        if (!(*_hctl)->contrlVis)
-            ShowControl(_hctl);
+        if (!(*hctl)->contrlVis)
+            ShowControl(hctl);
         else
-            Draw1Control(_hctl);
+            Draw1Control(hctl);
         gnv.Restore();
         GetRcVis(&rc, cooLocal);
         pgnv->CopyPixels(&gnv, &rc, &rc);

@@ -6,6 +6,7 @@
 #include "mm/graphics_draw.h"
 #include "mm/graphics_tree.h"
 #include "mm/graphics_window.h"
+#include "mm/native_control.h"
 #include "mm/scrollbar.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -2079,6 +2080,84 @@ static void scrollbar_tracking(void)
     CHECK(command.id == MM_DOC_SCROLL_END && command.argument == 13);
 }
 
+typedef struct ControlProbe
+{
+    MMNativeControlBinding binding;
+    const MMNativeControlServices *host;
+    char trace[12];
+    unsigned count;
+    int reject;
+} ControlProbe;
+
+typedef struct ControlHandleProbe
+{
+    ControlProbe *owner;
+    int registered, destroyed;
+} ControlHandleProbe;
+
+static void record_control(ControlProbe *probe, char step)
+{
+    CHECK(probe->binding.handle == NULL);
+    CHECK(probe->count < sizeof(probe->trace) - 1);
+    probe->trace[probe->count++] = step;
+    probe->trace[probe->count] = '\0';
+}
+
+static int bind_control(void *owner, void *handle)
+{
+    ControlProbe *probe = owner;
+    ControlHandleProbe *native = handle;
+    CHECK(native->owner == probe && !native->registered && !native->destroyed);
+    record_control(probe, 'B');
+    native->registered = !probe->reject;
+    return native->registered;
+}
+
+static void unbind_control(void *handle)
+{
+    ControlHandleProbe *native = handle;
+    CHECK(native->registered && !native->destroyed);
+    record_control(native->owner, 'U');
+    native->registered = 0;
+}
+
+static void destroy_control(void *owner, void *handle)
+{
+    ControlProbe *probe = owner;
+    ControlHandleProbe *native = handle;
+    CHECK(native->owner == probe && !native->registered && !native->destroyed);
+    record_control(probe, 'D');
+    native->destroyed = 1;
+    mm_native_control_release(&probe->binding, probe, probe->host);
+}
+
+static void native_control_binding(void)
+{
+    static const MMNativeControlServices host = {bind_control, unbind_control, destroy_control};
+    ControlProbe probe = {0};
+    ControlHandleProbe rejected = {0}, first = {0}, second = {0};
+    rejected.owner = first.owner = second.owner = &probe;
+    probe.host = &host;
+    CHECK(mm_native_control_attach(&probe.binding, &probe, NULL, &host) == 1);
+    mm_native_control_release(&probe.binding, &probe, &host);
+    CHECK(probe.count == 0 && probe.binding.handle == NULL);
+
+    probe.reject = 1;
+    CHECK(!mm_native_control_attach(&probe.binding, &probe, &rejected, &host));
+    CHECK(!strcmp(probe.trace, "BD") && rejected.destroyed && probe.binding.handle == NULL);
+    probe.reject = 0;
+    CHECK(mm_native_control_attach(&probe.binding, &probe, &first, &host));
+    CHECK(first.registered && probe.binding.handle == &first);
+    CHECK(!mm_native_control_attach(&probe.binding, &probe, &second, &host));
+    CHECK(!second.registered && !second.destroyed && probe.binding.handle == &first);
+    mm_native_control_release(&probe.binding, &probe, &host);
+    mm_native_control_release(&probe.binding, &probe, &host);
+    CHECK(!strcmp(probe.trace, "BDBUD") && first.destroyed && probe.binding.handle == NULL);
+    CHECK(mm_native_control_attach(&probe.binding, &probe, &second, &host));
+    mm_native_control_release(&probe.binding, &probe, &host);
+    CHECK(!strcmp(probe.trace, "BDBUDBUD") && second.destroyed && probe.binding.handle == NULL);
+}
+
 int main(void)
 {
     graphs();
@@ -2095,6 +2174,7 @@ int main(void)
     scrollbar_geometry();
     scrollbar_values();
     scrollbar_tracking();
+    native_control_binding();
     graphics_layout();
     graphics_coordinates();
     graphics_hit_test();
