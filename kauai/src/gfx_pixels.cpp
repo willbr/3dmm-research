@@ -120,7 +120,7 @@ bool GraphicsPort::_FDrawPixelRect(SystemRectangle *rectangle, GraphicsDrawingDa
     RC bounds(*rectangle), clip;
     if (drawing->prcsClip)
         clip = *drawing->prcsClip;
-    // Some legacy bitmap/metafile fallbacks do not maintain _cactDraw. While
+    // Some legacy bitmap/metafile fallbacks do not record queued GDI draws. While
     // mixing those with CPU writes, drain GDI unconditionally at this boundary.
     Flush();
     const bool frame = !hilite && (drawing->grfgdd & fgddFrame);

@@ -5,13 +5,15 @@
 // opaque; runtime/native adapters include this definition through frame.h.
 #include "win_headers.h"
 #include "gfx.h"
+#if defined(WIN) || defined(KAUAI_SDL3)
+#include "mm/pixel_access.h"
+#endif
 #ifdef WIN
 #include "font_gdi_selection.h"
 #endif
 #ifdef KAUAI_SDL3
 #include "mm/font_face_cache.h"
 #include "mm/font_metrics.h"
-#include "mm/pixel_storage.h"
 #endif
 struct OLY // pOLYgon
 {
@@ -59,7 +61,7 @@ class GraphicsPort : public GraphicsPort_PAR
     byte *_prgbPixels;
     LegacyLong _cbitPixel, _cbRow;
     RC _rcOff;
-    long _cactLock;
+    MMPixelAccess _pixelAccess{};
     void _EnsurePalette(void);
     bool _FCopyIndexedDouble(const MMPixelSurface &, const RC &source, const RC &destination, GraphicsDrawingData *);
     static int _TextColourMode(AbstractColor);
@@ -113,7 +115,7 @@ class GraphicsPort : public GraphicsPort_PAR
     static HPAL _hpalIdentity;
     static bool _FEnsureIdentityPalette();
     static long _cactPalCur;
-    static long _cactFlush;
+    static MMU32 _pixelFlushEpoch;
     static bool _fPalettized; // whether the screen is palettized
 
     HDC _hdc;
@@ -127,10 +129,10 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FEnsureNativeContext();
     bool _FEnsureNativePixels();
     bool _UploadNativePixels();
-    void _FlushNativePixels();
 #endif
+    void _FlushBeforePixelAccess();
+    void _FinishNativeDraw();
     long _cactPal;  // which palette this port has selected
-    long _cactDraw; // last draw - for knowing when to call GdiFlush
 
     // selected brush and its related info
     enum // brush kind

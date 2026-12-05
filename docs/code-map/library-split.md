@@ -6717,6 +6717,12 @@ buffer. Windows keeps its GDI bitmap as a separate mirror and uses the original
 device palette bootstrap before the application palette is available. The C
 storage service reports completed changes to Kauai's atomic allocation counters.
 
+`pixel_access.c` balances graphics port locks and tracks the GDI flush
+epoch for borrowed bitmap views. For owned Windows SDL ports, it drains
+the native queue before uploading or reading back the mirror, including
+row padding. The C++ adapter calls `GdiFlush`, creates the native mirror
+and reports lock diagnostics.
+
 `damage_map.c` owns the packed SDL damage mask and groups identical adjacent
 rows into scan bands. It uses the packed pixel mover to scroll damage and clears
 the newly exposed strips without allocating. It clears pending damage only

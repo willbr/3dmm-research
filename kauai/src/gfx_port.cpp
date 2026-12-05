@@ -52,6 +52,43 @@ void GraphicsPort::GetPtBase(PT *ppt)
 }
 
 #if defined(WIN) || defined(KAUAI_SDL3)
+/***************************************************************************
+    Borrow the port's pixels until the matching Unlock call.
+***************************************************************************/
+byte *GraphicsPort::PrgbLockPixels(RC *bounds)
+{
+    AssertThis(0);
+    AssertNilOrVarMem(bounds);
+    if (!_prgbPixels)
+        return nullptr;
+#ifdef WIN
+    _FlushBeforePixelAccess();
+#endif
+    if (!mm_pixel_access_lock(&_pixelAccess))
+    {
+        Bug("Too many pixel locks");
+        return nullptr;
+    }
+    if (bounds)
+        *bounds = _rcOff;
+    return _prgbPixels;
+}
+
+void GraphicsPort::Lock()
+{
+#ifdef WIN
+    AssertThis(0);
+#endif
+    if (!mm_pixel_access_lock(&_pixelAccess))
+        Bug("Too many pixel locks");
+}
+
+void GraphicsPort::Unlock()
+{
+    if (!mm_pixel_access_unlock(&_pixelAccess))
+        Bug("Unmatched unlock call");
+}
+
 static_assert(int(tahLeft) == MM_FONT_ALIGN_LEFT && int(tahCenter) == MM_FONT_ALIGN_CENTER &&
               int(tahRight) == MM_FONT_ALIGN_RIGHT && int(tavTop) == MM_FONT_ALIGN_TOP &&
               int(tavCenter) == MM_FONT_ALIGN_MIDDLE && int(tavBaseline) == MM_FONT_ALIGN_BASELINE &&

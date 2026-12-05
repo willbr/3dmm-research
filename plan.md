@@ -3163,9 +3163,14 @@ rows and reports allocation and release. SDL unbinds window pixels
 before release, and Windows retains its palette bootstrap and lazy GDI
 mirror paths.
 
-Next, move graphics-port pixel lock state and mirror synchronization
-into C89. Keep the existing borrowed bitmap views, flush order, and
-lock diagnostics for SDL and Classic.
+The SDL and Classic graphics ports now share C89 pixel lock state.
+C89 drains queued GDI work before CPU access, uploads and reads back
+the entire mirror, and tracks queued reads of borrowed surfaces.
+The adapter still reports unbalanced locks and calls the native flush.
+
+Next, move Windows offscreen DIB setup and lazy mirror creation into
+C89. Preserve the indexed palette bootstrap, packed format masks,
+and cleanup when device context or bitmap creation fails.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

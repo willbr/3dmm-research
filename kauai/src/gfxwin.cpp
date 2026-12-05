@@ -34,26 +34,16 @@ HPAL GraphicsPort::_hpalIdentity = hNil;
 long GraphicsPort::_cclrPal = 0;
 Color *GraphicsPort::_prgclr = pvNil;
 long GraphicsPort::_cactPalCur = 0;
-long GraphicsPort::_cactFlush = 1;
+MMU32 GraphicsPort::_pixelFlushEpoch = 1;
 bool GraphicsPort::_fPalettized = fFalse;
 
-#ifdef KAUAI_SDL3
 #ifdef DEBUG
 bool GraphicsPort::_fFlushGdi;
 #endif
+#ifdef KAUAI_SDL3
 bool GraphicsPort::_fIdentityPaletteRequested;
 long GraphicsPort::_cIndexedPortsCreated, GraphicsPort::_cIndexedContextsCreated, GraphicsPort::_cIndexedMirrorsCreated;
-#define _Flush() _FlushNativePixels()
-#elif defined(DEBUG)
-bool GraphicsPort::_fFlushGdi;
-#define _Flush()                                                                                                       \
-    if (_fFlushGdi)                                                                                                    \
-        Flush();                                                                                                       \
-    else                                                                                                               \
-        _cactDraw = _cactFlush
-#else
-#define _Flush() _cactDraw = _cactFlush
-#endif // DEBUG
+#endif
 
 HRGN _HrgnNew(SystemRectangle *prcs, bool fOval);
 
@@ -101,8 +91,33 @@ void GraphicsEnvironment::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, RC *prc)
 void GraphicsPort::Flush(void)
 {
     GdiFlush();
-    _cactFlush++;
+    ++_pixelFlushEpoch;
 }
+
+void GraphicsPort::_FlushBeforePixelAccess()
+{
+#ifdef KAUAI_SDL3
+    const int unconditional = 1;
+#else
+    const int unconditional = 0;
+#endif
+    mm_pixel_access_before_cpu(&_pixelAccess, _pixelFlushEpoch, unconditional, Flush);
+}
+
+void GraphicsPort::_FinishNativeDraw()
+{
+#ifdef DEBUG
+    const int unconditional = _fFlushGdi;
+#else
+    const int unconditional = 0;
+#endif
+#ifdef KAUAI_SDL3
+    mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, &_pixelBuffer, _prgbNative, Flush);
+#else
+    mm_pixel_access_finish_draw(&_pixelAccess, _pixelFlushEpoch, unconditional, nullptr, nullptr, Flush);
+#endif
+}
+
 #ifdef KAUAI_SDL3
 bool GraphicsPort::_FEnsureNativeContext()
 {
@@ -189,31 +204,8 @@ bool GraphicsPort::_UploadNativePixels()
 {
     if (!_FEnsureNativePixels())
         return false;
-    if (_pixelBuffer.surface.pixels)
-    {
-        Flush();
-        CopyPb(_prgbPixels, _prgbNative, static_cast<long>(_pixelBuffer.bytes));
-    }
+    mm_pixel_mirror_upload(&_pixelBuffer, _prgbNative, Flush);
     return true;
-}
-void GraphicsPort::_FlushNativePixels()
-{
-    if (_pixelBuffer.surface.pixels)
-    {
-        if (!_prgbNative)
-            return;
-        Flush();
-        CopyPb(_prgbNative, _prgbPixels, static_cast<long>(_pixelBuffer.bytes));
-        return;
-    }
-#ifdef DEBUG
-    if (_fFlushGdi)
-    {
-        Flush();
-        return;
-    }
-#endif
-    _cactDraw = _cactFlush;
 }
 #endif
 
@@ -588,7 +580,7 @@ GraphicsPort::~GraphicsPort(void)
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
     mm_pixel_buffer_reset_tracked(&_pixelBuffer, KauaiPixels::KauaiPixelBufferChanged);
 #endif
-    Assert(_cactLock == 0, "pixels are still locked!");
+    Assert(_pixelAccess.locks == 0, "pixels are still locked!");
     if (_fMetaFile)
     {
         if (hNil != _hdc)
@@ -854,7 +846,7 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *prc, long cbitPixel)
     pgpt->_pixelBuffer = storage;
     pgpt->_prgbNative = pgpt->_prgbPixels;
     pgpt->_prgbPixels = static_cast<byte *>(storage.surface.pixels);
-    CopyPb(pgpt->_prgbNative, pgpt->_prgbPixels, static_cast<long>(storage.bytes));
+    mm_pixel_mirror_read(&pgpt->_pixelBuffer, pgpt->_prgbNative);
     if (cbitPixel <= 8)
         GetDIBColorTable(hdc, 0, 1u << cbitPixel, reinterpret_cast<RGBQUAD *>(pgpt->_rgclrPixels));
     if (cbitPixel == 8)
@@ -916,33 +908,6 @@ void GraphicsPort::SetOffscreenColors(PDynamicArray pglclr)
 }
 
 /***************************************************************************
-    If this is an offscreen bitmap, return the pointer to the pixels and
-    optionally get the bounds. Must balance with a call to Unlock().
-***************************************************************************/
-byte *GraphicsPort::PrgbLockPixels(RC *prc)
-{
-    AssertThis(0);
-    AssertNilOrVarMem(prc);
-
-    if (pvNil == _prgbPixels)
-        return pvNil;
-
-#ifdef KAUAI_SDL3
-    Flush();
-#else
-    if (_cactDraw >= _cactFlush)
-    {
-        Assert(_cactDraw == _cactFlush, "why is _cactDraw > _cactFlush?");
-        Flush();
-    }
-#endif
-    if (pvNil != prc)
-        *prc = _rcOff;
-    Lock();
-    return _prgbPixels;
-}
-
-/***************************************************************************
     If this is an offscreen bitmap, return the number of bytes per row.
 ***************************************************************************/
 long GraphicsPort::CbRow(void)
@@ -967,28 +932,6 @@ long GraphicsPort::CbitPixel(void)
     }
 
     return _cbitPixel;
-}
-
-/***************************************************************************
-    Lock the pixels if this is an offscreen bitmap. Must be balanced by a
-    call to Unlock.
-***************************************************************************/
-void GraphicsPort::Lock(void)
-{
-    AssertThis(0);
-    _cactLock++;
-}
-
-/***************************************************************************
-    Unlock the pixels if this is an offscreen bitmap.
-***************************************************************************/
-void GraphicsPort::Unlock(void)
-{
-    if (--_cactLock < 0)
-    {
-        Bug("Unmatched unlock call");
-        _cactLock = 0;
-    }
 }
 
 /***************************************************************************
@@ -1080,7 +1023,7 @@ void GraphicsPort::HiliteRcs(SystemRectangle *prcs, GraphicsDrawingData *pgdd)
     if (!_SetClip(pgdd->prcsClip))
         return;
     InvertRect(_hdc, prcs);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1233,7 +1176,7 @@ void GraphicsPort::_FillRcs(SystemRectangle *prcs)
     AssertVarMem(prcs);
 
     Rectangle(_hdc, prcs->left, prcs->top, prcs->right + 1, prcs->bottom + 1);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1245,7 +1188,7 @@ void GraphicsPort::_FillOval(SystemRectangle *prcs)
     AssertVarMem(prcs);
 
     Ellipse(_hdc, prcs->left, prcs->top, prcs->right + 1, prcs->bottom + 1);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1257,7 +1200,7 @@ void GraphicsPort::_FillRgn(HRGN *phrgn)
     AssertVarMem(phrgn);
 
     FillRgn(_hdc, *phrgn, _hbr);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1269,7 +1212,7 @@ void GraphicsPort::_FillPoly(OLY *poly)
     AssertVarMem(poly);
 
     Polygon(_hdc, poly->rgpts, poly->cpts);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1485,7 +1428,7 @@ void GraphicsPort::ScrollRcs(SystemRectangle *prcs, long dxp, long dyp, Graphics
     if (!_SetClip(pgdd->prcsClip))
         return;
     ScrollDC(_hdc, dxp, dyp, prcs, prcs, hNil, pvNil);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1582,7 +1525,7 @@ void GraphicsPort::_DrawGdiText(achar *text, long count, SystemPoint point, Grap
     const MMGdiText run{text, static_cast<std::size_t>(count), sizeof(achar)};
     mm_gdi_draw_text(_hdc, run, point.x, point.y, opaque, _Scr(black ? kacrBlack : drawing->acrFore),
                      opaque ? &paper : nullptr);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1806,11 +1749,9 @@ void GraphicsPort::CopyPixels(PGraphicsPort pgptSrc, SystemRectangle *prcsSrc, S
                pgptSrc->_hdc, prcsSrc->left, prcsSrc->top, prcsSrc->right - prcsSrc->left,
                prcsSrc->bottom - prcsSrc->top, SRCCOPY);
 
-    // we need to set the source's _cactDraw to _cactFlush because its bits
-    // are referenced in the GDI queue until a flush occurs - so if we
-    // write over them, the wrong stuff gets blasted to the destination.
-    pgptSrc->_cactDraw = _cactFlush;
-    _Flush();
+    // GDI may read the source later, so drain the queue before its next CPU write.
+    pgptSrc->_pixelAccess.draw_epoch = _pixelFlushEpoch;
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1834,7 +1775,7 @@ void GraphicsPort::DrawPic(PPicture ppic, SystemRectangle *prcs, GraphicsDrawing
 
     PlayEnhMetaFile(_hdc, ppic->Hpic(), prcs);
     RestoreDC(_hdc, wLevel);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 /***************************************************************************
@@ -1873,15 +1814,7 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
         if (!rcClip.FIntersect(&_rcOff))
             return;
 
-#ifdef KAUAI_SDL3
-        Flush();
-#else
-        if (_cactDraw >= _cactFlush)
-        {
-            Assert(_cactDraw == _cactFlush, "why is _cactDraw > _cactFlush?");
-            Flush();
-        }
-#endif
+        _FlushBeforePixelAccess();
         DrawMaskedBitmap(pmbmp, _prgbPixels, _cbRow, _rcOff.Dyp(), rcDst.xpLeft - rcSrc.xpLeft, rcDst.ypTop - rcSrc.ypTop, &rcClip,
                     _pregnClip);
     }
@@ -1933,7 +1866,7 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
 #endif
         FillRect(pgpt->_hdc, &rcs, (HBRUSH)GetStockObject(WHITE_BRUSH));
 #ifdef KAUAI_SDL3
-        pgpt->_FlushNativePixels();
+        pgpt->_FinishNativeDraw();
 #endif
 
         Flush();
@@ -1944,7 +1877,7 @@ void GraphicsPort::DrawMbmp(PMaskedBitmapMBMP pmbmp, SystemRectangle *prcs, Grap
 
         StretchBlt(_hdc, rcDst.xpLeft, rcDst.ypTop, rcDst.Dxp(), rcDst.Dyp(), pgpt->_hdc, 0, 0, rcSrc.Dxp(),
                    rcSrc.Dyp(), SRCAND);
-        _Flush();
+        _FinishNativeDraw();
         ReleasePpo(&pgpt);
     }
 }
@@ -1985,7 +1918,7 @@ void GraphicsPort::DrawDib(HDRAWDIB hdd, BITMAPINFOHEADER *pbi, SystemRectangle 
     SetBkColor(_hdc, kscrBlack);
     DrawDibDraw(hdd, _hdc, prcs->left, prcs->top, prcs->right - prcs->left, prcs->bottom - prcs->top, pbi, pvNil, 0, 0,
                 -1, -1, DDF_BACKGROUNDPAL);
-    _Flush();
+    _FinishNativeDraw();
 }
 
 #ifdef DEBUG
@@ -1998,7 +1931,6 @@ void GraphicsPort::AssertValid(ulong grf)
     HBRUSH hbr;
 
     AssertIn(_references.count, 1, kcbMax);
-    AssertIn(_cactDraw, 0, _cactFlush + 1);
     if (hNil != _hwnd)
         AssertVar(IsWindow(_hwnd), "Invalid window handle", &_hwnd);
     if (hNil == _hdc)

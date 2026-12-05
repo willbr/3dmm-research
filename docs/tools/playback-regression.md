@@ -30836,3 +30836,28 @@ playback comparison statuses matched the previous suite.
 
 All nine Studio V3dmm checks passed. Six VMM files, nine camera images,
 and three Marcus fixture frames matched the preceding build byte for byte.
+
+## C89 graphics port pixel access (5 December 2026)
+
+The C fixture passed nested lock, rejected unlock and overflow checks.
+The mirror checks verified flush-before-upload and flush-before-readback
+using changes to the padding byte made inside the flush callback.
+Native Windows SDL passed its nested-lock and borrowed-view export checks,
+60 mixed drawing and export comparisons, and 111,780 scroll comparisons.
+The existing 24-pixel System font metric mismatch still fails native SDL's
+`font-gdi` fixture. Classic's `font-gdi` fixture passed.
+
+Windows x64 passed 11 focused checks, x86 passed two and Classic passed
+four, including SDL and Classic movie save/load. Strict C89 and both
+AddressSanitizer checks passed. The pixel access code cross-compiled for
+x86 and x64 Windows and Linux and ARM64 macOS.
+
+Fresh SDL and Marcus seeks reproduced all 260 previous canvases and
+their pixel comparisons with retained retail captures for the static
+caption, scrolling caption and background movies. The normal-speed
+static-caption suite `20261205T044321Z-31ea5c8d` matched retail frame
+sequence and mixed PCM. The SDL run matched retail sound requests.
+All twelve playback comparison statuses matched the preceding suite.
+
+All nine Studio V3dmm checks passed. Six VMM files, nine camera images
+and three Marcus fixture frames matched the preceding build byte for byte.

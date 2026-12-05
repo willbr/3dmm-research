@@ -340,7 +340,12 @@ int main()
                 auto sink = GraphicsPort::PgptNew(exported.dc);
                 if (!sink)
                     return 1;
+                RC borrowedBounds(7, 9, 13, 15), originalBounds = borrowedBounds;
+                if (sink->PrgbLockPixels(&borrowedBounds) || borrowedBounds != originalBounds)
+                    return 1;
                 bytes = lazy->PrgbLockPixels();
+                if (lazy->PrgbLockPixels() != bytes)
+                    return 1;
                 for (int i = 0; i < pitch * 29; ++i)
                     bytes[i] = static_cast<byte>(i * 37);
                 SystemRectangle all = expectedBounds;
@@ -350,6 +355,7 @@ int main()
                 if (!lazy->FHasNativeMirror() || !lazy->FHasNativeContext() ||
                     !Same(bytes, exported.pixels, 148, 32, -1))
                     return 1;
+                lazy->Unlock();
                 lazy->Unlock();
                 ReleasePpo(&sink);
             }

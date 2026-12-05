@@ -50,7 +50,7 @@ PGraphicsPort GraphicsPort::PgptNewOffscreen(RC *bounds, long depth)
 }
 GraphicsPort::~GraphicsPort()
 {
-    Assert(_cactLock == 0, "pixels are still locked");
+    Assert(_pixelAccess.locks == 0, "pixels are still locked");
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
     mm_font_face_cache_clear(&_textFace);
     mm_pixel_buffer_reset_tracked(&_pixelBuffer, KauaiPixels::KauaiPixelBufferChanged);
@@ -145,14 +145,6 @@ void GraphicsPort::SetOffscreenColors(PDynamicArray colors)
         _pixelOwnPalette = true;
     }
 }
-byte *GraphicsPort::PrgbLockPixels(RC *bounds)
-{
-    AssertThis(0);
-    if (bounds)
-        *bounds = _rcOff;
-    Lock();
-    return _prgbPixels;
-}
 long GraphicsPort::CbRow()
 {
     return _cbRow;
@@ -160,18 +152,6 @@ long GraphicsPort::CbRow()
 long GraphicsPort::CbitPixel()
 {
     return _cbitPixel;
-}
-void GraphicsPort::Lock()
-{
-    ++_cactLock;
-}
-void GraphicsPort::Unlock()
-{
-    if (--_cactLock < 0)
-    {
-        Bug("Unmatched unlock call");
-        _cactLock = 0;
-    }
 }
 std::uint32_t GraphicsPort::_PixelBackgroundColor() const
 {

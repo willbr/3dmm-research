@@ -5,6 +5,7 @@
 #include "mm/graphics_transition.h"
 #include "mm/graphics_view.h"
 #include "mm/indexed_display.h"
+#include "mm/pixel_access.h"
 #include "mm/pixel_paint.h"
 #include "mm/playback.h"
 #include "mm/region.h"
@@ -792,6 +793,60 @@ static void pixel_storage_and_damage(void)
     mm_damage_reset(&damage);
 }
 
+static MMU32 flush_epoch;
+static unsigned char *flush_byte;
+
+static void test_pixel_flush(void)
+{
+    ++flush_epoch;
+    if (flush_byte)
+        *flush_byte = 0x5a;
+}
+
+static void pixel_access_and_mirror(void)
+{
+    MMPixelAccess access = {0, 0};
+    MMPixelBuffer buffer = {0};
+    unsigned char mirror[8] = {0};
+    unsigned char *pixels;
+
+    assert(!mm_pixel_access_unlock(&access) && access.locks == 0);
+    assert(mm_pixel_access_lock(&access) && mm_pixel_access_lock(&access) && access.locks == 2);
+    assert(mm_pixel_access_unlock(&access) && mm_pixel_access_unlock(&access) && access.locks == 0);
+    access.locks = 2147483647L;
+    assert(!mm_pixel_access_lock(&access) && access.locks == 2147483647L);
+    access.locks = 0;
+
+    flush_epoch = 1;
+    mm_pixel_access_finish_draw(&access, flush_epoch, 0, NULL, NULL, test_pixel_flush);
+    assert(access.draw_epoch == 1 && flush_epoch == 1);
+    mm_pixel_access_before_cpu(&access, flush_epoch, 0, test_pixel_flush);
+    mm_pixel_access_before_cpu(&access, flush_epoch, 0, test_pixel_flush);
+    assert(flush_epoch == 2);
+    mm_pixel_access_before_cpu(&access, flush_epoch, 1, test_pixel_flush);
+    mm_pixel_access_finish_draw(&access, flush_epoch, 1, NULL, NULL, test_pixel_flush);
+    assert(access.draw_epoch == 1 && flush_epoch == 4);
+
+    assert(mm_pixel_buffer_init(&buffer, 3, 1, 16, 4) && buffer.bytes == sizeof(mirror));
+    pixels = buffer.surface.pixels;
+    mirror[7] = 0xdb;
+    mm_pixel_mirror_read(&buffer, mirror);
+    assert(pixels[7] == 0xdb && flush_epoch == 4);
+    mm_pixel_mirror_upload(&buffer, NULL, test_pixel_flush);
+    mm_pixel_access_finish_draw(&access, flush_epoch, 1, &buffer, NULL, test_pixel_flush);
+    assert(pixels[7] == 0xdb && access.draw_epoch == 1 && flush_epoch == 4);
+
+    flush_byte = pixels + 7;
+    mm_pixel_mirror_upload(&buffer, mirror, test_pixel_flush);
+    assert(mirror[7] == 0x5a && flush_epoch == 5);
+    pixels[7] = mirror[7] = 0;
+    flush_byte = mirror + 7;
+    mm_pixel_access_finish_draw(&access, flush_epoch, 0, &buffer, mirror, test_pixel_flush);
+    assert(pixels[7] == 0x5a && access.draw_epoch == 1 && flush_epoch == 6);
+    flush_byte = NULL;
+    mm_pixel_buffer_reset(&buffer);
+}
+
 typedef struct RegionVisit
 {
     int bands, capacity, count;
@@ -1453,6 +1508,7 @@ int main(void)
     ellipse_rows();
     indexed_double();
     pixel_storage_and_damage();
+    pixel_access_and_mirror();
     region_bands();
     region_ownership();
     graphics_view();
