@@ -5,6 +5,9 @@
 // opaque; runtime/native adapters include this definition through frame.h.
 #include "win_headers.h"
 #include "gfx.h"
+#ifdef KAUAI_SDL3
+#include "mm/font_face_cache.h"
+#endif
 struct OLY // pOLYgon
 {
 #ifdef MAC
@@ -56,9 +59,8 @@ class GraphicsPort : public GraphicsPort_PAR
     bool _FCopyIndexedDouble(const MMPixelSurface &, const RC &source, const RC &destination, GraphicsDrawingData *);
 #endif
 #ifdef KAUAI_SDL3
-    KauaiFonts::Face *_fontFace;
-    FontDescription _fontDescription;
-    bool _fontPortable;
+    MMFontFaceCache _textFace{};
+    bool _FSelectTextFace(const MMFontFaceKey &, KauaiFonts::Face *(*open)(const MMFontFaceKey &));
     bool _FPortableTextFace(FontDescription *font);
     bool _FEnsureTextFace(FontDescription *font);
     bool _FHostText(achar *text, long count, SystemPoint point, FontDescription *font, KauaiFonts::Placement &placement,
@@ -136,9 +138,6 @@ class GraphicsPort : public GraphicsPort_PAR
     int _wType;           // for bkStock (stock brush)
 
     HFONT _hfnt;
-#ifdef KAUAI_SDL3
-    HFONT _fontSource;
-#endif
     FontDescription _dsf;
 
     bool _fMetaFile : 1;

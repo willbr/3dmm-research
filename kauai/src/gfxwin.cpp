@@ -589,7 +589,7 @@ GraphicsPort::~GraphicsPort(void)
 {
 #ifdef KAUAI_SDL3
     const bool ownedPixels = _pixelBuffer != nullptr;
-    delete _fontFace;
+    mm_font_face_cache_clear(&_textFace);
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
     delete _pixelBuffer;
 #endif
@@ -1652,15 +1652,8 @@ bool GraphicsPort::_FEnsureTextFace(FontDescription *font)
         return _FPortableTextFace(font);
     _SetTextProps(font);
     if (!_hfnt) return false;
-    if ((!_fontFace || _fontPortable || _fontSource != _hfnt))
-    {
-        std::unique_ptr<KauaiFonts::Face> face;
-        try { face = KauaiFonts::CreateStudioFace(_hfnt); }
-        catch (const std::bad_alloc &) { return false; }
-        if (!face) return false;
-        delete _fontFace; _fontFace = face.release(); _fontSource = _hfnt; _fontPortable = false;
-    }
-    return true;
+    const MMFontFaceKey key{0, 0, 0, _hfnt};
+    return _FSelectTextFace(key, [](const MMFontFaceKey &key) { return KauaiFonts::CreateStudioFace(key.native).release(); });
 }
 
 #endif

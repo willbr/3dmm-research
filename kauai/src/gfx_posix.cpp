@@ -55,7 +55,7 @@ GraphicsPort::~GraphicsPort()
 {
     Assert(_cactLock == 0, "pixels are still locked");
     KauaiSDL::Main().UnbindPixels(_prgbPixels);
-    delete _fontFace;
+    mm_font_face_cache_clear(&_textFace);
     delete _pixelBuffer;
     ReleasePpo(&_pregnClip);
 }

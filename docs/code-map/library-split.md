@@ -3352,6 +3352,10 @@ Indexed text coverage uses the same C89 pixel painter for 1-, 4-, and
 8-bit surfaces. It selects palette samples, clips paper and ink, and
 publishes the tagged monochrome background colour. Studio supplies the
 legacy rectangle brush and synchronizes the active palette.
+`font_face_cache.c` owns Studio's active text face for each graphics port.
+It matches portable family, size and style or the borrowed native handle.
+The font provider opens the new face before C89 releases the old one. C89
+also calls the owning provider to release the active face on port teardown.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

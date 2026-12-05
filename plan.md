@@ -3072,9 +3072,14 @@ palette samples, draws paper before ink at the legacy mask threshold,
 and clips both passes. The graphics port supplies native rectangle
 brushing, palette synchronization, and monochrome background state.
 
-Next, move Studio's text face cache policy into C89. Preserve the portable
-font key and native font handle selection, and replace the active face only
-after its provider opens the replacement successfully.
+C89 now owns Studio's per-port text face cache. It compares the portable
+family, size and style or the selected native font handle. It retains the
+active face when a replacement fails and releases it through its provider
+after a successful replacement or when the port closes.
+
+Next, move Studio's text measurement, placement and optional rasterization
+sequence into C89. Preserve the measurement-only path, opaque glyph masks
+and the fallback when the font provider cannot complete a request.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

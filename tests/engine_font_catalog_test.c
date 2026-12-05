@@ -2,9 +2,11 @@
 #include "mm/font_catalog.h"
 #include "mm/glyph_bitmap.h"
 #include "mm/font_metrics.h"
+#include "mm/font_face_cache.h"
 #include "mm/font_paint.h"
 #include "mm/text.h"
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const MMFontCatalogFace faces[] = {
@@ -503,6 +505,95 @@ static void check_font_placement(void)
     assert(result.cell.top == result.logical.top && result.cell.bottom == -1073741821L);
 }
 
+typedef struct TestFaceCache
+{
+    MMFontFaceCache cache;
+    MMFontFaceKey opened;
+    unsigned attempts, made, released, native_releases, releases_on_open;
+    int deny, had_active_on_open;
+} TestFaceCache;
+
+typedef struct TestCachedFace
+{
+    TestFaceCache *owner;
+    int released;
+} TestCachedFace;
+
+static void *open_cached_face(void *context, const MMFontFaceKey *key)
+{
+    TestFaceCache *test = context;
+    TestCachedFace *face;
+    ++test->attempts;
+    test->opened = *key;
+    test->had_active_on_open = test->cache.face != NULL;
+    test->releases_on_open = test->released;
+    if (test->deny)
+        return NULL;
+    face = malloc(sizeof(*face));
+    assert(face);
+    face->owner = test;
+    face->released = 0;
+    ++test->made;
+    return face;
+}
+
+static void close_cached_face(void *context)
+{
+    TestCachedFace *face = context;
+    assert(!face->released && face->owner->cache.face == face);
+    ++face->owner->released;
+    face->released = 1;
+    free(face);
+}
+
+static void close_native_cached_face(void *context)
+{
+    TestCachedFace *face = context;
+    ++face->owner->native_releases;
+    close_cached_face(face);
+}
+
+static void check_font_face_cache(void)
+{
+    static int first_handle, second_handle;
+    TestFaceCache test = {0};
+    MMFontFaceProvider portable = {NULL, open_cached_face, close_cached_face};
+    MMFontFaceProvider native = {NULL, open_cached_face, close_native_cached_face};
+    MMFontFaceKey key = {12, 16, 4, NULL}, other;
+    void *first, *second;
+    portable.context = native.context = &test;
+
+    first = mm_font_face_cache_select(&test.cache, &key, &portable);
+    assert(first && !test.had_active_on_open && test.attempts == 1 && test.opened.family == 12);
+    assert(mm_font_face_cache_select(&test.cache, &key, &portable) == first && test.attempts == 1);
+    other = key;
+    other.style |= 8;
+    test.deny = 1;
+    assert(!mm_font_face_cache_select(&test.cache, &other, &portable));
+    assert(test.cache.face == first && test.cache.key.style == 4 && test.attempts == 2 && !test.released);
+    assert(mm_font_face_cache_select(&test.cache, &key, &portable) == first && test.attempts == 2);
+    test.deny = 0;
+    second = mm_font_face_cache_select(&test.cache, &other, &portable);
+    assert(second && test.had_active_on_open && !test.releases_on_open && test.released == 1 && test.cache.key.style == 12);
+    ++other.family;
+    assert(mm_font_face_cache_select(&test.cache, &other, &portable) && test.released == 2);
+    ++other.pixels;
+    assert(mm_font_face_cache_select(&test.cache, &other, &portable) && test.released == 3);
+
+    other.native = &first_handle;
+    first = mm_font_face_cache_select(&test.cache, &other, &native);
+    assert(first && test.released == 4 && !test.native_releases);
+    other.family = other.pixels = 0;
+    other.style = 0;
+    assert(mm_font_face_cache_select(&test.cache, &other, &native) == first && test.attempts == 6);
+    other.native = &second_handle;
+    assert(mm_font_face_cache_select(&test.cache, &other, &native) && test.native_releases == 1);
+    assert(mm_font_face_cache_select(&test.cache, &key, &portable) && test.native_releases == 2);
+    mm_font_face_cache_clear(&test.cache);
+    mm_font_face_cache_clear(&test.cache);
+    assert(!test.cache.face && !test.cache.key.native && test.released == test.made && test.attempts == 8);
+}
+
 typedef struct TestPaintPatch
 {
     MMU32 pixels[6];
@@ -835,6 +926,7 @@ int main(void)
     check_glyph_layout();
     check_font_cell_metrics();
     check_font_placement();
+    check_font_face_cache();
     check_font_paint();
     check_packed_font_paint();
     check_indexed_font_paint();

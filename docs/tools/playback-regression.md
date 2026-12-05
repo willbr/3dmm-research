@@ -30275,3 +30275,31 @@ suite `20261205T014111Z-a0bb8464`, and background suite
 runs byte for byte. They matched the retained retail frame markers and
 silent SDL request traces, and reproduced all 54 comparison statuses,
 including the existing 18 differences and 15 inconclusive results.
+
+## C89 Studio text face cache (5 December 2026)
+
+The native fixture checked portable and native key reuse, failed
+replacement, release ordering, provider ownership and repeated cleanup.
+Under AddressSanitizer, 250,000 differential requests matched the prior
+cache behavior, including 95,193 releases. The cache passed strict C89
+on Windows and cross-compiled for x86 and x64 Linux and ARM64 macOS.
+
+The Windows x64 run passed 120 focused checks and skipped `marcus-asm`.
+The SDL runtime compile check, 30 x86 checks, the standalone x86 renderer,
+25 Classic checks and 19 engine AddressSanitizer checks passed. SDL and
+Classic matched the reference save/load trace on their first runs. All
+nine Studio V3dmm workflow checks passed on rerun after a Windows file
+sharing error. Six VMM outputs, nine Studio screenshots and three Marcus
+fixture frames matched the prior bytes.
+
+The native Windows SDL build also passed `pixel-storage-gdi` and all
+6,480 packed font drawing comparisons. The `font-gdi` fixture reported
+the same System font metric mismatch on the parent commit and on this
+revision at 24 pixels and style 0. It expected 32/26/0 and read 16/13/0.
+
+The static-caption suite `20261205T014808Z-4991d986`, scrolling-caption
+suite `20261205T014808Z-0b229070`, and background suite
+`20261205T014808Z-e9dd8e90` matched all 260 seek canvases from the previous
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including the existing 18 differences and 15 inconclusive results.

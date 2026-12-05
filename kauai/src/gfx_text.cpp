@@ -4,40 +4,45 @@
 #include "mm/font_paint.h"
 #include "pixel_canvas.h"
 #include <cstring>
-#include <memory>
+#include <exception>
 #include <new>
 #include "frame.h"
 #undef size
 ASSERTNAME
 
+bool GraphicsPort::_FSelectTextFace(const MMFontFaceKey &key, KauaiFonts::Face *(*open)(const MMFontFaceKey &))
+{
+    struct Open
+    {
+        decltype(open) face;
+        std::exception_ptr error;
+    } attempt{open, {}};
+    const MMFontFaceProvider provider{&attempt,
+        [](void *context, const MMFontFaceKey *key) -> void * {
+            auto &attempt = *static_cast<Open *>(context);
+            try { return attempt.face(*key); }
+            catch (const std::bad_alloc &) { return nullptr; }
+            catch (...) { attempt.error = std::current_exception(); return nullptr; }
+        },
+        [](void *face) { delete static_cast<KauaiFonts::Face *>(face); }};
+    const bool ready = mm_font_face_cache_select(&_textFace, &key, &provider) != nullptr;
+    if (attempt.error)
+        std::rethrow_exception(attempt.error);
+    return ready;
+}
+
 bool GraphicsPort::_FPortableTextFace(FontDescription *font)
 {
-    if (!_fontFace || !_fontPortable || _fontDescription.onn != font->onn || _fontDescription.grfont != font->grfont ||
-        _fontDescription.dyp != font->dyp)
-    {
-        std::unique_ptr<KauaiFonts::Face> face;
+    const MMFontFaceKey key{font->onn, font->dyp, font->grfont, nullptr};
+    return _FSelectTextFace(key, [](const MMFontFaceKey &key) {
         String family;
-        vntl.GetStn(font->onn, &family);
-        try
-        {
-            face = KauaiFonts::CreateStudioFace(
-                {family.Prgch(), static_cast<std::size_t>(family.Cch()),
-                 sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes},
-                font->dyp, (font->grfont & fontBold) != 0, (font->grfont & fontItalic) != 0,
-                (font->grfont & fontUnderline) != 0);
-        }
-        catch (const std::bad_alloc &)
-        {
-            return false;
-        }
-        if (!face)
-            return false;
-        delete _fontFace;
-        _fontFace = face.release();
-        _fontPortable = true;
-        _fontDescription = *font;
-    }
-    return true;
+        vntl.GetStn(key.family, &family);
+        return KauaiFonts::CreateStudioFace(
+            {family.Prgch(), static_cast<std::size_t>(family.Cch()),
+             sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16 : KauaiFonts::Encoding::legacyBytes},
+            key.pixels, (key.style & fontBold) != 0, (key.style & fontItalic) != 0,
+            (key.style & fontUnderline) != 0).release();
+    });
 }
 
 bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDescription *font,
@@ -49,10 +54,11 @@ bool GraphicsPort::_FHostText(achar *text, long count, SystemPoint point, FontDe
                                     sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16
                                                        : KauaiFonts::Encoding::legacyBytes};
     KauaiFonts::Metrics metrics;
-    return _fontFace->Measure(input, metrics) &&
+    auto *face = static_cast<KauaiFonts::Face *>(_textFace.face);
+    return face->Measure(input, metrics) &&
            KauaiFonts::Place(metrics, point.x, point.y, static_cast<KauaiFonts::Horizontal>(font->tah),
                              static_cast<KauaiFonts::Vertical>(font->tav), placement) &&
-           (!mask || _fontFace->Rasterize(input, *mask, opaque));
+           (!mask || face->Rasterize(input, *mask, opaque));
 }
 
 bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
@@ -96,7 +102,8 @@ bool GraphicsPort::_FDrawPixelText(achar *text, long count, SystemPoint point, G
                                         sizeof(achar) == 2 ? KauaiFonts::Encoding::utf16
                                                            : KauaiFonts::Encoding::legacyBytes};
         Flush();
-        if (!_fontFace->DrawPacked(input, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel}, placement,
+        auto *face = static_cast<KauaiFonts::Face *>(_textFace.face);
+        if (!face->DrawPacked(input, {_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel}, placement,
                                    brush.foreground.rgb, mode, background.foreground.rgb,
                                    drawing->prcsClip ? &clip : nullptr, _pregnClip))
             return false;
