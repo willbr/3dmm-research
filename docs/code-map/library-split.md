@@ -8941,10 +8941,13 @@ repeated bitmap segments. It also visits clipped tile cells in draw order
 with their full bitmap destinations. Kauai applies each clip and draws its
 masked bitmap through the graphics environment.
 `kidspace_placement.c` owns the current graphical representation reference,
-streaming preference, registration offset and deferred placement state.
-It sequences representation preparation, position and playback. The host
+its resource key, streaming preference, registration offset and deferred
+placement state. It tries the animation selector before the graphical
+selector, installs the factory result and releases the temporary reference,
+then handles any remaining offset, animation cancellation and mouse sound.
+It also sequences representation preparation, position and playback. Kauai
 supplies virtual representation and graphics-object operations, including
-the Help balloon override when the outermost deferral ends.
+the Help balloon placement override.
 `kidspace_animation.c` selects the exact animation child, stages script
 attachment and owns the active interpreter reference and last animation
 slot. When replacing an active interpreter, it clears old alarms before

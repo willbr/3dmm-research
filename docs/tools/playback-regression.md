@@ -31880,3 +31880,38 @@ retail pixel comparisons. Static-caption suite `20261205T115354Z-8842aea5`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace representation changes (5 December 2026)
+
+The differential probe matched the former sequence for 354,048 requests
+built from 4,832 child slots in 700 descriptors across 13 retail archives.
+It matched selection and state updates, 174,215 factory calls, 565 object
+removal exits and 27,391 simulated host failures. The engine fixture
+checks movement with no representation request, animation precedence,
+graphical fallback and reuse, factory reference release, and cancellation
+before mouse sound. Strict C89 compilation passed on Windows x86 and x64
+and Linux x64.
+
+In live Studio the frame thumb advanced from x=151 to x=185 and x=187
+during the camera cut check and returned to x=151 on rewind. The scene
+thumb advanced from x=151 to x=227 on the second scene. The saved movie
+reopened with the same thumb positions, canvas pixels and actor poses.
+
+Classic x86 passed five focused tests and classic x64 passed nine.
+Portable x64 passed 27 tests plus its separately run window lifecycle
+test. Native SDL passed eight of nine and reproduced the 24-pixel System
+font metrics mismatch in `font-gdi`.
+
+Studio's opening canvas, scene browser, selected scene, Help, save prompt
+and Movie Techniques intro, start, project and close matched the preceding
+build. The six settled captures matched outside the hover tooltip
+rectangle. Movie Techniques decoded 130 frames, presented 131 and queued
+and consumed 477,736 PCM bytes. All nine Studio V3dmm checks passed. Six
+VMM files, nine camera images and three Marcus fixture frames matched
+byte for byte.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T120613Z-167e0a15`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

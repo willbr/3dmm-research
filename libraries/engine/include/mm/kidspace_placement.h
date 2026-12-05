@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_KIDSPACE_PLACEMENT_H
 #define MM_ENGINE_KIDSPACE_PLACEMENT_H
-#include "pixel_raster.h"
+#include "studio_resource.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,6 +14,8 @@ typedef struct MMKidspacePlacement
     MMI32 preferred_width, preferred_height;
     MMI32 defer_depth;
     int dirty, streaming;
+    /* Last graphical resource installed by mm_kidspace_rep_change. */
+    MMU32 resource_type, resource_number;
 } MMKidspacePlacement;
 
 typedef struct MMKidspacePlacementServices
@@ -47,6 +49,34 @@ int mm_kidspace_placement_set(MMKidspacePlacement *, void *representation, MMI32
 int mm_kidspace_placement_stream(MMKidspacePlacement *, int streaming, const MMKidspacePlacementServices *,
                                  void *context);
 void mm_kidspace_placement_release(MMKidspacePlacement *, const MMKidspacePlacementServices *, void *context);
+
+struct MMKidspaceAnimation;
+struct MMKidspaceAnimationServices;
+
+typedef struct MMKidspaceRepresentationRequest
+{
+    MMU32 slot, type, flags;
+    MMI32 dx, dy;
+} MMKidspaceRepresentationRequest;
+
+typedef struct MMKidspaceRepresentationServices
+{
+    MMKidspaceSelectionServices selection;
+    /* Install borrows the factory reference. Release drops it on either
+     * outcome and can run after the Kidspace object has been removed. */
+    int (*install)(void *context, void *representation, MMI32 dx, MMI32 dy);
+    void (*release)(void *context, void *representation);
+    int (*bounds)(void *context, MMPixelRect *);
+    int (*position)(void *context, const MMPixelRect *);
+    int (*mouse_sound)(void *context, MMU32 slot);
+} MMKidspaceRepresentationServices;
+
+/* A nil slot skips selection. Publish selected only after a complete change.
+ * An action returns zero if the object was removed or negative on host error. */
+int mm_kidspace_rep_change(MMKidspacePlacement *, struct MMKidspaceAnimation *, MMResourceCache *,
+                           const MMResourceObject *descriptor, const MMKidspaceRepresentationRequest *,
+                           const struct MMKidspaceAnimationServices *, const MMKidspaceRepresentationServices *,
+                           void *context, int *selected);
 
 #ifdef __cplusplus
 }

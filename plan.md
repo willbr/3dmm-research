@@ -3341,9 +3341,12 @@ after each script and stops if the filtering object has been removed.
 C89 now routes Kidspace alarms by clock. The normal and no-slip animation
 clocks advance an active animation. Other clocks run the explicit script
 or the current state's alarm slot, passing the three original arguments.
-Next, move Kidspace representation change sequencing into C89. Preserve
-animation-first selection, graphical fallback, relative placement,
-animation cancellation and mouse sound ordering.
+C89 now sequences Kidspace representation changes. It tries animation
+first, then graphical fallback, publishes the installed resource key,
+applies any remaining relative placement, cancels the old animation when
+requested, and dispatches the mouse sound last.
+Next, move Kidspace mouse sound lookup and deferral into C89, preserving
+Wave-before-MIDI lookup, nested deferral and the current playback policy.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

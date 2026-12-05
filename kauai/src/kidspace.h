@@ -231,8 +231,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _fNoHitKids : 1;     // children of this KidspaceGraphicObject are invisible to the mouse
     bool _fMouseSndDirty : 1; // whether playing the mouse sound was deferred
 
-    ChunkIdentification _ckiGorp;        // cki of the current gorp
-
     MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
     struct AnimationHost;
 

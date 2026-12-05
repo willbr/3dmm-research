@@ -41,6 +41,9 @@ const long kcmhlGok = -10000;
 
 static_assert(MM_KIDSPACE_ANIMATION_NO_SLOT == chidNil && unsigned(fgokReset) == MM_KIDSPACE_REP_FORCE_RESET,
               "Kidspace animation constants must match the engine");
+static_assert(unsigned(fgokMouseSound) == MM_KIDSPACE_REP_MOUSE_SOUND &&
+                  unsigned(fgokKillAnim) == MM_KIDSPACE_REP_KILL_ANIMATION,
+              "Kidspace representation flags must match the engine");
 static_assert(MM_KIDSPACE_ALARM_SCRIPT_SLOT == kchidAlarm, "Kidspace alarm slot must match the engine");
 static_assert(MM_KIDSPACE_MODIFIER_CHILD == fcustChildGok && cnoNil == 0xffffffffUL && cidNil == 0,
               "Kidspace routing constants must match the engine");
@@ -570,106 +573,65 @@ bool KidspaceGraphicObject::_FSetGms(MMKidspaceMousePhase phase)
 bool KidspaceGraphicObject::_FSetRep(ChildChunkID chid, ulong grfgok, ChunkTagOrType ctg, long dxp, long dyp, bool *pfSet)
 {
     AssertThis(0);
-    bool fSet = fFalse;
-    bool fKillAnim = FPure(grfgok & fgokKillAnim);
-
-    if (chidNil == chid)
-        goto LAdjust;
-
-    {
-        AnimationHost host{this, {}};
-        const auto binding = mm_kidspace_owner_binding(_pgokd);
-        const auto status = mm_kidspace_animation_select(&_animation, _resourceCache, binding->type, binding->number,
-                                                         chid, ctg, static_cast<MMU32>(grfgok), &host.services, &host);
-        host.Rethrow();
-        if (status == MM_KIDSPACE_ANIMATION_OBJECT_GONE)
-            return fFalse;
-        if (status == MM_KIDSPACE_ANIMATION_SELECTED)
-        {
-            fSet = fTrue;
-            fKillAnim = fFalse;
-            goto LAdjust;
-        }
-    }
-
-    {
-        struct RepresentationHost
-        {
-            PKidspaceGraphicObject object;
-            std::exception_ptr error;
-        } host{this, {}};
-        static const MMKidspaceSelectionServices services{
-            [](void *context, MMU32 *type, MMU32 *number) -> int {
-                auto object = static_cast<RepresentationHost *>(context)->object;
-                if (!object->_PgorpCurrent())
-                    return 0;
-                *type = object->_ckiGorp.ctg;
-                *number = object->_ckiGorp.cno;
+    static const MMKidspaceRepresentationServices representations{
+        {[](void *context, MMU32 *type, MMU32 *number) -> int {
+             const auto &placement = static_cast<AnimationHost *>(context)->object->_placement;
+             if (!placement.representation)
+                 return 0;
+             *type = placement.resource_type;
+             *number = placement.resource_number;
+             return 1;
+         },
+         [](void *context, MMU32 type, MMU32 number, void **out) {
+             auto &host = *static_cast<AnimationHost *>(context);
+             return host.Call([&] {
+                 *out = host.object->_PgorpNew(host.object->_resourceCache, type, number);
+                 return *out != nullptr;
+             });
+         }},
+        [](void *context, void *representation, MMI32 dx, MMI32 dy) {
+            auto &host = *static_cast<AnimationHost *>(context);
+            return host.Call([&] {
+                host.object->_SetGorp(static_cast<PGraphicalObjectRepresentation>(representation), dx, dy);
                 return 1;
-            },
-            [](void *context, MMU32 type, MMU32 number, void **out) -> int {
-                auto &host = *static_cast<RepresentationHost *>(context);
-                try
-                {
-                    *out = host.object->_PgorpNew(host.object->_resourceCache, type, number);
-                    return *out != nullptr;
-                }
-                catch (...)
-                {
-                    host.error = std::current_exception();
-                    return -1;
-                }
-            }};
-        const auto chunks = mm_resource_cache_chunks(_resourceCache);
-        const auto binding = mm_kidspace_owner_binding(_pgokd);
-        MMKidspaceRepresentationChoice choice;
-        const auto status = mm_kidspace_rep_select(&chunks, binding->type, binding->number, chid, ctg,
-                                                   (grfgok & fgokReset) != 0, &services, &host, &choice);
-        if (host.error)
-            std::rethrow_exception(host.error);
-        if (status == MM_KIDSPACE_SELECT_LOADED)
-        {
-            auto representation = static_cast<PGraphicalObjectRepresentation>(choice.representation);
-            try
-            {
-                _SetGorp(representation, dxp, dyp);
-            }
-            catch (...)
-            {
-                representation->Release();
-                throw;
-            }
-            representation->Release();
-            _ckiGorp = {choice.type, choice.number};
-            dxp = dyp = 0;
-        }
-        fSet = status == MM_KIDSPACE_SELECT_LOADED || status == MM_KIDSPACE_SELECT_REUSED;
-    }
-
-LAdjust:
-    // reposition the KidspaceGraphicObject
-    if (dxp != 0 || dyp != 0)
-    {
-        RC rc;
-
-        GetRc(&rc, cooParent);
-        rc.Offset(dxp, dyp);
-        SetPos(&rc);
-    }
-
-    if (fKillAnim && fSet)
-    {
-        AnimationHost host{this, {}};
-        mm_kidspace_animation_end(&_animation, 1, &host.services, &host);
-    }
-
-    if (grfgok & fgokMouseSound)
-        _PlayMouseSound(chid);
-
-    if (pvNil != pfSet)
-        *pfSet = fSet;
-
-    return fTrue;
+            });
+        },
+        KidspacePlacementHost::services.release,
+        [](void *context, MMPixelRect *bounds) {
+            auto &host = *static_cast<AnimationHost *>(context);
+            return host.Call([&] {
+                RC rect;
+                host.object->GetRc(&rect, cooParent);
+                *bounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+                return 1;
+            });
+        },
+        [](void *context, const MMPixelRect *bounds) {
+            auto &host = *static_cast<AnimationHost *>(context);
+            return host.Call([&] {
+                RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+                host.object->SetPos(&rect);
+                return 1;
+            });
+        },
+        [](void *context, MMU32 slot) {
+            auto &host = *static_cast<AnimationHost *>(context);
+            return host.Call([&] {
+                host.object->_PlayMouseSound(slot);
+                return 1;
+            });
+        }};
+    const MMKidspaceRepresentationRequest request{chid, ctg, static_cast<MMU32>(grfgok),
+                                                   static_cast<MMI32>(dxp), static_cast<MMI32>(dyp)};
+    const auto binding = _pgokd ? mm_kidspace_owner_binding(_pgokd) : nullptr;
+    AnimationHost host{this, {}};
+    int selected;
+    const auto status = mm_kidspace_rep_change(&_placement, &_animation, _resourceCache, binding, &request,
+                                               &host.services, &representations, &host, &selected);
+    host.Rethrow();
+    if (status > 0 && pfSet)
+        *pfSet = selected != 0;
+    return status > 0;
 }
 
 const MMKidspaceAnimationFrameServices KidspaceGraphicObject::AnimationHost::frames{

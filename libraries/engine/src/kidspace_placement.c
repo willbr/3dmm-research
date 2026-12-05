@@ -1,6 +1,8 @@
 /* Kidspace representation placement converted from Kauai kidspace.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/kidspace_placement.h"
+#include "mm/kidspace_animation.h"
+#include "mm/script_kidspace.h"
 #include "mm/wide.h"
 
 enum MMKidspacePlacementDeferral mm_kidspace_placement_defer(MMKidspacePlacement *placement, int defer)
@@ -82,4 +84,70 @@ int mm_kidspace_placement_stream(MMKidspacePlacement *placement, int streaming,
 {
     placement->streaming = streaming != 0;
     return !placement->representation || host->stream(context, placement->representation, placement->streaming);
+}
+
+int mm_kidspace_rep_change(MMKidspacePlacement *placement, MMKidspaceAnimation *animation, MMResourceCache *cache,
+                           const MMResourceObject *descriptor, const MMKidspaceRepresentationRequest *request,
+                           const MMKidspaceAnimationServices *scripts, const MMKidspaceRepresentationServices *host,
+                           void *context, int *selected)
+{
+    MMI32 dx = request->dx, dy = request->dy;
+    int status, animation_selected = 0, graphic_selected = 0;
+    if (request->slot != MM_KIDSPACE_ANIMATION_NO_SLOT)
+    {
+        status = mm_kidspace_animation_select(animation, cache, descriptor->type, descriptor->number,
+                                                request->slot, request->type, request->flags, scripts, context);
+        if (status == MM_KIDSPACE_ANIMATION_OBJECT_GONE)
+            return 0;
+        if (status == MM_KIDSPACE_ANIMATION_ERROR)
+            return -1;
+        animation_selected = status == MM_KIDSPACE_ANIMATION_SELECTED;
+        if (!animation_selected)
+        {
+            MMChunkAccess chunks = mm_resource_cache_chunks(cache);
+            MMKidspaceRepresentationChoice choice;
+            status = mm_kidspace_rep_select(&chunks, descriptor->type, descriptor->number, request->slot,
+                                            request->type, (request->flags & MM_KIDSPACE_REP_FORCE_RESET) != 0,
+                                            &host->selection, context, &choice);
+            if (status == MM_KIDSPACE_SELECT_STOPPED)
+                return -1;
+            graphic_selected = status != MM_KIDSPACE_SELECT_UNAVAILABLE;
+            if (status == MM_KIDSPACE_SELECT_LOADED)
+            {
+                status = host->install(context, choice.representation, dx, dy);
+                host->release(context, choice.representation);
+                if (status <= 0)
+                    return status;
+                placement->resource_type = choice.type;
+                placement->resource_number = choice.number;
+                dx = dy = 0;
+            }
+        }
+    }
+
+    if (dx || dy)
+    {
+        MMPixelRect bounds;
+        status = host->bounds(context, &bounds);
+        if (status <= 0)
+            return status;
+        bounds.left = mm_signed_word((MMU32)bounds.left + (MMU32)dx);
+        bounds.right = mm_signed_word((MMU32)bounds.right + (MMU32)dx);
+        bounds.top = mm_signed_word((MMU32)bounds.top + (MMU32)dy);
+        bounds.bottom = mm_signed_word((MMU32)bounds.bottom + (MMU32)dy);
+        status = host->position(context, &bounds);
+        if (status <= 0)
+            return status;
+    }
+    if (graphic_selected && (request->flags & MM_KIDSPACE_REP_KILL_ANIMATION))
+        mm_kidspace_animation_end(animation, 1, scripts, context);
+    if (request->flags & MM_KIDSPACE_REP_MOUSE_SOUND)
+    {
+        status = host->mouse_sound(context, request->slot);
+        if (status <= 0)
+            return status;
+    }
+    if (selected)
+        *selected = animation_selected || graphic_selected;
+    return 1;
 }

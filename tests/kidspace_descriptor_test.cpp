@@ -586,10 +586,12 @@ static void TestAnimationSelection()
         CHECK(file->FAddPv(&payload, sizeof(payload), type, &number));
         return number;
     };
-    const auto descriptor = add('GOKD'), first = add('GLSC'), second = add('GLSC'), still = add('FILL');
+    const auto descriptor = add('GOKD'), first = add('GLSC'), second = add('GLSC');
+    const auto still = add('FILL'), alternate = add('FILL');
     CHECK(file->FAdoptChild('GOKD', descriptor, 'GLSC', second, 42, false));
     CHECK(file->FAdoptChild('GOKD', descriptor, 'GLSC', first, 42, false));
-    CHECK(file->FAdoptChild('GOKD', descriptor, 'FILL', still, 41, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, 'FILL', still, 42, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, 'FILL', alternate, 43, false));
     auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
     CHECK(resources);
     const auto cache = resources->CoreCache();
@@ -601,6 +603,11 @@ static void TestAnimationSelection()
         MMU32 number;
         int old = 1, candidate = 0;
         int fetch = 1, create = 1, attach = 1;
+        MMKidspacePlacement *placement = nullptr;
+        MMU32 graphic = 0, sound = 0;
+        int loaded = 0, install = 1;
+        MMI32 installX = 0, installY = 0;
+        MMPixelRect moved{};
         bool destroy = false;
         MMScriptHost script{};
         std::string events;
@@ -664,6 +671,8 @@ static void TestAnimationSelection()
             mm_kidspace_animation_release(host.state, host.services, &host);
             delete host.state;
             host.state = nullptr;
+            delete host.placement;
+            host.placement = nullptr;
             return 0;
         }};
     MMKidspaceAnimation animation{&host.old, 42, 0, 0};
@@ -675,7 +684,7 @@ static void TestAnimationSelection()
     };
     CHECK(select(42, 'MBMP', 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
     CHECK(select(42, 0, MM_KIDSPACE_REP_SKIP_ANIMATION) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
-    CHECK(select(41, 0, 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
+    CHECK(select(43, 0, 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
     CHECK(select(MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0) == MM_KIDSPACE_ANIMATION_UNAVAILABLE);
     CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_SELECTED && host.events.empty());
 
@@ -705,6 +714,101 @@ static void TestAnimationSelection()
     host.destroy = true;
     CHECK(select(42, 0, 0) == MM_KIDSPACE_ANIMATION_OBJECT_GONE && host.events == "fcas>r");
     CHECK(!host.state && host.candidate == 0);
+
+    const MMKidspaceRepresentationServices representations{
+        {[](void *context, MMU32 *type, MMU32 *number) -> int {
+             auto &host = *static_cast<Host *>(context);
+             host.events += 'q';
+             *type = host.placement->resource_type;
+             *number = host.placement->resource_number;
+             return host.placement->representation != nullptr;
+         },
+         [](void *context, MMU32 type, MMU32 number, void **out) {
+             auto &host = *static_cast<Host *>(context);
+             CHECK(type == 'FILL' && number == host.graphic && host.loaded++ == 0);
+             host.events += 'g';
+             *out = &host.graphic;
+             return 1;
+         }},
+        [](void *context, void *representation, MMI32 dx, MMI32 dy) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(representation == &host.graphic && host.loaded == 1);
+            host.events += 'i';
+            host.installX = dx;
+            host.installY = dy;
+            if (host.install > 0)
+                host.placement->representation = representation;
+            return host.install;
+        },
+        [](void *context, void *representation) {
+            auto &host = *static_cast<Host *>(context);
+            CHECK(representation == &host.graphic && host.loaded-- == 1);
+            host.events += 'u';
+        },
+        [](void *context, MMPixelRect *bounds) {
+            static_cast<Host *>(context)->events += 'b';
+            *bounds = {10, 20, 30, 40};
+            return 1;
+        },
+        [](void *context, const MMPixelRect *bounds) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'p';
+            host.moved = *bounds;
+            return 1;
+        },
+        [](void *context, MMU32 slot) {
+            auto &host = *static_cast<Host *>(context);
+            host.events += 'm';
+            host.sound = slot;
+            return 1;
+        }};
+    const MMResourceObject binding{cache, 'GOKD', descriptor, 0, 1};
+    const auto nil = MM_KIDSPACE_ANIMATION_NO_SLOT;
+    const auto killSound = MM_KIDSPACE_REP_KILL_ANIMATION | MM_KIDSPACE_REP_MOUSE_SOUND;
+    const auto change = [&](MMU32 slot, MMU32 flags, int result, int selected, const char *events) {
+        const MMKidspaceRepresentationRequest request{slot, 0, flags, 2, -3};
+        int output = 99;
+        host.events.clear();
+        CHECK(mm_kidspace_rep_change(host.placement, host.state, cache, slot == nil ? nullptr : &binding, &request,
+                                    &services, &representations, &host, &output) == result);
+        CHECK(output == selected && host.events == events && host.loaded == 0);
+    };
+    MMKidspacePlacement placement{};
+    host.state = &animation;
+    host.placement = &placement;
+    host.destroy = false;
+    host.graphic = still;
+    host.old = 1;
+    animation = {&host.old, 42, 0, 0};
+    change(nil, killSound, 1, 0, "bpm");
+    CHECK(host.sound == nil && animation.interpreter == &host.old && animation.slot == 42);
+    CHECK(host.moved.left == 12 && host.moved.top == 17 && host.moved.right == 32 && host.moved.bottom == 37);
+    change(42, killSound, 1, 1, "bpm");
+    CHECK(host.sound == 42 && animation.interpreter == &host.old && !placement.representation);
+    change(40, killSound, 1, 0, "bpm");
+    CHECK(host.sound == 40 && animation.interpreter == &host.old);
+
+    host.attach = 0;
+    change(42, killSound | reset, 1, 1, "fca!rsgiurkm");
+    CHECK(host.installX == 2 && host.installY == -3 && !animation.interpreter && animation.slot == nil);
+    CHECK(placement.representation == &host.graphic && placement.resource_type == 'FILL' && placement.resource_number == still);
+    change(42, killSound | MM_KIDSPACE_REP_SKIP_ANIMATION, 1, 1, "qbpkm");
+    host.graphic = alternate;
+    host.install = -1;
+    change(43, killSound | reset, -1, 99, "giu");
+    CHECK(placement.resource_type == 'FILL' && placement.resource_number == still);
+
+    host.attach = -1;
+    change(42, killSound | reset, -1, 99, "fcars");
+    host.attach = 1;
+    change(42, killSound, 1, 1, "fcas>bpm");
+    CHECK(animation.interpreter == &host.candidate && animation.slot == 42);
+    mm_kidspace_animation_end(&animation, 1, &services, &host);
+    host.destroy = true;
+    host.state = new MMKidspaceAnimation{nullptr, nil, 0, 0};
+    host.placement = new MMKidspacePlacement{};
+    change(42, killSound, 0, 99, "fcas>r");
+    CHECK(!host.state && !host.placement);
     ReleasePpo(&resources);
     ReleasePpo(&file);
 }
