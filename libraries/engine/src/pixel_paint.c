@@ -610,6 +610,35 @@ int mm_font_draw_indexed(const MMPixelImage *target, const MMFontPlacement *plac
     return 1;
 }
 
+int mm_font_draw_run(MMI32 depth, int ink_mode, int paper_mode, const MMFontDrawRun *services)
+{
+    MMFontRunPainter draw;
+    MMFontPlacement placement;
+    MMU32 ink_rgb, paper_rgb = 0;
+    int indexed, opaque, mode;
+
+    if (ink_mode != MM_PIXEL_COLOR)
+        return 0;
+    indexed = depth == 1 || depth == 4 || depth == 8;
+    if (!indexed && depth != 16 && depth != 24 && depth != 32)
+        return 0;
+    if (depth == 16 && !services->supports_rgb555(services->context))
+        return 0;
+
+    opaque = paper_mode == MM_PIXEL_COLOR;
+    mode = opaque ? MM_FONT_PAINT_OPAQUE
+                  : paper_mode == MM_PIXEL_INVERT ? MM_FONT_PAINT_INVERT : MM_FONT_PAINT_TRANSPARENT;
+    draw = indexed ? services->indexed : services->packed;
+    if (!services->resolve_rgb(services->context, 0, &ink_rgb) ||
+        !services->layout(services->context, indexed, opaque, &placement) ||
+        (opaque && !services->resolve_rgb(services->context, 1, &paper_rgb)) ||
+        !draw(services->context, &placement, ink_rgb, mode, paper_rgb))
+        return 0;
+    if (services->outline)
+        services->outline(services->context, &placement.logical);
+    return 1;
+}
+
 int mm_pixel_draw_coverage(const MMPixelSurface *target, const MMPixelCoverage *mask, MMI32 x, MMI32 y, MMU32 sample,
                             int blend_rgb, const MMPixelRect *clip, const struct MMRegion *region)
 {

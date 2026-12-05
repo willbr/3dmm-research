@@ -68,6 +68,8 @@ class GraphicsPort : public GraphicsPort_PAR
                     KauaiFonts::Mask *mask = nullptr, bool opaque = false);
     bool _FDrawPixelText(achar *text, long count, SystemPoint point, GraphicsDrawingData *drawing,
                          FontDescription *font);
+    bool _FDrawIndexedText(GraphicsDrawingData *, const MMFontPlacement &, const KauaiFonts::Mask &,
+                           MMU32 ink, int mode, MMU32 paper);
     Color _rgclrPixels[256]; // Private palette for packed CPU storage.
     KauaiPixels::PixelBuffer *_pixelBuffer;
     bool _fPixelColorOnColor;

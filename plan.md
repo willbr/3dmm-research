@@ -3083,9 +3083,14 @@ passes the opaque-background request to the provider. Studio uses the
 native placement for text bounds and indexed drawing and retains the
 platform fallback for failed requests.
 
-Next, move Studio's text drawing dispatch into C89. Route indexed and
-packed surfaces, resolve paper mode, and schedule the boxed outline after
-successful drawing. Preserve the native GDI compatibility fallback.
+C89 now dispatches Studio text drawing. It selects indexed or packed
+painting, resolves the paper mode, and schedules boxed outlines after
+successful painting. The graphics port supplies native colour, face and
+surface services. GDI RGB555 still uses its native smoothing path.
+
+Next, move the Windows GDI text fallback sequence and logical bounds
+calculation into C89. Preserve selection of the native font, background
+inversion before text output, and pixel synchronization around GDI draws.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

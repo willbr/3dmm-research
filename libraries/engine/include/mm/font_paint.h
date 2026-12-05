@@ -66,6 +66,24 @@ int mm_font_draw_indexed(const MMPixelImage *, const MMFontPlacement *, const MM
                           MMU32 ink, int mode, MMU32 paper, const MMPixelRect *, const struct MMRegion *,
                           const MMFontIndexedPaint *);
 
+typedef int (*MMFontRunPainter)(void *, const MMFontPlacement *, MMU32 ink, int mode, MMU32 paper);
+
+typedef struct MMFontDrawRun
+{
+    void *context;
+    int (*supports_rgb555)(void *);
+    int (*resolve_rgb)(void *, int paper, MMU32 *);
+    int (*layout)(void *, int mask, int opaque, MMFontPlacement *);
+    MMFontRunPainter indexed, packed;
+    void (*outline)(void *, const MMPixelRect *); /* Optional boxed outline. */
+} MMFontDrawRun;
+
+/* Depth zero means no pixel surface. Ink and paper use the MM_PIXEL modes.
+ * Unsupported operations and failed providers return zero for host fallback.
+ * Only indexed draws request a mask during layout. The outline receives the
+ * logical rectangle after a successful draw. Callbacks must not throw. */
+int mm_font_draw_run(MMI32 depth, int ink, int paper, const MMFontDrawRun *);
+
 #ifdef __cplusplus
 }
 #endif

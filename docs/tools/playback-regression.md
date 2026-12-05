@@ -30332,3 +30332,33 @@ background suite `20261205T020003Z-ef25ad28` matched all 260 seek canvases
 from the previous runs byte for byte. They matched the retained retail
 frame markers and silent SDL request traces, and reproduced all 54
 comparison statuses, including 18 differences and 15 inconclusive results.
+
+## C89 Studio text drawing dispatch (5 December 2026)
+
+The native fixture checked surface routing, foreground and paper modes,
+mask requests, failure short-circuiting and boxed outlines after successful
+paint. Under AddressSanitizer, all 1,260 differential dispatch requests
+matched the previous callback order and results, including 126 successful
+draws. The dispatcher passed strict C89 on Windows and cross-compiled for
+x86 and x64 Linux and ARM64 macOS.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. Portable
+`pixel-port` passed 1,296 exact pixel and alignment cases across all six
+surface depths. The SDL runtime compile check, 30 x86 checks, the
+standalone x86 renderer, 25 Classic checks and 19 engine AddressSanitizer
+checks passed. SDL and Classic matched the reference save/load trace on
+their first runs. All nine Studio V3dmm workflow checks passed. Six VMM
+outputs, nine Studio screenshots and three Marcus fixture frames matched
+the prior bytes.
+
+Native Windows SDL passed `pixel-storage-gdi` and all 6,480 packed native
+drawing comparisons, including boxed text and the RGB555 smoothing
+fallback. The `font-gdi` fixture reproduced the existing System font
+metrics mismatch at 24 pixels and style 0.
+
+The static-caption suite `20261205T020806Z-fab35a3c`, scrolling-caption
+suite `20261205T020806Z-949763ba`, and background suite
+`20261205T020806Z-7a68a6f4` matched all 260 seek canvases from the prior
+runs byte for byte. They matched the retained retail frame markers and
+silent SDL request traces, and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

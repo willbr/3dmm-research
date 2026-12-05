@@ -855,6 +855,108 @@ static void check_indexed_font_paint(void)
     assert(test.sequence == 23 && pixels[0] == 0xbf);
 }
 
+typedef struct TestDrawRun
+{
+    char events[8], fail;
+    size_t count;
+    int mask, opaque, mode;
+} TestDrawRun;
+
+static int draw_run_event(TestDrawRun *run, char event)
+{
+    assert(run->count + 1 < sizeof(run->events));
+    run->events[run->count++] = event;
+    return event != run->fail;
+}
+
+static int draw_run_rgb555(void *context)
+{
+    return draw_run_event(context, '5');
+}
+
+static int draw_run_rgb(void *context, int paper, MMU32 *rgb)
+{
+    *rgb = paper ? 0x123456UL : 0x432100UL;
+    return draw_run_event(context, paper ? 'B' : 'F');
+}
+
+static int draw_run_layout(void *context, int mask, int opaque, MMFontPlacement *placement)
+{
+    static const MMFontPlacement placed = {{1, 2, 9, 10}, {0, 2, 8, 9}};
+    TestDrawRun *run = context;
+    run->mask = mask;
+    run->opaque = opaque;
+    *placement = placed;
+    return draw_run_event(run, 'L');
+}
+
+static int draw_run_paint(TestDrawRun *run, const MMFontPlacement *placement, MMU32 ink, int mode,
+                          MMU32 paper, char route)
+{
+    assert(placement->logical.left == 1 && placement->cell.left == 0);
+    assert(run->mask == (route == 'I') && run->opaque == (mode == MM_FONT_PAINT_OPAQUE));
+    assert(ink == 0x432100UL && paper == (run->opaque ? 0x123456UL : 0));
+    run->mode = mode;
+    return draw_run_event(run, route);
+}
+
+static int draw_run_indexed(void *context, const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper)
+{
+    return draw_run_paint(context, placement, ink, mode, paper, 'I');
+}
+
+static int draw_run_packed(void *context, const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper)
+{
+    return draw_run_paint(context, placement, ink, mode, paper, 'P');
+}
+
+static void draw_run_outline(void *context, const MMPixelRect *bounds)
+{
+    assert(bounds->left == 1 && bounds->top == 2 && bounds->right == 9 && bounds->bottom == 10);
+    draw_run_event(context, 'O');
+}
+
+static void check_font_draw_run(void)
+{
+    static const struct
+    {
+        MMI32 depth;
+        int ink, paper, boxed, ok, mode;
+        char fail;
+        const char *events;
+    } cases[] = {
+        {0,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 0, -1,  0,  ""},
+        {15, MM_PIXEL_COLOR, MM_PIXEL_CLEAR,  0, 0, -1,  0,  ""},
+        {16, MM_PIXEL_CLEAR, MM_PIXEL_COLOR,  0, 0, -1,  0,  ""},
+        {8,  MM_PIXEL_INVERT, MM_PIXEL_COLOR, 1, 0, -1,  0,  ""},
+        {16, MM_PIXEL_COLOR, MM_PIXEL_CLEAR,  1, 0, -1,  '5', "5"},
+        {4,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 0, -1,  'F', "F"},
+        {4,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 0, -1,  'L', "FL"},
+        {4,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 0, -1,  'B', "FLB"},
+        {4,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 0, MM_FONT_PAINT_OPAQUE, 'I', "FLBI"},
+        {32, MM_PIXEL_COLOR, MM_PIXEL_INVERT, 1, 0, MM_FONT_PAINT_INVERT, 'P', "FLP"},
+        {1,  MM_PIXEL_COLOR, MM_PIXEL_COLOR,  1, 1, MM_FONT_PAINT_OPAQUE, 0, "FLBIO"},
+        {4,  MM_PIXEL_COLOR, MM_PIXEL_CLEAR,  0, 1, MM_FONT_PAINT_TRANSPARENT, 0, "FLI"},
+        {8,  MM_PIXEL_COLOR, MM_PIXEL_INVERT, 1, 1, MM_FONT_PAINT_INVERT, 0, "FLIO"},
+        {16, MM_PIXEL_COLOR, MM_PIXEL_COLOR,  0, 1, MM_FONT_PAINT_OPAQUE, 0, "5FLBP"},
+        {24, MM_PIXEL_COLOR, MM_PIXEL_CLEAR,  1, 1, MM_FONT_PAINT_TRANSPARENT, 0, "FLPO"},
+        {32, MM_PIXEL_COLOR, MM_PIXEL_INVERT, 0, 1, MM_FONT_PAINT_INVERT, 0, "FLP"}
+    };
+    MMFontDrawRun services = {NULL, draw_run_rgb555, draw_run_rgb, draw_run_layout,
+                              draw_run_indexed, draw_run_packed, NULL};
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        TestDrawRun run = {0};
+        run.fail = cases[i].fail;
+        run.mode = -1;
+        services.context = &run;
+        services.outline = cases[i].boxed ? draw_run_outline : NULL;
+        assert(mm_font_draw_run(cases[i].depth, cases[i].ink, cases[i].paper, &services) == cases[i].ok);
+        assert(strcmp(run.events, cases[i].events) == 0 && run.mode == cases[i].mode);
+    }
+}
+
 typedef struct TestGlyphPlanes
 {
     unsigned char ink[32], paper[32];
@@ -988,6 +1090,7 @@ int main(void)
     check_font_paint();
     check_packed_font_paint();
     check_indexed_font_paint();
+    check_font_draw_run();
     check_glyph_composition();
     return 0;
 }

@@ -3360,6 +3360,11 @@ also calls the owning provider to release the active face on port teardown.
 rasterization. It requests the mask after placing the run, and the graphics
 port uses the same C89 placement for bounds and indexed drawing. Studio
 supplies the face's measurement and raster callbacks and handles fallback.
+`pixel_paint.c` dispatches the Studio text draw. It resolves foreground
+colour before layout and opaque paper after layout, chooses the indexed or
+packed painter, and frames the logical bounds after a successful draw.
+The graphics port supplies brush and surface services and reports whether
+the active provider supports software RGB555 drawing.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for
