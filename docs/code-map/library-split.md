@@ -8975,6 +8975,11 @@ exact-pair, handler-wide and command-wide scripts in that order. It reads
 the live command before each lookup and stops when a script consumes the
 command or removes the filtering object. Kauai validates the child script,
 updates command-handler registration and executes the selected script.
+`kidspace_sound.c` owns the attached and mouse sound instance IDs and the
+deferred mouse sound key. It resolves Wave before MIDI and delivers the
+last valid request when the outermost deferral ends. It preserves the
+existing suppression of new object sounds and stops old instances. Kauai
+supplies sound-manager access and virtual mouse sound dispatch.
 `native_avi_stream.c` owns the Windows stream's file, stream, decoder and
 DrawDib handles. It stages the open, unwinds partial acquisition in reverse
 order and maps relative frame indices to VfW samples. `video_stream_win.cpp`

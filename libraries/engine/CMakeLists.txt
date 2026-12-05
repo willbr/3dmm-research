@@ -667,7 +667,7 @@ target_sources(mm-engine-c89 PRIVATE src/script_resource.c src/script_runtime.c 
                                      src/chunky_listing.c src/chunky_decompile.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_resource.c src/kidspace_tile.c src/kidspace_placement.c
                                      src/kidspace_animation.c src/kidspace_mouse.c src/kidspace_routing.c
-                                     src/kidspace_filter.c)
+                                     src/kidspace_filter.c src/kidspace_sound.c)
 target_sources(mm-engine-c89 PRIVATE src/audioman.c)
 target_sources(mm-engine-c89 PRIVATE src/text_generation.c src/text_generation_math.c src/text_resource.c src/sound_resource.c src/wave.c src/midi.c src/sound_payload.c src/wave_import.c)
 set_target_properties(mm-engine-c89 PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -1627,6 +1627,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_mouse.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_routing.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_filter.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/kidspace_sound.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_generation.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_generation_math.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_resource.c"

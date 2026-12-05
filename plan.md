@@ -3345,8 +3345,13 @@ C89 now sequences Kidspace representation changes. It tries animation
 first, then graphical fallback, publishes the installed resource key,
 applies any remaining relative placement, cancels the old animation when
 requested, and dispatches the mouse sound last.
-Next, move Kidspace mouse sound lookup and deferral into C89, preserving
-Wave-before-MIDI lookup, nested deferral and the current playback policy.
+C89 now owns Kidspace's attached and mouse sound state. Mouse sound
+lookup tries Wave before MIDI and retains the last valid request across
+nested deferral. The existing policy for attached and mouse sounds stops
+previous instances and suppresses new playback.
+Next, move Kidspace FILL representation geometry and draw eligibility
+into C89, preserving registration, preferred dimensions, clipping and
+transparent fills.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -31915,3 +31915,34 @@ retail pixel comparisons. Static-caption suite `20261205T120613Z-167e0a15`
 kept all twelve prior comparison statuses. SDL and Marcus matched retail
 frame sequence and mixed PCM. SDL matched sound requests and reproduced
 its existing timing and fidelity differences against retail.
+
+## C89 Kidspace object sound (5 December 2026)
+
+The differential probe matched 231,936 modeled steps using 4,832 child
+slots from 700 descriptors in 13 retail archives. It matched 1,344 Wave
+dispatches and 15,000 simulated stop calls. The engine fixture covers
+Wave-before-MIDI precedence, MIDI fallback, the last valid deferred
+request, an unavailable manager, direct requests and instance cleanup.
+The existing suppression of new object sounds remains in effect. Strict
+C89 compilation passed on Windows x86 and x64 and Linux x64.
+
+Live Studio previewed original music through the SDL SoundFont backend,
+produced audible frames and returned the MIDI buffers when the music
+browser closed. The opening canvas, scene browser, selected scene, Help,
+save prompt and all sampled Movie Techniques screens matched the preceding
+build. Movie Techniques decoded 130 frames, presented 131 and queued and
+consumed 477,736 PCM bytes. All nine Studio V3dmm checks passed. Six VMM
+files, nine camera images and three Marcus fixture frames matched byte for
+byte.
+
+Classic x86 passed five focused tests and classic x64 passed nine. The
+32-test portable x64 suite included SDL sound, MIDI trace and sound resource
+coverage and passed alongside the separately run window lifecycle test.
+Native SDL passed eight of nine and reproduced the 24-pixel System font
+metrics mismatch in `font-gdi`.
+
+Fresh SDL and Marcus seeks matched all 260 retained canvases and their
+retail pixel comparisons. Static-caption suite `20261205T122745Z-125e0ecd`
+kept all twelve prior comparison statuses. SDL and Marcus matched retail
+frame sequence and mixed PCM. SDL matched sound requests and reproduced
+its existing timing and fidelity differences against retail.

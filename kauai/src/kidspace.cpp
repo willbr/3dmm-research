@@ -17,6 +17,7 @@
 #include "mm/kidspace_routing.h"
 #include "mm/kidspace_video.h"
 #include "mm/script_kidspace.h"
+#include "mm/sound_resource.h"
 #include "mm/string_wire.h"
 ASSERTNAME
 
@@ -51,6 +52,9 @@ static_assert(MM_KIDSPACE_TOOLTIP_HID == khidToolTip && MM_KIDSPACE_TOOLTIP_SUPP
               "Kidspace tooltip constants must match the engine");
 static_assert(MM_KIDSPACE_FILTER_NO_SCRIPT == chidNil && cidNil == 0 && hidNil == 0,
               "Kidspace command filter constants must match the engine");
+static_assert(MM_SOUND_WAVE == kctgWave && MM_SOUND_MIDI == kctgMidi &&
+                  MM_KIDSPACE_SOUND_NO_CHUNK == cnoNil && siiNil == 0,
+              "Kidspace sound constants must match the engine");
 
 namespace
 {
@@ -185,6 +189,44 @@ const MMKidspaceAnimationServices KidspaceGraphicObject::AnimationHost::services
         return host.Call([&] { return host.object->_FAdvanceFrame(); });
     }};
 
+struct KidspaceGraphicObject::SoundHost
+{
+    PKidspaceGraphicObject object;
+    std::exception_ptr error;
+
+    template <class Action> int Call(Action action)
+    {
+        try
+        {
+            action();
+            return 1;
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return -1;
+        }
+    }
+
+    void Rethrow() const
+    {
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    static const MMKidspaceObjectSoundServices services;
+};
+
+const MMKidspaceObjectSoundServices KidspaceGraphicObject::SoundHost::services{
+    [](void *) -> int { return vpsndm != pvNil; },
+    [](void *context, MMI32 instance) {
+        return static_cast<SoundHost *>(context)->Call([&] { vpsndm->Stop(instance); });
+    },
+    [](void *context, MMU32 type, MMU32 number) {
+        auto &host = *static_cast<SoundHost *>(context);
+        return host.Call([&] { host.object->SiiPlayMouseSound(type, number); });
+    }};
+
 static bool FindKidspaceChild(MMResourceCache *cache, ChunkTagOrType parentType, ChunkNumber parentNumber,
                               ChildChunkID slot, ChunkTagOrType type, ChildChunkIdentification *out)
 {
@@ -279,8 +321,6 @@ KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : Graphi
 {
     const auto allocator = Group::CollectionAllocator();
     AssertDo(mm_kidspace_filters_init(&_commandFilters, &allocator, Debug(1 +) 0), "invalid filter allocator");
-    _siiSound = siiNil;
-    _siiMouse = siiNil;
     _hidToolTipSrc = Hid();
 }
 
@@ -289,13 +329,9 @@ KidspaceGraphicObject::KidspaceGraphicObject(GraphicsObjectBlock *pgcb) : Graphi
 ***************************************************************************/
 KidspaceGraphicObject::~KidspaceGraphicObject(void)
 {
-    if (vpsndm != pvNil)
-    {
-        if (siiNil != _siiSound)
-            vpsndm->Stop(_siiSound);
-        if (siiNil != _siiMouse)
-            vpsndm->Stop(_siiMouse);
-    }
+    SoundHost host{this, {}};
+    mm_kidspace_sound_dispose(&_sounds, &host.services, &host);
+    host.Rethrow();
 
     if (_placement.streaming && _pgokd)
         mm_kidspace_owner_priority(_pgokd, crepToss);
@@ -1337,97 +1373,56 @@ long KidspaceGraphicObject::NfrCur(void)
 }
 
 /***************************************************************************
-    Play a sound and attach the sound to this KidspaceGraphicObject so that when the KidspaceGraphicObject
-    goes away, the sound will be killed.
+    Handle a request for sound attached to this KidspaceGraphicObject.
 ***************************************************************************/
-long KidspaceGraphicObject::SiiPlaySound(ChunkTagOrType ctg, ChunkNumber cno, long sqn, long vlm, long cactPlay, ulong dtsStart, long spr, long scl)
+long KidspaceGraphicObject::SiiPlaySound(ChunkTagOrType, ChunkNumber cno, long, long, long, ulong, long, long)
 {
     AssertThis(0);
 
-    if (pvNil == vpsndm)
-        return siiNil;
-
-    if (siiNil != _siiSound)
-        vpsndm->Stop(_siiSound);
-
-    if (cnoNil != cno)
-    {
-        return siiNil; // hack to disable tooltips
-        _siiSound = vpsndm->SiiPlay(_prca->Resources(), ctg, cno, sqn, vlm, cactPlay, dtsStart, spr, scl);
-    }
-    else
-        _siiSound = siiNil;
-
-    return _siiSound;
+    SoundHost host{this, {}};
+    mm_kidspace_sound_request(&_sounds, 0, cno, &host.services, &host);
+    host.Rethrow();
+    return siiNil;
 }
 
 /***************************************************************************
-    Defer or stop defering mouse sounds.
+    Defer or stop deferring mouse sounds.
 ***************************************************************************/
 void KidspaceGraphicObject::_DeferSnd(bool fDefer)
 {
     AssertThis(0);
 
-    if (fDefer)
-        _cactDeferSnd++;
-    else if (_cactDeferSnd > 0)
-    {
-        --_cactDeferSnd;
-        if (_cactDeferSnd == 0 && _fMouseSndDirty)
-            SiiPlayMouseSound(_ckiMouseSnd.ctg, _ckiMouseSnd.cno);
-    }
-    else
+    SoundHost host{this, {}};
+    const auto status = mm_kidspace_sound_defer(&_sounds, fDefer, &host.services, &host);
+    host.Rethrow();
+    if (status == 0)
         Bug("_cactDeferSnd is bad");
 }
 
 /***************************************************************************
-    Play a sound and attach the sound to this KidspaceGraphicObject as the mouse tracking
-    sound, so that when the KidspaceGraphicObject goes away and the mouse state changes,
-    the sound will be killed.
+    Handle a direct request for this object's mouse tracking sound.
 ***************************************************************************/
-long KidspaceGraphicObject::SiiPlayMouseSound(ChunkTagOrType ctg, ChunkNumber cno)
+long KidspaceGraphicObject::SiiPlayMouseSound(ChunkTagOrType, ChunkNumber cno)
 {
     AssertThis(0);
 
-    _fMouseSndDirty = fFalse;
-    if (pvNil == vpsndm)
-        return siiNil;
-
-    if (siiNil != _siiMouse)
-        vpsndm->Stop(_siiMouse);
-
-    if (cnoNil != cno) {
-        return siiNil; // hack to disable mouse sounds
-        _siiMouse = vpsndm->SiiPlay(_prca->Resources(), ctg, cno);
-    } else
-        _siiMouse = siiNil;
-
-    return _siiMouse;
+    SoundHost host{this, {}};
+    mm_kidspace_sound_request(&_sounds, 1, cno, &host.services, &host);
+    host.Rethrow();
+    return siiNil;
 }
 
 /***************************************************************************
-    Play a sound with the given chid as the current mouse tracking sound.
+    Resolve the slot for this object's mouse tracking sound.
 ***************************************************************************/
 void KidspaceGraphicObject::_PlayMouseSound(ChildChunkID chid)
 {
     AssertThis(0);
-    ChildChunkIdentification kid;
 
-    if (pvNil == vpsndm)
-        return;
-
-    if (!_FindDescriptorChild(chid, kctgWave, &kid) && !_FindDescriptorChild(chid, kctgMidi, &kid))
-    {
-        return;
-    }
-
-    if (_cactDeferSnd > 0)
-    {
-        _ckiMouseSnd = kid.cki;
-        _fMouseSndDirty = fTrue;
-    }
-    else
-        SiiPlayMouseSound(kid.cki.ctg, kid.cki.cno);
+    const auto binding = _pgokd ? mm_kidspace_owner_binding(_pgokd) : nullptr;
+    SoundHost host{this, {}};
+    mm_kidspace_sound_slot(&_sounds, _resourceCache, binding, chid, &host.services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************

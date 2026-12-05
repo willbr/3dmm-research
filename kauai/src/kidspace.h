@@ -19,6 +19,7 @@
 #include "mm/kidspace_filter.h"
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
+#include "mm/kidspace_sound.h"
 #include "mm/kidspace_tile.h"
 
 namespace GraphicalObjectRepresentation {
@@ -229,7 +230,6 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     bool _fRect : 1;          // whether to use rectangular hit testing exclusively
     bool _fNoHit : 1;         // invisible to the mouse
     bool _fNoHitKids : 1;     // children of this KidspaceGraphicObject are invisible to the mouse
-    bool _fMouseSndDirty : 1; // whether playing the mouse sound was deferred
 
     MMKidspaceAnimation _animation{nullptr, MM_KIDSPACE_ANIMATION_NO_SLOT, 0, 0};
     struct AnimationHost;
@@ -237,10 +237,8 @@ class KidspaceGraphicObject : public KidspaceGraphicObject_PAR
     MMKidspaceOwner *_pgokd = nullptr;
     bool _FindDescriptorChild(ChildChunkID, ChunkTagOrType, ChildChunkIdentification *);
 
-    long _siiSound;     // sound to kill when we go away
-    long _siiMouse;     // mouse tracking sound - kill it when we go away
-    ChunkIdentification _ckiMouseSnd;   // for deferred playing of the mouse sound
-    long _cactDeferSnd; // defer starting the mouse sound if this is > 0
+    MMKidspaceObjectSound _sounds{};
+    struct SoundHost;
 
     MMKidspaceFilters _commandFilters{};
     struct FilterHost;

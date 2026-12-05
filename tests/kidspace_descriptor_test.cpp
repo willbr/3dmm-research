@@ -13,6 +13,8 @@
 #include "mm/kidspace_mouse.h"
 #include "mm/kidspace_placement.h"
 #include "mm/kidspace_routing.h"
+#include "mm/kidspace_sound.h"
+#include "mm/sound_resource.h"
 #include "mm/kidspace_tile.h"
 #include "mm/kidspace_video.h"
 #include "mm/script_kidspace.h"
@@ -1445,6 +1447,92 @@ static void TestCommandFilters()
     }
 }
 
+static void TestObjectSounds()
+{
+    auto file = ChunkyFile::PcflCreateTemp();
+    CHECK(file);
+    const auto add = [&](ChunkTagOrType type) {
+        byte payload = 0;
+        ChunkNumber number;
+        CHECK(file->FAddPv(&payload, sizeof(payload), type, &number));
+        return number;
+    };
+    const auto descriptor = add('GOKD'), wave = add(MM_SOUND_WAVE), midi = add(MM_SOUND_MIDI);
+    CHECK(file->FAdoptChild('GOKD', descriptor, MM_SOUND_MIDI, midi, 10, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, MM_SOUND_WAVE, wave, 10, false));
+    CHECK(file->FAdoptChild('GOKD', descriptor, MM_SOUND_MIDI, midi, 11, false));
+    auto resources = ChunkyResourceFile::PcrfNew(file, 4096);
+    CHECK(resources);
+    const MMResourceObject binding{resources->CoreCache(), 'GOKD', descriptor, 0, 1};
+
+    using Key = std::pair<MMU32, MMU32>;
+    struct Host
+    {
+        MMKidspaceObjectSound sound{};
+        const MMKidspaceObjectSoundServices *services = nullptr;
+        bool available = true, failStop = false;
+        std::vector<Key> dispatched;
+        std::vector<MMI32> stopped;
+    } host;
+    const MMKidspaceObjectSoundServices services{
+        [](void *context) -> int { return static_cast<Host *>(context)->available; },
+        [](void *context, MMI32 instance) {
+            auto &host = *static_cast<Host *>(context);
+            host.stopped.push_back(instance);
+            return host.failStop ? -1 : 1;
+        },
+        [](void *context, MMU32 type, MMU32 number) {
+            auto &host = *static_cast<Host *>(context);
+            host.dispatched.emplace_back(type, number);
+            return mm_kidspace_sound_request(&host.sound, 1, number, host.services, &host);
+        }};
+    host.services = &services;
+    const auto select = [&](MMU32 slot) {
+        return mm_kidspace_sound_slot(&host.sound, binding.cache, &binding, slot, &services, &host);
+    };
+    const auto defer = [&](bool enter) { return mm_kidspace_sound_defer(&host.sound, enter, &services, &host); };
+    const auto request = [&](bool mouse, MMU32 number) {
+        return mm_kidspace_sound_request(&host.sound, mouse, number, &services, &host);
+    };
+    const Key waveKey{MM_SOUND_WAVE, wave}, midiKey{MM_SOUND_MIDI, midi};
+    CHECK(defer(false) == 0);
+    CHECK(select(10) == 1 && (host.dispatched == std::vector<Key>{waveKey}) && !host.sound.mouse);
+    CHECK(defer(true) == 1 && defer(true) == 1);
+    CHECK(select(10) == 1 && select(11) == 1 && select(99) == 1);
+    CHECK(host.sound.pending && host.sound.pending_type == MM_SOUND_MIDI && host.sound.pending_number == midi);
+    CHECK(defer(false) == 1 && (host.dispatched.size)() == 1);
+    CHECK(defer(false) == 1 && (host.dispatched == std::vector<Key>{waveKey, midiKey}));
+    CHECK(!host.sound.pending && !host.sound.defer_depth && host.stopped.empty());
+
+    host.sound.attached = 41;
+    host.sound.mouse = 42;
+    CHECK(defer(true) == 1 && select(10) == 1);
+    CHECK(request(false, wave) == 1 && host.sound.attached == 41 && host.sound.pending);
+    CHECK(request(true, wave) == 1 && host.sound.mouse == 42 && !host.sound.pending);
+    CHECK(defer(false) == 1 && (host.dispatched.size)() == 2);
+    CHECK((host.stopped == std::vector<MMI32>{41, 42}));
+
+    CHECK(defer(true) == 1 && select(11) == 1);
+    host.available = false;
+    CHECK(mm_kidspace_sound_slot(&host.sound, nullptr, nullptr, 10, &services, &host) == 1);
+    CHECK(defer(false) == 1 && !host.sound.pending && host.dispatched.back() == midiKey);
+    CHECK((host.dispatched.size)() == 3 && (host.stopped.size)() == 2 && host.sound.mouse == 42);
+    const auto nil = MM_KIDSPACE_SOUND_NO_CHUNK;
+    CHECK(request(false, nil) == 1 && host.sound.attached == 41);
+    mm_kidspace_sound_dispose(&host.sound, &services, &host);
+    CHECK((host.stopped.size)() == 2);
+    host.available = true;
+    mm_kidspace_sound_dispose(&host.sound, &services, &host);
+    CHECK((host.stopped == std::vector<MMI32>{41, 42, 41, 42}));
+    host.failStop = true;
+    CHECK(request(true, nil) == -1 && host.sound.mouse == 42);
+    host.failStop = false;
+    CHECK(request(true, nil) == 1 && request(false, nil) == 1);
+    CHECK(!host.sound.attached && !host.sound.mouse);
+    ReleasePpo(&resources);
+    ReleasePpo(&file);
+}
+
 int main()
 {
     for (bool big : {false, true})
@@ -1544,5 +1632,6 @@ int main()
     TestMouseRouting();
     TestTooltipRouting();
     TestCommandFilters();
+    TestObjectSounds();
     std::puts("Kidspace descriptors, representations, animation, routing and command filters passed.");
 }
