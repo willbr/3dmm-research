@@ -30691,3 +30691,34 @@ suite `20261205T034223Z-f94e6fa0`, and background suite
 suites byte for byte. The new SDL and Marcus runs matched the retained
 retail frame markers and reproduced all 54 comparison statuses,
 including 18 differences and 15 inconclusive results.
+
+## C89 glyph mask and colour patch buffers (5 December 2026)
+
+The Windows comparison matched 7,840 GDI mask records and 20,160 GDI
+colour patches against the parent build. FreeType matched 2,016 masks
+and 9,072 colour patches across outline, collection and bitmap fonts.
+The fixtures compared bounds, optional paper coverage, pixel bytes,
+empty runs and preservation of the destination. The FreeType cases
+also reused buffers across invalid and valid inputs.
+
+The buffer tests checked overflow, replacement, zeroed glyph planes
+and repeated release. AddressSanitizer passed the font fixture and
+18 other engine checks. The native strict C89 checks and the x86 and
+x64 Windows and Linux and ARM64 macOS cross-compiles passed. Native SDL
+passed `pixel-storage-gdi`, the borrowed-font lifetime check, 6,480 packed
+drawing comparisons and eight selected FreeType face checks. The
+existing System font metrics mismatch at 24 pixels and style 0 still
+fails the complete `font-gdi` fixture.
+
+Windows x64 passed 120 focused checks and skipped `marcus-asm`. The SDL
+runtime compile check, 30 x86 checks, standalone x86 renderer and 25
+Classic checks passed. SDL and Classic matched the prior save/load
+traces. All nine Studio V3dmm checks passed. Six VMM files, nine camera
+screenshots and three Marcus fixture frames matched the prior bytes.
+
+The static-caption suite `20261205T035420Z-6bb1bb6e`, scrolling-caption
+suite `20261205T035420Z-f89c16de`, and background suite
+`20261205T035420Z-d3e346a2` matched all 260 seek canvases from the prior
+suites byte for byte. The new SDL and Marcus runs matched the retained
+retail frame markers and reproduced all 54 comparison statuses,
+including 18 differences and 15 inconclusive results.

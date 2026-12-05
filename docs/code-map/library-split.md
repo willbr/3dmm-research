@@ -3411,6 +3411,11 @@ string table. It inserts the stock System face, retains GDI's TrueType
 filter and duplicate insertion order, and copies each logical font
 prefix. Studio publishes the table and the resolved System index
 together so a failed refresh leaves the active catalog usable.
+`font_buffers.c` allocates and releases the run mask and colour
+patch buffers. Coverage and optional paper share one allocation.
+Studio's GDI and FreeType faces fill those buffers directly, and the
+packed painter borrows the existing colour patch. Marcus captions
+transfer the same FreeType run storage to the caption scene owner.
 `host_text.c` converts counted host text and font names through the C89
 UTF codecs and the configured code-page provider. ANSI font names must
 round-trip through the provider, and UTF-8 and UTF-16 names are checked for

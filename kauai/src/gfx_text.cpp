@@ -209,9 +209,7 @@ bool GraphicsPort::_FDrawIndexedText(GraphicsDrawingData *drawing, const MMFontP
         [](void *context, MMU32 taggedBgr) { static_cast<IndexedPaint *>(context)->port._SetPixelBackgroundColor(taggedBgr); }};
     const MMPixelImage target{{_prgbPixels, _rcOff.Dxp(), _rcOff.Dyp(), _cbRow, _cbitPixel},
                               reinterpret_cast<const unsigned char *>(_rgclrPixels), 1 << _cbitPixel};
-    const MMFontPaintMask coverage{{mask.left, mask.top, mask.width, mask.height}, mask.pitch,
-                                   mask.coverage.data(), mask.background.data(), mask.coverage.size(),
-                                   mask.background.size()};
+    const MMFontPaintMask coverage = mm_font_mask_view(&mask);
     const MMPixelRect bounds = drawing->prcsClip ? MMPixelRect{clip.xpLeft, clip.ypTop, clip.xpRight, clip.ypBottom}
                                                  : MMPixelRect{};
     return mm_font_draw_indexed(&target, &placement, &coverage, ink, mode, paper, drawing->prcsClip ? &bounds : nullptr,

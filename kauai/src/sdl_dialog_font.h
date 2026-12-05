@@ -92,13 +92,14 @@ inline const ImFontLoader *Loader()
             KauaiFonts::Mask mask;
             if (!data.face->Rasterize(text, mask, false))
                 return false;
+            const auto &bounds = mask.bounds;
             glyph->Codepoint = codepoint;
             glyph->AdvanceX = width;
-            if (!mask.width || !mask.height)
+            if (!bounds.width || !bounds.height)
                 return true;
             const float density = source->RasterizerDensity * font->RasterizerDensity;
-            const int w = ImMax(1, static_cast<int>(std::round(mask.width * scale * density)));
-            const int h = ImMax(1, static_cast<int>(std::round(mask.height * scale * density)));
+            const int w = ImMax(1, static_cast<int>(std::round(bounds.width * scale * density)));
+            const int h = ImMax(1, static_cast<int>(std::round(bounds.height * scale * density)));
             const auto packed = ImFontAtlasPackAddRect(atlas, w, h);
             if (packed == ImFontAtlasRectId_Invalid)
                 return false;
@@ -109,9 +110,10 @@ inline const ImFontLoader *Loader()
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x)
                     rgba[y * w + x] =
-                        IM_COL32(255, 255, 255, mask.coverage[(y * mask.height / h) * mask.pitch + x * mask.width / w]);
-            glyph->X0 = std::round(mask.left * scale);
-            glyph->Y0 = std::round(mask.top * scale);
+                        IM_COL32(255, 255, 255, mask.planes.coverage[(y * bounds.height / h) * bounds.width +
+                                                                   x * bounds.width / w]);
+            glyph->X0 = std::round(bounds.left * scale);
+            glyph->Y0 = std::round(bounds.top * scale);
             glyph->X1 = glyph->X0 + w / density;
             glyph->Y1 = glyph->Y0 + h / density;
             glyph->Visible = true;

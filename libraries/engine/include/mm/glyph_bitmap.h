@@ -75,6 +75,18 @@ typedef struct MMGlyphPlanes
     unsigned char *coverage, *background;
 } MMGlyphPlanes;
 
+typedef struct MMFontMaskBuffer
+{
+    MMGlyphBounds bounds;
+    MMGlyphPlanes planes;
+    size_t bytes; /* Per plane, tightly packed. Coverage owns both planes. */
+} MMFontMaskBuffer;
+
+/* Start with a zeroed or owned buffer. Allocation replaces it with zeroed
+ * planes and empty bounds. Failure preserves the old buffer. */
+int mm_font_mask_allocate(void *, size_t bytes, int opaque, MMGlyphPlanes *);
+void mm_font_mask_clear(MMFontMaskBuffer *);
+
 /* Glyphs lend tightly packed masks and remain stable across both passes.
  * The allocator provides zeroed width-times-height planes, with a background
  * plane only for opaque runs. Empty bounds succeed without allocation.

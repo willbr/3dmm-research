@@ -39,73 +39,20 @@ class GdiFace final : public Face
 
     bool Rasterize(Text text, Mask &mask, bool opaqueBackground) override
     {
-        mask = {};
-        MMGlyphBounds bounds;
-        const auto allocate = [](void *context, std::size_t bytes, int opaque, MMGlyphPlanes *planes) -> int {
-            auto &out = *static_cast<Mask *>(context);
-            if (bytes > out.coverage.max_size())
-                return 0;
-            try
-            {
-                out.coverage.resize(bytes);
-                if (opaque)
-                    out.background.resize(bytes);
-            }
-            catch (const std::bad_alloc &)
-            {
-                return 0;
-            }
-            *planes = {out.coverage.data(), opaque ? out.background.data() : nullptr};
-            return 1;
-        };
-        if (!mm_gdi_face_rasterize(face.get(), NativeText(text), opaqueBackground, &bounds, &mask, allocate))
-        {
-            mask = {};
-            return false;
-        }
-        mask.left = bounds.left;
-        mask.top = bounds.top;
-        mask.width = mask.pitch = bounds.width;
-        mask.height = bounds.height;
-        return true;
+        return mm_gdi_face_rasterize(face.get(), NativeText(text), opaqueBackground, &mask) != 0;
     }
 
     bool Paint32(Text text, const KauaiPixels::Surface32 &destination, const Placement &placement,
                  std::uint32_t foreground, Background background, std::uint32_t backgroundColor,
                  Image32 &image) override
     {
-        image = {};
         const MMPixelSurface source{destination.pixels, destination.width, destination.height, destination.pitch, 32};
         const auto &logical = placement.logical;
         const auto &cell = placement.cell;
         const MMFontPlacement native{{logical.left, logical.top, logical.right, logical.bottom},
                                      {cell.left, cell.top, cell.right, cell.bottom}};
-        const auto allocate = [](void *context, std::size_t count) -> void * {
-            auto &pixels = static_cast<Image32 *>(context)->pixels;
-            if (count > pixels.max_size())
-                return nullptr;
-            try
-            {
-                pixels.resize(count);
-                return pixels.data();
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
-        };
-        MMPixelRect bounds;
-        if (!mm_gdi_face_paint32(face.get(), NativeText(text), &source, &native, foreground,
-                                 static_cast<int>(background), backgroundColor, &bounds, &image, allocate))
-        {
-            image = {};
-            return false;
-        }
-        image.left = bounds.left;
-        image.top = bounds.top;
-        image.width = bounds.right - bounds.left;
-        image.height = bounds.bottom - bounds.top;
-        return true;
+        return mm_gdi_face_paint32(face.get(), NativeText(text), &source, &native, foreground,
+                                   static_cast<int>(background), backgroundColor, &image) != 0;
     }
 };
 } // namespace

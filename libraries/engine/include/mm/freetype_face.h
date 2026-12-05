@@ -77,6 +77,10 @@ int mm_freetype_measure(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeTe
 int mm_freetype_rasterize(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeText *, int opaque, int underline,
                           MMGlyphBounds *, void *, int (*allocate)(void *, size_t, int, MMGlyphPlanes *));
 
+/* Replace an owned mask with the rendered run, or empty it on failure. */
+int mm_freetype_rasterize_owned(MMFreeTypeFace *, const MMTextHost *, const MMFreeTypeText *,
+                                int opaque, int underline, MMFontMaskBuffer *);
+
 #ifdef __cplusplus
 }
 #endif

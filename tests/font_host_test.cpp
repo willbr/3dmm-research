@@ -206,7 +206,7 @@ int main(int argc, char **argv)
         CHECK(actual && alias && actual->Measure({"AV fj", 5}, expected) && alias->Measure({"AV fj", 5}, measured));
         CHECK(expected.cellHeight == measured.cellHeight && expected.advance == measured.advance &&
               expected.ascent == measured.ascent);
-        CHECK(alias->Rasterize({"AV fj", 5}, mask) && !mask.coverage.empty());
+        CHECK(alias->Rasterize({"AV fj", 5}, mask) && mask.bytes != 0);
     }
     root.recursive = 0;
     CHECK(!mm_freetype_host_configure(host.get(), &config)); // The outline lives two levels down.

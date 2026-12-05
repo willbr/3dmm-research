@@ -43,8 +43,7 @@ bool Face::DrawPacked(Text text, const KauaiPixels::PackedSurface &destination, 
                 if (!paint.face.Paint32(paint.text, surface, paint.placement, paint.foreground, paint.background,
                                         paint.backgroundColor, paint.image))
                     return 0;
-                const auto &image = paint.image;
-                *out = {image.pixels.data(), image.pixels.size(), image.left, image.top, image.width, image.height};
+                *out = paint.image.view;
                 return 1;
             }
             catch (...)

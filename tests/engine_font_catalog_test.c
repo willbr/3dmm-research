@@ -1465,6 +1465,42 @@ static void check_glyph_composition(void)
     assert(!memcmp(planes.ink, "\0\0\0\0\0\0\0\0\0\xff\xff\xff", 12));
 }
 
+static void check_owned_font_buffers(void)
+{
+    MMFontMaskBuffer mask = {0};
+    MMFontImageBuffer image = {0};
+    MMGlyphPlanes planes;
+    MMFontPaintMask view;
+    const MMPixelRect patch = {2, 3, 5, 5};
+    void *pixels;
+
+    assert(mm_font_mask_allocate(&mask, 4, 1, &planes));
+    assert(planes.background == planes.coverage + 4 && mask.bytes == 4);
+    assert(!memcmp(planes.coverage, "\0\0\0\0\0\0\0\0", 8));
+    mask.bounds.width = mask.bounds.height = 2;
+    planes.coverage[0] = 128;
+    planes.background[0] = 255;
+    assert(!mm_font_mask_allocate(&mask, (size_t)-1, 1, &planes));
+    view = mm_font_mask_view(&mask);
+    assert(view.pitch == 2 && view.ink_bytes == 4 && view.paper_bytes == 4 &&
+           view.ink[0] == 128 && view.paper[0] == 255);
+    assert(mm_font_mask_allocate(&mask, 2, 0, &planes));
+    assert(!planes.background && !planes.coverage[0] && !mask.bounds.width);
+    mm_font_mask_clear(&mask);
+    mm_font_mask_clear(&mask);
+    assert(!mask.bytes && !mask.planes.coverage && !mask.planes.background);
+
+    pixels = mm_font_image_allocate(&image, 6);
+    assert(pixels && image.view.pixels == pixels && image.view.count == 6);
+    mm_font_image_set_bounds(&image, &patch);
+    assert(!mm_font_image_allocate(&image, (size_t)-1));
+    assert(image.view.left == 2 && image.view.top == 3 && image.view.width == 3 && image.view.height == 2 &&
+           image.view.pixels == pixels && image.view.count == 6);
+    mm_font_image_clear(&image);
+    mm_font_image_clear(&image);
+    assert(!image.view.pixels && !image.view.count && !image.view.width);
+}
+
 int main(void)
 {
     static const size_t all[] = {13, 9, 15, 4, 10, 11};
@@ -1514,5 +1550,6 @@ int main(void)
     check_gdi_font_mask();
     check_gdi_font_colour();
     check_glyph_composition();
+    check_owned_font_buffers();
     return 0;
 }

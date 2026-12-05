@@ -43,36 +43,8 @@ class FreeTypeFace final : public Face
     }
     bool Rasterize(Text text, Mask &mask, bool opaque) override
     {
-        mask = {};
         const MMFreeTypeText input{text.data, text.units, TextUnit(text.encoding)};
-        MMGlyphBounds bounds;
-        Mask result;
-        if (!mm_freetype_rasterize(face.get(), KauaiText::Services(), &input, opaque, underline, &bounds, &result,
-                                  [](void *context, std::size_t size, int opaque, MMGlyphPlanes *planes) -> int {
-            auto &result = *static_cast<Mask *>(context);
-            try
-            {
-                result.coverage.resize(size);
-                planes->coverage = result.coverage.data();
-                if (opaque)
-                {
-                    result.background.resize(size);
-                    planes->background = result.background.data();
-                }
-                return 1;
-            }
-            catch (...)
-            {
-                return 0;
-            }
-        }))
-            return false;
-        result.left = bounds.left;
-        result.top = bounds.top;
-        result.width = result.pitch = bounds.width;
-        result.height = bounds.height;
-        mask = std::move(result);
-        return true;
+        return mm_freetype_rasterize_owned(face.get(), KauaiText::Services(), &input, opaque, underline, &mask) != 0;
     }
 };
 } // namespace

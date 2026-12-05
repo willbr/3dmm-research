@@ -2,13 +2,12 @@
 #include "font_services.h"
 #include "mm/font_paint.h"
 #include "pixel_canvas.h"
-#include <new>
 namespace KauaiFonts
 {
 bool Face::Paint32(Text text, const KauaiPixels::Surface32 &destination, const Placement &placement,
                    std::uint32_t foreground, Background background, std::uint32_t backgroundColor, Image32 &image)
 {
-    image = {};
+    mm_font_image_clear(&image);
     static_assert(static_cast<int>(Background::transparent) == MM_FONT_PAINT_TRANSPARENT &&
                   static_cast<int>(Background::opaque) == MM_FONT_PAINT_OPAQUE &&
                   static_cast<int>(Background::invert) == MM_FONT_PAINT_INVERT, "text background modes");
@@ -22,31 +21,8 @@ bool Face::Paint32(Text text, const KauaiPixels::Surface32 &destination, const P
     const MMFontPlacement native{{placement.logical.left, placement.logical.top,
                                   placement.logical.right, placement.logical.bottom},
                                  {placement.cell.left, placement.cell.top, placement.cell.right, placement.cell.bottom}};
-    const MMFontPaintMask coverage{{mask.left, mask.top, mask.width, mask.height}, mask.pitch,
-                                   mask.coverage.data(), mask.background.data(), mask.coverage.size(),
-                                   mask.background.size()};
-    MMPixelRect bounds;
-    if (!mm_font_paint32(&source, &native, &coverage, foreground, static_cast<int>(background), backgroundColor,
-                         &image, [](void *context, std::size_t count) -> void * {
-            auto &pixels = static_cast<Image32 *>(context)->pixels;
-            if (count > pixels.max_size())
-                return nullptr;
-            try
-            {
-                pixels.resize(count);
-                return pixels.data();
-            }
-            catch (const std::bad_alloc &)
-            {
-                return nullptr;
-            }
-        }, &bounds))
-        return false;
-    image.left = bounds.left;
-    image.top = bounds.top;
-    image.width = bounds.right - bounds.left;
-    image.height = bounds.bottom - bounds.top;
-    return true;
+    return mm_font_paint32_owned(&source, &native, &mask, foreground, static_cast<int>(background), backgroundColor,
+                                 &image) != 0;
 }
 bool Place(const Metrics &metrics, std::int32_t x, std::int32_t y, Horizontal horizontal, Vertical vertical,
            Placement &placement)

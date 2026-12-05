@@ -119,40 +119,22 @@ static int measure_text(void *context, const unsigned short *chars, MMI32 count,
     return 1;
 }
 
-static int allocate_planes(void *context, size_t size, int opaque, MMGlyphPlanes *planes)
-{
-    MMCaptionMaskOwner *mask = context;
-    const size_t count = opaque ? 2 : 1;
-    unsigned char *bytes;
-    if (size > (size_t)-1 / count)
-        return 0;
-    bytes = calloc(count, size);
-    if (!bytes)
-        return 0;
-    planes->coverage = bytes;
-    planes->background = opaque ? bytes + size : NULL;
-    mask->bytes = size * count;
-    mask->owner = bytes;
-    mask->release = free;
-    mask->raster.ink = planes->coverage;
-    mask->raster.paper = planes->background;
-    return 1;
-}
-
 static int render_text(MMCaptionFontHost *host, MMFreeTypeFace *face, int underline, const MMFreeTypeText *text,
                        int opaque, MMCaptionMaskOwner *out)
 {
     MMCaptionMaskOwner mask = {0};
-    MMGlyphBounds bounds;
-    if (!face || !mm_freetype_rasterize(face, host->text, text, opaque, underline, &bounds, &mask, allocate_planes))
-    {
-        free(mask.owner);
+    MMFontMaskBuffer rendered = {0};
+    if (!face || !mm_freetype_rasterize_owned(face, host->text, text, opaque, underline, &rendered))
         return 0;
-    }
-    mask.raster.geometry.left = bounds.left;
-    mask.raster.geometry.top = bounds.top;
-    mask.raster.geometry.width = mask.raster.geometry.pitch = bounds.width;
-    mask.raster.geometry.height = bounds.height;
+    mask.owner = rendered.planes.coverage;
+    mask.release = mask.owner ? free : NULL;
+    mask.bytes = rendered.bytes * (rendered.planes.background ? 2 : 1);
+    mask.raster.ink = rendered.planes.coverage;
+    mask.raster.paper = rendered.planes.background;
+    mask.raster.geometry.left = rendered.bounds.left;
+    mask.raster.geometry.top = rendered.bounds.top;
+    mask.raster.geometry.width = mask.raster.geometry.pitch = rendered.bounds.width;
+    mask.raster.geometry.height = rendered.bounds.height;
     mask.raster.density = 1.0f;
     *out = mask;
     return 1;

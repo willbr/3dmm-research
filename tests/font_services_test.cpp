@@ -22,10 +22,12 @@ class TestFace : public KauaiFonts::Face
     }
     bool Rasterize(KauaiFonts::Text, KauaiFonts::Mask &mask, bool) override
     {
-        mask = {};
-        mask.width = mask.pitch = invalid ? 10 : 2;
-        mask.height = 1;
-        mask.coverage = {128, 255};
+        MMGlyphPlanes planes;
+        if (!mm_font_mask_allocate(static_cast<MMFontMaskBuffer *>(&mask), 2, 0, &planes))
+            return false;
+        mask.bounds = {0, 0, invalid ? 10 : 2, 1};
+        planes.coverage[0] = 128;
+        planes.coverage[1] = 255;
         return true;
     }
 };
@@ -83,14 +85,15 @@ int main()
     if (!Place({2, 1, 1, 0}, 1, 1, Horizontal::left, Vertical::top, glyph))
         return 1;
     Image32 image;
-    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::transparent, 0, image) || image.left != 1 ||
-        image.top != 1 || image.width != 2 || image.height != 1 || image.pixels[0] != 0x881119 ||
-        image.pixels[1] != 0xFF0000)
+    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::transparent, 0, image) ||
+        image.view.left != 1 || image.view.top != 1 || image.view.width != 2 || image.view.height != 1 ||
+        image.Pixels()[0] != 0x881119 || image.Pixels()[1] != 0xFF0000)
         return 1;
     if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::opaque, 0xFF, image) ||
-        image.pixels[0] != 0x80007F)
+        image.Pixels()[0] != 0x80007F)
         return 1;
-    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::invert, 0, image) || image.pixels[0] != 0xF76E66)
+    if (!face.Paint32({"A", 1}, surface, glyph, 0xFF0000, Background::invert, 0, image) ||
+        image.Pixels()[0] != 0xF76E66)
         return 1;
     // Frozen half-coverage red over white: preserve untouched packed samples,
     // clear RGB555's unused bit for ink and retain row padding/clip holes.
@@ -132,7 +135,8 @@ int main()
         ReleasePpo(&region);
     }
     face.invalid = true;
-    if (face.Paint32({"A", 1}, surface, glyph, 0, Background::transparent, 0, image))
+    if (face.Paint32({"A", 1}, surface, glyph, 0, Background::transparent, 0, image) ||
+        image.view.count || image.view.pixels)
         return 1;
     for (auto pixel : pixels)
         if (pixel != 0x112233)

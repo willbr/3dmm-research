@@ -19,6 +19,8 @@ typedef struct MMFontPaintMask
     size_t ink_bytes, paper_bytes;
 } MMFontPaintMask;
 
+MMFontPaintMask mm_font_mask_view(const MMFontMaskBuffer *);
+
 /* Plan a top-down, tightly packed 32-bit GDI mask surface with space for
  * overhang around the advance and cell. The host attaches its bitmap pixels.
  * Failure leaves the surface and origin intact. */
@@ -69,6 +71,21 @@ typedef struct MMFontPaintImage
     size_t count;
     MMI32 left, top, width, height;
 } MMFontPaintImage;
+
+typedef struct MMFontImageBuffer
+{
+    MMFontPaintImage view;
+} MMFontImageBuffer;
+
+/* Start with a zeroed or owned buffer. Allocation replaces it with a
+ * writable patch of the requested size. Failure leaves the buffer intact. */
+void *mm_font_image_allocate(void *, size_t count);
+void mm_font_image_clear(MMFontImageBuffer *);
+void mm_font_image_set_bounds(MMFontImageBuffer *, const MMPixelRect *);
+
+/* Replace an owned output with a composed patch, or empty it on failure. */
+int mm_font_paint32_owned(const MMPixelSurface *, const MMFontPlacement *, const MMFontMaskBuffer *,
+                          MMU32 ink, int mode, MMU32 paper, MMFontImageBuffer *);
 
 typedef struct MMFontPackedPaint
 {

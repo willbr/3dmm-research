@@ -171,8 +171,7 @@ typedef struct GdiRaster
     HDC dc;
     MMGdiText text;
     MMI32 origin;
-    void *context;
-    int (*allocate)(void *, size_t, int, MMGlyphPlanes *);
+    MMFontMaskBuffer *out;
 } GdiRaster;
 
 static int draw_mask(void *context, int opaque)
@@ -188,11 +187,10 @@ static int draw_mask(void *context, int opaque)
 static int allocate_mask(void *context, size_t bytes, int opaque, MMGlyphPlanes *planes)
 {
     const GdiRaster *raster = context;
-    return raster->allocate(raster->context, bytes, opaque, planes);
+    return mm_font_mask_allocate(raster->out, bytes, opaque, planes);
 }
 
-int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMGlyphBounds *bounds, void *context,
-                          int (*allocate)(void *, size_t, int, MMGlyphPlanes *))
+int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMFontMaskBuffer *out)
 {
     MMFontCellMetrics cell;
     MMI32 advance;
@@ -202,28 +200,26 @@ int mm_gdi_face_rasterize(MMGdiFace *face, MMGdiText text, int opaque, MMGlyphBo
     MMFontGdiMask services = {NULL, draw_mask, allocate_mask};
     int ok = 0;
 
+    mm_font_mask_clear(out);
     if (!mm_gdi_face_measure(face, text, &cell, &advance))
         return 0;
     if (!text.count)
-    {
-        const MMGlyphBounds empty = {0};
-        *bounds = empty;
         return 1;
-    }
     if (!mm_font_gdi_mask_surface(advance, cell.cell_height, &surface, &raster.origin))
         return 0;
     raster.dc = face->dc;
     raster.text = text;
-    raster.context = context;
-    raster.allocate = allocate;
+    raster.out = out;
     services.context = &raster;
     if (create_bitmap(&bitmap, face->dc, surface.width, surface.height, &surface) &&
         select_object(face->dc, face->monochrome))
     {
         mm_gdi_set_text_alignment(face->dc, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP);
-        ok = mm_font_gdi_raster_mask(&surface, raster.origin, opaque, &services, bounds);
+        ok = mm_font_gdi_raster_mask(&surface, raster.origin, opaque, &services, &out->bounds);
     }
     close_bitmap(&bitmap, face->dc);
+    if (!ok)
+        mm_font_mask_clear(out);
     return ok;
 }
 
@@ -232,15 +228,14 @@ typedef struct GdiPaint
     MMGdiFace *face;
     MMGdiText text;
     MMU32 ink, paper;
-    void *context;
-    void *(*allocate)(void *, size_t);
+    MMFontImageBuffer *out;
     GdiBitmap bitmap;
 } GdiPaint;
 
 static void *allocate_image(void *context, size_t count)
 {
     const GdiPaint *paint = context;
-    return paint->allocate(paint->context, count);
+    return mm_font_image_allocate(paint->out, count);
 }
 
 static int create_patch(void *context, MMI32 width, MMI32 height, MMPixelSurface *surface)
@@ -263,33 +258,31 @@ static int draw_patch(void *context, MMI32 x, MMI32 y, int opaque)
 }
 
 int mm_gdi_face_paint32(MMGdiFace *face, MMGdiText text, const MMPixelSurface *source,
-                       const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper, MMPixelRect *bounds,
-                       void *context, void *(*allocate)(void *, size_t))
+                       const MMFontPlacement *placement, MMU32 ink, int mode, MMU32 paper, MMFontImageBuffer *out)
 {
     MMFontCellMetrics cell;
     MMI32 advance;
     GdiPaint paint = {0};
     MMFontGdiPaint services = {NULL, allocate_image, create_patch, draw_patch};
+    MMPixelRect bounds;
     int ok;
 
+    mm_font_image_clear(out);
     if (!mm_gdi_face_measure(face, text, &cell, &advance))
         return 0;
     if (!text.count)
-    {
-        const MMPixelRect empty = {0};
-        if (!mm_pixel_surface_valid(source))
-            return 0;
-        *bounds = empty;
-        return 1;
-    }
+        return mm_pixel_surface_valid(source);
     paint.face = face;
     paint.text = text;
     paint.ink = RGB(ink >> 16, ink >> 8, ink);
     paint.paper = RGB(paper >> 16, paper >> 8, paper);
-    paint.context = context;
-    paint.allocate = allocate;
+    paint.out = out;
     services.context = &paint;
-    ok = mm_font_gdi_paint32(source, placement, cell.cell_height, cell.leading, mode, &services, bounds);
+    ok = mm_font_gdi_paint32(source, placement, cell.cell_height, cell.leading, mode, &services, &bounds);
     close_bitmap(&paint.bitmap, face->dc);
+    if (ok)
+        mm_font_image_set_bounds(out, &bounds);
+    else
+        mm_font_image_clear(out);
     return ok;
 }

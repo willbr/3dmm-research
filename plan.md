@@ -3137,10 +3137,14 @@ enumerates native TrueType families. It preserves the legacy collation,
 duplicate rows, family numbers and logical font attributes. Studio
 publishes the completed catalog and System index together.
 
-Next, move Studio's glyph mask and colour patch storage into C89
-buffers used by the GDI and FreeType faces. Preserve empty runs, the
-coverage and paper planes, and the packed-pixel output while simplifying
-the C++ face adapters.
+Studio's GDI and FreeType faces now return C89-owned glyph masks and
+colour patches. Marcus captions share the FreeType mask allocator.
+The existing callers borrow the tightly packed pixels through painting
+and release the buffers through C89.
+
+Next, move Studio's font-face dispatch into a C89 provider, starting
+with counted measurement and glyph mask rendering. Preserve the
+per-port cache keys, provider fallback and caller-visible metrics.
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
 

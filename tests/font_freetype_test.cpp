@@ -25,6 +25,12 @@ static std::string Family(const MMFontSource &source)
 {
     return {source.info.face.family, source.info.face.family_length};
 }
+static bool SamePlanes(const KauaiFonts::Mask &a, const KauaiFonts::Mask &b)
+{
+    return a.bytes == b.bytes && bool(a.planes.background) == bool(b.planes.background) &&
+           (!a.bytes || (!std::memcmp(a.planes.coverage, b.planes.coverage, a.bytes) &&
+                         (!a.planes.background || !std::memcmp(a.planes.background, b.planes.background, a.bytes))));
+}
 int main(int argc, char **argv)
 {
     using namespace KauaiFonts;
@@ -213,9 +219,11 @@ int main(int argc, char **argv)
     Mask beforeReplacement, afterReplacement;
     CHECK(bundledFace->Rasterize({malformed, 4, Encoding::utf16}, beforeReplacement, true) &&
           bundledFace->Rasterize({replaced, 4, Encoding::utf16}, afterReplacement, true));
-    CHECK(beforeReplacement.left == afterReplacement.left && beforeReplacement.top == afterReplacement.top &&
-          beforeReplacement.width == afterReplacement.width && beforeReplacement.height == afterReplacement.height &&
-          beforeReplacement.coverage == afterReplacement.coverage && beforeReplacement.background == afterReplacement.background);
+    CHECK(beforeReplacement.bounds.left == afterReplacement.bounds.left &&
+          beforeReplacement.bounds.top == afterReplacement.bounds.top &&
+          beforeReplacement.bounds.width == afterReplacement.bounds.width &&
+          beforeReplacement.bounds.height == afterReplacement.bounds.height &&
+          SamePlanes(beforeReplacement, afterReplacement));
     if (!regularInfo.front().bold)
         for (int pixels : {18, 36, 48, 72})
         {
@@ -232,8 +240,8 @@ int main(int argc, char **argv)
                   bold->Measure({phrase, sizeof(phrase) - 1}, b));
             CHECK(b.advance == a.advance + sizeof(phrase) - 1 && b.cellHeight == a.cellHeight && b.ascent == a.ascent);
             CHECK(normal->Rasterize({"H", 1}, plainInk) && bold->Rasterize({"H", 1}, boldInk));
-            CHECK(boldInk.height == plainInk.height && boldInk.top == plainInk.top &&
-                  boldInk.width == plainInk.width + 1);
+            CHECK(boldInk.bounds.height == plainInk.bounds.height && boldInk.bounds.top == plainInk.bounds.top &&
+                  boldInk.bounds.width == plainInk.bounds.width + 1);
         }
     for (int source = 1; source < 3; ++source)
     {
@@ -259,26 +267,27 @@ int main(int argc, char **argv)
             CHECK(a.advance > 0 && a.advance == b.advance && a.cellHeight == b.cellHeight && a.ascent > 0);
             CHECK(face->Rasterize({narrow, 6}, first, true));
             CHECK(face->Rasterize({wide, 6, Encoding::utf16}, again, true));
-            CHECK(first.width == again.width && first.height == again.height && first.left == again.left &&
-                  first.top == again.top && first.coverage == again.coverage && first.background == again.background &&
-                  !first.coverage.empty());
+            CHECK(first.bounds.width == again.bounds.width && first.bounds.height == again.bounds.height &&
+                  first.bounds.left == again.bounds.left && first.bounds.top == again.bounds.top &&
+                  SamePlanes(first, again) && first.bytes != 0);
             bool ink = false;
-            for (auto alpha : first.coverage)
+            for (std::size_t i = 0; i < first.bytes; ++i)
             {
+                const auto alpha = first.planes.coverage[i];
                 CHECK(alpha == 0 || alpha == 255);
                 ink |= alpha != 0;
             }
             CHECK(ink);
             Mask repeat;
             CHECK(face->Rasterize({narrow, 6}, repeat, true));
-            CHECK(repeat.coverage == first.coverage);
+            CHECK(SamePlanes(repeat, first));
             std::vector<std::uint32_t> pixels(256 * 128, 0x112233);
             KauaiPixels::Surface32 surface = {pixels.data(), 256, 128, 256 * 4};
             Placement placement;
             CHECK(Place(a, 15, 15, Horizontal::left, Vertical::top, placement));
             Image32 image;
             CHECK(face->Paint32({narrow, 6}, surface, placement, 0xFF0000, Background::opaque, 0xFFFFFF, image));
-            CHECK(image.width > 0 && image.height > 0 && !image.pixels.empty());
+            CHECK(image.view.width > 0 && image.view.height > 0 && image.view.count != 0);
             for (auto pixel : pixels)
                 CHECK(pixel == 0x112233);
             CHECK(!face->Measure({nullptr, 1}, b));
@@ -313,9 +322,16 @@ int main(int argc, char **argv)
     Mask gray;
     CHECK(smooth->Rasterize({"AV fj", 5}, gray));
     bool fractional = false;
-    for (auto alpha : gray.coverage)
+    for (std::size_t i = 0; i < gray.bytes; ++i)
+    {
+        const auto alpha = gray.planes.coverage[i];
         fractional |= alpha != 0 && alpha != 255;
+    }
     CHECK(fractional);
+    CHECK(smooth->Rasterize({nullptr, 0}, gray) && !gray.bytes && !gray.planes.coverage && !gray.bounds.width);
+    CHECK(smooth->Rasterize({"AV", 2}, gray, true) && gray.planes.background);
+    CHECK(!smooth->Rasterize({nullptr, 1}, gray) && !gray.bytes && !gray.planes.coverage &&
+          !gray.planes.background && !gray.bounds.width);
     options.useCellMetrics = true;
     options.cellMetrics = {0, 23, 18, 2};
     auto compatible = CreateFreeTypeFace(Read(argv[1]), options);
@@ -337,12 +353,14 @@ int main(int argc, char **argv)
           enlargedMetrics.ascent == originalMetrics.ascent * 2);
     CHECK(originalBitmap->Rasterize({"AV", 2}, originalMask, true) &&
           enlargedBitmap->Rasterize({"AV", 2}, enlargedMask, true));
-    CHECK(enlargedMask.width == originalMask.width * 2 && enlargedMask.height == originalMask.height * 2 &&
-          enlargedMask.left == originalMask.left * 2 && enlargedMask.top == originalMask.top * 2);
-    for (int y = 0; y < enlargedMask.height; ++y)
-        for (int x = 0; x < enlargedMask.width; ++x)
-            CHECK(enlargedMask.coverage[std::size_t(y) * enlargedMask.pitch + x] ==
-                  originalMask.coverage[std::size_t(y / 2) * originalMask.pitch + x / 2]);
+    const auto &small = originalMask.bounds;
+    const auto &large = enlargedMask.bounds;
+    CHECK(large.width == small.width * 2 && large.height == small.height * 2 &&
+          large.left == small.left * 2 && large.top == small.top * 2);
+    for (int y = 0; y < large.height; ++y)
+        for (int x = 0; x < large.width; ++x)
+            CHECK(enlargedMask.planes.coverage[std::size_t(y) * large.width + x] ==
+                  originalMask.planes.coverage[std::size_t(y / 2) * small.width + x / 2]);
     std::puts("FreeType: TrueType/WinFNT, encoding, styles, coverage, cell metrics, repeat rendering and color "
               "painting passed.");
     return 0;

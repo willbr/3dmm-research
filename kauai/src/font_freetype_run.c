@@ -124,3 +124,13 @@ int mm_freetype_rasterize(MMFreeTypeFace *face, const MMTextHost *host, const MM
         free(glyphs.data);
     return ok;
 }
+
+int mm_freetype_rasterize_owned(MMFreeTypeFace *face, const MMTextHost *host, const MMFreeTypeText *text,
+                                int opaque, int underline, MMFontMaskBuffer *out)
+{
+    mm_font_mask_clear(out);
+    if (mm_freetype_rasterize(face, host, text, opaque, underline, &out->bounds, out, mm_font_mask_allocate))
+        return 1;
+    mm_font_mask_clear(out);
+    return 0;
+}

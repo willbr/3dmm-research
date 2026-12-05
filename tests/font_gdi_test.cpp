@@ -352,7 +352,7 @@ int main()
                                     if (!face || !face->Measure({text, static_cast<std::size_t>(length)}, measured) ||
                                         measured.advance != expected.right - expected.left ||
                                         !face->Rasterize({text, static_cast<std::size_t>(length)}, mask, true) ||
-                                        mask.coverage.empty() || mask.background.empty())
+                                        !mask.planes.coverage || !mask.planes.background)
                                         return 1;
                                     KauaiFonts::Metrics narrow, wide;
                                     const char16_t unicode[] = u"AV fj";
@@ -449,7 +449,7 @@ int main()
                     !portable->Measure({"AV fj\xE9", 6}, metrics) ||
                     metrics.ascent != expected.tmAscent || metrics.cellHeight != expected.tmHeight ||
                     metrics.externalLeading != expected.tmExternalLeading ||
-                    !portable->Rasterize({"AV fj\xE9", 6}, glyphs, true) || glyphs.coverage.empty())
+                    !portable->Rasterize({"AV fj\xE9", 6}, glyphs, true) || !glyphs.bytes)
                     return 1;
                 ++selectedFaces;
             }

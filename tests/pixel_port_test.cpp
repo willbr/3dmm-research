@@ -330,27 +330,29 @@ static bool TextDrawing()
                                     auto raw = ReadPixel(expected.data(), pitch, depth, x, y);
                                     if (depth >= 16)
                                     {
-                                        if (x < image.left || x >= image.left + image.width || y < image.top ||
-                                            y >= image.top + image.height)
+                                        const auto &patch = image.view;
+                                        if (x < patch.left || x >= patch.left + patch.width || y < patch.top ||
+                                            y >= patch.top + patch.height)
                                             continue;
-                                        raw = image.pixels[(y - image.top) * image.width + x - image.left];
+                                        raw = image.Pixels()[(y - patch.top) * patch.width + x - patch.left];
                                         if (depth == 16)
                                             raw = ((raw >> 9) & 0x7C00) | ((raw >> 6) & 0x3E0) | ((raw >> 3) & 0x1F);
                                     }
                                     else
                                     {
-                                        const int mx = x - cellLeft - mask.left, my = y - cellTop - mask.top;
-                                        const bool covered = mx >= 0 && mx < mask.width && my >= 0 && my < mask.height;
+                                        const auto &bounds = mask.bounds;
+                                        const int mx = x - cellLeft - bounds.left, my = y - cellTop - bounds.top;
+                                        const bool covered = mx >= 0 && mx < bounds.width && my >= 0 && my < bounds.height;
                                         if (background == 2 && x >= left && x < left + metrics.advance && y >= top &&
                                             y < top + h)
                                             raw ^= (1u << depth) - 1;
                                         if (background == 1 &&
-                                            (mask.background.empty()
+                                            (!mask.planes.background
                                                  ? x >= cellLeft && x < cellLeft + metrics.advance && y >= cellTop &&
                                                        y < cellTop + metrics.cellHeight
-                                                 : covered && mask.background[my * mask.pitch + mx] >= 128))
+                                                 : covered && mask.planes.background[my * bounds.width + mx] >= 128))
                                             raw = 0;
-                                        if (covered && mask.coverage[my * mask.pitch + mx] >= 128)
+                                        if (covered && mask.planes.coverage[my * bounds.width + mx] >= 128)
                                             raw = (1u << depth) - 1;
                                     }
                                     WritePixel(expected.data(), pitch, depth, x, y, raw);
@@ -371,7 +373,7 @@ static bool TextDrawing()
                                                 "At %d,%d actual=%x expected=%x left/top=%d,%d mask=%d,%d %dx%d\n", x,
                                                 y, ReadPixel(pixels, pitch, depth, x, y),
                                                 ReadPixel(expected.data(), pitch, depth, x, y), left, cellTop,
-                                                mask.left, mask.top, mask.width, mask.height);
+                                                mask.bounds.left, mask.bounds.top, mask.bounds.width, mask.bounds.height);
                                             goto mismatch;
                                         }
                             mismatch:

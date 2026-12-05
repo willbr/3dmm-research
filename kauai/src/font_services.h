@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef KAUAI_FONT_SERVICES_H
 #define KAUAI_FONT_SERVICES_H
+#include "mm/font_paint.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -45,13 +46,12 @@ struct Metrics
 {
     std::int32_t advance = 0, cellHeight = 0, ascent = 0, externalLeading = 0;
 };
-struct Mask
+struct Mask : MMFontMaskBuffer
 {
-    // Coverage is top-down, one byte per pixel. left/top are relative to the
-    // run's left-aligned cell origin, including any glyph overhang.
-    std::vector<std::uint8_t> coverage;
-    std::vector<std::uint8_t> background; // Optional opaque cell coverage, same bounds/pitch.
-    std::int32_t width = 0, height = 0, pitch = 0, left = 0, top = 0;
+    Mask() : MMFontMaskBuffer{} {}
+    ~Mask() { mm_font_mask_clear(this); }
+    Mask(const Mask &) = delete;
+    Mask &operator=(const Mask &) = delete;
 };
 enum class Horizontal
 {
@@ -81,10 +81,13 @@ enum class Background
     opaque,
     invert
 };
-struct Image32
+struct Image32 : MMFontImageBuffer
 {
-    std::vector<std::uint32_t> pixels;
-    std::int32_t left = 0, top = 0, width = 0, height = 0;
+    Image32() : MMFontImageBuffer{} {}
+    ~Image32() { mm_font_image_clear(this); }
+    Image32(const Image32 &) = delete;
+    Image32 &operator=(const Image32 &) = delete;
+    const MMU32 *Pixels() const { return static_cast<const MMU32 *>(view.pixels); }
 };
 class Face
 {
