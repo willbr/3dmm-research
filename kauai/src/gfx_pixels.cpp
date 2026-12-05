@@ -26,9 +26,15 @@ MMDibDrawTarget GraphicsPort::_VideoDrawTarget(const SystemRectangle &rectangle,
 bool GraphicsPort::DrawVideoFrame(const KauaiPixels::DibFrame &frame, SystemRectangle *rectangle,
                                   GraphicsDrawingData *drawing)
 {
+    return DrawDecodedVideoFrame(frame.CoreFrame(), rectangle, drawing);
+}
+
+bool GraphicsPort::DrawDecodedVideoFrame(const MMDibFrame &frame, SystemRectangle *rectangle,
+                                         GraphicsDrawingData *drawing)
+{
     MMPixelRect clip;
     const auto target = _VideoDrawTarget(*rectangle, *drawing, clip);
-    return mm_dib_port_draw_frame(&target, &frame.Surface(), frame.Bytes(), frame.SourceDepth()) != 0;
+    return mm_dib_port_draw_frame(&target, &frame.buffer.surface, frame.buffer.bytes, frame.source_depth) != 0;
 }
 MMPixelLogicalBrush GraphicsPort::_LogicalPixelBrush(const GraphicsDrawingData &drawing)
 {

@@ -3289,10 +3289,15 @@ samples the clock, and applies gain before resuming playback. Manual
 stop, natural completion and device failures release the same handle
 through SDL.
 
-Next, move SDL AVI admission and decoded-frame caching into C89.
-Start with first-frame validation and cache invalidation on reopen.
-Preserve cache-hit decode counts, true-colour redraw requests and the
-host's presentation accounting.
+SDL AVI admission and the decoded frame cache now run in C89. Opening
+validates the first frame, while drawing fills a single-frame cache on
+demand. Failed decodes preserve the cached frame. Reopening releases it,
+and the Studio adapter retains redraw and presentation accounting.
+
+Next, move native Studio AVI stream admission and handle cleanup into
+C89. Start with the file, stream, decoder and DrawDib acquisition order
+and the relative frame range. Keep the VfW calls and native rasterizer
+behind the Windows adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

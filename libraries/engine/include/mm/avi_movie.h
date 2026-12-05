@@ -40,6 +40,9 @@ int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAvi
 /* Same ownership and validation as mm_avi_read. The stream is borrowed
  * only for this call. Payload bytes are read directly into movie storage. */
 int mm_avi_read_stream(MMAviMovie **slot, const MMReadStream *, const MMAviAllocator *);
+/* Playback admission checks the first decoded frame and leaves the slot
+ * empty on failure. An existing movie in the slot is closed first. */
+int mm_avi_open_playback(MMAviMovie **slot, const MMReadStream *, const MMAviAllocator *);
 void mm_avi_close(MMAviMovie *);
 MMAviInfo mm_avi_info(const MMAviMovie *);
 MMAviAudio mm_avi_audio(const MMAviMovie *);
@@ -59,6 +62,11 @@ int mm_avi_decode_frame(MMAviMovie *, MMI32 frame, unsigned char *output, size_t
 /* Decode into a C-owned frame that can outlive the movie. Reuse storage of
  * the same layout. Failure preserves the previously published frame. */
 int mm_avi_decode_owned_frame(MMAviMovie *, MMI32 frame, struct MMDibFrame *output);
+
+/* Borrow the last requested frame until a successful cache miss or close.
+ * On success, decoded reports whether this lookup refreshed the cache.
+ * Failure returns null and preserves the previous frame and decoded output. */
+const struct MMDibFrame *mm_avi_cached_frame(MMAviMovie *, MMI32 frame, int *decoded);
 
 /* Decode one packet into an existing top-down indexed frame. Skip blocks
  * retain the previous pixels. A failed decode leaves the buffer untouched. */

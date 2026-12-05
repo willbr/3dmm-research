@@ -1,4 +1,5 @@
 #include "mm/avi_movie.h"
+#include "mm/dib_frame.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,6 +244,46 @@ static void test_movie(void)
     CHECK(f.allocations == 0);
 }
 
+static void test_playback_cache(void)
+{
+    Fixture f = {0};
+    MMAviAllocator allocator = {NULL, allocate, release};
+    MMMemoryStream source;
+    MMAviMovie *movie = NULL;
+    const MMDibFrame *frame;
+    const unsigned char *pixels;
+    unsigned char saved[64];
+    int decoded = -1;
+    allocator.context = &f;
+    build(&f);
+    CHECK(mm_memory_stream_init(&source, f.wire, f.used));
+    f.wire[f.second_packet] = 0; /* Admission only validates the first frame. */
+    CHECK(mm_avi_open_playback(&movie, &source.stream, &allocator) && f.allocations == 5);
+    CHECK(!mm_avi_cached_frame(movie, -1, &decoded) && decoded == -1);
+    frame = mm_avi_cached_frame(movie, 0, &decoded);
+    CHECK(frame && decoded == 1 && frame->buffer.bytes == sizeof(saved));
+    pixels = (const unsigned char *)frame->buffer.surface.pixels;
+    CHECK(pixels[0] == 7 && pixels[1] == 8 && pixels[2] == 7);
+    memcpy(saved, pixels, sizeof(saved));
+    CHECK(!mm_avi_cached_frame(movie, 2, &decoded) && decoded == 1);
+    CHECK(!mm_avi_cached_frame(movie, 3, &decoded) && decoded == 1);
+    CHECK(mm_avi_cached_frame(movie, 0, &decoded) == frame && decoded == 0);
+    CHECK(frame->buffer.surface.pixels == pixels && !memcmp(pixels, saved, sizeof(saved)));
+
+    f.wire[f.first_packet] = 6;
+    f.wire[f.second_packet] = 1;
+    CHECK(mm_avi_open_playback(&movie, &source.stream, &allocator) && f.allocations == 5);
+    frame = mm_avi_cached_frame(movie, 0, &decoded);
+    CHECK(frame && decoded == 1 && !((const unsigned char *)frame->buffer.surface.pixels)[0]);
+    CHECK(mm_avi_cached_frame(movie, 1, &decoded) == frame && decoded == 1);
+    CHECK(mm_avi_cached_frame(movie, 0, &decoded) == frame && decoded == 1);
+
+    f.wire[f.first_packet] = 0;
+    f.wire[f.first_packet + 1] = 0x84;
+    CHECK(!mm_avi_open_playback(&movie, &source.stream, &allocator) && !movie && !f.allocations);
+    CHECK(!mm_avi_cached_frame(movie, 0, &decoded) && decoded == 1);
+}
+
 int main(void)
 {
     unsigned char pixels[32] = {7, 0x80}, previous[32];
@@ -255,5 +296,6 @@ int main(void)
     CHECK(!mm_avi_decode_video1(broken, sizeof(broken), 8, 4, pixels, sizeof(pixels)));
     CHECK(!memcmp(pixels, previous, sizeof(pixels)));
     test_movie();
+    test_playback_cache();
     return EXIT_SUCCESS;
 }

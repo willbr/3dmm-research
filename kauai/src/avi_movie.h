@@ -28,6 +28,7 @@ class AviMovie
     // Failure preserves the prior movie. Compressed packets are checked on decode.
     bool Read(const void *, std::size_t);
     bool ReadStream(const MMReadStream &);
+    bool OpenPlayback(const MMReadStream &);
     void Reset();
     AviInfo Info() const;
     AviAudio Audio() const; // PCM is borrowed until the next successful read or reset.
@@ -38,6 +39,7 @@ class AviMovie
     // Replays delta frames when seeking backwards. Owns only one indexed
     // reference frame; returns top-down BGRX32. Failure preserves output.
     bool DecodeFrame(std::int32_t, KauaiPixels::DibFrame &);
+    const MMDibFrame *CachedFrame(std::int32_t, int &decoded);
 };
 } // namespace KauaiVideo
 #endif

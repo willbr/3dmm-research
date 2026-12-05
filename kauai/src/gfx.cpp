@@ -10,6 +10,9 @@
     GFX classes: graphics device (GDV), graphics environment (GraphicsEnvironment)
 
 ***************************************************************************/
+#ifdef KAUAI_SDL3
+#include "dib_frame.h"
+#endif
 #include "frame.h"
 ASSERTNAME
 
@@ -1675,7 +1678,12 @@ Polygon::Polygon(void) : DynamicArray(size(PT))
 #ifdef KAUAI_SDL3
 bool GraphicsEnvironment::DrawVideoFrame(const KauaiPixels::DibFrame &frame, RC *rectangle)
 {
+    return DrawDecodedVideoFrame(frame.CoreFrame(), rectangle);
+}
+
+bool GraphicsEnvironment::DrawDecodedVideoFrame(const MMDibFrame &frame, RC *rectangle)
+{
     SystemRectangle mapped;
-    return rectangle && _FMapRcRcs(rectangle, &mapped) && _pgpt->DrawVideoFrame(frame, &mapped, &_gdd);
+    return rectangle && _FMapRcRcs(rectangle, &mapped) && _pgpt->DrawDecodedVideoFrame(frame, &mapped, &_gdd);
 }
 #endif

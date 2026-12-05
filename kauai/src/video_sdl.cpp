@@ -134,15 +134,10 @@ bool SDLPlayback::Open(const void *data, std::size_t bytes, bool withAudio)
 }
 bool SDLPlayback::OpenStream(const MMReadStream &source, bool withAudio)
 {
-    Close();
-    if (!impl->movie.ReadStream(source))
+    impl->Stop();
+    impl->playback.clock.position = 0;
+    if (!impl->movie.OpenPlayback(source))
         return false;
-    KauaiPixels::DibFrame first;
-    if (!impl->movie.DecodeFrame(0, first))
-    {
-        impl->movie.Reset();
-        return false;
-    }
     impl->audio = withAudio;
     ++opened;
     return true;
@@ -171,6 +166,14 @@ bool SDLPlayback::DecodeFrame(std::int32_t frame, KauaiPixels::DibFrame &out)
         return false;
     ++decoded;
     return true;
+}
+const MMDibFrame *SDLPlayback::CachedFrame(std::int32_t frame)
+{
+    int refreshed;
+    const auto image = impl->movie.CachedFrame(frame, refreshed);
+    if (image && refreshed)
+        ++decoded;
+    return image;
 }
 bool SDLPlayback::Play(std::int32_t frame)
 {

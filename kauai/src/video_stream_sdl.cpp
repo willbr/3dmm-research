@@ -12,8 +12,6 @@ namespace
 class SDLStreamHost final : public StreamHost
 {
     SDLPlayback player;
-    KauaiPixels::DibFrame image;
-    LegacyLong cached = -1;
     bool audio;
     bool trueColorRequested = false;
     void ReleaseDrawingRequest()
@@ -39,8 +37,6 @@ class SDLStreamHost final : public StreamHost
     {
         player.Close();
         ReleaseDrawingRequest();
-        cached = -1;
-        image.Reset();
         if (!name)
             return false;
         auto file = FileObject::PfilOpen(name);
@@ -72,13 +68,8 @@ class SDLStreamHost final : public StreamHost
     {
         if (!environment || !rectangle)
             return false;
-        if (cached != frame)
-        {
-            if (!player.DecodeFrame(frame, image))
-                return false;
-            cached = frame;
-        }
-        if (!environment->DrawVideoFrame(image, rectangle))
+        const auto image = player.CachedFrame(frame);
+        if (!image || !environment->DrawDecodedVideoFrame(*image, rectangle))
             return false;
         SDLVideoFramePresented();
         return true;

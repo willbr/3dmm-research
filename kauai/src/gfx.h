@@ -31,6 +31,7 @@ typedef GraphicsEnvironment *PGraphicsEnvironment;
 typedef Picture *PPicture;
 typedef MMMaskedOwner *PMaskedBitmapMBMP;
 #ifdef KAUAI_SDL3
+struct MMDibFrame;
 struct MMFontFace;
 namespace KauaiPixels
 {
@@ -471,6 +472,7 @@ class GraphicsEnvironment : public GraphicsEnvironment_PAR
     }
 #ifdef KAUAI_SDL3
     bool DrawVideoFrame(const KauaiPixels::DibFrame &, RC *);
+    bool DrawDecodedVideoFrame(const MMDibFrame &, RC *);
 #endif
 #ifdef MAC
     void Set(void);

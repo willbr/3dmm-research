@@ -27,6 +27,10 @@ bool AviMovie::ReadStream(const MMReadStream &source)
 {
     return mm_avi_read_stream(&data, &source, nullptr) != 0;
 }
+bool AviMovie::OpenPlayback(const MMReadStream &source)
+{
+    return mm_avi_open_playback(&data, &source, nullptr) != 0;
+}
 AviInfo AviMovie::Info() const
 {
     return mm_avi_info(data);
@@ -46,5 +50,9 @@ std::int32_t AviMovie::FrameForTime(std::int32_t milliseconds) const
 bool AviMovie::DecodeFrame(std::int32_t frame, KauaiPixels::DibFrame &output)
 {
     return mm_avi_decode_owned_frame(data, frame, &output.storage) != 0;
+}
+const MMDibFrame *AviMovie::CachedFrame(std::int32_t frame, int &decoded)
+{
+    return mm_avi_cached_frame(data, frame, &decoded);
 }
 } // namespace KauaiVideo

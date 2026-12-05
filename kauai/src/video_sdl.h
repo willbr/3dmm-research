@@ -30,6 +30,8 @@ class SDLPlayback
     std::int32_t TimeForFrame(std::int32_t) const;
     std::int32_t FrameForTime(std::int32_t) const;
     bool DecodeFrame(std::int32_t, KauaiPixels::DibFrame &);
+    // Borrowed until the next cache refresh or close.
+    const MMDibFrame *CachedFrame(std::int32_t);
     bool Play(std::int32_t frame);
     bool SetGain(float gain); // Per-player master volume; accepts finite 0..2.
     void Stop();

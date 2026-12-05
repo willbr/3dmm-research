@@ -41,7 +41,8 @@ struct MMAviMovie
     MMAviAudio audio;
     unsigned char *file, *pixels;
     AviFrame *frames;
-    MMI32 decoded;
+    MMDibFrame cache;
+    MMI32 decoded, cached_frame;
 };
 
 typedef struct AviDemux
@@ -383,6 +384,7 @@ void mm_avi_close(MMAviMovie *movie)
     if (!movie)
         return;
     allocator = movie->allocator;
+    mm_dib_frame_reset(&movie->cache);
     release(&allocator, movie->pixels);
     release(&allocator, (void *)movie->audio.pcm);
     release(&allocator, movie->frames);
@@ -445,7 +447,7 @@ static int demux_movie(MMAviMovie *movie, MMU32 bytes)
     if (!movie->pixels)
         return 0;
     memset(movie->pixels, 0, pixels);
-    movie->decoded = -1;
+    movie->decoded = movie->cached_frame = -1;
     demux.next_frame = demux.pcm_bytes = 0;
     return movie_list(&demux, &movi, 0);
 }
@@ -493,6 +495,26 @@ int mm_avi_read(MMAviMovie **slot, const void *source, size_t bytes, const MMAvi
 {
     MMMemoryStream memory;
     return mm_memory_stream_init(&memory, source, bytes) && mm_avi_read_stream(slot, &memory.stream, allocator);
+}
+
+int mm_avi_open_playback(MMAviMovie **slot, const MMReadStream *source, const MMAviAllocator *allocator)
+{
+    MMAviMovie *next = NULL;
+    MMDibFrame first = {0};
+    if (!slot)
+        return 0;
+    mm_avi_close(*slot);
+    *slot = NULL;
+    if (!mm_avi_read_stream(&next, source, allocator))
+        return 0;
+    if (!mm_avi_decode_owned_frame(next, 0, &first))
+    {
+        mm_avi_close(next);
+        return 0;
+    }
+    mm_dib_frame_reset(&first);
+    *slot = next;
+    return 1;
 }
 
 MMAviInfo mm_avi_info(const MMAviMovie *movie)
@@ -603,4 +625,20 @@ int mm_avi_decode_owned_frame(MMAviMovie *movie, MMI32 frame, MMDibFrame *output
     mm_dib_frame_reset(output);
     *output = replacement;
     return 1;
+}
+
+const MMDibFrame *mm_avi_cached_frame(MMAviMovie *movie, MMI32 frame, int *decoded)
+{
+    if (!movie || frame < 0)
+        return NULL;
+    if (movie->cached_frame == frame)
+    {
+        *decoded = 0;
+        return &movie->cache;
+    }
+    if (!mm_avi_decode_owned_frame(movie, frame, &movie->cache))
+        return NULL;
+    movie->cached_frame = frame;
+    *decoded = 1;
+    return &movie->cache;
 }

@@ -8960,6 +8960,10 @@ The C89 player owns the paused device from open through close. It orders
 queue and flush, monitoring, the output-format query, clock sampling, gain
 and resume. Stop reports a last clock update before releasing the device.
 The SDL adapter supplies timestamps, device calls, decoding and presentation.
+`avi_movie.c` admits playback after validating frame zero and keeps
+a single decoded frame per movie for Studio draws. The graphics port borrows
+the cached pixels for each draw. Failed refreshes retain the last successful
+frame. Replacing or closing a movie releases its cache.
 `engine-video-playback-test` checks clock wrap, seek alignment, failed-start
 cleanup, audio drain and final-frame duration without a host SDK. The native
 video host and SDL video checks passed. Both SDL Studio builds completed the

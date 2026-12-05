@@ -67,12 +67,15 @@ int main(int argc, char **argv)
     auto port = GraphicsPort::PgptNewOffscreen(&bounds, 32);
     CHECK(port);
     std::unique_ptr<KauaiVideo::StreamHost> host(KauaiVideo::NewSDLStreamHost(true));
+    const auto beforeOpen = KauaiVideo::SDLVideoStats();
     CHECK(host && host->Open(&name) && host->ControlsPlayback());
     CHECK(name.FDelete());
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 32);
     CHECK(host->Info().frames == 3 && host->Info().width == 4);
     GraphicsEnvironment environment(port);
     const auto beforeDraw = KauaiVideo::SDLVideoStats();
+    CHECK(beforeDraw.opened == beforeOpen.opened + 1 && beforeDraw.decoded == beforeOpen.decoded &&
+          beforeDraw.presented == beforeOpen.presented);
     for (int i : {0, 0, 1, 2, 2, 0})
     {
         CHECK(host->DrawFrame(i, &environment, &bounds));
@@ -83,6 +86,13 @@ int main(int argc, char **argv)
     }
     const auto afterDraw = KauaiVideo::SDLVideoStats();
     CHECK(afterDraw.decoded == beforeDraw.decoded + 4 && afterDraw.presented == beforeDraw.presented + 6);
+    RC empty(0, 0, 0, 0);
+    CHECK(!host->DrawFrame(1, &environment, &empty));
+    const auto rejected = KauaiVideo::SDLVideoStats();
+    CHECK(rejected.decoded == afterDraw.decoded + 1 && rejected.presented == afterDraw.presented);
+    CHECK(host->DrawFrame(1, &environment, &bounds));
+    const auto redrawn = KauaiVideo::SDLVideoStats();
+    CHECK(redrawn.decoded == rejected.decoded && redrawn.presented == rejected.presented + 1);
     CHECK(!port->FHasNativeContext() && !port->FHasNativeMirror());
     CHECK(!host->DrawFrame(-1, &environment, &bounds) && !host->DrawFrame(3, &environment, &bounds));
     CHECK(host->Start(0) && host->Playing());
@@ -97,7 +107,9 @@ int main(int argc, char **argv)
     const auto beforeFailure = KauaiVideo::SDLVideoStats();
     CHECK(!host->Open(&name) && host->Info().frames == 0 && host->TimeForFrame(0) == -1);
     CHECK(!host->Playing() && !host->DrawFrame(0, &environment, &bounds));
-    CHECK(KauaiVideo::SDLVideoStats().opened == beforeFailure.opened && name.FDelete());
+    const auto afterFailure = KauaiVideo::SDLVideoStats();
+    CHECK(afterFailure.opened == beforeFailure.opened && afterFailure.decoded == beforeFailure.decoded &&
+          afterFailure.presented == beforeFailure.presented && name.FDelete());
     CHECK(app.EnsureDrawingPort()->CbitPixel() == 8);
     auto replacement = bytes;
     replacement[packet] = 8;

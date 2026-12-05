@@ -26,6 +26,7 @@ struct DibFrame
     // overflow and truncation transactionally, without a graphics/device API.
     bool Read(const void *data, std::size_t bytes);
     void Reset() { mm_dib_frame_reset(&storage); }
+    const MMDibFrame &CoreFrame() const { return storage; }
     const MMPixelSurface &Surface() const { return storage.buffer.surface; }
     const std::uint8_t *Pixels() const { return static_cast<const std::uint8_t *>(Surface().pixels); }
     std::size_t Bytes() const { return storage.buffer.bytes; }

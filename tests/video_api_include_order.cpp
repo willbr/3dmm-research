@@ -16,3 +16,6 @@ static_assert(sizeof(KauaiVideo::StreamInfo) == 12, "video metadata must retain 
 static_assert(std::is_same<decltype(&GraphicsEnvironment::DrawVideoFrame),
                            bool (GraphicsEnvironment::*)(const KauaiPixels::DibFrame &, RC *)>::value,
               "SDL video presentation must accept owned core pixels without native handles");
+static_assert(std::is_same<decltype(&GraphicsEnvironment::DrawDecodedVideoFrame),
+                           bool (GraphicsEnvironment::*)(const MMDibFrame &, RC *)>::value,
+              "SDL video presentation must accept borrowed C89 frames without native handles");
