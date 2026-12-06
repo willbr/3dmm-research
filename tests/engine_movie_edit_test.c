@@ -6,6 +6,7 @@
 #include "mm/background_resource.h"
 #include "mm/browser_thumbnail.h"
 #include "mm/document_views.h"
+#include "mm/frame_sound.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_sound.h"
@@ -14,6 +15,7 @@
 #include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
+#include "mm/studio_splot.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
@@ -3444,6 +3446,166 @@ static int studio_browser_launch(void)
     return 0;
 }
 
+typedef struct SplotProbe
+{
+    MMStudioSplotEffect effects[64];
+    MMU32 ticks, camera_root, camera_slot;
+    unsigned size, openings[MM_STUDIO_SPLOT_ASSET_COUNT];
+    int open[MM_STUDIO_SPLOT_ASSET_COUNT], reads, busy, purges, handoffs, failure;
+    MMI32 sounds;
+} SplotProbe;
+
+static MMU32 splot_clock(void *context)
+{
+    return ++((SplotProbe *)context)->ticks;
+}
+
+static int splot_effect(void *context, MMStudioSplotEffect effect, MMStudioSplotRequest *request)
+{
+    static const MMI32 counts[] = {3, 2, 4, 3, 2};
+    SplotProbe *probe = context;
+    if (probe->size == sizeof(probe->effects) / sizeof(probe->effects[0]))
+        return -1;
+    probe->effects[probe->size++] = effect;
+    if (probe->failure == (int)effect + 1)
+        return 0;
+    switch (effect)
+    {
+    case MM_STUDIO_SPLOT_BUSY: probe->busy += request->value ? 1 : -1; break;
+    case MM_STUDIO_SPLOT_OPEN_CATALOG:
+        ++probe->openings[request->asset];
+        probe->open[request->asset] = 1;
+        request->count = counts[request->asset];
+        if (request->asset == MM_STUDIO_SPLOT_CAMERA)
+        {
+            if (request->root_type != 0x424b5448UL || request->child_type != 0x43415448UL)
+                return -1;
+            probe->camera_root = request->root_number;
+        }
+        break;
+    case MM_STUDIO_SPLOT_CLOSE_CATALOG: probe->open[request->asset] = 0; break;
+    case MM_STUDIO_SPLOT_CATALOG_COUNT:
+        request->count = probe->open[request->asset] ? counts[request->asset] : 0;
+        return probe->open[request->asset];
+    case MM_STUDIO_SPLOT_READ_TAG:
+        if (!probe->open[request->asset] || request->index < 0 || request->index >= counts[request->asset])
+            return -1;
+        request->tag.sid = 2;
+        request->tag.number = 100 + 10 * request->asset + request->index;
+        ++probe->reads;
+        break;
+    case MM_STUDIO_SPLOT_BUILD_CAMERA_TAG:
+        if (request->tag.sid != 2 || request->tag.number != probe->camera_root || request->child_type != 0x43414d20UL)
+            return -1;
+        probe->camera_slot = request->camera;
+        request->tag.number = 800;
+        break;
+    case MM_STUDIO_SPLOT_CHANGE_CAMERA:
+        if (request->tag.number != 800 || request->camera != probe->camera_slot)
+            return -1;
+        break;
+    case MM_STUDIO_SPLOT_SCENE_COUNT: request->count = 1; break;
+    case MM_STUDIO_SPLOT_SOUND_DURATION: probe->sounds = request->value; break;
+    case MM_STUDIO_SPLOT_PURGE_FILES: ++probe->purges; break;
+    case MM_STUDIO_SPLOT_HANDOFF: ++probe->handoffs; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_splot(void)
+{
+    MMStudioSplot splot = {0};
+    SplotProbe probe = {0};
+    MMStudioSplotServices services = {NULL, 1, splot_effect};
+    MMI32 flags[MM_STUDIO_SPLOT_ROLL_COUNT] = {0};
+    MMI32 first[MM_STUDIO_SPLOT_ASSET_COUNT];
+    const MMStudioSplotEffect accept[] = {
+        MM_STUDIO_SPLOT_CLOSE_SCENE, MM_STUDIO_SPLOT_CLEAR_UNDO, MM_STUDIO_SPLOT_HANDOFF,
+        MM_STUDIO_SPLOT_RELEASE_GRAPHICS
+    };
+    int i;
+    services.context = &probe;
+    probe.ticks = 0x1200;
+    CHECK(mm_studio_splot_init(&splot, NULL, splot_clock, &probe));
+    CHECK(splot.deck_count == MM_STUDIO_SPLOT_ASSET_COUNT && probe.ticks == 0x1205);
+    for (i = 0; i < MM_STUDIO_SPLOT_ASSET_COUNT; ++i)
+        CHECK(splot.random[i].seed == mm_random_seed_from_ticks(0x1201 + i));
+
+    probe.failure = MM_STUDIO_SPLOT_NEW_VIEW + 1;
+    CHECK(!mm_studio_splot_prepare_view(400, &services));
+    CHECK(probe.size == 7 && probe.effects[5] == MM_STUDIO_SPLOT_RELEASE_MOVIE &&
+          probe.effects[6] == MM_STUDIO_SPLOT_RELEASE_CLIENT);
+    probe.failure = 0;
+    probe.size = 0;
+    CHECK(mm_studio_splot_prepare_view(400, &services) && probe.size == 7 &&
+          probe.effects[5] == MM_STUDIO_SPLOT_INVALIDATE && probe.effects[6] == MM_STUDIO_SPLOT_RELEASE_CLIENT);
+
+    probe.size = 0;
+    CHECK(mm_studio_splot_roll(&splot, flags, &services) && splot.dirty && !probe.busy);
+    CHECK(flags[0] == 1 && flags[1] == 1 && flags[2] == 1 && flags[3] == 1);
+    CHECK(probe.camera_root == (MMU32)(100 + splot.selected[MM_STUDIO_SPLOT_BACKGROUND]));
+    memcpy(first, splot.selected, sizeof(first));
+    memset(flags, 0, sizeof(flags));
+    flags[MM_STUDIO_SPLOT_ROLL_CAMERA] = 2;
+    probe.size = 0;
+    CHECK(mm_studio_splot_roll(&splot, flags, &services) && splot.dirty && flags[MM_STUDIO_SPLOT_ROLL_CAMERA] == 2);
+    for (i = 0; i < MM_STUDIO_SPLOT_ASSET_COUNT; ++i)
+        CHECK((first[i] != splot.selected[i]) == (i == MM_STUDIO_SPLOT_CAMERA) && probe.openings[i] == 1);
+
+    memset(flags, 0, sizeof(flags));
+    flags[MM_STUDIO_SPLOT_ROLL_CAST] = 1;
+    probe.size = 0;
+    CHECK(mm_studio_splot_roll(&splot, flags, &services));
+    CHECK(splot.selected[MM_STUDIO_SPLOT_ACTOR] != first[MM_STUDIO_SPLOT_ACTOR] &&
+          splot.selected[MM_STUDIO_SPLOT_PROP] != first[MM_STUDIO_SPLOT_PROP] &&
+          splot.selected[MM_STUDIO_SPLOT_MUSIC] == first[MM_STUDIO_SPLOT_MUSIC]);
+
+    memset(flags, 0, sizeof(flags));
+    flags[MM_STUDIO_SPLOT_ROLL_BACKGROUND] = 1;
+    probe.size = 0;
+    CHECK(mm_studio_splot_roll(&splot, flags, &services) && flags[MM_STUDIO_SPLOT_ROLL_CAMERA] == 1);
+    CHECK(splot.selected[MM_STUDIO_SPLOT_BACKGROUND] != first[MM_STUDIO_SPLOT_BACKGROUND] &&
+          probe.openings[MM_STUDIO_SPLOT_CAMERA] == 2 &&
+          probe.camera_root == (MMU32)(100 + splot.selected[MM_STUDIO_SPLOT_BACKGROUND]));
+
+    for (i = 1; i <= 5; ++i)
+    {
+        probe.size = 0;
+        CHECK(mm_studio_splot_update(&splot, &services) && !probe.busy && probe.purges == (i == 5));
+        CHECK(probe.effects[2] == MM_STUDIO_SPLOT_REMOVE_SCENE &&
+              probe.effects[probe.size - 2] == MM_STUDIO_SPLOT_PLAY_SOUND &&
+              probe.camera_slot == (MMU32)(110 + splot.selected[MM_STUDIO_SPLOT_CAMERA]) &&
+              probe.sounds == MM_FRAME_SOUND_LONG);
+    }
+    probe.failure = MM_STUDIO_SPLOT_CACHE_BACKGROUND + 1;
+    probe.size = 0;
+    CHECK(!mm_studio_splot_update(&splot, &services) && !probe.busy && splot.dirty);
+    CHECK(probe.sounds == MM_FRAME_SOUND_OFF && probe.effects[probe.size - 2] == MM_STUDIO_SPLOT_CACHE_BACKGROUND &&
+          probe.effects[probe.size - 1] == MM_STUDIO_SPLOT_BUSY);
+    probe.failure = MM_STUDIO_SPLOT_OPEN_CATALOG + 1;
+    probe.open[MM_STUDIO_SPLOT_CAMERA] = 0;
+    memset(flags, 0, sizeof(flags));
+    probe.size = 0;
+    CHECK(!mm_studio_splot_roll(&splot, flags, &services) && !splot.dirty && !probe.busy);
+    CHECK(probe.effects[probe.size - 2] == MM_STUDIO_SPLOT_CLOSE_CATALOG &&
+          probe.effects[probe.size - 1] == MM_STUDIO_SPLOT_BUSY);
+    probe.size = 0;
+    CHECK(mm_studio_splot_update(&splot, &services) && !probe.size);
+    probe.failure = 0;
+    probe.size = 0;
+    CHECK(mm_studio_splot_dismiss(1, 1, &services) && probe.handoffs == 1 &&
+          probe.size == sizeof(accept) / sizeof(accept[0]) && !memcmp(probe.effects, accept, sizeof(accept)));
+    probe.size = 0;
+    CHECK(mm_studio_splot_dismiss(0, 1, &services) && probe.handoffs == 1 && probe.purges == 2 && !probe.busy &&
+          probe.effects[0] == MM_STUDIO_SPLOT_STOP_SOUND && probe.effects[4] == MM_STUDIO_SPLOT_RELEASE_GRAPHICS);
+    probe.size = 0;
+    CHECK(mm_studio_splot_dispose(&splot, 1, &services) && !splot.deck_count && probe.sounds == MM_FRAME_SOUND_SHORT);
+    for (i = 0; i < MM_STUDIO_SPLOT_ASSET_COUNT; ++i)
+        CHECK(!probe.open[i]);
+    return 0;
+}
+
 typedef struct ThumbnailDiscoveryFixture
 {
     MMI32 directory;
@@ -5981,7 +6143,7 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() ||
+        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

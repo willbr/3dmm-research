@@ -3741,7 +3741,9 @@ error handling.
 C89 now initializes Studio's scene sorter, lays out its page and drag
 thumbnail, and handles selection, scrolling, reordering, deletion,
 transition changes, movie import, and dismissal.
-Next, move the Splot Machine's content selection and scene updates into C89.
+C89 now drives the Splot Machine's shuffle decks, partial rerolls, scene
+rebuilds, preview sound, and movie handoff.
+Next, move Theater's movie loading and playback commands into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

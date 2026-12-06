@@ -35094,3 +35094,31 @@ V3dmm passed nine checks and reproduced six VMM files byte for byte.
 Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
 relaunched, and passed playback.
+
+## C89 Studio Splot Machine (6 December 2026)
+
+The C89 fixture checks the five clock-seeded shuffle decks, camera catalog
+replacement on a background reroll, cast pairing, and the fifth-update
+file-cache purge. It also checks that a failed rebuild ends the busy cursor
+and that a failed catalog open leaves no pending update.
+
+The pre-change and current Studio builds exercised all four partial rerolls,
+Cancel, and acceptance. In each build, repeating an update or rerolling only
+the music reproduced the preview pixels. The accepted movie reopened with
+the same two cast entries and camera. The two builds sampled different
+clock-seeded selections. Classic Studio reproduced the opening and rewind
+viewports, frame sequence, and sound requests. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.
+
+Retail comparison `20261206T230453Z-29cd458c` matched the authored frame
+and SDL's single MIDI request for each movie. The pre-change Splot's seek
+image matched retail. The current Splot differed from retail by one pixel
+in SDL and Marcus. Rerendering both movies with the pre-change SDL build
+reproduced the current SDL seek images in `20261206T230623Z-36920542`.
+Mixed PCM differed from retail for both movies. Continuous images lacked
+equivalent presentation timing, and Marcus lacked comparable authored-frame
+timing and sound request observations.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.

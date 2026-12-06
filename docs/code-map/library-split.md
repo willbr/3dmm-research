@@ -6543,6 +6543,14 @@ preparation, and browser visibility reporting. Scene sorter failures use the
 sorter error path. Studio supplies browser factories, scene and tool reads,
 and graphics operations.
 
+`studio_splot.c` owns the Splot Machine's five independently seeded shuffle
+decks and its selected rows. A background reroll also rolls the camera and
+reopens the camera catalog when the background changes. The cast rolls as
+an actor and prop pair. C89 sequences scene replacement, background and camera
+caching, actor insertion, music, the legacy file-cache purge cadence, and
+movie handoff. Studio supplies the installed content catalogs, native movie
+operations, and palette and window bindings.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

@@ -10,6 +10,8 @@
 
 ***************************************************************************/
 
+#include "mm/studio_splot.h"
+
 #define SplotMachine_PAR KidspaceGraphicObject
 typedef class SplotMachine *PSplotMachine;
 #define kclsSplotMachine 'splt'
@@ -22,38 +24,14 @@ class SplotMachine : public SplotMachine_PAR
 
   private:
     /* The movie */
-    PMovie _pmvie;
+    PMovie _pmvie = nullptr;
 
-    /* The lists of content */
-    PBrowserContentList _pbclBkgd;
-    Shuffler _sflBkgd;
-    PBrowserContentList _pbclCam;
-    Shuffler _sflCam;
-    PBrowserContentList _pbclActr;
-    Shuffler _sflActr;
-    PBrowserContentList _pbclProp;
-    Shuffler _sflProp;
-    PBrowserContentList _pbclSound;
-    Shuffler _sflSound;
+    PBrowserContentList _catalogs[MM_STUDIO_SPLOT_ASSET_COUNT]{};
+    MMStudioSplot _splot{};
+    PDynamicArray _pglclrSav = nullptr;
 
-    /* Current selected content */
-    long _ithdBkgd;
-    long _ithdCam;
-    long _ithdActr;
-    long _ithdProp;
-    long _ithdSound;
-
-    /* State of the SplotMachine */
-    bool _fDirty;
-
-    /* Miscellaneous stuff */
-    PDynamicArray _pglclrSav;
-
-    SplotMachine(PGraphicsObjectBlock pgcb) : SplotMachine_PAR(pgcb)
-    {
-        _fDirty = fFalse;
-        _pbclBkgd = _pbclCam = _pbclActr = _pbclProp = _pbclSound = pvNil;
-    }
+    struct SplotHost;
+    explicit SplotMachine(PGraphicsObjectBlock pgcb);
 
   public:
     ~SplotMachine(void);

@@ -9,7 +9,10 @@
     Review Status: Reviewed
 
 ***************************************************************************/
+#include <exception>
 #include "studio.h"
+#include "document_storage_host.h"
+#include "handle_services.h"
 ASSERTNAME
 
 RTCLASS(SplotMachine)
@@ -61,11 +64,12 @@ PSplotMachine SplotMachine::PsplotNew(long hidPar, long hid, PResourceCache prca
     }
     if (!psplot->_FEnterState(ksnoInit))
     {
+        psplot = nullptr;
         Warn("KidspaceGraphicObject immediately destroyed!");
         goto LFail;
     }
 
-    /* Copy random number generator and palette */
+    /* Keep the room palette for dismissal. */
     psplot->_pglclrSav = pglclr;
     psplot->_pglclrSav->AddRef();
 
@@ -74,360 +78,211 @@ LFail:
     return psplot;
 }
 
-/******************************************************************************
-    FCmdInit
-        Initializes the splot machine; right now, just sets up the movie
-        and MovieView for the splot machine, inside the given KidspaceGraphicObject parent.  In the
-        future, perhaps the content data structures can be inited here, and
-        only updated if we fail loading something (which would indicate that
-        the user removed a CD or something during the splot machine).
+struct SplotMachine::SplotHost : DocumentStorageHost
+{
+    SplotMachine &machine;
+    PGraphicsObject parent = nullptr;
+    PMovieClientCallbacks client = nullptr;
+#ifdef BUG1907
+    const MMStudioSplotServices services{this, 1, Call};
+#else
+    const MMStudioSplotServices services{this, 0, Call};
+#endif
 
-    Arguments:
-        PCommand pcmd
-            rglw[0]  --  the kid of the parent frame to show the movie in
+    explicit SplotHost(SplotMachine &machine) : DocumentStorageHost(nullptr), machine(machine) {}
 
-    Returns:  fTrue, always handles the cid
+    static int Call(void *context, MMStudioSplotEffect effect, MMStudioSplotRequest *request)
+    {
+        auto &host = *static_cast<SplotHost *>(context);
+        auto &machine = host.machine;
+        const auto pending = host.exception;
+        const int status = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_SPLOT_FIND_PARENT:
+                host.parent = vpapp->Pkwa()->PgobFromHid(request->value);
+                if (!host.parent)
+                    Bug("Parent GraphicsObject for view doesn't exist");
+                return host.parent != nullptr;
+            case MM_STUDIO_SPLOT_NEW_CLIENT:
+                host.client = NewObj MovieClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
+                return host.client != nullptr;
+            case MM_STUDIO_SPLOT_NEW_MOVIE:
+                machine._pmvie = Movie::PmvieNew(vpapp->FSlowCPU(), host.client);
+                return machine._pmvie != nullptr;
+            case MM_STUDIO_SPLOT_ENABLE_SOUND: machine._pmvie->SetFSoundsEnabled(fTrue); break;
+            case MM_STUDIO_SPLOT_NEW_VIEW:
+            {
+                RC bounds(0, 0, krelOne, krelOne);
+                GraphicsObjectBlock block;
+                block.Set(khidDdg, host.parent, fgobNil, kginDefault, pvNil, &bounds);
+                return machine._pmvie->PddgNew(&block) != nullptr;
+            }
+            case MM_STUDIO_SPLOT_INVALIDATE: machine._pmvie->InvalViews(); break;
+            case MM_STUDIO_SPLOT_RELEASE_CLIENT: ReleasePpo(&host.client); break;
+            case MM_STUDIO_SPLOT_BUSY:
+                if (request->value)
+                    vapp.BeginLongOp();
+                else
+                    vapp.EndLongOp();
+                break;
+            case MM_STUDIO_SPLOT_CATALOG_COUNT:
+            {
+                auto catalog = machine._catalogs[request->asset];
+                if (!catalog)
+                    return 0;
+                request->count = catalog->IthdMac();
+                break;
+            }
+            case MM_STUDIO_SPLOT_OPEN_CATALOG:
+            {
+                auto &catalog = machine._catalogs[request->asset];
+                ChunkIdentification root{request->root_type, request->root_number};
+                catalog = BrowserContentList::PbclNew(pvNil, &root, request->child_type, pvNil, fTrue);
+                if (!catalog)
+                    return 0;
+                request->count = catalog->IthdMac();
+                break;
+            }
+            case MM_STUDIO_SPLOT_CLOSE_CATALOG: ReleasePpo(&machine._catalogs[request->asset]); break;
+            case MM_STUDIO_SPLOT_READ_TAG:
+            {
+                auto catalog = machine._catalogs[request->asset];
+                if (!catalog || request->index < 0 || request->index >= catalog->IthdMac())
+                    return 0;
+                ThumbnailDescriptor row{};
+                catalog->GetThd(request->index, &row);
+                request->tag = row.tag;
+                break;
+            }
+            case MM_STUDIO_SPLOT_SCENE_COUNT: request->count = machine._pmvie->Cscen(); break;
+            case MM_STUDIO_SPLOT_REMOVE_SCENE: return machine._pmvie->FRemScen(0);
+            case MM_STUDIO_SPLOT_SOUND_DURATION: machine._pmvie->SoundQueue()->duration = request->value; break;
+            case MM_STUDIO_SPLOT_STOP_SOUND: mm_frame_sound_queue_stop(machine._pmvie->SoundQueue()); break;
+            case MM_STUDIO_SPLOT_PURGE_FILES: vptagm->ClearCache(sidNil, ftagmFile); break;
+            case MM_STUDIO_SPLOT_CACHE_BACKGROUND:
+                Assert(request->tag.sid != ksidUseCrf, "Need to open tag before using it");
+                return vptagm->FCacheBackground(request->tag);
+            case MM_STUDIO_SPLOT_ADD_SCENE:
+            {
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                return machine._pmvie->FAddScen(&tag);
+            }
+            case MM_STUDIO_SPLOT_BUILD_CAMERA_TAG:
+            {
+                TAG background, child;
+                TagFromCore(&background, request->tag);
+                if (!vptagm->FBuildChildTag(&background, request->camera, request->child_type, &child))
+                    return 0;
+                request->tag = TagToCore(child);
+                break;
+            }
+            case MM_STUDIO_SPLOT_CACHE_TAG:
+            {
+                Assert(request->tag.sid != ksidUseCrf, "Need to open tag before using it");
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                return vptagm->FCacheTagToHD(&tag);
+            }
+            case MM_STUDIO_SPLOT_CHANGE_CAMERA: return machine._pmvie->Pscen()->FChangeCam(request->camera);
+            case MM_STUDIO_SPLOT_INSERT_ACTOR:
+            {
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                return machine._pmvie->FInsActr(&tag);
+            }
+            case MM_STUDIO_SPLOT_RESET_TOOL:
+                machine._pmvie->Pscen()->SelectActr(pvNil);
+                machine._pmvie->PmvuCur()->SetTool(toolDefault);
+                break;
+            case MM_STUDIO_SPLOT_ADD_MUSIC:
+            {
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                return machine._pmvie->FAddBkgdSnd(&tag, tribool::tYes, tribool::tNo);
+            }
+            case MM_STUDIO_SPLOT_PLAY_SOUND: mm_frame_sound_queue_play(machine._pmvie->SoundQueue()); break;
+            case MM_STUDIO_SPLOT_CLOSE_SCENE: machine._pmvie->FSwitchScen(ivNil); break;
+            case MM_STUDIO_SPLOT_CLEAR_UNDO: machine._pmvie->ClearUndo(); break;
+            case MM_STUDIO_SPLOT_HANDOFF: vapp.HandoffMovie(machine._pmvie); break;
+            case MM_STUDIO_SPLOT_RELEASE_GRAPHICS: machine.Release(); break;
+            case MM_STUDIO_SPLOT_RESTORE_PALETTE:
+                if (machine._pglclrSav)
+                {
+                    vapp.UpdateMarked();
+                    GraphicsPort::SetActiveColors(machine._pglclrSav, fpalIdentity);
+                    ReleasePpo(&machine._pglclrSav);
+                }
+                break;
+            case MM_STUDIO_SPLOT_RELEASE_MOVIE: ReleasePpo(&machine._pmvie); break;
+            }
+            return 1;
+        });
+        if (pending)
+            host.exception = pending;
+        return status;
+    }
+};
 
-************************************************************ PETED ***********/
+SplotMachine::SplotMachine(PGraphicsObjectBlock pgcb) : SplotMachine_PAR(pgcb)
+{
+    AssertDo(mm_studio_splot_init(&_splot, KauaiCopyAllocator(), [](void *) -> MMU32 {
+        return TsCurrentSystem();
+    }, nullptr), "Cannot initialize Splot shufflers");
+}
+
 bool SplotMachine::FCmdInit(PCommand pcmd)
 {
     AssertThis(0);
-    Assert(_pmvie == pvNil, "Already Inited the Splot Machine");
-
-    PMovieClientCallbacks pmcc = pvNil;
-    PGraphicsObject pgobParent;
-    RC rcRel;
-    GraphicsObjectBlock gcb;
-
-    if ((pgobParent = vpapp->Pkwa()->PgobFromHid(pcmd->rglw[0])) == pvNil)
-    {
-        Bug("Parent GraphicsObject for view doesn't exist");
-        goto LFail;
-    }
-
-    pmcc = NewObj MovieClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
-    if (pmcc == pvNil)
-        goto LFail;
-
-    if ((_pmvie = Movie::PmvieNew(vpapp->FSlowCPU(), pmcc)) == pvNil)
-        goto LFail;
-
-    _pmvie->SetFSoundsEnabled(fTrue);
-    rcRel.Set(krelZero, krelZero, krelOne, krelOne);
-    gcb.Set(khidDdg, pgobParent, fgobNil, kginDefault, pvNil, &rcRel);
-    if (_pmvie->PddgNew(&gcb) == pvNil)
-    {
-        ReleasePpo(&_pmvie);
-        goto LFail;
-    }
-    _pmvie->InvalViews();
-
-LFail:
-    ReleasePpo(&pmcc);
+    Assert(!_pmvie, "Already Inited the Splot Machine");
+    SplotHost host(*this);
+    mm_studio_splot_prepare_view(pcmd->rglw[0], &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/******************************************************************************
-    FCmdSplot
-        Actually generates some random content for the splot machine.  Grab
-        content here, since sometimes we'll have to retrieve content here
-        anyway, so it's cleaner to just always do it here.
-
-    Arguments:
-        PCommand pcmd
-            rglw[0]  --  1 if the background should be randomized
-            rglw[1]  --  1 if the camera should be
-            rglw[2]  --  1 if the actors/props should be
-            rglw[3]  --  1 if the music should be
-
-    Returns: fTrue, always handles the cid
-
-************************************************************ PETED ***********/
 bool SplotMachine::FCmdSplot(PCommand pcmd)
 {
     AssertThis(0);
-
-    bool fDirty = fFalse;
-    ChunkIdentification cki;
-    ThumbnailDescriptor thd{};
-
-    vapp.BeginLongOp();
-
-    /* On failure, pretend that we didn't change anything */
-    _fDirty = fFalse;
-
-    /* Background.  New background implies new camera view */
-    if (_pbclBkgd == pvNil)
-    {
-        cki.ctg = kctgBkth;
-        cki.cno = cnoNil;
-        _pbclBkgd = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-        if (_pbclBkgd == pvNil || _pbclBkgd->IthdMac() == 0)
-        {
-            ReleasePpo(&_pbclBkgd);
-            goto LFail;
-        }
-        pcmd->rglw[0] = 1;
-    }
-    if (pcmd->rglw[0] != 0)
-    {
-        long ithdBkgd;
-
-        ithdBkgd = _sflBkgd.LwNext(_pbclBkgd->IthdMac());
-        if (ithdBkgd != _ithdBkgd)
-            ReleasePpo(&_pbclCam);
-        _ithdBkgd = ithdBkgd;
-        pcmd->rglw[1] = 1;
-        fDirty = fTrue;
-    }
-
-    /* Camera */
-    if (_pbclCam == pvNil)
-    {
-        _pbclBkgd->GetThd(_ithdBkgd, &thd);
-        cki.ctg = kctgBkth;
-        cki.cno = thd.tag.number;
-        _pbclCam = BrowserContentList::PbclNew(pvNil, &cki, kctgCath, pvNil, fTrue);
-        if (_pbclCam == pvNil || _pbclCam->IthdMac() == 0)
-        {
-            ReleasePpo(&_pbclCam);
-            goto LFail;
-        }
-
-        pcmd->rglw[1] = 1;
-    }
-    if (pcmd->rglw[1] != 0)
-    {
-        _ithdCam = _sflCam.LwNext(_pbclCam->IthdMac());
-        fDirty = fTrue;
-    }
-
-    /* Actor & Props */
-    if (_pbclActr == pvNil)
-    {
-        cki.ctg = kctgTmth;
-        cki.cno = cnoNil;
-        _pbclActr = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-        if (_pbclActr == pvNil || _pbclActr->IthdMac() == 0)
-        {
-            ReleasePpo(&_pbclActr);
-            goto LFail;
-        }
-        pcmd->rglw[2] = 1;
-    }
-    if (_pbclProp == pvNil)
-    {
-        cki.ctg = kctgPrth;
-        cki.cno = cnoNil;
-        _pbclProp = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-        if (_pbclProp == pvNil || _pbclProp->IthdMac() == 0)
-        {
-            ReleasePpo(&_pbclProp);
-            goto LFail;
-        }
-        pcmd->rglw[2] = 1;
-    }
-    if (pcmd->rglw[2] != 0)
-    {
-        _ithdActr = _sflActr.LwNext(_pbclActr->IthdMac());
-        _ithdProp = _sflProp.LwNext(_pbclProp->IthdMac());
-        fDirty = fTrue;
-    }
-
-    /* Background music */
-    if (_pbclSound == pvNil)
-    {
-        cki.ctg = kctgSmth;
-        cki.cno = cnoNil;
-        _pbclSound = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-        if (_pbclSound == pvNil || _pbclSound->IthdMac() == 0)
-        {
-            ReleasePpo(&_pbclSound);
-            goto LFail;
-        }
-        pcmd->rglw[3] = 1;
-    }
-    if (pcmd->rglw[3] != 0)
-    {
-        _ithdSound = _sflSound.LwNext(_pbclSound->IthdMac());
-        fDirty = fTrue;
-    }
-
-    Assert(fDirty, "Why bother calling this with no random elements?");
-    _fDirty = fDirty;
-LFail:
-    vapp.EndLongOp();
+    SplotHost host(*this);
+    MMI32 flags[MM_STUDIO_SPLOT_ROLL_COUNT];
+    for (int i = 0; i < MM_STUDIO_SPLOT_ROLL_COUNT; ++i)
+        flags[i] = pcmd->rglw[i];
+    mm_studio_splot_roll(&_splot, flags, &host.services);
+    for (int i = 0; i < MM_STUDIO_SPLOT_ROLL_COUNT; ++i)
+        pcmd->rglw[i] = flags[i];
+    host.Rethrow();
     return fTrue;
 }
 
-/******************************************************************************
-    FCmdUpdate
-        Show the new movie on the screen.
-
-    Arguments:
-        PCommand pcmd  --  no additional parameters
-
-    Returns: fTrue, always handles the cid
-
-************************************************************ PETED ***********/
 bool SplotMachine::FCmdUpdate(PCommand pcmd)
 {
     AssertThis(0);
-
-    if (_fDirty)
+    if (_pmvie)
     {
-        ThumbnailDescriptor thd{};
-        TAG tagCam, tagBkgd, tagAsset;
-
-        vapp.BeginLongOp();
-
-        if (_pmvie->Cscen() > 0 && !_pmvie->FRemScen(0))
-            goto LFail;
-
-        _pmvie->SoundQueue()->duration = MM_FRAME_SOUND_OFF;
-
-#ifdef BUG1907
-        // We will run out of disk space eventually if the HD cache is not
-        // periodically cleared.  We don't want to do it on every pull of the
-        // lever, because there's a significant time hit (especially if you're
-        // only pulling a "small lever", which only has to cache one new thing
-        // unless you clear the cache).  Ideally, this algorithm would only
-        // purge the cache if disk space is getting low on the volume that
-        // tagman is caching to, but there's currently no way to do that, so
-        // just purge every five pulls.
-        static long _cactPullTilClearCache = 5;
-
-        mm_frame_sound_queue_stop(_pmvie->SoundQueue()); // Make sure no sounds are streaming from HD cache
-        if (--_cactPullTilClearCache == 0)
-        {
-            vpappb->BeginLongOp();
-            vptagm->ClearCache(sidNil, ftagmFile); // Clear content out of HD cache
-            vpappb->EndLongOp();
-            _cactPullTilClearCache = 5;
-        }
-#endif // BUG1907
-
-        /* No tags need to be opened, because all are from installed content */
-        /* Still need to ensure on HD though */
-        _pbclBkgd->GetThd(_ithdBkgd, &thd);
-        Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        if (!vptagm->FCacheBackground(thd.tag))
-            goto LFail;
-        TagFromCore(&tagBkgd, thd.tag);
-        if (!_pmvie->FAddScen(&tagBkgd))
-            goto LFail;
-        AssertPo(_pmvie->Pscen(), 0);
-
-        _pmvie->SoundQueue()->duration = MM_FRAME_SOUND_LONG;
-
-        _pbclCam->GetThd(_ithdCam, &thd);
-        if (!vptagm->FBuildChildTag(&tagBkgd, thd.tag.number, kctgCam, &tagCam))
-            goto LFail;
-        if (!vptagm->FCacheTagToHD(&tagCam))
-            goto LFail;
-        if (!_pmvie->Pscen()->FChangeCam(thd.tag.number))
-            goto LFail;
-
-        _pbclActr->GetThd(_ithdActr, &thd);
-        Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        TagFromCore(&tagAsset, thd.tag);
-        if (!vptagm->FCacheTagToHD(&tagAsset))
-            goto LFail;
-        if (!_pmvie->FInsActr(&tagAsset))
-            goto LFail;
-
-        _pbclProp->GetThd(_ithdProp, &thd);
-        Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        TagFromCore(&tagAsset, thd.tag);
-        if (!vptagm->FCacheTagToHD(&tagAsset))
-            goto LFail;
-        if (!_pmvie->FInsActr(&tagAsset))
-            goto LFail;
-
-        _pmvie->Pscen()->SelectActr(pvNil);
-        _pmvie->PmvuCur()->SetTool(toolDefault);
-
-        _pbclSound->GetThd(_ithdSound, &thd);
-        Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        TagFromCore(&tagAsset, thd.tag);
-        if (!vptagm->FCacheTagToHD(&tagAsset))
-            goto LFail;
-        if (!_pmvie->FAddBkgdSnd(&tagAsset, tribool::tYes, tribool::tNo))
-            goto LFail;
-
-        mm_frame_sound_queue_play(_pmvie->SoundQueue());
-
-        vapp.EndLongOp();
+        SplotHost host(*this);
+        mm_studio_splot_update(&_splot, &host.services);
+        host.Rethrow();
     }
-
-LFail:
     return fTrue;
 }
 
-/******************************************************************************
-    FCmdDismiss
-        Okays or Cancels the Splot Machine.
-
-    Arguments:
-        PCommand pcmd  --  no additional parameters
-
-    Returns: fTrue, always handles the cid
-
-************************************************************ PETED ***********/
 bool SplotMachine::FCmdDismiss(PCommand pcmd)
 {
     AssertThis(0);
-
-    if (pcmd->cid == cidSplotOk)
-    {
-        /* Attempt to release the current scene so that we'll force a palette
-            update when we come back into the studio. Don't sweat a failure */
-        _pmvie->FSwitchScen(ivNil);
-        _pmvie->ClearUndo();
-        vapp.HandoffMovie(_pmvie);
-    }
-#ifdef BUG1907
-    else
-    {
-        mm_frame_sound_queue_stop(_pmvie->SoundQueue());             // Make sure no sounds are streaming from HD cache
-        vpappb->BeginLongOp();
-        vptagm->ClearCache(sidNil, ftagmFile); // Clear content out of HD cache
-        vpappb->EndLongOp();
-        // Note: could clear out the RAM cache too, but I'm keeping this change
-        // as small as possible.
-    }
-#endif // BUG1907
-
-    Release();
-
+    SplotHost host(*this);
+    mm_studio_splot_dismiss(pcmd->cid == cidSplotOk, _pmvie != nullptr, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
 SplotMachine::~SplotMachine(void)
 {
-    if (_pmvie != pvNil)
-    {
-        /* This should be freed when its parent, the Splot Machine View gob, is
-            freed */
-        Assert(_pmvie->PddgGet(0) == pvNil, "MovieView wasn't freed");
-
-        mm_frame_sound_queue_stop(_pmvie->SoundQueue());
-        _pmvie->SoundQueue()->duration = MM_FRAME_SOUND_SHORT;
-    }
-
-    if (_pglclrSav != pvNil)
-    {
-        vapp.UpdateMarked();
-        GraphicsPort::SetActiveColors(_pglclrSav, fpalIdentity);
-        ReleasePpo(&_pglclrSav);
-    }
-
-    ReleasePpo(&_pmvie);
-    ReleasePpo(&_pbclBkgd);
-    ReleasePpo(&_pbclCam);
-    ReleasePpo(&_pbclActr);
-    ReleasePpo(&_pbclProp);
-    ReleasePpo(&_pbclSound);
+    Assert(!_pmvie || !_pmvie->PddgGet(0), "MovieView wasn't freed");
+    SplotHost host(*this);
+    mm_studio_splot_dispose(&_splot, _pmvie != nullptr, &host.services);
+    host.Rethrow();
 }
 
 #ifdef DEBUG
@@ -435,13 +290,15 @@ void SplotMachine::AssertValid(LegacyUlong grf)
 {
     SplotMachine_PAR::AssertValid(grf);
     AssertPo(_pglclrSav, 0);
-
     AssertNilOrPo(_pmvie, 0);
-    AssertNilOrPo(_pbclBkgd, 0);
-    AssertNilOrPo(_pbclCam, 0);
-    AssertNilOrPo(_pbclActr, 0);
-    AssertNilOrPo(_pbclProp, 0);
-    AssertNilOrPo(_pbclSound, 0);
+    for (auto catalog : _catalogs)
+        AssertNilOrPo(catalog, 0);
+    for (int i = 0; i < _splot.deck_count; ++i)
+    {
+        const auto &deck = _splot.deck[i];
+        Assert(deck.storage.buffers[0].capacity == deck.count * sizeof(MMI32), "Wrong deck size");
+        Assert(deck.next <= deck.count, "Bad deck cursor");
+    }
 }
 
 void SplotMachine::MarkMem(void)
@@ -449,15 +306,9 @@ void SplotMachine::MarkMem(void)
     SplotMachine_PAR::MarkMem();
     MarkMemObj(_pglclrSav);
     MarkMemObj(_pmvie);
-    MarkMemObj(_pbclBkgd);
-    MarkMemObj(_pbclCam);
-    MarkMemObj(_pbclActr);
-    MarkMemObj(_pbclProp);
-    MarkMemObj(_pbclSound);
-    _sflBkgd.MarkMem();
-    _sflCam.MarkMem();
-    _sflActr.MarkMem();
-    _sflProp.MarkMem();
-    _sflSound.MarkMem();
+    for (auto catalog : _catalogs)
+        MarkMemObj(catalog);
+    for (int i = 0; i < _splot.deck_count; ++i)
+        MarkPv(_splot.deck[i].storage.buffers[0].data);
 }
 #endif // DEBUG
