@@ -33683,3 +33683,47 @@ nine camera images, and three Marcus fixture frames matched the prior
 build byte for byte. All 49 focused portable x64 checks and 15 classic
 Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
 reproduced the existing 24-pixel System font metrics failure in `font-gdi`.
+
+## C89 Kauai document MDI window lifecycle (6 December 2026)
+
+The engine fixture checks the factory's order and failure paths, main-window
+placement, active-window type filtering, display activation, and close
+cancellation. An activation notification with no display attached leaves
+the view state untouched.
+
+The native SDL window fixture uses a real Win32 MDI child. It checks the
+native title, size box and main-window placement, sends activation before
+the display exists, and refuses the display to test teardown of the child
+window and its controls. The fixture then creates the window successfully,
+checks active display changes, and covers canceled and accepted closes.
+The portable SDL fixture verifies that a failed native attachment leaves
+no document window linked.
+
+The engine fixture passed on portable x64, native SDL, and classic
+Win32 x86 and x64. The changed C source and fixture compiled in strict
+C89 on Windows x86 and x64 and Linux x64. All 28 C89 syntax checks
+passed, including Marcus. Marcus rebuilt and relaunched.
+
+All 260 SDL and Marcus seek canvases matched the preceding build and
+preserved its retail pixel comparisons. Studio also matched the six
+overlapping-caption canvases, selection and view trace, and saved movie
+byte for byte. It recreated the shorter-lived caption view after seeking
+back and reopened the movie.
+
+Static and scrolling caption playback suites `20261206T035425Z-c3287715`
+and `20261206T040143Z-c8c0adc6` completed six 60-frame captures and kept
+all 24 prior comparison statuses, including matched frame sequence and
+mixed PCM against retail. After disk exhaustion, the scrolling run
+reused its completed retail and SDL captures and reran Marcus. The
+retention tool archived metadata for four superseded suites and removed
+their raw captures. Four stale running entries in the capture database
+were marked interrupted.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. After retrying the disk-interrupted workflows, all
+nine Studio V3dmm checks passed. Six VMM files, nine camera images, and
+three Marcus fixture frames matched the preceding build byte for byte.
+All 49 focused portable x64 checks and 15 classic Win32 x64 checks
+passed. Native SDL passed twelve of thirteen checks and reproduced the
+existing 24-pixel System font metrics failure in `font-gdi`.

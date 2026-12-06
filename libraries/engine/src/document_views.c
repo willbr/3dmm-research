@@ -261,6 +261,89 @@ int mm_document_display_activate_next(MMGraphicsTreeNode *window, void *closing,
 
 #undef DISPLAY_TRY
 
+#define MDI_CALL(op) services->call(services->context, op, &request)
+
+int mm_document_mdi_create(void *document, void **window, const MMDocumentMdiServices *services)
+{
+    static const MMDocumentMdiOperation steps[] = {
+        MM_MDI_GET_TITLE, MM_MDI_ATTACH, MM_MDI_ADD_SIZE_BOX, MM_MDI_ADD_MAIN_WINDOW
+    };
+    MMDocumentMdiRequest request = {0};
+    unsigned i;
+    int status;
+    *window = NULL;
+    request.document = document;
+    status = MDI_CALL(MM_MDI_ALLOCATE);
+    if (status <= 0)
+        return status;
+    if (!request.window)
+        return 0;
+
+    request.absolute.right = request.absolute.bottom = 1;
+    request.relative.right = request.relative.bottom = MM_GRAPHICS_RELATIVE_ONE;
+    for (i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i)
+    {
+        status = MDI_CALL(steps[i]);
+        if (status < 0)
+            return status;
+        if (!status)
+        {
+            status = MDI_CALL(MM_MDI_RELEASE);
+            return status < 0 ? status : 0;
+        }
+    }
+    *window = request.window;
+    return 1;
+}
+
+int mm_document_mdi_active(void **window, const MMDocumentMdiServices *services)
+{
+    MMDocumentMdiRequest request = {0};
+    int status;
+    *window = NULL;
+    status = MDI_CALL(MM_MDI_FIND_ACTIVE);
+    if (status <= 0)
+        return status;
+    if (!request.window)
+        return 0;
+    status = MDI_CALL(MM_MDI_IS_WINDOW);
+    if (status > 0)
+        *window = request.window;
+    return status;
+}
+
+int mm_document_mdi_activate(void *window, int active, const MMDocumentMdiServices *services)
+{
+    MMDocumentMdiRequest request = {0};
+    int status;
+    request.window = window;
+    request.active = active != 0;
+    status = MDI_CALL(MM_MDI_FIND_DISPLAY);
+    if (status <= 0)
+        return status;
+    if (!request.display)
+        return 0;
+    status = MDI_CALL(MM_MDI_DISPLAY_IS_ACTIVE);
+    if (status < 0)
+        return status;
+    if ((status != 0) == request.active)
+        return 0;
+    return MDI_CALL(MM_MDI_ACTIVATE_DISPLAY);
+}
+
+int mm_document_mdi_close(void *window, const MMDocumentMdiServices *services)
+{
+    MMDocumentMdiRequest request = {0};
+    int status;
+    request.window = window;
+    status = MDI_CALL(MM_MDI_QUERY_CLOSE);
+    if (status < 0)
+        return status;
+    return status ? MDI_CALL(MM_MDI_RELEASE) : MDI_CALL(MM_MDI_CANCEL_CLOSE);
+}
+
+#undef MDI_CALL
+
 int mm_document_titles(MMDocumentNode *n, const MMDocumentViewServices *s)
 {
     MMDocumentTree t;

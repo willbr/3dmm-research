@@ -776,6 +776,167 @@ static void display_mdi_successor(void)
     CHECK(!strcmp(test.calls, "????") && !test.activated);
 }
 
+typedef struct MdiTest
+{
+    int document, window, display;
+    char calls[16];
+    int count, refuse_at, fail_at, with_window, is_mdi, with_display;
+    int titled, attached, size_box, main_window, released, active, canceled, can_close;
+} MdiTest;
+
+static int mdi_call(void *context, MMDocumentMdiOperation op, MMDocumentMdiRequest *request)
+{
+    static const char marks[] = "ATWSMRFIDHVQC";
+    MdiTest *test = context;
+    CHECK(test->count < 15);
+    test->calls[test->count++] = marks[op];
+    test->calls[test->count] = 0;
+    if (test->count == test->fail_at)
+        return -48;
+    if (test->count == test->refuse_at)
+        return 0;
+    if (op != MM_MDI_ALLOCATE && op != MM_MDI_FIND_ACTIVE)
+        CHECK(request->window == &test->window && !test->released);
+    switch (op)
+    {
+    case MM_MDI_ALLOCATE:
+        CHECK(request->document == &test->document && !request->window);
+        if (test->with_window)
+            request->window = &test->window;
+        break;
+    case MM_MDI_GET_TITLE:
+        CHECK(request->document == &test->document);
+        test->titled = 1;
+        break;
+    case MM_MDI_ATTACH:
+        CHECK(test->titled);
+        test->attached = 1;
+        break;
+    case MM_MDI_ADD_SIZE_BOX:
+        CHECK(test->attached);
+        test->size_box = 1;
+        break;
+    case MM_MDI_ADD_MAIN_WINDOW:
+        CHECK(test->size_box && request->document == &test->document);
+        CHECK(!request->absolute.left && !request->absolute.top &&
+              request->absolute.right == 1 && request->absolute.bottom == 1);
+        CHECK(!request->relative.left && !request->relative.top &&
+              request->relative.right == 65536 && request->relative.bottom == 65536);
+        test->main_window = 1;
+        break;
+    case MM_MDI_RELEASE:
+        test->released = 1;
+        break;
+    case MM_MDI_FIND_ACTIVE:
+        if (test->with_window)
+            request->window = &test->window;
+        break;
+    case MM_MDI_IS_WINDOW:
+        return test->is_mdi;
+    case MM_MDI_FIND_DISPLAY:
+        if (test->with_display)
+            request->display = &test->display;
+        break;
+    case MM_MDI_DISPLAY_IS_ACTIVE:
+        CHECK(request->display == &test->display);
+        return test->active;
+    case MM_MDI_ACTIVATE_DISPLAY:
+        CHECK(request->display == &test->display);
+        test->active = request->active;
+        break;
+    case MM_MDI_QUERY_CLOSE:
+        return test->can_close;
+    case MM_MDI_CANCEL_CLOSE:
+        test->canceled = 1;
+        break;
+    }
+    return 1;
+}
+
+static void mdi_setup(MdiTest *test)
+{
+    memset(test, 0, sizeof(*test));
+    test->with_window = test->is_mdi = test->with_display = test->can_close = 1;
+}
+
+static void mdi_factory(void)
+{
+    static const char steps[] = "ATWSM";
+    MdiTest test;
+    MMDocumentMdiServices services;
+    void *window;
+    int step;
+    services.context = &test;
+    services.call = mdi_call;
+
+    mdi_setup(&test);
+    CHECK(mm_document_mdi_create(&test.document, &window, &services) == 1);
+    CHECK(window == &test.window && !strcmp(test.calls, steps));
+    CHECK(test.attached && test.size_box && test.main_window && !test.released);
+    mdi_setup(&test);
+    test.with_window = 0;
+    CHECK(mm_document_mdi_create(&test.document, &window, &services) == 0);
+    CHECK(!window && !strcmp(test.calls, "A") && !test.released);
+    for (step = 1; step <= 5; ++step)
+    {
+        mdi_setup(&test);
+        test.refuse_at = step;
+        CHECK(mm_document_mdi_create(&test.document, &window, &services) == 0);
+        CHECK(!window && !memcmp(test.calls, steps, step) && test.released == (step != 1));
+        CHECK(step == 1 ? test.count == 1 : test.count == step + 1 && test.calls[step] == 'R');
+
+        mdi_setup(&test);
+        test.fail_at = step;
+        CHECK(mm_document_mdi_create(&test.document, &window, &services) == -48);
+        CHECK(!window && test.count == step && !memcmp(test.calls, steps, step) && !test.released);
+    }
+    mdi_setup(&test);
+    test.refuse_at = 5;
+    test.fail_at = 6;
+    CHECK(mm_document_mdi_create(&test.document, &window, &services) == -48);
+    CHECK(!window && !strcmp(test.calls, "ATWSMR") && !test.released);
+}
+
+static void mdi_commands(void)
+{
+    MdiTest test;
+    MMDocumentMdiServices services;
+    void *window;
+    services.context = &test;
+    services.call = mdi_call;
+
+    mdi_setup(&test);
+    CHECK(mm_document_mdi_active(&window, &services) == 1);
+    CHECK(window == &test.window && !strcmp(test.calls, "FI"));
+    test.count = test.is_mdi = 0;
+    CHECK(mm_document_mdi_active(&window, &services) == 0 && !window && !strcmp(test.calls, "FI"));
+    test.count = test.with_window = 0;
+    CHECK(mm_document_mdi_active(&window, &services) == 0 && !window && !strcmp(test.calls, "F"));
+
+    mdi_setup(&test);
+    test.with_display = 0;
+    CHECK(mm_document_mdi_activate(&test.window, 1, &services) == 0 && !strcmp(test.calls, "D") && !test.active);
+    test.count = 0;
+    test.with_display = 1;
+    CHECK(mm_document_mdi_activate(&test.window, 0, &services) == 0 && !strcmp(test.calls, "DH"));
+    test.count = 0;
+    CHECK(mm_document_mdi_activate(&test.window, 7, &services) == 1 && !strcmp(test.calls, "DHV") && test.active == 1);
+    test.count = 0;
+    CHECK(mm_document_mdi_activate(&test.window, 0, &services) == 1 && !strcmp(test.calls, "DHV") && !test.active);
+
+    mdi_setup(&test);
+    test.can_close = 0;
+    CHECK(mm_document_mdi_close(&test.window, &services) == 1 && !strcmp(test.calls, "QC"));
+    CHECK(test.canceled && !test.released);
+    mdi_setup(&test);
+    CHECK(mm_document_mdi_close(&test.window, &services) == 1 && !strcmp(test.calls, "QR"));
+    CHECK(!test.canceled && test.released);
+    mdi_setup(&test);
+    test.fail_at = 1;
+    CHECK(mm_document_mdi_close(&test.window, &services) == -48 && !strcmp(test.calls, "Q"));
+    CHECK(!test.canceled && !test.released);
+}
+
 int main(void)
 {
     storage();
@@ -786,6 +947,8 @@ int main(void)
     display_lifecycle();
     display_factory_and_destroy();
     display_mdi_successor();
+    mdi_factory();
+    mdi_commands();
     puts("document views, display activation and edit command tests passed");
     return 0;
 }

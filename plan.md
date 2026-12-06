@@ -3585,9 +3585,13 @@ including child controls, display creation and pane registration. Failed
 initialization releases the owner and its children. If layout rejects a
 new pane, the factory retains ownership through cleanup. Final window
 release disposes of the pane tree before releasing the children.
-Next, move Kauai's document MDI window creation into C89. Cover title
-lookup, native window attachment, size box and main-window creation,
-and cleanup after each failed step.
+C89 now sequences Kauai's document MDI window creation, from title
+lookup and native attachment through the size box and main window.
+It releases a partially created window on refusal, filters the active
+MDI window, and applies display activation and close decisions. An
+activation notification received before the display exists is harmless.
+Next, move Studio's movie-view factory into C89, including its initial
+render size, recording and tool defaults, activation, and failure cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

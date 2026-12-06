@@ -4248,6 +4248,13 @@ C89 unlinks the view from the document, uses the graphics tree to find the
 first eligible view in the open MDI window, and releases the document
 reference after the handoff.
 
+C89 sequences the enclosing MDI window's allocation, title lookup,
+native attachment, size box and document main window. Refused creation
+releases the window through the graphics tree. C89 also checks the active
+window's class, dispatches activation once the display exists, and handles
+close-confirmation results. Kauai supplies window handles and native
+controls through the existing graphics services.
+
 Inline rich-text copies, plain-text copies and system clipboard imports
 carry native text units in an owned C89 snapshot. Rich selections also
 carry their property and object tables. Paste uses the destination's

@@ -285,6 +285,7 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
 class DocumentMDIWindow : public DocumentMDIWindow_PAR
 {
     RTCLASS_DEC
+    struct LifecycleHost;
 
   protected:
     PDocumentBase _pdocb;

@@ -1151,6 +1151,76 @@ void DocumentDisplayGraphicsObject::MarkMem(void)
 }
 #endif // DEBUG
 
+struct DocumentMDIWindow::LifecycleHost : DocumentStorageHost
+{
+    PString title;
+    PCommand close;
+
+    explicit LifecycleHost(PString title = nullptr, PCommand close = nullptr)
+        : DocumentStorageHost(nullptr), title(title), close(close) {}
+
+    MMDocumentMdiServices Services() { return {this, Call}; }
+
+    static int Call(void *context, MMDocumentMdiOperation operation, MMDocumentMdiRequest *request)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        auto document = static_cast<PDocumentBase>(request->document);
+        auto window = static_cast<PGraphicsObject>(request->window);
+        auto display = static_cast<PDocumentDisplayGraphicsObject>(request->display);
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MDI_ALLOCATE:
+            {
+                GraphicsObjectBlock block(khidDmd, GraphicsObject::PgobScreen());
+                request->window = static_cast<PGraphicsObject>(NewObj DocumentMDIWindow(document, &block));
+                return int(request->window != nullptr);
+            }
+            case MM_MDI_GET_TITLE:
+                document->GetName(host.title);
+                break;
+            case MM_MDI_ATTACH:
+                return int(window->FCreateAndAttachMdi(host.title));
+            case MM_MDI_ADD_SIZE_BOX:
+                return int(WindowSizeBox::PwsbNew(window, fgobNil) != nullptr);
+            case MM_MDI_ADD_MAIN_WINDOW:
+            {
+                auto absolute = NativePaneRect(request->absolute);
+                auto relative = NativePaneRect(request->relative);
+                GraphicsObjectBlock block(khidDmw, window, fgobNil, kginDefault, &absolute, &relative);
+                return int(document->PdmwNew(&block) != nullptr);
+            }
+            case MM_MDI_RELEASE:
+                window->Release();
+                break;
+            case MM_MDI_FIND_ACTIVE:
+                request->window = GraphicsObject::PgobMdiActive();
+                break;
+            case MM_MDI_IS_WINDOW:
+                AssertPo(window, 0);
+                return int(window->FIs(kclsDocumentMDIWindow));
+            case MM_MDI_FIND_DISPLAY:
+                request->display = static_cast<PDocumentDisplayGraphicsObject>(window->PgobFromCls(kclsDocumentDisplayGraphicsObject));
+                break;
+            case MM_MDI_DISPLAY_IS_ACTIVE:
+                return int(display->FActive());
+            case MM_MDI_ACTIVATE_DISPLAY:
+                display->Activate(request->active != 0);
+                break;
+            case MM_MDI_QUERY_CLOSE:
+            {
+                auto mdi = static_cast<PDocumentMDIWindow>(window);
+                return int(mdi->_pdocb->FQueryCloseDmd(mdi));
+            }
+            case MM_MDI_CANCEL_CLOSE:
+                host.close->cid = cidNil;
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Static method: create a new Document MDI window.  Put a size box in
     it and add a DocumentMainWindow.
@@ -1158,33 +1228,17 @@ void DocumentDisplayGraphicsObject::MarkMem(void)
 PDocumentMDIWindow DocumentMDIWindow::PdmdNew(PDocumentBase pdocb)
 {
     AssertPo(pdocb, 0);
-    PDocumentMDIWindow pdmd;
-    String stn;
-    RC rcRel, rcAbs;
-
-    GraphicsObjectBlock gcb(khidDmd, GraphicsObject::PgobScreen());
-    if (pvNil == (pdmd = NewObj DocumentMDIWindow(pdocb, &gcb)))
+    String title;
+    LifecycleHost host(&title);
+    const auto services = host.Services();
+    void *window;
+    const auto result = mm_document_mdi_create(pdocb, &window, &services);
+    host.Rethrow();
+    if (result <= 0)
         return pvNil;
-    pdocb->GetName(&stn);
-    if (!pdmd->FCreateAndAttachMdi(&stn))
-        goto LFail;
-
-    rcRel.xpLeft = rcRel.ypTop = 0;
-    rcRel.xpRight = rcRel.ypBottom = krelOne;
-    rcAbs.xpLeft = rcAbs.ypTop = 0;
-    rcAbs.xpRight = rcAbs.ypBottom = 1;
-    if (pvNil == WindowSizeBox::PwsbNew(pdmd, fgobNil))
-        goto LFail;
-    gcb.Set(khidDmw, pdmd, fgobNil, kginDefault, &rcAbs, &rcRel);
-    if (pvNil == pdocb->PdmwNew(&gcb))
-    {
-    LFail:
-        ReleasePpo(&pdmd);
-        return pvNil;
-    }
-
-    AssertPo(pdmd, 0);
-    return pdmd;
+    auto mdi = static_cast<PDocumentMDIWindow>(static_cast<PGraphicsObject>(window));
+    AssertPo(mdi, 0);
+    return mdi;
 }
 
 /***************************************************************************
@@ -1192,15 +1246,16 @@ PDocumentMDIWindow DocumentMDIWindow::PdmdNew(PDocumentBase pdocb)
 ***************************************************************************/
 PDocumentMDIWindow DocumentMDIWindow::PdmdTop(void)
 {
-    PGraphicsObject pgob;
-
-    if (pvNil == (pgob = GraphicsObject::PgobMdiActive()))
+    LifecycleHost host;
+    const auto services = host.Services();
+    void *window;
+    const auto result = mm_document_mdi_active(&window, &services);
+    host.Rethrow();
+    if (result <= 0)
         return pvNil;
-    AssertPo(pgob, 0);
-    if (!pgob->FIs(kclsDocumentMDIWindow))
-        return pvNil;
-    AssertPo((PDocumentMDIWindow)pgob, 0);
-    return (PDocumentMDIWindow)pgob;
+    auto mdi = static_cast<PDocumentMDIWindow>(static_cast<PGraphicsObject>(window));
+    AssertPo(mdi, 0);
+    return mdi;
 }
 
 /***************************************************************************
@@ -1230,11 +1285,10 @@ void DocumentMDIWindow::ActivateNext(PDocumentDisplayGraphicsObject pddg)
 void DocumentMDIWindow::_ActivateHwnd(bool fActive)
 {
     AssertThis(0);
-    PDocumentDisplayGraphicsObject pddg;
-
-    pddg = (PDocumentDisplayGraphicsObject)PgobFromCls(kclsDocumentDisplayGraphicsObject);
-    if (FPure(fActive) != FPure(pddg->FActive()))
-        pddg->Activate(fActive);
+    LifecycleHost host;
+    const auto services = host.Services();
+    mm_document_mdi_activate(static_cast<PGraphicsObject>(this), fActive, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1242,13 +1296,10 @@ void DocumentMDIWindow::_ActivateHwnd(bool fActive)
 ***************************************************************************/
 bool DocumentMDIWindow::FCmdCloseWnd(PCommand pcmd)
 {
-    // ask the user about saving the doc
-    if (!_pdocb->FQueryCloseDmd(this))
-    {
-        pcmd->cid = cidNil;
-        return fTrue;
-    }
-    Release();
+    LifecycleHost host(nullptr, pcmd);
+    const auto services = host.Services();
+    mm_document_mdi_close(static_cast<PGraphicsObject>(this), &services);
+    host.Rethrow();
     return fTrue;
 }
 

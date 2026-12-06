@@ -132,6 +132,87 @@ static int CheckPaneFactory(PGraphicsObject root)
     ReleasePpo(&vpcex);
     return 0;
 }
+
+class MdiFactoryDocument : public PaneFactoryDocument
+{
+  public:
+    HWND lastWindow = nullptr;
+    bool sawSizeBox = false;
+    bool sawPlacement = false;
+    bool allowClose = false;
+
+    PDocumentMainWindow PdmwNew(PGraphicsObjectBlock block) override
+    {
+        lastWindow = block->_pgob->Hwnd();
+        sawSizeBox = block->_pgob->PgobChildFromCls(kclsWindowSizeBox) != nullptr;
+        RC absolute(0, 0, 1, 1), relative(0, 0, krelOne, krelOne);
+        sawPlacement = block->_rcAbs == absolute && block->_rcRel == relative;
+        GraphicsObject::ActivateHwnd(lastWindow, true);
+        return DocumentBase::PdmwNew(block);
+    }
+
+    bool FQueryCloseDmd(PDocumentMDIWindow) override { return allowClose; }
+};
+
+static LRESULT CALLBACK MdiFixtureProc(HWND window, UINT message, WPARAM word, LPARAM data)
+{
+    if (message == WM_MDIACTIVATE)
+        GraphicsObject::ActivateHwnd(window, reinterpret_cast<HWND>(data) == window);
+    return DefMDIChildProc(window, message, word, data);
+}
+
+static int CheckMdiFactory(PGraphicsObject root)
+{
+    WNDCLASS nativeClass{};
+    nativeClass.lpfnWndProc = MdiFixtureProc;
+    nativeClass.hInstance = GetModuleHandle(nullptr);
+    nativeClass.lpszClassName = PszLit("MDI");
+    vwig.hinst = nativeClass.hInstance;
+    CHECK(RegisterClass(&nativeClass));
+    vpcex = GuiCommandExecutionManager::PgcexNew(20, 20);
+    CHECK(vpcex);
+
+    auto document = NewObj MdiFactoryDocument;
+    CHECK(document);
+    const auto references = document->CactRef();
+    document->refuse = true;
+    CHECK(!document->PdmdNew());
+    CHECK(document->lastWindow && !IsWindow(document->lastWindow));
+    CHECK(document->sawSizeBox && document->sawControls && document->sawPlacement);
+    CHECK(!root->PgobChildFromCls(kclsDocumentMDIWindow) && !document->PddgGet(0));
+    CHECK(document->CactRef() == references && !DocumentMDIWindow::PdmdTop());
+
+    document->refuse = false;
+    auto window = document->PdmdNew();
+    CHECK(window && window == DocumentMDIWindow::PdmdTop());
+    auto hwnd = window->Hwnd();
+    CHECK(hwnd == document->lastWindow && IsWindow(hwnd));
+    String title;
+    TCHAR nativeTitle[256];
+    document->GetName(&title);
+    CHECK(GetWindowText(hwnd, nativeTitle, ARRAYSIZE(nativeTitle)) > 0 && lstrcmp(nativeTitle, title.Psz()) == 0);
+    auto display = document->PddgActive();
+    CHECK(display && display->Pdmd() == window && document->CactRef() == references + 1);
+    GraphicsObject::ActivateHwnd(hwnd, false);
+    CHECK(!display->FActive());
+    GraphicsObject::ActivateHwnd(hwnd, true);
+    CHECK(document->PddgActive() == display);
+
+    Command close = {window, cidCloseWnd};
+    CHECK(window->FCmdCloseWnd(&close) && close.cid == cidNil && IsWindow(hwnd));
+    document->allowClose = true;
+    close.cid = cidCloseWnd;
+    CHECK(window->FCmdCloseWnd(&close) && !IsWindow(hwnd));
+    CHECK(!document->PddgGet(0) && document->CactRef() == references && !DocumentMDIWindow::PdmdTop());
+    CHECK(!root->PgobChildFromCls(kclsDocumentMDIWindow));
+
+    CHECK(vwig.hwndClient && DestroyWindow(vwig.hwndClient));
+    vwig.hwndClient = nullptr;
+    CHECK(UnregisterClass(nativeClass.lpszClassName, nativeClass.hInstance));
+    document->Release();
+    ReleasePpo(&vpcex);
+    return 0;
+}
 #endif
 
 static SDL_Event dragMotion;
@@ -359,9 +440,14 @@ int main()
     CHECK(!document->PdsgNew(windowWithPanes, secondPane, fdsgHorz | fdsgAfter, krelOne));
     CHECK(windowWithPanes->Cdsg() == 1 && !secondPane->PgobNextSib() && windowWithPanes->PgobFirstChild() == secondPane);
     windowWithPanes->Release();
+#ifndef WIN
+    const auto firstRootChild = root->PgobFirstChild();
+    CHECK(!document->PdmdNew() && root->PgobFirstChild() == firstRootChild && !DocumentMDIWindow::PdmdTop());
+#endif
     document->Release();
 #ifdef WIN
     CHECK(CheckPaneFactory(root) == 0);
+    CHECK(CheckMdiFactory(root) == 0);
 #endif
 
     child->Release();

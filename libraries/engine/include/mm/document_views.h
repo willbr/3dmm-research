@@ -91,6 +91,37 @@ extern "C"
     int mm_document_display_activate_next(MMGraphicsTreeNode *window, void *closing,
                                           const MMDocumentDisplayServices *);
 
+    typedef enum MMDocumentMdiOperation
+    {
+        MM_MDI_ALLOCATE, MM_MDI_GET_TITLE, MM_MDI_ATTACH, MM_MDI_ADD_SIZE_BOX, MM_MDI_ADD_MAIN_WINDOW, MM_MDI_RELEASE,
+        MM_MDI_FIND_ACTIVE, MM_MDI_IS_WINDOW, MM_MDI_FIND_DISPLAY, MM_MDI_DISPLAY_IS_ACTIVE, MM_MDI_ACTIVATE_DISPLAY,
+        MM_MDI_QUERY_CLOSE, MM_MDI_CANCEL_CLOSE
+    } MMDocumentMdiOperation;
+
+    typedef struct MMDocumentMdiRequest
+    {
+        void *document, *window, *display;
+        MMPixelRect absolute, relative;
+        int active;
+    } MMDocumentMdiRequest;
+
+    typedef struct MMDocumentMdiServices
+    {
+        void *context;
+        /* ALLOCATE and FIND_ACTIVE publish window. FIND_DISPLAY publishes
+         * display. ADD_MAIN_WINDOW receives absolute and relative placement.
+         * Predicates and refusal return zero. Negative results stop at the
+         * failing operation. RELEASE may destroy the window. */
+        int (*call)(void *, MMDocumentMdiOperation, MMDocumentMdiRequest *);
+    } MMDocumentMdiServices;
+
+    /* Match the host's window ownership. Refusal after allocation releases
+     * the window and all its attached children. */
+    int mm_document_mdi_create(void *document, void **window, const MMDocumentMdiServices *);
+    int mm_document_mdi_active(void **window, const MMDocumentMdiServices *);
+    int mm_document_mdi_activate(void *window, int active, const MMDocumentMdiServices *);
+    int mm_document_mdi_close(void *window, const MMDocumentMdiServices *);
+
     enum
     {
         MM_DOC_COMMAND_UNKNOWN,
