@@ -174,8 +174,6 @@ class MovieView : public MovieView_PAR
     BRS _dzrPrev;         // Z motion of the "mouse" (arrow keys)
     long _grfcust;        // Options in effect when mouse was down.
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
-    PActor _pactrListener; // Pactr of the actor being auditioned
-
     TAG _tagTool{MM_MOVIE_VIEW_NO_TOOL_TAG, nullptr, 0, 0}; // Tag associated with current tool.
     long _cmidTool;     // Costume id associated with current tool.
     ulong _tsLastSample; // Last time mouse/kbd sampled
@@ -183,7 +181,6 @@ class MovieView : public MovieView_PAR
 
     MMActorMatrix _mouseAxes{{{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}}};
     bool _fPause : 1;             // fTrue if pausing play until a click.
-    bool _fMouseOn : 1;
 
     AbstractColor _acr;         // Color for painting text.
     long _onn;        // Font for text
@@ -194,6 +191,7 @@ class MovieView : public MovieView_PAR
     {
     }
 
+    struct HoverHost;
     struct ClipboardHost
     {
         MovieView *view;

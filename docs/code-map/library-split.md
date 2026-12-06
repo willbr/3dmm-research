@@ -6224,6 +6224,13 @@ already in text mode, and play the formatting cue even if the edit is
 refused. Studio applies the native selection, formatting, and sound
 operations before C89 publishes the new tool ID.
 
+C89 chooses the movie-view hover cursor, when to hit-test an actor, and
+when to probe the clipboard for a route-only paste. It releases that
+probe after choosing the cursor, including on a host error. The
+Listener remembers the most recent actor and whether the scene cue has
+played. C89 sequences sound stop, frame replay, and queue playback and
+clears the scene latch on roll-off.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

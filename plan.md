@@ -3599,9 +3599,11 @@ C89 now switches Studio's movie-view tools. It owns actor and text mode,
 the cached actor template, Sooner/Later exit effects, and when text
 formatting is applied immediately. Studio supplies selection, formatting
 and sound operations. The active tool ID is published after those effects.
-Next, move movie-view pointer hover into C89, including cursor selection,
-when a tool needs an actor hit test, and the Listener's actor and scene
-audition behavior.
+C89 now handles movie-view pointer hover and roll-off. It chooses the
+cursor and when to hit-test actors, releases the Paste cursor's clipboard
+probe, and tracks Listener audition over actors and the scene.
+Next, move movie-view tracked mouse dispatch into C89, including tracking
+ownership and down, drag, and release ordering.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

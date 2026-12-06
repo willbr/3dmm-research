@@ -33805,3 +33805,40 @@ nine camera images, and three Marcus fixture frames matched the prior
 build byte for byte. All 49 focused portable x64 checks and 15 classic
 Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
 reproduced the existing 24-pixel System font metrics failure in `font-gdi`.
+
+## C89 Studio movie-view pointer hover (6 December 2026)
+
+The engine fixture covers cursor selection with no scene, during
+playback, and in actor and text mode. It checks Command-over-Shift
+priority, the Sooner/Later drag cursor, the route-only Paste cursor, and
+clipboard release after a host error. Its Listener cases cover successive
+actors, repeated hover, background audition, roll-off, and a failing
+sound callback.
+
+Studio's live Listener test imported a scene cue and delivered mouse
+moves to the movie view. The cue played on entry, after crossing a
+silent actor, and after roll-off. Continued hover over the scene and
+hover with Compose left the audio-start count unchanged.
+
+The focused fixtures passed on portable x64, native SDL, and classic
+Win32 x86 and x64. The changed C source and fixture compiled in strict
+C89 on Windows x86 and x64 and Linux x64. All 28 C89 syntax checks
+passed, including Marcus. Marcus rebuilt and relaunched.
+
+Studio matched the preceding build's six overlapping-caption canvases,
+selection and view trace, and authored movie byte for byte.
+
+All 260 SDL and Marcus seek canvases matched the preceding build and
+preserved its retail pixel comparisons. Static and scrolling caption
+playback suites `20261206T043947Z-c9f46dbd` and
+`20261206T044018Z-adffbe11` completed six 60-frame captures and kept
+all 24 prior comparison statuses, including matched frame sequence
+and mixed PCM against retail. Each run used `--min-free-mib 512`.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched the prior
+build byte for byte. All 49 focused portable x64 checks and 15 classic
+Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
+reproduced the existing 24-pixel System font metrics failure in `font-gdi`.

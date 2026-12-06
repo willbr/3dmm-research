@@ -162,8 +162,9 @@ extern "C"
     typedef struct MMMovieViewState
     {
         long width, height, tool;
-        int respect_ground, text_mode, mouse_down_seen;
+        int respect_ground, text_mode, mouse_down_seen, listener_over_scene;
         void *tool_template;
+        void *listener_actor;
         MMMovieActorDrag drag;
         MMActorPlacementState placement;
         MMActorRecordGesture recording;
@@ -204,6 +205,42 @@ extern "C"
         int (*call)(void *, MMMovieToolOperation, MMMovieToolRequest *);
     } MMMovieToolServices;
     int mm_movie_view_set_tool(MMMovieViewState *, long tool, const MMMovieToolServices *);
+
+    enum
+    {
+        MM_MOVIE_HOVER_COMMAND = 1,
+        MM_MOVIE_HOVER_SHIFT = 2
+    };
+    typedef struct MMMovieHoverInput
+    {
+        long x, y;
+        unsigned modifiers;
+        MMI32 tool_source;
+    } MMMovieHoverInput;
+    typedef enum MMMovieHoverOperation
+    {
+        MM_MOVIE_HOVER_HAS_SCENE, MM_MOVIE_HOVER_IS_PLAYING, MM_MOVIE_HOVER_HIT_ACTOR, MM_MOVIE_HOVER_CURSOR,
+        MM_MOVIE_HOVER_CLIPBOARD, MM_MOVIE_HOVER_ROUTE_ONLY, MM_MOVIE_HOVER_RELEASE_CLIPBOARD,
+        MM_MOVIE_HOVER_STOP_SOUND, MM_MOVIE_HOVER_REPLAY_ACTOR, MM_MOVIE_HOVER_REPLAY_SCENE,
+        MM_MOVIE_HOVER_PLAY_SOUND, MM_MOVIE_HOVER_UNKNOWN
+    } MMMovieHoverOperation;
+    typedef struct MMMovieHoverRequest
+    {
+        void *actor, *document;
+        long x, y, cursor;
+    } MMMovieHoverRequest;
+    typedef struct MMMovieHoverServices
+    {
+        void *context;
+        /* Hit testing publishes a borrowed actor. A successful clipboard
+         * probe publishes one owned document. Replay returning 0 is
+         * nonfatal. Negative host errors stop the sequence. */
+        int (*call)(void *, MMMovieHoverOperation, MMMovieHoverRequest *);
+    } MMMovieHoverServices;
+    /* Hover returns 0 when the placement tool handles the pointer elsewhere.
+     * Roll-off clears the Listener's scene latch and keeps its last actor. */
+    int mm_movie_view_hover(MMMovieViewState *, const MMMovieHoverInput *, const MMMovieHoverServices *);
+    int mm_movie_view_roll_off(MMMovieViewState *, const MMMovieHoverServices *);
 
     typedef struct MMMovieActorDragInput
     {

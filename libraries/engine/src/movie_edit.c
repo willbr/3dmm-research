@@ -184,6 +184,168 @@ int mm_movie_view_set_tool(MMMovieViewState *view, long tool, const MMMovieToolS
 #undef TOOL_TRY
 #undef TOOL_CALL
 
+#define HOVER_CALL(op, request) s->call(s->context, op, request)
+#define HOVER_TRY(effect) do { int result_ = (effect); if (result_ < 0) return result_; } while (0)
+
+static int hover_cursor(long tool, MMMovieHoverRequest *request, const MMMovieHoverServices *s)
+{
+    request->cursor = tool;
+    HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_CURSOR, request));
+    return 1;
+}
+
+static int hover_listener(MMMovieViewState *view, MMMovieHoverRequest *request, const MMMovieHoverServices *s)
+{
+    HOVER_TRY(hover_cursor(view->tool, request, s));
+    HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_HIT_ACTOR, request));
+    if (request->actor)
+    {
+        if (request->actor != view->listener_actor)
+        {
+            HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_STOP_SOUND, request));
+            HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_REPLAY_ACTOR, request));
+            HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_PLAY_SOUND, request));
+        }
+        view->listener_over_scene = 0;
+    }
+    else if (!view->listener_over_scene)
+    {
+        view->listener_over_scene = 1;
+        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_STOP_SOUND, request));
+        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_REPLAY_SCENE, request));
+        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_PLAY_SOUND, request));
+    }
+    view->listener_actor = request->actor;
+    return 1;
+}
+
+static int hover_paste(const MMMovieViewState *view, MMMovieHoverRequest *request, const MMMovieHoverServices *s)
+{
+    int status, released;
+    status = HOVER_CALL(MM_MOVIE_HOVER_CLIPBOARD, request);
+    if (status < 0)
+        return status;
+    if (!status)
+        return hover_cursor(view->tool, request, s);
+    status = HOVER_CALL(MM_MOVIE_HOVER_ROUTE_ONLY, request);
+    if (status >= 0)
+        status = hover_cursor(status ? MM_MOVIE_TOOL_PASTE_ROUTE : view->tool, request, s);
+    released = HOVER_CALL(MM_MOVIE_HOVER_RELEASE_CLIPBOARD, request);
+    if (status < 0)
+        return status;
+    return released < 0 ? released : 1;
+}
+
+static int hover_actor(const MMMovieViewState *view, int sooner_later, unsigned modifiers,
+                       MMMovieHoverRequest *request, const MMMovieHoverServices *s)
+{
+    if (view->text_mode)
+        return hover_cursor(MM_MOVIE_TOOL_DEFAULT, request, s);
+    HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_HIT_ACTOR, request));
+    if (!request->actor)
+        return hover_cursor(MM_MOVIE_TOOL_DEFAULT, request, s);
+    if (sooner_later)
+        return hover_cursor(view->mouse_down_seen ? MM_MOVIE_TOOL_COMPOSE : view->tool, request, s);
+    if (view->tool == MM_MOVIE_TOOL_COMPOSE)
+    {
+        if (modifiers & MM_MOVIE_HOVER_COMMAND)
+            return hover_cursor(MM_MOVIE_TOOL_TWEAK, request, s);
+        if (modifiers & MM_MOVIE_HOVER_SHIFT)
+            return hover_cursor(MM_MOVIE_TOOL_COMPOSE_ALL, request, s);
+    }
+    if (view->tool == MM_MOVIE_TOOL_PASTE_OBJECT)
+        return hover_paste(view, request, s);
+    return hover_cursor(view->tool, request, s);
+}
+
+int mm_movie_view_hover(MMMovieViewState *view, const MMMovieHoverInput *input, const MMMovieHoverServices *s)
+{
+    MMMovieHoverRequest request = {0};
+    int status;
+    request.x = input->x;
+    request.y = input->y;
+    status = HOVER_CALL(MM_MOVIE_HOVER_HAS_SCENE, &request);
+    if (status < 0)
+        return status;
+    if (!status)
+        return hover_cursor(MM_MOVIE_TOOL_DEFAULT, &request, s);
+    status = HOVER_CALL(MM_MOVIE_HOVER_IS_PLAYING, &request);
+    if (status < 0)
+        return status;
+    if (status)
+        return hover_cursor(MM_MOVIE_TOOL_DEFAULT, &request, s);
+
+    switch (view->tool)
+    {
+    case MM_MOVIE_TOOL_DEFAULT:
+    case MM_MOVIE_TOOL_TEXT_STORY:
+    case MM_MOVIE_TOOL_TEXT_CREDIT:
+    case MM_MOVIE_TOOL_TEXT_COLOR:
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND:
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_TEXT_FONT:
+    case MM_MOVIE_TOOL_TEXT_SIZE:
+    case MM_MOVIE_TOOL_TEXT_STYLE:
+        return hover_cursor(MM_MOVIE_TOOL_DEFAULT, &request, s);
+
+    case MM_MOVIE_TOOL_PLACE:
+        return 0;
+
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK:
+        return hover_cursor(view->tool, &request, s);
+
+    case MM_MOVIE_TOOL_SOUNDER:
+    case MM_MOVIE_TOOL_LOOPER:
+    case MM_MOVIE_TOOL_MATCHER:
+        return hover_cursor(input->tool_source == MM_MOVIE_VIEW_NO_TOOL_TAG ? MM_MOVIE_TOOL_DEFAULT : view->tool,
+                            &request, s);
+
+    case MM_MOVIE_TOOL_LISTENER:
+        return hover_listener(view, &request, s);
+
+    case MM_MOVIE_TOOL_SOONER_LATER:
+        return hover_actor(view, 1, input->modifiers, &request, s);
+
+    case MM_MOVIE_TOOL_ACTION:
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+    case MM_MOVIE_TOOL_SELECT_ACTOR:
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+    case MM_MOVIE_TOOL_COSTUME:
+    case MM_MOVIE_TOOL_SQUASH_STRETCH:
+    case MM_MOVIE_TOOL_RESIZE:
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION:
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE:
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+    case MM_MOVIE_TOOL_COPY_ROUTE:
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_ACTOR_EASEL:
+        return hover_actor(view, 0, input->modifiers, &request, s);
+
+    default:
+        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_UNKNOWN, &request));
+        return 1;
+    }
+}
+
+int mm_movie_view_roll_off(MMMovieViewState *view, const MMMovieHoverServices *s)
+{
+    MMMovieHoverRequest request = {0};
+    if (view->listener_over_scene && view->tool == MM_MOVIE_TOOL_LISTENER)
+        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_STOP_SOUND, &request));
+    view->listener_over_scene = 0;
+    return 0;
+}
+
+#undef HOVER_TRY
+#undef HOVER_CALL
+
 static void changed(int bars, const MMMovieEditServices *s)
 {
     s->dirty(s->context);

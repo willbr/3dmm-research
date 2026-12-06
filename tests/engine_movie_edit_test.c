@@ -2293,9 +2293,221 @@ static int view_tool_switch(void)
     return 0;
 }
 
+typedef struct HoverProbe
+{
+    MMMovieViewState view;
+    char calls[16];
+    int count, fail_at, have_scene, playing, first_actor, second_actor, clipboard;
+    int clipboard_present, route_only, held, released, release_status;
+    void *hit, *replayed_actor;
+    long x, y, cursor;
+} HoverProbe;
+
+static int hover_probe_call(void *context, MMMovieHoverOperation operation, MMMovieHoverRequest *request)
+{
+    static const char marks[] = "SPHCBODXAFYU";
+    HoverProbe *probe = context;
+    if (probe->count + 1 >= (int)sizeof(probe->calls))
+        return -1;
+    probe->calls[probe->count++] = marks[operation];
+    probe->calls[probe->count] = 0;
+    if (probe->count == probe->fail_at)
+        return -85;
+    switch (operation)
+    {
+    case MM_MOVIE_HOVER_HAS_SCENE:
+        return probe->have_scene;
+    case MM_MOVIE_HOVER_IS_PLAYING:
+        return probe->playing;
+    case MM_MOVIE_HOVER_HIT_ACTOR:
+        probe->x = request->x;
+        probe->y = request->y;
+        request->actor = probe->hit;
+        break;
+    case MM_MOVIE_HOVER_CURSOR:
+        probe->cursor = request->cursor;
+        break;
+    case MM_MOVIE_HOVER_CLIPBOARD:
+        if (!probe->clipboard_present)
+            return 0;
+        request->document = &probe->clipboard;
+        ++probe->held;
+        break;
+    case MM_MOVIE_HOVER_ROUTE_ONLY:
+        return request->document == &probe->clipboard && probe->held ? probe->route_only : -1;
+    case MM_MOVIE_HOVER_RELEASE_CLIPBOARD:
+        if (request->document != &probe->clipboard || !probe->held)
+            return -1;
+        --probe->held;
+        ++probe->released;
+        return probe->release_status;
+    case MM_MOVIE_HOVER_REPLAY_ACTOR:
+        probe->replayed_actor = request->actor;
+        return 0;
+    case MM_MOVIE_HOVER_REPLAY_SCENE:
+        return 0;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static void hover_setup(HoverProbe *probe, long tool)
+{
+    memset(probe, 0, sizeof(*probe));
+    probe->have_scene = 1;
+    probe->hit = &probe->first_actor;
+    probe->cursor = -1;
+    probe->release_status = 1;
+    probe->view.tool = tool;
+}
+
+static int hover_cursors(void)
+{
+    HoverProbe probe;
+    MMMovieHoverInput input = {-17, 259, 0, MM_MOVIE_VIEW_NO_TOOL_TAG};
+    MMMovieHoverServices services;
+    services.context = &probe;
+    services.call = hover_probe_call;
+
+    hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    probe.have_scene = 0;
+    probe.view.listener_over_scene = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT && probe.view.listener_over_scene);
+    hover_setup(&probe, MM_MOVIE_TOOL_PLACE);
+    probe.playing = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
+    hover_setup(&probe, MM_MOVIE_TOOL_PLACE);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 0 && !strcmp(probe.calls, "SP"));
+    hover_setup(&probe, MM_MOVIE_TOOL_UNDO);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPU"));
+    CHECK(probe.cursor == -1);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_CHOP_SCENE);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_CHOP_SCENE);
+    hover_setup(&probe, MM_MOVIE_TOOL_TEXT_COLOR);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
+    hover_setup(&probe, MM_MOVIE_TOOL_MATCHER);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
+    input.tool_source = 0;
+    probe.count = 0;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_MATCHER);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    probe.hit = NULL;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
+    CHECK(probe.x == input.x && probe.y == input.y);
+    probe.count = 0;
+    probe.hit = &probe.first_actor;
+    input.modifiers = MM_MOVIE_HOVER_COMMAND | MM_MOVIE_HOVER_SHIFT;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHC") && probe.cursor == MM_MOVIE_TOOL_TWEAK);
+    input.modifiers = MM_MOVIE_HOVER_SHIFT;
+    probe.count = 0;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHC") && probe.cursor == MM_MOVIE_TOOL_COMPOSE_ALL);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHC") && probe.cursor == MM_MOVIE_TOOL_SOONER_LATER);
+    probe.count = 0;
+    probe.view.mouse_down_seen = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHC") && probe.cursor == MM_MOVIE_TOOL_COMPOSE);
+    return 0;
+}
+
+static int hover_clipboard(void)
+{
+    HoverProbe probe;
+    MMMovieHoverInput input = {0};
+    MMMovieHoverServices services;
+    int fault;
+    services.context = &probe;
+    services.call = hover_probe_call;
+
+    hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+    probe.view.text_mode = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
+    hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHBC") && probe.cursor == MM_MOVIE_TOOL_PASTE_OBJECT && !probe.released);
+    hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+    probe.clipboard_present = probe.route_only = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHBOCD") && probe.cursor == MM_MOVIE_TOOL_PASTE_ROUTE);
+    CHECK(!probe.held && probe.released == 1);
+    hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+    probe.clipboard_present = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPHBOCD") && probe.cursor == MM_MOVIE_TOOL_PASTE_OBJECT && !probe.held);
+    for (fault = 5; fault <= 6; ++fault)
+    {
+        hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+        probe.clipboard_present = 1;
+        probe.fail_at = fault;
+        probe.release_status = -19;
+        CHECK(mm_movie_view_hover(&probe.view, &input, &services) == -85);
+        CHECK(probe.count == fault + 1 && probe.calls[fault] == 'D' && !probe.held && probe.released == 1);
+    }
+    return 0;
+}
+
+static int hover_listener(void)
+{
+    HoverProbe probe;
+    MMMovieHoverInput input = {0};
+    MMMovieHoverServices services;
+    services.context = &probe;
+    services.call = hover_probe_call;
+
+    hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPCHXAY") && probe.cursor == MM_MOVIE_TOOL_LISTENER);
+    CHECK(probe.view.listener_actor == &probe.first_actor && probe.replayed_actor == &probe.first_actor);
+    probe.count = 0;
+    CHECK(mm_movie_view_roll_off(&probe.view, &services) == 0 && !probe.count);
+    CHECK(probe.view.listener_actor == &probe.first_actor && !probe.view.listener_over_scene);
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCH"));
+    probe.count = 0;
+    probe.hit = &probe.second_actor;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCHXAY"));
+    CHECK(probe.view.listener_actor == &probe.second_actor && probe.replayed_actor == &probe.second_actor);
+    probe.count = 0;
+    probe.hit = NULL;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCHXFY"));
+    CHECK(!probe.view.listener_actor && probe.view.listener_over_scene);
+    probe.count = 0;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCH"));
+    probe.count = 0;
+    CHECK(mm_movie_view_roll_off(&probe.view, &services) == 0 && !strcmp(probe.calls, "X"));
+    CHECK(!probe.view.listener_over_scene);
+    probe.count = 0;
+    probe.view.listener_over_scene = 1;
+    probe.view.tool = MM_MOVIE_TOOL_COMPOSE;
+    CHECK(mm_movie_view_roll_off(&probe.view, &services) == 0 && !probe.count && !probe.view.listener_over_scene);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    probe.view.listener_actor = &probe.first_actor;
+    probe.hit = NULL;
+    probe.fail_at = 5;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == -85);
+    CHECK(!strcmp(probe.calls, "SPCHX") && probe.view.listener_over_scene);
+    CHECK(probe.view.listener_actor == &probe.first_actor);
+    return 0;
+}
+
 int main(void)
 {
-    if (view_lifecycle() || view_tool_switch() || registration() || choosing() || actor_edits() ||
+    if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
+        registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;

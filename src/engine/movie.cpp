@@ -3748,6 +3748,88 @@ void MovieView::EndPlaceActor()
     return;
 }
 
+static int MovieViewClipboardFormat(void *, int kind, void **owned)
+{
+    long cls = kind == MM_MOVIE_CLIP_ACTOR ? kclsActorClipboard : kclsTextBoxClipboard;
+    PDocumentBase document;
+    if (!vpclip->FGetFormat(cls, owned ? &document : pvNil))
+        return 0;
+    if (owned)
+        *owned = document;
+    return 1;
+}
+
+static int MovieViewClipboardIsRoute(void *document)
+{
+    return static_cast<PActorClipboard>(static_cast<PDocumentBase>(document))->FRouteOnly();
+}
+
+static void MovieViewReleaseClipboard(void *document)
+{
+    static_cast<PDocumentBase>(document)->Release();
+}
+
+struct MovieView::HoverHost : DocumentStorageHost
+{
+    PMovieView view;
+    explicit HoverHost(PMovieView view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Call(void *context, MMMovieHoverOperation operation, MMMovieHoverRequest *request)
+    {
+        auto &host = *static_cast<HoverHost *>(context);
+        auto movie = host.view->Pmvie();
+        auto earlierError = operation == MM_MOVIE_HOVER_RELEASE_CLIPBOARD ? host.exception : std::exception_ptr{};
+        const auto earlierStatus = host.status;
+        const int result = host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_HOVER_HAS_SCENE:
+                return int(movie->Pscen() != nullptr);
+            case MM_MOVIE_HOVER_IS_PLAYING:
+                return int(movie->FPlaying());
+            case MM_MOVIE_HOVER_HIT_ACTOR:
+            {
+                long part;
+                auto actor = movie->Pscen()->PactrFromPt(request->x, request->y, &part);
+                AssertNilOrPo(actor, 0);
+                request->actor = actor;
+                break;
+            }
+            case MM_MOVIE_HOVER_CURSOR:
+                movie->Pmcc()->SetCurs(request->cursor);
+                break;
+            case MM_MOVIE_HOVER_CLIPBOARD:
+                return MovieViewClipboardFormat(nullptr, MM_MOVIE_CLIP_ACTOR, &request->document);
+            case MM_MOVIE_HOVER_ROUTE_ONLY:
+                return MovieViewClipboardIsRoute(request->document);
+            case MM_MOVIE_HOVER_RELEASE_CLIPBOARD:
+                MovieViewReleaseClipboard(request->document);
+                break;
+            case MM_MOVIE_HOVER_STOP_SOUND:
+                mm_frame_sound_queue_stop(movie->SoundQueue());
+                break;
+            case MM_MOVIE_HOVER_REPLAY_ACTOR:
+                return int(static_cast<PActor>(request->actor)->FReplayFrame(fscenSounds));
+            case MM_MOVIE_HOVER_REPLAY_SCENE:
+                return int(movie->Pscen()->FReplayFrm(fscenSounds));
+            case MM_MOVIE_HOVER_PLAY_SOUND:
+                mm_frame_sound_queue_play(movie->SoundQueue());
+                break;
+            case MM_MOVIE_HOVER_UNKNOWN:
+                Bug("Unknown tool type");
+                break;
+            }
+            return 1;
+        });
+        if (earlierError)
+        {
+            host.exception = earlierError;
+            host.status = earlierStatus;
+        }
+        return result;
+    }
+};
+
 /***************************************************************************
  *
  * Track the mouse moves and set the cursor appropriately.
@@ -3763,173 +3845,16 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PActor pactr;
-    long ibset;
-    PDocumentBase pdocb;
-
     AssertPo(Pmvie(), 0);
-    if (Pmvie()->Pscen() == pvNil)
-    {
-        Pmvie()->Pmcc()->SetCurs(toolDefault);
-        return (fTrue);
-    }
 
-    if (Pmvie()->FPlaying())
-    {
-        Pmvie()->Pmcc()->SetCurs(toolDefault);
-        return (fTrue);
-    }
-
-    switch (Tool())
-    {
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolTboxPaintText:
-    case toolTboxFillBkgd:
-    case toolTboxMove:
-    case toolTboxFont:
-    case toolTboxSize:
-    case toolTboxStyle:
-        Pmvie()->Pmcc()->SetCurs(toolDefault);
-        break;
-
-    case toolPlace:
-        return (fFalse);
-
-    case toolSceneNuke:
-    case toolSceneChop:
-    case toolSceneChopBack:
-        Pmvie()->Pmcc()->SetCurs(Tool());
-        break;
-
-    case toolSounder:
-    case toolLooper:
-    case toolMatcher:
-        if (_tagTool.sid == ksidInvalid)
-            Pmvie()->Pmcc()->SetCurs(toolDefault);
-        else
-            Pmvie()->Pmcc()->SetCurs(Tool());
-        break;
-
-    case toolListener:
-        Pmvie()->Pmcc()->SetCurs(Tool());
-        // Audition sound if over an actor
-        pactr = Pmvie()->Pscen()->PactrFromPt(pcmd->xp, pcmd->yp, &ibset);
-        if (pvNil != pactr)
-        {
-            if (pactr != _pactrListener)
-            {
-                mm_frame_sound_queue_stop(Pmvie()->SoundQueue());
-                pactr->FReplayFrame(fscenSounds); // Ignore audition error; non-fatal
-                // Play outstanding sounds
-                mm_frame_sound_queue_play(Pmvie()->SoundQueue());
-            }
-            _fMouseOn = fFalse;
-        }
-        else if (!_fMouseOn)
-        {
-            _fMouseOn = fTrue;
-            mm_frame_sound_queue_stop(Pmvie()->SoundQueue());
-            Pmvie()->Pscen()->FReplayFrm(fscenSounds);
-            // Play outstanding sounds
-            mm_frame_sound_queue_play(Pmvie()->SoundQueue());
-        }
-
-        _pactrListener = pactr;
-        break;
-
-    case toolSoonerLater:
-        if (!_viewState.text_mode)
-        {
-            AssertPo(Pmvie()->Pscen(), 0);
-            pactr = Pmvie()->Pscen()->PactrFromPt(pcmd->xp, pcmd->yp, &ibset);
-            AssertNilOrPo(pactr, 0);
-            if (pactr == pvNil)
-            {
-                Pmvie()->Pmcc()->SetCurs(toolDefault);
-                break;
-            }
-            else if (_viewState.mouse_down_seen)
-            {
-                Pmvie()->Pmcc()->SetCurs(toolCompose);
-            }
-            else
-            {
-                Pmvie()->Pmcc()->SetCurs(Tool());
-            }
-        }
-        else
-        {
-            Pmvie()->Pmcc()->SetCurs(toolDefault);
-        }
-        break;
-
-    case toolAction:
-    case toolActorNuke:
-    case toolActorSelect:
-    case toolCompose:
-    case toolRecordSameAction:
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-    case toolCostumeCmid:
-    case toolSquashStretch:
-    case toolResize:
-    case toolNormalizeRot:
-    case toolNormalizeSize:
-    case toolCopyObject:
-    case toolPasteObject:
-    case toolCopyRte:
-    case toolCutObject:
-    case toolActorEasel:
-
-        if (!_viewState.text_mode)
-        {
-            AssertPo(Pmvie()->Pscen(), 0);
-            pactr = Pmvie()->Pscen()->PactrFromPt(pcmd->xp, pcmd->yp, &ibset);
-            AssertNilOrPo(pactr, 0);
-            if (pactr == pvNil)
-            {
-                Pmvie()->Pmcc()->SetCurs(toolDefault);
-                break;
-            }
-            else if ((Tool() == toolCompose) && (pcmd->grfcust & fcustCmd))
-            {
-                Pmvie()->Pmcc()->SetCurs(toolTweak);
-            }
-            else if ((Tool() == toolCompose) && (pcmd->grfcust & fcustShift))
-            {
-                Pmvie()->Pmcc()->SetCurs(toolComposeAll);
-            }
-            else if ((Tool() == toolPasteObject) && vpclip->FGetFormat(kclsActorClipboard, &pdocb))
-            {
-                if (((PActorClipboard)pdocb)->FRouteOnly())
-                    Pmvie()->Pmcc()->SetCurs(toolPasteRte);
-                else
-                    Pmvie()->Pmcc()->SetCurs(Tool());
-                ReleasePpo(&pdocb);
-            }
-            else
-            {
-                Pmvie()->Pmcc()->SetCurs(Tool());
-            }
-        }
-        else
-        {
-            Pmvie()->Pmcc()->SetCurs(toolDefault);
-        }
-        break;
-
-    case toolDefault:
-        Pmvie()->Pmcc()->SetCurs(toolDefault);
-        break;
-
-    default:
-        Bug("Unknown tool type");
-    }
-
-    return (fTrue);
+    const unsigned modifiers = ((pcmd->grfcust & fcustCmd) ? MM_MOVIE_HOVER_COMMAND : 0) |
+                               ((pcmd->grfcust & fcustShift) ? MM_MOVIE_HOVER_SHIFT : 0);
+    const MMMovieHoverInput input{pcmd->xp, pcmd->yp, modifiers, static_cast<MMI32>(_tagTool.sid)};
+    HoverHost host(this);
+    const MMMovieHoverServices services{&host, HoverHost::Call};
+    const auto handled = mm_movie_view_hover(&_viewState, &input, &services);
+    host.Rethrow();
+    return handled > 0;
 }
 
 /***************************************************************************
@@ -4935,23 +4860,13 @@ MMMovieClipboardServices MovieView::_ClipboardServices(ClipboardHost *host)
     s.text_selected = [](void *text) -> int { return static_cast<PTBOX>(text)->FTextSelected(); };
     s.actor_visible = [](void *actor) -> int { return static_cast<PActor>(actor)->FIsInView(); };
     s.empty = [](void *) -> int { return vpclip->FDocIsClip(pvNil); };
-    s.format = [](void *, int kind, void **owned) -> int {
-        long cls = kind == MM_MOVIE_CLIP_ACTOR ? kclsActorClipboard : kclsTextBoxClipboard;
-        PDocumentBase document;
-        if (!vpclip->FGetFormat(cls, owned ? &document : pvNil))
-            return 0;
-        if (owned)
-            *owned = document;
-        return 1;
-    };
-    s.route_only = [](void *document) -> int {
-        return static_cast<PActorClipboard>(static_cast<PDocumentBase>(document))->FRouteOnly();
-    };
+    s.format = MovieViewClipboardFormat;
+    s.route_only = MovieViewClipboardIsRoute;
     s.copy_actor = [](void *actor, int route, int throughEnd) -> void * {
         return static_cast<PDocumentBase>(ActorClipboard::PaclpNew(static_cast<PActor>(actor), route != 0, throughEnd != 0));
     };
     s.publish = [](void *, void *document) { vpclip->Set(static_cast<PDocumentBase>(document)); };
-    s.release = [](void *document) { static_cast<PDocumentBase>(document)->Release(); };
+    s.release = MovieViewReleaseClipboard;
     s.scene_sounds_enabled = [](void *scene) -> int { return !(static_cast<PScene>(scene)->GrfScen() & fscenSounds); };
     s.scene_sounds = [](void *scene, int enabled) {
         if (enabled)
@@ -5173,14 +5088,11 @@ bool MovieView::FCmdRollOff(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (_fMouseOn && (Tool() == toolListener))
-    {
-        mm_frame_sound_queue_stop(Pmvie()->SoundQueue());
-    }
-
-    _fMouseOn = fFalse;
-
-    return (fFalse);
+    HoverHost host(this);
+    const MMMovieHoverServices services{&host, HoverHost::Call};
+    const auto handled = mm_movie_view_roll_off(&_viewState, &services);
+    host.Rethrow();
+    return handled > 0;
 }
 
 /***************************************************************************
