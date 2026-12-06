@@ -3648,8 +3648,12 @@ decides when to refresh or repaint the movie and control bands.
 C89 now routes Studio's transition copy. It suspends scaled publication
 during the copy, sends control bands through the ordinary copy path,
 and applies the palette transition to the intersecting movie viewport.
-Next, move movie-view invalidation and rendered damage dispatch into
-C89, including scrollbar refresh and active-view invalidation policy.
+C89 now dispatches movie-view invalidation and rendered damage. It
+refreshes scrollbars before invalidation when requested, marks the
+active view, and sends inactive views through system invalidation.
+Playback renders before publishing damage to the registered views.
+Next, move viewport keyboard repeat bookkeeping into C89, including
+restoring the original settings after pointer gestures.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -34268,3 +34268,31 @@ and kept the same comparisons against retail pixels. Playback suite
 statuses and 12 dissolve comparison statuses stayed the same as their
 prior retail-baseline runs. All nine Studio V3dmm checks passed, and all
 six VMM outputs matched the preceding build.
+
+## C89 movie-view invalidation and rendered damage (6 December 2026)
+
+The engine fixture covers empty view lists, scrollbar updates that add
+a view, and active-view changes during invalidation. It checks marked
+damage for the active view and system invalidation for inactive views.
+It also verifies render, debug capture, and rendered damage order, and
+that host errors stop the remaining effects.
+
+Live Studio matched the preceding build's toolbar, restored frames,
+actor positions, and movie canvases after Undo and Redo. The saved movie
+matched byte for byte. The 2x frame-counter and caption edit workflow
+also matched, including the edited caption after switching to 4x and
+original resolution. The 2x playback workflow passed, and ten idle
+and paused captures matched the preceding build pixel for pixel.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 80 portable checks passed. Classic
+Win32 passed 21 checks on x64 and six on x86. Native SDL passed 18 of
+19 checks and reproduced the existing System font metrics failure in
+`font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T065459Z-1daf3202` completed nine runs and matched all 36 prior
+retail comparison statuses for static captions, scrolling captions,
+and dissolve. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

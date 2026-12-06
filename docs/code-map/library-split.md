@@ -6341,6 +6341,13 @@ leaves the palette transition pending. A cut or a movie without a
 workspace uses the whole copy rectangle. Scaled publication stays
 suspended through the synchronous transition.
 
+Movie-view refresh in `movie_edit.c` reads the live document view list.
+It refreshes scrollbars before invalidation when requested, marks the
+active view for the next redraw, and invalidates other views through
+the system. The rendered update draws the world, runs the optional
+debug capture, and delivers the rendered damage to each view. Native
+Studio supplies the window and renderer operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

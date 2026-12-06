@@ -2074,8 +2074,7 @@ void Movie::Play()
             reply.value = Iscen() == 0 && Pscen()->Nfrm() == Pscen()->NfrmFirst();
             break;
         case MM_PLAY_REFRESH_OPENING:
-            Pmcc()->UpdateScrollbars();
-            InvalViews();
+            InvalViewsAndScb();
             vpappb->UpdateMarked();
             break;
         case MM_PLAY_BACKGROUND_SOUND:
@@ -2691,15 +2690,7 @@ bool Movie::_FPasteActorClipboard(const MMActorClipboard &clipboard)
  **************************************************************************/
 void Movie::InvalViews(void)
 {
-    AssertThis(0);
-
-    long ipddg;
-    PDocumentDisplayGraphicsObject pddg;
-
-    for (ipddg = 0; pvNil != (pddg = PddgGet(ipddg)); ipddg++)
-    {
-        pddg->InvalRc(pvNil, pddg == PddgActive() ? kginMark : kginSysInval);
-    }
+    _RefreshViews(MM_MOVIE_REFRESH_VIEWS);
 }
 
 /***************************************************************************
@@ -2715,10 +2706,7 @@ void Movie::InvalViews(void)
  **************************************************************************/
 void Movie::InvalViewsAndScb(void)
 {
-    AssertThis(0);
-
-    Pmcc()->UpdateScrollbars();
-    InvalViews();
+    _RefreshViews(MM_MOVIE_REFRESH_SCROLLBARS);
 }
 
 void Movie::RenderWorld()
@@ -2741,37 +2729,61 @@ void Movie::RenderWorld()
  **************************************************************************/
 void Movie::MarkViews(void)
 {
+    _RefreshViews(MM_MOVIE_REFRESH_RENDERED);
+}
+
+void Movie::_RefreshViews(MMMovieViewRefresh refresh)
+{
     AssertThis(0);
 
-    long ipddg;
-    PDocumentDisplayGraphicsObject pddg;
-
-    //
-    // Need this call in order to mark correctly the changed regions.
-    //
-    RenderWorld();
+    struct RefreshHost : DocumentStorageHost
+    {
+        PMovie movie;
+        explicit RefreshHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+    } host(this);
+    const MMMovieViewRefreshServices services{&host, [](void *context, MMMovieViewRefreshEffect effect,
+                                                      MMMovieViewRefreshRequest *request) {
+        auto &h = *static_cast<RefreshHost *>(context);
+        return h.Guard([&] {
+            auto view = static_cast<PDocumentDisplayGraphicsObject>(request->view);
+            switch (effect)
+            {
+            case MM_MOVIE_REFRESH_UPDATE_SCROLLBARS:
+                h.movie->Pmcc()->UpdateScrollbars();
+                break;
+            case MM_MOVIE_REFRESH_RENDER_WORLD:
+                h.movie->RenderWorld();
+                break;
+            case MM_MOVIE_REFRESH_CAPTURE_DEBUG:
 
 #ifdef DEBUG
-    if (FWriteBmps())
-    {
-        Filename fni;
-        String stn;
-
-        if (stn.FFormatSz(PszLit("cel%04d.dib"), _lwBmp++))
-        {
-            if (fni.FBuildFromPath(&stn))
-            {
-                if (!Pbwld()->FWriteBmp(&fni))
-                    SetFWriteBmps(fFalse);
-            }
-        }
-    }
+                if (h.movie->FWriteBmps())
+                {
+                    Filename fni;
+                    String stn;
+                    if (stn.FFormatSz(PszLit("cel%04d.dib"), h.movie->_lwBmp++) && fni.FBuildFromPath(&stn) &&
+                        !h.movie->Pbwld()->FWriteBmp(&fni))
+                        h.movie->SetFWriteBmps(fFalse);
+                }
 #endif // DEBUG
-
-    for (ipddg = 0; pvNil != (pddg = PddgGet(ipddg)); ipddg++)
-    {
-        Pbwld()->MarkRenderedRegn(pddg, 0, 0);
-    }
+                break;
+            case MM_MOVIE_REFRESH_ACTIVE_VIEW:
+                request->active = h.movie->PddgActive();
+                break;
+            case MM_MOVIE_REFRESH_INVALIDATE:
+                AssertPo(view, 0);
+                view->InvalRc(nullptr, request->damage_mode);
+                break;
+            case MM_MOVIE_REFRESH_MARK_RENDERED:
+                AssertPo(view, 0);
+                h.movie->Pbwld()->MarkRenderedRegn(view, 0, 0);
+                break;
+            }
+            return 1;
+        });
+    }};
+    mm_movie_refresh_views(&_viewList, refresh, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************

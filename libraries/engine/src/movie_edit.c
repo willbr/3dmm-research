@@ -5,6 +5,8 @@
 #include "mm/actor_transform_edit.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/document_views.h"
+#include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_content.h"
@@ -480,6 +482,40 @@ finish:
     *active = was_active;
     return status;
 }
+
+#define REFRESH_TRY(effect) do { \
+    int status = s->call(s->context, MM_MOVIE_REFRESH_##effect, &request); \
+    if (status < 0) return status; \
+} while (0)
+
+int mm_movie_refresh_views(const MMDocumentViews *views, MMMovieViewRefresh refresh, const MMMovieViewRefreshServices *s)
+{
+    MMMovieViewRefreshRequest request = {0};
+    MMU32 index;
+    if (refresh == MM_MOVIE_REFRESH_SCROLLBARS)
+        REFRESH_TRY(UPDATE_SCROLLBARS);
+    if (refresh == MM_MOVIE_REFRESH_RENDERED)
+    {
+        REFRESH_TRY(RENDER_WORLD);
+        REFRESH_TRY(CAPTURE_DEBUG);
+    }
+
+    for (index = 0; (request.view = mm_document_views_get(views, index)) != NULL; ++index)
+    {
+        if (refresh == MM_MOVIE_REFRESH_RENDERED)
+            REFRESH_TRY(MARK_RENDERED);
+        else
+        {
+            request.active = NULL;
+            REFRESH_TRY(ACTIVE_VIEW);
+            request.damage_mode = request.view == request.active ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_SYSTEM;
+            REFRESH_TRY(INVALIDATE);
+        }
+    }
+    return 1;
+}
+
+#undef REFRESH_TRY
 
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
 #define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)

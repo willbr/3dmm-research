@@ -3,6 +3,8 @@
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/document_views.h"
+#include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
@@ -2708,6 +2710,82 @@ static int studio_transition_copy(void)
     return 0;
 }
 
+typedef struct ViewRefreshProbe
+{
+    MMDocumentViews views;
+    MMDocumentViewServices storage;
+    void *visited[4], *active;
+    char trace[10];
+    char failure;
+    int modes[4], effects, visits, add_on_scroll, change_active;
+    int first, second, third;
+} ViewRefreshProbe;
+
+static int view_refresh_call(void *context, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request)
+{
+    static const char effects[] = "SRDAIM";
+    ViewRefreshProbe *probe = (ViewRefreshProbe *)context;
+    const char step = effects[effect];
+    probe->trace[probe->effects++] = step;
+    probe->trace[probe->effects] = '\0';
+    if (step == probe->failure)
+        return -2;
+    if (effect == MM_MOVIE_REFRESH_ACTIVE_VIEW)
+        request->active = probe->active;
+    if (effect == MM_MOVIE_REFRESH_UPDATE_SCROLLBARS && probe->add_on_scroll)
+        return mm_document_views_add(&probe->views, &probe->third, &probe->storage) ? 1 : -3;
+    if (effect == MM_MOVIE_REFRESH_INVALIDATE || effect == MM_MOVIE_REFRESH_MARK_RENDERED)
+    {
+        probe->modes[probe->visits] = request->damage_mode;
+        probe->visited[probe->visits++] = request->view;
+        if (probe->change_active)
+            probe->active = &probe->second;
+    }
+    return 1;
+}
+
+static int refresh_views_test(ViewRefreshProbe *probe, MMMovieViewRefresh refresh, int expected, const char *trace)
+{
+    MMMovieViewRefreshServices services = {NULL, view_refresh_call};
+    services.context = probe;
+    probe->effects = probe->visits = 0;
+    probe->trace[0] = '\0';
+    return mm_movie_refresh_views(&probe->views, refresh, &services) == expected && !strcmp(probe->trace, trace);
+}
+
+static int movie_view_refresh(void)
+{
+    ViewRefreshProbe probe = {0};
+    CHECK(mm_document_views_init(&probe.views, NULL, 0));
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_VIEWS, 1, ""));
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_SCROLLBARS, 1, "S"));
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, 1, "RD"));
+    CHECK(mm_document_views_add(&probe.views, &probe.first, &probe.storage));
+    CHECK(mm_document_views_add(&probe.views, &probe.second, &probe.storage));
+    probe.active = &probe.first;
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_VIEWS, 1, "AIAI"));
+    CHECK(probe.visited[0] == &probe.first && probe.visited[1] == &probe.second);
+    CHECK(probe.modes[0] == MM_GRAPHICS_DAMAGE_MARK && probe.modes[1] == MM_GRAPHICS_DAMAGE_SYSTEM);
+    probe.change_active = 1;
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_VIEWS, 1, "AIAI"));
+    CHECK(probe.modes[0] == MM_GRAPHICS_DAMAGE_MARK && probe.modes[1] == MM_GRAPHICS_DAMAGE_MARK);
+    probe.change_active = 0;
+    probe.active = NULL;
+    probe.add_on_scroll = 1;
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_SCROLLBARS, 1, "SAIAIAI"));
+    CHECK(probe.visits == 3 && probe.visited[2] == &probe.third);
+    CHECK(probe.modes[0] == MM_GRAPHICS_DAMAGE_SYSTEM && probe.modes[1] == MM_GRAPHICS_DAMAGE_SYSTEM &&
+          probe.modes[2] == MM_GRAPHICS_DAMAGE_SYSTEM);
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, 1, "RDMMM"));
+    CHECK(probe.visited[0] == &probe.first && probe.visited[2] == &probe.third);
+    probe.failure = 'R';
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, -2, "R") && !probe.visits);
+    probe.failure = 'I';
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_VIEWS, -2, "AI") && !probe.visits);
+    CHECK(mm_document_views_dispose(&probe.views, &probe.storage));
+    return 0;
+}
+
 static int view_tool_tag(void)
 {
     MMMovieViewState view = {0};
@@ -4145,7 +4223,7 @@ static int view_undo_commands(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
-        studio_presentation_damage() || studio_transition_copy() || view_tool_switch() || hover_cursors() ||
+        studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||

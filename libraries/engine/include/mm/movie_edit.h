@@ -276,6 +276,32 @@ extern "C"
     int mm_studio_transition_copy(int *active, MMI32 kind, const MMPixelRect *source,
                                   const MMPixelRect *destination, const MMStudioTransitionServices *);
 
+    struct MMDocumentViews;
+    typedef enum MMMovieViewRefresh
+    {
+        MM_MOVIE_REFRESH_VIEWS, MM_MOVIE_REFRESH_SCROLLBARS, MM_MOVIE_REFRESH_RENDERED
+    } MMMovieViewRefresh;
+    typedef enum MMMovieViewRefreshEffect
+    {
+        MM_MOVIE_REFRESH_UPDATE_SCROLLBARS, MM_MOVIE_REFRESH_RENDER_WORLD, MM_MOVIE_REFRESH_CAPTURE_DEBUG,
+        MM_MOVIE_REFRESH_ACTIVE_VIEW, MM_MOVIE_REFRESH_INVALIDATE, MM_MOVIE_REFRESH_MARK_RENDERED
+    } MMMovieViewRefreshEffect;
+    typedef struct MMMovieViewRefreshRequest
+    {
+        void *view, *active;
+        int damage_mode;
+    } MMMovieViewRefreshRequest;
+    typedef struct MMMovieViewRefreshServices
+    {
+        void *context;
+        /* ACTIVE_VIEW publishes the view currently active, or null.
+         * CAPTURE_DEBUG may have no effect. Negative status stops dispatch.
+         * The movie and list stay alive while callbacks run. Entries are
+         * read live, and a view is borrowed only through the current step. */
+        int (*call)(void *, MMMovieViewRefreshEffect, MMMovieViewRefreshRequest *);
+    } MMMovieViewRefreshServices;
+    int mm_movie_refresh_views(const struct MMDocumentViews *, MMMovieViewRefresh, const MMMovieViewRefreshServices *);
+
     typedef struct MMMovieViewState
     {
         long width, height, tool;
