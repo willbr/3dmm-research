@@ -143,6 +143,7 @@ class GraphicsObject : public GraphicsObject_PAR
 
     bool FFreeing() const { return _treeNode.freeing != 0; }
     void MarkFreeing() { _treeNode.freeing = 1; }
+    MMGraphicsTreeNode *_TreeNode() { return &_treeNode; }
 
     ~GraphicsObject(void);
 

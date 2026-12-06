@@ -218,6 +218,7 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
     CMD_MAP_DEC(DocumentDisplayGraphicsObject)
     ASSERT
     MARKMEM
+    friend class DocumentMDIWindow;
 
   protected:
     PDocumentBase _pdocb;
@@ -232,6 +233,7 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
     virtual void _NewRc(void);
 
     struct LifecycleHost;
+    static PDocumentDisplayGraphicsObject _PddgFinishCreate(PDocumentDisplayGraphicsObject view);
     // scrolling support
     struct ScrollHost;
     bool _FScrollHorizontal(long action, long width, long value, long *delta);

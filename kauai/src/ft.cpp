@@ -1245,20 +1245,12 @@ DDP::DDP(DOCP *pdocp, PGraphicsObjectBlock pgcb) : DocumentDisplayGraphicsObject
 ***************************************************************************/
 DDP *DDP::PddpNew(DOCP *pdocp, PGraphicsObjectBlock pgcb)
 {
-    DDP *pddp;
-
-    if (pvNil == (pddp = NewObj DDP(pdocp, pgcb)))
-        return pvNil;
-
-    if (!pddp->_FInit())
+    auto view = static_cast<DDP *>(_PddgFinishCreate(NewObj DDP(pdocp, pgcb)));
+    if (view)
     {
-        ReleasePpo(&pddp);
-        return pvNil;
+        AssertPo(view, 0);
     }
-    pddp->Activate(fTrue);
-
-    AssertPo(pddp, 0);
-    return pddp;
+    return view;
 }
 
 /***************************************************************************
@@ -1558,20 +1550,12 @@ DDPIC::DDPIC(DOCPIC *pdocpic, PGraphicsObjectBlock pgcb) : DocumentDisplayGraphi
 ***************************************************************************/
 DDPIC *DDPIC::PddpicNew(DOCPIC *pdocpic, PGraphicsObjectBlock pgcb)
 {
-    DDPIC *pddpic;
-
-    if (pvNil == (pddpic = NewObj DDPIC(pdocpic, pgcb)))
-        return pvNil;
-
-    if (!pddpic->_FInit())
+    auto view = static_cast<DDPIC *>(_PddgFinishCreate(NewObj DDPIC(pdocpic, pgcb)));
+    if (view)
     {
-        ReleasePpo(&pddpic);
-        return pvNil;
+        AssertPo(view, 0);
     }
-    pddpic->Activate(fTrue);
-
-    AssertPo(pddpic, 0);
-    return pddpic;
+    return view;
 }
 
 /***************************************************************************
@@ -1836,20 +1820,12 @@ DDGPT::DDGPT(DOCGPT *pdocgpt, PGraphicsObjectBlock pgcb) : DocumentDisplayGraphi
 ***************************************************************************/
 DDGPT *DDGPT::PddgptNew(DOCGPT *pdocgpt, PGraphicsObjectBlock pgcb)
 {
-    DDGPT *pddgpt;
-
-    if (pvNil == (pddgpt = NewObj DDGPT(pdocgpt, pgcb)))
-        return pvNil;
-
-    if (!pddgpt->_FInit())
+    auto view = static_cast<DDGPT *>(_PddgFinishCreate(NewObj DDGPT(pdocgpt, pgcb)));
+    if (view)
     {
-        ReleasePpo(&pddgpt);
-        return pvNil;
+        AssertPo(view, 0);
     }
-    pddgpt->Activate(fTrue);
-
-    AssertPo(pddgpt, 0);
-    return pddgpt;
+    return view;
 }
 
 /***************************************************************************

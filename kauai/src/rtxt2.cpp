@@ -1350,17 +1350,8 @@ LineTextGraphicsDocument::LineTextGraphicsDocument(PTextDocumentBase ptxtb, PGra
 ***************************************************************************/
 PLineTextGraphicsDocument LineTextGraphicsDocument::PtxlgNew(PTextDocumentBase ptxtb, PGraphicsObjectBlock pgcb, long onn, ulong grfont, long dypFont, long cchTab)
 {
-    PLineTextGraphicsDocument ptxlg;
-
-    if (pvNil == (ptxlg = NewObj LineTextGraphicsDocument(ptxtb, pgcb, onn, grfont, dypFont, cchTab)))
-        return pvNil;
-    if (!ptxlg->_FInit())
-    {
-        ReleasePpo(&ptxlg);
-        return pvNil;
-    }
-    ptxlg->Activate(fTrue);
-    return ptxlg;
+    return static_cast<PLineTextGraphicsDocument>(
+        _PddgFinishCreate(NewObj LineTextGraphicsDocument(ptxtb, pgcb, onn, grfont, dypFont, cchTab)));
 }
 
 /***************************************************************************
@@ -1566,17 +1557,8 @@ RichTextDocumentGraphicsObject::RichTextDocumentGraphicsObject(PRichTextDocument
 ***************************************************************************/
 PRichTextDocumentGraphicsObject RichTextDocumentGraphicsObject::PtxrgNew(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb)
 {
-    PRichTextDocumentGraphicsObject ptxrg;
-
-    if (pvNil == (ptxrg = NewObj RichTextDocumentGraphicsObject(ptxrd, pgcb)))
-        return pvNil;
-    if (!ptxrg->_FInit())
-    {
-        ReleasePpo(&ptxrg);
-        return pvNil;
-    }
-    ptxrg->Activate(fTrue);
-    return ptxrg;
+    return static_cast<PRichTextDocumentGraphicsObject>(
+        _PddgFinishCreate(NewObj RichTextDocumentGraphicsObject(ptxrd, pgcb)));
 }
 
 #ifdef DEBUG

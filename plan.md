@@ -3575,10 +3575,14 @@ activation. It sets up the line cache, manages the temporary formatting
 port reference, and reflows the document at its initial width. Common
 views share registration, MDI raising, and active-view handoff. Rich-text
 views hide their selection when deactivated.
-Next, move Kauai's document-view factories and teardown into C89. Cover
-initial activation for new views, cleanup after a refused initialization,
-unlinking on destruction, handing off the active MDI view, and releasing
-the document reference.
+C89 now sequences initialization and activation for Kauai's base and
+text document-view factories and releases a view when initialization
+fails. Teardown unlinks the view from the document, hands activation to
+the first remaining view in a live MDI window, and releases the document
+reference.
+Next, move the document main window and scroll pane creation sequences
+into C89, including child controls and view creation, pane registration,
+and cleanup after partial initialization.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

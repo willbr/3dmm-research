@@ -33599,3 +33599,46 @@ preceding build byte for byte. All 49 focused portable x64 checks and
 15 classic Win32 x64 checks passed. Native SDL passed twelve of thirteen
 checks and reproduced the existing 24-pixel System font metrics
 failure in `font-gdi`.
+
+## C89 Kauai document-view creation and teardown (6 December 2026)
+
+The engine fixture checks initialization, initial activation, and release
+on refusal. It checks that teardown unlinks the view before reading the
+active flag, hands off activation before releasing the document, and
+preserves the completed effects when a callback fails. The MDI fixture
+walks the graphics tree in order and covers nested views, the closing
+view, a window with no eligible views, and a window already being destroyed.
+
+The SDL clipboard fixture uses the native view objects to check initial
+activation, cleanup after a registered view refuses initialization, and
+active-view handoff on close. Closing the window removes the last view
+and restores the document's original reference count.
+
+Studio matched the preceding build's six overlapping-caption canvases,
+selection and view trace, and authored movie byte for byte. Studio
+released and recreated the shorter-lived caption view as it sought
+past the caption's final frame and back, then reopened the saved movie.
+
+The engine fixtures passed on portable x64, native SDL, and classic
+Win32 x86 and x64. The changed C source and fixture compiled in strict
+C89 on Windows x86 and x64 and Linux x64. All 28 C89 syntax checks
+passed, including Marcus. Marcus rebuilt and relaunched. All 260 SDL
+and Marcus seek canvases matched the preceding build and preserved its
+retail pixel comparisons.
+The optional FrameTester target still fails at the existing
+`kclsFrameTesterApp` constant on MSVC. Its changed source compiled with
+a temporary four-character constant for that check.
+
+Caption playback suite `20261206T032428Z-6741ea80` completed six 60-frame
+captures and kept all 24 prior comparison statuses, including matched
+frame sequence and mixed PCM against retail. The run used
+`--min-free-mib 384`.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched the prior
+build byte for byte. All 49 focused portable x64 checks and 15 classic
+Win32 x64 checks passed. Native SDL passed twelve of thirteen checks
+and reproduced the existing 24-pixel System font metrics failure in
+`font-gdi`.

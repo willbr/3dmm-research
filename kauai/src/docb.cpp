@@ -667,20 +667,12 @@ bool DocumentTreeEnumerator::FNextDoc(PDocumentBase *ppdocb, ulong *pgrfdteOut, 
 ***************************************************************************/
 PDocumentDisplayGraphicsObject DocumentDisplayGraphicsObject::PddgNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb)
 {
-    PDocumentDisplayGraphicsObject pddg;
-
-    if (pvNil == (pddg = NewObj DocumentDisplayGraphicsObject(pdocb, pgcb)))
-        return pvNil;
-
-    if (!pddg->_FInit())
+    auto view = _PddgFinishCreate(NewObj DocumentDisplayGraphicsObject(pdocb, pgcb));
+    if (view)
     {
-        ReleasePpo(&pddg);
-        return pvNil;
+        AssertPo(view, 0);
     }
-    pddg->Activate(fTrue);
-
-    AssertPo(pddg, 0);
-    return pddg;
+    return view;
 }
 
 /***************************************************************************
@@ -693,21 +685,6 @@ DocumentDisplayGraphicsObject::DocumentDisplayGraphicsObject(PDocumentBase pdocb
     _pdocb = pdocb;
     _scrollPosition = {};
     AssertThis(fobjAssertFull);
-}
-
-/***************************************************************************
-    Destructor for DocumentDisplayGraphicsObject - remove itself from the DocumentBase's list.  Releases
-    the DocumentBase.
-***************************************************************************/
-DocumentDisplayGraphicsObject::~DocumentDisplayGraphicsObject(void)
-{
-    AssertBasePo(_pdocb, 0);
-    PDocumentMDIWindow pdmd;
-
-    _pdocb->RemoveDdg(this);
-    if (_fActive && pvNil != (pdmd = Pdmd()))
-        pdmd->ActivateNext(this);
-    _pdocb->Release();
 }
 
 struct DocumentDisplayGraphicsObject::LifecycleHost : DocumentStorageHost
@@ -760,11 +737,61 @@ struct DocumentDisplayGraphicsObject::LifecycleHost : DocumentStorageHost
                 break;
             case MM_DISPLAY_ADD_HANDLER:
                 return int(vpcex->FAddCmh(object, 0));
+            case MM_DISPLAY_INIT_VIEW:
+                return int(static_cast<PDocumentDisplayGraphicsObject>(object)->_FInit());
+            case MM_DISPLAY_ACTIVATE_VIEW:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->Activate(q.active != 0);
+                break;
+            case MM_DISPLAY_RELEASE_VIEW:
+                object->Release();
+                break;
+            case MM_DISPLAY_UNLINK_VIEW:
+            {
+                auto view = static_cast<PDocumentDisplayGraphicsObject>(object);
+                view->_pdocb->RemoveDdg(view);
+                break;
+            }
+            case MM_DISPLAY_READ_ACTIVE:
+                q.active = static_cast<PDocumentDisplayGraphicsObject>(object)->_fActive;
+                break;
+            case MM_DISPLAY_ACTIVATE_NEXT:
+            {
+                auto window = static_cast<PDocumentMDIWindow>(static_cast<PGraphicsObject>(q.related));
+                window->ActivateNext(static_cast<PDocumentDisplayGraphicsObject>(object));
+                break;
+            }
+            case MM_DISPLAY_RELEASE_DOCUMENT:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->_pdocb->Release();
+                break;
+            case MM_DISPLAY_IS_VIEW:
+                return int(object->FIs(kclsDocumentDisplayGraphicsObject));
             }
             return 1;
         });
     }
 };
+
+PDocumentDisplayGraphicsObject DocumentDisplayGraphicsObject::_PddgFinishCreate(PDocumentDisplayGraphicsObject view)
+{
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_display_create(static_cast<PGraphicsObject>(view), &services);
+    host.Rethrow();
+    return result > 0 ? view : nullptr;
+}
+
+/***************************************************************************
+    Destructor for DocumentDisplayGraphicsObject - remove itself from the DocumentBase's list.  Releases
+    the DocumentBase.
+***************************************************************************/
+DocumentDisplayGraphicsObject::~DocumentDisplayGraphicsObject(void)
+{
+    AssertBasePo(_pdocb, 0);
+    LifecycleHost host;
+    const auto services = host.Services();
+    mm_document_display_destroy(static_cast<PGraphicsObject>(this), &services);
+    host.Rethrow();
+}
 
 /***************************************************************************
     Initialize the DocumentDisplayGraphicsObject - including setting its position.
@@ -1191,22 +1218,10 @@ DocumentMDIWindow::DocumentMDIWindow(PDocumentBase pdocb, PGraphicsObjectBlock p
 void DocumentMDIWindow::ActivateNext(PDocumentDisplayGraphicsObject pddg)
 {
     AssertThis(fobjAssertFull);
-    GraphicsObjectTreeEnumerator gte;
-    ulong grfgte;
-    PGraphicsObject pgob;
-
-    if (FFreeing())
-        return;
-
-    gte.Init(this, fgteNil);
-    while (gte.FNextGob(&pgob, &grfgte, fgteNil))
-    {
-        if (pgob->FIs(kclsDocumentDisplayGraphicsObject) && pgob != pddg)
-        {
-            ((PDocumentDisplayGraphicsObject)pgob)->Activate(fTrue);
-            return;
-        }
-    }
+    DocumentDisplayGraphicsObject::LifecycleHost host;
+    const auto services = host.Services();
+    mm_document_display_activate_next(_TreeNode(), static_cast<PGraphicsObject>(pddg), &services);
+    host.Rethrow();
 }
 
 /***************************************************************************

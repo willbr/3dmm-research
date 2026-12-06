@@ -556,13 +556,15 @@ typedef struct DisplayNode
 typedef struct DisplayTest
 {
     DisplayNode view, previous, parent, other_parent, mdi;
-    char calls[16];
+    char calls[24];
     int count, fail_at, creates, allow_register, allow_handler, in_mdi, with_previous, change_parent;
+    int allow_init, view_released, linked, document_released, handed_off;
+    DisplayNode *activated;
 } DisplayTest;
 
 static int display_call(void *context, MMDocumentDisplayOperation op, MMDocumentDisplayRequest *q)
 {
-    static const char marks[] = "CrFMPRfhsxc";
+    static const char marks[] = "CrFMPRfhsxciAvunNd?";
     DisplayTest *test = context;
     DisplayNode *view = q->view;
     test->calls[test->count++] = marks[op];
@@ -595,6 +597,35 @@ static int display_call(void *context, MMDocumentDisplayOperation op, MMDocument
         view->active = q->active;
         break;
     case MM_DISPLAY_ADD_HANDLER: return test->allow_handler;
+    case MM_DISPLAY_INIT_VIEW:
+        CHECK(view == &test->view && !test->view_released);
+        return test->allow_init;
+    case MM_DISPLAY_ACTIVATE_VIEW:
+        CHECK(q->active && !test->view_released);
+        test->activated = view;
+        break;
+    case MM_DISPLAY_RELEASE_VIEW:
+        CHECK(view == &test->view && !test->activated);
+        test->view_released = 1;
+        break;
+    case MM_DISPLAY_UNLINK_VIEW:
+        CHECK(view == &test->view && !test->document_released);
+        test->linked = 0;
+        break;
+    case MM_DISPLAY_READ_ACTIVE:
+        CHECK(!test->linked);
+        q->active = view->active;
+        break;
+    case MM_DISPLAY_ACTIVATE_NEXT:
+        CHECK(q->related == &test->mdi && !test->linked && !test->document_released);
+        test->handed_off = 1;
+        break;
+    case MM_DISPLAY_RELEASE_DOCUMENT:
+        CHECK(view == &test->view && !test->linked);
+        test->document_released = 1;
+        break;
+    case MM_DISPLAY_IS_VIEW:
+        return view == &test->view || view == &test->previous || view == &test->other_parent;
     default: break;
     }
     return 1;
@@ -604,6 +635,7 @@ static void display_setup(DisplayTest *test)
 {
     memset(test, 0, sizeof(*test));
     test->allow_register = test->with_previous = test->in_mdi = test->change_parent = 1;
+    test->allow_init = test->linked = 1;
     test->previous.active = 1;
     test->view.parent = &test->parent;
     test->parent.parent = test->other_parent.parent = &test->mdi;
@@ -655,6 +687,95 @@ static void display_lifecycle(void)
     CHECK(mm_document_display_handlers(&test.view, 1, &services) == -73 && !strcmp(test.calls, "x"));
 }
 
+static void display_factory_and_destroy(void)
+{
+    static const char teardown[] = "unMNd";
+    DisplayTest test;
+    MMDocumentDisplayServices services;
+    int i;
+    services.context = &test;
+    services.call = display_call;
+
+    display_setup(&test);
+    CHECK(mm_document_display_create(NULL, &services) == 0 && test.count == 0);
+    CHECK(mm_document_display_create(&test.view, &services) == 1 && !strcmp(test.calls, "iA"));
+    CHECK(test.activated == &test.view && !test.view_released);
+
+    display_setup(&test);
+    test.allow_init = 0;
+    CHECK(mm_document_display_create(&test.view, &services) == 0 && !strcmp(test.calls, "iv"));
+    CHECK(!test.activated && test.view_released);
+    for (i = 1; i <= 2; ++i)
+    {
+        display_setup(&test);
+        test.fail_at = i;
+        CHECK(mm_document_display_create(&test.view, &services) == -73);
+        CHECK(test.count == i && !memcmp(test.calls, "iA", i) && !test.activated && !test.view_released);
+    }
+    display_setup(&test);
+    test.allow_init = 0;
+    test.fail_at = 2;
+    CHECK(mm_document_display_create(&test.view, &services) == -73 && !strcmp(test.calls, "iv"));
+
+    display_setup(&test);
+    test.view.active = 1;
+    CHECK(mm_document_display_destroy(&test.view, &services) == 1 && !strcmp(test.calls, teardown));
+    CHECK(!test.linked && test.handed_off && test.document_released);
+    for (i = 1; i <= (int)strlen(teardown); ++i)
+    {
+        display_setup(&test);
+        test.view.active = 1;
+        test.fail_at = i;
+        CHECK(mm_document_display_destroy(&test.view, &services) == -73);
+        CHECK(test.count == i && !memcmp(test.calls, teardown, i));
+        CHECK(test.linked == (i == 1) && test.handed_off == (i > 4) && !test.document_released);
+    }
+
+    display_setup(&test);
+    CHECK(mm_document_display_destroy(&test.view, &services) == 1 && !strcmp(test.calls, "und"));
+    CHECK(!test.handed_off && test.document_released);
+    display_setup(&test);
+    test.view.active = 1;
+    test.in_mdi = 0;
+    CHECK(mm_document_display_destroy(&test.view, &services) == 1 && !strcmp(test.calls, "unMd"));
+    CHECK(!test.handed_off && test.document_released);
+}
+
+static void display_mdi_successor(void)
+{
+    MMGraphicsTree tree = {0};
+    MMGraphicsTreeNode window = {0}, closing = {0}, container = {0}, first = {0}, second = {0};
+    DisplayTest test;
+    MMDocumentDisplayServices services;
+    int i;
+    services.context = &test;
+    services.call = display_call;
+    display_setup(&test);
+    mm_graphics_tree_link(&tree, &window, &test.mdi, NULL, 0);
+    mm_graphics_tree_link(&tree, &closing, &test.view, &window, 0);
+    mm_graphics_tree_link(&tree, &container, &test.parent, &closing, 1);
+    mm_graphics_tree_link(&tree, &first, &test.previous, &container, 0);
+    mm_graphics_tree_link(&tree, &second, &test.other_parent, &container, 1);
+
+    CHECK(mm_document_display_activate_next(&window, &test.view, &services) == 1);
+    CHECK(!strcmp(test.calls, "????A") && test.activated == &test.previous);
+    for (i = 1; i <= 5; ++i)
+    {
+        display_setup(&test);
+        test.fail_at = i;
+        CHECK(mm_document_display_activate_next(&window, &test.view, &services) == -73);
+        CHECK(test.count == i && !memcmp(test.calls, "????A", i) && !test.activated);
+    }
+    display_setup(&test);
+    window.freeing = 1;
+    CHECK(mm_document_display_activate_next(&window, &test.view, &services) == 0 && test.count == 0);
+    window.freeing = 0;
+    CHECK(mm_graphics_tree_unlink(&tree, &first) == 1);
+    CHECK(mm_graphics_tree_unlink(&tree, &second) == 1);
+    CHECK(mm_document_display_activate_next(&window, &test.view, &services) == 0);
+    CHECK(!strcmp(test.calls, "????") && !test.activated);
+}
+
 int main(void)
 {
     storage();
@@ -663,6 +784,8 @@ int main(void)
     model();
     edit_commands();
     display_lifecycle();
+    display_factory_and_destroy();
+    display_mdi_successor();
     puts("document views, display activation and edit command tests passed");
     return 0;
 }

@@ -193,6 +193,72 @@ int mm_document_display_handlers(void *view, int active, const MMDocumentDisplay
     return 1;
 }
 
+int mm_document_display_create(void *view, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    int status;
+    if (!view)
+        return 0;
+    q.view = view;
+    q.related = NULL;
+    q.active = 1;
+    status = s->call(s->context, MM_DISPLAY_INIT_VIEW, &q);
+    if (status < 0)
+        return status;
+    if (!status)
+    {
+        DISPLAY_TRY(MM_DISPLAY_RELEASE_VIEW);
+        return 0;
+    }
+    DISPLAY_TRY(MM_DISPLAY_ACTIVATE_VIEW);
+    return 1;
+}
+
+int mm_document_display_destroy(void *view, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    q.view = view;
+    q.related = NULL;
+    q.active = 0;
+    DISPLAY_TRY(MM_DISPLAY_UNLINK_VIEW);
+    DISPLAY_TRY(MM_DISPLAY_READ_ACTIVE);
+    if (q.active)
+    {
+        DISPLAY_TRY(MM_DISPLAY_FIND_MDI);
+        if (q.related)
+            DISPLAY_TRY(MM_DISPLAY_ACTIVATE_NEXT);
+    }
+    DISPLAY_TRY(MM_DISPLAY_RELEASE_DOCUMENT);
+    return 1;
+}
+
+int mm_document_display_activate_next(MMGraphicsTreeNode *window, void *closing, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    MMTreeWalk walk;
+    void *node;
+    MMU32 flags;
+    int status;
+    if (window->freeing)
+        return 0;
+    q.related = NULL;
+    q.active = 1;
+    mm_tree_walk_init(&walk, window, 0);
+    while (mm_tree_walk_next(&walk, &mm_graphics_tree_walk_links, &node, &flags, 0))
+    {
+        q.view = ((MMGraphicsTreeNode *)node)->owner;
+        status = s->call(s->context, MM_DISPLAY_IS_VIEW, &q);
+        if (status < 0)
+            return status;
+        if (status && q.view != closing)
+        {
+            DISPLAY_TRY(MM_DISPLAY_ACTIVATE_VIEW);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 #undef DISPLAY_TRY
 
 int mm_document_titles(MMDocumentNode *n, const MMDocumentViewServices *s)

@@ -203,20 +203,13 @@ TextDocumentByteStreamDisplay::~TextDocumentByteStreamDisplay(void)
 ***************************************************************************/
 PTextDocumentByteStreamDisplay TextDocumentByteStreamDisplay::PtxddNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb, PFileByteStream pbsf, long onn, ulong grfont, long dypFont)
 {
-    PTextDocumentByteStreamDisplay ptxdd;
-
-    if (pvNil == (ptxdd = NewObj TextDocumentByteStreamDisplay(pdocb, pgcb, pbsf, onn, grfont, dypFont)))
-        return pvNil;
-
-    if (!ptxdd->_FInit())
+    auto view = static_cast<PTextDocumentByteStreamDisplay>(
+        _PddgFinishCreate(NewObj TextDocumentByteStreamDisplay(pdocb, pgcb, pbsf, onn, grfont, dypFont)));
+    if (view)
     {
-        ReleasePpo(&ptxdd);
-        return pvNil;
+        AssertPo(view, 0);
     }
-    ptxdd->Activate(fTrue);
-
-    AssertPo(ptxdd, 0);
-    return ptxdd;
+    return view;
 }
 
 /***************************************************************************

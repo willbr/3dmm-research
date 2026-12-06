@@ -3,6 +3,7 @@
 #define MM_ENGINE_DOCUMENT_VIEWS_H
 #include "collections.h"
 #include "document_lifecycle.h"
+#include "graphics_tree.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -58,7 +59,10 @@ extern "C"
         MM_DISPLAY_SET_CREATING, MM_DISPLAY_REGISTER_VIEW,
         MM_DISPLAY_FIND_ACTIVE, MM_DISPLAY_FIND_MDI, MM_DISPLAY_READ_PARENT,
         MM_DISPLAY_RAISE, MM_DISPLAY_MAKE_FIRST, MM_DISPLAY_APPLY_ACTIVE, MM_DISPLAY_STORE_ACTIVE,
-        MM_DISPLAY_REMOVE_HANDLER, MM_DISPLAY_ADD_HANDLER
+        MM_DISPLAY_REMOVE_HANDLER, MM_DISPLAY_ADD_HANDLER,
+        MM_DISPLAY_INIT_VIEW, MM_DISPLAY_ACTIVATE_VIEW, MM_DISPLAY_RELEASE_VIEW,
+        MM_DISPLAY_UNLINK_VIEW, MM_DISPLAY_READ_ACTIVE, MM_DISPLAY_ACTIVATE_NEXT, MM_DISPLAY_RELEASE_DOCUMENT,
+        MM_DISPLAY_IS_VIEW
     } MMDocumentDisplayOperation;
     typedef struct MMDocumentDisplayRequest
     {
@@ -69,7 +73,9 @@ extern "C"
     {
         void *context;
         /* FIND operations and READ_PARENT publish a borrowed object in
-         * related. REGISTER_VIEW returns 1/0. Negative results stop at the
+         * related. ACTIVATE_NEXT receives the MDI window in related.
+         * READ_ACTIVE publishes the view's flag in active. REGISTER_VIEW,
+         * INIT_VIEW and IS_VIEW return 1/0. Negative results stop at the
          * current operation, preserving the completed effects. */
         int (*call)(void *, MMDocumentDisplayOperation, MMDocumentDisplayRequest *);
     } MMDocumentDisplayServices;
@@ -77,6 +83,13 @@ extern "C"
     /* Zero means the requested state was already set. */
     int mm_document_display_activate(void *view, int was_active, int active, const MMDocumentDisplayServices *);
     int mm_document_display_handlers(void *view, int active, const MMDocumentDisplayServices *);
+    /* Accepts a newly allocated view or null. Refused initialization
+     * releases the view. A positive result passes ownership to the caller. */
+    int mm_document_display_create(void *view, const MMDocumentDisplayServices *);
+    int mm_document_display_destroy(void *view, const MMDocumentDisplayServices *);
+    /* An open MDI window activates its first remaining view in tree order. */
+    int mm_document_display_activate_next(MMGraphicsTreeNode *window, void *closing,
+                                          const MMDocumentDisplayServices *);
 
     enum
     {

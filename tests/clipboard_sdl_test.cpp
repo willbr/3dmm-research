@@ -25,6 +25,64 @@ static void Pump()
     for (int i = 0; i < 20; ++i)
         vpappb->PumpHostEvent();
 }
+
+class ClipboardMdiWindow : public DocumentMDIWindow
+{
+  public:
+    ClipboardMdiWindow(PDocumentBase document, PGraphicsObjectBlock block) : DocumentMDIWindow(document, block) {}
+};
+
+class RefusedDocumentView : public DocumentDisplayGraphicsObject
+{
+    RefusedDocumentView(PDocumentBase document, PGraphicsObjectBlock block) : DocumentDisplayGraphicsObject(document, block) {}
+
+    bool _FInit() override
+    {
+        DocumentDisplayGraphicsObject::_FInit();
+        return false;
+    }
+
+  public:
+    static PDocumentDisplayGraphicsObject Create(PDocumentBase document, PGraphicsObjectBlock block)
+    {
+        return _PddgFinishCreate(NewObj RefusedDocumentView(document, block));
+    }
+};
+
+static int CheckDocumentViewLifetime(PGraphicsObject root)
+{
+    auto document = RichTextDocument::PtxrdNew();
+    CHECK(document);
+    const auto initialReferences = document->CactRef();
+    RC bounds(0, 0, 64, 64);
+    GraphicsObjectBlock windowBlock(12400, root, fgobNil, kginDraw, &bounds);
+    auto window = NewObj ClipboardMdiWindow(document, &windowBlock);
+    CHECK(window);
+    GraphicsObjectBlock firstBlock(12401, window, fgobNil, kginDraw, &bounds);
+    auto first = DocumentDisplayGraphicsObject::PddgNew(document, &firstBlock);
+    CHECK(first && first->Pdmd() == window && document->PddgActive() == first);
+    CHECK(document->CactRef() == initialReferences + 1);
+
+    GraphicsObjectBlock refusedBlock(12402, window, fgobNil, kginDraw, &bounds);
+    CHECK(!RefusedDocumentView::Create(document, &refusedBlock));
+    CHECK(document->PddgActive() == first && document->PddgGet(1) == nullptr && window->PgobFirstChild() == first);
+    CHECK(document->CactRef() == initialReferences + 1);
+
+    GraphicsObjectBlock secondBlock(12403, window, fgobNil, kginDraw, &bounds);
+    auto second = document->PddgNew(&secondBlock);
+    CHECK(second);
+    CHECK(second->Pdmd() == window && document->PddgActive() == second && !first->FActive());
+    CHECK(document->CactRef() == initialReferences + 2);
+    ReleasePpo(&second);
+    CHECK(document->PddgActive() == first && document->PddgGet(1) == nullptr);
+    CHECK(document->CactRef() == initialReferences + 1);
+
+    ReleasePpo(&window);
+    CHECK(document->PddgGet(0) == nullptr && document->CactRef() == initialReferences);
+    ReleasePpo(&document);
+    return 0;
+}
+
 static bool External(const std::string &text)
 {
     auto &host = KauaiSDL::Main();
@@ -436,6 +494,7 @@ int main()
     CHECK(vpcex && GraphicsObject::FInitScreen(fgobEnsureHwnd, kginDraw));
     auto root = GraphicsObject::PgobScreen();
     CHECK(root && root->Pgpt());
+    CHECK(CheckDocumentViewLifetime(root) == 0);
     RC bounds(0, 0, 64, 64);
     auto plain = PlainTextDocument::PtxpdNew(nullptr);
     achar plainText[] = {'[', 'o', '\r', 'k', ']'};
