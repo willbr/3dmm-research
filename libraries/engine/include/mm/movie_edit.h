@@ -427,6 +427,28 @@ extern "C"
     int mm_movie_view_hover(MMMovieViewState *, const MMMovieHoverInput *, const MMMovieHoverServices *);
     int mm_movie_view_roll_off(MMMovieViewState *, const MMMovieHoverServices *);
 
+    typedef enum MMMovieKeyRepeatSetting
+    {
+        MM_MOVIE_KEY_REPEAT_DELAY, MM_MOVIE_KEY_REPEAT_SPEED
+    } MMMovieKeyRepeatSetting;
+    typedef struct MMMovieKeyRepeat
+    {
+        MMU32 saved_delay, saved_speed;
+        int restore_delay, restore_speed;
+    } MMMovieKeyRepeat;
+    typedef struct MMMovieKeyRepeatServices
+    {
+        void *context;
+        void (*filter)(void *, int slow);
+        int (*read)(void *, MMMovieKeyRepeatSetting, MMU32 *);
+        int (*write)(void *, MMMovieKeyRepeatSetting, MMU32);
+        MMU32 slow_delay, slow_speed;
+    } MMMovieKeyRepeatServices;
+    /* A host with its own repeat filter needs no saved settings. A host that
+     * changes system settings supplies read/write and a zero-initialized,
+     * application-wide state. Failed restorations remain pending for retry. */
+    int mm_movie_key_repeat_set(MMMovieKeyRepeat *, int slow, int normal, const MMMovieKeyRepeatServices *);
+
     typedef enum MMMovieTrackOperation
     {
         MM_MOVIE_TRACK_EXPECT_FREE, MM_MOVIE_TRACK_EXPECT_SELF, MM_MOVIE_TRACK_CAPTURE,

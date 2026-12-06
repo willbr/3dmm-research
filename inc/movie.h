@@ -139,12 +139,6 @@ class MovieView : public MovieView_PAR
     CMD_MAP_DEC(MovieView)
 
   protected:
-    /* Make these static; we want to be able to set and restore without having
-        an actual MovieView, and they shouldn't be getting set per-MovieView anyway */
-    static bool _fKbdDelayed;  // fTrue == we have delayed the keyboard
-    static long _dtsKbdDelay;  // System keyboard delay before first repeat
-    static long _dtsKbdRepeat; // System keyboard delay between repeats
-
     static bool _fShowPoseReadout; // Off by default; UI-2 actor pose overlay.
 
   public:

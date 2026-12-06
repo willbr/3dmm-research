@@ -3652,8 +3652,12 @@ C89 now dispatches movie-view invalidation and rendered damage. It
 refreshes scrollbars before invalidation when requested, marks the
 active view, and sends inactive views through system invalidation.
 Playback renders before publishing damage to the registered views.
-Next, move viewport keyboard repeat bookkeeping into C89, including
-restoring the original settings after pointer gestures.
+C89 now manages viewport keyboard repeat during pointer gestures. It
+honors the normal repeat preference, resets the SDL filter on release,
+and saves and restores the classic Windows repeat settings.
+Next, move Studio's actor and text-box location query into C89,
+including the hit-test fallback when an actor's visual center cannot
+be picked.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

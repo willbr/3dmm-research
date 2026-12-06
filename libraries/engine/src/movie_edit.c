@@ -898,6 +898,45 @@ int mm_movie_view_roll_off(MMMovieViewState *view, const MMMovieHoverServices *s
 #undef HOVER_TRY
 #undef HOVER_CALL
 
+static int restore_key_repeat(MMMovieKeyRepeat *state, const MMMovieKeyRepeatServices *s)
+{
+    if (state->restore_delay && s->write(s->context, MM_MOVIE_KEY_REPEAT_DELAY, state->saved_delay))
+        state->restore_delay = 0;
+    if (state->restore_speed && s->write(s->context, MM_MOVIE_KEY_REPEAT_SPEED, state->saved_speed))
+        state->restore_speed = 0;
+    return !state->restore_delay && !state->restore_speed;
+}
+
+int mm_movie_key_repeat_set(MMMovieKeyRepeat *state, int slow, int normal, const MMMovieKeyRepeatServices *s)
+{
+    if (slow && normal)
+        return 1;
+    if (s->filter)
+    {
+        s->filter(s->context, slow);
+        return 1;
+    }
+    if (!slow)
+        return restore_key_repeat(state, s);
+    if (state->restore_delay && state->restore_speed)
+        return 1;
+    if (!restore_key_repeat(state, s))
+        return 0;
+
+    if (!s->read(s->context, MM_MOVIE_KEY_REPEAT_DELAY, &state->saved_delay) ||
+        !s->read(s->context, MM_MOVIE_KEY_REPEAT_SPEED, &state->saved_speed) ||
+        !s->write(s->context, MM_MOVIE_KEY_REPEAT_DELAY, s->slow_delay))
+        return 0;
+    state->restore_delay = 1;
+    if (!s->write(s->context, MM_MOVIE_KEY_REPEAT_SPEED, s->slow_speed))
+    {
+        restore_key_repeat(state, s);
+        return 0;
+    }
+    state->restore_speed = 1;
+    return 1;
+}
+
 #define TRACK_CALL(operation) s->call(s->context, MM_MOVIE_TRACK_##operation)
 #define TRACK_TRY(operation) do { status = TRACK_CALL(operation); if (status < 0) return status; } while (0)
 

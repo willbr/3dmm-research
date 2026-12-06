@@ -3535,10 +3535,37 @@ void MovieView::AdjustCursor(long xp, long yp)
         vpappb->PositionCurs(this, _viewState.pointer.x, _viewState.pointer.y);
 }
 
-bool MovieView::_fKbdDelayed = fFalse;
-long MovieView::_dtsKbdDelay;
-long MovieView::_dtsKbdRepeat;
 bool MovieView::_fShowPoseReadout = fFalse;
+
+static void SetMovieKeyRepeat(bool slow)
+{
+#if defined(KAUAI_SDL3)
+    const MMMovieKeyRepeatServices services{
+        nullptr, [](void *, int enabled) { vpappb->SetSlowKeyRepeat(enabled != 0); }, nullptr, nullptr, 0, 0};
+    mm_movie_key_repeat_set(nullptr, slow, slow && CurrentStudioPreferences().normalKeyRepeat, &services);
+#elif defined(WIN)
+    static MMMovieKeyRepeat repeat;
+    const MMMovieKeyRepeatServices services{
+        nullptr, nullptr,
+        [](void *, MMMovieKeyRepeatSetting setting, MMU32 *value) -> int {
+            UINT current;
+            const UINT action = setting == MM_MOVIE_KEY_REPEAT_DELAY ? SPI_GETKEYBOARDDELAY : SPI_GETKEYBOARDSPEED;
+            if (!SystemParametersInfo(action, 0, &current, fFalse))
+                return 0;
+            *value = current;
+            return 1;
+        },
+        [](void *, MMMovieKeyRepeatSetting setting, MMU32 value) -> int {
+            const UINT action = setting == MM_MOVIE_KEY_REPEAT_DELAY ? SPI_SETKEYBOARDDELAY : SPI_SETKEYBOARDSPEED;
+            return SystemParametersInfo(action, value, pvNil, fFalse) != 0;
+        },
+        klwMax, 0};
+    if (!mm_movie_key_repeat_set(&repeat, slow, slow && CurrentStudioPreferences().normalKeyRepeat, &services))
+        Bug("could not change keyboard repeat settings");
+#else
+    (void)slow;
+#endif
+}
 
 /***************************************************************************
  *
@@ -3554,40 +3581,7 @@ bool MovieView::_fShowPoseReadout = fFalse;
  **************************************************************************/
 void MovieView::SlowKeyboardRepeat(void)
 {
-    if (CurrentStudioPreferences().normalKeyRepeat)
-        return;
-#ifdef KAUAI_SDL3
-    vpappb->SetSlowKeyRepeat(true);
-#else
-    if (_fKbdDelayed)
-        return;
-#ifdef WIN
-    if (!SystemParametersInfo(SPI_GETKEYBOARDDELAY, 0, &_dtsKbdDelay, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-    if (!SystemParametersInfo(SPI_SETKEYBOARDDELAY, klwMax, pvNil, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-    if (!SystemParametersInfo(SPI_GETKEYBOARDSPEED, 0, &_dtsKbdRepeat, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-    if (!SystemParametersInfo(SPI_SETKEYBOARDSPEED, 0, pvNil, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-#endif
-#ifdef MAC
-    RawRtn();
-#endif
-    _fKbdDelayed = fTrue;
-#endif
+    SetMovieKeyRepeat(true);
 }
 
 /***************************************************************************
@@ -3603,28 +3597,7 @@ void MovieView::SlowKeyboardRepeat(void)
  **************************************************************************/
 void MovieView::RestoreKeyboardRepeat(void)
 {
-#ifdef KAUAI_SDL3
-    vpappb->SetSlowKeyRepeat(false);
-#else
-    if (!_fKbdDelayed)
-        return;
-#ifdef WIN
-    if (!SystemParametersInfo(SPI_SETKEYBOARDDELAY, _dtsKbdDelay, pvNil, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-    if (!SystemParametersInfo(SPI_SETKEYBOARDSPEED, _dtsKbdRepeat, pvNil, fFalse))
-    {
-        Bug("why could this fail?");
-        return;
-    }
-#endif
-#ifdef MAC
-    RawRtn();
-#endif
-    _fKbdDelayed = fFalse;
-#endif
+    SetMovieKeyRepeat(false);
 }
 
 struct MovieView::TrackHost : DocumentStorageHost

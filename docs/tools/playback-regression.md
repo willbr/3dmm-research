@@ -34296,3 +34296,29 @@ and kept the same comparisons against retail pixels. Playback suite
 retail comparison statuses for static captions, scrolling captions,
 and dissolve. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 viewport keyboard repeat (6 December 2026)
+
+The movie-edit fixture covers the normal repeat preference, repeated
+requests, and the SDL filter reset. It injects failures into classic
+Windows settings reads and writes. It checks rollback after a failed
+slowdown and retry after either restoration fails. The fixture uses
+simulated settings for the classic Windows cases.
+
+Live SDL Studio actor and prop placement matched the preceding build.
+Placement slowed repeat with the default setting, respected the Normal
+key repeat option, and cleared the filter on release. Both builds left
+desktop keyboard repeat settings at their original values.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 81 portable checks passed, including
+SDL repeat input. Classic Win32 passed 21 checks on x64 and six on x86.
+Native SDL passed 18 of 19 checks and reproduced the existing System font
+metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T070358Z-2e8dd9f6` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

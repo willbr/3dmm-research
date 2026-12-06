@@ -3270,6 +3270,114 @@ static int hover_listener(void)
     return 0;
 }
 
+typedef struct KeyRepeatProbe
+{
+    char calls[16];
+    unsigned count, fail;
+    MMU32 settings[2];
+    int filtered;
+} KeyRepeatProbe;
+
+static int key_repeat_probe_call(KeyRepeatProbe *probe, char effect)
+{
+    unsigned attempt = 1u << probe->count;
+    probe->calls[probe->count++] = effect;
+    probe->calls[probe->count] = '\0';
+    return !(probe->fail & attempt);
+}
+
+static void key_repeat_probe_filter(void *context, int slow)
+{
+    KeyRepeatProbe *probe = context;
+    key_repeat_probe_call(probe, slow ? '+' : '-');
+    probe->filtered = slow;
+}
+
+static int key_repeat_probe_read(void *context, MMMovieKeyRepeatSetting setting, MMU32 *value)
+{
+    KeyRepeatProbe *probe = context;
+    if (!key_repeat_probe_call(probe, "ds"[setting]))
+        return 0;
+    *value = probe->settings[setting];
+    return 1;
+}
+
+static int key_repeat_probe_write(void *context, MMMovieKeyRepeatSetting setting, MMU32 value)
+{
+    KeyRepeatProbe *probe = context;
+    if (!key_repeat_probe_call(probe, "DS"[setting]))
+        return 0;
+    probe->settings[setting] = value;
+    return 1;
+}
+
+static int view_key_repeat(void)
+{
+    KeyRepeatProbe probe = {0};
+    MMMovieKeyRepeat state = {0};
+    MMMovieKeyRepeatServices filter = {NULL, key_repeat_probe_filter, NULL, NULL, 0, 0};
+    MMMovieKeyRepeatServices system = {NULL, NULL, key_repeat_probe_read, key_repeat_probe_write, 3, 0};
+    unsigned fault;
+
+    filter.context = system.context = &probe;
+    CHECK(mm_movie_key_repeat_set(NULL, 1, 1, &filter) && !probe.count && !probe.filtered);
+    CHECK(mm_movie_key_repeat_set(NULL, 1, 0, &filter) && probe.filtered);
+    probe.filtered = 0; /* Native capture can reset the filter. */
+    CHECK(mm_movie_key_repeat_set(NULL, 1, 0, &filter) && probe.filtered);
+    CHECK(mm_movie_key_repeat_set(NULL, 0, 1, &filter) && !probe.filtered);
+    CHECK(mm_movie_key_repeat_set(NULL, 0, 0, &filter) && !strcmp(probe.calls, "++--"));
+
+    probe.count = 0;
+    probe.settings[MM_MOVIE_KEY_REPEAT_DELAY] = 1;
+    probe.settings[MM_MOVIE_KEY_REPEAT_SPEED] = 12;
+    CHECK(mm_movie_key_repeat_set(&state, 1, 1, &system) && !probe.count);
+    CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system) && !probe.count);
+    CHECK(mm_movie_key_repeat_set(&state, 1, 0, &system));
+    CHECK(probe.settings[0] == 3 && probe.settings[1] == 0);
+    CHECK(mm_movie_key_repeat_set(&state, 1, 0, &system) && !strcmp(probe.calls, "dsDS"));
+    CHECK(mm_movie_key_repeat_set(&state, 0, 1, &system));
+    CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system) && !strcmp(probe.calls, "dsDSDS"));
+    CHECK(probe.settings[0] == 1 && probe.settings[1] == 12);
+
+    for (fault = 0; fault < 4; ++fault)
+    {
+        static const char *const expected[] = {"d", "ds", "dsD", "dsDSD"};
+        probe.count = 0;
+        probe.fail = 1u << fault;
+        CHECK(!mm_movie_key_repeat_set(&state, 1, 0, &system));
+        CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system));
+        CHECK(!strcmp(probe.calls, expected[fault]));
+        CHECK(probe.settings[0] == 1 && probe.settings[1] == 12);
+    }
+    probe.count = 0;
+    probe.fail = (1u << 3) | (1u << 4);
+    CHECK(!mm_movie_key_repeat_set(&state, 1, 0, &system) && state.restore_delay && !state.restore_speed);
+    CHECK(probe.settings[0] == 3 && probe.settings[1] == 12);
+    CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system) && !strcmp(probe.calls, "dsDSDD"));
+    CHECK(probe.settings[0] == 1 && probe.settings[1] == 12);
+
+    probe.count = 0;
+    probe.fail = (1u << 3) | (1u << 4) | (1u << 5);
+    CHECK(!mm_movie_key_repeat_set(&state, 1, 0, &system));
+    CHECK(!mm_movie_key_repeat_set(&state, 1, 0, &system) && !strcmp(probe.calls, "dsDSDD"));
+    CHECK(mm_movie_key_repeat_set(&state, 1, 0, &system) && !strcmp(probe.calls, "dsDSDDDdsDS"));
+    CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system));
+    CHECK(probe.settings[0] == 1 && probe.settings[1] == 12);
+
+    for (fault = 0; fault < 2; ++fault)
+    {
+        probe.count = 0;
+        probe.fail = 1u << (4 + fault);
+        CHECK(mm_movie_key_repeat_set(&state, 1, 0, &system));
+        CHECK(!mm_movie_key_repeat_set(&state, 0, 0, &system) && !strcmp(probe.calls, "dsDSDS"));
+        CHECK(probe.settings[0] == (fault ? 1u : 3u) && probe.settings[1] == (fault ? 0u : 12u));
+        CHECK(mm_movie_key_repeat_set(&state, 0, 0, &system));
+        CHECK(!strcmp(probe.calls, fault ? "dsDSDSS" : "dsDSDSD"));
+        CHECK(probe.settings[0] == 1 && probe.settings[1] == 12);
+    }
+    return 0;
+}
+
 typedef struct TrackProbe
 {
     MMMovieViewState view;
@@ -4224,7 +4332,7 @@ int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
-        hover_clipboard() || hover_listener() ||
+        hover_clipboard() || hover_listener() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||

@@ -6348,6 +6348,13 @@ the system. The rendered update draws the world, runs the optional
 debug capture, and delivers the rendered damage to each view. Native
 Studio supplies the window and renderer operations.
 
+Viewport keyboard repeat in `movie_edit.c` honors the normal repeat
+preference and clears the SDL repeat filter when tracking ends. Classic
+Windows supplies the system settings calls. C89 snapshots both settings
+before applying the override and keeps each outstanding restore pending
+until it succeeds. If slowing the speed fails after changing the delay,
+the controller tries to roll back the delay immediately.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
