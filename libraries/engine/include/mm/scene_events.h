@@ -22,6 +22,7 @@ extern "C"
         MM_SCENE_EVENT_NIL_TRANSITION = -1,
         MM_SCENE_EVENT_CUT_TRANSITION = 0
     };
+    struct MMPlaybackState;
     typedef struct MMSceneEventServices
     {
         void *context;
@@ -36,7 +37,7 @@ extern "C"
         void (*bind_actor)(void *, void *actor);
         int (*seek)(void *, int text, void *object, MMI32 frame);
         void (*pause_type)(void *, int reason);
-        void (*pause)(void *, int reason, MMI32 delay);
+        struct MMPlaybackState *playback;
         void (*diagnostic)(void *, int issue);
     } MMSceneEventServices;
     /* Valid native-order event payloads and initialized state/services required.
@@ -48,6 +49,7 @@ extern "C"
      * newly owned references.
      * Set-background requires a vacant owner slot. Sound/pause/camera suppression
      * does not suppress MIDI caching, pause notifications or the background-required diagnostic.
+     * An enabled pause writes to the optional live playback state after notification.
      * Failed actor seek removes the list entry but retains its scene binding.
      * A failed start leaves its completed prefix applied. Unplay deliberately ignores
      * previous-sound failures and diagnoses/ignores previous-camera failures; only

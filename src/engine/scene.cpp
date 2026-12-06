@@ -731,9 +731,8 @@ MMSceneEventServices Scene::_EventServices()
     s.pause_type = [](void *p, int reason) {
         static_cast<PScene>(p)->Pmvie()->Pmcc()->PauseType(static_cast<WaitReason>(reason));
     };
-    s.pause = [](void *p, int reason, MMI32 delay) {
-        static_cast<PScene>(p)->Pmvie()->DoPause(static_cast<WaitReason>(reason), delay);
-    };
+    auto movie = Pmvie();
+    s.playback = movie ? &movie->_playback : nullptr;
     s.diagnostic = [](void *, int issue) {
         switch (issue)
         {

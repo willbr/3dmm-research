@@ -229,6 +229,27 @@ int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *state, int has_
                              y >= view->top && y < view->bottom);
 }
 
+MMStudioWindowAction mm_studio_window_shortcut(const MMMovieOnlyPresentation *state, const MMStudioWindowInput *input,
+                                               int has_movie, int playing)
+{
+    if (input->kind == MM_STUDIO_WINDOW_KEY_DOWN && input->key == 13 && input->modifiers == MM_STUDIO_WINDOW_ALT)
+        return input->repeat ? MM_STUDIO_WINDOW_CONSUME : MM_STUDIO_WINDOW_TOGGLE_FULLSCREEN;
+    if (!state->active)
+        return MM_STUDIO_WINDOW_UNHANDLED;
+    if (input->kind == MM_STUDIO_WINDOW_CHARACTER)
+        return MM_STUDIO_WINDOW_CONSUME;
+    if (input->kind != MM_STUDIO_WINDOW_KEY_DOWN)
+        return MM_STUDIO_WINDOW_UNHANDLED;
+    if (!input->repeat && has_movie && !input->modifiers)
+    {
+        if (input->key == 32)
+            return MM_STUDIO_WINDOW_TOGGLE_PAUSE;
+        if (input->key == MM_MOVIE_KEY_ESCAPE)
+            return playing ? MM_STUDIO_WINDOW_STOP_PLAYBACK : MM_STUDIO_WINDOW_END_MOVIE_ONLY;
+    }
+    return MM_STUDIO_WINDOW_CONSUME;
+}
+
 #undef ONLY_TRY
 #undef ONLY_CALL
 
@@ -1638,12 +1659,7 @@ static int movie_release(MMMovieViewState *view, MMMovieMouseUpRequest *request,
 
     if (view->pause_until_click)
     {
-        UP_TRY(SCHEDULE_RESUME);
-        if (!status)
-        {
-            UP_TRY(REQUEST_STOP);
-            UP_TRY(DISPATCH_ALARM);
-        }
+        UP_TRY(RESUME_PLAYBACK);
         return 1;
     }
 

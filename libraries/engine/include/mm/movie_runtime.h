@@ -123,6 +123,9 @@ extern "C"
      * status aborts immediately. Zero denotes an evaluator protocol error. */
     int mm_movie_runtime_render(MMMovieRuntime *, MMPlaybackState *, MMPlaybackU32 started,
                                 const MMMovieRenderServices *);
+    /* An authored click wait resumes through the ordinary clock. If the
+     * alarm cannot be armed, request a stop and dispatch the alarm now. */
+    void mm_movie_runtime_resume_click(MMMovieRuntime *, MMPlaybackState *, const MMAlarmPlaybackServices *);
     void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *));
 #ifdef __cplusplus
 }

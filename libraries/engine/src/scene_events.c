@@ -1,6 +1,7 @@
 /* Scene event dispatch converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
+#include "mm/playback.h"
 #include "mm/scene_sound.h"
 #include <stddef.h>
 #include <string.h>
@@ -107,10 +108,10 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
     case MM_SCENE_PAUSE:
         memcpy(&value, payload, sizeof(value));
         s->pause_type(c, value);
-        if (!(disabled & MM_SCENE_EFFECT_PAUSES))
+        if (s->playback && !(disabled & MM_SCENE_EFFECT_PAUSES))
         {
             memcpy(&delay, (const unsigned char *)payload + sizeof(value), sizeof(delay));
-            s->pause(c, value, delay);
+            mm_playback_set_wait(s->playback, value, delay);
         }
         break;
     case MM_SCENE_CHANGE_CAMERA:

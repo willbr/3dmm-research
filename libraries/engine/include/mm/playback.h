@@ -150,6 +150,7 @@ extern "C"
     void mm_frame_pacer_pause(MMFramePacer *pacer, MMPlaybackU32 now);
     void mm_frame_pacer_resume(MMFramePacer *pacer, MMPlaybackU32 now);
     void mm_playback_state_init(MMPlaybackState *state);
+    void mm_playback_set_wait(MMPlaybackState *, int reason, MMPlaybackI32 delay);
     void mm_playback_reply_init(MMPlaybackReply *reply);
     int mm_playback_should_render(MMPlaybackState *state, int tracking);
     MMPlaybackI32 mm_playback_frame_delay(MMPlaybackU32 frameStart, MMPlaybackU32 now);

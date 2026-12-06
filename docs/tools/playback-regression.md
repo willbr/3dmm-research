@@ -34576,3 +34576,32 @@ Marcus rebuilt, relaunched, and passed its playback check. The Studio
 and movie-only playback workflows passed at original and 2x resolution.
 Retail comparison suite `20261206T193142Z-375c642f` completed nine runs
 and kept all 36 comparison statuses from the preceding suite.
+
+## C89 Studio authored pauses and playback input (6 December 2026)
+
+The C89 fixtures verify notification before an authored wait is stored,
+pause suppression during seeks, click-resume alarm refusal, and keyboard
+routing for movie-only playback. Modified and repeated keys stay consumed
+where expected. Alt+Enter retains the normal window shortcut.
+
+The live comparison used the native Movie View release command to resume
+authored click waits at frames 1 and 5. Studio completed all 60 frames
+with the same four sound requests in both builds. Movie-only playback
+verified that Space freezes playback and that pointer and text input leave
+the authored wait in place. Escape stopped playback at the second click
+wait on frame 5. The authored wait canvases and frame and sound traces
+matched in both builds. The 45-tick authored timed wait
+produced frame gaps from 905 to 924 ms across the four runs.
+
+The batch fixture matched all 66 frames and 1,446 scroll commands, with
+two skips each for click, timed, and sound pauses. Movie-only workflows
+passed at original and 2x resolution. The Windows desktop smoke test
+verified Alt+Enter in both directions and while the keys were held.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Nine
+portable checks, four classic Windows checks, and the isolated save/load
+check passed. Marcus rebuilt, relaunched, and passed its playback check.
+Classic Studio's opening and rewind viewports matched retail. Retail
+suite `20261206T194156Z-e4b8e99a` completed nine runs and reproduced all 36
+comparison statuses. All nine V3dmm workflow checks passed, and six VMM
+outputs matched the preceding build byte for byte.

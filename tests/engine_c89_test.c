@@ -1286,6 +1286,29 @@ static void check_alarm_playback(void)
     ALARM_EXPECT(&f, stop_without_scene);
 }
 
+static void check_click_resume(void)
+{
+    static const int scheduled[] = {ALARM_SET};
+    static const int refused[] = {ALARM_SET, MM_ALARM_QUEUE_RENDER};
+    AlarmFixture f = {0};
+    MMMovieRuntime runtime = {0};
+    MMAlarmPlaybackServices services = {0};
+    services.context = &f;
+    services.set_alarm = alarm_set;
+    services.effect = alarm_effect;
+    f.state.playing = f.state.pausing = 1;
+    f.alarm_ok = 1;
+    mm_movie_runtime_resume_click(&runtime, &f.state, &services);
+    CHECK(!f.delay && !f.adjust && !f.state.stopRequested && f.state.pausing);
+    ALARM_EXPECT(&f, scheduled);
+
+    f.alarm_ok = 0;
+    f.state.idleSeen = 1;
+    mm_movie_runtime_resume_click(&runtime, &f.state, &services);
+    CHECK(f.state.stopRequested && !f.state.idleSeen);
+    ALARM_EXPECT(&f, refused);
+}
+
 typedef struct SoundOutputFixture
 {
     MMFrameSoundQueue queue;
@@ -1884,6 +1907,7 @@ int main(void)
     check_polled_movie();
     check_preview_movie();
     check_alarm_playback();
+    check_click_resume();
     check_frame_sound();
     check_sound_output();
     check_startup_failure();

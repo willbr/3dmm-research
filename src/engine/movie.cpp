@@ -4247,19 +4247,12 @@ struct MovieView::MouseUpHost : DocumentStorageHost
                 AssertPo(movie, 0);
                 view->_grfcust = fcustNil;
                 break;
-            case MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME:
-                Assert(movie->FPlaying(), "Bad Pause type");
-                return int(movie->Pclok()->FSetAlarm(0, movie));
-            case MM_MOVIE_MOUSE_UP_REQUEST_STOP:
-                movie->SetFStopPlaying(fTrue);
-                break;
-            case MM_MOVIE_MOUSE_UP_DISPATCH_ALARM:
+            case MM_MOVIE_MOUSE_UP_RESUME_PLAYBACK:
             {
-                Command cmd;
-                cmd.pcmh = movie;
-                cmd.cid = cidAlarm;
-                cmd.rglw[0] = khidMvieClock;
-                movie->FCmdAlarm(&cmd);
+                Assert(movie->FPlaying(), "Bad Pause type");
+                Movie::AlarmHost alarmHost{movie, nullptr};
+                const auto alarm = Movie::_AlarmServices(&alarmHost);
+                mm_movie_runtime_resume_click(&movie->_runtime, &movie->_playback, &alarm);
                 break;
             }
             case MM_MOVIE_MOUSE_UP_IS_PLAYING:

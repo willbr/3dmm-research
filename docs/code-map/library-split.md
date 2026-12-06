@@ -6413,6 +6413,13 @@ caption cleanup, and restores the short frame-sound duration before the
 client's stop notification. Studio supplies the clock, view, audio device,
 and command queue bindings.
 
+`scene_events.c` records an enabled authored wait directly in the movie's
+playback state after the pause-type notification. On mouse release, the
+movie runtime either schedules the authored click wait's resume or
+requests a stop if the clock refuses the alarm. `movie_edit.c` routes
+movie-only Space and Escape, consumes hidden editor input, and retains
+Alt+Enter in both window modes. The SDL host applies the returned action.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

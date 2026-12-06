@@ -2444,6 +2444,41 @@ static int movie_only_presentation(void)
     return 0;
 }
 
+static int studio_window_shortcuts(void)
+{
+    MMMovieOnlyPresentation state = {0};
+    MMStudioWindowInput input = {MM_STUDIO_WINDOW_KEY_DOWN, 32, 0, 0};
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_UNHANDLED);
+    state.active = 1;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_TOGGLE_PAUSE);
+    CHECK(mm_studio_window_shortcut(&state, &input, 0, 0) == MM_STUDIO_WINDOW_CONSUME);
+    input.repeat = 1;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_CONSUME);
+    input.key = MM_MOVIE_KEY_ESCAPE;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_CONSUME);
+    input.repeat = 0;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_STOP_PLAYBACK);
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 0) == MM_STUDIO_WINDOW_END_MOVIE_ONLY);
+    CHECK(mm_studio_window_shortcut(&state, &input, 0, 0) == MM_STUDIO_WINDOW_CONSUME);
+    input.modifiers = MM_STUDIO_WINDOW_ALT;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_CONSUME);
+    input.key = 13;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_TOGGLE_FULLSCREEN);
+    input.repeat = 1;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_CONSUME);
+    state.active = 0;
+    CHECK(mm_studio_window_shortcut(&state, &input, 0, 0) == MM_STUDIO_WINDOW_CONSUME);
+    input.repeat = 0;
+    CHECK(mm_studio_window_shortcut(&state, &input, 0, 0) == MM_STUDIO_WINDOW_TOGGLE_FULLSCREEN);
+    input.kind = MM_STUDIO_WINDOW_CHARACTER;
+    CHECK(mm_studio_window_shortcut(&state, &input, 0, 0) == MM_STUDIO_WINDOW_UNHANDLED);
+    state.active = 1;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_CONSUME);
+    input.kind = MM_STUDIO_WINDOW_OTHER;
+    CHECK(mm_studio_window_shortcut(&state, &input, 1, 1) == MM_STUDIO_WINDOW_UNHANDLED);
+    return 0;
+}
+
 static int view_draw_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
 {
     return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
@@ -4131,7 +4166,7 @@ typedef struct MouseUpProbe
 {
     MMMovieViewState view;
     int calls[24], count, fail_at;
-    int toggled, alarm, playing, scene, selected, placed;
+    int toggled, playing, scene, selected, placed;
     int original_scene, other_scene, selection, placement, recorded_actor;
     const MMTemplateOwner *actor_template;
     void *warp_actor, *notice_actor, *cancel_actor;
@@ -4161,7 +4196,6 @@ static int mouse_up_probe_call(void *context, MMMovieMouseUpOperation operation,
         probe->x = request->x;
         probe->y = request->y;
         return probe->toggled;
-    case MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME: return probe->alarm;
     case MM_MOVIE_MOUSE_UP_IS_PLAYING: return probe->playing;
     case MM_MOVIE_MOUSE_UP_READ_SCENE:
         request->scene = probe->scene == 1 ? &probe->original_scene : probe->scene ? &probe->other_scene : NULL;
@@ -4206,8 +4240,7 @@ static void mouse_up_setup(MouseUpProbe *probe, long tool)
 
 static int view_mouse_up(void)
 {
-    static const int paused[] = {UP_CLEAR, UP(SCHEDULE_RESUME)};
-    static const int fallback[] = {UP_CLEAR, UP(SCHEDULE_RESUME), UP(REQUEST_STOP), UP(DISPATCH_ALARM)};
+    static const int paused[] = {UP_CLEAR, UP(RESUME_PLAYBACK)};
     static const int playing[] = {UP_CLEAR, UP(IS_PLAYING)};
     static const int no_scene[] = {UP_CLEAR, UP_SCENE};
     static const int toggled[] = {UP(RESOLVE_SELECTION), UP_ACTOR, UP(SHOW_CURSOR)};
@@ -4240,12 +4273,9 @@ static int view_mouse_up(void)
     CHECK(actor_template);
 
     mouse_up_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
-    probe.view.pause_until_click = probe.alarm = 1;
+    probe.view.pause_until_click = 1;
     CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
     EXPECT_UP(paused);
-    probe.count = probe.alarm = 0;
-    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
-    EXPECT_UP(fallback);
     probe.count = probe.view.pause_until_click = 0;
     probe.playing = 1;
     CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
@@ -4424,6 +4454,7 @@ static int view_undo_commands(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
+        studio_window_shortcuts() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||

@@ -224,6 +224,26 @@ extern "C"
     int mm_movie_only_present(const MMMovieOnlyPresentation *, int studio_drawing, int transitioning,
                               const MMMovieOnlyServices *);
     int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *, int has_movie, int paused, MMI32 x, MMI32 y);
+    enum { MM_STUDIO_WINDOW_ALT = 4 };
+    typedef enum MMStudioWindowInputKind
+    {
+        MM_STUDIO_WINDOW_OTHER, MM_STUDIO_WINDOW_KEY_DOWN, MM_STUDIO_WINDOW_CHARACTER
+    } MMStudioWindowInputKind;
+    typedef struct MMStudioWindowInput
+    {
+        MMStudioWindowInputKind kind;
+        MMU32 key, modifiers;
+        int repeat;
+    } MMStudioWindowInput;
+    typedef enum MMStudioWindowAction
+    {
+        MM_STUDIO_WINDOW_UNHANDLED, MM_STUDIO_WINDOW_CONSUME, MM_STUDIO_WINDOW_TOGGLE_PAUSE,
+        MM_STUDIO_WINDOW_STOP_PLAYBACK, MM_STUDIO_WINDOW_END_MOVIE_ONLY, MM_STUDIO_WINDOW_TOGGLE_FULLSCREEN
+    } MMStudioWindowAction;
+    /* Movie-only playback consumes editor keys and text. Alt+Enter still
+     * controls the window in either mode, and repeat keys never repeat actions. */
+    MMStudioWindowAction mm_studio_window_shortcut(const MMMovieOnlyPresentation *, const MMStudioWindowInput *,
+                                                   int has_movie, int playing);
 
     typedef struct MMStudioPresentation
     {
@@ -630,7 +650,7 @@ extern "C"
     typedef enum MMMovieMouseUpOperation
     {
         MM_MOVIE_MOUSE_UP_RESOLVE_SELECTION, MM_MOVIE_MOUSE_UP_CLEAR_MODIFIERS,
-        MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME, MM_MOVIE_MOUSE_UP_REQUEST_STOP, MM_MOVIE_MOUSE_UP_DISPATCH_ALARM,
+        MM_MOVIE_MOUSE_UP_RESUME_PLAYBACK,
         MM_MOVIE_MOUSE_UP_IS_PLAYING, MM_MOVIE_MOUSE_UP_STOP_UI_SOUND, MM_MOVIE_MOUSE_UP_READ_SCENE,
         MM_MOVIE_MOUSE_UP_SELECTED_ACTOR, MM_MOVIE_MOUSE_UP_ACTOR_CLICKED, MM_MOVIE_MOUSE_UP_SET_COMPOSE,
         MM_MOVIE_MOUSE_UP_ANNOUNCE_COMPOSE, MM_MOVIE_MOUSE_UP_FINISH_PLACEMENT, MM_MOVIE_MOUSE_UP_WARP_CENTER,
@@ -651,8 +671,8 @@ extern "C"
         void *context;
         const MMMovieTrackServices *tracking;
         /* Selection resolution returns whether it toggled membership. Scene,
-         * actor and template reads publish borrowed handles. A resume alarm
-         * or placement can be refused. Negative host errors stop dispatch. */
+         * actor and template reads publish borrowed handles. A placement
+         * can be refused. Negative host errors stop dispatch. */
         int (*call)(void *, MMMovieMouseUpOperation, MMMovieMouseUpRequest *);
     } MMMovieMouseUpServices;
     /* Finish release and roll back any unfinished recording. Returns 0 while

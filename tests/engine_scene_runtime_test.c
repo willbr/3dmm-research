@@ -1,4 +1,5 @@
 #include "mm/scene_runtime.h"
+#include "mm/playback.h"
 #include "mm/scene_sound.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -22,12 +23,13 @@ typedef struct Fixture
 {
     MMSceneRuntimeServices services;
     MMSceneOwner owner;
+    MMPlaybackState playback;
     SceneMemberMemory members;
     MMSceneTrack *frames;
     Object actors[3], texts[2];
     int playing, recording, fail_camera, fail_replay;
     int notices[7], sound, snapshots, ends, until, grow;
-    int ops[128], used, sound_plays, sound_cursor, pause_cursor[4], camera, camera_calls, duplicates;
+    int ops[128], used, sound_plays, sound_cursor, pause_cursor[4], wait_before_notice, camera, camera_calls, duplicates;
 } Fixture;
 static void log_op(Fixture *f, int op)
 {
@@ -39,12 +41,8 @@ static void pause_type(void *p, int reason)
     Fixture *f = (Fixture *)p;
     CHECK(reason == 1 || reason == 3);
     f->pause_cursor[reason] = f->owner.runtime.next_event;
+    f->wait_before_notice = f->playback.wait;
     log_op(f, 9 + reason);
-}
-static void pause_movie(void *p, int reason, MMI32 delay)
-{
-    CHECK(delay == 10 * reason);
-    log_op((Fixture *)p, 13 + reason);
 }
 static void play_sound(void *p, void *payload)
 {
@@ -201,7 +199,7 @@ static void init(Fixture *f)
     s->events.context = f;
     s->events.owner = &f->owner;
     s->events.pause_type = pause_type;
-    s->events.pause = pause_movie;
+    s->events.playback = &f->playback;
     s->events.play_sound = play_sound;
     s->events.duplicate_sound = duplicate_sound;
     s->events.set_camera = set_camera;
@@ -250,6 +248,7 @@ static void seeks(void)
     CHECK(mm_scene_goto(3, &f.services));
     CHECK(f.owner.runtime.next_event == 3 && f.owner.data.currentFrame == 3);
     CHECK(f.sound_plays == 1 && f.sound_cursor == 1 && f.pause_cursor[1] == 0 && f.pause_cursor[3] == 2);
+    CHECK(!f.playback.wait && !f.playback.pauseTicks);
     CHECK(f.used == 9 && f.ops[0] == 111 && f.ops[1] == 110 && f.ops[2] == 10 && f.ops[3] == 11 &&
           f.ops[4] == 12 && f.ops[5] == 40 && f.ops[6] == 43 && f.ops[7] == 113 && f.ops[8] == 114 && f.sound);
     f.used = 0;
@@ -260,9 +259,11 @@ static void seeks(void)
     f.used = 0;
     CHECK(mm_scene_replay(0, &f.services));
     CHECK(f.used == 1 && f.ops[0] == 12 && !f.sound_plays);
+    CHECK(!f.playback.wait && !f.playback.pauseTicks);
     f.used = 0;
     CHECK(mm_scene_replay((MMU32) ~(MMU32)0, &f.services));
-    CHECK(f.used == 4 && f.ops[0] == 12 && f.ops[1] == 16 && f.ops[2] == 11 && f.ops[3] == 60);
+    CHECK(f.used == 3 && f.ops[0] == 12 && f.ops[1] == 11 && f.ops[2] == 60);
+    CHECK(!f.wait_before_notice && f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == 30);
     f.used = 0;
     f.sound = 0;
     CHECK(mm_scene_goto(1, &f.services));
@@ -547,10 +548,11 @@ static void replays_playback_scene(void)
         CHECK(mm_scene_replay_playback(&f.services, playback_background) == !fail);
         CHECK(f.owner.runtime.disabled == (MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS));
         CHECK(f.owner.data.currentFrame == 3 && f.owner.runtime.next_event == 3);
-        CHECK(f.used == (fail ? 4 : 5));
-        CHECK(f.ops[0] == 12 && f.ops[1] == 16 && f.ops[2] == 11 && f.ops[3] == 60);
+        CHECK(f.used == (fail ? 3 : 4));
+        CHECK(f.ops[0] == 12 && f.ops[1] == 11 && f.ops[2] == 60);
+        CHECK(!f.wait_before_notice && f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == 30);
         if (!fail)
-            CHECK(f.ops[4] == 68);
+            CHECK(f.ops[3] == 68);
     }
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);

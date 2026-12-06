@@ -69,6 +69,11 @@ void mm_playback_state_init(MMPlaybackState *state)
     state->transition = -1;
     state->fadeVolume = -1;
 }
+void mm_playback_set_wait(MMPlaybackState *state, int reason, MMPlaybackI32 delay)
+{
+    state->wait = reason;
+    state->pauseTicks = delay;
+}
 void mm_playback_reply_init(MMPlaybackReply *reply)
 {
     memset(reply, 0, sizeof(*reply));

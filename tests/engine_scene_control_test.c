@@ -32,6 +32,7 @@ typedef struct Host
     MMSceneOwner owner;
     SceneMemberMemory members;
     MMFrameSoundQueue sounds;
+    MMPlaybackState playback_state;
     Undo *undo;
     Object objects[8];
     int trace[128], traces, fail, allocations, releases, dead;
@@ -433,24 +434,21 @@ static void startup_sound(void *p, void *payload)
 }
 static void startup_pause_type(void *p, int reason)
 {
-    CHECK(reason == 1);
+    Host *h = p;
+    CHECK(reason == MM_PLAYBACK_WAIT_CLICK && !h->playback_state.wait && !h->playback_state.pauseTicks);
     event(p, 128);
-}
-static void startup_pause(void *p, int reason, MMI32 delay)
-{
-    CHECK(reason == 1 && delay == 10);
-    event(p, 129);
 }
 static int startup_replay_actor(void *p, void *object, MMU32 enabled)
 {
     Host *h = p;
     CHECK(enabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS));
+    CHECK(h->playback_state.wait == MM_PLAYBACK_WAIT_CLICK && h->playback_state.pauseTicks == 10);
     event(h, 130 + ((Object *)object)->id);
     return h->fail != 1;
 }
 static void test_prepare_playback(void)
 {
-    static const int trace[] = {120, 122, 123, 124, 125, 124, 126, 127, 128, 129,
+    static const int trace[] = {120, 122, 123, 124, 125, 124, 126, 127, 128,
                                 130, 132, 30, 32, 51, 61, 71, 81, 91};
     int fail;
     for (fail = 0; fail < 3; ++fail)
@@ -495,11 +493,11 @@ static void test_prepare_playback(void)
         selection.text_notice = startup_text_notice;
         runtime.events.play_sound = startup_sound;
         runtime.events.pause_type = startup_pause_type;
-        runtime.events.pause = startup_pause;
+        runtime.events.playback = &h.playback_state;
         runtime.replay_actor = startup_replay_actor;
         play = playback(&h);
         CHECK(mm_scene_prepare_playback(&h.sounds, &selection, &runtime, &play) == !fail);
-        expect(&h, trace, fail == 1 ? 11 : (fail == 2 ? 14 : 19));
+        expect(&h, trace, fail == 1 ? 10 : (fail == 2 ? 13 : 18));
         mm_scene_track_dispose(track);
     }
 }

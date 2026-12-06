@@ -5359,32 +5359,20 @@ void Application::_DispatchEvt(PEVT event)
 }
 bool Application::_FDispatchWindowShortcut(const EVT &event)
 {
-    if (FMovieOnlyPlayback())
+    static_assert(MM_STUDIO_WINDOW_ALT == static_cast<unsigned>(KauaiSDL::alt), "Studio input modifiers");
+    const MMStudioWindowInput input{
+        event.kind == KauaiInput::Kind::character ? MM_STUDIO_WINDOW_CHARACTER :
+        event.kind == KauaiInput::Kind::keyDown ? MM_STUDIO_WINDOW_KEY_DOWN : MM_STUDIO_WINDOW_OTHER,
+        event.key, event.modifiers, event.repeat};
+    auto movie = FMovieOnlyPlayback() && _pstdio ? _pstdio->Pmvie() : nullptr;
+    switch (mm_studio_window_shortcut(&_movieOnly, &input, movie != nullptr, movie && movie->FPlaying()))
     {
-        auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
-        if (event.kind == KauaiInput::Kind::character)
-            return true;
-        if (event.kind == KauaiInput::Kind::keyDown && event.modifiers == 0 && (event.key == 32 || event.key == 27))
-        {
-            if (!event.repeat && movie)
-            {
-                if (event.key == 32)
-                    movie->SetUserPaused(!movie->FUserPaused());
-                else if (movie->FPlaying())
-                    movie->Play();
-                else
-                    EndMovieOnlyPlayback();
-            }
-            return true;
-        }
-        // Keep hidden editor commands out of movie-only playback.
-        if (event.kind == KauaiInput::Kind::keyDown && !(event.key == 13 && event.modifiers == KauaiSDL::alt))
-            return true;
-    }
-    if (event.kind != KauaiInput::Kind::keyDown || event.key != 13 || event.modifiers != KauaiSDL::alt)
-        return false;
-    // Consume repeats so holding Alt+Enter cannot repeatedly switch modes.
-    if (!event.repeat)
+    case MM_STUDIO_WINDOW_UNHANDLED: return false;
+    case MM_STUDIO_WINDOW_CONSUME: break;
+    case MM_STUDIO_WINDOW_TOGGLE_PAUSE: movie->SetUserPaused(!movie->FUserPaused()); break;
+    case MM_STUDIO_WINDOW_STOP_PLAYBACK: movie->Play(); break;
+    case MM_STUDIO_WINDOW_END_MOVIE_ONLY: EndMovieOnlyPlayback(); break;
+    case MM_STUDIO_WINDOW_TOGGLE_FULLSCREEN:
     {
         KauaiSDL::WindowStatus state;
         auto &host = KauaiSDL::Main();
@@ -5392,6 +5380,8 @@ bool Application::_FDispatchWindowShortcut(const EVT &event)
             _fRunInWindow = state.fullscreen;
         else
             fprintf(stderr, "Cannot toggle Studio SDL3 fullscreen: %s\n", host.Error());
+        break;
+    }
     }
     return true;
 }

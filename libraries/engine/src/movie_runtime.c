@@ -207,6 +207,15 @@ void mm_alarm_playback_idle(MMAlarmPlayback *clock, MMPlaybackState *state, int 
         mm_alarm_playback_alarm(clock, state, s);
 }
 
+void mm_movie_runtime_resume_click(MMMovieRuntime *runtime, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
+{
+    if (!s->set_alarm(s->context, 0, 0))
+    {
+        state->stopRequested = 1;
+        mm_alarm_playback_alarm(&runtime->transport, state, s);
+    }
+}
+
 void mm_movie_runtime_playback_start_failed(MMPlaybackState *playback, MMFrameSoundQueue *sounds, int deferred,
                                            const MMAlarmPlaybackServices *s)
 {

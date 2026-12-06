@@ -534,6 +534,7 @@ class Movie : public Movie_PAR
     friend class MovieSaveProbe;
     friend class MovieSceneUndo;
     friend class MovieView;
+    friend class Scene;
     friend class SceneUndoChop;
     RTCLASS_DEC
     MARKMEM
@@ -856,13 +857,9 @@ class Movie : public Movie_PAR
     bool FRemScenCore(long iscen);              // Removes a scene from the movie
     MMFrameSoundQueue *SoundQueue() { return &_runtime.sounds; }
 
-    //
-    // Runtime Pausing
-    //
-    void DoPause(WaitReason wit, long dts) // Make the movie pause during run.
+    void DoPause(WaitReason wit, long dts)
     {
-        _playback.wait = wit;
-        _playback.pauseTicks = dts;
+        mm_playback_set_wait(&_playback, wit, dts);
     }
 
     //

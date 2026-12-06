@@ -3682,7 +3682,11 @@ The incoming scene starts background sound after replay succeeds.
 C89 now restores scene caption and pause flags before the stop refresh,
 then cleans the open scene and shortens frame sounds before notifying the
 client. The same code handles ordinary stops and failed alarm retries.
-Next, move Studio's remaining authored-pause and playback input effects into C89.
+C89 now applies authored waits after notifying the client of the pause
+type. It handles click-to-resume alarm failure and decides which key
+actions are available during movie-only playback.
+Next, move Studio's Play and pause command routing and its playback UI
+state changes into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
