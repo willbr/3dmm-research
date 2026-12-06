@@ -1,4 +1,5 @@
 #include "text_format_test_host.h"
+#include "mm/graphics_damage.h"
 static unsigned byte_word(const unsigned char *p, unsigned n, int big)
 {
     unsigned i, v = 0;
@@ -330,12 +331,195 @@ static void edits(void)
     CHECK(mm_text_format_apply(1, &h.config, 2, 3, 9, 1, 7, &p, 0, &h.edit) == -2 && !h.range_published &&
           !strchr(h.log, 'U'));
 }
+typedef struct ViewFormatProbe
+{
+    MMTextSelection selection;
+    MMTextCharacter typing, value, difference;
+    MMI32 first, count;
+    int valid, paragraph, expand, fail_at, refuse, used;
+    char trace[9];
+} ViewFormatProbe;
+
+static int view_format_step(ViewFormatProbe *probe, char event)
+{
+    CHECK(probe->used + 1 < (int)sizeof(probe->trace));
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = 0;
+    return probe->used == probe->fail_at ? -2 : 1;
+}
+
+static int view_read_typing(void *context, MMTextCharacter *style)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, 't');
+    if (status > 0)
+    {
+        probe->valid = 1;
+        *style = probe->typing;
+    }
+    return status;
+}
+
+static int view_read_edit(void *context, MMTextCharacter *style, MMTextCharacter *difference)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, 'i');
+    if (status > 0)
+    {
+        *style = probe->value;
+        if (difference)
+            *difference = probe->difference;
+    }
+    return status;
+}
+
+static int view_write_typing(void *context, const MMTextCharacter *style)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, 'w');
+    if (status > 0)
+        probe->typing = *style;
+    return status;
+}
+
+static int view_format_visibility(void *context, int visible, MMI32 mode)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, visible ? 'm' : 'h');
+    CHECK(mode == (visible ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_NONE));
+    if (status > 0)
+        probe->selection.visible = visible;
+    return status;
+}
+
+static int view_apply_format(void *context, MMI32 first, MMI32 count, int paragraph, int expand)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, 'a');
+    probe->first = first;
+    probe->count = count;
+    probe->paragraph = paragraph;
+    probe->expand = expand;
+    CHECK(!probe->selection.visible);
+    if (status <= 0 || probe->refuse)
+        return status <= 0 ? status : 0;
+    probe->selection.anchor = 0;
+    probe->selection.focus = 0;
+    return status;
+}
+
+static int view_format_select(void *context, MMI32 anchor, MMI32 focus)
+{
+    ViewFormatProbe *probe = context;
+    int status = view_format_step(probe, 's');
+    if (status > 0)
+    {
+        probe->selection.anchor = anchor;
+        probe->selection.focus = focus;
+    }
+    return status;
+}
+
+static int view_format_reveal(void *context)
+{
+    return view_format_step(context, 'r');
+}
+
+static const MMTextViewFormatServices view_format = {view_read_typing, view_read_edit, view_write_typing,
+    view_format_visibility, view_apply_format, view_format_select, view_format_reveal};
+
+static void typing_format(void)
+{
+    static const MMTextCharacter cached = {0x95, 19, 32, -3, 0x01020304, 0x40};
+    static const MMTextCharacter value = {0x16, 7, 28, 5, 0x12345678, 0x50};
+    static const MMTextCharacter difference = {0x11, 7, 12, 5, 0x22222222, 0x50};
+    ViewFormatProbe probe;
+    int relative, length, failure;
+    const char *trace;
+    for (relative = 0; relative <= 1; ++relative)
+    {
+        trace = relative ? "tiw" : "iw";
+        length = (int)strlen(trace);
+        for (failure = 0; failure <= length; ++failure)
+        {
+            memset(&probe, 0, sizeof(probe));
+            probe.selection.anchor = probe.selection.focus = 4;
+            probe.selection.visible = 1;
+            probe.typing = cached;
+            probe.value = value;
+            probe.difference = difference;
+            probe.fail_at = failure;
+            CHECK(mm_text_view_apply_format(&probe.selection, 0, 0, relative, &probe.valid, &view_format, &probe) ==
+                  (failure ? -2 : 1));
+            CHECK(probe.used == (failure ? failure : length) && !strncmp(probe.trace, trace, probe.used));
+            CHECK(probe.selection.anchor == 4 && probe.selection.focus == 4 && probe.selection.visible);
+            if (!failure)
+            {
+                CHECK(probe.valid && probe.typing.height == 28 && probe.typing.foreground == 0x12345678);
+                CHECK(probe.typing.style == (relative ? 0x96U : 0x16U));
+                CHECK(probe.typing.font == (relative ? 19 : 7) && probe.typing.offset == (relative ? -3 : 5));
+                CHECK(probe.typing.background == (relative ? 0x40U : 0x50U));
+            }
+            else
+            {
+                CHECK(probe.valid == (relative && failure > 1));
+                CHECK(probe.typing.style == 0x95U && probe.typing.height == 32 && probe.typing.foreground == 0x01020304);
+            }
+        }
+    }
+}
+
+static void range_format(void)
+{
+    static const struct
+    {
+        int paragraph, expand, refuse;
+        MMI32 anchor, focus, first, count;
+        const char *trace;
+    } cases[] = {
+        {0, 0, 0, 11, 4, 4, 7, "hasr"},
+        {1, 1, 0, 4, 4, 4, 0, "hasr"},
+        {1, 0, 0, 11, 4, 4, 7, "hasr"},
+        {0, 0, 1, 11, 4, 4, 7, "ham"},
+        {1, 1, 1, 11, 4, 4, 7, "ham"}
+    };
+    ViewFormatProbe probe;
+    unsigned i;
+    int failure, length, status;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        length = (int)strlen(cases[i].trace);
+        for (failure = 0; failure <= length; ++failure)
+        {
+            memset(&probe, 0, sizeof(probe));
+            probe.selection.anchor = cases[i].anchor;
+            probe.selection.focus = cases[i].focus;
+            probe.selection.visible = probe.valid = 1;
+            probe.refuse = cases[i].refuse;
+            probe.fail_at = failure;
+            status = mm_text_view_apply_format(&probe.selection, cases[i].paragraph, cases[i].expand, 0,
+                                               &probe.valid, &view_format, &probe);
+            CHECK(status == (failure ? -2 : !cases[i].refuse));
+            CHECK(probe.used == (failure ? failure : length) && !strncmp(probe.trace, cases[i].trace, probe.used));
+            if (probe.used >= 2)
+                CHECK(probe.first == cases[i].first && probe.count == cases[i].count &&
+                      probe.paragraph == cases[i].paragraph && probe.expand == cases[i].expand);
+            if (!failure || cases[i].refuse)
+                CHECK(probe.selection.anchor == cases[i].anchor && probe.selection.focus == cases[i].focus);
+            CHECK(probe.valid == (cases[i].paragraph || cases[i].refuse || failure == 1 || failure == 2));
+            CHECK(probe.selection.visible == (failure == 1 || (!failure && cases[i].refuse)));
+        }
+    }
+}
+
 int main(void)
 {
     deltas();
     fetches();
     bounds();
     edits();
+    typing_format();
+    range_format();
     puts("Text format checks passed");
     return 0;
 }

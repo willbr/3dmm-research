@@ -1,7 +1,73 @@
 #include "mm/text_format.h"
+#include "mm/graphics_damage.h"
 #include "mm/string_wire.h"
 #include "mm/wide.h"
 #include <string.h>
+
+static void merge_typing(MMTextCharacter *typing, const MMTextCharacter *value, const MMTextCharacter *difference)
+{
+    MMU32 mask = value->style ^ difference->style;
+    typing->style = (typing->style & ~mask) | (value->style & mask);
+    if (value->font != difference->font)
+        typing->font = value->font;
+    if (value->height != difference->height)
+        typing->height = value->height;
+    if (value->offset != difference->offset)
+        typing->offset = value->offset;
+    if (value->foreground != difference->foreground)
+        typing->foreground = value->foreground;
+    if (value->background != difference->background)
+        typing->background = value->background;
+}
+
+int mm_text_view_apply_format(const MMTextSelection *selection, int paragraph, int expand, int has_difference,
+                              int *typing_valid, const MMTextViewFormatServices *host, void *context)
+{
+    MMI32 anchor = selection->anchor, focus = selection->focus, first, end;
+    MMTextCharacter typing, value, difference;
+    int status;
+    if (!paragraph && anchor == focus)
+    {
+        if (has_difference)
+        {
+            status = host->read_typing(context, &typing);
+            if (status <= 0)
+                return status;
+        }
+        status = host->read_edit(context, &value, has_difference ? &difference : NULL);
+        if (status <= 0)
+            return status;
+        if (has_difference)
+            merge_typing(&typing, &value, &difference);
+        else
+            typing = value;
+        status = host->write_typing(context, &typing);
+        if (status > 0)
+            *typing_valid = 1;
+        return status;
+    }
+
+    first = anchor < focus ? anchor : focus;
+    end = anchor < focus ? focus : anchor;
+    status = host->visibility(context, 0, MM_GRAPHICS_DAMAGE_NONE);
+    if (status <= 0)
+        return status;
+    status = host->apply(context, first, end - first, paragraph, expand);
+    if (status < 0)
+        return status;
+    if (status == 0)
+    {
+        status = host->visibility(context, 1, MM_GRAPHICS_DAMAGE_MARK);
+        return status < 0 ? status : 0;
+    }
+    if (!paragraph)
+        *typing_valid = 0;
+    status = host->select(context, anchor, focus);
+    if (status <= 0)
+        return status;
+    return host->reveal(context);
+}
+
 static MMU32 get(const unsigned char *p, unsigned bytes, int big)
 {
     MMU32 v = 0;

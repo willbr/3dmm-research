@@ -765,6 +765,49 @@ int main()
     CHECK(richView->Selection().anchor == 1 && richView->Selection().focus == 1 &&
           !richView->TypingStyleMatches(typing));
 
+    CHP documentStyle;
+    target->FetchChp(1, &documentStyle);
+    CHP cachedStyle = original;
+    cachedStyle.grfont = fontItalic | fontUnderline;
+    cachedStyle.dypFont += 2;
+    CHECK(richView->FApplyChp(&cachedStyle));
+    CHP reference = original, changed = reference;
+    reference.grfont = fontItalic;
+    changed.grfont = fontItalic | fontBold;
+    changed.dypFont += 4;
+    CHECK(richView->FApplyChp(&changed, &reference));
+    CHP merged = cachedStyle;
+    merged.grfont |= fontBold;
+    merged.dypFont = changed.dypFont;
+    CHECK(richView->TypingStyleMatches(merged));
+    CHP applied;
+    target->FetchChp(1, &applied);
+    CHECK(applied.grfont == documentStyle.grfont && applied.dypFont == documentStyle.dypFont);
+
+    richView->SetSel(5, 2);
+    CHECK(richView->FApplyChp(&merged));
+    CHECK(richView->Selection().anchor == 5 && richView->Selection().focus == 2);
+    target->FetchChp(4, &applied);
+    CHECK(applied.grfont == merged.grfont && applied.dypFont == merged.dypFont);
+    target->FetchChp(1, &applied);
+    CHECK(applied.grfont == documentStyle.grfont && applied.dypFont == documentStyle.dypFont);
+
+    PAP beforeParagraph;
+    target->FetchPap(2, &beforeParagraph);
+    PAP changedParagraph = beforeParagraph;
+    changedParagraph.dxpTab += 4;
+    CHECK(richView->FApplyPap(&changedParagraph, &beforeParagraph, true));
+    CHECK(richView->Selection().anchor == 5 && richView->Selection().focus == 2);
+    PAP appliedParagraph;
+    target->FetchPap(0, &appliedParagraph);
+    CHECK(appliedParagraph.dxpTab == changedParagraph.dxpTab);
+    richView->SetSel(2, 2);
+    changedParagraph.dxpTab += 4;
+    CHECK(richView->FApplyPap(&changedParagraph, &appliedParagraph, true));
+    CHECK(richView->Selection().anchor == 2 && richView->Selection().focus == 2);
+    target->FetchPap(0, &appliedParagraph);
+    CHECK(appliedParagraph.dxpTab == changedParagraph.dxpTab);
+
     achar plainLetter = 'Z', plainAfter[4];
     CHECK(plainView->FReplace(&plainLetter, 1, 4, 1) && plain->CpMac() == 4);
     plain->FetchRgch(0, 4, plainAfter);

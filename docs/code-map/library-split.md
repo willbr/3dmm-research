@@ -3883,6 +3883,13 @@ paragraph-navigation, collection and virtual undo/invalidation primitives. The
 shared string codec writes font names; the C property module supplies interning,
 references and masked map edits, including a direct C change-array entry point.
 
+The same module handles formatting in the rich-text view. At a caret it
+applies a complete typing style or merges the individual character changes.
+For selected characters and paragraphs it hides the selection, applies the
+document change, then restores the directed selection and reveals it. A refused
+edit restores the highlight. Kauai supplies the native style records and
+view effects.
+
 Style deltas keep short height differences, byte offsets and font-style masks.
 Paragraph deltas keep per-field masks and signed-short wrapping. Color differences
 retain the native black/clear origins and 32-bit arithmetic. Font arguments retain

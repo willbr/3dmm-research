@@ -3548,8 +3548,12 @@ C89 now handles replacement in plain and rich-text views. It chooses the
 document character that supplies the editing style, uses the typing cache
 for edits to the selection, and restores that cache after revealing the new
 caret. Kauai supplies the native style values and virtual document operations.
-Next, move character and paragraph formatting in the rich-text view into
-C89, including caret-only style changes and selected-range updates.
+C89 now handles character and paragraph formatting in rich-text views. It
+merges character changes into the typing style at a caret, applies selected
+formatting through the document, and restores the directed selection and
+reveals it after success. A refused range edit restores the highlight.
+Next, move rich-text formatting command dispatch and ruler-driven tab changes
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

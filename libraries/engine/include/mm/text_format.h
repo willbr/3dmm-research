@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_TEXT_FORMAT_H
 #define MM_ENGINE_TEXT_FORMAT_H
 #include "text_properties.h"
+#include "text_selection.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -106,6 +107,25 @@ extern "C"
     int mm_text_format_apply(int paragraph, const MMTextFormatConfig *, MMI32 cp, MMI32 span, MMI32 characters,
                              int expand, MMU32 flags, const void *value, const void *old,
                              const MMTextFormatEditServices *);
+
+    typedef struct MMTextViewFormatServices
+    {
+        int (*read_typing)(void *, MMTextCharacter *);
+        int (*read_edit)(void *, MMTextCharacter *value, MMTextCharacter *difference);
+        int (*write_typing)(void *, const MMTextCharacter *);
+        int (*visibility)(void *, int visible, MMI32 mode);
+        int (*apply)(void *, MMI32 first, MMI32 count, int paragraph, int expand);
+        int (*select)(void *, MMI32 anchor, MMI32 focus);
+        int (*reveal)(void *);
+    } MMTextViewFormatServices;
+
+    /* A caret-only character edit updates the typing style. Range and paragraph
+     * edits hide the selection before changing the document, then restore its
+     * direction and reveal it. An ordinary refusal restores visibility and an
+     * exception preserves completed effects. Native callbacks return positive
+     * on success, zero on refusal, or a negative exception status. */
+    int mm_text_view_apply_format(const MMTextSelection *, int paragraph, int expand, int has_difference,
+                                  int *typing_valid, const MMTextViewFormatServices *, void *);
 #ifdef __cplusplus
 }
 #endif

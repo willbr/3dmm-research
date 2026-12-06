@@ -15,6 +15,7 @@
 #include "clipboard_view_host.h"
 #include "document_storage_host.h"
 #include "text_selection_host.h"
+#include "text_format_values.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 
@@ -1635,6 +1636,81 @@ bool RichTextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, 
     return status > 0;
 }
 
+struct RichTextDocumentGraphicsObject::FormatViewHost : DocumentStorageHost
+{
+    RichTextDocumentGraphicsObject *view;
+    void *value, *difference;
+
+    FormatViewHost(RichTextDocumentGraphicsObject *view, void *value, void *difference)
+        : DocumentStorageHost(nullptr), view(view), value(value), difference(difference) {}
+
+    static int ReadTyping(void *context, MMTextCharacter *typing)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] {
+            host.view->_EnsureChpIns();
+            *typing = KauaiTextFormat::PackCharacter(host.view->_chpIns);
+            return 1;
+        });
+    }
+
+    static int ReadEdit(void *context, MMTextCharacter *value, MMTextCharacter *difference)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] {
+            *value = KauaiTextFormat::PackCharacter(*static_cast<PCHP>(host.value));
+            if (difference)
+                *difference = KauaiTextFormat::PackCharacter(*static_cast<PCHP>(host.difference));
+            return 1;
+        });
+    }
+
+    static int WriteTyping(void *context, const MMTextCharacter *typing)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] { host.view->_chpIns = KauaiTextFormat::UnpackCharacter(*typing); return 1; });
+    }
+
+    static int Visibility(void *context, int visible, MMI32 mode)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] { host.view->_SwitchSel(visible != 0, mode); return 1; });
+    }
+
+    static int Apply(void *context, MMI32 first, MMI32 count, int paragraph, int expand)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] {
+            auto document = static_cast<PRichTextDocument>(host.view->_ptxtb);
+            if (paragraph)
+                return document->FApplyPap(first, count, static_cast<PPAP>(host.value), static_cast<PPAP>(host.difference),
+                                           nullptr, nullptr, expand != 0);
+            return document->FApplyChp(first, count, static_cast<PCHP>(host.value), static_cast<PCHP>(host.difference));
+        });
+    }
+
+    static int Select(void *context, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] { host.view->SetSel(anchor, focus); return 1; });
+    }
+
+    static int Reveal(void *context)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] { host.view->ShowSel(); return 1; });
+    }
+
+    bool Format(bool paragraph, bool expand)
+    {
+        static const MMTextViewFormatServices services{ReadTyping, ReadEdit, WriteTyping, Visibility, Apply, Select, Reveal};
+        const auto status = mm_text_view_apply_format(&view->_selection, paragraph, expand, difference != nullptr,
+                                                      &view->_fValidChp, &services, this);
+        Rethrow();
+        return status > 0;
+    }
+};
+
 /***************************************************************************
     Apply the given character properties to the current selection.
 ***************************************************************************/
@@ -1643,50 +1719,7 @@ bool RichTextDocumentGraphicsObject::FApplyChp(PCHP pchp, PCHP pchpDiff)
     AssertThis(0);
     AssertVarMem(pchp);
     AssertNilOrVarMem(pchpDiff);
-
-    long cpMin, cpLim, cpAnchor, cpOther;
-    ulong grfont;
-
-    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
-    cpLim = LwMax(_selection.anchor, _selection.focus);
-
-    if (cpMin == cpLim)
-    {
-        if (pvNil == pchpDiff)
-        {
-            _chpIns = *pchp;
-            _fValidChp = fTrue;
-            return fTrue;
-        }
-
-        _EnsureChpIns();
-        if (fontNil != (grfont = pchp->grfont ^ pchpDiff->grfont))
-            _chpIns.grfont = (_chpIns.grfont & ~grfont) | (pchp->grfont & grfont);
-        if (pchp->onn != pchpDiff->onn)
-            _chpIns.onn = pchp->onn;
-        if (pchp->dypFont != pchpDiff->dypFont)
-            _chpIns.dypFont = pchp->dypFont;
-        if (pchp->dypOffset != pchpDiff->dypOffset)
-            _chpIns.dypOffset = pchp->dypOffset;
-        if (pchp->acrFore != pchpDiff->acrFore)
-            _chpIns.acrFore = pchp->acrFore;
-        if (pchp->acrBack != pchpDiff->acrBack)
-            _chpIns.acrBack = pchp->acrBack;
-        AssertThis(0);
-        return fTrue;
-    }
-
-    _SwitchSel(fFalse, ginNil);
-    if (!((PRichTextDocument)_ptxtb)->FApplyChp(cpMin, cpLim - cpMin, pchp, pchpDiff))
-    {
-        _SwitchSel(fTrue, kginMark);
-        return fFalse;
-    }
-    _fValidChp = fFalse;
-    SetSel(cpAnchor, cpOther);
-    ShowSel();
-
-    return fTrue;
+    return FormatViewHost(this, pchp, pchpDiff).Format(false, false);
 }
 
 /***************************************************************************
@@ -1697,22 +1730,7 @@ bool RichTextDocumentGraphicsObject::FApplyPap(PPAP ppap, PPAP ppapDiff, bool fE
     AssertThis(0);
     AssertVarMem(ppap);
     AssertNilOrVarMem(ppapDiff);
-    long cpMin, cpLim, cpAnchor, cpOther;
-
-    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
-    cpLim = LwMax(_selection.anchor, _selection.focus);
-
-    _SwitchSel(fFalse, ginNil);
-    if (!((PRichTextDocument)_ptxtb)->FApplyPap(cpMin, cpLim - cpMin, ppap, ppapDiff, pvNil, pvNil, fExpand))
-    {
-        _SwitchSel(fTrue, kginMark);
-        return fFalse;
-    }
-
-    SetSel(cpAnchor, cpOther);
-    ShowSel();
-
-    return fTrue;
+    return FormatViewHost(this, ppap, ppapDiff).Format(true, fExpand);
 }
 
 /***************************************************************************

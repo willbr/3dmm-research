@@ -1165,8 +1165,8 @@ bool RichTextDocument::_FGetRgspvmFromChp(PCHP pchp, PCHP pchpDiff, SPVM *prgspv
     FormatHost host(this);
     auto config = host.Configuration();
     auto services = host.Values();
-    auto value = host.Character(*pchp);
-    auto old = pchpDiff ? host.Character(*pchpDiff) : decltype(value){};
+    auto value = KauaiTextFormat::PackCharacter(*pchp);
+    auto old = pchpDiff ? KauaiTextFormat::PackCharacter(*pchpDiff) : decltype(value){};
     MMTextPropertyChange changes[4];
     MMI32 count;
     int result = mm_text_format_changes(0, &config, &value, pchpDiff ? &old : nullptr, changes, &count, &services);
@@ -1257,8 +1257,8 @@ tribool RichTextDocument::_TGetLwFromChp(byte sprm, PCHP pchpNew, PCHP pchpOld, 
     AssertVarMem(plwMask);
     FormatHost host(this);
     auto config = host.Configuration();
-    auto value = host.Character(*pchpNew);
-    auto old = pchpOld ? host.Character(*pchpOld) : decltype(value){};
+    auto value = KauaiTextFormat::PackCharacter(*pchpNew);
+    auto old = pchpOld ? KauaiTextFormat::PackCharacter(*pchpOld) : decltype(value){};
     MMU32 word, mask;
     auto services = host.Values();
     int result = mm_text_character_delta(sprm, &config, &value, pchpOld ? &old : nullptr, &word, &mask, &services);

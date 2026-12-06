@@ -1,6 +1,6 @@
 #ifndef TEXT_FORMAT_HOST_H
 #define TEXT_FORMAT_HOST_H
-#include "mm/text_format.h"
+#include "text_format_values.h"
 // Native value representations, font table and virtual edit effects for C policy.
 struct RichTextDocument::FormatHost : PropertyHost
 {
@@ -9,26 +9,6 @@ struct RichTextDocument::FormatHost : PropertyHost
     PAP *pap = nullptr, *oldPap = nullptr;
     explicit FormatHost(RichTextDocument *p) : PropertyHost(p)
     {
-    }
-    static MMTextCharacter Character(const CHP &p)
-    {
-        return {p.grfont,
-                p.onn,
-                static_cast<MMI32>(p.dypFont),
-                static_cast<MMI32>(p.dypOffset),
-                static_cast<MMU32>(p.acrFore.LwGet()),
-                static_cast<MMU32>(p.acrBack.LwGet())};
-    }
-    static CHP Character(const MMTextCharacter &p)
-    {
-        CHP value;
-        value.grfont = p.style;
-        value.onn = p.font;
-        value.dypFont = p.height;
-        value.dypOffset = p.offset;
-        value.acrFore.SetFromLw(p.foreground);
-        value.acrBack.SetFromLw(p.background);
-        return value;
     }
     static MMTextParagraph Paragraph(const PAP &p)
     {
@@ -58,7 +38,7 @@ struct RichTextDocument::FormatHost : PropertyHost
         c.first = rich->_cpMinChp;
         c.end = rich->_cpLimChp;
         if (c.first < c.end)
-            c.value = Character(rich->_chp);
+            c.value = KauaiTextFormat::PackCharacter(rich->_chp);
         return c;
     }
     MMTextParagraphCache ParagraphCache()
@@ -72,7 +52,7 @@ struct RichTextDocument::FormatHost : PropertyHost
     }
     void Publish(const MMTextCharacterCache &c)
     {
-        rich->_chp = Character(c.value);
+        rich->_chp = KauaiTextFormat::UnpackCharacter(c.value);
         rich->_cpMinChp = c.first;
         rich->_cpLimChp = c.end;
     }
@@ -143,10 +123,10 @@ struct RichTextDocument::FormatHost : PropertyHost
             else
             {
                 AssertVarMem(h.chp);
-                *static_cast<MMTextCharacter *>(value) = Character(*h.chp);
+                *static_cast<MMTextCharacter *>(value) = KauaiTextFormat::PackCharacter(*h.chp);
                 *hasOld = h.oldChp != nullptr;
                 if (h.oldChp)
-                    *static_cast<MMTextCharacter *>(old) = Character(*h.oldChp);
+                    *static_cast<MMTextCharacter *>(old) = KauaiTextFormat::PackCharacter(*h.oldChp);
             }
         };
         s.publish_range = [](void *v, MMI32 first, MMI32 end) {
