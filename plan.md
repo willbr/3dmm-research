@@ -3707,7 +3707,10 @@ C89 now sets Studio's movement plane and ground-respect flag, routes the
 plane shortcut, and restores the default movement controls when an actor
 is placed. It preserves placement, recording, action, and text tools when
 the movement settings change.
-Next, move Studio's text formatting command routing into C89.
+C89 now routes Studio's five text-format popups and their selections. It
+chooses the initial menu selection, filters the font list, applies the
+style mask, and selects the matching text tool and cursor.
+Next, move Studio's scene and text-box creation commands into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -736,6 +736,90 @@ int mm_studio_actor_placed(const MMStudioPlaybackServices *s)
 #undef STUDIO_PLAY_TRY
 #undef STUDIO_PLAY_CALL
 
+#define STUDIO_TEXT_CALL(operation) s->effect(s->context, MM_STUDIO_TEXT_##operation, &request)
+#define STUDIO_TEXT_TRY(operation) do { status = STUDIO_TEXT_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_studio_text_format_command(long command, long argument, long extra, const MMStudioTextServices *s)
+{
+    static const struct { long open, set, tool; } routes[MM_STUDIO_TEXT_FIELD_COUNT] = {
+        {MM_STUDIO_TEXT_OPEN_FONT, MM_STUDIO_TEXT_SET_FONT, MM_MOVIE_TOOL_TEXT_FONT},
+        {MM_STUDIO_TEXT_OPEN_STYLE, MM_STUDIO_TEXT_SET_STYLE, MM_MOVIE_TOOL_TEXT_STYLE},
+        {MM_STUDIO_TEXT_OPEN_SIZE, MM_STUDIO_TEXT_SET_SIZE, MM_MOVIE_TOOL_TEXT_SIZE},
+        {MM_STUDIO_TEXT_OPEN_COLOR, MM_STUDIO_TEXT_SET_COLOR, MM_MOVIE_TOOL_TEXT_COLOR},
+        {MM_STUDIO_TEXT_OPEN_BACKGROUND, MM_STUDIO_TEXT_SET_BACKGROUND, MM_MOVIE_TOOL_TEXT_BACKGROUND}
+    };
+    const MMU32 style_properties = MM_STUDIO_TEXT_HAVE_BOLD | MM_STUDIO_TEXT_HAVE_ITALIC;
+    MMStudioTextRequest request = {0};
+    int status, field;
+    for (field = 0; field < MM_STUDIO_TEXT_FIELD_COUNT; ++field)
+        if (command == routes[field].open || command == routes[field].set)
+            break;
+    if (field == MM_STUDIO_TEXT_FIELD_COUNT)
+        return 0;
+
+    request.field = (MMStudioTextField)field;
+    request.tool = routes[field].tool;
+    if (command == routes[field].open)
+    {
+        STUDIO_TEXT_TRY(READ_SELECTION);
+        if (!status)
+            return 1;
+        request.selection = -1;
+        request.result_command = routes[field].set;
+        if (field == MM_STUDIO_TEXT_FONT)
+        {
+            long system, count, font;
+            if (request.properties & MM_STUDIO_TEXT_HAVE_FONT)
+                request.selection = request.character.font;
+            STUDIO_TEXT_TRY(READ_SYSTEM_FONT);
+            system = request.value;
+            STUDIO_TEXT_TRY(BEGIN_FONT_LIST);
+            if (!status)
+                return 1;
+            STUDIO_TEXT_TRY(READ_FONT_COUNT);
+            count = request.value;
+            for (font = 0; font < count; ++font)
+            {
+                if (font == system)
+                    continue;
+                request.value = font;
+                STUDIO_TEXT_TRY(APPEND_FONT);
+                if (!status)
+                    return 1;
+            }
+        }
+        else if (field == MM_STUDIO_TEXT_SIZE && (request.properties & MM_STUDIO_TEXT_HAVE_SIZE))
+            request.selection = request.character.height;
+        else if (field == MM_STUDIO_TEXT_STYLE)
+        {
+            request.by_index = 1;
+            if ((request.properties & style_properties) == style_properties)
+                request.selection = (long)request.character.style;
+        }
+        return STUDIO_TEXT_CALL(SHOW_POPUP);
+    }
+
+    if ((field == MM_STUDIO_TEXT_COLOR || field == MM_STUDIO_TEXT_BACKGROUND) && (argument < 0 || argument >= 255))
+        return 0;
+    STUDIO_TEXT_TRY(FIND_VIEWS);
+    if (!status)
+        return 1;
+    request.value = argument;
+    if (field == MM_STUDIO_TEXT_STYLE)
+    {
+        STUDIO_TEXT_TRY(READ_STYLE);
+        request.character.style = (request.character.style & ~(MMU32)argument) | (MMU32)extra;
+    }
+    else if (field == MM_STUDIO_TEXT_COLOR || field == MM_STUDIO_TEXT_BACKGROUND)
+        request.transparent = argument == 0;
+    STUDIO_TEXT_TRY(WRITE_DEFAULT);
+    STUDIO_TEXT_TRY(SELECT_TOOL);
+    return STUDIO_TEXT_CALL(SELECT_CURSOR);
+}
+
+#undef STUDIO_TEXT_TRY
+#undef STUDIO_TEXT_CALL
+
 MMStudioRolloverCursor mm_studio_rollover_cursor(long tool)
 {
     switch (tool)

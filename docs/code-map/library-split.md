@@ -6467,6 +6467,13 @@ tool when a movement setting changes. The plane shortcut queues the
 original Studio button click. Actor placement resets the movement
 controls and falls back to the background script when a control is absent.
 
+The Studio text-format controller in `movie_edit.c` maps the five popup
+commands to their selection commands and tools. It chooses the initial
+highlight from the current character properties and excludes the system
+font from the picker. Selection writes the first view's format defaults
+before selecting the tool and cursor on the active view. `studio.cpp`
+supplies the native font names, popup resources, and view operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

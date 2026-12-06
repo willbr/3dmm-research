@@ -2883,6 +2883,103 @@ static int studio_actor_placement_controls(void)
     return 0;
 }
 
+typedef struct StudioTextProbe
+{
+    char trace[20];
+    size_t count, font_count;
+    int scene, views, allocate, failed_font;
+    MMU32 properties, style;
+    MMTextCharacter selection;
+    MMStudioTextRequest popup, defaults;
+    long fonts[4], tool, cursor;
+} StudioTextProbe;
+
+static int studio_text_effect(void *context, MMStudioTextEffect effect, MMStudioTextRequest *request)
+{
+    static const char events[] = "SYBNAPVRDTC";
+    StudioTextProbe *probe = context;
+    if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
+        return -1;
+    probe->trace[probe->count++] = events[effect];
+    probe->trace[probe->count] = 0;
+    switch (effect)
+    {
+    case MM_STUDIO_TEXT_READ_SELECTION:
+        request->properties = probe->properties;
+        request->character = probe->selection;
+        return probe->scene;
+    case MM_STUDIO_TEXT_READ_SYSTEM_FONT: request->value = 1; break;
+    case MM_STUDIO_TEXT_BEGIN_FONT_LIST: probe->font_count = 0; return probe->allocate;
+    case MM_STUDIO_TEXT_READ_FONT_COUNT: request->value = 4; break;
+    case MM_STUDIO_TEXT_APPEND_FONT:
+        if (request->value == probe->failed_font)
+            return 0;
+        probe->fonts[probe->font_count++] = request->value;
+        break;
+    case MM_STUDIO_TEXT_SHOW_POPUP: probe->popup = *request; break;
+    case MM_STUDIO_TEXT_FIND_VIEWS: return probe->views;
+    case MM_STUDIO_TEXT_READ_STYLE: request->character.style = probe->style; break;
+    case MM_STUDIO_TEXT_WRITE_DEFAULT: probe->defaults = *request; break;
+    case MM_STUDIO_TEXT_SELECT_TOOL: probe->tool = request->tool; break;
+    case MM_STUDIO_TEXT_SELECT_CURSOR: probe->cursor = request->tool; break;
+    }
+    return 1;
+}
+
+static int studio_text_format_commands(void)
+{
+    StudioTextProbe probe = {0};
+    MMStudioTextServices services = {NULL, studio_text_effect};
+    services.context = &probe;
+    CHECK(mm_studio_text_format_command(-1, 0, 0, &services) == 0 && !probe.count);
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_FONT, 0, 0, &services) == 1 && !strcmp(probe.trace, "S"));
+    probe.scene = probe.allocate = 1;
+    probe.failed_font = -1;
+    probe.properties = MM_STUDIO_TEXT_HAVE_FONT | MM_STUDIO_TEXT_HAVE_SIZE | MM_STUDIO_TEXT_HAVE_BOLD;
+    probe.selection.font = 3;
+    probe.selection.height = 28;
+    probe.selection.style = 5;
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_FONT, 0, 0, &services) == 1);
+    CHECK(!strcmp(probe.trace, "SYBNAAAP") && probe.font_count == 3);
+    CHECK(probe.fonts[0] == 0 && probe.fonts[1] == 2 && probe.fonts[2] == 3);
+    CHECK(probe.popup.selection == 3 && probe.popup.result_command == MM_STUDIO_TEXT_SET_FONT);
+    probe.count = 0;
+    probe.failed_font = 2;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_FONT, 0, 0, &services) == 1);
+    CHECK(!strcmp(probe.trace, "SYBNAA") && probe.font_count == 1);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_SIZE, 0, 0, &services) == 1 && !strcmp(probe.trace, "SP"));
+    CHECK(probe.popup.selection == 28 && !probe.popup.by_index && probe.popup.result_command == MM_STUDIO_TEXT_SET_SIZE);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_STYLE, 0, 0, &services) == 1 && !strcmp(probe.trace, "SP"));
+    CHECK(probe.popup.selection == -1 && probe.popup.by_index && probe.popup.result_command == MM_STUDIO_TEXT_SET_STYLE);
+    probe.properties |= MM_STUDIO_TEXT_HAVE_ITALIC;
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_STYLE, 0, 0, &services) == 1 && probe.popup.selection == 5);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_OPEN_BACKGROUND, 0, 0, &services) == 1);
+    CHECK(probe.popup.selection == -1 && !probe.popup.by_index && probe.popup.result_command == MM_STUDIO_TEXT_SET_BACKGROUND);
+
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_SET_FONT, 17, 0, &services) == 1 && !strcmp(probe.trace, "V"));
+    probe.views = 1;
+    probe.style = 0x84;
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_SET_STYLE, 5, 2, &services) == 1 && !strcmp(probe.trace, "VRDTC"));
+    CHECK(probe.defaults.character.style == 0x82 && probe.tool == MM_MOVIE_TOOL_TEXT_STYLE && probe.cursor == probe.tool);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_SET_BACKGROUND, 0, 0, &services) == 1 && !strcmp(probe.trace, "VDTC"));
+    CHECK(probe.defaults.transparent && probe.tool == MM_MOVIE_TOOL_TEXT_BACKGROUND && probe.cursor == probe.tool);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_SET_COLOR, 128, 0, &services) == 1 && !strcmp(probe.trace, "VDTC"));
+    CHECK(!probe.defaults.transparent && probe.defaults.value == 128);
+    CHECK(probe.tool == MM_MOVIE_TOOL_TEXT_COLOR && probe.cursor == probe.tool);
+    probe.count = 0;
+    CHECK(mm_studio_text_format_command(MM_STUDIO_TEXT_SET_COLOR, 255, 0, &services) == 0 && !probe.count);
+    return 0;
+}
+
 static int studio_tool_sounds(void)
 {
     MMStudioToolSound sound;
@@ -5028,7 +5125,7 @@ int main(void)
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
-        studio_actor_placement_controls() || studio_tool_sounds() ||
+        studio_actor_placement_controls() || studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

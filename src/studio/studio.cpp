@@ -183,6 +183,105 @@ struct Studio::ControlHost : DocumentStorageHost
     }
 };
 
+struct Studio::TextFormatHost : DocumentStorageHost
+{
+    Studio &studio;
+    PCommand command;
+    PMovieView view = nullptr;
+    PStringTable_GST fonts = nullptr;
+    const MMStudioTextServices services{this, Call};
+
+    TextFormatHost(Studio &studio, PCommand command) : DocumentStorageHost(nullptr), studio(studio), command(command) {}
+    ~TextFormatHost() { ReleasePpo(&fonts); }
+
+    static int Call(void *context, MMStudioTextEffect effect, MMStudioTextRequest *request)
+    {
+        auto &host = *static_cast<TextFormatHost *>(context);
+        auto &studio = host.studio;
+        auto movie = studio._pmvie;
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_TEXT_READ_SELECTION:
+            {
+                static_assert(kfchpOnn == MM_STUDIO_TEXT_HAVE_FONT && kfchpDypFont == MM_STUDIO_TEXT_HAVE_SIZE &&
+                                  kfchpBold == MM_STUDIO_TEXT_HAVE_BOLD && kfchpItalic == MM_STUDIO_TEXT_HAVE_ITALIC,
+                              "Text selection property flags");
+                auto scene = movie ? movie->Pscen() : nullptr;
+                if (!scene)
+                    return 0;
+                if (auto textbox = scene->PtboxSelected())
+                {
+                    CHP character{};
+                    ulong properties;
+                    textbox->FetchChpSel(&character, &properties);
+                    request->properties = properties;
+                    request->character.font = character.onn;
+                    request->character.height = character.dypFont;
+                    request->character.style = character.grfont;
+                }
+                break;
+            }
+            case MM_STUDIO_TEXT_READ_SYSTEM_FONT: request->value = vntl.OnnSystem(); break;
+            case MM_STUDIO_TEXT_BEGIN_FONT_LIST:
+                host.fonts = StringTable_GST::PgstNew(size(LegacyLong));
+                return host.fonts != nullptr;
+            case MM_STUDIO_TEXT_READ_FONT_COUNT: request->value = vntl.OnnMac(); break;
+            case MM_STUDIO_TEXT_APPEND_FONT:
+            {
+                LegacyLong font = static_cast<LegacyLong>(request->value);
+                String name;
+                vntl.GetStn(font, &name);
+                return host.fonts->FAddStn(&name, &font);
+            }
+            case MM_STUDIO_TEXT_SHOW_POPUP:
+            {
+                static const long controls[] = {kidTextFont, kidTextStyle, kidTextSize, kidTextColor, kidTextBkgdColor};
+                static const ChunkTagOrType types[] = {ctgNil, kctgTyth, kctgTzth, kctgTcth, kctgTbth};
+                static_assert(sizeof(controls) / sizeof(controls[0]) == MM_STUDIO_TEXT_FIELD_COUNT &&
+                                  sizeof(types) / sizeof(types[0]) == MM_STUDIO_TEXT_FIELD_COUNT, "Text popup resources");
+                long control = controls[request->field];
+                if (request->field == MM_STUDIO_TEXT_FONT)
+                    MenuPopupFont::PmpfntNew(studio._pcrm, kidBackground, control, host.command, request->selection, host.fonts);
+                else
+                {
+                    ChunkIdentification root{types[request->field], cnoNil};
+                    auto selection = request->by_index ? kbwsIndex : kbwsCnoRoot;
+                    MenuPopup::PmpNew(kidBackground, control, studio._pcrm, host.command, selection, request->selection,
+                                      ksidInvalid, root, ctgNil, &studio, request->result_command, fFalse);
+                }
+                break;
+            }
+            case MM_STUDIO_TEXT_FIND_VIEWS:
+                host.view = movie ? static_cast<PMovieView>(movie->PddgActive()) : nullptr;
+                return host.view && movie->PddgGet(0);
+            case MM_STUDIO_TEXT_READ_STYLE: request->character.style = host.view->GrfontStyleTextCur(); break;
+            case MM_STUDIO_TEXT_WRITE_DEFAULT:
+                switch (request->field)
+                {
+                case MM_STUDIO_TEXT_FONT: movie->SetOnnTextCur(request->value); break;
+                case MM_STUDIO_TEXT_SIZE: movie->SetDypFontTextCur(request->value); break;
+                case MM_STUDIO_TEXT_STYLE: movie->SetStyleTextCur(request->character.style); break;
+                case MM_STUDIO_TEXT_COLOR:
+                case MM_STUDIO_TEXT_BACKGROUND:
+                {
+                    AbstractColor color(static_cast<byte>(request->value));
+                    if (request->transparent)
+                        color.SetToClear();
+                    movie->SetPaintAcr(color);
+                    break;
+                }
+                default: return 0;
+                }
+                break;
+            case MM_STUDIO_TEXT_SELECT_TOOL: host.view->SetTool(request->tool); break;
+            case MM_STUDIO_TEXT_SELECT_CURSOR: studio.SetCurs(request->tool); break;
+            }
+            return 1;
+        });
+    }
+};
+
 BEGIN_CMD_MAP(Studio, CommandHandler)
 ON_CID_GEN(cidNew, &Studio::FCmdOpen, pvNil)
 ON_CID_GEN(cidOpen, &Studio::FCmdOpen, pvNil)
@@ -205,16 +304,16 @@ ON_CID_GEN(cidEndScroll, &Studio::FCmdScroll, pvNil)
 ON_CID_GEN(cidSooner, &Studio::FCmdSooner, pvNil)
 ON_CID_GEN(cidLater, &Studio::FCmdLater, pvNil)
 ON_CID_GEN(cidNewSpletter, &Studio::FCmdNewSpletter, pvNil)
-ON_CID_GEN(cidTextBkgdColor, &Studio::FCmdCreatePopup, pvNil)
-ON_CID_GEN(cidTextColor, &Studio::FCmdCreatePopup, pvNil)
-ON_CID_GEN(cidTextFont, &Studio::FCmdCreatePopup, pvNil)
-ON_CID_GEN(cidTextSize, &Studio::FCmdCreatePopup, pvNil)
-ON_CID_GEN(cidTextStyle, &Studio::FCmdCreatePopup, pvNil)
-ON_CID_GEN(cidTextSetColor, &Studio::FCmdTextSetColor, pvNil)
-ON_CID_GEN(cidTextSetBkgdColor, &Studio::FCmdTextSetBkgdColor, pvNil)
-ON_CID_GEN(cidTextSetFont, &Studio::FCmdTextSetFont, pvNil)
-ON_CID_GEN(cidTextSetSize, &Studio::FCmdTextSetSize, pvNil)
-ON_CID_GEN(cidTextSetStyle, &Studio::FCmdTextSetStyle, pvNil)
+ON_CID_GEN(cidTextBkgdColor, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextColor, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextFont, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSize, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextStyle, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSetColor, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSetBkgdColor, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSetFont, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSetSize, &Studio::FCmdTextFormat, pvNil)
+ON_CID_GEN(cidTextSetStyle, &Studio::FCmdTextFormat, pvNil)
 ON_CID_GEN(cidOpenSoundRecord, &Studio::FCmdOpenSoundRecord, pvNil)
 ON_CID_GEN(cidToggleXY, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidHelpBook, &Studio::FCmdHelpBook, pvNil)
@@ -1027,246 +1126,20 @@ void Studio::SceneChange(void)
 {
 }
 
-/***************************************************************************
- *
- * Create a popup menu
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdCreatePopup(PCommand pcmd)
+bool Studio::FCmdTextFormat(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    ChunkIdentification ckiRoot;
-    long cid, kid, thumSel = ivNil;
-    ulong grfchp;
-    BrowserSelectionFlags bws = kbwsCnoRoot;
-    CHP chp;
-    PTBOX ptbox;
-
-    ckiRoot.cno = cnoNil;
-
-    Assert(_pmvie != pvNil, "No current Movie");
-    Assert(_pmvie->Pscen() != pvNil, "No current Scene");
-    if ((ptbox = _pmvie->Pscen()->PtboxSelected()) != pvNil)
-        ptbox->FetchChpSel(&chp, &grfchp);
-    else
-    {
-        grfchp = grfchpNil;
-    }
-
-    switch (pcmd->cid)
-    {
-    case cidTextColor:
-        ckiRoot.ctg = kctgTcth;
-        cid = cidTextSetColor;
-        kid = kidTextColor;
-        goto LCreate;
-
-    case cidTextBkgdColor:
-        ckiRoot.ctg = kctgTbth;
-        cid = cidTextSetBkgdColor;
-        kid = kidTextBkgdColor;
-        goto LCreate;
-
-    case cidTextSize:
-        ckiRoot.ctg = kctgTzth;
-        cid = cidTextSetSize;
-        kid = kidTextSize;
-        if (grfchp & kfchpDypFont)
-            thumSel = chp.dypFont;
-        goto LCreate;
-
-    case cidTextStyle:
-        ckiRoot.ctg = kctgTyth;
-        cid = cidTextSetStyle;
-        kid = kidTextStyle;
-        if (grfchp & kfchpBold && grfchp & kfchpItalic)
-            thumSel = chp.grfont;
-        bws = kbwsIndex;
-
-    LCreate:
-        MenuPopup::PmpNew(kidBackground, kid, _pcrm, pcmd, bws, thumSel, ksidInvalid, ckiRoot, ctgNil, this, cid, fFalse);
-        break;
-    case cidTextFont: {
-        PStringTable_GST pgst;
-        LegacyLong onnCur, onnSystem = vntl.OnnSystem();
-
-        if ((pgst = StringTable_GST::PgstNew(size(onnCur))) == pvNil)
-            break;
-
-        for (onnCur = 0; onnCur < vntl.OnnMac(); onnCur++)
-        {
-            String stn;
-
-            if (onnCur != onnSystem)
-            {
-                vntl.GetStn(onnCur, &stn);
-                if (!pgst->FAddStn(&stn, &onnCur))
-                {
-                    ReleasePpo(&pgst);
-                    break;
-                }
-            }
-        }
-        if (pgst != pvNil)
-        {
-            MenuPopupFont::PmpfntNew(_pcrm, kidBackground, kidTextFont, pcmd, (grfchp & kfchpOnn) ? chp.onn : ivNil, pgst);
-            ReleasePpo(&pgst);
-        }
-        break;
-    }
-    default:
-        BugVar("unexpected cid", &pcmd->cid);
-        break;
-    }
-
-    return fTrue;
-}
-
-/***************************************************************************
- *
- * Sets the text box background color
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdTextSetBkgdColor(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-    AssertIn(pcmd->rglw[0], 0, kbMax);
-
-    byte iscr = (byte)pcmd->rglw[0];
-    AbstractColor acr(iscr);
-    PMovieView pmvu = (PMovieView)_pmvie->PddgActive();
-
-    if (iscr == 0)
-        acr.SetToClear();
-    _pmvie->SetPaintAcr(acr);
-    pmvu->SetTool(toolTboxFillBkgd);
-    SetCurs(toolTboxFillBkgd);
-
-    return fTrue;
-}
-
-/***************************************************************************
- *
- * Sets the text box text color
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdTextSetColor(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-    AssertIn(pcmd->rglw[0], 0, kbMax);
-
-    byte iscr = (byte)pcmd->rglw[0];
-    AbstractColor acr(iscr);
-    PMovieView pmvu = (PMovieView)_pmvie->PddgActive();
-
-    if (iscr == 0)
-        acr.SetToClear();
-    _pmvie->SetPaintAcr(acr);
-    pmvu->SetTool(toolTboxPaintText);
-    SetCurs(toolTboxPaintText);
-
-    return fTrue;
-}
-
-/******************************************************************************
-    FCmdTextSetSize
-        Command handler to set the font size for the active textbox
-
-    Arguments:
-        PCommand pcmd  --  rglw[0] holds the new size
-
-    Returns:  fTrue; always handles the command
-
-************************************************************ PETED ***********/
-bool Studio::FCmdTextSetSize(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    PMovieView pmvu = _pmvie->PmvuCur();
-
-    _pmvie->SetDypFontTextCur(pcmd->rglw[0]);
-    pmvu->SetTool(toolTboxSize);
-    SetCurs(toolTboxSize);
-
-    return fTrue;
-}
-
-/******************************************************************************
-    FCmdTextSetStyle
-        Command handler to set the font Style for the active textbox
-
-    Arguments:
-        PCommand pcmd  --
-            rglw[0] holds the mask for the new style bits
-            rglw[1] holds the new style bits
-
-    Returns:  fTrue; always handles the command
-
-************************************************************ PETED ***********/
-bool Studio::FCmdTextSetStyle(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    ulong grfont;
-    PMovieView pmvu = _pmvie->PmvuCur();
-
-    grfont = pmvu->GrfontStyleTextCur();
-    grfont &= ~((ulong)pcmd->rglw[0]);
-    grfont |= (ulong)pcmd->rglw[1];
-
-    _pmvie->SetStyleTextCur(grfont);
-    pmvu->SetTool(toolTboxStyle);
-    SetCurs(toolTboxStyle);
-
-    return fTrue;
-}
-
-/******************************************************************************
-    FCmdTextSetFont
-        Command handler to set the font face for the active textbox
-
-    Arguments:
-        PCommand pcmd  --  rglw[0] holds the new face
-
-    Returns:  fTrue; always handles the command
-
-************************************************************ PETED ***********/
-bool Studio::FCmdTextSetFont(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    PMovieView pmvu = _pmvie->PmvuCur();
-
-    _pmvie->SetOnnTextCur(pcmd->rglw[0]);
-    pmvu->SetTool(toolTboxFont);
-    SetCurs(toolTboxFont);
-
-    return fTrue;
+    static_assert(cidTextFont == MM_STUDIO_TEXT_OPEN_FONT && cidTextStyle == MM_STUDIO_TEXT_OPEN_STYLE &&
+                      cidTextSize == MM_STUDIO_TEXT_OPEN_SIZE && cidTextColor == MM_STUDIO_TEXT_OPEN_COLOR &&
+                      cidTextBkgdColor == MM_STUDIO_TEXT_OPEN_BACKGROUND && cidTextSetFont == MM_STUDIO_TEXT_SET_FONT &&
+                      cidTextSetStyle == MM_STUDIO_TEXT_SET_STYLE && cidTextSetSize == MM_STUDIO_TEXT_SET_SIZE &&
+                      cidTextSetColor == MM_STUDIO_TEXT_SET_COLOR && cidTextSetBkgdColor == MM_STUDIO_TEXT_SET_BACKGROUND,
+                  "Studio text format commands");
+    TextFormatHost host(*this, pcmd);
+    int handled = mm_studio_text_format_command(pcmd->cid, pcmd->rglw[0], pcmd->rglw[1], &host.services);
+    host.Rethrow();
+    return handled > 0;
 }
 
 /***************************************************************************

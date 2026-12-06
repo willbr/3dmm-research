@@ -14,6 +14,7 @@
 #include "scene_control.h"
 #include "scene_edit.h"
 #include "scene_selection.h"
+#include "text_format.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -343,6 +344,48 @@ extern "C"
     };
     int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *);
     int mm_studio_actor_placed(const MMStudioPlaybackServices *);
+
+    enum
+    {
+        MM_STUDIO_TEXT_OPEN_FONT = 50055, MM_STUDIO_TEXT_OPEN_STYLE = 50056, MM_STUDIO_TEXT_OPEN_SIZE = 50057,
+        MM_STUDIO_TEXT_OPEN_COLOR = 50058, MM_STUDIO_TEXT_OPEN_BACKGROUND = 50059,
+        MM_STUDIO_TEXT_SET_COLOR = 50062, MM_STUDIO_TEXT_SET_BACKGROUND = 50063,
+        MM_STUDIO_TEXT_SET_FONT = 50078, MM_STUDIO_TEXT_SET_SIZE = 50079, MM_STUDIO_TEXT_SET_STYLE = 50097
+    };
+    enum
+    {
+        MM_STUDIO_TEXT_HAVE_FONT = 1, MM_STUDIO_TEXT_HAVE_SIZE = 2,
+        MM_STUDIO_TEXT_HAVE_BOLD = 4, MM_STUDIO_TEXT_HAVE_ITALIC = 8
+    };
+    typedef enum MMStudioTextField
+    {
+        MM_STUDIO_TEXT_FONT, MM_STUDIO_TEXT_STYLE, MM_STUDIO_TEXT_SIZE,
+        MM_STUDIO_TEXT_COLOR, MM_STUDIO_TEXT_BACKGROUND, MM_STUDIO_TEXT_FIELD_COUNT
+    } MMStudioTextField;
+    typedef enum MMStudioTextEffect
+    {
+        MM_STUDIO_TEXT_READ_SELECTION, MM_STUDIO_TEXT_READ_SYSTEM_FONT, MM_STUDIO_TEXT_BEGIN_FONT_LIST,
+        MM_STUDIO_TEXT_READ_FONT_COUNT, MM_STUDIO_TEXT_APPEND_FONT, MM_STUDIO_TEXT_SHOW_POPUP,
+        MM_STUDIO_TEXT_FIND_VIEWS, MM_STUDIO_TEXT_READ_STYLE, MM_STUDIO_TEXT_WRITE_DEFAULT,
+        MM_STUDIO_TEXT_SELECT_TOOL, MM_STUDIO_TEXT_SELECT_CURSOR
+    } MMStudioTextEffect;
+    typedef struct MMStudioTextRequest
+    {
+        MMStudioTextField field;
+        MMTextCharacter character;
+        MMU32 properties;
+        long selection, result_command, value, tool;
+        int by_index, transparent;
+    } MMStudioTextRequest;
+    typedef struct MMStudioTextServices
+    {
+        void *context;
+        /* READ_SELECTION returns 0 if there is no scene. FIND_VIEWS binds the
+         * active view for tool/style and the first view for defaults. The host
+         * owns the temporary font list for the duration of this command. */
+        int (*effect)(void *, MMStudioTextEffect, MMStudioTextRequest *);
+    } MMStudioTextServices;
+    int mm_studio_text_format_command(long command, long argument, long extra, const MMStudioTextServices *);
 
     typedef enum MMStudioRolloverCursor
     {

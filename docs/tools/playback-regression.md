@@ -34779,3 +34779,26 @@ SDL and Marcus each matched all nine retail seek frames of the drag-track
 movie in suite `20261206T204236Z-48b27fd0`. Both also matched all 12 retail
 seek frames of the three newly saved movement movies in suite
 `20261206T204340Z-f5561b16`.
+
+## C89 Studio text formatting commands (6 December 2026)
+
+The C89 fixture checks popup preselection, mixed style selections,
+system-font exclusion, and a failed font append. It also verifies the
+style mask, transparent palette entry, and tool and cursor update order.
+
+Live SDL Studio reproduced 14 captures from the preceding build. The
+workflow opened the five popups, applied a font, style, size, text color,
+and background, and undid and redid the background change. The saved
+movie was byte-identical, and the edited caption matched after reopening.
+Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine Studio V3dmm checks
+passed, with six byte-identical VMM outputs.
+
+SDL and Marcus matched all four retail seek frames of the newly formatted
+movie in suite `20261206T205126Z-82efbbca`. The caption-history suite
+`20261206T205046Z-27d13d99` reproduced all 18 earlier comparison statuses
+and the same seek pixel difference counts.

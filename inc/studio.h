@@ -73,6 +73,7 @@ class Studio : public Studio_PAR
     int _actorTimingActive = 0;
 
     struct ControlHost;
+    struct TextFormatHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
     bool _FOpenStudio(bool fPaletteFade);
     void _SetToolStates(void);
@@ -106,12 +107,7 @@ class Studio : public Studio_PAR
     bool FCmdSooner(PCommand pcmd);
     bool FCmdLater(PCommand pcmd);
     bool FCmdNewSpletter(PCommand pcmd);
-    bool FCmdCreatePopup(PCommand pcmd);
-    bool FCmdTextSetColor(PCommand pcmd);
-    bool FCmdTextSetBkgdColor(PCommand pcmd);
-    bool FCmdTextSetFont(PCommand pcmd);
-    bool FCmdTextSetStyle(PCommand pcmd);
-    bool FCmdTextSetSize(PCommand pcmd);
+    bool FCmdTextFormat(PCommand pcmd);
     bool FCmdOpenSoundRecord(PCommand pcmd);
     bool FBuildActorMenu(void);
     bool FCmdHelpBook(PCommand pcmd);
