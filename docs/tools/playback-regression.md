@@ -34183,3 +34183,33 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T062246Z-223a9cc3` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 Studio movie-only presentation (6 December 2026)
+
+The engine fixture checks the viewport crop and cursor order when
+entering or leaving movie-only playback. It covers a missing scene,
+unavailable scaled frame, rejected crop, repeated entry, and fallback
+to the canvas when frame publication declines. It verifies indexed
+playback, the pause banner coordinates, RGB publication while paused,
+transition suppression, and the viewport's pointer boundaries.
+
+Live Studio passed Shift+Play, Space pause and resume, frozen and
+scrolling captions, Escape, and restoration at original and 2x
+resolution. Eight paused movie-only captures and six idle Studio
+captures matched the preceding build. Two authored click pauses stayed
+at their frame during outside and user-paused clicks and resumed on
+targeted movie-view releases in both builds.
+
+The changed C source and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. The portable and
+classic Win32 x64 runs passed 79 of 80 and 20 of 21 checks, respectively.
+Both passed `movie-save-load` on isolated retry after the intermittent
+template construction mismatch. Classic Win32 x86 passed all six
+checks. Native SDL passed 18 of 19 and reproduced the existing System
+font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T063125Z-b7d263cc` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

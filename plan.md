@@ -3639,8 +3639,11 @@ world units for the label.
 C89 now owns the movie view's supersize frame cache. It manages port
 replacement, suppresses recursive redraws, and derives RGB from the
 completed indexed frame when needed.
-Next, move Studio's movie-only presentation lifecycle into C89,
-including viewport selection, pause overlay routing, and frame publication.
+C89 now manages Studio's movie-only presentation. It enters and leaves
+the cropped viewport, places the pause overlay, chooses indexed or RGB
+frames, and filters pointer input against the active viewport.
+Next, move scaled Studio presentation damage tracking into C89,
+including the control bands, movie region, and redraw decisions.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

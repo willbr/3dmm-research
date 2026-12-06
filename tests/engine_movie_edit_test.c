@@ -2313,6 +2313,134 @@ static int view_frame_cache(void)
     return 0;
 }
 
+typedef struct MovieOnlyProbe
+{
+    MMMovieOnlyPresentation state;
+    MMMovieOnlyRequest frame, publish, pause;
+    char trace[10];
+    int count, scene, movie, scale, paused, cached, source, published;
+    int cursor, active_when_cursor_changed;
+    char fail;
+} MovieOnlyProbe;
+
+static int movie_only_call(void *context, MMMovieOnlyEffect effect, MMMovieOnlyRequest *request)
+{
+    static const char effects[] = "VFCSEHUIBQNOP";
+    MovieOnlyProbe *probe = (MovieOnlyProbe *)context;
+    const char step = effects[effect];
+    probe->trace[probe->count++] = step;
+    probe->trace[probe->count] = '\0';
+    if (step == probe->fail)
+        return -2;
+    switch (effect)
+    {
+    case MM_MOVIE_ONLY_READ_VIEW:
+        request->viewport.left = 48;
+        request->viewport.top = 100;
+        request->viewport.right = 592;
+        request->viewport.bottom = 406;
+        request->scale = probe->scale;
+        return probe->scene;
+    case MM_MOVIE_ONLY_FRAME:
+        probe->frame = *request;
+        return probe->cached;
+    case MM_MOVIE_ONLY_SET_SOURCE:
+        return probe->source;
+    case MM_MOVIE_ONLY_HIDE_CURSOR:
+    case MM_MOVIE_ONLY_SHOW_CURSOR:
+        probe->active_when_cursor_changed = probe->state.active;
+        probe->cursor += effect == MM_MOVIE_ONLY_HIDE_CURSOR ? -1 : 1;
+        break;
+    case MM_MOVIE_ONLY_READ_PLAYBACK:
+        request->paused = probe->paused;
+        request->scale = probe->scale;
+        return probe->movie;
+    case MM_MOVIE_ONLY_DRAW_PAUSE:
+        probe->pause = *request;
+        break;
+    case MM_MOVIE_ONLY_PUBLISH:
+        probe->publish = *request;
+        return probe->published;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static int movie_only_presentation(void)
+{
+    MovieOnlyProbe probe = {0};
+    MMMovieOnlyServices services = {NULL, movie_only_call};
+    services.context = &probe;
+
+    CHECK(mm_movie_only_present(&probe.state, 1, 0, &services) == 0 && !probe.count);
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 1 && !strcmp(probe.trace, "B"));
+    CHECK(mm_movie_only_end(&probe.state, &services) == 0 && !strcmp(probe.trace, "B"));
+    CHECK(mm_movie_only_accepts_pointer(&probe.state, 0, 1, 0, 0));
+    probe.count = 0;
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 0 && !strcmp(probe.trace, "V"));
+    probe.count = 0;
+    probe.scene = 1;
+    probe.scale = 2;
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 0 && !strcmp(probe.trace, "VF"));
+    CHECK(probe.frame.redraw && probe.frame.indexed && !probe.state.active);
+    probe.count = 0;
+    probe.cached = 1;
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 0 && !strcmp(probe.trace, "VFCS"));
+    CHECK(!probe.state.active && !probe.cursor);
+    probe.count = 0;
+    probe.source = 1;
+    probe.scale = 1;
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 1 && !strcmp(probe.trace, "VCSH"));
+    CHECK(probe.state.active && probe.active_when_cursor_changed && probe.cursor == -1);
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 0 && !strcmp(probe.trace, "VCSH"));
+    CHECK(mm_movie_only_accepts_pointer(&probe.state, 1, 0, 48, 100));
+    CHECK(mm_movie_only_accepts_pointer(&probe.state, 1, 0, 591, 405));
+    CHECK(!mm_movie_only_accepts_pointer(&probe.state, 1, 0, 592, 405));
+    CHECK(!mm_movie_only_accepts_pointer(&probe.state, 1, 0, 591, 406));
+    CHECK(!mm_movie_only_accepts_pointer(&probe.state, 1, 1, 48, 100));
+    CHECK(!mm_movie_only_accepts_pointer(&probe.state, 0, 0, 48, 100));
+
+    probe.count = 0;
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 0 && !strcmp(probe.trace, "Q"));
+    probe.count = 0;
+    probe.movie = 1;
+    probe.cached = 0;
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 1 && !strcmp(probe.trace, "QFC"));
+    probe.count = 0;
+    probe.cached = probe.published = 1;
+    probe.scale = 2;
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 1 && !strcmp(probe.trace, "QFP"));
+    CHECK(!probe.frame.redraw && probe.frame.indexed && probe.publish.target.right == 1088 &&
+          probe.publish.target.bottom == 612);
+
+    probe.count = 0;
+    probe.paused = 1;
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 1 && !strcmp(probe.trace, "QNFOP"));
+    CHECK(!probe.frame.redraw && !probe.frame.indexed && !probe.publish.indexed);
+    CHECK(probe.pause.center_x == 320 && probe.pause.title_y == 233 && probe.pause.prompt_y == 276);
+    CHECK(probe.pause.pause_box.left == 72 && probe.pause.pause_box.top == 198 &&
+          probe.pause.pause_box.right == 568 && probe.pause.pause_box.bottom == 308);
+    probe.count = 0;
+    CHECK(mm_movie_only_present(&probe.state, 0, 1, &services) == 1 && !strcmp(probe.trace, "QNFC"));
+    probe.count = 0;
+    probe.published = 0;
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == 1 && !strcmp(probe.trace, "QNFOPC"));
+    probe.count = 0;
+    probe.fail = 'O';
+    CHECK(mm_movie_only_present(&probe.state, 0, 0, &services) == -2 && !strcmp(probe.trace, "QNFO"));
+    probe.count = 0;
+    CHECK(mm_movie_only_end(&probe.state, &services) == 1 && !strcmp(probe.trace, "EUI"));
+    CHECK(!probe.state.active && !probe.active_when_cursor_changed && !probe.cursor);
+    probe.count = 0;
+    probe.fail = 0;
+    probe.scale = 4;
+    CHECK(mm_movie_only_begin(&probe.state, &services) == 1 && !strcmp(probe.trace, "VFCSH"));
+    CHECK(probe.frame.redraw && probe.frame.indexed && probe.state.active);
+    CHECK(mm_movie_only_end(&probe.state, &services) == 1 && !probe.cursor);
+    return 0;
+}
+
 static int view_tool_tag(void)
 {
     MMMovieViewState view = {0};
@@ -3754,7 +3882,8 @@ static int view_undo_commands(void)
 
 int main(void)
 {
-    if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || view_tool_switch() || hover_cursors() ||
+    if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
+        view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||

@@ -11,6 +11,9 @@
 ***************************************************************************/
 #ifndef UTEST_H
 #define UTEST_H
+#ifdef KAUAI_SDL3
+#include "mm/movie_edit.h"
+#endif
 
 /****************************************
     KidWorld for the App class
@@ -97,8 +100,8 @@ class Application : public Application_PAR
     MMResourceCache *_bootResources = nullptr;
     PStudio _pstdio;               // Current studio
 #ifdef KAUAI_SDL3
-    bool _fMovieOnly = false;
-    RC _rcMovieOnly;
+    MMMovieOnlyPresentation _movieOnly{};
+    struct MovieOnlyHost;
     bool _fMovieTransition = false;
     PGraphicsPort _pgptStudioPresentation = nullptr;
     RC _rcStudioPresentation;
@@ -305,10 +308,9 @@ class Application : public Application_PAR
     void EndMovieOnlyPlayback();
     bool FMovieOnlyPlayback() const
     {
-        return _fMovieOnly;
+        return _movieOnly.active != 0;
     }
     void DrawHostOverlay(PGraphicsEnvironment pgnv) override;
-    void DrawMoviePause(PGraphicsEnvironment pgnv);
 #endif
     PKidWorld Pkwa(void)
     {

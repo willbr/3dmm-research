@@ -189,6 +189,42 @@ extern "C"
      * The returned port is borrowed until the next cache update or teardown. */
     int mm_movie_view_cached_frame(MMMovieViewFrameCache *, MMI32 scale, int redraw, int indexed,
                                    const MMMovieViewFrameServices *, void **port);
+
+    typedef struct MMMovieOnlyPresentation
+    {
+        MMPixelRect viewport;
+        int active;
+    } MMMovieOnlyPresentation;
+    typedef enum MMMovieOnlyEffect
+    {
+        MM_MOVIE_ONLY_READ_VIEW, MM_MOVIE_ONLY_FRAME, MM_MOVIE_ONLY_CLEAR_PIXELS,
+        MM_MOVIE_ONLY_SET_SOURCE, MM_MOVIE_ONLY_RESTORE_SOURCE, MM_MOVIE_ONLY_HIDE_CURSOR,
+        MM_MOVIE_ONLY_SHOW_CURSOR, MM_MOVIE_ONLY_INVALIDATE, MM_MOVIE_ONLY_DRAW_STUDIO,
+        MM_MOVIE_ONLY_READ_PLAYBACK, MM_MOVIE_ONLY_DRAW_PAUSE, MM_MOVIE_ONLY_DRAW_SCALED_PAUSE,
+        MM_MOVIE_ONLY_PUBLISH
+    } MMMovieOnlyEffect;
+    typedef struct MMMovieOnlyRequest
+    {
+        MMPixelRect viewport, target, pause_box;
+        MMI32 scale, center_x, title_y, prompt_y;
+        int paused, indexed, redraw;
+    } MMMovieOnlyRequest;
+    typedef struct MMMovieOnlyServices
+    {
+        void *context;
+        /* READ_VIEW supplies the viewport and scale for an open scene.
+         * READ_PLAYBACK supplies pause and scale when a movie is present.
+         * FRAME and PUBLISH return zero when no usable frame is available.
+         * A negative host error stops dispatch. */
+        int (*call)(void *, MMMovieOnlyEffect, MMMovieOnlyRequest *);
+    } MMMovieOnlyServices;
+    /* Start with a zero-initialized state. */
+    int mm_movie_only_begin(MMMovieOnlyPresentation *, const MMMovieOnlyServices *);
+    int mm_movie_only_end(MMMovieOnlyPresentation *, const MMMovieOnlyServices *);
+    int mm_movie_only_present(const MMMovieOnlyPresentation *, int studio_drawing, int transitioning,
+                              const MMMovieOnlyServices *);
+    int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *, int has_movie, int paused, MMI32 x, MMI32 y);
+
     typedef struct MMMovieViewState
     {
         long width, height, tool;

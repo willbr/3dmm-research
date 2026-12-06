@@ -51,6 +51,8 @@
 #endif
 #include "studio.h"
 #ifdef KAUAI_SDL3
+#include <exception>
+#include "document_storage_host.h"
 #include "studio_pack_options.h"
 #include "studio_v3dmm.h"
 #endif
@@ -5097,85 +5099,143 @@ LFail:
     the event will get thrown away, because the event's hwnd is nil.
 ***************************************************************************/
 #ifdef KAUAI_SDL3
+struct Application::MovieOnlyHost : DocumentStorageHost
+{
+    Application &app;
+    PGraphicsEnvironment graphics;
+    PMovieView view = nullptr;
+    PGraphicsPort frame = nullptr;
+    const MMMovieOnlyServices services{this, Call};
+
+    explicit MovieOnlyHost(Application &app, PGraphicsEnvironment graphics = nullptr)
+        : DocumentStorageHost(nullptr), app(app), graphics(graphics) {}
+
+    void DrawPause(PGraphicsEnvironment target, const MMMovieOnlyRequest &request)
+    {
+        const auto &bounds = request.pause_box;
+        RC box(bounds.left, bounds.top, bounds.right, bounds.bottom);
+        target->FillRc(&box, kacrBlack);
+        String title(PszLit("Paused")), prompt(PszLit("press space to resume"));
+        target->SetFont(app.OnnDefVariable(), fontBold, 32, tahCenter, tavCenter);
+        target->DrawStn(&title, request.center_x, request.title_y, kacrWhite);
+        target->SetFont(app.OnnDefVariable(), fontNil, 22, tahCenter, tavCenter);
+        target->DrawStn(&prompt, request.center_x, request.prompt_y, kacrWhite);
+    }
+
+    int Publish(const MMMovieOnlyRequest &request)
+    {
+        const auto pixels = frame->PrgbLockPixels();
+        if (!pixels)
+            return 0;
+        struct PixelLock
+        {
+            PGraphicsPort frame;
+            ~PixelLock() { frame->Unlock(); }
+        } lock{frame};
+        auto &host = KauaiSDL::Main();
+        if (request.indexed)
+        {
+            Color palette[256];
+            return frame->FGetIndexedPalette(palette) &&
+                   host.SetIndexedPresentationPixels(pixels, request.target.right, request.target.bottom,
+                                                     frame->CbRow(), palette, false, view->SuperSizeFrameSerial());
+        }
+        return host.SetPresentationPixels(pixels, request.target.right, request.target.bottom, frame->CbRow());
+    }
+
+    static int Call(void *context, MMMovieOnlyEffect effect, MMMovieOnlyRequest *request)
+    {
+        auto &h = *static_cast<MovieOnlyHost *>(context);
+        auto &host = KauaiSDL::Main();
+        return h.Guard([&] {
+            switch (effect)
+            {
+            case MM_MOVIE_ONLY_READ_VIEW:
+            case MM_MOVIE_ONLY_READ_PLAYBACK:
+            {
+                const auto movie = h.app._pstdio ? h.app._pstdio->Pmvie() : nullptr;
+                if (!movie)
+                    return 0;
+                h.view = static_cast<PMovieView>(movie->PddgGet(0));
+                if (effect == MM_MOVIE_ONLY_READ_VIEW)
+                {
+                    if (!h.view || !movie->Pscen())
+                        return 0;
+                    RC viewport;
+                    h.view->GetRc(&viewport, cooHwnd);
+                    request->viewport = {viewport.xpLeft, viewport.ypTop, viewport.xpRight, viewport.ypBottom};
+                }
+                request->scale = movie->Pbwld()->RenderScale();
+                request->paused = movie->FUserPaused();
+                break;
+            }
+            case MM_MOVIE_ONLY_FRAME:
+                h.frame = h.view ? h.view->PgptSuperSizeFrame(request->redraw != 0, request->indexed != 0) : nullptr;
+                return int(h.frame != nullptr);
+            case MM_MOVIE_ONLY_CLEAR_PIXELS:
+                host.SetPresentationPixels(nullptr);
+                break;
+            case MM_MOVIE_ONLY_SET_SOURCE:
+            {
+                const auto &r = request->viewport;
+                const KauaiPixels::DamageRect source{r.left, r.top, r.right, r.bottom};
+                return int(host.SetPresentationSource(&source));
+            }
+            case MM_MOVIE_ONLY_RESTORE_SOURCE:
+                host.SetPresentationSource(nullptr);
+                break;
+            case MM_MOVIE_ONLY_HIDE_CURSOR:
+                h.app.HideCurs();
+                break;
+            case MM_MOVIE_ONLY_SHOW_CURSOR:
+                h.app.ShowCurs();
+                break;
+            case MM_MOVIE_ONLY_INVALIDATE:
+                host.Invalidate();
+                break;
+            case MM_MOVIE_ONLY_DRAW_STUDIO:
+                h.app._DrawStudioPresentation();
+                break;
+            case MM_MOVIE_ONLY_DRAW_PAUSE:
+                h.DrawPause(h.graphics, *request);
+                break;
+            case MM_MOVIE_ONLY_DRAW_SCALED_PAUSE:
+            {
+                const auto &r = request->viewport;
+                RC viewport(r.left, r.top, r.right, r.bottom);
+                RC target(0, 0, request->target.right, request->target.bottom);
+                GraphicsEnvironment high(h.frame);
+                high.SetRcSrc(&viewport);
+                high.SetRcDst(&target);
+                h.DrawPause(&high, *request);
+                break;
+            }
+            case MM_MOVIE_ONLY_PUBLISH:
+                return h.Publish(*request);
+            }
+            return 1;
+        });
+    }
+};
+
 bool Application::FBeginMovieOnlyPlayback()
 {
-    auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
-    auto view = movie ? static_cast<PMovieView>(movie->PddgGet(0)) : nullptr;
-    auto &host = KauaiSDL::Main();
-    if (_fMovieOnly || !view || !movie->Pscen())
-        return false;
-    view->GetRc(&_rcMovieOnly, cooHwnd);
-    const auto scale = movie->Pbwld()->RenderScale();
-    if (scale > 1 && !view->PgptSuperSizeFrame(true, true))
-    {
-        return false;
-    }
-    KauaiPixels::DamageRect rectangle{_rcMovieOnly.xpLeft, _rcMovieOnly.ypTop, _rcMovieOnly.xpRight,
-                                      _rcMovieOnly.ypBottom};
-    host.SetPresentationPixels(nullptr);
-    if (!host.SetPresentationSource(&rectangle))
-    {
-        return false;
-    }
-    _fMovieOnly = true;
-    HideCurs();
-    return true;
+    MovieOnlyHost host(*this);
+    const int status = mm_movie_only_begin(&_movieOnly, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 void Application::EndMovieOnlyPlayback()
 {
-    if (!_fMovieOnly)
-        return;
-    _fMovieOnly = false;
-    auto &host = KauaiSDL::Main();
-    host.SetPresentationSource(nullptr);
-    ShowCurs();
-    host.Invalidate();
+    MovieOnlyHost host(*this);
+    mm_movie_only_end(&_movieOnly, &host.services);
+    host.Rethrow();
 }
 void Application::DrawHostOverlay(PGraphicsEnvironment pgnv)
 {
-    if (_fDrawingStudioPresentation)
-        return;
-    if (!_fMovieOnly)
-    {
-        _DrawStudioPresentation();
-        return;
-    }
-    auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
-    if (!_fMovieOnly || !movie)
-        return;
-    auto &host = KauaiSDL::Main();
-    if (movie->FUserPaused())
-        DrawMoviePause(pgnv);
-    auto view = static_cast<PMovieView>(movie->PddgGet(0));
-    const bool indexed = !movie->FUserPaused();
-    auto frame = view ? view->PgptSuperSizeFrame(false, indexed) : nullptr;
-    if (frame && !_fMovieTransition)
-    {
-        const auto scale = movie->Pbwld()->RenderScale();
-        RC target(0, 0, _rcMovieOnly.Dxp() * scale, _rcMovieOnly.Dyp() * scale);
-        if (movie->FUserPaused())
-        {
-            GraphicsEnvironment high(frame);
-            high.SetRcSrc(&_rcMovieOnly);
-            high.SetRcDst(&target);
-            DrawMoviePause(&high);
-        }
-        auto pixels = frame->PrgbLockPixels();
-        if (indexed)
-        {
-            Color palette[256];
-            if (frame->FGetIndexedPalette(palette))
-                host.SetIndexedPresentationPixels(pixels, target.Dxp(), target.Dyp(), frame->CbRow(), palette, false,
-                                                  view->SuperSizeFrameSerial());
-        }
-        else
-            host.SetPresentationPixels(pixels, target.Dxp(), target.Dyp(), frame->CbRow());
-        frame->Unlock();
-    }
-    else
-    {
-        host.SetPresentationPixels(nullptr);
-    }
+    MovieOnlyHost host(*this, pgnv);
+    mm_movie_only_present(&_movieOnly, _fDrawingStudioPresentation, _fMovieTransition, &host.services);
+    host.Rethrow();
 }
 void Application::_DrawStudioPresentation()
 {
@@ -5301,31 +5361,20 @@ void Application::_DrawStudioPresentation()
                                _studioPresentationSerial);
     _pgptStudioPresentation->Unlock();
 }
-void Application::DrawMoviePause(PGraphicsEnvironment pgnv)
-{
-    const long centerX = (_rcMovieOnly.xpLeft + _rcMovieOnly.xpRight) / 2;
-    const long centerY = (_rcMovieOnly.ypTop + _rcMovieOnly.ypBottom) / 2;
-    RC box(_rcMovieOnly.xpLeft + 24, centerY - 55, _rcMovieOnly.xpRight - 24, centerY + 55);
-    pgnv->FillRc(&box, kacrBlack);
-    String title(PszLit("Paused")), prompt(PszLit("press space to resume"));
-    pgnv->SetFont(OnnDefVariable(), fontBold, 32, tahCenter, tavCenter);
-    pgnv->DrawStn(&title, centerX, centerY - 20, kacrWhite);
-    pgnv->SetFont(OnnDefVariable(), fontNil, 22, tahCenter, tavCenter);
-    pgnv->DrawStn(&prompt, centerX, centerY + 23, kacrWhite);
-}
 void Application::_DispatchEvt(PEVT event)
 {
-    if (_fMovieOnly && (event->kind == KauaiInput::Kind::buttonDown || event->kind == KauaiInput::Kind::buttonUp))
+    if (FMovieOnlyPlayback() && (event->kind == KauaiInput::Kind::buttonDown || event->kind == KauaiInput::Kind::buttonUp))
     {
         auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
-        if (!movie || movie->FUserPaused() || !_rcMovieOnly.FPtIn(long(event->x), long(event->y)))
+        if (!mm_movie_only_accepts_pointer(&_movieOnly, movie != nullptr, movie && movie->FUserPaused(),
+                                           static_cast<MMI32>(event->x), static_cast<MMI32>(event->y)))
             return;
     }
     Application_PAR::_DispatchEvt(event);
 }
 bool Application::_FDispatchWindowShortcut(const EVT &event)
 {
-    if (_fMovieOnly)
+    if (FMovieOnlyPlayback())
     {
         auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
         if (event.kind == KauaiInput::Kind::character)

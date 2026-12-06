@@ -6319,6 +6319,14 @@ a successful indexed draw. RGB conversion happens on demand and is
 reused until the next draw. Studio supplies offscreen port allocation,
 subtree drawing, and pixel copying.
 
+`movie_edit.c` also owns Studio's movie-only viewport and presentation
+lifecycle. It primes the scaled frame before entering the viewport,
+orders cursor hide and restore, and chooses indexed playback or RGB
+with the pause banner. It suppresses cached publication during
+transitions and rejects pointer input outside the active movie or
+while the user has paused. Studio binds the window crop, port, font,
+and SDL frame publication.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

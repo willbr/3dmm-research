@@ -56,11 +56,22 @@ void mm_movie_view_dispose(MMMovieViewState *view, const MMMovieViewReleaseServi
     mm_actor_record_gesture_discard(&view->recording);
 }
 
+static int scaled_movie_bounds(const MMPixelRect *native, MMI32 scale, MMPixelRect *bounds)
+{
+    MMI32 width, height;
+    if (scale < 1 || !mm_pixel_rect_extent(native, &width, &height) || !width || !height ||
+        width > 2147483647L / scale || height > 2147483647L / scale)
+        return 0;
+    bounds->left = bounds->top = 0;
+    bounds->right = width * scale;
+    bounds->bottom = height * scale;
+    return 1;
+}
+
 int mm_movie_view_cached_frame(MMMovieViewFrameCache *cache, MMI32 scale, int redraw, int indexed,
                                const MMMovieViewFrameServices *s, void **port)
 {
-    MMPixelRect native, bounds = {0, 0, 0, 0};
-    MMI32 width, height;
+    MMPixelRect native, bounds;
     void *replacement;
     int status;
     *port = NULL;
@@ -75,11 +86,8 @@ int mm_movie_view_cached_frame(MMMovieViewFrameCache *cache, MMI32 scale, int re
     status = s->native_bounds(s->context, &native);
     if (status <= 0)
         return status;
-    if (!mm_pixel_rect_extent(&native, &width, &height) || !width || !height ||
-        width > 2147483647L / scale || height > 2147483647L / scale)
+    if (!scaled_movie_bounds(&native, scale, &bounds))
         return 0;
-    bounds.right = width * scale;
-    bounds.bottom = height * scale;
     if (!cache->indexed || cache->bounds.right != bounds.right || cache->bounds.bottom != bounds.bottom)
     {
         if (!redraw)
@@ -126,6 +134,98 @@ int mm_movie_view_cached_frame(MMMovieViewFrameCache *cache, MMI32 scale, int re
     }
     return 1;
 }
+
+#define ONLY_CALL(effect) s->call(s->context, MM_MOVIE_ONLY_##effect, &request)
+#define ONLY_TRY(effect) do { status = ONLY_CALL(effect); if (status < 0) return status; } while (0)
+
+int mm_movie_only_begin(MMMovieOnlyPresentation *state, const MMMovieOnlyServices *s)
+{
+    MMMovieOnlyRequest request = {0};
+    int status;
+    if (state->active)
+        return 0;
+    ONLY_TRY(READ_VIEW);
+    if (!status || !scaled_movie_bounds(&request.viewport, request.scale, &request.target))
+        return 0;
+    if (request.scale > 1)
+    {
+        request.redraw = request.indexed = 1;
+        ONLY_TRY(FRAME);
+        if (!status)
+            return 0;
+    }
+    ONLY_TRY(CLEAR_PIXELS);
+    ONLY_TRY(SET_SOURCE);
+    if (!status)
+        return 0;
+    state->viewport = request.viewport;
+    state->active = 1;
+    ONLY_TRY(HIDE_CURSOR);
+    return 1;
+}
+
+int mm_movie_only_end(MMMovieOnlyPresentation *state, const MMMovieOnlyServices *s)
+{
+    MMMovieOnlyRequest request = {0};
+    int status;
+    if (!state->active)
+        return 0;
+    state->active = 0;
+    ONLY_TRY(RESTORE_SOURCE);
+    ONLY_TRY(SHOW_CURSOR);
+    return ONLY_CALL(INVALIDATE);
+}
+
+static void movie_pause_layout(MMMovieOnlyRequest *request)
+{
+    const MMPixelRect *view = &request->viewport;
+    const MMI32 center_y = view->top + (view->bottom - view->top) / 2;
+    request->center_x = view->left + (view->right - view->left) / 2;
+    request->pause_box.left = view->left + 24;
+    request->pause_box.top = center_y - 55;
+    request->pause_box.right = view->right - 24;
+    request->pause_box.bottom = center_y + 55;
+    request->title_y = center_y - 20;
+    request->prompt_y = center_y + 23;
+}
+
+int mm_movie_only_present(const MMMovieOnlyPresentation *state, int studio_drawing, int transitioning,
+                          const MMMovieOnlyServices *s)
+{
+    MMMovieOnlyRequest request = {0};
+    int status;
+    if (studio_drawing)
+        return 0;
+    if (!state->active)
+        return ONLY_CALL(DRAW_STUDIO);
+    ONLY_TRY(READ_PLAYBACK);
+    if (!status)
+        return 0;
+    request.viewport = state->viewport;
+    if (request.paused)
+    {
+        movie_pause_layout(&request);
+        ONLY_TRY(DRAW_PAUSE);
+    }
+    request.indexed = !request.paused;
+    ONLY_TRY(FRAME);
+    if (!status || transitioning || !scaled_movie_bounds(&request.viewport, request.scale, &request.target))
+        return ONLY_CALL(CLEAR_PIXELS);
+    if (request.paused)
+        ONLY_TRY(DRAW_SCALED_PAUSE);
+    ONLY_TRY(PUBLISH);
+    return status ? status : ONLY_CALL(CLEAR_PIXELS);
+}
+
+int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *state, int has_movie, int paused, MMI32 x, MMI32 y)
+{
+    const MMPixelRect *view = &state->viewport;
+    return !state->active || (has_movie && !paused && x >= view->left && x < view->right &&
+                             y >= view->top && y < view->bottom);
+}
+
+#undef ONLY_TRY
+#undef ONLY_CALL
 
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
 #define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)
