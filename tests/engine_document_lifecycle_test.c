@@ -2405,6 +2405,105 @@ static void text_selection_paint(void)
     CHECK(selection->anchor == 1 && selection->focus == 3 && selection->timestamp == 8 && !strcmp(probe.trace, "pii"));
 }
 
+typedef struct RichEditViewProbe
+{
+    MMTextSelection selection;
+    MMI32 maximum, tab_character;
+    int ruler, attach_on_reflow, fail_at, used;
+    char trace[8];
+} RichEditViewProbe;
+
+static int rich_edit_trace(RichEditViewProbe *probe, char event)
+{
+    CHECK(probe->used + 1 < (int)sizeof(probe->trace));
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = 0;
+    return probe->used == probe->fail_at ? -2 : 1;
+}
+
+static int rich_edit_select(void *context, MMI32 anchor, MMI32 focus)
+{
+    RichEditViewProbe *probe = context;
+    int status = rich_edit_trace(probe, 's');
+    CHECK(anchor == 16 && focus == 7);
+    if (status > 0)
+    {
+        probe->selection.anchor = anchor > probe->maximum ? probe->maximum : anchor;
+        probe->selection.focus = focus > probe->maximum ? probe->maximum : focus;
+    }
+    return status;
+}
+
+static int rich_edit_reflow(void *context, MMI32 first, MMI32 inserted, MMI32 deleted)
+{
+    RichEditViewProbe *probe = context;
+    int status = rich_edit_trace(probe, 'r');
+    CHECK(first == 5 && inserted == 2 && deleted == 4);
+    if (status > 0 && probe->attach_on_reflow)
+    {
+        probe->ruler = 1;
+        probe->selection.focus = 4;
+    }
+    return status;
+}
+
+static int rich_edit_has_ruler(void *context)
+{
+    RichEditViewProbe *probe = context;
+    int status = rich_edit_trace(probe, 'p');
+    return status > 0 ? probe->ruler : status;
+}
+
+static int rich_edit_tab(void *context, MMI32 character)
+{
+    RichEditViewProbe *probe = context;
+    probe->tab_character = character;
+    return rich_edit_trace(probe, 't');
+}
+
+static int rich_edit_width(void *context)
+{
+    return rich_edit_trace(context, 'w');
+}
+
+static void rich_edit_view(void)
+{
+    static const MMRichTextViewEditServices services = {
+        rich_edit_select, rich_edit_reflow, {rich_edit_has_ruler, rich_edit_tab, rich_edit_width}};
+    RichEditViewProbe probe;
+    int failure;
+    for (failure = 0; failure <= 5; ++failure)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.selection.anchor = 18;
+        probe.selection.focus = 8;
+        probe.maximum = 6;
+        probe.ruler = 1;
+        probe.fail_at = failure;
+        CHECK(mm_rich_text_view_after_edit(&probe.selection, 5, 2, 4, &services, &probe) == (failure ? -2 : 1));
+        CHECK(probe.used == (failure ? failure : 5) && !strncmp(probe.trace, "srptw", probe.used));
+        if (failure != 1)
+            CHECK(probe.selection.anchor == 6 && probe.selection.focus == 6);
+        if (!failure || failure >= 4)
+            CHECK(probe.tab_character == 6);
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    probe.selection.anchor = 6;
+    probe.selection.focus = 5;
+    CHECK(mm_rich_text_view_after_edit(&probe.selection, 5, 2, 4, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rp"));
+
+    probe.used = 0;
+    probe.attach_on_reflow = 1;
+    CHECK(mm_rich_text_view_after_edit(&probe.selection, 5, 2, 4, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rptw") && probe.tab_character == 4);
+
+    probe.used = 0;
+    CHECK(mm_text_selection_refresh_ruler(&probe.selection, 0, &services.ruler, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "pt") && probe.tab_character == 4);
+}
+
 typedef struct PointerSelectionProbe
 {
     MMTextSelection selection;
@@ -3196,6 +3295,7 @@ int main(void)
     rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();
+    rich_edit_view();
     text_selection_pointer();
     rich_selection_rects();
     byte_selection_rects();

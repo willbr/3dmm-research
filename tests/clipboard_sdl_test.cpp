@@ -85,6 +85,23 @@ static bool PaintPixels(PGraphicsPort port, Actual actual, Expected expected, st
     return matches;
 }
 
+class RecordingRuler : public TextRuler
+{
+  public:
+    explicit RecordingRuler(PGraphicsObjectBlock block) : TextRuler(block) {}
+
+    void SetDxpTab(long width) override { _tab = width; _refreshes += 't'; }
+    void SetDxpDoc(long width) override { _width = width; _refreshes += 'w'; }
+    void SetXpLeft(long) override {}
+    long Tab() const { return _tab; }
+    long Width() const { return _width; }
+    const std::string &Refreshes() const { return _refreshes; }
+
+  private:
+    long _tab = 0, _width = 0;
+    std::string _refreshes;
+};
+
 class ScrollableRichView : public RichTextDocumentGraphicsObject
 {
   public:
@@ -99,6 +116,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long Top() const { return _viewport.top; }
     const MMTextSelection &Selection() const { return _selection; }
     int Reformats() const { return _reformats; }
+    void AttachRuler(PTextRuler ruler) { _ptrul = ruler; }
     void InvalCp(long at, long inserted, long deleted) override
     {
         ++_reformats;
@@ -686,6 +704,10 @@ int main()
     CHECK(richSibling && richSibling->Init());
     richSibling->Activate(false);
     richSibling->SetSel(2, 3, kginMark);
+    GraphicsObjectBlock rulerBlock(12350, root, fgobNil, ginNil, &bounds);
+    auto ruler = NewObj RecordingRuler(&rulerBlock);
+    CHECK(ruler);
+    richSibling->AttachRuler(ruler);
     richView->HideSel();
     const auto firstReformats = richView->Reformats();
     const auto siblingReformats = richSibling->Reformats();
@@ -697,10 +719,19 @@ int main()
     CHECK(target->FDirty() && richView->Reformats() == firstReformats && richSibling->Reformats() == siblingReformats);
     target->InvalAllDdg(0, 0, 0, fdocUpdate | fdocInval);
     CHECK(richView->Reformats() == firstReformats + 1 && richSibling->Reformats() == siblingReformats + 1);
+    CHECK(ruler->Refreshes() == "tw");
     achar letter = 'X';
     CHECK(richView->FReplace(&letter, 1, 1, 1));
     CHECK(richView->Reformats() == firstReformats + 2 && richSibling->Reformats() == siblingReformats + 2);
     CHECK(richSibling->Selection().anchor == 3 && richSibling->Selection().focus == 4);
+    PAP rulerPap;
+    target->FetchPap(3, &rulerPap);
+    CHECK(ruler->Refreshes() == "twttw");
+    CHECK(ruler->Tab() == rulerPap.dxpTab && ruler->Width() == target->DxpDef());
+    richSibling->SetSel(4, 3, kginMark);
+    CHECK(ruler->Refreshes() == "twttwt");
+    richSibling->AttachRuler(nullptr);
+    ReleasePpo(&ruler);
     ReleasePpo(&richSibling);
 
     std::vector<achar> byteRows(byteText, byteText + sizeof(byteText) - 1);

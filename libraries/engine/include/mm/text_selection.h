@@ -39,6 +39,32 @@ typedef struct MMTextSelectionRange
     MMI32 anchor, focus;
 } MMTextSelectionRange;
 
+/* Translate character or byte offsets through an applied edit. Publish the
+ * range in its original direction and report whether either endpoint moved. */
+MMI32 mm_text_rebase_position(MMI32 position, MMI32 at, MMI32 inserted, MMI32 deleted);
+int mm_text_selection_rebase(const MMTextSelection *, MMI32 at, MMI32 inserted, MMI32 deleted, MMTextSelectionRange *);
+
+typedef struct MMTextRulerServices
+{
+    int (*present)(void *);
+    int (*set_tab)(void *, MMI32 character);
+    int (*set_width)(void *);
+} MMTextRulerServices;
+
+typedef struct MMRichTextViewEditServices
+{
+    int (*select)(void *, MMI32 anchor, MMI32 focus);
+    int (*reflow)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
+    MMTextRulerServices ruler;
+} MMRichTextViewEditServices;
+
+/* Refresh from the lower endpoint of the live selection, then optionally
+ * refresh the document width. A missing ruler succeeds without changes.
+ * Native effects run in order and completed effects survive a failure. */
+int mm_text_selection_refresh_ruler(const MMTextSelection *, int update_width, const MMTextRulerServices *, void *);
+int mm_rich_text_view_after_edit(const MMTextSelection *, MMI32 at, MMI32 inserted, MMI32 deleted,
+                                 const MMRichTextViewEditServices *, void *);
+
 /* Resolve selection extension or collapse before the view clamps and paints. */
 void mm_text_selection_move_range(const MMTextSelection *, MMI32 target, int extend, int move_past_range,
                                   MMTextSelectionRange *);

@@ -3540,8 +3540,12 @@ C89 now marks edited text documents dirty and notifies their linked views
 in live list order. Character edits honor the document flags for reformatting
 or full invalidation. Byte-stream edits refresh only matching views.
 Kauai supplies view lookup, type checks and native drawing callbacks.
-Next, move rich-text edit follow-up into C89, including selection rebasing
-and the sequence for refreshing tab stops and document width in the ruler.
+C89 now rebases the rich-text selection after an edit, reflows the view, and
+refreshes the ruler from the resulting selection. Ordinary selection changes
+share the tab-stop refresh. Rich-text and byte-stream views use the same
+offset rules for insertion and deletion.
+Next, move rich-text view replacement into C89, including insertion-style
+selection, caret reveal and preserving the typing style after an edit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

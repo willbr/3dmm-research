@@ -110,6 +110,56 @@ int mm_text_selection_idle(MMTextSelection *selection, int active, MMI32 inactiv
                                         host, context);
 }
 
+MMI32 mm_text_rebase_position(MMI32 position, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    MMI32 offset;
+    if (position <= at)
+        return position;
+    offset = position - at;
+    if (offset < deleted)
+        return offset <= inserted ? position : at + inserted;
+    return position + (inserted - deleted);
+}
+
+int mm_text_selection_rebase(const MMTextSelection *selection, MMI32 at, MMI32 inserted, MMI32 deleted,
+                             MMTextSelectionRange *range)
+{
+    range->anchor = mm_text_rebase_position(selection->anchor, at, inserted, deleted);
+    range->focus = mm_text_rebase_position(selection->focus, at, inserted, deleted);
+    return range->anchor != selection->anchor || range->focus != selection->focus;
+}
+
+int mm_text_selection_refresh_ruler(const MMTextSelection *selection, int update_width,
+                                    const MMTextRulerServices *host, void *context)
+{
+    MMI32 first;
+    int status = host->present(context);
+    if (status <= 0)
+        return status < 0 ? status : 1;
+    first = selection->anchor < selection->focus ? selection->anchor : selection->focus;
+    status = host->set_tab(context, first);
+    if (status <= 0 || !update_width)
+        return status;
+    return host->set_width(context);
+}
+
+int mm_rich_text_view_after_edit(const MMTextSelection *selection, MMI32 at, MMI32 inserted, MMI32 deleted,
+                                 const MMRichTextViewEditServices *host, void *context)
+{
+    MMTextSelectionRange range;
+    int status;
+    if (mm_text_selection_rebase(selection, at, inserted, deleted, &range))
+    {
+        status = host->select(context, range.anchor, range.focus);
+        if (status <= 0)
+            return status;
+    }
+    status = host->reflow(context, at, inserted, deleted);
+    if (status <= 0)
+        return status;
+    return mm_text_selection_refresh_ruler(selection, 1, &host->ruler, context);
+}
+
 void mm_text_selection_move_range(const MMTextSelection *selection, MMI32 target, int extend, int move_past_range,
                                   MMTextSelectionRange *result)
 {

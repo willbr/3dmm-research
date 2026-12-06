@@ -474,6 +474,51 @@ bool TextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, long
     return fTrue;
 }
 
+struct TextDocumentGraphicsObject::EditViewHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+
+    explicit EditViewHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Select(void *context, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<EditViewHost *>(context);
+        return host.Guard([&] { host.view->SetSel(anchor, focus, ginNil); return 1; });
+    }
+
+    static int Reflow(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
+    {
+        auto &host = *static_cast<EditViewHost *>(context);
+        return host.Guard([&] { host.view->_ReformatAndDraw(at, inserted, deleted); return 1; });
+    }
+
+    static int HasRuler(void *context)
+    {
+        return static_cast<EditViewHost *>(context)->view->_ptrul != nullptr;
+    }
+
+    static int SetTab(void *context, MMI32 character)
+    {
+        auto &host = *static_cast<EditViewHost *>(context);
+        return host.Guard([&] {
+            PAP pap;
+            host.view->_FetchPap(character, &pap);
+            host.view->_ptrul->SetDxpTab(pap.dxpTab);
+            return 1;
+        });
+    }
+
+    static int SetWidth(void *context)
+    {
+        auto &host = *static_cast<EditViewHost *>(context);
+        return host.Guard([&] { host.view->_ptrul->SetDxpDoc(host.view->_DxpDoc()); return 1; });
+    }
+
+    static const MMTextRulerServices ruler;
+};
+
+const MMTextRulerServices TextDocumentGraphicsObject::EditViewHost::ruler{HasRuler, SetTab, SetWidth};
+
 /***************************************************************************
     Invalidate the display from cp.  If we're the active TextDocumentGraphicsObject, also redraw.
 ***************************************************************************/
@@ -484,26 +529,10 @@ void TextDocumentGraphicsObject::InvalCp(long cp, long ccpIns, long ccpDel)
     AssertIn(ccpIns, 0, _ptxtb->CpMac() + 1 - cp);
     AssertIn(ccpDel, 0, kcbMax);
     Assert(!_selection.visible, "selection is on in InvalCp!");
-    LegacyLong cpAnchor, cpOther;
-
-    // adjust the sel
-    cpAnchor = _selection.anchor;
-    cpOther = _selection.focus;
-    FAdjustIv(&cpAnchor, cp, ccpIns, ccpDel);
-    FAdjustIv(&cpOther, cp, ccpIns, ccpDel);
-    if (cpAnchor != _selection.anchor || cpOther != _selection.focus)
-        SetSel(cpAnchor, cpOther, ginNil);
-
-    _ReformatAndDraw(cp, ccpIns, ccpDel);
-
-    if (pvNil != _ptrul)
-    {
-        PAP pap;
-
-        _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
-        _ptrul->SetDxpTab(pap.dxpTab);
-        _ptrul->SetDxpDoc(_DxpDoc());
-    }
+    static const MMRichTextViewEditServices services{EditViewHost::Select, EditViewHost::Reflow, EditViewHost::ruler};
+    EditViewHost host(this);
+    mm_rich_text_view_after_edit(&_selection, cp, ccpIns, ccpDel, &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1478,13 +1507,9 @@ void RichTextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gi
 
     _fValidChp = fFalse;
     RichTextDocumentGraphicsObject_PAR::SetSel(cpAnchor, cpOther, gin);
-    if (pvNil != _ptrul)
-    {
-        PAP pap;
-
-        _FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
-        _ptrul->SetDxpTab(pap.dxpTab);
-    }
+    EditViewHost host(this);
+    mm_text_selection_refresh_ruler(&_selection, false, &EditViewHost::ruler, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************

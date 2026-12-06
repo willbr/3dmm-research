@@ -311,12 +311,11 @@ int mm_byte_text_refresh_edit(MMByteTextView *v, MMPieceTable *pieces, MMI32 vis
                               MMI32 deleted, MMTextSelection *selection, const MMTextSelectionServices *services,
                               void *context, MMByteTextRowChanges *change)
 {
-    MMI32 anchor = mm_byte_text_rebase(selection->anchor, first, inserted, deleted);
-    MMI32 focus = mm_byte_text_rebase(selection->focus, first, inserted, deleted);
-    if (anchor != selection->anchor || focus != selection->focus)
+    MMTextSelectionRange range;
+    if (mm_text_selection_rebase(selection, first, inserted, deleted, &range))
     {
-        int status = mm_text_selection_update(selection, anchor, focus, pieces->length, MM_GRAPHICS_DAMAGE_MARK,
-                                              0, services, context);
+        int status = mm_text_selection_update(selection, range.anchor, range.focus, pieces->length,
+                                              MM_GRAPHICS_DAMAGE_MARK, 0, services, context);
         if (status < 0)
             return status;
     }
@@ -752,9 +751,5 @@ int mm_byte_text_edit(const void *data, MMI32 bytes, MMI32 anchor, MMI32 focus, 
 }
 MMI32 mm_byte_text_rebase(MMI32 position, MMI32 at, MMI32 inserted, MMI32 deleted)
 {
-    if (position <= at)
-        return position;
-    if (position < at + deleted)
-        return minimum(position, at + inserted);
-    return position + inserted - deleted;
+    return mm_text_rebase_position(position, at, inserted, deleted);
 }

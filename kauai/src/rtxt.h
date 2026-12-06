@@ -480,6 +480,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     struct ClipboardHost;
     struct ScrollHost;
     struct SelectionHost;
+    struct EditViewHost;
     using LIN = MMRichTextLine;
 
     PTextDocumentBase _ptxtb;
