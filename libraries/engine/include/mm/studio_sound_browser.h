@@ -1,0 +1,59 @@
+#ifndef MM_ENGINE_STUDIO_SOUND_BROWSER_H
+#define MM_ENGINE_STUDIO_SOUND_BROWSER_H
+
+#include "frame_sound.h"
+#include "tag.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum MMStudioSoundFileKind
+{
+    MM_STUDIO_SOUND_FILE_MOVIE, MM_STUDIO_SOUND_FILE_WAVE, MM_STUDIO_SOUND_FILE_MIDI
+} MMStudioSoundFileKind;
+
+typedef enum MMStudioSoundBrowserEffect
+{
+    MM_STUDIO_SOUND_BROWSER_FIND_VIEW, MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE,
+    MM_STUDIO_SOUND_BROWSER_READ_BUTTON, MM_STUDIO_SOUND_BROWSER_QUEUE_PLAY_ONCE, MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG,
+    MM_STUDIO_SOUND_BROWSER_FETCH, MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW,
+    MM_STUDIO_SOUND_BROWSER_BUSY, MM_STUDIO_SOUND_BROWSER_COPY, MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY,
+    MM_STUDIO_SOUND_BROWSER_IMPORT_FILE, MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY, MM_STUDIO_SOUND_BROWSER_OPEN_MOVIE,
+    MM_STUDIO_SOUND_BROWSER_REPORT_OPEN_FAILURE, MM_STUDIO_SOUND_BROWSER_NO_MATCHING_SOUNDS, MM_STUDIO_SOUND_BROWSER_LAUNCH_IMPORT
+} MMStudioSoundBrowserEffect;
+
+enum { MM_STUDIO_SOUND_LOOP_BUTTON, MM_STUDIO_SOUND_ATTACH_BUTTON, MM_STUDIO_SOUND_ONCE_BUTTON };
+enum { MM_STUDIO_SOUND_BUTTON_MISSING, MM_STUDIO_SOUND_BUTTON_IDLE, MM_STUDIO_SOUND_BUTTON_SELECTED };
+
+typedef struct MMStudioSoundBrowserRequest
+{
+    MMTag tag;
+    MMResourceCache *resources;
+    MMFrameSoundRequest preview;
+    void *button;
+    MMI32 style;
+    int value;
+} MMStudioSoundBrowserRequest;
+
+typedef struct MMStudioSoundBrowserServices
+{
+    void *context;
+    const MMTagServices *tags;
+    int (*effect)(void *, MMStudioSoundBrowserEffect, MMStudioSoundBrowserRequest *);
+} MMStudioSoundBrowserServices;
+
+/* FETCH and OPEN_MOVIE transfer their published references to the caller.
+ * ENSURE_CACHE returns a borrowed working cache. A nonzero busy begin opens
+ * a scope and must be balanced even when the callback reports an error. */
+int mm_studio_sound_preview(MMI32 source, MMU32 number, MMResourceCache *, const MMStudioSoundBrowserServices *);
+int mm_studio_sound_choose(MMI32 style, MMI32 source, MMU32 number, MMResourceCache **,
+                           const MMStudioSoundBrowserServices *);
+int mm_studio_sound_copy_choice(MMI32 style, MMI32 source, MMU32 number, MMResourceCache *,
+                                const MMStudioSoundBrowserServices *);
+int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind, const MMStudioSoundBrowserServices *);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

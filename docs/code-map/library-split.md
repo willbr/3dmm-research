@@ -6499,6 +6499,14 @@ changes. Applying an action passes the chosen cel to the actor transaction
 and switches to the recording tool after success. Studio binds the native
 preview renderer and view and button operations.
 
+`studio_sound_browser.c` owns direct sound previews, the sound-tool tag,
+and the play-once fallback. It preserves loop mode and permits attach to
+cel for sampled sounds. The controller routes WAV and MIDI files to the
+matching browser, validates source movies, and checks for sounds of the
+requested style. It balances the busy cursor and highlights the copied
+sound after the movie copy succeeds. Studio supplies the native file
+picker result, audio output, and browser controls.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

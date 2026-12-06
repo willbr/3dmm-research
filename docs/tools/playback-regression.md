@@ -34877,3 +34877,31 @@ SDL and Marcus matched the four retail frame positions in suite
 `20261206T211841Z-feb8b759`. Both produced one exact frame and three
 frames that each differed from retail by one pixel. The preceding SDL
 build produced the same four images in suite `20261206T211922Z-5c096a37`.
+
+## C89 Studio sound browser and import selections (6 December 2026)
+
+The C89 fixture checks preview playback parameters and reference release,
+loop and attach-to-cel behavior, play-once fallback for MIDI, and busy
+cursor cleanup when copying fails. It also verifies that the destination
+sound is highlighted after a successful copy and that mismatched file
+types are refused.
+
+Live SDL Studio previewed a stock sound, imported a WAV and a MIDI file
+through the sound portfolio, and copied the imported WAV from one movie
+to another. All nine full-window captures and the three saved movies
+matched the preceding build. The copied movie reopened with the same
+viewport and retained the source movie's WAVE payload byte for byte.
+Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Seventeen portable and ten classic checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine V3dmm workflow
+checks passed, with six byte-identical VMM files.
+
+SDL and Marcus matched all four retail seek images and the authored
+playback frame sequence in suite `20261206T213056Z-1d551c46`. SDL also
+matched the retail sound request. The ports' mixed PCM differed from
+retail. After trimming leading and trailing silence, both ports produced
+the same stereo samples as the preceding SDL build in suite
+`20261206T212833Z-3edd6785`. Marcus supplies no sound-request capture.

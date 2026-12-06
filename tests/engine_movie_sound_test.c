@@ -1,4 +1,6 @@
 #include "mm/movie_sound.h"
+#include "mm/sound_resource.h"
+#include "mm/studio_sound_browser.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,6 +164,137 @@ static void init(Fixture *f)
     s->is_midi=is_midi; s->copy_midi=copy_midi; s->copy_wave=copy_wave; s->has_bad_sound_error=has_bad; s->mark_gc=mark_gc;
     s->diagnostic=diagnostic;
 }
+typedef struct SoundBrowserProbe
+{
+    char trace[24];
+    size_t count;
+    Fixture *movie;
+    MMSoundOwner *preview;
+    MMTag tag;
+    int buttons[3], busy, begin_status, copy_status, tool_status;
+    MMI32 style;
+} SoundBrowserProbe;
+
+static int sound_browser_effect(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
+{
+    static const char events[] = "VEBQTFSWCIXAO!NL";
+    SoundBrowserProbe *probe = context;
+    CHECK((unsigned)effect < sizeof(events) - 1 && probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = events[effect];
+    probe->trace[probe->count] = 0;
+    switch (effect)
+    {
+    case MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE:
+        request->resources = (MMResourceCache *)&probe->movie->b;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_READ_BUTTON:
+        request->button = &probe->buttons[request->value];
+        return probe->buttons[request->value];
+    case MM_STUDIO_SOUND_BROWSER_QUEUE_PLAY_ONCE:
+        CHECK(request->button == &probe->buttons[MM_STUDIO_SOUND_ONCE_BUTTON]);
+        break;
+    case MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG:
+        probe->tag = request->tag;
+        if (!request->tag.sid)
+            CHECK(probe->movie->b.refs == 2);
+        return probe->tool_status;
+    case MM_STUDIO_SOUND_BROWSER_FETCH:
+        probe->tag = request->tag;
+        mm_sound_owner_retain(probe->preview);
+        request->preview.sound = probe->preview;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW:
+        CHECK(request->preview.sound == probe->preview && request->preview.style == MM_SOUND_STYLE_EFFECT);
+        CHECK(request->preview.volume == 23 && request->preview.priority == 1 && !request->preview.object);
+        CHECK(!request->preview.loop && !request->preview.queued && !request->preview.actor && !request->preview.offset);
+        break;
+    case MM_STUDIO_SOUND_BROWSER_BUSY:
+        probe->busy += request->value ? 1 : -1;
+        return request->value ? probe->begin_status : 1;
+    case MM_STUDIO_SOUND_BROWSER_COPY:
+        CHECK(probe->busy == 1 && request->resources == (MMResourceCache *)&probe->movie->source);
+        CHECK(request->tag.number == 123);
+        request->tag.number = 456;
+        return probe->copy_status;
+    case MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY:
+        CHECK(!probe->busy);
+        probe->tag = request->tag;
+        probe->style = request->style;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_IMPORT_FILE:
+        CHECK(probe->busy == 1);
+        request->tag.number = 789;
+        return probe->copy_status;
+    case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
+        CHECK(probe->busy == 1 && request->tag.number == 789 && !request->tag.sid && request->tag.type == MM_SOUND_TYPE);
+        probe->style = request->style;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static void studio_sound_browser(void)
+{
+    Fixture fixture;
+    SoundBrowserProbe probe = {0};
+    const MMSoundResourceHost sound_host = {NULL, NULL, 0, 1, NULL, NULL};
+    MMStudioSoundBrowserServices services = {NULL, NULL, sound_browser_effect};
+    MMResourceCache *cache, *source;
+    init(&fixture);
+    probe.movie = &fixture;
+    services.context = &probe;
+    services.tags = &fixture.tags;
+    cache = (MMResourceCache *)&fixture.a;
+    source = (MMResourceCache *)&fixture.source;
+
+    probe.preview = mm_sound_owner_create(&sound_host);
+    CHECK(probe.preview);
+    mm_sound_owner_state(probe.preview)->resource.style = MM_SOUND_STYLE_EFFECT;
+    mm_sound_owner_state(probe.preview)->resource.volume = 23;
+    CHECK(mm_studio_sound_preview(6, 0x80000315UL, source, &services) == 1 && !strcmp(probe.trace, "FS"));
+    CHECK(probe.tag.sid == 6 && !probe.tag.cache && probe.tag.type == MM_SOUND_TYPE && probe.tag.number == 0x80000315UL);
+    probe.count = 0;
+    CHECK(mm_studio_sound_preview(0, 123, source, &services) == 1 && !strcmp(probe.trace, "FS"));
+    CHECK(probe.tag.cache == source && mm_sound_owner_references(probe.preview) == 1);
+    mm_sound_owner_release(probe.preview);
+
+    probe.count = 0;
+    probe.tool_status = -2;
+    probe.buttons[MM_STUDIO_SOUND_ATTACH_BUTTON] = MM_STUDIO_SOUND_BUTTON_SELECTED;
+    probe.buttons[MM_STUDIO_SOUND_ONCE_BUTTON] = MM_STUDIO_SOUND_BUTTON_IDLE;
+    CHECK(mm_studio_sound_choose(MM_SOUND_STYLE_EFFECT, 0, 987, &cache, &services) == -2);
+    CHECK(!strcmp(probe.trace, "VEBBT") && cache == (MMResourceCache *)&fixture.b && probe.tag.cache == cache);
+    CHECK(fixture.b.refs == 1 && fixture.opens == 1 && fixture.closes == 1);
+    probe.count = 0;
+    probe.tool_status = 1;
+    CHECK(mm_studio_sound_choose(MM_SOUND_STYLE_MUSIC, 6, 987, &cache, &services) == 1);
+    CHECK(!strcmp(probe.trace, "VBBBQT") && probe.tag.sid == 6 && !probe.tag.cache);
+    probe.count = 0;
+    probe.buttons[MM_STUDIO_SOUND_LOOP_BUTTON] = MM_STUDIO_SOUND_BUTTON_SELECTED;
+    CHECK(mm_studio_sound_choose(MM_SOUND_STYLE_MUSIC, 6, 987, &cache, &services) == 1 && !strcmp(probe.trace, "VBBT"));
+
+    probe.count = 0;
+    probe.begin_status = -3;
+    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_SPEECH, 0, 123, source, &services) == -3);
+    CHECK(!strcmp(probe.trace, "WW") && !probe.busy);
+    probe.count = 0;
+    probe.begin_status = 1;
+    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_EFFECT, 0, 123, source, &services) == 0);
+    CHECK(!strcmp(probe.trace, "WCW") && !probe.busy);
+    probe.count = 0;
+    probe.copy_status = 1;
+    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_SPEECH, 0, 123, source, &services) == 1);
+    CHECK(!strcmp(probe.trace, "WCWI") && !probe.busy && probe.tag.number == 456 && probe.style == MM_SOUND_STYLE_SPEECH);
+
+    probe.count = 0;
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_WAVE, &services) == 0);
+    CHECK(!strcmp(probe.trace, "WW") && !probe.busy);
+    probe.count = 0;
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_MIDI, &services) == 1);
+    CHECK(!strcmp(probe.trace, "WXAW") && !probe.busy && probe.style == MM_SOUND_STYLE_MUSIC);
+}
+
 int main(void)
 {
     Fixture f; MMTag tag; MMChunkEdit edit; MMChunkAccess graph; MMU32 out,parent; int valid,mode,result;
@@ -241,5 +374,6 @@ int main(void)
     init(&f); f.fail_entry=1; valid=1;
     CHECK(!mm_movie_sound_unused(&valid,&f.s) && !valid && f.diagnostic[MM_SOUND_BAD_CHUNK_ENUM]==1);
     init(&f); f.current=NULL; valid=1; CHECK(!mm_movie_sound_unused(&valid,&f.s) && !valid && !f.views);
+    studio_sound_browser();
     puts("C89 movie sound integration checks passed"); return 0;
 }

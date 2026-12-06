@@ -78,6 +78,8 @@
 #include "studio.h"
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
+#include "mm/studio_sound_browser.h"
+#include "movie_sound.h"
 
 ASSERTNAME
 
@@ -2050,6 +2052,112 @@ LFail1:
     return fFalse;
 }
 
+struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
+{
+    BrowserMusic &browser;
+    Filename *file;
+    PMovieView view = nullptr;
+    PFileObject soundFile = nullptr;
+    const MMStudioSoundBrowserServices services{this, mm_tag_local_cache_services(), Call};
+
+    explicit SoundBrowserHost(BrowserMusic &browser, Filename *file = nullptr)
+        : DocumentStorageHost(nullptr), browser(browser), file(file) {}
+    ~SoundBrowserHost() { ReleasePpo(&soundFile); }
+
+    static int Call(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
+    {
+        static_assert(stySfx == (int)MM_SOUND_STYLE_EFFECT && stySpeech == (int)MM_SOUND_STYLE_SPEECH &&
+                          styMidi == (int)MM_SOUND_STYLE_MUSIC && ksidUseCrf == 0,
+                      "Sound browser styles and local sound source");
+        static const long buttons[] = {kidSoundsLooping, kidSoundsAttachToCell, kidSoundsPlayOnce};
+        static const long browsers[] = {kidFXGlass, kidSpeechGlass, kidMidiGlass};
+        static const long imports[] = {kidBrwsImportFX, kidBrwsImportSpeech, kidBrwsImportMidi};
+        auto &host = *static_cast<SoundBrowserHost *>(context);
+        auto &browser = host.browser;
+        if (effect == MM_STUDIO_SOUND_BROWSER_BUSY && !request->value)
+        {
+            auto pending = host.exception;
+            const int status = host.Guard([] { vpappb->EndLongOp(); return 1; });
+            if (pending)
+                host.exception = pending;
+            return status;
+        }
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_SOUND_BROWSER_FIND_VIEW:
+                host.view = static_cast<PMovieView>(browser._pstdio->Pmvie()->PddgGet(0));
+                return host.view != nullptr;
+            case MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE:
+                return browser._pstdio->Pmvie()->FEnsureAutosave(&request->resources);
+            case MM_STUDIO_SOUND_BROWSER_READ_BUTTON:
+            {
+                auto button = static_cast<PKidspaceGraphicObject>(vpapp->Pkwa()->PgobFromHid(buttons[request->value]));
+                if (!button || !button->FIs(kclsKidspaceGraphicObject))
+                    return MM_STUDIO_SOUND_BUTTON_MISSING;
+                request->button = button;
+                return button->Sno() == kstSelected ? MM_STUDIO_SOUND_BUTTON_SELECTED : MM_STUDIO_SOUND_BUTTON_IDLE;
+            }
+            case MM_STUDIO_SOUND_BROWSER_QUEUE_PLAY_ONCE:
+                vpcex->EnqueueCid(cidClicked, static_cast<PKidspaceGraphicObject>(request->button), pvNil, pvNil);
+                break;
+            case MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG:
+            {
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                host.view->SetTagTool(&tag);
+                break;
+            }
+            case MM_STUDIO_SOUND_BROWSER_FETCH:
+            {
+                TAG tag;
+                TagFromCore(&tag, request->tag);
+                request->preview.sound = request->resources ? EngineSound::Fetch(request->resources, tag.ctg, tag.cno)
+                                                            : EngineSound::Fetch(&tag);
+                return request->preview.sound != nullptr;
+            }
+            case MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW: mm_kauai_movie_sound_play(vpsndm, &request->preview); break;
+            case MM_STUDIO_SOUND_BROWSER_BUSY: vpappb->BeginLongOp(); break;
+            case MM_STUDIO_SOUND_BROWSER_COPY:
+                return browser._pstdio->Pmvie()->FCopyMsndFromCrf(request->resources, request->tag.number,
+                                                                 &request->tag.number);
+            case MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY:
+                vpcex->EnqueueCid(cidBrowserSelectThum, vpappb->PcmhFromHid(browsers[request->style - MM_SOUND_STYLE_EFFECT]),
+                                  pvNil, request->tag.number, request->tag.sid, 1, 1);
+                break;
+            case MM_STUDIO_SOUND_BROWSER_IMPORT_FILE:
+                host.soundFile = FileObject::PfilOpen(host.file);
+                return host.soundFile && browser._pstdio->Pmvie()->FCopySndFileToMvie(host.soundFile, request->style,
+                                                                                      &request->tag.number);
+            case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
+            {
+                String name;
+                ChunkIdentification chunk{request->tag.type, request->tag.number};
+                host.file->GetLeaf(&name);
+                if (!browser._FAddThd(&name, &chunk))
+                    return 0;
+                Command command{};
+                command.rglw[0] = request->tag.number;
+                command.rglw[1] = request->tag.sid;
+                command.rglw[2] = 1; // Highlight the entry already added above.
+                return browser.FCmdSelectThum(&command);
+            }
+            case MM_STUDIO_SOUND_BROWSER_OPEN_MOVIE:
+                request->resources = OpenWorkingResourceCache(host.file, false);
+                return request->resources != nullptr;
+            case MM_STUDIO_SOUND_BROWSER_REPORT_OPEN_FAILURE:
+                EngineMovieHost::ReportOpenFailure(nullptr, request->value);
+                return 0;
+            case MM_STUDIO_SOUND_BROWSER_NO_MATCHING_SOUNDS: PushErc(ercSocNoKidSndsInMovie); return 0;
+            case MM_STUDIO_SOUND_BROWSER_LAUNCH_IMPORT:
+                vpcex->EnqueueCid(cidLaunchImport, pvNil, pvNil, imports[request->style - MM_SOUND_STYLE_EFFECT]);
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
 /****************************************************
  *
  * Process Browser Music Selection
@@ -2060,33 +2168,30 @@ LFail1:
 void BrowserMusic::_ProcessSelection(void)
 {
     AssertThis(0);
-    PMovieSoundMSND pmsnd;
-    TAG tag;
     LegacyLong thumSelect;
     long sid;
-
-    // Get Selection from virtual function
     _GetThumFromIthum(_ithumSelect, &thumSelect, &sid);
+    SoundBrowserHost host(*this);
+    mm_studio_sound_preview(sid, static_cast<ChunkNumber>(thumSelect), _resources, &host.services);
+    host.Rethrow();
+}
 
-    tag.sid = sid;
-    tag.cache = (ksidUseCrf == sid) ? _resources : pvNil;
-    tag.ctg = kctgMsnd;
-    tag.cno = (ChunkNumber)thumSelect;
+void BrowserMusic::_ApplySelection(long thumSelect, long sid)
+{
+    AssertThis(0);
+    AssertPo(_pstdio->Pmvie(), 0);
+    SoundBrowserHost host(*this);
+    mm_studio_sound_choose(_sty, sid, static_cast<ChunkNumber>(thumSelect), &_resources, &host.services);
+    host.Rethrow();
+}
 
-    if (!vptagm->FCacheTagToHD(&tag))
-    {
-        Warn("cache tag failed");
-        return;
-    }
-
-    pmsnd = EngineSound::Fetch(&tag);
-
-    if (pvNil == pmsnd)
-        return;
-    EngineSound::Play(pmsnd, 0, fFalse, fFalse, EngineSound::Volume(pmsnd), fTrue);
-    mm_sound_owner_release(pmsnd);
-
-    return;
+void BrowserImportSound::_ApplySelection(long thumSelect, long sid)
+{
+    AssertThis(0);
+    AssertPo(_pstdio->Pmvie(), 0);
+    SoundBrowserHost host(*this);
+    mm_studio_sound_copy_choice(_sty, sid, static_cast<ChunkNumber>(thumSelect), _resources, &host.services);
+    host.Rethrow();
 }
 
 /****************************************************
@@ -2101,131 +2206,14 @@ bool BrowserMusic::FCmdFile(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    Filename fni;
-    long kidBrws;
-    PFileObject pfil = pvNil; // Wave or midi file
-    MMResourceCache *cache = pvNil; // Movie file
-    String stn;
-    ChunkIdentification cki;
-    Command cmd;
-
-    vapp.GetPortfolioDoc(&fni);
-    vpappb->BeginLongOp();
-
-    switch (fni.Ftg())
-    {
-    case kftgMidi:
-        // The non-score browsers only import wav files
-        Assert(_sty == styMidi, "Portfolio should filter out Wave for this browser");
-        if (_sty != styMidi)
-            goto LEnd;
-        cki.ctg = kctgMidi;
-        break;
-
-    case kftgWave:
-        Assert(_sty != styMidi, "Portfolio should filter out Midi for this browser");
-        // The score browser does not import wave files
-        if (_sty == styMidi)
-            goto LEnd;
-        cki.ctg = kctgWave;
-        break;
-
-    case kftg3mm:
-    default:
-    {
-        // Import <user> sounds from a movie
-        // Verify version numbers before accepting this file
-        cache = OpenWorkingResourceCache(&fni, false);
-        if (!cache)
-            goto LEnd;
-        const auto graph = mm_movie_cache_graph(cache);
-        const int version = mm_movie_graph_root(&graph, nullptr, nullptr, nullptr);
-        if (version != MM_MOVIE_OK)
-        {
-            EngineMovieHost::ReportOpenFailure(nullptr, version);
-            goto LEnd;
-        }
-
-        const auto chunks = mm_resource_cache_chunks(cache);
-        MMU32 first;
-        const int status = mm_chunk_find(&chunks, kctgMsnd, 0, &first);
-        if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
-            goto LEnd;
-
-        // Are the user sounds valid?
-        for (MMU32 row = first; row < chunks.count; ++row)
-        {
-            MMChunkEntry entry;
-            if (mm_chunk_at(&chunks, row, &entry) != MM_CHUNK_OK)
-                goto LEnd;
-            if (entry.type != kctgMsnd)
-                break;
-            auto sound = EngineSound::Fetch(cache, entry.type, entry.number);
-            if (!sound)
-                goto LEnd;
-            const bool matches = EngineSound::Valid(sound) && EngineSound::Style(sound) == _sty;
-            mm_sound_owner_release(sound);
-            if (matches)
-                goto LValidSnds; // There are valid user snds
-        }
-
-        PushErc(ercSocNoKidSndsInMovie);
-        goto LEnd;
-
-    LValidSnds:
-        // Bring up a new import browser on top of this one
-        // Launch the script
-        switch (_sty)
-        {
-        case stySfx:
-            kidBrws = kidBrwsImportFX;
-            break;
-        case stySpeech:
-            kidBrws = kidBrwsImportSpeech;
-            break;
-        case styMidi:
-            kidBrws = kidBrwsImportMidi;
-            break;
-        default:
-            Assert(0, "Invalid _sty in browser");
-            break;
-        }
-        // Tell the script to launch the import browser & send a
-        // cidBrowserReady to kidBrws when ready
-        vpcex->EnqueueCid(cidLaunchImport, pvNil, pvNil, kidBrws);
-        goto LEnd;
-    }
-    }
-
-    // Import sound from a wave or midi file
-    pfil = FileObject::PfilOpen(&fni);
-    if (pvNil == pfil)
-        goto LEnd; // Error will have been reported
-
-    // Read the file & store as a chunk	in the current movie
-    if (!_pstdio->Pmvie()->FCopySndFileToMvie(pfil, _sty, &cki.cno))
-        goto LEnd; // Error will have been reported
-
-    // Add (eg) the movie sounds from &fni to the current
-    // browser lists, which are BrowserList derived.
-    cki.ctg = kctgMsnd;
-    fni.GetLeaf(&stn); // name of sound
-    if (!_FAddThd(&stn, &cki))
-        goto LEnd;
-
-    // Select the item, extend lists, hilite it	& redraw
-    cmd.rglw[0] = cki.cno;
-    cmd.rglw[1] = ksidUseCrf;
-    cmd.rglw[2] = 1; // Hilite
-    cmd.rglw[3] = 0; // Lists already updated
-    if (!FCmdSelectThum(&cmd))
-        goto LEnd;
-
-LEnd:
-    vpappb->EndLongOp();
-    if (cache)
-        mm_resource_cache_release(cache);
-    ReleasePpo(&pfil);
+    Filename file;
+    vapp.GetPortfolioDoc(&file);
+    const auto type = file.Ftg();
+    const auto kind = type == kftgWave ? MM_STUDIO_SOUND_FILE_WAVE :
+                      type == kftgMidi ? MM_STUDIO_SOUND_FILE_MIDI : MM_STUDIO_SOUND_FILE_MOVIE;
+    SoundBrowserHost host(*this, &file);
+    mm_studio_sound_choose_file(_sty, kind, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 

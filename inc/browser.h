@@ -674,6 +674,7 @@ class BrowserMusic : public BrowserMusic_PAR
     RTCLASS_DEC
 
   protected:
+    struct SoundBrowserHost;
     long _sty;  // Identifies type of sound
     MMResourceCache *_resources; // Borrowed autosave or owned by BrowserImportSound
 
