@@ -34,6 +34,7 @@
 #ifndef BRWD_H
 #define BRWD_H
 
+#include "mm/browser_thumbnail.h"
 #include "mm/studio_browser.h"
 
 const long kcmhlBrowser = 0x11000; // nice medium level for the Browser
@@ -227,47 +228,7 @@ class BrowserListContext : public BrowserListContext_PAR
 //
 const long kglstnGrow = 5;
 const long kglthdGrow = 10;
-// ThumbnailDescriptor's union aliases (grfontMask, grfont) and (ctg, chid)
-// onto (tag.ctg, tag.cno) so font-browser and chid-browser code paths can
-// reuse the same storage as a plain TAG-pointing thumbnail. That alias is
-// load-bearing: BrowserContentList::_FAddGokdToThd writes via tag.{ctg,cno}
-// and reads via grfontMask/grfont, asserting they match.
-//
-// The prefix includes TAG's source ID, pointer and any pointer-alignment
-// padding. Derive it from the actual fixed-width TAG layout on each host;
-// sizeof(long) and Windows architecture macros cannot describe LP64 hosts.
-struct ThumbnailDescriptor
-{
-    union {
-        TAG tag; // TAG pointing to content
-        struct
-        {
-            byte tagPrefix[offsetof(TAG, ctg)];
-            LegacyUlong grfontMask; // aliases tag.ctg
-            LegacyUlong grfont;     // aliases tag.cno
-        };
-        struct
-        {
-            byte tagPrefixChild[offsetof(TAG, ctg)];
-            ChunkTagOrType ctg;  // aliases tag.ctg
-            ChildChunkID chid;   // aliases tag.cno (= ChildChunkID of CD content)
-        };
-    };
-
-    ChunkNumber cno;       // KidspaceGraphicObjectDescriptor cno
-    ChildChunkID chidThum; // KidspaceGraphicObjectDescriptor's parent's ChildChunkID (relative to KidspaceGraphicObjectDescriptor parent's parent)
-    long ithd;     // Original index for this ThumbnailDescriptor, before sorting (used to
-                   // retrieve proper String for the BrowserNamedList-derived browsers)
-};
-// Verify the alias hasn't drifted apart again under future TAG layout changes.
-static_assert(offsetof(ThumbnailDescriptor, grfontMask) == offsetof(TAG, ctg),
-              "grfontMask must alias TAG.ctg");
-static_assert(offsetof(ThumbnailDescriptor, grfont) == offsetof(TAG, cno),
-              "grfont must alias TAG.cno");
-static_assert(offsetof(ThumbnailDescriptor, ctg) == offsetof(TAG, ctg),
-              "chid-variant ctg must alias TAG.ctg");
-static_assert(offsetof(ThumbnailDescriptor, chid) == offsetof(TAG, cno),
-              "chid must alias TAG.cno");
+using ThumbnailDescriptor = MMBrowserThumbnailRow;
 
 /* Browser Content List Base --  create one of these when you want a list of a
     specific kind of content and you don't care about the names. */
@@ -368,13 +329,10 @@ typedef class BrowserList *PBrowserList;
 
 // Browser Selection Flags
 // This specifies what the sorting is based on
-enum BrowserSelectionFlags
-{
-    kbwsIndex = 1,
-    kbwsChid = 2,
-    kbwsCnoRoot = 3, // defaults to CnoRoot if ctg of Par is ctgNil
-    kbwsLim
-};
+using BrowserSelectionFlags = MMBrowserThumbnailKey;
+constexpr auto kbwsIndex = MM_BROWSER_THUMBNAIL_BY_INDEX;
+constexpr auto kbwsChid = MM_BROWSER_THUMBNAIL_BY_CHILD;
+constexpr auto kbwsCnoRoot = MM_BROWSER_THUMBNAIL_BY_CHUNK;
 
 class BrowserList : public BrowserList_PAR
 {
@@ -413,7 +371,7 @@ class BrowserList : public BrowserList_PAR
     } // Eg, to include user sounds
 
     // BrowserList util
-    void _SortThd(void);
+    bool _FSortThd(void);
     virtual void _GetThumFromIthum(long ithum, LegacyLong *pThumSelect, long *psid);
     virtual void _ReleaseThumFrame(long ifrm);
     virtual long _IthumFromThum(long thum, long sid);

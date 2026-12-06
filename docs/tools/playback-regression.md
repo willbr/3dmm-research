@@ -34964,3 +34964,28 @@ SDL and Marcus matched the authored frame position and reproduced the
 same two-pixel difference from retail as the preceding SDL build. The
 retail comparison is `20261206T214943Z-2b7d8cfb` and the preceding build's
 comparison is `20261206T214858Z-756b7c11`.
+
+## C89 Studio thumbnail lookup and ordering (6 December 2026)
+
+The C89 fixture checks signed chunk ordering, contiguous source groups,
+first-duplicate precedence, and correct label references after removal.
+It also checks camera ordering by thumbnail slot with lookup by content
+child ID, source-qualified lookup, and reverse lookup of style masks.
+
+Live SDL Studio reproduced all seven saved movies from the actor and
+camera browsers, sound import and copy, text formatting, and the 3D Text
+easel. Of 48 captures, 45 were byte-identical. The other three differed
+in surrounding controls outside the movie viewport. Classic Studio
+reproduced the opening and rewind viewports, frame sequence, and sound
+requests. All nine V3dmm checks passed with six byte-identical VMM files.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Seventeen portable and ten classic checks passed. The portable save/load
+fixture's template-construction count failed during the first run and
+passed in isolation. Marcus rebuilt, relaunched, and passed playback.
+
+SDL and Marcus matched all five authored seek positions and reproduced
+the preceding SDL build's five seek images. The cast frame differed
+from retail by two pixels. Three of the four camera-cut frames differed
+by one pixel each. The current comparison is `20261206T220424Z-4cdfdbdd`
+and the preceding SDL comparison is `20261206T220313Z-54f7e4ce`.

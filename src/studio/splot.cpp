@@ -186,7 +186,7 @@ bool SplotMachine::FCmdSplot(PCommand pcmd)
     {
         _pbclBkgd->GetThd(_ithdBkgd, &thd);
         cki.ctg = kctgBkth;
-        cki.cno = thd.tag.cno;
+        cki.cno = thd.tag.number;
         _pbclCam = BrowserContentList::PbclNew(pvNil, &cki, kctgCath, pvNil, fTrue);
         if (_pbclCam == pvNil || _pbclCam->IthdMac() == 0)
         {
@@ -277,7 +277,7 @@ bool SplotMachine::FCmdUpdate(PCommand pcmd)
     if (_fDirty)
     {
         ThumbnailDescriptor thd{};
-        TAG tagCam, tagBkgd;
+        TAG tagCam, tagBkgd, tagAsset;
 
         vapp.BeginLongOp();
 
@@ -311,35 +311,37 @@ bool SplotMachine::FCmdUpdate(PCommand pcmd)
         /* Still need to ensure on HD though */
         _pbclBkgd->GetThd(_ithdBkgd, &thd);
         Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        if (!vptagm->FCacheBackground(TagToCore(thd.tag)))
+        if (!vptagm->FCacheBackground(thd.tag))
             goto LFail;
-        if (!_pmvie->FAddScen(&thd.tag))
+        TagFromCore(&tagBkgd, thd.tag);
+        if (!_pmvie->FAddScen(&tagBkgd))
             goto LFail;
-        tagBkgd = thd.tag;
         AssertPo(_pmvie->Pscen(), 0);
 
         _pmvie->SoundQueue()->duration = MM_FRAME_SOUND_LONG;
 
         _pbclCam->GetThd(_ithdCam, &thd);
-        if (!vptagm->FBuildChildTag(&tagBkgd, thd.chid, kctgCam, &tagCam))
+        if (!vptagm->FBuildChildTag(&tagBkgd, thd.tag.number, kctgCam, &tagCam))
             goto LFail;
         if (!vptagm->FCacheTagToHD(&tagCam))
             goto LFail;
-        if (!_pmvie->Pscen()->FChangeCam(thd.chid))
+        if (!_pmvie->Pscen()->FChangeCam(thd.tag.number))
             goto LFail;
 
         _pbclActr->GetThd(_ithdActr, &thd);
         Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        if (!vptagm->FCacheTagToHD(&thd.tag))
+        TagFromCore(&tagAsset, thd.tag);
+        if (!vptagm->FCacheTagToHD(&tagAsset))
             goto LFail;
-        if (!_pmvie->FInsActr(&thd.tag))
+        if (!_pmvie->FInsActr(&tagAsset))
             goto LFail;
 
         _pbclProp->GetThd(_ithdProp, &thd);
         Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        if (!vptagm->FCacheTagToHD(&thd.tag))
+        TagFromCore(&tagAsset, thd.tag);
+        if (!vptagm->FCacheTagToHD(&tagAsset))
             goto LFail;
-        if (!_pmvie->FInsActr(&thd.tag))
+        if (!_pmvie->FInsActr(&tagAsset))
             goto LFail;
 
         _pmvie->Pscen()->SelectActr(pvNil);
@@ -347,9 +349,10 @@ bool SplotMachine::FCmdUpdate(PCommand pcmd)
 
         _pbclSound->GetThd(_ithdSound, &thd);
         Assert(thd.tag.sid != ksidUseCrf, "Need to open tag before using it");
-        if (!vptagm->FCacheTagToHD(&thd.tag))
+        TagFromCore(&tagAsset, thd.tag);
+        if (!vptagm->FCacheTagToHD(&tagAsset))
             goto LFail;
-        if (!_pmvie->FAddBkgdSnd(&thd.tag, tribool::tYes, tribool::tNo))
+        if (!_pmvie->FAddBkgdSnd(&tagAsset, tribool::tYes, tribool::tNo))
             goto LFail;
 
         mm_frame_sound_queue_play(_pmvie->SoundQueue());

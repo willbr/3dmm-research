@@ -3726,7 +3726,9 @@ C89 now reconciles Studio's local sound lists and handles protected
 stock sounds, confirmation, deletion, and tool selection after a delete.
 C89 now owns Studio's shared browser page and selection state, including
 wraparound, visible rows, page labels, and roll-call scrolling.
-Next, move Studio's shared browser thumbnail lookup and ordering into C89.
+C89 now owns Studio's thumbnail rows, lookup, ordering, and label
+remapping when a duplicate is removed.
+Next, move Studio's thumbnail archive discovery and list population into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

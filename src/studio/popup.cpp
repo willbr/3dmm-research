@@ -116,7 +116,7 @@ void MenuPopup::_ApplySelection(long ithumSelect, long sid)
         ThumbnailDescriptor thd{};
 
         _pglthd->Get(ithumSelect, &thd);
-        vpcex->EnqueueCid(_cid, _pcmh, pvNil, thd.grfontMask, thd.grfont);
+        vpcex->EnqueueCid(_cid, _pcmh, pvNil, thd.tag.type, thd.tag.number);
         return;
     }
     vpcex->EnqueueCid(_cid, _pcmh, pvNil, ithumSelect, sid);
@@ -140,25 +140,12 @@ void MenuPopup::_ApplySelection(long ithumSelect, long sid)
 long MenuPopup::_IthumFromThum(long thumSelect, long sidSelect)
 {
     AssertBaseThis(0);
-
-    long ithum;
-
     if (_ckiRoot.ctg == kctgTyth)
     {
-        ThumbnailDescriptor thd{};
-
-        ithum = _pglthd->IvMac();
-        while (ithum-- > 0)
-        {
-            _pglthd->Get(ithum, &thd);
-            if (thd.grfont == (thumSelect & thd.grfontMask))
-                break;
-        }
-        Assert(ithum >= 0 || ithum == ivNil, "Returning invalid ithum");
+        const auto rows = _pglthd->CoreRows();
+        return mm_browser_thumbnail_find_style(&rows, static_cast<MMU32>(thumSelect));
     }
-    else
-        ithum = MenuPopup_PAR::_IthumFromThum(thumSelect, sidSelect);
-    return ithum;
+    return MenuPopup_PAR::_IthumFromThum(thumSelect, sidSelect);
 }
 
 /***************************************************************************

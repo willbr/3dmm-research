@@ -4,6 +4,7 @@
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
 #include "mm/background_resource.h"
+#include "mm/browser_thumbnail.h"
 #include "mm/document_views.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
@@ -13,6 +14,7 @@
 #include "mm/studio_browser.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
+#include "mm/wide.h"
 #include "actor_stage_owner_fixture.h"
 #include "chunk_seed_fixture.h"
 #include "movie_scene_session_fixture.h"
@@ -3123,6 +3125,90 @@ static int studio_browser_navigation(void)
     return 0;
 }
 
+static int studio_browser_thumbnail_order(void)
+{
+    MMBrowserThumbnailRow entries[] = {
+        {{6, NULL, 0, 3}, 10, 8, 0},
+        {{6, NULL, 0, 0x80000020UL}, 11, 3, 1},
+        {{6, NULL, 0, 3}, 12, 9, 2},
+        {{8, NULL, 0, 3}, 13, 7, 3},
+        {{8, NULL, 0, 1}, 14, 8, 4},
+        {{6, NULL, 0, 1}, 15, 5, 5},
+        {{6, NULL, 0, 3}, 16, 7, 6},
+        {{6, NULL, 0, 3}, 17, 2, 7}
+    };
+    MMBrowserThumbnailRow children[] = {
+        {{8, NULL, 0, 70}, 21, 3, 0},
+        {{6, NULL, 0, 20}, 22, 1, 1},
+        {{6, NULL, 0, 30}, 23, 3, 2},
+        {{8, NULL, 0, 40}, 24, 0x80000004UL, 3}
+    };
+    const MMU32 order[] = {11, 10, 14, 13, 15, 16};
+    const char expected[] = "BAEDFG";
+    char names[] = "ABCDEFGH";
+    unsigned char text[16], offsets[32];
+    MMStringTable labels = {0};
+    MMCollectionStorage storage = {0};
+    MMArray rows = {NULL, sizeof(entries[0]), 0, -1, 0, 0};
+    MMU32 index, length;
+    const void *label;
+    MMI32 value, source;
+    int conflict = 0;
+
+    rows.storage = &storage;
+    rows.count = sizeof(entries) / sizeof(entries[0]);
+    storage.buffers[0].data = (unsigned char *)entries;
+    storage.buffers[0].capacity = sizeof(entries);
+    labels.strings = text;
+    labels.entries = offsets;
+    labels.string_capacity = sizeof(text);
+    labels.entry_capacity = sizeof(offsets);
+    labels.stride = 4;
+    labels.unit_bytes = 1;
+    labels.free_count = -1;
+    for (index = 0; index < rows.count; ++index)
+        CHECK(mm_strings_add(&labels, &names[index], 1, NULL, NULL));
+
+    CHECK(mm_browser_thumbnail_sort(&rows, &labels, MM_BROWSER_THUMBNAIL_BY_INDEX, 6, &conflict));
+    CHECK(rows.count == 8 && labels.count == 8 && entries[1].graphic == 11);
+    CHECK(mm_browser_thumbnail_sort(&rows, &labels, MM_BROWSER_THUMBNAIL_BY_CHUNK, 6, &conflict));
+    CHECK(!conflict && rows.count == 6 && labels.count == 6);
+    for (index = 0; index < rows.count; ++index)
+    {
+        CHECK(entries[index].graphic == order[index]);
+        CHECK(mm_strings_get(&labels, entries[index].label_index, &label, &length));
+        CHECK(length == 1 && *(const char *)label == expected[index]);
+    }
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, mm_signed_word(0x80000020UL), 6) == 0);
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, 3, -1) == 1);
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, 3, 8) == 3);
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, -1, -1) == -1);
+    CHECK(mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, 0, &value, &source));
+    CHECK((MMU32)value == 0x80000020UL && source == 6);
+    CHECK(mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_INDEX, 3, &value, &source));
+    CHECK(value == 3 && source == 0 && !mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_INDEX, 6, &value, &source));
+
+    storage.buffers[0].data = (unsigned char *)children;
+    storage.buffers[0].capacity = sizeof(children);
+    rows.count = sizeof(children) / sizeof(children[0]);
+    CHECK(mm_browser_thumbnail_sort(&rows, NULL, MM_BROWSER_THUMBNAIL_BY_CHILD, 6, &conflict));
+    CHECK(conflict && rows.count == 3 && children[0].graphic == 24 && children[1].graphic == 22 && children[2].graphic == 21);
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHILD, 70, 8) == 2);
+    CHECK(mm_browser_thumbnail_find(&rows, MM_BROWSER_THUMBNAIL_BY_CHILD, 3, -1) == -1);
+    CHECK(mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_CHILD, 2, &value, &source));
+    CHECK(value == 70 && source == 8);
+
+    children[0].tag.type = 3;
+    children[0].tag.number = 3;
+    children[1].tag.type = 1;
+    children[1].tag.number = 1;
+    children[2].tag.type = 2;
+    children[2].tag.number = 0;
+    CHECK(mm_browser_thumbnail_find_style(&rows, 3) == 1);
+    CHECK(mm_browser_thumbnail_find_style(&rows, 2) == -1);
+    return 0;
+}
+
 static int studio_camera_and_action_choices(void)
 {
     StudioPlaybackProbe probe = {0};
@@ -5453,7 +5539,7 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_camera_and_action_choices() || studio_action_preview() ||
+        studio_browser_navigation() || studio_browser_thumbnail_order() || studio_camera_and_action_choices() || studio_action_preview() ||
         studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||

@@ -137,10 +137,12 @@ static JVal Tool_ListAssets(const JVal &args)
     {
         ThumbnailDescriptor descriptor;
         list->GetThd(i, &descriptor);
+        TAG tag;
+        TagFromCore(&tag, descriptor.tag);
         String name;
         if (kind == "props" || kind == "actors")
         {
-            auto asset = vptagm->FetchTemplate(TagToCore(descriptor.tag), &descriptor.tag);
+            auto asset = vptagm->FetchTemplate(descriptor.tag, &tag);
             if (!asset)
             {
                 ReleasePpo(&list);
@@ -151,7 +153,7 @@ static JVal Tool_ListAssets(const JVal &args)
         }
         else if (kind == "backgrounds")
         {
-            auto asset = vptagm->FetchBackground(TagToCore(descriptor.tag), &descriptor.tag);
+            auto asset = vptagm->FetchBackground(descriptor.tag, &tag);
             if (!asset)
             {
                 ReleasePpo(&list);
@@ -161,11 +163,11 @@ static JVal Tool_ListAssets(const JVal &args)
             mm_background_owner_release(asset);
         }
         else
-            name.FFormatSz(PszLit("Material %d"), static_cast<LegacyLong>(descriptor.tag.cno));
+            name.FFormatSz(PszLit("Material %d"), static_cast<LegacyLong>(descriptor.tag.number));
         JVal item = JVal::MkObj();
         item.Set("name", JVal::MkStr(AuthorName(name)));
         item.Set("sid", JVal::MkInt(descriptor.tag.sid));
-        item.Set("cno", JVal::MkInt(descriptor.tag.cno));
+        item.Set("cno", JVal::MkInt(descriptor.tag.number));
         result.a->push_back(std::move(item));
     }
     ReleasePpo(&list);
@@ -474,7 +476,9 @@ static bool AuthorColor(PMovie movie, PActor actor, unsigned rgb, bool shaded)
     {
         ThumbnailDescriptor descriptor;
         catalog->GetThd(i, &descriptor);
-        auto existing = static_cast<PMaterial_MTRL>(vptagm->FetchResource(&descriptor.tag, mm_brender_material_read, mm_material_owner_services()));
+        TAG tag;
+        TagFromCore(&tag, descriptor.tag);
+        auto existing = static_cast<PMaterial_MTRL>(vptagm->FetchResource(&tag, mm_brender_material_read, mm_material_owner_services()));
         if (!existing)
             continue;
         MMMaterialAppearance material;

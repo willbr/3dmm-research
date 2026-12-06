@@ -6522,6 +6522,14 @@ enabled, or selected. Thumbnail commands refresh the list before resolving
 the selection. Studio supplies the existing browser resources, lookup,
 preview callbacks, and graphics operations.
 
+`browser_thumbnail.c` also owns the shared thumbnail row and its lookup
+and ordering rules. Camera entries sort by thumbnail slot across sources
+and return the content child ID when applied. Chunk browsers sort within
+contiguous source groups. Duplicate keys retain the first entry and
+update the name indices of the remaining rows. The text-style picker
+searches style masks in reverse order. Studio publishes the updated
+collection counts and converts tags at native call sites.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

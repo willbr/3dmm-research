@@ -1,8 +1,130 @@
 /* Thumbnail archive handling converted from Studio browser.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/browser_thumbnail.h"
+#include "mm/wide.h"
 
 #define GRAPHIC_TYPE 0x474f4b44UL
+
+static MMBrowserThumbnailRow *thumbnail_row(const MMArray *rows, MMU32 index)
+{
+    return rows && rows->width == sizeof(MMBrowserThumbnailRow) ? mm_array_at(rows, index) : NULL;
+}
+
+static MMI32 sort_key(const MMBrowserThumbnailRow *row, MMBrowserThumbnailKey key)
+{
+    return mm_signed_word(key == MM_BROWSER_THUMBNAIL_BY_CHILD ? row->slot : row->tag.number);
+}
+
+static int remove_duplicate(MMArray *rows, MMStringTable *labels, MMU32 index, MMU32 label)
+{
+    MMU32 next;
+    if (labels && label < labels->count && (label != index || !mm_strings_delete(labels, label)))
+        return 0;
+    if (mm_array_delete(rows, index, 1) != MM_STORAGE_OK)
+        return 0;
+    for (next = index; next < rows->count; ++next)
+        --thumbnail_row(rows, next)->label_index;
+    return 1;
+}
+
+int mm_browser_thumbnail_sort(MMArray *rows, MMStringTable *labels, MMBrowserThumbnailKey key,
+                              MMI32 preferred_source, int *preferred_source_conflict)
+{
+    const MMBrowserThumbnailRow *row, *earlier;
+    MMU32 index = 1, first = 0, position;
+    MMI32 source, value;
+    if (preferred_source_conflict)
+        *preferred_source_conflict = 0;
+    if (key == MM_BROWSER_THUMBNAIL_BY_INDEX)
+        return 1;
+    if (!rows || rows->allocated || (key != MM_BROWSER_THUMBNAIL_BY_CHUNK && key != MM_BROWSER_THUMBNAIL_BY_CHILD))
+        return 0;
+    if (!rows->count)
+        return 1;
+    earlier = thumbnail_row(rows, 0);
+    if (!earlier)
+        return 0;
+    source = earlier->tag.sid;
+    while (index < rows->count)
+    {
+        row = thumbnail_row(rows, index);
+        if (key == MM_BROWSER_THUMBNAIL_BY_CHUNK && row->tag.sid != source)
+        {
+            first = index;
+            source = row->tag.sid;
+        }
+        value = sort_key(row, key);
+        for (position = first; position < index; ++position)
+        {
+            earlier = thumbnail_row(rows, position);
+            if (sort_key(earlier, key) >= value)
+                break;
+        }
+        if (position < index)
+        {
+            if (sort_key(earlier, key) == value)
+            {
+                if (preferred_source_conflict && row->tag.sid == preferred_source && earlier->tag.sid != preferred_source)
+                    *preferred_source_conflict = 1;
+                if (!remove_duplicate(rows, labels, index, row->label_index))
+                    return 0;
+                continue;
+            }
+            if (mm_array_move(rows, index, position) != MM_STORAGE_OK)
+                return 0;
+        }
+        ++index;
+    }
+    return 1;
+}
+
+long mm_browser_thumbnail_find(const MMArray *rows, MMBrowserThumbnailKey key, MMI32 value, MMI32 source)
+{
+    MMU32 index;
+    const MMBrowserThumbnailRow *row;
+    if (key == MM_BROWSER_THUMBNAIL_BY_INDEX)
+        return value;
+    if (!rows || value == -1 || (key != MM_BROWSER_THUMBNAIL_BY_CHUNK && key != MM_BROWSER_THUMBNAIL_BY_CHILD))
+        return -1;
+    for (index = 0; (row = thumbnail_row(rows, index)) != NULL; ++index)
+        if (row->tag.number == (MMU32)value && (source == -1 || row->tag.sid == source))
+            return index;
+    return -1;
+}
+
+int mm_browser_thumbnail_selection(const MMArray *rows, MMBrowserThumbnailKey key, long index, MMI32 *value, MMI32 *source)
+{
+    const MMBrowserThumbnailRow *row;
+    if (!rows || index < 0 || (unsigned long)index >= rows->count)
+        return 0;
+    if (key == MM_BROWSER_THUMBNAIL_BY_INDEX)
+    {
+        *value = (MMI32)index;
+        *source = 0;
+        return 1;
+    }
+    if (key != MM_BROWSER_THUMBNAIL_BY_CHUNK && key != MM_BROWSER_THUMBNAIL_BY_CHILD)
+        return 0;
+    row = thumbnail_row(rows, (MMU32)index);
+    if (!row)
+        return 0;
+    *value = mm_signed_word(row->tag.number);
+    *source = row->tag.sid;
+    return 1;
+}
+
+long mm_browser_thumbnail_find_style(const MMArray *rows, MMU32 style)
+{
+    MMU32 remaining = rows ? rows->count : 0;
+    const MMBrowserThumbnailRow *row;
+    while (remaining)
+    {
+        row = thumbnail_row(rows, --remaining);
+        if (row && row->tag.number == (style & row->tag.type))
+            return remaining;
+    }
+    return -1;
+}
 
 int mm_browser_thumbnail_first(const MMChunkAccess *chunks, MMU32 type, MMU32 number, MMU32 *position)
 {

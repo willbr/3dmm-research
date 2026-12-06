@@ -1146,7 +1146,7 @@ bool Studio::FCmdNewSpletter(PCommand pcmd)
         return fTrue;
     }
     pbcl->GetThd(0, &thd);
-    tagTdf = thd.tag;
+    TagFromCore(&tagTdf, thd.tag);
     ReleasePpo(&pbcl);
     if (!vptagm->FCacheTagToHD(&tagTdf))
         return fTrue;

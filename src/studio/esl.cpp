@@ -384,7 +384,7 @@ bool EaselText::FCmdTransmogrify(PCommand pcmd)
     {
         ithd = _psflTdf->LwNext(_pbclTdf->IthdMac());
         _pbclTdf->GetThd(ithd, &thd);
-        tagTdf = thd.tag;
+        TagFromCore(&tagTdf, thd.tag);
         if (vptagm->FCacheTagToHD(&tagTdf))
         {
             // Failure here is harmless
@@ -403,7 +403,7 @@ bool EaselText::FCmdTransmogrify(PCommand pcmd)
     {
         ithd = _psflMtrl->LwNext(_pbclMtrl->IthdMac());
         _pbclMtrl->GetThd(ithd, &thd);
-        tagMtrl = thd.tag;
+        TagFromCore(&tagMtrl, thd.tag);
         if (vptagm->FCacheTagToHD(&tagMtrl))
         {
             // Failure here is harmless

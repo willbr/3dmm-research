@@ -79,6 +79,7 @@
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
 #include "mm/studio_sound_browser.h"
+#include "mm/wide.h"
 #include "movie_sound.h"
 
 ASSERTNAME
@@ -939,10 +940,7 @@ bool BrowserList::_FCreateBuildThd(ChunkIdentification ckiRoot, ChunkTagOrType c
         return fFalse;
     }
 
-    if (fBuildGl)
-        _SortThd();
-
-    return fTrue;
+    return !fBuildGl || _FSortThd();
 LFail:
     return fFalse;
 }
@@ -993,32 +991,12 @@ void BrowserList::_GetThumFromIthum(long ithum, LegacyLong *pvthumSelect, long *
     AssertIn(ithum, 0, _Cthum());
     AssertVarMem(psid);
 
-    ThumbnailDescriptor thd{};
-
-    if (_bws == kbwsIndex)
-    {
-        *psid = thd.tag.sid;
-        *pvthumSelect = ithum;
-        return;
-    }
-
-    _pglthd->Get(ithum, &thd);
-    *psid = thd.tag.sid;
-
-    switch (_bws)
-    {
-    case kbwsChid:
-        Assert(thd.chid != chidNil, "Bogus sort order for ThumbnailDescriptor list");
-        *pvthumSelect = static_cast<LegacyLong>(thd.chid);
-        break;
-    case kbwsCnoRoot:
-        *pvthumSelect = static_cast<LegacyLong>(thd.tag.cno);
-        break;
-    default:
-        Bug("Unhandled bws case");
-    }
-
-    return;
+    const auto rows = _pglthd->CoreRows();
+    MMI32 value = ivNil, source = ksidInvalid;
+    AssertDo(mm_browser_thumbnail_selection(&rows, _bws, ithum, &value, &source), "Invalid thumbnail");
+    Assert(_bws != kbwsChid || value != ivNil, "Missing thumbnail child ID");
+    *pvthumSelect = value;
+    *psid = source;
 }
 
 /****************************************************
@@ -1080,97 +1058,24 @@ void BrowserList::_CacheContext(void)
 /****************************************************
  *
  * Sort the Thd gl by _bws
- * Uses bubble sort
+ * Keep associated labels in the shared collection storage
  *
  ****************************************************/
-void BrowserList::_SortThd(void)
+bool BrowserList::_FSortThd(void)
 {
     AssertThis(0);
-
-    long ithd;
-    long jthd;
-    LegacyLong *plwJ, *plwI;
-    ThumbnailDescriptor thdi{};
-    ThumbnailDescriptor thdj{};
-    long sid;
-    long jthdMin = 0;
-    bool fSortBySid;
-
-    if (_bws == kbwsIndex)
-        return;
-
-    switch (_bws)
-    {
-    case kbwsChid:
-        Assert(size(thdj.chidThum) == size(LegacyLong), "Bad pointer cast");
-        plwJ = (LegacyLong *)&thdj.chidThum;
-        plwI = (LegacyLong *)&thdi.chidThum;
-        fSortBySid = fFalse;
-        break;
-    case kbwsCnoRoot:
-        Assert(size(thdj.tag.cno) == size(LegacyLong), "Bad pointer cast");
-        plwJ = (LegacyLong *)&thdj.tag.cno;
-        plwI = (LegacyLong *)&thdi.tag.cno;
-        fSortBySid = fTrue;
-        break;
-    default:
-        Bug("Illegal _bws value");
-    }
-
-    if (fSortBySid && _pglthd->IvMac() > 0)
-    {
-        _pglthd->Get(0, &thdi);
-        sid = thdi.tag.sid;
-    }
-    for (ithd = 1; ithd < _pglthd->IvMac(); ithd++)
-    {
-        _pglthd->Get(ithd, &thdi);
-        if (fSortBySid && thdi.tag.sid != sid)
-        {
-            sid = thdi.tag.sid;
-            jthdMin = ithd;
-        }
-
-        for (jthd = jthdMin; jthd < ithd; jthd++)
-        {
-            _pglthd->Get(jthd, &thdj);
-            if (*plwJ < *plwI)
-                continue;
-
-            // Allow products to share identical content
-            // but only view it once
-            if (*plwJ == *plwI)
-            {
-                long ithdT;
-                ThumbnailDescriptor thdT{};
-                if (pvNil != _pgst && thdi.ithd < _pgst->IvMac())
-                {
-                    Assert(thdi.ithd == ithd, "Logic error cleaning pgst");
-                    _pgst->Delete(thdi.ithd);
-                }
-
-                for (ithdT = ithd + 1; ithdT < _pglthd->IvMac(); ithdT++)
-                {
-                    _pglthd->Get(ithdT, &thdT);
-                    thdT.ithd--;
-                    _pglthd->Put(ithdT, &thdT);
-                }
-#ifdef DEBUG
-                // Note: Files for the current product was enumerated first.
-                // This determines precedence.
-                if (thdj.tag.sid == _sidDefault || thdi.tag.sid == _sidDefault)
-                    Assert(thdj.tag.sid == _sidDefault, "Browser deleting the wrong duplicate");
-#endif // DEBUG
-                _pglthd->Delete(ithd);
-                ithd--;
-                break;
-            }
-            // Switch places
-            _pglthd->Put(ithd, &thdj);
-            _pglthd->Put(jthd, &thdi);
-            _pglthd->Get(ithd, &thdi);
-        }
-    }
+    auto rows = _pglthd->CoreRows();
+    MMStringTable labels{};
+    if (_pgst)
+        labels = _pgst->CoreStrings();
+    int sourceConflict = 0;
+    const int sorted = mm_browser_thumbnail_sort(&rows, _pgst ? &labels : nullptr, _bws,
+                                                 _sidDefault, &sourceConflict);
+    _pglthd->PublishCoreRows(rows);
+    if (_pgst)
+        _pgst->ApplyCoreStrings(labels);
+    Assert(!sourceConflict, "Browser deleting the wrong duplicate");
+    return sorted != 0;
 }
 
 /****************************************************
@@ -1183,43 +1088,12 @@ void BrowserList::_SortThd(void)
 long BrowserList::_IthumFromThum(long thumSelect, long sidSelect)
 {
     AssertThis(0);
-
-    LegacyLong *plw;
-    ThumbnailDescriptor thd{};
-
-    if (thumSelect == ivNil)
-        return ivNil;
-
-    switch (_bws)
-    {
-    case kbwsIndex:
-        return thumSelect;
-
-    case kbwsChid:
-        Assert(size(thd.chid) == size(LegacyLong), "Bad pointer cast");
-        plw = (LegacyLong *)&thd.chid;
-        break;
-
-    case kbwsCnoRoot:
-        Assert(size(thd.tag.cno) == size(LegacyLong), "Bad pointer cast");
-        plw = (LegacyLong *)&thd.tag.cno;
-        break;
-
-    default:
-        Assert(0, "Invalid _bws");
-    }
-
-    for (long ithd = 0; ithd < _pglthd->IvMac(); ithd++)
-    {
-        _pglthd->Get(ithd, &thd);
-        if ((*plw == thumSelect) && (sidSelect == ksidInvalid || thd.tag.sid == sidSelect))
-        {
-            return ithd;
-        }
-    }
-
-    Warn("Selection not available");
-    return ivNil;
+    const auto rows = _pglthd->CoreRows();
+    const auto value = mm_signed_word(static_cast<MMU32>(thumSelect));
+    const auto selection = mm_browser_thumbnail_find(&rows, _bws, value, sidSelect);
+    if (selection == ivNil && value != ivNil)
+        Warn("Selection not available");
+    return selection;
 }
 
 /****************************************************
@@ -1243,7 +1117,7 @@ bool BrowserList::_FSetThumFrame(long ithd, PGraphicsObject pgobPar)
     _pglthd->Get(ithd, &thd);
 
     kidThum = _KidThumFromIfrm(_page.visible);
-    pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, thd.cno, _pcrm);
+    pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, thd.graphic, _pcrm);
     if (pvNil == pgok)
         return fFalse;
 
@@ -1425,20 +1299,11 @@ bool BrowserContentList::_FAddGokdToThd(MMResourceCache *cache, long sid, const 
         return fFalse;
 
     ThumbnailDescriptor thd{};
-    thd.tag.ctg = entry.type;
-    if (_fDescend)
-        thd.chid = entry.value;
-    else
-        thd.tag.cno = entry.value;
-
-    Assert(thd.grfontMask == entry.type, "Font style browser broken");
-    Assert(thd.grfont == entry.value, "Font style browser broken");
-
-    thd.tag.sid = sid;
-    thd.chidThum = child.chid;
-    thd.cno = entry.graphic;
-    thd.ithd = _pglthd->IvMac();
-    return _pglthd->FInsert(thd.ithd, &thd);
+    thd.tag = {static_cast<MMI32>(sid), nullptr, entry.type, entry.value};
+    thd.slot = child.chid;
+    thd.graphic = entry.graphic;
+    thd.label_index = _pglthd->IvMac();
+    return _pglthd->FAdd(&thd);
 }
 
 bool BrowserContentListWithStrings::_FAddGokdToThd(MMResourceCache *cache, long sid,
@@ -1449,7 +1314,10 @@ bool BrowserContentListWithStrings::_FAddGokdToThd(MMResourceCache *cache, long 
     String stn;
     if (!ReadResourceName(cache, child.cki.ctg, child.cki.cno, &stn) || !_pgst->FAddStn(&stn))
         return fFalse;
-    return BrowserContentListWithStrings_PAR::_FAddGokdToThd(cache, sid, child);
+    if (BrowserContentListWithStrings_PAR::_FAddGokdToThd(cache, sid, child))
+        return fTrue;
+    _pgst->Delete(_pgst->IstnMac() - 1);
+    return fFalse;
 }
 
 /****************************************************
@@ -1694,7 +1562,7 @@ bool BrowserNamedList::_FSetThumFrame(long ithd, PGraphicsObject pgobPar)
     ThumbnailDescriptor thd{};
 
     _pglthd->Get(ithd, &thd);
-    _pgst->GetStn(thd.ithd, &stnLabel);
+    _pgst->GetStn(thd.label_index, &stnLabel);
     ptgob = (PTextGraphicsObject)(pgobPar->PgobFirstChild());
 
     Assert(pvNil != ptgob, "No TextGraphicsObject for the text");
@@ -1789,11 +1657,11 @@ bool BrowserMusic::_FAddThd(String *pstn, ChunkIdentification *pcki)
 
     thd.tag.sid = ksidUseCrf;
     thd.tag.cache = _resources;
-    thd.tag.ctg = pcki->ctg;
-    thd.tag.cno = pcki->cno;
-    thd.cno = cnoNil;       // unused
-    thd.chidThum = chidNil; // unused
-    thd.ithd = _pglthd->IvMac();
+    thd.tag.type = pcki->ctg;
+    thd.tag.number = pcki->cno;
+    thd.graphic = cnoNil;       // unused
+    thd.slot = chidNil; // unused
+    thd.label_index = _pglthd->IvMac();
     if (!_pglthd->FAdd(&thd))
         goto LFail1;
 
@@ -1912,8 +1780,8 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
                     return 0;
                 ThumbnailDescriptor row{};
                 browser._pglthd->Get(request->index, &row);
-                request->row_number = row.tag.cno;
-                request->name_index = row.ithd;
+                request->row_number = row.tag.number;
+                request->name_index = row.label_index;
                 break;
             }
             case MM_STUDIO_SOUND_BROWSER_REMOVE_ROW:
@@ -1924,7 +1792,7 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
             {
                 ThumbnailDescriptor row{};
                 browser._pglthd->Get(request->index, &row);
-                row.ithd = request->name_index;
+                row.label_index = request->name_index;
                 browser._pglthd->Put(request->index, &row);
                 break;
             }
