@@ -34755,3 +34755,27 @@ SDL and Marcus each matched all 14 retail seek frames of the
 scrollbar-edited movie in suite `20261206T203327Z-9d09a7b0`.
 The actor-retiming suite `20261206T203426Z-55cbf3d2` matched all 22 retail
 seek frames in each player and reproduced all 36 comparison statuses.
+
+## C89 Studio movement plane and respect-ground controls (6 December 2026)
+
+The C89 fixture checks both pointer bases, active versus first view
+selection, and tool preservation for Compose, recording, action,
+placement, and text mode. It checks the plane shortcut and actor
+placement with visible or missing movement controls.
+
+Live Windows SDL drags matched the preceding build. The plane shortcut
+changed the drag from depth to height. With ground-respect enabled, the
+same XY drag stopped at ground level. Undo and redo recovered the same
+fixed-point poses. All three movie viewports and saved files matched.
+Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine Studio V3dmm checks
+passed, with six byte-identical VMM outputs.
+
+SDL and Marcus each matched all nine retail seek frames of the drag-track
+movie in suite `20261206T204236Z-48b27fd0`. Both also matched all 12 retail
+seek frames of the three newly saved movement movies in suite
+`20261206T204340Z-f5561b16`.

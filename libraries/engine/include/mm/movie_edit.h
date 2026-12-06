@@ -254,6 +254,7 @@ extern "C"
         MM_STUDIO_CONTROL_SETTINGS_COVER, MM_STUDIO_CONTROL_SCROLLBARS_COVER, MM_STUDIO_CONTROL_UNDOS_COVER,
         MM_STUDIO_CONTROL_BOOKS_COVER, MM_STUDIO_CONTROL_COMPOSE, MM_STUDIO_CONTROL_CONTINUE,
         MM_STUDIO_CONTROL_TEXT_SELECT, MM_STUDIO_CONTROL_SETTINGS_BACKGROUND, MM_STUDIO_CONTROL_UNDO,
+        MM_STUDIO_CONTROL_MOVEMENT_PLANE, MM_STUDIO_CONTROL_RESPECT_GROUND,
         MM_STUDIO_CONTROL_COUNT
     } MMStudioPlaybackControl;
     typedef enum MMStudioPlaybackControlState
@@ -274,7 +275,9 @@ extern "C"
         MM_STUDIO_PLAY_SET_TOOL, MM_STUDIO_PLAY_UNKNOWN_TOOL, MM_STUDIO_PLAY_CONTROL_AVAILABLE,
         MM_STUDIO_PLAY_RUN_TOOL_SCRIPT, MM_STUDIO_PLAY_READ_UNDO_MODE,
         MM_STUDIO_PLAY_READ_SCENE_COUNT, MM_STUDIO_PLAY_UPDATE_ROLL_CALL,
-        MM_STUDIO_PLAY_HAS_SCENE_ACTORS, MM_STUDIO_PLAY_HAS_SCENE_TEXT
+        MM_STUDIO_PLAY_HAS_SCENE_ACTORS, MM_STUDIO_PLAY_HAS_SCENE_TEXT,
+        MM_STUDIO_PLAY_SET_MOVEMENT_PLANE, MM_STUDIO_PLAY_SET_RESPECT_GROUND,
+        MM_STUDIO_PLAY_TEXT_MODE, MM_STUDIO_PLAY_QUEUE_CLICK
     } MMStudioPlaybackEffect;
     typedef struct MMStudioPlaybackRequest
     {
@@ -319,10 +322,11 @@ extern "C"
     typedef enum MMStudioToolScript
     {
         MM_STUDIO_TOOL_SCRIPT_RESET, MM_STUDIO_TOOL_SCRIPT_ENABLE_SCENE,
-        MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR, MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT
+        MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR, MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT, MM_STUDIO_TOOL_SCRIPT_RESET_MOVEMENT
     } MMStudioToolScript;
-    /* FIND_TOOL_VIEW binds the view for this command. READ_TOOL, action
-     * command capture and SET_TOOL then run in that command's context. */
+    enum { MM_STUDIO_VIEW_ACTIVE, MM_STUDIO_VIEW_FIRST };
+    /* FIND_TOOL_VIEW binds the active or first view according to request.value.
+     * Subsequent tool and movement effects use that view. */
     int mm_studio_tool_command(long command, const MMStudioPlaybackServices *);
     int mm_studio_tool_changed(long tool, const MMStudioPlaybackServices *);
     int mm_studio_refresh_tool_states(const MMStudioPlaybackServices *);
@@ -331,6 +335,14 @@ extern "C"
     int mm_studio_scene_removed(const MMStudioPlaybackServices *);
     int mm_studio_scene_restored(const MMStudioPlaybackServices *);
     int mm_studio_actor_removed(const MMStudioPlaybackServices *);
+
+    enum
+    {
+        MM_STUDIO_MOVEMENT_XY = 50000, MM_STUDIO_MOVEMENT_XZ = 50001,
+        MM_STUDIO_MOVEMENT_RESPECT_GROUND = 50009, MM_STUDIO_MOVEMENT_TOGGLE_PLANE = 40041
+    };
+    int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *);
+    int mm_studio_actor_placed(const MMStudioPlaybackServices *);
 
     typedef enum MMStudioRolloverCursor
     {
@@ -552,6 +564,8 @@ extern "C"
     /* Set defaults after registration and before activation. The transient
      * edit records belong to the view and start zero-initialized. */
     void mm_movie_view_init(MMMovieViewState *, long width, long height);
+    typedef enum MMMovieMovementPlane { MM_MOVIE_MOVEMENT_XZ, MM_MOVIE_MOVEMENT_XY } MMMovieMovementPlane;
+    void mm_movie_view_set_movement_plane(MMMovieViewState *, MMMovieMovementPlane);
     /* Retain the incoming local cache before releasing the previous one.
      * A null or invalid tag clears the tool. An incoming local tag must
      * already be open. Tag lifetime callbacks cannot re-enter the view. */

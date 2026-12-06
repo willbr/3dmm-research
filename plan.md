@@ -3703,7 +3703,11 @@ seeks and preserves command-modified frame extension at either end.
 C89 now positions both scrollbar thumbs and publishes the frame and scene
 counters. The frame counter keeps its starting origin during frame
 extension and actor retiming.
-Next, move Studio's movement-plane and ground-respect commands into C89.
+C89 now sets Studio's movement plane and ground-respect flag, routes the
+plane shortcut, and restores the default movement controls when an actor
+is placed. It preserves placement, recording, action, and text tools when
+the movement settings change.
+Next, move Studio's text formatting command routing into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

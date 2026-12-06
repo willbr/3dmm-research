@@ -65,10 +65,12 @@ struct Studio::ControlHost : DocumentStorageHost
         static const long controls[] = {kidActorsActionBrowser, kidWorkspace, kidPlay, kidPausesSound, kidBackground,
                                         kidActorsSoonerButton, kidActorsLaterButton, kidActorsCover, kidTextsCover,
                                         kidSoundsCover, kidSettingsCover, kidScrollbarsCover, kidUndosCover, kidBooksCover,
-                                        kidActorsCompose, kidActorsContinue, kidTextsSelect, kidSettingsBackground, kidUndo};
+                                        kidActorsCompose, kidActorsContinue, kidTextsSelect, kidSettingsBackground, kidUndo,
+                                        kidActorsXY, kidActorsGround};
         static_assert(sizeof(controls) / sizeof(controls[0]) == MM_STUDIO_CONTROL_COUNT, "Studio control roles");
         static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed, kstRecording, kstSelected, kstDisabled};
-        static const long scripts[] = {kchidResetTools, kchidEnableSceneTools, kchidEnableActorTools, kchidEnableTboxTools};
+        static const long scripts[] = {kchidResetTools, kchidEnableSceneTools, kchidEnableActorTools, kchidEnableTboxTools,
+                                       kchidResetXZAxisAndGround};
         auto &host = *static_cast<ControlHost *>(context);
         auto &studio = host.studio;
         auto app = static_cast<Application *>(vpappb);
@@ -139,7 +141,10 @@ struct Studio::ControlHost : DocumentStorageHost
                 break;
             case MM_STUDIO_PLAY_FIND_TOOL_VIEW:
                 AssertNilOrPo(studio._pmvie, 0);
-                host.toolView = studio._pmvie ? static_cast<PMovieView>(studio._pmvie->PddgActive()) : nullptr;
+                host.toolView = nullptr;
+                if (studio._pmvie)
+                    host.toolView = static_cast<PMovieView>(request->value == MM_STUDIO_VIEW_FIRST ?
+                                                            studio._pmvie->PddgGet(0) : studio._pmvie->PddgActive());
                 return host.toolView != nullptr;
             case MM_STUDIO_PLAY_READ_TOOL: request->value = host.toolView->Tool(); break;
             case MM_STUDIO_PLAY_COPY_ACTION_COMMAND: studio._cmd = *host.toolCommand; break;
@@ -166,6 +171,12 @@ struct Studio::ControlHost : DocumentStorageHost
                 auto scene = studio._pmvie ? studio._pmvie->Pscen() : nullptr;
                 return scene && (effect == MM_STUDIO_PLAY_HAS_SCENE_ACTORS ? scene->Cactr() : scene->Ctbox()) > 0;
             }
+            case MM_STUDIO_PLAY_SET_MOVEMENT_PLANE:
+                host.toolView->SetMovementPlane(static_cast<MMMovieMovementPlane>(request->value));
+                break;
+            case MM_STUDIO_PLAY_SET_RESPECT_GROUND: host.toolView->SetFRespectGround(request->value != 0); break;
+            case MM_STUDIO_PLAY_TEXT_MODE: return host.toolView->FTextMode();
+            case MM_STUDIO_PLAY_QUEUE_CLICK: vpcex->EnqueueCid(cidClicked, control, pvNil, pvNil); break;
             }
             return 1;
         });
@@ -175,12 +186,12 @@ struct Studio::ControlHost : DocumentStorageHost
 BEGIN_CMD_MAP(Studio, CommandHandler)
 ON_CID_GEN(cidNew, &Studio::FCmdOpen, pvNil)
 ON_CID_GEN(cidOpen, &Studio::FCmdOpen, pvNil)
-ON_CID_GEN(cidXYAxis, &Studio::FCmdXYAxis, pvNil)
-ON_CID_GEN(cidXZAxis, &Studio::FCmdXZAxis, pvNil)
+ON_CID_GEN(cidXYAxis, &Studio::FCmdMovement, pvNil)
+ON_CID_GEN(cidXZAxis, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidSetTool, &Studio::FCmdSetTool, pvNil)
 ON_CID_GEN(cidPlay, &Studio::FCmdPlay, pvNil)
 ON_CID_GEN(cidNewScene, &Studio::FCmdNewScene, pvNil)
-ON_CID_GEN(cidRespectGround, &Studio::FCmdRespectGround, pvNil)
+ON_CID_GEN(cidRespectGround, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidPauseUntilClick, &Studio::FCmdPause, pvNil)
 ON_CID_GEN(cidPauseForSound, &Studio::FCmdPause, pvNil)
 ON_CID_GEN(cidClearPause, &Studio::FCmdPause, pvNil)
@@ -205,7 +216,7 @@ ON_CID_GEN(cidTextSetFont, &Studio::FCmdTextSetFont, pvNil)
 ON_CID_GEN(cidTextSetSize, &Studio::FCmdTextSetSize, pvNil)
 ON_CID_GEN(cidTextSetStyle, &Studio::FCmdTextSetStyle, pvNil)
 ON_CID_GEN(cidOpenSoundRecord, &Studio::FCmdOpenSoundRecord, pvNil)
-ON_CID_GEN(cidToggleXY, &Studio::FCmdToggleXY, pvNil)
+ON_CID_GEN(cidToggleXY, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidHelpBook, &Studio::FCmdHelpBook, pvNil)
 ON_CID_GEN(cidMovieGoto, &Studio::FCmdMovieGoto, pvNil)
 ON_CID_GEN(cidLoadProjectMovie, &Studio::FCmdLoadProjectMovie, pvNil)
@@ -701,73 +712,17 @@ LFail:
     return fRet;
 }
 
-/***************************************************************************
- *
- * Handle XYAxis command
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdXYAxis(PCommand pcmd)
+// Apply Studio's movement and ground controls through the C89 controller.
+bool Studio::FCmdMovement(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PMovieView pmvu;
-    BRS rgr[3][3] = {{rOne, rZero, rZero}, {rZero, rOne, rZero}, {rZero, rZero, -rOne}};
-
-    if (pvNil != _pmvie)
-    {
-        AssertPo(_pmvie, 0);
-        pmvu = (PMovieView)_pmvie->PddgActive();
-        pmvu->SetAxis(rgr);
-
-        if ((pmvu->Tool() != toolCompose) && (pmvu->Tool() != toolRecordSameAction) && (pmvu->Tool() != toolAction) &&
-            (pmvu->Tool() != toolPlace) && !pmvu->FTextMode())
-        {
-            pmvu->SetTool(toolCompose);
-            ChangeTool(toolCompose);
-        }
-    }
-
-    return fTrue;
-}
-
-/***************************************************************************
- *
- * Handle XZAxis command
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdXZAxis(PCommand pcmd)
-{
-    AssertThis(0);
-    PMovieView pmvu;
-    BRS rgr[3][3] = {{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}};
-
-    if (pvNil != _pmvie)
-    {
-        AssertPo(_pmvie, 0);
-        pmvu = (PMovieView)_pmvie->PddgActive();
-        pmvu->SetAxis(rgr);
-
-        if ((pmvu->Tool() != toolCompose) && (pmvu->Tool() != toolRecordSameAction) && (pmvu->Tool() != toolAction) &&
-            (pmvu->Tool() != toolPlace) && !pmvu->FTextMode())
-        {
-            pmvu->SetTool(toolCompose);
-            ChangeTool(toolCompose);
-        }
-    }
-
+    static_assert(cidXYAxis == MM_STUDIO_MOVEMENT_XY && cidXZAxis == MM_STUDIO_MOVEMENT_XZ &&
+                      cidRespectGround == MM_STUDIO_MOVEMENT_RESPECT_GROUND && cidToggleXY == MM_STUDIO_MOVEMENT_TOGGLE_PLANE,
+                  "Studio movement commands");
+    ControlHost host(*this);
+    mm_studio_movement_command(pcmd->cid, pcmd->rglw[0], &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -857,36 +812,6 @@ bool Studio::FCmdNewScene(PCommand pcmd)
     vapp.EndLongOp();
 
     return fTrue;
-}
-
-/***************************************************************************
- *
- * Handle changing the respecting of ground.
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdRespectGround(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    PMovieView pmvu = (PMovieView)_pmvie->PddgGet(0);
-    AssertPo(pmvu, 0);
-    pmvu->SetFRespectGround(pcmd->rglw[0]);
-
-    if ((pmvu->Tool() != toolCompose) && (pmvu->Tool() != toolRecordSameAction) && (pmvu->Tool() != toolAction) &&
-        (pmvu->Tool() != toolPlace) && !pmvu->FTextMode())
-    {
-        pmvu->SetTool(toolCompose);
-        ChangeTool(toolCompose);
-    }
-
-    return (fTrue);
 }
 
 /***************************************************************************
@@ -1576,66 +1501,9 @@ void Studio::EndSoonerLater(void)
 void Studio::NewActor(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-    PMovieView pmvu;
-
-    pmvu = (PMovieView)_pmvie->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsXY);
-    AssertNilOrPo(pgok, 0);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        if (pgok->Sno() == kstOpen)
-        {
-            pgok->FChangeState(kstClosed);
-        }
-    }
-    else
-    {
-        BRS rgr[3][3] = {{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}};
-
-        pmvu->SetAxis(rgr);
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        {
-            AssertPo(pgok, 0);
-            pgok->FRunScript((kstDefault << 16) | kchidResetXZAxisAndGround);
-        }
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsGround);
-    AssertNilOrPo(pgok, 0);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        if (pgok->Sno() == kstClosed)
-        {
-            pgok->FChangeState(kstOpen);
-        }
-    }
-    else
-    {
-        pmvu->SetFRespectGround(fFalse);
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        {
-            AssertPo(pgok, 0);
-            pgok->FRunScript((kstDefault << 16) | kchidResetXZAxisAndGround);
-        }
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsCompose);
-    AssertNilOrPo(pgok, 0);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        pgok->FChangeState(kstSelected);
-    }
+    ControlHost host(*this);
+    mm_studio_actor_placed(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1850,33 +1718,6 @@ void Studio::GetStnMisc(long ids, PString pstn)
 {
     AssertBaseThis(0);
     AssertDo(_pgstMisc->FFindExtra(&ids, pstn), "Invalid studio.cht or ids");
-}
-
-/******************************************************************************
-    FCmdToggleXY
-        Command handler to toggle the XY button setting in the studio
-
-    Arguments:
-        PCommand pcmd  --  the command to process
-
-    Returns:  fTrue; always handles the command
-
-************************************************************ SEANSE ***********/
-bool Studio::FCmdToggleXY(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)vpapp->Pkwa()->PgobFromHid(kidActorsXY);
-    if (pgok != pvNil && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        vpcex->EnqueueCid(cidClicked, pgok, pvNil, pvNil);
-    }
-
-    return fTrue;
 }
 
 /******************************************************************************

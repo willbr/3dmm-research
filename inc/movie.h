@@ -266,9 +266,9 @@ class MovieView : public MovieView_PAR
     void WarpCursToCenter(void);
     void WarpCursToActor(PActor pactr);
     void AdjustCursor(long xp, long yp);
-    void SetAxis(BRS rgrAxis[3][3])
+    void SetMovementPlane(MMMovieMovementPlane plane)
     {
-        BltPb(rgrAxis, _viewState.pointer.axes.m, size(BRS) * 9);
+        mm_movie_view_set_movement_plane(&_viewState, plane);
     }
     void SetFRecordDefault(bool f)
     {

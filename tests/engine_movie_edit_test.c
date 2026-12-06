@@ -2486,6 +2486,7 @@ typedef struct StudioPlaybackProbe
     int movie, playing, scene, shift, have_tooltip, have_sound_button, start_in_browser;
     unsigned long missing_roles;
     int step_ok, accelerator_depth, scrollbar_depth, view, tool, scenes, actors, text;
+    int text_mode, ground, view_role, plane, clicked, scripts_run;
     MMI32 stepped_frames;
     long tooltip, pause, fallback_flag, script, undo_mode;
     int controls[MM_STUDIO_CONTROL_COUNT], states[MM_STUDIO_CONTROL_COUNT];
@@ -2493,7 +2494,7 @@ typedef struct StudioPlaybackProbe
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbat";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgme";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2541,18 +2542,27 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
         return probe->step_ok;
     case MM_STUDIO_PLAY_ACCELERATORS: probe->accelerator_depth += request->value ? -1 : 1; break;
     case MM_STUDIO_PLAY_SCROLL_AUTOADJUST: probe->scrollbar_depth += request->value ? -1 : 1; break;
-    case MM_STUDIO_PLAY_FIND_TOOL_VIEW: return probe->view;
+    case MM_STUDIO_PLAY_FIND_TOOL_VIEW:
+        probe->view_role = (int)request->value;
+        return probe->view;
     case MM_STUDIO_PLAY_READ_TOOL: request->value = probe->tool; break;
     case MM_STUDIO_PLAY_SET_TOOL: probe->tool = (int)request->value; break;
     case MM_STUDIO_PLAY_CONTROL_AVAILABLE: return request->control != NULL;
     case MM_STUDIO_PLAY_RUN_TOOL_SCRIPT:
         if (request->control)
+        {
             probe->script = request->value;
+            ++probe->scripts_run;
+        }
         break;
     case MM_STUDIO_PLAY_READ_UNDO_MODE: request->value = probe->undo_mode; break;
     case MM_STUDIO_PLAY_READ_SCENE_COUNT: request->value = probe->scenes; break;
     case MM_STUDIO_PLAY_HAS_SCENE_ACTORS: return probe->actors;
     case MM_STUDIO_PLAY_HAS_SCENE_TEXT: return probe->text;
+    case MM_STUDIO_PLAY_SET_MOVEMENT_PLANE: probe->plane = (int)request->value; break;
+    case MM_STUDIO_PLAY_SET_RESPECT_GROUND: probe->ground = (int)request->value; break;
+    case MM_STUDIO_PLAY_TEXT_MODE: return probe->text_mode;
+    case MM_STUDIO_PLAY_QUEUE_CLICK: probe->clicked = request->role; break;
     default: break;
     }
     return 1;
@@ -2793,6 +2803,83 @@ static int studio_rollover_cursors(void)
     CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_TEXT_LEFT_RIGHT) == MM_STUDIO_CURSOR_TEXT_LEFT_RIGHT);
     CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_TEXT_STYLE) == MM_STUDIO_CURSOR_TEXT_STYLE);
     CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_LISTENER) == MM_STUDIO_CURSOR_LISTENER);
+    return 0;
+}
+
+static int studio_movement_commands(void)
+{
+    static const long preserved[] = {
+        MM_MOVIE_TOOL_COMPOSE, MM_MOVIE_TOOL_RECORD_SAME_ACTION, MM_MOVIE_TOOL_ACTION, MM_MOVIE_TOOL_PLACE
+    };
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    MMMovieViewState view = {0};
+    size_t i;
+    services.context = &probe;
+    mm_movie_view_init(&view, 544, 306);
+    CHECK(view.pointer.axes.m[0][0] == 65536 && view.pointer.axes.m[1][2] == 65536 && view.pointer.axes.m[2][1] == -65536);
+    view.pointer.axes.m[3][0] = 23;
+    mm_movie_view_set_movement_plane(&view, MM_MOVIE_MOVEMENT_XY);
+    CHECK(view.pointer.axes.m[1][1] == 65536 && view.pointer.axes.m[2][2] == -65536);
+    CHECK(view.pointer.axes.m[1][2] == 0 && view.pointer.axes.m[2][1] == 0 && view.pointer.axes.m[3][0] == 23);
+    mm_movie_view_set_movement_plane(&view, MM_MOVIE_MOVEMENT_XZ);
+    CHECK(view.pointer.axes.m[1][1] == 0 && view.pointer.axes.m[2][2] == 0 && view.pointer.axes.m[3][0] == 23);
+
+    CHECK(mm_studio_movement_command(-1, 0, &services) == 0 && !probe.count);
+    CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_XY, 0, &services) == 1 && !strcmp(probe.trace, "Q"));
+    probe.count = 0;
+    probe.view = 1;
+    probe.tool = MM_MOVIE_TOOL_ROTATE_X;
+    CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_XY, 0, &services) == 1 && !strcmp(probe.trace, "QpKmYFIDFID"));
+    CHECK(probe.plane == MM_MOVIE_MOVEMENT_XY && probe.view_role == MM_STUDIO_VIEW_ACTIVE);
+    CHECK(probe.tool == MM_MOVIE_TOOL_COMPOSE && probe.states[MM_STUDIO_CONTROL_COMPOSE] == MM_STUDIO_CONTROL_SELECTED);
+    for (i = 0; i < sizeof(preserved) / sizeof(preserved[0]); ++i)
+    {
+        probe.count = 0;
+        probe.tool = (int)preserved[i];
+        CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_XZ, 0, &services) == 1 && !strcmp(probe.trace, "QpK"));
+        CHECK(probe.tool == preserved[i] && probe.plane == MM_MOVIE_MOVEMENT_XZ);
+    }
+    probe.count = 0;
+    probe.tool = MM_MOVIE_TOOL_TEXT_COLOR;
+    probe.text_mode = 1;
+    CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_RESPECT_GROUND, -1, &services) == 1);
+    CHECK(!strcmp(probe.trace, "QgKm") && probe.tool == MM_MOVIE_TOOL_TEXT_COLOR);
+    CHECK(probe.ground == 1 && probe.view_role == MM_STUDIO_VIEW_FIRST);
+
+    probe.count = 0;
+    CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_TOGGLE_PLANE, 0, &services) == 1);
+    CHECK(!strcmp(probe.trace, "FHe") && probe.clicked == MM_STUDIO_CONTROL_MOVEMENT_PLANE);
+    probe.missing_roles = 1UL << MM_STUDIO_CONTROL_MOVEMENT_PLANE;
+    probe.count = 0;
+    CHECK(mm_studio_movement_command(MM_STUDIO_MOVEMENT_TOGGLE_PLANE, 0, &services) == 1 && !strcmp(probe.trace, "FH"));
+    return 0;
+}
+
+static int studio_actor_placement_controls(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    services.context = &probe;
+    probe.view = 1;
+    probe.states[MM_STUDIO_CONTROL_MOVEMENT_PLANE] = MM_STUDIO_CONTROL_OPEN;
+    probe.states[MM_STUDIO_CONTROL_RESPECT_GROUND] = MM_STUDIO_CONTROL_CLOSED;
+    CHECK(mm_studio_actor_placed(&services) == 1 && !strcmp(probe.trace, "QFHIDFHIDFD"));
+    CHECK(probe.view_role == MM_STUDIO_VIEW_FIRST);
+    CHECK(probe.states[MM_STUDIO_CONTROL_MOVEMENT_PLANE] == MM_STUDIO_CONTROL_CLOSED);
+    CHECK(probe.states[MM_STUDIO_CONTROL_RESPECT_GROUND] == MM_STUDIO_CONTROL_OPEN);
+    CHECK(probe.states[MM_STUDIO_CONTROL_COMPOSE] == MM_STUDIO_CONTROL_SELECTED);
+    probe.count = 0;
+    CHECK(mm_studio_actor_placed(&services) == 1 && !strcmp(probe.trace, "QFHIFHIFD"));
+    CHECK(probe.scripts_run == 0);
+
+    probe.count = 0;
+    probe.missing_roles = (1UL << MM_STUDIO_CONTROL_MOVEMENT_PLANE) | (1UL << MM_STUDIO_CONTROL_RESPECT_GROUND);
+    probe.plane = MM_MOVIE_MOVEMENT_XY;
+    probe.ground = 1;
+    CHECK(mm_studio_actor_placed(&services) == 1 && !strcmp(probe.trace, "QFHpFrFHgFrFD"));
+    CHECK(probe.plane == MM_MOVIE_MOVEMENT_XZ && !probe.ground);
+    CHECK(probe.scripts_run == 2 && probe.script == MM_STUDIO_TOOL_SCRIPT_RESET_MOVEMENT);
     return 0;
 }
 
@@ -4940,7 +5027,8 @@ int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
-        studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_tool_sounds() ||
+        studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
+        studio_actor_placement_controls() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

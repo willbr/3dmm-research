@@ -6460,6 +6460,13 @@ suspend changes to the frame counter's origin while the thumb continues
 to follow the live range. The host moves the native thumbs and formats
 the counter text.
 
+`movie_edit.c` also owns the Studio movement commands. It sets the XY or
+XZ basis on the active movie view and sets respect-ground on the first
+view. Compose, placement, action, recording, and text mode retain their
+tool when a movement setting changes. The plane shortcut queues the
+original Studio button click. Actor placement resets the movement
+controls and falls back to the background script when a control is absent.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

@@ -21,14 +21,21 @@
 
 void mm_movie_view_init(MMMovieViewState *view, long width, long height)
 {
-    static const MMActorMatrix axes = {{{65536L, 0, 0}, {0, 0, 65536L}, {0, -65536L, 0}, {0, 0, 0}}};
     view->recording.replace = 1;
     view->respect_ground = 0;
     view->width = width;
     view->height = height;
     view->tool = MM_MOVIE_TOOL_COMPOSE;
     view->tool_tag.sid = MM_MOVIE_VIEW_NO_TOOL_TAG;
-    view->pointer.axes = axes;
+    memset(&view->pointer.axes, 0, sizeof(view->pointer.axes));
+    mm_movie_view_set_movement_plane(view, MM_MOVIE_MOVEMENT_XZ);
+}
+
+void mm_movie_view_set_movement_plane(MMMovieViewState *view, MMMovieMovementPlane plane)
+{
+    static const MMI32 xy[3][3] = {{65536L, 0, 0}, {0, 65536L, 0}, {0, 0, -65536L}};
+    static const MMI32 xz[3][3] = {{65536L, 0, 0}, {0, 0, 65536L}, {0, -65536L, 0}};
+    memcpy(view->pointer.axes.m, plane == MM_MOVIE_MOVEMENT_XY ? xy : xz, sizeof(xy));
 }
 
 void mm_movie_view_set_tool_tag(MMMovieViewState *view, const MMTag *tag, const MMTagServices *tags)
@@ -630,6 +637,100 @@ int mm_studio_actor_removed(const MMStudioPlaybackServices *s)
     int status;
     STUDIO_PLAY_TRY(HAS_SCENE);
     return status ? 1 : mm_studio_refresh_tool_states(s);
+}
+
+int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    if (command == MM_STUDIO_MOVEMENT_TOGGLE_PLANE)
+    {
+        request.role = MM_STUDIO_CONTROL_MOVEMENT_PLANE;
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        STUDIO_PLAY_TRY(CONTROL_AVAILABLE);
+        return status ? STUDIO_PLAY_CALL(QUEUE_CLICK) : 1;
+    }
+    if (command != MM_STUDIO_MOVEMENT_RESPECT_GROUND && command != MM_STUDIO_MOVEMENT_XY &&
+        command != MM_STUDIO_MOVEMENT_XZ)
+        return 0;
+    request.value = command == MM_STUDIO_MOVEMENT_RESPECT_GROUND ? MM_STUDIO_VIEW_FIRST : MM_STUDIO_VIEW_ACTIVE;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return 1;
+    if (command == MM_STUDIO_MOVEMENT_RESPECT_GROUND)
+    {
+        request.value = argument != 0;
+        STUDIO_PLAY_TRY(SET_RESPECT_GROUND);
+    }
+    else
+    {
+        request.value = command == MM_STUDIO_MOVEMENT_XY ? MM_MOVIE_MOVEMENT_XY : MM_MOVIE_MOVEMENT_XZ;
+        STUDIO_PLAY_TRY(SET_MOVEMENT_PLANE);
+    }
+    STUDIO_PLAY_TRY(READ_TOOL);
+    switch (request.value)
+    {
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+    case MM_MOVIE_TOOL_ACTION:
+    case MM_MOVIE_TOOL_PLACE: return 1;
+    }
+    STUDIO_PLAY_TRY(TEXT_MODE);
+    if (status)
+        return 1;
+    request.value = MM_MOVIE_TOOL_COMPOSE;
+    STUDIO_PLAY_TRY(SET_TOOL);
+    return mm_studio_tool_changed(MM_MOVIE_TOOL_COMPOSE, s);
+}
+
+static int studio_reset_movement_control(int ground, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.role = ground ? MM_STUDIO_CONTROL_RESPECT_GROUND : MM_STUDIO_CONTROL_MOVEMENT_PLANE;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    STUDIO_PLAY_TRY(CONTROL_AVAILABLE);
+    if (status)
+    {
+        request.value = ground ? MM_STUDIO_CONTROL_CLOSED : MM_STUDIO_CONTROL_OPEN;
+        STUDIO_PLAY_TRY(HAS_CONTROL_STATE);
+        if (!status)
+            return 1;
+        request.value = ground ? MM_STUDIO_CONTROL_OPEN : MM_STUDIO_CONTROL_CLOSED;
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+        return 1;
+    }
+    if (ground)
+    {
+        request.value = 0;
+        STUDIO_PLAY_TRY(SET_RESPECT_GROUND);
+    }
+    else
+    {
+        request.value = MM_MOVIE_MOVEMENT_XZ;
+        STUDIO_PLAY_TRY(SET_MOVEMENT_PLANE);
+    }
+    request.role = MM_STUDIO_CONTROL_BACKGROUND;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    request.value = MM_STUDIO_TOOL_SCRIPT_RESET_MOVEMENT;
+    return STUDIO_PLAY_CALL(RUN_TOOL_SCRIPT);
+}
+
+int mm_studio_actor_placed(const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.value = MM_STUDIO_VIEW_FIRST;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return 1;
+    status = studio_reset_movement_control(0, s);
+    if (status < 0)
+        return status;
+    status = studio_reset_movement_control(1, s);
+    if (status < 0)
+        return status;
+    return studio_tool_button(MM_STUDIO_CONTROL_COMPOSE, MM_STUDIO_CONTROL_SELECTED, 0, s);
 }
 
 #undef STUDIO_PLAY_TRY

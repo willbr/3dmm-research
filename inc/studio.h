@@ -93,14 +93,12 @@ class Studio : public Studio_PAR
     //
     // Command functions for getting from scripts to here.
     //
-    bool FCmdXYAxis(PCommand pcmd);
-    bool FCmdXZAxis(PCommand pcmd);
+    bool FCmdMovement(PCommand pcmd);
     bool FCmdRecordPath(PCommand pcmd);
     bool FCmdRerecordPath(PCommand pcmd);
     bool FCmdSetTool(PCommand pcmd);
     bool FCmdPlay(PCommand pcmd);
     bool FCmdNewScene(PCommand pcmd);
-    bool FCmdRespectGround(PCommand pcmd);
     bool FCmdPause(PCommand pcmd);
     bool FCmdOpen(PCommand pcmb);
     bool FCmdBrowserReady(PCommand pcmd);
@@ -116,7 +114,6 @@ class Studio : public Studio_PAR
     bool FCmdTextSetSize(PCommand pcmd);
     bool FCmdOpenSoundRecord(PCommand pcmd);
     bool FBuildActorMenu(void);
-    bool FCmdToggleXY(PCommand pcmd);
     bool FCmdHelpBook(PCommand pcmd);
     bool FCmdMovieGoto(PCommand pcmd);
     bool FCmdLoadProjectMovie(PCommand pcmd);
