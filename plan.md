@@ -3606,9 +3606,12 @@ C89 now dispatches Studio's tracked mouse commands. It acquires capture
 on a press, handles the first held sample during actor placement, and
 runs the final drag sample before mouse-up and capture cleanup. It also
 orders capture handoff before Listener and Action open their panels.
-Next, move movie-view mouse-down tool routing into C89, including the
-playback and scene guards and the order of selection, tool effects, and
-frame sound playback.
+C89 now routes movie-view mouse-down. It gates edits on playback and the
+open scene, picks actors where the tool uses them, sequences the active
+tool's effects, and publishes frame sound and redraws in order.
+Next, move movie-view drag routing into C89, including gesture guards,
+deferred selection, pointer sampling, and the dispatch to placement,
+transform, and recording operations.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

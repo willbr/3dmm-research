@@ -2596,10 +2596,246 @@ static int view_track_mouse(void)
     return 0;
 }
 
+typedef struct PressProbe
+{
+    MMMovieViewState view;
+    MMMoviePressRequest last_request;
+    int calls[24];
+    int count, playing, scene, hit, tag, enabled, accepted, fail_at;
+    int actor, actor_template, seen_at_sound, size_at_undo;
+} PressProbe;
+
+enum { PRESS_SLOW_KEYS = -3, PRESS_RELEASE = -2, PRESS_RESTORE_KEYS = -1 };
+
+static int press_probe_track(void *context, MMMovieTrackOperation operation)
+{
+    PressProbe *probe = context;
+    int note = PRESS_SLOW_KEYS;
+    if (operation == MM_MOVIE_TRACK_RELEASE)
+        note = PRESS_RELEASE;
+    else if (operation == MM_MOVIE_TRACK_RESTORE_KEYS)
+        note = PRESS_RESTORE_KEYS;
+    probe->calls[probe->count++] = note;
+    return 1;
+}
+
+static int press_probe_call(void *context, MMMoviePressOperation operation, MMMoviePressRequest *request)
+{
+    PressProbe *probe = context;
+    probe->calls[probe->count++] = operation;
+    if (probe->count == probe->fail_at)
+        return -91;
+    switch (operation)
+    {
+    case MM_MOVIE_PRESS_IS_PLAYING: return probe->playing;
+    case MM_MOVIE_PRESS_HAS_SCENE: return probe->scene;
+    case MM_MOVIE_PRESS_HAS_SOUND_TAG: return probe->tag;
+    case MM_MOVIE_PRESS_SOUNDS_ENABLED: return probe->enabled;
+    case MM_MOVIE_PRESS_PICK_ACTOR:
+        if (probe->hit)
+        {
+            request->actor = &probe->actor;
+            request->part = 4;
+        }
+        break;
+    case MM_MOVIE_PRESS_READ_TEMPLATE:
+        request->actor_template = &probe->actor_template;
+        break;
+    case MM_MOVIE_PRESS_UI_SOUND:
+    case MM_MOVIE_PRESS_PLAY_SOUND:
+    case MM_MOVIE_PRESS_CLEAR_SOUND:
+        probe->seen_at_sound = probe->view.mouse_down_seen;
+        break;
+    case MM_MOVIE_PRESS_CAPTURE_DRAG_UNDO:
+        probe->size_at_undo = probe->view.drag.size_direction;
+        break;
+    case MM_MOVIE_PRESS_REMOVE_SCENE:
+    case MM_MOVIE_PRESS_REMOVE_ACTOR:
+    case MM_MOVIE_PRESS_CHOP_SCENE:
+    case MM_MOVIE_PRESS_ACTOR_EASEL:
+    case MM_MOVIE_PRESS_START_RECORDING:
+        return probe->accepted;
+    default: break;
+    }
+    probe->last_request = *request;
+    return 1;
+}
+
+static void press_setup(PressProbe *probe, long tool)
+{
+    memset(probe, 0, sizeof(*probe));
+    mm_movie_view_init(&probe->view, 544, 306);
+    probe->view.tool = tool;
+    probe->scene = probe->enabled = 1;
+}
+
+#define PRESS(op) MM_MOVIE_PRESS_##op
+#define PRESS_GUARD PRESS_SLOW_KEYS, PRESS(RESET_SELECTION), PRESS(IS_PLAYING)
+#define PRESS_PREP PRESS_GUARD, PRESS(HAS_SCENE)
+#define PRESS_ACTOR PRESS_PREP, PRESS(PICK_ACTOR), PRESS(REMEMBER_POINTER)
+#define PRESS_NO_ACTOR PRESS_PREP, PRESS(REMEMBER_POINTER)
+#define PRESS_FINISH PRESS(SOUNDS_ENABLED), PRESS(PLAY_SOUND), PRESS(MARK_VIEWS)
+#define EXPECT_PRESS(sequence) \
+    CHECK(probe.count == (int)(sizeof(sequence) / sizeof(sequence[0])) && \
+          !memcmp(probe.calls, sequence, sizeof(sequence)))
+
+static int view_mouse_down(void)
+{
+    static const int playing[] = {PRESS_GUARD};
+    static const int missing_scene[] = {PRESS_PREP};
+    static const int place[] = {PRESS_NO_ACTOR, PRESS_FINISH};
+    static const int resize[] = {PRESS_ACTOR, PRESS(HIDE_CURSOR), PRESS(CAPTURE_DRAG_UNDO), PRESS_FINISH};
+    static const int compose[] = {PRESS_ACTOR, PRESS(HIDE_CURSOR), PRESS(CAPTURE_DRAG_UNDO), PRESS(UI_SOUND), PRESS_FINISH};
+    static const int missed[] = {PRESS_ACTOR, PRESS(MARK_VIEWS)};
+    static const int retime[] = {PRESS_ACTOR, PRESS(FREEZE_TIME), PRESS(HIGHLIGHT_ACTOR), PRESS(UI_SOUND), PRESS_FINISH};
+    static const int listener[] = {PRESS_ACTOR, PRESS_RELEASE, PRESS_RESTORE_KEYS, PRESS(OPEN_LISTENER), PRESS_FINISH};
+    static const int action[] = {PRESS_ACTOR, PRESS_RELEASE, PRESS_RESTORE_KEYS, PRESS(ACTOR_CLICKED),
+                                 PRESS(SELECT_ACTOR), PRESS(READ_TEMPLATE), PRESS(OPEN_ACTION), PRESS_FINISH};
+    static const int record_refused[] = {PRESS_ACTOR, PRESS(READ_TEMPLATE), PRESS(START_RECORDING), PRESS_FINISH};
+    static const int scene_matcher[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(BAD_SCENE_SOUND), PRESS_FINISH};
+    static const int scene_looper[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(ADD_SCENE_SOUND), PRESS_FINISH};
+    static const int actor_matcher[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(ADD_ACTOR_SOUND), PRESS_FINISH};
+    static const int deleted[] = {PRESS_ACTOR, PRESS(REMOVE_SCENE), PRESS(UPDATE_ROLL_CALL), PRESS(SCENE_REMOVED),
+                                  PRESS(INVALIDATE_BARS), PRESS(UI_SOUND), PRESS_FINISH};
+    static const int chop_refused[] = {PRESS_NO_ACTOR, PRESS(CHOP_SCENE), PRESS_FINISH};
+    static const int pasted[] = {PRESS_ACTOR, PRESS(CLIPBOARD), PRESS_FINISH};
+    static const int costume[] = {PRESS_ACTOR, PRESS(COSTUME), PRESS_FINISH};
+    static const int easel[] = {PRESS_ACTOR, PRESS(ACTOR_CLICKED), PRESS(ACTOR_EASEL), PRESS(SET_DIRTY),
+                                PRESS(CLEAR_UNDO), PRESS_FINISH};
+    static const int normalize[] = {PRESS_ACTOR, PRESS(UI_SOUND), PRESS(NORMALIZE_SIZE), PRESS_FINISH};
+    static const int text[] = {PRESS_NO_ACTOR, PRESS(DESELECT_TEXT), PRESS(SOUNDS_ENABLED), PRESS(CLEAR_SOUND),
+                               PRESS(MARK_VIEWS)};
+    PressProbe probe;
+    MMMoviePressInput input = {100, -20, MM_RECORD_GESTURE_COMMAND | MM_RECORD_GESTURE_SHIFT};
+    MMMovieTrackServices tracking;
+    MMMoviePressServices services;
+    int fault;
+    tracking.context = services.context = &probe;
+    tracking.call = press_probe_track;
+    services.tracking = &tracking;
+    services.call = press_probe_call;
+
+    press_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    probe.playing = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 0 && !probe.view.mouse_down_seen);
+    EXPECT_PRESS(playing);
+    probe.count = probe.playing = probe.scene = 0;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 0 && !probe.view.mouse_down_seen);
+    EXPECT_PRESS(missing_scene);
+
+    press_setup(&probe, MM_MOVIE_TOOL_PLACE);
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1 && probe.seen_at_sound);
+    EXPECT_PRESS(place);
+    press_setup(&probe, MM_MOVIE_TOOL_RESIZE);
+    probe.hit = 1;
+    probe.view.drag.size_direction = -1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(resize);
+    CHECK(probe.size_at_undo == -1 && !probe.view.drag.size_direction && probe.last_request.transform);
+    CHECK(probe.last_request.pointer.tool == MM_SCENE_POINTER_TRANSFORM && probe.last_request.pointer.shift);
+    CHECK(probe.last_request.pointer.x == 100 && probe.last_request.pointer.y == -20);
+    press_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(compose);
+    CHECK(!probe.last_request.transform && probe.last_request.with_modifiers && !probe.seen_at_sound);
+
+    press_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1 && !probe.view.mouse_down_seen);
+    EXPECT_PRESS(missed);
+    probe.count = 0;
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1 && probe.seen_at_sound);
+    EXPECT_PRESS(retime);
+    probe.count = 0;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1 && probe.view.mouse_down_seen);
+    EXPECT_PRESS(missed);
+
+    press_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(listener);
+    press_setup(&probe, MM_MOVIE_TOOL_ACTION);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(action);
+    CHECK(probe.view.tool_template == &probe.actor_template);
+    press_setup(&probe, MM_MOVIE_TOOL_RECORD_SAME_ACTION);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(record_refused);
+    CHECK(probe.view.tool_template == &probe.actor_template && probe.last_request.modifiers == input.modifiers);
+
+    press_setup(&probe, MM_MOVIE_TOOL_MATCHER);
+    probe.tag = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(scene_matcher);
+    probe.count = 0;
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(actor_matcher);
+    CHECK(probe.last_request.cel && probe.last_request.queue && !probe.last_request.loop);
+    press_setup(&probe, MM_MOVIE_TOOL_LOOPER);
+    probe.tag = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(scene_looper);
+    CHECK(!probe.last_request.cel && probe.last_request.queue && probe.last_request.loop);
+
+    press_setup(&probe, MM_MOVIE_TOOL_DELETE_SCENE);
+    probe.accepted = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(deleted);
+    press_setup(&probe, MM_MOVIE_TOOL_CHOP_SCENE_BACK);
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(chop_refused);
+    CHECK(probe.last_request.backwards);
+    press_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(pasted);
+    CHECK(probe.last_request.clipboard == MM_MOVIE_CLIP_PASTE && probe.last_request.paste_hit);
+    press_setup(&probe, MM_MOVIE_TOOL_COSTUME);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(costume);
+    CHECK(probe.last_request.part == 4 && probe.last_request.actor == &probe.actor);
+    press_setup(&probe, MM_MOVIE_TOOL_ACTOR_EASEL);
+    probe.hit = probe.accepted = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(easel);
+    press_setup(&probe, MM_MOVIE_TOOL_NORMALIZE_SIZE);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(normalize);
+    press_setup(&probe, MM_MOVIE_TOOL_TEXT_COLOR);
+    probe.view.text_mode = 1;
+    probe.enabled = 0;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1 && !probe.seen_at_sound);
+    EXPECT_PRESS(text);
+
+    for (fault = 2; fault <= (int)(sizeof(compose) / sizeof(compose[0])); ++fault)
+    {
+        press_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+        probe.hit = 1;
+        probe.fail_at = fault;
+        CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == -91);
+        CHECK(probe.count == fault && !memcmp(probe.calls, compose, fault * sizeof(compose[0])));
+        CHECK(probe.view.mouse_down_seen == (fault == (int)(sizeof(compose) / sizeof(compose[0]))));
+    }
+    return 0;
+}
+
+#undef EXPECT_PRESS
+#undef PRESS_FINISH
+#undef PRESS_NO_ACTOR
+#undef PRESS_ACTOR
+#undef PRESS_PREP
+#undef PRESS_GUARD
+#undef PRESS
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
-        view_track_mouse() ||
+        view_track_mouse() || view_mouse_down() ||
         registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())

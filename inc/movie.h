@@ -192,6 +192,7 @@ class MovieView : public MovieView_PAR
 
     struct HoverHost;
     struct TrackHost;
+    struct PressHost;
     struct ClipboardHost
     {
         MovieView *view;
@@ -202,10 +203,9 @@ class MovieView : public MovieView_PAR
 
     void _PositionActr(const MMActorPoint &delta);
     void _SampleActorDrag(const CMD_MOUSE &pointer, const MMActorPoint &mouse, const MMActorPoint &world);
-    void _MouseDown(CMD_MOUSE *pcmd);
+    int _MouseDown(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking);
     void _MouseDrag(CMD_MOUSE *pcmd);
     bool _FMouseUp(CMD_MOUSE *pcmd);
-    void _HandoffMouseTracking();
     void _CancelMouseRecording();
 
     void _DiscardMoveUndo();

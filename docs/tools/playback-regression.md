@@ -33876,3 +33876,36 @@ the prior build, including matching retail frame sequences and mixed
 PCM. The suite used `--min-free-mib 512`. All nine Studio V3dmm checks
 passed, and all six saved VMM files matched the preceding build byte
 for byte.
+
+## C89 Studio movie-view mouse-down tools (6 December 2026)
+
+The engine fixture checks the playback and scene guards, actor selection,
+modifier and part forwarding, placement, transform undo, Sooner/Later,
+Listener and Action handoff, recording refusal, sound and clipboard
+routing, scene edits, and the frame-sound and redraw order. It injects
+host errors through the Compose press and checks which operations ran.
+The custom costume press forwards the hit part and uses an empty
+material tag. The costume ID supplies the resource and its body set.
+
+Studio produced matching traces and byte-identical movies for queued
+actor sound, Sooner/Later, grouped transforms, placement, Listener,
+Action, and route clipboard edits. Action opened the browser on an actor
+hit and left it closed on a miss. A visible Studio press and drag also
+recorded a route, undid and redid it, and reopened the movie with the
+recorded poses. The Costume Changer workflow passed through rename,
+undo, redo, and reopen.
+
+All 78 focused portable x64 checks passed, including the C89 gates.
+Marcus rebuilt and relaunched. Native SDL and classic Win32 x86 and
+x64 compiled the engine and passed the movie-edit, document-view, and
+scene-content fixtures. All 18 focused classic Win32 x64 checks passed.
+Native SDL passed 15 of 16 checks and reproduced the existing 24-pixel
+System font metrics failure in `font-gdi`. The changed engine source and
+fixture compiled in strict C89 on Windows x86 and x64 and Linux x64.
+
+All 260 Studio and Marcus seek canvases matched the prior port captures
+and kept the same retail pixel comparisons. Playback suite
+`20261206T050421Z-814444ee` completed six static and scrolling caption
+runs and kept all 24 previous retail comparison statuses, including
+matched frame sequences and mixed PCM. All nine Studio V3dmm checks
+passed. All six saved VMM files matched the preceding build byte for byte.

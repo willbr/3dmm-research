@@ -263,6 +263,48 @@ extern "C"
     int mm_movie_view_end_place_tracking(MMMovieViewState *, const MMMovieTrackServices *);
     int mm_movie_view_handoff_tracking(const MMMovieTrackServices *);
 
+    typedef enum MMMoviePressOperation
+    {
+        MM_MOVIE_PRESS_RESET_SELECTION, MM_MOVIE_PRESS_IS_PLAYING, MM_MOVIE_PRESS_HAS_SCENE,
+        MM_MOVIE_PRESS_PICK_ACTOR, MM_MOVIE_PRESS_REMEMBER_POINTER, MM_MOVIE_PRESS_HAS_SOUND_TAG,
+        MM_MOVIE_PRESS_BAD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_ACTOR_SOUND,
+        MM_MOVIE_PRESS_ACTOR_CLICKED, MM_MOVIE_PRESS_OPEN_LISTENER, MM_MOVIE_PRESS_UI_SOUND,
+        MM_MOVIE_PRESS_REMOVE_SCENE, MM_MOVIE_PRESS_UPDATE_ROLL_CALL, MM_MOVIE_PRESS_SCENE_REMOVED,
+        MM_MOVIE_PRESS_INVALIDATE_BARS, MM_MOVIE_PRESS_REMOVE_ACTOR, MM_MOVIE_PRESS_CHOP_SCENE,
+        MM_MOVIE_PRESS_CLIPBOARD, MM_MOVIE_PRESS_DESELECT_TEXT, MM_MOVIE_PRESS_FREEZE_TIME,
+        MM_MOVIE_PRESS_HIGHLIGHT_ACTOR, MM_MOVIE_PRESS_HIDE_CURSOR, MM_MOVIE_PRESS_CAPTURE_DRAG_UNDO,
+        MM_MOVIE_PRESS_NORMALIZE_ROTATION, MM_MOVIE_PRESS_NORMALIZE_SIZE, MM_MOVIE_PRESS_READ_TEMPLATE,
+        MM_MOVIE_PRESS_START_RECORDING, MM_MOVIE_PRESS_SELECT_ACTOR, MM_MOVIE_PRESS_OPEN_ACTION,
+        MM_MOVIE_PRESS_COSTUME, MM_MOVIE_PRESS_ACTOR_EASEL, MM_MOVIE_PRESS_SET_DIRTY, MM_MOVIE_PRESS_CLEAR_UNDO,
+        MM_MOVIE_PRESS_UNKNOWN, MM_MOVIE_PRESS_SOUNDS_ENABLED, MM_MOVIE_PRESS_PLAY_SOUND,
+        MM_MOVIE_PRESS_CLEAR_SOUND, MM_MOVIE_PRESS_MARK_VIEWS
+    } MMMoviePressOperation;
+    typedef struct MMMoviePressInput
+    {
+        MMI32 x, y;
+        unsigned modifiers; /* MM_RECORD_GESTURE_SHIFT and MM_RECORD_GESTURE_COMMAND */
+    } MMMoviePressInput;
+    typedef struct MMMoviePressRequest
+    {
+        MMSceneActorPointerInput pointer;
+        void *actor, *actor_template;
+        MMI32 part;
+        unsigned modifiers;
+        int loop, queue, cel;
+        int with_modifiers, transform, backwards, clipboard, paste_hit;
+    } MMMoviePressRequest;
+    typedef struct MMMoviePressServices
+    {
+        void *context;
+        const MMMovieTrackServices *tracking;
+        /* PICK_ACTOR and READ_TEMPLATE publish borrowed handles. Boolean
+         * edit refusals are nonfatal. ACTOR_EASEL returns whether it changed
+         * the movie. Negative host errors stop the sequence. */
+        int (*call)(void *, MMMoviePressOperation, MMMoviePressRequest *);
+    } MMMoviePressServices;
+    int mm_movie_view_actor_pointer_tool(long tool);
+    int mm_movie_view_mouse_down(MMMovieViewState *, const MMMoviePressInput *, const MMMoviePressServices *);
+
     typedef struct MMMovieActorDragInput
     {
         int tool, command, shift, ground;

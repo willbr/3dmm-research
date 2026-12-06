@@ -410,6 +410,255 @@ int mm_movie_view_handoff_tracking(const MMMovieTrackServices *s)
 #undef TRACK_TRY
 #undef TRACK_CALL
 
+int mm_movie_view_actor_pointer_tool(long tool)
+{
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_DEFAULT: return MM_SCENE_POINTER_DEFAULT;
+    case MM_MOVIE_TOOL_SELECT_ACTOR: return MM_SCENE_POINTER_SELECT;
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+    case MM_MOVIE_TOOL_RESIZE:
+    case MM_MOVIE_TOOL_SQUASH_STRETCH: return MM_SCENE_POINTER_TRANSFORM;
+    default: return MM_SCENE_POINTER_OTHER;
+    }
+}
+
+#define PRESS_CALL(operation) s->call(s->context, MM_MOVIE_PRESS_##operation, request)
+#define PRESS_TRY(operation) do { status = PRESS_CALL(operation); if (status < 0) return status; } while (0)
+
+/* A zero return skips frame-sound publication but still redraws the view. */
+static int movie_press_tool(MMMovieViewState *view, MMMoviePressRequest *request, const MMMoviePressServices *s)
+{
+    const long tool = view->tool;
+    int status;
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_SOUNDER:
+    case MM_MOVIE_TOOL_LOOPER:
+    case MM_MOVIE_TOOL_MATCHER:
+        PRESS_TRY(HAS_SOUND_TAG);
+        if (!status)
+            break;
+        request->loop = tool == MM_MOVIE_TOOL_LOOPER;
+        request->queue = (request->modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
+        request->cel = tool == MM_MOVIE_TOOL_MATCHER;
+        if (request->actor)
+            PRESS_TRY(ADD_ACTOR_SOUND);
+        else if (request->cel)
+            PRESS_TRY(BAD_SCENE_SOUND);
+        else
+            PRESS_TRY(ADD_SCENE_SOUND);
+        break;
+
+    case MM_MOVIE_TOOL_LISTENER:
+    case MM_MOVIE_TOOL_ACTION:
+        status = mm_movie_view_handoff_tracking(s->tracking);
+        if (status < 0)
+            return status;
+        if (request->actor)
+            PRESS_TRY(ACTOR_CLICKED);
+        if (tool == MM_MOVIE_TOOL_LISTENER)
+            PRESS_TRY(OPEN_LISTENER);
+        else if (request->actor)
+        {
+            PRESS_TRY(SELECT_ACTOR);
+            PRESS_TRY(READ_TEMPLATE);
+            view->tool_template = request->actor_template;
+            PRESS_TRY(OPEN_ACTION);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_SELECT_ACTOR:
+        PRESS_TRY(UI_SOUND);
+        break;
+
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+        PRESS_TRY(REMOVE_SCENE);
+        if (status)
+        {
+            PRESS_TRY(UPDATE_ROLL_CALL);
+            PRESS_TRY(SCENE_REMOVED);
+            PRESS_TRY(INVALIDATE_BARS);
+            PRESS_TRY(UI_SOUND);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+        if (request->actor)
+        {
+            PRESS_TRY(REMOVE_ACTOR);
+            PRESS_TRY(UI_SOUND);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_CHOP_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK:
+        request->backwards = tool == MM_MOVIE_TOOL_CHOP_SCENE_BACK;
+        PRESS_TRY(CHOP_SCENE);
+        if (status)
+        {
+            PRESS_TRY(INVALIDATE_BARS);
+            PRESS_TRY(UI_SOUND);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_COPY_ROUTE:
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+        switch (tool)
+        {
+        case MM_MOVIE_TOOL_CUT_OBJECT: request->clipboard = MM_MOVIE_CLIP_CUT; break;
+        case MM_MOVIE_TOOL_COPY_OBJECT: request->clipboard = MM_MOVIE_CLIP_COPY; break;
+        case MM_MOVIE_TOOL_COPY_ROUTE: request->clipboard = MM_MOVIE_CLIP_ROUTE; break;
+        default: request->clipboard = MM_MOVIE_CLIP_PASTE; break;
+        }
+        request->paste_hit = tool == MM_MOVIE_TOOL_PASTE_OBJECT && request->actor != NULL;
+        PRESS_TRY(CLIPBOARD);
+        break;
+
+    case MM_MOVIE_TOOL_TEXT_STORY:
+    case MM_MOVIE_TOOL_TEXT_CREDIT:
+    case MM_MOVIE_TOOL_TEXT_COLOR:
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND:
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_TEXT_FONT:
+    case MM_MOVIE_TOOL_TEXT_SIZE:
+    case MM_MOVIE_TOOL_TEXT_STYLE:
+        PRESS_TRY(DESELECT_TEXT);
+        break;
+
+    case MM_MOVIE_TOOL_PLACE:
+        view->mouse_down_seen = 1;
+        break;
+
+    case MM_MOVIE_TOOL_SOONER_LATER:
+        if (!request->actor || view->mouse_down_seen)
+            return 0;
+        PRESS_TRY(FREEZE_TIME);
+        PRESS_TRY(HIGHLIGHT_ACTOR);
+        view->mouse_down_seen = 1;
+        PRESS_TRY(UI_SOUND);
+        break;
+
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+    case MM_MOVIE_TOOL_RESIZE:
+    case MM_MOVIE_TOOL_SQUASH_STRETCH:
+        if (request->actor)
+        {
+            PRESS_TRY(HIDE_CURSOR);
+            request->transform = view->tool != MM_MOVIE_TOOL_COMPOSE;
+            PRESS_TRY(CAPTURE_DRAG_UNDO);
+            if (view->tool == MM_MOVIE_TOOL_RESIZE || view->tool == MM_MOVIE_TOOL_SQUASH_STRETCH)
+                view->drag.size_direction = 0;
+            else
+            {
+                request->with_modifiers = 1;
+                PRESS_TRY(UI_SOUND);
+            }
+        }
+        break;
+
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION:
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE:
+        if (request->actor)
+        {
+            PRESS_TRY(UI_SOUND);
+            if (tool == MM_MOVIE_TOOL_NORMALIZE_ROTATION)
+                PRESS_TRY(NORMALIZE_ROTATION);
+            else
+                PRESS_TRY(NORMALIZE_SIZE);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+        if (request->actor)
+        {
+            PRESS_TRY(READ_TEMPLATE);
+            view->tool_template = request->actor_template;
+            PRESS_TRY(START_RECORDING);
+            if (status)
+                PRESS_TRY(UI_SOUND);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_COSTUME:
+        if (request->actor)
+            PRESS_TRY(COSTUME);
+        break;
+
+    case MM_MOVIE_TOOL_ACTOR_EASEL:
+        if (request->actor)
+        {
+            PRESS_TRY(ACTOR_CLICKED);
+            PRESS_TRY(ACTOR_EASEL);
+            if (status)
+            {
+                PRESS_TRY(SET_DIRTY);
+                PRESS_TRY(CLEAR_UNDO);
+            }
+        }
+        break;
+
+    case MM_MOVIE_TOOL_DEFAULT:
+        break;
+
+    default:
+        PRESS_TRY(UNKNOWN);
+        break;
+    }
+    return 1;
+}
+
+int mm_movie_view_mouse_down(MMMovieViewState *view, const MMMoviePressInput *input, const MMMoviePressServices *s)
+{
+    MMMoviePressRequest press = {0};
+    MMMoviePressRequest *request = &press;
+    int status = s->tracking->call(s->tracking->context, MM_MOVIE_TRACK_SLOW_KEYS);
+    if (status < 0)
+        return status;
+    PRESS_TRY(RESET_SELECTION);
+    PRESS_TRY(IS_PLAYING);
+    if (status)
+        return 0;
+    PRESS_TRY(HAS_SCENE);
+    if (!status)
+        return 0;
+    request->modifiers = input->modifiers;
+    if (!view->text_mode && view->tool != MM_MOVIE_TOOL_PLACE &&
+        view->tool != MM_MOVIE_TOOL_CHOP_SCENE && view->tool != MM_MOVIE_TOOL_CHOP_SCENE_BACK)
+    {
+        request->pointer.x = input->x;
+        request->pointer.y = input->y;
+        request->pointer.tool = mm_movie_view_actor_pointer_tool(view->tool);
+        request->pointer.shift = (input->modifiers & MM_RECORD_GESTURE_SHIFT) != 0;
+        PRESS_TRY(PICK_ACTOR);
+    }
+    PRESS_TRY(REMEMBER_POINTER);
+    status = movie_press_tool(view, request, s);
+    if (status < 0)
+        return status;
+    if (status)
+    {
+        PRESS_TRY(SOUNDS_ENABLED);
+        if (status)
+            PRESS_TRY(PLAY_SOUND);
+        else
+            PRESS_TRY(CLEAR_SOUND);
+        view->mouse_down_seen = 1;
+    }
+    return PRESS_CALL(MARK_VIEWS);
+}
+
+#undef PRESS_TRY
+#undef PRESS_CALL
+
 static void changed(int bars, const MMMovieEditServices *s)
 {
     s->dirty(s->context);

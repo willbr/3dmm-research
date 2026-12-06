@@ -6241,6 +6241,15 @@ placement capture and cancellation, and releases capture before restoring
 key repeat for Listener and Action handoff. Kauai provides platform
 capture, cursor, and keyboard operations.
 
+C89 routes Studio's movie-view presses. It slows key repeat and resets
+the selection gesture before checking playback and the current scene.
+It chooses when to pick an actor and routes the selected tool, including
+scene and actor sound, delete and chop, clipboard edits, actor tools,
+and text deselection. It sequences undo capture, tool feedback, frame
+sound, and view invalidation. A missed or already armed Sooner/Later
+press only redraws after sampling the pointer. Studio supplies native
+operations for actor selection, cursor sampling, and client panels.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
