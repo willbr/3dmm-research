@@ -6209,6 +6209,13 @@ revision and retimes it for the destination. Studio supplies the clipboard
 document, localized labels and movie/view hooks. The Roll Call accepts
 the stored name's counted units directly.
 
+The Studio movie view uses the common C89 document-view factory.
+`movie_edit.c` supplies the render dimensions, Compose tool, replacement
+recording default, and ground constraint. Its view state holds the
+actor drag, placement, selection and recording records. It releases
+the render ports and tool tag before discarding the pending edit
+state and handing teardown back to the document view.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

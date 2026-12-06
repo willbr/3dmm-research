@@ -1213,7 +1213,9 @@ int main()
         RC bounds(0, 0, 32, 24);
         GraphicsObjectBlock block(7201, nullptr, fgobNil, ginNil, &bounds);
         auto view = MovieView::PmvuNew(movie, &block, 32, 24);
-        CHECK(view);
+        CHECK(view && movie->PddgActive() == view && view->FActive());
+        CHECK(view->FRecordDefault() && !view->FRespectGround() && view->Tool() == toolCompose);
+        CHECK(view->PtagTool()->sid == ksidInvalid);
         movie->SetDirty();
         auto thumbnail = scene->PmbmpThumbnail();
         Value(thumbnail != nullptr);

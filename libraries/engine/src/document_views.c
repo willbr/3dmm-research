@@ -203,6 +203,8 @@ int mm_document_display_create(void *view, const MMDocumentDisplayServices *s)
     q.related = NULL;
     q.active = 1;
     status = s->call(s->context, MM_DISPLAY_INIT_VIEW, &q);
+    if (status > 0 && s->prepare)
+        status = s->prepare(s->context, view);
     if (status < 0)
         return status;
     if (!status)

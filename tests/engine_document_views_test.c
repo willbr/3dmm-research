@@ -558,7 +558,7 @@ typedef struct DisplayTest
     DisplayNode view, previous, parent, other_parent, mdi;
     char calls[24];
     int count, fail_at, creates, allow_register, allow_handler, in_mdi, with_previous, change_parent;
-    int allow_init, view_released, linked, document_released, handed_off;
+    int allow_init, allow_prepare, view_released, linked, document_released, handed_off;
     DisplayNode *activated;
 } DisplayTest;
 
@@ -649,6 +649,7 @@ static void display_lifecycle(void)
     int i;
     services.context = &test;
     services.call = display_call;
+    services.prepare = NULL;
 
     display_setup(&test);
     CHECK(mm_document_display_register(&test.view, &services) == 1 && !strcmp(test.calls, "CrC") && !test.creates);
@@ -687,6 +688,17 @@ static void display_lifecycle(void)
     CHECK(mm_document_display_handlers(&test.view, 1, &services) == -73 && !strcmp(test.calls, "x"));
 }
 
+static int display_prepare(void *context, void *view)
+{
+    DisplayTest *test = context;
+    CHECK(view == &test->view && !test->activated && !test->view_released);
+    test->calls[test->count++] = 'p';
+    test->calls[test->count] = 0;
+    if (test->count == test->fail_at)
+        return -73;
+    return test->allow_prepare;
+}
+
 static void display_factory_and_destroy(void)
 {
     static const char teardown[] = "unMNd";
@@ -695,6 +707,7 @@ static void display_factory_and_destroy(void)
     int i;
     services.context = &test;
     services.call = display_call;
+    services.prepare = NULL;
 
     display_setup(&test);
     CHECK(mm_document_display_create(NULL, &services) == 0 && test.count == 0);
@@ -716,6 +729,22 @@ static void display_factory_and_destroy(void)
     test.allow_init = 0;
     test.fail_at = 2;
     CHECK(mm_document_display_create(&test.view, &services) == -73 && !strcmp(test.calls, "iv"));
+
+    services.prepare = display_prepare;
+    display_setup(&test);
+    test.allow_prepare = 1;
+    CHECK(mm_document_display_create(&test.view, &services) == 1 && !strcmp(test.calls, "ipA"));
+    CHECK(test.activated == &test.view && !test.view_released);
+    display_setup(&test);
+    CHECK(mm_document_display_create(&test.view, &services) == 0 && !strcmp(test.calls, "ipv"));
+    CHECK(!test.activated && test.view_released);
+    display_setup(&test);
+    test.allow_init = 0;
+    CHECK(mm_document_display_create(&test.view, &services) == 0 && !strcmp(test.calls, "iv"));
+    display_setup(&test);
+    test.fail_at = 2;
+    CHECK(mm_document_display_create(&test.view, &services) == -73 && !strcmp(test.calls, "ip"));
+    CHECK(!test.activated && !test.view_released);
 
     display_setup(&test);
     test.view.active = 1;
@@ -750,6 +779,7 @@ static void display_mdi_successor(void)
     int i;
     services.context = &test;
     services.call = display_call;
+    services.prepare = NULL;
     display_setup(&test);
     mm_graphics_tree_link(&tree, &window, &test.mdi, NULL, 0);
     mm_graphics_tree_link(&tree, &closing, &test.view, &window, 0);

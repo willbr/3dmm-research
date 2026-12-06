@@ -78,6 +78,9 @@ extern "C"
          * INIT_VIEW and IS_VIEW return 1/0. Negative results stop at the
          * current operation, preserving the completed effects. */
         int (*call)(void *, MMDocumentDisplayOperation, MMDocumentDisplayRequest *);
+        /* Optional view-specific initialization before activation. Returns
+         * 1 on success, 0 to refuse, or a negative host error. */
+        int (*prepare)(void *, void *view);
     } MMDocumentDisplayServices;
     int mm_document_display_register(void *view, const MMDocumentDisplayServices *);
     /* Zero means the requested state was already set. */

@@ -233,7 +233,9 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
     virtual void _NewRc(void);
 
     struct LifecycleHost;
-    static PDocumentDisplayGraphicsObject _PddgFinishCreate(PDocumentDisplayGraphicsObject view);
+    using PrepareView = void (*)(PDocumentDisplayGraphicsObject, void *);
+    static PDocumentDisplayGraphicsObject _PddgFinishCreate(PDocumentDisplayGraphicsObject view,
+                                                           PrepareView prepare = nullptr, void *context = nullptr);
     // scrolling support
     struct ScrollHost;
     bool _FScrollHorizontal(long action, long width, long value, long *delta);

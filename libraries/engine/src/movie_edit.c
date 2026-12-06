@@ -8,6 +8,28 @@
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
 #include "mm/wide.h"
+
+void mm_movie_view_init(MMMovieViewState *view, long width, long height)
+{
+    view->recording.replace = 1;
+    view->respect_ground = 0;
+    view->width = width;
+    view->height = height;
+    view->tool = MM_MOVIE_VIEW_COMPOSE;
+}
+
+void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMovieViewReleaseServices *s)
+{
+    if (s->release_ports)
+        s->release_ports(s->context);
+    if (tool_source != MM_MOVIE_VIEW_NO_TOOL_TAG)
+        s->close_tool_tag(s->context);
+    mm_actor_drag_undo_discard(&view->drag.undo, s->undo);
+    mm_scene_actor_pointer_reset(&view->selection, s->actors);
+    mm_actor_placement_discard(&view->placement, s->actors);
+    mm_actor_record_gesture_discard(&view->recording);
+}
+
 static void changed(int bars, const MMMovieEditServices *s)
 {
     s->dirty(s->context);

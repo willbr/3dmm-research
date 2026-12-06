@@ -2058,9 +2058,88 @@ static int backgrounds(void)
     }
     return 0;
 }
+typedef struct MovieViewReleaseProbe
+{
+    char order[12];
+    unsigned count;
+} MovieViewReleaseProbe;
+
+static void view_release_event(MovieViewReleaseProbe *probe, char event)
+{
+    if (probe->count + 1 < sizeof(probe->order))
+    {
+        probe->order[probe->count++] = event;
+        probe->order[probe->count] = 0;
+    }
+}
+
+static void view_release_ports(void *context)
+{
+    view_release_event(context, 'p');
+}
+
+static void view_close_tag(void *context)
+{
+    view_release_event(context, 't');
+}
+
+static void view_release_handle(void *context, void *handle)
+{
+    view_release_event(context, *(char *)handle);
+}
+
+static int view_lifecycle(void)
+{
+    MMMovieViewState view = {0};
+    MMSceneOwner origin = {0};
+    MovieViewReleaseProbe probe = {{0}, 0};
+    MMActorDragUndoServices undo = {0};
+    MMActorOwnerServices actors = {0};
+    MMMovieViewReleaseServices release;
+    char single = 'u', group = 'g', selected = 's', placed = 'a';
+    undo.context = actors.context = &probe;
+    undo.release = actors.release = view_release_handle;
+    release.context = &probe;
+    release.release_ports = view_release_ports;
+    release.close_tool_tag = view_close_tag;
+    release.undo = &undo;
+    release.actors = &actors;
+
+    view.width = view.height = 20;
+    view.tool = 27;
+    view.respect_ground = 1;
+    view.drag.undo.single = &single;
+    view.drag.undo.group = &group;
+    view.selection.target = &selected;
+    view.selection.origin = &origin;
+    view.selection.cancelled = 1;
+    view.placement.actor = &placed;
+    mm_movie_view_init(&view, 641, 359);
+    CHECK(view.width == 641 && view.height == 359 && view.tool == MM_MOVIE_VIEW_COMPOSE);
+    CHECK(view.recording.replace && !view.respect_ground);
+    CHECK(view.drag.undo.single == &single && view.selection.target == &selected && view.placement.actor == &placed);
+
+    view.recording.actor = &placed;
+    view.recording.scene = &selected;
+    view.recording.replace = 0;
+    view.recording.restore_default = 1;
+    mm_movie_view_dispose(&view, 0, &release);
+    CHECK(!strcmp(probe.order, "ptugsa"));
+    CHECK(!view.drag.undo.single && !view.drag.undo.group && !view.placement.actor);
+    CHECK(!view.selection.target && !view.selection.origin && !view.selection.cancelled);
+    CHECK(!view.recording.actor && !view.recording.scene && !view.recording.restore_default && view.recording.replace);
+
+    probe.count = 0;
+    probe.order[0] = 0;
+    release.release_ports = NULL;
+    mm_movie_view_dispose(&view, MM_MOVIE_VIEW_NO_TOOL_TAG, &release);
+    CHECK(!probe.count);
+    return 0;
+}
+
 int main(void)
 {
-    if (registration() || choosing() || actor_edits() || costume_batch() || listener_actor_edits() || actor_drag() ||
+    if (view_lifecycle() || registration() || choosing() || actor_edits() || costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

@@ -689,9 +689,22 @@ DocumentDisplayGraphicsObject::DocumentDisplayGraphicsObject(PDocumentBase pdocb
 
 struct DocumentDisplayGraphicsObject::LifecycleHost : DocumentStorageHost
 {
-    LifecycleHost() : DocumentStorageHost(nullptr) {}
+    PrepareView prepare;
+    void *context;
 
-    MMDocumentDisplayServices Services() { return {this, Call}; }
+    explicit LifecycleHost(PrepareView prepare = nullptr, void *context = nullptr)
+        : DocumentStorageHost(nullptr), prepare(prepare), context(context) {}
+
+    MMDocumentDisplayServices Services() { return {this, Call, prepare ? Prepare : nullptr}; }
+
+    static int Prepare(void *context, void *view)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        return host.Guard([&] {
+            host.prepare(static_cast<PDocumentDisplayGraphicsObject>(static_cast<PGraphicsObject>(view)), host.context);
+            return 1;
+        });
+    }
 
     static int Call(void *context, MMDocumentDisplayOperation operation, MMDocumentDisplayRequest *request)
     {
@@ -771,9 +784,10 @@ struct DocumentDisplayGraphicsObject::LifecycleHost : DocumentStorageHost
     }
 };
 
-PDocumentDisplayGraphicsObject DocumentDisplayGraphicsObject::_PddgFinishCreate(PDocumentDisplayGraphicsObject view)
+PDocumentDisplayGraphicsObject DocumentDisplayGraphicsObject::_PddgFinishCreate(PDocumentDisplayGraphicsObject view,
+                                                                                PrepareView prepare, void *context)
 {
-    LifecycleHost host;
+    LifecycleHost host(prepare, context);
     const auto services = host.Services();
     const auto result = mm_document_display_create(static_cast<PGraphicsObject>(view), &services);
     host.Rethrow();

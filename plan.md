@@ -3590,8 +3590,14 @@ lookup and native attachment through the size box and main window.
 It releases a partially created window on refusal, filters the active
 MDI window, and applies display activation and close decisions. An
 activation notification received before the display exists is harmless.
-Next, move Studio's movie-view factory into C89, including its initial
-render size, recording and tool defaults, activation, and failure cleanup.
+C89 now initializes Studio's movie view after document registration and
+before activation. It owns the render dimensions, tool and recording
+defaults, ground constraint, and transient actor edit records. Common
+document-view creation cleans up refused initialization. C89 orders
+release of render ports, the tool tag, and pending edit state.
+Next, move Studio movie-view tool transitions into C89, including
+actor and text mode selection, ending Sooner/Later, and applying text
+formatting tools.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -3,6 +3,8 @@
 #ifndef MM_ENGINE_MOVIE_EDIT_H
 #define MM_ENGINE_MOVIE_EDIT_H
 #include "actor_group_undo.h"
+#include "actor_placement.h"
+#include "actor_record.h"
 #include "actor_route_paste.h"
 #include "actor_transaction.h"
 #include "movie_rollcall.h"
@@ -10,6 +12,7 @@
 #include "movie_undo.h"
 #include "scene_control.h"
 #include "scene_edit.h"
+#include "scene_selection.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -95,6 +98,34 @@ extern "C"
         MMActorDragUndo undo;
         int size_direction;
     } MMMovieActorDrag;
+
+    enum
+    {
+        MM_MOVIE_VIEW_COMPOSE = 1,
+        MM_MOVIE_VIEW_NO_TOOL_TAG = -1
+    };
+    typedef struct MMMovieViewState
+    {
+        long width, height, tool;
+        int respect_ground;
+        MMMovieActorDrag drag;
+        MMActorPlacementState placement;
+        MMActorRecordGesture recording;
+        MMSceneActorPointer selection;
+    } MMMovieViewState;
+    typedef struct MMMovieViewReleaseServices
+    {
+        void *context;
+        void (*release_ports)(void *), (*close_tool_tag)(void *);
+        const MMActorDragUndoServices *undo;
+        const MMActorOwnerServices *actors;
+    } MMMovieViewReleaseServices;
+    /* Set defaults after registration and before activation. The transient
+     * edit records belong to the view and start zero-initialized. */
+    void mm_movie_view_init(MMMovieViewState *, long width, long height);
+    /* Release view-owned resources before base document-view teardown. */
+    void mm_movie_view_dispose(MMMovieViewState *, MMI32 tool_source, const MMMovieViewReleaseServices *);
+
     typedef struct MMMovieActorDragInput
     {
         int tool, command, shift, ground;

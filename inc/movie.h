@@ -159,8 +159,7 @@ class MovieView : public MovieView_PAR
 
   protected:
 
-    long _dxp;
-    long _dyp; // width and height rendered area.
+    MMMovieViewState _viewState{};
 #ifdef KAUAI_SDL3
     PGraphicsPort _pgptSuperSize = nullptr, _pgptSuperSizeIndexed = nullptr;
     RC _rcSuperSize;
@@ -177,24 +176,17 @@ class MovieView : public MovieView_PAR
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
     PActor _pactrListener; // Pactr of the actor being auditioned
 
-    TAG _tagTool;       // Tag associated with current tool.
+    TAG _tagTool{MM_MOVIE_VIEW_NO_TOOL_TAG, nullptr, 0, 0}; // Tag associated with current tool.
     PTemplate _ptmplTool;   // Template associated with the current tool.
     long _cmidTool;     // Costume id associated with current tool.
-    long _tool;         // Current tool loaded on cursor
-
-    MMMovieActorDrag _actorDrag{};
-    MMActorPlacementState _placement{};
-    MMActorRecordGesture _recordGesture{};
     ulong _tsLastSample; // Last time mouse/kbd sampled
     RC _rcFrame;         // Frame for creating a text box.
 
     MMActorMatrix _mouseAxes{{{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}}};
     bool _fPause : 1;             // fTrue if pausing play until a click.
     bool _fTextMode : 1;          // fTrue if Text boxes are active.
-    bool _fRespectGround : 1;     // fTrue if Y=0 is enforced.
     bool _fMouseOn : 1;
     bool _fMouseDownSeen; // Was the mouse depressed during a place.
-    MMSceneActorPointer _pointerSelection{};
 
     AbstractColor _acr;         // Color for painting text.
     long _onn;        // Font for text
@@ -271,11 +263,11 @@ class MovieView : public MovieView_PAR
     void SetTool(long tool);
     long Tool(void)
     {
-        return _tool;
+        return _viewState.tool;
     }
     long AnidTool(void)
     {
-        return _recordGesture.action;
+        return _viewState.recording.action;
     }
     long CmidTool(void)
     {
@@ -287,7 +279,7 @@ class MovieView : public MovieView_PAR
     }
     void SetAnidTool(long anid)
     {
-        _recordGesture.action = anid;
+        _viewState.recording.action = anid;
     }
     void SetTagTool(PTAG ptag);
     void SetCmidTool(long cmid)
@@ -306,15 +298,15 @@ class MovieView : public MovieView_PAR
     }
     void SetFRecordDefault(bool f)
     {
-        _recordGesture.replace = f;
+        _viewState.recording.replace = f;
     }
     void SetFRespectGround(bool f)
     {
-        _fRespectGround = f;
+        _viewState.respect_ground = f;
     }
     bool FRecordDefault()
     {
-        return _recordGesture.replace != 0;
+        return _viewState.recording.replace != 0;
     }
     void PauseUntilClick(bool fPause)
     {
@@ -334,7 +326,7 @@ class MovieView : public MovieView_PAR
     }
     bool FRespectGround(void)
     {
-        return _fRespectGround;
+        return _viewState.respect_ground != 0;
     }
     void SetPaintAcr(AbstractColor acr)
     {
