@@ -1054,6 +1054,49 @@ int mm_movie_view_mouse_up(MMMovieViewState *view, MMI32 x, MMI32 y, const MMMov
 #undef UP_TRY
 #undef UP_CALL
 
+int mm_movie_view_key(const MMMovieViewState *view, MMI32 key, unsigned modifiers, const MMMovieKeyServices *s)
+{
+    const int group_number = key >= '1' && key <= '9';
+    MMSceneSelectionServices selection;
+    unsigned char tag;
+    void *actor;
+    int status;
+    if (key != MM_MOVIE_KEY_ESCAPE &&
+        (view->text_mode || !(modifiers & MM_MOVIE_KEY_COMMAND) || (key != 'A' && key != 'G' && !group_number)))
+        return 0;
+
+    status = s->selection(s->context, &selection);
+    if (status <= 0)
+        return status < 0 ? status : 1;
+
+    switch (key)
+    {
+    case MM_MOVIE_KEY_ESCAPE:
+        mm_scene_select_actor(NULL, &selection);
+        break;
+    case 'A':
+        if (!mm_scene_selection_all(&selection))
+            return 1;
+        break;
+    case 'G':
+        mm_scene_selection_edit_tags((modifiers & MM_MOVIE_KEY_SHIFT) != 0, &selection, s->tag_edits);
+        return 1;
+    default:
+        tag = (unsigned char)key;
+        if (!mm_scene_selection_tag(&tag, 1, 0, &selection))
+            return 1;
+        actor = mm_scene_selection_at(0, &selection);
+        if (!actor)
+            return 1;
+        status = s->warp_to_actor(s->context, actor);
+        if (status < 0)
+            return status;
+        break;
+    }
+    status = s->mark_world(s->context);
+    return status < 0 ? status : 1;
+}
+
 static void changed(int bars, const MMMovieEditServices *s)
 {
     s->dirty(s->context);

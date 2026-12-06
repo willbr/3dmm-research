@@ -6275,6 +6275,14 @@ Cancellation restores the cursor and Compose, ends the placement and
 restores roll-call ownership where needed, then announces Compose and
 releases capture. Studio supplies the cursor, tool, and roll-call effects.
 
+C89 routes Escape and the actor-mode selection shortcuts. Select All
+and numeric group recall apply the scene selection policy. A group
+without matches clears the previous selection. Successful group recall
+warps to the primary actor before marking the world dirty. Group tag
+edits use the existing scene rename and undo services. In text mode the
+actor-selection Command shortcuts go through the native base key handler,
+as do unrecognized keys.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

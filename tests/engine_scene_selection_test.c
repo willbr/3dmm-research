@@ -1,4 +1,5 @@
 #include "mm/scene_selection.h"
+#include "mm/movie_edit.h"
 #include "mm/actor_owner.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -209,17 +210,10 @@ static void check_name(const Object *actor, const char *expected)
     CHECK(!memcmp(actor->name, copy.name, copy.length * sizeof(copy.name[0])));
 }
 
-static void test_tag_edit(void)
+static MMSceneTagEditServices tag_edit_services(TagEdit *edit)
 {
-    static const char *order[] = {"ARRULD", "AE", "ARRLCE", "ARRUECLD", "ARLCE"};
-    Host h;
-    TagEdit edit;
-    MMSceneSelectionServices s;
-    MMSceneTagEditServices services;
-    int mode;
-    char full[256];
-    memset(&services, 0, sizeof(services));
-    services.context = &edit;
+    MMSceneTagEditServices services = {0};
+    services.context = edit;
     services.create_undo = create_tag_undo;
     services.actor_id = tag_actor_id;
     services.rename = rename_for_tag;
@@ -228,6 +222,18 @@ static void test_tag_edit(void)
     services.clear_undo = clear_tag_undo;
     services.not_undoable = tag_error;
     services.dirty = tag_dirty;
+    return services;
+}
+
+static void test_tag_edit(void)
+{
+    static const char *order[] = {"ARRULD", "AE", "ARRLCE", "ARRUECLD", "ARLCE"};
+    Host h;
+    TagEdit edit;
+    MMSceneSelectionServices s;
+    MMSceneTagEditServices services = tag_edit_services(&edit);
+    int mode;
+    char full[256];
     memset(full, 'a', sizeof(full) - 1);
     full[sizeof(full) - 1] = 0;
     for (mode = 0; mode < 5; ++mode)
@@ -269,6 +275,109 @@ static void test_tag_edit(void)
     edit.used = 0;
     mm_scene_selection_edit_tags(1, &s, &services);
     CHECK(!strcmp(edit.order, "AL"));
+}
+
+typedef struct KeyProbe
+{
+    MMSceneSelectionServices selection;
+    void *warped_actor;
+    int scene_status, warp_status, lookups, marks;
+} KeyProbe;
+
+static int key_selection(void *p, MMSceneSelectionServices *selection)
+{
+    KeyProbe *probe = p;
+    ++probe->lookups;
+    if (probe->scene_status > 0)
+        *selection = probe->selection;
+    return probe->scene_status;
+}
+
+static int key_warp(void *p, void *actor)
+{
+    KeyProbe *probe = p;
+    probe->warped_actor = actor;
+    event(probe->selection.context, 53);
+    return probe->warp_status;
+}
+
+static int key_mark_world(void *p)
+{
+    KeyProbe *probe = p;
+    ++probe->marks;
+    event(probe->selection.context, 54);
+    return 1;
+}
+
+static void test_view_key(void)
+{
+    Host h;
+    TagEdit edit = {0};
+    MMMovieViewState view = {0};
+    KeyProbe probe = {0};
+    MMSceneTagEditServices edits = tag_edit_services(&edit);
+    MMMovieKeyServices services;
+    const unsigned command = MM_MOVIE_KEY_COMMAND;
+    const unsigned shifted = command | MM_MOVIE_KEY_SHIFT;
+    int i;
+    services.context = &probe;
+    services.tag_edits = &edits;
+    services.selection = key_selection;
+    services.warp_to_actor = key_warp;
+    services.mark_world = key_mark_world;
+    probe.selection = init(&h, 0);
+    probe.scene_status = probe.warp_status = 1;
+    edit.host = &h;
+    named(h.objects, "Alpha #1");
+    named(h.objects + 1, "Beta #1");
+    named(h.objects + 2, "Gamma #10");
+    for (i = 0; i < 3; ++i)
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, h.objects + i));
+
+    CHECK(!mm_movie_view_key(&view, 'A', 0, &services));
+    CHECK(!mm_movie_view_key(&view, '0', command, &services) && !probe.lookups);
+    h.members.fail_at = h.members.attempts + 2;
+    CHECK(mm_movie_view_key(&view, 'A', command, &services) == 1 && !probe.marks);
+    CHECK(mm_scene_selection_count(&probe.selection) == 2);
+    h.members.fail_at = 0;
+    CHECK(mm_movie_view_key(&view, 'A', shifted, &services) == 1 && probe.marks == 1);
+    CHECK(mm_scene_selection_count(&probe.selection) == 3 && h.trace[h.trace_count - 1] == 54);
+
+    CHECK(mm_movie_view_key(&view, 'G', command, &services) == 1 && probe.marks == 1);
+    check_name(h.objects, "Alpha #1 #11");
+    check_name(h.objects + 1, "Beta #1 #11");
+    check_name(h.objects + 2, "Gamma #10 #11");
+    CHECK(!strcmp(edit.order, "ARRRULD"));
+    edit.used = 0;
+    CHECK(mm_movie_view_key(&view, 'G', shifted, &services) == 1 && probe.marks == 1);
+    check_name(h.objects, "Alpha #1");
+    check_name(h.objects + 1, "Beta #1");
+    check_name(h.objects + 2, "Gamma #10");
+    CHECK(!strcmp(edit.order, "ARRRULD"));
+
+    CHECK(mm_movie_view_key(&view, '1', shifted, &services) == 1 && probe.marks == 2);
+    CHECK(mm_scene_selection_count(&probe.selection) == 2 && probe.warped_actor == h.objects);
+    CHECK(h.trace[h.trace_count - 2] == 53 && h.trace[h.trace_count - 1] == 54);
+    probe.warp_status = -91;
+    CHECK(mm_movie_view_key(&view, '1', command, &services) == -91 && probe.marks == 2);
+    CHECK(mm_scene_selection_count(&probe.selection) == 2);
+    probe.warped_actor = NULL;
+    CHECK(mm_movie_view_key(&view, '9', command, &services) == 1 && probe.marks == 2);
+    CHECK(!mm_scene_selection_count(&probe.selection) && !probe.warped_actor);
+
+    view.text_mode = h.mode = 1;
+    h.owner.selected_actor = h.objects;
+    h.owner.selected_text = h.objects + 4;
+    probe.lookups = 0;
+    CHECK(!mm_movie_view_key(&view, 'A', command, &services));
+    CHECK(!mm_movie_view_key(&view, 'G', shifted, &services));
+    CHECK(!mm_movie_view_key(&view, '1', command, &services) && !probe.lookups);
+    CHECK(mm_movie_view_key(&view, MM_MOVIE_KEY_ESCAPE, 0, &services) == 1 && probe.marks == 3);
+    CHECK(!h.owner.selected_actor && h.owner.selected_text == h.objects + 4);
+    probe.scene_status = 0;
+    CHECK(mm_movie_view_key(&view, MM_MOVIE_KEY_ESCAPE, 0, &services) == 1 && probe.marks == 3);
+    probe.scene_status = -92;
+    CHECK(mm_movie_view_key(&view, MM_MOVIE_KEY_ESCAPE, 0, &services) == -92 && probe.marks == 3);
 }
 static void test_views(void)
 {
@@ -620,6 +729,7 @@ int main(void)
     test_centroid();
     test_tag_units();
     test_tag_edit();
+    test_view_key();
     test_actor_pointer();
     puts("Scene selection policy passed");
     return 0;

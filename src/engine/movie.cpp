@@ -4763,83 +4763,49 @@ bool MovieView::FCmdRollOff(PCommand pcmd)
     return handled > 0;
 }
 
-/***************************************************************************
- *
- * Handle a key command. Esc clears the entire selection (primary actor +
- * extras). All other keys defer to the base class.
- *
- * Parameters:
- *	pcmd - Pointer to the key command to process.
- *
- * Returns:
- *  fTrue if the key was consumed (Esc); otherwise the base class result.
- *
- ***************************************************************************/
 bool MovieView::FCmdKey(PCMD_KEY pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
+    static_assert(kvkEscape == MM_MOVIE_KEY_ESCAPE, "Movie-view Escape key ABI");
 
-    if (pcmd->vk == kvkEscape)
+    struct KeyHost : DocumentStorageHost
     {
-        if (Pmvie()->Pscen() != pvNil)
-        {
-            Pmvie()->Pscen()->ClearSelection(); // already calls InvalViews internally
-            Pmvie()->Pbwld()->MarkDirty();
-        }
-        return fTrue; // command consumed
-    }
-
-    // Ctrl+A (Cmd+A on Mac) selects every actor in the current scene.
-    // In text mode, defer to the base class so the focused TBOX edit can
-    // interpret it as "select all text" instead.
-    if (pcmd->vk == 'A' && (pcmd->grfcust & fcustCmd) && !FTextMode())
-    {
-        if (Pmvie()->Pscen() != pvNil)
-        {
-            if (Pmvie()->Pscen()->FSelectAllActrs())
-            {
-                Pmvie()->Pbwld()->MarkDirty();
-            }
-        }
-        return fTrue; // command consumed
-    }
-
-    // Ctrl+G: tag the current selection as group #N (auto-numbered).
-    // Ctrl+Shift+G: strip the rightmost #tag from each selected actor.
-    // In text mode defer to the base.
-    if (pcmd->vk == 'G' && (pcmd->grfcust & fcustCmd) && !FTextMode())
-    {
-        PScene pscen = Pmvie()->Pscen();
-        if (pscen != pvNil)
-            pscen->EditActorSelectionTags((pcmd->grfcust & fcustShift) != 0);
-        return fTrue;
-    }
-
-    // Ctrl+1..Ctrl+9: replace the current selection with all actors in the
-    // current scene whose name has the matching numeric #tag, and warp the
-    // cursor to the (newly-primary) actor so it's clear which group was
-    // recalled. Silent no-op if the tag isn't bound to any actor.
-    if (pcmd->vk >= '1' && pcmd->vk <= '9' && (pcmd->grfcust & fcustCmd) && !FTextMode())
-    {
-        PScene pscen = Pmvie()->Pscen();
-        if (pscen != pvNil)
-        {
-            achar szTag[2];
-            szTag[0] = (achar)pcmd->vk;
-            szTag[1] = (achar)0;
-            if (pscen->FSelectActrsByTag(szTag) && pscen->CactrSelected() >= 1)
-            {
-                PActor pactr = pscen->PactrSelectedAt(0);
-                if (pactr != pvNil)
-                    WarpCursToActor(pactr);
-                Pmvie()->Pbwld()->MarkDirty();
-            }
-        }
-        return fTrue;
-    }
-
-    return MovieView_PAR::FCmdKey(pcmd);
+        MovieView *view;
+        explicit KeyHost(MovieView *view) : DocumentStorageHost(nullptr), view(view) {}
+    } host(this);
+    const auto edits = Scene::_SelectionTagEditServices(Pmvie());
+    const MMMovieKeyServices services{
+        &host, &edits,
+        [](void *p, MMSceneSelectionServices *selection) {
+            auto &host = *static_cast<KeyHost *>(p);
+            return host.Guard([&] {
+                const auto scene = host.view->Pmvie()->Pscen();
+                if (!scene)
+                    return 0;
+                *selection = scene->_SelectionServices();
+                return 1;
+            });
+        },
+        [](void *p, void *actor) {
+            auto &host = *static_cast<KeyHost *>(p);
+            return host.Guard([&] {
+                host.view->WarpCursToActor(static_cast<PActor>(actor));
+                return 1;
+            });
+        },
+        [](void *p) {
+            auto &host = *static_cast<KeyHost *>(p);
+            return host.Guard([&] {
+                host.view->Pmvie()->Pbwld()->MarkDirty();
+                return 1;
+            });
+        }};
+    const unsigned modifiers = ((pcmd->grfcust & fcustCmd) ? MM_MOVIE_KEY_COMMAND : 0) |
+                               ((pcmd->grfcust & fcustShift) ? MM_MOVIE_KEY_SHIFT : 0);
+    const int handled = mm_movie_view_key(&_viewState, pcmd->vk, modifiers, &services);
+    host.Rethrow();
+    return handled > 0 || MovieView_PAR::FCmdKey(pcmd);
 }
 
 #ifdef DEBUG

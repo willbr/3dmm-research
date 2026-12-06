@@ -436,6 +436,26 @@ extern "C"
 
     enum
     {
+        MM_MOVIE_KEY_ESCAPE = 0x1B,
+        MM_MOVIE_KEY_COMMAND = 1,
+        MM_MOVIE_KEY_SHIFT = 2
+    };
+    typedef struct MMMovieKeyServices
+    {
+        void *context;
+        const MMSceneTagEditServices *tag_edits;
+        /* Selection publishes the active scene's borrowed services. Zero
+         * means no scene. Negative host errors stop dispatch. */
+        int (*selection)(void *, MMSceneSelectionServices *);
+        int (*warp_to_actor)(void *, void *actor);
+        int (*mark_world)(void *);
+    } MMMovieKeyServices;
+    /* Return 1 for a recognized shortcut even when it has no target, or
+     * 0 to let the caller forward the original key to its base handler. */
+    int mm_movie_view_key(const MMMovieViewState *, MMI32 key, unsigned modifiers, const MMMovieKeyServices *);
+
+    enum
+    {
         MM_MOVIE_CLIP_UNKNOWN,
         MM_MOVIE_CLIP_CUT,
         MM_MOVIE_CLIP_COPY,

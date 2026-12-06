@@ -34004,3 +34004,33 @@ and kept the same retail pixel comparisons. Playback suite
 runs and kept all 24 prior retail comparison statuses, including matched
 frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
 all six saved VMM files matched the preceding build byte for byte.
+
+## C89 Studio movie-view keyboard selection (6 December 2026)
+
+The engine selection fixture checks recognized and forwarded keys, scene
+lookup, partial Select All, numeric recall from UTF-16 names, and the
+cursor warp before marking the world dirty. A missing tag clears the
+previous selection. The fixture also covers grouped tag assignment and
+stripping, text-mode deferral, and Escape in text mode.
+
+Live Studio selected all three actors, assigned and stripped tags,
+cleared selection with Escape, and recalled exactly the two `#1` actors in
+a scene containing `#10`. Group rename undo and redo, unmatched group
+recall, and text-mode shortcut delegation matched the preceding build. The
+shortcut trace and reopened movie matched byte for byte. With a focused
+caption, both builds inserted text at the caret after physical Ctrl+A.
+
+The engine compiled and the selection, movie-edit, document-view, and
+scene-content fixtures passed on portable and native SDL x64 and classic
+Win32 x86 and x64. The changed C source and fixture compiled in strict
+C89 on Windows x86 and x64 and Linux x64. Marcus rebuilt and relaunched.
+All 79 focused portable x64 and 19 classic Win32 x64 checks passed.
+Native SDL passed 16 of 17 checks and reproduced the existing System
+font metrics failure in `font-gdi`.
+
+All 260 Studio and Marcus seek canvases matched the previous port captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T054455Z-1328e0c9` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses, including matching
+frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
+all six saved VMM files matched the preceding build byte for byte.

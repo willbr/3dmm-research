@@ -1220,12 +1220,10 @@ bool Scene::FSelectActrsByTag(PZString pszTag)
     return mm_scene_selection_tag(pszTag, CchSz(pszTag), sizeof(achar) == 2, &s) != 0;
 }
 
-void Scene::EditActorSelectionTags(bool strip)
+MMSceneTagEditServices Scene::_SelectionTagEditServices(PMovie movie)
 {
-    AssertThis(0);
-    const auto selection = _SelectionServices();
     MMSceneTagEditServices edit{};
-    edit.context = Pmvie();
+    edit.context = movie;
     edit.create_undo = [](void *, void **handle) -> MMActorRenameGroup * {
         auto undo = ActorRenameGroupUndo::PargNew();
         *handle = undo;
@@ -1242,7 +1240,7 @@ void Scene::EditActorSelectionTags(bool strip)
     edit.clear_undo = [](void *movie) { static_cast<PMovie>(movie)->ClearUndo(); };
     edit.not_undoable = [](void *) { PushErc(ercSocNotUndoable); };
     edit.dirty = [](void *movie) { static_cast<PMovie>(movie)->SetDirty(); };
-    mm_scene_selection_edit_tags(strip, &selection, &edit);
+    return edit;
 }
 
 void Scene::CaptureActorDragUndo(MMActorDragUndo *drag, PActor actor, bool useGroup, bool freezePivot)

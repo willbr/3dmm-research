@@ -131,6 +131,7 @@ class Scene : public Scene_PAR
     MMSceneContentServices _ContentServices();
     MMSceneStoreServices _StoreServices(void *context);
     MMSceneSelectionServices _SelectionServices();
+    static MMSceneTagEditServices _SelectionTagEditServices(PMovie movie);
     static MMActorGroupTransformServices _GroupTransformServices();
     static MMActorPlacementEditServices _PlacementServices(PMovie movie);
     MMSceneChopServices _ChopServices();
@@ -293,7 +294,6 @@ class Scene : public Scene_PAR
     // string, or another '#'). Returns fFalse on alloc failure mid-build (in
     // which case the selection ends up empty).
     bool FSelectActrsByTag(PZString pszTag);
-    void EditActorSelectionTags(bool strip);
     void CaptureActorDragUndo(MMActorDragUndo *, PActor, bool useGroup, bool freezePivot);
     bool FTransformSelectedActors(const struct MMActorGroupTransform &);
     bool FMoveActorPlacement(const MMActorPlacementState &, const MMActorPoint &, bool ground);

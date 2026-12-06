@@ -3618,8 +3618,12 @@ back recording, and enters Sooner/Later before capture cleanup.
 C89 now begins and cancels actor placement. It orders cursor and tool
 effects, owns the retained actor or entrance revision, and coordinates
 roll-call membership and pointer capture.
-Next, move movie-view keyboard selection into C89, including Escape,
-Select All, and assigning and recalling numbered actor groups.
+C89 now routes movie-view keyboard selection. It handles Escape, Select
+All, assigning and stripping actor group tags, and recalling numbered
+groups. In text mode it leaves the actor-selection Command shortcuts to
+the existing key handler.
+Next, move movie-view save and close decisions into C89, including
+empty-movie saves, unused-sound cleanup, and closing the document view.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
