@@ -2441,6 +2441,169 @@ static int movie_only_presentation(void)
     return 0;
 }
 
+static int view_draw_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
+{
+    return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
+}
+
+typedef struct StudioDamageProbe StudioDamageProbe;
+typedef struct StudioDamagePort
+{
+    StudioDamageProbe *owner;
+    int releases;
+} StudioDamagePort;
+struct StudioDamageProbe
+{
+    MMStudioPresentation state;
+    unsigned char canvas[6][36], previous[6][36];
+    MMPixelRect dirty[5];
+    StudioDamagePort ports[6];
+    int scale, allocations, fail_alloc, locks, clears, refreshed, draws, fail_draw;
+    MMU32 movie_serial, published;
+    MMI32 grid;
+};
+
+static int studio_damage_resolve(void *context, MMI32 *scale)
+{
+    *scale = ((StudioDamageProbe *)context)->scale;
+    return 1;
+}
+
+static int studio_damage_describe(void *context, MMStudioPresentationView *view)
+{
+    static const MMPixelRect native = {0, 0, 8, 6}, viewport = {2, 2, 6, 5};
+    static const MMPixelRect frame = {1, 0, 4, 2}, scene = {6, 2, 8, 4};
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    view->native = native;
+    view->viewport = viewport;
+    view->counters[0] = frame;
+    view->counters[1] = scene;
+    view->movie_serial = probe->movie_serial;
+    view->grid = probe->grid;
+    return 1;
+}
+
+static int studio_damage_allocate(void *context, const MMPixelRect *bounds, void **out)
+{
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    StudioDamagePort *port;
+    if (probe->allocations == probe->fail_alloc || bounds->left || bounds->top)
+        return 0;
+    port = &probe->ports[probe->allocations++];
+    port->owner = probe;
+    *out = port;
+    return 1;
+}
+
+static void studio_damage_release(void *value)
+{
+    ++((StudioDamagePort *)value)->releases;
+}
+
+static void studio_damage_clear(void *context)
+{
+    ++((StudioDamageProbe *)context)->clears;
+}
+
+static int studio_damage_lock(void *context, void *snapshot, MMPixelSurface *canvas, MMPixelSurface *previous)
+{
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    if (((StudioDamagePort *)snapshot)->owner != probe || probe->locks || probe->state.drawing)
+        return -3;
+    ++probe->locks;
+    canvas->pixels = probe->canvas;
+    canvas->width = 8;
+    canvas->height = 6;
+    canvas->pitch = 36;
+    canvas->depth = 32;
+    *previous = *canvas;
+    previous->pixels = probe->previous;
+    return 1;
+}
+
+static void studio_damage_unlock(void *context)
+{
+    --((StudioDamageProbe *)context)->locks;
+}
+
+static int studio_damage_refresh(void *context, MMU32 *serial)
+{
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    ++probe->refreshed;
+    *serial = ++probe->movie_serial;
+    return 1;
+}
+
+static int studio_damage_draw(void *context, void *value, const MMPixelRect *scaled, const MMPixelRect *dirty)
+{
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    if (((StudioDamagePort *)value)->owner != probe || probe->locks || !probe->state.drawing ||
+        scaled->right != 8 * probe->scale || probe->draws >= 5 || probe->fail_draw)
+        return -2;
+    probe->dirty[probe->draws++] = *dirty;
+    return 1;
+}
+
+static int studio_damage_publish(void *context, void *port, const MMPixelRect *scaled, MMU32 serial)
+{
+    StudioDamageProbe *probe = (StudioDamageProbe *)context;
+    if (port != probe->state.port || probe->locks || probe->state.drawing || scaled->bottom != 6 * probe->scale)
+        return -3;
+    probe->published = serial;
+    return 1;
+}
+
+static int studio_presentation_damage(void)
+{
+    StudioDamageProbe probe = {0};
+    MMStudioPresentationServices services = {NULL, studio_damage_resolve, studio_damage_describe,
+        studio_damage_allocate, studio_damage_release, studio_damage_clear, studio_damage_lock, studio_damage_unlock,
+        studio_damage_refresh, studio_damage_draw, studio_damage_publish};
+    services.context = &probe;
+    probe.fail_alloc = -1;
+    probe.scale = 2;
+    probe.movie_serial = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && probe.draws == 5 && probe.published == 1);
+    CHECK(view_draw_rect(&probe.dirty[0], 0, 0, 8, 2) && view_draw_rect(&probe.dirty[1], 0, 5, 8, 6));
+    CHECK(view_draw_rect(&probe.dirty[2], 0, 2, 2, 5) && view_draw_rect(&probe.dirty[3], 6, 2, 8, 5));
+    CHECK(view_draw_rect(&probe.dirty[4], 2, 2, 6, 5));
+    probe.draws = 0;
+    probe.canvas[1][33] = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && !probe.draws && probe.published == 1);
+    CHECK(!probe.previous[1][33]);
+    probe.canvas[1][12] = 1;
+    probe.canvas[3][28] = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && probe.draws == 2 && probe.published == 2);
+    CHECK(view_draw_rect(&probe.dirty[0], 1, 0, 4, 2) && view_draw_rect(&probe.dirty[1], 6, 2, 8, 4));
+    CHECK(!probe.refreshed);
+    probe.draws = 0;
+    probe.canvas[3][16] = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && probe.refreshed == 1 && probe.draws == 1);
+    CHECK(view_draw_rect(&probe.dirty[0], 2, 2, 6, 5));
+    probe.draws = 0;
+    ++probe.movie_serial;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && probe.refreshed == 1 && probe.draws == 1);
+    CHECK(view_draw_rect(&probe.dirty[0], 2, 2, 6, 5) && probe.published == 4);
+
+    probe.draws = 0;
+    ++probe.grid;
+    probe.fail_draw = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == -2 && probe.state.repaint && !probe.state.drawing);
+    probe.fail_draw = 0;
+    probe.state.serial = 0xffffffffUL;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 1 && probe.draws == 5 && probe.published == 1);
+    probe.scale = 4;
+    probe.fail_alloc = 3;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 0 && probe.ports[2].releases == 1);
+    CHECK(probe.state.port == &probe.ports[0] && probe.state.snapshot == &probe.ports[1]);
+    CHECK(!probe.ports[0].releases && !probe.ports[1].releases);
+    CHECK(mm_studio_present(&probe.state, 1, &services) == 0 && probe.state.port == &probe.ports[0]);
+    probe.scale = 1;
+    CHECK(mm_studio_present(&probe.state, 0, &services) == 0 && !probe.state.port && !probe.state.snapshot);
+    CHECK(probe.ports[0].releases == 1 && probe.ports[1].releases == 1 && !probe.locks);
+    return 0;
+}
+
 static int view_tool_tag(void)
 {
     MMMovieViewState view = {0};
@@ -2499,11 +2662,6 @@ static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMM
         return probe->pose;
     }
     return 1;
-}
-
-static int view_draw_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
-{
-    return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
 }
 
 static int view_drawing(void)
@@ -3883,7 +4041,7 @@ static int view_undo_commands(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
-        view_tool_switch() || hover_cursors() ||
+        studio_presentation_damage() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||

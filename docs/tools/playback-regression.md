@@ -34213,3 +34213,31 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T063125Z-b7d263cc` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 scaled Studio presentation damage (6 December 2026)
+
+The engine fixture checks the four control bands and movie viewport,
+ignores row padding, and expands changed counter cells to their full
+rectangles. It covers direct movie edits and movie-serial changes, as
+well as redraw retry after a failed draw, failed snapshot replacement,
+serial wrap, transition suppression, and return to original resolution.
+
+Live Studio advanced the frame counter across single and double digits
+at 2x and edited a caption at the caret. The seven complete captures
+matched the preceding build, including the edited caption at 4x and
+original resolution. The 2x movie-only workflow also passed, with ten
+idle and paused captures matching the preceding build pixel for pixel.
+
+The changed C source and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. The portable and
+classic Win32 x64 runs passed 79 of 80 and 20 of 21 checks, respectively.
+Both passed `movie-save-load` on isolated retry after the intermittent
+template construction mismatch. Classic Win32 x86 passed all six
+checks. Native SDL passed 18 of 19 and reproduced the existing System
+font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T063942Z-9f7b536b` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

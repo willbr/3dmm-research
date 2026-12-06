@@ -4354,6 +4354,14 @@ LFail:
     return fFalse;
 }
 
+#ifdef KAUAI_SDL3
+static void ReleaseStudioPresentationPort(void *value) noexcept
+{
+    auto port = static_cast<PGraphicsPort>(value);
+    port->Release();
+}
+#endif
+
 /***************************************************************************
     Clean up routine - app is shutting down
 ***************************************************************************/
@@ -4379,8 +4387,7 @@ void Application::_CleanUp(void)
 #ifdef KAUAI_SDL3
     EndMovieOnlyPlayback();
     KauaiSDL::Main().SetPresentationPixels(nullptr);
-    ReleasePpo(&_pgptStudioPresentation);
-    ReleasePpo(&_pgptStudioSnapshot);
+    mm_studio_presentation_dispose(&_studioPresentation, ReleaseStudioPresentationPort);
 #endif
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
     mcp::Shutdown();
@@ -5234,132 +5241,152 @@ void Application::EndMovieOnlyPlayback()
 void Application::DrawHostOverlay(PGraphicsEnvironment pgnv)
 {
     MovieOnlyHost host(*this, pgnv);
-    mm_movie_only_present(&_movieOnly, _fDrawingStudioPresentation, _fMovieTransition, &host.services);
+    mm_movie_only_present(&_movieOnly, _studioPresentation.drawing, _fMovieTransition, &host.services);
     host.Rethrow();
 }
-void Application::_DrawStudioPresentation()
+struct Application::StudioPresentationHost : DocumentStorageHost
 {
-    auto &host = KauaiSDL::Main();
-    auto movie = _pstdio ? _pstdio->Pmvie() : nullptr;
-    auto view = movie ? static_cast<PMovieView>(movie->PddgGet(0)) : nullptr;
-    auto root = GraphicsObject::PgobFromHwnd(static_cast<CoreNative::WindowHandle>(host.WindowToken()));
-    const auto scale = movie ? movie->Pbwld()->RenderScale() : 1;
-    if (!view || !root || scale == 1 || _fMovieTransition)
+    Application &app;
+    PGraphicsObject root = nullptr;
+    PMovieView view = nullptr;
+
+    struct PixelLock
     {
-        host.SetPresentationPixels(nullptr);
-        if (scale == 1)
-        {
-            ReleasePpo(&_pgptStudioPresentation);
-            ReleasePpo(&_pgptStudioSnapshot);
-        }
-        return;
-    }
-    RC native;
-    root->GetRc(&native, cooLocal);
-    RC high(0, 0, native.Dxp() * scale, native.Dyp() * scale);
-    bool redraw = !_pgptStudioPresentation || high != _rcStudioPresentation;
-    if (redraw)
-    {
-        auto port = GraphicsPort::PgptNewOffscreen(&high, 32);
-        auto snapshot = GraphicsPort::PgptNewOffscreen(&native, 32);
-        if (!port || !snapshot)
-        {
-            ReleasePpo(&port);
-            ReleasePpo(&snapshot);
-            host.SetPresentationPixels(nullptr);
-            PushErc(ercGfxCantDraw);
-            return;
-        }
-        host.SetPresentationPixels(nullptr);
-        ReleasePpo(&_pgptStudioPresentation);
-        _pgptStudioPresentation = port;
-        ReleasePpo(&_pgptStudioSnapshot);
-        _pgptStudioSnapshot = snapshot;
-        _rcStudioPresentation = high;
-    }
-    RC viewport;
-    view->GetRc(&viewport, cooHwnd);
-    viewport.FIntersect(&native);
-    // Keep the completed Studio image, repainting only changed areas. Splitting
-    // the controls around the movie avoids expanding a frame-counter change
-    // into a repaint of the whole window. DrawTree retains normal draw order.
-    RC bands[5] = {RC(native.xpLeft, native.ypTop, native.xpRight, viewport.ypTop),
-                   RC(native.xpLeft, viewport.ypBottom, native.xpRight, native.ypBottom),
-                   RC(native.xpLeft, viewport.ypTop, viewport.xpLeft, viewport.ypBottom),
-                   RC(viewport.xpRight, viewport.ypTop, native.xpRight, viewport.ypBottom), viewport};
-    RC dirty[5];
-    for (auto &rectangle : dirty)
-        rectangle.Zero();
-    redraw = redraw || _studioViewGrid != view->Grid();
-    const auto canvas = root->Pgpt()->PrgbLockPixels();
-    auto snapshot = _pgptStudioSnapshot->PrgbLockPixels();
-    const auto bytes = native.Dxp() * 4;
-    for (long y = 0; y < native.Dyp(); ++y)
-    {
-        const auto source = canvas + y * root->Pgpt()->CbRow();
-        auto previous = snapshot + y * _pgptStudioSnapshot->CbRow();
-        if (redraw || std::memcmp(source, previous, bytes) != 0)
-        {
-            long first = 0, last = native.Dxp();
-            if (!redraw)
-            {
-                while (first < last && std::memcmp(source + first * 4, previous + first * 4, 4) == 0)
-                    ++first;
-                while (last > first && std::memcmp(source + (last - 1) * 4, previous + (last - 1) * 4, 4) == 0)
-                    --last;
-            }
-            RC row(first, y, last, y + 1);
-            for (int i = 0; i < 5; ++i)
-            {
-                RC clip = row;
-                if (clip.FIntersect(&bands[i]))
-                    dirty[i].Union(&clip);
-            }
-            std::memcpy(previous, source, bytes);
-        }
-    }
-    _pgptStudioSnapshot->Unlock();
-    root->Pgpt()->Unlock();
-    // A scaled font's ink can extend past the changed pixels of its 1x
-    // counterpart. Repaint complete counter cells rather than clipping larger
-    // digits to the small canvas's ink bounds.
-    for (auto hid : {kidFrameText, kidSceneText})
-        if (auto counter = _pkwa->PgobFromHid(hid))
+        PGraphicsPort port = nullptr;
+
+        bool Acquire(PGraphicsPort source, MMPixelSurface &surface)
         {
             RC bounds;
-            counter->GetRc(&bounds, cooHwnd);
-            for (int i = 0; i < 4; ++i)
+            const auto pixels = source->PrgbLockPixels(&bounds);
+            if (!pixels)
+                return false;
+            port = source;
+            surface = {pixels, bounds.Dxp(), bounds.Dyp(), static_cast<MMI32>(source->CbRow()),
+                       static_cast<MMI32>(source->CbitPixel())};
+            return true;
+        }
+        void Unlock()
+        {
+            if (port)
             {
-                RC changed = dirty[i];
-                if (changed.FIntersect(&bounds))
-                {
-                    RC repaint = bounds;
-                    if (repaint.FIntersect(&bands[i]))
-                        dirty[i].Union(&repaint);
-                }
+                port->Unlock();
+                port = nullptr;
             }
         }
-    if (!dirty[4].FEmpty() && _studioMovieSerial == view->SuperSizeFrameSerial())
-        view->PgptSuperSizeFrame(true, true); // Direct editing/caret changes.
-    if (_studioMovieSerial != view->SuperSizeFrameSerial())
-        dirty[4] = viewport;
-    bool changed = false;
-    _fDrawingStudioPresentation = true;
-    for (auto &rectangle : dirty)
-        if (!rectangle.FEmpty())
-        {
-            root->DrawTree(_pgptStudioPresentation, &high, &rectangle, fgobUseVis | fgobUseCache);
-            changed = true;
-        }
-    _fDrawingStudioPresentation = false;
-    _studioMovieSerial = view->SuperSizeFrameSerial();
-    _studioViewGrid = view->Grid();
-    if (changed && ++_studioPresentationSerial == 0)
-        ++_studioPresentationSerial;
-    auto pixels = _pgptStudioPresentation->PrgbLockPixels();
-    host.SetPresentationPixels(pixels, high.Dxp(), high.Dyp(), _pgptStudioPresentation->CbRow(), true,
-                               _studioPresentationSerial);
-    _pgptStudioPresentation->Unlock();
+        ~PixelLock() { Unlock(); }
+    } canvasLock, snapshotLock;
+
+    explicit StudioPresentationHost(Application &app) : DocumentStorageHost(nullptr), app(app) {}
+
+    static MMPixelRect Bounds(PGraphicsObject object, long coordinates)
+    {
+        RC bounds;
+        object->GetRc(&bounds, coordinates);
+        return {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+    }
+
+    static int Resolve(void *context, MMI32 *scale)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            const auto movie = h.app._pstdio ? h.app._pstdio->Pmvie() : nullptr;
+            h.view = movie ? static_cast<PMovieView>(movie->PddgGet(0)) : nullptr;
+            const auto &host = KauaiSDL::Main();
+            h.root = GraphicsObject::PgobFromHwnd(static_cast<CoreNative::WindowHandle>(host.WindowToken()));
+            *scale = movie ? movie->Pbwld()->RenderScale() : 1;
+            return int(h.view && h.root);
+        });
+    }
+
+    static int Describe(void *context, MMStudioPresentationView *out)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            out->native = Bounds(h.root, cooLocal);
+            out->viewport = Bounds(h.view, cooHwnd);
+            out->movie_serial = h.view->SuperSizeFrameSerial();
+            out->grid = h.view->Grid();
+            if (auto frame = h.app._pkwa->PgobFromHid(kidFrameText))
+                out->counters[0] = Bounds(frame, cooHwnd);
+            if (auto scene = h.app._pkwa->PgobFromHid(kidSceneText))
+                out->counters[1] = Bounds(scene, cooHwnd);
+            return 1;
+        });
+    }
+
+    static int Allocate(void *context, const MMPixelRect *bounds, void **out)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+            const auto port = GraphicsPort::PgptNewOffscreen(&rect, 32);
+            if (!port)
+                PushErc(ercGfxCantDraw);
+            *out = port;
+            return int(port != nullptr);
+        });
+    }
+
+    static int Lock(void *context, void *snapshot, MMPixelSurface *canvas, MMPixelSurface *previous)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            return int(h.canvasLock.Acquire(h.root->Pgpt(), *canvas) &&
+                       h.snapshotLock.Acquire(static_cast<PGraphicsPort>(snapshot), *previous));
+        });
+    }
+
+    static int RefreshMovie(void *context, MMU32 *serial)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            h.view->PgptSuperSizeFrame(true, true);
+            *serial = h.view->SuperSizeFrameSerial();
+            return 1;
+        });
+    }
+
+    static int Draw(void *context, void *port, const MMPixelRect *scaled, const MMPixelRect *dirty)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            RC target(scaled->left, scaled->top, scaled->right, scaled->bottom);
+            RC clip(dirty->left, dirty->top, dirty->right, dirty->bottom);
+            h.root->DrawTree(static_cast<PGraphicsPort>(port), &target, &clip, fgobUseVis | fgobUseCache);
+            return 1;
+        });
+    }
+
+    static int Publish(void *context, void *port, const MMPixelRect *scaled, MMU32 serial)
+    {
+        auto &h = *static_cast<StudioPresentationHost *>(context);
+        return h.Guard([&] {
+            PixelLock lock;
+            MMPixelSurface pixels;
+            if (!lock.Acquire(static_cast<PGraphicsPort>(port), pixels))
+                return 0;
+            return int(KauaiSDL::Main().SetPresentationPixels(pixels.pixels, scaled->right, scaled->bottom,
+                                                             pixels.pitch, true, serial));
+        });
+    }
+
+    const MMStudioPresentationServices services{
+        this, Resolve, Describe, Allocate, ReleaseStudioPresentationPort,
+        [](void *) { KauaiSDL::Main().SetPresentationPixels(nullptr); },
+        Lock,
+        [](void *context) {
+            auto &h = *static_cast<StudioPresentationHost *>(context);
+            h.snapshotLock.Unlock();
+            h.canvasLock.Unlock();
+        },
+        RefreshMovie, Draw, Publish};
+};
+
+void Application::_DrawStudioPresentation()
+{
+    StudioPresentationHost host(*this);
+    mm_studio_present(&_studioPresentation, _fMovieTransition, &host.services);
+    host.Rethrow();
 }
 void Application::_DispatchEvt(PEVT event)
 {
@@ -5879,8 +5906,8 @@ void Application::MarkMem(void)
     AssertThis(0);
     Application_PAR::MarkMem();
 #ifdef KAUAI_SDL3
-    MarkMemObj(_pgptStudioPresentation);
-    MarkMemObj(_pgptStudioSnapshot);
+    MarkMemObj(static_cast<PGraphicsPort>(_studioPresentation.port));
+    MarkMemObj(static_cast<PGraphicsPort>(_studioPresentation.snapshot));
 #endif
     MarkMemObj(vptagm);
     mm_brender_texture_mark(static_cast<MMTextureOwner *>(mm_brender_material_shade()->texture));

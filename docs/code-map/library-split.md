@@ -6327,6 +6327,13 @@ transitions and rejects pointer input outside the active movie or
 while the user has paused. Studio binds the window crop, port, font,
 and SDL frame publication.
 
+The scaled Studio presentation cache in `movie_edit.c` owns the window
+port and its native-resolution snapshot. It compares pixel rows, keeps
+four control bands separate from the movie viewport, expands damaged
+counter cells, and repaints the movie when its frame serial changes.
+Direct editing can refresh the cached movie frame before the repaint.
+Studio binds the ports, tree drawing, and SDL publication.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

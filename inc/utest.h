@@ -102,14 +102,9 @@ class Application : public Application_PAR
 #ifdef KAUAI_SDL3
     MMMovieOnlyPresentation _movieOnly{};
     struct MovieOnlyHost;
+    MMStudioPresentation _studioPresentation{};
+    struct StudioPresentationHost;
     bool _fMovieTransition = false;
-    PGraphicsPort _pgptStudioPresentation = nullptr;
-    RC _rcStudioPresentation;
-    PGraphicsPort _pgptStudioSnapshot = nullptr;
-    LegacyUlong _studioMovieSerial = 0;
-    LegacyUlong _studioPresentationSerial = 0;
-    long _studioViewGrid = 0;
-    bool _fDrawingStudioPresentation = false;
     void _DrawStudioPresentation();
 #endif
     PTheater _ptatr;                 // Current theater

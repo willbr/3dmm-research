@@ -3642,8 +3642,11 @@ completed indexed frame when needed.
 C89 now manages Studio's movie-only presentation. It enters and leaves
 the cropped viewport, places the pause overlay, chooses indexed or RGB
 frames, and filters pointer input against the active viewport.
-Next, move scaled Studio presentation damage tracking into C89,
-including the control bands, movie region, and redraw decisions.
+C89 now tracks damage in scaled Studio presentation. It compares the
+native canvas with its snapshot, expands changed counter cells, and
+decides when to refresh or repaint the movie and control bands.
+Next, move Studio's transition copy routing into C89, including the
+palette transition in the movie viewport and ordinary copies around it.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

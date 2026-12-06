@@ -11,6 +11,7 @@
 #include "mm/sound_resource.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
+#include <string.h>
 
 void mm_movie_view_init(MMMovieViewState *view, long width, long height)
 {
@@ -226,6 +227,206 @@ int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *state, int has_
 
 #undef ONLY_TRY
 #undef ONLY_CALL
+
+enum { STUDIO_MOVIE_BAND = 4, STUDIO_BANDS = 5 };
+
+static int studio_rect_empty(const MMPixelRect *r)
+{
+    return r->left >= r->right || r->top >= r->bottom;
+}
+
+static int studio_rect_equal(const MMPixelRect *a, const MMPixelRect *b)
+{
+    return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
+}
+
+static void merge_studio_damage(MMPixelRect *out, const MMPixelRect *region, const MMPixelRect *band)
+{
+    MMPixelRect clip = *region;
+    mm_pixel_rect_intersect(&clip, band);
+    if (studio_rect_empty(&clip))
+        return;
+    if (studio_rect_empty(out))
+    {
+        *out = clip;
+        return;
+    }
+    if (clip.left < out->left) out->left = clip.left;
+    if (clip.top < out->top) out->top = clip.top;
+    if (clip.right > out->right) out->right = clip.right;
+    if (clip.bottom > out->bottom) out->bottom = clip.bottom;
+}
+
+static void studio_control_bands(const MMPixelRect *native, const MMPixelRect *viewport, MMPixelRect *bands)
+{
+    MMPixelRect movie = *viewport;
+    mm_pixel_rect_intersect(&movie, native);
+    bands[0] = *native;
+    if (studio_rect_empty(&movie))
+        return;
+    bands[0].bottom = movie.top;
+    bands[1] = *native;
+    bands[1].top = movie.bottom;
+    bands[2] = bands[3] = movie;
+    bands[2].left = native->left;
+    bands[2].right = movie.left;
+    bands[3].left = movie.right;
+    bands[3].right = native->right;
+    bands[STUDIO_MOVIE_BAND] = movie;
+}
+
+static int scan_studio_damage(const MMStudioPresentationView *view, const MMPixelSurface *canvas,
+                              const MMPixelSurface *snapshot, int repaint, MMPixelRect *dirty,
+                              MMPixelRect *bands)
+{
+    MMI32 width, height, y;
+    size_t bytes;
+    int i, j;
+    if (!mm_pixel_rect_extent(&view->native, &width, &height) || !mm_pixel_surface_valid(canvas) ||
+        !mm_pixel_surface_valid(snapshot) || canvas->depth != 32 || snapshot->depth != 32 ||
+        canvas->width < width || snapshot->width < width || canvas->height < height || snapshot->height < height)
+        return 0;
+    studio_control_bands(&view->native, &view->viewport, bands);
+    bytes = (size_t)width * 4;
+    for (y = 0; y < height; ++y)
+    {
+        const unsigned char *source = (const unsigned char *)canvas->pixels + (size_t)y * canvas->pitch;
+        unsigned char *previous = (unsigned char *)snapshot->pixels + (size_t)y * snapshot->pitch;
+        MMI32 first = 0, last = width;
+        MMPixelRect row;
+        if (!repaint)
+        {
+            if (!memcmp(source, previous, bytes))
+                continue;
+            while (first < last && !memcmp(source + (size_t)first * 4, previous + (size_t)first * 4, 4))
+                ++first;
+            while (last > first && !memcmp(source + (size_t)(last - 1) * 4, previous + (size_t)(last - 1) * 4, 4))
+                --last;
+        }
+        row.left = view->native.left + first;
+        row.right = view->native.left + last;
+        row.top = view->native.top + y;
+        row.bottom = row.top + 1;
+        for (i = 0; i < STUDIO_BANDS; ++i)
+            merge_studio_damage(&dirty[i], &row, &bands[i]);
+        memcpy(previous, source, bytes);
+    }
+    /* Scaled counter glyphs can extend beyond the changed native ink. */
+    for (j = 0; j < 2; ++j)
+        for (i = 0; i < STUDIO_MOVIE_BAND; ++i)
+        {
+            MMPixelRect hit = dirty[i];
+            mm_pixel_rect_intersect(&hit, &view->counters[j]);
+            if (!studio_rect_empty(&hit))
+                merge_studio_damage(&dirty[i], &view->counters[j], &bands[i]);
+        }
+    return 1;
+}
+
+void mm_studio_presentation_dispose(MMStudioPresentation *state, void (*release)(void *))
+{
+    if (state->port)
+        release(state->port);
+    if (state->snapshot)
+        release(state->snapshot);
+    state->port = state->snapshot = NULL;
+}
+
+static int studio_presentation_resize(MMStudioPresentation *state, const MMPixelRect *native,
+                                      const MMPixelRect *scaled, const MMStudioPresentationServices *s)
+{
+    void *port, *snapshot;
+    int status = s->allocate(s->context, scaled, &port);
+    if (status <= 0)
+        return status;
+    status = s->allocate(s->context, native, &snapshot);
+    if (status <= 0)
+    {
+        s->release(port);
+        return status;
+    }
+    s->clear(s->context);
+    mm_studio_presentation_dispose(state, s->release);
+    state->port = port;
+    state->snapshot = snapshot;
+    state->native = *native;
+    state->scaled = *scaled;
+    state->repaint = 1;
+    return 1;
+}
+
+int mm_studio_present(MMStudioPresentation *state, int transitioning, const MMStudioPresentationServices *s)
+{
+    MMStudioPresentationView view = {0};
+    MMPixelSurface canvas, snapshot;
+    MMPixelRect scaled, bands[STUDIO_BANDS] = {{0}}, dirty[STUDIO_BANDS] = {{0}};
+    int i, status, changed = 0;
+    if (state->drawing)
+        return 0;
+    status = s->resolve(s->context, &view.scale);
+    if (status < 0)
+        return status;
+    if (!status || view.scale <= 1 || transitioning)
+    {
+        s->clear(s->context);
+        if (view.scale == 1)
+            mm_studio_presentation_dispose(state, s->release);
+        return 0;
+    }
+    status = s->describe(s->context, &view);
+    if (status <= 0)
+        goto clear;
+    if (!scaled_movie_bounds(&view.native, view.scale, &scaled))
+    {
+        status = 0;
+        goto clear;
+    }
+    if (!state->port || !studio_rect_equal(&state->scaled, &scaled) || !studio_rect_equal(&state->native, &view.native))
+    {
+        status = studio_presentation_resize(state, &view.native, &scaled, s);
+        if (status <= 0)
+            goto clear;
+    }
+    status = s->lock(s->context, state->snapshot, &canvas, &snapshot);
+    if (status > 0)
+        status = scan_studio_damage(&view, &canvas, &snapshot, state->repaint || state->view_grid != view.grid,
+                                    dirty, bands);
+    s->unlock(s->context);
+    if (status <= 0)
+        goto clear;
+    state->repaint = 1;
+    if (!studio_rect_empty(&dirty[STUDIO_MOVIE_BAND]) && state->movie_serial == view.movie_serial)
+    {
+        status = s->refresh_movie(s->context, &view.movie_serial);
+        if (status < 0)
+            goto clear;
+    }
+    if (state->movie_serial != view.movie_serial)
+        dirty[STUDIO_MOVIE_BAND] = bands[STUDIO_MOVIE_BAND];
+    state->drawing = 1;
+    for (i = 0; i < STUDIO_BANDS; ++i)
+        if (!studio_rect_empty(&dirty[i]))
+        {
+            status = s->draw(s->context, state->port, &scaled, &dirty[i]);
+            if (status <= 0)
+                break;
+            changed = 1;
+        }
+    state->drawing = 0;
+    if (status <= 0)
+        goto clear;
+    state->repaint = 0;
+    state->movie_serial = view.movie_serial;
+    state->view_grid = view.grid;
+    if (changed && ++state->serial == 0)
+        ++state->serial;
+    status = s->publish(s->context, state->port, &scaled, state->serial);
+    if (status > 0)
+        return status;
+clear:
+    s->clear(s->context);
+    return status;
+}
 
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
 #define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)

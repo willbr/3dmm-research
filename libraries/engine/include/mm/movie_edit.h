@@ -225,6 +225,42 @@ extern "C"
                               const MMMovieOnlyServices *);
     int mm_movie_only_accepts_pointer(const MMMovieOnlyPresentation *, int has_movie, int paused, MMI32 x, MMI32 y);
 
+    typedef struct MMStudioPresentation
+    {
+        void *port, *snapshot;
+        MMPixelRect native, scaled;
+        MMU32 movie_serial, serial;
+        MMI32 view_grid;
+        int drawing, repaint;
+    } MMStudioPresentation;
+    typedef struct MMStudioPresentationView
+    {
+        MMPixelRect native, viewport, counters[2];
+        MMI32 scale, grid;
+        MMU32 movie_serial;
+    } MMStudioPresentationView;
+    typedef struct MMStudioPresentationServices
+    {
+        void *context;
+        /* Resolve supplies scale even without a live view. Empty counter
+         * rectangles are ignored. Allocate transfers a port only on success. */
+        int (*resolve)(void *, MMI32 *scale);
+        int (*describe)(void *, MMStudioPresentationView *);
+        int (*allocate)(void *, const MMPixelRect *, void **);
+        void (*release)(void *port);
+        void (*clear)(void *);
+        /* Even a partial or failed lock is followed by unlock. */
+        int (*lock)(void *, void *snapshot, MMPixelSurface *canvas, MMPixelSurface *previous);
+        void (*unlock)(void *);
+        int (*refresh_movie)(void *, MMU32 *serial);
+        int (*draw)(void *, void *port, const MMPixelRect *scaled, const MMPixelRect *dirty);
+        int (*publish)(void *, void *port, const MMPixelRect *scaled, MMU32 serial);
+    } MMStudioPresentationServices;
+    /* Zero-initialize the cache. Draw may re-enter the presentation. Dispose
+     * after withdrawing the borrowed pixels from the host. */
+    int mm_studio_present(MMStudioPresentation *, int transitioning, const MMStudioPresentationServices *);
+    void mm_studio_presentation_dispose(MMStudioPresentation *, void (*release)(void *));
+
     typedef struct MMMovieViewState
     {
         long width, height, tool;
