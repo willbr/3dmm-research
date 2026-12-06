@@ -261,6 +261,21 @@ extern "C"
     int mm_studio_present(MMStudioPresentation *, int transitioning, const MMStudioPresentationServices *);
     void mm_studio_presentation_dispose(MMStudioPresentation *, void (*release)(void *));
 
+    typedef struct MMStudioTransitionServices
+    {
+        void *context;
+        void (*clear_presentation)(void *); /* Optional when the host displays the native canvas. */
+        int (*workspace)(void *, MMPixelRect *);
+        int (*copy)(void *, const MMPixelRect *source, const MMPixelRect *destination);
+        int (*transition)(void *, const MMPixelRect *source, const MMPixelRect *destination);
+    } MMStudioTransitionServices;
+    /* A pending transition suspends scaled presentation while the host draws.
+     * Equal-sized rectangles let an animated transition split the copy across
+     * the workspace. A copy wholly outside it leaves the transition pending.
+     * Negative callback results stop dispatch and restore the active flag. */
+    int mm_studio_transition_copy(int *active, MMI32 kind, const MMPixelRect *source,
+                                  const MMPixelRect *destination, const MMStudioTransitionServices *);
+
     typedef struct MMMovieViewState
     {
         long width, height, tool;

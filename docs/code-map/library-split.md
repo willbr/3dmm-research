@@ -6334,6 +6334,13 @@ counter cells, and repaints the movie when its frame serial changes.
 Direct editing can refresh the cached movie frame before the repaint.
 Studio binds the ports, tree drawing, and SDL publication.
 
+Studio's offscreen transition copy also uses C89. It reuses the control
+bands to split the damaged rectangle around the movie viewport and
+translates each slice into the source coordinates. An outside-only copy
+leaves the palette transition pending. A cut or a movie without a
+workspace uses the whole copy rectangle. Scaled publication stays
+suspended through the synchronous transition.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

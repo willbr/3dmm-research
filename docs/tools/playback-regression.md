@@ -34241,3 +34241,30 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T063942Z-9f7b536b` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 Studio transition copy routing (6 December 2026)
+
+The engine fixture checks whole copies for cuts and missing workspaces,
+and checks the exact source and destination rectangles for a split
+animated transition. It covers partial overlap, outside-only copies,
+and restoration of the presentation guard after a host error or a
+nested copy. A control-only copy leaves the palette transition pending.
+
+Live Studio exercised ordinary playback through a dissolve at 2x and
+then movie-only play, pause, resume, and restoration. Ten idle Studio
+and paused movie-only captures matched the preceding build pixel for
+pixel. The Studio binding also compiled in a classic Win32 x64 build.
+
+The C source and fixture compiled in strict C89 on Windows x86 and x64
+and Linux x64. Marcus rebuilt and relaunched. The portable run passed
+79 of 80 checks. `movie-save-load` passed on a later isolated retry after
+the intermittent template construction mismatch. Classic Win32 passed
+all 21 x64 checks and all six x86 checks. Native SDL passed 18 of 19 and
+reproduced the existing System font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T064707Z-5b902988` completed nine runs. The 24 caption comparison
+statuses and 12 dissolve comparison statuses stayed the same as their
+prior retail-baseline runs. All nine Studio V3dmm checks passed, and all
+six VMM outputs matched the preceding build.

@@ -5,6 +5,7 @@
 #include "mm/actor_transform_edit.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/graphics_transition.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
@@ -425,6 +426,58 @@ int mm_studio_present(MMStudioPresentation *state, int transitioning, const MMSt
         return status;
 clear:
     s->clear(s->context);
+    return status;
+}
+
+int mm_studio_transition_copy(int *active, MMI32 kind, const MMPixelRect *source,
+                              const MMPixelRect *destination, const MMStudioTransitionServices *s)
+{
+    const int was_active = *active;
+    MMPixelRect workspace, bands[STUDIO_BANDS] = {{0}};
+    MMI32 sw, sh, dw, dh;
+    MMU32 x, y;
+    int i, status;
+    if (kind == MM_GRAPHICS_MOVIE_NONE)
+        return s->copy(s->context, source, destination);
+
+    *active = 1;
+    if (s->clear_presentation)
+        s->clear_presentation(s->context);
+    if (kind == MM_GRAPHICS_MOVIE_CUT || !mm_pixel_rect_extent(source, &sw, &sh) ||
+        !mm_pixel_rect_extent(destination, &dw, &dh) || sw != dw || sh != dh)
+    {
+        status = s->transition(s->context, source, destination);
+        goto finish;
+    }
+    status = s->workspace(s->context, &workspace);
+    if (status < 0)
+        goto finish;
+    if (!status)
+    {
+        status = s->transition(s->context, source, destination);
+        goto finish;
+    }
+
+    studio_control_bands(destination, &workspace, bands);
+    x = (MMU32)source->left - (MMU32)destination->left;
+    y = (MMU32)source->top - (MMU32)destination->top;
+    for (i = 0; i < STUDIO_BANDS; ++i)
+        if (!studio_rect_empty(&bands[i]))
+        {
+            const MMPixelRect *target = &bands[i];
+            MMPixelRect from;
+            from.left = mm_signed_word((MMU32)target->left + x);
+            from.right = mm_signed_word((MMU32)target->right + x);
+            from.top = mm_signed_word((MMU32)target->top + y);
+            from.bottom = mm_signed_word((MMU32)target->bottom + y);
+            status = i == STUDIO_MOVIE_BAND ? s->transition(s->context, &from, target) :
+                                             s->copy(s->context, &from, target);
+            if (status < 0)
+                break;
+        }
+
+finish:
+    *active = was_active;
     return status;
 }
 

@@ -50,9 +50,10 @@
 #include "studio_shortcuts.h"
 #endif
 #include "studio.h"
-#ifdef KAUAI_SDL3
 #include <exception>
 #include "document_storage_host.h"
+#include "mm/graphics_transition.h"
+#ifdef KAUAI_SDL3
 #include "studio_pack_options.h"
 #include "studio_v3dmm.h"
 #endif
@@ -3063,105 +3064,62 @@ void Application::_CopyPixels(PGraphicsEnvironment pgnvSrc, RC *prcSrc, PGraphic
     AssertPo(pgnvDst, 0);
     AssertVarMem(prcDst);
 
-    PMovie pmvie = _Pmvie(); // Get the current movie, if any
-    PGraphicsObject pgob;
-    RC rcDst, rcSrc, rcWorkspace;
+    static_assert(static_cast<int>(transNil) == MM_GRAPHICS_MOVIE_NONE &&
+                  static_cast<int>(transCut) == MM_GRAPHICS_MOVIE_CUT, "Studio transition codes");
+    const auto movie = _Pmvie();
+    const auto kind = movie ? static_cast<MMI32>(movie->Trans()) : MM_GRAPHICS_MOVIE_NONE;
+    Assert(kind == MM_GRAPHICS_MOVIE_NONE ||
+               (prcSrc->Dyp() == prcDst->Dyp() && prcSrc->Dxp() == prcDst->Dxp()), "rc's are scaled");
 
-    if (pmvie == pvNil || pmvie->Trans() == transNil)
+    struct TransitionCopyHost : DocumentStorageHost
     {
-        Application_PAR::_CopyPixels(pgnvSrc, prcSrc, pgnvDst, prcDst);
-        return;
-    }
-
+        Application &app;
+        PMovie movie;
+        PGraphicsEnvironment from, to;
+        TransitionCopyHost(Application &app, PMovie movie, PGraphicsEnvironment from, PGraphicsEnvironment to)
+            : DocumentStorageHost(nullptr), app(app), movie(movie), from(from), to(to) {}
+    } host(*this, movie, pgnvSrc, pgnvDst);
+    const MMStudioTransitionServices services{
+        &host,
 #ifdef KAUAI_SDL3
-    // Preserve the original palette-based transition presentation.
-    struct TransitionGuard
-    {
-        bool &active;
-        TransitionGuard(bool &value) : active(value)
-        {
-            active = true;
-        }
-        ~TransitionGuard()
-        {
-            active = false;
-        }
-    } transitionGuard(_fMovieTransition);
-    KauaiSDL::Main().SetPresentationPixels(nullptr);
+        [](void *) { KauaiSDL::Main().SetPresentationPixels(nullptr); },
+#else
+        nullptr,
 #endif
-
-    Assert(prcSrc->Dyp() == prcDst->Dyp() && prcSrc->Dxp() == prcDst->Dxp(), "rc's are scaled");
-
-    // Need to do a transition, but if it's a slow transition (not a cut),
-    // we want to do a regular copy on all the areas around the workspace,
-    // then the slow transition on just the workspace.
-
-    pgob = Pkwa()->PgobFromHid(kidWorkspace);
-
-    if (pgob == pvNil || pmvie->Trans() == transCut)
-    {
-        pmvie->DoTrans(pgnvDst, pgnvSrc, prcDst, prcSrc);
-        return;
-    }
-
-    // NOTE: This code assumes that the following will base rcWorkspace
-    // in the same coordinate system as prcDst, which is always true
-    // according to ShonK.
-    pgob->GetRc(&rcWorkspace, cooHwnd);
-
-    // Do the areas around the workspace without the transition
-    if (prcDst->ypTop < rcWorkspace.ypTop)
-    {
-        rcSrc = *prcSrc;
-        rcSrc.ypBottom = rcWorkspace.ypTop + (rcSrc.ypTop - prcDst->ypTop);
-        rcDst = *prcDst;
-        rcDst.ypBottom = rcWorkspace.ypTop;
-        Application_PAR::_CopyPixels(pgnvSrc, &rcSrc, pgnvDst, &rcDst);
-    }
-
-    if (prcDst->ypBottom > rcWorkspace.ypBottom)
-    {
-        rcSrc = *prcSrc;
-        rcSrc.ypTop = rcWorkspace.ypBottom + (rcSrc.ypTop - prcDst->ypTop);
-        rcDst = *prcDst;
-        rcDst.ypTop = rcWorkspace.ypBottom;
-        Application_PAR::_CopyPixels(pgnvSrc, &rcSrc, pgnvDst, &rcDst);
-    }
-    if (prcDst->xpLeft < rcWorkspace.xpLeft)
-    {
-        rcSrc.ypTop = rcWorkspace.ypTop + (prcSrc->ypTop - prcDst->ypTop);
-        rcSrc.ypBottom = rcWorkspace.ypBottom + (prcSrc->ypTop - prcDst->ypTop);
-        rcSrc.xpLeft = prcSrc->xpLeft;
-        rcSrc.xpRight = rcWorkspace.xpLeft + (prcSrc->xpLeft - prcDst->xpLeft);
-        rcDst = *prcDst;
-        rcDst.xpRight = rcWorkspace.xpLeft;
-        rcDst.ypTop = rcWorkspace.ypTop;
-        rcDst.ypBottom = rcWorkspace.ypBottom;
-        Application_PAR::_CopyPixels(pgnvSrc, &rcSrc, pgnvDst, &rcDst);
-    }
-
-    if (prcDst->xpRight > rcWorkspace.xpRight)
-    {
-        rcSrc.ypTop = rcWorkspace.ypTop + (prcSrc->ypTop - prcDst->ypTop);
-        rcSrc.ypBottom = rcWorkspace.ypBottom + (prcSrc->ypTop - prcDst->ypTop);
-        rcSrc.xpLeft = rcWorkspace.xpRight + (prcSrc->xpLeft - prcDst->xpLeft);
-        rcSrc.xpRight = prcSrc->xpRight;
-        rcDst = *prcDst;
-        rcDst.xpLeft = rcWorkspace.xpRight;
-        rcDst.ypTop = rcWorkspace.ypTop;
-        rcDst.ypBottom = rcWorkspace.ypBottom;
-        Application_PAR::_CopyPixels(pgnvSrc, &rcSrc, pgnvDst, &rcDst);
-    }
-
-    //
-    // Now do the workspace copy, with the transition
-    //
-    if (rcWorkspace.FIntersect(prcDst))
-    {
-        rcSrc = rcWorkspace;
-        rcSrc.Offset(prcSrc->xpLeft - prcDst->xpLeft, prcSrc->ypTop - prcDst->ypTop);
-        pmvie->DoTrans(pgnvDst, pgnvSrc, &rcWorkspace, &rcSrc);
-    }
+        [](void *context, MMPixelRect *out) {
+            auto &h = *static_cast<TransitionCopyHost *>(context);
+            return h.Guard([&] {
+                const auto workspace = h.app.Pkwa()->PgobFromHid(kidWorkspace);
+                if (!workspace)
+                    return 0;
+                RC rect;
+                workspace->GetRc(&rect, cooHwnd);
+                *out = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+                return 1;
+            });
+        },
+        [](void *context, const MMPixelRect *source, const MMPixelRect *destination) {
+            auto &h = *static_cast<TransitionCopyHost *>(context);
+            return h.Guard([&] {
+                RC src(source->left, source->top, source->right, source->bottom);
+                RC dst(destination->left, destination->top, destination->right, destination->bottom);
+                h.app.Application_PAR::_CopyPixels(h.from, &src, h.to, &dst);
+                return 1;
+            });
+        },
+        [](void *context, const MMPixelRect *source, const MMPixelRect *destination) {
+            auto &h = *static_cast<TransitionCopyHost *>(context);
+            return h.Guard([&] {
+                RC src(source->left, source->top, source->right, source->bottom);
+                RC dst(destination->left, destination->top, destination->right, destination->bottom);
+                h.movie->DoTrans(h.to, h.from, &dst, &src);
+                return 1;
+            });
+        }};
+    const MMPixelRect source{prcSrc->xpLeft, prcSrc->ypTop, prcSrc->xpRight, prcSrc->ypBottom};
+    const MMPixelRect destination{prcDst->xpLeft, prcDst->ypTop, prcDst->xpRight, prcDst->ypBottom};
+    mm_studio_transition_copy(&_studioTransition, kind, &source, &destination, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -5241,7 +5199,7 @@ void Application::EndMovieOnlyPlayback()
 void Application::DrawHostOverlay(PGraphicsEnvironment pgnv)
 {
     MovieOnlyHost host(*this, pgnv);
-    mm_movie_only_present(&_movieOnly, _studioPresentation.drawing, _fMovieTransition, &host.services);
+    mm_movie_only_present(&_movieOnly, _studioPresentation.drawing, _studioTransition, &host.services);
     host.Rethrow();
 }
 struct Application::StudioPresentationHost : DocumentStorageHost
@@ -5385,7 +5343,7 @@ struct Application::StudioPresentationHost : DocumentStorageHost
 void Application::_DrawStudioPresentation()
 {
     StudioPresentationHost host(*this);
-    mm_studio_present(&_studioPresentation, _fMovieTransition, &host.services);
+    mm_studio_present(&_studioPresentation, _studioTransition, &host.services);
     host.Rethrow();
 }
 void Application::_DispatchEvt(PEVT event)

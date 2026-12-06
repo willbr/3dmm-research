@@ -42,6 +42,7 @@ typedef struct MMGraphicsDissolvePixels
 
 enum MMGraphicsMovieTransitionKind
 {
+    MM_GRAPHICS_MOVIE_NONE = -1,
     MM_GRAPHICS_MOVIE_CUT = 0,
     MM_GRAPHICS_MOVIE_FADE_BLACK = 1,
     MM_GRAPHICS_MOVIE_FADE_WHITE = 2,

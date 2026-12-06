@@ -99,12 +99,12 @@ class Application : public Application_PAR
     bool _fOnscreenDrawing;
     MMResourceCache *_bootResources = nullptr;
     PStudio _pstdio;               // Current studio
+    int _studioTransition = 0;
 #ifdef KAUAI_SDL3
     MMMovieOnlyPresentation _movieOnly{};
     struct MovieOnlyHost;
     MMStudioPresentation _studioPresentation{};
     struct StudioPresentationHost;
-    bool _fMovieTransition = false;
     void _DrawStudioPresentation();
 #endif
     PTheater _ptatr;                 // Current theater

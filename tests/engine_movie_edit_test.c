@@ -3,6 +3,7 @@
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/graphics_transition.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
@@ -2604,6 +2605,109 @@ static int studio_presentation_damage(void)
     return 0;
 }
 
+typedef struct StudioTransitionProbe
+{
+    MMPixelRect workspace, sources[5], destinations[5];
+    char trace[8];
+    int count, copies, active, during_copy, found, fail_copy;
+} StudioTransitionProbe;
+
+static void studio_transition_event(StudioTransitionProbe *probe, char action)
+{
+    probe->trace[probe->count++] = action;
+    probe->trace[probe->count] = '\0';
+}
+
+static void studio_transition_clear(void *context)
+{
+    StudioTransitionProbe *probe = (StudioTransitionProbe *)context;
+    studio_transition_event(probe, probe->active ? 'C' : '!');
+}
+
+static int studio_transition_workspace(void *context, MMPixelRect *out)
+{
+    StudioTransitionProbe *probe = (StudioTransitionProbe *)context;
+    studio_transition_event(probe, 'W');
+    *out = probe->workspace;
+    return probe->found;
+}
+
+static int studio_transition_record(StudioTransitionProbe *probe, char action, const MMPixelRect *source,
+                                    const MMPixelRect *destination)
+{
+    if (probe->copies >= 5)
+        return -3;
+    studio_transition_event(probe, action);
+    probe->during_copy = probe->active;
+    probe->sources[probe->copies] = *source;
+    probe->destinations[probe->copies++] = *destination;
+    return probe->copies == probe->fail_copy ? -2 : 1;
+}
+
+static int studio_transition_plain(void *context, const MMPixelRect *source, const MMPixelRect *destination)
+{
+    return studio_transition_record((StudioTransitionProbe *)context, 'P', source, destination);
+}
+
+static int studio_transition_apply(void *context, const MMPixelRect *source, const MMPixelRect *destination)
+{
+    return studio_transition_record((StudioTransitionProbe *)context, 'T', source, destination);
+}
+
+static int studio_transition_copy(void)
+{
+    StudioTransitionProbe probe = {0};
+    MMStudioTransitionServices services = {NULL, studio_transition_clear, studio_transition_workspace,
+                                           studio_transition_plain, studio_transition_apply};
+    const MMPixelRect source = {10, 20, 210, 180}, destination = {30, 40, 230, 200};
+    const MMPixelRect workspace = {80, 65, 181, 175}, outside = {0, 0, 28, 31};
+    const MMPixelRect partial = {75, 85, 95, 115}, translated = {10, 5, 30, 35};
+    services.context = &probe;
+    probe.workspace = workspace;
+
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_NONE, &source, &destination, &services) == 1);
+    CHECK(!strcmp(probe.trace, "P") && !probe.during_copy && !probe.active);
+    CHECK(view_draw_rect(&probe.sources[0], 10, 20, 210, 180));
+    probe.count = probe.copies = 0;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_CUT, &source, &destination, &services) == 1);
+    CHECK(!strcmp(probe.trace, "CT") && probe.during_copy && !probe.active);
+    CHECK(view_draw_rect(&probe.destinations[0], 30, 40, 230, 200));
+    probe.count = probe.copies = 0;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_DISSOLVE, &source, &destination, &services) == 1);
+    CHECK(!strcmp(probe.trace, "CWT") && !probe.active);
+
+    probe.count = probe.copies = 0;
+    probe.found = 1;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_DISSOLVE, &source, &destination, &services) == 1);
+    CHECK(!strcmp(probe.trace, "CWPPPPT") && !probe.active);
+    CHECK(view_draw_rect(&probe.destinations[0], 30, 40, 230, 65) && view_draw_rect(&probe.sources[0], 10, 20, 210, 45));
+    CHECK(view_draw_rect(&probe.destinations[1], 30, 175, 230, 200) && view_draw_rect(&probe.sources[1], 10, 155, 210, 180));
+    CHECK(view_draw_rect(&probe.destinations[2], 30, 65, 80, 175) && view_draw_rect(&probe.sources[2], 10, 45, 60, 155));
+    CHECK(view_draw_rect(&probe.destinations[3], 181, 65, 230, 175) && view_draw_rect(&probe.sources[3], 161, 45, 210, 155));
+    CHECK(view_draw_rect(&probe.destinations[4], 80, 65, 181, 175) && view_draw_rect(&probe.sources[4], 60, 45, 161, 155));
+
+    probe.count = probe.copies = 0;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_FADE_BLACK, &translated, &partial, &services) == 1);
+    CHECK(!strcmp(probe.trace, "CWPT") && probe.copies == 2);
+    CHECK(view_draw_rect(&probe.destinations[0], 75, 85, 80, 115) && view_draw_rect(&probe.sources[0], 10, 5, 15, 35));
+    CHECK(view_draw_rect(&probe.destinations[1], 80, 85, 95, 115) && view_draw_rect(&probe.sources[1], 15, 5, 30, 35));
+    probe.count = probe.copies = 0;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_BLACK, &outside, &outside, &services) == 1);
+    CHECK(!strcmp(probe.trace, "CWP") && view_draw_rect(&probe.destinations[0], 0, 0, 28, 31));
+
+    probe.count = probe.copies = 0;
+    probe.active = 1;
+    probe.fail_copy = 2;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_DISSOLVE, &source, &destination, &services) == -2);
+    CHECK(!strcmp(probe.trace, "CWPP") && probe.active);
+    probe.count = probe.copies = 0;
+    probe.active = 0;
+    probe.found = -4;
+    CHECK(mm_studio_transition_copy(&probe.active, MM_GRAPHICS_MOVIE_DISSOLVE, &source, &destination, &services) == -4);
+    CHECK(!strcmp(probe.trace, "CW") && !probe.active);
+    return 0;
+}
+
 static int view_tool_tag(void)
 {
     MMMovieViewState view = {0};
@@ -4041,7 +4145,7 @@ static int view_undo_commands(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
-        studio_presentation_damage() || view_tool_switch() || hover_cursors() ||
+        studio_presentation_damage() || studio_transition_copy() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
