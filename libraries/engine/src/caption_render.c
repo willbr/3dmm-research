@@ -86,7 +86,7 @@ int mm_caption_draw_stack(const MMCaptionStack *stack, const MMCaptionRow *rows,
 MMI32 mm_caption_scroll_overflow(MMI32 height, MMI32 top, MMI32 bottom)
 {
     double overflow;
-    overflow = (double)height - ((double)bottom - top - 10);
+    overflow = (double)height - ((double)bottom - top - 2 * MM_CAPTION_BORDER);
     return overflow <= 0 ? 0 : overflow >= 2147483647.0 ? 2147483647 : (MMI32)overflow;
 }
 
@@ -120,7 +120,7 @@ void mm_caption_step_scroll(MMCaptionRow *rows, size_t count, MMI32 frame)
     {
         row = &rows[i];
         if (mm_text_box_scroll_frame(row->story, row->first, frame) && row->scroll < row->overflow)
-            ++row->scroll;
+            row->scroll += MM_BOX_SCROLL_PIXELS;
     }
 }
 
@@ -365,7 +365,7 @@ MMI32 mm_caption_layout_width(const MMTextBoxBounds *box, size_t text_length)
     const double width = (double)box->right - box->left, height = (double)box->bottom - box->top;
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || text_length > 65536UL)
         return 0;
-    return max_value(1, (MMI32)width - 2 * MM_CAPTION_INDENT);
+    return max_value(1, mm_text_box_view_width(mm_text_box_inner_extent((MMI32)width)));
 }
 
 typedef struct CaptionPaintState

@@ -243,7 +243,7 @@ int mm_caption_runs_paint(const MMCaptionRuns *runs, MMCaptionCanvas *canvas, co
         glyph.raster_ascent = raster.ascent;
         glyph.density = raster.density;
         glyph.supersampled = scale > 1;
-        glyph.foreground = services->colour(services->context, row->style.foreground);
+        glyph.foreground = services->colour(services->context, mm_text_box_view_foreground(row->style.foreground));
         glyph.background = services->colour(services->context, row->style.background);
         mm_caption_glyph(canvas, box, scroll, &glyph);
     }

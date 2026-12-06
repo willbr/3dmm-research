@@ -33481,3 +33481,46 @@ their retail pixel comparisons. Caption playback suite
 `20261206T022223Z-a048aaaf` completed six 60-frame captures and kept all 24
 prior static and scrolling comparison statuses, including matched frame
 sequence and mixed PCM against retail. The run used `--min-free-mib 1024`.
+
+## C89 text-box viewports (6 December 2026)
+
+The C tests check width-only reflow, publication before scroll-bound
+updates, the live document length, inside-border clipping after scroll,
+and one-pixel scrolling and reset. They also paint explicit RGB black and
+palette-indexed black through the caption renderer. Only explicit RGB
+black changes to yellow.
+
+A Studio-authored movie with explicit RGB black and green text verified
+the foreground policy. Studio's save and reopen trace and movie bytes
+matched the preceding build. Retail and Studio rendered 1,153 yellow
+foreground pixels for the black text and 1,162 green foreground pixels
+for the green text. Marcus previously rendered the first text black.
+The rebuilt Marcus canvas matched the entire retained retail canvas from
+seek suite `20261206T023640Z-c5ce3f2e`. The two port builds also matched all
+240 of their respective Text Acid seek canvases retained in
+`20261204T030045Z-142fcd64`.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 28 C89 syntax checks passed, including Marcus. Marcus rebuilt and
+relaunched from the workspace.
+The C engine and text-box edit, undo, and runtime fixtures passed on
+portable x64, native SDL, and classic Win32 x86 and x64.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched byte for byte.
+All 49 focused portable x64 checks and 15 classic Win32 x64 checks passed.
+Native SDL passed twelve of thirteen checks and reproduced the existing
+24-pixel System font metrics failure in `font-gdi`.
+
+The 260 fresh seek canvases include 160 byte-identical frames and 100
+Marcus frames with only black-to-yellow pixel changes. Of 126,560
+changed pixels, 126,296 now match retail. The other 264 still differ
+from retail. The SDL and Marcus canvases now match one another across
+the static text, scrolling text, and background fixtures.
+
+Caption playback suite `20261206T024011Z-45202c47` completed all six
+60-frame runs. It kept all 24 prior comparison statuses, including
+matched frame sequence and mixed PCM against retail. The run used
+`--min-free-mib 1024`.

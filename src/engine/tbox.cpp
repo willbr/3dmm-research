@@ -28,11 +28,6 @@ RTCLASS(TextBoxBase)
 RTCLASS(TextBoxClipboard)
 
 //
-// How many pixels a scrolling text box scrolls by
-//
-#define kdypScroll 1
-
-//
 //
 // UNDO objects for text boxes
 //
@@ -628,9 +623,91 @@ PTextBoxGobject TextBoxGobject::PtbxgNew(PTBOX ptbox, PGraphicsObjectBlock pgcb)
         return pvNil;
     }
 
-    ptbxg->GetRc(&ptbxg->_rcOld, cooLocal);
+    RC bounds;
+    ptbxg->GetRc(&bounds, cooLocal);
+    ptbxg->_viewportWidth = bounds.Dxp();
     return ptbxg;
 }
+
+struct TextBoxGobject::ViewportHost
+{
+    PTextBoxGobject view;
+    std::exception_ptr exception;
+
+    explicit ViewportHost(PTextBoxGobject view) : view(view) {}
+
+    MMTextBoxViewServices Services() { return {this, Call}; }
+    int Check(int result) const
+    {
+        if (exception)
+            std::rethrow_exception(exception);
+        return result;
+    }
+
+    static MMPixelRect Pack(const RC &rc) { return {rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom}; }
+    static RC Unpack(const MMPixelRect &rc) { return RC(rc.left, rc.top, rc.right, rc.bottom); }
+
+    static int Call(void *context, MMTextBoxViewOperation operation, MMTextBoxViewRequest *request)
+    {
+        auto &host = *static_cast<ViewportHost *>(context);
+        auto &q = *request;
+        try
+        {
+            switch (operation)
+            {
+            case MM_BOX_VIEW_RESIZE_SCROLL:
+                host.view->TextBoxGobject_PAR::_NewRc();
+                break;
+            case MM_BOX_VIEW_TEXT_LENGTH:
+                q.value = host.view->_ptxtb->CpMac();
+                break;
+            case MM_BOX_VIEW_REFLOW:
+                host.view->_Reformat(0, q.value, q.value);
+                break;
+            case MM_BOX_VIEW_NATURAL_HEIGHT:
+            {
+                long height;
+                host.view->GetNaturalSize(pvNil, &height);
+                q.value = height;
+                break;
+            }
+            case MM_BOX_VIEW_SCROLL_TOP:
+                q.value = host.view->_viewport.top;
+                break;
+            case MM_BOX_VIEW_HEIGHT:
+            {
+                RC bounds;
+                host.view->GetRc(&bounds, cooLocal);
+                q.value = bounds.Dyp();
+                break;
+            }
+            case MM_BOX_VIEW_RESET_SCROLL:
+                host.view->_Scroll(scaToVal, scaToVal, 0, 0);
+                break;
+            case MM_BOX_VIEW_GET_POSITION:
+            {
+                RC absolute, relative;
+                host.view->GetPos(&absolute, &relative);
+                q.absolute = Pack(absolute);
+                q.relative = Pack(relative);
+                break;
+            }
+            case MM_BOX_VIEW_SET_POSITION:
+            {
+                RC absolute = Unpack(q.absolute), relative = Unpack(q.relative);
+                host.view->SetPos(&absolute, &relative);
+                break;
+            }
+            }
+            return 1;
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+};
 
 /****************************************************
  *
@@ -650,25 +727,15 @@ void TextBoxGobject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertPvCb(prcClip, size(RC));
 
-    RC rc;
-
-    //
-    // In order to do scrolling text boxex, the easiest
-    // way to get the text to scroll is to grow the DocumentDisplayGraphicsObject
-    // upward (to the top of the screen), but then clip
-    // the drawing to within the border.
-    //
-    // The DocumentDisplayGraphicsObject will automatically be clipped to within
-    // the border GraphicsObject, but the drawn border (dashes and
-    // anchors) must then be subtracted.
-    //
-    GetRc(&rc, cooParent);
-    rc.ypTop = kdzpBorderTbox;
-    MapRc(&rc, cooParent, cooLocal);
-    rc.FIntersect(prcClip);
-    pgnv->ClipRc(&rc);
-
-    TextBoxGobject_PAR::Draw(pgnv, &rc);
+    RC bounds;
+    GetRc(&bounds, cooParent);
+    const auto view = ViewportHost::Pack(bounds);
+    const auto clip = ViewportHost::Pack(*prcClip);
+    MMPixelRect visible;
+    mm_text_box_view_clip(&view, &clip, &visible);
+    RC local = ViewportHost::Unpack(visible);
+    pgnv->ClipRc(&local);
+    TextBoxGobject_PAR::Draw(pgnv, &local);
 }
 
 /***************************************************************************
@@ -857,11 +924,11 @@ bool TextBoxGobject::FPtIn(long xp, long yp)
 long TextBoxGobject::_DxpDoc()
 {
     AssertBaseThis(0);
+    static_assert(kdxpIndentTxtg == MM_BOX_TEXT_INDENT, "caption and rich-text insets must agree");
 
     RC rc;
-
     GetRc(&rc, cooLocal);
-    return (rc.Dxp() - 2 * kdxpIndentTxtg);
+    return mm_text_box_view_width(rc.Dxp());
 }
 
 /***************************************************************************
@@ -881,24 +948,10 @@ void TextBoxGobject::_NewRc(void)
     AssertBaseThis(0);
 
     RC rc;
-
     GetRc(&rc, cooLocal);
-
-    //
-    // Only reformat if the width changes
-    //
-    if (_rcOld.Dxp() == rc.Dxp())
-    {
-        return;
-    }
-
-    _rcOld = rc;
-
-    TextBoxGobject_PAR::_NewRc();
-
-    long cpLim = _ptxtb->CpMac() - 1;
-
-    _Reformat(0, cpLim, cpLim);
+    ViewportHost host(this);
+    const auto services = host.Services();
+    host.Check(mm_text_box_view_resize(&_viewportWidth, rc.Dxp(), &services));
 }
 
 static int TextBoxClipboardCommand(long command)
@@ -1089,21 +1142,9 @@ bool TextBoxGobject::_FDoClip(int action, bool inlineText)
 bool TextBoxGobject::FNeedToScroll()
 {
     AssertThis(0);
-
-    RC rc;
-    long dyp;
-
-    //
-    // Get the height of the remaining text
-    //
-    GetNaturalSize(pvNil, &dyp);
-    dyp -= _viewport.top;
-    GetRc(&rc, cooLocal);
-
-    //
-    // Check vs the height of the box.
-    //
-    return dyp > rc.Dyp();
+    ViewportHost host(this);
+    const auto services = host.Services();
+    return host.Check(mm_text_box_view_needs_scroll(&services)) > 0;
 }
 
 /****************************************************
@@ -1121,19 +1162,9 @@ bool TextBoxGobject::FNeedToScroll()
 void TextBoxGobject::Scroll(long scaVert)
 {
     AssertThis(0);
-
-    RC rcAbs, rcRel;
-
-    if (scaVert == scaNil)
-    {
-        _Scroll(scaToVal, scaToVal, 0, 0);
-    }
-    else
-    {
-        GetPos(&rcAbs, &rcRel);
-        rcAbs.ypTop -= kdypScroll;
-        SetPos(&rcAbs, &rcRel);
-    }
+    ViewportHost host(this);
+    const auto services = host.Services();
+    host.Check(mm_text_box_view_scroll(scaVert, &services));
 }
 
 /****************************************************
@@ -1170,11 +1201,11 @@ bool TextBoxGobject::FTextSelected(void)
 void TextBoxGobject::_FetchChp(long cp, PCHP pchp, long *pcpMin, long *pcpLim)
 {
     TextBoxGobject_PAR::_FetchChp(cp, pchp, pcpMin, pcpLim);
-
-    if (pchp->acrFore == kacrBlack)
-    {
-        pchp->acrFore = kacrYellow;
-    }
+    static_assert(kbRgbAcr == 1, "caption RGB words must use the native tag");
+    const auto foreground = static_cast<MMU32>(pchp->acrFore.LwGet());
+    const auto display = mm_text_box_view_foreground(foreground);
+    if (display != foreground)
+        pchp->acrFore.SetFromLw(display);
 }
 
 #ifdef DEBUG

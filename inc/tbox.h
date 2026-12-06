@@ -108,9 +108,10 @@ class TextBoxGobject : public TextBoxGobject_PAR
 
   private:
     PTextBoxBase _ptbxb; // Enclosing border.
-    RC _rcOld;    // Old rectangle for the ddg.
+    MMI32 _viewportWidth = 0;
     struct ClipboardHost;
     struct ToolHost;
+    struct ViewportHost;
 
     TextBoxGobject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb) : RichTextDocumentGraphicsObject(ptxrd, pgcb)
     {

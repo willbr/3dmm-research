@@ -4572,8 +4572,8 @@ output survives a failed last-frame query. The native headless fixture freezes
 viewless loaded metadata, lifetime, type, selection, bounds and frame behavior.
 C providers cover view creation/reuse/release, order, callback mutation and failure
 prefixes, including freeing state during frame-change release under AddressSanitizer.
-Factory/edit/undo/clipboard control is covered below. Inner view clipping and
-reflow, scroll geometry, and Marcus paint-order storage remain conversion work.
+Factory/edit/undo/clipboard control is covered below. Native view creation
+and activation and Marcus paint-order storage remain conversion work.
 Evidence and limits are in `docs/tools/playback-regression.md`.
 
 `text_box_border.c` computes the outline and eight painted handles and
@@ -4589,6 +4589,16 @@ with the current local bounds, preserving the original undo rule. It
 registers undo using the live scene slot and clears undo when allocation or
 registration fails. Cut and copy notify with the press-time slot after
 ending capture. Paste notifies before ending capture.
+
+The inner view controller in `text_box_runtime.c` publishes a width change
+before updating the scroll bounds, then reads the live document length and
+reflows the text before its terminal paragraph mark. It measures overflow
+using the live viewport top after measuring the text. Each credit step moves
+the view's absolute top upward by one pixel. The clip stays at the border's
+inner edge and is mapped into the moving view. Studio and Marcus share the
+caption insets, step size, and exact RGB black-to-yellow foreground rule.
+The color rule runs before palette lookup, so indexed black and persisted
+color data retain their authored values.
 
 ### Text-box document transactions, undo and clipboard
 

@@ -1,6 +1,7 @@
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_render.h"
+#include "mm/caption_runs.h"
 #include "mm/movie_timing_snapshot.h"
 #include "mm/movie_sound_schedule.h"
 #include "mm/graphics_transition.h"
@@ -395,11 +396,19 @@ static int caption_height(void *context, size_t row, MMI32 *height)
     return caption_draw(context, row, *height);
 }
 
+static MMU32 caption_test_colour(void *context, MMU32 colour)
+{
+    (void)context;
+    return colour == 0xfe000000UL ? MM_BOX_RGB_BLACK : colour;
+}
+
 static void check_caption_render(void)
 {
     static unsigned char rgba[MM_CAPTION_WIDTH * MM_CAPTION_HEIGHT * 4];
     static const unsigned char source[] = {40, 80, 120, 160};
     static const unsigned char ink[] = {128};
+    static const unsigned char solid_ink[] = {255};
+    static const MMCaptionPaintServices paint = {NULL, caption_test_colour, NULL};
     MMCaptionRow rows[3] = {
         {0, 12, 0, 0, 0, 0, {0, 0, 40, 40}, 21, 0, 0},
         {4, 7, 2, 0, 0, 0, {0, 0, 40, 40}, 21, 0, 0},
@@ -411,6 +420,8 @@ static void check_caption_render(void)
     MMCaptionStack stack = {0, 0};
     MMCaptionCanvas canvas;
     MMCaptionMask to;
+    MMCaptionRun authored[2];
+    MMCaptionRuns runs = {0};
     unsigned char reduced[4];
     unsigned char *pixel;
     MMU32 hit, hidden;
@@ -471,6 +482,25 @@ static void check_caption_render(void)
     CHECK(to.left == -1 && to.top == -1 && to.width == 2 && to.height == 2);
     mm_caption_mask_half(&from, source, &to, reduced);
     CHECK(reduced[0] == 10 && reduced[1] == 20 && reduced[2] == 30 && reduced[3] == 40);
+
+    memset(rgba, 0, sizeof(rgba));
+    memset(authored, 0, sizeof(authored));
+    authored[0].mask.raster.geometry = glyph.mask;
+    authored[0].mask.raster.ink = solid_ink;
+    authored[0].mask.raster.density = 1;
+    authored[0].style.pixels = 16;
+    authored[0].style.foreground = MM_BOX_RGB_BLACK;
+    authored[0].style.background = 0xffffffffUL;
+    authored[1] = authored[0];
+    authored[1].x = 2;
+    authored[1].style.foreground = 0xfe000000UL;
+    runs.count = 2;
+    runs.storage.buffers[0].data = (unsigned char *)authored;
+    CHECK(mm_caption_runs_paint(&runs, &canvas, &box, 0, 0xffffffffUL, &paint));
+    pixel = rgba + 5 * canvas.stride + MM_CAPTION_INDENT * 4;
+    CHECK(pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255);
+    pixel += 2 * 4;
+    CHECK(pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0 && pixel[3] == 255);
 }
 
 typedef struct CaptionOwnerFixture

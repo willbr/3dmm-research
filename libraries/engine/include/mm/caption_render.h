@@ -12,7 +12,11 @@
 extern "C" {
 #endif
 
-enum { MM_CAPTION_WIDTH = 544, MM_CAPTION_HEIGHT = 306, MM_CAPTION_BORDER = 5, MM_CAPTION_INDENT = 14 };
+enum
+{
+    MM_CAPTION_WIDTH = 544, MM_CAPTION_HEIGHT = 306,
+    MM_CAPTION_BORDER = MM_BOX_BORDER_WIDTH, MM_CAPTION_INDENT = MM_BOX_BORDER_WIDTH + MM_BOX_TEXT_INDENT
+};
 
 /* The stack uses one-based row indices. Zero marks a missing neighbour.
  * Observe all authored rows at each seek or frame entry. Newly visible rows

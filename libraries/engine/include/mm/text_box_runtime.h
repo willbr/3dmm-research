@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_TEXT_BOX_RUNTIME_H
 #define MM_ENGINE_TEXT_BOX_RUNTIME_H
+#include "pixel_raster.h"
 #include "text_store.h"
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +12,8 @@ typedef struct MMTextBoxRuntime
     int selected;
 } MMTextBoxRuntime;
 typedef struct MMTextBoxBounds { MMI32 left, top, right, bottom; } MMTextBoxBounds;
+enum { MM_BOX_BORDER_WIDTH = 5, MM_BOX_TEXT_INDENT = 9, MM_BOX_SCROLL_PIXELS = 1 };
+enum { MM_BOX_RGB_BLACK = 0x01000000, MM_BOX_RGB_YELLOW = 0x01ffff00 };
 typedef struct MMTextBoxLifetime
 {
     MMI32 first, last;
@@ -56,6 +59,34 @@ int mm_text_box_attach_mouse(const MMTextBoxRuntimeServices *);
 int mm_text_box_needs_scroll(const MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_scroll(const MMTextBoxRuntimeServices *);
 int mm_text_box_text_selected(const MMTextBoxState *, const MMTextBoxRuntimeServices *);
+
+typedef enum MMTextBoxViewOperation
+{
+    MM_BOX_VIEW_RESIZE_SCROLL, MM_BOX_VIEW_TEXT_LENGTH, MM_BOX_VIEW_REFLOW,
+    MM_BOX_VIEW_NATURAL_HEIGHT, MM_BOX_VIEW_SCROLL_TOP, MM_BOX_VIEW_HEIGHT,
+    MM_BOX_VIEW_RESET_SCROLL, MM_BOX_VIEW_GET_POSITION, MM_BOX_VIEW_SET_POSITION
+} MMTextBoxViewOperation;
+typedef struct MMTextBoxViewRequest
+{
+    MMI32 value;
+    MMPixelRect absolute, relative;
+} MMTextBoxViewRequest;
+typedef struct MMTextBoxViewServices
+{
+    void *context;
+    /* Length, height and top queries return value. REFLOW receives the
+     * range length without the terminal paragraph mark. Position operations
+     * exchange both rectangles. Negative results stop the current sequence. */
+    int (*call)(void *, MMTextBoxViewOperation, MMTextBoxViewRequest *);
+} MMTextBoxViewServices;
+
+MMI32 mm_text_box_inner_extent(MMI32 outer);
+MMI32 mm_text_box_view_width(MMI32 inner);
+void mm_text_box_view_clip(const MMPixelRect *view_in_border, const MMPixelRect *clip, MMPixelRect *visible);
+MMU32 mm_text_box_view_foreground(MMU32 colour);
+int mm_text_box_view_resize(MMI32 *previous_width, MMI32 width, const MMTextBoxViewServices *);
+int mm_text_box_view_needs_scroll(const MMTextBoxViewServices *);
+int mm_text_box_view_scroll(MMI32 action, const MMTextBoxViewServices *);
 #ifdef __cplusplus
 }
 #endif

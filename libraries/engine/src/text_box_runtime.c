@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/text_box_runtime.h"
+#include "mm/document_scroll.h"
 #include "mm/wide.h"
 #define TRY(e) do { int status_ = (e); if (status_ < 0) return status_; } while (0)
 static int call(const MMTextBoxRuntimeServices *s, MMTextBoxOperation op, MMTextBoxRequest *q)
@@ -179,4 +180,71 @@ int mm_text_box_text_selected(const MMTextBoxState *s, const MMTextBoxRuntimeSer
     TRY(call(p, MM_TBOX_VIEW, &q));
     TRY(call(p, MM_TBOX_TEXT_SELECTED, &q));
     return q.value != 0;
+}
+
+static MMI32 difference(MMI32 a, MMI32 b)
+{
+    return mm_signed_word((MMU32)a - (MMU32)b);
+}
+
+MMI32 mm_text_box_inner_extent(MMI32 outer)
+{
+    return difference(outer, 2 * MM_BOX_BORDER_WIDTH);
+}
+
+MMI32 mm_text_box_view_width(MMI32 inner)
+{
+    return difference(inner, 2 * MM_BOX_TEXT_INDENT);
+}
+
+void mm_text_box_view_clip(const MMPixelRect *view_in_border, const MMPixelRect *clip, MMPixelRect *visible)
+{
+    MMPixelRect rect;
+    rect.left = 0;
+    rect.top = difference(MM_BOX_BORDER_WIDTH, view_in_border->top);
+    rect.right = difference(view_in_border->right, view_in_border->left);
+    rect.bottom = difference(view_in_border->bottom, view_in_border->top);
+    mm_pixel_rect_intersect(&rect, clip);
+    if (rect.left >= rect.right || rect.top >= rect.bottom)
+        rect.left = rect.top = rect.right = rect.bottom = 0;
+    *visible = rect;
+}
+
+MMU32 mm_text_box_view_foreground(MMU32 colour)
+{
+    return colour == MM_BOX_RGB_BLACK ? MM_BOX_RGB_YELLOW : colour;
+}
+
+int mm_text_box_view_resize(MMI32 *previous_width, MMI32 width, const MMTextBoxViewServices *p)
+{
+    MMTextBoxViewRequest q = {0};
+    if (*previous_width == width)
+        return 1;
+    *previous_width = width;
+    TRY(p->call(p->context, MM_BOX_VIEW_RESIZE_SCROLL, &q));
+    TRY(p->call(p->context, MM_BOX_VIEW_TEXT_LENGTH, &q));
+    q.value = difference(q.value, 1);
+    return p->call(p->context, MM_BOX_VIEW_REFLOW, &q);
+}
+
+int mm_text_box_view_needs_scroll(const MMTextBoxViewServices *p)
+{
+    MMTextBoxViewRequest q = {0};
+    MMI32 natural_height, remaining;
+    TRY(p->call(p->context, MM_BOX_VIEW_NATURAL_HEIGHT, &q));
+    natural_height = q.value;
+    TRY(p->call(p->context, MM_BOX_VIEW_SCROLL_TOP, &q));
+    remaining = difference(natural_height, q.value);
+    TRY(p->call(p->context, MM_BOX_VIEW_HEIGHT, &q));
+    return remaining > q.value;
+}
+
+int mm_text_box_view_scroll(MMI32 action, const MMTextBoxViewServices *p)
+{
+    MMTextBoxViewRequest q = {0};
+    if (action == MM_DOC_SCROLL_NONE)
+        return p->call(p->context, MM_BOX_VIEW_RESET_SCROLL, &q);
+    TRY(p->call(p->context, MM_BOX_VIEW_GET_POSITION, &q));
+    q.absolute.top = difference(q.absolute.top, MM_BOX_SCROLL_PIXELS);
+    return p->call(p->context, MM_BOX_VIEW_SET_POSITION, &q);
 }

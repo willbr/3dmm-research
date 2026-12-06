@@ -1,6 +1,7 @@
 #include "mm/text_box_runtime.h"
 #include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
+#include "mm/document_scroll.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -301,6 +302,119 @@ static int border_view(void)
     return 0;
 }
 
+typedef struct ViewFixture
+{
+    MMTextBoxViewOperation calls[4];
+    MMI32 width, width_during_reflow, characters, reflow_length;
+    MMI32 natural_height, view_height, scroll_top, top_after_measure;
+    MMPixelRect absolute, relative;
+    int count, fail_at;
+} ViewFixture;
+
+static int view_call(void *context, MMTextBoxViewOperation op, MMTextBoxViewRequest *q)
+{
+    ViewFixture *test = context;
+    test->calls[test->count++] = op;
+    if (test->count == test->fail_at)
+        return -65;
+    switch (op)
+    {
+    case MM_BOX_VIEW_RESIZE_SCROLL: test->characters += 3; break;
+    case MM_BOX_VIEW_TEXT_LENGTH: q->value = test->characters; break;
+    case MM_BOX_VIEW_REFLOW:
+        test->width_during_reflow = test->width;
+        test->reflow_length = q->value;
+        break;
+    case MM_BOX_VIEW_NATURAL_HEIGHT:
+        q->value = test->natural_height;
+        test->scroll_top = test->top_after_measure;
+        break;
+    case MM_BOX_VIEW_SCROLL_TOP: q->value = test->scroll_top; break;
+    case MM_BOX_VIEW_HEIGHT: q->value = test->view_height; break;
+    case MM_BOX_VIEW_RESET_SCROLL: test->scroll_top = 0; break;
+    case MM_BOX_VIEW_GET_POSITION:
+        q->absolute = test->absolute;
+        q->relative = test->relative;
+        break;
+    case MM_BOX_VIEW_SET_POSITION:
+        test->absolute = q->absolute;
+        test->relative = q->relative;
+        break;
+    }
+    return 1;
+}
+
+static int viewport(void)
+{
+    static const MMTextBoxViewOperation resize_order[] = {
+        MM_BOX_VIEW_RESIZE_SCROLL, MM_BOX_VIEW_TEXT_LENGTH, MM_BOX_VIEW_REFLOW
+    };
+    static const MMTextBoxViewOperation measure_order[] = {
+        MM_BOX_VIEW_NATURAL_HEIGHT, MM_BOX_VIEW_SCROLL_TOP, MM_BOX_VIEW_HEIGHT
+    };
+    const MMPixelRect normal = {5, 5, 105, 85}, raised = {5, -15, 105, 85};
+    const MMPixelRect clip = {1, 2, 90, 86}, empty = {5, 2, 40, 20};
+    const MMPixelRect relative = {0, 0, 65536, 65536};
+    MMPixelRect visible;
+    ViewFixture test;
+    MMTextBoxViewServices services;
+    int i;
+
+    CHECK(mm_text_box_inner_extent(90) == 80 && mm_text_box_view_width(80) == 62);
+    CHECK(mm_text_box_view_width(5) == -13);
+    mm_text_box_view_clip(&normal, &clip, &visible);
+    CHECK(visible.left == 1 && visible.top == 2 && visible.right == 90 && visible.bottom == 80);
+    mm_text_box_view_clip(&raised, &clip, &visible);
+    CHECK(visible.left == 1 && visible.top == 20 && visible.right == 90 && visible.bottom == 86);
+    mm_text_box_view_clip(&raised, &empty, &visible);
+    CHECK(visible.left == 0 && visible.top == 0 && visible.right == 0 && visible.bottom == 0);
+    CHECK(mm_text_box_view_foreground(0x01000000UL) == 0x01ffff00UL);
+    CHECK(mm_text_box_view_foreground(0xfe000000UL) == 0xfe000000UL);
+    CHECK(mm_text_box_view_foreground(0x0100ff00UL) == 0x0100ff00UL);
+    CHECK(mm_text_box_view_foreground(0xffffffffUL) == 0xffffffffUL);
+
+    memset(&test, 0, sizeof(test));
+    services.context = &test;
+    services.call = view_call;
+    test.width = 90;
+    test.characters = 10;
+    CHECK(mm_text_box_view_resize(&test.width, 90, &services) == 1 && test.count == 0);
+    CHECK(mm_text_box_view_resize(&test.width, 61, &services) == 1 && test.count == 3);
+    CHECK(test.width_during_reflow == 61 && test.reflow_length == 12);
+    for (i = 0; i < 3; ++i)
+        CHECK(test.calls[i] == resize_order[i]);
+    for (i = 1; i <= 3; ++i)
+    {
+        test.count = 0;
+        test.width = 90;
+        test.fail_at = i;
+        CHECK(mm_text_box_view_resize(&test.width, 61, &services) == -65);
+        CHECK(test.width == 61 && test.count == i && test.calls[i - 1] == resize_order[i - 1]);
+    }
+    test.count = test.fail_at = 0;
+    test.natural_height = 61;
+    test.view_height = 37;
+    test.top_after_measure = 24;
+    CHECK(mm_text_box_view_needs_scroll(&services) == 0 && test.count == 3);
+    for (i = 0; i < 3; ++i)
+        CHECK(test.calls[i] == measure_order[i]);
+    test.count = 0;
+    test.top_after_measure = 23;
+    CHECK(mm_text_box_view_needs_scroll(&services) == 1 && test.count == 3);
+
+    test.count = 0;
+    test.absolute = raised;
+    test.relative = relative;
+    CHECK(mm_text_box_view_scroll(MM_DOC_SCROLL_LINE_DOWN, &services) == 1 && test.count == 2);
+    CHECK(test.calls[0] == MM_BOX_VIEW_GET_POSITION && test.calls[1] == MM_BOX_VIEW_SET_POSITION);
+    CHECK(test.absolute.left == 5 && test.absolute.top == -16 && test.absolute.right == 105 && test.absolute.bottom == 85);
+    CHECK(test.relative.left == 0 && test.relative.top == 0 && test.relative.right == 65536 && test.relative.bottom == 65536);
+    test.count = 0;
+    CHECK(mm_text_box_view_scroll(MM_DOC_SCROLL_NONE, &services) == 1 && test.count == 1);
+    CHECK(test.calls[0] == MM_BOX_VIEW_RESET_SCROLL && test.scroll_top == 0 && test.absolute.top == -16);
+    return 0;
+}
+
 int main(void)
 {
     const MMI32 values[] = {(-2147483647L - 1), -3, 0, 1, 3, 2147483647L};
@@ -390,6 +504,7 @@ int main(void)
     h.live = (MMTextBoxState *)malloc(sizeof(*h.live)); CHECK(h.live != NULL); *h.live = h.state;
     CHECK(mm_text_box_goto(h.live, 10, &p) == 1 && h.live == NULL);
     CHECK(!border_view());
-    puts("C89 text-box state, frame/view policy, lifetime, selection, border drags, live callbacks and errors passed");
+    CHECK(!viewport());
+    puts("C89 text-box state, frame/view policy, lifetime, selection, border drags, viewport and errors passed");
     return 0;
 }

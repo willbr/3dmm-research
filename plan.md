@@ -3563,8 +3563,13 @@ changes, and deletion. Studio supplies the view, cursor, and sound effects.
 C89 now lays out and hit-tests Studio text-box borders. It chooses the
 drag cursor, clamps moves and resizes to the workspace, and owns placement,
 capture, border clipboard routing, and undo registration on release.
-Next, move the inner text-box viewport rules into C89, including width
-changes and reflow, scrolling and clipping, and default foreground color.
+C89 now handles text-box viewport width changes and reflow, scroll
+measurement and one-pixel steps, and clipping against the border.
+Studio and Marcus share the caption insets and display exact RGB black
+foreground as yellow, matching retail.
+Next, move Studio text-box view creation and activation into C89,
+including child geometry, ownership on failed initialization, and the
+order of activation and scene selection.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
