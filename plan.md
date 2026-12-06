@@ -3691,7 +3691,11 @@ sound-pause indicator.
 C89 now updates the recording indicator and drives Studio's Sooner and
 Later controls, including scrollbar suspension, accelerators, and the
 return to Compose after a refused timing step.
-Next, move Studio's tool selection and tool-button state updates into C89.
+Studio's C89 controller now routes tool commands and updates the tool
+covers, radio buttons, and Undo indicator. It runs the scene and content
+enablement scripts through Studio's native bindings.
+Next, move Studio's rollover cursor selection and scene tool notifications
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

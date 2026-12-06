@@ -72,7 +72,7 @@ class Studio : public Studio_PAR
     PTextGraphicsObject _ptgobTitle;
     int _actorTimingActive = 0;
 
-    struct PlaybackUiHost;
+    struct ControlHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
     bool _FOpenStudio(bool fPaletteFade);
     void _SetToolStates(void);

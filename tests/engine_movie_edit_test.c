@@ -2484,15 +2484,16 @@ typedef struct StudioPlaybackProbe
     char trace[32];
     size_t count;
     int movie, playing, scene, shift, have_tooltip, have_sound_button, start_in_browser;
-    int missing_roles, step_ok, accelerator_depth, scrollbar_depth;
+    unsigned long missing_roles;
+    int step_ok, accelerator_depth, scrollbar_depth, view, tool;
     MMI32 stepped_frames;
-    long tooltip, pause, fallback_flag;
-    int controls[MM_STUDIO_CONTROL_LATER + 1], states[MM_STUDIO_CONTROL_LATER + 1];
+    long tooltip, pause, fallback_flag, script, undo_mode;
+    int controls[MM_STUDIO_CONTROL_COUNT], states[MM_STUDIO_CONTROL_COUNT];
 } StudioPlaybackProbe;
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJ";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHru";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2506,7 +2507,7 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
     case MM_STUDIO_PLAY_SHIFT_HELD: return probe->shift;
     case MM_STUDIO_PLAY_FIND_CONTROL:
         request->control = &probe->controls[request->role];
-        if ((probe->missing_roles & (1 << request->role)) ||
+        if ((probe->missing_roles & (1UL << request->role)) ||
             (request->role == MM_STUDIO_CONTROL_SOUND_PAUSE && !probe->have_sound_button))
             request->control = NULL;
         break;
@@ -2540,6 +2541,15 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
         return probe->step_ok;
     case MM_STUDIO_PLAY_ACCELERATORS: probe->accelerator_depth += request->value ? -1 : 1; break;
     case MM_STUDIO_PLAY_SCROLL_AUTOADJUST: probe->scrollbar_depth += request->value ? -1 : 1; break;
+    case MM_STUDIO_PLAY_FIND_TOOL_VIEW: return probe->view;
+    case MM_STUDIO_PLAY_READ_TOOL: request->value = probe->tool; break;
+    case MM_STUDIO_PLAY_SET_TOOL: probe->tool = (int)request->value; break;
+    case MM_STUDIO_PLAY_CONTROL_AVAILABLE: return request->control != NULL;
+    case MM_STUDIO_PLAY_RUN_TOOL_SCRIPT:
+        if (request->control)
+            probe->script = request->value;
+        break;
+    case MM_STUDIO_PLAY_READ_UNDO_MODE: request->value = probe->undo_mode; break;
     default: break;
     }
     return 1;
@@ -2647,6 +2657,82 @@ static int studio_recording_and_actor_timing(void)
     CHECK(probe.states[MM_STUDIO_CONTROL_LATER] == MM_STUDIO_CONTROL_CLOSED);
     probe.count = 0;
     CHECK(!mm_studio_actor_timing_end(&active, &services) && !probe.count);
+    return 0;
+}
+
+static int studio_tool_commands(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    services.context = &probe;
+    CHECK(!mm_studio_tool_command(MM_STUDIO_TOOL_COMPOSE, &services) && !strcmp(probe.trace, "Q"));
+    probe.count = 0;
+    probe.view = 1;
+    probe.tool = MM_MOVIE_TOOL_PLACE;
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_COMPOSE, &services) == 1 && !strcmp(probe.trace, "QK"));
+    CHECK(probe.tool == MM_MOVIE_TOOL_PLACE);
+    probe.count = 0;
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_ACTION, &services) == 1 && !strcmp(probe.trace, "QLY"));
+    CHECK(probe.tool == MM_MOVIE_TOOL_ACTION);
+    probe.count = 0;
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_COMPOSE, &services) == 1 && !strcmp(probe.trace, "QKY"));
+    CHECK(probe.tool == MM_MOVIE_TOOL_COMPOSE);
+    probe.count = 0;
+    CHECK(mm_studio_tool_command(12, &services) == 1 && !strcmp(probe.trace, "QZ"));
+    probe.count = 0;
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_ROTATE_NORM, &services) == 1 &&
+          probe.tool == MM_MOVIE_TOOL_NORMALIZE_ROTATION);
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_TRANSFORM_NORM, &services) == 1 &&
+          probe.tool == MM_MOVIE_TOOL_NORMALIZE_SIZE);
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_TEXT_SCROLL, &services) == 1 && probe.tool == MM_MOVIE_TOOL_TEXT_CREDIT);
+    CHECK(mm_studio_tool_command(MM_STUDIO_TOOL_SOONER, &services) == 1 && probe.tool == MM_MOVIE_TOOL_SOONER_LATER);
+    CHECK(!strcmp(probe.trace, "QYQYQYQY"));
+
+    probe.count = 0;
+    CHECK(mm_studio_tool_changed(MM_MOVIE_TOOL_DEFAULT, &services) == 1 && !strcmp(probe.trace, "FIDFr"));
+    CHECK(probe.states[MM_STUDIO_CONTROL_SETTINGS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.script == MM_STUDIO_TOOL_SCRIPT_RESET);
+    probe.count = 0;
+    CHECK(mm_studio_tool_changed(MM_MOVIE_TOOL_TEXT_MOVE, &services) == 1 && !strcmp(probe.trace, "FIDFID"));
+    CHECK(probe.states[MM_STUDIO_CONTROL_TEXTS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.states[MM_STUDIO_CONTROL_TEXT_SELECT] == MM_STUDIO_CONTROL_SELECTED);
+    probe.count = 0;
+    CHECK(mm_studio_tool_changed(MM_MOVIE_TOOL_TEXT_MOVE, &services) == 1 && !strcmp(probe.trace, "FIFI"));
+    probe.count = 0;
+    CHECK(mm_studio_tool_changed(MM_MOVIE_TOOL_RECORD_SAME_ACTION, &services) == 1 && !strcmp(probe.trace, "FIDFID"));
+    CHECK(probe.states[MM_STUDIO_CONTROL_ACTORS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.states[MM_STUDIO_CONTROL_CONTINUE] == MM_STUDIO_CONTROL_SELECTED);
+
+    probe.count = 0;
+    probe.scene = 0;
+    probe.script = -1;
+    CHECK(mm_studio_refresh_tool_states(&services) == 1 && !strcmp(probe.trace, "FHSr"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_RESET);
+    probe.count = 0;
+    probe.scene = 1;
+    probe.undo_mode = MM_MOVIE_REDO_READY;
+    CHECK(mm_studio_refresh_tool_states(&services) == 1 && !strcmp(probe.trace, "FHSrFDFDFDFDFDuFDFD"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_SCENE);
+    CHECK(probe.states[MM_STUDIO_CONTROL_ACTORS_COVER] == MM_STUDIO_CONTROL_CLOSED &&
+          probe.states[MM_STUDIO_CONTROL_SOUNDS_COVER] == MM_STUDIO_CONTROL_CLOSED &&
+          probe.states[MM_STUDIO_CONTROL_TEXTS_COVER] == MM_STUDIO_CONTROL_CLOSED);
+    CHECK(probe.states[MM_STUDIO_CONTROL_SCROLLBARS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.states[MM_STUDIO_CONTROL_UNDOS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.states[MM_STUDIO_CONTROL_BOOKS_COVER] == MM_STUDIO_CONTROL_OPEN &&
+          probe.states[MM_STUDIO_CONTROL_UNDO] == MM_STUDIO_CONTROL_CLOSED);
+    probe.count = 0;
+    probe.missing_roles = 1UL << MM_STUDIO_CONTROL_BACKGROUND;
+    CHECK(mm_studio_refresh_tool_states(&services) == 1 && !strcmp(probe.trace, "FHFDFDFDFDFDuFDFD"));
+    probe.count = probe.missing_roles = 0;
+    CHECK(mm_studio_enable_content_tools(0, &services) == 1 && probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR);
+    CHECK(mm_studio_enable_content_tools(1, &services) == 1 && probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT);
+    CHECK(!strcmp(probe.trace, "FrFr"));
+    probe.count = 0;
+    CHECK(mm_studio_undo_indicator(MM_MOVIE_UNDO_READY, &services) == 1 &&
+          probe.states[MM_STUDIO_CONTROL_UNDO] == MM_STUDIO_CONTROL_OPEN);
+    CHECK(mm_studio_undo_indicator(MM_MOVIE_UNDO_DISABLED, &services) == 1 &&
+          probe.states[MM_STUDIO_CONTROL_UNDO] == MM_STUDIO_CONTROL_DISABLED);
+    CHECK(!strcmp(probe.trace, "FDFD"));
     return 0;
 }
 
@@ -4626,6 +4712,7 @@ int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
+        studio_tool_commands() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||

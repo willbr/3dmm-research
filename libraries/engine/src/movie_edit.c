@@ -422,8 +422,9 @@ int mm_studio_actor_timing_end(int *active, const MMStudioPlaybackServices *s)
 
 int mm_studio_actor_timing_step(MMI32 frames, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, frames};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 0};
     int status;
+    request.value = frames;
     STUDIO_PLAY_TRY(STEP_ACTOR_TIME);
     if (!status)
     {
@@ -434,6 +435,156 @@ int mm_studio_actor_timing_step(MMI32 frames, const MMStudioPlaybackServices *s)
         STUDIO_PLAY_TRY(SET_CONTROL_STATE);
     }
     return 1;
+}
+
+static int studio_movie_tool(long command)
+{
+    switch (command)
+    {
+    case MM_STUDIO_TOOL_NONE: return MM_MOVIE_TOOL_DEFAULT;
+    case MM_STUDIO_TOOL_COMPOSE: return MM_MOVIE_TOOL_COMPOSE;
+    case MM_STUDIO_TOOL_TEXT_SELECT: return MM_MOVIE_TOOL_TEXT_MOVE;
+    case MM_STUDIO_TOOL_TEXT_STORY: return MM_MOVIE_TOOL_TEXT_STORY;
+    case MM_STUDIO_TOOL_TEXT_SCROLL: return MM_MOVIE_TOOL_TEXT_CREDIT;
+    case MM_STUDIO_TOOL_NORMALIZE_ROTATION:
+    case MM_STUDIO_TOOL_ROTATE_NORM: return MM_MOVIE_TOOL_NORMALIZE_ROTATION;
+    case MM_STUDIO_TOOL_SOONER: return MM_MOVIE_TOOL_SOONER_LATER;
+    case MM_STUDIO_TOOL_ROTATE_X: return MM_MOVIE_TOOL_ROTATE_X;
+    case MM_STUDIO_TOOL_ROTATE_Y: return MM_MOVIE_TOOL_ROTATE_Y;
+    case MM_STUDIO_TOOL_ROTATE_Z: return MM_MOVIE_TOOL_ROTATE_Z;
+    case MM_STUDIO_TOOL_SQUASH: return MM_MOVIE_TOOL_SQUASH_STRETCH;
+    case MM_STUDIO_TOOL_SHRINK: return MM_MOVIE_TOOL_RESIZE;
+    case MM_STUDIO_TOOL_CHOP_FORWARD: return MM_MOVIE_TOOL_CHOP_SCENE;
+    case MM_STUDIO_TOOL_DELETE_SCENE: return MM_MOVIE_TOOL_DELETE_SCENE;
+    case MM_STUDIO_TOOL_DELETE_ACTOR: return MM_MOVIE_TOOL_DELETE_ACTOR;
+    case MM_STUDIO_TOOL_CHOP_BACK: return MM_MOVIE_TOOL_CHOP_SCENE_BACK;
+    case MM_STUDIO_TOOL_NORMALIZE_SIZE:
+    case MM_STUDIO_TOOL_TRANSFORM_NORM: return MM_MOVIE_TOOL_NORMALIZE_SIZE;
+    case MM_STUDIO_TOOL_RECORD_ACTION: return MM_MOVIE_TOOL_RECORD_SAME_ACTION;
+    case MM_STUDIO_TOOL_ACTOR_EASEL: return MM_MOVIE_TOOL_ACTOR_EASEL;
+    case MM_STUDIO_TOOL_ACTION: return MM_MOVIE_TOOL_ACTION;
+    case MM_STUDIO_TOOL_LOOPER: return MM_MOVIE_TOOL_LOOPER;
+    case MM_STUDIO_TOOL_MATCHER: return MM_MOVIE_TOOL_MATCHER;
+    case MM_STUDIO_TOOL_SOUNDER: return MM_MOVIE_TOOL_SOUNDER;
+    case MM_STUDIO_TOOL_LISTENER: return MM_MOVIE_TOOL_LISTENER;
+    default: return -1;
+    }
+}
+
+int mm_studio_tool_command(long command, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status = STUDIO_PLAY_CALL(FIND_TOOL_VIEW), tool;
+    if (status <= 0)
+        return status;
+    tool = studio_movie_tool(command);
+    if (tool < 0)
+        return STUDIO_PLAY_CALL(UNKNOWN_TOOL);
+    if (tool == MM_MOVIE_TOOL_COMPOSE)
+    {
+        STUDIO_PLAY_TRY(READ_TOOL);
+        if (request.value == MM_MOVIE_TOOL_PLACE)
+            return 1;
+    }
+    if (tool == MM_MOVIE_TOOL_ACTION)
+        STUDIO_PLAY_TRY(COPY_ACTION_COMMAND);
+    request.value = tool;
+    return STUDIO_PLAY_CALL(SET_TOOL);
+}
+
+static int studio_tool_button(MMStudioPlaybackControl role, long value, int only_if_changed,
+                              const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.role = role;
+    request.value = value;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (only_if_changed)
+    {
+        STUDIO_PLAY_TRY(HAS_CONTROL_STATE);
+        if (status)
+            return 1;
+    }
+    STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    return 1;
+}
+
+int mm_studio_tool_changed(long tool, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackControl cover;
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SETTINGS_BACKGROUND, NULL, MM_STUDIO_TOOL_SCRIPT_RESET};
+    int status;
+    cover = tool == MM_MOVIE_TOOL_TEXT_MOVE ? MM_STUDIO_CONTROL_TEXTS_COVER :
+            tool == MM_MOVIE_TOOL_DEFAULT ? MM_STUDIO_CONTROL_SETTINGS_COVER : MM_STUDIO_CONTROL_ACTORS_COVER;
+    status = studio_tool_button(cover, MM_STUDIO_CONTROL_OPEN, 1, s);
+    if (status < 0)
+        return status;
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_DEFAULT:
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        return STUDIO_PLAY_CALL(RUN_TOOL_SCRIPT);
+    case MM_MOVIE_TOOL_COMPOSE:
+        return studio_tool_button(MM_STUDIO_CONTROL_COMPOSE, MM_STUDIO_CONTROL_SELECTED, 1, s);
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+        return studio_tool_button(MM_STUDIO_CONTROL_CONTINUE, MM_STUDIO_CONTROL_SELECTED, 1, s);
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+        return studio_tool_button(MM_STUDIO_CONTROL_TEXT_SELECT, MM_STUDIO_CONTROL_SELECTED, 1, s);
+    default:
+        return 1;
+    }
+}
+
+int mm_studio_undo_indicator(long undo_mode, const MMStudioPlaybackServices *s)
+{
+    long state = undo_mode == MM_MOVIE_UNDO_READY ? MM_STUDIO_CONTROL_OPEN :
+                 undo_mode == MM_MOVIE_REDO_READY ? MM_STUDIO_CONTROL_CLOSED : MM_STUDIO_CONTROL_DISABLED;
+    return studio_tool_button(MM_STUDIO_CONTROL_UNDO, state, 0, s);
+}
+
+int mm_studio_refresh_tool_states(const MMStudioPlaybackServices *s)
+{
+    static const struct { MMStudioPlaybackControl role; long state; } covers[] = {
+        {MM_STUDIO_CONTROL_ACTORS_COVER, MM_STUDIO_CONTROL_CLOSED},
+        {MM_STUDIO_CONTROL_SOUNDS_COVER, MM_STUDIO_CONTROL_CLOSED},
+        {MM_STUDIO_CONTROL_TEXTS_COVER, MM_STUDIO_CONTROL_CLOSED},
+        {MM_STUDIO_CONTROL_SCROLLBARS_COVER, MM_STUDIO_CONTROL_OPEN},
+        {MM_STUDIO_CONTROL_UNDOS_COVER, MM_STUDIO_CONTROL_OPEN}
+    };
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0};
+    size_t i;
+    int status;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    STUDIO_PLAY_TRY(CONTROL_AVAILABLE);
+    if (status)
+    {
+        STUDIO_PLAY_TRY(HAS_SCENE);
+        request.value = status ? MM_STUDIO_TOOL_SCRIPT_ENABLE_SCENE : MM_STUDIO_TOOL_SCRIPT_RESET;
+        if (!status)
+            return STUDIO_PLAY_CALL(RUN_TOOL_SCRIPT);
+        STUDIO_PLAY_TRY(RUN_TOOL_SCRIPT);
+    }
+    for (i = 0; i < sizeof(covers) / sizeof(covers[0]); ++i)
+    {
+        status = studio_tool_button(covers[i].role, covers[i].state, 0, s);
+        if (status < 0)
+            return status;
+    }
+    STUDIO_PLAY_TRY(READ_UNDO_MODE);
+    status = mm_studio_undo_indicator(request.value, s);
+    if (status < 0)
+        return status;
+    return studio_tool_button(MM_STUDIO_CONTROL_BOOKS_COVER, MM_STUDIO_CONTROL_OPEN, 0, s);
+}
+
+int mm_studio_enable_content_tools(int text, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0};
+    int status;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    request.value = text ? MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT : MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR;
+    return STUDIO_PLAY_CALL(RUN_TOOL_SCRIPT);
 }
 
 #undef STUDIO_PLAY_TRY

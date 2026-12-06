@@ -6434,6 +6434,13 @@ unavailable, balances accelerator and scrollbar changes around timing
 mode, and restores Compose before resolving the button after a refused
 step. The actor move uses the existing C89 time-step operation.
 
+The Studio tool controller in `movie_edit.c` maps toolbar commands to view
+tools, keeps placement active when Compose is requested, and preserves
+the full native Action command before switching tools. It selects the
+tool covers and radio buttons, sequences the scene and content scripts,
+and maps the current undo mode to the Undo button. `studio.cpp` resolves
+the native view and controls, applies widget states, and runs the scripts.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

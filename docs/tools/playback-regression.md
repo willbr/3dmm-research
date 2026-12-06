@@ -34655,3 +34655,26 @@ runs for the two retimed movies. SDL and Marcus each matched all 22
 retail seek frames pixel for pixel. The 36 comparison statuses matched
 the preceding retail suite, with 22 matches, four differences, and ten
 inconclusive results.
+
+## C89 Studio tool selection and toolbar state (6 December 2026)
+
+The C89 fixture covers tool command aliases, Compose during actor
+placement, and capture of the Action command before changing tools. It
+checks the cover and radio-button updates, tool scripts for empty and
+populated scenes, and the three Undo indicator states.
+
+Eleven live Studio toolbar captures matched the preceding SDL build.
+Sooner and Later button pixels also matched in and out of timing mode.
+Both retimed movies and the sampled actor poses before and after undo,
+redo, and reopening matched. Classic Studio reproduced the preceding
+build's opening and rewind viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+targeted portable checks and four classic Windows checks passed. Marcus
+rebuilt, relaunched, and passed its playback check. All nine Studio V3dmm
+workflow checks passed, with six byte-identical VMM outputs.
+
+Retail suite `20261206T201026Z-22880f9d` completed all 12 runs. SDL and
+Marcus each matched all 22 retail seek frames pixel for pixel. All 36
+comparison statuses matched the preceding suite, with 22 matches, four
+differences, and ten inconclusive results.

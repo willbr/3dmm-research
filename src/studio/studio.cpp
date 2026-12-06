@@ -24,9 +24,11 @@ ASSERTNAME
 RTCLASS(Studio)
 RTCLASS(StudioClientCallbacks)
 
-struct Studio::PlaybackUiHost : DocumentStorageHost
+struct Studio::ControlHost : DocumentStorageHost
 {
     Studio &studio;
+    const Command *toolCommand;
+    PMovieView toolView = nullptr;
     static constexpr int supportsMovieOnly =
 #ifdef KAUAI_SDL3
         1;
@@ -35,17 +37,39 @@ struct Studio::PlaybackUiHost : DocumentStorageHost
 #endif
     const MMStudioPlaybackServices services{this, supportsMovieOnly, Call};
 
-    explicit PlaybackUiHost(Studio &studio) : DocumentStorageHost(nullptr), studio(studio) {}
+    explicit ControlHost(Studio &studio, const Command *toolCommand = nullptr)
+        : DocumentStorageHost(nullptr), studio(studio), toolCommand(toolCommand) {}
 
     static int Call(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
     {
         static_assert(cidPauseUntilClick == MM_STUDIO_PAUSE_CLICK && cidPauseForSound == MM_STUDIO_PAUSE_SOUND &&
                       cidClearPause == MM_STUDIO_PAUSE_CLEAR, "Studio pause commands");
         static_assert(kdtimSecond == MM_PLAYBACK_TICKS_PER_SECOND, "Studio tooltip clock");
+        static_assert(chttNone == MM_STUDIO_TOOL_NONE && chttCompose == MM_STUDIO_TOOL_COMPOSE &&
+                          chttTboxSelect == MM_STUDIO_TOOL_TEXT_SELECT && chttTboxStory == MM_STUDIO_TOOL_TEXT_STORY &&
+                          chttTboxScroll == MM_STUDIO_TOOL_TEXT_SCROLL &&
+                          chttNormalizeRot == MM_STUDIO_TOOL_NORMALIZE_ROTATION && chttSooner == MM_STUDIO_TOOL_SOONER &&
+                          chttRotateX == MM_STUDIO_TOOL_ROTATE_X && chttRotateY == MM_STUDIO_TOOL_ROTATE_Y &&
+                          chttRotateZ == MM_STUDIO_TOOL_ROTATE_Z && chttSquash == MM_STUDIO_TOOL_SQUASH &&
+                          chttShrink == MM_STUDIO_TOOL_SHRINK && chttSceneChopFwd == MM_STUDIO_TOOL_CHOP_FORWARD &&
+                          chttSceneNuke == MM_STUDIO_TOOL_DELETE_SCENE && chttActorNuke == MM_STUDIO_TOOL_DELETE_ACTOR &&
+                          chttSceneChopBack == MM_STUDIO_TOOL_CHOP_BACK &&
+                          chttNormalizeSize == MM_STUDIO_TOOL_NORMALIZE_SIZE &&
+                          chttRotateNorm == MM_STUDIO_TOOL_ROTATE_NORM &&
+                          chttTransformNorm == MM_STUDIO_TOOL_TRANSFORM_NORM &&
+                          chttRecordSameAction == MM_STUDIO_TOOL_RECORD_ACTION &&
+                          chttActorEasel == MM_STUDIO_TOOL_ACTOR_EASEL && chttAction == MM_STUDIO_TOOL_ACTION &&
+                          chttLooper == MM_STUDIO_TOOL_LOOPER && chttMatcher == MM_STUDIO_TOOL_MATCHER &&
+                          chttSounder == MM_STUDIO_TOOL_SOUNDER && chttListener == MM_STUDIO_TOOL_LISTENER,
+                      "Studio tool command values");
         static const long controls[] = {kidActorsActionBrowser, kidWorkspace, kidPlay, kidPausesSound, kidBackground,
-                                        kidActorsSoonerButton, kidActorsLaterButton};
-        static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed, kstRecording};
-        auto &host = *static_cast<PlaybackUiHost *>(context);
+                                        kidActorsSoonerButton, kidActorsLaterButton, kidActorsCover, kidTextsCover,
+                                        kidSoundsCover, kidSettingsCover, kidScrollbarsCover, kidUndosCover, kidBooksCover,
+                                        kidActorsCompose, kidActorsContinue, kidTextsSelect, kidSettingsBackground, kidUndo};
+        static_assert(sizeof(controls) / sizeof(controls[0]) == MM_STUDIO_CONTROL_COUNT, "Studio control roles");
+        static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed, kstRecording, kstSelected, kstDisabled};
+        static const long scripts[] = {kchidResetTools, kchidEnableSceneTools, kchidEnableActorTools, kchidEnableTboxTools};
+        auto &host = *static_cast<ControlHost *>(context);
         auto &studio = host.studio;
         auto app = static_cast<Application *>(vpappb);
         auto control = static_cast<PKidspaceGraphicObject>(request->control);
@@ -112,6 +136,25 @@ struct Studio::PlaybackUiHost : DocumentStorageHost
                     studio._psmcc->Psscb()->EndNoAutoadjust();
                 else
                     studio._psmcc->Psscb()->StartNoAutoadjust();
+                break;
+            case MM_STUDIO_PLAY_FIND_TOOL_VIEW:
+                AssertNilOrPo(studio._pmvie, 0);
+                host.toolView = studio._pmvie ? static_cast<PMovieView>(studio._pmvie->PddgActive()) : nullptr;
+                return host.toolView != nullptr;
+            case MM_STUDIO_PLAY_READ_TOOL: request->value = host.toolView->Tool(); break;
+            case MM_STUDIO_PLAY_COPY_ACTION_COMMAND: studio._cmd = *host.toolCommand; break;
+            case MM_STUDIO_PLAY_SET_TOOL: host.toolView->SetTool(request->value); break;
+            case MM_STUDIO_PLAY_UNKNOWN_TOOL: Bug("You forgot to put this tool in SetTool."); break;
+            case MM_STUDIO_PLAY_CONTROL_AVAILABLE: return control && control->FIs(kclsKidspaceGraphicObject);
+            case MM_STUDIO_PLAY_RUN_TOOL_SCRIPT:
+                if (control && control->FIs(kclsKidspaceGraphicObject))
+                {
+                    AssertPo(control, 0);
+                    control->FRunScript((kstDefault << 16) | scripts[request->value]);
+                }
+                break;
+            case MM_STUDIO_PLAY_READ_UNDO_MODE:
+                request->value = studio._pmvie ? studio._pmvie->UndoMode() : static_cast<int>(undoDisabled);
                 break;
             }
             return 1;
@@ -733,130 +776,9 @@ bool Studio::FCmdSetTool(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PMovieView pmvu;
-
-    if (pvNil != _pmvie)
-    {
-        AssertPo(_pmvie, 0);
-        pmvu = (PMovieView)_pmvie->PddgActive();
-
-        switch (pcmd->rglw[0])
-        {
-        case chttCompose:
-            if (pmvu->Tool() != toolPlace)
-            {
-                pmvu->SetTool(toolCompose);
-            }
-            break;
-
-        case chttNormalizeRot:
-            pmvu->SetTool(toolNormalizeRot);
-            break;
-
-        case chttNormalizeSize:
-            pmvu->SetTool(toolNormalizeSize);
-            break;
-
-        case chttSooner:
-            pmvu->SetTool(toolSoonerLater);
-            break;
-
-        case chttRotateX:
-            pmvu->SetTool(toolRotateX);
-            break;
-
-        case chttRotateY:
-            pmvu->SetTool(toolRotateY);
-            break;
-
-        case chttRotateZ:
-            pmvu->SetTool(toolRotateZ);
-            break;
-
-        case chttRotateNorm:
-            pmvu->SetTool(toolNormalizeRot);
-            break;
-
-        case chttSquash:
-            pmvu->SetTool(toolSquashStretch);
-            break;
-
-        case chttShrink:
-            pmvu->SetTool(toolResize);
-            break;
-
-        case chttTransformNorm:
-            pmvu->SetTool(toolNormalizeSize);
-            break;
-
-        case chttRecordSameAction:
-            pmvu->SetTool(toolRecordSameAction);
-            break;
-
-        case chttAction:
-            _cmd = *pcmd;
-            pmvu->SetTool(toolAction);
-            break;
-
-        case chttTboxSelect:
-            pmvu->SetTool(toolTboxMove);
-            break;
-
-        case chttTboxStory:
-            pmvu->SetTool(toolTboxStory);
-            break;
-
-        case chttTboxScroll:
-            pmvu->SetTool(toolTboxCredit);
-            break;
-
-        case chttSceneChopFwd:
-            pmvu->SetTool(toolSceneChop);
-            break;
-
-        case chttSceneChopBack:
-            pmvu->SetTool(toolSceneChopBack);
-            break;
-
-        case chttSceneNuke:
-            pmvu->SetTool(toolSceneNuke);
-            break;
-
-        case chttActorNuke:
-            pmvu->SetTool(toolActorNuke);
-            break;
-
-        case chttActorEasel:
-            pmvu->SetTool(toolActorEasel);
-            break;
-
-        case chttMatcher:
-            pmvu->SetTool(toolMatcher);
-            break;
-
-        case chttSounder:
-            pmvu->SetTool(toolSounder);
-            break;
-
-        case chttLooper:
-            pmvu->SetTool(toolLooper);
-            break;
-
-        case chttListener:
-            pmvu->SetTool(toolListener);
-            break;
-
-        case chttNone:
-            pmvu->SetTool(toolDefault);
-            break;
-
-        default:
-            Bug("You forgot to put this tool in SetTool.");
-            break;
-        }
-    }
-
+    ControlHost host(*this, pcmd);
+    mm_studio_tool_command(pcmd->rglw[0], &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -875,7 +797,7 @@ bool Studio::FCmdPlay(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_play_command(&_dtimToolTipDelay, &host.services);
     host.Rethrow();
     return fTrue;
@@ -972,7 +894,7 @@ bool Studio::FCmdPause(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_pause_command(pcmd->cid, &host.services);
     host.Rethrow();
     return fTrue;
@@ -1065,7 +987,7 @@ bool Studio::FCmdSooner(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_actor_timing_step(-1, &host.services);
     host.Rethrow();
     return fTrue;
@@ -1082,7 +1004,7 @@ bool Studio::FCmdLater(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_actor_timing_step(1, &host.services);
     host.Rethrow();
     return fTrue;
@@ -1576,7 +1498,7 @@ void Studio::SetCurs(long tool)
 void Studio::PlayStopped(void)
 {
     AssertThis(0);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_play_stopped(_dtimToolTipDelay, &host.services);
     host.Rethrow();
 }
@@ -1587,58 +1509,9 @@ void Studio::PlayStopped(void)
 void Studio::ChangeTool(long tool)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    if (tool == toolTboxMove)
-    {
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidTextsCover);
-    }
-    else if (tool == toolDefault)
-    {
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidSettingsCover);
-    }
-    else
-    {
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsCover);
-    }
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject) && (pgok->Sno() != kstOpen))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstOpen);
-    }
-
-    pgok = pvNil;
-
-    switch (tool)
-    {
-    case toolCompose:
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsCompose);
-        break;
-
-    case toolRecordSameAction:
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsContinue);
-        break;
-
-    case toolTboxMove:
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidTextsSelect);
-        break;
-
-    case toolDefault:
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidSettingsBackground);
-        pgok->FRunScript((kstDefault << 16) | kchidResetTools);
-        return;
-
-    default:
-        break;
-    }
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject) && (pgok->Sno() != kstSelected))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstSelected);
-    }
+    ControlHost host(*this);
+    mm_studio_tool_changed(tool, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1711,76 +1584,9 @@ void Studio::ActorNuked(void)
 void Studio::_SetToolStates(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject) && (_pmvie->Pscen() == pvNil))
-    {
-        AssertPo(pgok, 0);
-        pgok->FRunScript((kstDefault << 16) | kchidResetTools);
-        return;
-    }
-
-    //
-    // Enable everything, since we now have a scene.
-    //
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FRunScript((kstDefault << 16) | kchidEnableSceneTools);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstClosed);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidSoundsCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstClosed);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidTextsCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstClosed);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidScrollbarsCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstOpen);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidUndosCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstOpen);
-    }
-
-    SetUndo(_pmvie->UndoMode());
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBooksCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstOpen);
-    }
+    ControlHost host(*this);
+    mm_studio_refresh_tool_states(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1789,16 +1595,9 @@ void Studio::_SetToolStates(void)
 void Studio::EnableActorTools(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FRunScript((kstDefault << 16) | kchidEnableActorTools);
-    }
+    ControlHost host(*this);
+    mm_studio_enable_content_tools(false, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1807,16 +1606,9 @@ void Studio::EnableActorTools(void)
 void Studio::EnableTboxTools(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FRunScript((kstDefault << 16) | kchidEnableTboxTools);
-    }
+    ControlHost host(*this);
+    mm_studio_enable_content_tools(true, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1833,16 +1625,9 @@ void Studio::TboxSelected(void)
 void Studio::SetUndo(long undo)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidUndo);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(undo == undoUndo ? kstOpen : (undo == undoRedo ? kstClosed : kstDisabled));
-    }
+    ControlHost host(*this);
+    mm_studio_undo_indicator(undo, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1895,7 +1680,7 @@ bool Studio::FCmdActorEaselOpen(PCommand pcmd)
 void Studio::PauseType(WaitReason wit)
 {
     AssertThis(0);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_pause_indicator(wit, &host.services);
     host.Rethrow();
 }
@@ -1906,7 +1691,7 @@ void Studio::PauseType(WaitReason wit)
 void Studio::Recording(bool fRecording, bool fRecord)
 {
     AssertThis(0);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_recording_indicator(fRecording, &host.services);
     host.Rethrow();
 }
@@ -1917,7 +1702,7 @@ void Studio::Recording(bool fRecording, bool fRecord)
 void Studio::StartSoonerLater(void)
 {
     AssertThis(0);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_actor_timing_begin(&_actorTimingActive, &host.services);
     host.Rethrow();
 }
@@ -1928,7 +1713,7 @@ void Studio::StartSoonerLater(void)
 void Studio::EndSoonerLater(void)
 {
     AssertThis(0);
-    PlaybackUiHost host(*this);
+    ControlHost host(*this);
     mm_studio_actor_timing_end(&_actorTimingActive, &host.services);
     host.Rethrow();
 }
