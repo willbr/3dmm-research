@@ -16,6 +16,7 @@
 #ifndef RTXT_H
 #define RTXT_H
 #include "rich_text_data.h"
+#include "mm/rich_text_cache.h"
 #include "mm/text_access.h"
 #include "mm/text_selection.h"
 #include "mm/text_store.h"
@@ -473,28 +474,19 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
   protected:
     struct LayoutHost;
+    struct CacheHost;
     struct HitHost;
     struct DrawHost;
     struct ClipboardHost;
     struct ScrollHost;
     struct SelectionHost;
-    // line information
-    struct LIN
-    {
-        long cpMin;  // the cp of the first character in this line
-        long dypTot; // the total height of lines up to this line
-        short ccp;
-        short xpLeft;
-        short dyp;
-        short dypAscent;
-    };
+    using LIN = MMRichTextLine;
 
     PTextDocumentBase _ptxtb;
-    PDynamicArray _pgllin;
+    MMRichTextLineCache _lineCache{};
     long _ilinDisp;
     long _cpDisp;
     long _dypDisp;
-    long _ilinInval; // LINs from here on have wrong cpMin and dypTot values
     PGraphicsEnvironment _pgnv;
 
     // the selection

@@ -4479,6 +4479,13 @@ text, embedded objects and per-line decorations. Studio text views and
 Marcus captions use the same formatted-run traversal. The caption path
 also receives non-drawing runs for caret placement.
 
+`rich_text_cache.c` owns Studio's compact line records and tracks the prefix
+with current character and height offsets. It searches that prefix, repairs
+offsets on reused rows and calls the shared formatter when a requested row
+is missing. If storage growth fails, the lookup still returns the calculated
+row and retains its stored prefix. Kauai supplies allocation and document and
+font bindings. Edit-driven reformatting uses the cache's row operations.
+
 `kauai/src/rich_text_layout.h` binds native document and graphics providers.
 It retains typed character and style storage, copies the run style and marshals
 native rectangles and lines. `caption_layout.c` binds Marcus caption fonts.

@@ -34,11 +34,6 @@ struct TextDocumentGraphicsObject::LayoutHost
     explicit LayoutHost(TextDocumentGraphicsObject *view)
         : document(view->_ptxtb), graphics(view->_pgnv), view(view) {}
 
-    static MMRichTextLine Line(const LIN &line)
-    {
-        return {static_cast<MMI32>(line.cpMin), static_cast<MMI32>(line.dypTot), line.ccp,
-                line.xpLeft, line.dyp, line.dypAscent};
-    }
     void FetchChp(long cp, CHP *chp, long *limit)
     {
         view->_FetchChp(cp, chp, pvNil, limit);
@@ -106,7 +101,7 @@ TextDocumentGraphicsObject::TextDocumentGraphicsObject(PTextDocumentBase ptxtb, 
 TextDocumentGraphicsObject::~TextDocumentGraphicsObject(void)
 {
     AssertBaseThis(0);
-    ReleasePpo(&_pgllin);
+    AssertDo(mm_rich_text_cache_dispose(&_lineCache) == MM_STORAGE_OK, "freeing locked rich-text line cache");
     ReleasePpo(&_pgnv);
 }
 
@@ -117,8 +112,11 @@ TextDocumentGraphicsObject::~TextDocumentGraphicsObject(void)
 void TextDocumentGraphicsObject::AssertValid(LegacyUlong grf)
 {
     TextDocumentGraphicsObject_PAR::AssertValid(0);
-    AssertPo(_pgllin, 0);
-    AssertIn(_ilinInval, 0, _pgllin->IvMac() + 1);
+    Assert(_lineCache.rows.storage == &_lineCache.storage, "missing rich-text line cache");
+    AssertIn(_lineCache.valid, 0, _lineCache.rows.count + 1);
+    const auto &buffer = _lineCache.storage.buffers[0];
+    if (buffer.data)
+        AssertPvAlloced(buffer.data, buffer.capacity);
     AssertPo(_pgnv, 0);
     AssertNilOrPo(_ptrul, 0);
     // REVIEW shonk: TextDocumentGraphicsObject::AssertValid: fill out.
@@ -131,7 +129,8 @@ void TextDocumentGraphicsObject::MarkMem(void)
 {
     AssertValid(0);
     TextDocumentGraphicsObject_PAR::MarkMem();
-    MarkMemObj(_pgllin);
+    if (_lineCache.storage.buffers[0].data)
+        MarkPv(_lineCache.storage.buffers[0].data);
     MarkMemObj(_pgnv);
 }
 #endif // DEBUG
@@ -146,7 +145,12 @@ bool TextDocumentGraphicsObject::_FInit(void)
 
     if (!TextDocumentGraphicsObject_PAR::_FInit())
         return fFalse;
-    if (pvNil == (_pgllin = DynamicArray::PglNew(size(LIN))))
+    const auto allocator = Group::CollectionAllocator();
+    int trash = 0;
+#ifdef DEBUG
+    trash = 1;
+#endif
+    if (mm_rich_text_cache_init(&_lineCache, &allocator, trash) != MM_STORAGE_OK)
         return fFalse;
 
     // Allocate the GraphicsEnvironment for formatting. Use an offscreen one iff _fMark
@@ -170,11 +174,9 @@ bool TextDocumentGraphicsObject::_FInit(void)
     if (pvNil == _pgnv)
         return fFalse;
 
-    _pgllin->SetMinGrow(20);
     _ilinDisp = 0;
     _cpDisp = 0;
     _dypDisp = 0;
-    _ilinInval = 0;
     if (_DxpDoc() > 0)
     {
         long cpMac = _ptxtb->CpMac();
@@ -197,10 +199,48 @@ void TextDocumentGraphicsObject::_Activate(bool fActive)
         _SwitchSel(fFalse, kginSysInval);
 }
 
+struct TextDocumentGraphicsObject::CacheHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+
+    explicit CacheHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(&view->_lineCache.storage), view(view) {}
+
+    static int Length(void *context, MMI32 *length)
+    {
+        auto &host = *static_cast<CacheHost *>(context);
+        return host.Guard([&] { *length = host.view->_ptxtb->CpMac(); return 0; });
+    }
+
+    static int Format(void *context, MMI32 cp, MMI32 top, MMRichTextLine *line)
+    {
+        auto &host = *static_cast<CacheHost *>(context);
+        if (host.status < 0)
+            return host.status;
+        return host.Guard([&] { host.view->_CalcLine(cp, top, line); return 0; });
+    }
+
+    static int InvalidOffsets(void *context)
+    {
+        auto &host = *static_cast<CacheHost *>(context);
+        return host.Guard([] { Bug("Invalid LINs"); return 0; });
+    }
+
+    void Lookup(int mode, long key, bool calculate, LIN *line, long *index)
+    {
+        const MMRichTextCacheServices services{this, Length, Format, InvalidOffsets};
+        MMI32 actual = 0;
+        const auto result = mm_rich_text_cache_lookup(&view->_lineCache, mode, key, calculate, &services,
+                                                      line, index ? &actual : nullptr);
+        Rethrow();
+        if (result < 0)
+            throw std::runtime_error("invalid rich-text line cache or formatter");
+        if (index)
+            *index = actual;
+    }
+};
+
 /***************************************************************************
-    Get the LIN for the given ilin.  If ilin is past the end of _pgllin,
-    _CalcLine is called repeatedly and new lines are added to _pgllin.
-    The actual index of the returned line is put in *pilinActual (if not nil).
+    Get a line by index, calculating through the requested row when necessary.
 ***************************************************************************/
 void TextDocumentGraphicsObject::_FetchLin(long ilin, LIN *plin, long *pilinActual)
 {
@@ -209,81 +249,13 @@ void TextDocumentGraphicsObject::_FetchLin(long ilin, LIN *plin, long *pilinActu
     AssertVarMem(plin);
     AssertNilOrVarMem(pilinActual);
 
-    long cpLim, cpMac;
-    long dypTot;
-    LIN *qlin;
-    bool fAdd;
-    long ilinLim = LwMin(_pgllin->IvMac(), ilin + 1);
-
-    if (pvNil != pilinActual)
-        *pilinActual = ilin;
-
-    if (_ilinInval < ilinLim)
-    {
-        qlin = (LIN *)_pgllin->QvGet(_ilinInval);
-        if (_ilinInval == 0)
-        {
-            cpLim = 0;
-            dypTot = 0;
-        }
-        else
-        {
-            qlin--;
-            cpLim = qlin->cpMin + qlin->ccp;
-            dypTot = qlin->dypTot + qlin->dyp;
-            qlin++;
-        }
-
-        // adjust LINs up to ilinLim
-        for (; _ilinInval < ilinLim; _ilinInval++, qlin++)
-        {
-            qlin->cpMin = cpLim;
-            qlin->dypTot = dypTot;
-            cpLim += qlin->ccp;
-            dypTot += qlin->dyp;
-        }
-    }
-    Assert(_ilinInval >= ilinLim, 0);
-
-    if (ilin < _ilinInval)
-    {
-        *plin = *(LIN *)_pgllin->QvGet(ilin);
-        return;
-    }
-
-    Assert(ilinLim == _pgllin->IvMac(), 0);
-    if (ilinLim == 0)
-    {
-        cpLim = 0;
-        dypTot = 0;
-        ClearPb(plin, size(LIN));
-    }
-    else
-    {
-        // get the LIN in case we don't actuall calc any lines below
-        *plin = *(LIN *)_pgllin->QvGet(ilinLim - 1);
-        cpLim = plin->cpMin + plin->ccp;
-        dypTot = plin->dypTot + plin->dyp;
-    }
-
-    cpMac = _ptxtb->CpMac();
-    fAdd = fTrue;
-    for (; ilinLim <= ilin && cpLim < cpMac; ilinLim++)
-    {
-        _CalcLine(cpLim, dypTot, plin);
-        fAdd = fAdd && _pgllin->FAdd(plin);
-        cpLim += plin->ccp;
-        dypTot += plin->dyp;
-    }
-    _ilinInval = _pgllin->IvMac();
-    if (pvNil != pilinActual)
-        *pilinActual = ilinLim - 1;
+    CacheHost host(this);
+    host.Lookup(MM_RICH_CACHE_BY_INDEX, ilin, true, plin, pilinActual);
 }
 
 /***************************************************************************
-    Find the LIN that contains the given cpFind. pilin and/or plin can be nil.
-    If fCalcLines is false, we won't calculate any new lines and the
-    returned LIN may be before cpFind.
+    Find the line containing the character. With calculation disabled, the
+    result may be the last cached row before the character.
 ***************************************************************************/
 void TextDocumentGraphicsObject::_FindCp(long cpFind, LIN *plin, long *pilin, bool fCalcLines)
 {
@@ -292,118 +264,12 @@ void TextDocumentGraphicsObject::_FindCp(long cpFind, LIN *plin, long *pilin, bo
     AssertNilOrVarMem(pilin);
     AssertNilOrVarMem(plin);
 
-    LIN *qlin;
-    LIN lin;
-    long dypTot;
-    long cpLim;
-    long ilinMac;
-    bool fAdd;
-
-    // get the starting cp and dypTot values for _ilinInval
-    qlin = (LIN *)_pgllin->QvGet(_ilinInval);
-    if (_ilinInval == 0)
-    {
-        cpLim = 0;
-        dypTot = 0;
-    }
-    else
-    {
-        qlin--;
-        cpLim = qlin->cpMin + qlin->ccp;
-        dypTot = qlin->dypTot + qlin->dyp;
-        qlin++;
-    }
-
-    if (cpFind < cpLim)
-    {
-        // do a binary search to find the LIN containing cpFind
-        long ivMin, ivLim, iv;
-
-        for (ivMin = 0, ivLim = _ilinInval; ivMin < ivLim;)
-        {
-            iv = (ivMin + ivLim) / 2;
-            qlin = (LIN *)_pgllin->QvGet(iv);
-            if (cpFind < qlin->cpMin)
-                ivLim = iv;
-            else if (cpFind >= qlin->cpMin + qlin->ccp)
-                ivMin = iv + 1;
-            else
-            {
-                if (pvNil != pilin)
-                    *pilin = iv;
-                if (pvNil != plin)
-                    *plin = *qlin;
-                return;
-            }
-        }
-
-        Bug("Invalid LINs");
-        cpLim = 0;
-        dypTot = 0;
-        _ilinInval = 0;
-    }
-
-    Assert(cpFind >= cpLim, "why isn't cpFind >= cpLim?");
-    if (_ilinInval < (ilinMac = _pgllin->IvMac()))
-    {
-        // adjust LINs up to cpFind
-        qlin = (LIN *)_pgllin->QvGet(_ilinInval);
-        for (; _ilinInval < ilinMac && cpFind >= cpLim; _ilinInval++, qlin++)
-        {
-            qlin->cpMin = cpLim;
-            qlin->dypTot = dypTot;
-            cpLim += qlin->ccp;
-            dypTot += qlin->dyp;
-        }
-
-        if (cpFind < cpLim)
-        {
-            AssertIn(cpFind, qlin[-1].cpMin, cpLim);
-            if (pvNil != pilin)
-                *pilin = _ilinInval - 1;
-            if (pvNil != plin)
-                *plin = qlin[-1];
-            return;
-        }
-    }
-    Assert(_ilinInval == ilinMac, "why isn't _ilinInval == ilinMac?");
-    Assert(cpFind >= cpLim, "why isn't cpFind >= cpLim?");
-
-    if (!fCalcLines)
-    {
-        if (pvNil != pilin)
-            *pilin = ilinMac - (ilinMac > 0);
-        if (pvNil != plin)
-        {
-            if (ilinMac > 0)
-                *plin = *(LIN *)_pgllin->QvGet(ilinMac - 1);
-            else
-                ClearPb(plin, size(LIN));
-        }
-        return;
-    }
-
-    // have to calculate some lines
-    for (fAdd = fTrue; cpFind >= cpLim; ilinMac++)
-    {
-        _CalcLine(cpLim, dypTot, &lin);
-        fAdd = fAdd && _pgllin->FAdd(&lin);
-        cpLim += lin.ccp;
-        dypTot += lin.dyp;
-    }
-    _ilinInval = _pgllin->IvMac();
-
-    if (pvNil != pilin)
-        *pilin = ilinMac - 1;
-    if (pvNil != plin)
-        *plin = lin;
+    CacheHost host(this);
+    host.Lookup(MM_RICH_CACHE_BY_CHARACTER, cpFind, fCalcLines, plin, pilin);
 }
 
 /***************************************************************************
-    Find the LIN that contains the given dypFind value (measured from the top
-    of the document). pilin and/or plin can be nil.
-    If fCalcLines is false, we won't calculate any new lines and the
-    returned LIN may be before dypFind.
+    Find the line at a height measured from the top of the document.
 ***************************************************************************/
 void TextDocumentGraphicsObject::_FindDyp(long dypFind, LIN *plin, long *pilin, bool fCalcLines)
 {
@@ -412,131 +278,11 @@ void TextDocumentGraphicsObject::_FindDyp(long dypFind, LIN *plin, long *pilin, 
     AssertNilOrVarMem(pilin);
     AssertNilOrVarMem(plin);
 
-    LIN *qlin;
-    LIN lin;
-    long dypTot;
-    long cpLim, cpMac;
-    long ilinMac;
-    bool fAdd;
-
-    // get the starting cp and dypTot values for _ilinInval
-    qlin = (LIN *)_pgllin->QvGet(_ilinInval);
-    if (_ilinInval == 0)
-    {
-        cpLim = 0;
-        dypTot = 0;
-    }
-    else
-    {
-        qlin--;
-        cpLim = qlin->cpMin + qlin->ccp;
-        dypTot = qlin->dypTot + qlin->dyp;
-        qlin++;
-    }
-
-    if (dypFind < dypTot)
-    {
-        // do a binary search to find the LIN containing dypFind
-        long ivMin, ivLim, iv;
-
-        for (ivMin = 0, ivLim = _ilinInval; ivMin < ivLim;)
-        {
-            iv = (ivMin + ivLim) / 2;
-            qlin = (LIN *)_pgllin->QvGet(iv);
-            if (dypFind < qlin->dypTot)
-                ivLim = iv;
-            else if (dypFind >= qlin->dypTot + qlin->dyp)
-                ivMin = iv + 1;
-            else
-            {
-                if (pvNil != pilin)
-                    *pilin = iv;
-                if (pvNil != plin)
-                    *plin = *qlin;
-                return;
-            }
-        }
-
-        Bug("Invalid LINs");
-        cpLim = 0;
-        dypTot = 0;
-        _ilinInval = 0;
-    }
-
-    Assert(dypFind >= dypTot, "why isn't dypFind >= dypTot?");
-    if (_ilinInval < (ilinMac = _pgllin->IvMac()))
-    {
-        // adjust LINs up to cp
-        qlin = (LIN *)_pgllin->QvGet(_ilinInval);
-        for (; _ilinInval < ilinMac && dypFind >= dypTot; _ilinInval++, qlin++)
-        {
-            qlin->cpMin = cpLim;
-            qlin->dypTot = dypTot;
-            cpLim += qlin->ccp;
-            dypTot += qlin->dyp;
-        }
-
-        if (dypFind < dypTot)
-        {
-            AssertIn(dypFind, qlin[-1].dypTot, dypTot);
-            if (pvNil != pilin)
-                *pilin = _ilinInval - 1;
-            if (pvNil != plin)
-                *plin = qlin[-1];
-            return;
-        }
-    }
-    Assert(_ilinInval == ilinMac, "why isn't _ilinInval == ilinMac?");
-    Assert(dypFind >= dypTot, "why isn't dypFind >= dypTot?");
-
-    if (!fCalcLines)
-    {
-        if (pvNil != pilin)
-            *pilin = ilinMac - (ilinMac > 0);
-        if (pvNil != plin)
-        {
-            if (ilinMac > 0)
-                *plin = *(LIN *)_pgllin->QvGet(ilinMac - 1);
-            else
-                ClearPb(plin, size(LIN));
-        }
-        return;
-    }
-
-    cpMac = _ptxtb->CpMac();
-    if (cpLim >= cpMac)
-    {
-        if (pvNil != plin)
-        {
-            // Get a valid lin.
-            if (ilinMac > 0)
-                _pgllin->Get(ilinMac - 1, &lin);
-            else
-                ClearPb(&lin, size(LIN));
-        }
-        _ilinInval = ilinMac;
-    }
-    else
-    {
-        Assert(dypFind >= dypTot && cpLim < cpMac, 0);
-        for (fAdd = fTrue; dypFind >= dypTot && cpLim < cpMac; ilinMac++)
-        {
-            _CalcLine(cpLim, dypTot, &lin);
-            fAdd = fAdd && _pgllin->FAdd(&lin);
-            cpLim += lin.ccp;
-            dypTot += lin.dyp;
-        }
-        _ilinInval = _pgllin->IvMac();
-    }
-
-    if (pvNil != pilin)
-        *pilin = ilinMac - 1;
-    if (pvNil != plin)
-        *plin = lin;
+    CacheHost host(this);
+    host.Lookup(MM_RICH_CACHE_BY_HEIGHT, dypFind, fCalcLines, plin, pilin);
 }
-
 /***************************************************************************
-    Recalculate the _pgllin after an edit.  Sets *pyp, *pdypIns, *pdypDel
+    Recalculate the line cache after an edit.  Sets *pyp, *pdypIns, *pdypDel
     to indicate the vertical display space that was affected.
 ***************************************************************************/
 void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, long *pyp, long *pdypIns, long *pdypDel)
@@ -553,6 +299,8 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
     long ccp, cpCur, cpNext, cpMac;
     long ilin, ilinOld;
     LIN linOld, lin, linT;
+    CacheHost cacheHost(this);
+    const auto lineCount = [&] { return static_cast<long>(_lineCache.rows.count); };
 
     _fClear = _ptxtb->AcrBack() == kacrClear;
     _caretColumn.valid = 0;
@@ -588,22 +336,23 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
     AssertIn(cp, linOld.cpMin, cpMac);
 
     // remove deleted lines
-    Assert(ilinOld <= _ilinInval, 0);
-    _ilinInval = ilinOld;
-    for (ccp = dypDel = 0; linOld.cpMin + ccp <= cp + ccpDel && ilinOld < _pgllin->IvMac();)
+    Assert(ilinOld <= _lineCache.valid, 0);
+    _lineCache.valid = static_cast<MMI32>(ilinOld);
+    for (ccp = dypDel = 0; linOld.cpMin + ccp <= cp + ccpDel && ilinOld < lineCount();)
     {
-        _pgllin->Get(ilinOld, &lin);
+        AssertDo(mm_rich_text_cache_read(&_lineCache, ilinOld, &lin) == MM_STORAGE_OK, "invalid deleted line");
         dypDel += lin.dyp;
         ccp += lin.ccp;
-        _pgllin->Delete(ilinOld);
+        AssertDo(mm_rich_text_cache_delete(&_lineCache, ilinOld) == MM_STORAGE_OK, "could not delete line");
+        cacheHost.Rethrow();
     }
 
     // insert the new lines
     cpCur = linOld.cpMin;
     dypCur = linOld.dypTot;
 
-    // cpNext is the cp of the next (possibly stale) LIN in _pgllin
-    if (ilinOld < _pgllin->IvMac())
+    // cpNext is the character offset of the next possibly stale row.
+    if (ilinOld < lineCount())
     {
         cpNext = linOld.cpMin + ccp - ccpDel + ccpIns;
         AssertIn(cpNext, linOld.cpMin, cpMac + 1);
@@ -611,26 +360,27 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
     else
         cpNext = cpMac;
 
-    AssertIn(ilinOld, 0, _pgllin->IvMac() + 1);
+    AssertIn(ilinOld, 0, lineCount() + 1);
     dypIns = 0;
     for (ilin = ilinOld;;)
     {
         AssertIn(cpCur, linOld.cpMin, cpMac + 1);
         AssertIn(dypCur, linOld.dypTot, kcbMax);
-        while (cpNext < cpCur && ilin < _pgllin->IvMac())
+        while (cpNext < cpCur && ilin < lineCount())
         {
-            _pgllin->Get(ilin, &lin);
-            _pgllin->Delete(ilin);
+            AssertDo(mm_rich_text_cache_read(&_lineCache, ilin, &lin) == MM_STORAGE_OK, "invalid deleted line");
+            AssertDo(mm_rich_text_cache_delete(&_lineCache, ilin) == MM_STORAGE_OK, "could not delete line");
+            cacheHost.Rethrow();
             cpNext += lin.ccp;
             dypDel += lin.dyp;
         }
         AssertIn(cpNext, cpCur, cpMac + 1);
 
-        if (ilin >= _pgllin->IvMac())
+        if (ilin >= lineCount())
         {
             // no more LINs that might be preservable, so we may as well
             // stop trying.
-            ilin = _pgllin->IvMac();
+            ilin = lineCount();
             if (cpNext < cpMac)
                 dypDel = kswMax;
             if (cpCur < cpMac)
@@ -638,7 +388,7 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
             break;
         }
 
-        AssertIn(ilin, 0, _pgllin->IvMac());
+        AssertIn(ilin, 0, lineCount());
         if (cpCur == cpNext)
         {
             // everything from here on should be correct - we still need to
@@ -647,13 +397,15 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
         }
 
         _CalcLine(cpCur, dypCur, &lin);
-        if (!_pgllin->FInsert(ilin, &lin))
+        const auto inserted = mm_rich_text_cache_insert(&_lineCache, ilin, &lin);
+        cacheHost.Rethrow();
+        if (inserted != MM_STORAGE_OK)
         {
-            AssertIn(ilin, 0, _pgllin->IvMac());
-            _pgllin->Get(ilin, &linT);
+            AssertIn(ilin, 0, lineCount());
+            AssertDo(mm_rich_text_cache_read(&_lineCache, ilin, &linT) == MM_STORAGE_OK, "invalid replaced line");
             cpNext += linT.ccp;
             dypDel += linT.dyp;
-            _pgllin->Put(ilin, &lin);
+            AssertDo(mm_rich_text_cache_put(&_lineCache, ilin, &lin) == MM_STORAGE_OK, "could not replace line");
         }
 
         dypIns += lin.dyp;
@@ -661,7 +413,7 @@ void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, lo
         dypCur += lin.dyp;
         ilin++;
     }
-    _ilinInval = ilin;
+    _lineCache.valid = static_cast<MMI32>(ilin);
 
     if (_cpDisp <= linOld.cpMin)
         ypDel = linOld.dypTot - _dypDisp;
@@ -726,7 +478,7 @@ struct TextDocumentGraphicsObject::HitHost : DocumentStorageHost
                     return host.Guard([&] {
                         LIN line;
                         host.view->_FindDyp(y, &line);
-                        *result = LayoutHost::Line(line);
+                        *result = line;
                         return 0;
                     });
                 },
@@ -1151,7 +903,7 @@ struct TextDocumentGraphicsObject::DrawHost : DocumentStorageHost
                     auto &host = *static_cast<DrawHost *>(context);
                     return host.Guard([&] {
                         host.view->_FetchLin(index, &host.line);
-                        *result = LayoutHost::Line(host.line);
+                        *result = host.line;
                         return 0;
                     });
                 },
@@ -1186,7 +938,7 @@ struct TextDocumentGraphicsObject::DrawHost : DocumentStorageHost
                     auto &host = *static_cast<DrawHost *>(context);
                     return host.Guard([&] {
                         host.view->_DrawLinExtra(host.graphics, host.clip, &host.line, host.x, y, host.flags);
-                        *result = LayoutHost::Line(host.line);
+                        *result = host.line;
                         return 0;
                     });
                 }};

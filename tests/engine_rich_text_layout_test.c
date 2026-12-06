@@ -1,7 +1,9 @@
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
+#include "mm/rich_text_cache.h"
 #include "mm/rich_text_layout.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define CHECK(e) do { if (!(e)) { printf("layout check failed at %d: %s\n", __LINE__, #e); return 1; } } while (0)
 typedef struct Host
@@ -441,6 +443,132 @@ static int test_caption_carets(void)
     return 0;
 }
 
+typedef struct LineCacheProbe
+{
+    MMI32 length;
+    unsigned lengths, formats, invalid, resizes;
+    unsigned fail_format;
+    int fail_resize;
+} LineCacheProbe;
+
+static int cache_length(void *context, MMI32 *length)
+{
+    LineCacheProbe *probe = context;
+    ++probe->lengths;
+    *length = probe->length;
+    return 0;
+}
+
+static int cache_format(void *context, MMI32 cp, MMI32 top, MMRichTextLine *line)
+{
+    LineCacheProbe *probe = context;
+    if (++probe->formats == probe->fail_format)
+        return -81;
+    line->cpMin = cp;
+    line->dypTot = top;
+    line->ccp = probe->length - cp < 3 ? probe->length - cp : 3;
+    line->dyp = 10 + cp / 3;
+    line->xpLeft = cp - 4;
+    line->dypAscent = line->dyp - 3;
+    return 0;
+}
+
+static int cache_invalid(void *context)
+{
+    LineCacheProbe *probe = context;
+    ++probe->invalid;
+    return 0;
+}
+
+static void *cache_resize(void *context, void *data, MMU32 old_bytes, MMU32 new_bytes, int priority)
+{
+    LineCacheProbe *probe = context;
+    (void)old_bytes;
+    (void)priority;
+    ++probe->resizes;
+    return probe->fail_resize ? NULL : realloc(data, new_bytes);
+}
+
+static void cache_release(void *context, void *data, MMU32 bytes)
+{
+    (void)context;
+    (void)bytes;
+    free(data);
+}
+
+static int test_rich_text_line_cache(void)
+{
+    LineCacheProbe probe = {0};
+    MMRichTextCacheServices host = {NULL, cache_length, cache_format, cache_invalid};
+    MMRichTextLineCache cache = {0};
+    MMRichTextLine line, stale = {99, 99, 3, -2, 10, 7};
+    MMI32 index;
+    host.context = &probe;
+    CHECK(mm_rich_text_cache_init(&cache, NULL, 1) == MM_STORAGE_OK);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 0, 1, &host, &line, &index));
+    CHECK(index == -1 && line.ccp == 0 && probe.lengths == 1 && !probe.formats);
+    probe.length = 11;
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_CHARACTER, 4, 0, &host, &line, &index));
+    CHECK(index == 0 && line.ccp == 0 && probe.lengths == 1 && !probe.formats);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_CHARACTER, 4, 1, &host, &line, &index));
+    CHECK(index == 1 && line.cpMin == 3 && line.dypTot == 10 && line.ccp == 3 && line.dyp == 11);
+    CHECK(cache.valid == 2 && cache.rows.count == 2 && probe.lengths == 2 && probe.formats == 2);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 9, 1, &host, &line, &index));
+    CHECK(index == 0 && line.cpMin == 0 && line.dypAscent == 7 && probe.lengths == 2);
+
+    CHECK(mm_rich_text_cache_insert(&cache, 0, &stale) == MM_STORAGE_OK && cache.valid == 0);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 1, 1, &host, &line, &index));
+    CHECK(index == 1 && line.cpMin == 3 && line.dypTot == 10 && cache.valid == 2 && probe.formats == 2);
+    CHECK(mm_rich_text_cache_read(&cache, 2, &line) == MM_STORAGE_OK && line.cpMin == 3 && line.dypTot == 10);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 20, 0, &host, NULL, &index));
+    CHECK(index == 2 && cache.valid == 3 && probe.lengths == 2 && probe.formats == 2);
+    CHECK(mm_rich_text_cache_read(&cache, 2, &line) == MM_STORAGE_OK && line.cpMin == 6 && line.dypTot == 20);
+    CHECK(mm_rich_text_cache_delete(&cache, 0) == MM_STORAGE_OK && cache.valid == 0);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 40, 1, &host, &line, &index));
+    CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 33 && line.ccp == 2 && cache.valid == 4);
+
+    CHECK(mm_rich_text_cache_put(&cache, 1, &stale) == MM_STORAGE_OK && cache.valid == 1);
+    cache.valid = 2;
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_CHARACTER, 4, 1, &host, &line, &index));
+    CHECK(probe.invalid == 1 && index == 1 && line.cpMin == 3 && line.dypTot == 10 && cache.valid == 2);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 1000, 1, &host, &line, &index));
+    CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 32 && probe.formats == 4);
+    CHECK(mm_rich_text_cache_dispose(&cache) == MM_STORAGE_OK);
+    return 0;
+}
+
+static int test_rich_text_cache_failures(void)
+{
+    LineCacheProbe probe = {0};
+    MMStorageAllocator allocator = {NULL, cache_resize, cache_release};
+    MMRichTextCacheServices host = {NULL, cache_length, cache_format, cache_invalid};
+    MMRichTextLineCache cache = {0};
+    MMRichTextLine line;
+    MMI32 index;
+    unsigned resizes;
+    allocator.context = host.context = &probe;
+    probe.length = 11;
+    CHECK(mm_rich_text_cache_init(&cache, &allocator, 0) == MM_STORAGE_OK);
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 0, 1, &host, &line, &index));
+    CHECK(mm_storage_resize_exact(&cache.storage, 0, cache.rows.width, MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+    resizes = probe.resizes;
+    probe.fail_resize = 1;
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 3, 1, &host, &line, &index));
+    CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 33 && line.ccp == 2 && probe.formats == 4);
+    CHECK(cache.rows.count == 1 && cache.valid == 1 && probe.resizes - resizes == 2);
+
+    probe.fail_resize = 0;
+    probe.fail_format = probe.formats + 2;
+    line.cpMin = index = -8;
+    CHECK(mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 80, 1, &host, &line, &index) == -81);
+    CHECK(line.cpMin == -8 && index == -8 && cache.rows.count == 2 && cache.valid == 2);
+    probe.fail_format = 0;
+    CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 80, 1, &host, &line, &index));
+    CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 33 && cache.valid == 4);
+    CHECK(mm_rich_text_cache_dispose(&cache) == MM_STORAGE_OK && !cache.rows.storage);
+    return 0;
+}
+
 int main(void)
 {
     Host h;
@@ -453,6 +581,8 @@ int main(void)
     CHECK(!test_rich_text_hits());
     CHECK(!test_rich_text_caret_measurement());
     CHECK(!test_rich_text_drawing());
+    CHECK(!test_rich_text_line_cache());
+    CHECK(!test_rich_text_cache_failures());
     for (ch = 0; ch < 65536U; ++ch)
     {
         MMU32 expected = ch == '\r' ? 22 : ch == '\n' ? 24 : ch == '\t' ? 52 :

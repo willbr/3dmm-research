@@ -104,6 +104,18 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         _FetchLin(index, &line);
         return line.dypTot;
     }
+    bool LastLineMatches(long expected, long lastCharacter)
+    {
+        LIN indexed, byHeight, byCharacter;
+        long index, heightIndex, characterIndex;
+        _FetchLin(expected + 50, &indexed, &index);
+        _FindDyp(indexed.dypTot + indexed.dyp + 100, &byHeight, &heightIndex);
+        _FindCp(lastCharacter, &byCharacter, &characterIndex);
+        return index == expected && heightIndex == expected && characterIndex == expected &&
+               indexed.cpMin == lastCharacter - 1 && indexed.cpMin == byHeight.cpMin &&
+               indexed.cpMin == byCharacter.cpMin && indexed.dypTot == byHeight.dypTot &&
+               indexed.dypTot == byCharacter.dypTot;
+    }
     bool CaretIsVisible(long character)
     {
         RC bounds;
@@ -446,6 +458,7 @@ int main()
     CHECK(richView->CharacterHitsMatch(12, false));
 
     auto end = target->CpMac() - 1;
+    CHECK(richView->LastLineMatches(11, end));
     richView->SetSel(end, 0);
     richView->ShowSel();
     CHECK(richView->Vertical() == 0 && richView->CaretIsVisible(0));

@@ -3521,9 +3521,11 @@ C89 now batches typed input and dispatches keyboard edits for both views.
 It keeps Windows CRLF pairs intact at the batch edge and applies insertion
 before the terminating navigation or deletion. Backspace and Delete use
 character steps in rich text and byte steps in the stream view.
-Next, move rich-text cached-line lookup and lazy line calculation into C89.
-Preserve character, height and index lookup, offset publication for reused
-lines, and the cache behavior when a lookup reaches the last line.
+C89 now owns the rich-text line cache. It finds rows by character, height or
+index, repairs offsets on reused rows, and formats missing rows lazily. A
+lookup still returns the requested row when it cannot store that row.
+Next, move edit-driven rich-text reformatting into C89. Preserve previous-row
+rechecks, reuse of unaffected rows, viewport anchoring and damage heights.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
