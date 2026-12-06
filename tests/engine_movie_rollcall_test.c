@@ -303,9 +303,38 @@ static int removal(void)
           clean(&t));
     return 0;
 }
+static int browser_mappings(void)
+{
+    static const MMMovieActor entries[] = {
+        {10, 2, 2, 0, 0, 0}, {20, 0, 2, MM_MOVIE_PROP, 0, 0}, {30, 1, 2, MM_MOVIE_PROP, 0, 0},
+        {40, 0, 2, 0, 0, 0}, {50, 1, 2, MM_MOVIE_TEXT, 0, 0}, {60, 2, 2, MM_MOVIE_PROP, 0, 0}
+    };
+    MMRollCallTable table = {0};
+    MMRollCallActor actor = {0};
+    MMI32 id = -99;
+    size_t i;
+    CHECK(mm_rollcall_table_init(&table, sizeof(actor), 1, 0x0303, 0, NULL) == MM_STORAGE_OK);
+    for (i = 0; i < sizeof(entries) / sizeof(entries[0]); ++i)
+    {
+        actor.data = entries[i];
+        CHECK(mm_rollcall_table_add(&table, "Asset", 5, &actor));
+    }
+    CHECK(mm_movie_rollcall_browser_count(NULL, 0) == 0);
+    CHECK(mm_movie_rollcall_browser_count(&table, 0) == 2 && mm_movie_rollcall_browser_count(&table, 1) == 2);
+    CHECK(mm_movie_rollcall_browser_row(&table, 0, 1, &id) == 4 && id == 50);
+    CHECK(mm_movie_rollcall_browser_row(&table, 1, 0, &id) == 2 && id == 30);
+    CHECK(mm_movie_rollcall_browser_row(&table, 1, 2, &id) == -1 && id == 30);
+    CHECK(mm_movie_rollcall_browser_thumbnail(&table, 1, 60) == 1);
+    CHECK(mm_movie_rollcall_browser_thumbnail(&table, 0, 60) == -1);
+    CHECK(mm_movie_rollcall_browser_thumbnail(&table, 1, 20) == 0);
+    CHECK(mm_movie_rollcall_browser_thumbnail(&table, 1, 90) == -1);
+    CHECK(mm_rollcall_table_dispose(&table) == MM_STORAGE_OK);
+    return 0;
+}
+
 int main(void)
 {
-    if (insertion() || refresh() || queries() || removal())
+    if (insertion() || refresh() || queries() || removal() || browser_mappings())
         return 1;
     puts("Movie roll-call ownership, publication, queries and failure cleanup passed");
     return 0;

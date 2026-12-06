@@ -6483,6 +6483,14 @@ Credits creation supply the default rectangle and enable the text tools
 after successful insertion. `studio.cpp` binds the command queue and
 native view and resource operations.
 
+The Studio actor browser controller in `movie_edit.c` builds the template
+tag and starts entire-scene placement after successful insertion. Roll-call
+selection keeps its applying flag set while the movie chooses the actor
+and restores Compose when the active view is still in text mode.
+`movie_rollcall.c` filters actor and prop rows and maps between thumbnail
+positions and actor IDs. Studio renders the thumbnails and supplies the
+native insertion, selection, and placement operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

@@ -188,10 +188,11 @@ struct Studio::ControlHost : DocumentStorageHost
             case MM_STUDIO_PLAY_QUEUE_CLICK: vpcex->EnqueueCid(cidClicked, control, pvNil, pvNil); break;
             case MM_STUDIO_PLAY_SCENE_BUSY: app->BeginLongOp(); break;
             case MM_STUDIO_PLAY_ADD_BACKGROUND:
+            case MM_STUDIO_PLAY_INSERT_ACTOR:
             {
                 TAG tag;
-                TagFromCore(&tag, *request->background);
-                return studio._pmvie->FAddScen(&tag);
+                TagFromCore(&tag, *request->tag);
+                return effect == MM_STUDIO_PLAY_ADD_BACKGROUND ? studio._pmvie->FAddScen(&tag) : studio._pmvie->FInsActr(&tag);
             }
             case MM_STUDIO_PLAY_INSERT_TEXT_BOX:
             {
@@ -205,13 +206,16 @@ struct Studio::ControlHost : DocumentStorageHost
                 Command command{};
                 command.cid = cidNewScene;
                 command.pcmh = &studio;
-                const auto &background = *request->background;
+                const auto &background = *request->tag;
                 const TAGOnFile wire{background.sid, 0, background.type, background.number};
                 static_assert(sizeof(command.rglw) == sizeof(wire), "Studio scene command holds four tag words");
                 std::memcpy(command.rglw, &wire, sizeof(wire));
                 vpcex->EnqueueCmd(&command);
                 break;
             }
+            case MM_STUDIO_PLAY_MISSING_ACTOR_VIEW: Warn("No pmvu"); break;
+            case MM_STUDIO_PLAY_START_ACTOR_PLACEMENT: host.toolView->StartPlaceActor(request->value != 0); break;
+            case MM_STUDIO_PLAY_CHOOSE_ROLL_CALL: return studio._pmvie->FChooseArid(request->value);
             }
             return 1;
         });
@@ -928,6 +932,22 @@ void Studio::ChooseBackground(MMI32 source, ChunkNumber number)
     AssertThis(0);
     ControlHost host(*this);
     mm_studio_choose_background(source, number, &host.services);
+    host.Rethrow();
+}
+
+void Studio::ChooseActorTemplate(MMI32 source, ChunkNumber number)
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_choose_actor_template(source, number, &host.services);
+    host.Rethrow();
+}
+
+void Studio::ChooseRollCallActor(MMI32 id, int &applyingSelection)
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_choose_rollcall_actor(id, &applyingSelection, &host.services);
     host.Rethrow();
 }
 

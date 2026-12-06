@@ -280,14 +280,16 @@ extern "C"
         MM_STUDIO_PLAY_HAS_SCENE_ACTORS, MM_STUDIO_PLAY_HAS_SCENE_TEXT,
         MM_STUDIO_PLAY_SET_MOVEMENT_PLANE, MM_STUDIO_PLAY_SET_RESPECT_GROUND,
         MM_STUDIO_PLAY_TEXT_MODE, MM_STUDIO_PLAY_QUEUE_CLICK, MM_STUDIO_PLAY_SCENE_BUSY,
-        MM_STUDIO_PLAY_ADD_BACKGROUND, MM_STUDIO_PLAY_INSERT_TEXT_BOX, MM_STUDIO_PLAY_QUEUE_SCENE
+        MM_STUDIO_PLAY_ADD_BACKGROUND, MM_STUDIO_PLAY_INSERT_TEXT_BOX, MM_STUDIO_PLAY_QUEUE_SCENE,
+        MM_STUDIO_PLAY_MISSING_ACTOR_VIEW, MM_STUDIO_PLAY_INSERT_ACTOR, MM_STUDIO_PLAY_START_ACTOR_PLACEMENT,
+        MM_STUDIO_PLAY_CHOOSE_ROLL_CALL
     } MMStudioPlaybackEffect;
     typedef struct MMStudioPlaybackRequest
     {
         MMStudioPlaybackControl role;
         void *control;
         long value;
-        const MMTag *background;
+        const MMTag *tag;
         const MMTextBoxBounds *text_bounds;
     } MMStudioPlaybackRequest;
     typedef struct MMStudioPlaybackServices
@@ -356,6 +358,8 @@ extern "C"
      * publishing the busy cursor. The scope is always ended once begun. */
     int mm_studio_create_command(long command, const MMI32 arguments[4], const MMStudioPlaybackServices *);
     int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlaybackServices *);
+    int mm_studio_choose_actor_template(MMI32 source, MMU32 number, const MMStudioPlaybackServices *);
+    int mm_studio_choose_rollcall_actor(MMI32 id, int *applying_selection, const MMStudioPlaybackServices *);
 
     enum
     {

@@ -751,7 +751,7 @@ class BrowserRollCall : public BrowserRollCall_PAR
   protected:
     ChunkTagOrType _ctg;
     PChunkyResourceManager _pcrm; // Chunky resource manager
-    bool _fApplyingSel;
+    int _applyingSelection = 0;
 
   protected:
     virtual long _Cthum(void);
@@ -760,7 +760,6 @@ class BrowserRollCall : public BrowserRollCall_PAR
     virtual void _ApplySelection(long thumSelect, long sid);
     virtual void _ProcessSelection(void);
     virtual bool _FClearHelp(long ifrm);
-    long _IaridFromIthum(long ithum, long iaridFirst = 0);
     long _IthumFromArid(long arid);
 
   public:
@@ -769,7 +768,6 @@ class BrowserRollCall : public BrowserRollCall_PAR
     //
     BrowserRollCall(PGraphicsObjectBlock pgcb) : BrowserRollCall_PAR(pgcb)
     {
-        _fApplyingSel = fFalse;
         _idsFont = idsRollCallFont;
     }
     ~BrowserRollCall(void);
@@ -782,7 +780,7 @@ class BrowserRollCall : public BrowserRollCall_PAR
     bool FApplyingSel(void)
     {
         AssertBaseThis(0);
-        return _fApplyingSel;
+        return _applyingSelection != 0;
     }
 };
 

@@ -64,7 +64,7 @@ int mm_rollcall_table_name(MMRollCallTable *t, MMU32 i, const void **text, MMU32
     MMStringTable v = view(t);
     return mm_strings_get(&v, i, text, count);
 }
-int mm_rollcall_table_extra(MMRollCallTable *t, MMU32 i, void *out)
+int mm_rollcall_table_extra(const MMRollCallTable *t, MMU32 i, void *out)
 {
     if (i >= t->count || (!out && t->stride > 4))
         return 0;

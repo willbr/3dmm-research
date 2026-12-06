@@ -710,23 +710,6 @@ bool Movie::FNameActr(long arid, const achar *name, LegacyLong count)
 
 /****************************************************
  *
- * Identifies whether the mactr is in prop browser
- *
- * Parameters:
- *   imactr - index in the roll call
- *
- * Returns:
- *	 bool
- *
- ****************************************************/
-bool Movie::FIsPropBrwsIarid(long iarid)
-{
-    AssertThis(0); AssertIn(iarid, 0, _data.actors.count);
-    return mm_movie_rollcall_has(&_data.actors, iarid, MM_MOVIE_PROP) != 0;
-}
-
-/****************************************************
- *
  * Identifies whether the mactr is in 3dtext object
  *
  * Parameters:

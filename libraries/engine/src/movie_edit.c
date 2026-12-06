@@ -16,6 +16,7 @@
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
+#include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
 #include <string.h>
@@ -640,6 +641,15 @@ int mm_studio_actor_removed(const MMStudioPlaybackServices *s)
     return status ? 1 : mm_studio_refresh_tool_states(s);
 }
 
+static int studio_select_view_tool(long tool, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.value = tool;
+    STUDIO_PLAY_TRY(SET_TOOL);
+    return mm_studio_tool_changed(tool, s);
+}
+
 int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *s)
 {
     MMStudioPlaybackRequest request = {0};
@@ -679,9 +689,7 @@ int mm_studio_movement_command(long command, long argument, const MMStudioPlayba
     STUDIO_PLAY_TRY(TEXT_MODE);
     if (status)
         return 1;
-    request.value = MM_MOVIE_TOOL_COMPOSE;
-    STUDIO_PLAY_TRY(SET_TOOL);
-    return mm_studio_tool_changed(MM_MOVIE_TOOL_COMPOSE, s);
+    return studio_select_view_tool(MM_MOVIE_TOOL_COMPOSE, s);
 }
 
 static int studio_reset_movement_control(int ground, const MMStudioPlaybackServices *s)
@@ -743,7 +751,7 @@ static int studio_add_scene(const MMTag *background, const MMStudioPlaybackServi
         return 1;
     STUDIO_PLAY_TRY(HAS_SCENE);
     first = !status;
-    request.background = background;
+    request.tag = background;
     STUDIO_PLAY_TRY(ADD_BACKGROUND);
     return status && first ? mm_studio_refresh_tool_states(s) : 1;
 }
@@ -792,15 +800,64 @@ int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlayba
     background.sid = source;
     background.type = MM_BACKGROUND;
     background.number = number;
-    request.background = &background;
+    request.tag = &background;
     STUDIO_PLAY_TRY(QUEUE_SCENE);
     request.value = MM_STUDIO_VIEW_ACTIVE;
     STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
     if (!status)
         return 1;
-    request.value = MM_MOVIE_TOOL_DEFAULT;
-    STUDIO_PLAY_TRY(SET_TOOL);
-    return mm_studio_tool_changed(MM_MOVIE_TOOL_DEFAULT, s);
+    return studio_select_view_tool(MM_MOVIE_TOOL_DEFAULT, s);
+}
+
+int mm_studio_choose_actor_template(MMI32 source, MMU32 number, const MMStudioPlaybackServices *s)
+{
+    MMTag tag = {0};
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.value = MM_STUDIO_VIEW_FIRST;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return STUDIO_PLAY_CALL(MISSING_ACTOR_VIEW);
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (!status)
+        return 1;
+    tag.sid = source;
+    tag.type = MM_TMPL;
+    tag.number = number;
+    request.tag = &tag;
+    STUDIO_PLAY_TRY(INSERT_ACTOR);
+    if (!status)
+        return 1;
+    request.value = 1;
+    return STUDIO_PLAY_CALL(START_ACTOR_PLACEMENT);
+}
+
+static int studio_apply_rollcall_selection(MMI32 id, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.value = MM_STUDIO_VIEW_ACTIVE;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return 1;
+    request.value = id;
+    STUDIO_PLAY_TRY(CHOOSE_ROLL_CALL);
+    STUDIO_PLAY_TRY(TEXT_MODE);
+    return status ? studio_select_view_tool(MM_MOVIE_TOOL_COMPOSE, s) : 1;
+}
+
+int mm_studio_choose_rollcall_actor(MMI32 id, int *applying_selection, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status, previous;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (!status)
+        return 1;
+    previous = *applying_selection;
+    *applying_selection = 1;
+    status = studio_apply_rollcall_selection(id, s);
+    *applying_selection = previous;
+    return status;
 }
 
 #undef STUDIO_PLAY_TRY

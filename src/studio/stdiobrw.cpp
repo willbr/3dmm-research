@@ -434,30 +434,7 @@ void BrowserBackground::_ApplySelection(long thumSelect, long sid)
 void BrowserPropActor::_ApplySelection(long thumSelect, long sid)
 {
     AssertThis(0);
-
-    TAG tag;
-    PMovieView pmvu;
-
-    pmvu = (PMovieView)(_pstdio->Pmvie()->PddgGet(0));
-    if (pmvu == pvNil)
-    {
-        Warn("No pmvu");
-        return;
-    }
-
-    AssertPo(pmvu, 0);
-    tag.sid = sid;
-    tag.cache = pvNil;
-    tag.ctg = kctgTmpl;
-    tag.cno = (ChunkNumber)thumSelect;
-
-    if (!_pstdio->Pmvie()->FInsActr(&tag))
-        goto LFail;
-
-    pmvu->StartPlaceActor(fTrue);
-
-LFail:
-    return;
+    _pstdio->ChooseActorTemplate(static_cast<MMI32>(sid), static_cast<ChunkNumber>(thumSelect));
 }
 
 /***************************************************************************
@@ -620,24 +597,8 @@ void BrowserImportSound::_ApplySelection(long thumSelect, long sid)
 void BrowserRollCall::_ApplySelection(long thumSelect, long sid)
 {
     AssertThis(0);
-
-    PMovieView pmvu;
-    PMovie pmvie = _pstdio->Pmvie();
-    long arid;
-    String stn;
-    long cactRef;
-
-    long iarid = _IaridFromIthum(thumSelect);
-    if (!pmvie->FGetArid(iarid, &arid, &stn, &cactRef))
-        return;
-
-    _fApplyingSel = fTrue;
-    pmvu = (PMovieView)pmvie->PddgActive();
-    pmvie->FChooseArid(arid);
-    if (!pmvu->FActrMode())
-    {
-        pmvu->SetTool(toolCompose);
-        _pstdio->ChangeTool(toolCompose);
-    }
-    _fApplyingSel = fFalse;
+    auto movie = _pstdio->Pmvie();
+    MMI32 actor;
+    if (movie && mm_movie_rollcall_browser_row(movie->ActorRollCall(), _ctg == kctgPrth, thumSelect, &actor) >= 0)
+        _pstdio->ChooseRollCallActor(actor, _applyingSelection);
 }

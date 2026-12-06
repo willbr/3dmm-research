@@ -34827,3 +34827,28 @@ frame of the second scene. The preceding SDL build reproduced all seven
 SDL seek images and the same comparison statuses in suite
 `20261206T210103Z-fb5ffc66`. Both ports matched the authored frame
 sequence during playback. SDL timing differed from retail in both builds.
+
+## C89 Studio actor and prop browser selections (6 December 2026)
+
+The C89 fixtures check template identity, insertion failure, placement
+scope, roll-call selection cleanup, and the return from text to Compose.
+Roll-call lookups cover mixed actor and prop rows, generated text actors,
+zero references, and invalid positions.
+
+Live SDL Studio inserted an actor and a prop, canceled a floating prop,
+and placed the existing actor and prop from the roll call in a second
+scene. Actor IDs, placement state, 13 movie viewports, and the saved
+movie matched the preceding build. Both scenes reopened with the same
+actors. Some full-window captures differed outside the movie viewport.
+Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Nine
+portable and five classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine V3dmm workflow checks
+passed, with six byte-identical VMM files.
+
+SDL and Marcus matched the two retail frame positions in suite
+`20261206T211033Z-7fa77c80`. Their seek images each differed from retail
+by one pixel per frame. The preceding SDL build produced the same seek
+images and comparison statuses in suite `20261206T211107Z-aba8ac83`.

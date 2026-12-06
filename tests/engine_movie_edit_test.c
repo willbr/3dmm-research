@@ -10,6 +10,7 @@
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
+#include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "actor_stage_owner_fixture.h"
 #include "chunk_seed_fixture.h"
@@ -2489,6 +2490,8 @@ typedef struct StudioPlaybackProbe
     int step_ok, accelerator_depth, scrollbar_depth, view, tool, scenes, actors, text;
     int text_mode, ground, view_role, plane, clicked, scripts_run;
     int create_ok, busy_depth, begin_error, added, inserted, queued, story;
+    int placed_entire_scene, applying_at_dispatch, *applying;
+    long rollcall_id;
     MMTag background;
     MMTextBoxBounds text_bounds;
     MMI32 stepped_frames;
@@ -2498,7 +2501,7 @@ typedef struct StudioPlaybackProbe
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgmelixq";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgmelixqwosj";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2572,7 +2575,7 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
         return request->value && probe->begin_error ? probe->begin_error : 1;
     case MM_STUDIO_PLAY_ADD_BACKGROUND:
         ++probe->added;
-        probe->background = *request->background;
+        probe->background = *request->tag;
         if (probe->create_ok > 0)
             probe->scene = 1;
         return probe->create_ok;
@@ -2583,8 +2586,14 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
         return probe->create_ok;
     case MM_STUDIO_PLAY_QUEUE_SCENE:
         ++probe->queued;
-        probe->background = *request->background;
+        probe->background = *request->tag;
         break;
+    case MM_STUDIO_PLAY_INSERT_ACTOR: probe->background = *request->tag; return probe->create_ok;
+    case MM_STUDIO_PLAY_START_ACTOR_PLACEMENT: probe->placed_entire_scene = (int)request->value; break;
+    case MM_STUDIO_PLAY_CHOOSE_ROLL_CALL:
+        probe->rollcall_id = request->value;
+        probe->applying_at_dispatch = *probe->applying;
+        return probe->create_ok;
     default: break;
     }
     return 1;
@@ -2962,6 +2971,43 @@ static int studio_creation_commands(void)
     CHECK(probe.queued == 1 && probe.tool == MM_MOVIE_TOOL_DEFAULT && probe.view_role == MM_STUDIO_VIEW_ACTIVE);
     CHECK(probe.background.sid == 7 && probe.background.type == MM_BACKGROUND && probe.background.number == 0x80000001UL);
     CHECK(!probe.background.cache && probe.script == MM_STUDIO_TOOL_SCRIPT_RESET);
+    return 0;
+}
+
+static int studio_actor_browser_choices(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    int applying = 0;
+    const MMU32 number = 0x80000010UL;
+    services.context = &probe;
+    probe.applying = &applying;
+    CHECK(mm_studio_choose_actor_template(6, number, &services) == 1 && !strcmp(probe.trace, "Qw"));
+    probe.view = 1;
+    probe.count = 0;
+    CHECK(mm_studio_choose_actor_template(6, number, &services) == 1 && !strcmp(probe.trace, "QS"));
+    probe.scene = 1;
+    probe.count = 0;
+    CHECK(mm_studio_choose_actor_template(6, number, &services) == 1 && !strcmp(probe.trace, "QSo"));
+    CHECK(!probe.placed_entire_scene && probe.view_role == MM_STUDIO_VIEW_FIRST);
+    probe.create_ok = 1;
+    probe.count = 0;
+    CHECK(mm_studio_choose_actor_template(6, number, &services) == 1 && !strcmp(probe.trace, "QSos"));
+    CHECK(probe.placed_entire_scene && probe.background.type == MM_TMPL && !probe.background.cache);
+    CHECK(probe.background.sid == 6 && probe.background.number == number);
+
+    probe.count = 0;
+    CHECK(mm_studio_choose_rollcall_actor(17, &applying, &services) == 1 && !strcmp(probe.trace, "SQjm"));
+    CHECK(probe.rollcall_id == 17 && probe.view_role == MM_STUDIO_VIEW_ACTIVE && probe.applying_at_dispatch && !applying);
+    probe.count = 0;
+    probe.text_mode = 1;
+    probe.create_ok = 0;
+    CHECK(mm_studio_choose_rollcall_actor(21, &applying, &services) == 1 && !strcmp(probe.trace, "SQjmYFIDFID"));
+    CHECK(probe.rollcall_id == 21 && probe.tool == MM_MOVIE_TOOL_COMPOSE && !applying);
+    probe.count = 0;
+    probe.create_ok = -4;
+    CHECK(mm_studio_choose_rollcall_actor(21, &applying, &services) == -4 && !strcmp(probe.trace, "SQj"));
+    CHECK(probe.applying_at_dispatch && !applying);
     return 0;
 }
 
@@ -5207,7 +5253,8 @@ int main(void)
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
-        studio_actor_placement_controls() || studio_creation_commands() || studio_text_format_commands() || studio_tool_sounds() ||
+        studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
+        studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

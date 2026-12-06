@@ -3713,7 +3713,10 @@ style mask, and selects the matching text tool and cursor.
 C89 now routes Studio background selections, scene creation, and Story
 and Credits creation. It balances the busy cursor, refreshes the toolbar
 after the first scene, and shares the default caption origin with paste.
-Next, move Studio's actor and prop browser selections into C89.
+C89 now handles Studio's actor and prop template selections and maps
+roll-call thumbnails to actor IDs. It starts placement after successful
+insertion and keeps roll-call updates guarded while a selection is applied.
+Next, move Studio's camera and action browser selections into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

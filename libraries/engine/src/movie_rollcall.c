@@ -65,6 +65,59 @@ int mm_movie_rollcall_has(MMRollCallTable *table, MMI32 index, MMU32 flag)
     return table && index >= 0 && mm_rollcall_table_extra(table, (MMU32)index, &row) &&
            (row.data.browser_flags & flag) != 0;
 }
+static int browser_kind(const MMRollCallActor *row, int props)
+{
+    return ((row->data.browser_flags & MM_MOVIE_PROP) != 0) == (props != 0);
+}
+MMI32 mm_movie_rollcall_browser_count(const MMRollCallTable *table, int props)
+{
+    MMRollCallActor row;
+    MMU32 index;
+    MMI32 count = 0;
+    if (!table)
+        return 0;
+    for (index = 0; mm_rollcall_table_extra(table, index, &row); ++index)
+        if (row.data.reference_count && browser_kind(&row, props))
+            ++count;
+    return count;
+}
+MMI32 mm_movie_rollcall_browser_row(const MMRollCallTable *table, int props, MMI32 thumbnail, MMI32 *id)
+{
+    MMRollCallActor row;
+    MMU32 index;
+    if (!table || thumbnail < 0)
+        return -1;
+    for (index = 0; mm_rollcall_table_extra(table, index, &row); ++index)
+    {
+        if (!row.data.reference_count || !browser_kind(&row, props))
+            continue;
+        if (!thumbnail)
+        {
+            if (id)
+                *id = row.data.actor_id;
+            return (MMI32)index;
+        }
+        --thumbnail;
+    }
+    return -1;
+}
+MMI32 mm_movie_rollcall_browser_thumbnail(const MMRollCallTable *table, int props, MMI32 id)
+{
+    MMRollCallActor row;
+    MMU32 index;
+    MMI32 thumbnail = 0;
+    if (!table)
+        return -1;
+    for (index = 0; mm_rollcall_table_extra(table, index, &row); ++index)
+    {
+        int matches_kind = browser_kind(&row, props);
+        if (row.data.actor_id == id)
+            return matches_kind ? thumbnail : -1;
+        if (matches_kind && row.data.reference_count)
+            ++thumbnail;
+    }
+    return -1;
+}
 void mm_movie_rollcall_change_tag(MMI32 id, const MMTag *tag, const MMMovieRollCallServices *s)
 {
     MMRollCallActor row;

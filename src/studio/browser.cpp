@@ -3012,68 +3012,10 @@ void BrowserRollCall::_ProcessSelection(void)
 long BrowserRollCall::_Cthum(void)
 {
     AssertThis(0);
-    String stn;
-    long iarid;
-    long arid;
-    long cactRef;
-    long cthum = 0;
-    bool fProp;
-
     Assert(_ctg == kctgPrth || _ctg == kctgTmth, "Invalid BrowserRollCall initialization");
 
-    if (_pstdio->Pmvie() == pvNil)
-        return 0;
-
-    for (iarid = 0; _pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef); iarid++)
-    {
-        // Verify actor in correct browser
-        fProp = _pstdio->Pmvie()->FIsPropBrwsIarid(iarid);
-
-        if (_ctg == kctgPrth && !fProp)
-            continue;
-        if (_ctg == kctgTmth && fProp)
-            continue;
-        if (!cactRef)
-            continue;
-        cthum++;
-    }
-    return cthum;
-}
-
-/****************************************************
- *
- * Iarid from Ithum
- *
- ****************************************************/
-long BrowserRollCall::_IaridFromIthum(long ithum, long iaridFirst)
-{
-    AssertThis(0);
-    String stn;
-    long iarid;
-    long arid;
-    long cactRef;
-    bool fProp;
-    long cthum = 0;
-
-    if (_pstdio->Pmvie() == pvNil)
-        return ivNil;
-
-    for (iarid = iaridFirst; _pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef); iarid++)
-    {
-        // Verify actor in correct browser
-        fProp = _pstdio->Pmvie()->FIsPropBrwsIarid(iarid);
-
-        if (_ctg == kctgPrth && !fProp)
-            continue;
-        if (_ctg == kctgTmth && fProp)
-            continue;
-        if (!cactRef)
-            continue;
-        if (cthum == ithum)
-            return iarid;
-        cthum++;
-    }
-    return iarid;
+    auto movie = _pstdio->Pmvie();
+    return mm_movie_rollcall_browser_count(movie ? movie->ActorRollCall() : nullptr, _ctg == kctgPrth);
 }
 
 /****************************************************
@@ -3086,40 +3028,8 @@ long BrowserRollCall::_IaridFromIthum(long ithum, long iaridFirst)
 long BrowserRollCall::_IthumFromArid(long aridSelect)
 {
     AssertThis(0);
-
-    String stn;
-    long iarid;
-    long arid;
-    long cactRef;
-    bool fProp;
-    long ithum = 0;
-
-    if (_pstdio->Pmvie() == pvNil)
-        return ivNil;
-
-    for (iarid = 0; _pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef); iarid++)
-    {
-        AssertDo(_pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef), "Arid should exist");
-        // Verify actor in correct browser
-        fProp = _pstdio->Pmvie()->FIsPropBrwsIarid(iarid);
-        if (arid == aridSelect)
-        {
-            if ((_ctg == kctgPrth) && !fProp)
-                return ivNil;
-            if ((_ctg == kctgTmth) && fProp)
-                return ivNil;
-            return ithum;
-        }
-
-        if (_ctg == kctgPrth && !fProp)
-            continue;
-        if (_ctg == kctgTmth && fProp)
-            continue;
-        if (!cactRef)
-            continue;
-        ithum++;
-    }
-    return ivNil;
+    auto movie = _pstdio->Pmvie();
+    return mm_movie_rollcall_browser_thumbnail(movie ? movie->ActorRollCall() : nullptr, _ctg == kctgPrth, aridSelect);
 }
 
 /****************************************************
@@ -3148,7 +3058,7 @@ bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
     long dyp;
 
     // Associate the gob with the current frame
-    iarid = _IaridFromIthum(ithum);
+    iarid = mm_movie_rollcall_browser_row(_pstdio->Pmvie()->ActorRollCall(), _ctg == kctgPrth, ithum, nullptr);
     if (!_pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef, &tag))
         return fFalse;
 

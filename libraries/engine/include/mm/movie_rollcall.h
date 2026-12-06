@@ -46,6 +46,12 @@ extern "C"
     int mm_movie_rollcall_name(MMRollCallTable *, MMI32 id, const void **name, MMU32 *count);
     int mm_movie_rollcall_rename(MMI32 id, const void *name, MMU32 count, const MMMovieRollCallServices *);
     int mm_movie_rollcall_has(MMRollCallTable *, MMI32 index, MMU32 flag);
+    /* Browser ordinals count only live references of the requested kind.
+     * The reverse lookup preserves the row's ordinal even when it has no
+     * references. A failed forward lookup leaves the optional ID unchanged. */
+    MMI32 mm_movie_rollcall_browser_count(const MMRollCallTable *, int props);
+    MMI32 mm_movie_rollcall_browser_row(const MMRollCallTable *, int props, MMI32 thumbnail, MMI32 *id);
+    MMI32 mm_movie_rollcall_browser_thumbnail(const MMRollCallTable *, int props, MMI32 id);
     void mm_movie_rollcall_change_tag(MMI32 id, const MMTag *, const MMMovieRollCallServices *);
     int mm_movie_rollcall_add(void *actor, const void *name, MMU32 count, const MMMovieRollCallServices *);
     void mm_movie_rollcall_remove(void *actor, int delete_last, const MMMovieRollCallServices *);

@@ -101,6 +101,8 @@ class Studio : public Studio_PAR
     bool FCmdPlay(PCommand pcmd);
     bool FCmdCreateContent(PCommand pcmd);
     void ChooseBackground(MMI32 source, ChunkNumber number);
+    void ChooseActorTemplate(MMI32 source, ChunkNumber number);
+    void ChooseRollCallActor(MMI32 id, int &applyingSelection);
     bool FCmdPause(PCommand pcmd);
     bool FCmdOpen(PCommand pcmb);
     bool FCmdBrowserReady(PCommand pcmd);

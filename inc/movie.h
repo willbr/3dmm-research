@@ -771,7 +771,7 @@ class Movie : public Movie_PAR
         AssertThis(0);
         return _data.actors.count;
     }
-    bool FIsPropBrwsIarid(long iarid); // Identify the roll call browser iarids
+    const MMRollCallTable *ActorRollCall() const { return &_data.actors; }
     bool FIsIaridTdt(long iarid);      // 3d spletter
 
     //
