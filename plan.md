@@ -3602,8 +3602,13 @@ and sound operations. The active tool ID is published after those effects.
 C89 now handles movie-view pointer hover and roll-off. It chooses the
 cursor and when to hit-test actors, releases the Paste cursor's clipboard
 probe, and tracks Listener audition over actors and the scene.
-Next, move movie-view tracked mouse dispatch into C89, including tracking
-ownership and down, drag, and release ordering.
+C89 now dispatches Studio's tracked mouse commands. It acquires capture
+on a press, handles the first held sample during actor placement, and
+runs the final drag sample before mouse-up and capture cleanup. It also
+orders capture handoff before Listener and Action open their panels.
+Next, move movie-view mouse-down tool routing into C89, including the
+playback and scene guards and the order of selection, tool effects, and
+frame sound playback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

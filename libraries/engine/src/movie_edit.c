@@ -346,6 +346,70 @@ int mm_movie_view_roll_off(MMMovieViewState *view, const MMMovieHoverServices *s
 #undef HOVER_TRY
 #undef HOVER_CALL
 
+#define TRACK_CALL(operation) s->call(s->context, MM_MOVIE_TRACK_##operation)
+#define TRACK_TRY(operation) do { status = TRACK_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_movie_view_track_mouse(const MMMovieViewState *view, int initial_down, int held, const MMMovieTrackServices *s)
+{
+    int status;
+    if (initial_down)
+    {
+        TRACK_TRY(EXPECT_FREE);
+        TRACK_TRY(CAPTURE);
+    }
+    else
+    {
+        TRACK_TRY(EXPECT_SELF);
+    }
+
+    /* Placement can capture with the button up. A held sample supplies its
+     * first down, while an unheld sample still moves the floating actor. */
+    status = initial_down || (held && !view->mouse_down_seen) ? TRACK_CALL(DOWN) : TRACK_CALL(DRAG);
+    if (status < 0)
+        return status;
+    if (held)
+        return 1;
+
+    TRACK_TRY(UP);
+    if (status)
+    {
+        TRACK_TRY(CANCEL_RECORDING);
+        TRACK_TRY(DISCARD_UNDO);
+        TRACK_TRY(RELEASE);
+        TRACK_TRY(UNCONFINE);
+        TRACK_TRY(REFRESH_POSE);
+    }
+    return 1;
+}
+
+int mm_movie_view_begin_place_tracking(MMMovieViewState *view, const MMMovieTrackServices *s)
+{
+    int status;
+    TRACK_TRY(CAPTURE);
+    TRACK_TRY(CONFINE);
+    view->mouse_down_seen = 0;
+    TRACK_TRY(SAMPLE_CLOCK);
+    return TRACK_CALL(SLOW_KEYS);
+}
+
+int mm_movie_view_end_place_tracking(MMMovieViewState *view, const MMMovieTrackServices *s)
+{
+    int status;
+    TRACK_TRY(RELEASE);
+    view->mouse_down_seen = 0;
+    return 1;
+}
+
+int mm_movie_view_handoff_tracking(const MMMovieTrackServices *s)
+{
+    int status;
+    TRACK_TRY(RELEASE);
+    return TRACK_CALL(RESTORE_KEYS);
+}
+
+#undef TRACK_TRY
+#undef TRACK_CALL
+
 static void changed(int bars, const MMMovieEditServices *s)
 {
     s->dirty(s->context);

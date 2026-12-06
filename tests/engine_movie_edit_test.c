@@ -2504,9 +2504,102 @@ static int hover_listener(void)
     return 0;
 }
 
+typedef struct TrackProbe
+{
+    MMMovieViewState view;
+    char calls[16];
+    int count, fail_at, captured, finish_up, down_seen_at_clock, down_seen_at_release;
+} TrackProbe;
+
+static int track_probe_call(void *context, MMMovieTrackOperation operation)
+{
+    static const char trace[] = "FSCQLKDGURBEVPK";
+    TrackProbe *probe = context;
+    probe->calls[probe->count++] = trace[operation];
+    probe->calls[probe->count] = '\0';
+    if (probe->count == probe->fail_at)
+        return -87;
+    switch (operation)
+    {
+    case MM_MOVIE_TRACK_EXPECT_FREE: return probe->captured ? -88 : 1;
+    case MM_MOVIE_TRACK_EXPECT_SELF: return probe->captured ? 1 : -88;
+    case MM_MOVIE_TRACK_CAPTURE: probe->captured = 1; break;
+    case MM_MOVIE_TRACK_SAMPLE_CLOCK: probe->down_seen_at_clock = probe->view.mouse_down_seen; break;
+    case MM_MOVIE_TRACK_DOWN: probe->view.mouse_down_seen = 1; break;
+    case MM_MOVIE_TRACK_UP: return probe->finish_up;
+    case MM_MOVIE_TRACK_RELEASE:
+        probe->down_seen_at_release = probe->view.mouse_down_seen;
+        probe->captured = 0;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static int view_track_mouse(void)
+{
+    TrackProbe probe = {0};
+    MMMovieTrackServices services;
+    const char *release = "SGURBEVP";
+    int fault;
+    services.context = &probe;
+    services.call = track_probe_call;
+
+    probe.view.mouse_down_seen = 1;
+    probe.finish_up = 1;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 1, 1, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FCD") && probe.captured);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 0, 1, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SG") && probe.captured);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 0, 0, &services) == 1);
+    CHECK(!strcmp(probe.calls, release) && !probe.captured && probe.view.mouse_down_seen);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 1, 0, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FCDURBEVP") && !probe.captured);
+
+    probe.count = 0;
+    probe.finish_up = 0;
+    probe.down_seen_at_clock = -1;
+    CHECK(mm_movie_view_begin_place_tracking(&probe.view, &services) == 1);
+    CHECK(!strcmp(probe.calls, "CQLK") && probe.captured && !probe.down_seen_at_clock);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 0, 0, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SGU") && probe.captured && !probe.view.mouse_down_seen);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 0, 1, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SD") && probe.captured && probe.view.mouse_down_seen);
+    probe.count = 0;
+    CHECK(mm_movie_view_end_place_tracking(&probe.view, &services) == 1);
+    CHECK(!strcmp(probe.calls, "E") && !probe.captured && probe.down_seen_at_release && !probe.view.mouse_down_seen);
+
+    probe.count = 0;
+    probe.captured = 1;
+    CHECK(mm_movie_view_handoff_tracking(&services) == 1);
+    CHECK(!strcmp(probe.calls, "EK") && !probe.captured);
+    probe.count = 0;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 0, 1, &services) == -88);
+    CHECK(!strcmp(probe.calls, "S"));
+    probe.count = 0;
+    probe.captured = 1;
+    CHECK(mm_movie_view_track_mouse(&probe.view, 1, 1, &services) == -88);
+    CHECK(!strcmp(probe.calls, "F"));
+    for (fault = 1; fault <= (int)strlen(release); ++fault)
+    {
+        probe.count = 0;
+        probe.fail_at = fault;
+        probe.captured = probe.finish_up = 1;
+        CHECK(mm_movie_view_track_mouse(&probe.view, 0, 0, &services) == -87);
+        CHECK(probe.count == fault && !strncmp(probe.calls, release, fault));
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
+        view_track_mouse() ||
         registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())

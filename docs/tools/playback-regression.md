@@ -33842,3 +33842,37 @@ nine camera images, and three Marcus fixture frames matched the prior
 build byte for byte. All 49 focused portable x64 checks and 15 classic
 Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
 reproduced the existing 24-pixel System font metrics failure in `font-gdi`.
+
+## C89 Studio tracked mouse dispatch (6 December 2026)
+
+The engine fixture checks capture before mouse-down, held drag samples,
+and drag before mouse-up on release. It covers floating actor placement,
+the first held placement sample, cancellation, handoff to a panel, and
+the callback order when each release operation fails.
+
+Live Studio tests moved one actor and a selection group, rotated and
+scaled the group, then checked undo and redo after seeking to another
+frame. The actor pose trace and saved movie matched the preceding build
+byte for byte. Studio also placed an earlier entrance and preserved
+the later action and costume through cut, undo, redo, and save/reopen.
+The placement trace and both saved movies matched the recorded run.
+The Listener handed off capture to both actor and scene panels. Volume
+changes and removals succeeded, and the edited movie reopened.
+
+The native engine compiled on SDL x64 and classic Win32 x86 and x64.
+The engine movie-edit, document-view, and scene-content fixtures passed
+there and on portable SDL x64. The changed engine source and fixture
+compiled in strict C89 on Windows x86 and x64 and Linux x64. All 28
+C89 checks passed, including Marcus, which rebuilt and relaunched.
+All 49 focused portable x64 checks and 15 classic Win32 x64 checks
+passed. Native SDL passed twelve of thirteen checks and reproduced the
+existing 24-pixel System font metrics failure in `font-gdi`.
+
+All 260 Studio and Marcus seek canvases matched the previous port
+captures and kept the same comparison against retail pixels.
+Playback suite `20261206T045332Z-35bcdd56` completed all six static and
+scrolling caption runs. All 24 comparison statuses carried over from
+the prior build, including matching retail frame sequences and mixed
+PCM. The suite used `--min-free-mib 512`. All nine Studio V3dmm checks
+passed, and all six saved VMM files matched the preceding build byte
+for byte.

@@ -6231,6 +6231,16 @@ Listener remembers the most recent actor and whether the scene cue has
 played. C89 sequences sound stop, frame replay, and queue playback and
 clears the scene latch on roll-off.
 
+C89 orders Studio's tracked mouse commands. A native press acquires
+capture before mouse-down. A held tracking sample can also supply the
+first down for actor placement. An unheld sample drags before mouse-up
+and keeps capture while the actor is still floating. A completed gesture
+cancels any unfinished recording, discards pending drag undo, releases
+capture and confinement, and refreshes the pose readout. C89 also orders
+placement capture and cancellation, and releases capture before restoring
+key repeat for Listener and Action handoff. Kauai provides platform
+capture, cursor, and keyboard operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

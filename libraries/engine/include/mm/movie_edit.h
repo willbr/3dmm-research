@@ -242,6 +242,27 @@ extern "C"
     int mm_movie_view_hover(MMMovieViewState *, const MMMovieHoverInput *, const MMMovieHoverServices *);
     int mm_movie_view_roll_off(MMMovieViewState *, const MMMovieHoverServices *);
 
+    typedef enum MMMovieTrackOperation
+    {
+        MM_MOVIE_TRACK_EXPECT_FREE, MM_MOVIE_TRACK_EXPECT_SELF, MM_MOVIE_TRACK_CAPTURE,
+        MM_MOVIE_TRACK_CONFINE, MM_MOVIE_TRACK_SAMPLE_CLOCK, MM_MOVIE_TRACK_SLOW_KEYS,
+        MM_MOVIE_TRACK_DOWN, MM_MOVIE_TRACK_DRAG, MM_MOVIE_TRACK_UP,
+        MM_MOVIE_TRACK_CANCEL_RECORDING, MM_MOVIE_TRACK_DISCARD_UNDO, MM_MOVIE_TRACK_RELEASE,
+        MM_MOVIE_TRACK_UNCONFINE, MM_MOVIE_TRACK_REFRESH_POSE, MM_MOVIE_TRACK_RESTORE_KEYS
+    } MMMovieTrackOperation;
+    typedef struct MMMovieTrackServices
+    {
+        void *context;
+        /* The host capture manager supplies the ownership checks. UP returns
+         * 0 while an actor is still floating, or 1 to finish tracking.
+         * Negative host errors stop dispatch. */
+        int (*call)(void *, MMMovieTrackOperation);
+    } MMMovieTrackServices;
+    int mm_movie_view_track_mouse(const MMMovieViewState *, int initial_down, int held, const MMMovieTrackServices *);
+    int mm_movie_view_begin_place_tracking(MMMovieViewState *, const MMMovieTrackServices *);
+    int mm_movie_view_end_place_tracking(MMMovieViewState *, const MMMovieTrackServices *);
+    int mm_movie_view_handoff_tracking(const MMMovieTrackServices *);
+
     typedef struct MMMovieActorDragInput
     {
         int tool, command, shift, ground;

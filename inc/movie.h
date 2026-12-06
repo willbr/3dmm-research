@@ -168,7 +168,6 @@ class MovieView : public MovieView_PAR
     LegacyUlong _superSizeRgbSerial = 0;
 #endif
 
-    bool _fTrackingMouse; // Is the mouse currently being tracked?
     long _xpPrev;         // X location of the mouse.
     long _ypPrev;         // Y location of the mouse.
     BRS _dzrPrev;         // Z motion of the "mouse" (arrow keys)
@@ -192,6 +191,7 @@ class MovieView : public MovieView_PAR
     }
 
     struct HoverHost;
+    struct TrackHost;
     struct ClipboardHost
     {
         MovieView *view;
@@ -204,7 +204,9 @@ class MovieView : public MovieView_PAR
     void _SampleActorDrag(const CMD_MOUSE &pointer, const MMActorPoint &mouse, const MMActorPoint &world);
     void _MouseDown(CMD_MOUSE *pcmd);
     void _MouseDrag(CMD_MOUSE *pcmd);
-    void _MouseUp(CMD_MOUSE *pcmd);
+    bool _FMouseUp(CMD_MOUSE *pcmd);
+    void _HandoffMouseTracking();
+    void _CancelMouseRecording();
 
     void _DiscardMoveUndo();
     MMActorRecordGestureServices _RecordGestureServices();

@@ -3671,6 +3671,79 @@ void MovieView::RestoreKeyboardRepeat(void)
 #endif
 }
 
+struct MovieView::TrackHost : DocumentStorageHost
+{
+    MovieView *view;
+    PCMD_MOUSE command;
+    const MMMovieTrackServices services{this, Call};
+
+    explicit TrackHost(MovieView *view, PCMD_MOUSE command = nullptr)
+        : DocumentStorageHost(nullptr), view(view), command(command) {}
+
+    static int Call(void *context, MMMovieTrackOperation operation)
+    {
+        auto &host = *static_cast<TrackHost *>(context);
+        auto view = host.view;
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_TRACK_EXPECT_FREE:
+                Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
+                break;
+            case MM_MOVIE_TRACK_EXPECT_SELF:
+                Assert(vpcex->PgobTracking() == view, "not tracking mouse!");
+                break;
+            case MM_MOVIE_TRACK_CAPTURE:
+                vpcex->TrackMouse(view);
+                break;
+            case MM_MOVIE_TRACK_CONFINE:
+                // Placement captures with the button up. Keep clicks inside the view.
+                vpappb->ConfineCurs(view);
+                break;
+            case MM_MOVIE_TRACK_SAMPLE_CLOCK:
+                view->_tsLastSample = TsCurrent();
+                break;
+            case MM_MOVIE_TRACK_SLOW_KEYS:
+                SlowKeyboardRepeat();
+                break;
+            case MM_MOVIE_TRACK_DOWN:
+                view->_MouseDown(host.command);
+                break;
+            case MM_MOVIE_TRACK_DRAG:
+                view->_MouseDrag(host.command);
+                break;
+            case MM_MOVIE_TRACK_UP:
+                return int(view->_FMouseUp(host.command));
+            case MM_MOVIE_TRACK_CANCEL_RECORDING:
+                view->_CancelMouseRecording();
+                break;
+            case MM_MOVIE_TRACK_DISCARD_UNDO:
+                view->_DiscardMoveUndo();
+                break;
+            case MM_MOVIE_TRACK_RELEASE:
+                vpcex->EndMouseTracking();
+                break;
+            case MM_MOVIE_TRACK_UNCONFINE:
+                vpappb->ConfineCurs(nullptr);
+                break;
+            case MM_MOVIE_TRACK_REFRESH_POSE:
+                if (_fShowPoseReadout)
+                {
+                    // The per-frame dirty region covers the actor, so redraw the pose once on release.
+                    RC readout;
+                    readout.Set(0, 0, 200, 24);
+                    view->InvalRc(&readout, kginSysInval);
+                }
+                break;
+            case MM_MOVIE_TRACK_RESTORE_KEYS:
+                RestoreKeyboardRepeat();
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
  *
  * An actor has just been added, so enter "place actor" mode, where the
@@ -3699,20 +3772,9 @@ void MovieView::StartPlaceActor(bool fEntireScene, MMActorTrackEdit *entrance)
     SetTool(toolPlace);
     Pmvie()->Pscen()->BeginActorPlacement(&_viewState.placement, pactr, fEntireScene, entrance);
     Pmvie()->Pmcc()->NewActor();
-    vpcex->TrackMouse(this);
-
-    // While tracking the mouse, don't allow the cursor out of capture window.
-    // If we don't do this, then the user can click on another window in the
-    // middle of the cursor tracking, (if tracking with mouse btn up). Note,
-    // this call clips the cursor movement to an area on the screen, so we are
-    // assuming there is no way for the capture window to move during tracking.
-    vpappb->ConfineCurs(this);
-
-    _viewState.mouse_down_seen = fFalse;
-    _tsLastSample = TsCurrent();
-    SlowKeyboardRepeat();
-
-    return;
+    TrackHost host(this);
+    mm_movie_view_begin_place_tracking(&_viewState, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -3741,11 +3803,9 @@ void MovieView::EndPlaceActor()
     SetTool(toolCompose);
     Pmvie()->Pscen()->EndActorPlacement(&_viewState.placement);
     Pmvie()->Pmcc()->ChangeTool(toolCompose);
-    vpcex->EndMouseTracking();
-
-    _viewState.mouse_down_seen = fFalse;
-
-    return;
+    TrackHost host(this);
+    mm_movie_view_end_place_tracking(&_viewState, &host.services);
+    host.Rethrow();
 }
 
 static int MovieViewClipboardFormat(void *, int kind, void **owned)
@@ -3872,35 +3932,20 @@ bool MovieView::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
+    Assert(pcmd->cid == cidMouseDown || pcmd->cid == cidTrackMouse, 0);
 
-    RC rc;
+    TrackHost host(this, pcmd);
+    const int result = mm_movie_view_track_mouse(&_viewState, pcmd->cid == cidMouseDown,
+                                               (pcmd->grfcust & fcustMouse) != 0, &host.services);
+    host.Rethrow();
+    return result > 0;
+}
 
-    if (pcmd->cid == cidMouseDown)
-    {
-        Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
-        vpcex->TrackMouse(this);
-    }
-    else
-    {
-        Assert(vpcex->PgobTracking() == this, "not tracking mouse!");
-        Assert(pcmd->cid == cidTrackMouse, 0);
-    }
-
-    if ((pcmd->cid == cidMouseDown) || ((pcmd->grfcust & fcustMouse) && !_viewState.mouse_down_seen))
-    {
-        _MouseDown(pcmd);
-    }
-    else
-    {
-        _MouseDrag(pcmd);
-    }
-
-    if (!(pcmd->grfcust & fcustMouse))
-    {
-        _MouseUp(pcmd);
-    }
-
-    return fTrue;
+void MovieView::_HandoffMouseTracking()
+{
+    TrackHost host(this);
+    mm_movie_view_handoff_tracking(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -4165,8 +4210,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
 
     case toolListener:
         // Start the listener easel
-        vpcex->EndMouseTracking();
-        RestoreKeyboardRepeat();
+        _HandoffMouseTracking();
         if (pvNil != pactr)
         {
             _ActorClicked(pactr, fFalse);
@@ -4311,8 +4355,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
         //
         // Start the action browser
         //
-        vpcex->EndMouseTracking();
-        RestoreKeyboardRepeat();
+        _HandoffMouseTracking();
 
         if (pactr != pvNil)
         {
@@ -4602,10 +4645,10 @@ void MovieView::_MouseDrag(CMD_MOUSE *pcmd)
  *  pcmd - The mouse command.
  *
  * Returns:
- *  None.
+ *  fTrue when the gesture can stop tracking.
  *
  **************************************************************************/
-void MovieView::_MouseUp(CMD_MOUSE *pcmd)
+bool MovieView::_FMouseUp(CMD_MOUSE *pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
@@ -4652,12 +4695,12 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
             pmvie->FCmdAlarm(&cmd);
         }
 
-        goto LEndTracking;
+        return fTrue;
     }
 
     if (Pmvie()->FPlaying())
     {
-        goto LEndTracking;
+        return fTrue;
     }
 
     Pmvie()->Pmcc()->StopUISound();
@@ -4666,7 +4709,7 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
     AssertNilOrPo(pscen, 0);
     if (pvNil == pscen)
     {
-        goto LEndTracking;
+        return fTrue;
     }
 
     pactr = pscen->PactrSelected();
@@ -4686,7 +4729,7 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
 
         if (!_viewState.mouse_down_seen)
         {
-            return;
+            return fFalse;
         }
 
         pactr = static_cast<PActor>(_viewState.placement.actor);
@@ -4788,32 +4831,20 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
         Bug("Tool unknown on mouse up");
     }
 
-LEndTracking:
+    return fTrue;
+}
+
+void MovieView::_CancelMouseRecording()
+{
     if (_viewState.recording.previous.track.events)
     {
+        auto pmvie = Pmvie();
         auto scene = pmvie->Pscen();
         auto actor = scene == _viewState.recording.scene ? scene->PactrFromArid(_viewState.recording.actor_id) : nullptr;
         const auto recording = actor ? actor->_RecordServices() : MMActorRecordServices{};
         mm_actor_record_gesture_cancel(&_viewState.recording, actor ? &recording : nullptr);
         pmvie->Pmcc()->Recording(false, FRecordDefault());
         vpappb->ShowCurs();
-    }
-    _DiscardMoveUndo();
-    vpcex->EndMouseTracking();
-
-    // Remove any cursor clipping we may have begun when mouse tracking started.
-    vpappb->ConfineCurs(nullptr);
-
-    // Refresh the pose readout once at mouseup. BRender's per-frame dirty
-    // region only covers the actor bounds, so the top-left readout strip
-    // stays clean through the drag and would otherwise display the
-    // pre-drag position until the next selection change. One inval per
-    // mouseup is safe (no paint-storm).
-    if (_fShowPoseReadout)
-    {
-        RC rcReadout;
-        rcReadout.Set(0, 0, 200, 24);
-        InvalRc(&rcReadout, kginSysInval);
     }
 }
 
