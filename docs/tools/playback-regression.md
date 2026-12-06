@@ -34402,3 +34402,33 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio rewind and startup failure (6 December 2026)
+
+The scene fixture checks rewind in the current scene, rewind across a
+scene switch, an empty movie, and failures during scene loading and
+the final opening-frame seek. The runtime fixture simulates initial
+alarm and scene preparation failures. It verifies that the client
+notification precedes the stopped state or deferred stop request,
+and that pending sound is dispatched before restoring the saved
+sound setting.
+
+Classic and SDL Studio matched their previous opening and rewind
+viewports and speech requests. Both hosts rewound a one-scene movie
+to its authored first frame at -2. Its retail viewport differed by
+the same single pixel in the previous and current builds. SDL batch
+playback also started at -2, completed all 12 frames, and skipped
+the opening click pause as expected.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 85 portable checks, 25 classic
+Win32 x64 checks, and ten classic Win32 x86 checks passed. Native SDL
+passed 22 of 23 checks and reproduced the existing System font
+metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T183750Z-c7a6bf58` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

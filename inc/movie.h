@@ -572,6 +572,7 @@ class Movie : public Movie_PAR
     struct AlarmHost;
     static MMAlarmPlaybackServices _AlarmServices(AlarmHost *);
     bool _FCloseCurrentScene(void);               // Closes and releases current scene, if any
+    bool _FRewind(void);
     void _DoSndGarbageCollection(bool fPurgeAll); // Remove unused user sounds from movie
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);
     MMMovieRollCallServices _RollCallServices();

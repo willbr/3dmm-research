@@ -117,3 +117,18 @@ void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback
         services->release(document);
     }
 }
+
+void mm_movie_runtime_playback_start_failed(MMPlaybackState *playback, MMFrameSoundQueue *sounds, int deferred,
+                                           const MMAlarmPlaybackServices *s)
+{
+    s->effect(s->context, MM_ALARM_NOTIFY_STOPPED, 0);
+    if (deferred)
+        playback->stopRequested = 1;
+    else
+    {
+        playback->playing = 0;
+        s->effect(s->context, MM_ALARM_CLEAR_PLAYING, 0);
+    }
+    mm_frame_sound_queue_play(sounds);
+    playback->soundsEnabled = playback->oldSoundsEnabled;
+}

@@ -891,6 +891,12 @@ bool Movie::FSwitchScen(long iscen)
     return mm_movie_scene_switch(iscen, &host.scenes) != 0;
 }
 
+bool Movie::_FRewind(void)
+{
+    SceneHost host(this);
+    return mm_movie_scene_rewind(&host.scenes) != 0;
+}
+
 /****************************************************
  *
  * Creates a new scene and inserts it as scene number iscen.
@@ -2036,9 +2042,7 @@ void Movie::Play()
             reply.value = Iscen() + 1 == Cscen() && Pscen()->Nfrm() == Pscen()->NfrmLast();
             break;
         case MM_PLAY_REWIND:
-            reply.success = FSwitchScen(0);
-            if (reply.success)
-                reply.success = Pscen()->FGotoFrm(Pscen()->NfrmFirst());
+            reply.success = _FRewind();
             break;
         case MM_PLAY_READ_TIME:
             reply.timestamp = TsCurrent();
@@ -2051,16 +2055,10 @@ void Movie::Play()
             reply.success = Pscen()->_FPreparePlayback();
             break;
         case MM_PLAY_NOTIFY_STOPPED:
-            Pmcc()->PlayStopped();
+            alarm.effect(alarm.context, MM_ALARM_NOTIFY_STOPPED, 0);
             break;
         case MM_PLAY_STARTUP_FAILED:
-            Pmcc()->PlayStopped();
-            if (command.flag)
-                SetFStopPlaying(true);
-            else
-                SetFPlaying(false);
-            mm_frame_sound_queue_play(SoundQueue());
-            SetFSoundsEnabled(_playback.oldSoundsEnabled);
+            mm_movie_runtime_playback_start_failed(&_playback, SoundQueue(), command.flag, &alarm);
             break;
         case MM_PLAY_DISABLE_ACCELERATORS:
             Pmcc()->DisableAccel();
@@ -2311,7 +2309,7 @@ bool Movie::FBeginPlaybackTest()
     _playback.skippedClickPauses = _playback.skippedTimedPauses = _playback.skippedSoundPauses = 0;
     vpsndm->SetVlm(0); // Keep asset loading/decoding, without audible playback.
     std::fprintf(stderr, "BATCH_START scenes=%ld\n", Cscen());
-    if (!Cscen() || !FSwitchScen(0) || !Pscen()->FGotoFrm(Pscen()->NfrmFirst()))
+    if (!_FRewind())
     {
         _playbackTest.failed = true;
         _playbackTest.error = "cannot_prepare_first_scene";

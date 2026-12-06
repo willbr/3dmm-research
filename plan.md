@@ -3664,7 +3664,11 @@ the views after a successful seek.
 C89 now prepares Studio's opening scene for playback. It sets the
 sound duration, enables pauses, clears selection, and replays the
 current frame before caption preparation and prerendering.
-Next, move the play-button rewind and startup failure effects into C89.
+C89 now handles play-button rewind and startup failures. It seeks the
+authored first frame and distinguishes an initial alarm failure from
+a preparation failure that must stop through the running clock.
+Next, move the remaining play-button dispatch into C89, including
+the opening refresh and sound dispatch.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

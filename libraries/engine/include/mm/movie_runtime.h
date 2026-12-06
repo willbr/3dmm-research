@@ -53,6 +53,12 @@ extern "C"
      * Release the container after these working resources and host references.
      * Callbacks may observe state but must not replace its owned references. */
     void mm_movie_runtime_dispose(MMMovieRuntime *, MMPlaybackState *, const MMMovieRuntimeServices *);
+    /* A rejected initial alarm clears playing immediately. A scene preparation
+     * failure leaves the running clock to perform the ordinary stop. Notify the
+     * client before changing state and dispatch pending sounds before restoring
+     * the saved sound setting. */
+    void mm_movie_runtime_playback_start_failed(MMPlaybackState *, MMFrameSoundQueue *, int deferred,
+                                               const MMAlarmPlaybackServices *);
     void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *));
 #ifdef __cplusplus
 }

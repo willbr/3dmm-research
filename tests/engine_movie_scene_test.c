@@ -454,6 +454,44 @@ static int switching(void)
     CHECK(!mm_movie_scene_switch(1, &t.s) && t.reads == 1 && t.changes == 1 && clean(&t));
     return 0;
 }
+static int seek_rewind_frame(void *p)
+{
+    Scene *scene = p;
+    if (!seek(scene))
+        return 0;
+    scene->frame = -3;
+    return 1;
+}
+static int rewinding(void)
+{
+    Test t;
+    init(&t, 2, 0);
+    t.s.seek_first = seek_rewind_frame;
+    ((Scene *)t.state.open)->frame = 45;
+    CHECK(mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 1);
+    CHECK(((Scene *)t.state.open)->frame == -3 && !t.reads && !t.invalidates && clean(&t));
+
+    init(&t, 2, 1);
+    t.s.seek_first = seek_rewind_frame;
+    CHECK(mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 2);
+    CHECK(((Scene *)t.state.open)->frame == -3 && t.reads == 1 && t.invalidates == 1 && clean(&t));
+
+    init(&t, 2, 1);
+    t.fail = READ;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_rewind(&t.s) && t.state.index == 1 && t.seeks == 1 && t.reads == 2);
+    CHECK(t.invalidates == 1 && clean(&t));
+
+    init(&t, 2, 1);
+    t.fail = SEEK;
+    t.failures = t.skip = 1;
+    CHECK(!mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 2);
+    CHECK(t.invalidates == 1 && clean(&t));
+
+    init(&t, 0, -1);
+    CHECK(!mm_movie_scene_rewind(&t.s) && !t.reads && !t.seeks && !t.invalidates && clean(&t));
+    return 0;
+}
 static int setting_position(void)
 {
     Test t;
@@ -1871,7 +1909,7 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || setting_position() || insertion() || removal() || remove_materials() || undoing() ||
+    if (switching() || rewinding() || setting_position() || insertion() || removal() || remove_materials() || undoing() ||
         undo_insertion_ownership() ||
         cursor_operations() ||
         extending() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||

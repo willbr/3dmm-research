@@ -4,6 +4,7 @@
 #include "mm/caption_runs.h"
 #include "mm/movie_timing_snapshot.h"
 #include "mm/movie_sound_schedule.h"
+#include "mm/movie_runtime.h"
 #include "mm/graphics_transition.h"
 #include "mm/preview_playback.h"
 #include "mm/preview_scene_sound.h"
@@ -1225,6 +1226,8 @@ typedef struct SoundOutputFixture
     size_t count;
     int refs, alarm_ok, clock_ok, playing_class;
     MMI32 interval;
+    MMPlaybackState *startup_playback;
+    int deferred_stop;
 } SoundOutputFixture;
 static void output_record(SoundOutputFixture *f, char event)
 {
@@ -1267,6 +1270,9 @@ static void output_play(void *p, const MMFrameSoundRequest *request)
 {
     SoundOutputFixture *f = p;
     CHECK(request->sound == p && f->refs > 1 && request->offset == 15 && request->queued);
+    if (f->startup_playback)
+        CHECK(f->startup_playback->playing == f->deferred_stop &&
+              f->startup_playback->stopRequested == f->deferred_stop && f->startup_playback->soundsEnabled);
     output_record(f, (char)('i' + request->object));
 }
 static void output_stop_class(void *p, MMI32 id) { output_record(p, (char)('0' + id)); }
@@ -1342,6 +1348,55 @@ static void check_sound_output(void)
     output_expect(&f, "t012rd");
     mm_frame_sound_queue_close(&f.queue);
     output_expect(&f, "");
+}
+
+static void startup_failure_effect(void *p, MMAlarmPlaybackEffect effect, int value)
+{
+    SoundOutputFixture *f = p;
+    MMPlaybackState *state = f->startup_playback;
+    CHECK(value == 0 && f->queue.count == 1 && state->soundsEnabled && !state->stopRequested);
+    if (effect == MM_ALARM_NOTIFY_STOPPED)
+    {
+        CHECK(state->playing);
+        output_record(f, 'N');
+    }
+    else
+    {
+        CHECK(effect == MM_ALARM_CLEAR_PLAYING && !state->playing && !f->deferred_stop);
+        output_record(f, 'C');
+    }
+}
+static void check_startup_failure(void)
+{
+    SoundOutputFixture f = {0};
+    MMPlaybackState state;
+    MMFrameSoundRequest request = {NULL, 2, 0, 500, 6, 15, 0, 1, 1};
+    MMFrameSoundOutput sound = {NULL, output_create_clock, output_release_clock, NULL, output_stop_clock,
+                                NULL, output_begin, output_end, output_play, output_stop_class, NULL};
+    MMAlarmPlaybackServices alarm = {0};
+    int deferred;
+    sound.context = request.sound = alarm.context = &f;
+    alarm.effect = startup_failure_effect;
+    f.refs = f.clock_ok = 1;
+    mm_frame_sound_queue_prepare(&f.queue);
+    CHECK(mm_frame_sound_queue_open(&f.queue, NULL, output_retain, output_release, 0, &sound));
+    output_expect(&f, "c");
+    f.queue.duration = MM_FRAME_SOUND_LONG;
+    f.startup_playback = &state;
+    for (deferred = 0; deferred < 2; ++deferred)
+    {
+        mm_playback_state_init(&state);
+        state.playing = state.soundsEnabled = 1;
+        state.oldSoundsEnabled = deferred;
+        f.deferred_stop = deferred;
+        CHECK(mm_frame_sound_queue_enqueue(&f.queue, &request, 0));
+        mm_movie_runtime_playback_start_failed(&state, &f.queue, deferred, &alarm);
+        output_expect(&f, deferred ? "NBirE" : "NCBirE");
+        CHECK(state.playing == deferred && state.stopRequested == deferred && state.soundsEnabled == deferred);
+        CHECK(f.refs == 1 && !f.queue.count);
+    }
+    mm_frame_sound_queue_close(&f.queue);
+    output_expect(&f, "t012d");
 }
 
 /* This executable links with the C linker and only the C89 backend. Existing
@@ -1430,6 +1485,7 @@ int main(void)
     check_alarm_playback();
     check_frame_sound();
     check_sound_output();
+    check_startup_failure();
     check_caption_render();
     check_caption_owner();
     check_timing_input();

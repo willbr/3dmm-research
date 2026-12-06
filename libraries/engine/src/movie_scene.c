@@ -244,6 +244,12 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
         return result;
     }
 }
+int mm_movie_scene_rewind(const MMMovieSceneServices *s)
+{
+    return s->movie->sceneCount > 0 && mm_movie_scene_switch(0, s) &&
+           s->state->open && s->seek_first(s->state->open);
+}
+
 int mm_movie_scene_set_position(MMI32 index, MMI32 frame, const MMMovieSceneServices *s)
 {
     if (index < 0 || index >= s->movie->sceneCount)

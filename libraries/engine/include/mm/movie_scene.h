@@ -108,6 +108,9 @@ extern "C"
     void mm_movie_scene_close_open(const MMMovieSceneServices *);
     int mm_movie_scene_close(const MMMovieSceneServices *);
     int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *);
+    /* Switch to scene zero, then seek to its authored first frame even when
+     * that scene was already open. View refresh for playback follows later. */
+    int mm_movie_scene_rewind(const MMMovieSceneServices *);
     /* The scene index is zero-based and frame is an absolute timeline
      * coordinate. A failed seek leaves any completed scene switch in place.
      * Request the final view refresh only after the frame seek succeeds. */

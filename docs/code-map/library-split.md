@@ -6375,6 +6375,14 @@ text selection. It reuses scene replay for pauses, sound cues, and
 actors. Successful replay proceeds to actor lifetime checks, caption
 scrolling, and prerendering.
 
+The play button and batch playback share the rewind operation in
+`movie_scene.c`. Rewind switches to scene zero and seeks the authored
+first frame, including when scene zero is already open. Startup failure
+handling in `movie_runtime.c` notifies the client, clears playing for a
+failed initial alarm or requests a deferred stop after failed scene
+preparation, then dispatches pending sound before restoring the saved
+sound setting.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
