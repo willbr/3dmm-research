@@ -51,7 +51,7 @@ extern "C"
     typedef struct MMScenePlaybackServices
     {
         void *context;
-        const MMSceneOwner *owner;
+        MMSceneOwner *owner;
         int (*lifetime)(void *, int text, void *, MMI32 *first, MMI32 *last);
         int (*story)(void *, void *), (*visible)(void *, void *);
         void *(*view)(void *, void *);

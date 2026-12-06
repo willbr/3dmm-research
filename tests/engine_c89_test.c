@@ -8,7 +8,9 @@
 #include "mm/graphics_transition.h"
 #include "mm/preview_playback.h"
 #include "mm/preview_scene_sound.h"
+#include "mm/scene_control.h"
 #include "mm/scene_data.h"
+#include "mm/scene_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1071,14 +1073,18 @@ static void check_sound_sheet_order(void)
 }
 
 enum { ALARM_WALL = 64, ALARM_CLOCK, ALARM_START, ALARM_HALT, ALARM_SET,
-       ALARM_TRACKING, ALARM_PAUSE_AUDIO, ALARM_RESUME_AUDIO, ALARM_FADES, ALARM_VOLUME };
+       ALARM_TRACKING, ALARM_PAUSE_AUDIO, ALARM_RESUME_AUDIO, ALARM_FADES, ALARM_VOLUME,
+       ALARM_BIND_SCENE, ALARM_END_PRERENDER, ALARM_BAD_SCENE };
 typedef struct AlarmFixture
 {
     MMPlaybackState state;
     MMAlarmPlayback clock;
+    MMMovieScenes scenes;
+    MMSceneOwner scene, replacement;
+    MMFrameSoundQueue sounds;
     MMPlaybackU32 now, clock_start;
     MMPlaybackI32 delay, volume;
-    int adjust, alarm_ok, tracking, fades_disabled, rearm_failed;
+    int adjust, alarm_ok, tracking, fades_disabled, replace_on_refresh;
     int effects[32];
     size_t count;
 } AlarmFixture;
@@ -1133,15 +1139,44 @@ static void alarm_volume(void *p, MMPlaybackI32 volume)
     alarm_record(f, ALARM_VOLUME);
     f->volume = volume;
 }
+static void alarm_prerender(void *p, int start)
+{
+    MMSceneOwner *scene = p;
+    AlarmFixture *f = scene->movie;
+    CHECK(!start && f->scenes.open == scene);
+    alarm_record(f, ALARM_END_PRERENDER);
+}
+static void alarm_scene_playback(void *p, MMScenePlaybackServices *s)
+{
+    MMSceneOwner *scene = p;
+    AlarmFixture *f = scene->movie;
+    CHECK(!f->state.playing && !f->state.stopRequested && !f->state.wait && !f->state.scrolling);
+    CHECK(f->state.soundsEnabled == f->state.oldSoundsEnabled);
+    memset(s, 0, sizeof(*s));
+    s->context = scene;
+    s->owner = scene;
+    s->prerender = alarm_prerender;
+    alarm_record(f, ALARM_BIND_SCENE);
+}
+static void alarm_invalid_scene(void *p) { alarm_record(p, ALARM_BAD_SCENE); }
 static void alarm_effect(void *p, MMAlarmPlaybackEffect effect, int value)
 {
     AlarmFixture *f = p;
     alarm_record(f, effect);
     if (effect == MM_ALARM_PLAYING_NOTICE)
+    {
         CHECK(f->state.playing == value);
-    if (effect == MM_ALARM_RESET_SCENE || effect == MM_ALARM_STOP_SCENE)
-        CHECK(value == f->rearm_failed && !f->state.playing && !f->state.stopRequested &&
-              !f->state.wait && !f->state.scrolling);
+        if (!value)
+            CHECK(f->sounds.duration == MM_FRAME_SOUND_LONG);
+    }
+    if (effect == MM_ALARM_REFRESH_VIEWS && f->scenes.open)
+    {
+        CHECK(f->scene.runtime.disabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS));
+        if (f->replace_on_refresh)
+            f->scenes.open = &f->replacement;
+    }
+    if (effect == MM_ALARM_NOTIFY_STOPPED || effect == MM_ALARM_STOP_AUDIO)
+        CHECK(f->sounds.duration == MM_FRAME_SOUND_SHORT);
 }
 static void alarm_expect(AlarmFixture *f, const int *effects, size_t count)
 {
@@ -1158,16 +1193,26 @@ static void check_alarm_playback(void)
     const int due[] = {ALARM_WALL, MM_ALARM_QUEUE_RENDER};
     const int stop[] = {MM_ALARM_ENABLE_ACCELERATORS, ALARM_HALT, MM_ALARM_REMOVE, MM_ALARM_CLEAR_PLAYING,
         ALARM_WALL, ALARM_RESUME_AUDIO, MM_ALARM_INVALIDATE_VIEWS, MM_ALARM_CLEAR_CLICK_PAUSE,
-        MM_ALARM_RESET_SCENE, MM_ALARM_REFRESH_VIEWS, MM_ALARM_STOP_SCENE, MM_ALARM_PLAYING_NOTICE,
-        MM_ALARM_SHORT_SOUNDS, MM_ALARM_NOTIFY_STOPPED, MM_ALARM_STOP_AUDIO, ALARM_VOLUME};
+        ALARM_BIND_SCENE, MM_ALARM_REFRESH_VIEWS, ALARM_BIND_SCENE, ALARM_END_PRERENDER, MM_ALARM_PLAYING_NOTICE,
+        MM_ALARM_NOTIFY_STOPPED, MM_ALARM_STOP_AUDIO, ALARM_VOLUME};
     const int retry_failed[] = {ALARM_TRACKING, ALARM_SET, MM_ALARM_ENABLE_ACCELERATORS, MM_ALARM_CLEAR_PLAYING,
-        MM_ALARM_REMOVE, MM_ALARM_CLEAR_CLICK_PAUSE, MM_ALARM_RESET_SCENE, MM_ALARM_REFRESH_VIEWS,
-        MM_ALARM_STOP_SCENE, MM_ALARM_PLAYING_NOTICE, MM_ALARM_SHORT_SOUNDS, MM_ALARM_NOTIFY_STOPPED,
-        MM_ALARM_STOP_AUDIO};
+        MM_ALARM_REMOVE, MM_ALARM_CLEAR_CLICK_PAUSE, ALARM_BIND_SCENE, MM_ALARM_REFRESH_VIEWS,
+        ALARM_BIND_SCENE, ALARM_END_PRERENDER, MM_ALARM_PLAYING_NOTICE, MM_ALARM_NOTIFY_STOPPED, MM_ALARM_STOP_AUDIO};
+    const int stop_without_scene[] = {MM_ALARM_ENABLE_ACCELERATORS, ALARM_HALT, MM_ALARM_REMOVE,
+        MM_ALARM_CLEAR_PLAYING, MM_ALARM_CLEAR_CLICK_PAUSE, MM_ALARM_REFRESH_VIEWS, MM_ALARM_PLAYING_NOTICE,
+        MM_ALARM_NOTIFY_STOPPED, MM_ALARM_STOP_AUDIO};
+    const int retry_without_scene[] = {ALARM_TRACKING, ALARM_SET, MM_ALARM_ENABLE_ACCELERATORS, MM_ALARM_CLEAR_PLAYING,
+        MM_ALARM_REMOVE, MM_ALARM_CLEAR_CLICK_PAUSE, ALARM_BAD_SCENE, MM_ALARM_REFRESH_VIEWS,
+        ALARM_BAD_SCENE, MM_ALARM_PLAYING_NOTICE, MM_ALARM_NOTIFY_STOPPED, MM_ALARM_STOP_AUDIO};
     AlarmFixture f = {0};
     MMAlarmPlaybackServices s = {NULL, alarm_wall, alarm_clock, alarm_start, alarm_halt, alarm_set,
-        alarm_tracking, alarm_pause_audio, alarm_fades, alarm_volume, alarm_effect};
+        alarm_tracking, alarm_pause_audio, alarm_fades, alarm_volume, alarm_effect,
+        NULL, NULL, alarm_scene_playback, alarm_invalid_scene};
     s.context = &f;
+    s.scenes = &f.scenes;
+    s.sounds = &f.sounds;
+    f.scene.movie = f.replacement.movie = &f;
+    f.scenes.open = &f.scene;
     f.alarm_ok = 1;
     mm_playback_state_init(&f.state);
     mm_alarm_playback_init(&f.clock);
@@ -1203,20 +1248,42 @@ static void check_alarm_playback(void)
     f.state.fadeChangedVolume = 1;
     f.state.oldSoundsEnabled = 1;
     f.clock.pacer.pending = 1;
+    f.replace_on_refresh = 1;
+    f.scene.runtime.disabled = MM_SCENE_EFFECT_TEXTS | MM_SCENE_EFFECT_SOUNDS;
+    f.replacement.runtime.disabled = MM_SCENE_EFFECT_TEXTS;
+    f.sounds.duration = MM_FRAME_SOUND_LONG;
     mm_alarm_playback_set_paused(&f.clock, &f.state, 1, &s);
     ALARM_EXPECT(&f, pause);
     CHECK(mm_alarm_playback_stop_frozen(&f.clock, &f.state) && !mm_alarm_playback_defer_render(&f.clock, &f.state));
     mm_alarm_playback_stop(&f.clock, &f.state, &s);
     CHECK(!f.clock.pacer.pending && !f.state.fadeOriginalVolume && !f.state.fadeChangedVolume &&
           f.state.fadeVolume == -1 && f.state.soundsEnabled && f.volume == 900);
+    CHECK(f.scenes.open == &f.replacement && f.replacement.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
     ALARM_EXPECT(&f, stop);
 
-    f.rearm_failed = f.state.playing = f.state.scrolling = f.clock.pacer.pending = 1;
+    f.replace_on_refresh = 0;
+    f.scenes.open = &f.scene;
+    f.scene.runtime.disabled = MM_SCENE_EFFECT_TEXTS | MM_SCENE_EFFECT_SOUNDS;
+    f.sounds.duration = MM_FRAME_SOUND_LONG;
+    f.state.playing = f.state.scrolling = f.clock.pacer.pending = 1;
     f.state.fadeOriginalVolume = 900;
     f.state.fadeVolume = 50;
     mm_alarm_playback_alarm(&f.clock, &f.state, &s);
     CHECK(f.clock.pacer.pending && f.state.fadeOriginalVolume == 900 && f.state.fadeVolume == 50);
     ALARM_EXPECT(&f, retry_failed);
+
+    f.scenes.open = NULL;
+    f.scenes.index = -1;
+    f.sounds.duration = MM_FRAME_SOUND_LONG;
+    f.state.playing = 1;
+    mm_alarm_playback_alarm(&f.clock, &f.state, &s);
+    ALARM_EXPECT(&f, retry_without_scene);
+
+    f.sounds.duration = MM_FRAME_SOUND_LONG;
+    f.state.playing = 1;
+    f.state.fadeOriginalVolume = 0;
+    mm_alarm_playback_stop(&f.clock, &f.state, &s);
+    ALARM_EXPECT(&f, stop_without_scene);
 }
 
 typedef struct SoundOutputFixture

@@ -3679,7 +3679,10 @@ C89 now drives Studio's render commands. It reads the playhead with
 caption evaluation disabled, advances the live scene or opens and
 replays the next scene, and renders ahead after a successful advance.
 The incoming scene starts background sound after replay succeeds.
-Next, move Studio's remaining playback stop and scene reset policy into C89.
+C89 now restores scene caption and pause flags before the stop refresh,
+then cleans the open scene and shortens frame sounds before notifying the
+client. The same code handles ordinary stops and failed alarm retries.
+Next, move Studio's remaining authored-pause and playback input effects into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

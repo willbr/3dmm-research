@@ -177,14 +177,14 @@ extern "C"
         MM_ALARM_REMOVE,
         MM_ALARM_CLEAR_PLAYING,
         MM_ALARM_CLEAR_CLICK_PAUSE,
-        MM_ALARM_RESET_SCENE,
         MM_ALARM_REFRESH_VIEWS,
-        MM_ALARM_STOP_SCENE,
         MM_ALARM_PLAYING_NOTICE,
-        MM_ALARM_SHORT_SOUNDS,
         MM_ALARM_NOTIFY_STOPPED,
         MM_ALARM_STOP_AUDIO
     } MMAlarmPlaybackEffect;
+    struct MMMovieScenes;
+    struct MMScenePlaybackServices;
+    struct MMFrameSoundQueue;
     typedef struct MMAlarmPlaybackServices
     {
         void *context;
@@ -196,12 +196,17 @@ extern "C"
         int (*audio_fades_disabled)(void *);
         void (*set_volume)(void *, MMPlaybackI32);
         void (*effect)(void *, MMAlarmPlaybackEffect, int value);
+        const struct MMMovieScenes *scenes;
+        struct MMFrameSoundQueue *sounds;
+        void (*scene_playback)(void *scene, struct MMScenePlaybackServices *);
+        void (*invalid_stop_scene)(void *);
     } MMAlarmPlaybackServices;
     /* The clock-driven host supplies synchronous device and window effects.
-     * Only PLAYING_NOTICE (0/1) and RESET_SCENE/STOP_SCENE (1 if an alarm
-     * rearm failed and a scene is required) use the effect value. A user pause
-     * freezes the ordinary clock and pacer independently of authored waits.
-     * Alarm retry failure keeps the legacy clock, pacer and fade cleanup order. */
+     * Only PLAYING_NOTICE (0/1) uses the effect value. A user pause freezes
+     * the ordinary clock and pacer independently of authored waits. Stop and
+     * alarm retry failure use the current scene before and after refreshing
+     * the views. Alarm retry failure requires a scene and preserves the legacy
+     * clock, pacer and fade cleanup order. */
     void mm_alarm_playback_init(MMAlarmPlayback *);
     int mm_alarm_playback_start(MMAlarmPlayback *, MMPlaybackState *, double fps, const MMAlarmPlaybackServices *);
     int mm_alarm_playback_schedule(MMAlarmPlayback *, const MMPlaybackState *, MMPlaybackU32 frame_start,

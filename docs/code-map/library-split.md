@@ -6407,6 +6407,12 @@ for render-ahead, advances the scene or opens its successor, and reports
 failures before the evaluator schedules a stop. The scene runtime replays
 pauses, sounds, and actors on scene entry before starting background sound.
 
+`movie_runtime.c` also owns the alarm stop sequence. It restores the scene
+flags before refreshing views, reads the open scene again for prerender and
+caption cleanup, and restores the short frame-sound duration before the
+client's stop notification. Studio supplies the clock, view, audio device,
+and command queue bindings.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

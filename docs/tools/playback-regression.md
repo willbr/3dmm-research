@@ -34546,3 +34546,33 @@ passed at original and 2x resolution. Playback suite
 and reproduced all 36 comparison statuses from the previous suite.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio playback stop cleanup (6 December 2026)
+
+The alarm fixture verifies that the stop path restores the caption and
+pause flags before the view refresh, then cleans whichever scene is open
+after refresh. It also tests the short sound duration before the stop
+notification, the distinct alarm retry cleanup order, and stops with an
+empty scene slot. A required scene missing in the retry path produces a
+diagnostic and still allows the remaining cleanup to run.
+
+SDL Studio stopped and returned to editing when waiting on an authored
+click, both during ordinary playback and while user-paused in movie-only
+mode. The wait, stop, and subsequent edit-mode seek canvases and the
+speech requests matched the preceding build. Restarting restored the
+authored click wait. Classic Studio matched its preceding opening and
+rewind frame and sound sequences, and both viewports matched retail.
+
+The stepped sampled-audio, scrolling-caption, and dissolve movies matched
+all 180 canvases and all four sampled-audio requests. The live scrolling
+caption crop replayed the same 135 captured states as the preceding build,
+with 48 distinct states matching retail in order. All nine Studio V3dmm
+checks passed, and all six VMM outputs matched the preceding build byte
+for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Seven targeted portable checks and three classic Win32 checks passed.
+Marcus rebuilt, relaunched, and passed its playback check. The Studio
+and movie-only playback workflows passed at original and 2x resolution.
+Retail comparison suite `20261206T193142Z-375c642f` completed nine runs
+and kept all 36 comparison statuses from the preceding suite.

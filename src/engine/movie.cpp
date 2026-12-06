@@ -1941,6 +1941,12 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
     };
     s.audio_fades_disabled = MovieFadesDisabled;
     s.set_volume = SetMovieVolume;
+    s.scenes = &host->movie->_scenes;
+    s.sounds = host->movie->SoundQueue();
+    s.scene_playback = [](void *scene, MMScenePlaybackServices *services) {
+        *services = static_cast<PScene>(scene)->_PlaybackServices();
+    };
+    s.invalid_stop_scene = [](void *) { Bug("Missing scene while stopping playback"); };
     s.effect = [](void *p, MMAlarmPlaybackEffect effect, int value) {
         auto host = static_cast<AlarmHost *>(p);
         auto movie = host->movie;
@@ -1968,26 +1974,8 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
             view->PauseUntilClick(false);
             break;
         }
-        case MM_ALARM_RESET_SCENE:
-        {
-            auto scene = movie->Pscen();
-            if (scene || value)
-            {
-                AssertPo(scene, 0);
-                scene->Enable(fscenTboxes);
-                scene->Disable(fscenPauses);
-            }
-            else
-                Assert(movie->_scenes.index == ivNil, "Bogus scene state");
-            break;
-        }
         case MM_ALARM_REFRESH_VIEWS: movie->InvalViewsAndScb(); break;
-        case MM_ALARM_STOP_SCENE:
-            if (movie->Pscen() || value)
-                movie->Pscen()->StopPlaying();
-            break;
         case MM_ALARM_PLAYING_NOTICE: vpcex->EnqueueCid(cidMviePlaying, pvNil, pvNil, value); break;
-        case MM_ALARM_SHORT_SOUNDS: movie->SoundQueue()->duration = MM_FRAME_SOUND_SHORT; break;
         case MM_ALARM_NOTIFY_STOPPED: movie->Pmcc()->PlayStopped(); break;
         case MM_ALARM_STOP_AUDIO: vpsndm->StopAll(); break;
         }
