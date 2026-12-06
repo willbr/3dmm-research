@@ -3700,8 +3700,10 @@ the native cursor resources and publishes roll-call changes.
 C89 now selects Studio's tool sound cues and routes frame and scene
 scrollbar commands. It distinguishes counter previews from committed
 seeks and preserves command-modified frame extension at either end.
-Next, move Studio's scrollbar thumb positioning and counter refresh
-into C89.
+C89 now positions both scrollbar thumbs and publishes the frame and scene
+counters. The frame counter keeps its starting origin during frame
+extension and actor retiming.
+Next, move Studio's movement-plane and ground-respect commands into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

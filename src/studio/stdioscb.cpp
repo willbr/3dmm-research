@@ -26,17 +26,17 @@ using GraphicalObjectRepresentation::fgokNoAnim;
 
 RTCLASS(StudioScrollbars)
 
-struct StudioScrollbars::ScrollCommandHost : DocumentStorageHost
+struct StudioScrollbars::ScrollHost : DocumentStorageHost
 {
     StudioScrollbars &scrollbars;
     PScene frameScene = nullptr;
     const MMStudioScrollServices services{this, Call};
 
-    explicit ScrollCommandHost(StudioScrollbars &scrollbars) : DocumentStorageHost(nullptr), scrollbars(scrollbars) {}
+    explicit ScrollHost(StudioScrollbars &scrollbars) : DocumentStorageHost(nullptr), scrollbars(scrollbars) {}
 
     static int Call(void *context, MMStudioScrollEffect effect, MMStudioScrollRequest *request)
     {
-        auto &host = *static_cast<ScrollCommandHost *>(context);
+        auto &host = *static_cast<ScrollHost *>(context);
         auto &scrollbars = host.scrollbars;
         auto movie = scrollbars._pmvie;
         return host.Guard([&]() -> int {
@@ -62,16 +62,23 @@ struct StudioScrollbars::ScrollCommandHost : DocumentStorageHost
                     request->current = host.frameScene->Nfrm();
                 }
                 break;
-            case MM_STUDIO_SCROLL_AUTOADJUST:
-                if (request->value)
-                    scrollbars.EndNoAutoadjust();
-                else
-                    scrollbars.StartNoAutoadjust();
-                break;
+            case MM_STUDIO_SCROLL_HAS_TRACK:
+                return vapp.Pkwa()->PgobFromHid(request->scene ? kidSceneScrollbar : kidFrameScrollbar) != nullptr;
             case MM_STUDIO_SCROLL_READ_TRAVEL:
                 request->value = request->scene ? scrollbars._CxScrollbar(kidSceneScrollbar, kidSceneThumb) :
                                                   scrollbars._CxScrollbar(kidFrameScrollbar, kidFrameThumb);
                 break;
+            case MM_STUDIO_SCROLL_MOVE_THUMB:
+            {
+                auto thumb = (PKidspaceGraphicObject)vapp.Pkwa()->PgobFromHid(request->scene ? kidSceneThumb : kidFrameThumb);
+                if (thumb)
+                {
+                    RC position;
+                    thumb->GetPos(&position, pvNil);
+                    thumb->FSetRep(chidNil, fgokNoAnim, ctgNil, request->value - position.xpLeft, 0, 0);
+                }
+                break;
+            }
             case MM_STUDIO_SCROLL_IS_PLAYING: return movie->FPlaying();
             case MM_STUDIO_SCROLL_SHOW_COUNTER:
             {
@@ -254,9 +261,9 @@ bool StudioScrollbars::FCmdScroll(PCommand pcmd)
                       chttScrollbar == MM_STUDIO_SCROLL_TRACK && chttThumb == MM_STUDIO_SCROLL_THUMB,
                   "Studio scroll operations");
 
-    ScrollCommandHost host(*this);
+    ScrollHost host(*this);
     int handled = mm_studio_scroll_command(pcmd->cid, pcmd->rglw[0], pcmd->rglw[1], pcmd->rglw[2] != 0,
-                                          &_btnAddsFrames, &host.services);
+                                          &_scrollState, &host.services);
     host.Rethrow();
     return handled > 0;
 }
@@ -318,110 +325,15 @@ void StudioScrollbars::Update(void)
 {
     AssertThis(0);
 
-    PScene pscen;
-    String stn;
-    PGraphicsObject pgob;
-    RC rc;
-    long xp, dxp;
-    long cxScrollbar;
-
-    // need a valid movie ptr, also a ptr to the current scene
-    if ((pvNil == _pmvie) || (pvNil == (pscen = _pmvie->Pscen())))
+    ScrollHost host(*this);
+    int refreshed = mm_studio_scroll_refresh(&_scrollState, &host.services);
+    host.Rethrow();
+    if (refreshed <= 0)
         return;
-
-    // update the frame scrollbar
-    if (pvNil != (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidFrameScrollbar)))
-    {
-        // source range: [first_frame, ..., last_frame]
-        long cfrm = pscen->NfrmLast() - pscen->NfrmFirst() + 1;
-        // source value: index of the current frame
-        long ifrm = pscen->Nfrm() - pscen->NfrmFirst();
-
-        pgob->GetRc(&rc, cooParent);
-        if (cfrm < 2)
-        {
-            // special case to avoid divide by zero in scaling
-            // we use cfrm - 1 as the size of the destination range so
-            // the highest value will get mapped to the right endpoint
-            xp = 0;
-        }
-        else
-        {
-            // source value should be in source range
-            AssertIn(ifrm, 0, cfrm);
-
-            // calculate destination range: mouse positions on scrollbar
-            cxScrollbar = _CxScrollbar(kidFrameScrollbar, kidFrameThumb);
-
-            // map the source value from the source range to the destination range
-            xp = LwMulDiv(ifrm, cxScrollbar, cfrm - 1);
-        }
-
-        // move the frame thumb tab to the appropriate position
-        if (pvNil != (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidFrameThumb)))
-        {
-            pgob->GetPos(&rc, pvNil);
-            dxp = xp - rc.xpLeft;
-            ((PKidspaceGraphicObject)pgob)->FSetRep(chidNil, fgokNoAnim, ctgNil, dxp, 0, 0);
-        }
-    }
-
-    // update the scene scrollbar
-    if (pvNil != (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidSceneScrollbar)))
-    {
-        // source range: [0, ..., num_scenes - 1]
-        long cscen = _pmvie->Cscen();
-        // source value: index of current scene
-        long iscen = _pmvie->Iscen();
-
-        pgob->GetRc(&rc, cooParent);
-        if (cscen < 2)
-        {
-            // special case to avoid divide by zero in scaling
-            // we use cscen - 1 as the size of the destination range so
-            // the highest value will get mapped to the right endpoint
-            xp = 0;
-        }
-        else
-        {
-            // source value should be in source range
-            AssertIn(iscen, 0, cscen);
-
-            // calculate destination range: mouse positions on scrollbar
-            cxScrollbar = _CxScrollbar(kidSceneScrollbar, kidSceneThumb);
-
-            // map the source value from the source range to the destination range
-            xp = LwMulDiv(iscen, cxScrollbar, cscen - 1);
-        }
-
-        // move the scene thumb tab to the appropriate position
-        if (pvNil != (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidSceneThumb)))
-        {
-            pgob->GetPos(&rc, pvNil);
-            dxp = xp - rc.xpLeft;
-            ((PKidspaceGraphicObject)pgob)->FSetRep(chidNil, fgokNoAnim, ctgNil, dxp, 0, 0);
-        }
-    }
-
-    // update the other stuff, frame and scene counters, fps
-
-    // update frame counter
-    if (_fNoAutoadjust)
-    {
-        stn.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(pscen->Nfrm() - _nfrmFirstOld + 1));
-    }
-    else
-    {
-        stn.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(pscen->Nfrm() - pscen->NfrmFirst() + 1));
-    }
-    _ptgobFrame->SetText(&stn);
-
-    // update scene counter
-    stn.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(_pmvie->Iscen() + 1));
-    _ptgobScene->SetText(&stn);
 
 #ifdef SHOW_FPS
     {
+        String stn;
         long cfrmTail, cfrmCur;
         ulong tsTail, tsCur;
         float fps;
@@ -488,11 +400,18 @@ void StudioScrollbars::StartNoAutoadjust(void)
 {
     AssertThis(0);
 
-    _fNoAutoadjust = fTrue;
+    Assert(_pmvie && _pmvie->Pscen(), "Bad scene");
+    ScrollHost host(*this);
+    mm_studio_scroll_autoadjust(&_scrollState, 0, &host.services);
+    host.Rethrow();
+}
 
-    Assert(_pmvie->Pscen() != pvNil, "Bad scene");
-    _nfrmFirstOld = _pmvie->Pscen()->NfrmFirst();
-    Update();
+void StudioScrollbars::EndNoAutoadjust(void)
+{
+    AssertThis(0);
+    ScrollHost host(*this);
+    mm_studio_scroll_autoadjust(&_scrollState, 1, &host.services);
+    host.Rethrow();
 }
 
 void StudioScrollbars::SetSndFrame(bool fSoundInFrame)

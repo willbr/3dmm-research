@@ -393,10 +393,11 @@ extern "C"
     };
     typedef enum MMStudioScrollEffect
     {
-        MM_STUDIO_SCROLL_FLUSH_FRAME, MM_STUDIO_SCROLL_READ_RANGE, MM_STUDIO_SCROLL_AUTOADJUST,
+        MM_STUDIO_SCROLL_FLUSH_FRAME, MM_STUDIO_SCROLL_READ_RANGE,
         MM_STUDIO_SCROLL_READ_TRAVEL, MM_STUDIO_SCROLL_IS_PLAYING, MM_STUDIO_SCROLL_SHOW_COUNTER,
         MM_STUDIO_SCROLL_PLAY_TOOL_SOUND, MM_STUDIO_SCROLL_SEEK, MM_STUDIO_SCROLL_SOUNDS_ENABLED,
-        MM_STUDIO_SCROLL_DRAIN_SOUNDS, MM_STUDIO_SCROLL_UPDATE
+        MM_STUDIO_SCROLL_DRAIN_SOUNDS, MM_STUDIO_SCROLL_UPDATE,
+        MM_STUDIO_SCROLL_HAS_TRACK, MM_STUDIO_SCROLL_MOVE_THUMB
     } MMStudioScrollEffect;
     typedef struct MMStudioScrollRequest
     {
@@ -408,11 +409,22 @@ extern "C"
         void *context;
         int (*effect)(void *, MMStudioScrollEffect, MMStudioScrollRequest *);
     } MMStudioScrollServices;
+    typedef struct MMStudioScrollState
+    {
+        int button_adds_frames, counter_frozen;
+        MMI32 counter_first;
+    } MMStudioScrollState;
     /* A zero from READ_RANGE means the movie or frame scene is unavailable.
      * Each negative effect result stops dispatch. A rejected seek or a command
      * outside the Studio scrollbar family returns 0. */
     int mm_studio_scroll_command(long command, long operation, MMI32 argument, int release,
-                                 int *button_adds_frames, const MMStudioScrollServices *);
+                                 MMStudioScrollState *, const MMStudioScrollServices *);
+    /* Suspending captures the frame counter's origin and refreshes both bars.
+     * Resuming lets the next refresh use the live first frame. */
+    int mm_studio_scroll_autoadjust(MMStudioScrollState *, int enabled, const MMStudioScrollServices *);
+    /* Publish frame and scene thumbs before their counters. A missing track
+     * suppresses its thumb only. Returns 0 if no active frame scene exists. */
+    int mm_studio_scroll_refresh(const MMStudioScrollState *, const MMStudioScrollServices *);
 
     typedef struct MMStudioPresentation
     {

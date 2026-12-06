@@ -34730,3 +34730,28 @@ Retail suite `20261206T202657Z-91a728bf` completed all 12 runs and
 reproduced all 36 comparison statuses. SDL and Marcus matched all 22
 retail seek frames. Both also matched all 14 retail seek frames of the
 new scrollbar-edited movie in suite `20261206T202822Z-0a00a957`.
+
+## C89 Studio scrollbar thumbs and counters (6 December 2026)
+
+The C89 fixture checks thumb positions at both ends and within the range,
+including a range that spans negative frames. It verifies counter updates
+when a track is missing and the thumb position for a one-frame scene.
+The frame counter keeps the previous origin when the first frame moves
+earlier during a suspended update.
+
+SDL Studio reproduced all 16 scrollbar captures and control positions
+from the preceding build, including drag previews and backward frame
+extension. The saved movie was byte-identical. The routed actor workflow
+also matched through retiming, undo, redo, and reopening, with two
+byte-identical retiming saves. Classic Studio reproduced the opening and
+rewind viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine Studio V3dmm checks
+passed, with six byte-identical VMM outputs.
+
+SDL and Marcus each matched all 14 retail seek frames of the
+scrollbar-edited movie in suite `20261206T203327Z-9d09a7b0`.
+The actor-retiming suite `20261206T203426Z-55cbf3d2` matched all 22 retail
+seek frames in each player and reproduced all 36 comparison statuses.

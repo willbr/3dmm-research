@@ -774,11 +774,79 @@ static MMI32 studio_scroll_track(MMI32 first, MMI32 last, MMI32 offset, MMI32 tr
     return mm_signed_word((MMU32)first + index.low);
 }
 
+static MMI32 studio_scroll_number(MMI32 first, MMI32 current)
+{
+    return mm_signed_word((MMU32)current - (MMU32)first + 1);
+}
+
+static MMI32 studio_scroll_thumb(MMI32 first, MMI32 last, MMI32 current, MMI32 travel)
+{
+    if (last <= first || current <= first || travel <= 0)
+        return 0;
+    if (current >= last)
+        return travel;
+    return (MMI32)mm_pixel_muldiv((MMU32)current - (MMU32)first, (MMU32)travel, (MMU32)last - (MMU32)first);
+}
+
 #define STUDIO_SCROLL_CALL(operation) s->effect(s->context, MM_STUDIO_SCROLL_##operation, &request)
 #define STUDIO_SCROLL_TRY(operation) do { status = STUDIO_SCROLL_CALL(operation); if (status < 0) return status; } while (0)
 
+static void studio_scroll_freeze_counter(MMStudioScrollState *state, MMI32 first)
+{
+    state->counter_frozen = 1;
+    state->counter_first = first;
+}
+
+int mm_studio_scroll_autoadjust(MMStudioScrollState *state, int enabled, const MMStudioScrollServices *s)
+{
+    MMStudioScrollRequest request = {0};
+    int status;
+    if (enabled)
+    {
+        state->counter_frozen = 0;
+        return 1;
+    }
+    STUDIO_SCROLL_TRY(READ_RANGE);
+    if (!status)
+        return 0;
+    studio_scroll_freeze_counter(state, request.first);
+    return STUDIO_SCROLL_CALL(UPDATE);
+}
+
+int mm_studio_scroll_refresh(const MMStudioScrollState *state, const MMStudioScrollServices *s)
+{
+    MMStudioScrollRequest request = {0};
+    MMI32 counters[2];
+    int status;
+    for (request.scene = 0; request.scene < 2; ++request.scene)
+    {
+        MMI32 first;
+        STUDIO_SCROLL_TRY(READ_RANGE);
+        if (!status)
+            return 0;
+        first = !request.scene && state->counter_frozen ? state->counter_first : request.first;
+        counters[request.scene] = studio_scroll_number(first, request.current);
+
+        STUDIO_SCROLL_TRY(HAS_TRACK);
+        if (status)
+        {
+            request.value = 0;
+            if (request.last > request.first)
+                STUDIO_SCROLL_TRY(READ_TRAVEL);
+            request.value = studio_scroll_thumb(request.first, request.last, request.current, request.value);
+            STUDIO_SCROLL_TRY(MOVE_THUMB);
+        }
+    }
+    for (request.scene = 0; request.scene < 2; ++request.scene)
+    {
+        request.value = counters[request.scene];
+        STUDIO_SCROLL_TRY(SHOW_COUNTER);
+    }
+    return 1;
+}
+
 int mm_studio_scroll_command(long command, long operation, MMI32 argument, int release,
-                             int *button_adds_frames, const MMStudioScrollServices *s)
+                             MMStudioScrollState *state, const MMStudioScrollServices *s)
 {
     MMStudioScrollRequest request = {0};
     MMI32 dest;
@@ -801,18 +869,15 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
         if (operation == MM_STUDIO_SCROLL_NEXT_FRAME || operation == MM_STUDIO_SCROLL_PREVIOUS_FRAME)
         {
             MMI32 end = operation == MM_STUDIO_SCROLL_NEXT_FRAME ? request.last : request.first;
-            *button_adds_frames = (argument & MM_STUDIO_MOD_COMMAND) && request.current == end;
-            request.value = 0;
-            STUDIO_SCROLL_TRY(AUTOADJUST);
+            state->button_adds_frames = (argument & MM_STUDIO_MOD_COMMAND) && request.current == end;
+            studio_scroll_freeze_counter(state, request.first);
+            STUDIO_SCROLL_TRY(UPDATE);
         }
-        if (!*button_adds_frames)
+        if (!state->button_adds_frames)
             return 1;
     }
     else
-    {
-        request.value = 1;
-        STUDIO_SCROLL_TRY(AUTOADJUST);
-    }
+        state->counter_frozen = 0;
 
     switch (operation)
     {
@@ -834,9 +899,9 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
     if (direction)
     {
         MMI32 end = direction > 0 ? request.last : request.first;
-        if (!request.scene && *button_adds_frames && request.current == end)
+        if (!request.scene && state->button_adds_frames && request.current == end)
         {
-            *button_adds_frames = 0;
+            state->button_adds_frames = 0;
             sound = MM_MOVIE_TOOL_ADD_FRAME;
         }
         if (request.current == (direction > 0 ? 2147483647L : (-2147483647L - 1)))
@@ -859,7 +924,7 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
         return 1;
     if (preview)
     {
-        request.value = mm_signed_word((MMU32)dest - (MMU32)request.first + 1);
+        request.value = studio_scroll_number(request.first, dest);
         return STUDIO_SCROLL_CALL(SHOW_COUNTER);
     }
     if (sound != -1)

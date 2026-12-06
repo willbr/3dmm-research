@@ -6454,6 +6454,11 @@ inclusive frame or scene range, and previews the counter during a drag.
 On release it seeks and drains the authored sound queue according to the
 movie's sound setting. `stdioscb.cpp` supplies the scrollbar geometry,
 live movie and scene state, and native view updates.
+The same controller positions both thumbs over the live ranges, then
+publishes the one-based counters. Frame extension and actor retiming
+suspend changes to the frame counter's origin while the thumb continues
+to follow the live range. The host moves the native thumbs and formats
+the counter text.
 
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,

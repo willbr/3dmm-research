@@ -15,6 +15,8 @@
 #ifndef STDIOSCB_H
 #define STDIOSCB_H
 
+#include "mm/movie_edit.h"
+
 //
 //	The studio scrollbar class.
 //
@@ -31,11 +33,8 @@ class StudioScrollbars : public StudioScrollbars_PAR
     MARKMEM
 
   private:
-    long _nfrmFirstOld;
-    bool _fNoAutoadjust;
-
-    int _btnAddsFrames = 0;
-    struct ScrollCommandHost;
+    MMStudioScrollState _scrollState{};
+    struct ScrollHost;
 
     //
     //	Private methods
@@ -75,11 +74,7 @@ class StudioScrollbars : public StudioScrollbars_PAR
     virtual void Update(void);
     void SetMvie(PMovie pmvie);
     void StartNoAutoadjust(void);
-    void EndNoAutoadjust(void)
-    {
-        AssertThis(0);
-        _fNoAutoadjust = fFalse;
-    }
+    void EndNoAutoadjust(void);
     void SetSndFrame(bool fSoundInFrame);
 
     //

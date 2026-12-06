@@ -2821,14 +2821,16 @@ typedef struct StudioScrollProbe
 {
     char trace[18];
     size_t count;
-    int available, playing, enabled, seek_ok, scene, autoadjust, sound, drained;
-    MMI32 first, last, current, travel, shown, sought;
+    int available, playing, enabled, seek_ok, scene, sound, drained, tracks;
+    MMStudioScrollRequest ranges[2];
+    MMI32 travel[2], counters[2], thumbs[2], sought;
 } StudioScrollProbe;
 
 static int studio_scroll_effect(void *context, MMStudioScrollEffect effect, MMStudioScrollRequest *request)
 {
-    static const char events[] = "FRATPCSKEDU";
+    static const char events[] = "FRTPCSKEDUHM";
     StudioScrollProbe *probe = context;
+    int bar = request->scene;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
     probe->trace[probe->count++] = events[effect];
@@ -2837,18 +2839,19 @@ static int studio_scroll_effect(void *context, MMStudioScrollEffect effect, MMSt
     {
     case MM_STUDIO_SCROLL_READ_RANGE:
         probe->scene = request->scene;
-        request->first = probe->first;
-        request->last = probe->last;
-        request->current = probe->current;
+        request->first = probe->ranges[bar].first;
+        request->last = probe->ranges[bar].last;
+        request->current = probe->ranges[bar].current;
         return probe->available;
-    case MM_STUDIO_SCROLL_AUTOADJUST: probe->autoadjust = request->value; break;
-    case MM_STUDIO_SCROLL_READ_TRAVEL: request->value = probe->travel; break;
+    case MM_STUDIO_SCROLL_READ_TRAVEL: request->value = probe->travel[bar]; break;
     case MM_STUDIO_SCROLL_IS_PLAYING: return probe->playing;
-    case MM_STUDIO_SCROLL_SHOW_COUNTER: probe->shown = request->value; break;
+    case MM_STUDIO_SCROLL_SHOW_COUNTER: probe->counters[bar] = request->value; break;
     case MM_STUDIO_SCROLL_PLAY_TOOL_SOUND: probe->sound = request->value; break;
     case MM_STUDIO_SCROLL_SEEK: probe->sought = request->value; return probe->seek_ok;
     case MM_STUDIO_SCROLL_SOUNDS_ENABLED: return probe->enabled;
     case MM_STUDIO_SCROLL_DRAIN_SOUNDS: probe->drained = request->value; break;
+    case MM_STUDIO_SCROLL_HAS_TRACK: return (probe->tracks & (1 << bar)) != 0;
+    case MM_STUDIO_SCROLL_MOVE_THUMB: probe->thumbs[bar] = request->value; break;
     default: break;
     }
     return 1;
@@ -2858,55 +2861,106 @@ static int studio_scroll_commands(void)
 {
     StudioScrollProbe probe = {0};
     MMStudioScrollServices services = {NULL, studio_scroll_effect};
-    int adds = 0;
+    MMStudioScrollState state = {0};
     services.context = &probe;
-    CHECK(mm_studio_scroll_command(100001, MM_STUDIO_SCROLL_LAST, 0, 1, &adds, &services) == 0 && !probe.count);
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &adds, &services) == 1);
+    CHECK(mm_studio_scroll_command(100001, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 0 && !probe.count);
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 1);
     CHECK(!strcmp(probe.trace, "FR"));
     probe.available = probe.seek_ok = 1;
-    probe.first = -2;
-    probe.last = 7;
-    probe.current = 7;
-    probe.travel = 90;
+    probe.ranges[0].first = -2;
+    probe.ranges[0].last = 7;
+    probe.ranges[0].current = 7;
+    probe.travel[0] = 90;
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_NEXT_FRAME, 0, 0, &adds, &services) == 1);
-    CHECK(!adds && !probe.autoadjust && !strcmp(probe.trace, "RA"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_NEXT_FRAME, 0, 0, &state, &services) == 1);
+    CHECK(!state.button_adds_frames && state.counter_frozen && !strcmp(probe.trace, "RU"));
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_NEXT_FRAME, 1, 0, &adds, &services) == 1);
-    CHECK(!adds && !probe.autoadjust && probe.sought == 8 && probe.sound == MM_MOVIE_TOOL_ADD_FRAME);
-    CHECK(!probe.drained && !strcmp(probe.trace, "RAPSKEDU"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_NEXT_FRAME, 1, 0, &state, &services) == 1);
+    CHECK(!state.button_adds_frames && state.counter_frozen && probe.sought == 8 && probe.sound == MM_MOVIE_TOOL_ADD_FRAME);
+    CHECK(!probe.drained && !strcmp(probe.trace, "RUPSKEDU"));
     probe.count = 0;
-    probe.current = -2;
+    probe.ranges[0].current = -2;
     probe.enabled = 1;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_PREVIOUS_FRAME, 1, 0, &adds, &services) == 1);
-    CHECK(!adds && probe.sought == -3 && probe.drained && !strcmp(probe.trace, "RAPSKEDU"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_START, MM_STUDIO_SCROLL_PREVIOUS_FRAME, 1, 0, &state, &services) == 1);
+    CHECK(!state.button_adds_frames && probe.sought == -3 && probe.drained && !strcmp(probe.trace, "RUPSKEDU"));
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_PREVIOUS_FRAME, 0, 1, &adds, &services) == 1);
-    CHECK(probe.autoadjust && probe.sought == -2 && !strcmp(probe.trace, "FRAPKEDU"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_PREVIOUS_FRAME, 0, 1, &state, &services) == 1);
+    CHECK(!state.counter_frozen && probe.sought == -2 && !strcmp(probe.trace, "FRPKEDU"));
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME_THUMB, MM_STUDIO_SCROLL_THUMB, 45, 0, &adds, &services) == 1);
-    CHECK(probe.shown == 6 && !strcmp(probe.trace, "RATPC"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME_THUMB, MM_STUDIO_SCROLL_THUMB, 45, 0, &state, &services) == 1);
+    CHECK(probe.counters[0] == 6 && !strcmp(probe.trace, "RTPC"));
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME_THUMB, MM_STUDIO_SCROLL_THUMB, 45, 1, &adds, &services) == 1);
-    CHECK(probe.sought == 3 && !strcmp(probe.trace, "RATPKEDU"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME_THUMB, MM_STUDIO_SCROLL_THUMB, 45, 1, &state, &services) == 1);
+    CHECK(probe.sought == 3 && !strcmp(probe.trace, "RTPKEDU"));
     probe.count = 0;
-    probe.travel = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_TRACK, 14, 1, &adds, &services) == 1);
-    CHECK(probe.sought == -2 && !strcmp(probe.trace, "FRATPKEDU"));
+    probe.travel[0] = 0;
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_TRACK, 14, 1, &state, &services) == 1);
+    CHECK(probe.sought == -2 && !strcmp(probe.trace, "FRTPKEDU"));
     probe.count = 0;
     probe.playing = 1;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &adds, &services) == 1);
-    CHECK(!strcmp(probe.trace, "FRAP"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 1);
+    CHECK(!strcmp(probe.trace, "FRP"));
     probe.playing = 0;
-    probe.first = probe.current = 0;
-    probe.last = 2;
+    probe.ranges[1].first = probe.ranges[1].current = 0;
+    probe.ranges[1].last = 2;
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_SCENE, MM_STUDIO_SCROLL_NEXT_SCENE, 0, 1, &adds, &services) == 1);
-    CHECK(probe.scene && probe.sought == 1 && probe.sound == MM_MOVIE_TOOL_NEXT_SCENE && !strcmp(probe.trace, "RAPSKEDU"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_SCENE, MM_STUDIO_SCROLL_NEXT_SCENE, 0, 1, &state, &services) == 1);
+    CHECK(probe.scene && probe.sought == 1 && probe.sound == MM_MOVIE_TOOL_NEXT_SCENE && !strcmp(probe.trace, "RPSKEDU"));
     probe.seek_ok = 0;
     probe.count = 0;
-    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_SCENE, MM_STUDIO_SCROLL_LAST, 0, 1, &adds, &services) == 0);
-    CHECK(probe.sought == 2 && !strcmp(probe.trace, "RAPK"));
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_SCENE, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 0);
+    CHECK(probe.sought == 2 && !strcmp(probe.trace, "RPK"));
+    return 0;
+}
+
+static int studio_scroll_refresh(void)
+{
+    StudioScrollProbe probe = {0};
+    MMStudioScrollServices services = {NULL, studio_scroll_effect};
+    MMStudioScrollState state = {0};
+    services.context = &probe;
+    CHECK(mm_studio_scroll_refresh(&state, &services) == 0 && !strcmp(probe.trace, "R"));
+    CHECK(!state.counter_frozen);
+
+    probe.available = 1;
+    probe.tracks = 3;
+    probe.travel[0] = 99;
+    probe.travel[1] = 110;
+    probe.ranges[0].first = -2;
+    probe.ranges[0].last = 6;
+    probe.ranges[0].current = 2;
+    probe.ranges[1].last = 2;
+    probe.ranges[1].current = 2;
+    probe.count = 0;
+    CHECK(mm_studio_scroll_refresh(&state, &services) == 1 && !strcmp(probe.trace, "RHTMRHTMCC"));
+    CHECK(probe.thumbs[0] == 49 && probe.thumbs[1] == 110);
+    CHECK(probe.counters[0] == 5 && probe.counters[1] == 3);
+
+    probe.count = 0;
+    CHECK(mm_studio_scroll_autoadjust(&state, 0, &services) == 1 && !strcmp(probe.trace, "RU"));
+    CHECK(state.counter_frozen && state.counter_first == -2);
+    probe.ranges[0].first = probe.ranges[0].current = -3;
+    probe.count = 0;
+    CHECK(mm_studio_scroll_refresh(&state, &services) == 1 && !strcmp(probe.trace, "RHTMRHTMCC"));
+    CHECK(probe.thumbs[0] == 0 && probe.counters[0] == 0);
+
+    probe.count = 0;
+    CHECK(mm_studio_scroll_autoadjust(&state, 1, &services) == 1 && !probe.count);
+    CHECK(!state.counter_frozen);
+    probe.ranges[0].last = -3;
+    probe.tracks = 1;
+    probe.thumbs[1] = -1;
+    CHECK(mm_studio_scroll_refresh(&state, &services) == 1 && !strcmp(probe.trace, "RHMRHCC"));
+    CHECK(probe.thumbs[0] == 0 && probe.thumbs[1] == -1);
+    CHECK(probe.counters[0] == 1 && probe.counters[1] == 3);
+
+    probe.ranges[0].first = (-2147483647L - 1);
+    probe.ranges[0].last = 2147483647L;
+    probe.ranges[0].current = 0;
+    probe.travel[0] = 1000;
+    probe.count = 0;
+    CHECK(mm_studio_scroll_refresh(&state, &services) == 1 && !strcmp(probe.trace, "RHTMRHCC"));
+    CHECK(probe.thumbs[0] == 500);
     return 0;
 }
 
@@ -4887,7 +4941,7 @@ int main(void)
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_tool_sounds() ||
-        studio_scroll_commands() ||
+        studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
