@@ -353,6 +353,67 @@ extern "C"
     } MMStudioRolloverCursor;
     MMStudioRolloverCursor mm_studio_rollover_cursor(long tool);
 
+    enum { MM_STUDIO_MOD_COMMAND = 1, MM_STUDIO_MOD_SHIFT = 2 };
+    typedef enum MMStudioSoundCue
+    {
+        MM_STUDIO_SOUND_UNDO, MM_STUDIO_SOUND_REDO, MM_STUDIO_SOUND_MOVE, MM_STUDIO_SOUND_MOVE_ONE,
+        MM_STUDIO_SOUND_MOVE_ALL, MM_STUDIO_SOUND_SELECT, MM_STUDIO_SOUND_PLAY, MM_STUDIO_SOUND_LOOP,
+        MM_STUDIO_SOUND_ACTION, MM_STUDIO_SOUND_DELETE_SCENE, MM_STUDIO_SOUND_DELETE_ACTOR,
+        MM_STUDIO_SOUND_DELETE_TEXT, MM_STUDIO_SOUND_CHOP_FORWARD, MM_STUDIO_SOUND_CHOP_BACK,
+        MM_STUDIO_SOUND_STORY, MM_STUDIO_SOUND_CREDIT, MM_STUDIO_SOUND_TEXT_COLOR,
+        MM_STUDIO_SOUND_TEXT_BACKGROUND, MM_STUDIO_SOUND_TEXT_FONT, MM_STUDIO_SOUND_TEXT_SIZE,
+        MM_STUDIO_SOUND_TEXT_STYLE, MM_STUDIO_SOUND_SOONER_LATER, MM_STUDIO_SOUND_ROTATE,
+        MM_STUDIO_SOUND_GROW, MM_STUDIO_SOUND_SHRINK, MM_STUDIO_SOUND_STRETCH, MM_STUDIO_SOUND_SQUASH,
+        MM_STUDIO_SOUND_NORMALIZE_ROTATION, MM_STUDIO_SOUND_NORMALIZE_SIZE, MM_STUDIO_SOUND_RECORD,
+        MM_STUDIO_SOUND_ADD_FRAME, MM_STUDIO_SOUND_NEXT_FRAME, MM_STUDIO_SOUND_PREVIOUS_FRAME,
+        MM_STUDIO_SOUND_NEXT_SCENE, MM_STUDIO_SOUND_PREVIOUS_SCENE, MM_STUDIO_SOUND_PASTE,
+        MM_STUDIO_SOUND_CUT, MM_STUDIO_SOUND_COPY, MM_STUDIO_SOUND_COPY_ROUTE, MM_STUDIO_SOUND_COUNT
+    } MMStudioSoundCue;
+    typedef struct MMStudioToolSound
+    {
+        MMStudioSoundCue cue;
+        int repeat, stop_on_release;
+    } MMStudioToolSound;
+    /* Select a cue without starting it. Returns 1 for a cue, 0 for a silent
+     * tool, and -1 for an unrecognized tool. Only 1 writes the output. */
+    int mm_studio_tool_sound(long tool, MMU32 modifiers, MMStudioToolSound *);
+
+    /* Commands and operations sent by the legacy Studio scrollbar scripts. */
+    enum
+    {
+        MM_STUDIO_SCROLL_FRAME = 50021, MM_STUDIO_SCROLL_SCENE = 50022, MM_STUDIO_SCROLL_START = 50045,
+        MM_STUDIO_SCROLL_FRAME_THUMB = 50112, MM_STUDIO_SCROLL_SCENE_THUMB = 50113
+    };
+    enum
+    {
+        MM_STUDIO_SCROLL_NEXT_FRAME = 22, MM_STUDIO_SCROLL_LAST = 23,
+        MM_STUDIO_SCROLL_PREVIOUS_FRAME = 24, MM_STUDIO_SCROLL_FIRST = 25,
+        MM_STUDIO_SCROLL_TRACK = 26, MM_STUDIO_SCROLL_THUMB = 27,
+        MM_STUDIO_SCROLL_NEXT_SCENE = 30, MM_STUDIO_SCROLL_PREVIOUS_SCENE = 31
+    };
+    typedef enum MMStudioScrollEffect
+    {
+        MM_STUDIO_SCROLL_FLUSH_FRAME, MM_STUDIO_SCROLL_READ_RANGE, MM_STUDIO_SCROLL_AUTOADJUST,
+        MM_STUDIO_SCROLL_READ_TRAVEL, MM_STUDIO_SCROLL_IS_PLAYING, MM_STUDIO_SCROLL_SHOW_COUNTER,
+        MM_STUDIO_SCROLL_PLAY_TOOL_SOUND, MM_STUDIO_SCROLL_SEEK, MM_STUDIO_SCROLL_SOUNDS_ENABLED,
+        MM_STUDIO_SCROLL_DRAIN_SOUNDS, MM_STUDIO_SCROLL_UPDATE
+    } MMStudioScrollEffect;
+    typedef struct MMStudioScrollRequest
+    {
+        int scene;
+        MMI32 first, last, current, value;
+    } MMStudioScrollRequest;
+    typedef struct MMStudioScrollServices
+    {
+        void *context;
+        int (*effect)(void *, MMStudioScrollEffect, MMStudioScrollRequest *);
+    } MMStudioScrollServices;
+    /* A zero from READ_RANGE means the movie or frame scene is unavailable.
+     * Each negative effect result stops dispatch. A rejected seek or a command
+     * outside the Studio scrollbar family returns 0. */
+    int mm_studio_scroll_command(long command, long operation, MMI32 argument, int release,
+                                 int *button_adds_frames, const MMStudioScrollServices *);
+
     typedef struct MMStudioPresentation
     {
         void *port, *snapshot;

@@ -6446,6 +6446,15 @@ restoration, and actor removal. Restoring the first scene updates the
 roll call before checking the live actor and text-box counts. Studio
 loads and applies the selected cursor resource and publishes the roll call.
 
+`movie_edit.c` also chooses the tool sound cue, repeat count, and whether
+to stop it on release. Studio binds the original WAVE resources and
+continues to suppress these tool sounds. The scrollbar controller flushes
+pending frame-scroll commands, maps thumb and track positions to the
+inclusive frame or scene range, and previews the counter during a drag.
+On release it seeks and drains the authored sound queue according to the
+movie's sound setting. `stdioscb.cpp` supplies the scrollbar geometry,
+live movie and scene state, and native view updates.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

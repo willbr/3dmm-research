@@ -34706,3 +34706,27 @@ restored scene in suite `20261206T201917Z-441cfb7f` matched retail in
 Marcus. SDL differed from retail at 48 pixels in the caption area. The
 preceding SDL build reproduced the same frame pixel for pixel in suite
 `20261206T201950Z-4679fa37`.
+
+## C89 Studio tool cues and scrollbar commands (6 December 2026)
+
+All 41 tool sound choices retained their cue resources, repeat settings,
+and stop-on-release behavior. Studio continues to suppress these tool
+cues. The C89 fixture checks modifier precedence, frame-scroll queue
+flushing, frame extension, drag previews, sound queue handling, and
+rejected seeks.
+
+Live Studio matched the preceding SDL build across 16 captures while
+stepping and seeking through frames and scenes, extending both ends of an
+actor scene, and previewing and releasing the two thumbs. The saved
+movies were byte-identical. Classic Studio reproduced the preceding
+build's opening and rewind viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine Studio V3dmm checks
+passed, with six byte-identical VMM outputs.
+
+Retail suite `20261206T202657Z-91a728bf` completed all 12 runs and
+reproduced all 36 comparison statuses. SDL and Marcus matched all 22
+retail seek frames. Both also matched all 14 retail seek frames of the
+new scrollbar-edited movie in suite `20261206T202822Z-0a00a957`.

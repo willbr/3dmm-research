@@ -13,6 +13,7 @@
 
 #include "soc.h"
 #include "studio.h"
+#include "document_storage_host.h"
 ASSERTNAME
 
 using GraphicalObjectRepresentation::fgokNoAnim;
@@ -24,6 +25,77 @@ using GraphicalObjectRepresentation::fgokNoAnim;
 \*****************************************************************************/
 
 RTCLASS(StudioScrollbars)
+
+struct StudioScrollbars::ScrollCommandHost : DocumentStorageHost
+{
+    StudioScrollbars &scrollbars;
+    PScene frameScene = nullptr;
+    const MMStudioScrollServices services{this, Call};
+
+    explicit ScrollCommandHost(StudioScrollbars &scrollbars) : DocumentStorageHost(nullptr), scrollbars(scrollbars) {}
+
+    static int Call(void *context, MMStudioScrollEffect effect, MMStudioScrollRequest *request)
+    {
+        auto &host = *static_cast<ScrollCommandHost *>(context);
+        auto &scrollbars = host.scrollbars;
+        auto movie = scrollbars._pmvie;
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_SCROLL_FLUSH_FRAME: vpcex->FlushCid(cidFrameScrollbar); break;
+            case MM_STUDIO_SCROLL_READ_RANGE:
+                if (!movie)
+                    return 0;
+                if (request->scene)
+                {
+                    request->first = 0;
+                    request->last = movie->Cscen() - 1;
+                    request->current = movie->Iscen();
+                }
+                else
+                {
+                    host.frameScene = movie->Pscen();
+                    if (!host.frameScene)
+                        return 0;
+                    request->first = host.frameScene->NfrmFirst();
+                    request->last = host.frameScene->NfrmLast();
+                    request->current = host.frameScene->Nfrm();
+                }
+                break;
+            case MM_STUDIO_SCROLL_AUTOADJUST:
+                if (request->value)
+                    scrollbars.EndNoAutoadjust();
+                else
+                    scrollbars.StartNoAutoadjust();
+                break;
+            case MM_STUDIO_SCROLL_READ_TRAVEL:
+                request->value = request->scene ? scrollbars._CxScrollbar(kidSceneScrollbar, kidSceneThumb) :
+                                                  scrollbars._CxScrollbar(kidFrameScrollbar, kidFrameThumb);
+                break;
+            case MM_STUDIO_SCROLL_IS_PLAYING: return movie->FPlaying();
+            case MM_STUDIO_SCROLL_SHOW_COUNTER:
+            {
+                String number;
+                number.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(request->value));
+                (request->scene ? scrollbars._ptgobScene : scrollbars._ptgobFrame)->SetText(&number);
+                break;
+            }
+            case MM_STUDIO_SCROLL_PLAY_TOOL_SOUND: movie->Pmcc()->PlayUISound(request->value); break;
+            case MM_STUDIO_SCROLL_SEEK:
+                return request->scene ? movie->FSwitchScen(request->value) : host.frameScene->FGotoFrm(request->value);
+            case MM_STUDIO_SCROLL_SOUNDS_ENABLED: return movie->FSoundsEnabled();
+            case MM_STUDIO_SCROLL_DRAIN_SOUNDS:
+                if (request->value)
+                    mm_frame_sound_queue_play(movie->SoundQueue());
+                else
+                    mm_frame_sound_queue_clear(movie->SoundQueue());
+                break;
+            case MM_STUDIO_SCROLL_UPDATE: scrollbars.Update(); break;
+            }
+            return 1;
+        });
+    }
+};
 
 /*****************************************************************************\
  *
@@ -172,234 +244,21 @@ bool StudioScrollbars::FCmdScroll(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    bool fScene;
-    bool fThumbDrag = fFalse;
-    long lwDest, cxScrollbar, lwDestOld, xp;
-    long cRangeDest, iRangeDestFirst;
-    long tool = -1;
-    RC rc;
-    PScene pscen = pvNil;
+    static_assert(cidFrameScrollbar == MM_STUDIO_SCROLL_FRAME && cidSceneScrollbar == MM_STUDIO_SCROLL_SCENE &&
+                      cidStartScroll == MM_STUDIO_SCROLL_START && cidFrameThumb == MM_STUDIO_SCROLL_FRAME_THUMB &&
+                      cidSceneThumb == MM_STUDIO_SCROLL_SCENE_THUMB && fcustCmd == MM_STUDIO_MOD_COMMAND,
+                  "Studio scroll commands");
+    static_assert(chttFButtonFW == MM_STUDIO_SCROLL_NEXT_FRAME && chttFButtonRW == MM_STUDIO_SCROLL_PREVIOUS_FRAME &&
+                      chttSButtonFW == MM_STUDIO_SCROLL_NEXT_SCENE && chttSButtonRW == MM_STUDIO_SCROLL_PREVIOUS_SCENE &&
+                      chttButtonFWEnd == MM_STUDIO_SCROLL_LAST && chttButtonRWEnd == MM_STUDIO_SCROLL_FIRST &&
+                      chttScrollbar == MM_STUDIO_SCROLL_TRACK && chttThumb == MM_STUDIO_SCROLL_THUMB,
+                  "Studio scroll operations");
 
-    // verify that the command is for the studio scrollbars
-    if ((pcmd->cid != cidSceneScrollbar) && (pcmd->cid != cidFrameScrollbar) && (pcmd->cid != cidSceneThumb) &&
-        (pcmd->cid != cidFrameThumb) && (pcmd->cid != cidStartScroll))
-        return fFalse;
-
-    fScene = ((pcmd->cid == cidSceneScrollbar) || (pcmd->cid == cidSceneThumb));
-
-    if (pcmd->cid == cidFrameScrollbar)
-    {
-        vpcex->FlushCid(cidFrameScrollbar);
-    }
-
-    // need a valid movie ptr, also a ptr to the current scene
-    // when dealing with frame scrollbar
-    if ((pvNil == _pmvie) || (!fScene && (pvNil == (pscen = _pmvie->Pscen()))))
-        return fTrue;
-
-    if (pcmd->cid == cidStartScroll)
-    {
-
-        if ((pcmd->rglw[0] == chttFButtonFW) || (pcmd->rglw[0] == chttFButtonRW))
-        {
-            _fBtnAddsFrames = ((pcmd->rglw[1] & fcustCmd) &&
-                               (((pscen->NfrmLast() == pscen->Nfrm()) && (pcmd->rglw[0] == chttFButtonFW)) ||
-                                ((pscen->NfrmFirst() == pscen->Nfrm()) && (pcmd->rglw[0] == chttFButtonRW))));
-            StartNoAutoadjust();
-        }
-
-        if (!_fBtnAddsFrames)
-        {
-            return fTrue;
-        }
-    }
-    else
-    {
-        EndNoAutoadjust();
-    }
-
-    // what's the tool we are handling? (chtt is param0)
-    switch (pcmd->rglw[0])
-    {
-
-    case chttFButtonFW:
-    case chttSButtonFW:
-        // forward one frame / scene
-        if (fScene)
-        {
-            lwDest = _pmvie->Iscen() + 1;
-            tool = toolFWAScene;
-        }
-        else
-        {
-            lwDest = pscen->Nfrm() + 1;
-            if ((pscen->Nfrm() == pscen->NfrmLast()) && _fBtnAddsFrames)
-            {
-                _fBtnAddsFrames = fFalse;
-                tool = toolAddAFrame;
-                goto LExecuteCmd;
-            }
-            tool = toolFWAFrame;
-        }
-        break;
-
-    case chttButtonFWEnd:
-        // forward to end of scene / movie
-        lwDest = klwMax;
-        break;
-
-    case chttFButtonRW:
-    case chttSButtonRW:
-        // back one frame / scene
-        if (fScene)
-        {
-            lwDest = _pmvie->Iscen() - 1;
-            tool = toolRWAScene;
-        }
-        else
-        {
-            lwDest = pscen->Nfrm() - 1;
-            if ((pscen->Nfrm() == pscen->NfrmFirst()) && _fBtnAddsFrames)
-            {
-                _fBtnAddsFrames = fFalse;
-                tool = toolAddAFrame;
-                goto LExecuteCmd;
-            }
-            tool = toolRWAFrame;
-        }
-        break;
-
-    case chttButtonRWEnd:
-        // back to beginning of scene / movie
-        lwDest = klwMin;
-        break;
-
-    case chttThumb:
-        // released thumb tab - simulate a hit on scrollbar at this point
-        // fall through
-
-    case chttScrollbar:
-        // hit scrollbar directly
-
-        // calculate the source range of the mapping: mouse range along scrollbar
-        cxScrollbar =
-            _CxScrollbar(fScene ? kidSceneScrollbar : kidFrameScrollbar, fScene ? kidSceneThumb : kidFrameThumb);
-
-        // param1 is the source value: the mouse click position
-        // it should be within the source range (closed on the upper bound)
-        xp = LwBound(pcmd->rglw[1], 0, cxScrollbar + 1);
-
-        // calculate the destination range
-        if (fScene)
-        {
-            // scenes: [0, ..., number_of_scenes - 1]
-            cRangeDest = _pmvie->Cscen();
-            iRangeDestFirst = 0;
-        }
-        else
-        {
-            // frames: [first_frame, ..., last_frame]
-            cRangeDest = pscen->NfrmLast() - pscen->NfrmFirst() + 1;
-            iRangeDestFirst = pscen->NfrmFirst();
-        }
-
-        // map the source value from the source range to the destination range
-        lwDest = LwMulDiv(xp, cRangeDest, cxScrollbar) + iRangeDestFirst;
-
-        // if param2 is 0, we are dragging the thumb tab, just need to update
-        // the counters
-        if (pcmd->rglw[2] == 0)
-            fThumbDrag = fTrue;
-        break;
-
-    default:
-        Assert(fFalse, "invalid chtt from studio scroll");
-        break;
-    }
-
-    // restrict to valid range
-    lwDestOld = lwDest;
-    lwDest = LwMin(fScene ? _pmvie->Cscen() - 1 : pscen->NfrmLast(), LwMax(fScene ? 0 : pscen->NfrmFirst(), lwDest));
-    if (lwDestOld != lwDest)
-    {
-        tool = -1;
-    }
-
-LExecuteCmd:
-    if (!_pmvie->FPlaying())
-    {
-        String stn;
-
-        if (fScene)
-        {
-
-            if (fThumbDrag)
-            {
-                // update scene counter
-                stn.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(lwDest + 1));
-                _ptgobScene->SetText(&stn);
-                return fTrue;
-            }
-            else
-            {
-                if (tool != -1)
-                {
-                    _pmvie->Pmcc()->PlayUISound(tool);
-                }
-
-                // scene change
-                if (!_pmvie->FSwitchScen(lwDest))
-                {
-                    return fFalse;
-                }
-
-                if (_pmvie->FSoundsEnabled())
-                {
-                    mm_frame_sound_queue_play(_pmvie->SoundQueue());
-                }
-                else
-                {
-                    mm_frame_sound_queue_clear(_pmvie->SoundQueue());
-                }
-                Update();
-            }
-        }
-        else
-        {
-            if (fThumbDrag)
-            {
-                // update frame counter
-                stn.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(lwDest - pscen->NfrmFirst() + 1));
-                _ptgobFrame->SetText(&stn);
-                return fTrue;
-            }
-            else
-            {
-                // frame change
-                if (tool != -1)
-                {
-                    _pmvie->Pmcc()->PlayUISound(tool);
-                }
-
-                if (!pscen->FGotoFrm(lwDest))
-                {
-                    return fFalse;
-                }
-
-                if (_pmvie->FSoundsEnabled())
-                {
-                    mm_frame_sound_queue_play(_pmvie->SoundQueue());
-                }
-                else
-                {
-                    mm_frame_sound_queue_clear(_pmvie->SoundQueue());
-                }
-                Update();
-            }
-        }
-    }
-
-    return fTrue;
+    ScrollCommandHost host(*this);
+    int handled = mm_studio_scroll_command(pcmd->cid, pcmd->rglw[0], pcmd->rglw[1], pcmd->rglw[2] != 0,
+                                          &_btnAddsFrames, &host.services);
+    host.Rethrow();
+    return handled > 0;
 }
 
 /*****************************************************************************\

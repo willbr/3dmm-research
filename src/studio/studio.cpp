@@ -1800,209 +1800,34 @@ void Studio::PlayUISound(long tool, long grfcust)
 {
     AssertThis(0);
 
-    long cactRepeat = 1;
-    long cno;
+    // Keep Studio's existing suppression of tool cues.
+    static constexpr bool playToolSounds = false;
+    if (!playToolSounds)
+        return;
 
-    return; // hack to disable UI sounds
-
+    static_assert(fcustCmd == MM_STUDIO_MOD_COMMAND && fcustShift == MM_STUDIO_MOD_SHIFT, "Studio tool modifiers");
+    static const long resources[] = {
+        kcnoUndoWav, kcnoRedoWav, kcnoMoveWav, kcnoMove1Wav, kcnoMoveAllWav, kcnoSelectWav,
+        kcnoSPlayWav, kcnoSLoopWav, kcnoSActWav, kcnoRemScnWav, kcnoRemActrWav, kcnoRemWBoxWav,
+        kcnoRemAftrWav, kcnoRemBfrWav, kcnoWScrOffWav, kcnoWScrOnWav, kcnoWColorWav, kcnoWBgClrWav,
+        kcnoWFontWav, kcnoWSizeWav, kcnoWStyleWav, kcnoSFreezeWav, kcnoRotateWav, kcnoGrowWav,
+        kcnoShrinkWav, kcnoStretchWav, kcnoSquashWav, kcnoCBackRWav, kcnoCBackSWav, kcnoRecordWav,
+        kcnoAddFrameWav, kcnoGoNextFWav, kcnoGoPrevFWav, kcnoGoNextSWav, kcnoGoPrevSWav, kcnoPasteWav,
+        kcnoCutWav, kcnoCopyWav, kcnoCopyPWav
+    };
+    static_assert(sizeof(resources) / sizeof(resources[0]) == MM_STUDIO_SOUND_COUNT, "Studio tool sound resources");
     _fStopUISound = fFalse;
-
-    switch (tool)
-    {
-
-    case toolUndo:
-        cno = kcnoUndoWav;
-        break;
-
-    case toolRedo:
-        cno = kcnoRedoWav;
-        break;
-
-    case toolTboxMove:
-        return;
-
-    case toolCompose:
-        if (grfcust & fcustCmd)
-        {
-            cno = kcnoMove1Wav;
-        }
-        else if (grfcust & fcustShift)
-        {
-            cno = kcnoMoveAllWav;
-        }
-        else
-        {
-            cno = kcnoMoveWav;
-        }
-        break;
-
-    case toolActorSelect:
-        cno = kcnoSelectWav;
-        break;
-
-    case toolSounder:
-        cno = kcnoSPlayWav;
-        break;
-
-    case toolLooper:
-        cno = kcnoSLoopWav;
-        break;
-
-    case toolMatcher:
-        cno = kcnoSActWav;
-        break;
-
-    case toolSceneNuke:
-        cno = kcnoRemScnWav;
-        break;
-
-    case toolActorNuke:
-        if (grfcust & fcustShift)
-        {
-            cno = kcnoRemWBoxWav;
-        }
-        else
-        {
-            cno = kcnoRemActrWav;
-        }
-        break;
-
-    case toolSceneChop:
-        cno = kcnoRemAftrWav;
-        break;
-
-    case toolSceneChopBack:
-        cno = kcnoRemBfrWav;
-        break;
-
-    case toolTboxStory:
-        cno = kcnoWScrOffWav;
-        break;
-
-    case toolTboxCredit:
-        cno = kcnoWScrOnWav;
-        break;
-
-    case toolTboxPaintText:
-        cno = kcnoWColorWav;
-        break;
-
-    case toolTboxFillBkgd:
-        cno = kcnoWBgClrWav;
-        break;
-
-    case toolTboxFont:
-        cno = kcnoWFontWav;
-        break;
-
-    case toolTboxSize:
-        cno = kcnoWSizeWav;
-        break;
-
-    case toolTboxStyle:
-        cno = kcnoWStyleWav;
-        break;
-
-    case toolSoonerLater:
-        cno = kcnoSFreezeWav;
-        break;
-
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-        cno = kcnoRotateWav;
-        cactRepeat = -1;
-        _fStopUISound = fTrue;
-        break;
-
-    case toolResize:
-        _fStopUISound = fTrue;
-        if (grfcust & fcustShift)
-        {
-            cno = kcnoShrinkWav;
-        }
-        else
-        {
-            cno = kcnoGrowWav;
-        }
-        break;
-
-    case toolSquashStretch:
-        _fStopUISound = fTrue;
-        if (grfcust & fcustShift)
-        {
-            cno = kcnoSquashWav;
-        }
-        else
-        {
-            cno = kcnoStretchWav;
-        }
-        break;
-
-    case toolNormalizeRot:
-        cno = kcnoCBackRWav;
-        break;
-
-    case toolNormalizeSize:
-        cno = kcnoCBackSWav;
-        break;
-
-    case toolRecordSameAction:
-        cno = kcnoRecordWav;
-        break;
-
-    case toolAddAFrame:
-        cno = kcnoAddFrameWav;
-        break;
-
-    case toolFWAFrame:
-        cno = kcnoGoNextFWav;
-        break;
-
-    case toolRWAFrame:
-        cno = kcnoGoPrevFWav;
-        break;
-
-    case toolFWAScene:
-        cno = kcnoGoNextSWav;
-        break;
-
-    case toolRWAScene:
-        cno = kcnoGoPrevSWav;
-        break;
-
-    case toolPasteObject:
-    case toolPasteText:
-        cno = kcnoPasteWav;
-        break;
-
-    case toolCutObject:
-    case toolCutText:
-        cno = kcnoCutWav;
-        break;
-
-    case toolCopyObject:
-    case toolCopyText:
-        cno = kcnoCopyWav;
-        break;
-
-    case toolCopyRte:
-        cno = kcnoCopyPWav;
-        break;
-
-    case toolDefault:
-        return;
-
-    default:
+    MMStudioToolSound sound;
+    int selected = mm_studio_tool_sound(tool, static_cast<MMU32>(grfcust), &sound);
+    if (selected < 0)
         Bug("No Sound for this tool");
+    if (selected <= 0)
         return;
-    }
 
-    //
-    // Find the sound and play it
-    //
+    _fStopUISound = sound.stop_on_release != 0;
+    long cno = resources[sound.cue];
     if (auto cache = _pcrm->FindChunk(kctgWave, cno))
-        vpsndm->SiiPlay({cache, nullptr}, kctgWave, cno, ksqnNone, kvlmFull, cactRepeat, 0, 0, ksclUISound);
+        vpsndm->SiiPlay({cache, nullptr}, kctgWave, cno, ksqnNone, kvlmFull, sound.repeat, 0, 0, ksclUISound);
 }
 
 /***************************************************************************

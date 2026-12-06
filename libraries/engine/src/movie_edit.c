@@ -11,6 +11,7 @@
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
 #include "mm/random.h"
+#include "mm/runtime_math.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
@@ -687,6 +688,197 @@ MMStudioRolloverCursor mm_studio_rollover_cursor(long tool)
     default: return MM_STUDIO_CURSOR_NONE;
     }
 }
+
+int mm_studio_tool_sound(long tool, MMU32 modifiers, MMStudioToolSound *out)
+{
+    MMStudioToolSound sound = {MM_STUDIO_SOUND_UNDO, 1, 0};
+    int shift = (modifiers & MM_STUDIO_MOD_SHIFT) != 0;
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_UNDO: sound.cue = MM_STUDIO_SOUND_UNDO; break;
+    case MM_MOVIE_TOOL_REDO: sound.cue = MM_STUDIO_SOUND_REDO; break;
+    case MM_MOVIE_TOOL_COMPOSE:
+        sound.cue = (modifiers & MM_STUDIO_MOD_COMMAND) ? MM_STUDIO_SOUND_MOVE_ONE :
+                    shift ? MM_STUDIO_SOUND_MOVE_ALL : MM_STUDIO_SOUND_MOVE;
+        break;
+    case MM_MOVIE_TOOL_SELECT_ACTOR: sound.cue = MM_STUDIO_SOUND_SELECT; break;
+    case MM_MOVIE_TOOL_SOUNDER: sound.cue = MM_STUDIO_SOUND_PLAY; break;
+    case MM_MOVIE_TOOL_LOOPER: sound.cue = MM_STUDIO_SOUND_LOOP; break;
+    case MM_MOVIE_TOOL_MATCHER: sound.cue = MM_STUDIO_SOUND_ACTION; break;
+    case MM_MOVIE_TOOL_DELETE_SCENE: sound.cue = MM_STUDIO_SOUND_DELETE_SCENE; break;
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+        sound.cue = shift ? MM_STUDIO_SOUND_DELETE_TEXT : MM_STUDIO_SOUND_DELETE_ACTOR;
+        break;
+    case MM_MOVIE_TOOL_CHOP_SCENE: sound.cue = MM_STUDIO_SOUND_CHOP_FORWARD; break;
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK: sound.cue = MM_STUDIO_SOUND_CHOP_BACK; break;
+    case MM_MOVIE_TOOL_TEXT_STORY: sound.cue = MM_STUDIO_SOUND_STORY; break;
+    case MM_MOVIE_TOOL_TEXT_CREDIT: sound.cue = MM_STUDIO_SOUND_CREDIT; break;
+    case MM_MOVIE_TOOL_TEXT_COLOR: sound.cue = MM_STUDIO_SOUND_TEXT_COLOR; break;
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND: sound.cue = MM_STUDIO_SOUND_TEXT_BACKGROUND; break;
+    case MM_MOVIE_TOOL_TEXT_FONT: sound.cue = MM_STUDIO_SOUND_TEXT_FONT; break;
+    case MM_MOVIE_TOOL_TEXT_SIZE: sound.cue = MM_STUDIO_SOUND_TEXT_SIZE; break;
+    case MM_MOVIE_TOOL_TEXT_STYLE: sound.cue = MM_STUDIO_SOUND_TEXT_STYLE; break;
+    case MM_MOVIE_TOOL_SOONER_LATER: sound.cue = MM_STUDIO_SOUND_SOONER_LATER; break;
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+        sound.cue = MM_STUDIO_SOUND_ROTATE;
+        sound.repeat = -1;
+        sound.stop_on_release = 1;
+        break;
+    case MM_MOVIE_TOOL_RESIZE:
+        sound.cue = shift ? MM_STUDIO_SOUND_SHRINK : MM_STUDIO_SOUND_GROW;
+        sound.stop_on_release = 1;
+        break;
+    case MM_MOVIE_TOOL_SQUASH_STRETCH:
+        sound.cue = shift ? MM_STUDIO_SOUND_SQUASH : MM_STUDIO_SOUND_STRETCH;
+        sound.stop_on_release = 1;
+        break;
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION: sound.cue = MM_STUDIO_SOUND_NORMALIZE_ROTATION; break;
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE: sound.cue = MM_STUDIO_SOUND_NORMALIZE_SIZE; break;
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION: sound.cue = MM_STUDIO_SOUND_RECORD; break;
+    case MM_MOVIE_TOOL_ADD_FRAME: sound.cue = MM_STUDIO_SOUND_ADD_FRAME; break;
+    case MM_MOVIE_TOOL_NEXT_FRAME: sound.cue = MM_STUDIO_SOUND_NEXT_FRAME; break;
+    case MM_MOVIE_TOOL_PREVIOUS_FRAME: sound.cue = MM_STUDIO_SOUND_PREVIOUS_FRAME; break;
+    case MM_MOVIE_TOOL_NEXT_SCENE: sound.cue = MM_STUDIO_SOUND_NEXT_SCENE; break;
+    case MM_MOVIE_TOOL_PREVIOUS_SCENE: sound.cue = MM_STUDIO_SOUND_PREVIOUS_SCENE; break;
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+    case MM_MOVIE_TOOL_PASTE_TEXT: sound.cue = MM_STUDIO_SOUND_PASTE; break;
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_CUT_TEXT: sound.cue = MM_STUDIO_SOUND_CUT; break;
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_COPY_TEXT: sound.cue = MM_STUDIO_SOUND_COPY; break;
+    case MM_MOVIE_TOOL_COPY_ROUTE: sound.cue = MM_STUDIO_SOUND_COPY_ROUTE; break;
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_DEFAULT: return 0;
+    default: return -1;
+    }
+    *out = sound;
+    return 1;
+}
+
+static MMI32 studio_scroll_track(MMI32 first, MMI32 last, MMI32 offset, MMI32 travel)
+{
+    MMRuntimeCounter length, denominator, index;
+    if (last < first)
+        return last;
+    if (offset <= 0 || travel <= 0)
+        return first;
+    if (offset >= travel)
+        return last;
+    length.low = (MMU32)last - (MMU32)first + 1;
+    length.high = length.low == 0;
+    denominator.low = (MMU32)travel;
+    denominator.high = 0;
+    mm_runtime_counter_scale(length, (MMU32)offset, denominator, &index);
+    return mm_signed_word((MMU32)first + index.low);
+}
+
+#define STUDIO_SCROLL_CALL(operation) s->effect(s->context, MM_STUDIO_SCROLL_##operation, &request)
+#define STUDIO_SCROLL_TRY(operation) do { status = STUDIO_SCROLL_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_studio_scroll_command(long command, long operation, MMI32 argument, int release,
+                             int *button_adds_frames, const MMStudioScrollServices *s)
+{
+    MMStudioScrollRequest request = {0};
+    MMI32 dest;
+    int status, direction = 0, sound = -1, preview = 0;
+    switch (command)
+    {
+    case MM_STUDIO_SCROLL_FRAME: STUDIO_SCROLL_TRY(FLUSH_FRAME); break;
+    case MM_STUDIO_SCROLL_FRAME_THUMB:
+    case MM_STUDIO_SCROLL_START: break;
+    case MM_STUDIO_SCROLL_SCENE:
+    case MM_STUDIO_SCROLL_SCENE_THUMB: request.scene = 1; break;
+    default: return 0;
+    }
+    STUDIO_SCROLL_TRY(READ_RANGE);
+    if (!status)
+        return 1;
+
+    if (command == MM_STUDIO_SCROLL_START)
+    {
+        if (operation == MM_STUDIO_SCROLL_NEXT_FRAME || operation == MM_STUDIO_SCROLL_PREVIOUS_FRAME)
+        {
+            MMI32 end = operation == MM_STUDIO_SCROLL_NEXT_FRAME ? request.last : request.first;
+            *button_adds_frames = (argument & MM_STUDIO_MOD_COMMAND) && request.current == end;
+            request.value = 0;
+            STUDIO_SCROLL_TRY(AUTOADJUST);
+        }
+        if (!*button_adds_frames)
+            return 1;
+    }
+    else
+    {
+        request.value = 1;
+        STUDIO_SCROLL_TRY(AUTOADJUST);
+    }
+
+    switch (operation)
+    {
+    case MM_STUDIO_SCROLL_NEXT_FRAME:
+    case MM_STUDIO_SCROLL_NEXT_SCENE: direction = 1; break;
+    case MM_STUDIO_SCROLL_PREVIOUS_FRAME:
+    case MM_STUDIO_SCROLL_PREVIOUS_SCENE: direction = -1; break;
+    case MM_STUDIO_SCROLL_LAST: dest = request.last; break;
+    case MM_STUDIO_SCROLL_FIRST: dest = request.last < request.first ? request.last : request.first; break;
+    case MM_STUDIO_SCROLL_THUMB:
+    case MM_STUDIO_SCROLL_TRACK:
+        STUDIO_SCROLL_TRY(READ_TRAVEL);
+        dest = studio_scroll_track(request.first, request.last, argument, request.value);
+        preview = !release;
+        break;
+    default: return 0;
+    }
+
+    if (direction)
+    {
+        MMI32 end = direction > 0 ? request.last : request.first;
+        if (!request.scene && *button_adds_frames && request.current == end)
+        {
+            *button_adds_frames = 0;
+            sound = MM_MOVIE_TOOL_ADD_FRAME;
+        }
+        if (request.current == (direction > 0 ? 2147483647L : (-2147483647L - 1)))
+            return 1;
+        dest = request.current + direction;
+        if (sound != MM_MOVIE_TOOL_ADD_FRAME)
+        {
+            if (dest < request.first)
+                dest = request.first;
+            else if (dest <= request.last)
+                sound = request.scene ? (direction > 0 ? MM_MOVIE_TOOL_NEXT_SCENE : MM_MOVIE_TOOL_PREVIOUS_SCENE) :
+                                         (direction > 0 ? MM_MOVIE_TOOL_NEXT_FRAME : MM_MOVIE_TOOL_PREVIOUS_FRAME);
+            if (dest > request.last)
+                dest = request.last;
+        }
+    }
+
+    STUDIO_SCROLL_TRY(IS_PLAYING);
+    if (status)
+        return 1;
+    if (preview)
+    {
+        request.value = mm_signed_word((MMU32)dest - (MMU32)request.first + 1);
+        return STUDIO_SCROLL_CALL(SHOW_COUNTER);
+    }
+    if (sound != -1)
+    {
+        request.value = sound;
+        STUDIO_SCROLL_TRY(PLAY_TOOL_SOUND);
+    }
+    request.value = dest;
+    STUDIO_SCROLL_TRY(SEEK);
+    if (!status)
+        return 0;
+    STUDIO_SCROLL_TRY(SOUNDS_ENABLED);
+    request.value = status != 0;
+    STUDIO_SCROLL_TRY(DRAIN_SOUNDS);
+    return STUDIO_SCROLL_CALL(UPDATE);
+}
+
+#undef STUDIO_SCROLL_TRY
+#undef STUDIO_SCROLL_CALL
 
 #undef ONLY_TRY
 #undef ONLY_CALL

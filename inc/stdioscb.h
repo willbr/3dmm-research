@@ -34,7 +34,8 @@ class StudioScrollbars : public StudioScrollbars_PAR
     long _nfrmFirstOld;
     bool _fNoAutoadjust;
 
-    bool _fBtnAddsFrames;
+    int _btnAddsFrames = 0;
+    struct ScrollCommandHost;
 
     //
     //	Private methods

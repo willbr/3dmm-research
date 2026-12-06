@@ -3697,7 +3697,10 @@ enablement scripts through Studio's native bindings.
 C89 now chooses Studio's rollover cursor and handles tool notifications
 after deleting or restoring a scene or removing an actor. Studio binds
 the native cursor resources and publishes roll-call changes.
-Next, move Studio's tool sound selection and scrollbar command routing
+C89 now selects Studio's tool sound cues and routes frame and scene
+scrollbar commands. It distinguishes counter previews from committed
+seeks and preserves command-modified frame extension at either end.
+Next, move Studio's scrollbar thumb positioning and counter refresh
 into C89.
 
 Retire each temporary backend path when both hosts use its C89
