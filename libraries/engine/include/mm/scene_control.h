@@ -58,6 +58,13 @@ extern "C"
         void (*scroll)(void *, void *view), (*missing_view)(void *);
         void (*prerender)(void *, int start), (*clean_text)(void *, void *);
     } MMScenePlaybackServices;
+    struct MMFrameSoundQueue;
+    struct MMSceneSelectionServices;
+    struct MMSceneRuntimeServices;
+    /* All three services refer to the same scene. Frame replay follows
+     * selection clearing and must succeed before prerender startup. */
+    int mm_scene_prepare_playback(struct MMFrameSoundQueue *, const struct MMSceneSelectionServices *,
+                                  const struct MMSceneRuntimeServices *, const MMScenePlaybackServices *);
     /* Refresh all actor lifetimes first, stopping at the first failure. Captions
      * scroll if visible story text or nonstory text starting at the current frame;
      * missing views diagnose/skip. Then force prerender startup. Stop ends prerender

@@ -2048,12 +2048,7 @@ void Movie::Play()
                                                     CurrentStudioPreferences().PlaybackFps(), &alarm);
             break;
         case MM_PLAY_PREPARE_SCENE:
-            SoundQueue()->duration = MM_FRAME_SOUND_LONG;
-            Pscen()->Enable(fscenPauses);
-            Pscen()->SelectActr(pvNil);
-            Pscen()->SelectTbox(pvNil);
-            // Replay must precede prerendering: replayed camera changes invalidate it.
-            reply.success = Pscen()->FReplayFrm(fscenPauses | fscenSounds | fscenActrs) && Pscen()->FStartPlaying();
+            reply.success = Pscen()->_FPreparePlayback();
             break;
         case MM_PLAY_NOTIFY_STOPPED:
             Pmcc()->PlayStopped();

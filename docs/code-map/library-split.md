@@ -6369,6 +6369,12 @@ scene index before switching, then passes the absolute frame to the
 existing seek service. A failed frame seek leaves the completed scene
 switch in place. A successful seek refreshes the views and scrollbars.
 
+Studio's opening-scene preparation in `scene_control.c` sets the long
+sound duration and enables authored pauses before clearing actor and
+text selection. It reuses scene replay for pauses, sound cues, and
+actors. Successful replay proceeds to actor lifetime checks, caption
+scrolling, and prerendering.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

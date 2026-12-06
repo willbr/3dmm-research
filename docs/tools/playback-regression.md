@@ -34375,3 +34375,30 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio opening-scene preparation (6 December 2026)
+
+The scene fixture verifies long sound duration, pause enablement, actor
+and caption selection clearing, and the order of first-frame sound,
+pause and actor replay. It checks that replay and lifetime failures
+stop before prerendering.
+
+Live classic and SDL Studio matched the preceding builds when starting
+on an opening click pause and when rewinding to it from the final
+frame. Both hosts held on frame one and issued the same opening speech
+request. SDL also verified that a selected caption was deselected.
+Classic matched both retail viewports exactly. The SDL viewports each
+had the same 1,028 differing pixels against retail as before.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 85 portable checks passed. Classic
+Win32 passed 24 x64 checks and nine x86 checks. Native SDL passed 21 of
+22 checks and reproduced the existing System font metrics failure in
+`font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T072814Z-bc09463d` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

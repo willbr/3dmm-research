@@ -2592,6 +2592,15 @@ MMScenePlaybackServices Scene::_PlaybackServices()
     return s;
 }
 
+bool Scene::_FPreparePlayback()
+{
+    AssertThis(0);
+    const auto selection = _SelectionServices();
+    const auto runtime = _RuntimeServices();
+    const auto playback = _PlaybackServices();
+    return mm_scene_prepare_playback(Pmvie()->SoundQueue(), &selection, &runtime, &playback) != 0;
+}
+
 bool Scene::FStartPlaying()
 {
     AssertThis(0);

@@ -1,6 +1,9 @@
 /* Scene property editing and playback lifecycle converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_control.h"
+#include "mm/frame_sound.h"
+#include "mm/scene_runtime.h"
+#include "mm/scene_selection.h"
 int mm_scene_name_edit(const MMMovieTitle *name, const MMScenePropertyServices *s)
 {
     void *undo = s->new_undo(s->context, MM_SCENE_CONTROL_NAME);
@@ -63,6 +66,17 @@ int mm_scene_transition_swap(MMSceneTransitionUndo *p, const MMScenePropertyUndo
     s->flush(s->context);
     return 1;
 }
+int mm_scene_prepare_playback(MMFrameSoundQueue *sounds, const MMSceneSelectionServices *selection,
+                              const MMSceneRuntimeServices *runtime, const MMScenePlaybackServices *playback)
+{
+    sounds->duration = MM_FRAME_SOUND_LONG;
+    selection->owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_PAUSES;
+    mm_scene_select_actor(NULL, selection);
+    mm_scene_select_text(NULL, selection);
+    return mm_scene_replay(MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS, runtime) &&
+           mm_scene_start_playing(playback);
+}
+
 int mm_scene_start_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;

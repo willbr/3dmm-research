@@ -1,4 +1,7 @@
 #include "mm/scene_control.h"
+#include "mm/frame_sound.h"
+#include "mm/scene_runtime.h"
+#include "mm/scene_selection.h"
 #include "scene_member_fixture.h"
 #include "chunk_writer_fixture.h"
 #include <stdio.h>
@@ -28,6 +31,7 @@ typedef struct Host
     MMSceneState data, other;
     MMSceneOwner owner;
     SceneMemberMemory members;
+    MMFrameSoundQueue sounds;
     Undo *undo;
     Object objects[8];
     int trace[128], traces, fail, allocations, releases, dead;
@@ -398,6 +402,107 @@ static void test_playback(void)
         expect(&h, e, 1);
     }
 }
+static int startup_view_mode(void *p)
+{
+    Host *h = p;
+    CHECK(h->sounds.duration == MM_FRAME_SOUND_LONG);
+    CHECK(h->owner.runtime.disabled == (MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS));
+    return 0;
+}
+static void startup_hilite(void *p, void *object, int selected)
+{
+    CHECK(!selected);
+    event(p, 120 + ((Object *)object)->id);
+}
+static void startup_select_text(void *p, void *object, int selected)
+{
+    Host *h = p;
+    CHECK(object == h->owner.selected_text && !selected);
+    event(h, 123);
+}
+static void startup_invalidate(void *p) { event(p, 124); }
+static void startup_menu(void *p) { event(p, 125); }
+static void startup_text_notice(void *p) { event(p, 126); }
+static void startup_sound(void *p, void *payload)
+{
+    Host *h = p;
+    CHECK(!h->owner.selected_actor && !h->owner.selected_text);
+    CHECK(!mm_scene_member_count(&h->owner, MM_SCENE_SELECTION));
+    CHECK(((MMSceneSound *)payload)->sty == 2);
+    event(h, 127);
+}
+static void startup_pause_type(void *p, int reason)
+{
+    CHECK(reason == 1);
+    event(p, 128);
+}
+static void startup_pause(void *p, int reason, MMI32 delay)
+{
+    CHECK(reason == 1 && delay == 10);
+    event(p, 129);
+}
+static int startup_replay_actor(void *p, void *object, MMU32 enabled)
+{
+    Host *h = p;
+    CHECK(enabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS));
+    event(h, 130 + ((Object *)object)->id);
+    return h->fail != 1;
+}
+static void test_prepare_playback(void)
+{
+    static const int trace[] = {120, 122, 123, 124, 125, 124, 126, 127, 128, 129,
+                                130, 132, 30, 32, 51, 61, 71, 81, 91};
+    int fail;
+    for (fail = 0; fail < 3; ++fail)
+    {
+        Host h;
+        MMScenePlaybackServices play;
+        MMSceneSelectionServices selection = {0};
+        MMSceneRuntimeServices runtime = {0};
+        MMSceneTrack *track;
+        MMSceneTrackEvent row = {0};
+        MMI32 pause[2] = {1, 10};
+        MMSceneSound sound = {0, 2, 0, 0};
+        init(&h, 1);
+        init_scene_members(&h.owner, &h.members);
+        h.fail = fail;
+        h.sounds.duration = MM_FRAME_SOUND_SHORT;
+        h.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS;
+        h.objects[2].valid = fail != 2;
+        h.objects[1].story = h.objects[1].visible = 1;
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[0]));
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[2]));
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &h.objects[1]));
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_SELECTION, &h.objects[2]));
+        h.owner.selected_actor = &h.objects[0];
+        h.owner.selected_text = &h.objects[1];
+        track = &h.owner.tracks[MM_SCENE_FRAMES];
+        CHECK(mm_scene_track_init(track, NULL, 0));
+        row.frame = h.owner.data.currentFrame;
+        row.kind = MM_SCENE_PAUSE;
+        CHECK(mm_scene_track_insert(track, 0, sizeof(pause), pause, &row));
+        row.kind = MM_SCENE_PLAY_SOUND;
+        CHECK(mm_scene_track_insert(track, 1, sizeof(sound), &sound, &row));
+        h.owner.runtime.next_event = 2;
+
+        selection.context = runtime.context = runtime.events.context = &h;
+        selection.owner = runtime.events.owner = &h.owner;
+        selection.view_mode = startup_view_mode;
+        selection.hilite = startup_hilite;
+        selection.select_text = startup_select_text;
+        selection.invalidate = startup_invalidate;
+        selection.action_menu = startup_menu;
+        selection.text_notice = startup_text_notice;
+        runtime.events.play_sound = startup_sound;
+        runtime.events.pause_type = startup_pause_type;
+        runtime.events.pause = startup_pause;
+        runtime.replay_actor = startup_replay_actor;
+        play = playback(&h);
+        CHECK(mm_scene_prepare_playback(&h.sounds, &selection, &runtime, &play) == !fail);
+        expect(&h, trace, fail == 1 ? 11 : (fail == 2 ? 14 : 19));
+        mm_scene_track_dispose(track);
+    }
+}
 static int read(const MMSceneIO *io, MMU32 number, MMReadReceiver receive, void *out)
 {
     Host *h = io->context;
@@ -524,6 +629,7 @@ int main(void)
     test_properties();
     test_swaps();
     test_playback();
+    test_prepare_playback();
     test_files();
     puts("Scene control policy passed");
     return 0;

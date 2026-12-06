@@ -3661,8 +3661,10 @@ point when an actor's visual center misses.
 C89 now handles the Windows and Studio script movie-position requests.
 It validates the scene index, seeks the absolute frame, and refreshes
 the views after a successful seek.
-Next, move Studio's opening-scene preparation into C89, including
-selection clearing, frame replay, and prerendering.
+C89 now prepares Studio's opening scene for playback. It sets the
+sound duration, enables pauses, clears selection, and replays the
+current frame before caption preparation and prerendering.
+Next, move the play-button rewind and startup failure effects into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
