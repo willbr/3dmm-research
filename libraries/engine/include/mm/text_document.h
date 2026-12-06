@@ -93,6 +93,27 @@ extern "C"
         int (*create)(void *, void **owned), (*init)(void *, void *);
         void (*release)(void *, void *), (*read_error)(void *);
     } MMTextFactoryServices;
+
+    typedef int (*MMTextViewReformat)(void *, void *view, MMI32 at, MMI32 inserted, MMI32 deleted);
+    typedef struct MMTextDocumentViewServices
+    {
+        void *context;
+        int (*mark_dirty)(void *);
+        int (*lookup)(void *, MMI32 index, void **view);
+        int (*matches)(void *, void *view);
+        MMTextViewReformat reformat;
+        int (*invalidate)(void *, void *view);
+    } MMTextDocumentViewServices;
+
+    /* Mark dirty before reading the live view list. For plain and rich text,
+     * zero flags stop after dirtying. MM_DOC_UPDATE_VIEWS reformats matching
+     * views. Every other notified view receives full invalidation. Raw edits
+     * only reformat matching views. Lookup returns zero at the end and matches
+     * returns zero for a different view type. Other callbacks return positive
+     * on success. A failure leaves completed effects in place. */
+    int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags,
+                                     const MMTextDocumentViewServices *);
+
     /* Services are synchronous, return 1/0 or -1/-2 for native allocation/foreign
      * exceptions, and never throw across C. Getters/release/publication never throw.
      * Owned outputs remain valid if returned on failure. Base initialization keeps

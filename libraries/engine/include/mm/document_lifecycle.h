@@ -29,7 +29,9 @@ extern "C"
     enum
     {
         MM_DOC_FORCE = 2,
-        MM_DOC_ASSUME_YES = 4
+        MM_DOC_ASSUME_YES = 4,
+        MM_DOC_UPDATE_VIEWS = 8,
+        MM_DOC_INVALIDATE_VIEWS = 16
     };
     enum
     {

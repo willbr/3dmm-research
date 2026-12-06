@@ -1,4 +1,5 @@
 #include "mm/text_document.h"
+#include "mm/document_lifecycle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -807,6 +808,142 @@ static void factories(void)
     CHECK(!strcmp(h.log, "x3x4x2x1x0"));
     dispose(&h);
 }
+
+typedef struct EditView
+{
+    char id;
+    int matches;
+} EditView;
+
+typedef struct EditNotice
+{
+    EditView views[4], *list[4];
+    MMI32 count;
+    int dirty, used, fail_at, fail_status, change_list;
+    char trace[20];
+} EditNotice;
+
+static int notice_step(EditNotice *probe, char event)
+{
+    CHECK(probe->used < (int)sizeof(probe->trace) - 1);
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = 0;
+    return probe->used == probe->fail_at ? probe->fail_status : 1;
+}
+
+static int notice_dirty(void *context)
+{
+    EditNotice *probe = context;
+    int status = notice_step(probe, 'd');
+    if (status > 0)
+        probe->dirty = 1;
+    return status;
+}
+
+static int notice_lookup(void *context, MMI32 index, void **view)
+{
+    EditNotice *probe = context;
+    int status = notice_step(probe, 'g');
+    CHECK(probe->dirty && index <= probe->count);
+    if (status <= 0)
+        return status;
+    if (index == probe->count)
+        return 0;
+    *view = probe->list[index];
+    return 1;
+}
+
+static int notice_matches(void *context, void *view)
+{
+    int status = notice_step(context, 'm');
+    return status > 0 ? ((EditView *)view)->matches : status;
+}
+
+static int notice_reformat(void *context, void *view, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    EditNotice *probe = context;
+    EditView *item = view;
+    int status = notice_step(probe, item->id);
+    CHECK(at == 12 && inserted == 3 && deleted == 8);
+    if (status > 0 && probe->change_list && item == probe->views)
+    {
+        probe->list[1] = &probe->views[2];
+        probe->list[2] = &probe->views[3];
+    }
+    return status;
+}
+
+static int notice_invalidate(void *context, void *view)
+{
+    return notice_step(context, (char)(((EditView *)view)->id - 'A' + 'a'));
+}
+
+static void setup_notice(EditNotice *probe)
+{
+    int i;
+    memset(probe, 0, sizeof(*probe));
+    probe->count = 3;
+    for (i = 0; i < 4; ++i)
+    {
+        probe->views[i].id = (char)('A' + i);
+        probe->views[i].matches = i != 1;
+        probe->list[i] = &probe->views[i];
+    }
+}
+
+static void edit_notifications(void)
+{
+    static const struct
+    {
+        int raw;
+        MMU32 flags;
+        const char *trace;
+    } cases[] = {
+        {0, 0, "d"},
+        {0, MM_DOC_INVALIDATE_VIEWS, "dgagbgcg"},
+        {0, MM_DOC_FORCE, "dgagbgcg"},
+        {0, MM_DOC_UPDATE_VIEWS, "dgmAgmbgmCg"},
+        {0, MM_DOC_UPDATE_VIEWS | MM_DOC_INVALIDATE_VIEWS, "dgmAgmbgmCg"},
+        {1, 0, "dgmAgmgmCg"},
+        {1, MM_DOC_INVALIDATE_VIEWS, "dgmAgmgmCg"}
+    };
+    EditNotice probe;
+    MMTextDocumentViewServices services;
+    unsigned i;
+    int step, status, length;
+    services.context = &probe;
+    services.mark_dirty = notice_dirty;
+    services.lookup = notice_lookup;
+    services.matches = notice_matches;
+    services.reformat = notice_reformat;
+    services.invalidate = notice_invalidate;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        setup_notice(&probe);
+        CHECK(mm_text_document_notify_edit(cases[i].raw, 12, 3, 8, cases[i].flags, &services) == 1);
+        CHECK(probe.dirty && !strcmp(probe.trace, cases[i].trace));
+        length = probe.used;
+        for (step = 1; step <= length; ++step)
+        {
+            setup_notice(&probe);
+            probe.fail_at = step;
+            probe.fail_status = step % 2 ? -1 : -2;
+            status = mm_text_document_notify_edit(cases[i].raw, 12, 3, 8, cases[i].flags, &services);
+            CHECK(status == probe.fail_status && probe.dirty == (step > 1));
+            CHECK(probe.used == step && !strncmp(probe.trace, cases[i].trace, step));
+        }
+    }
+
+    setup_notice(&probe);
+    probe.change_list = 1;
+    CHECK(mm_text_document_notify_edit(0, 12, 3, 8, MM_DOC_UPDATE_VIEWS, &services) == 1);
+    CHECK(!strcmp(probe.trace, "dgmAgmCgmDg"));
+
+    setup_notice(&probe);
+    probe.count = 0;
+    CHECK(mm_text_document_notify_edit(1, 12, 3, 8, 0, &services) == 1);
+    CHECK(probe.dirty && !strcmp(probe.trace, "dg"));
+}
 int main(void)
 {
     saves();
@@ -815,6 +952,7 @@ int main(void)
     file_backed_text();
     rich_init();
     factories();
+    edit_notifications();
     puts("Text documents: file transactions, BOM/sentinel rules, partial owners, translated views, factories and "
          "exhaustive failures passed.");
     return 0;

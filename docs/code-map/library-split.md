@@ -3731,6 +3731,12 @@ publication. Base initialization, plain and byte-stream I/O, and rich-text
 reopening share C89 piece table access. File providers, font-table queries and
 virtual dispatch remain host services.
 
+Text edit notifications mark the document dirty before looking up its linked
+views. C89 reads each entry from the live list and routes character edits to
+reformatting or full invalidation according to the notification flags. For raw
+byte edits it reformats matching views. Kauai supplies native type checks and
+dispatches the requested view operation.
+
 Base initialization opens the file before validating a borrowed stream, retains
 the stream before publishing it, and appends a native CR sentinel to that same
 stream. A virtual load hook may replace that owner. Sentinel insertion uses the

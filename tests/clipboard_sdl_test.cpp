@@ -98,6 +98,12 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long FirstCharacter() const { return _viewport.character; }
     long Top() const { return _viewport.top; }
     const MMTextSelection &Selection() const { return _selection; }
+    int Reformats() const { return _reformats; }
+    void InvalCp(long at, long inserted, long deleted) override
+    {
+        ++_reformats;
+        RichTextDocumentGraphicsObject::InvalCp(at, inserted, deleted);
+    }
     PT PointerAt(long character)
     {
         LegacyLong x, top, bottom;
@@ -179,6 +185,9 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
             return false;
         return !shortDocument || (_FGetCpFromPt(left, bottom, &hit, false) && hit == _ptxtb->CpMac() - 1);
     }
+
+  private:
+    int _reformats = 0;
 };
 
 class ScrollableByteView : public TextDocumentByteStreamDisplay
@@ -672,6 +681,28 @@ int main()
     CHECK(!vpcex->PgobTracking() && richView->FirstLine() == 1 && richView->Selection().anchor == 0 &&
           richView->Selection().focus > 8);
 
+    GraphicsObjectBlock richSiblingBlock(12349, root, fgobNil, ginNil, &bounds);
+    auto richSibling = NewObj ScrollableRichView(target, &richSiblingBlock);
+    CHECK(richSibling && richSibling->Init());
+    richSibling->Activate(false);
+    richSibling->SetSel(2, 3, kginMark);
+    richView->HideSel();
+    const auto firstReformats = richView->Reformats();
+    const auto siblingReformats = richSibling->Reformats();
+    target->SetDirty(false);
+    target->InvalAllDdg(0, 0, 0, fdocNil);
+    CHECK(target->FDirty() && richView->Reformats() == firstReformats && richSibling->Reformats() == siblingReformats);
+    target->SetDirty(false);
+    target->InvalAllDdg(0, 0, 0, fdocInval);
+    CHECK(target->FDirty() && richView->Reformats() == firstReformats && richSibling->Reformats() == siblingReformats);
+    target->InvalAllDdg(0, 0, 0, fdocUpdate | fdocInval);
+    CHECK(richView->Reformats() == firstReformats + 1 && richSibling->Reformats() == siblingReformats + 1);
+    achar letter = 'X';
+    CHECK(richView->FReplace(&letter, 1, 1, 1));
+    CHECK(richView->Reformats() == firstReformats + 2 && richSibling->Reformats() == siblingReformats + 2);
+    CHECK(richSibling->Selection().anchor == 3 && richSibling->Selection().focus == 4);
+    ReleasePpo(&richSibling);
+
     std::vector<achar> byteRows(byteText, byteText + sizeof(byteText) - 1);
     CHECK(byteView->FReplace(byteRows.data(), byteRows.size(), 0, byteStream->IbMac(), true));
     CHECK(byteView->FCmdScroll(&resetByteScroll));
@@ -696,7 +727,9 @@ int main()
     byteView->RememberColumn();
     sibling->RememberColumn();
     achar insertedLine[] = {'Z', 'z', '\r', '\n'};
+    byteDocument->SetDirty(false);
     CHECK(byteView->FReplace(insertedLine, 4, 3, 3, true));
+    CHECK(byteDocument->FDirty());
     CHECK(byteView->RowStart(2) == 7 && sibling->RowStart(2) == 7);
     CHECK(byteView->Selection().anchor == 7 && byteView->Selection().focus == 7 && !byteView->HasRememberedColumn());
     CHECK(sibling->Selection().anchor == 12 && sibling->Selection().focus == 2 && sibling->HasRememberedColumn());

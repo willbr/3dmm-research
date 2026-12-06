@@ -19,6 +19,7 @@ ASSERTNAME
 #include "rich_text_store_host.h"
 #include "mm/text_live.h"
 #include "text_document_host.h"
+#include "text_view_edit_host.h"
 #include "text_materialize_host.h"
 #include "text_properties_host.h"
 #include "text_format_host.h"
@@ -421,22 +422,18 @@ void TextDocumentBase::InvalAllDdg(long cp, long ccpIns, long ccpDel, ulong grfd
     AssertIn(cp, 0, CpMac() + 1);
     AssertIn(ccpIns, 0, CpMac() + 1 - cp);
     AssertIn(ccpDel, 0, kcbMax);
-    long ipddg;
-    PDocumentDisplayGraphicsObject pddg;
-
-    // mark the document dirty
-    SetDirty();
-    if (fdocNil == grfdoc)
-        return;
-
-    // inform the DDGs
-    for (ipddg = 0; pvNil != (pddg = PddgGet(ipddg)); ipddg++)
-    {
-        if ((grfdoc & fdocUpdate) && pddg->FIs(kclsTextDocumentGraphicsObject))
-            ((PTextDocumentGraphicsObject)pddg)->InvalCp(cp, ccpIns, ccpDel);
-        else
-            pddg->InvalRc(pvNil);
-    }
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    MMU32 flags = static_cast<MMU32>(grfdoc);
+    if (flags == 0 && grfdoc != 0)
+        flags = MM_DOC_INVALIDATE_VIEWS;
+    host.Notify(false, cp, ccpIns, ccpDel, flags, [](void *context, void *view, MMI32 at, MMI32 added, MMI32 removed) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            auto display = static_cast<PDocumentDisplayGraphicsObject>(view);
+            static_cast<PTextDocumentGraphicsObject>(display)->InvalCp(at, added, removed);
+            return 1;
+        });
+    });
 }
 
 /***************************************************************************

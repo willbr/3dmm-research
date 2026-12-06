@@ -3536,8 +3536,12 @@ C89 now refreshes byte-stream views after edits. It rebases selections,
 rebuilds the affected rows, and includes the preceding row in redraws. It
 chooses when to scroll existing pixels and when to reset the caret column.
 Both text views use the same native code to apply the resulting damage.
-Next, move text edit notifications across linked views into C89, including
-document dirtying and the choice between reformatting or full invalidation.
+C89 now marks edited text documents dirty and notifies their linked views
+in live list order. Character edits honor the document flags for reformatting
+or full invalidation. Byte-stream edits refresh only matching views.
+Kauai supplies view lookup, type checks and native drawing callbacks.
+Next, move rich-text edit follow-up into C89, including selection rebasing
+and the sequence for refreshing tab stops and document width in the ruler.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

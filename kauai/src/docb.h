@@ -53,8 +53,8 @@ enum
     fdocForceClose = MM_DOC_FORCE, // for FQueryClose, etc
     fdocAssumeYes = MM_DOC_ASSUME_YES,  // for FQueryClose, etc
 
-    fdocUpdate = 8, // update associated DDGs
-    fdocInval = 16, // invalidate associated DDGs
+    fdocUpdate = MM_DOC_UPDATE_VIEWS,
+    fdocInval = MM_DOC_INVALIDATE_VIEWS,
 };
 
 #define DocumentBase_PAR CommandHandler

@@ -16,6 +16,7 @@
 #include "clipboard_view_host.h"
 #include "document_storage_host.h"
 #include "text_selection_host.h"
+#include "text_view_edit_host.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 #include "text_file_host.h"
@@ -774,18 +775,15 @@ bool TextDocumentByteStreamDisplay::FCmdKey(PCMD_KEY pcmd)
 void TextDocumentByteStreamDisplay::_InvalAllTxdd(long ich, long cchIns, long cchDel)
 {
     AssertThis(0);
-    long ipddg;
-    PDocumentDisplayGraphicsObject pddg;
-
-    // mark the document dirty
-    _pdocb->SetDirty();
-
-    // inform the TextDocumentByteStreamDisplays
-    for (ipddg = 0; pvNil != (pddg = _pdocb->PddgGet(ipddg)); ipddg++)
-    {
-        if (pddg->FIs(kclsTextDocumentByteStreamDisplay))
-            ((PTextDocumentByteStreamDisplay)pddg)->_InvalIch(ich, cchIns, cchDel);
-    }
+    TextViewEditHost host(_pdocb, kclsTextDocumentByteStreamDisplay);
+    host.Notify(true, ich, cchIns, cchDel, fdocNil, [](void *context, void *view, MMI32 at, MMI32 added, MMI32 removed) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            auto display = static_cast<PDocumentDisplayGraphicsObject>(view);
+            static_cast<PTextDocumentByteStreamDisplay>(display)->_InvalIch(at, added, removed);
+            return 1;
+        });
+    });
 }
 
 /***************************************************************************

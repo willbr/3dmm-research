@@ -1,4 +1,35 @@
 #include "mm/text_document.h"
+#include "mm/document_lifecycle.h"
+
+int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags,
+                                 const MMTextDocumentViewServices *s)
+{
+    int update = raw || (flags & MM_DOC_UPDATE_VIEWS);
+    MMI32 index;
+    void *view;
+    int matches, status = s->mark_dirty(s->context);
+    if (status <= 0 || (!raw && flags == 0))
+        return status;
+
+    for (index = 0;; ++index)
+    {
+        status = s->lookup(s->context, index, &view);
+        if (status <= 0)
+            return status < 0 ? status : 1;
+        matches = update ? s->matches(s->context, view) : 0;
+        if (matches < 0)
+            return matches;
+        if (matches > 0)
+            status = s->reformat(s->context, view, at, inserted, deleted);
+        else if (!raw)
+            status = s->invalidate(s->context, view);
+        else
+            continue;
+        if (status <= 0)
+            return status;
+    }
+}
+
 static void drop(int slot, const MMTextDocumentObjects *o)
 {
     void *p = o->get(o->context, slot);
