@@ -6491,6 +6491,14 @@ and restores Compose when the active view is still in text mode.
 positions and actor IDs. Studio renders the thumbnails and supplies the
 native insertion, selection, and placement operations.
 
+The camera and action browser controllers in `movie_edit.c` dispatch
+scene camera edits and restore the default tool on camera cancellation.
+The action preview controller stops cycling before stepping from the
+displayed cel and resets the starting cel when the action selection
+changes. Applying an action passes the chosen cel to the actor transaction
+and switches to the recording tool after success. Studio binds the native
+preview renderer and view and button operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

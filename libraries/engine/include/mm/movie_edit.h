@@ -282,7 +282,7 @@ extern "C"
         MM_STUDIO_PLAY_TEXT_MODE, MM_STUDIO_PLAY_QUEUE_CLICK, MM_STUDIO_PLAY_SCENE_BUSY,
         MM_STUDIO_PLAY_ADD_BACKGROUND, MM_STUDIO_PLAY_INSERT_TEXT_BOX, MM_STUDIO_PLAY_QUEUE_SCENE,
         MM_STUDIO_PLAY_MISSING_ACTOR_VIEW, MM_STUDIO_PLAY_INSERT_ACTOR, MM_STUDIO_PLAY_START_ACTOR_PLACEMENT,
-        MM_STUDIO_PLAY_CHOOSE_ROLL_CALL
+        MM_STUDIO_PLAY_CHOOSE_ROLL_CALL, MM_STUDIO_PLAY_CHANGE_CAMERA, MM_STUDIO_PLAY_APPLY_ACTION
     } MMStudioPlaybackEffect;
     typedef struct MMStudioPlaybackRequest
     {
@@ -291,6 +291,7 @@ extern "C"
         long value;
         const MMTag *tag;
         const MMTextBoxBounds *text_bounds;
+        long starting_cel;
     } MMStudioPlaybackRequest;
     typedef struct MMStudioPlaybackServices
     {
@@ -360,6 +361,24 @@ extern "C"
     int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlaybackServices *);
     int mm_studio_choose_actor_template(MMI32 source, MMU32 number, const MMStudioPlaybackServices *);
     int mm_studio_choose_rollcall_actor(MMI32 id, int *applying_selection, const MMStudioPlaybackServices *);
+    int mm_studio_choose_camera(long camera, const MMStudioPlaybackServices *);
+    int mm_studio_finish_camera_browser(const MMStudioPlaybackServices *);
+    int mm_studio_choose_action(long action, long starting_cel, const MMStudioPlaybackServices *);
+
+    typedef enum MMStudioActionPreviewEffect
+    {
+        MM_STUDIO_PREVIEW_SET_ACTION, MM_STUDIO_PREVIEW_SET_CYCLING, MM_STUDIO_PREVIEW_DISPLAY_CEL,
+        MM_STUDIO_PREVIEW_CEL_COUNT, MM_STUDIO_PREVIEW_IS_CYCLING, MM_STUDIO_PREVIEW_READ_CEL,
+        MM_STUDIO_PREVIEW_UNKNOWN_STEP
+    } MMStudioActionPreviewEffect;
+    typedef struct MMStudioActionPreviewServices
+    {
+        void *context;
+        int (*effect)(void *, MMStudioActionPreviewEffect, long *value);
+    } MMStudioActionPreviewServices;
+    enum { MM_STUDIO_ACTION_CEL_BACK = 0x21591, MM_STUDIO_ACTION_CEL_FORWARD = 0x21593 };
+    int mm_studio_preview_action(long action, long *starting_cel, const MMStudioActionPreviewServices *);
+    int mm_studio_step_action_cel(long button, long *starting_cel, const MMStudioActionPreviewServices *);
 
     enum
     {

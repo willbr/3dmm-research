@@ -216,6 +216,12 @@ struct Studio::ControlHost : DocumentStorageHost
             case MM_STUDIO_PLAY_MISSING_ACTOR_VIEW: Warn("No pmvu"); break;
             case MM_STUDIO_PLAY_START_ACTOR_PLACEMENT: host.toolView->StartPlaceActor(request->value != 0); break;
             case MM_STUDIO_PLAY_CHOOSE_ROLL_CALL: return studio._pmvie->FChooseArid(request->value);
+            case MM_STUDIO_PLAY_CHANGE_CAMERA: return studio._pmvie->Pscen()->FChangeCam(request->value);
+            case MM_STUDIO_PLAY_APPLY_ACTION:
+            {
+                auto actor = studio._pmvie->Pscen()->PactrSelected();
+                return actor && actor->FSetAction(request->value, request->starting_cel, fFalse);
+            }
             }
             return 1;
         });
@@ -948,6 +954,30 @@ void Studio::ChooseRollCallActor(MMI32 id, int &applyingSelection)
     AssertThis(0);
     ControlHost host(*this);
     mm_studio_choose_rollcall_actor(id, &applyingSelection, &host.services);
+    host.Rethrow();
+}
+
+void Studio::ChooseCamera(long camera)
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_choose_camera(camera, &host.services);
+    host.Rethrow();
+}
+
+void Studio::FinishCameraBrowser()
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_finish_camera_browser(&host.services);
+    host.Rethrow();
+}
+
+void Studio::ChooseAction(long action, long startingCel)
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_choose_action(action, startingCel, &host.services);
     host.Rethrow();
 }
 

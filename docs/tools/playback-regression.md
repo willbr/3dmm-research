@@ -34852,3 +34852,28 @@ SDL and Marcus matched the two retail frame positions in suite
 `20261206T211033Z-7fa77c80`. Their seek images each differed from retail
 by one pixel per frame. The preceding SDL build produced the same seek
 images and comparison statuses in suite `20261206T211107Z-aba8ac83`.
+
+## C89 Studio camera and action browser selections (6 December 2026)
+
+The C89 fixtures check the default tool reset after a refused camera
+edit and on cancellation, the recording controls after a successful
+action edit, and the preview's starting cel after cycling, stepping,
+and choosing another action. A single-cel action stops cycling without
+stepping.
+
+Live SDL Studio canceled an action selection, applied another action
+from a manually stepped starting cel, canceled a camera choice, and
+inserted a camera cut at frame four. The eight full-window captures,
+saved movie, and reopened camera and actor states matched the preceding
+build. Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eleven portable and five classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine V3dmm workflow checks
+passed, with six byte-identical VMM files.
+
+SDL and Marcus matched the four retail frame positions in suite
+`20261206T211841Z-feb8b759`. Both produced one exact frame and three
+frames that each differed from retail by one pixel. The preceding SDL
+build produced the same four images in suite `20261206T211922Z-5c096a37`.

@@ -397,18 +397,7 @@ PBrowserContext Studio::_PbrcnFromBrwdid(long brwdid)
 void BrowserCamera::_ApplySelection(long thumSelect, long sid)
 {
     AssertThis(0);
-
-    PMovieView pmvu;
-
-    _pstdio->Pmvie()->Pscen()->FChangeCam(thumSelect);
-
-    // Update the tool
-    pmvu = (PMovieView)(_pstdio->Pmvie()->PddgActive());
-    AssertPo(pmvu, 0);
-    pmvu->SetTool(toolDefault);
-
-    // Update the UI
-    _pstdio->Pmvie()->Pmcc()->ChangeTool(toolDefault);
+    _pstdio->ChooseCamera(thumSelect);
 }
 
 /***************************************************************************
@@ -447,35 +436,7 @@ void BrowserPropActor::_ApplySelection(long thumSelect, long sid)
 void BrowserAction::_ApplySelection(long thumSelect, long sid)
 {
     AssertThis(0);
-    AssertPo(_pstdio->Pmvie(), 0);
-
-    PActor pactr;
-    PMovieView pmvu;
-    PKidspaceGraphicObject pgok;
-
-    // Apply the action to the actor
-    pactr = _pstdio->Pmvie()->Pscen()->PactrSelected();
-    if (!pactr->FSetAction(thumSelect, _celnStart, fFalse))
-        return; // Error reported earlier
-
-    // Update the tool
-    pmvu = (PMovieView)(_pstdio->Pmvie()->PddgActive());
-    AssertPo(pmvu, 0);
-    pmvu->SetTool(toolRecordSameAction);
-
-    // Update the UI
-    _pstdio->Pmvie()->Pmcc()->ChangeTool(toolRecordSameAction);
-
-    // Reset the studio action button state	(record will be depressed)
-    pgok = (PKidspaceGraphicObject)vapp.Pkwa()->PgobFromHid(kidActorsActionBrowser);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        Assert(pgok->FIs(kclsKidspaceGraphicObject), "Invalid class");
-        pgok->FChangeState(kstDefault);
-    }
-
-    return;
+    _pstdio->ChooseAction(thumSelect, _celnStart);
 }
 
 /***************************************************************************

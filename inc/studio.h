@@ -103,6 +103,9 @@ class Studio : public Studio_PAR
     void ChooseBackground(MMI32 source, ChunkNumber number);
     void ChooseActorTemplate(MMI32 source, ChunkNumber number);
     void ChooseRollCallActor(MMI32 id, int &applyingSelection);
+    void ChooseCamera(long camera);
+    void FinishCameraBrowser();
+    void ChooseAction(long action, long startingCel);
     bool FCmdPause(PCommand pcmd);
     bool FCmdOpen(PCommand pcmb);
     bool FCmdBrowserReady(PCommand pcmd);

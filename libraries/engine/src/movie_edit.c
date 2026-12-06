@@ -650,6 +650,15 @@ static int studio_select_view_tool(long tool, const MMStudioPlaybackServices *s)
     return mm_studio_tool_changed(tool, s);
 }
 
+static int studio_select_active_view_tool(long tool, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    request.value = MM_STUDIO_VIEW_ACTIVE;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    return status ? studio_select_view_tool(tool, s) : 1;
+}
+
 int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *s)
 {
     MMStudioPlaybackRequest request = {0};
@@ -802,11 +811,7 @@ int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlayba
     background.number = number;
     request.tag = &background;
     STUDIO_PLAY_TRY(QUEUE_SCENE);
-    request.value = MM_STUDIO_VIEW_ACTIVE;
-    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
-    if (!status)
-        return 1;
-    return studio_select_view_tool(MM_MOVIE_TOOL_DEFAULT, s);
+    return studio_select_active_view_tool(MM_MOVIE_TOOL_DEFAULT, s);
 }
 
 int mm_studio_choose_actor_template(MMI32 source, MMU32 number, const MMStudioPlaybackServices *s)
@@ -860,8 +865,95 @@ int mm_studio_choose_rollcall_actor(MMI32 id, int *applying_selection, const MMS
     return status;
 }
 
+int mm_studio_finish_camera_browser(const MMStudioPlaybackServices *s)
+{
+    return studio_select_active_view_tool(MM_MOVIE_TOOL_DEFAULT, s);
+}
+
+int mm_studio_choose_camera(long camera, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (status)
+    {
+        request.value = camera;
+        STUDIO_PLAY_TRY(CHANGE_CAMERA);
+    }
+    return mm_studio_finish_camera_browser(s);
+}
+
+int mm_studio_choose_action(long action, long starting_cel, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (!status)
+        return 1;
+    request.value = action;
+    request.starting_cel = starting_cel;
+    STUDIO_PLAY_TRY(APPLY_ACTION);
+    if (!status)
+        return 1;
+    request.value = MM_STUDIO_VIEW_ACTIVE;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return 1;
+    status = studio_select_view_tool(MM_MOVIE_TOOL_RECORD_SAME_ACTION, s);
+    if (status < 0)
+        return status;
+    return studio_tool_button(MM_STUDIO_CONTROL_ACTION_BROWSER, MM_STUDIO_CONTROL_DEFAULT, 0, s);
+}
+
 #undef STUDIO_PLAY_TRY
 #undef STUDIO_PLAY_CALL
+
+#define STUDIO_PREVIEW_CALL(operation) s->effect(s->context, MM_STUDIO_PREVIEW_##operation, &value)
+#define STUDIO_PREVIEW_TRY(operation) do { status = STUDIO_PREVIEW_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_studio_preview_action(long action, long *starting_cel, const MMStudioActionPreviewServices *s)
+{
+    long value = action;
+    int status;
+    STUDIO_PREVIEW_TRY(SET_ACTION);
+    value = 1;
+    STUDIO_PREVIEW_TRY(SET_CYCLING);
+    value = *starting_cel;
+    STUDIO_PREVIEW_TRY(DISPLAY_CEL);
+    *starting_cel = 0;
+    return 1;
+}
+
+int mm_studio_step_action_cel(long button, long *starting_cel, const MMStudioActionPreviewServices *s)
+{
+    long value = 0, count;
+    int status;
+    STUDIO_PREVIEW_TRY(CEL_COUNT);
+    if (!status)
+        return 1;
+    count = value;
+    STUDIO_PREVIEW_TRY(IS_CYCLING);
+    if (status)
+    {
+        value = 0;
+        STUDIO_PREVIEW_TRY(SET_CYCLING);
+        STUDIO_PREVIEW_TRY(READ_CEL);
+        *starting_cel = value;
+    }
+    if (count == 1)
+        return 1;
+    if (button == MM_STUDIO_ACTION_CEL_FORWARD)
+        ++*starting_cel;
+    else if (button == MM_STUDIO_ACTION_CEL_BACK)
+        --*starting_cel;
+    else
+        return STUDIO_PREVIEW_CALL(UNKNOWN_STEP);
+    value = *starting_cel;
+    return STUDIO_PREVIEW_CALL(DISPLAY_CEL);
+}
+
+#undef STUDIO_PREVIEW_TRY
+#undef STUDIO_PREVIEW_CALL
 
 #define STUDIO_TEXT_CALL(operation) s->effect(s->context, MM_STUDIO_TEXT_##operation, &request)
 #define STUDIO_TEXT_TRY(operation) do { status = STUDIO_TEXT_CALL(operation); if (status < 0) return status; } while (0)

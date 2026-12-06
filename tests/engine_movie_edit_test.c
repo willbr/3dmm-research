@@ -2491,7 +2491,7 @@ typedef struct StudioPlaybackProbe
     int text_mode, ground, view_role, plane, clicked, scripts_run;
     int create_ok, busy_depth, begin_error, added, inserted, queued, story;
     int placed_entire_scene, applying_at_dispatch, *applying;
-    long rollcall_id;
+    long rollcall_id, camera, action, starting_cel;
     MMTag background;
     MMTextBoxBounds text_bounds;
     MMI32 stepped_frames;
@@ -2501,7 +2501,7 @@ typedef struct StudioPlaybackProbe
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgmelixqwosj";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgmelixqwosjvh";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2593,6 +2593,11 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
     case MM_STUDIO_PLAY_CHOOSE_ROLL_CALL:
         probe->rollcall_id = request->value;
         probe->applying_at_dispatch = *probe->applying;
+        return probe->create_ok;
+    case MM_STUDIO_PLAY_CHANGE_CAMERA: probe->camera = request->value; return probe->create_ok;
+    case MM_STUDIO_PLAY_APPLY_ACTION:
+        probe->action = request->value;
+        probe->starting_cel = request->starting_cel;
         return probe->create_ok;
     default: break;
     }
@@ -3008,6 +3013,93 @@ static int studio_actor_browser_choices(void)
     probe.create_ok = -4;
     CHECK(mm_studio_choose_rollcall_actor(21, &applying, &services) == -4 && !strcmp(probe.trace, "SQj"));
     CHECK(probe.applying_at_dispatch && !applying);
+    return 0;
+}
+
+static int studio_camera_and_action_choices(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    services.context = &probe;
+    probe.scene = probe.view = 1;
+    CHECK(mm_studio_choose_camera(2, &services) == 1 && !strcmp(probe.trace, "SvQYFIDFr"));
+    CHECK(probe.camera == 2 && probe.tool == MM_MOVIE_TOOL_DEFAULT && probe.view_role == MM_STUDIO_VIEW_ACTIVE);
+
+    probe.count = 0;
+    CHECK(mm_studio_finish_camera_browser(&services) == 1 && !strcmp(probe.trace, "QYFIFr"));
+    CHECK(probe.camera == 2);
+
+    probe.count = 0;
+    CHECK(mm_studio_choose_action(3, 11, &services) == 1 && !strcmp(probe.trace, "Sh"));
+    CHECK(probe.tool == MM_MOVIE_TOOL_DEFAULT);
+    probe.count = 0;
+    probe.create_ok = 1;
+    probe.states[MM_STUDIO_CONTROL_ACTION_BROWSER] = MM_STUDIO_CONTROL_SELECTED;
+    CHECK(mm_studio_choose_action(4, -2, &services) == 1 && !strcmp(probe.trace, "ShQYFIDFIDFD"));
+    CHECK(probe.action == 4 && probe.starting_cel == -2 && probe.tool == MM_MOVIE_TOOL_RECORD_SAME_ACTION);
+    CHECK(probe.states[MM_STUDIO_CONTROL_ACTION_BROWSER] == MM_STUDIO_CONTROL_DEFAULT &&
+          probe.states[MM_STUDIO_CONTROL_CONTINUE] == MM_STUDIO_CONTROL_SELECTED);
+
+    probe.count = 0;
+    probe.scene = 0;
+    CHECK(mm_studio_choose_action(7, 0, &services) == 1 && !strcmp(probe.trace, "S"));
+    return 0;
+}
+
+typedef struct StudioActionPreviewProbe
+{
+    char trace[16];
+    size_t count;
+    int cycling, refused;
+    long action, cel_count, displayed;
+} StudioActionPreviewProbe;
+
+static int studio_action_preview_effect(void *context, MMStudioActionPreviewEffect effect, long *value)
+{
+    static const char events[] = "ACDNIc?";
+    StudioActionPreviewProbe *probe = context;
+    if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
+        return -1;
+    probe->trace[probe->count++] = events[effect];
+    probe->trace[probe->count] = 0;
+    switch (effect)
+    {
+    case MM_STUDIO_PREVIEW_SET_ACTION: probe->action = *value; return !probe->refused;
+    case MM_STUDIO_PREVIEW_SET_CYCLING: probe->cycling = *value != 0; break;
+    case MM_STUDIO_PREVIEW_DISPLAY_CEL: probe->displayed = *value; break;
+    case MM_STUDIO_PREVIEW_CEL_COUNT: *value = probe->cel_count; return probe->cel_count != 0;
+    case MM_STUDIO_PREVIEW_IS_CYCLING: return probe->cycling;
+    case MM_STUDIO_PREVIEW_READ_CEL: *value = probe->displayed; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_action_preview(void)
+{
+    StudioActionPreviewProbe probe = {0};
+    MMStudioActionPreviewServices services = {NULL, studio_action_preview_effect};
+    long start = 4;
+    services.context = &probe;
+    probe.refused = 1;
+    CHECK(mm_studio_preview_action(7, &start, &services) == 1 && !strcmp(probe.trace, "ACD"));
+    CHECK(!start && probe.cycling && probe.action == 7 && probe.displayed == 4);
+    probe.count = 0;
+    CHECK(mm_studio_step_action_cel(MM_STUDIO_ACTION_CEL_FORWARD, &start, &services) == 1 && !strcmp(probe.trace, "N"));
+    CHECK(!start && probe.cycling);
+    probe.count = 0;
+    probe.cel_count = 8;
+    CHECK(mm_studio_step_action_cel(MM_STUDIO_ACTION_CEL_FORWARD, &start, &services) == 1 && !strcmp(probe.trace, "NICcD"));
+    CHECK(start == 5 && !probe.cycling && probe.displayed == 5);
+    probe.count = 0;
+    CHECK(mm_studio_step_action_cel(MM_STUDIO_ACTION_CEL_BACK, &start, &services) == 1 && !strcmp(probe.trace, "NID"));
+    CHECK(start == 4 && probe.displayed == 4);
+    probe.count = 0;
+    probe.cel_count = 1;
+    probe.cycling = 1;
+    probe.displayed = 12;
+    CHECK(mm_studio_step_action_cel(MM_STUDIO_ACTION_CEL_BACK, &start, &services) == 1 && !strcmp(probe.trace, "NICc"));
+    CHECK(start == 12 && !probe.cycling);
     return 0;
 }
 
@@ -5254,7 +5346,7 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_text_format_commands() || studio_tool_sounds() ||
+        studio_camera_and_action_choices() || studio_action_preview() || studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

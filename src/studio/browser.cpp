@@ -70,7 +70,9 @@
 
 ***************************************************************************/
 
+#include <exception>
 #include "soc.h"
+#include "document_storage_host.h"
 #include "resource_archive_host.h"
 #include "engine_movie_host.h"
 #include "studio.h"
@@ -2536,6 +2538,44 @@ LFail:
     return fFalse;
 }
 
+namespace
+{
+struct ActionPreviewHost : DocumentStorageHost
+{
+    PActorPreviewEntity preview;
+    PActor actor;
+    const MMStudioActionPreviewServices services{this, Call};
+
+    ActionPreviewHost(PActorPreviewEntity preview, PActor actor = nullptr)
+        : DocumentStorageHost(nullptr), preview(preview), actor(actor) {}
+
+    static int Call(void *context, MMStudioActionPreviewEffect effect, long *value)
+    {
+        auto &host = *static_cast<ActionPreviewHost *>(context);
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_PREVIEW_SET_ACTION: return host.preview->FSetAction(*value);
+            case MM_STUDIO_PREVIEW_SET_CYCLING: host.preview->SetCycleCels(*value != 0); break;
+            case MM_STUDIO_PREVIEW_DISPLAY_CEL: return host.preview->FDisplayCel(*value);
+            case MM_STUDIO_PREVIEW_CEL_COUNT:
+            {
+                LegacyLong count;
+                if (!host.actor || !mm_brender_template_cel_count(host.actor->Ptmpl(), host.preview->Anid(), &count))
+                    return 0;
+                *value = count;
+                break;
+            }
+            case MM_STUDIO_PREVIEW_IS_CYCLING: return host.preview->FIsCycleCels();
+            case MM_STUDIO_PREVIEW_READ_CEL: *value = host.preview->Celn(); break;
+            case MM_STUDIO_PREVIEW_UNKNOWN_STEP: Bug("Unimplemented Change Cel kid"); break;
+            }
+            return 1;
+        });
+    }
+};
+}
+
 /****************************************************
  *
  * Process Browser Action Selection
@@ -2544,19 +2584,15 @@ LFail:
 void BrowserAction::_ProcessSelection(void)
 {
     AssertThis(0);
-    _pape->FSetAction(_ithumSelect);
-    _pape->SetCycleCels(fTrue);
-    _pape->FDisplayCel(_celnStart); // Restart cycling at current display
-    _celnStart = 0;                 // When applying action, apply celn == 0
+    ActionPreviewHost host(_pape);
+    mm_studio_preview_action(_ithumSelect, &_celnStart, &host.services);
+    host.Rethrow();
 }
 
 /****************************************************
  *
  * Browser Command Handler : Change cel (action brws)
- * pcmd->rglw[0] = kid of Change, Fwd, Back
- * pcmd->rglw[1] = bool reflection start/stop change cel
- *
- * Make button(s) invisible on single cel actions
+ * pcmd->rglw[0] = kid of the forward or back button
  *
  ****************************************************/
 bool BrowserAction::FCmdChangeCel(PCommand pcmd)
@@ -2564,41 +2600,14 @@ bool BrowserAction::FCmdChangeCel(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    long st;
-    LegacyLong ccel;
-    PActor pactr = _pstdio->Pmvie()->Pscen()->PactrSelected();
-
-    if (!mm_brender_template_cel_count(pactr->Ptmpl(), _pape->Anid(), &ccel))
-        return fTrue;
-
-    if (1 == ccel)
-        st = kstBrowserInvisible;
-    else
-        st = kstBrowserSelected;
-
-    if (_pape->FIsCycleCels())
-    {
-        _pape->SetCycleCels(fFalse);
-        _celnStart = _pape->Celn();
-    }
-
-    if (1 == ccel)
-        return fTrue;
-
-    switch (pcmd->rglw[0])
-    {
-    case kidBrowserActionFwdCel:
-        _celnStart++;
-        _pape->FDisplayCel(_celnStart);
-        break;
-    case kidBrowserActionBackCel:
-        _celnStart--;
-        _pape->FDisplayCel(_celnStart);
-        break;
-    default:
-        Bug("Unimplemented Change Cel kid");
-        break;
-    }
+    static_assert(kidBrowserActionFwdCel == MM_STUDIO_ACTION_CEL_FORWARD &&
+                      kidBrowserActionBackCel == MM_STUDIO_ACTION_CEL_BACK,
+                  "Action browser cel buttons");
+    auto movie = _pstdio->Pmvie();
+    auto scene = movie ? movie->Pscen() : nullptr;
+    ActionPreviewHost host(_pape, scene ? scene->PactrSelected() : nullptr);
+    mm_studio_step_action_cel(pcmd->rglw[0], &_celnStart, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -2838,15 +2847,7 @@ bool BrowserCamera::FCmdCancel(PCommand pcmd)
     AssertVarMem(pcmd);
     AssertVarMem(_pstdio);
 
-    PMovieView pmvu;
-
-    // Update the tool
-    pmvu = (PMovieView)(_pstdio->Pmvie()->PddgActive());
-    AssertPo(pmvu, 0);
-    pmvu->SetTool(toolDefault);
-
-    // Update the UI
-    _pstdio->Pmvie()->Pmcc()->ChangeTool(toolDefault);
+    _pstdio->FinishCameraBrowser();
 
     return BrowserCamera_PAR::FCmdCancel(pcmd);
 }

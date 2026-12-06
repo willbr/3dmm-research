@@ -3716,7 +3716,10 @@ after the first scene, and shares the default caption origin with paste.
 C89 now handles Studio's actor and prop template selections and maps
 roll-call thumbnails to actor IDs. It starts placement after successful
 insertion and keeps roll-call updates guarded while a selection is applied.
-Next, move Studio's camera and action browser selections into C89.
+C89 now routes Studio camera choices and cancellation, action preview
+cel controls, and action application. A successful action edit selects
+the recording tool and resets the action browser button.
+Next, move Studio's sound browser and sound import selections into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
