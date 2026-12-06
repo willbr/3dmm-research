@@ -295,6 +295,151 @@ static void studio_sound_browser(void)
     CHECK(!strcmp(probe.trace, "WXAW") && !probe.busy && probe.style == MM_SOUND_STYLE_MUSIC);
 }
 
+typedef struct SoundListRow
+{
+    MMU32 number;
+    long name_index;
+} SoundListRow;
+
+typedef struct SoundListProbe
+{
+    MMResourceCache cache;
+    ChunkIndexFixture index;
+    MMSoundOwner *sound;
+    SoundListRow rows[8];
+    long count;
+    MMTag tool;
+    MMU32 last_fetched;
+    int invalid[7], confirmations, want_delete, invalidations, redraws, cleared, closed, fail_refresh;
+} SoundListProbe;
+
+static MMChunkAccess sound_list_access(void *context)
+{
+    SoundListProbe *probe = context;
+    MMChunkAccess unavailable = {0};
+    unavailable.count = 1;
+    return probe->fail_refresh ? unavailable : fixture_chunk_access(&probe->index);
+}
+
+static int sound_list_effect(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
+{
+    SoundListProbe *probe = context;
+    MMSoundState *sound = mm_sound_owner_state(probe->sound);
+    long index = request->index;
+    switch (effect)
+    {
+    case MM_STUDIO_SOUND_BROWSER_FIND_VIEW: break;
+    case MM_STUDIO_SOUND_BROWSER_FETCH:
+        CHECK(!request->tag.sid && request->tag.cache == &probe->cache && request->tag.type == A);
+        CHECK(request->tag.number >= 100 && request->tag.number <= 106);
+        probe->last_fetched = request->tag.number;
+        if (request->tag.number == 100)
+            return 0;
+        sound->resource.style = request->tag.number == 102 ? MM_SOUND_STYLE_SPEECH : MM_SOUND_STYLE_EFFECT;
+        sound->invalid = (unsigned char)probe->invalid[request->tag.number - 100];
+        mm_sound_owner_retain(probe->sound);
+        request->preview.sound = probe->sound;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_LIST_COUNT: request->index = probe->count; break;
+    case MM_STUDIO_SOUND_BROWSER_READ_ROW:
+        CHECK(index >= 1 && index < probe->count);
+        request->row_number = probe->rows[index].number;
+        request->name_index = probe->rows[index].name_index;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_REMOVE_ROW:
+        CHECK(index >= 1 && index < probe->count);
+        --probe->count;
+        memmove(probe->rows + index, probe->rows + index + 1, (probe->count - index) * sizeof(probe->rows[0]));
+        break;
+    case MM_STUDIO_SOUND_BROWSER_SET_NAME_INDEX:
+        CHECK(index >= 1 && index < probe->count);
+        probe->rows[index].name_index = request->name_index;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_ADD_ARCHIVE_ENTRY:
+        CHECK(probe->count < 8);
+        if (request->tag.number == 105)
+            return 0;
+        probe->rows[probe->count].number = request->tag.number;
+        probe->rows[probe->count].name_index = probe->count;
+        ++probe->count;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_CONFIRM_DELETE:
+        ++probe->confirmations;
+        return probe->want_delete;
+    case MM_STUDIO_SOUND_BROWSER_INVALIDATE:
+        CHECK(request->preview.sound == probe->sound && request->tag.number == probe->last_fetched);
+        probe->invalid[request->tag.number - 100] = 1;
+        ++probe->invalidations;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_READ_TOOL_TAG: request->tag = probe->tool; break;
+    case MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG:
+        CHECK(request->tag.sid == -1);
+        probe->tool = request->tag;
+        ++probe->cleared;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_FIND_TOOL_ROW:
+        CHECK(request->tag.sid == 6 && request->tag.number == 101);
+        request->index = 0;
+        break;
+    case MM_STUDIO_SOUND_BROWSER_REDRAW_AFTER_DELETE: ++probe->redraws; break;
+    case MM_STUDIO_SOUND_BROWSER_CLOSE: ++probe->closed; break;
+    default: return -1;
+    }
+    return 1;
+}
+
+static void studio_sound_browser_lists(void)
+{
+    SoundListProbe probe = {0};
+    const MMSoundResourceHost sound_host = {NULL, NULL, 0, 1, NULL, NULL};
+    MMStudioSoundBrowserServices services = {NULL, NULL, sound_list_effect};
+    long first = 3, selected = 0, i;
+    services.context = &probe;
+    probe.cache.file = &probe;
+    probe.cache.services.live_chunks = sound_list_access;
+    probe.sound = mm_sound_owner_create(&sound_host);
+    CHECK(probe.sound);
+    /* The stock row shares the same chunk number as a new local sound. */
+    probe.count = 3;
+    probe.rows[0].number = 101;
+    probe.rows[1].number = 103;
+    probe.rows[2].number = 104;
+    for (i = 0; i < probe.count; ++i)
+        probe.rows[i].name_index = i;
+    for (i = 100; i <= 106; ++i)
+        fixture_chunk_add(&probe.index, A, (MMU32)i);
+    probe.invalid[3] = 1;
+    CHECK(mm_studio_sound_refresh(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &services) == 1);
+    CHECK(probe.count == 4 && probe.rows[0].number == 101 && probe.rows[1].number == 104 &&
+          probe.rows[2].number == 101 && probe.rows[3].number == 106);
+    for (i = 0; i < probe.count; ++i)
+        CHECK(probe.rows[i].name_index == i);
+    CHECK(mm_studio_sound_refresh(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &services) == 1 && probe.count == 4);
+
+    CHECK(mm_studio_sound_delete(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &selected, &first, &services) == 0);
+    CHECK(!probe.confirmations && !probe.invalidations);
+    selected = 3;
+    CHECK(mm_studio_sound_delete(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &selected, &first, &services) == 0);
+    CHECK(probe.confirmations == 1 && !probe.invalidations && selected == 3 && first == 3);
+    probe.want_delete = 1;
+    probe.tool.number = 106;
+    CHECK(mm_studio_sound_delete(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &selected, &first, &services) == 1);
+    CHECK(probe.count == 3 && first == 2 && selected == -1 && probe.cleared == 1 && probe.redraws == 1);
+
+    selected = 2;
+    probe.tool.sid = 6;
+    probe.tool.number = 101;
+    CHECK(mm_studio_sound_delete(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &selected, &first, &services) == 1);
+    CHECK(probe.count == 2 && first == 1 && selected == 0 && probe.cleared == 1 && probe.redraws == 2);
+
+    selected = 1;
+    probe.fail_refresh = 1;
+    CHECK(mm_studio_sound_delete(MM_SOUND_STYLE_EFFECT, &probe.cache, 1, &selected, &first, &services) == 1);
+    CHECK(probe.invalidations == 3 && probe.redraws == 2 && probe.closed == 1);
+    CHECK(mm_sound_owner_references(probe.sound) == 1);
+    mm_sound_owner_release(probe.sound);
+}
+
 int main(void)
 {
     Fixture f; MMTag tag; MMChunkEdit edit; MMChunkAccess graph; MMU32 out,parent; int valid,mode,result;
@@ -375,5 +520,6 @@ int main(void)
     CHECK(!mm_movie_sound_unused(&valid,&f.s) && !valid && f.diagnostic[MM_SOUND_BAD_CHUNK_ENUM]==1);
     init(&f); f.current=NULL; valid=1; CHECK(!mm_movie_sound_unused(&valid,&f.s) && !valid && !f.views);
     studio_sound_browser();
+    studio_sound_browser_lists();
     puts("C89 movie sound integration checks passed"); return 0;
 }

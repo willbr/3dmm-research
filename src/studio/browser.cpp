@@ -1913,117 +1913,6 @@ PBrowserMusic BrowserMusic::PbrwmNew(PResourceCache prca, long kidGlass, long st
 
 /****************************************************
  *
- * Add all of the sounds of the movie from _resources
- * to the current BrowserList lists:
- *	pglthd, pgst
- *
- * Used at initialization time by both the BrowserImportSound and
- * the BrowserMusic classes.
- *
- * It is assumed that initialization has created
- * (if empty) lists at this point.
- *
- ****************************************************/
-bool BrowserMusic::_FUpdateLists(void)
-{
-    AssertThis(0);
-
-    String stn;
-    ThumbnailDescriptor thd{};
-    long ithd;
-    long ithdOld;
-    ChunkIdentification cki;
-    TAG tag;
-    PMovieSoundMSND pmsnd = pvNil;
-    const auto chunks = mm_resource_cache_chunks(_resources);
-    MMU32 first;
-    const int status = mm_chunk_find(&chunks, kctgMsnd, 0, &first);
-    if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
-        return fFalse;
-
-    // Enum through current movie for user sounds
-    // For each	one, extend the lists to include the new sound
-
-    for (MMU32 row = first; row < chunks.count; ++row)
-    {
-        MMChunkEntry entry;
-        if (mm_chunk_at(&chunks, row, &entry) != MM_CHUNK_OK)
-            return fFalse;
-        if (entry.type != kctgMsnd)
-            break;
-        cki = {kctgMsnd, entry.number};
-        tag.sid = ksidUseCrf; // Non-CD-loaded content
-        tag.cache = _resources;
-        tag.ctg = kctgMsnd;
-        tag.cno = cki.cno;
-
-        // Read the msnd chunk and continue if sty's do not match
-        pmsnd = EngineSound::Fetch(&tag);
-        if (pvNil == pmsnd)
-            goto LNext;
-
-        // Don't add user sounds multiple times on mult reinstantiations
-        if (_FSndListed(cki.cno, &ithdOld))
-        {
-            if (EngineSound::Valid(pmsnd))
-                goto LNext;
-            // Remove invalid snds from the lists
-            _pglthd->Delete(ithdOld);
-            _pgst->Delete(ithdOld);
-            for (ithd = ithdOld; ithd < _pglthd->IvMac(); ithd++)
-            {
-                _pglthd->Get(ithd, &thd);
-                thd.ithd--;
-                _pglthd->Put(ithd, &thd);
-            }
-            goto LNext;
-        }
-
-        if (_sty != EngineSound::Style(pmsnd))
-            goto LNext;
-
-        if (!EngineSound::Valid(pmsnd))
-            goto LNext;
-
-        if (!ReadResourceName(_resources, kctgMsnd, cki.cno, &stn))
-            goto LNext;
-
-        if (!_FAddThd(&stn, &cki))
-            goto LNext;
-
-    LNext:
-        mm_sound_owner_release(pmsnd);
-    }
-    return fTrue;
-}
-
-/****************************************************
- *
- * Test to see if a sound is already in the lists
- *
- ****************************************************/
-bool BrowserMusic::_FSndListed(ChunkNumber cno, long *pithd)
-{
-    AssertBaseThis(0);
-
-    long ithd;
-    ThumbnailDescriptor *pthd;
-
-    for (ithd = _cthumCD; ithd < _pglthd->IvMac(); ithd++)
-    {
-        pthd = (ThumbnailDescriptor *)_pglthd->QvGet(ithd);
-        if (pthd->tag.cno == cno)
-        {
-            if (pvNil != pithd)
-                *pithd = ithd;
-            return fTrue;
-        }
-    }
-    return fFalse;
-}
-
-/****************************************************
- *
  * Extend the BrowserList lists
  *
  ****************************************************/
@@ -2152,11 +2041,78 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
             case MM_STUDIO_SOUND_BROWSER_LAUNCH_IMPORT:
                 vpcex->EnqueueCid(cidLaunchImport, pvNil, pvNil, imports[request->style - MM_SOUND_STYLE_EFFECT]);
                 break;
+            case MM_STUDIO_SOUND_BROWSER_LIST_COUNT:
+                request->index = browser._pglthd->IvMac();
+                break;
+            case MM_STUDIO_SOUND_BROWSER_READ_ROW:
+            {
+                if (request->index < 0 || request->index >= browser._pglthd->IvMac())
+                    return 0;
+                ThumbnailDescriptor row{};
+                browser._pglthd->Get(request->index, &row);
+                request->row_number = row.tag.cno;
+                request->name_index = row.ithd;
+                break;
+            }
+            case MM_STUDIO_SOUND_BROWSER_REMOVE_ROW:
+                browser._pglthd->Delete(request->index);
+                browser._pgst->Delete(request->index);
+                break;
+            case MM_STUDIO_SOUND_BROWSER_SET_NAME_INDEX:
+            {
+                ThumbnailDescriptor row{};
+                browser._pglthd->Get(request->index, &row);
+                row.ithd = request->name_index;
+                browser._pglthd->Put(request->index, &row);
+                break;
+            }
+            case MM_STUDIO_SOUND_BROWSER_ADD_ARCHIVE_ENTRY:
+            {
+                String name;
+                ChunkIdentification chunk{request->tag.type, request->tag.number};
+                return ReadResourceName(static_cast<MMResourceCache *>(request->tag.cache), chunk.ctg, chunk.cno, &name) &&
+                       browser._FAddThd(&name, &chunk);
+            }
+            case MM_STUDIO_SOUND_BROWSER_CONFIRM_DELETE:
+            {
+                String prompt, name;
+                browser._pgst->GetStn(request->index, &name);
+                AssertDo(vapp.FGetStnApp(idsDeleteSound, &prompt), "String not present");
+                return vapp.TModal(vapp.PcrmAll(), ktpcQuerySoundDelete, &prompt, bkYesNo, kstidQuerySoundDelete, &name) == tYes;
+            }
+            case MM_STUDIO_SOUND_BROWSER_INVALIDATE:
+                if (!mm_sound_owner_invalidate(static_cast<MMSoundOwner *>(request->preview.sound)))
+                    Warn("Error invalidating sound");
+                break;
+            case MM_STUDIO_SOUND_BROWSER_CLOSE:
+                browser.Release();
+                break;
+            case MM_STUDIO_SOUND_BROWSER_READ_TOOL_TAG:
+                request->tag = host.view->ToolTag();
+                break;
+            case MM_STUDIO_SOUND_BROWSER_FIND_TOOL_ROW:
+                request->index = browser._IthumFromThum(request->tag.number, request->tag.sid);
+                break;
+            case MM_STUDIO_SOUND_BROWSER_REDRAW_AFTER_DELETE:
+                browser._SetScrollState();
+                mm_frame_sound_queue_stop(browser._pstdio->Pmvie()->SoundQueue());
+                browser.FDraw();
+                break;
             }
             return 1;
         });
     }
 };
+
+// Used for both the movie's sound browser and the import browser.
+bool BrowserMusic::_FUpdateLists(void)
+{
+    AssertThis(0);
+    SoundBrowserHost host(*this);
+    const int status = mm_studio_sound_refresh(_sty, _resources, _cthumCD, &host.services);
+    host.Rethrow();
+    return status > 0;
+}
 
 /****************************************************
  *
@@ -2226,73 +2182,9 @@ bool BrowserMusic::FCmdDel(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    long sid;
-    TAG tag;
-    PMovieSoundMSND pmsnd;
-    String stnErr;
-    String stnSnd;
-    PMovieView pmvu;
-
-    if (_ithumSelect < _cthumCD)
-        return fTrue; // CD Sounds cannot be deleted
-
-    pmvu = (PMovieView)(_pstdio->Pmvie()->PddgGet(0));
-    AssertPo(pmvu, 0);
-    _pgst->GetStn(_ithumSelect, &stnSnd);
-
-    // Display the sound name in the help topic.
-    AssertDo(vapp.FGetStnApp(idsDeleteSound, &stnErr), "String not present");
-    if (vapp.TModal(vapp.PcrmAll(), ktpcQuerySoundDelete, &stnErr, bkYesNo, kstidQuerySoundDelete, &stnSnd) != tYes)
-    {
-        return fTrue;
-    }
-
-    // Delete the midi or wave child chunk from the msnd
-    // Invalidate the sound
-    tag.sid = ksidUseCrf; // Non-CD-loaded content
-    tag.cache = _resources;
-    tag.ctg = kctgMsnd;
-    LegacyLong thumSelect;
-    _GetThumFromIthum(_ithumSelect, &thumSelect, &sid);
-    tag.cno = static_cast<ChunkNumber>(thumSelect);
-
-    pmsnd = EngineSound::Fetch(&tag);
-    if (pvNil == pmsnd)
-        return fTrue;
-
-    if (!EngineSound::Invalidate(pmsnd))
-        Warn("Error invalidating sound");
-    mm_sound_owner_release(pmsnd);
-
-    if (!_FUpdateLists())
-    {
-        Release(); // Release browser; labels might be wrong
-        return fTrue;
-    }
-
-    if (_ithumPageFirst >= _pglthd->IvMac())
-        _ithumPageFirst--;
-    if (_ithumPageFirst < 0)
-        _ithumPageFirst = 0;
-
-    _ithumSelect = ivNil;
-
-    // Clear the selection if deleted
-    const auto &toolTag = pmvu->ToolTag();
-    if (toolTag.sid == ksidUseCrf && toolTag.number == tag.cno)
-    {
-        pmvu->SetTagTool(nullptr);
-    }
-    else if (toolTag.sid != ksidInvalid)
-    {
-        // Show current cursor selection
-        _ithumSelect = _IthumFromThum(toolTag.number, toolTag.sid);
-    }
-
-    _SetScrollState(); // Set the state of the scroll arrows
-    mm_frame_sound_queue_stop(_pstdio->Pmvie()->SoundQueue());
-    FDraw();
+    SoundBrowserHost host(*this);
+    mm_studio_sound_delete(_sty, _resources, _cthumCD, &_ithumSelect, &_ithumPageFirst, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 

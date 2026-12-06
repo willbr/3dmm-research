@@ -34905,3 +34905,32 @@ matched the retail sound request. The ports' mixed PCM differed from
 retail. After trimming leading and trailing silence, both ports produced
 the same stereo samples as the preceding SDL build in suite
 `20261206T212833Z-3edd6785`. Marcus supplies no sound-request capture.
+
+## C89 Studio sound list refresh and deletion (6 December 2026)
+
+The C89 fixture checks style filtering, stock rows that share a chunk
+number with a local sound, duplicate prevention, and label reindexing.
+It also verifies declined deletion, clearing the deleted tool tag,
+restoring a different tool's highlight, and closing on a failed refresh.
+
+Live SDL Studio protected a stock sound, imported two WAV files,
+declined and then confirmed deletion of the sound already used in the
+movie, and placed the surviving sound. The ten full-window captures
+and four saved movies matched the preceding build. The surviving WAVE
+payload was identical before and after reopening the edited movie.
+Classic Studio reproduced the opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All nine V3dmm workflow checks passed, with six byte-identical VMM files.
+Seventeen portable and ten classic checks passed. Marcus rebuilt,
+relaunched, and passed its playback check.
+
+SDL and Marcus matched all five retail seek images and the authored
+playback frame sequences in suite `20261206T214104Z-d8906de2`. The
+movie with only the deleted cue played in silence in all three players.
+SDL matched both retail sound-request traces. The surviving cue played
+in both ports, with fewer audible samples than retail when the cue
+started on the last frame. The preceding SDL build reproduced all
+five seek images, comparison statuses, and audible sample counts
+in suite `20261206T214226Z-0c88dbca`.

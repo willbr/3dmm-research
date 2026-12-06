@@ -3722,7 +3722,9 @@ the recording tool and resets the action browser button.
 C89 now handles Studio sound previews, the play-once fallback, and
 sound import selections from audio files and other movies. It keeps the
 destination browser selection synchronized after a successful copy.
-Next, move Studio's sound browser list updates and deletion into C89.
+C89 now reconciles Studio's local sound lists and handles protected
+stock sounds, confirmation, deletion, and tool selection after a delete.
+Next, move Studio's shared browser navigation and selection state into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

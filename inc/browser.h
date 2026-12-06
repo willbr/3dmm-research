@@ -682,7 +682,6 @@ class BrowserMusic : public BrowserMusic_PAR
     virtual bool _FUpdateLists(); // By all entries in pcrf of correct type
     void _ProcessSelection(void); // Sound Preview
     bool _FAddThd(String *pstn, ChunkIdentification *pcki);
-    bool _FSndListed(ChunkNumber cno, long *pithd = pvNil);
 
   public:
     //

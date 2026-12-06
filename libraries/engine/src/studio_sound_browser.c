@@ -188,5 +188,145 @@ int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const M
     return status;
 }
 
+static int remove_list_entry(long count, MMStudioSoundBrowserRequest *request, const MMStudioSoundBrowserServices *s)
+{
+    int status;
+    SOUND_TRY(REMOVE_ROW);
+    --count;
+    for (; request->index < count; ++request->index)
+    {
+        SOUND_TRY(READ_ROW);
+        if (!status)
+            return 0;
+        --request->name_index;
+        SOUND_TRY(SET_NAME_INDEX);
+    }
+    return 1;
+}
+
+static int refresh_list_entry(long stock_count, int invalid, MMI32 style, MMStudioSoundBrowserRequest *request,
+                              const MMStudioSoundBrowserServices *s)
+{
+    long count;
+    int status;
+    SOUND_TRY(LIST_COUNT);
+    count = request->index;
+    for (request->index = stock_count; request->index < count; ++request->index)
+    {
+        SOUND_TRY(READ_ROW);
+        if (!status)
+            return 0;
+        if (request->row_number == request->tag.number)
+            return invalid ? remove_list_entry(count, request, s) : 1;
+    }
+    if (!invalid && style == request->style)
+    {
+        /* A missing name or failed append skips this row. */
+        SOUND_TRY(ADD_ARCHIVE_ENTRY);
+    }
+    return 1;
+}
+
+int mm_studio_sound_refresh(MMI32 style, MMResourceCache *cache, long stock_count,
+                            const MMStudioSoundBrowserServices *s)
+{
+    MMStudioSoundBrowserRequest sound = {0};
+    MMStudioSoundBrowserRequest *request = &sound;
+    const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
+    MMChunkEntry entry;
+    MMU32 row;
+    int status;
+    status = mm_chunk_find(&chunks, MM_SOUND_TYPE, 0, &row);
+    if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
+        return 0;
+    sound.style = style;
+    sound.tag.cache = cache;
+    sound.tag.type = MM_SOUND_TYPE;
+    for (; row < chunks.count; ++row)
+    {
+        if (mm_chunk_at(&chunks, row, &entry) != MM_CHUNK_OK)
+            return 0;
+        if (entry.type != MM_SOUND_TYPE)
+            break;
+        sound.tag.number = entry.number;
+        status = SOUND_CALL(FETCH);
+        if (status > 0 && sound.preview.sound)
+        {
+            const MMSoundState *state = mm_sound_owner_state(sound.preview.sound);
+            status = refresh_list_entry(stock_count, state->invalid, state->resource.style, request, s);
+        }
+        else if (!status)
+            status = 1;
+        mm_sound_owner_release(sound.preview.sound);
+        sound.preview.sound = NULL;
+        if (status <= 0)
+            return status;
+    }
+    return 1;
+}
+
+static int redraw_after_delete(MMU32 deleted, long *selected, long *first, MMStudioSoundBrowserRequest *request,
+                               const MMStudioSoundBrowserServices *s)
+{
+    int status;
+    SOUND_TRY(LIST_COUNT);
+    if (*first >= request->index)
+        --*first;
+    if (*first < 0)
+        *first = 0;
+    *selected = -1;
+    SOUND_TRY(READ_TOOL_TAG);
+    if (request->tag.sid == 0 && request->tag.number == deleted)
+    {
+        request->tag.sid = -1;
+        SOUND_TRY(SET_TOOL_TAG);
+    }
+    else if (request->tag.sid != -1)
+    {
+        SOUND_TRY(FIND_TOOL_ROW);
+        *selected = request->index;
+    }
+    return SOUND_CALL(REDRAW_AFTER_DELETE);
+}
+
+int mm_studio_sound_delete(MMI32 style, MMResourceCache *cache, long stock_count, long *selected, long *first,
+                           const MMStudioSoundBrowserServices *s)
+{
+    MMStudioSoundBrowserRequest sound = {0};
+    MMStudioSoundBrowserRequest *request = &sound;
+    int status;
+    if (!cache || *selected < stock_count)
+        return 0;
+    SOUND_TRY(FIND_VIEW);
+    if (!status)
+        return 0;
+    sound.index = *selected;
+    SOUND_TRY(CONFIRM_DELETE);
+    if (!status || *selected != sound.index)
+        return 0;
+    SOUND_TRY(READ_ROW);
+    if (!status)
+        return 0;
+    sound.tag.cache = cache;
+    sound.tag.type = MM_SOUND_TYPE;
+    sound.tag.number = sound.row_number;
+    status = SOUND_CALL(FETCH);
+    if (status <= 0 || !sound.preview.sound)
+    {
+        mm_sound_owner_release(sound.preview.sound);
+        return status < 0 ? status : 0;
+    }
+    status = SOUND_CALL(INVALIDATE);
+    mm_sound_owner_release(sound.preview.sound);
+    if (status < 0)
+        return status;
+    status = mm_studio_sound_refresh(style, cache, stock_count, s);
+    if (status < 0)
+        return status;
+    if (!status)
+        return SOUND_CALL(CLOSE);
+    return redraw_after_delete(sound.tag.number, selected, first, request, s);
+}
+
 #undef SOUND_CALL
 #undef SOUND_TRY

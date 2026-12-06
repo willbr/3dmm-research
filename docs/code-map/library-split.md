@@ -6507,6 +6507,14 @@ requested style. It balances the busy cursor and highlights the copied
 sound after the movie copy succeeds. Studio supplies the native file
 picker result, audio output, and browser controls.
 
+The same controller refreshes the movie-specific rows in both sound
+browsers. It keeps the stock rows intact, filters new sounds by style,
+removes invalid rows, and updates the remaining label indices. Deleting
+a local sound keeps its invalid archive record for existing references.
+After refresh, the controller clears the deleted tool tag or restores
+the current tool's highlight. Studio displays the confirmation and
+binds the row storage and redraw.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
