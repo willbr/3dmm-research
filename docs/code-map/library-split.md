@@ -6522,6 +6522,14 @@ enabled, or selected. Thumbnail commands refresh the list before resolving
 the selection. Studio supplies the existing browser resources, lookup,
 preview callbacks, and graphics operations.
 
+`studio_browser.c` also initializes the display page and resolves project
+thumbnail overrides. It reuses completed stock lists for the same root,
+selects the initial page for a new list, and restores the saved page on
+reopen. Closing a list caches its stock rows and trims user-added sound
+rows and labels. The C89 command path orders cast visibility, selection
+application, the busy cursor, audio shutdown, and browser release. Studio
+supplies native collection references, properties, and graphics operations.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

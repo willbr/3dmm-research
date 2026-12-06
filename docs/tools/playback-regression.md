@@ -35017,3 +35017,29 @@ The retail comparison `20261206T221802Z-176bb6fc` reproduced both players'
 five seek captures from `20261206T220424Z-4cdfdbdd`. Against retail,
 SDL and Marcus each differed by two pixels in the cast frame and by
 one pixel in each of three camera-cut frames.
+
+## C89 Studio browser initialization and dismissal (6 December 2026)
+
+The C89 fixture checks the initial page, project thumbnail override, reuse
+of cached stock for the same root, and preservation of that cache after a
+failed load for a different root. It checks trimming rows and labels and
+records the sequence of Cancel, OK with and without a selection, and failed
+selection application.
+
+The live sound browser reopened on the same second page after Cancel.
+Studio reproduced seven saved movies byte for byte and 42 of 48 screenshots.
+Five screenshots differed within the actor toolbar control, and one
+showed a different phase of the text insertion cursor. Classic Studio
+reproduced the opening and rewind viewports, frame sequence, and sound
+requests. The managed installations reproduced all 23 archive entries and
+446 asset entries in order. V3dmm passed all nine workflow checks and
+reproduced six VMM files byte for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eighteen portable checks and ten classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.
+
+The comparison `20261206T222929Z-217eb47f` reproduced all five SDL and
+all five Marcus seek captures from `20261206T221802Z-176bb6fc`. Both players
+reproduced the same retail differences of two pixels in the cast frame and
+one pixel in each of three camera-cut frames.

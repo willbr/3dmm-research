@@ -102,6 +102,8 @@ bool Studio::FCmdBrowserReady(PCommand pcmd)
     // Include optional argument pbrcn if you want context carryover
     pbrcn = _PbrcnFromBrwdid(brwdid);
     AssertNilOrPo(pbrcn, 0);
+    if (pbrcn)
+        pbrcn->AddRef();
 
     switch (brwdid)
     {
@@ -331,13 +333,14 @@ bool Studio::FCmdBrowserReady(PCommand pcmd)
         {
             goto LFail;
         }
+        pbrcn = pvNil;
     }
 
     fSuccess = fTrue;
 LFail:
+    ReleasePpo(&pbrcn);
     if (!fSuccess)
     {
-        ReleasePpo(&pbrcn);
         ReleasePpo(&pbrwd);
     }
     vpcex->EnqueueCid(cidBrowserVisible, pvNil, pvNil, fSuccess ? 1 : 0); // For projects
@@ -380,7 +383,7 @@ PBrowserContext Studio::_PbrcnFromBrwdid(long brwdid)
     for (ipbrcn = 0; ipbrcn < _pglpbrcn->IvMac(); ipbrcn++)
     {
         _pglpbrcn->Get(ipbrcn, &pbrcn);
-        if (pbrcn->brwdid == brwdid)
+        if (pbrcn->state.id == brwdid)
         {
             return pbrcn;
         }

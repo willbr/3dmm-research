@@ -42,7 +42,7 @@
 
     If a browser is to be chunky file based, the BrowserList class can be used.
     It includes KidspaceGraphicObjectDescriptor chunks which are grandchildren of _ckiRoot (cnoNil
-    implies wildcarding) and children of _ctgContent  - from .thd files
+    implies wildcarding) and children of the requested type from .thd files
     entered in the registry of this product.
     The BrowserList class allows the option of displaying either all the thumbnails
     of a particular ctg across registry specified directories (eg, scenes,
@@ -254,80 +254,7 @@ void BrowserDisplay::_InitStateVars(PCommand pcmd, PStudio pstdio, bool fWrapScr
     _kidControlFirst = pcmd->rglw[2];
     _dxpFrmOffset = SwHigh(pcmd->rglw[3]);
     _dypFrmOffset = SwLow(pcmd->rglw[3]);
-    _page.scroll_step = cthumScroll;
-    _page.wrap = fWrapScroll;
-    _page.keep_visible_selection = fFalse;
-}
-
-/****************************************************
- *
- * Complete the initialization of  a new browser object.
- * The number of thumbnails for this browser has
- * already been determined. This call follows a
- * call to InitStateVars earlier.
- *
- * On input,
- * ithumSelect is the thumbnail to be hilited
- * ithumDisplay is a thumbnail to be on the first
- *		page displayed
- *
- ****************************************************/
-void BrowserDisplay::_InitFromData(PCommand pcmd, long ithumSelect, long ithumDisplay)
-{
-    AssertThis(0);
-    long cthum;
-
-    // Context carryover
-    if (_pbrcn != pvNil)
-    {
-        _pbrcn->brwdid = pcmd->rglw[0];
-    }
-
-    // Initialize variables
-    cthum = _Cthum();
-    AssertIn(ithumDisplay, -1, cthum);
-    AssertIn(ithumSelect, -1, cthum);
-    _page.selection = ithumSelect;
-    _page.visible = 0;
-    _page.capacity = _CfrmCalc();
-    _SetScrollState(); // Set the state of the scroll arrows
-
-    // Adjust the display ifrm to begin at a page boundary
-    if (ithumDisplay != ivNil)
-        _page.first = ithumDisplay;
-    _SetVarForOverride();
-    mm_studio_browser_layout(&_page, cthum);
-}
-
-/****************************************************
- *
- * _SetVarForOverride : Projects may override kids
- *
- ****************************************************/
-void BrowserDisplay::_SetVarForOverride(void)
-{
-    AssertThis(0);
-    long thumOverride = -1;
-    long thumSidOverride = -1;
-
-    // Projects need to be able to hard wire one of the gob id's
-    if (vpappb->FGetProp(kpridBrwsOverrideThum, &thumOverride) &&
-        vpappb->FGetProp(kpridBrwsOverrideSidThum, &thumSidOverride) &&
-        vpappb->FGetProp(kpridBrwsOverrideKidThum, &_kidThumOverride))
-    {
-        if (thumOverride >= 0)
-        {
-            _page.override_index = _IthumFromThum(thumOverride, thumSidOverride);
-
-            // Make sure this thum is on the displayed page
-            _page.first = _page.override_index;
-        }
-        else
-        {
-            _kidThumOverride = -1;
-            _page.override_index = -1;
-        }
-    }
+    mm_studio_browser_configure(&_page, fWrapScroll, cthumScroll);
 }
 
 /****************************************************
@@ -385,6 +312,23 @@ struct BrowserDisplay::BrowserHost : DocumentStorageHost
     {
         static const long states[] = {kstBrowserInvisible, kstBrowserEnabled, kstBrowserSelected};
         auto &host = *static_cast<BrowserHost *>(context);
+        if (effect == MM_STUDIO_BROWSER_STOP_AUDIO)
+            return host.Guard([] {
+                vpsndm->StopAll();
+                return 1;
+            });
+        if (effect == MM_STUDIO_BROWSER_BUSY && !request->enabled)
+        {
+            const auto pending = host.exception;
+            const int status = host.Guard([] {
+                vapp.EndLongOp();
+                return 1;
+            });
+            if (pending)
+                host.exception = pending;
+            return status;
+        }
+
         auto &browser = host.browser;
         return host.Guard([&]() -> int {
             switch (effect)
@@ -429,11 +373,54 @@ struct BrowserDisplay::BrowserHost : DocumentStorageHost
             case MM_STUDIO_BROWSER_RESOLVE_THUMBNAIL:
                 request->thumbnail = browser._IthumFromThum(request->thumbnail, request->source);
                 break;
+            case MM_STUDIO_BROWSER_MEASURE:
+                request->count = browser._Cthum();
+                AssertIn(request->frame, -1, request->count);
+                AssertIn(request->thumbnail, -1, request->count);
+                request->capacity = browser._CfrmCalc();
+                break;
+            case MM_STUDIO_BROWSER_SHOW_ARROWS:
+                browser._ShowScrollArrows(request->enabled != 0);
+                break;
+            case MM_STUDIO_BROWSER_READ_OVERRIDE:
+                return vpappb->FGetProp(kpridBrwsOverrideThum, &request->thumbnail) &&
+                       vpappb->FGetProp(kpridBrwsOverrideSidThum, &request->source) &&
+                       vpappb->FGetProp(kpridBrwsOverrideKidThum, &request->control);
+            case MM_STUDIO_BROWSER_SAVE_STOCK:
+                return browser._FSaveStock(request->count, request->enabled != 0);
+            case MM_STUDIO_BROWSER_MINIMIZE_CACHE: browser._SetCbPcrmMin(); break;
+            case MM_STUDIO_BROWSER_RELEASE_GRAPHICS: browser.BrowserDisplay_PAR::Release(); break;
+            case MM_STUDIO_BROWSER_CLEAR_TOOL_TAG:
+                static_cast<PMovieView>(browser._pstdio->Pmvie()->PddgGet(0))->SetTagTool(nullptr);
+                break;
+            case MM_STUDIO_BROWSER_HIDE_CAST: browser._pstdio->SetDisplayCast(fFalse); break;
+            case MM_STUDIO_BROWSER_READ_SELECTION:
+            {
+                LegacyLong value = 0;
+                browser._GetThumFromIthum(request->thumbnail, &value, &request->source);
+                request->thumbnail = value;
+                break;
+            }
+            case MM_STUDIO_BROWSER_BUSY: vapp.BeginLongOp(); break;
+            case MM_STUDIO_BROWSER_APPLY_SELECTION:
+                browser._ApplySelection(request->thumbnail, request->source);
+                break;
+            case MM_STUDIO_BROWSER_DISMISS: browser.Release(); break;
+            default: return 0;
             }
             return 1;
         });
     }
 };
+
+void BrowserDisplay::_InitFromData(PCommand pcmd, long ithumSelect, long ithumDisplay)
+{
+    AssertThis(0);
+    BrowserHost host(*this);
+    mm_studio_browser_initialize(&_page, _pbrcn ? &_pbrcn->state : nullptr, pcmd->rglw[0],
+                                 ithumSelect, ithumDisplay, &host.services);
+    host.Rethrow();
+}
 
 bool BrowserDisplay::FDraw(void)
 {
@@ -455,7 +442,7 @@ long BrowserDisplay::_KidThumFromIfrm(long ifrm)
     long kidThum;
 
     if (_page.first + ifrm == _page.override_index)
-        kidThum = _kidThumOverride;
+        kidThum = _page.override_control;
     else
         kidThum = GraphicsObject::HidUnique();
 
@@ -486,10 +473,13 @@ void BrowserDisplay::_SetScrollState(void)
 {
     AssertThis(0);
 
-    PGraphicsObject pgob;
-    long st = mm_studio_browser_scroll_visible(&_page, _Cthum()) ? kstBrowserEnabled : kstBrowserInvisible;
+    _ShowScrollArrows(mm_studio_browser_scroll_visible(&_page, _Cthum()) != 0);
+}
 
-    pgob = vapp.Pkwa()->PgobFromHid(_kidControlFirst);
+void BrowserDisplay::_ShowScrollArrows(bool enabled)
+{
+    const long st = enabled ? kstBrowserEnabled : kstBrowserInvisible;
+    auto pgob = vapp.Pkwa()->PgobFromHid(_kidControlFirst);
     if (pvNil != pgob)
     {
         Assert(pgob->FIs(kclsKidspaceGraphicObject), "Invalid class");
@@ -602,7 +592,7 @@ bool BrowserDisplay::FCreateAllTgob(void)
     for (ifrm = 0; ifrm < _page.capacity; ifrm++)
     {
         if (_page.first + ifrm == _page.override_index)
-            hid = _kidThumOverride;
+            hid = _page.override_control;
         else
             hid = hidNil;
 
@@ -629,69 +619,30 @@ bool BrowserDisplay::FCmdCancel(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    vpsndm->StopAll();
-    Release(); // OK/Cancel common cleanup
-
-    return fTrue;
+    return _FDismiss(false);
 }
 
-/****************************************************
- *
- * Browser cleanup for OK & Cancel
- *
- ****************************************************/
 void BrowserDisplay::Release(void)
 {
-    _CacheContext();
-
-    // Minimize the cache size on low mem machines
-    _SetCbPcrmMin();
-    BrowserDisplay_PAR::Release();
+    BrowserHost host(*this);
+    auto context = _pbrcn ? &_pbrcn->state : nullptr;
+    mm_studio_browser_release(&_page, context, context ? _cthumCD : 0, &host.services);
+    host.Rethrow();
 }
 
-/****************************************************
- *
- * Browser Command Handler : Browser Ok
- * Apply selection & exit
- *
- ****************************************************/
 bool BrowserDisplay::FCmdOk(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    long sid;
-    LegacyLong thumSelect;
-
-    _pstdio->SetDisplayCast(fFalse);
-
-    if (ivNil != _page.selection)
-    {
-        // Get Selection from virtual function
-        _GetThumFromIthum(_page.selection, &thumSelect, &sid);
-
-        // Apply the selection (could take awhile)
-        vapp.BeginLongOp();
-        _ApplySelection(thumSelect, sid);
-        vapp.EndLongOp();
-    }
-
-    // Cleanup & Dismiss browser
-    Release();
-
-    return fTrue;
+    return _FDismiss(true);
 }
 
-/****************************************************
- *
- * BrowserDisplay _CacheContext
- *
- ****************************************************/
-void BrowserDisplay::_CacheContext(void)
+bool BrowserDisplay::_FDismiss(bool accept, bool named)
 {
-    if (_pbrcn != pvNil)
-        _pbrcn->ithumPageFirst = _page.first;
+    BrowserHost host(*this);
+    const int status = mm_studio_browser_finish(&_page, accept, named, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************
@@ -757,192 +708,127 @@ PBrowserList BrowserList::PbrwlNew(PResourceCache prca, long kidPar, long kidGla
  *	thumSelect is the thumbnail to be hilited
  *
  ****************************************************/
-bool BrowserList::FInit(PCommand pcmd, BrowserSelectionFlags bws, long thumSelect, long sidSelect, ChunkIdentification ckiRoot, ChunkTagOrType ctgContent, PStudio pstdio,
-                 PBrowserListContext pbrcnl, bool fWrapScroll, long cthumScroll)
+namespace {
+
+void SetBrowserArchiveBudget(PChunkyResourceManager manager, MMI32 budget)
+{
+    auto core = manager->CoreManager();
+    for (MMU32 index = 0; index < core->count; ++index)
+        mm_resource_cache_budget(mm_resource_manager_at(core, index), budget);
+}
+
+} // namespace
+
+struct BrowserList::ListHost : BrowserHost
+{
+    BrowserList &list;
+    PBrowserListContext saved;
+    ChunkIdentification root;
+    ChunkTagOrType type;
+    const MMStudioBrowserServices services{this, Call};
+
+    ListHost(BrowserList &list, PBrowserListContext saved, ChunkIdentification root, ChunkTagOrType type)
+        : BrowserHost(list), list(list), saved(saved), root(root), type(type) {}
+
+    static int Call(void *context, MMStudioBrowserEffect effect, MMStudioBrowserRequest *request)
+    {
+        auto &host = *static_cast<ListHost *>(context);
+        auto &list = host.list;
+        switch (effect)
+        {
+        case MM_STUDIO_BROWSER_NEW_STOCK:
+            return host.Guard([&] {
+                Assert(!list._pcrm, "Logic error releasing pcrm");
+                list._pcrm = ChunkyResourceManager::PcrmNew(1);
+                if (!list._pcrm)
+                    return false;
+                request->source = vapp.SidProduct();
+                if (!vpappb->FGetProp(kpridBrwsDefaultThum, &request->thumbnail))
+                {
+                    Warn("couldn't get property kpridBrwsDefaultThum");
+                    request->thumbnail = 0;
+                }
+                return true;
+            });
+        case MM_STUDIO_BROWSER_RESTORE_STOCK:
+            return host.Guard([&] {
+                list._pglthd = host.saved->pglthd;
+                Assert(request->count == list._pglthd->IvMac(), "Logic error");
+                list._pglthd->AddRef();
+                list._pgst = host.saved->pgst;
+                if (list._pgst)
+                    list._pgst->AddRef();
+                list._pcrm = host.saved->pcrm;
+                list._pcrm->AddRef();
+                SetBrowserArchiveBudget(list._pcrm, kcbMaxCrm);
+                return 1;
+            });
+        case MM_STUDIO_BROWSER_LOAD_STOCK:
+            return host.Guard([&] {
+                list._ckiRoot = host.root;
+                if (request->enabled)
+                {
+                    list._pglthd = DynamicArray::PglNew(size(ThumbnailDescriptor), kglthdGrow);
+                    if (!list._pglthd)
+                        return false;
+                    list._pglthd->SetMinGrow(kglthdGrow);
+                }
+                if (!list._FGetContent(list._pcrm, &host.root, host.type, request->enabled != 0))
+                    return false;
+                request->count = list._Cthum();
+                return true;
+            });
+        case MM_STUDIO_BROWSER_EMPTY_STOCK:
+            return host.Guard([] {
+                PushErc(ercSocNoThumbnails);
+                return 0;
+            });
+        case MM_STUDIO_BROWSER_SORT_STOCK:
+            return host.Guard([&] {
+                if (!list._FSortThd(request->source))
+                    return false;
+                request->count = list._pglthd->IvMac();
+                return true;
+            });
+        case MM_STUDIO_BROWSER_BIND_CONTEXT:
+            return host.Guard([&] {
+                Assert(!list._pbrcn, "Lost BrowserContext");
+                list._pbrcn = host.saved;
+                list._pbrcn->AddRef();
+                if (request->enabled)
+                {
+                    ReleasePpo(&host.saved->pglthd);
+                    ReleasePpo(&host.saved->pgst);
+                    ReleasePpo(&host.saved->pcrm);
+                }
+                return 1;
+            });
+        default:
+            return BrowserHost::Call(static_cast<BrowserHost *>(&host), effect, request);
+        }
+    }
+};
+
+bool BrowserList::FInit(PCommand pcmd, BrowserSelectionFlags bws, long thumSelect, long sidSelect,
+                        ChunkIdentification ckiRoot, ChunkTagOrType ctgContent, PStudio pstdio,
+                        PBrowserListContext pbrcnl, bool fWrapScroll, long cthumScroll)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    long ithumDisplay;
-    long ccrf = 1;
-    long ithumSelect;
-    bool fBuildGl;
-
     _bws = bws;
-
-    _kidFrmFirst = pcmd->rglw[1];
+    _InitStateVars(pcmd, pstdio, fWrapScroll, cthumScroll);
     _page.capacity = _CfrmCalc();
 
-    // Initialize the state variables for the browser. This is required for
-    // the creation of the tgobs beneath the call to _FCreateBuildThd below.
-    // The call must be later followed by a call to BrowserDisplay::InitFromData().
-    _InitStateVars(pcmd, pstdio, fWrapScroll, cthumScroll);
-
-    if (pvNil == pbrcnl || pbrcnl->brwdid == 0 || pbrcnl->ckiRoot.cno != ckiRoot.cno)
-    {
-        fBuildGl = fTrue;
-
-        // Cache the KidspaceGraphicObjectDescriptor's by first creating a
-        // chunky resource manager
-        Assert(pvNil == _pcrm, "Logic error releasing pcrm");
-        _pcrm = ChunkyResourceManager::PcrmNew(ccrf);
-        if (pvNil == _pcrm)
-            goto LDismiss;
-
-        if (!_FInitNew(pcmd, bws, thumSelect, ckiRoot, ctgContent))
-        {
-            goto LDismiss;
-        }
-        _cthumCD = _pglthd->IvMac();
-    }
-    else
-    {
-        // Reinitialize based on pbrcnl
-        fBuildGl = fFalse;
-
-        _cthumCD = pbrcnl->cthumCD;
-        _pglthd = pbrcnl->pglthd;
-        Assert(_cthumCD == _pglthd->IvMac(), "Logic error");
-        _pglthd->AddRef();
-
-        _pgst = pbrcnl->pgst;
-        if (_pgst != pvNil)
-            _pgst->AddRef();
-
-        _pcrm = pbrcnl->pcrm;
-        _pcrm->AddRef();
-        for (long icrf = 0; icrf < _pcrm->Ccrf(); icrf++)
-            mm_resource_cache_budget(mm_resource_manager_at(_pcrm->CoreManager(), icrf), kcbMaxCrm);
-
-        // First thumbnail on display page is inherited
-        _page.first = pbrcnl->ithumPageFirst;
-
-        // This will make sure that we build any TGOBs
-        if (!_FCreateBuildThd(ckiRoot, ctgContent, fBuildGl))
-            goto LDismiss;
-    }
-
-    // Context carryover
-    Assert(_pbrcn == pvNil, "Lost BrowserContext");
-    _pbrcn = pbrcnl;
-    if (pvNil != pbrcnl)
-    {
-        _pbrcn->AddRef();
-        pbrcnl->ckiRoot = ckiRoot;
-        if (fBuildGl)
-        {
-            // Rebuilding the DynamicArray ->
-            // Remove old context
-            // Save new context later
-
-            /* Release */
-            ReleasePpo(&pbrcnl->pglthd);
-            ReleasePpo(&pbrcnl->pgst);
-            ReleasePpo(&pbrcnl->pcrm);
-        }
-    }
-
-    // Virtual function - used, eg., by sound browser to include user sounds
-    _FUpdateLists();
-
-    ithumSelect = _IthumFromThum(thumSelect, sidSelect);
-    if (fBuildGl)
-    {
-        // Display the selection if one exists
-        if (ithumSelect != ivNil)
-            ithumDisplay = ithumSelect;
-        else
-            ithumDisplay = _IthumFromThum(_thumDefault, _sidDefault);
-    }
-    else
-    {
-        // Display last page shown
-        ithumDisplay = ivNil;
-    }
-
-    // Now initialize the display part of the browser.
-    _InitFromData(pcmd, ithumSelect, ithumDisplay);
-
+    ListHost host(*this, pbrcnl, ckiRoot, ctgContent);
+    const int status = mm_studio_browser_initialize_list(&_page, pbrcnl ? &pbrcnl->state : nullptr, pcmd->rglw[0],
+                                                         ckiRoot.cno, thumSelect, sidSelect, &_cthumCD, &host.services);
+    host.Rethrow();
+    if (status <= 0)
+        return fFalse;
     vapp.DisableAccel();
     _fEnableAccel = fTrue;
-
     return fTrue;
-
-LDismiss:
-    return fFalse;
-}
-
-/****************************************************
- *
- * Initialization specific to the first time a list
- * browser is invoked
- *
- ****************************************************/
-bool BrowserList::_FInitNew(PCommand pcmd, BrowserSelectionFlags bws, long thumSelect, ChunkIdentification ckiRoot, ChunkTagOrType ctgContent)
-{
-    AssertThis(0);
-
-    // Selection type
-    _bws = bws;
-
-    // Set the display default
-    _sidDefault = ((Application *)vpappb)->SidProduct();
-    if (!vpappb->FGetProp(kpridBrwsDefaultThum, &_thumDefault))
-    {
-        Warn("couldn't get property kpridBrwsDefaultThum");
-        _thumDefault = 0;
-    }
-
-    // Build the Thd
-    if (!_FCreateBuildThd(ckiRoot, ctgContent))
-    {
-        return fFalse;
-    }
-
-    return fTrue;
-}
-
-/****************************************************
- *
- * Initialization
- * Called each time a browser is either first
- * instantiated or reinvoked.
- *
- * Each browser will have its own cache of gokd's.
- * The cache will vanish when the browser goes
- * away.
- *
- ****************************************************/
-bool BrowserList::_FCreateBuildThd(ChunkIdentification ckiRoot, ChunkTagOrType ctgContent, bool fBuildGl)
-{
-    AssertThis(0);
-
-    _fSinglePar = (ckiRoot.cno != cnoNil);
-    _ckiRoot = ckiRoot;
-    _ctgContent = ctgContent;
-
-    if (fBuildGl)
-    {
-        //
-        // Create the gl's
-        //
-        if (pvNil == (_pglthd = DynamicArray::PglNew(size(ThumbnailDescriptor), kglthdGrow)))
-            return fFalse;
-        _pglthd->SetMinGrow(kglthdGrow);
-    }
-
-    if (!_FGetContent(_pcrm, &ckiRoot, ctgContent, fBuildGl))
-        goto LFail;
-
-    if (_Cthum() == 0)
-    {
-        PushErc(ercSocNoThumbnails);
-        return fFalse;
-    }
-
-    return !fBuildGl || _FSortThd();
-LFail:
-    return fFalse;
 }
 
 /****************************************************
@@ -999,60 +885,42 @@ void BrowserList::_GetThumFromIthum(long ithum, LegacyLong *pvthumSelect, long *
     *psid = source;
 }
 
-/****************************************************
- *
- * BrowserList _CacheContext for reentry into the browser
- *
- ****************************************************/
-void BrowserList::_CacheContext(void)
+bool BrowserList::_FSaveStock(long stockCount, bool retain)
 {
-    if (_pbrcn != pvNil)
+    auto context = static_cast<PBrowserListContext>(_pbrcn);
+    Assert(context->FIs(kclsBrowserListContext), "Bad context buffer");
+
+    auto rows = _pglthd->CoreRows();
+    MMStringTable labels{};
+    if (_pgst)
+        labels = _pgst->CoreStrings();
+    const int trimmed = mm_studio_browser_trim_stock(&rows, _pgst ? &labels : nullptr, stockCount);
+    _pglthd->PublishCoreRows(rows);
+    if (_pgst)
+        _pgst->ApplyCoreStrings(labels);
+    Assert(trimmed, "Invalid cached browser stock");
+    if (!trimmed)
+        return false;
+
+    if (retain)
     {
-        PBrowserListContext pbrcnl = (PBrowserListContext)_pbrcn;
-
-        Assert(pbrcnl->FIs(kclsBrowserListContext), "Bad context buffer");
-
-        BrowserList_PAR::_CacheContext();
-
-        if (pbrcnl->pglthd == pvNil)
-        {
-            Assert(pbrcnl->pgst == pvNil, "Inconsistent state");
-            Assert(pbrcnl->pcrm == pvNil, "Inconsistent state");
-
-            /* Copy */
-            pbrcnl->pglthd = _pglthd;
-            pbrcnl->pgst = _pgst;
-            pbrcnl->pcrm = _pcrm;
-
-            /* AddRef */
-            pbrcnl->pglthd->AddRef();
-            if (pbrcnl->pgst != pvNil)
-                pbrcnl->pgst->AddRef();
-            pbrcnl->pcrm->AddRef();
-        }
-        else
-        {
-            Assert(pbrcnl->pglthd == _pglthd, "Inconsistent state");
-            Assert(pbrcnl->pgst == _pgst, "Inconsistent state");
-            Assert(pbrcnl->pcrm == _pcrm, "Inconsistent state");
-        }
-
-        /* Munge */
-        /* Should never fail, since we should never be growing */
-        AssertDo(pbrcnl->pglthd->FSetIvMac(_cthumCD), "Tried to grow pglthd (bad) and failed (also bad)");
-        if (pbrcnl->pgst != pvNil)
-        {
-            long istn;
-
-            istn = pbrcnl->pgst->IstnMac();
-            while (istn > _cthumCD)
-                pbrcnl->pgst->Delete(--istn);
-        }
-        for (long icrf = 0; icrf < _pcrm->Ccrf(); icrf++)
-            mm_resource_cache_budget(mm_resource_manager_at(_pcrm->CoreManager(), icrf), kcbMaxCrm);
-
-        pbrcnl->cthumCD = _cthumCD;
+        Assert(!context->pglthd && !context->pgst && !context->pcrm, "Inconsistent state");
+        context->pglthd = _pglthd;
+        context->pgst = _pgst;
+        context->pcrm = _pcrm;
+        context->pglthd->AddRef();
+        context->pcrm->AddRef();
+        if (context->pgst)
+            context->pgst->AddRef();
     }
+    else
+    {
+        Assert(context->pglthd == _pglthd, "Inconsistent state");
+        Assert(context->pgst == _pgst, "Inconsistent state");
+        Assert(context->pcrm == _pcrm, "Inconsistent state");
+    }
+    SetBrowserArchiveBudget(_pcrm, kcbMaxCrm);
+    return true;
 }
 
 /****************************************************
@@ -1061,7 +929,7 @@ void BrowserList::_CacheContext(void)
  * Keep associated labels in the shared collection storage
  *
  ****************************************************/
-bool BrowserList::_FSortThd(void)
+bool BrowserList::_FSortThd(long defaultSource)
 {
     AssertThis(0);
     auto rows = _pglthd->CoreRows();
@@ -1070,7 +938,7 @@ bool BrowserList::_FSortThd(void)
         labels = _pgst->CoreStrings();
     int sourceConflict = 0;
     const int sorted = mm_browser_thumbnail_sort(&rows, _pgst ? &labels : nullptr, _bws,
-                                                 _sidDefault, &sourceConflict);
+                                                 defaultSource, &sourceConflict);
     _pglthd->PublishCoreRows(rows);
     if (_pgst)
         _pgst->ApplyCoreStrings(labels);
@@ -1528,24 +1396,7 @@ bool BrowserNamedList::FCmdOk(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (ivNil == _page.selection)
-    {
-        auto view = static_cast<PMovieView>(_pstdio->Pmvie()->PddgGet(0));
-        view->SetTagTool(nullptr);
-    }
-
-    if (BrowserDisplay::FCmdOk(pcmd))
-    {
-        //
-        // Stop any playing sounds in a sound browser.  We do
-        // not stop playing sounds in non-sound browsers,
-        // because the selection sound may be playing.
-        //
-        vpsndm->StopAll();
-        return fTrue;
-    }
-
-    return fFalse;
+    return _FDismiss(true, true);
 }
 
 /****************************************************
@@ -2350,13 +2201,8 @@ void BrowserList::_SetCbPcrmMin(void)
     if (dwTotalPhys > kdwTotalPhysLim && dwAvailPhys > kdwAvailPhysLim)
         return;
 
-    if (pvNil != _pcrm)
-    {
-        for (long icrf = 0; icrf < _pcrm->Ccrf(); icrf++)
-        {
-            mm_resource_cache_budget(mm_resource_manager_at(_pcrm->CoreManager(), icrf), 0);
-        }
-    }
+    if (_pcrm)
+        SetBrowserArchiveBudget(_pcrm, 0);
 }
 
 /****************************************************

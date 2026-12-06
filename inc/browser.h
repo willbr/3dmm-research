@@ -64,8 +64,7 @@ class BrowserContext : public BrowserContext_PAR
     BrowserContext(void){};
 
   public:
-    long brwdid;
-    long ithumPageFirst;
+    MMStudioBrowserContext state{};
 };
 
 /************************************
@@ -89,11 +88,8 @@ class BrowserDisplay : public BrowserDisplay_PAR
     long _kidControlFirst; // kid of first control button
     long _dxpFrmOffset;    // x inset of thumb in frame
     long _dypFrmOffset;    // y inset of thumb in frame
-    long _sidDefault;      // default sid
-    long _thumDefault;     // default thum
     PBrowserContext _pbrcn;          // context carryover
     long _idsFont;         // string id of Font
-    long _kidThumOverride; // projects may override one thum gobid
     PTextGraphicsObject _ptgobPage;      // for page numbers
     PStudio _pstdio;
 
@@ -103,10 +99,10 @@ class BrowserDisplay : public BrowserDisplay_PAR
   protected:
     struct BrowserHost;
     void _SetScrollState(void);
+    void _ShowScrollArrows(bool);
     long _CfrmCalc(void);
     static bool _FBuildGcb(GraphicsObjectBlock *pgcb, long kidPar, long kidBrws);
     bool _FInitGok(PResourceCache prca, long kidGlass);
-    void _SetVarForOverride(void);
 
     virtual long _Cthum(void)
     {
@@ -151,7 +147,8 @@ class BrowserDisplay : public BrowserDisplay_PAR
     long _KidThumFromIfrm(long ifrm);
     void _InitStateVars(PCommand pcmd, PStudio pstdio, bool fWrapScroll, long cthumScroll);
     void _InitFromData(PCommand pcmd, long ithumSelect, long ithumDisplay);
-    virtual void _CacheContext(void);
+    virtual bool _FSaveStock(long, bool) { return fFalse; }
+    bool _FDismiss(bool accept, bool named = false);
 
   public:
     //
@@ -160,7 +157,7 @@ class BrowserDisplay : public BrowserDisplay_PAR
     BrowserDisplay(PGraphicsObjectBlock pgcb) : BrowserDisplay_PAR(pgcb)
     {
         _page.override_index = MM_STUDIO_BROWSER_NONE;
-        _kidThumOverride = -1;
+        _page.override_control = MM_STUDIO_BROWSER_NONE;
     }
     ~BrowserDisplay(void);
 
@@ -216,8 +213,6 @@ class BrowserListContext : public BrowserListContext_PAR
     ~BrowserListContext(void);
 
   public:
-    long cthumCD;
-    ChunkIdentification ckiRoot;
     PDynamicArray pglthd;
     PStringTable_GST pgst;
     PChunkyResourceManager pcrm;
@@ -346,14 +341,11 @@ class BrowserList : public BrowserList_PAR
 
     // Browser Search (List) parameters
     BrowserSelectionFlags _bws;         // Selection type flag
-    bool _fSinglePar; // Single parent search
     ChunkIdentification _ckiRoot;     // Grandparent cno=cnoNil => global search
-    ChunkTagOrType _ctgContent;  // Parent
 
   protected:
     // BrowserList List
-    bool _FInitNew(PCommand pcmd, BrowserSelectionFlags bws, long ThumSelect, ChunkIdentification ckiRoot, ChunkTagOrType ctgContent);
-    bool _FCreateBuildThd(ChunkIdentification ckiRoot, ChunkTagOrType ctgContent, bool fBuildGl = fTrue);
+    struct ListHost;
     virtual bool _FGetContent(PChunkyResourceManager pcrm, ChunkIdentification *pcki, ChunkTagOrType ctg, bool fBuildGl);
     virtual long _Cthum(void)
     {
@@ -367,11 +359,11 @@ class BrowserList : public BrowserList_PAR
     } // Eg, to include user sounds
 
     // BrowserList util
-    bool _FSortThd(void);
+    bool _FSortThd(long defaultSource);
     virtual void _GetThumFromIthum(long ithum, LegacyLong *pThumSelect, long *psid);
     virtual void _ReleaseThumFrame(long ifrm);
     virtual long _IthumFromThum(long thum, long sid);
-    virtual void _CacheContext(void);
+    bool _FSaveStock(long stockCount, bool retain) override;
     virtual void _SetCbPcrmMin(void);
 
   public:

@@ -3057,6 +3057,7 @@ static int studio_browser_effect(void *context, MMStudioBrowserEffect effect, MM
             return -1;
         request->thumbnail = 9;
         break;
+    default: return -1;
     }
     return 1;
 }
@@ -3123,6 +3124,172 @@ static int studio_browser_navigation(void)
     probe.length = 0;
     CHECK(mm_studio_browser_draw(&state, 0, &services) == 1 && !strcmp(probe.trace, "L"));
     CHECK(!state.visible && probe.label.page == 1 && probe.label.pages == 1);
+    return 0;
+}
+
+typedef struct BrowserLifecycleProbe
+{
+    char trace[40];
+    MMU32 length;
+    MMStudioBrowserContext *context;
+    long stock, first_on_save;
+    int restore, build, clear_stock, retain, arrows, override, fail_load, fail_apply;
+} BrowserLifecycleProbe;
+
+static int browser_lifecycle(void *context, MMStudioBrowserEffect effect, MMStudioBrowserRequest *request)
+{
+    BrowserLifecycleProbe *probe = context;
+    char event;
+    int status = 1;
+    switch (effect)
+    {
+    case MM_STUDIO_BROWSER_NEW_STOCK:
+        request->source = 2;
+        request->thumbnail = 20;
+        event = 'N';
+        break;
+    case MM_STUDIO_BROWSER_RESTORE_STOCK:
+        probe->restore = request->count == probe->stock;
+        event = 'R';
+        break;
+    case MM_STUDIO_BROWSER_LOAD_STOCK:
+        probe->build = request->enabled;
+        request->count = probe->stock;
+        status = !probe->fail_load;
+        event = 'L';
+        break;
+    case MM_STUDIO_BROWSER_EMPTY_STOCK: event = 'E'; break;
+    case MM_STUDIO_BROWSER_SORT_STOCK:
+        if (request->source != 2)
+            return -1;
+        event = 'S';
+        break;
+    case MM_STUDIO_BROWSER_BIND_CONTEXT:
+        probe->clear_stock = request->enabled;
+        event = 'C';
+        break;
+    case MM_STUDIO_BROWSER_REFRESH:
+        status = 0;
+        event = 'F';
+        break;
+    case MM_STUDIO_BROWSER_RESOLVE_THUMBNAIL:
+        if (request->thumbnail == 20 && request->source == 2)
+            request->thumbnail = 5;
+        else if (request->thumbnail == 120 && request->source == 6)
+            request->thumbnail = 9;
+        else
+            request->thumbnail = MM_STUDIO_BROWSER_NONE;
+        event = 'T';
+        break;
+    case MM_STUDIO_BROWSER_MEASURE:
+        request->capacity = 4;
+        request->count = 14;
+        event = 'M';
+        break;
+    case MM_STUDIO_BROWSER_SHOW_ARROWS:
+        probe->arrows = request->enabled;
+        event = 'A';
+        break;
+    case MM_STUDIO_BROWSER_READ_OVERRIDE:
+        request->thumbnail = 120;
+        request->source = 6;
+        request->control = 90;
+        status = probe->override;
+        event = 'O';
+        break;
+    case MM_STUDIO_BROWSER_HIDE_CAST: event = 'H'; break;
+    case MM_STUDIO_BROWSER_CLEAR_TOOL_TAG: event = 'K'; break;
+    case MM_STUDIO_BROWSER_READ_SELECTION:
+        if (request->thumbnail != 9)
+            return -1;
+        request->thumbnail = 120;
+        request->source = 6;
+        event = 'I';
+        break;
+    case MM_STUDIO_BROWSER_BUSY: event = request->enabled ? 'B' : 'b'; break;
+    case MM_STUDIO_BROWSER_APPLY_SELECTION:
+        if (request->thumbnail != 120 || request->source != 6)
+            return -1;
+        status = probe->fail_apply ? -3 : 1;
+        event = 'P';
+        break;
+    case MM_STUDIO_BROWSER_DISMISS: event = 'D'; break;
+    case MM_STUDIO_BROWSER_STOP_AUDIO: event = 'Q'; break;
+    case MM_STUDIO_BROWSER_SAVE_STOCK:
+        if (request->count != probe->stock)
+            return -1;
+        probe->retain = request->enabled;
+        probe->first_on_save = probe->context->first;
+        event = 'V';
+        break;
+    case MM_STUDIO_BROWSER_MINIMIZE_CACHE: event = 'm'; break;
+    case MM_STUDIO_BROWSER_RELEASE_GRAPHICS: event = 'G'; break;
+    default: return -1;
+    }
+    if (probe->length + 1 >= sizeof(probe->trace))
+        return -1;
+    probe->trace[probe->length++] = event;
+    probe->trace[probe->length] = 0;
+    return status;
+}
+
+static int studio_browser_lifecycle(void)
+{
+    MMStudioBrowserState state = {0};
+    MMStudioBrowserContext context = {0};
+    BrowserLifecycleProbe probe = {0};
+    MMStudioBrowserServices services = {NULL, browser_lifecycle};
+    long stock_count = 0;
+    services.context = &probe;
+    probe.context = &context;
+    probe.stock = 8;
+    mm_studio_browser_configure(&state, 1, -1);
+    CHECK(mm_studio_browser_initialize_list(&state, &context, 50, 7, -1, 6, &stock_count, &services));
+    CHECK(!strcmp(probe.trace, "NLSCFTTMAO") && probe.arrows && probe.build && probe.clear_stock);
+    CHECK(state.first == 4 && state.selection == -1 && stock_count == 8 && context.id == 50);
+    CHECK(context.root_number == 7 && !context.has_stock);
+
+    state.first = 12;
+    probe.length = 0;
+    CHECK(mm_studio_browser_release(&state, &context, stock_count, &services));
+    CHECK(!strcmp(probe.trace, "VmG") && probe.retain && probe.first_on_save == 12);
+    CHECK(context.has_stock && context.stock_count == 8 && context.first == 12);
+
+    probe.length = 0;
+    state.first = 0;
+    CHECK(mm_studio_browser_initialize_list(&state, &context, 50, 7, 120, 6, &stock_count, &services));
+    CHECK(!strcmp(probe.trace, "RLCFTMAO") && probe.restore && !probe.build && !probe.clear_stock);
+    CHECK(state.first == 12 && state.selection == 9);
+
+    probe.length = 0;
+    probe.override = 1;
+    state.first = 0;
+    CHECK(mm_studio_browser_initialize_list(&state, &context, 50, 7, -1, 6, &stock_count, &services));
+    CHECK(!strcmp(probe.trace, "RLCFTMAOT") && state.first == 8 && state.selection == -1);
+    CHECK(state.override_control == 90 && state.override_index == 9);
+
+    probe.length = 0;
+    probe.fail_load = 1;
+    CHECK(!mm_studio_browser_initialize_list(&state, &context, 50, 8, -1, 6, &stock_count, &services));
+    CHECK(!strcmp(probe.trace, "NL") && context.root_number == 7 && context.has_stock);
+    probe.length = 0;
+    probe.fail_load = 0;
+    probe.stock = 0;
+    CHECK(!mm_studio_browser_initialize_list(&state, NULL, 50, 8, -1, 6, &stock_count, &services));
+    CHECK(!strcmp(probe.trace, "NLE"));
+
+    probe.length = 0;
+    CHECK(mm_studio_browser_finish(&state, 0, 0, &services) == 1 && !strcmp(probe.trace, "QD"));
+    probe.length = 0;
+    CHECK(mm_studio_browser_finish(&state, 1, 1, &services) == 1 && !strcmp(probe.trace, "KHDQ"));
+    probe.length = 0;
+    state.selection = 9;
+    CHECK(mm_studio_browser_finish(&state, 1, 0, &services) == 1 && !strcmp(probe.trace, "HIBPbD"));
+    probe.length = 0;
+    CHECK(mm_studio_browser_finish(&state, 1, 1, &services) == 1 && !strcmp(probe.trace, "HIBPbDQ"));
+    probe.length = 0;
+    probe.fail_apply = 1;
+    CHECK(mm_studio_browser_finish(&state, 1, 1, &services) == -3 && !strcmp(probe.trace, "HIBPb"));
     return 0;
 }
 
@@ -3307,6 +3474,10 @@ static int studio_browser_thumbnail_order(void)
     CHECK((MMU32)value == 0x80000020UL && source == 6);
     CHECK(mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_INDEX, 3, &value, &source));
     CHECK(value == 3 && source == 0 && !mm_browser_thumbnail_selection(&rows, MM_BROWSER_THUMBNAIL_BY_INDEX, 6, &value, &source));
+    CHECK(!mm_studio_browser_trim_stock(&rows, &labels, 7) && rows.count == 6 && labels.count == 6);
+    CHECK(mm_studio_browser_trim_stock(&rows, &labels, 4) && rows.count == 4 && labels.count == 4);
+    CHECK(mm_strings_get(&labels, entries[3].label_index, &label, &length));
+    CHECK(length == 1 && *(const char *)label == expected[3]);
 
     storage.buffers[0].data = (unsigned char *)children;
     storage.buffers[0].capacity = sizeof(children);
@@ -5659,7 +5830,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_thumbnail_discovery() || studio_browser_thumbnail_order() ||
+        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_thumbnail_discovery() ||
+        studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||
         studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
