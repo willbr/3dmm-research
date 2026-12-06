@@ -54,6 +54,17 @@ extern "C"
     /* Refresh the current frame's captions with actor evaluation disabled.
      * Enable actor evaluation again even if the refresh fails. */
     int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *);
+    typedef struct MMSceneCaptionScrollServices
+    {
+        void *context;
+        int (*needs_scroll)(void *, void *caption);
+        int (*scroll)(void *, void *caption);
+    } MMSceneCaptionScrollServices;
+    /* Query stops on the first eligible caption. A stepping pass visits all
+     * captions in scene order and sets *scrolling after the first step.
+     * Passing NULL for scrolling selects a query. Returns 1 for any eligible
+     * caption, 0 for none, or the first negative callback status. */
+    int mm_scene_playback_scroll(const MMSceneOwner *, int *scrolling, const MMSceneCaptionScrollServices *);
     int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *);
     int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServices *);
     void mm_scene_move_first(MMSceneOwner *, MMI32 target);

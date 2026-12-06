@@ -2121,19 +2121,7 @@ bool Movie::FCmdRender(PCommand pcmd)
             vpsndm->SetVlm(command.value);
             break;
         case MM_PLAYBACK_SCROLL_TEXT:
-            for (long index = 0;; ++index)
-            {
-                PTBOX caption = Pscen()->PtboxFromItbox(index);
-                AssertNilOrPo(caption, 0);
-                if (caption == pvNil)
-                    break;
-                if (caption->FNeedToScroll())
-                {
-                    caption->Scroll();
-                    _playback.scrolling = true;
-                    reply.value = true;
-                }
-            }
+            reply.value = _FPlaybackScroll(&_playback.scrolling);
             if (_playback.unpaced)
             {
                 vpappb->UpdateMarked();
@@ -2149,18 +2137,7 @@ bool Movie::FCmdRender(PCommand pcmd)
             _DisplayPlaybackFrame();
             break;
         case MM_PLAYBACK_QUERY_SCROLLING:
-            for (long index = 0;; ++index)
-            {
-                PTBOX caption = Pscen()->PtboxFromItbox(index);
-                AssertNilOrPo(caption, 0);
-                if (caption == pvNil)
-                    break;
-                if (caption->FNeedToScroll())
-                {
-                    reply.value = true;
-                    break;
-                }
-            }
+            reply.value = _FPlaybackScroll(nullptr);
             break;
         case MM_PLAYBACK_SET_CLICK_PAUSE:
             view->PauseUntilClick(command.flag);
@@ -2215,6 +2192,29 @@ bool Movie::FCmdRender(PCommand pcmd)
         }
         AssertDo(mm_playback_complete(&evaluator, &reply), "No playback command to complete");
     }
+}
+
+bool Movie::_FPlaybackScroll(int *scrolling)
+{
+    DocumentStorageHost host(nullptr);
+    const MMSceneCaptionScrollServices services{
+        &host,
+        [](void *context, void *object) {
+            auto caption = static_cast<PTBOX>(object);
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                AssertPo(caption, 0);
+                return caption->FNeedToScroll();
+            });
+        },
+        [](void *context, void *object) {
+            return static_cast<DocumentStorageHost *>(context)->Guard([&] {
+                static_cast<PTBOX>(object)->Scroll();
+                return 1;
+            });
+        }};
+    const int status = mm_scene_playback_scroll(&Pscen()->_owner, scrolling, &services);
+    host.Rethrow();
+    return status > 0;
 }
 
 void Movie::_DisplayPlaybackFrame()

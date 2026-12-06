@@ -227,6 +227,28 @@ int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *s)
     return result;
 }
 
+int mm_scene_playback_scroll(const MMSceneOwner *owner, int *scrolling, const MMSceneCaptionScrollServices *s)
+{
+    MMI32 i;
+    void *caption;
+    int status, stepped = 0;
+    for (i = 0; (caption = mm_scene_member_at(owner, MM_SCENE_TEXTS, i)) != NULL; ++i)
+    {
+        status = s->needs_scroll(s->context, caption);
+        if (status < 0)
+            return status;
+        if (!status)
+            continue;
+        if (!scrolling)
+            return 1;
+        status = s->scroll(s->context, caption);
+        if (status < 0)
+            return status;
+        *scrolling = stepped = 1;
+    }
+    return stepped;
+}
+
 int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;

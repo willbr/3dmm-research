@@ -6395,6 +6395,12 @@ evaluation again. The display sequence in `movie_runtime.c` renders and
 observes the frame, refreshes scrollbars, dispatches sound using the live
 setting, and presents before recording batch progress.
 
+The Studio caption scan in `scene_runtime.c` uses the scene's live caption
+list. The playback query stops at the first caption that needs to scroll.
+A scroll step advances all eligible captions in order and marks playback
+as scrolling after the first step. Studio and Marcus already share the
+first-frame eligibility rule and the scroll distance used for each step.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

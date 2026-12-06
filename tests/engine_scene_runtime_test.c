@@ -457,12 +457,81 @@ static void prepares_playback_frame(void)
     mm_scene_owner_remove_background(&f.owner);
 }
 
+typedef struct CaptionScrollProbe
+{
+    int scrolling, remaining[2], queries[2], steps[2], scrolling_at_step[2], step_error[2];
+} CaptionScrollProbe;
+
+static int caption_needs_scroll(void *context, void *caption)
+{
+    CaptionScrollProbe *probe = context;
+    int i = ((Object *)caption)->id - 3;
+    CHECK(i >= 0 && i < 2);
+    ++probe->queries[i];
+    return probe->remaining[i];
+}
+
+static int caption_scroll(void *context, void *caption)
+{
+    CaptionScrollProbe *probe = context;
+    int i = ((Object *)caption)->id - 3;
+    CHECK(i >= 0 && i < 2);
+    probe->scrolling_at_step[i] = probe->scrolling;
+    if (probe->step_error[i])
+        return probe->step_error[i];
+    ++probe->steps[i];
+    --probe->remaining[i];
+    return 1;
+}
+
+static void scans_and_steps_captions(void)
+{
+    Fixture f = {0};
+    CaptionScrollProbe probe = {0};
+    MMSceneCaptionScrollServices services = {NULL, caption_needs_scroll, caption_scroll};
+    services.context = &probe;
+    init(&f);
+    add_members(&f, MM_SCENE_ACTORS, 1);
+    CHECK(!mm_scene_playback_scroll(&f.owner, NULL, &services));
+    add_members(&f, MM_SCENE_TEXTS, 2);
+    probe.remaining[0] = 1;
+    probe.remaining[1] = 2;
+
+    CHECK(mm_scene_playback_scroll(&f.owner, NULL, &services) == 1);
+    CHECK(probe.queries[0] == 1 && probe.queries[1] == 0);
+    CHECK(!probe.scrolling && !probe.steps[0] && !probe.steps[1]);
+    CHECK(mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services) == 1);
+    CHECK(probe.steps[0] == 1 && probe.steps[1] == 1);
+    CHECK(probe.scrolling && !probe.scrolling_at_step[0] && probe.scrolling_at_step[1]);
+
+    probe.scrolling = 0;
+    CHECK(mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services) == 1);
+    CHECK(probe.steps[0] == 1 && probe.steps[1] == 2 && !probe.scrolling_at_step[1]);
+    probe.scrolling = 0;
+    CHECK(!mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services));
+    CHECK(!probe.scrolling && probe.steps[0] == 1 && probe.steps[1] == 2);
+
+    probe.remaining[0] = 1;
+    probe.remaining[1] = -2;
+    CHECK(mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services) == -2);
+    CHECK(probe.scrolling && probe.steps[0] == 2 && probe.steps[1] == 2);
+
+    probe.scrolling = 0;
+    probe.remaining[0] = 1;
+    probe.step_error[0] = -1;
+    CHECK(mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services) == -1);
+    CHECK(!probe.scrolling && probe.steps[0] == 2 && probe.steps[1] == 2);
+    mm_scene_track_dispose(f.frames);
+    mm_scene_owner_remove_background(&f.owner);
+}
+
 int main(void)
 {
     seeks();
     prepares_playback_frame();
+    scans_and_steps_captions();
     ranges();
     prerenders();
-    puts("C89 Scene frame/replay, partial failures, range and two-pass prerender policy passed.");
+    puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");
     return 0;
 }

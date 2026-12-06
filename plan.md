@@ -3672,7 +3672,10 @@ refresh, sound dispatch, and stopping a movie while its clock is frozen.
 C89 now prepares playback captions for display and publishes the
 rendered frame in order. It updates the scrollbars, dispatches frame
 sound, and presents before recording batch progress.
-Next, move playback's caption scroll scan and step into C89.
+C89 also scans Studio's live captions in scene order and steps every
+caption that still needs to scroll. Studio and Marcus use the same
+first-frame eligibility rule and per-step pixel distance.
+Next, move Studio's playback frame advance and scene replay into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

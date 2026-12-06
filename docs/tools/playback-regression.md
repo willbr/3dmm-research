@@ -34493,3 +34493,32 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio playback caption scrolling (6 December 2026)
+
+The scene fixture checks that a query stops at the first caption ready to
+scroll and that a stepping pass advances every eligible caption in scene
+order. It verifies when playback becomes marked as scrolling and checks
+callback failure before and after a completed step.
+
+SDL Studio matched the preceding build across all 360 stepped canvases
+and frame observer events in the sampled-audio, scrolling-caption, and
+four-scene Text Acid movies. The single-caption movie ran 268 scroll
+commands and the Text Acid movie with two scrolling columns ran 131 in
+both builds. All four sampled-audio requests matched. In normal-speed
+playback, the scrolling region at scene 1, frame 3 reproduced all 135
+captured states from the preceding SDL build after collapsing consecutive
+duplicate images. Both SDL runs shared 48 distinct states with retail in
+the same order.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+The targeted Studio and engine checks passed in the portable and classic
+builds. Marcus rebuilt, relaunched, and passed its playback check. The
+Studio and movie-only workflows passed at original and 2x resolution.
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T191340Z-0d02e8e9` completed nine runs and reproduced all 36
+previous comparison statuses. Three frame-timing and three overall playback
+comparisons differed, and 15 comparisons were inconclusive. All nine
+Studio V3dmm checks passed, and all six VMM outputs matched the preceding
+build byte for byte.
