@@ -65,6 +65,7 @@ class TextBoxBase : public TextBoxBase_PAR
     PTBOX _ptbox;         // Owning text box.
     MMTextBoxBorder _border{};
     struct BorderHost;
+    friend struct TextBoxViewLifecycleHost;
 
     TextBoxBase(PTBOX ptbox, PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb)
     {
@@ -112,6 +113,7 @@ class TextBoxGobject : public TextBoxGobject_PAR
     struct ClipboardHost;
     struct ToolHost;
     struct ViewportHost;
+    friend struct TextBoxViewLifecycleHost;
 
     TextBoxGobject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb) : RichTextDocumentGraphicsObject(ptxrd, pgcb)
     {

@@ -60,6 +60,35 @@ int mm_text_box_needs_scroll(const MMTextBoxState *, const MMTextBoxRuntimeServi
 int mm_text_box_scroll(const MMTextBoxRuntimeServices *);
 int mm_text_box_text_selected(const MMTextBoxState *, const MMTextBoxRuntimeServices *);
 
+typedef enum MMTextBoxViewLifecycleOperation
+{
+    MM_BOX_VIEW_NEW_BORDER, MM_BOX_VIEW_NEW_CHILD, MM_BOX_VIEW_LINK_BORDER,
+    MM_BOX_VIEW_NEW_TEXT, MM_BOX_VIEW_INIT_TEXT, MM_BOX_VIEW_STORE_WIDTH, MM_BOX_VIEW_RELEASE,
+    MM_BOX_VIEW_FIND_CHILD, MM_BOX_VIEW_ACTIVATE_CHILD, MM_BOX_VIEW_RAISE_BORDER, MM_BOX_VIEW_SELECT_SCENE,
+    MM_BOX_VIEW_ACTIVATE_TEXT, MM_BOX_VIEW_SELECT_DOCUMENT
+} MMTextBoxViewLifecycleOperation;
+typedef struct MMTextBoxViewLifecycleRequest
+{
+    void *object, *child;
+    MMPixelRect absolute, relative;
+    int active;
+} MMTextBoxViewLifecycleRequest;
+typedef struct MMTextBoxViewLifecycleServices
+{
+    void *context;
+    /* NEW_BORDER and NEW_TEXT return an owned object or null. NEW_CHILD
+     * receives the border and child geometry and returns the child or null.
+     * LINK_BORDER receives both objects and installs the child's backlink.
+     * INIT_TEXT returns 1/0. FIND_CHILD returns a borrowed object for
+     * ACTIVATE_CHILD. Negative results preserve the completed native prefix. */
+    int (*call)(void *, MMTextBoxViewLifecycleOperation, MMTextBoxViewLifecycleRequest *);
+} MMTextBoxViewLifecycleServices;
+
+int mm_text_box_view_create_border(void **, const MMTextBoxViewLifecycleServices *);
+int mm_text_box_view_create_text(void **, const MMTextBoxViewLifecycleServices *);
+int mm_text_box_view_activate_border(int active, const MMTextBoxViewLifecycleServices *);
+int mm_text_box_view_activate_text(int active, const MMTextBoxViewLifecycleServices *);
+
 typedef enum MMTextBoxViewOperation
 {
     MM_BOX_VIEW_RESIZE_SCROLL, MM_BOX_VIEW_TEXT_LENGTH, MM_BOX_VIEW_REFLOW,

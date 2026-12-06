@@ -3567,9 +3567,12 @@ C89 now handles text-box viewport width changes and reflow, scroll
 measurement and one-pixel steps, and clipping against the border.
 Studio and Marcus share the caption insets and display exact RGB black
 foreground as yellow, matching retail.
-Next, move Studio text-box view creation and activation into C89,
-including child geometry, ownership on failed initialization, and the
-order of activation and scene selection.
+C89 now creates and activates Studio text-box views. It supplies the
+child geometry, links the child after initialization, and sequences
+ordinary failure cleanup and scene selection.
+Next, move Kauai's shared rich-text view initialization and activation
+into C89, including line-cache setup, graphics-port ownership, and the
+first document reflow.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2,6 +2,7 @@
 #include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
 #include "mm/document_scroll.h"
+#include "mm/graphics_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -415,6 +416,183 @@ static int viewport(void)
     return 0;
 }
 
+typedef struct LifecycleFixture
+{
+    MMTextBoxViewLifecycleOperation calls[10];
+    int count, fail_at, failure;
+    int allow_border, allow_child, allow_init;
+    int border, child, registered, linked;
+    int width, stored_width, active, document_selected, raised, scene_selected;
+} LifecycleFixture;
+
+static int lifecycle_call(void *context, MMTextBoxViewLifecycleOperation op, MMTextBoxViewLifecycleRequest *q)
+{
+    LifecycleFixture *test = context;
+    MMTextBoxViewLifecycleServices services;
+    test->calls[test->count++] = op;
+    if (test->count == test->fail_at)
+        return test->failure;
+    switch (op)
+    {
+    case MM_BOX_VIEW_NEW_BORDER:
+        if (test->allow_border)
+        {
+            test->border = 1;
+            q->object = &test->border;
+        }
+        break;
+    case MM_BOX_VIEW_NEW_CHILD:
+        if (q->object != &test->border || !test->border ||
+            q->absolute.left != 5 || q->absolute.top != 5 || q->absolute.right != -5 || q->absolute.bottom != -5 ||
+            q->relative.left != 0 || q->relative.top != 0 ||
+            q->relative.right != MM_GRAPHICS_RELATIVE_ONE || q->relative.bottom != MM_GRAPHICS_RELATIVE_ONE)
+            return -74;
+        services.context = test;
+        services.call = lifecycle_call;
+        return mm_text_box_view_create_text(&q->child, &services);
+    case MM_BOX_VIEW_LINK_BORDER:
+        if (q->object != &test->border || q->child != &test->child || !test->child || !test->registered)
+            return -75;
+        test->linked = 1;
+        break;
+    case MM_BOX_VIEW_NEW_TEXT:
+        if (test->allow_child)
+        {
+            test->child = 1;
+            q->object = &test->child;
+        }
+        break;
+    case MM_BOX_VIEW_INIT_TEXT:
+        if (q->object != &test->child || !test->child)
+            return -76;
+        test->registered = 1;
+        test->width = 86;
+        return test->allow_init;
+    case MM_BOX_VIEW_STORE_WIDTH:
+        if (q->object != &test->child || !test->registered)
+            return -77;
+        test->stored_width = test->width;
+        break;
+    case MM_BOX_VIEW_RELEASE:
+        if (q->object == &test->child && test->child)
+            test->child = test->registered = 0;
+        else if (q->object == &test->border && test->border && !test->child)
+            test->border = 0;
+        else
+            return -78;
+        break;
+    case MM_BOX_VIEW_FIND_CHILD:
+        if (!test->linked)
+            return -79;
+        q->object = &test->child;
+        break;
+    case MM_BOX_VIEW_ACTIVATE_CHILD:
+        if (q->object != &test->child)
+            return -80;
+        services.context = test;
+        services.call = lifecycle_call;
+        return mm_text_box_view_activate_text(q->active, &services);
+    case MM_BOX_VIEW_ACTIVATE_TEXT:
+        test->active = q->active;
+        break;
+    case MM_BOX_VIEW_SELECT_DOCUMENT:
+        if (test->active != q->active)
+            return -81;
+        test->document_selected = q->active;
+        break;
+    case MM_BOX_VIEW_RAISE_BORDER:
+        if (!test->active || !test->document_selected)
+            return -82;
+        test->raised = 1;
+        break;
+    case MM_BOX_VIEW_SELECT_SCENE:
+        if (!test->raised)
+            return -83;
+        test->scene_selected = 1;
+        break;
+    }
+    return 1;
+}
+
+static void lifecycle_setup(LifecycleFixture *test)
+{
+    memset(test, 0, sizeof(*test));
+    test->allow_border = test->allow_child = test->allow_init = 1;
+    test->failure = -73;
+}
+
+static int view_lifecycle(void)
+{
+    static const MMTextBoxViewLifecycleOperation create[] = {
+        MM_BOX_VIEW_NEW_BORDER, MM_BOX_VIEW_NEW_CHILD, MM_BOX_VIEW_NEW_TEXT,
+        MM_BOX_VIEW_INIT_TEXT, MM_BOX_VIEW_STORE_WIDTH, MM_BOX_VIEW_LINK_BORDER
+    };
+    static const MMTextBoxViewLifecycleOperation activate[] = {
+        MM_BOX_VIEW_FIND_CHILD, MM_BOX_VIEW_ACTIVATE_CHILD, MM_BOX_VIEW_ACTIVATE_TEXT,
+        MM_BOX_VIEW_SELECT_DOCUMENT, MM_BOX_VIEW_RAISE_BORDER, MM_BOX_VIEW_SELECT_SCENE
+    };
+    LifecycleFixture test;
+    MMTextBoxViewLifecycleServices services;
+    void *view;
+    int i;
+    services.context = &test;
+    services.call = lifecycle_call;
+
+    lifecycle_setup(&test);
+    CHECK(mm_text_box_view_create_border(&view, &services) == 1 && view == &test.border);
+    CHECK(test.count == 6 && test.linked && test.stored_width == 86);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == create[i]);
+    test.count = 0;
+    CHECK(mm_text_box_view_activate_border(5, &services) == 1);
+    CHECK(test.count == 6 && test.active == 1 && test.document_selected && test.scene_selected);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == activate[i]);
+    test.count = test.raised = test.scene_selected = 0;
+    CHECK(mm_text_box_view_activate_border(0, &services) == 1);
+    CHECK(test.count == 4 && !test.active && !test.document_selected && !test.raised && !test.scene_selected);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == activate[i]);
+
+    lifecycle_setup(&test);
+    test.allow_border = 0;
+    view = &test;
+    CHECK(!mm_text_box_view_create_border(&view, &services) && view == NULL);
+    CHECK(test.count == 1 && !test.border && !test.child);
+    test.count = 0;
+    test.allow_border = 1;
+    test.allow_child = 0;
+    CHECK(!mm_text_box_view_create_border(&view, &services) && view == NULL);
+    CHECK(test.count == 4 && test.calls[3] == MM_BOX_VIEW_RELEASE && !test.border && !test.child);
+    test.count = 0;
+    test.allow_child = 1;
+    test.allow_init = 0;
+    CHECK(!mm_text_box_view_create_border(&view, &services) && view == NULL);
+    CHECK(test.count == 6 && test.calls[4] == MM_BOX_VIEW_RELEASE && test.calls[5] == MM_BOX_VIEW_RELEASE);
+    CHECK(!test.border && !test.child && !test.registered && !test.linked && !test.stored_width);
+
+    for (i = 1; i <= 6; ++i)
+    {
+        lifecycle_setup(&test);
+        test.fail_at = i;
+        view = &test;
+        CHECK(mm_text_box_view_create_border(&view, &services) == -73 && view == NULL);
+        CHECK(test.count == i && test.calls[i - 1] == create[i - 1]);
+        CHECK(test.border == (i > 1) && test.child == (i > 3) && test.registered == (i > 4));
+    }
+    for (i = 1; i <= 6; ++i)
+    {
+        lifecycle_setup(&test);
+        test.linked = 1;
+        test.fail_at = i;
+        CHECK(mm_text_box_view_activate_border(1, &services) == -73);
+        CHECK(test.count == i && test.calls[i - 1] == activate[i - 1]);
+        CHECK(test.active == (i > 3) && test.document_selected == (i > 4) && test.raised == (i > 5));
+        CHECK(!test.scene_selected);
+    }
+    return 0;
+}
+
 int main(void)
 {
     const MMI32 values[] = {(-2147483647L - 1), -3, 0, 1, 3, 2147483647L};
@@ -505,6 +683,7 @@ int main(void)
     CHECK(mm_text_box_goto(h.live, 10, &p) == 1 && h.live == NULL);
     CHECK(!border_view());
     CHECK(!viewport());
-    puts("C89 text-box state, frame/view policy, lifetime, selection, border drags, viewport and errors passed");
+    CHECK(!view_lifecycle());
+    puts("C89 text-box state, view lifecycle, selection, border drags, viewport and errors passed");
     return 0;
 }

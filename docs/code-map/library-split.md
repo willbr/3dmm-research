@@ -4572,9 +4572,10 @@ output survives a failed last-frame query. The native headless fixture freezes
 viewless loaded metadata, lifetime, type, selection, bounds and frame behavior.
 C providers cover view creation/reuse/release, order, callback mutation and failure
 prefixes, including freeing state during frame-change release under AddressSanitizer.
-Factory/edit/undo/clipboard control is covered below. Native view creation
-and activation and Marcus paint-order storage remain conversion work.
-Evidence and limits are in `docs/tools/playback-regression.md`.
+Factory/edit/undo/clipboard control is covered below. General Kauai
+rich-text initialization and activation and Marcus paint-order storage
+remain conversion work. Evidence and limits are in
+`docs/tools/playback-regression.md`.
 
 `text_box_border.c` computes the outline and eight painted handles and
 applies the original hit-test edge rules. It owns floating placement,
@@ -4599,6 +4600,18 @@ inner edge and is mapped into the moving view. Studio and Marcus share the
 caption insets, step size, and exact RGB black-to-yellow foreground rule.
 The color rule runs before palette lookup, so indexed black and persisted
 color data retain their authored values.
+
+The view lifecycle controller in `text_box_runtime.c` creates a border
+with an inset child that spans its full relative extent. It records the
+child's width after native document registration and graphics
+initialization, then links the child back to the border. A refused text
+initialization releases the child before releasing the border. Exceptions
+retain the completed native prefix.
+
+Border activation invokes the child's virtual activation first. The child
+updates its document selection after applying the native rich-text
+activation. An active border then moves to the front and selects the box
+in the scene. Deactivation delegates to the child.
 
 ### Text-box document transactions, undo and clipboard
 

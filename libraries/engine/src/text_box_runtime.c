@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/text_box_runtime.h"
 #include "mm/document_scroll.h"
+#include "mm/graphics_tree.h"
 #include "mm/wide.h"
 #define TRY(e) do { int status_ = (e); if (status_ < 0) return status_; } while (0)
 static int call(const MMTextBoxRuntimeServices *s, MMTextBoxOperation op, MMTextBoxRequest *q)
@@ -180,6 +181,78 @@ int mm_text_box_text_selected(const MMTextBoxState *s, const MMTextBoxRuntimeSer
     TRY(call(p, MM_TBOX_VIEW, &q));
     TRY(call(p, MM_TBOX_TEXT_SELECTED, &q));
     return q.value != 0;
+}
+
+int mm_text_box_view_create_border(void **out, const MMTextBoxViewLifecycleServices *p)
+{
+    static const MMPixelRect absolute = {
+        MM_BOX_BORDER_WIDTH, MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH
+    };
+    static const MMPixelRect relative = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
+    MMTextBoxViewLifecycleRequest q = {0};
+    void *border;
+    *out = NULL;
+    TRY(p->call(p->context, MM_BOX_VIEW_NEW_BORDER, &q));
+    border = q.object;
+    if (!border)
+        return 0;
+    q.absolute = absolute;
+    q.relative = relative;
+    TRY(p->call(p->context, MM_BOX_VIEW_NEW_CHILD, &q));
+    q.object = border;
+    if (!q.child)
+    {
+        TRY(p->call(p->context, MM_BOX_VIEW_RELEASE, &q));
+        return 0;
+    }
+    TRY(p->call(p->context, MM_BOX_VIEW_LINK_BORDER, &q));
+    *out = border;
+    return 1;
+}
+
+int mm_text_box_view_create_text(void **out, const MMTextBoxViewLifecycleServices *p)
+{
+    MMTextBoxViewLifecycleRequest q = {0};
+    void *view;
+    int initialized;
+    *out = NULL;
+    TRY(p->call(p->context, MM_BOX_VIEW_NEW_TEXT, &q));
+    view = q.object;
+    if (!view)
+        return 0;
+    initialized = p->call(p->context, MM_BOX_VIEW_INIT_TEXT, &q);
+    TRY(initialized);
+    q.object = view;
+    if (!initialized)
+    {
+        TRY(p->call(p->context, MM_BOX_VIEW_RELEASE, &q));
+        return 0;
+    }
+    TRY(p->call(p->context, MM_BOX_VIEW_STORE_WIDTH, &q));
+    *out = view;
+    return 1;
+}
+
+int mm_text_box_view_activate_border(int active, const MMTextBoxViewLifecycleServices *p)
+{
+    MMTextBoxViewLifecycleRequest q = {0};
+    TRY(p->call(p->context, MM_BOX_VIEW_FIND_CHILD, &q));
+    q.active = active != 0;
+    TRY(p->call(p->context, MM_BOX_VIEW_ACTIVATE_CHILD, &q));
+    if (active)
+    {
+        TRY(p->call(p->context, MM_BOX_VIEW_RAISE_BORDER, &q));
+        TRY(p->call(p->context, MM_BOX_VIEW_SELECT_SCENE, &q));
+    }
+    return 1;
+}
+
+int mm_text_box_view_activate_text(int active, const MMTextBoxViewLifecycleServices *p)
+{
+    MMTextBoxViewLifecycleRequest q = {0};
+    q.active = active != 0;
+    TRY(p->call(p->context, MM_BOX_VIEW_ACTIVATE_TEXT, &q));
+    return p->call(p->context, MM_BOX_VIEW_SELECT_DOCUMENT, &q);
 }
 
 static MMI32 difference(MMI32 a, MMI32 b)

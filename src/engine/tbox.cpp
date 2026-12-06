@@ -231,6 +231,100 @@ RTCLASS(TextBoxUndoColor)
 // BEGIN TextBoxBase and TextBoxGobject
 //
 //
+struct TextBoxViewLifecycleHost
+{
+    PTBOX box;
+    PGraphicsObjectBlock block = nullptr;
+    PTextBoxBase border = nullptr;
+    PTextBoxGobject view = nullptr;
+    std::exception_ptr exception;
+
+    explicit TextBoxViewLifecycleHost(PTBOX box) : box(box) {}
+
+    MMTextBoxViewLifecycleServices Services() { return {this, Call}; }
+
+    void Rethrow() const
+    {
+        if (exception)
+            std::rethrow_exception(exception);
+    }
+
+    static int Call(void *context, MMTextBoxViewLifecycleOperation operation, MMTextBoxViewLifecycleRequest *request)
+    {
+        auto &host = *static_cast<TextBoxViewLifecycleHost *>(context);
+        auto &q = *request;
+        auto object = static_cast<PGraphicsObject>(q.object);
+        try
+        {
+            switch (operation)
+            {
+            case MM_BOX_VIEW_NEW_BORDER:
+                q.object = static_cast<PGraphicsObject>(NewObj TextBoxBase(host.box, host.block));
+                break;
+            case MM_BOX_VIEW_NEW_CHILD:
+            {
+                auto block = host.block;
+                RC absolute(q.absolute.left, q.absolute.top, q.absolute.right, q.absolute.bottom);
+                RC relative(q.relative.left, q.relative.top, q.relative.right, q.relative.bottom);
+                block->Set(block->_hid, object, block->_grfgob, block->_gin, &absolute, &relative);
+                q.child = static_cast<PGraphicsObject>(host.box->PddgNew(block));
+                break;
+            }
+            case MM_BOX_VIEW_LINK_BORDER:
+            {
+                auto view = static_cast<PTextBoxGobject>(static_cast<PGraphicsObject>(q.child));
+                view->SetTbxb(static_cast<PTextBoxBase>(object));
+                break;
+            }
+            case MM_BOX_VIEW_NEW_TEXT:
+                q.object = static_cast<PGraphicsObject>(NewObj TextBoxGobject(host.box, host.block));
+                break;
+            case MM_BOX_VIEW_INIT_TEXT:
+                return static_cast<PTextBoxGobject>(object)->_FInit();
+            case MM_BOX_VIEW_STORE_WIDTH:
+            {
+                RC bounds;
+                auto view = static_cast<PTextBoxGobject>(object);
+                view->GetRc(&bounds, cooLocal);
+                view->_viewportWidth = bounds.Dxp();
+                break;
+            }
+            case MM_BOX_VIEW_RELEASE:
+                object->Release();
+                break;
+            case MM_BOX_VIEW_FIND_CHILD:
+            {
+                auto child = host.box->PddgGet(0);
+                AssertPo(child, 0);
+                q.object = static_cast<PGraphicsObject>(child);
+                break;
+            }
+            case MM_BOX_VIEW_ACTIVATE_CHILD:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->Activate(q.active != 0);
+                break;
+            case MM_BOX_VIEW_RAISE_BORDER:
+                host.border->BringToFront();
+                break;
+            case MM_BOX_VIEW_SELECT_SCENE:
+                host.box->Pscen()->SelectTbox(host.box);
+                break;
+            case MM_BOX_VIEW_ACTIVATE_TEXT:
+                host.view->TextBoxGobject_PAR::Activate(q.active != 0);
+                break;
+            case MM_BOX_VIEW_SELECT_DOCUMENT:
+                host.box->Select(q.active != 0);
+                break;
+            }
+            return 1;
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+};
+
 /****************************************************
  *
  * Creates a textbox display area.
@@ -248,35 +342,13 @@ PTextBoxBase TextBoxBase::PtbxbNew(PTBOX ptbox, PGraphicsObjectBlock pgcb)
     AssertPo(ptbox, 0);
     AssertPvCb(pgcb, size(GraphicsObjectBlock));
 
-    PTextBoxBase ptbxb;
-    PTextBoxGobject ptbxg;
-    RC rcRel, rcAbs;
-    AbstractColor acr;
-
-    //
-    // Create the border
-    //
-    ptbxb = NewObj TextBoxBase(ptbox, pgcb);
-    if (ptbxb == pvNil)
-    {
-        return (pvNil);
-    }
-
-    //
-    // Now create the DocumentDisplayGraphicsObject area for the text
-    //
-    rcAbs.Set(kdzpBorderTbox, kdzpBorderTbox, -kdzpBorderTbox, -kdzpBorderTbox);
-    rcRel.Set(krelZero, krelZero, krelOne, krelOne);
-    pgcb->Set(pgcb->_hid, ptbxb, pgcb->_grfgob, pgcb->_gin, &rcAbs, &rcRel);
-    if (pvNil == (ptbxg = (PTextBoxGobject)ptbox->PddgNew(pgcb)))
-    {
-        ReleasePpo(&ptbxb);
-        return (pvNil);
-    }
-
-    ptbxg->SetTbxb(ptbxb);
-
-    return ptbxb;
+    TextBoxViewLifecycleHost host(ptbox);
+    host.block = pgcb;
+    const auto services = host.Services();
+    void *border;
+    mm_text_box_view_create_border(&border, &services);
+    host.Rethrow();
+    return static_cast<PTextBoxBase>(static_cast<PGraphicsObject>(border));
 }
 
 static_assert(toolTboxUpDown == MM_BOX_TOOL_VERTICAL && toolTboxLeftRight == MM_BOX_TOOL_HORIZONTAL &&
@@ -499,17 +571,11 @@ bool TextBoxBase::FCmdMouseMove(PCMD_MOUSE pcmd)
  **************************************************************************/
 void TextBoxBase::Activate(bool fActive)
 {
-    PDocumentDisplayGraphicsObject pddg;
-
-    pddg = _ptbox->PddgGet(0);
-    AssertPo(pddg, 0);
-    pddg->Activate(fActive);
-
-    if (fActive)
-    {
-        BringToFront();
-        _ptbox->Pscen()->SelectTbox(_ptbox);
-    }
+    TextBoxViewLifecycleHost host(_ptbox);
+    host.border = this;
+    const auto services = host.Services();
+    mm_text_box_view_activate_border(fActive, &services);
+    host.Rethrow();
 }
 
 bool TextBoxBase::FPtIn(long xp, long yp)
@@ -610,23 +676,13 @@ PTextBoxGobject TextBoxGobject::PtbxgNew(PTBOX ptbox, PGraphicsObjectBlock pgcb)
     AssertPo(ptbox, 0);
     AssertPvCb(pgcb, size(GraphicsObjectBlock));
 
-    PTextBoxGobject ptbxg;
-
-    if (pvNil == (ptbxg = NewObj TextBoxGobject(ptbox, pgcb)))
-    {
-        return (pvNil);
-    }
-
-    if (!ptbxg->_FInit())
-    {
-        ReleasePpo(&ptbxg);
-        return pvNil;
-    }
-
-    RC bounds;
-    ptbxg->GetRc(&bounds, cooLocal);
-    ptbxg->_viewportWidth = bounds.Dxp();
-    return ptbxg;
+    TextBoxViewLifecycleHost host(ptbox);
+    host.block = pgcb;
+    const auto services = host.Services();
+    void *view;
+    mm_text_box_view_create_text(&view, &services);
+    host.Rethrow();
+    return static_cast<PTextBoxGobject>(static_cast<PGraphicsObject>(view));
 }
 
 struct TextBoxGobject::ViewportHost
@@ -752,12 +808,14 @@ void TextBoxGobject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 void TextBoxGobject::Activate(bool fActive)
 {
     AssertThis(0);
+    auto box = static_cast<PTBOX>(_pdocb);
+    AssertPo(box, 0);
 
-    PTBOX ptbox = (PTBOX)_pdocb;
-    AssertPo(ptbox, 0);
-
-    TextBoxGobject_PAR::Activate(fActive);
-    ptbox->Select(fActive);
+    TextBoxViewLifecycleHost host(box);
+    host.view = this;
+    const auto services = host.Services();
+    mm_text_box_view_activate_text(fActive, &services);
+    host.Rethrow();
 }
 
 static_assert(toolCopyObject == MM_BOX_TOOL_COPY_OBJECT && toolCutObject == MM_BOX_TOOL_CUT_OBJECT &&
