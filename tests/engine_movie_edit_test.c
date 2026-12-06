@@ -16,6 +16,7 @@
 #include "mm/source.h"
 #include "mm/studio_browser.h"
 #include "mm/studio_splot.h"
+#include "mm/studio_theater.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
@@ -3606,6 +3607,146 @@ static int studio_splot(void)
     return 0;
 }
 
+typedef struct TheaterProbe
+{
+    MMStudioTheaterEffect effects[48];
+    unsigned size;
+    MMI32 parent, sought_frame;
+    int busy, purges, current, client, pending, pending_view, has_scenes, playing;
+    int opened, loaded, pending_switch, discarded_view, failure, failure_status;
+} TheaterProbe;
+
+static int theater_effect(void *context, MMStudioTheaterEffect effect, MMStudioTheaterRequest *request)
+{
+    TheaterProbe *probe = context;
+    if (probe->size == sizeof(probe->effects) / sizeof(probe->effects[0]))
+        return -1;
+    probe->effects[probe->size++] = effect;
+    if (probe->failure == (int)effect + 1)
+        return probe->failure_status;
+    switch (effect)
+    {
+    case MM_STUDIO_THEATER_CREATE: probe->parent = request->value; break;
+    case MM_STUDIO_THEATER_OPEN_COMPLETED: probe->opened = request->value; break;
+    case MM_STUDIO_THEATER_NEW_CLIENT: probe->client = 1; break;
+    case MM_STUDIO_THEATER_BUSY: probe->busy += request->value ? 1 : -1; break;
+    case MM_STUDIO_THEATER_HAS_MOVIE: return probe->current;
+    case MM_STUDIO_THEATER_RELEASE_MOVIE: probe->current = 0; break;
+    case MM_STUDIO_THEATER_PURGE_FILES: ++probe->purges; break;
+    case MM_STUDIO_THEATER_OPEN_MOVIE:
+        if (!probe->client)
+            return -1;
+        probe->pending = 1;
+        break;
+    case MM_STUDIO_THEATER_RELEASE_CLIENT: probe->client = 0; break;
+    case MM_STUDIO_THEATER_NEW_VIEW:
+        if (!probe->pending)
+            return -1;
+        probe->pending_view = 1;
+        break;
+    case MM_STUDIO_THEATER_HAS_SCENES: return probe->has_scenes;
+    case MM_STUDIO_THEATER_SWITCH_SCENE:
+        if (request->value != 0 || !(request->pending_movie ? probe->pending : probe->current))
+            return -1;
+        probe->pending_switch = request->pending_movie;
+        break;
+    case MM_STUDIO_THEATER_PUBLISH_MOVIE:
+        if (probe->current || !probe->pending_view)
+            return -1;
+        probe->current = 1;
+        probe->pending = probe->pending_view = 0;
+        break;
+    case MM_STUDIO_THEATER_DISCARD_MOVIE:
+        probe->discarded_view += probe->pending_view;
+        probe->pending = probe->pending_view = 0;
+        break;
+    case MM_STUDIO_THEATER_LOAD_COMPLETED: probe->loaded = request->value; break;
+    case MM_STUDIO_THEATER_IS_PLAYING: return probe->playing;
+    case MM_STUDIO_THEATER_TOGGLE_PLAY: probe->playing = !probe->playing; break;
+    case MM_STUDIO_THEATER_FIRST_FRAME: request->value = 17; break;
+    case MM_STUDIO_THEATER_SEEK_FRAME: probe->sought_frame = request->value; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_theater(void)
+{
+    TheaterProbe probe = {0};
+    MMStudioTheaterServices services = {NULL, 1, theater_effect};
+    const MMStudioTheaterEffect replace[] = {
+        MM_STUDIO_THEATER_NEW_CLIENT, MM_STUDIO_THEATER_READ_PORTFOLIO, MM_STUDIO_THEATER_BUSY,
+        MM_STUDIO_THEATER_HAS_MOVIE, MM_STUDIO_THEATER_CLOSE_VIEW, MM_STUDIO_THEATER_RELEASE_MOVIE,
+        MM_STUDIO_THEATER_BUSY, MM_STUDIO_THEATER_PURGE_FILES, MM_STUDIO_THEATER_BUSY,
+        MM_STUDIO_THEATER_OPEN_MOVIE, MM_STUDIO_THEATER_RELEASE_CLIENT, MM_STUDIO_THEATER_NEW_VIEW,
+        MM_STUDIO_THEATER_HAS_SCENES, MM_STUDIO_THEATER_SWITCH_SCENE, MM_STUDIO_THEATER_PUBLISH_MOVIE,
+        MM_STUDIO_THEATER_BUSY, MM_STUDIO_THEATER_LOAD_COMPLETED
+    };
+    const MMStudioTheaterEffect rewind[] = {
+        MM_STUDIO_THEATER_HAS_MOVIE, MM_STUDIO_THEATER_HAS_SCENES, MM_STUDIO_THEATER_STOP_SOUNDS,
+        MM_STUDIO_THEATER_SWITCH_SCENE, MM_STUDIO_THEATER_FIRST_FRAME, MM_STUDIO_THEATER_SEEK_FRAME
+    };
+    services.context = &probe;
+    CHECK(mm_studio_theater_open(42, 0, &services) && probe.parent == 42 && probe.opened && probe.size == 2);
+    probe.size = 0;
+    CHECK(!mm_studio_theater_open(45, 1, &services) && probe.parent == 42 && probe.size == 1 &&
+          probe.effects[0] == MM_STUDIO_THEATER_DUPLICATE);
+
+    probe.size = 0;
+    probe.current = probe.has_scenes = 1;
+    CHECK(mm_studio_theater_load(&services) && probe.current && probe.loaded && probe.purges == 1 &&
+          !probe.busy && !probe.client && !probe.pending && probe.pending_switch == 1);
+    CHECK(probe.size == sizeof(replace) / sizeof(replace[0]) && !memcmp(probe.effects, replace, sizeof(replace)));
+
+    probe.size = 0;
+    probe.failure = MM_STUDIO_THEATER_CLOSE_VIEW + 1;
+    CHECK(!mm_studio_theater_load(&services) && probe.current && !probe.loaded && probe.purges == 1 &&
+          !probe.busy && !probe.client && !probe.pending && probe.size == 9);
+    probe.size = 0;
+    probe.failure = MM_STUDIO_THEATER_SWITCH_SCENE + 1;
+    probe.failure_status = -4;
+    CHECK(mm_studio_theater_load(&services) == -4 && !probe.current && !probe.loaded && probe.purges == 2 &&
+          !probe.busy && !probe.client && !probe.pending && probe.discarded_view == 1);
+
+    probe.size = 0;
+    probe.current = 1;
+    services.purge_cached_files = 0;
+    CHECK(mm_studio_theater_load(&services) == -4 && probe.current && !probe.loaded && probe.purges == 2 &&
+          !probe.busy && !probe.pending && probe.discarded_view == 2);
+    probe.size = 0;
+    probe.failure = MM_STUDIO_THEATER_READ_PORTFOLIO + 1;
+    probe.failure_status = 0;
+    CHECK(!mm_studio_theater_load(&services) && probe.current && !probe.loaded && !probe.busy && probe.size == 5);
+
+    probe.failure = 0;
+    probe.size = 0;
+    probe.has_scenes = 0;
+    CHECK(mm_studio_theater_load(&services) && probe.loaded && probe.current && !probe.busy && probe.purges == 2);
+    CHECK(probe.size == 13 && probe.effects[5] == MM_STUDIO_THEATER_NEW_VIEW &&
+          probe.effects[6] == MM_STUDIO_THEATER_HAS_SCENES && probe.effects[8] == MM_STUDIO_THEATER_CLOSE_VIEW);
+    probe.has_scenes = 1;
+    probe.size = 0;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_PLAY, &services) && probe.playing && probe.size == 4);
+    CHECK(probe.effects[1] == MM_STUDIO_THEATER_SHOW_VIEW && probe.effects[3] == MM_STUDIO_THEATER_TOGGLE_PLAY);
+    probe.size = 0;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_PLAY, &services) && probe.playing && probe.size == 3);
+    probe.size = 0;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_STOP, &services) && !probe.playing && probe.size == 3);
+    probe.size = 0;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_STOP, &services) && !probe.playing && probe.size == 2);
+    probe.size = 0;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.sought_frame == 17 &&
+          !probe.pending_switch && probe.size == sizeof(rewind) / sizeof(rewind[0]) &&
+          !memcmp(probe.effects, rewind, sizeof(rewind)));
+    probe.size = 0;
+    probe.has_scenes = 0;
+    CHECK(!mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.size == 2);
+    probe.size = 0;
+    services.purge_cached_files = 1;
+    CHECK(mm_studio_theater_dispose(&services) && !probe.current && !probe.busy && probe.purges == 3 && probe.size == 4);
+    return 0;
+}
+
 typedef struct ThumbnailDiscoveryFixture
 {
     MMI32 directory;
@@ -6144,6 +6285,7 @@ int main(void)
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
+        studio_theater() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

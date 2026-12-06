@@ -6551,6 +6551,14 @@ caching, actor insertion, music, the legacy file-cache purge cadence, and
 movie handoff. Studio supplies the installed content catalogs, native movie
 operations, and palette and window bindings.
 
+`studio_theater.c` owns Theater open and load completion, movie replacement,
+and Play, Stop, and Rewind. The legacy file-cache policy closes the old movie
+before opening a replacement. The other path prepares the new movie before
+closing the old one. C89 balances the busy cursor, discards failed candidates,
+and suppresses redundant play-state toggles. Studio binds the Portfolio
+filename, movie view and cache operations, and the shared movie playback
+runtime.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

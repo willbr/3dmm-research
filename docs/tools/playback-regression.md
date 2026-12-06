@@ -35122,3 +35122,27 @@ timing and sound request observations.
 Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
 relaunched, and passed playback.
+
+## C89 Studio Theater (6 December 2026)
+
+The C89 fixture checks both replacement orders, failed file selections and scene
+switches, view disposal, duplicate Play and Stop, and rewind to the first
+authored frame. The busy cursor balances in success and failure paths.
+
+Live SDL Theater loaded both fixtures through the Portfolio and reproduced
+the opening, stopped, rewound, and replacement movie viewports byte for
+byte. Repeated Play and Stop kept the intended playback state. Direct Close
+removed the view in the current build. The pre-change view lasted until
+its parent was destroyed. Classic Studio reproduced the opening and rewind
+viewports, frame sequence, and sound requests.
+
+SDL and Marcus matched all 116 seek frames of the primary movie against
+retail in `20261206T231647Z-40c701ea`. Both ports differed from retail by
+one pixel in each of the replacement movie's two frames. The pre-change
+SDL build reproduced all 118 current SDL frames in
+`20261206T231756Z-b18245b2`.
+
+V3dmm passed nine checks and reproduced six VMM files byte for byte.
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.

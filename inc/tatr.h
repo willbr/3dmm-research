@@ -13,14 +13,7 @@
 ***************************************************************************/
 #ifndef TATR_H
 #define TATR_H
-
-#ifdef DEBUG // Flags for Theater::AssertValid()
-enum
-{
-    ftatrNil = 0x0000,
-    ftatrMvie = 0x0001,
-};
-#endif // DEBUG
+#include "mm/studio_theater.h"
 
 /****************************************
     The theater class
@@ -37,16 +30,19 @@ class Theater : public Theater_PAR
 
   protected:
     long _kidParent; // ID of gob parent of MovieView
-    PMovie _pmvie;    // Currently loaded movie
+    PMovie _pmvie = nullptr;    // Currently loaded movie
 
   protected:
     Theater(long hid) : CommandHandler(hid)
     {
     }
     bool _FInit(long kidParent);
+    struct TheaterHost;
+    bool _FControl(MMStudioTheaterCommand command, PCommand pcmd);
 
   public:
     static PTheater PtatrNew(long kidParent);
+    static void Open(PTheater *owner, long kidParent);
     ~Theater(void);
 
     bool FCmdLoad(PCommand pcmd);

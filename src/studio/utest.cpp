@@ -3249,20 +3249,7 @@ bool Application::FCmdTheaterOpen(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    long kidParent;
-
-    kidParent = pcmd->rglw[0];
-
-    if (pvNil != _ptatr)
-    {
-        Bug("You forgot to close the last Theater!");
-        AssertPo(_ptatr, 0);
-        return fTrue;
-    }
-    _ptatr = Theater::PtatrNew(kidParent);
-    // Let the script know whether the open succeeded or failed
-    vpcex->EnqueueCid(cidTheaterOpenCompleted, pvNil, pvNil, (pvNil != _ptatr));
-
+    Theater::Open(&_ptatr, pcmd->rglw[0]);
     return fTrue;
 }
 

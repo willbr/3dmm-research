@@ -12,7 +12,9 @@
     playback only.
 
 ***************************************************************************/
+#include <exception>
 #include "studio.h"
+#include "document_storage_host.h"
 ASSERTNAME
 
 RTCLASS(Theater)
@@ -60,167 +62,167 @@ bool Theater::_FInit(long kidParent)
     return fTrue;
 }
 
-/***************************************************************************
-    Clean up and delete this theater
-***************************************************************************/
+struct Theater::TheaterHost : DocumentStorageHost
+{
+    PTheater theater = nullptr;
+    PTheater *owner = nullptr;
+    PMovieClientCallbacks client = nullptr;
+    PMovie pendingMovie = nullptr;
+    Filename file;
+#ifdef BUG1907
+    const MMStudioTheaterServices services{this, 1, Call};
+#else
+    const MMStudioTheaterServices services{this, 0, Call};
+#endif
+
+    explicit TheaterHost(PTheater theater) : DocumentStorageHost(nullptr), theater(theater) {}
+
+    // The view keeps its own movie reference until it leaves the window tree.
+    static void DropMovie(PMovie &movie)
+    {
+        if (movie)
+            movie->CloseAllDdg();
+        ReleasePpo(&movie);
+    }
+
+    static int Call(void *context, MMStudioTheaterEffect effect, MMStudioTheaterRequest *request)
+    {
+        auto &host = *static_cast<TheaterHost *>(context);
+        auto theater = host.theater;
+        const auto error = host.exception;
+        const int status = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_THEATER_CREATE:
+                *host.owner = PtatrNew(request->value);
+                return *host.owner != nullptr;
+            case MM_STUDIO_THEATER_DUPLICATE:
+                Bug("You forgot to close the last Theater!");
+                AssertPo(*host.owner, 0);
+                break;
+            case MM_STUDIO_THEATER_OPEN_COMPLETED:
+                vpcex->EnqueueCid(cidTheaterOpenCompleted, pvNil, pvNil, request->value);
+                break;
+            case MM_STUDIO_THEATER_NEW_CLIENT:
+                host.client = NewObj MovieClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
+                return host.client != nullptr;
+            case MM_STUDIO_THEATER_READ_PORTFOLIO:
+                vpapp->GetPortfolioDoc(&host.file);
+                if (host.file.Ftg() != kftg3mm)
+                {
+                    Bug("Portfolio's Filename has bad FileType in theater");
+                    return 0;
+                }
+                break;
+            case MM_STUDIO_THEATER_BUSY:
+                if (request->value)
+                    vpappb->BeginLongOp();
+                else
+                    vpappb->EndLongOp();
+                break;
+            case MM_STUDIO_THEATER_HAS_MOVIE: return theater->_pmvie != nullptr;
+            case MM_STUDIO_THEATER_CLOSE_VIEW:
+            {
+                auto view = static_cast<PMovieView>(theater->_pmvie->PddgActive());
+                return !view || view->FCloseDoc(fFalse);
+            }
+            case MM_STUDIO_THEATER_RELEASE_MOVIE: DropMovie(theater->_pmvie); break;
+            case MM_STUDIO_THEATER_PURGE_FILES: vptagm->ClearCache(sidNil, ftagmFile); break;
+            case MM_STUDIO_THEATER_OPEN_MOVIE:
+                host.pendingMovie = Movie::PmvieNew(vpapp->FSlowCPU(), host.client, &host.file, cnoNil);
+                return host.pendingMovie != nullptr;
+            case MM_STUDIO_THEATER_RELEASE_CLIENT: ReleasePpo(&host.client); break;
+            case MM_STUDIO_THEATER_NEW_VIEW:
+            {
+                auto parent = vpapp->Pkwa()->PgobFromHid(theater->_kidParent);
+                if (!parent)
+                {
+                    Bug("Couldn't find gob for Theater's kidParent");
+                    return 0;
+                }
+                GraphicsObjectBlock block;
+                block.Set(HidUnique(), parent);
+                return host.pendingMovie->PddgNew(&block) != nullptr;
+            }
+            case MM_STUDIO_THEATER_HAS_SCENES:
+                return (request->pending_movie ? host.pendingMovie : theater->_pmvie)->Cscen() > 0;
+            case MM_STUDIO_THEATER_SWITCH_SCENE:
+                return (request->pending_movie ? host.pendingMovie : theater->_pmvie)->FSwitchScen(request->value);
+            case MM_STUDIO_THEATER_PUBLISH_MOVIE:
+                theater->_pmvie = host.pendingMovie;
+                host.pendingMovie = nullptr;
+                break;
+            case MM_STUDIO_THEATER_DISCARD_MOVIE: DropMovie(host.pendingMovie); break;
+            case MM_STUDIO_THEATER_LOAD_COMPLETED:
+                vpcex->EnqueueCid(cidTheaterLoadCompleted, pvNil, pvNil, request->value);
+                break;
+            case MM_STUDIO_THEATER_SHOW_VIEW:
+            {
+                auto view = static_cast<PMovieView>(theater->_pmvie->PddgActive());
+                if (!view)
+                    return 0;
+                RC absolute, relative;
+                view->GetPos(&absolute, &relative);
+                relative.Set(0, 0, krelOne, krelOne);
+                view->SetPos(&absolute, &relative);
+                break;
+            }
+            case MM_STUDIO_THEATER_IS_PLAYING: return theater->_pmvie->FPlaying();
+            case MM_STUDIO_THEATER_TOGGLE_PLAY: theater->_pmvie->Play(); break;
+            case MM_STUDIO_THEATER_STOP_SOUNDS: StopAllMovieSounds(); break;
+            case MM_STUDIO_THEATER_FIRST_FRAME:
+                request->value = theater->_pmvie->Pscen()->NfrmFirst();
+                break;
+            case MM_STUDIO_THEATER_SEEK_FRAME:
+                return theater->_pmvie->Pscen()->FGotoFrm(request->value);
+            }
+            return 1;
+        });
+        if (error)
+            host.exception = error;
+        return status;
+    }
+};
+
+void Theater::Open(PTheater *owner, long kidParent)
+{
+    TheaterHost host(nullptr);
+    host.owner = owner;
+    mm_studio_theater_open(kidParent, *owner != nullptr, &host.services);
+    host.Rethrow();
+}
+
 Theater::~Theater(void)
 {
     AssertBaseThis(0);
-    ReleasePpo(&_pmvie);
-#ifdef BUG1907
-    vpappb->BeginLongOp();
-    vptagm->ClearCache(sidNil, ftagmFile); // Clear content out of HD cache
-    vpappb->EndLongOp();
-    // Note: could clear out the RAM cache too, but I'm keeping this change
-    // as small as possible.
-#endif                                     // BUG1907
+    TheaterHost host(this);
+    mm_studio_theater_dispose(&host.services);
+    host.Rethrow();
 }
 
-/***************************************************************************
-    Load a new movie into the theater
-***************************************************************************/
 bool Theater::FCmdLoad(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PMovieClientCallbacks pmcc;
-    Filename fni;
-    PMovie pmvie = pvNil;
-    PGraphicsObject pgob;
-    GraphicsObjectBlock gcb;
-
-    pmcc = NewObj MovieClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
-    if (pvNil == pmcc)
-        goto LFail;
-
-    vpapp->GetPortfolioDoc(&fni);
-    if (fni.Ftg() != kftg3mm)
-    {
-        Bug("Portfolio's Filename has bad FileType in theater");
-        goto LFail;
-    }
-
-    vpappb->BeginLongOp();
-#ifdef BUG1907
-    // Close up the previous movie, if any
-    if (_pmvie != pvNil)
-    {
-        if (!_pmvie->PmvuCur()->FCloseDoc(fFalse))
-            goto LFail;
-        ReleasePpo(&_pmvie);
-    }
-    vpappb->BeginLongOp();
-    vptagm->ClearCache(sidNil, ftagmFile); // Clear content out of HD cache
-    vpappb->EndLongOp();
-    // Note: could clear out the RAM cache too, but I'm keeping this change
-    // as small as possible.
-#endif                                     // BUG1907
-    pmvie = Movie::PmvieNew(vpapp->FSlowCPU(), pmcc, &fni, cnoNil);
-    if (pmvie == pvNil)
-        goto LFail;
-    ReleasePpo(&pmcc);
-
-    // Create a new MovieView (with PddgNew()) as a child GraphicsObject of _kidParent.
-    // Make it invisible until we get a play command
-    pgob = vpapp->Pkwa()->PgobFromHid(_kidParent);
-    if (pvNil == pgob)
-    {
-        Bug("Couldn't find gob for Theater's kidParent");
-        goto LFail;
-    }
-    gcb.Set(HidUnique(), pgob);
-    if (pmvie->PddgNew(&gcb) == pvNil)
-        goto LFail;
-
-    if (pmvie->Cscen() > 0)
-    {
-        if (!pmvie->FSwitchScen(0))
-            goto LFail;
-    }
-
-#ifndef BUG1907
-    // Close up the previous movie, if any
-    if (_pmvie != pvNil)
-    {
-        if (!_pmvie->PmvuCur()->FCloseDoc(fFalse))
-            goto LFail;
-        ReleasePpo(&_pmvie);
-    }
-#endif //! BUG1907
-    _pmvie = pmvie;
-
-    vpcex->EnqueueCid(cidTheaterLoadCompleted, pvNil, pvNil, fTrue);
-    return fTrue;
-LFail:
-    ReleasePpo(&pmcc);
-    ReleasePpo(&pmvie);
-    vpcex->EnqueueCid(cidTheaterLoadCompleted, pvNil, pvNil, fFalse);
+    TheaterHost host(this);
+    mm_studio_theater_load(&host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Play the current movie.  Also makes the MovieView visible, if it was hidden.
-***************************************************************************/
-bool Theater::FCmdPlay(PCommand pcmd)
+bool Theater::_FControl(MMStudioTheaterCommand command, PCommand pcmd)
 {
-    AssertThis(ftatrMvie); // make sure we have a movie
+    AssertThis(0);
     AssertVarMem(pcmd);
-
-    PMovieView pmvu;
-    RC rcAbs;
-    RC rcRel;
-
-    if (pvNil == _pmvie) // Prevent crash if _pmvie is pvNil (although it
-        return fTrue;    // shouldn't ever be if this function is called)
-
-    pmvu = _pmvie->PmvuCur();
-    pmvu->GetPos(&rcAbs, &rcRel);
-    rcRel.Set(0, 0, krelOne, krelOne);
-    pmvu->SetPos(&rcAbs, &rcRel);
-
-    if (!_pmvie->FPlaying())
-        _pmvie->Play();
-
+    TheaterHost host(this);
+    mm_studio_theater_control(command, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Stop the current movie
-***************************************************************************/
-bool Theater::FCmdStop(PCommand pcmd)
-{
-    AssertThis(ftatrMvie); // make sure we have a movie
-    AssertVarMem(pcmd);
-
-    if (pvNil == _pmvie) // Prevent crash if _pmvie is pvNil (although it
-        return fTrue;    // shouldn't ever be if this function is called)
-
-    if (_pmvie->FPlaying())
-        _pmvie->Play(); // Play() stops the movie if it's currently playing
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Rewind the current movie
-***************************************************************************/
-bool Theater::FCmdRewind(PCommand pcmd)
-{
-    AssertThis(ftatrMvie); // make sure we have a movie
-    AssertVarMem(pcmd);
-
-    if (pvNil == _pmvie) // Prevent crash if _pmvie is pvNil (although it
-        return fTrue;    // shouldn't ever be if this function is called)
-
-    if (_pmvie->Cscen() > 0)
-    {
-        StopAllMovieSounds();
-        if (_pmvie->FSwitchScen(0))
-            _pmvie->Pscen()->FGotoFrm(_pmvie->Pscen()->NfrmFirst());
-    }
-    return fTrue;
-}
+bool Theater::FCmdPlay(PCommand pcmd) { return _FControl(MM_STUDIO_THEATER_PLAY, pcmd); }
+bool Theater::FCmdStop(PCommand pcmd) { return _FControl(MM_STUDIO_THEATER_STOP, pcmd); }
+bool Theater::FCmdRewind(PCommand pcmd) { return _FControl(MM_STUDIO_THEATER_REWIND, pcmd); }
 
 #ifdef DEBUG
 /***************************************************************************
@@ -229,8 +231,7 @@ bool Theater::FCmdRewind(PCommand pcmd)
 void Theater::AssertValid(LegacyUlong grf)
 {
     Theater_PAR::AssertValid(fobjAllocated);
-    if (grf & ftatrMvie)
-        AssertPo(_pmvie, 0);
+    AssertNilOrPo(_pmvie, 0);
 }
 
 /***************************************************************************
