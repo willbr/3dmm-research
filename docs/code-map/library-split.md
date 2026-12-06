@@ -6216,6 +6216,14 @@ actor drag, placement, selection and recording records. It releases
 the render ports and tool tag before discarding the pending edit
 state and handing teardown back to the document view.
 
+`movie_edit.c` also owns the movie-view tool IDs and their transitions.
+Actor and text selection are restored on mode changes. Shared tools
+preserve the current mode. Sooner/Later can restore actor timing on
+exit. Formatting tools apply immediately to a selected text box while
+already in text mode, and play the formatting cue even if the edit is
+refused. Studio applies the native selection, formatting, and sound
+operations before C89 publishes the new tool ID.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

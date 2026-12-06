@@ -15,7 +15,7 @@ void mm_movie_view_init(MMMovieViewState *view, long width, long height)
     view->respect_ground = 0;
     view->width = width;
     view->height = height;
-    view->tool = MM_MOVIE_VIEW_COMPOSE;
+    view->tool = MM_MOVIE_TOOL_COMPOSE;
 }
 
 void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMovieViewReleaseServices *s)
@@ -29,6 +29,160 @@ void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMo
     mm_actor_placement_discard(&view->placement, s->actors);
     mm_actor_record_gesture_discard(&view->recording);
 }
+
+enum MovieToolMode
+{
+    MOVIE_TOOL_FORMAT = -2,
+    MOVIE_TOOL_TEXT = -1,
+    MOVIE_TOOL_EITHER = 0,
+    MOVIE_TOOL_ACTOR = 1,
+    MOVIE_TOOL_INVALID = 2
+};
+
+static int movie_tool_mode(long tool)
+{
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_COPY_ROUTE:
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+        return MOVIE_TOOL_EITHER;
+
+    case MM_MOVIE_TOOL_SOONER_LATER:
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+    case MM_MOVIE_TOOL_DEFAULT:
+    case MM_MOVIE_TOOL_SOUNDER:
+    case MM_MOVIE_TOOL_LOOPER:
+    case MM_MOVIE_TOOL_MATCHER:
+    case MM_MOVIE_TOOL_LISTENER:
+    case MM_MOVIE_TOOL_CHOP_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK:
+    case MM_MOVIE_TOOL_ACTION:
+    case MM_MOVIE_TOOL_SELECT_ACTOR:
+    case MM_MOVIE_TOOL_PLACE:
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+    case MM_MOVIE_TOOL_COSTUME:
+    case MM_MOVIE_TOOL_SQUASH_STRETCH:
+    case MM_MOVIE_TOOL_RESIZE:
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION:
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE:
+    case MM_MOVIE_TOOL_ACTOR_EASEL:
+        return MOVIE_TOOL_ACTOR;
+
+    case MM_MOVIE_TOOL_TEXT_COLOR:
+    case MM_MOVIE_TOOL_TEXT_FONT:
+    case MM_MOVIE_TOOL_TEXT_SIZE:
+    case MM_MOVIE_TOOL_TEXT_STYLE:
+        return MOVIE_TOOL_FORMAT;
+
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_TEXT_UP_DOWN:
+    case MM_MOVIE_TOOL_TEXT_LEFT_RIGHT:
+    case MM_MOVIE_TOOL_TEXT_FALLING:
+    case MM_MOVIE_TOOL_TEXT_RISING:
+    case MM_MOVIE_TOOL_TEXT_STORY:
+    case MM_MOVIE_TOOL_TEXT_CREDIT:
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND:
+        return MOVIE_TOOL_TEXT;
+
+    default:
+        return MOVIE_TOOL_INVALID;
+    }
+}
+
+static int reselect_tool_subject(MMMovieToolRequest *request, MMMovieToolOperation operation,
+                                 const MMMovieToolServices *s)
+{
+    int status;
+    request->scene = NULL;
+    status = s->call(s->context, MM_MOVIE_TOOL_FIND_SCENE, request);
+    if (status < 0 || !request->scene)
+        return status;
+    return s->call(s->context, operation, request);
+}
+
+#define TOOL_CALL(op) s->call(s->context, op, &request)
+#define TOOL_TRY(effect) do { int result_ = (effect); if (result_ < 0) return result_; } while (0)
+
+int mm_movie_view_set_tool(MMMovieViewState *view, long tool, const MMMovieToolServices *s)
+{
+    MMMovieToolRequest request = {0};
+    long old_tool;
+    int previous, next, status;
+    request.tool = tool;
+    TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_FIND_SCENE));
+    if (request.scene)
+    {
+        TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_READ_SELECTION));
+        if (request.actor)
+        {
+            TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_READ_TEMPLATE));
+            view->tool_template = request.actor_template;
+            if (!view->tool_template)
+                TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_MISSING_TEMPLATE));
+        }
+    }
+    else
+        view->tool_template = NULL;
+
+    old_tool = view->tool;
+    previous = movie_tool_mode(old_tool);
+    if (previous == MOVIE_TOOL_INVALID)
+    {
+        request.tool = old_tool;
+        TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_UNKNOWN));
+        request.tool = tool;
+        previous = MOVIE_TOOL_EITHER;
+    }
+    if (old_tool == MM_MOVIE_TOOL_SOONER_LATER && tool != MM_MOVIE_TOOL_SOONER_LATER)
+    {
+        TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_END_TIMING));
+        if (request.actor)
+        {
+            status = TOOL_CALL(MM_MOVIE_TOOL_RESTORE_TIMING);
+            if (status < 0)
+                return status;
+            if (status)
+            {
+                TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_HIGHLIGHT));
+                TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_INVALIDATE));
+            }
+        }
+    }
+    next = movie_tool_mode(tool);
+    if (next == MOVIE_TOOL_INVALID)
+        TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_UNKNOWN));
+    else if (next == MOVIE_TOOL_ACTOR)
+    {
+        if (tool == MM_MOVIE_TOOL_SOONER_LATER)
+            view->mouse_down_seen = 0;
+        view->text_mode = 0;
+        if (previous <= MOVIE_TOOL_EITHER)
+            TOOL_TRY(reselect_tool_subject(&request, MM_MOVIE_TOOL_RESELECT_ACTOR, s));
+    }
+    else if (next < MOVIE_TOOL_EITHER)
+    {
+        view->text_mode = 1;
+        if (next == MOVIE_TOOL_FORMAT && previous < MOVIE_TOOL_EITHER && request.text)
+        {
+            TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_SET_TEXT_FORMAT));
+            TOOL_TRY(TOOL_CALL(MM_MOVIE_TOOL_TEXT_SOUND));
+        }
+        else if (previous >= MOVIE_TOOL_EITHER || next == MOVIE_TOOL_FORMAT)
+            TOOL_TRY(reselect_tool_subject(&request, MM_MOVIE_TOOL_RESELECT_TEXT, s));
+    }
+    view->tool = tool;
+    return 1;
+}
+
+#undef TOOL_TRY
+#undef TOOL_CALL
 
 static void changed(int bars, const MMMovieEditServices *s)
 {

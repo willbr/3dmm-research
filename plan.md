@@ -3595,9 +3595,13 @@ before activation. It owns the render dimensions, tool and recording
 defaults, ground constraint, and transient actor edit records. Common
 document-view creation cleans up refused initialization. C89 orders
 release of render ports, the tool tag, and pending edit state.
-Next, move Studio movie-view tool transitions into C89, including
-actor and text mode selection, ending Sooner/Later, and applying text
-formatting tools.
+C89 now switches Studio's movie-view tools. It owns actor and text mode,
+the cached actor template, Sooner/Later exit effects, and when text
+formatting is applied immediately. Studio supplies selection, formatting
+and sound operations. The active tool ID is published after those effects.
+Next, move movie-view pointer hover into C89, including cursor selection,
+when a tool needs an actor hit test, and the Listener's actor and scene
+audition behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -33763,3 +33763,45 @@ nine camera images, and three Marcus fixture frames matched the prior
 build byte for byte. All 49 focused portable x64 checks and 15 classic
 Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
 reproduced the existing 24-pixel System font metrics failure in `font-gdi`.
+
+## C89 Studio movie-view tool switching (6 December 2026)
+
+The engine fixture covers actor, text and shared tools, the selection
+and template lookup order, Sooner/Later exit, and the four immediate
+formatting tools. It checks that leaving Sooner/Later restores the actor's
+timing before highlight and invalidation, and uses the live scene for any
+subsequent reselection. It also covers a refused format, missing selections,
+unknown tool IDs, and host-error prefixes. An unknown previous tool emits
+a diagnostic and takes the shared-tool transition.
+
+Studio changed the selected caption from 20 to 31 points immediately
+while in text mode, left its size at 31 when the size tool was selected
+from actor mode, and applied 33 points on the next text-mode command.
+The second caption stayed at 19 points through save and reopen.
+
+All 54 Studio tool IDs and the limit retained their numeric values.
+The focused fixtures passed on portable x64, native SDL, and classic
+Win32 x86 and x64. The changed C source and fixture compiled in strict
+C89 on Windows x86 and x64 and Linux x64. All 28 C89 syntax checks
+passed, including Marcus. Marcus rebuilt and relaunched.
+
+The retention tool archived metadata and cleared the raw captures
+of three superseded suites before the playback checks.
+
+Studio matched the preceding build's six overlapping-caption canvases,
+selection and view trace, and authored movie byte for byte. All 260 SDL
+and Marcus seek canvases matched the preceding build and preserved its
+retail pixel comparisons.
+
+Static and scrolling caption playback suites `20261206T042523Z-950bc8e3`
+and `20261206T042559Z-33b162ff` completed six 60-frame captures and
+kept all 24 prior comparison statuses, including matched frame sequence
+and mixed PCM against retail. Each run used `--min-free-mib 512`.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched the prior
+build byte for byte. All 49 focused portable x64 checks and 15 classic
+Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
+reproduced the existing 24-pixel System font metrics failure in `font-gdi`.

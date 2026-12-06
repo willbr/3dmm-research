@@ -99,15 +99,71 @@ extern "C"
         int size_direction;
     } MMMovieActorDrag;
 
-    enum
+    /* These IDs also drive Studio's cursor and sound resource lookups. */
+    typedef enum MMMovieViewTool
     {
-        MM_MOVIE_VIEW_COMPOSE = 1,
-        MM_MOVIE_VIEW_NO_TOOL_TAG = -1
-    };
+        MM_MOVIE_TOOL_PLACE,
+        MM_MOVIE_TOOL_COMPOSE,
+        MM_MOVIE_TOOL_ACTION,
+        MM_MOVIE_TOOL_TWEAK,
+        MM_MOVIE_TOOL_ROTATE_X,
+        MM_MOVIE_TOOL_ROTATE_Y,
+        MM_MOVIE_TOOL_ROTATE_Z,
+        MM_MOVIE_TOOL_COSTUME,
+        MM_MOVIE_TOOL_SQUASH_STRETCH,
+        MM_MOVIE_TOOL_SOONER_LATER,
+        MM_MOVIE_TOOL_RESIZE,
+        MM_MOVIE_TOOL_NORMALIZE_ROTATION,
+        MM_MOVIE_TOOL_COPY_OBJECT,
+        MM_MOVIE_TOOL_CUT_OBJECT,
+        MM_MOVIE_TOOL_PASTE_OBJECT,
+        MM_MOVIE_TOOL_COPY_ROUTE,
+        MM_MOVIE_TOOL_DEFAULT,
+        MM_MOVIE_TOOL_TEXT_MOVE,
+        MM_MOVIE_TOOL_TEXT_UP_DOWN,
+        MM_MOVIE_TOOL_TEXT_LEFT_RIGHT,
+        MM_MOVIE_TOOL_TEXT_FALLING,
+        MM_MOVIE_TOOL_TEXT_RISING,
+        MM_MOVIE_TOOL_DELETE_SCENE,
+        MM_MOVIE_TOOL_IBEAM,
+        MM_MOVIE_TOOL_CHOP_SCENE,
+        MM_MOVIE_TOOL_CHOP_SCENE_BACK,
+        MM_MOVIE_TOOL_CUT_TEXT,
+        MM_MOVIE_TOOL_COPY_TEXT,
+        MM_MOVIE_TOOL_PASTE_TEXT,
+        MM_MOVIE_TOOL_PASTE_ROUTE,
+        MM_MOVIE_TOOL_ACTOR_EASEL,
+        MM_MOVIE_TOOL_SELECT_ACTOR,
+        MM_MOVIE_TOOL_DELETE_ACTOR,
+        MM_MOVIE_TOOL_TEXT_COLOR,
+        MM_MOVIE_TOOL_TEXT_BACKGROUND,
+        MM_MOVIE_TOOL_TEXT_STORY,
+        MM_MOVIE_TOOL_TEXT_CREDIT,
+        MM_MOVIE_TOOL_NORMALIZE_SIZE,
+        MM_MOVIE_TOOL_RECORD_SAME_ACTION,
+        MM_MOVIE_TOOL_SOUNDER,
+        MM_MOVIE_TOOL_LOOPER,
+        MM_MOVIE_TOOL_MATCHER,
+        MM_MOVIE_TOOL_TEXT_FONT,
+        MM_MOVIE_TOOL_TEXT_STYLE,
+        MM_MOVIE_TOOL_TEXT_SIZE,
+        MM_MOVIE_TOOL_LISTENER,
+        MM_MOVIE_TOOL_ADD_FRAME,
+        MM_MOVIE_TOOL_NEXT_FRAME,
+        MM_MOVIE_TOOL_PREVIOUS_FRAME,
+        MM_MOVIE_TOOL_COMPOSE_ALL,
+        MM_MOVIE_TOOL_UNDO,
+        MM_MOVIE_TOOL_REDO,
+        MM_MOVIE_TOOL_NEXT_SCENE,
+        MM_MOVIE_TOOL_PREVIOUS_SCENE,
+        MM_MOVIE_TOOL_COUNT
+    } MMMovieViewTool;
+    enum { MM_MOVIE_VIEW_NO_TOOL_TAG = -1 };
     typedef struct MMMovieViewState
     {
         long width, height, tool;
-        int respect_ground;
+        int respect_ground, text_mode, mouse_down_seen;
+        void *tool_template;
         MMMovieActorDrag drag;
         MMActorPlacementState placement;
         MMActorRecordGesture recording;
@@ -125,6 +181,29 @@ extern "C"
     void mm_movie_view_init(MMMovieViewState *, long width, long height);
     /* Release view-owned resources before base document-view teardown. */
     void mm_movie_view_dispose(MMMovieViewState *, MMI32 tool_source, const MMMovieViewReleaseServices *);
+
+    typedef enum MMMovieToolOperation
+    {
+        MM_MOVIE_TOOL_FIND_SCENE, MM_MOVIE_TOOL_READ_SELECTION, MM_MOVIE_TOOL_READ_TEMPLATE,
+        MM_MOVIE_TOOL_MISSING_TEMPLATE, MM_MOVIE_TOOL_UNKNOWN,
+        MM_MOVIE_TOOL_END_TIMING, MM_MOVIE_TOOL_RESTORE_TIMING, MM_MOVIE_TOOL_HIGHLIGHT,
+        MM_MOVIE_TOOL_INVALIDATE, MM_MOVIE_TOOL_RESELECT_ACTOR, MM_MOVIE_TOOL_RESELECT_TEXT,
+        MM_MOVIE_TOOL_SET_TEXT_FORMAT, MM_MOVIE_TOOL_TEXT_SOUND
+    } MMMovieToolOperation;
+    typedef struct MMMovieToolRequest
+    {
+        void *scene, *actor, *text, *actor_template;
+        long tool;
+    } MMMovieToolRequest;
+    typedef struct MMMovieToolServices
+    {
+        void *context;
+        /* Lookups publish borrowed handles. Restore-timing returns 1 when
+         * highlighting and invalidation are needed. A formatting refusal
+         * still plays the cue. Negative host errors stop the transition. */
+        int (*call)(void *, MMMovieToolOperation, MMMovieToolRequest *);
+    } MMMovieToolServices;
+    int mm_movie_view_set_tool(MMMovieViewState *, long tool, const MMMovieToolServices *);
 
     typedef struct MMMovieActorDragInput
     {

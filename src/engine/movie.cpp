@@ -29,6 +29,7 @@ Actors, Text boxes, etc.
 #include <cstdio>
 #include <exception>
 #include "soc.h"
+#include "document_storage_host.h"
 #include "resource_archive_host.h"
 #include "engine_movie_graph.h"
 #include "engine_movie_host.h"
@@ -43,8 +44,7 @@ Actors, Text boxes, etc.
 ASSERTNAME
 
 static_assert(kdtsSecond / kfps == MM_RECORD_FRAME_TICKS && ivNil == -1, "Actor recording gesture ABI");
-static_assert(int(toolCompose) == MM_MOVIE_VIEW_COMPOSE && ksidInvalid == MM_MOVIE_VIEW_NO_TOOL_TAG,
-              "Movie view defaults");
+static_assert(ksidInvalid == MM_MOVIE_VIEW_NO_TOOL_TAG, "Movie view tag default");
 static_assert(BASED_FIXED && BR_SCALAR(0.001) == 65 && kdtsSecond == 1000 && sizeof(BRA) == 2,
               "Actor transform drag ABI");
 
@@ -3209,226 +3209,78 @@ void MovieView::SetTool(long tool)
     AssertPo(Pmvie(), 0);
     AssertNilOrPo(Pmvie()->Pscen(), 0);
 
-    long lwMode; // -1 = Textbox mode, 0 = either mode, 1 = Actor mode
-    PTBOX ptbox = pvNil;
-    PActor pactr = pvNil;
-
-    if (Pmvie()->Pscen() != pvNil)
+    struct ToolHost : DocumentStorageHost
     {
+        PMovieView view;
+        explicit ToolHost(PMovieView view) : DocumentStorageHost(nullptr), view(view) {}
 
-        AssertNilOrPo(Pmvie()->Pscen()->PactrSelected(), 0);
-        AssertNilOrPo(Pmvie()->Pscen()->PtboxSelected(), 0);
-
-        pactr = Pmvie()->Pscen()->PactrSelected();
-        ptbox = Pmvie()->Pscen()->PtboxSelected();
-
-        if (pactr != pvNil)
+        static int Call(void *context, MMMovieToolOperation operation, MMMovieToolRequest *request)
         {
-            _ptmplTool = pactr->Ptmpl();
-            Assert(_ptmplTool, "missing tool template");
+            auto &host = *static_cast<ToolHost *>(context);
+            auto view = host.view;
+            auto scene = static_cast<PScene>(request->scene);
+            auto actor = static_cast<PActor>(request->actor);
+            auto box = static_cast<PTBOX>(request->text);
+            return host.Guard([&] {
+                switch (operation)
+                {
+                case MM_MOVIE_TOOL_FIND_SCENE:
+                    request->scene = view->Pmvie()->Pscen();
+                    break;
+                case MM_MOVIE_TOOL_READ_SELECTION:
+                    AssertNilOrPo(scene->PactrSelected(), 0);
+                    AssertNilOrPo(scene->PtboxSelected(), 0);
+                    request->actor = scene->PactrSelected();
+                    request->text = scene->PtboxSelected();
+                    break;
+                case MM_MOVIE_TOOL_READ_TEMPLATE:
+                    request->actor_template = actor->Ptmpl();
+                    break;
+                case MM_MOVIE_TOOL_MISSING_TEMPLATE:
+                    Assert(false, "missing tool template");
+                    break;
+                case MM_MOVIE_TOOL_UNKNOWN:
+                    Bug("Unknown tool type");
+                    break;
+                case MM_MOVIE_TOOL_END_TIMING:
+                    view->Pmvie()->Pmcc()->EndSoonerLater();
+                    break;
+                case MM_MOVIE_TOOL_RESTORE_TIMING:
+                    return int(mm_actor_owner_freeze_time(&actor->_owner, 0));
+                case MM_MOVIE_TOOL_HIGHLIGHT:
+                    actor->Hilite();
+                    break;
+                case MM_MOVIE_TOOL_INVALIDATE:
+                    view->Pmvie()->InvalViewsAndScb();
+                    break;
+                case MM_MOVIE_TOOL_RESELECT_ACTOR:
+                    scene->SelectActr(actor);
+                    break;
+                case MM_MOVIE_TOOL_RESELECT_TEXT:
+                    scene->SelectTbox(box);
+                    break;
+                case MM_MOVIE_TOOL_SET_TEXT_FORMAT:
+                    switch (request->tool)
+                    {
+                    case toolTboxPaintText: return int(box->FSetAcrText(view->AcrPaint()));
+                    case toolTboxFont: return int(box->FSetOnnText(view->OnnTextCur()));
+                    case toolTboxSize: return int(box->FSetDypFontText(view->DypFontTextCur()));
+                    case toolTboxStyle: return int(box->FSetStyleText(view->GrfontStyleTextCur()));
+                    }
+                    break;
+                case MM_MOVIE_TOOL_TEXT_SOUND:
+                    box->Pscen()->Pmvie()->Pmcc()->PlayUISound(request->tool);
+                    break;
+                }
+                return 1;
+            });
         }
-    }
-    else
-    {
-        _ptmplTool = pvNil;
-    }
+    };
 
-    //
-    // Get old tool type
-    //
-    switch (_viewState.tool)
-    {
-    case toolSoonerLater:
-
-        lwMode = 1;
-        if (tool != toolSoonerLater)
-        {
-            Pmvie()->Pmcc()->EndSoonerLater();
-
-            if (pactr && mm_actor_owner_freeze_time(&pactr->_owner, 0))
-            {
-                pactr->Hilite();
-                Pmvie()->InvalViewsAndScb();
-            }
-        }
-        break;
-
-    case toolActorNuke:
-    case toolCopyObject:
-    case toolCopyRte:
-    case toolCutObject:
-    case toolPasteObject:
-        lwMode = 0;
-        break;
-
-    case toolSceneNuke:
-    case toolDefault:
-    case toolSounder:
-    case toolLooper:
-    case toolMatcher:
-    case toolListener:
-    case toolSceneChop:
-    case toolSceneChopBack:
-    case toolAction:
-    case toolActorSelect:
-    case toolPlace:
-    case toolCompose:
-    case toolRecordSameAction:
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-    case toolCostumeCmid:
-    case toolSquashStretch:
-    case toolResize:
-    case toolNormalizeRot:
-    case toolNormalizeSize:
-    case toolActorEasel:
-
-        lwMode = 1;
-        break;
-
-    case toolTboxMove:
-    case toolTboxUpDown:
-    case toolTboxLeftRight:
-    case toolTboxFalling:
-    case toolTboxRising:
-    case toolTboxPaintText:
-    case toolTboxFillBkgd:
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolTboxFont:
-    case toolTboxStyle:
-    case toolTboxSize:
-        lwMode = -1;
-        break;
-
-    default:
-        Bug("Unknown tool type");
-    }
-
-    //
-    // Check if we've changed primary tool type
-    //
-    switch (tool)
-    {
-
-    case toolActorNuke:
-    case toolCopyObject:
-    case toolCopyRte:
-    case toolCutObject:
-    case toolPasteObject:
-        break;
-
-    case toolSoonerLater:
-        _fMouseDownSeen = fFalse;
-
-    case toolSceneNuke:
-    case toolDefault:
-    case toolSounder:
-    case toolLooper:
-    case toolMatcher:
-    case toolListener:
-    case toolSceneChop:
-    case toolSceneChopBack:
-    case toolAction:
-    case toolActorSelect:
-    case toolPlace:
-    case toolCompose:
-    case toolRecordSameAction:
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-    case toolCostumeCmid:
-    case toolSquashStretch:
-    case toolResize:
-    case toolNormalizeRot:
-    case toolNormalizeSize:
-    case toolActorEasel:
-
-        _fTextMode = fFalse;
-
-        if (lwMode > 0)
-        {
-            break;
-        }
-
-        if (Pmvie()->Pscen() != pvNil)
-        {
-            Pmvie()->Pscen()->SelectActr(pactr);
-        }
-        break;
-
-    case toolTboxMove:
-    case toolTboxUpDown:
-    case toolTboxLeftRight:
-    case toolTboxFalling:
-    case toolTboxRising:
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolTboxFillBkgd:
-
-        _fTextMode = fTrue;
-
-        if (lwMode < 0)
-        {
-            break;
-        }
-
-    LSelectTbox:
-        if (Pmvie()->Pscen() != pvNil)
-        {
-            Pmvie()->Pscen()->SelectTbox(ptbox);
-        }
-        break;
-
-    case toolTboxPaintText:
-
-        _fTextMode = fTrue;
-
-        if ((lwMode < 0) && (ptbox != pvNil))
-        {
-            ptbox->FSetAcrText(AcrPaint());
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(tool);
-            break;
-        }
-
-        goto LSelectTbox;
-
-    case toolTboxFont:
-        _fTextMode = fTrue;
-        if ((lwMode < 0) && (ptbox != pvNil))
-        {
-            ptbox->FSetOnnText(OnnTextCur());
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(tool);
-            break;
-        }
-        goto LSelectTbox;
-
-    case toolTboxSize:
-        _fTextMode = fTrue;
-        if ((lwMode < 0) && (ptbox != pvNil))
-        {
-            ptbox->FSetDypFontText(DypFontTextCur());
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(tool);
-            break;
-        }
-        goto LSelectTbox;
-
-    case toolTboxStyle:
-        _fTextMode = fTrue;
-        if ((lwMode < 0) && (ptbox != pvNil))
-        {
-            ptbox->FSetStyleText(GrfontStyleTextCur());
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(tool);
-            break;
-        }
-        goto LSelectTbox;
-
-    default:
-        Bug("Unknown tool type");
-    }
-
-    _viewState.tool = tool;
+    ToolHost host(this);
+    const MMMovieToolServices services{&host, ToolHost::Call};
+    mm_movie_view_set_tool(&_viewState, tool, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -3856,7 +3708,7 @@ void MovieView::StartPlaceActor(bool fEntireScene, MMActorTrackEdit *entrance)
     // assuming there is no way for the capture window to move during tracking.
     vpappb->ConfineCurs(this);
 
-    _fMouseDownSeen = fFalse;
+    _viewState.mouse_down_seen = fFalse;
     _tsLastSample = TsCurrent();
     SlowKeyboardRepeat();
 
@@ -3891,7 +3743,7 @@ void MovieView::EndPlaceActor()
     Pmvie()->Pmcc()->ChangeTool(toolCompose);
     vpcex->EndMouseTracking();
 
-    _fMouseDownSeen = fFalse;
+    _viewState.mouse_down_seen = fFalse;
 
     return;
 }
@@ -3988,7 +3840,7 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
         break;
 
     case toolSoonerLater:
-        if (!_fTextMode)
+        if (!_viewState.text_mode)
         {
             AssertPo(Pmvie()->Pscen(), 0);
             pactr = Pmvie()->Pscen()->PactrFromPt(pcmd->xp, pcmd->yp, &ibset);
@@ -3998,7 +3850,7 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
                 Pmvie()->Pmcc()->SetCurs(toolDefault);
                 break;
             }
-            else if (_fMouseDownSeen)
+            else if (_viewState.mouse_down_seen)
             {
                 Pmvie()->Pmcc()->SetCurs(toolCompose);
             }
@@ -4032,7 +3884,7 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
     case toolCutObject:
     case toolActorEasel:
 
-        if (!_fTextMode)
+        if (!_viewState.text_mode)
         {
             AssertPo(Pmvie()->Pscen(), 0);
             pactr = Pmvie()->Pscen()->PactrFromPt(pcmd->xp, pcmd->yp, &ibset);
@@ -4109,7 +3961,7 @@ bool MovieView::FCmdTrackMouse(PCMD_MOUSE pcmd)
         Assert(pcmd->cid == cidTrackMouse, 0);
     }
 
-    if ((pcmd->cid == cidMouseDown) || ((pcmd->grfcust & fcustMouse) && !_fMouseDownSeen))
+    if ((pcmd->cid == cidMouseDown) || ((pcmd->grfcust & fcustMouse) && !_viewState.mouse_down_seen))
     {
         _MouseDown(pcmd);
     }
@@ -4313,7 +4165,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
     }
     AssertPo(Pmvie()->Pscen(), 0);
 
-    if (_fTextMode)
+    if (_viewState.text_mode)
     {
         ptbox = Pmvie()->Pscen()->PtboxSelected();
     }
@@ -4463,15 +4315,15 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
         break;
 
     case toolPlace:
-        _fMouseDownSeen = fTrue;
+        _viewState.mouse_down_seen = fTrue;
         break;
 
     case toolSoonerLater:
-        if ((pactr != pvNil) && !_fMouseDownSeen)
+        if ((pactr != pvNil) && !_viewState.mouse_down_seen)
         {
             mm_actor_owner_freeze_time(&pactr->_owner, 1);
             pactr->Hilite();
-            _fMouseDownSeen = fTrue;
+            _viewState.mouse_down_seen = fTrue;
             Pmvie()->Pmcc()->PlayUISound(Tool());
         }
         else
@@ -4520,7 +4372,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
     case toolRecordSameAction:
         if (pactr != pvNil)
         {
-            _ptmplTool = pactr->Ptmpl();
+            _viewState.tool_template = pactr->Ptmpl();
             const auto recording = _RecordGestureServices();
             const auto transaction = pactr->_TransactionServices();
             const auto actorRecording = pactr->_RecordServices();
@@ -4541,7 +4393,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
         {
             _ActorClicked(pactr, fFalse);
             Pmvie()->Pscen()->SelectActr(pactr);
-            _ptmplTool = pactr->Ptmpl();
+            _viewState.tool_template = pactr->Ptmpl();
             Pmvie()->Pmcc()->StartActionBrowser();
         }
         break;
@@ -4586,7 +4438,7 @@ void MovieView::_MouseDown(CMD_MOUSE *pcmd)
     {
         mm_frame_sound_queue_clear(Pmvie()->SoundQueue());
     }
-    _fMouseDownSeen = fTrue;
+    _viewState.mouse_down_seen = fTrue;
 
 LEnd:
     Pmvie()->MarkViews();
@@ -4654,8 +4506,9 @@ MMActorRecordGestureServices MovieView::_RecordGestureServices()
 bool MovieView::_FRecordTemplateMatches(PActor actor)
 {
     auto tmpl = actor->Ptmpl();
-    return tmpl == _ptmplTool || (_ptmplTool && mm_template_owner_has_flag(_ptmplTool, MM_TEMPLATE_TEXT) &&
-                                mm_template_owner_has_flag(tmpl, MM_TEMPLATE_TEXT));
+    auto toolTemplate = static_cast<PTemplate>(_viewState.tool_template);
+    return tmpl == toolTemplate || (toolTemplate && mm_template_owner_has_flag(toolTemplate, MM_TEMPLATE_TEXT) &&
+                                   mm_template_owner_has_flag(tmpl, MM_TEMPLATE_TEXT));
 }
 
 /***************************************************************************
@@ -4852,7 +4705,7 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
 
     _grfcust = fcustNil;
 
-    if (Tool() != toolPlace || _fMouseDownSeen)
+    if (Tool() != toolPlace || _viewState.mouse_down_seen)
         RestoreKeyboardRepeat();
 
     if (_fPause)
@@ -4906,7 +4759,7 @@ void MovieView::_MouseUp(CMD_MOUSE *pcmd)
 
     case toolPlace:
 
-        if (!_fMouseDownSeen)
+        if (!_viewState.mouse_down_seen)
         {
             return;
         }

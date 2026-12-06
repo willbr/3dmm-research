@@ -2115,7 +2115,7 @@ static int view_lifecycle(void)
     view.selection.cancelled = 1;
     view.placement.actor = &placed;
     mm_movie_view_init(&view, 641, 359);
-    CHECK(view.width == 641 && view.height == 359 && view.tool == MM_MOVIE_VIEW_COMPOSE);
+    CHECK(view.width == 641 && view.height == 359 && view.tool == MM_MOVIE_TOOL_COMPOSE);
     CHECK(view.recording.replace && !view.respect_ground);
     CHECK(view.drag.undo.single == &single && view.selection.target == &selected && view.placement.actor == &placed);
 
@@ -2137,9 +2137,166 @@ static int view_lifecycle(void)
     return 0;
 }
 
+typedef struct ToolSwitchProbe
+{
+    MMMovieViewState view;
+    char calls[16];
+    int count, fail_at, actor, text, actor_template, original_scene, new_scene;
+    int have_actor, have_text, have_template, change_scene, restore_timing, format_result;
+    int notified_text_mode;
+    long notified_tool, requested_tool;
+    void *scene, *selected_scene, *selected;
+} ToolSwitchProbe;
+
+static int tool_switch_call(void *context, MMMovieToolOperation operation, MMMovieToolRequest *request)
+{
+    static const char marks[] = "FSTMUERHIABPC";
+    ToolSwitchProbe *probe = context;
+    if (probe->count + 1 >= (int)sizeof(probe->calls))
+        return -1;
+    probe->calls[probe->count++] = marks[operation];
+    probe->calls[probe->count] = 0;
+    if (probe->count == probe->fail_at)
+        return -62;
+    switch (operation)
+    {
+    case MM_MOVIE_TOOL_FIND_SCENE:
+        request->scene = probe->scene;
+        break;
+    case MM_MOVIE_TOOL_READ_SELECTION:
+        request->actor = probe->have_actor ? &probe->actor : NULL;
+        request->text = probe->have_text ? &probe->text : NULL;
+        break;
+    case MM_MOVIE_TOOL_READ_TEMPLATE:
+        request->actor_template = probe->have_template ? &probe->actor_template : NULL;
+        break;
+    case MM_MOVIE_TOOL_END_TIMING:
+        if (probe->change_scene)
+            probe->scene = &probe->new_scene;
+        break;
+    case MM_MOVIE_TOOL_RESTORE_TIMING:
+        return probe->restore_timing;
+    case MM_MOVIE_TOOL_RESELECT_ACTOR:
+    case MM_MOVIE_TOOL_RESELECT_TEXT:
+        probe->selected_scene = request->scene;
+        probe->selected = operation == MM_MOVIE_TOOL_RESELECT_ACTOR ? request->actor : request->text;
+        probe->notified_tool = probe->view.tool;
+        probe->notified_text_mode = probe->view.text_mode;
+        break;
+    case MM_MOVIE_TOOL_SET_TEXT_FORMAT:
+        probe->selected = request->text;
+        probe->requested_tool = request->tool;
+        probe->notified_tool = probe->view.tool;
+        probe->notified_text_mode = probe->view.text_mode;
+        return probe->format_result;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static void tool_switch_setup(ToolSwitchProbe *probe, long previous)
+{
+    memset(probe, 0, sizeof(*probe));
+    probe->scene = &probe->original_scene;
+    probe->have_actor = probe->have_text = probe->have_template = 1;
+    probe->view.tool = previous;
+    probe->view.mouse_down_seen = 1;
+}
+
+static int view_tool_switch(void)
+{
+    static const long formats[] = {
+        MM_MOVIE_TOOL_TEXT_COLOR, MM_MOVIE_TOOL_TEXT_FONT, MM_MOVIE_TOOL_TEXT_STYLE, MM_MOVIE_TOOL_TEXT_SIZE
+    };
+    static const char timing[] = "FSTERHIFB";
+    ToolSwitchProbe probe;
+    MMMovieToolServices services;
+    unsigned i;
+    int fault;
+    services.context = &probe;
+    services.call = tool_switch_call;
+
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_MOVE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTFB") && probe.view.text_mode && probe.view.tool == MM_MOVIE_TOOL_TEXT_MOVE);
+    CHECK(probe.notified_tool == MM_MOVIE_TOOL_COMPOSE && probe.notified_text_mode);
+    CHECK(probe.selected_scene == &probe.original_scene && probe.selected == &probe.text);
+    CHECK(probe.view.tool_template == &probe.actor_template);
+
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_TEXT_STORY);
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_CREDIT, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FST") && probe.view.text_mode && !probe.selected);
+    for (i = 0; i < sizeof(formats) / sizeof(formats[0]); ++i)
+    {
+        tool_switch_setup(&probe, MM_MOVIE_TOOL_TEXT_MOVE);
+        probe.format_result = i != 0;
+        CHECK(mm_movie_view_set_tool(&probe.view, formats[i], &services) == 1);
+        CHECK(!strcmp(probe.calls, "FSTPC") && probe.view.tool == formats[i] && probe.requested_tool == formats[i]);
+        CHECK(probe.selected == &probe.text && probe.notified_tool == MM_MOVIE_TOOL_TEXT_MOVE &&
+              probe.notified_text_mode);
+    }
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_TEXT_MOVE);
+    probe.have_text = 0;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_SIZE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTFB") && !probe.selected && probe.selected_scene == &probe.original_scene);
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_SIZE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTFB") && probe.selected == &probe.text);
+
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_TEXT_MOVE);
+    probe.view.text_mode = 1;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_COPY_OBJECT, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FST") && probe.view.text_mode && probe.view.mouse_down_seen);
+    probe.count = 0;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_SOONER_LATER, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTFA") && !probe.view.text_mode && !probe.view.mouse_down_seen);
+    CHECK(probe.selected == &probe.actor && probe.notified_tool == MM_MOVIE_TOOL_COPY_OBJECT);
+    probe.count = 0;
+    probe.view.mouse_down_seen = 1;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_SOONER_LATER, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FST") && !probe.view.mouse_down_seen);
+
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    probe.change_scene = probe.restore_timing = 1;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_MOVE, &services) == 1);
+    CHECK(!strcmp(probe.calls, timing) && probe.selected_scene == &probe.new_scene && probe.selected == &probe.text);
+    for (fault = 1; fault <= (int)strlen(timing); ++fault)
+    {
+        tool_switch_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+        probe.restore_timing = 1;
+        probe.fail_at = fault;
+        CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_MOVE, &services) == -62);
+        CHECK(probe.count == fault && !memcmp(probe.calls, timing, fault));
+        CHECK(probe.view.tool == MM_MOVIE_TOOL_SOONER_LATER && probe.view.text_mode == (fault >= 8));
+    }
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_COMPOSE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTER") && !probe.view.text_mode && probe.view.mouse_down_seen);
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    probe.have_actor = 0;
+    probe.view.tool_template = &probe.actor_template;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_COMPOSE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSE") && probe.view.tool_template == &probe.actor_template);
+    probe.scene = NULL;
+    probe.count = 0;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_TEXT_MOVE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FF") && !probe.view.tool_template && probe.view.text_mode);
+
+    tool_switch_setup(&probe, MM_MOVIE_TOOL_UNDO);
+    probe.have_template = 0;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_COMPOSE, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTMUFA") && !probe.view.tool_template && probe.selected == &probe.actor);
+    probe.count = 0;
+    CHECK(mm_movie_view_set_tool(&probe.view, MM_MOVIE_TOOL_UNDO, &services) == 1);
+    CHECK(!strcmp(probe.calls, "FSTMU") && probe.view.tool == MM_MOVIE_TOOL_UNDO && !probe.view.text_mode);
+    return 0;
+}
+
 int main(void)
 {
-    if (view_lifecycle() || registration() || choosing() || actor_edits() || costume_batch() || listener_actor_edits() || actor_drag() ||
+    if (view_lifecycle() || view_tool_switch() || registration() || choosing() || actor_edits() ||
+        costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

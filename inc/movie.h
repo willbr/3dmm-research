@@ -40,62 +40,62 @@
 //
 enum
 {
-    toolPlace, // (to position an actor when you first add it)
-    toolCompose,
-    toolAction,
-    toolTweak,
-    toolRotateX,
-    toolRotateY,
-    toolRotateZ,
-    toolCostumeCmid, // cmid is in _cmidTool
-    toolSquashStretch,
-    toolSoonerLater,
-    toolResize,
-    toolNormalizeRot,
-    toolCopyObject,
-    toolCutObject,
-    toolPasteObject,
-    toolCopyRte,
-    toolDefault,
-    toolTboxMove,
-    toolTboxUpDown,
-    toolTboxLeftRight,
-    toolTboxFalling,
-    toolTboxRising,
-    toolSceneNuke,
-    toolIBeam,
-    toolSceneChop,
-    toolSceneChopBack,
-    toolCutText,
-    toolCopyText,
-    toolPasteText,
-    toolPasteRte,
-    toolActorEasel,
-    toolActorSelect,
-    toolActorNuke,
-    toolTboxPaintText,
-    toolTboxFillBkgd,
-    toolTboxStory,
-    toolTboxCredit,
-    toolNormalizeSize,
-    toolRecordSameAction,
-    toolSounder,
-    toolLooper,
-    toolMatcher,
-    toolTboxFont,
-    toolTboxStyle,
-    toolTboxSize,
-    toolListener,
-    toolAddAFrame,
-    toolFWAFrame,
-    toolRWAFrame,
-    toolComposeAll,
-    toolUndo,     // For playing UI Sound only
-    toolRedo,     // For playing UI Sound only
-    toolFWAScene, // For playing UI Sound only
-    toolRWAScene, // For playing UI Sound only
+    toolPlace = MM_MOVIE_TOOL_PLACE, // (to position an actor when you first add it)
+    toolCompose = MM_MOVIE_TOOL_COMPOSE,
+    toolAction = MM_MOVIE_TOOL_ACTION,
+    toolTweak = MM_MOVIE_TOOL_TWEAK,
+    toolRotateX = MM_MOVIE_TOOL_ROTATE_X,
+    toolRotateY = MM_MOVIE_TOOL_ROTATE_Y,
+    toolRotateZ = MM_MOVIE_TOOL_ROTATE_Z,
+    toolCostumeCmid = MM_MOVIE_TOOL_COSTUME, // cmid is in _cmidTool
+    toolSquashStretch = MM_MOVIE_TOOL_SQUASH_STRETCH,
+    toolSoonerLater = MM_MOVIE_TOOL_SOONER_LATER,
+    toolResize = MM_MOVIE_TOOL_RESIZE,
+    toolNormalizeRot = MM_MOVIE_TOOL_NORMALIZE_ROTATION,
+    toolCopyObject = MM_MOVIE_TOOL_COPY_OBJECT,
+    toolCutObject = MM_MOVIE_TOOL_CUT_OBJECT,
+    toolPasteObject = MM_MOVIE_TOOL_PASTE_OBJECT,
+    toolCopyRte = MM_MOVIE_TOOL_COPY_ROUTE,
+    toolDefault = MM_MOVIE_TOOL_DEFAULT,
+    toolTboxMove = MM_MOVIE_TOOL_TEXT_MOVE,
+    toolTboxUpDown = MM_MOVIE_TOOL_TEXT_UP_DOWN,
+    toolTboxLeftRight = MM_MOVIE_TOOL_TEXT_LEFT_RIGHT,
+    toolTboxFalling = MM_MOVIE_TOOL_TEXT_FALLING,
+    toolTboxRising = MM_MOVIE_TOOL_TEXT_RISING,
+    toolSceneNuke = MM_MOVIE_TOOL_DELETE_SCENE,
+    toolIBeam = MM_MOVIE_TOOL_IBEAM,
+    toolSceneChop = MM_MOVIE_TOOL_CHOP_SCENE,
+    toolSceneChopBack = MM_MOVIE_TOOL_CHOP_SCENE_BACK,
+    toolCutText = MM_MOVIE_TOOL_CUT_TEXT,
+    toolCopyText = MM_MOVIE_TOOL_COPY_TEXT,
+    toolPasteText = MM_MOVIE_TOOL_PASTE_TEXT,
+    toolPasteRte = MM_MOVIE_TOOL_PASTE_ROUTE,
+    toolActorEasel = MM_MOVIE_TOOL_ACTOR_EASEL,
+    toolActorSelect = MM_MOVIE_TOOL_SELECT_ACTOR,
+    toolActorNuke = MM_MOVIE_TOOL_DELETE_ACTOR,
+    toolTboxPaintText = MM_MOVIE_TOOL_TEXT_COLOR,
+    toolTboxFillBkgd = MM_MOVIE_TOOL_TEXT_BACKGROUND,
+    toolTboxStory = MM_MOVIE_TOOL_TEXT_STORY,
+    toolTboxCredit = MM_MOVIE_TOOL_TEXT_CREDIT,
+    toolNormalizeSize = MM_MOVIE_TOOL_NORMALIZE_SIZE,
+    toolRecordSameAction = MM_MOVIE_TOOL_RECORD_SAME_ACTION,
+    toolSounder = MM_MOVIE_TOOL_SOUNDER,
+    toolLooper = MM_MOVIE_TOOL_LOOPER,
+    toolMatcher = MM_MOVIE_TOOL_MATCHER,
+    toolTboxFont = MM_MOVIE_TOOL_TEXT_FONT,
+    toolTboxStyle = MM_MOVIE_TOOL_TEXT_STYLE,
+    toolTboxSize = MM_MOVIE_TOOL_TEXT_SIZE,
+    toolListener = MM_MOVIE_TOOL_LISTENER,
+    toolAddAFrame = MM_MOVIE_TOOL_ADD_FRAME,
+    toolFWAFrame = MM_MOVIE_TOOL_NEXT_FRAME,
+    toolRWAFrame = MM_MOVIE_TOOL_PREVIOUS_FRAME,
+    toolComposeAll = MM_MOVIE_TOOL_COMPOSE_ALL,
+    toolUndo = MM_MOVIE_TOOL_UNDO,     // For playing UI Sound only
+    toolRedo = MM_MOVIE_TOOL_REDO,     // For playing UI Sound only
+    toolFWAScene = MM_MOVIE_TOOL_NEXT_SCENE, // For playing UI Sound only
+    toolRWAScene = MM_MOVIE_TOOL_PREVIOUS_SCENE, // For playing UI Sound only
 
-    toolLimMvie
+    toolLimMvie = MM_MOVIE_TOOL_COUNT
 };
 
 //
@@ -177,16 +177,13 @@ class MovieView : public MovieView_PAR
     PActor _pactrListener; // Pactr of the actor being auditioned
 
     TAG _tagTool{MM_MOVIE_VIEW_NO_TOOL_TAG, nullptr, 0, 0}; // Tag associated with current tool.
-    PTemplate _ptmplTool;   // Template associated with the current tool.
     long _cmidTool;     // Costume id associated with current tool.
     ulong _tsLastSample; // Last time mouse/kbd sampled
     RC _rcFrame;         // Frame for creating a text box.
 
     MMActorMatrix _mouseAxes{{{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}}};
     bool _fPause : 1;             // fTrue if pausing play until a click.
-    bool _fTextMode : 1;          // fTrue if Text boxes are active.
     bool _fMouseOn : 1;
-    bool _fMouseDownSeen; // Was the mouse depressed during a place.
 
     AbstractColor _acr;         // Color for painting text.
     long _onn;        // Font for text
@@ -318,11 +315,11 @@ class MovieView : public MovieView_PAR
     }
     bool FTextMode(void)
     {
-        return _fTextMode;
+        return _viewState.text_mode != 0;
     }
     bool FActrMode(void)
     {
-        return !_fTextMode;
+        return !_viewState.text_mode;
     }
     bool FRespectGround(void)
     {
