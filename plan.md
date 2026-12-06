@@ -3580,9 +3580,14 @@ text document-view factories and releases a view when initialization
 fails. Teardown unlinks the view from the document, hands activation to
 the first remaining view in a live MDI window, and releases the document
 reference.
-Next, move the document main window and scroll pane creation sequences
-into C89, including child controls and view creation, pane registration,
-and cleanup after partial initialization.
+C89 now sequences document main-window and scroll-pane creation,
+including child controls, display creation and pane registration. Failed
+initialization releases the owner and its children. If layout rejects a
+new pane, the factory retains ownership through cleanup. Final window
+release disposes of the pane tree before releasing the children.
+Next, move Kauai's document MDI window creation into C89. Cover title
+lookup, native window attachment, size box and main-window creation,
+and cleanup after each failed step.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,7 +1,6 @@
 /* Document pane layout converted from Kauai docb.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/document_panes.h"
-#include "mm/graphics_tree.h"
 #include "mm/wide.h"
 
 static MMArray pane_array(MMDocumentPaneTree *tree)
@@ -47,6 +46,109 @@ MMU32 mm_document_panes_count(const MMDocumentPaneTree *tree)
 {
     return (tree->slots - (MMU32)tree->holes + 1) / 2;
 }
+
+int mm_document_pane_register(MMDocumentPaneTree *tree, void *view, const void *split_view, MMI32 split,
+                              int after, int vertical, MMI32 relative, MMI32 *index, MMI32 *start)
+{
+    MMDocumentPane *target;
+    if (*index != MM_DOCUMENT_PANE_NONE)
+        return 0;
+    if (split_view)
+    {
+        target = mm_document_pane_at(tree, split);
+        if (!target || target->view != split_view)
+            return -1;
+    }
+    else
+        split = MM_DOCUMENT_PANE_NONE;
+    return mm_document_pane_add(tree, view, split, after, vertical, relative, index, start);
+}
+
+int mm_document_pane_unregister(MMDocumentPaneTree *tree, const void *view, int window_freeing,
+                                MMI32 *index, MMI32 *start)
+{
+    if (window_freeing || *index == MM_DOCUMENT_PANE_NONE)
+        return 0;
+    if (!mm_document_pane_remove(tree, *index, view, start))
+        return -1;
+    *index = MM_DOCUMENT_PANE_NONE;
+    return 1;
+}
+
+#define PANE_CALL(op) services->call(services->context, op, &request)
+#define PANE_REQUIRE(op) do { int status_ = PANE_CALL(op); if (status_ <= 0) return status_; } while (0)
+
+int mm_document_pane_create(void *owner, void *split, MMU32 flags, MMI32 relative,
+                            const MMDocumentPaneServices *services)
+{
+    MMDocumentPaneRequest request = {0};
+    int status;
+    if (!owner)
+        return 0;
+    request.owner = owner;
+    request.split = split;
+    request.flags = flags;
+    request.relative = relative;
+    status = PANE_CALL(MM_PANE_INIT_OWNER);
+    if (status != 0)
+        return status;
+    status = PANE_CALL(MM_PANE_RELEASE_OWNER);
+    return status < 0 ? status : 0;
+}
+
+int mm_document_pane_window_init(void *window, const MMDocumentPaneServices *services)
+{
+    MMDocumentPaneRequest request = {0};
+    request.owner = window;
+    request.creating = 1;
+    request.relative = MM_GRAPHICS_RELATIVE_ONE;
+    PANE_REQUIRE(MM_PANE_SET_CREATING);
+    PANE_REQUIRE(MM_PANE_NEW_INITIAL);
+    PANE_REQUIRE(MM_PANE_VERIFY_INITIAL);
+    request.creating = 0;
+    return PANE_CALL(MM_PANE_SET_CREATING);
+}
+
+int mm_document_pane_scroll_init(void *pane, void *split, MMU32 flags, MMI32 relative,
+                                 const MMDocumentPaneServices *services)
+{
+    MMDocumentPaneRequest request = {0};
+    request.owner = pane;
+    request.split = split;
+    request.flags = flags;
+    request.relative = relative;
+    request.creating = 1;
+    PANE_REQUIRE(MM_PANE_SET_CREATING);
+    PANE_REQUIRE(MM_PANE_NEW_MOVER);
+    request.vertical = 1;
+    PANE_REQUIRE(MM_PANE_NEW_SCROLLBAR);
+    PANE_REQUIRE(MM_PANE_NEW_SPLITTER);
+    request.vertical = 0;
+    PANE_REQUIRE(MM_PANE_NEW_SCROLLBAR);
+    PANE_REQUIRE(MM_PANE_NEW_SPLITTER);
+    PANE_REQUIRE(MM_PANE_NEW_DISPLAY);
+    PANE_REQUIRE(MM_PANE_REGISTER);
+    request.creating = 0;
+    return PANE_CALL(MM_PANE_SET_CREATING);
+}
+
+int mm_document_pane_window_release(MMGraphicsTreeNode *window, const MMReference *references,
+                                    const MMDocumentPaneServices *services)
+{
+    MMDocumentPaneRequest request = {0};
+    request.owner = window->owner;
+    if (references->count <= 1)
+    {
+        if (window->freeing)
+            PANE_REQUIRE(MM_PANE_RECURSIVE_RELEASE);
+        window->freeing = 1;
+        PANE_REQUIRE(MM_PANE_DISPOSE_TREE);
+    }
+    return PANE_CALL(MM_PANE_RELEASE_GRAPHICS);
+}
+
+#undef PANE_REQUIRE
+#undef PANE_CALL
 
 static MMI32 *child_link(MMDocumentPaneTree *tree, MMI32 parent, MMI32 child)
 {
@@ -265,8 +367,8 @@ int mm_document_panes_valid(MMDocumentPaneTree *tree)
     return used == tree->slots - (MMU32)tree->holes && leaves == mm_document_panes_count(tree);
 }
 
-int mm_document_panes_layout(MMDocumentPaneTree *tree, MMI32 start, const MMDocumentPaneLayoutServices *host,
-                             void *context)
+int mm_document_panes_layout(MMDocumentPaneTree *tree, MMI32 start, const void *pending,
+                             const MMDocumentPaneLayoutServices *host, void *context)
 {
     static const MMPixelRect full = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
     while (start != MM_DOCUMENT_PANE_NONE)
@@ -314,7 +416,7 @@ int mm_document_panes_layout(MMDocumentPaneTree *tree, MMI32 start, const MMDocu
                 {
                     if (!mm_document_pane_remove(tree, index, view, &restart))
                         return 0;
-                    status = host->release(context, view);
+                    status = host->remove(context, view, view != pending);
                     if (status <= 0)
                         return status;
                     break;

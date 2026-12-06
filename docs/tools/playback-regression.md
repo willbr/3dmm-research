@@ -33642,3 +33642,44 @@ build byte for byte. All 49 focused portable x64 checks and 15 classic
 Win32 x64 checks passed. Native SDL passed twelve of thirteen checks
 and reproduced the existing 24-pixel System font metrics failure in
 `font-gdi`.
+
+## C89 Kauai document main-window and scroll-pane lifecycle (6 December 2026)
+
+The engine fixture checks main-window initialization, scroll-pane child
+creation order, and release after ordinary refusal at each creation step.
+It also checks rejection of stale pane IDs, registration of a valid split,
+and release of pane-tree storage before final graphics teardown. Layout
+removes an undersized pending pane from the tree and leaves its release
+to the factory.
+
+The native SDL geometry fixture creates the real scrollbars, splitters,
+and display view. It verifies cleanup when display creation is refused,
+when the new split is immediately too small, and when the window's last
+reference is released. The portable fixture exercises layout with test
+views. The geometry fixture places its window away from the terminal
+overlay so native hit testing can see it.
+
+The engine lifecycle fixture passed on portable x64, native SDL, and
+classic Win32 x86 and x64. The changed C source and fixture compiled
+in strict C89 on Windows x86 and x64 and Linux x64. All 28 C89 syntax
+checks passed, including Marcus. Marcus rebuilt and relaunched.
+
+Studio matched the preceding build's six overlapping-caption canvases,
+selection and view trace, and authored movie byte for byte. Studio
+recreated the shorter-lived caption view after seeking back and reopened
+the saved movie.
+
+All 260 SDL and Marcus seek canvases matched the preceding build and
+preserved its retail pixel comparisons. Static and scrolling caption
+playback suites `20261206T034124Z-734526aa` and
+`20261206T034155Z-137776df` completed six 60-frame captures. They kept
+all 24 prior comparison statuses, including matched frame sequence and
+mixed PCM against retail. Each run used `--min-free-mib 256`.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched the prior
+build byte for byte. All 49 focused portable x64 checks and 15 classic
+Win32 x64 checks passed. Native SDL passed twelve of thirteen checks and
+reproduced the existing 24-pixel System font metrics failure in `font-gdi`.

@@ -1188,13 +1188,13 @@ static int pane_minimum(void *context, void *view, MMPixelPoint *result)
     return 1;
 }
 
-static int pane_release(void *context, void *view)
+static int pane_removed(void *context, void *view, int release)
 {
     PaneProbe *probe = context;
     unsigned index = (unsigned)(*(const char *)view - 'a');
     CHECK(index < 3 && mm_document_pane_at(&probe->tree, probe->ids[index]) == NULL);
     CHECK(mm_document_panes_valid(&probe->tree));
-    pane_event(probe, 'x');
+    pane_event(probe, release ? 'x' : 'p');
     return 1;
 }
 
@@ -1210,11 +1210,12 @@ static int pane_place(void *context, void *view, const MMPixelRect *rect)
 
 static void document_pane_layout(void)
 {
-    static const MMDocumentPaneLayoutServices host = {pane_size, pane_minimum, pane_release, pane_place};
+    static const MMDocumentPaneLayoutServices host = {pane_size, pane_minimum, pane_removed, pane_place};
     PaneProbe probe = {0};
     MMI32 root, branch;
     MMPixelRect bounds, divider;
     MMPixelPoint scrollbar = {17, 16};
+    char pending[] = "b";
     CHECK(mm_document_panes_init(&probe.tree, NULL, 1));
     CHECK(mm_document_pane_add(&probe.tree, "a", MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &probe.ids[0], &root));
     CHECK(mm_document_pane_add(&probe.tree, "c", probe.ids[0], 1, 1, 32768, &probe.ids[2], &root));
@@ -1229,7 +1230,7 @@ static void document_pane_layout(void)
     probe.limits[2].x = 30;
     probe.limits[2].y = 10;
 
-    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "abcABC"));
+    CHECK(mm_document_panes_layout(&probe.tree, root, NULL, &host, &probe) == 1 && !strcmp(probe.trace, "abcABC"));
     CHECK(layout_rect(&probe.placed[0], 0, 0, 65536, 32768));
     CHECK(layout_rect(&probe.placed[1], 0, 32768, 16384, 65536));
     CHECK(layout_rect(&probe.placed[2], 16384, 32768, 65536, 65536));
@@ -1241,16 +1242,22 @@ static void document_pane_layout(void)
 
     probe.size.x = 48;
     probe.count = 0;
-    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "abxcC"));
+    CHECK(mm_document_panes_layout(&probe.tree, root, NULL, &host, &probe) == 1 && !strcmp(probe.trace, "abxcC"));
     CHECK(layout_rect(&probe.placed[2], 0, 32768, 65536, 65536));
 
     probe.size.x = 10;
     probe.size.y = 5;
     mm_document_pane_at(&probe.tree, root)->divider = 0;
     probe.count = 0;
-    CHECK(mm_document_panes_layout(&probe.tree, root, &host, &probe) == 1 && !strcmp(probe.trace, "axcC"));
+    CHECK(mm_document_panes_layout(&probe.tree, root, NULL, &host, &probe) == 1 && !strcmp(probe.trace, "axcC"));
     CHECK(probe.tree.root == probe.ids[2] && layout_rect(&probe.placed[2], 0, 0, 65536, 65536));
     CHECK(mm_document_panes_valid(&probe.tree) && mm_document_panes_count(&probe.tree) == 1);
+    CHECK(mm_document_pane_add(&probe.tree, pending, probe.ids[2], 1, 0, 65536, &probe.ids[1], &root));
+    probe.size.x = 85;
+    probe.size.y = 49;
+    probe.count = 0;
+    CHECK(mm_document_panes_layout(&probe.tree, root, pending, &host, &probe) == 1 && !strcmp(probe.trace, "cbpcC"));
+    CHECK(probe.tree.root == probe.ids[2] && mm_document_panes_count(&probe.tree) == 1);
     CHECK(mm_document_panes_dispose(&probe.tree));
 }
 
@@ -1355,6 +1362,145 @@ static void document_pane_registration(void)
     CHECK(mm_document_pane_add(&tree, &views[0], MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &index, &start));
     CHECK(index == ids[0] && start == index && mm_document_panes_valid(&tree));
     CHECK(mm_document_panes_dispose(&tree) && probe.active == 0 && mm_document_panes_count(&tree) == 0);
+}
+
+typedef struct PaneLifecycleProbe
+{
+    MMDocumentPaneServices services;
+    MMGraphicsTreeNode window;
+    MMReference references;
+    char calls[16];
+    int count, refuse_at, fail_at, scroll, creating, released, disposed;
+    int split;
+} PaneLifecycleProbe;
+
+static int pane_lifecycle_call(void *context, MMDocumentPaneOperation op, const MMDocumentPaneRequest *request)
+{
+    static const char marks[] = "ircnvmbsdg!tx";
+    PaneLifecycleProbe *probe = context;
+    char mark = marks[op];
+    CHECK(request->owner == probe && probe->count < 15);
+    if (request->vertical && (op == MM_PANE_NEW_SCROLLBAR || op == MM_PANE_NEW_SPLITTER))
+        mark = op == MM_PANE_NEW_SCROLLBAR ? 'B' : 'S';
+    probe->calls[probe->count++] = mark;
+    probe->calls[probe->count] = 0;
+    if (probe->count == probe->fail_at)
+        return -61;
+    if (probe->count == probe->refuse_at)
+        return 0;
+    switch (op)
+    {
+    case MM_PANE_INIT_OWNER:
+        if (probe->scroll)
+            return mm_document_pane_scroll_init(request->owner, request->split, request->flags, request->relative,
+                                                 &probe->services);
+        return mm_document_pane_window_init(request->owner, &probe->services);
+    case MM_PANE_RELEASE_OWNER:
+        CHECK(probe->creating);
+        probe->released = 1;
+        break;
+    case MM_PANE_SET_CREATING:
+        probe->creating = request->creating;
+        break;
+    case MM_PANE_NEW_INITIAL:
+        CHECK(probe->creating && !request->split && request->flags == 0 && request->relative == 65536);
+        break;
+    case MM_PANE_VERIFY_INITIAL:
+        CHECK(probe->creating);
+        break;
+    case MM_PANE_REGISTER:
+        CHECK(probe->creating && request->split == &probe->split && request->flags == 5 && request->relative == 12345);
+        break;
+    case MM_PANE_DISPOSE_TREE:
+        CHECK(probe->window.freeing && !probe->disposed);
+        probe->disposed = 1;
+        break;
+    case MM_PANE_RELEASE_GRAPHICS:
+        CHECK(probe->disposed == (probe->references.count <= 1));
+        probe->released = 1;
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static void pane_lifecycle_setup(PaneLifecycleProbe *probe)
+{
+    memset(probe, 0, sizeof(*probe));
+    probe->services.context = probe;
+    probe->services.call = pane_lifecycle_call;
+    probe->window.owner = probe;
+    probe->references.count = 1;
+}
+
+static void document_pane_lifetimes(void)
+{
+    static const char scroll[] = "icmBSbsdgc";
+    PaneLifecycleProbe probe;
+    int step;
+    pane_lifecycle_setup(&probe);
+    CHECK(mm_document_pane_create(NULL, NULL, 0, 0, &probe.services) == 0 && !probe.count);
+    CHECK(mm_document_pane_create(&probe, NULL, 0, 0, &probe.services) == 1 && !strcmp(probe.calls, "icnvc"));
+    CHECK(!probe.creating && !probe.released);
+    pane_lifecycle_setup(&probe);
+    probe.refuse_at = 3;
+    CHECK(mm_document_pane_create(&probe, NULL, 0, 0, &probe.services) == 0 && !strcmp(probe.calls, "icnr"));
+    CHECK(probe.released);
+
+    pane_lifecycle_setup(&probe);
+    probe.scroll = 1;
+    CHECK(mm_document_pane_create(&probe, &probe.split, 5, 12345, &probe.services) == 1 && !strcmp(probe.calls, scroll));
+    CHECK(!probe.creating && !probe.released);
+    for (step = 3; step < (int)strlen(scroll); ++step)
+    {
+        pane_lifecycle_setup(&probe);
+        probe.scroll = 1;
+        probe.refuse_at = step;
+        CHECK(mm_document_pane_create(&probe, &probe.split, 5, 12345, &probe.services) == 0);
+        CHECK(probe.count == step + 1 && !memcmp(probe.calls, scroll, step) && probe.calls[step] == 'r');
+        CHECK(probe.released && probe.creating);
+    }
+    for (step = 1; step <= (int)strlen(scroll); ++step)
+    {
+        pane_lifecycle_setup(&probe);
+        probe.scroll = 1;
+        probe.fail_at = step;
+        CHECK(mm_document_pane_create(&probe, &probe.split, 5, 12345, &probe.services) == -61);
+        CHECK(probe.count == step && !memcmp(probe.calls, scroll, step) && !probe.released);
+    }
+
+    pane_lifecycle_setup(&probe);
+    probe.references.count = 2;
+    CHECK(mm_document_pane_window_release(&probe.window, &probe.references, &probe.services) == 1);
+    CHECK(!strcmp(probe.calls, "x") && !probe.window.freeing && !probe.disposed && probe.released);
+    pane_lifecycle_setup(&probe);
+    CHECK(mm_document_pane_window_release(&probe.window, &probe.references, &probe.services) == 1);
+    CHECK(!strcmp(probe.calls, "tx") && probe.window.freeing && probe.disposed && probe.released);
+    pane_lifecycle_setup(&probe);
+    probe.window.freeing = 1;
+    probe.fail_at = 2;
+    CHECK(mm_document_pane_window_release(&probe.window, &probe.references, &probe.services) == -61);
+    CHECK(!strcmp(probe.calls, "!t") && !probe.disposed && !probe.released);
+}
+
+static void document_pane_registration_guards(void)
+{
+    MMDocumentPaneTree tree;
+    int left = 0, right = 0, other = 0;
+    MMI32 first = MM_DOCUMENT_PANE_NONE, second = MM_DOCUMENT_PANE_NONE, start;
+    CHECK(mm_document_panes_init(&tree, NULL, 1));
+    CHECK(mm_document_pane_register(&tree, &left, NULL, MM_DOCUMENT_PANE_NONE, 0, 0, 65536, &first, &start) == 1);
+    CHECK(mm_document_pane_register(&tree, &left, &other, first, 0, 0, 32768, &first, &start) == 0);
+    CHECK(mm_document_pane_register(&tree, &right, &other, first, 0, 0, 32768, &second, &start) == -1);
+    CHECK(second == MM_DOCUMENT_PANE_NONE && mm_document_panes_count(&tree) == 1);
+    CHECK(mm_document_pane_register(&tree, &right, &left, first, 1, 0, 32768, &second, &start) == 1);
+    CHECK(mm_document_pane_unregister(&tree, &other, 0, &second, &start) == -1);
+    CHECK(mm_document_pane_unregister(&tree, &right, 1, &second, &start) == 0 && second != MM_DOCUMENT_PANE_NONE);
+    CHECK(mm_document_pane_unregister(&tree, &right, 0, &second, &start) == 1 && start == first);
+    CHECK(second == MM_DOCUMENT_PANE_NONE && mm_document_panes_count(&tree) == 1);
+    CHECK(mm_document_pane_unregister(&tree, &right, 0, &second, &start) == 0);
+    CHECK(mm_document_panes_dispose(&tree));
 }
 
 static void document_split_drag(void)
@@ -3288,6 +3434,8 @@ int main(void)
     graphics_window();
     graphics_activation();
     document_pane_layout();
+    document_pane_lifetimes();
+    document_pane_registration_guards();
     document_pane_registration();
     document_split_drag();
     document_scroll_commands();

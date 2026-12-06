@@ -1252,23 +1252,69 @@ bool DocumentMDIWindow::FCmdCloseWnd(PCommand pcmd)
     return fTrue;
 }
 
+struct DocumentMainWindow::LifecycleHost : DocumentStorageHost
+{
+    LifecycleHost() : DocumentStorageHost(nullptr) {}
+
+    MMDocumentPaneServices Services() { return {this, Call}; }
+
+    static int Call(void *context, MMDocumentPaneOperation operation, const MMDocumentPaneRequest *request)
+    {
+        auto window = static_cast<PDocumentMainWindow>(static_cast<PGraphicsObject>(request->owner));
+        return static_cast<LifecycleHost *>(context)->Guard([&] {
+            switch (operation)
+            {
+            case MM_PANE_INIT_OWNER:
+                return int(window->_FInit());
+            case MM_PANE_RELEASE_OWNER:
+                window->Release();
+                break;
+            case MM_PANE_SET_CREATING:
+                window->_fCreating = request->creating != 0;
+                break;
+            case MM_PANE_NEW_INITIAL:
+                static_assert(krelOne == MM_GRAPHICS_RELATIVE_ONE && fdsgNil == 0, "initial pane flags and fraction");
+                return int(window->_pdocb->PdsgNew(window, static_cast<PDocumentScrollGraphicsObject>(request->split),
+                                                  request->flags, request->relative) != nullptr);
+            case MM_PANE_VERIFY_INITIAL:
+                Assert(window->Cdsg() == 1, "the initial document pane was not registered");
+                break;
+            case MM_PANE_RECURSIVE_RELEASE:
+                Assert(false, "we're recursing into the destructor!");
+                break;
+            case MM_PANE_DISPOSE_TREE:
+            {
+                DocumentStorageHost storage(&window->_panes.storage);
+                AssertDo(mm_document_panes_dispose(&window->_panes), "invalid document pane storage");
+                storage.Rethrow();
+                break;
+            }
+            case MM_PANE_RELEASE_GRAPHICS:
+                window->DocumentMainWindow_PAR::Release();
+                break;
+            default:
+                return 0;
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Static method to create a new DocumentMainWindow (document window) based on the given
     document.
 ***************************************************************************/
 PDocumentMainWindow DocumentMainWindow::PdmwNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb)
 {
-    PDocumentMainWindow pdmw;
-
-    pdmw = NewObj DocumentMainWindow(pdocb, pgcb);
-    if (!pdmw->_FInit())
-    {
-        ReleasePpo(&pdmw);
+    auto window = NewObj DocumentMainWindow(pdocb, pgcb);
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_pane_create(static_cast<PGraphicsObject>(window), nullptr, 0, 0, &services);
+    host.Rethrow();
+    if (result <= 0)
         return pvNil;
-    }
-
-    AssertPo(pdmw, 0);
-    return pdmw;
+    AssertPo(window, 0);
+    return window;
 }
 
 /***************************************************************************
@@ -1293,15 +1339,10 @@ DocumentMainWindow::DocumentMainWindow(PDocumentBase pdocb, PGraphicsObjectBlock
 void DocumentMainWindow::Release(void)
 {
     AssertThis(fobjAssertFull);
-    if (_references.count <= 1)
-    {
-        Assert(!FFreeing(), "we're recursing into the destructor!");
-        MarkFreeing();
-        DocumentStorageHost host(&_panes.storage);
-        AssertDo(mm_document_panes_dispose(&_panes), "invalid document pane storage");
-        host.Rethrow();
-    }
-    DocumentMainWindow_PAR::Release();
+    LifecycleHost host;
+    const auto services = host.Services();
+    mm_document_pane_window_release(_TreeNode(), &_references, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1309,15 +1350,11 @@ void DocumentMainWindow::Release(void)
 ***************************************************************************/
 bool DocumentMainWindow::_FInit(void)
 {
-    _fCreating = fTrue;
-
-    // create a lone dsg
-    if (pvNil == _pdocb->PdsgNew(this, pvNil, fdsgNil, krelOne))
-        return fFalse;
-    Assert(Cdsg() == 1, "the initial document pane was not registered");
-
-    _fCreating = fFalse;
-    return fTrue;
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_pane_window_init(static_cast<PGraphicsObject>(this), &services);
+    host.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************
@@ -1337,32 +1374,25 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
 {
     AssertThis(fobjAssertFull);
     AssertIn(rel, 0, krelOne + 1);
-    if (pdsg->_paneIndex != MM_DOCUMENT_PANE_NONE)
-        return fFalse;
-
     const auto split = pdsgSplit ? pdsgSplit->_paneIndex : MM_DOCUMENT_PANE_NONE;
-    if (pdsgSplit)
-    {
-        const auto pane = mm_document_pane_at(&_panes, split);
-        if (!pane || pane->view != pdsgSplit)
-        {
-            Bug("cannot split an unregistered document pane");
-            return fFalse;
-        }
-    }
 
     MMI32 start;
     {
         DocumentStorageHost host(&_panes.storage);
-        const auto added = mm_document_pane_add(&_panes, pdsg, split, (grfdsg & fdsgAfter) != 0,
-                                                (grfdsg & fdsgVert) != 0, rel, &pdsg->_paneIndex, &start);
+        const auto result = mm_document_pane_register(&_panes, pdsg, pdsgSplit, split, (grfdsg & fdsgAfter) != 0,
+                                                      (grfdsg & fdsgVert) != 0, rel, &pdsg->_paneIndex, &start);
         host.Rethrow();
-        if (!added)
+        if (result < 0)
+        {
+            Bug("cannot split an unregistered document pane");
+            return fFalse;
+        }
+        if (!result)
             return fFalse;
     }
-    _Layout(start);
+    _Layout(start, pdsg);
     AssertThis(fobjAssertFull);
-    return fTrue;
+    return pdsg->_paneIndex != MM_DOCUMENT_PANE_NONE;
 }
 
 /***************************************************************************
@@ -1370,20 +1400,18 @@ bool DocumentMainWindow::FAddDsg(PDocumentScrollGraphicsObject pdsg, PDocumentSc
 ***************************************************************************/
 void DocumentMainWindow::RemoveDsg(PDocumentScrollGraphicsObject pdsg)
 {
-    if (FFreeing() || pdsg->_paneIndex == MM_DOCUMENT_PANE_NONE)
-        return;
-
     MMI32 start;
-    if (!mm_document_pane_remove(&_panes, pdsg->_paneIndex, pdsg, &start))
+    const auto result = mm_document_pane_unregister(&_panes, pdsg, FFreeing(), &pdsg->_paneIndex, &start);
+    if (result < 0)
     {
         Bug("cannot remove an unregistered document pane");
         return;
     }
-    pdsg->_paneIndex = MM_DOCUMENT_PANE_NONE;
-    _Layout(start);
+    if (result > 0)
+        _Layout(start);
 }
 
-void DocumentMainWindow::_Layout(MMI32 start)
+void DocumentMainWindow::_Layout(MMI32 start, PDocumentScrollGraphicsObject pending)
 {
     AssertThis(0);
     struct LayoutHost
@@ -1408,11 +1436,12 @@ void DocumentMainWindow::_Layout(MMI32 start)
                 return 1;
             });
         },
-        [](void *context, void *view) {
+        [](void *context, void *view, int release) {
             return static_cast<LayoutHost *>(context)->errors.Guard([&] {
                 auto pane = static_cast<PDocumentScrollGraphicsObject>(view);
                 pane->_paneIndex = MM_DOCUMENT_PANE_NONE;
-                ReleasePpo(&pane);
+                if (release)
+                    pane->Release();
                 return 1;
             });
         },
@@ -1429,7 +1458,7 @@ void DocumentMainWindow::_Layout(MMI32 start)
             });
         }};
     LayoutHost host(this);
-    const auto result = mm_document_panes_layout(&_panes, start, &services, &host);
+    const auto result = mm_document_panes_layout(&_panes, start, pending, &services, &host);
     host.errors.Rethrow();
     if (!result)
         Bug("corrupt document pane tree");
@@ -1544,6 +1573,69 @@ ON_CID_ME(cidDoScroll, &DocumentScrollGraphicsObject::FCmdScroll, pvNil)
 ON_CID_ME(cidEndScroll, &DocumentScrollGraphicsObject::FCmdScroll, pvNil)
 END_CMD_MAP_NIL()
 
+struct DocumentScrollGraphicsObject::LifecycleHost : DocumentStorageHost
+{
+    GraphicsObjectBlock block;
+    PDocumentMainWindow window = nullptr;
+
+    LifecycleHost() : DocumentStorageHost(nullptr) {}
+
+    MMDocumentPaneServices Services() { return {this, Call}; }
+
+    static int Call(void *context, MMDocumentPaneOperation operation, const MMDocumentPaneRequest *request)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        auto pane = static_cast<PDocumentScrollGraphicsObject>(static_cast<PGraphicsObject>(request->owner));
+        auto split = static_cast<PDocumentScrollGraphicsObject>(request->split);
+        auto &block = host.block;
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_PANE_INIT_OWNER:
+                return int(pane->_FInit(split, request->flags, request->relative));
+            case MM_PANE_RELEASE_OWNER:
+                pane->Release();
+                break;
+            case MM_PANE_SET_CREATING:
+                pane->_fCreating = request->creating != 0;
+                break;
+            case MM_PANE_NEW_MOVER:
+                return int(DocumentScrollSplitMover::PdssmNew(pane) != nullptr);
+            case MM_PANE_NEW_SCROLLBAR:
+            {
+                const auto axis = request->vertical ? fscbVert : fscbHorz;
+                if (request->vertical)
+                    block.Set(khidVScroll, pane);
+                else
+                    block._hid = khidHScroll;
+                const auto inset = request->vertical ? DocumentScrollWindowSplitter::DypNormal()
+                                                    : DocumentScrollWindowSplitter::DxpNormal();
+                ScrollBar::GetStandardRc(axis | fscbShowBottom | fscbShowRight, &block._rcAbs, &block._rcRel, inset);
+                return int(ScrollBar::PscbNew(&block, axis) != nullptr);
+            }
+            case MM_PANE_NEW_SPLITTER:
+                return int(DocumentScrollWindowSplitter::PdsspNew(pane, request->vertical ? fdsspVert : fdsspHorz) != nullptr);
+            case MM_PANE_NEW_DISPLAY:
+            {
+                host.window = pane->Pdmw();
+                AssertBasePo(host.window, 0);
+                auto document = host.window->Pdocb();
+                AssertBasePo(document, 0);
+                block._hid = khidDdg;
+                ScrollBar::GetClientRc(fscbHorz | fscbVert | fscbShowBottom | fscbShowRight, &block._rcAbs, &block._rcRel);
+                pane->_pddg = document->PddgNew(&block);
+                return int(pane->_pddg != nullptr);
+            }
+            case MM_PANE_REGISTER:
+                return int(host.window->FAddDsg(pane, split, request->flags, request->relative));
+            default:
+                return 0;
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Static method to create a new DocumentScrollGraphicsObject.
 ***************************************************************************/
@@ -1551,19 +1643,16 @@ PDocumentScrollGraphicsObject DocumentScrollGraphicsObject::PdsgNew(PDocumentMai
 {
     AssertPo(pdmw, 0);
     Assert(pvNil != pdsgSplit || pdmw->Cdsg() == 0, "must split an existing DocumentScrollGraphicsObject");
-    PDocumentScrollGraphicsObject pdsg;
     GraphicsObjectBlock gcb(khidDsg, pdmw);
-
-    if (pvNil == (pdsg = NewObj DocumentScrollGraphicsObject(&gcb)))
+    auto pane = NewObj DocumentScrollGraphicsObject(&gcb);
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_pane_create(static_cast<PGraphicsObject>(pane), pdsgSplit, grfdsg, rel, &services);
+    host.Rethrow();
+    if (result <= 0)
         return pvNil;
-
-    if (!pdsg->_FInit(pdsgSplit, grfdsg, rel))
-    {
-        ReleasePpo(&pdsg);
-        return pvNil;
-    }
-    AssertPo(pdsg, 0);
-    return pdsg;
+    AssertPo(pane, 0);
+    return pane;
 }
 
 /***************************************************************************
@@ -1589,48 +1678,11 @@ DocumentScrollGraphicsObject::~DocumentScrollGraphicsObject(void)
 bool DocumentScrollGraphicsObject::_FInit(PDocumentScrollGraphicsObject pdsgSplit, ulong grfdsg, long rel)
 {
     Assert(pvNil != pdsgSplit || Pdmw()->Cdsg() == 0, "must split an existing DocumentScrollGraphicsObject");
-    PDocumentMainWindow pdmw;
-    PDocumentBase pdocb;
-
-    _fCreating = fTrue;
-
-    // create the split mover
-    if (pvNil == DocumentScrollSplitMover::PdssmNew(this))
-        return fFalse;
-
-    // Create the scroll bars and split boxes
-    GraphicsObjectBlock gcb(khidVScroll, this);
-    ScrollBar::GetStandardRc(fscbVert | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel,
-                             DocumentScrollWindowSplitter::DypNormal());
-    if (pvNil == ScrollBar::PscbNew(&gcb, fscbVert) || pvNil == DocumentScrollWindowSplitter::PdsspNew(this, fdsspVert))
-    {
-        return fFalse;
-    }
-
-    gcb._hid = khidHScroll;
-    ScrollBar::GetStandardRc(fscbHorz | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel,
-                             DocumentScrollWindowSplitter::DxpNormal());
-    if (pvNil == ScrollBar::PscbNew(&gcb, fscbHorz) || pvNil == DocumentScrollWindowSplitter::PdsspNew(this, fdsspHorz))
-    {
-        return fFalse;
-    }
-
-    // create a ddg
-    pdmw = Pdmw();
-    AssertBasePo(pdmw, 0);
-    pdocb = pdmw->Pdocb();
-    AssertBasePo(pdocb, 0);
-    gcb._hid = khidDdg;
-    ScrollBar::GetClientRc(fscbHorz | fscbVert | fscbShowBottom | fscbShowRight, &gcb._rcAbs, &gcb._rcRel);
-    if (pvNil == (_pddg = pdocb->PddgNew(&gcb)))
-        return fFalse;
-
-    // add ourselves to the pdmw
-    if (!pdmw->FAddDsg(this, pdsgSplit, grfdsg, rel))
-        return fFalse;
-
-    _fCreating = fFalse;
-    return fTrue;
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_pane_scroll_init(static_cast<PGraphicsObject>(this), pdsgSplit, grfdsg, rel, &services);
+    host.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************

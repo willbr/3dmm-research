@@ -75,6 +75,65 @@ class SplitDocumentProbe : public DocumentBase
     }
 };
 
+#ifdef WIN
+class PaneFactoryDocument : public DocumentBase
+{
+  public:
+    bool refuse = false;
+    bool sawControls = false;
+
+    PDocumentDisplayGraphicsObject PddgNew(PGraphicsObjectBlock block) override
+    {
+        unsigned scrollbars = 0, splitters = 0, movers = 0;
+        for (auto child = block->_pgob->PgobFirstChild(); child; child = child->PgobNextSib())
+        {
+            scrollbars += child->FIs(kclsScrollBar);
+            splitters += child->FIs(kclsDocumentScrollWindowSplitter);
+            movers += child->FIs(kclsDocumentScrollSplitMover);
+        }
+        sawControls = scrollbars == 2 && splitters == 2 && movers == 1;
+        return refuse ? nullptr : DocumentBase::PddgNew(block);
+    }
+};
+
+static int CheckPaneFactory(PGraphicsObject root)
+{
+    vwig.hinst = GetModuleHandle(nullptr);
+    vpcex = GuiCommandExecutionManager::PgcexNew(20, 20);
+    CHECK(vpcex && root->Hwnd());
+    auto document = NewObj PaneFactoryDocument;
+    CHECK(document);
+    const auto references = document->CactRef();
+    RC bounds(1, 1, 61, 45);
+    GraphicsObjectBlock block(7129, root, fgobNil, kginMark, &bounds);
+
+    document->refuse = true;
+    CHECK(!document->PdmwNew(&block) && document->sawControls);
+    CHECK(!root->PgobChildFromHid(7129) && !document->PddgGet(0) && document->CactRef() == references);
+
+    document->refuse = false;
+    document->sawControls = false;
+    auto window = document->PdmwNew(&block);
+    CHECK(window && document->sawControls && window->Cdsg() == 1);
+    auto first = static_cast<PDocumentScrollGraphicsObject>(window->PgobChildFromCls(kclsDocumentScrollGraphicsObject));
+    auto display = document->PddgActive();
+    CHECK(first && display && display->PgobPar() == first && document->CactRef() == references + 1);
+
+    CHECK(!document->PdsgNew(window, first, fdsgHorz | fdsgAfter, krelOne));
+    CHECK(window->Cdsg() == 1 && window->PgobFirstChild() == first && !first->PgobNextSib());
+    CHECK(document->PddgGet(0) == display && !document->PddgGet(1) && document->CactRef() == references + 1);
+
+    window->AddRef();
+    window->Release();
+    CHECK(window->Cdsg() == 1 && window->CactRef() == 1);
+    window->Release();
+    CHECK(!root->PgobChildFromHid(7129) && !document->PddgGet(0) && document->CactRef() == references);
+    document->Release();
+    ReleasePpo(&vpcex);
+    return 0;
+}
+#endif
+
 static SDL_Event dragMotion;
 static int dragPresents;
 static bool dragEventsQueued = true;
@@ -112,7 +171,7 @@ int main()
     // topmost dialogs. Native global hit testing correctly respects occlusion.
     RECT workArea;
     CHECK(SystemParametersInfo(SPI_GETWORKAREA, 0, &workArea, 0));
-    CHECK(SetWindowPos(nativeWindow, HWND_TOPMOST, workArea.left + 32, workArea.top + 32, 0, 0,
+    CHECK(SetWindowPos(nativeWindow, HWND_TOPMOST, workArea.right - 128, workArea.bottom - 128, 0, 0,
                        SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW));
     RC parentBounds(10, 7, 40, 35), childBounds(3, 4, 18, 19);
     GraphicsObjectBlock parentBlock(7123, root, fgobNil, kginMark, &parentBounds);
@@ -297,8 +356,13 @@ int main()
     CHECK(windowWithPanes->Cdsg() == 1 && !windowWithPanes->PgobFromGrid(thirdGrid));
     secondPane->GetRc(&paneBounds, cooParent);
     CHECK(paneBounds == expectedFull);
+    CHECK(!document->PdsgNew(windowWithPanes, secondPane, fdsgHorz | fdsgAfter, krelOne));
+    CHECK(windowWithPanes->Cdsg() == 1 && !secondPane->PgobNextSib() && windowWithPanes->PgobFirstChild() == secondPane);
     windowWithPanes->Release();
     document->Release();
+#ifdef WIN
+    CHECK(CheckPaneFactory(root) == 0);
+#endif
 
     child->Release();
     CHECK(!root->PgobFromGrid(childGrid));

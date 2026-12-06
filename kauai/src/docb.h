@@ -325,7 +325,8 @@ class DocumentMainWindow : public DocumentMainWindow_PAR
     virtual bool _FInit(void);
     virtual void _NewRc(void);
 
-    void _Layout(MMI32 start);
+    struct LifecycleHost;
+    void _Layout(MMI32 start, PDocumentScrollGraphicsObject pending = nullptr);
 
   public:
     static PDocumentMainWindow PdmwNew(PDocumentBase pdocb, PGraphicsObjectBlock pgcb);
@@ -364,6 +365,7 @@ class DocumentScrollGraphicsObject : public DocumentScrollGraphicsObject_PAR
   private:
     MMI32 _paneIndex;
     PDocumentDisplayGraphicsObject _pddg;
+    struct LifecycleHost;
 
   protected:
     DocumentScrollGraphicsObject(PGraphicsObjectBlock pgcb);

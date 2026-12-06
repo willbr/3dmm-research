@@ -2,6 +2,7 @@
 #define MM_ENGINE_DOCUMENT_PANES_H
 #include "collections.h"
 #include "graphics_drag.h"
+#include "graphics_tree.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,18 +49,61 @@ int mm_document_panes_valid(MMDocumentPaneTree *);
 /* Find the divider reached by the first left link on the way up from a leaf. */
 MMI32 mm_document_pane_edge(MMDocumentPaneTree *, MMI32 index);
 
+/* Negative results report an invalid split or stale ID. A zero result
+ * leaves registration unchanged. Unregistration clears the live ID. */
+int mm_document_pane_register(MMDocumentPaneTree *, void *view, const void *split_view, MMI32 split,
+                              int after, int vertical, MMI32 relative, MMI32 *index, MMI32 *start);
+int mm_document_pane_unregister(MMDocumentPaneTree *, const void *view, int window_freeing,
+                                MMI32 *index, MMI32 *start);
+
+typedef enum MMDocumentPaneOperation
+{
+    MM_PANE_INIT_OWNER, MM_PANE_RELEASE_OWNER, MM_PANE_SET_CREATING,
+    MM_PANE_NEW_INITIAL, MM_PANE_VERIFY_INITIAL, MM_PANE_NEW_MOVER,
+    MM_PANE_NEW_SCROLLBAR, MM_PANE_NEW_SPLITTER, MM_PANE_NEW_DISPLAY, MM_PANE_REGISTER,
+    MM_PANE_RECURSIVE_RELEASE, MM_PANE_DISPOSE_TREE, MM_PANE_RELEASE_GRAPHICS
+} MMDocumentPaneOperation;
+
+typedef struct MMDocumentPaneRequest
+{
+    void *owner, *split;
+    MMU32 flags;
+    MMI32 relative;
+    int creating, vertical;
+} MMDocumentPaneRequest;
+
+typedef struct MMDocumentPaneServices
+{
+    void *context;
+    /* INIT_OWNER, NEW operations and REGISTER can return zero on refusal.
+     * Negative results stop the sequence with completed effects intact. */
+    int (*call)(void *, MMDocumentPaneOperation, const MMDocumentPaneRequest *);
+} MMDocumentPaneServices;
+
+/* The host supplies a new owner. A refused initialization releases the
+ * owner and its children through the normal graphics-object lifetime. */
+int mm_document_pane_create(void *owner, void *split, MMU32 flags, MMI32 relative,
+                            const MMDocumentPaneServices *);
+int mm_document_pane_window_init(void *window, const MMDocumentPaneServices *);
+int mm_document_pane_scroll_init(void *pane, void *split, MMU32 flags, MMI32 relative,
+                                 const MMDocumentPaneServices *);
+/* Discard the borrowed pane tree before final graphics release. The
+ * terminal graphics callback may destroy the owner. */
+int mm_document_pane_window_release(MMGraphicsTreeNode *, const MMReference *, const MMDocumentPaneServices *);
+
 typedef struct MMDocumentPaneLayoutServices
 {
     MMPixelPoint (*size)(void *);
     int (*minimum)(void *, void *view, MMPixelPoint *);
-    int (*release)(void *, void *view);
+    int (*remove)(void *, void *view, int release);
     int (*place)(void *, void *view, const MMPixelRect *relative);
 } MMDocumentPaneLayoutServices;
 
-/* Lay out fractions, remove panes that fall below their minima and restart
- * at the survivor. Publish pane rectangles after the minimum-size pass.
- * A lone root remains live even if it is smaller than its minimum. */
-int mm_document_panes_layout(MMDocumentPaneTree *, MMI32 start, const MMDocumentPaneLayoutServices *, void *context);
+/* Remove panes below their minima and restart at the survivor before
+ * publishing rectangles. Keep a lone root even below its minimum.
+ * A removed pending pane remains owned by the caller. */
+int mm_document_panes_layout(MMDocumentPaneTree *, MMI32 start, const void *pending,
+                              const MMDocumentPaneLayoutServices *, void *context);
 
 void mm_document_pane_divider(const MMDocumentPane *, MMPixelPoint window, MMPixelPoint scrollbar,
                               MMPixelRect *bounds, MMPixelRect *divider);

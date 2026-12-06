@@ -9203,8 +9203,13 @@ input during the drag and presents each complete update.
 `document_panes.c` owns the pane tree, stable slot IDs, layout, splitter
 geometry and drag limits. It reserves both slots before linking a split,
 promotes the sibling subtree on removal, and checks pane minima before
-publishing positions. Kauai supplies the allocator and callbacks for pane
-size, placement and release.
+publishing positions. It sequences main-window and scroll-pane creation,
+including both scrollbars and splitters, and releases the owner if
+initialization is refused. A pane removed during its first layout stays
+owned by the factory until cleanup. Final window release discards the
+pane tree before releasing the native children. Kauai supplies the
+allocator, native control creation, and callbacks for size, placement and
+release.
 `document_scroll.c` selects the document scroll axis and action, refreshes
 vertical then horizontal bars, and shares horizontal line, page and absolute
 movement between the rich-text and byte-stream views. It selects the first
