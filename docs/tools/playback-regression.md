@@ -34322,3 +34322,30 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio object queries (6 December 2026)
+
+The engine fixture checks missing scenes and objects, hidden objects that
+still exist, text-box origins, packed signed coordinates, and actor
+center hits. It checks seeded fallback points against the legacy random
+sequence and verifies the final probe with an exhausted retry budget.
+
+Classic Studio returned identical existence and location responses
+across four authoring fixtures and 13 scene/frame positions. A common
+random seed made the fallback coordinates directly comparable. The
+comparison covered 57 existing-object queries, including hidden objects,
+and 385 missing-object queries per build.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 81 portable checks passed. Classic
+Win32 passed six x86 checks and 20 of 21 x64 checks on the first run.
+The intermittent `movie-save-load` failure passed on isolated retry.
+Native SDL passed 18 of 19 checks and reproduced the existing System
+font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T071251Z-0e8b6b13` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

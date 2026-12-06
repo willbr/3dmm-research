@@ -3270,6 +3270,99 @@ static int hover_listener(void)
     return 0;
 }
 
+typedef struct ObjectQueryProbe
+{
+    int object, other, found, visible, hit_at, picks;
+    int calls, observed, fail_at;
+    MMI32 x, y, id;
+} ObjectQueryProbe;
+
+static int object_query_probe(void *context, MMMovieObjectQueryEffect effect, MMMovieObjectQueryRequest *request)
+{
+    static const MMPixelRect bounds = {70, 55, 111, 95};
+    ObjectQueryProbe *probe = context;
+    ++probe->calls;
+    probe->observed |= 1 << effect;
+    if (probe->calls == probe->fail_at)
+        return -79;
+    switch (effect)
+    {
+    case MM_MOVIE_QUERY_FIND_ACTOR:
+    case MM_MOVIE_QUERY_FIND_TEXT:
+        probe->id = request->id;
+        request->object = probe->found ? &probe->object : NULL;
+        break;
+    case MM_MOVIE_QUERY_ACTOR_GEOMETRY:
+    case MM_MOVIE_QUERY_TEXT_ORIGIN:
+        if (request->object != &probe->object)
+            return -80;
+        request->x = probe->x;
+        request->y = probe->y;
+        request->bounds = bounds;
+        return probe->visible;
+    case MM_MOVIE_QUERY_PICK_ACTOR:
+        if (request->object != &probe->object)
+            return -80;
+        ++probe->picks;
+        request->picked = probe->picks == probe->hit_at ? &probe->object : &probe->other;
+        break;
+    }
+    return 1;
+}
+
+static int movie_object_queries(void)
+{
+    ObjectQueryProbe probe = {0};
+    MMMovieObjectQueryServices services;
+    MMI32 result;
+    int actor, fault;
+    services.context = &probe;
+    services.call = object_query_probe;
+    CHECK(mm_movie_query_object(1, 0, 5, 0, NULL, &result) == 0 && result == 0);
+    CHECK(mm_movie_query_object(1, 1, 5, 0, NULL, &result) == 0 && result == -1);
+    for (actor = 0; actor < 2; ++actor)
+    {
+        int find = actor ? MM_MOVIE_QUERY_FIND_ACTOR : MM_MOVIE_QUERY_FIND_TEXT;
+        int geometry = actor ? MM_MOVIE_QUERY_ACTOR_GEOMETRY : MM_MOVIE_QUERY_TEXT_ORIGIN;
+        memset(&probe, 0, sizeof(probe));
+        CHECK(mm_movie_query_object(actor, 0, 5, 0, &services, &result) == 0 && result == 0);
+        CHECK(mm_movie_query_object(actor, 1, 5, 0, &services, &result) == 0 && result == -1);
+        CHECK(probe.observed == 1 << find && probe.calls == 2 && probe.id == 5);
+        probe.found = 1;
+        CHECK(mm_movie_query_object(actor, 0, 7, 0, &services, &result) == 1 && result == 1);
+        CHECK(probe.observed == 1 << find && probe.calls == 3 && probe.id == 7);
+        CHECK(mm_movie_query_object(actor, 1, 7, 0, &services, &result) == 0 && result == -1);
+        CHECK(probe.observed == ((1 << find) | (1 << geometry)) && probe.calls == 5 && !probe.picks);
+        probe.visible = 1;
+        probe.x = 91;
+        probe.y = 64;
+        probe.hit_at = 1;
+        CHECK(mm_movie_query_object(actor, 1, 7, 0, &services, &result) == 1 && result == 0x005b0040);
+        CHECK(probe.calls == 7 + actor && probe.picks == actor);
+    }
+
+    probe.picks = 0;
+    probe.hit_at = 3;
+    CHECK(mm_movie_query_object(1, 1, 7, 0x12345678UL, &services, &result) == 1 && probe.picks == 3);
+    CHECK(result == 0x005e0016);
+    probe.picks = 0;
+    probe.hit_at = 1001;
+    CHECK(mm_movie_query_object(1, 1, 7, 0, &services, &result) == 0 && result == -1 && probe.picks == 1001);
+    probe.x = -2;
+    probe.y = 20;
+    CHECK(mm_movie_query_object(0, 1, 7, 0, &services, &result) == 1 && result == -131052L);
+    probe.y = -2;
+    CHECK(mm_movie_query_object(0, 1, 7, 0, &services, &result) == 1 && result == -2);
+    for (fault = 1; fault <= 4; ++fault)
+    {
+        probe.calls = probe.picks = 0;
+        probe.fail_at = fault;
+        CHECK(mm_movie_query_object(1, 1, 7, 0, &services, &result) == -79);
+        CHECK(result == -1 && probe.calls == fault);
+    }
+    return 0;
+}
+
 typedef struct KeyRepeatProbe
 {
     char calls[16];
@@ -4332,7 +4425,7 @@ int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
-        hover_clipboard() || hover_listener() || view_key_repeat() ||
+        hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||

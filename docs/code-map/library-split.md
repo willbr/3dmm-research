@@ -6355,6 +6355,14 @@ before applying the override and keeps each outstanding restore pending
 until it succeeds. If slowing the speed fails after changing the delay,
 the controller tries to roll back the delay immediately.
 
+Studio's classic existence and location messages use the object query
+in `movie_edit.c`. The query looks up an actor ID or text-box index and
+returns the same packed coordinates. It reports a text box's top-left
+corner and uses the actor center when it hits the requested actor.
+When the center misses, the legacy random generator tries points from
+the view origin to the actor's right and bottom edges. Studio supplies
+scene lookups, geometry, and renderer hit tests.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

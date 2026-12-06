@@ -2928,6 +2928,68 @@ void Movie::DoTrans(PGraphicsEnvironment pgnvDst, PGraphicsEnvironment pgnvSrc, 
     _playback.transition = transNil;
 }
 
+static long QueryMovieObject(PScene scene, bool actor, bool location, long id)
+{
+    struct QueryHost : DocumentStorageHost
+    {
+        PScene scene;
+        explicit QueryHost(PScene scene) : DocumentStorageHost(nullptr), scene(scene) {}
+    } host(scene);
+    const MMMovieObjectQueryServices services{&host, [](void *context, MMMovieObjectQueryEffect effect,
+                                                      MMMovieObjectQueryRequest *request) {
+        auto &h = *static_cast<QueryHost *>(context);
+        return h.Guard([&] {
+            switch (effect)
+            {
+            case MM_MOVIE_QUERY_FIND_ACTOR:
+                request->object = h.scene->PactrFromArid(request->id);
+                break;
+            case MM_MOVIE_QUERY_FIND_TEXT:
+                request->object = h.scene->PtboxFromItbox(request->id);
+                break;
+            case MM_MOVIE_QUERY_ACTOR_GEOMETRY: {
+                auto actor = static_cast<PActor>(request->object);
+                AssertPo(actor, 0);
+                if (!actor->FIsInView())
+                    return 0;
+                LegacyLong x, y;
+                RC bounds;
+                actor->GetCenter(&x, &y);
+                actor->GetRcBounds(&bounds);
+                request->x = x;
+                request->y = y;
+                request->bounds = {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+                break;
+            }
+            case MM_MOVIE_QUERY_PICK_ACTOR: {
+                long part;
+                request->picked = h.scene->PactrFromPt(request->x, request->y, &part);
+                break;
+            }
+            case MM_MOVIE_QUERY_TEXT_ORIGIN: {
+                auto text = static_cast<PTBOX>(request->object);
+                AssertPo(text, 0);
+                if (!text->FIsVisible())
+                    return 0;
+                RC bounds;
+                text->GetRc(&bounds);
+                request->x = bounds.xpLeft;
+                request->y = bounds.ypTop;
+                break;
+            }
+            }
+            return 1;
+        });
+    }};
+    if (scene)
+        AssertPo(scene, 0);
+    const MMU32 ticks = scene && actor && location ? TsCurrentSystem() : 0;
+    MMI32 result;
+    mm_movie_query_object(actor, location, id, ticks, scene ? &services : nullptr, &result);
+    host.Rethrow();
+    return result;
+}
+
 /***************************************************************************
  *
  * Used to query if an actor or tbox exists.
@@ -2944,19 +3006,7 @@ long Movie::LwQueryExists(long lwType, long lwId)
 {
     AssertThis(0);
     AssertIn(lwType, 0, 2);
-
-    if (Pscen() == pvNil)
-    {
-        return (0);
-    }
-    AssertPo(Pscen(), 0);
-
-    if (lwType == 1)
-    {
-        return (Pscen()->PactrFromArid(lwId) != pvNil ? 1 : 0);
-    }
-
-    return (Pscen()->PtboxFromItbox(lwId) != pvNil ? 1 : 0);
+    return QueryMovieObject(Pscen(), lwType == 1, false, lwId);
 }
 
 /***************************************************************************
@@ -2975,70 +3025,7 @@ long Movie::LwQueryLocation(long lwType, long lwId)
 {
     AssertThis(0);
     AssertIn(lwType, 0, 2);
-
-    PActor pactr;
-    PTBOX ptbox;
-    LegacyLong xp, yp;
-    RC rc;
-
-    if (Pscen() == pvNil)
-    {
-        return (-1);
-    }
-    AssertPo(Pscen(), 0);
-
-    if (lwType == 1)
-    {
-        RC rcBounds;
-        long cactGuessPt = 0;
-        Random rnd;
-        long ibset;
-
-        pactr = Pscen()->PactrFromArid(lwId);
-        if (pactr == pvNil)
-        {
-            return (-1);
-        }
-
-        AssertPo(pactr, 0);
-        if (!pactr->FIsInView())
-        {
-            return (-1);
-        }
-
-        pactr->GetCenter(&xp, &yp);
-        pactr->GetRcBounds(&rcBounds);
-        // The center of the actor may not be a selectable point (as in
-        // an arched spletter), so try some random points if the center
-        // point doesn't select the actor.
-        while (pactr != Pscen()->PactrFromPt(xp, yp, &ibset) && cactGuessPt < 1000)
-        {
-            cactGuessPt++;
-            xp = rnd.LwNext(rcBounds.Dxp() + rcBounds.xpLeft);
-            yp = rnd.LwNext(rcBounds.Dyp() + rcBounds.ypTop);
-        }
-        if (cactGuessPt == 1000)
-        {
-            xp = -1;
-            yp = -1;
-        }
-        return ((xp << 16) | yp);
-    }
-
-    ptbox = Pscen()->PtboxFromItbox(lwId);
-    if (ptbox == pvNil)
-    {
-        return (-1);
-    }
-
-    AssertPo(ptbox, 0);
-    if (!ptbox->FIsVisible())
-    {
-        return (-1);
-    }
-
-    ptbox->GetRc(&rc);
-    return ((rc.xpLeft << 16) | rc.ypTop);
+    return QueryMovieObject(Pscen(), lwType == 1, true, lwId);
 }
 
 /***************************************************************************

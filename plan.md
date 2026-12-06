@@ -3655,9 +3655,11 @@ Playback renders before publishing damage to the registered views.
 C89 now manages viewport keyboard repeat during pointer gestures. It
 honors the normal repeat preference, resets the SDL filter on release,
 and saves and restores the classic Windows repeat settings.
-Next, move Studio's actor and text-box location query into C89,
-including the hit-test fallback when an actor's visual center cannot
-be picked.
+C89 now answers Studio's actor and text-box existence and location
+queries. It packs the returned coordinates and searches for a pickable
+point when an actor's visual center misses.
+Next, move the classic Windows movie-position request into C89,
+including scene switching, frame selection, and the final view refresh.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

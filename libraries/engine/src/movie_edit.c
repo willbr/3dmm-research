@@ -9,6 +9,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/pixel_raster.h"
+#include "mm/random.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
@@ -516,6 +517,54 @@ int mm_movie_refresh_views(const MMDocumentViews *views, MMMovieViewRefresh refr
 }
 
 #undef REFRESH_TRY
+
+int mm_movie_query_object(int actor, int location, MMI32 id, MMU32 ticks, const MMMovieObjectQueryServices *s,
+                          MMI32 *result)
+{
+    MMMovieObjectQueryRequest request = {0};
+    MMRandom random;
+    int status, attempt;
+
+    *result = location ? -1 : 0;
+    if (!s)
+        return 0;
+    request.id = id;
+    status = s->call(s->context, actor ? MM_MOVIE_QUERY_FIND_ACTOR : MM_MOVIE_QUERY_FIND_TEXT, &request);
+    if (status < 0)
+        return status;
+    if (!request.object)
+        return 0;
+    if (!location)
+    {
+        *result = 1;
+        return 1;
+    }
+
+    status = s->call(s->context, actor ? MM_MOVIE_QUERY_ACTOR_GEOMETRY : MM_MOVIE_QUERY_TEXT_ORIGIN, &request);
+    if (status <= 0)
+        return status;
+    if (actor)
+    {
+        random.seed = mm_random_seed_from_ticks(ticks);
+        for (attempt = 0; ; ++attempt)
+        {
+            request.picked = NULL;
+            status = s->call(s->context, MM_MOVIE_QUERY_PICK_ACTOR, &request);
+            if (status < 0)
+                return status;
+            /* Legacy observes the final probe but reports failure at the limit. */
+            if (attempt == 1000)
+                return 0;
+            if (request.picked == request.object)
+                break;
+            /* The original samples from the view origin to the bottom/right edges. */
+            request.x = mm_signed_word(mm_random_bounded(&random, (MMU32)request.bounds.right));
+            request.y = mm_signed_word(mm_random_bounded(&random, (MMU32)request.bounds.bottom));
+        }
+    }
+    *result = mm_signed_word(((MMU32)request.x << 16) | (MMU32)request.y);
+    return 1;
+}
 
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
 #define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)

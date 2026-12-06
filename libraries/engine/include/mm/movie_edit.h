@@ -302,6 +302,30 @@ extern "C"
     } MMMovieViewRefreshServices;
     int mm_movie_refresh_views(const struct MMDocumentViews *, MMMovieViewRefresh, const MMMovieViewRefreshServices *);
 
+    typedef enum MMMovieObjectQueryEffect
+    {
+        MM_MOVIE_QUERY_FIND_ACTOR, MM_MOVIE_QUERY_FIND_TEXT,
+        MM_MOVIE_QUERY_ACTOR_GEOMETRY, MM_MOVIE_QUERY_PICK_ACTOR, MM_MOVIE_QUERY_TEXT_ORIGIN
+    } MMMovieObjectQueryEffect;
+    typedef struct MMMovieObjectQueryRequest
+    {
+        MMI32 id, x, y;
+        void *object, *picked;
+        MMPixelRect bounds;
+    } MMMovieObjectQueryRequest;
+    typedef struct MMMovieObjectQueryServices
+    {
+        void *context;
+        /* FIND publishes the object, PICK publishes the frontmost actor, and
+         * geometry callbacks return zero for invisible objects. Negative status
+         * stops the query. */
+        int (*call)(void *, MMMovieObjectQueryEffect, MMMovieObjectQueryRequest *);
+    } MMMovieObjectQueryServices;
+    /* Null services represent a missing scene. Writes 0/1 for existence or
+     * packed coordinates/-1 for location. A negative return is a host error. */
+    int mm_movie_query_object(int actor, int location, MMI32 id, MMU32 ticks,
+                              const MMMovieObjectQueryServices *, MMI32 *result);
+
     typedef struct MMMovieViewState
     {
         long width, height, tool;
