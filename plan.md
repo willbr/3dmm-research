@@ -3734,8 +3734,11 @@ graphics. Studio's content diagnostics use the same discovery path.
 C89 now initializes Studio browser pages, restores cached stock lists, and
 handles common OK and Cancel commands. It keeps user-added sounds out of the
 cached stock lists and preserves the selected page when a browser closes.
-Next, move Studio's browser launch dispatch and starting-selection rules into
-C89.
+C89 now routes Studio browser launches and chooses their starting selections
+from scene, actor, and sound tool state. It carries list context across opens
+and publishes initialized roll calls. Scene sorter launch keeps its own
+error handling.
+Next, move Studio's scene sorter initialization and editing commands into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

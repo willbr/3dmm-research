@@ -6530,6 +6530,15 @@ rows and labels. The C89 command path orders cast visibility, selection
 application, the busy cursor, audio shutdown, and browser release. Studio
 supplies native collection references, properties, and graphics operations.
 
+`studio_browser.c` selects each launch route and its thumbnail root, key, and
+starting selection. Background and camera browsers read the loaded background
+number and the scene event's source. Action starts at the selected actor's
+current action, and stock sound browsers read the current sound tool tag.
+C89 orders cached context lookup and publication, action and roll-call
+preparation, and browser visibility reporting. Scene sorter failures use the
+sorter error path. Studio supplies browser factories, scene and tool reads,
+and graphics operations.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

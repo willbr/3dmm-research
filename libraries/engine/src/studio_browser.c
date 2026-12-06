@@ -1,4 +1,6 @@
 #include "mm/studio_browser.h"
+#include "mm/sound_resource.h"
+#include "mm/wide.h"
 
 static long page_boundary(long index, long step)
 {
@@ -371,3 +373,201 @@ int mm_studio_browser_finish(const MMStudioBrowserState *browser, int accept, in
 }
 
 #undef BROWSER_CALL
+
+#define BKTH 0x424b5448UL
+#define CATH 0x43415448UL
+#define PRTH 0x50525448UL
+#define TMTH 0x544d5448UL
+#define SFTH 0x53465448UL
+#define SVTH 0x53565448UL
+#define SMTH 0x534d5448UL
+
+static const MMStudioBrowserLaunch launch_routes[MM_STUDIO_LAUNCH_COUNT] = {
+    {MM_STUDIO_BROWSER_BACKGROUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, BKTH},
+    {MM_STUDIO_BROWSER_CAMERAS, MM_BROWSER_THUMBNAIL_BY_CHILD, BKTH, CATH},
+    {MM_STUDIO_BROWSER_TEMPLATES, MM_BROWSER_THUMBNAIL_BY_CHUNK, PRTH, 0, 0, 1},
+    {MM_STUDIO_BROWSER_TEMPLATES, MM_BROWSER_THUMBNAIL_BY_CHUNK, TMTH},
+    {MM_STUDIO_BROWSER_ACTIONS, MM_BROWSER_THUMBNAIL_BY_INDEX},
+    {MM_STUDIO_BROWSER_SCENE_SORTER, MM_BROWSER_THUMBNAIL_BY_INDEX},
+    {MM_STUDIO_BROWSER_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SFTH, 0, MM_SOUND_STYLE_EFFECT},
+    {MM_STUDIO_BROWSER_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SVTH, 0, MM_SOUND_STYLE_SPEECH},
+    {MM_STUDIO_BROWSER_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SMTH, 0, MM_SOUND_STYLE_MUSIC},
+    {MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SFTH, 0, MM_SOUND_STYLE_EFFECT},
+    {MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SVTH, 0, MM_SOUND_STYLE_SPEECH},
+    {MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_BROWSER_THUMBNAIL_BY_CHUNK, SMTH, 0, MM_SOUND_STYLE_MUSIC},
+    {MM_STUDIO_BROWSER_ROLL_CALL, MM_BROWSER_THUMBNAIL_BY_INDEX, PRTH, 0, 0, 1},
+    {MM_STUDIO_BROWSER_ROLL_CALL, MM_BROWSER_THUMBNAIL_BY_INDEX, TMTH}
+};
+
+#define LAUNCH_CALL(action) s->effect(s->context, MM_STUDIO_LAUNCH_##action, request)
+
+static int launch_selection(const MMStudioBrowserLaunchServices *s, MMStudioBrowserLaunchRequest *request)
+{
+    MMStudioBrowserLaunch *browser = &request->browser;
+    int status;
+    switch (browser->family)
+    {
+    case MM_STUDIO_BROWSER_BACKGROUNDS:
+    case MM_STUDIO_BROWSER_CAMERAS:
+        status = LAUNCH_CALL(HAS_SCENE);
+        if (status <= 0)
+            return status == 0 && browser->family == MM_STUDIO_BROWSER_BACKGROUNDS ? 1 : status;
+        status = LAUNCH_CALL(READ_BACKGROUND);
+        if (status <= 0)
+            return status;
+        browser->source = request->tag.sid;
+        if (browser->family == MM_STUDIO_BROWSER_CAMERAS)
+        {
+            browser->root_number = request->background_number;
+            browser->selection = request->camera;
+        }
+        else
+            browser->selection = mm_signed_word(request->background_number);
+        break;
+    case MM_STUDIO_BROWSER_TEMPLATES:
+        browser->source = 0;
+        return LAUNCH_CALL(CHECK_TEMPLATE_SCENE);
+    case MM_STUDIO_BROWSER_ACTIONS:
+        status = LAUNCH_CALL(READ_ACTION);
+        if (status <= 0)
+            return status;
+        browser->selection = request->action;
+        browser->first = request->action;
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static int launch_browser(const MMStudioBrowserLaunchServices *s, MMStudioBrowserLaunchRequest *request)
+{
+    MMStudioBrowserFamily family = request->browser.family;
+    int status, has_context = 0;
+    int cached = family == MM_STUDIO_BROWSER_BACKGROUNDS || family == MM_STUDIO_BROWSER_CAMERAS ||
+                 family == MM_STUDIO_BROWSER_TEMPLATES || family == MM_STUDIO_BROWSER_SOUNDS;
+    if (cached)
+    {
+        has_context = LAUNCH_CALL(FIND_CONTEXT);
+        if (has_context < 0)
+            return has_context;
+    }
+    status = launch_selection(s, request);
+    if (status <= 0)
+        return status;
+
+    status = LAUNCH_CALL(CREATE);
+    if (status <= 0)
+        return status;
+    if (cached && !has_context)
+    {
+        has_context = LAUNCH_CALL(NEW_CONTEXT);
+        if (has_context < 0)
+            return has_context;
+    }
+
+    if (family == MM_STUDIO_BROWSER_SOUNDS)
+    {
+        status = LAUNCH_CALL(READ_SOUND_TOOL);
+        if (status <= 0)
+            return status;
+        if (request->tag.sid != MM_STUDIO_BROWSER_NONE)
+        {
+            request->browser.selection = mm_signed_word(request->tag.number);
+            request->browser.source = request->tag.sid;
+        }
+    }
+    if (family == MM_STUDIO_BROWSER_ACTIONS)
+    {
+        status = LAUNCH_CALL(PREPARE_ACTIONS);
+        if (status <= 0)
+            return status;
+    }
+    if (family == MM_STUDIO_BROWSER_ROLL_CALL)
+    {
+        status = LAUNCH_CALL(PREPARE_ROLL_CALL);
+        if (status <= 0)
+            return status;
+    }
+    status = LAUNCH_CALL(INITIALIZE);
+    if (status <= 0)
+        return status;
+    status = LAUNCH_CALL(DRAW);
+    if (status < 0)
+        return status;
+    if (has_context)
+    {
+        status = LAUNCH_CALL(SAVE_CONTEXT);
+        if (status <= 0)
+            return status;
+    }
+    if (family == MM_STUDIO_BROWSER_ROLL_CALL)
+        return LAUNCH_CALL(PUBLISH_ROLL_CALL);
+    return 1;
+}
+
+static int launch_cleanup(const MMStudioBrowserLaunchServices *s, MMStudioBrowserLaunchRequest *request,
+                          MMStudioBrowserLaunchEffect effect, int result)
+{
+    int status = s->effect(s->context, effect, request);
+    return result >= 0 && status < 0 ? status : result;
+}
+
+static int finish_launch(const MMStudioBrowserLaunchServices *s, MMStudioBrowserLaunchRequest *request, int result,
+                         int notify)
+{
+    int launched = result > 0;
+    result = launch_cleanup(s, request, MM_STUDIO_LAUNCH_DROP_CONTEXT, result);
+    if (!launched)
+        result = launch_cleanup(s, request, MM_STUDIO_LAUNCH_DROP_BROWSER, result);
+    if (notify)
+    {
+        request->enabled = launched;
+        result = launch_cleanup(s, request, MM_STUDIO_LAUNCH_VISIBLE, result);
+    }
+    request->enabled = 0;
+    return launch_cleanup(s, request, MM_STUDIO_LAUNCH_BUSY, result);
+}
+
+int mm_studio_browser_launch(long id, long product_source, const long ids[MM_STUDIO_LAUNCH_COUNT],
+                             const MMStudioBrowserLaunchServices *s)
+{
+    MMStudioBrowserLaunchRequest storage = {0};
+    MMStudioBrowserLaunchRequest *request = &storage;
+    int kind, status;
+    request->browser.id = id;
+    request->enabled = 1;
+    status = LAUNCH_CALL(BUSY);
+    if (status <= 0)
+        return status;
+    status = LAUNCH_CALL(HAS_MOVIE);
+    if (status > 0)
+        status = LAUNCH_CALL(PREPARE_CONTEXTS);
+    if (status <= 0)
+        return finish_launch(s, request, status, 1);
+
+    for (kind = 0; kind < MM_STUDIO_LAUNCH_COUNT && ids[kind] != id; ++kind)
+        ;
+    if (kind == MM_STUDIO_LAUNCH_COUNT)
+    {
+        status = LAUNCH_CALL(UNKNOWN);
+        return finish_launch(s, request, status < 0 ? status : 0, 1);
+    }
+    request->browser = launch_routes[kind];
+    request->browser.id = id;
+    request->browser.root_number = MM_BROWSER_THUMBNAIL_ANY;
+    request->browser.selection = MM_STUDIO_BROWSER_NONE;
+    request->browser.first = MM_STUDIO_BROWSER_NONE;
+    request->browser.source = product_source;
+    if (request->browser.family == MM_STUDIO_BROWSER_SCENE_SORTER)
+    {
+        status = LAUNCH_CALL(OPEN_SORTER);
+        if (status == 0)
+            status = LAUNCH_CALL(SORTER_ERROR);
+        return finish_launch(s, request, status < 0 ? status : 1, 0);
+    }
+    status = launch_browser(s, request);
+    return finish_launch(s, request, status, 1);
+}
+
+#undef LAUNCH_CALL

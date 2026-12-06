@@ -11,6 +11,7 @@
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
+#include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
 #include "mm/template_create.h"
@@ -3293,6 +3294,156 @@ static int studio_browser_lifecycle(void)
     return 0;
 }
 
+typedef struct BrowserLaunchProbe
+{
+    MMStudioBrowserLaunch browser;
+    MMStudioBrowserLaunchEffect effects[32];
+    MMU32 count;
+    int fail_effect, fail_status, busy, visible;
+    MMI32 sound_source;
+} BrowserLaunchProbe;
+
+static int browser_launch_effect(void *context, MMStudioBrowserLaunchEffect effect, MMStudioBrowserLaunchRequest *request)
+{
+    BrowserLaunchProbe *probe = context;
+    if (probe->count == sizeof(probe->effects) / sizeof(probe->effects[0]))
+        return -1;
+    probe->effects[probe->count++] = effect;
+    if (probe->fail_effect == (int)effect + 1)
+        return probe->fail_status;
+    switch (effect)
+    {
+    case MM_STUDIO_LAUNCH_BUSY:
+        probe->busy += request->enabled ? 1 : -1;
+        break;
+    case MM_STUDIO_LAUNCH_READ_BACKGROUND:
+        request->background_number = 0x80002000UL;
+        request->tag.number = 15;
+        request->tag.sid = 7;
+        request->camera = 3;
+        break;
+    case MM_STUDIO_LAUNCH_READ_ACTION: request->action = 13; break;
+    case MM_STUDIO_LAUNCH_READ_SOUND_TOOL:
+        request->tag.sid = probe->sound_source;
+        request->tag.number = 75;
+        break;
+    case MM_STUDIO_LAUNCH_INITIALIZE: probe->browser = request->browser; break;
+    case MM_STUDIO_LAUNCH_VISIBLE: probe->visible = request->enabled; break;
+    case MM_STUDIO_LAUNCH_FIND_CONTEXT: return 0;
+    default: break;
+    }
+    return 1;
+}
+
+static int browser_launch_saw(const BrowserLaunchProbe *probe, MMStudioBrowserLaunchEffect effect)
+{
+    MMU32 i;
+    for (i = 0; i < probe->count; ++i)
+        if (probe->effects[i] == effect)
+            return 1;
+    return 0;
+}
+
+static int studio_browser_launch(void)
+{
+    static const MMStudioBrowserFamily families[] = {
+        MM_STUDIO_BROWSER_BACKGROUNDS, MM_STUDIO_BROWSER_CAMERAS, MM_STUDIO_BROWSER_TEMPLATES,
+        MM_STUDIO_BROWSER_TEMPLATES, MM_STUDIO_BROWSER_ACTIONS, MM_STUDIO_BROWSER_SCENE_SORTER,
+        MM_STUDIO_BROWSER_SOUNDS, MM_STUDIO_BROWSER_SOUNDS, MM_STUDIO_BROWSER_SOUNDS,
+        MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_STUDIO_BROWSER_IMPORT_SOUNDS,
+        MM_STUDIO_BROWSER_ROLL_CALL, MM_STUDIO_BROWSER_ROLL_CALL
+    };
+    const MMU32 types[] = {0x424b5448UL, 0x424b5448UL, 0x50525448UL, 0x544d5448UL, 0, 0,
+                          0x53465448UL, 0x53565448UL, 0x534d5448UL, 0x53465448UL, 0x53565448UL, 0x534d5448UL,
+                          0x50525448UL, 0x544d5448UL};
+    MMStudioBrowserLaunchServices services = {NULL, browser_launch_effect};
+    BrowserLaunchProbe probe;
+    long ids[MM_STUDIO_LAUNCH_COUNT];
+    int i, cached, sorter, roll_call;
+    services.context = &probe;
+    for (i = 0; i < MM_STUDIO_LAUNCH_COUNT; ++i)
+        ids[i] = 200 + 11 * i;
+    for (i = 0; i < MM_STUDIO_LAUNCH_COUNT; ++i)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.sound_source = i == MM_STUDIO_LAUNCH_EFFECT ? 0 : 6;
+        probe.visible = -1;
+        CHECK(mm_studio_browser_launch(ids[i], 2, ids, &services) == 1);
+        CHECK(!probe.busy && probe.effects[0] == MM_STUDIO_LAUNCH_BUSY &&
+              probe.effects[probe.count - 1] == MM_STUDIO_LAUNCH_BUSY);
+        sorter = i == MM_STUDIO_LAUNCH_SORTER;
+        roll_call = families[i] == MM_STUDIO_BROWSER_ROLL_CALL;
+        cached = i <= MM_STUDIO_LAUNCH_ACTOR || families[i] == MM_STUDIO_BROWSER_SOUNDS;
+        CHECK(probe.visible == (sorter ? -1 : 1));
+        CHECK(browser_launch_saw(&probe, MM_STUDIO_LAUNCH_OPEN_SORTER) == sorter);
+        CHECK(browser_launch_saw(&probe, MM_STUDIO_LAUNCH_DRAW) == !sorter);
+        CHECK(browser_launch_saw(&probe, MM_STUDIO_LAUNCH_NEW_CONTEXT) == cached &&
+              browser_launch_saw(&probe, MM_STUDIO_LAUNCH_SAVE_CONTEXT) == cached);
+        CHECK(browser_launch_saw(&probe, MM_STUDIO_LAUNCH_PUBLISH_ROLL_CALL) == roll_call);
+        if (sorter)
+            continue;
+        CHECK(probe.browser.id == ids[i] && probe.browser.family == families[i] && probe.browser.root_type == types[i]);
+        CHECK(probe.browser.prop == (i == MM_STUDIO_LAUNCH_PROP || i == MM_STUDIO_LAUNCH_ROLL_CALL_PROP));
+        CHECK(probe.browser.root_number == (i == MM_STUDIO_LAUNCH_CAMERA ? 0x80002000UL : MM_BROWSER_THUMBNAIL_ANY));
+        if (i == MM_STUDIO_LAUNCH_BACKGROUND)
+            CHECK(probe.browser.selection == mm_signed_word(0x80002000UL) && probe.browser.source == 7);
+        if (i == MM_STUDIO_LAUNCH_CAMERA)
+            CHECK(probe.browser.selection == 3 && probe.browser.source == 7 &&
+                  probe.browser.child_type == 0x43415448UL && probe.browser.key == MM_BROWSER_THUMBNAIL_BY_CHILD);
+        if (i == MM_STUDIO_LAUNCH_ACTION)
+            CHECK(probe.browser.first == 13 && probe.browser.selection == 13 &&
+                  browser_launch_saw(&probe, MM_STUDIO_LAUNCH_PREPARE_ACTIONS));
+        if (families[i] == MM_STUDIO_BROWSER_SOUNDS)
+            CHECK(probe.browser.selection == 75 && probe.browser.source == probe.sound_source &&
+                  probe.browser.sound_style == MM_SOUND_STYLE_EFFECT + i - MM_STUDIO_LAUNCH_EFFECT);
+        if (families[i] == MM_STUDIO_BROWSER_IMPORT_SOUNDS)
+            CHECK(probe.browser.selection == MM_STUDIO_BROWSER_NONE &&
+                  probe.browser.sound_style == MM_SOUND_STYLE_EFFECT + i - MM_STUDIO_LAUNCH_IMPORT_EFFECT &&
+                  !browser_launch_saw(&probe, MM_STUDIO_LAUNCH_READ_SOUND_TOOL));
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_HAS_SCENE + 1;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_BACKGROUND], 2, ids, &services) == 1);
+    CHECK(probe.browser.selection == MM_STUDIO_BROWSER_NONE && probe.browser.source == 2 && !probe.busy);
+    probe.count = 0;
+    CHECK(!mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_CAMERA], 2, ids, &services));
+    CHECK(!probe.visible && !probe.busy && !browser_launch_saw(&probe, MM_STUDIO_LAUNCH_CREATE));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_NEW_CONTEXT + 1;
+    probe.sound_source = MM_STUDIO_BROWSER_NONE;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_EFFECT], 2, ids, &services) == 1);
+    CHECK(probe.visible && !probe.busy && probe.browser.source == 2 && probe.browser.selection == MM_STUDIO_BROWSER_NONE);
+    CHECK(!browser_launch_saw(&probe, MM_STUDIO_LAUNCH_SAVE_CONTEXT));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_FIND_CONTEXT + 1;
+    probe.fail_status = 1;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_PROP], 2, ids, &services) == 1);
+    CHECK(probe.visible && !probe.busy && browser_launch_saw(&probe, MM_STUDIO_LAUNCH_SAVE_CONTEXT));
+    CHECK(!browser_launch_saw(&probe, MM_STUDIO_LAUNCH_NEW_CONTEXT));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_DRAW + 1;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_ACTOR], 2, ids, &services) == 1);
+    CHECK(probe.visible && !probe.busy && !browser_launch_saw(&probe, MM_STUDIO_LAUNCH_DROP_BROWSER));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_INITIALIZE + 1;
+    probe.fail_status = -2;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_ROLL_CALL_ACTOR], 2, ids, &services) == -2);
+    CHECK(!probe.visible && !probe.busy && browser_launch_saw(&probe, MM_STUDIO_LAUNCH_DROP_BROWSER));
+    CHECK(!browser_launch_saw(&probe, MM_STUDIO_LAUNCH_PUBLISH_ROLL_CALL));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = MM_STUDIO_LAUNCH_OPEN_SORTER + 1;
+    probe.visible = -1;
+    CHECK(mm_studio_browser_launch(ids[MM_STUDIO_LAUNCH_SORTER], 2, ids, &services) == 1);
+    CHECK(probe.visible == -1 && !probe.busy && browser_launch_saw(&probe, MM_STUDIO_LAUNCH_SORTER_ERROR));
+    return 0;
+}
+
 typedef struct ThumbnailDiscoveryFixture
 {
     MMI32 directory;
@@ -5830,7 +5981,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_thumbnail_discovery() ||
+        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() ||
+        studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||
         studio_text_format_commands() || studio_tool_sounds() ||

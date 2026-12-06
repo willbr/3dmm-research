@@ -35043,3 +35043,32 @@ The comparison `20261206T222929Z-217eb47f` reproduced all five SDL and
 all five Marcus seek captures from `20261206T221802Z-176bb6fc`. Both players
 reproduced the same retail differences of two pixels in the cast frame and
 one pixel in each of three camera-cut frames.
+
+## C89 Studio browser launch dispatch (6 December 2026)
+
+The C89 fixture checks all fourteen launch IDs, their thumbnail roots and
+starting selections, and which ones carry list context. It covers camera
+launch without a scene, missing optional context, failed roll-call
+initialization, and scene sorter failure reporting.
+
+Live Studio workflows reproduced ten saved movies byte for byte, including
+the scene sorter export, speech copies, and prop placement. The sorter
+moved the third scene to the start, removed the second, and reopened the
+two scenes in order. Fifty of 53 screenshots were identical. Two differed
+within the actor toolbar control and one captured a different phase of the
+text insertion cursor. Classic Studio reproduced the opening and rewind
+viewports, frame sequence, and sound requests.
+
+The managed expansion workflow passed six checks and kept all 23 archive
+entries and 446 asset entries in order. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eighteen portable checks and ten Classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.
+
+Retail, SDL, and Marcus matched all six seek frames of the sorted movie in
+`20261206T224123Z-54bf9a03`. The cast and camera comparison
+`20261206T223809Z-d5cf490a` reproduced both players' five seek captures from
+`20261206T222929Z-217eb47f`. Against retail, the cast frame differed by
+two pixels and three camera frames differed by one pixel each.

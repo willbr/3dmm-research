@@ -1,7 +1,6 @@
 #ifndef MM_ENGINE_STUDIO_BROWSER_H
 #define MM_ENGINE_STUDIO_BROWSER_H
-#include "collections.h"
-#include "string_table.h"
+#include "browser_thumbnail.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -83,6 +82,70 @@ int mm_studio_browser_release(const MMStudioBrowserState *, MMStudioBrowserConte
 /* Commands may destroy the browser during DISMISS. STOP_AUDIO can run after
  * destruction for a named list. BUSY is balanced on failed application. */
 int mm_studio_browser_finish(const MMStudioBrowserState *, int accept, int named, const MMStudioBrowserServices *);
+
+typedef enum MMStudioBrowserLaunchKind
+{
+    MM_STUDIO_LAUNCH_BACKGROUND, MM_STUDIO_LAUNCH_CAMERA, MM_STUDIO_LAUNCH_PROP, MM_STUDIO_LAUNCH_ACTOR,
+    MM_STUDIO_LAUNCH_ACTION, MM_STUDIO_LAUNCH_SORTER, MM_STUDIO_LAUNCH_EFFECT, MM_STUDIO_LAUNCH_SPEECH,
+    MM_STUDIO_LAUNCH_MUSIC, MM_STUDIO_LAUNCH_IMPORT_EFFECT, MM_STUDIO_LAUNCH_IMPORT_SPEECH,
+    MM_STUDIO_LAUNCH_IMPORT_MUSIC, MM_STUDIO_LAUNCH_ROLL_CALL_PROP, MM_STUDIO_LAUNCH_ROLL_CALL_ACTOR,
+    MM_STUDIO_LAUNCH_COUNT
+} MMStudioBrowserLaunchKind;
+
+typedef enum MMStudioBrowserFamily
+{
+    MM_STUDIO_BROWSER_BACKGROUNDS, MM_STUDIO_BROWSER_CAMERAS, MM_STUDIO_BROWSER_TEMPLATES,
+    MM_STUDIO_BROWSER_ACTIONS, MM_STUDIO_BROWSER_SCENE_SORTER, MM_STUDIO_BROWSER_SOUNDS,
+    MM_STUDIO_BROWSER_IMPORT_SOUNDS, MM_STUDIO_BROWSER_ROLL_CALL
+} MMStudioBrowserFamily;
+
+typedef enum MMStudioBrowserLaunchEffect
+{
+    MM_STUDIO_LAUNCH_BUSY, MM_STUDIO_LAUNCH_HAS_MOVIE, MM_STUDIO_LAUNCH_PREPARE_CONTEXTS,
+    MM_STUDIO_LAUNCH_HAS_SCENE, MM_STUDIO_LAUNCH_CHECK_TEMPLATE_SCENE, MM_STUDIO_LAUNCH_READ_BACKGROUND,
+    MM_STUDIO_LAUNCH_READ_ACTION, MM_STUDIO_LAUNCH_READ_SOUND_TOOL, MM_STUDIO_LAUNCH_FIND_CONTEXT,
+    MM_STUDIO_LAUNCH_NEW_CONTEXT, MM_STUDIO_LAUNCH_CREATE, MM_STUDIO_LAUNCH_PREPARE_ACTIONS,
+    MM_STUDIO_LAUNCH_PREPARE_ROLL_CALL, MM_STUDIO_LAUNCH_INITIALIZE, MM_STUDIO_LAUNCH_DRAW,
+    MM_STUDIO_LAUNCH_SAVE_CONTEXT, MM_STUDIO_LAUNCH_PUBLISH_ROLL_CALL, MM_STUDIO_LAUNCH_DROP_CONTEXT,
+    MM_STUDIO_LAUNCH_DROP_BROWSER, MM_STUDIO_LAUNCH_VISIBLE, MM_STUDIO_LAUNCH_OPEN_SORTER,
+    MM_STUDIO_LAUNCH_SORTER_ERROR, MM_STUDIO_LAUNCH_UNKNOWN
+} MMStudioBrowserLaunchEffect;
+
+typedef struct MMStudioBrowserLaunch
+{
+    MMStudioBrowserFamily family;
+    MMBrowserThumbnailKey key;
+    MMU32 root_type, child_type;
+    MMI32 sound_style;
+    int prop;
+    long id, selection, source, first;
+    MMU32 root_number;
+} MMStudioBrowserLaunch;
+
+typedef struct MMStudioBrowserLaunchRequest
+{
+    MMStudioBrowserLaunch browser;
+    MMTag tag;  /* Current background event or sound tool, according to the read. */
+    MMU32 background_number; /* The loaded background's chunk number. */
+    long camera, action;
+    int enabled;
+} MMStudioBrowserLaunchRequest;
+
+typedef struct MMStudioBrowserLaunchServices
+{
+    void *context;
+    int (*effect)(void *, MMStudioBrowserLaunchEffect, MMStudioBrowserLaunchRequest *);
+} MMStudioBrowserLaunchServices;
+
+/* The native IDs are indexed by MMStudioBrowserLaunchKind. Ordinary effects
+ * return positive on success, zero on failure or absence, and negative on a
+ * fatal error. Context creation is optional, and an ordinary draw failure is
+ * advisory. After starting the busy cursor, the controller ends it and drops
+ * its temporary context reference. SAVE_CONTEXT transfers that reference if
+ * newly published.
+ * The scene sorter reports its own failure and leaves browser visibility alone. */
+int mm_studio_browser_launch(long id, long product_source, const long ids[MM_STUDIO_LAUNCH_COUNT],
+                             const MMStudioBrowserLaunchServices *);
 
 #ifdef __cplusplus
 }

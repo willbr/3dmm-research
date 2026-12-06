@@ -74,6 +74,7 @@ class Studio : public Studio_PAR
 
     struct ControlHost;
     struct TextFormatHost;
+    struct BrowserLaunchHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
     bool _FOpenStudio(bool fPaletteFade);
     void _SetToolStates(void);

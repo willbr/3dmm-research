@@ -47,8 +47,11 @@ of the CD content.
 
 ***************************************************************************/
 
+#include <exception>
 #include "soc.h"
 #include "studio.h"
+#include "document_storage_host.h"
+#include "mm/sound_resource.h"
 
 ASSERTNAME
 
@@ -70,281 +73,193 @@ ASSERTNAME
  **************************************************************************/
 const long kglpbrcnGrow = 5;
 
+struct Studio::BrowserLaunchHost : DocumentStorageHost
+{
+    Studio &studio;
+    PCommand command;
+    PBrowserDisplay browser = nullptr;
+    PBrowserContext context = nullptr;
+    const MMStudioBrowserLaunchServices services{this, Call};
+
+    BrowserLaunchHost(Studio &studio, PCommand command)
+        : DocumentStorageHost(nullptr), studio(studio), command(command) {}
+
+    PBrowserRollCall &RollCall(const MMStudioBrowserLaunch &launch)
+    {
+        return launch.prop ? studio._pbrwrProp : studio._pbrwrActr;
+    }
+
+    PBrowserDisplay Create(const MMStudioBrowserLaunch &launch)
+    {
+        static_assert(stySfx == MM_SOUND_STYLE_EFFECT && stySpeech == MM_SOUND_STYLE_SPEECH &&
+                          styMidi == MM_SOUND_STYLE_MUSIC && ksidInvalid == MM_STUDIO_BROWSER_NONE,
+                      "Browser launch shares the sound styles and unset source");
+        static const long soundGlasses[] = {kidFXGlass, kidSpeechGlass, kidMidiGlass};
+        switch (launch.family)
+        {
+        case MM_STUDIO_BROWSER_BACKGROUNDS: return BrowserBackground::PbrwbNew(studio._pcrm);
+        case MM_STUDIO_BROWSER_CAMERAS: return BrowserCamera::PbrwcNew(studio._pcrm);
+        case MM_STUDIO_BROWSER_TEMPLATES:
+            return BrowserPropActor::PbrwpNew(studio._pcrm, launch.prop ? kidPropGlass : kidActorGlass);
+        case MM_STUDIO_BROWSER_ACTIONS: return BrowserAction::PbrwaNew(studio._pcrm);
+        case MM_STUDIO_BROWSER_SOUNDS:
+            return BrowserMusic::PbrwmNew(studio._pcrm, soundGlasses[launch.sound_style - MM_SOUND_STYLE_EFFECT],
+                                          launch.sound_style, &studio);
+        case MM_STUDIO_BROWSER_IMPORT_SOUNDS:
+            return BrowserImportSound::PbrwiNew(studio._pcrm, kidSoundsImportGlass, launch.sound_style);
+        case MM_STUDIO_BROWSER_ROLL_CALL:
+            Assert(!RollCall(launch), "Roll Call browser already up");
+            return RollCall(launch) ? nullptr : BrowserRollCall::PbrwrNew(studio._pcrm, launch.id);
+        default:
+            return nullptr;
+        }
+    }
+
+    bool Initialize(const MMStudioBrowserLaunch &launch)
+    {
+        const ChunkIdentification root{launch.root_type, launch.root_number};
+        switch (launch.family)
+        {
+        case MM_STUDIO_BROWSER_ACTIONS:
+            return static_cast<PBrowserText>(browser)->FInit(command, launch.selection, launch.first, &studio);
+        case MM_STUDIO_BROWSER_IMPORT_SOUNDS:
+            return static_cast<PBrowserImportSound>(browser)->FInit(command, root, &studio);
+        case MM_STUDIO_BROWSER_ROLL_CALL:
+            return static_cast<PBrowserRollCall>(browser)->FInit(command, launch.root_type, launch.first, &studio);
+        default:
+            return static_cast<PBrowserList>(browser)->FInit(command, launch.key, launch.selection, launch.source,
+                                                            root, launch.child_type, &studio,
+                                                            static_cast<PBrowserListContext>(context));
+        }
+    }
+
+    static int Call(void *instance, MMStudioBrowserLaunchEffect effect, MMStudioBrowserLaunchRequest *request)
+    {
+        auto &host = *static_cast<BrowserLaunchHost *>(instance);
+        auto &studio = host.studio;
+        const auto &launch = request->browser;
+        const auto pending = host.exception;
+        const int status = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_LAUNCH_BUSY:
+                if (request->enabled)
+                    vapp.BeginLongOp();
+                else
+                    vapp.EndLongOp();
+                break;
+            case MM_STUDIO_LAUNCH_HAS_MOVIE:
+                AssertNilOrPo(studio._pmvie, 0);
+                return studio._pmvie != nullptr;
+            case MM_STUDIO_LAUNCH_PREPARE_CONTEXTS:
+                if (!studio._pglpbrcn)
+                    studio._pglpbrcn = DynamicArray::PglNew(size(PBrowserContext), kglpbrcnGrow);
+                return studio._pglpbrcn != nullptr;
+            case MM_STUDIO_LAUNCH_HAS_SCENE: return studio._pmvie->Pscen() != nullptr;
+            case MM_STUDIO_LAUNCH_CHECK_TEMPLATE_SCENE:
+                Assert(studio._pmvie->Pscen(), "Actor browser requires scene");
+                break;
+            case MM_STUDIO_LAUNCH_READ_BACKGROUND:
+            {
+                auto scene = studio._pmvie->Pscen();
+                auto background = scene->Pbkgd();
+                Assert(background, "Pbkgd() Nil");
+                TAG tag;
+                if (!background || !scene->FGetTagBkgd(&tag))
+                    return 0;
+                request->tag = TagToCore(tag);
+                request->background_number = mm_background_owner_binding(background)->number;
+                request->camera = mm_background_owner_camera(background)->current;
+                break;
+            }
+            case MM_STUDIO_LAUNCH_READ_ACTION:
+            {
+                auto scene = studio._pmvie->Pscen();
+                auto actor = scene ? scene->PactrSelected() : nullptr;
+                if (!actor)
+                {
+                    Bug("No actor selected in action browser");
+                    return 0;
+                }
+                request->action = actor->AnidCur();
+                break;
+            }
+            case MM_STUDIO_LAUNCH_READ_SOUND_TOOL:
+            {
+                auto view = static_cast<PMovieView>(studio._pmvie->PddgGet(0));
+                if (!view)
+                    return 0;
+                request->tag = view->ToolTag();
+                break;
+            }
+            case MM_STUDIO_LAUNCH_FIND_CONTEXT:
+                host.context = studio._PbrcnFromBrwdid(launch.id);
+                if (!host.context)
+                    return 0;
+                host.context->AddRef();
+                break;
+            case MM_STUDIO_LAUNCH_NEW_CONTEXT:
+                host.context = NewObj BrowserListContext;
+                return host.context != nullptr;
+            case MM_STUDIO_LAUNCH_CREATE:
+                host.browser = host.Create(launch);
+                return host.browser != nullptr;
+            case MM_STUDIO_LAUNCH_PREPARE_ACTIONS:
+                return static_cast<PBrowserAction>(host.browser)->FBuildGst(studio._pmvie->Pscen());
+            case MM_STUDIO_LAUNCH_PREPARE_ROLL_CALL:
+                if (!studio._pglcmg)
+                {
+                    studio._pglcmg = DynamicArray::PglNew(size(GokdCnoMap), kglcmgGrow);
+                    if (!studio._pglcmg)
+                        return 0;
+                    studio._pglcmg->SetMinGrow(kglcmgGrow);
+                }
+                break;
+            case MM_STUDIO_LAUNCH_INITIALIZE:
+                return host.Initialize(launch);
+            case MM_STUDIO_LAUNCH_DRAW:
+                return host.browser->FDraw();
+            case MM_STUDIO_LAUNCH_SAVE_CONTEXT:
+                if (studio._PbrcnFromBrwdid(launch.id))
+                    return 1;
+                if (!studio._pglpbrcn || !studio._pglpbrcn->FAdd(&host.context))
+                    return 0;
+                host.context = nullptr;
+                break;
+            case MM_STUDIO_LAUNCH_PUBLISH_ROLL_CALL:
+                host.RollCall(launch) = static_cast<PBrowserRollCall>(host.browser);
+                break;
+            case MM_STUDIO_LAUNCH_DROP_CONTEXT: ReleasePpo(&host.context); break;
+            case MM_STUDIO_LAUNCH_DROP_BROWSER: ReleasePpo(&host.browser); break;
+            case MM_STUDIO_LAUNCH_VISIBLE:
+                vpcex->EnqueueCid(cidBrowserVisible, pvNil, pvNil, request->enabled ? 1 : 0);
+                break;
+            case MM_STUDIO_LAUNCH_OPEN_SORTER:
+                return SceneSorter::PscrtNew(launch.id, studio._pmvie, &studio, studio._pcrm) != nullptr;
+            case MM_STUDIO_LAUNCH_SORTER_ERROR: PushErc(ercSocCantInitSceneSort); break;
+            case MM_STUDIO_LAUNCH_UNKNOWN: RawRtn(); break;
+            }
+            return 1;
+        });
+        if (pending)
+            host.exception = pending;
+        return status;
+    }
+};
+
 bool Studio::FCmdBrowserReady(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    bool fSuccess = fFalse;
-    PBrowserContext pbrcn = pvNil; // Browser context carryover
-    PBrowserDisplay pbrwd = pvNil;
-    ChunkIdentification ckiRoot;
-    TAG tag;
-    PMovieView pmvu;
-    long thumSelect;
-    long sid = ((Application *)vpappb)->SidProduct();
-    long brwdid = pcmd->rglw[0];
-
-    vapp.BeginLongOp();
-
-    if (pvNil == _pmvie)
-        goto LFail;
-
-    AssertPo(_pmvie, 0);
-
-    // Optionally Save/Retrieve Browser Context
-    if (_pglpbrcn == pvNil)
-    {
-        if (pvNil == (_pglpbrcn = DynamicArray::PglNew(size(PBrowserContext), kglpbrcnGrow)))
-            goto LFail;
-    }
-
-    // Include optional argument pbrcn if you want context carryover
-    pbrcn = _PbrcnFromBrwdid(brwdid);
-    AssertNilOrPo(pbrcn, 0);
-    if (pbrcn)
-        pbrcn->AddRef();
-
-    switch (brwdid)
-    {
-    case kidBrwsBackground:
-        // Search for background thumbs of any cno
-        ckiRoot.cno = cnoNil;
-        ckiRoot.ctg = kctgBkth;
-
-        if (pvNil == _pmvie->Pscen())
-        {
-            thumSelect = (long)cnoNil;
-            TrashVar(&sid);
-        }
-        else
-        {
-            Assert(pvNil != _pmvie->Pscen()->Pbkgd(), "Pbkgd() Nil");
-            thumSelect = mm_background_owner_binding(_pmvie->Pscen()->Pbkgd())->number;
-            AssertDo(_pmvie->Pscen()->FGetTagBkgd(&tag), "Missing background event");
-            sid = tag.sid;
-        }
-
-        pbrwd = (PBrowserDisplay)(BrowserBackground::PbrwbNew(_pcrm));
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Create BrowserListContext for context carryover (optional choice)
-        if (pbrcn == pvNil)
-            pbrcn = NewObj BrowserListContext;
-
-        // Selection is cno based
-        if (!((PBrowserBackground)pbrwd)->FInit(pcmd, kbwsCnoRoot, thumSelect, sid, ckiRoot, ctgNil, this, (PBrowserListContext)pbrcn))
-        {
-            goto LFail;
-        }
-        break;
-
-    case kidBrwsCamera:
-        if (pvNil == _pmvie->Pscen())
-            goto LFail;
-        AssertPo(_pmvie->Pscen(), 0);
-        Assert(pvNil != _pmvie->Pscen()->Pbkgd(), "Pbkgd() Nil");
-
-        // Search for camera views, children of the current bkgd
-        ckiRoot.ctg = kctgBkth;
-        ckiRoot.cno = mm_background_owner_binding(_pmvie->Pscen()->Pbkgd())->number;
-
-        thumSelect = mm_background_owner_camera(_pmvie->Pscen()->Pbkgd())->current;
-        pbrwd = (PBrowserDisplay)(BrowserCamera::PbrwcNew(_pcrm));
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Create BrowserListContext for context carryover (optional choice)
-        if (pbrcn == pvNil)
-            pbrcn = NewObj BrowserListContext;
-        AssertDo(_pmvie->Pscen()->FGetTagBkgd(&tag), "Missing background event");
-        if (!((PBrowserCamera)pbrwd)->FInit(pcmd, kbwsChid, thumSelect, tag.sid, ckiRoot, kctgCath, this, (PBrowserListContext)pbrcn))
-        {
-            goto LFail;
-        }
-        break;
-
-    case kidBrwsProp:
-        ckiRoot.ctg = kctgPrth;
-        pbrwd = (PBrowserDisplay)(BrowserPropActor::PbrwpNew(_pcrm, kidPropGlass));
-        goto LActor;
-    case kidBrwsActor:
-        ckiRoot.ctg = kctgTmth;
-        pbrwd = (PBrowserDisplay)(BrowserPropActor::PbrwpNew(_pcrm, kidActorGlass));
-    LActor:
-        ckiRoot.cno = cnoNil;
-        Assert(pvNil != _pmvie->Pscen(), "Actor browser requires scene");
-        thumSelect = ivNil;
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Create BrowserListContext for context carryover (optional choice)
-        if (pbrcn == pvNil)
-            pbrcn = NewObj BrowserListContext;
-        if (!((PBrowserPropActor)pbrwd)->FInit(pcmd, kbwsCnoRoot, thumSelect, 0, ckiRoot, ctgNil, this, (PBrowserListContext)pbrcn))
-        {
-            goto LFail;
-        }
-        break;
-
-    case kidBrwsAction:
-        if ((pvNil == _pmvie->Pscen()) || (pvNil == _pmvie->Pscen()->PactrSelected()))
-        {
-            Bug("No actor selected in action browser");
-            goto LFail;
-        }
-        thumSelect = _pmvie->Pscen()->PactrSelected()->AnidCur();
-        pbrwd = (PBrowserDisplay)BrowserAction::PbrwaNew(_pcrm);
-
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Build the string table before initializing
-        if (!((PBrowserAction)pbrwd)->FBuildGst(_pmvie->Pscen()))
-            goto LFail;
-        if (!((PBrowserText)pbrwd)->FInit(pcmd, thumSelect, thumSelect, this))
-            goto LFail;
-        break;
-
-    case kidSSorterBackground:
-        if (SceneSorter::PscrtNew(brwdid, _pmvie, this, _pcrm) == pvNil)
-            PushErc(ercSocCantInitSceneSort);
-        vapp.EndLongOp();
-        return fTrue;
-
-    case kidBrwsFX:
-        ckiRoot.ctg = kctgSfth;
-        pbrwd = (PBrowserDisplay)(BrowserMusic::PbrwmNew(_pcrm, kidFXGlass, stySfx, this));
-        goto LMusic;
-    case kidBrwsSpeech:
-        ckiRoot.ctg = kctgSvth;
-        pbrwd = (PBrowserDisplay)(BrowserMusic::PbrwmNew(_pcrm, kidSpeechGlass, stySpeech, this));
-        goto LMusic;
-    case kidBrwsMidi:
-        ckiRoot.ctg = kctgSmth;
-        pbrwd = (PBrowserDisplay)(BrowserMusic::PbrwmNew(_pcrm, kidMidiGlass, styMidi, this));
-    LMusic:
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Search for background thumbs of any cno
-        ckiRoot.cno = cnoNil;
-        thumSelect = (long)cnoNil;
-
-        // Create BrowserListContext for context carryover (optional choice)
-        if (pbrcn == pvNil)
-            pbrcn = NewObj BrowserListContext;
-
-        pmvu = (PMovieView)(Pmvie()->PddgGet(0));
-        {
-            const auto &toolTag = pmvu->ToolTag();
-            if (toolTag.sid != ksidInvalid)
-            {
-                thumSelect = toolTag.number;
-                sid = toolTag.sid;
-            }
-        }
-        // Selection is cno based
-        if (!((PBrowserMusic)pbrwd)->FInit(pcmd, kbwsCnoRoot, thumSelect, sid, ckiRoot, ctgNil, this, (PBrowserListContext)pbrcn))
-        {
-            goto LFail;
-        }
-        break;
-
-    //
-    // The import browser is set up on top of the normal sound browser
-    // rglw[1] = pfniMovie of movie to be scanned.
-    //
-    case kidBrwsImportFX:
-        ckiRoot.ctg = kctgSfth;
-        pbrwd = (PBrowserDisplay)(BrowserImportSound::PbrwiNew(_pcrm, kidSoundsImportGlass, stySfx));
-        goto LImport;
-    case kidBrwsImportSpeech:
-        ckiRoot.ctg = kctgSvth;
-        pbrwd = (PBrowserDisplay)(BrowserImportSound::PbrwiNew(_pcrm, kidSoundsImportGlass, stySpeech));
-        goto LImport;
-    case kidBrwsImportMidi:
-        ckiRoot.ctg = kctgSmth;
-        pbrwd = (PBrowserDisplay)(BrowserImportSound::PbrwiNew(_pcrm, kidSoundsImportGlass, styMidi));
-    LImport:
-        if (pvNil == pbrwd)
-            goto LFail;
-        // Build the string table before initializing the BrowserDisplay
-        if (!((PBrowserImportSound)pbrwd)->FInit(pcmd, ckiRoot, this))
-        {
-            goto LFail;
-        }
-        break;
-
-    case kidRollCallProp:
-        Assert(pvNil == _pbrwrProp, "Roll Call browser already up");
-        _pbrwrProp = BrowserRollCall::PbrwrNew(_pcrm, kidRollCallProp);
-        pbrwd = (PBrowserDisplay)_pbrwrProp;
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Create the cno map from tmpl-->gokd
-        if (_pglcmg == pvNil)
-        {
-            if (pvNil == (_pglcmg = DynamicArray::PglNew(size(GokdCnoMap), kglcmgGrow)))
-                goto LFail;
-            _pglcmg->SetMinGrow(kglcmgGrow);
-        }
-
-        if (!_pbrwrProp->FInit(pcmd, kctgPrth, ivNil, this))
-            goto LFail;
-        break;
-
-    case kidRollCallActor:
-        Assert(pvNil == _pbrwrActr, "Roll Call browser already up");
-        _pbrwrActr = BrowserRollCall::PbrwrNew(_pcrm, kidRollCallActor);
-        pbrwd = (PBrowserDisplay)_pbrwrActr;
-        if (pvNil == pbrwd)
-            goto LFail;
-
-        // Create the cno map from tmpl-->gokd
-        if (_pglcmg == pvNil)
-        {
-            if (pvNil == (_pglcmg = DynamicArray::PglNew(size(GokdCnoMap), kglcmgGrow)))
-                goto LFail;
-            _pglcmg->SetMinGrow(kglcmgGrow);
-        }
-
-        if (!_pbrwrActr->FInit(pcmd, kctgTmth, ivNil, this))
-            goto LFail;
-        break;
-
-    default:
-        RawRtn();
-        break;
-    }
-
-    Assert(pvNil != pbrwd, "Logic error");
-    pbrwd->FDraw(); // Ignore failure : reported elsewhere
-
-    //
-    // Optionally Add new browser to the gl for context
-    // carryover between browser instantiations
-    //
-    if (pvNil != pbrcn && pvNil == _PbrcnFromBrwdid(brwdid))
-    {
-        if (!_pglpbrcn->FAdd(&pbrcn))
-        {
-            goto LFail;
-        }
-        pbrcn = pvNil;
-    }
-
-    fSuccess = fTrue;
-LFail:
-    ReleasePpo(&pbrcn);
-    if (!fSuccess)
-    {
-        ReleasePpo(&pbrwd);
-    }
-    vpcex->EnqueueCid(cidBrowserVisible, pvNil, pvNil, fSuccess ? 1 : 0); // For projects
-    vapp.EndLongOp();
+    static const long ids[MM_STUDIO_LAUNCH_COUNT] = {
+        kidBrwsBackground, kidBrwsCamera, kidBrwsProp, kidBrwsActor, kidBrwsAction, kidSSorterBackground,
+        kidBrwsFX, kidBrwsSpeech, kidBrwsMidi, kidBrwsImportFX, kidBrwsImportSpeech, kidBrwsImportMidi,
+        kidRollCallProp, kidRollCallActor
+    };
+    BrowserLaunchHost host(*this, pcmd);
+    mm_studio_browser_launch(pcmd->rglw[0], vapp.SidProduct(), ids, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -377,11 +292,12 @@ void Studio::ReleaseBrcn(void)
 PBrowserContext Studio::_PbrcnFromBrwdid(long brwdid)
 {
     AssertThis(0);
-    long ipbrcn;
-    PBrowserContext pbrcn;
+    if (!_pglpbrcn)
+        return pvNil;
 
-    for (ipbrcn = 0; ipbrcn < _pglpbrcn->IvMac(); ipbrcn++)
+    for (long ipbrcn = 0; ipbrcn < _pglpbrcn->IvMac(); ++ipbrcn)
     {
+        PBrowserContext pbrcn;
         _pglpbrcn->Get(ipbrcn, &pbrcn);
         if (pbrcn->state.id == brwdid)
         {
