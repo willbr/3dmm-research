@@ -3043,20 +3043,8 @@ long Movie::LwQueryLocation(long lwType, long lwId)
 long Movie::LwSetMoviePos(long lwScene, long lwFrame)
 {
     AssertThis(0);
-
-    if (!FSwitchScen(lwScene))
-    {
-        return (-1);
-    }
-
-    if (!Pscen()->FGotoFrm(lwFrame))
-    {
-        return (-1);
-    }
-
-    InvalViewsAndScb();
-
-    return (0);
+    SceneHost host(this);
+    return mm_movie_scene_set_position(lwScene, lwFrame, &host.scenes) ? 0 : -1;
 }
 
 /***************************************************************************

@@ -3658,8 +3658,11 @@ and saves and restores the classic Windows repeat settings.
 C89 now answers Studio's actor and text-box existence and location
 queries. It packs the returned coordinates and searches for a pickable
 point when an actor's visual center misses.
-Next, move the classic Windows movie-position request into C89,
-including scene switching, frame selection, and the final view refresh.
+C89 now handles the Windows and Studio script movie-position requests.
+It validates the scene index, seeks the absolute frame, and refreshes
+the views after a successful seek.
+Next, move Studio's opening-scene preparation into C89, including
+selection clearing, frame replay, and prerendering.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

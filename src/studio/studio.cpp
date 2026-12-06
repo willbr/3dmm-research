@@ -2586,8 +2586,6 @@ bool Studio::FCmdMovieGoto(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    /* REVIEW seanse (peted): not good!  This allows script to pump whatever
-        number it feels like into our code, with no range checking. */
     _pmvie->LwSetMoviePos(pcmd->rglw[0], pcmd->rglw[1]);
     return fTrue;
 }

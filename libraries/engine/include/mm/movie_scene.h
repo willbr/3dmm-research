@@ -56,7 +56,8 @@ extern "C"
         void *(*read)(void *, void *resources, MMU32 number, const struct MMMovieSession *);
         void *(*create)(void *);
         int (*start)(void *scene), (*seek_first)(void *scene);
-        /* Optional pair for restoring the playhead after failed insertion. */
+        /* Optional pair for restoring the playhead after failed insertion.
+         * A movie position request requires seek_frame. */
         MMI32 (*current_frame)(void *scene);
         int (*seek_frame)(void *scene, MMI32 frame);
         void (*close)(void *scene), (*retain)(void *scene), (*release)(void *scene);
@@ -107,6 +108,10 @@ extern "C"
     void mm_movie_scene_close_open(const MMMovieSceneServices *);
     int mm_movie_scene_close(const MMMovieSceneServices *);
     int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *);
+    /* The scene index is zero-based and frame is an absolute timeline
+     * coordinate. A failed seek leaves any completed scene switch in place.
+     * Request the final view refresh only after the frame seek succeeds. */
+    int mm_movie_scene_set_position(MMI32 index, MMI32 frame, const MMMovieSceneServices *);
     int mm_movie_scene_insert(MMI32 index, void *scene, const MMMovieSceneServices *);
     int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *, const MMMovieSceneServices *);
     int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *);

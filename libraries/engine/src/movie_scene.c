@@ -244,6 +244,16 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
         return result;
     }
 }
+int mm_movie_scene_set_position(MMI32 index, MMI32 frame, const MMMovieSceneServices *s)
+{
+    if (index < 0 || index >= s->movie->sceneCount)
+        return 0;
+    if (!mm_movie_scene_switch(index, s) || !s->state->open || !s->seek_frame(s->state->open, frame))
+        return 0;
+    s->invalidate(s->context);
+    return 1;
+}
+
 static void discard_written_scene(const MMChunkEdit *edit, MMU32 number, const MMMovieSceneServices *s)
 {
     if (mm_chunk_delete(edit, MM_SCENE_CHUNK, number) != MM_CHUNK_OK && s->archive_issue)

@@ -34349,3 +34349,29 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio movie-position requests (6 December 2026)
+
+The scene fixture checks validation before switching, signed absolute
+frames, and retries after failed scene switches and frame seeks. It
+verifies that the final invalidation observes the requested frame.
+
+Classic Windows messages and SDL Studio project commands both reproduced
+the preceding build's movie and scrollbar pixels at eight positions.
+The sequence included negative frames, range extension, and a return to
+an earlier scene. Out-of-range scene requests preserved the displayed
+position. Four in-range positions across two scenes matched the retail
+movie viewport pixel for pixel on both Studio hosts.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. All 82 portable checks passed. Classic
+Win32 passed 22 x64 checks and seven x86 checks. Native SDL passed 19 of
+20 checks and reproduced the existing System font metrics failure in
+`font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T072057Z-3511eca6` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

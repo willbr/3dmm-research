@@ -6363,6 +6363,12 @@ When the center misses, the legacy random generator tries points from
 the view origin to the actor's right and bottom edges. Studio supplies
 scene lookups, geometry, and renderer hit tests.
 
+Classic Windows movie-position messages and Studio project scripts use
+the same C89 operation in `movie_scene.c`. It validates the zero-based
+scene index before switching, then passes the absolute frame to the
+existing seek service. A failed frame seek leaves the completed scene
+switch in place. A successful seek refreshes the views and scrollbars.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

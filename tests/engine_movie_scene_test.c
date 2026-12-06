@@ -37,13 +37,15 @@ enum
     PRESERVE_MATERIALS,
     SNAPSHOT_OPEN,
     SNAPSHOT_WRITE,
-    SNAPSHOT_COPY
+    SNAPSHOT_COPY,
+    SEEK_POSITION
 };
 typedef struct Test Test;
 typedef struct Scene
 {
     Test *test;
     int index, refs, closed;
+    MMI32 frame;
 } Scene;
 struct Test
 {
@@ -55,6 +57,8 @@ struct Test
     Scene scenes[32];
     int used, fail, failures, skip;
     int autosaves, reads, starts, seeks, stops, memory, changes, sound, invalidates;
+    int position_seeks;
+    MMI32 invalidated_frame;
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
@@ -153,6 +157,15 @@ static int seek(void *p)
     ++s->test->seeks;
     return succeeds(s->test, SEEK);
 }
+static int seek_position(void *p, MMI32 frame)
+{
+    Scene *scene = p;
+    ++scene->test->position_seeks;
+    if (!succeeds(scene->test, SEEK_POSITION))
+        return 0;
+    scene->frame = frame;
+    return 1;
+}
 static void retain(void *p)
 {
     ++((Scene *)p)->refs;
@@ -182,7 +195,10 @@ static void change(void *p)
 }
 static void invalidate(void *p)
 {
-    ++((Test *)p)->invalidates;
+    Test *t = p;
+    ++t->invalidates;
+    if (t->state.open)
+        t->invalidated_frame = ((Scene *)t->state.open)->frame;
 }
 static MMChunkAccess chunks(void *p)
 {
@@ -436,6 +452,41 @@ static int switching(void)
     t.fail = READ;
     t.failures = 1;
     CHECK(!mm_movie_scene_switch(1, &t.s) && t.reads == 1 && t.changes == 1 && clean(&t));
+    return 0;
+}
+static int setting_position(void)
+{
+    Test t;
+    init(&t, 3, 0);
+    t.s.seek_frame = seek_position;
+    CHECK(!mm_movie_scene_set_position(-1, 4, &t.s));
+    CHECK(!mm_movie_scene_set_position(3, 4, &t.s));
+    CHECK(t.state.index == 0 && t.state.open == &t.scenes[0] && !t.autosaves &&
+          !t.position_seeks && !t.invalidates);
+
+    CHECK(mm_movie_scene_set_position(0, -3, &t.s));
+    CHECK(t.position_seeks == 1 && t.invalidates == 1 && t.invalidated_frame == -3 && !t.reads);
+    CHECK(mm_movie_scene_set_position(2, 17, &t.s));
+    CHECK(t.state.index == 2 && t.state.open != &t.scenes[0] && t.scenes[0].closed);
+    CHECK(t.position_seeks == 2 && t.seeks == 1 && t.invalidates == 3 && t.invalidated_frame == 17);
+
+    t.fail = SEEK_POSITION;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_set_position(1, 4, &t.s));
+    CHECK(t.state.index == 1 && t.position_seeks == 3 && t.invalidates == 4 && t.invalidated_frame == 0);
+    CHECK(mm_movie_scene_set_position(1, 4, &t.s));
+    CHECK(t.position_seeks == 4 && t.invalidates == 5 && t.invalidated_frame == 4);
+
+    t.fail = READ;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_set_position(0, 10, &t.s));
+    CHECK(t.state.index == 1 && t.position_seeks == 4 && t.invalidates == 6 && t.invalidated_frame == 0);
+    CHECK(clean(&t));
+
+    init(&t, 0, -1);
+    t.s.seek_frame = seek_position;
+    CHECK(!mm_movie_scene_set_position(0, 1, &t.s) && !t.reads && !t.position_seeks && !t.invalidates);
+    CHECK(clean(&t));
     return 0;
 }
 static int insertion(void)
@@ -1820,7 +1871,8 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || insertion() || removal() || remove_materials() || undoing() || undo_insertion_ownership() ||
+    if (switching() || setting_position() || insertion() || removal() || remove_materials() || undoing() ||
+        undo_insertion_ownership() ||
         cursor_operations() ||
         extending() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||
         placement_drafts() || worker_placements() || replay_actor_edits() || text_journal())
