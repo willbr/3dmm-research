@@ -1435,19 +1435,14 @@ static JVal Tool_GetState(const JVal &args)
     }
     o.Set("v3dmm_packages", std::move(vxps));
     JVal thumbnails = JVal::MkArr();
-    ThumbnailFileEnumerator files;
-    Filename thumbnail;
-    long thumbnailSource;
-    if (files.FInit())
-        while (files.FNext(&thumbnail, &thumbnailSource))
-        {
-            String path;
-            thumbnail.GetStnPath(&path);
-            JVal item = JVal::MkObj();
-            item.Set("source_id", JVal::MkInt(thumbnailSource));
-            item.Set("path", JVal::MkStr(StudioPacks::UTF8(&path)));
-            thumbnails.a->push_back(std::move(item));
-        }
+    VisitStudioThumbnailFiles(&thumbnails, [](void *context, Filename *thumbnail, LegacyLong sid) {
+        String path;
+        thumbnail->GetStnPath(&path);
+        JVal item = JVal::MkObj();
+        item.Set("source_id", JVal::MkInt(sid));
+        item.Set("path", JVal::MkStr(StudioPacks::UTF8(&path)));
+        static_cast<JVal *>(context)->a->push_back(std::move(item));
+    });
     o.Set("thumbnail_files", std::move(thumbnails));
     o.Set("sdl_video_started", JVal::MkInt(static_cast<long long>(video.started)));
     o.Set("sdl_video_completed", JVal::MkInt(static_cast<long long>(video.completed)));

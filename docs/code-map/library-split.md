@@ -6530,6 +6530,15 @@ update the name indices of the remaining rows. The text-style picker
 searches style masks in reverse order. Studio publishes the updated
 collection counts and converts tags at native call sites.
 
+`browser_thumbnail.c` discovers product archives first, followed by recognized
+legacy sibling folders and available managed sources. Mounted archives keep
+their registered order. The same scan feeds Studio's content diagnostics,
+ordinary and named asset browsers, and roll call. The C89 code opens and
+releases each cache, attaches caches with matching roots for asset browsers,
+and attaches all readable caches for the roll call. It keeps named rows and
+labels aligned after failed inserts. The native bridge supplies filename
+enumeration, cache opening, string storage, and the Studio actor graphic map.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

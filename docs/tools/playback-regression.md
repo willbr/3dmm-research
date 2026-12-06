@@ -34989,3 +34989,31 @@ the preceding SDL build's five seek images. The cast frame differed
 from retail by two pixels. Three of the four camera-cut frames differed
 by one pixel each. The current comparison is `20261206T220424Z-4cdfdbdd`
 and the preceding SDL comparison is `20261206T220313Z-54f7e4ce`.
+
+## C89 Studio thumbnail archive discovery and population (6 December 2026)
+
+The C89 discovery fixture checks product, legacy sibling, managed directory,
+and mounted archive order. It covers duplicate product paths, unavailable
+sources, enumeration failure, and the roll call's required archive reads.
+The Studio layout fixture checks malformed descriptors, child traversal
+after row rejection, and immediate stop on a fatal callback.
+
+The managed expansion workflow passed six checks with Nickelodeon, Doraemon,
+and Frankie's Expansion installed. All 23 archive paths matched by source and
+filename in order. The 68 props, 67 actors, 38 backgrounds, and 273 materials
+also matched in order, including names and source and chunk IDs. The V3dmm
+workflow passed nine checks and reproduced six VMM files byte for byte.
+
+Live SDL Studio reproduced seven saved movies and 47 of 48 captures.
+The remaining difference was confined to the controls at the right of the
+reopened cast movie. Classic Studio reproduced the opening and rewind
+viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eighteen portable checks and ten classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.
+
+The retail comparison `20261206T221802Z-176bb6fc` reproduced both players'
+five seek captures from `20261206T220424Z-4cdfdbdd`. Against retail,
+SDL and Marcus each differed by two pixels in the cast frame and by
+one pixel in each of three camera-cut frames.

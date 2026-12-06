@@ -44,8 +44,9 @@ long mm_browser_thumbnail_find_style(const MMArray *, MMU32 style);
 /* Resolve a specific root, or the first row of its type for an unnumbered query. */
 int mm_browser_thumbnail_first(const MMChunkAccess *, MMU32 type, MMU32 number, MMU32 *position);
 /* With a child type, visit the matching children of the selected root and skip
- * failed visitors. With a zero child type, visit consecutive roots of the same
- * type and stop on a failed visitor. Structural errors stop either scan. */
+ * visitors returning zero. With a zero child type, visit consecutive roots of
+ * the same type and stop on zero. Negative results and structural errors stop
+ * either scan. */
 int mm_browser_thumbnail_visit(const MMChunkAccess *, MMU32 first, MMU32 child_type,
                                MMBrowserThumbnailVisit, void *context);
 /* Decode the 12-byte .THD record. The last word is a number or a slot according
@@ -53,6 +54,63 @@ int mm_browser_thumbnail_visit(const MMChunkAccess *, MMU32 first, MMU32 child_t
 int mm_browser_thumbnail_decode(const MMReadStream *, MMBrowserThumbnail *);
 int mm_browser_thumbnail_read(MMResourceCache *, MMU32 type, MMU32 number, MMBlockTransform,
                               MMBrowserThumbnail *);
+
+typedef enum MMBrowserThumbnailFileAction
+{
+    MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE,
+    MM_BROWSER_THUMBNAIL_BEGIN_LEGACY,
+    MM_BROWSER_THUMBNAIL_NEXT_LEGACY,
+    MM_BROWSER_THUMBNAIL_LEGACY_ACCESS,
+    MM_BROWSER_THUMBNAIL_SOURCE_AT,
+    MM_BROWSER_THUMBNAIL_MANAGED_ACCESS,
+    MM_BROWSER_THUMBNAIL_HAS_ARCHIVES,
+    MM_BROWSER_THUMBNAIL_BEGIN_FILES,
+    MM_BROWSER_THUMBNAIL_NEXT_FILE,
+    MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE
+} MMBrowserThumbnailFileAction;
+
+typedef struct MMBrowserThumbnailFile
+{
+    MMI32 sid;
+    MMU32 index;
+    int is_product, is_thumbnail;
+} MMBrowserThumbnailFile;
+
+typedef struct MMBrowserThumbnailFiles
+{
+    void *context;
+    /* Filesystem cursors and selected path belong to the host. The product
+     * directory stream is open on entry. Negative results abort and access
+     * uses MM_SOURCE_*.
+     * A successful open transfers a cache reference to the caller. */
+    int (*file)(void *, MMBrowserThumbnailFileAction, MMBrowserThumbnailFile *);
+    int (*open)(void *, MMI32 budget, MMResourceCache **);
+} MMBrowserThumbnailFiles;
+
+/* Visit the selected file in the host's cursor. Returning zero stops discovery. */
+typedef int (*MMBrowserThumbnailFileVisit)(void *, const MMBrowserThumbnailFile *);
+int mm_browser_thumbnail_discover(const MMBrowserThumbnailFiles *, int resolve_product_source,
+                                 MMBrowserThumbnailFileVisit, void *);
+
+typedef struct MMBrowserThumbnailList
+{
+    MMU32 root_type, root_number, child_type, first_row;
+    MMResourceManager *manager;
+    MMI32 budget;
+    void *context;
+    int (*add_row)(void *, const MMBrowserThumbnailRow *);
+    int (*add_label)(void *, MMResourceCache *, MMU32 type, MMU32 number);
+    int (*remove_label)(void *);
+    int (*add_actor_graphic)(void *, MMU32 template_number, MMU32 graphic);
+    void (*missing_actor_graphic)(void *);
+} MMBrowserThumbnailList;
+
+/* Scan product, legacy siblings and then managed sources in registration order.
+ * An ordinary list skips unreadable files and attaches caches with matching
+ * roots. The roll call uses add_actor_graphic, requires readable files, and
+ * attaches each cache regardless of its roots. A rejected child is skipped.
+ * A rejected root or negative callback aborts. Earlier rows remain published. */
+int mm_browser_thumbnail_populate(const MMBrowserThumbnailFiles *, const MMBrowserThumbnailList *);
 
 #ifdef __cplusplus
 }

@@ -230,6 +230,9 @@ const long kglstnGrow = 5;
 const long kglthdGrow = 10;
 using ThumbnailDescriptor = MMBrowserThumbnailRow;
 
+// Visit the discovered archive paths for Studio's content diagnostics.
+void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, Filename *, LegacyLong sid));
+
 /* Browser Content List Base --  create one of these when you want a list of a
     specific kind of content and you don't care about the names. */
 #define BrowserContentList_PAR BASE
@@ -242,10 +245,6 @@ class BrowserContentList : public BrowserContentList_PAR
     MARKMEM
 
   protected:
-    ChunkTagOrType _ctgRoot;
-    ChunkNumber _cnoRoot;
-    ChunkTagOrType _ctgContent;
-    bool _fDescend;
     PDynamicArray _pglthd;
 
   protected:
@@ -258,10 +257,8 @@ class BrowserContentList : public BrowserContentList_PAR
         ReleasePpo(&_pglthd);
     }
 
-    bool _FInit(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PDynamicArray pglthd);
-    bool _FBuildThd(PChunkyResourceManager pcrm);
-
-    virtual bool _FAddGokdToThd(MMResourceCache *, long sid, const ChildChunkIdentification &);
+    bool _FInit(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent,
+                PDynamicArray pglthd, PStringTable_GST labels = pvNil);
 
   public:
     static PBrowserContentList PbclNew(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PDynamicArray pglthd = pvNil, bool fOnlineOnly = fFalse);
@@ -305,7 +302,6 @@ class BrowserContentListWithStrings : public BrowserContentListWithStrings_PAR
     }
 
     bool _FInit(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PStringTable_GST pgst, PDynamicArray pglthd);
-    bool _FAddGokdToThd(MMResourceCache *, long sid, const ChildChunkIdentification &) override;
 
   public:
     static PBrowserContentListWithStrings PbclsNew(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PDynamicArray pglthd = pvNil, PStringTable_GST pgst = pvNil,
@@ -739,49 +735,6 @@ struct GokdCnoMap // Gokd Cno Map
 {
     ChunkNumber cnoTmpl; // Content cno
     ChunkNumber cnoGokd; // Thumbnail gokd cno
-};
-
-/************************************
-
-   Fne for  Thumbnails
-   Enumerates current product first
-
-*************************************/
-#define ThumbnailFileEnumerator_PAR BASE
-#define kclsThumbnailFileEnumerator 'FNET'
-typedef class ThumbnailFileEnumerator *PThumbnailFileEnumerator;
-class ThumbnailFileEnumerator : public ThumbnailFileEnumerator_PAR
-{
-    RTCLASS_DEC
-
-  protected:
-    bool _fInitMSKDir;
-    FileNameEnumerator _fne;
-    FileNameEnumerator _fneDir;
-    Filename _fniDirMSK;
-    Filename _fniDir;
-    Filename _fniDirProduct;
-    bool _fInited;
-    LegacyLong _managedIndex = 0;
-    LegacyLong _managedSid = 0;
-    LegacyLong _archiveIndex = 0;
-    bool _legacyDone = false;
-
-  protected:
-    bool _FNextFni(Filename *pfni, long *psid);
-
-  public:
-    //
-    // Constructors and destructors
-    //
-    ThumbnailFileEnumerator(void) : ThumbnailFileEnumerator_PAR()
-    {
-        _fInited = fFalse;
-    }
-    ~ThumbnailFileEnumerator(void){};
-
-    bool FInit(void);
-    bool FNext(Filename *pfni, long *psid = pvNil);
 };
 
 #endif

@@ -11,6 +11,7 @@
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
+#include "mm/source.h"
 #include "mm/studio_browser.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
@@ -3125,6 +3126,125 @@ static int studio_browser_navigation(void)
     return 0;
 }
 
+typedef struct ThumbnailDiscoveryFixture
+{
+    MMI32 directory;
+    MMU32 sibling;
+    int unavailable_directory, visits, opened;
+    MMI32 visited_sources[6];
+    MMU32 visited_indices[6];
+} ThumbnailDiscoveryFixture;
+
+static int thumbnail_file(void *context, MMBrowserThumbnailFileAction action, MMBrowserThumbnailFile *file)
+{
+    ThumbnailDiscoveryFixture *fixture = context;
+    const MMI32 siblings[] = {2, 0, 7, 8};
+    const MMI32 sources[] = {7, 8, 13, 11, 12};
+    switch (action)
+    {
+    case MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE:
+        file->sid = fixture->directory;
+        return file->sid != 0;
+    case MM_BROWSER_THUMBNAIL_BEGIN_LEGACY:
+        return 1;
+    case MM_BROWSER_THUMBNAIL_NEXT_LEGACY:
+        if (fixture->sibling == sizeof(siblings) / sizeof(siblings[0]))
+            return 0;
+        fixture->directory = siblings[fixture->sibling++];
+        file->is_product = fixture->directory == 2;
+        return 1;
+    case MM_BROWSER_THUMBNAIL_SOURCE_AT:
+        if (file->index == sizeof(sources) / sizeof(sources[0]))
+            return 0;
+        file->sid = sources[file->index];
+        return 1;
+    case MM_BROWSER_THUMBNAIL_LEGACY_ACCESS:
+    case MM_BROWSER_THUMBNAIL_MANAGED_ACCESS:
+        fixture->directory = file->sid;
+        if (file->sid == 7)
+            return MM_SOURCE_DISABLED;
+        if (file->sid == 8)
+            return MM_SOURCE_LEGACY;
+        if (file->sid == 13)
+            return MM_SOURCE_MISSING;
+        return MM_SOURCE_AVAILABLE;
+    case MM_BROWSER_THUMBNAIL_HAS_ARCHIVES:
+        return file->sid == 12;
+    case MM_BROWSER_THUMBNAIL_BEGIN_FILES:
+        return fixture->directory != fixture->unavailable_directory;
+    case MM_BROWSER_THUMBNAIL_NEXT_FILE:
+        file->is_thumbnail = fixture->directory != 2 || file->index == 1;
+        return file->index < (fixture->directory == 2 ? 2U : 1U);
+    case MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE:
+        file->is_thumbnail = 1;
+        return file->sid == 12 && file->index < 2U;
+    }
+    return -1;
+}
+
+static int remember_thumbnail_file(void *context, const MMBrowserThumbnailFile *file)
+{
+    ThumbnailDiscoveryFixture *fixture = context;
+    if (fixture->visits == sizeof(fixture->visited_sources) / sizeof(fixture->visited_sources[0]))
+        return 0;
+    fixture->visited_sources[fixture->visits] = file->sid;
+    fixture->visited_indices[fixture->visits++] = file->index;
+    return 1;
+}
+
+static int unavailable_thumbnail_file(void *context, MMI32 budget, MMResourceCache **cache)
+{
+    ThumbnailDiscoveryFixture *fixture = context;
+    (void)budget;
+    ++fixture->opened;
+    *cache = NULL;
+    return 0;
+}
+
+static int unexpected_actor_graphic(void *context, MMU32 number, MMU32 graphic)
+{
+    (void)context;
+    (void)number;
+    (void)graphic;
+    abort();
+}
+
+static int studio_browser_thumbnail_discovery(void)
+{
+    ThumbnailDiscoveryFixture fixture = {0};
+    const MMI32 sources[] = {2, 2, 8, 11, 12, 12};
+    const MMU32 indices[] = {0, 1, 0, 0, 0, 1};
+    MMBrowserThumbnailFiles files;
+    MMBrowserThumbnailList list = {0};
+
+    files.context = &fixture;
+    files.file = thumbnail_file;
+    files.open = unavailable_thumbnail_file;
+    fixture.directory = 2;
+    CHECK(mm_browser_thumbnail_discover(&files, 1, remember_thumbnail_file, &fixture));
+    CHECK(fixture.visits == 6 && !memcmp(fixture.visited_sources, sources, sizeof(sources)) &&
+          !memcmp(fixture.visited_indices, indices, sizeof(indices)));
+
+    fixture.directory = 2;
+    fixture.sibling = 0;
+    fixture.visits = 0;
+    fixture.unavailable_directory = 11;
+    CHECK(mm_browser_thumbnail_discover(&files, 1, remember_thumbnail_file, &fixture));
+    CHECK(fixture.visits == 3 && !memcmp(fixture.visited_sources, sources, 3 * sizeof(sources[0])));
+
+    fixture.directory = 2;
+    fixture.sibling = 0;
+    fixture.unavailable_directory = 0;
+    CHECK(mm_browser_thumbnail_populate(&files, &list) && fixture.opened == 5);
+
+    fixture.directory = 2;
+    fixture.sibling = 0;
+    fixture.opened = 0;
+    list.add_actor_graphic = unexpected_actor_graphic;
+    CHECK(!mm_browser_thumbnail_populate(&files, &list) && fixture.opened == 1 && fixture.sibling == 0);
+    return 0;
+}
+
 static int studio_browser_thumbnail_order(void)
 {
     MMBrowserThumbnailRow entries[] = {
@@ -5539,7 +5659,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_thumbnail_order() || studio_camera_and_action_choices() || studio_action_preview() ||
+        studio_browser_navigation() || studio_browser_thumbnail_discovery() || studio_browser_thumbnail_order() ||
+        studio_camera_and_action_choices() || studio_action_preview() ||
         studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||

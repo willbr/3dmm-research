@@ -70,21 +70,24 @@ int main()
     CHECK(!mm_browser_thumbnail_visit(&archive, first, 0, reject, &visited) && visited == 1);
     visited = 0;
     CHECK(mm_browser_thumbnail_visit(&archive, first, 'THUM', reject, &visited) && visited == 36);
+    visited = 0;
+    auto abort_visit = [](void *data, MMU32, MMU32 number, MMU32) -> int {
+        *static_cast<MMU32 *>(data) = number;
+        return -1;
+    };
+    CHECK(!mm_browser_thumbnail_visit(&archive, first, 'THUM', abort_visit, &visited) && visited == 3);
 
     ThumbnailDescriptor descriptor = {};
     descriptor.tag.sid = -33;
     descriptor.tag.cache = reinterpret_cast<MMResourceCache *>(&descriptor);
-    descriptor.tag.ctg = 0x11223344;
-    descriptor.tag.cno = 0x55667788;
-    byte prefix[offsetof(TAG, ctg)];
-    std::memcpy(prefix, &descriptor, sizeof(prefix));
-    CHECK(descriptor.grfontMask == descriptor.tag.ctg && descriptor.grfont == descriptor.tag.cno);
-    descriptor.grfontMask = 0x87654321;
-    descriptor.grfont = 0x76543210;
-    CHECK(descriptor.tag.ctg == 0x87654321 && descriptor.tag.cno == 0x76543210);
-    descriptor.chid = 0x12345678;
-    CHECK(descriptor.tag.cno == 0x12345678 && !std::memcmp(prefix, &descriptor, sizeof(prefix)));
-    CHECK(descriptor.tag.sid == -33 && descriptor.tag.cache == reinterpret_cast<MMResourceCache *>(&descriptor));
-    std::puts("Studio thumbnails: both byte orders, malformed records, archive traversal, and TAG aliases passed.");
+    descriptor.tag.type = 0x11223344;
+    descriptor.tag.number = 0x55667788;
+    descriptor.slot = 0x12345678;
+    TAG tag;
+    TagFromCore(&tag, descriptor.tag);
+    CHECK(tag.ctg == 0x11223344 && tag.cno == 0x55667788);
+    CHECK(tag.sid == -33 && tag.cache == reinterpret_cast<MMResourceCache *>(&descriptor));
+    CHECK(descriptor.slot == 0x12345678);
+    std::puts("Studio thumbnails: byte order, malformed records, archive traversal, and tag conversion passed.");
     return 0;
 }

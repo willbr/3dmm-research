@@ -3728,7 +3728,11 @@ C89 now owns Studio's shared browser page and selection state, including
 wraparound, visible rows, page labels, and roll-call scrolling.
 C89 now owns Studio's thumbnail rows, lookup, ordering, and label
 remapping when a duplicate is removed.
-Next, move Studio's thumbnail archive discovery and list population into C89.
+C89 now discovers Studio thumbnail archives in product, legacy sibling, and
+managed source order. It populates stock browser rows, names, and roll-call
+graphics. Studio's content diagnostics use the same discovery path.
+Next, move Studio's browser initialization, cached context reuse, and common
+OK and Cancel handling into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

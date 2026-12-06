@@ -78,6 +78,7 @@
 #include "studio.h"
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
+#include "mm/source.h"
 #include "mm/studio_sound_browser.h"
 #include "mm/wide.h"
 #include "movie_sound.h"
@@ -99,7 +100,6 @@ RTCLASS(BrowserRollCall)
 RTCLASS(BrowserImportSound)
 RTCLASS(BrowserContentList)
 RTCLASS(BrowserContentListWithStrings)
-RTCLASS(ThumbnailFileEnumerator)
 
 BEGIN_CMD_MAP(BrowserDisplay, KidspaceGraphicObject)
 ON_CID_GEN(cidBrowserFwd, &BrowserDisplay::FCmdFwd, pvNil)
@@ -1147,6 +1147,167 @@ void BrowserList::_ReleaseThumFrame(long ifrm)
     }
 }
 
+namespace {
+
+struct ThumbnailArchiveHost : DocumentStorageHost
+{
+    Filename product, parent, directory, selected;
+    FileNameEnumerator directories, files;
+    PDynamicArray rows = nullptr;
+    PStringTable_GST labels = nullptr;
+    PStudio studio = nullptr;
+    const MMBrowserThumbnailFiles discovery{this, File, Open};
+
+    ThumbnailArchiveHost() : DocumentStorageHost(nullptr) {}
+
+    bool BeginFiles()
+    {
+        FileType type = kftgThumbDesc;
+        return files.FInit(&directory, &type, 1);
+    }
+
+    bool BeginProduct()
+    {
+        vapp.GetFniProduct(&product);
+        directory = parent = product;
+        return parent.FUpDir(nullptr, ffniMoveToDir) && BeginFiles();
+    }
+
+    static int File(void *context, MMBrowserThumbnailFileAction action, MMBrowserThumbnailFile *request)
+    {
+        static_assert(static_cast<int>(TagSourceAccess::Legacy) == MM_SOURCE_LEGACY &&
+                          static_cast<int>(TagSourceAccess::Available) == MM_SOURCE_AVAILABLE &&
+                          static_cast<int>(TagSourceAccess::Disabled) == MM_SOURCE_DISABLED &&
+                          static_cast<int>(TagSourceAccess::Missing) == MM_SOURCE_MISSING,
+                      "Thumbnail discovery shares source access results");
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&]() -> int {
+            switch (action)
+            {
+            case MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE:
+            {
+                String name;
+                LegacyLong sid;
+                if (!host.directory.FUpDir(&name, ffniNil) || !vptagm->FGetSid(&name, &sid))
+                    return 0;
+                request->sid = sid;
+                return 1;
+            }
+            case MM_BROWSER_THUMBNAIL_BEGIN_LEGACY:
+            {
+                FileType type = kftgDir;
+                return host.directories.FInit(&host.parent, &type, 1);
+            }
+            case MM_BROWSER_THUMBNAIL_NEXT_LEGACY:
+                if (!host.directories.FNextFni(&host.directory))
+                    return 0;
+                request->is_product = host.directory.FSameDir(&host.product);
+                return 1;
+            case MM_BROWSER_THUMBNAIL_LEGACY_ACCESS:
+                return static_cast<int>(vptagm->SourceDirectory(request->sid));
+            case MM_BROWSER_THUMBNAIL_SOURCE_AT:
+            {
+                LegacyLong sid;
+                if (!vptagm->FGetSourceSid(request->index, &sid))
+                    return 0;
+                request->sid = sid;
+                return 1;
+            }
+            case MM_BROWSER_THUMBNAIL_MANAGED_ACCESS:
+                return static_cast<int>(vptagm->SourceDirectory(request->sid, &host.directory));
+            case MM_BROWSER_THUMBNAIL_HAS_ARCHIVES:
+                return vptagm->HasArchiveSource(request->sid);
+            case MM_BROWSER_THUMBNAIL_BEGIN_FILES:
+                return host.BeginFiles();
+            case MM_BROWSER_THUMBNAIL_NEXT_FILE:
+                if (!host.files.FNextFni(&host.selected))
+                    return 0;
+                break;
+            case MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE:
+                if (!vptagm->SourceArchive(request->sid, kftgThumbDesc, request->index, &host.selected))
+                    return 0;
+                break;
+            default:
+                return -1;
+            }
+            request->is_thumbnail = host.selected.Ftg() == kftgThumbDesc;
+            return 1;
+        });
+    }
+
+    static int Open(void *context, MMI32 budget, MMResourceCache **cache)
+    {
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&] {
+            *cache = OpenWorkingResourceCache(&host.selected, false, budget);
+            return *cache != nullptr;
+        });
+    }
+
+    static int AddRow(void *context, const MMBrowserThumbnailRow *row)
+    {
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&] {
+            auto descriptor = *row;
+            return host.rows->FAdd(&descriptor);
+        });
+    }
+
+    static int AddLabel(void *context, MMResourceCache *cache, MMU32 type, MMU32 number)
+    {
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&] {
+            String name;
+            return ReadResourceName(cache, type, number, &name) && host.labels->FAddStn(&name);
+        });
+    }
+
+    static int RemoveLabel(void *context)
+    {
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&] {
+            host.labels->Delete(host.labels->IstnMac() - 1);
+            return 1;
+        });
+    }
+
+    static int AddActorGraphic(void *context, MMU32 templateNumber, MMU32 graphic)
+    {
+        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
+        return host.Guard([&] { return host.studio->FAddCmg(templateNumber, graphic); });
+    }
+
+    bool Populate(const MMBrowserThumbnailList &list)
+    {
+        const bool ok = mm_browser_thumbnail_populate(&discovery, &list) != 0;
+        Rethrow();
+        return ok;
+    }
+};
+
+} // namespace
+
+void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, Filename *, LegacyLong))
+{
+    ThumbnailArchiveHost host;
+    if (!host.BeginProduct())
+        return;
+    struct FileVisit
+    {
+        ThumbnailArchiveHost &host;
+        void *context;
+        void (*visit)(void *, Filename *, LegacyLong);
+    } binding{host, context, visit};
+    mm_browser_thumbnail_discover(&host.discovery, true, [](void *context, const MMBrowserThumbnailFile *file) -> int {
+        auto &binding = *static_cast<FileVisit *>(context);
+        return binding.host.Guard([&] {
+            binding.visit(binding.context, &binding.host.selected, file->sid);
+            return 1;
+        }) > 0;
+    }, &binding);
+    host.Rethrow();
+}
+
 /****************************************************
  *
  * BrowserContentList class routines
@@ -1179,7 +1340,7 @@ bool BrowserContentListWithStrings::_FInit(PChunkyResourceManager pcrm, ChunkIde
         pgst->AddRef();
     _pgst = pgst;
 
-    if (!BrowserContentListWithStrings_PAR::_FInit(pcrm, pckiRoot, ctgContent, pglthd))
+    if (!BrowserContentListWithStrings_PAR::_FInit(pcrm, pckiRoot, ctgContent, pglthd, _pgst))
         goto LFail;
 
     return fTrue;
@@ -1187,7 +1348,8 @@ LFail:
     return fFalse;
 }
 
-bool BrowserContentList::_FInit(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PDynamicArray pglthd)
+bool BrowserContentList::_FInit(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent,
+                                PDynamicArray pglthd, PStringTable_GST labels)
 {
     AssertNilOrPo(pcrm, 0);
     Assert(pckiRoot->ctg != ctgNil, "Bad ChunkIdentification");
@@ -1195,25 +1357,36 @@ bool BrowserContentList::_FInit(PChunkyResourceManager pcrm, ChunkIdentification
 
     if (pglthd == pvNil)
     {
-        if ((pglthd = DynamicArray::PglNew(size(ThumbnailDescriptor))) == pvNil)
-            goto LFail;
+        pglthd = DynamicArray::PglNew(size(ThumbnailDescriptor));
+        if (!pglthd)
+            return fFalse;
     }
     else
         pglthd->AddRef();
     _pglthd = pglthd;
 
-    _ctgRoot = pckiRoot->ctg;
-    _cnoRoot = pckiRoot->cno;
-    _ctgContent = ctgContent;
-    _fDescend = _cnoRoot != cnoNil;
-    Assert(!_fDescend || _ctgContent != ctgNil, "Bad initialization");
-
-    if (!_FBuildThd(pcrm))
-        goto LFail;
-
-    return fTrue;
-LFail:
-    return fFalse;
+    const bool descend = pckiRoot->cno != cnoNil;
+    Assert(!descend || ctgContent != ctgNil, "Bad initialization");
+    ThumbnailArchiveHost host;
+    host.rows = _pglthd;
+    host.labels = labels;
+    if (!host.BeginProduct())
+        return fFalse;
+    MMBrowserThumbnailList list{};
+    list.root_type = pckiRoot->ctg;
+    list.root_number = pckiRoot->cno;
+    list.child_type = descend ? ctgContent : 0;
+    list.first_row = _pglthd->IvMac();
+    list.manager = pcrm ? pcrm->CoreManager() : nullptr;
+    list.budget = pcrm ? kcbMaxCrm : 0;
+    list.context = &host;
+    list.add_row = ThumbnailArchiveHost::AddRow;
+    if (labels)
+    {
+        list.add_label = ThumbnailArchiveHost::AddLabel;
+        list.remove_label = ThumbnailArchiveHost::RemoveLabel;
+    }
+    return host.Populate(list);
 }
 
 PBrowserContentListWithStrings BrowserContentListWithStrings::PbclsNew(PChunkyResourceManager pcrm, ChunkIdentification *pckiRoot, ChunkTagOrType ctgContent, PDynamicArray pglthd, PStringTable_GST pgst, bool fOnlineOnly)
@@ -1229,234 +1402,6 @@ PBrowserContentListWithStrings BrowserContentListWithStrings::PbclsNew(PChunkyRe
 
 LFail:
     return pbcls;
-}
-
-/****************************************************
- *
- * Enumerate thumbnail files & create the ThumbnailDescriptor
- * (Thumbnail descriptor gl)
- *
- * Note: In the case of actions & views, this is one
- * entry.
- * Input: fBuildGl is false if only the pcrm requires
- * initialization; otherwise the _pglthd is built.
- *
- * Sort based on _bws (browser selection flag)
- *
- ****************************************************/
-bool BrowserContentList::_FBuildThd(PChunkyResourceManager pcrm)
-{
-    AssertThis(0);
-    AssertNilOrPo(pcrm, 0);
-
-    long sid;
-    ThumbnailFileEnumerator fnet;
-    Filename fniThd;
-    if (!fnet.FInit())
-        return fFalse;
-
-    while (fnet.FNext(&fniThd, &sid))
-    {
-        if (fniThd.Ftg() != kftgThumbDesc)
-            continue;
-        auto cache = OpenWorkingResourceCache(&fniThd, false, pcrm ? kcbMaxCrm : 0);
-        if (!cache)
-            continue;
-
-        const auto chunks = mm_resource_cache_chunks(cache);
-        MMU32 first;
-        const int status = mm_browser_thumbnail_first(&chunks, _ctgRoot, _cnoRoot, &first);
-        bool ok = status == MM_CHUNK_NOT_FOUND;
-        if (status == MM_CHUNK_OK &&
-            (!pcrm || mm_resource_manager_add_cache(pcrm->CoreManager(), cache, nullptr) == MM_STORAGE_OK))
-        {
-            struct Source
-            {
-                BrowserContentList *list;
-                MMResourceCache *cache;
-                long sid;
-            } source = {this, cache, sid};
-            ok = mm_browser_thumbnail_visit(&chunks, first, _fDescend ? _ctgContent : 0,
-                [](void *context, MMU32 type, MMU32 number, MMU32 slot) -> int {
-                    const auto source = static_cast<Source *>(context);
-                    const ChildChunkIdentification child = {{type, number}, slot};
-                    return source->list->_FAddGokdToThd(source->cache, source->sid, child);
-                }, &source) != 0;
-        }
-        mm_resource_cache_release(cache);
-        if (!ok)
-            return fFalse;
-    }
-    return fTrue;
-}
-
-bool BrowserContentList::_FAddGokdToThd(MMResourceCache *cache, long sid, const ChildChunkIdentification &child)
-{
-    AssertThis(0);
-    AssertVarMem(cache);
-    MMBrowserThumbnail entry;
-    if (!mm_browser_thumbnail_read(cache, child.cki.ctg, child.cki.cno, nullptr, &entry))
-        return fFalse;
-
-    ThumbnailDescriptor thd{};
-    thd.tag = {static_cast<MMI32>(sid), nullptr, entry.type, entry.value};
-    thd.slot = child.chid;
-    thd.graphic = entry.graphic;
-    thd.label_index = _pglthd->IvMac();
-    return _pglthd->FAdd(&thd);
-}
-
-bool BrowserContentListWithStrings::_FAddGokdToThd(MMResourceCache *cache, long sid,
-                                                  const ChildChunkIdentification &child)
-{
-    AssertThis(0);
-    AssertVarMem(cache);
-    String stn;
-    if (!ReadResourceName(cache, child.cki.ctg, child.cki.cno, &stn) || !_pgst->FAddStn(&stn))
-        return fFalse;
-    if (BrowserContentListWithStrings_PAR::_FAddGokdToThd(cache, sid, child))
-        return fTrue;
-    _pgst->Delete(_pgst->IstnMac() - 1);
-    return fFalse;
-}
-
-/****************************************************
- *
- * Enumerate thumbnail files
- *
- * Initialization
- *
- ****************************************************/
-bool ThumbnailFileEnumerator::FInit(void)
-{
-    _archiveIndex = 0;
-    _managedIndex = 0;
-    _managedSid = 0;
-    _legacyDone = false;
-    AssertThis(0);
-
-    FileType ftgThd = kftgThumbDesc;
-
-    vapp.GetFniProduct(&_fniDirProduct); // look for ThumbnailDescriptor files in the product FIRST
-    _fniDir = _fniDirProduct;
-    _fniDirMSK = _fniDirProduct;
-    _fInitMSKDir = fTrue;
-
-    if (!_fniDirMSK.FUpDir(pvNil, ffniMoveToDir))
-        return fFalse;
-    if (!_fne.FInit(&_fniDir, &ftgThd, 1))
-        return fFalse;
-    _fInited = fTrue;
-    return fTrue;
-}
-
-/****************************************************
- *
- * Enumerate thumbnail files
- *
- * Return the fni & (optionally) the sid
- * Note: _idir == 0 -> current product
- *
- ****************************************************/
-bool ThumbnailFileEnumerator::FNext(Filename *pfni, long *psid)
-{
-    AssertThis(0);
-    AssertPo(pfni, 0);
-    AssertNilOrVarMem(psid);
-
-    FileType ftgThd = kftgThumbDesc;
-    FileType ftgDir = kftgDir;
-    String stnProduct;
-
-    if (!_fInited)
-        return fFalse;
-
-    // Return files from currently enumerated directory
-    // Note: This returns files from current product before
-    // initializing _fneDir
-    if (_FNextFni(pfni, psid))
-        return fTrue;
-
-    if (_fInitMSKDir)
-    {
-        if (!_fneDir.FInit(&_fniDirMSK, &ftgDir, 1))
-            return fFalse;
-        _fInitMSKDir = fFalse;
-    }
-
-    while (!_legacyDone && _fneDir.FNextFni(&_fniDir))
-    {
-        _managedSid = 0;
-        if (_fniDir.FSameDir(&_fniDirProduct)) // already enumerated
-            continue;
-        String name;
-        LegacyLong sid;
-        if (!_fniDir.FUpDir(&name, ffniNil) || !vptagm->FGetSid(&name, &sid) ||
-            vptagm->SourceDirectory(sid) != TagSourceAccess::Legacy)
-            continue;
-
-        if (!_fne.FInit(&_fniDir, &ftgThd, 1)) // Initialize the file enumeration
-            return fFalse;
-        if (_FNextFni(pfni, psid))
-            return fTrue;
-    }
-
-    _legacyDone = true;
-    while (_managedIndex < vptagm->CSourceNames())
-    {
-        AssertDo(vptagm->FGetSourceSid(_managedIndex++, &_managedSid), "invalid source index");
-        if (vptagm->SourceDirectory(_managedSid, &_fniDir) != TagSourceAccess::Available)
-            continue;
-        _archiveIndex = 0;
-        if (vptagm->HasArchiveSource(_managedSid))
-        {
-            if (_FNextFni(pfni, psid))
-                return true;
-            continue;
-        }
-        if (!_fne.FInit(&_fniDir, &ftgThd, 1))
-            return fFalse;
-        if (_FNextFni(pfni, psid))
-            return fTrue;
-    }
-    return fFalse; // all done
-}
-
-/****************************************************
- *
- * Gets the file from the current ThumbnailFileEnumerator enumeration
- * This uses the current fne.
- *
- ****************************************************/
-bool ThumbnailFileEnumerator::_FNextFni(Filename *pfni, long *psid)
-{
-    AssertThis(0);
-    String stnProduct;
-
-    if (_managedSid && vptagm->HasArchiveSource(_managedSid))
-    {
-        if (psid)
-            *psid = _managedSid;
-        return vptagm->SourceArchive(_managedSid, kftgThumbDesc, _archiveIndex++, pfni);
-    }
-
-    Assert(_fniDir.Ftg() == kftgDir, "Logic error");
-    if (pvNil != psid)
-    {
-        if (_managedSid)
-        {
-            *psid = _managedSid;
-            return _fne.FNextFni(pfni);
-        }
-        if (!_fniDir.FUpDir(&stnProduct, ffniNil))
-            return fFalse;
-        LegacyLong sid;
-        if (!vptagm->FGetSid(&stnProduct, &sid))
-            return fFalse;
-        *psid = sid;
-    }
-
-    return (_fne.FNextFni(pfni));
 }
 
 /****************************************************
@@ -2499,9 +2444,8 @@ bool BrowserRollCall::FInit(PCommand pcmd, ChunkTagOrType ctgTmplThum, long ithu
 {
     AssertThis(0);
 
-    ThumbnailFileEnumerator fnet;
-    Filename fniThd;
-    if (!fnet.FInit())
+    ThumbnailArchiveHost host;
+    if (!host.BeginProduct())
         return fFalse;
 
     _ctg = ctgTmplThum;
@@ -2511,46 +2455,17 @@ bool BrowserRollCall::FInit(PCommand pcmd, ChunkTagOrType ctgTmplThum, long ithu
     if (!_pcrm)
         goto LFail;
 
-    while (fnet.FNext(&fniThd))
     {
-        if (fniThd.Ftg() != kftgThumbDesc)
-            continue;
-        auto cache = OpenWorkingResourceCache(&fniThd, false, kcbMaxCrm);
-        if (!cache)
-            goto LFail;
-        if (mm_resource_manager_add_cache(_pcrm->CoreManager(), cache, nullptr) != MM_STORAGE_OK)
-        {
-            mm_resource_cache_release(cache);
-            goto LFail;
-        }
-
-        const auto chunks = mm_resource_cache_chunks(cache);
-        MMU32 first;
-        const int status = mm_browser_thumbnail_first(&chunks, ctgTmplThum, cnoNil, &first);
-        bool ok = status == MM_CHUNK_NOT_FOUND;
-        if (status == MM_CHUNK_OK)
-        {
-            struct Source
-            {
-                PStudio studio;
-                MMResourceCache *cache;
-            } source = {pstdio, cache};
-            ok = mm_browser_thumbnail_visit(&chunks, first, 0,
-                [](void *context, MMU32 type, MMU32 number, MMU32) -> int {
-                    const auto source = static_cast<Source *>(context);
-                    MMBrowserThumbnail entry;
-                    if (!mm_browser_thumbnail_read(source->cache, type, number, nullptr, &entry))
-                        return fFalse;
-                    if (!entry.has_graphic)
-                    {
-                        Warn("Actor content missing gokd");
-                        return fTrue;
-                    }
-                    return source->studio->FAddCmg(entry.value, entry.graphic);
-                }, &source) != 0;
-        }
-        mm_resource_cache_release(cache);
-        if (!ok)
+        host.studio = pstdio;
+        MMBrowserThumbnailList list{};
+        list.root_type = ctgTmplThum;
+        list.root_number = cnoNil;
+        list.manager = _pcrm->CoreManager();
+        list.budget = kcbMaxCrm;
+        list.context = &host;
+        list.add_actor_graphic = ThumbnailArchiveHost::AddActorGraphic;
+        list.missing_actor_graphic = [](void *) { Warn("Actor content missing gokd"); };
+        if (!host.Populate(list))
             goto LFail;
     }
 
