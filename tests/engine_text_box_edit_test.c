@@ -235,6 +235,172 @@ static int live_roster(void)
     return 0;
 }
 
+typedef struct ToolEvent
+{
+    MMTextBoxToolOperation op;
+    int value;
+    MMU32 word;
+} ToolEvent;
+
+typedef struct ToolTest
+{
+    ToolEvent events[12];
+    MMTextCharacter character, difference;
+    int count, pointer, live_tool, tool_after_click, tool_after_change, selection, fail_at;
+} ToolTest;
+
+static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *q)
+{
+    ToolTest *test = context;
+    ToolEvent *event = &test->events[test->count++];
+    event->op = op;
+    event->value = q->value;
+    event->word = q->word;
+    if (test->count == test->fail_at)
+        return -73;
+    switch (op)
+    {
+    case MM_BOX_TOOL_POINTER: q->value = test->pointer; break;
+    case MM_BOX_TOOL_CLICKED:
+        if (test->tool_after_click)
+            test->live_tool = test->tool_after_click;
+        break;
+    case MM_BOX_TOOL_READ_TOOL: q->value = test->live_tool; break;
+    case MM_BOX_TOOL_READ_FORMAT: q->word = 0x1234; break;
+    case MM_BOX_TOOL_BACKGROUND:
+    case MM_BOX_TOOL_TYPE:
+        test->live_tool = test->tool_after_change;
+        return 0;
+    case MM_BOX_TOOL_SELECTION: return test->selection;
+    case MM_BOX_TOOL_FORMAT:
+        test->character = q->character;
+        test->difference = q->difference;
+        return 0;
+    case MM_BOX_TOOL_CLIPBOARD:
+    case MM_BOX_TOOL_REMOVE:
+    case MM_BOX_TOOL_TRACK_SELECTION: return 0;
+    default: break;
+    }
+    return 1;
+}
+
+static void tool_init(ToolTest *test, int tool, int pointer)
+{
+    memset(test, 0, sizeof(*test));
+    test->live_tool = tool;
+    test->pointer = pointer;
+    test->selection = 1;
+    test->tool_after_change = MM_BOX_TOOL_MOVE;
+}
+
+static int tool_view(void)
+{
+    static const int formatting[] = {MM_BOX_TOOL_PAINT, MM_BOX_TOOL_FONT, MM_BOX_TOOL_STYLE, MM_BOX_TOOL_SIZE};
+    static const int kinds[] = {MM_BOX_TEXT_COLOR, MM_BOX_TEXT_FONT, MM_BOX_TEXT_STYLE, MM_BOX_TEXT_HEIGHT};
+    static const int clipboard[] = {MM_BOX_TOOL_CUT_OBJECT, MM_BOX_TOOL_COPY_OBJECT, MM_BOX_TOOL_PASTE_OBJECT};
+    static const int cursors[] = {MM_BOX_TOOL_CUT_TEXT, MM_BOX_TOOL_COPY_TEXT, MM_BOX_TOOL_PASTE_TEXT};
+    static const MMTextBoxToolOperation release[] = {
+        MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER, MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL,
+        MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND, MM_BOX_TOOL_FORMAT
+    };
+    ToolTest test;
+    MMTextBoxToolServices services;
+    unsigned i, j;
+    int pointer;
+
+    services.context = &test;
+    services.black = 0x4523;
+    services.call = tool_call;
+
+    CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_MOVE, 0));
+    CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_DELETE_SCENE, 1));
+    CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_CHOP_SCENE, 1));
+    CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_CHOP_BACK, 1));
+    CHECK(mm_text_box_tool_hits(MM_BOX_TOOL_MOVE, 1));
+    CHECK(mm_text_box_tool_cursor(MM_BOX_TOOL_MOVE) == MM_BOX_TOOL_IBEAM);
+    CHECK(mm_text_box_tool_cursor(MM_BOX_TOOL_FILL) == MM_BOX_TOOL_FILL);
+    CHECK(mm_text_box_tool_cursor(MM_BOX_TOOL_DELETE) == MM_BOX_TOOL_DELETE);
+    for (i = 0; i < sizeof(formatting) / sizeof(formatting[0]); ++i)
+    {
+        CHECK(mm_text_box_tool_cursor(formatting[i]) == formatting[i]);
+        tool_init(&test, formatting[i], 0);
+        CHECK(mm_text_box_tool_edit(formatting[i], 7, 7, &services) == 1 && test.count == 0);
+        CHECK(mm_text_box_tool_edit(formatting[i], 2, 7, &services) == 1 && test.count == 2);
+        CHECK(test.events[0].op == MM_BOX_TOOL_SET_VIEW && test.events[0].value == MM_BOX_TOOL_MOVE);
+        CHECK(test.events[1].op == MM_BOX_TOOL_SET_STUDIO && test.events[1].value == MM_BOX_TOOL_MOVE);
+        tool_init(&test, formatting[i], 0);
+        CHECK(mm_text_box_tool_track(formatting[i], &services) == 1 && test.count == 9);
+        for (j = 0; j < sizeof(release) / sizeof(release[0]); ++j)
+            CHECK(test.events[j].op == release[j]);
+        CHECK(test.events[2].value == 0 && test.events[5].value == kinds[i]);
+        CHECK(test.events[7].value == formatting[i] && test.events[7].word == 0);
+        CHECK(test.character.background == services.black && test.difference.background == services.black);
+        switch (kinds[i])
+        {
+        case MM_BOX_TEXT_COLOR: CHECK(test.character.foreground == 0x1234 && test.difference.foreground == ~(MMU32)0x1234); break;
+        case MM_BOX_TEXT_FONT: CHECK(test.character.font == 0x1234 && test.difference.font == -0x1235); break;
+        case MM_BOX_TEXT_STYLE: CHECK(test.character.style == 0x1234 && test.difference.style == ~(MMU32)0x1234); break;
+        case MM_BOX_TEXT_HEIGHT: CHECK(test.character.height == 0x1234 && test.difference.height == -0x1235); break;
+        }
+    }
+    for (i = 0; i < sizeof(clipboard) / sizeof(clipboard[0]); ++i)
+    {
+        CHECK(mm_text_box_tool_cursor(clipboard[i]) == cursors[i]);
+        tool_init(&test, MM_BOX_TOOL_MOVE, 0);
+        test.tool_after_click = clipboard[i];
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &services) == 1 && test.count == 5);
+        CHECK(test.events[4].op == MM_BOX_TOOL_CLIPBOARD && test.events[4].value == (int)i + MM_BOX_CLIP_CUT);
+    }
+    for (pointer = 0; pointer < 4; ++pointer)
+    {
+        tool_init(&test, MM_BOX_TOOL_MOVE, pointer);
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &services) == 1);
+        CHECK(test.count == (pointer == 0 || pointer == 3 ? 4 : 2));
+        tool_init(&test, MM_BOX_TOOL_DELETE, pointer);
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_DELETE, &services) == 1);
+        CHECK(test.events[0].op == MM_BOX_TOOL_POINTER);
+        if (pointer & MM_BOX_POINTER_DOWN)
+        {
+            CHECK(test.count == 4 && test.events[1].op == MM_BOX_TOOL_CLICKED && test.events[1].value == 1);
+            CHECK(test.events[2].op == MM_BOX_TOOL_SOUND && test.events[2].value == MM_BOX_TOOL_DELETE && test.events[2].word == 1);
+            CHECK(test.events[3].op == MM_BOX_TOOL_REMOVE);
+        }
+        else
+            CHECK(test.count == 1);
+    }
+    for (i = MM_BOX_TOOL_FILL; i <= MM_BOX_TOOL_CREDIT; ++i)
+    {
+        tool_init(&test, i, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD);
+        CHECK(mm_text_box_tool_track(i, &services) == 1 && test.events[0].op == MM_BOX_TOOL_POINTER);
+        CHECK(test.events[1].op == MM_BOX_TOOL_CLICKED && test.events[1].value == 1);
+        if (i == MM_BOX_TOOL_FILL)
+        {
+            CHECK(test.count == 7 && test.events[3].op == MM_BOX_TOOL_READ_FORMAT);
+            CHECK(test.events[4].op == MM_BOX_TOOL_BACKGROUND && test.events[4].word == 0x1234);
+        }
+        else
+        {
+            CHECK(test.count == 6 && test.events[3].op == MM_BOX_TOOL_TYPE);
+            CHECK(test.events[3].value == (i == MM_BOX_TOOL_STORY));
+        }
+        CHECK(test.events[test.count - 1].op == MM_BOX_TOOL_SOUND && test.events[test.count - 1].value == MM_BOX_TOOL_MOVE);
+    }
+    tool_init(&test, MM_BOX_TOOL_FONT, 0);
+    test.selection = 0;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_FONT, &services) == 1 && test.count == 5);
+    CHECK(test.events[4].op == MM_BOX_TOOL_SELECTION);
+    for (i = 0; i < sizeof(release) / sizeof(release[0]); ++i)
+    {
+        tool_init(&test, MM_BOX_TOOL_SIZE, 0);
+        test.fail_at = i + 1;
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_SIZE, &services) == -73 && test.count == test.fail_at);
+    }
+    tool_init(&test, MM_BOX_TOOL_FONT, 0);
+    test.fail_at = 1;
+    CHECK(mm_text_box_tool_edit(MM_BOX_TOOL_FONT, 1, 0, &services) == -73 && test.count == 1);
+    return 0;
+}
+
 int main(void)
 {
     BoxTestHost h, reference;
@@ -335,6 +501,7 @@ int main(void)
     h.objects[3].clipboard.bounds.right = (-2147483647L - 1);
     CHECK(invoke(14, &h, &p) == 1 && h.objects[1].state.left == 177 && h.objects[1].state.right == 178);
     CHECK(!clipboard_view());
+    CHECK(!tool_view());
     CHECK(!live_roster());
     puts("C89 text-box factories, transactions, property selection, clipboard commands and failures passed");
     return 0;

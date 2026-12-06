@@ -4607,6 +4607,16 @@ actor forwarding, and whole-box paste and cut through undo, redo, and
 save/reopen. Retail rendered the two saved movies identically. The pasted
 caption appeared within its box at frames 7 and 14 and was absent at frame 6.
 
+The text-box tool controller in `text_box_edit.c` routes inner-view hover,
+hit testing, mouse presses and releases, and tool changes after edits. A
+length-changing edit leaves paint, font, size, or style mode by changing the
+movie view's tool before updating Studio. Fill and story/credit presses
+skip text selection. The delete tool enqueues the click and plays its Shift
+cue before removing the box. Releases read the live tool after selection and
+click notification, then use the inline clipboard path or apply a character
+change to the selected text. The native host supplies the pointer event,
+document effects, and sound and cursor calls.
+
 Factories initialize before reading input bounds, attach scene/type before clearing
 the background, and set one-level document undo last. Read errors publish the bad-
 file error only for an ordinary metadata failure. Duplication publishes its new

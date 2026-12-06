@@ -19,6 +19,7 @@
 ASSERTNAME
 #include "text_box_store_host.h"
 #include "text_box_runtime_host.h"
+#include "text_format_values.h"
 #include "mm/text_box_undo.h"
 
 RTCLASS(TextBox)
@@ -547,7 +548,7 @@ bool TextBoxBase::FCmdTrackMouse(PCMD_MOUSE pcmd)
             {
                 PTextBoxGobject ptbxg = (PTextBoxGobject)_ptbox->PddgGet(0);
                 AssertPo(ptbxg, 0);
-                ptbxg->_FDoClip(pmvu->Tool());
+                ptbxg->_FDoClip(mm_text_box_tool_clipboard(pmvu->Tool()));
                 vpcex->EndMouseTracking();
                 vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, itbox, fFalse);
             }
@@ -1081,251 +1082,151 @@ void TextBoxGobject::Activate(bool fActive)
     ptbox->Select(fActive);
 }
 
-/***************************************************************************
- *
- * Handles when the user starts typing
- *
- * Parameters:
- *  cp - Character position.
- *	ccpIns - Number of characters to insert.
- *	ccpDel - Number of characters to delete.
- *
- * Returns:
- *  None.
- *
- **************************************************************************/
-void TextBoxGobject::InvalCp(long cp, long ccpIns, long ccpDel)
+static_assert(toolCopyObject == MM_BOX_TOOL_COPY_OBJECT && toolCutObject == MM_BOX_TOOL_CUT_OBJECT &&
+                  toolPasteObject == MM_BOX_TOOL_PASTE_OBJECT && toolTboxMove == MM_BOX_TOOL_MOVE &&
+                  toolSceneNuke == MM_BOX_TOOL_DELETE_SCENE && toolIBeam == MM_BOX_TOOL_IBEAM &&
+                  toolSceneChop == MM_BOX_TOOL_CHOP_SCENE && toolSceneChopBack == MM_BOX_TOOL_CHOP_BACK &&
+                  toolCutText == MM_BOX_TOOL_CUT_TEXT && toolCopyText == MM_BOX_TOOL_COPY_TEXT &&
+                  toolPasteText == MM_BOX_TOOL_PASTE_TEXT && toolActorNuke == MM_BOX_TOOL_DELETE &&
+                  toolTboxPaintText == MM_BOX_TOOL_PAINT && toolTboxFillBkgd == MM_BOX_TOOL_FILL &&
+                  toolTboxStory == MM_BOX_TOOL_STORY && toolTboxCredit == MM_BOX_TOOL_CREDIT &&
+                  toolTboxFont == MM_BOX_TOOL_FONT && toolTboxStyle == MM_BOX_TOOL_STYLE &&
+                  toolTboxSize == MM_BOX_TOOL_SIZE,
+              "Studio text-box tool IDs must agree");
+
+struct TextBoxGobject::ToolHost
 {
-    PMovieView pmvu;
-    PTBOX ptbox = (PTBOX)_pdocb;
-    AssertPo(ptbox, 0);
+    PTextBoxGobject view;
+    PTBOX box;
+    PMovieView movieView;
+    PCMD_MOUSE command;
+    std::exception_ptr exception;
 
-    pmvu = (PMovieView)ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    if (((pmvu->Tool() == toolTboxPaintText) || (pmvu->Tool() == toolTboxFont) || (pmvu->Tool() == toolTboxSize) ||
-         (pmvu->Tool() == toolTboxStyle)) &&
-        (ccpIns != ccpDel))
+    ToolHost(PTextBoxGobject view, PCMD_MOUSE command = nullptr)
+        : view(view), box(static_cast<PTBOX>(view->_pdocb)), command(command)
     {
-        pmvu->SetTool(toolTboxMove);
-        ptbox->Pscen()->Pmvie()->Pmcc()->ChangeTool(toolTboxMove);
+        AssertPo(box, 0);
+        movieView = static_cast<PMovieView>(Movie()->PddgGet(0));
+        AssertPo(movieView, 0);
     }
 
+    PMovie Movie() const { return box->Pscen()->Pmvie(); }
+    MMTextBoxToolServices Services() { return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call}; }
+
+    int Check(int status) const
+    {
+        if (exception)
+            std::rethrow_exception(exception);
+        return status;
+    }
+
+    static int Call(void *context, MMTextBoxToolOperation operation, MMTextBoxToolRequest *request)
+    {
+        auto &host = *static_cast<ToolHost *>(context);
+        auto &q = *request;
+        try
+        {
+            switch (operation)
+            {
+            case MM_BOX_TOOL_SET_VIEW:
+                host.movieView->SetTool(q.value);
+                break;
+            case MM_BOX_TOOL_SET_STUDIO:
+                host.Movie()->Pmcc()->ChangeTool(q.value);
+                break;
+            case MM_BOX_TOOL_TRACK_SELECTION:
+                host.view->TextBoxGobject_PAR::FCmdTrackMouse(host.command);
+                break;
+            case MM_BOX_TOOL_POINTER:
+                q.value = (host.command->cid == cidMouseDown ? MM_BOX_POINTER_DOWN : 0) |
+                          (host.command->grfcust & fcustMouse ? MM_BOX_POINTER_HELD : 0);
+                break;
+            case MM_BOX_TOOL_CLICKED:
+                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, host.box->Itbox(), q.value != 0);
+                break;
+            case MM_BOX_TOOL_READ_TOOL:
+                q.value = host.movieView->Tool();
+                break;
+            case MM_BOX_TOOL_SOUND:
+                host.Movie()->Pmcc()->PlayUISound(q.value, q.word ? fcustShift : 0);
+                break;
+            case MM_BOX_TOOL_REMOVE:
+                host.box->Pscen()->FRemTbox(host.box);
+                break;
+            case MM_BOX_TOOL_READ_FORMAT:
+                switch (q.value)
+                {
+                case MM_BOX_TEXT_COLOR: q.word = host.movieView->AcrPaint().LwGet(); break;
+                case MM_BOX_TEXT_FONT: q.word = host.movieView->OnnTextCur(); break;
+                case MM_BOX_TEXT_STYLE: q.word = host.movieView->GrfontStyleTextCur(); break;
+                case MM_BOX_TEXT_HEIGHT: q.word = host.movieView->DypFontTextCur(); break;
+                }
+                break;
+            case MM_BOX_TOOL_BACKGROUND:
+            {
+                AbstractColor color;
+                color.SetFromLw(q.word);
+                return host.box->FSetAcrBack(color);
+            }
+            case MM_BOX_TOOL_TYPE:
+                return host.box->FSetType(q.value != 0);
+            case MM_BOX_TOOL_CLIPBOARD:
+                return host.view->_FDoClip(q.value, true);
+            case MM_BOX_TOOL_SELECTION:
+                return host.view->FTextSelected();
+            case MM_BOX_TOOL_FORMAT:
+            {
+                auto character = KauaiTextFormat::UnpackCharacter(q.character);
+                auto difference = KauaiTextFormat::UnpackCharacter(q.difference);
+                return host.view->FApplyChp(&character, &difference);
+            }
+            }
+            return 1;
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+};
+
+void TextBoxGobject::InvalCp(long cp, long ccpIns, long ccpDel)
+{
+    ToolHost host(this);
+    const auto services = host.Services();
+    host.Check(mm_text_box_tool_edit(host.movieView->Tool(), ccpIns, ccpDel, &services));
     TextBoxGobject_PAR::InvalCp(cp, ccpIns, ccpDel);
 }
 
-/***************************************************************************
- *
- * Handles mouse move commands
- *
- * Parameters:
- *  pcmd - Pointer to the mouse move command.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxGobject::FCmdMouseMove(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PTBOX ptbox = (PTBOX)_pdocb;
-    PMovieView pmvu;
-
-    pmvu = (PMovieView)ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    //
-    // Check for cut, copy, paste tools
-    //
-    switch (pmvu->Tool())
-    {
-    case toolCutObject:
-        ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolCutText);
-        return (fTrue);
-
-    case toolCopyObject:
-        ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolCopyText);
-        return (fTrue);
-
-    case toolPasteObject:
-        ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolPasteText);
-        return (fTrue);
-
-    case toolTboxFillBkgd:
-    case toolTboxPaintText:
-    case toolActorNuke:
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolTboxFont:
-    case toolTboxSize:
-    case toolTboxStyle:
-        ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(pmvu->Tool());
-        return (fTrue);
-    }
-
-    ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolIBeam);
-
-    return (fTrue);
+    ToolHost host(this);
+    host.Movie()->Pmcc()->SetCurs(mm_text_box_tool_cursor(host.movieView->Tool()));
+    return fTrue;
 }
 
-/***************************************************************************
- *
- * Handles other mouse commands
- *
- * Parameters:
- *  pcmd - Pointer to the mouse command.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxGobject::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PTBOX ptbox = (PTBOX)_pdocb;
-    PMovieView pmvu;
-    CHP chpNew, chpDiff;
-
-    chpNew.Clear();
-    chpDiff.Clear();
-
-    pmvu = (PMovieView)ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    //
-    // Check for the nuker
-    //
-    if (pmvu->Tool() == toolActorNuke)
-    {
-        if (pcmd->cid == cidMouseDown)
-        {
-            vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, ptbox->Itbox(), fTrue);
-
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(toolActorNuke, fcustShift);
-            ptbox->Pscen()->FRemTbox(ptbox);
-        }
-        return (fTrue);
-    }
-
-    //
-    // No selecting text with the fill bucket or type changers
-    //
-    if ((pmvu->Tool() != toolTboxFillBkgd) && (pmvu->Tool() != toolTboxStory) && (pmvu->Tool() != toolTboxCredit))
-    {
-        TextBoxGobject_PAR::FCmdTrackMouse(pcmd);
-    }
-
-    if ((pcmd->cid == cidMouseDown) && (pcmd->grfcust & fcustMouse))
-    {
-
-        vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, ptbox->Itbox(), fTrue);
-
-        switch (pmvu->Tool())
-        {
-        case toolTboxFillBkgd:
-            ptbox->FSetAcrBack(pmvu->AcrPaint());
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(pmvu->Tool());
-            break;
-
-        case toolTboxStory:
-            ptbox->FSetType(fTrue);
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(pmvu->Tool());
-            break;
-
-        case toolTboxCredit:
-            ptbox->FSetType(fFalse);
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(pmvu->Tool());
-            break;
-        }
-
-        return (fTrue);
-    }
-
-    if ((pcmd->cid != cidMouseDown) && !(pcmd->grfcust & fcustMouse))
-    {
-
-        vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, ptbox->Itbox(), fFalse);
-
-        switch (pmvu->Tool())
-        {
-        case toolCutObject:
-        case toolCopyObject:
-        case toolPasteObject:
-            _FDoClip(pmvu->Tool(), true);
-            break;
-
-        case toolTboxPaintText:
-            if (!FTextSelected())
-                break;
-            chpNew.acrFore = pmvu->AcrPaint();
-            chpDiff.acrFore.SetFromLw(~chpNew.acrFore.LwGet());
-            goto LApplyFormat;
-        case toolTboxFont:
-            if (!FTextSelected())
-                break;
-            chpNew.onn = pmvu->OnnTextCur();
-            chpDiff.onn = ~chpNew.onn;
-            goto LApplyFormat;
-        case toolTboxStyle:
-            if (!FTextSelected())
-                break;
-            chpNew.grfont = pmvu->GrfontStyleTextCur();
-            chpDiff.grfont = ~chpNew.grfont;
-            goto LApplyFormat;
-        case toolTboxSize:
-            if (!FTextSelected())
-                break;
-            chpNew.dypFont = pmvu->DypFontTextCur();
-            chpDiff.dypFont = ~chpNew.dypFont;
-        LApplyFormat:
-            ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(pmvu->Tool());
-            FApplyChp(&chpNew, &chpDiff);
-            break;
-        }
-    }
-
-    return (fTrue);
+    ToolHost host(this, pcmd);
+    const auto services = host.Services();
+    return host.Check(mm_text_box_tool_track(host.movieView->Tool(), &services)) > 0;
 }
 
-/***************************************************************************
- *
- * Will return fFalse if tbox is to be ignored.
- *
- * Parameters:
- *  xp, yp - The current mouse point.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxGobject::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-
-    PTBOX ptbox = (PTBOX)_pdocb;
-    PMovieView pmvu;
-
-    AssertPo(ptbox, 0);
-
-    pmvu = (PMovieView)ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    //
-    // Pass through if not in text mode, or in a tool that
-    // does not select this text box.
-    //
-    if (!pmvu->FTextMode() ||
-        ((pmvu->Tool() == toolSceneNuke) || (pmvu->Tool() == toolSceneChop) || (pmvu->Tool() == toolSceneChopBack)))
-    {
-        return (fFalse);
-    }
-
-    return (TextBoxGobject_PAR::FPtIn(xp, yp));
+    ToolHost host(this);
+    return mm_text_box_tool_hits(host.movieView->Tool(), host.movieView->FTextMode()) &&
+           TextBoxGobject_PAR::FPtIn(xp, yp);
 }
+
 
 /***************************************************************************
  *
@@ -1555,16 +1456,8 @@ bool TextBoxGobject::FEnableDdgCmd(PCommand pcmd, ulong *pgrfeds)
     return fTrue;
 }
 
-bool TextBoxGobject::_FDoClip(long tool, bool inlineText)
+bool TextBoxGobject::_FDoClip(int action, bool inlineText)
 {
-    int action = MM_BOX_CLIP_UNKNOWN;
-    switch (tool)
-    {
-    case toolCutObject: action = MM_BOX_CLIP_CUT; break;
-    case toolCopyObject: action = MM_BOX_CLIP_COPY; break;
-    case toolPasteObject: action = MM_BOX_CLIP_PASTE; break;
-    }
-
     AssertThis(0);
     ClipboardHost host(this);
     const auto services = host.Services();

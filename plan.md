@@ -3556,9 +3556,12 @@ C89 now dispatches rich-text formatting commands, computes menu check
 state, and applies ruler tab changes. It preserves the recorded values from
 size and baseline prompts and keeps the active end of the selection after a
 ruler edit. Kauai supplies the native dialog, font, and view operations.
-Next, move Studio text-box tool behavior into C89. Start with the switch
-back to the move tool after a length-changing edit, then cover hover cursors
-and mouse routing for selection, clipboard, and formatting tools.
+C89 now routes Studio text-box editing tools. It switches back to Move
+after a length-changing edit, chooses hover cursors and hit eligibility,
+and sequences text selection, clipboard actions, formatting, fill, type
+changes, and deletion. Studio supplies the view, cursor, and sound effects.
+Next, move Studio text-box border and drag behavior into C89, including
+handle hit testing, the move and resize rules, and undo at release.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

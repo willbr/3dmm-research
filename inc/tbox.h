@@ -130,6 +130,7 @@ class TextBoxGobject : public TextBoxGobject_PAR
     PTextBoxBase _ptbxb; // Enclosing border.
     RC _rcOld;    // Old rectangle for the ddg.
     struct ClipboardHost;
+    struct ToolHost;
 
     TextBoxGobject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb) : RichTextDocumentGraphicsObject(ptxrd, pgcb)
     {
@@ -183,7 +184,7 @@ class TextBoxGobject : public TextBoxGobject_PAR
     //
     // Only for TextBoxBase
     //
-    bool _FDoClip(long tool, bool inlineText = false);
+    bool _FDoClip(int action, bool inlineText = false);
 };
 
 enum

@@ -187,6 +187,50 @@ typedef struct MMTextBoxClipboardServices
 int mm_text_box_clipboard_command(int command, const MMTextBoxClipboardServices *);
 int mm_text_box_clipboard_enable(int command, const MMTextBoxClipboardServices *);
 int mm_text_box_clipboard_click(int action, int inline_text, const MMTextBoxClipboardServices *);
+
+/* Studio's movie tool numbers, also used for cursors and sound cues. */
+enum
+{
+    MM_BOX_TOOL_COPY_OBJECT = 12, MM_BOX_TOOL_CUT_OBJECT, MM_BOX_TOOL_PASTE_OBJECT,
+    MM_BOX_TOOL_MOVE = 17,
+    MM_BOX_TOOL_DELETE_SCENE = 22, MM_BOX_TOOL_IBEAM, MM_BOX_TOOL_CHOP_SCENE, MM_BOX_TOOL_CHOP_BACK,
+    MM_BOX_TOOL_CUT_TEXT, MM_BOX_TOOL_COPY_TEXT, MM_BOX_TOOL_PASTE_TEXT,
+    MM_BOX_TOOL_DELETE = 32, MM_BOX_TOOL_PAINT, MM_BOX_TOOL_FILL, MM_BOX_TOOL_STORY, MM_BOX_TOOL_CREDIT,
+    MM_BOX_TOOL_FONT = 42, MM_BOX_TOOL_STYLE, MM_BOX_TOOL_SIZE
+};
+enum { MM_BOX_POINTER_DOWN = 1, MM_BOX_POINTER_HELD = 2 };
+typedef enum MMTextBoxToolOperation
+{
+    MM_BOX_TOOL_SET_VIEW, MM_BOX_TOOL_SET_STUDIO, MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER,
+    MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND, MM_BOX_TOOL_REMOVE,
+    MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_BACKGROUND, MM_BOX_TOOL_TYPE, MM_BOX_TOOL_CLIPBOARD,
+    MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_FORMAT
+} MMTextBoxToolOperation;
+typedef struct MMTextBoxToolRequest
+{
+    int value;
+    MMU32 word;
+    MMTextCharacter character, difference;
+} MMTextBoxToolRequest;
+typedef struct MMTextBoxToolServices
+{
+    void *context;
+    MMU32 black;
+    /* POINTER and READ_TOOL return live values in value. CLICKED receives
+     * the press/release flag, TYPE the story flag, CLIPBOARD an inline
+     * clipboard action, and SOUND the tool and Shift flag in value/word.
+     * READ_FORMAT receives a text property kind in value and returns its
+     * word. SELECTION returns 1/0. FORMAT takes the character change pair.
+     * Ordinary refusals still consume the pointer command. A negative result
+     * stops dispatch at the current operation. */
+    int (*call)(void *, MMTextBoxToolOperation, MMTextBoxToolRequest *);
+} MMTextBoxToolServices;
+
+int mm_text_box_tool_clipboard(int tool);
+int mm_text_box_tool_cursor(int tool);
+int mm_text_box_tool_hits(int tool, int text_mode);
+int mm_text_box_tool_edit(int tool, MMI32 inserted, MMI32 deleted, const MMTextBoxToolServices *);
+int mm_text_box_tool_track(int tool, const MMTextBoxToolServices *);
 #ifdef __cplusplus
 }
 #endif

@@ -229,6 +229,24 @@ int mm_text_box_clear_edit_undo(void *text, const MMTextBoxEditServices *p)
     q.object = text; TRY(CALL(MM_BOX_PARENT_CLEAR_UNDO));
     return CALL(MM_BOX_CLEAR_UNDO);
 }
+static void box_character_change(int kind, MMU32 value, MMU32 black, int force_color,
+                                 MMTextCharacter *character, MMTextCharacter *difference)
+{
+    memset(character, 0, sizeof(*character));
+    character->foreground = character->background = black;
+    *difference = *character;
+    switch (kind)
+    {
+    case MM_BOX_TEXT_COLOR:
+        character->foreground = value;
+        if (force_color)
+            difference->foreground = ~value;
+        break;
+    case MM_BOX_TEXT_HEIGHT: character->height = mm_signed_word(value); difference->height = mm_signed_word(~value); break;
+    case MM_BOX_TEXT_STYLE: character->style = value; difference->style = ~value; break;
+    default: character->font = mm_signed_word(value); difference->font = mm_signed_word(~value); break;
+    }
+}
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -240,15 +258,7 @@ int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextB
         TRY(CALL(MM_BOX_CHECK_TEXT_VIEW));
         if (!q.value) { q.value = MM_BOX_BAD_TEXT_VIEW; TRY(CALL(MM_BOX_DIAGNOSTIC)); }
     }
-    memset(&q.character, 0, sizeof(q.character)); q.character.foreground = q.character.background = p->black;
-    q.difference = q.character;
-    switch (kind)
-    {
-    case MM_BOX_TEXT_COLOR: q.character.foreground = value; break;
-    case MM_BOX_TEXT_HEIGHT: q.character.height = mm_signed_word(value); q.difference.height = mm_signed_word(~value); break;
-    case MM_BOX_TEXT_STYLE: q.character.style = value; q.difference.style = ~value; break;
-    default: q.character.font = mm_signed_word(value); q.difference.font = mm_signed_word(~value); break;
-    }
+    box_character_change(kind, value, p->black, 0, &q.character, &q.difference);
     return CALL(MM_BOX_APPLY_CHARACTER);
 }
 int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *p)
@@ -595,3 +605,140 @@ int mm_text_box_clipboard_click(int action, int inline_text, const MMTextBoxClip
     return result;
 }
 #undef CLIP
+
+int mm_text_box_tool_clipboard(int tool)
+{
+    switch (tool)
+    {
+    case MM_BOX_TOOL_CUT_OBJECT: return MM_BOX_CLIP_CUT;
+    case MM_BOX_TOOL_COPY_OBJECT: return MM_BOX_CLIP_COPY;
+    case MM_BOX_TOOL_PASTE_OBJECT: return MM_BOX_CLIP_PASTE;
+    default: return MM_BOX_CLIP_UNKNOWN;
+    }
+}
+
+static int box_tool_format(int tool)
+{
+    switch (tool)
+    {
+    case MM_BOX_TOOL_PAINT: return MM_BOX_TEXT_COLOR;
+    case MM_BOX_TOOL_FONT: return MM_BOX_TEXT_FONT;
+    case MM_BOX_TOOL_STYLE: return MM_BOX_TEXT_STYLE;
+    case MM_BOX_TOOL_SIZE: return MM_BOX_TEXT_HEIGHT;
+    default: return -1;
+    }
+}
+
+static int box_tool_skips_selection(int tool)
+{
+    return tool == MM_BOX_TOOL_FILL || tool == MM_BOX_TOOL_STORY || tool == MM_BOX_TOOL_CREDIT;
+}
+
+int mm_text_box_tool_cursor(int tool)
+{
+    switch (mm_text_box_tool_clipboard(tool))
+    {
+    case MM_BOX_CLIP_CUT: return MM_BOX_TOOL_CUT_TEXT;
+    case MM_BOX_CLIP_COPY: return MM_BOX_TOOL_COPY_TEXT;
+    case MM_BOX_CLIP_PASTE: return MM_BOX_TOOL_PASTE_TEXT;
+    }
+    if (box_tool_format(tool) >= 0 || box_tool_skips_selection(tool) || tool == MM_BOX_TOOL_DELETE)
+        return tool;
+    return MM_BOX_TOOL_IBEAM;
+}
+
+int mm_text_box_tool_hits(int tool, int text_mode)
+{
+    return text_mode && tool != MM_BOX_TOOL_DELETE_SCENE && tool != MM_BOX_TOOL_CHOP_SCENE &&
+           tool != MM_BOX_TOOL_CHOP_BACK;
+}
+
+int mm_text_box_tool_edit(int tool, MMI32 inserted, MMI32 deleted, const MMTextBoxToolServices *p)
+{
+    MMTextBoxToolRequest q = {0};
+    if (inserted != deleted && box_tool_format(tool) >= 0)
+    {
+        q.value = MM_BOX_TOOL_MOVE;
+        TRY(CALL(MM_BOX_TOOL_SET_VIEW));
+        TRY(CALL(MM_BOX_TOOL_SET_STUDIO));
+    }
+    return 1;
+}
+
+static int track_box_press(int tool, const MMTextBoxToolServices *p)
+{
+    MMTextBoxToolRequest q = {0};
+    switch (tool)
+    {
+    case MM_BOX_TOOL_FILL:
+        q.value = MM_BOX_TEXT_COLOR;
+        TRY(CALL(MM_BOX_TOOL_READ_FORMAT));
+        TRY(CALL(MM_BOX_TOOL_BACKGROUND));
+        break;
+    case MM_BOX_TOOL_STORY:
+    case MM_BOX_TOOL_CREDIT:
+        q.value = tool == MM_BOX_TOOL_STORY;
+        TRY(CALL(MM_BOX_TOOL_TYPE));
+        break;
+    default:
+        return 1;
+    }
+    TRY(CALL(MM_BOX_TOOL_READ_TOOL));
+    q.word = 0;
+    TRY(CALL(MM_BOX_TOOL_SOUND));
+    return 1;
+}
+
+static int track_box_release(int tool, const MMTextBoxToolServices *p)
+{
+    MMTextBoxToolRequest q = {0};
+    int result, kind = box_tool_format(tool);
+    q.value = mm_text_box_tool_clipboard(tool);
+    if (q.value != MM_BOX_CLIP_UNKNOWN)
+    {
+        TRY(CALL(MM_BOX_TOOL_CLIPBOARD));
+        return 1;
+    }
+    if (kind < 0)
+        return 1;
+    result = CALL(MM_BOX_TOOL_SELECTION);
+    if (result <= 0)
+        return result < 0 ? result : 1;
+    q.value = kind;
+    TRY(CALL(MM_BOX_TOOL_READ_FORMAT));
+    box_character_change(kind, q.word, p->black, 1, &q.character, &q.difference);
+    TRY(CALL(MM_BOX_TOOL_READ_TOOL));
+    q.word = 0;
+    TRY(CALL(MM_BOX_TOOL_SOUND));
+    TRY(CALL(MM_BOX_TOOL_FORMAT));
+    return 1;
+}
+
+int mm_text_box_tool_track(int tool, const MMTextBoxToolServices *p)
+{
+    MMTextBoxToolRequest q = {0};
+    int pressed;
+    if (tool != MM_BOX_TOOL_DELETE && !box_tool_skips_selection(tool))
+        TRY(CALL(MM_BOX_TOOL_TRACK_SELECTION));
+    TRY(CALL(MM_BOX_TOOL_POINTER));
+    pressed = (q.value & MM_BOX_POINTER_DOWN) != 0;
+    if (tool == MM_BOX_TOOL_DELETE)
+    {
+        if (pressed)
+        {
+            q.value = 1;
+            TRY(CALL(MM_BOX_TOOL_CLICKED));
+            q.value = tool;
+            q.word = 1;
+            TRY(CALL(MM_BOX_TOOL_SOUND));
+            TRY(CALL(MM_BOX_TOOL_REMOVE));
+        }
+        return 1;
+    }
+    if (pressed != ((q.value & MM_BOX_POINTER_HELD) != 0))
+        return 1;
+    q.value = pressed;
+    TRY(CALL(MM_BOX_TOOL_CLICKED));
+    TRY(CALL(MM_BOX_TOOL_READ_TOOL));
+    return pressed ? track_box_press(q.value, p) : track_box_release(q.value, p);
+}
