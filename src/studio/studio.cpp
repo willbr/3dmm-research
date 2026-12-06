@@ -156,6 +156,16 @@ struct Studio::ControlHost : DocumentStorageHost
             case MM_STUDIO_PLAY_READ_UNDO_MODE:
                 request->value = studio._pmvie ? studio._pmvie->UndoMode() : static_cast<int>(undoDisabled);
                 break;
+            case MM_STUDIO_PLAY_READ_SCENE_COUNT:
+                request->value = studio._pmvie ? studio._pmvie->Cscen() : 0;
+                break;
+            case MM_STUDIO_PLAY_UPDATE_ROLL_CALL: studio._psmcc->UpdateRollCall(); break;
+            case MM_STUDIO_PLAY_HAS_SCENE_ACTORS:
+            case MM_STUDIO_PLAY_HAS_SCENE_TEXT:
+            {
+                auto scene = studio._pmvie ? studio._pmvie->Pscen() : nullptr;
+                return scene && (effect == MM_STUDIO_PLAY_HAS_SCENE_ACTORS ? scene->Cactr() : scene->Ctbox()) > 0;
+            }
             }
             return 1;
         });
@@ -1340,152 +1350,25 @@ bool Studio::FCmdTextSetFont(PCommand pcmd)
 ***************************************************************************/
 void Studio::SetCurs(long tool)
 {
-    PCursor pcurs;
-    long cursID;
-
-    switch (tool)
+    static const long cursors[] = {
+        kcrsDefault, kcrsHand, kcrsActionBrowser, kcrsCompose, kcrsComposeAll, kcrsTweak,
+        kcrsRotateX, kcrsRotateY, kcrsRotateZ, kcrsCostume, kcrsSquashStretch, kcrsSoonerLater,
+        kcrsResize, kcrsNormalizeRot, kcrsNormalizeSize, kcrsRecord, kcrsCutObject, kcrsCopyObject,
+        kcrsCopyRte, kcrsPasteRte, kcrsNuke, kcrsSceneChop, kcrsSceneChopBack, kcrsIBeam,
+        kcrsTboxMove, kcrsTboxUpDown, kcrsTboxLeftRight, kcrsTboxFalling, kcrsTboxRising, kcrsCutText,
+        kcrsCopyText, kcrsPasteText, kcrsPaintText, kcrsFillBkgd, kcrsTboxStory, kcrsTboxCredit,
+        kcrsTboxFont, kcrsTboxFontSize, kcrsTboxFontStyle, kcrsSounder, kcrsLooper, kcrsMatcher, kcrsListener
+    };
+    static_assert(sizeof(cursors) / sizeof(cursors[0]) == MM_STUDIO_CURSOR_COUNT, "Studio cursor resources");
+    MMStudioRolloverCursor cursor = mm_studio_rollover_cursor(tool);
+    if (cursor == MM_STUDIO_CURSOR_NONE)
     {
-    case toolListener:
-        cursID = kcrsListener;
-        break;
-    case toolSounder:
-        cursID = kcrsSounder;
-        break;
-    case toolLooper:
-        cursID = kcrsLooper;
-        break;
-    case toolMatcher:
-        cursID = kcrsMatcher;
-        break;
-    case toolActorSelect:
-        cursID = kcrsHand;
-        break;
-    case toolCompose:
-        cursID = kcrsCompose;
-        break;
-    case toolComposeAll:
-        cursID = kcrsComposeAll;
-        break;
-    case toolSquashStretch:
-        cursID = kcrsSquashStretch;
-        break;
-    case toolSoonerLater:
-        cursID = kcrsSoonerLater;
-        break;
-    case toolResize:
-        cursID = kcrsResize;
-        break;
-    case toolRotateX:
-        cursID = kcrsRotateX;
-        break;
-    case toolRotateY:
-        cursID = kcrsRotateY;
-        break;
-    case toolRotateZ:
-        cursID = kcrsRotateZ;
-        break;
-    case toolCostumeCmid:
-    case toolActorEasel:
-        cursID = kcrsCostume;
-        break;
-    case toolAction:
-        cursID = kcrsActionBrowser;
-        break;
-    case toolRecordSameAction:
-        cursID = kcrsRecord;
-        break;
-    case toolTweak:
-        cursID = kcrsTweak;
-        break;
-    case toolNormalizeRot:
-        cursID = kcrsNormalizeRot;
-        break;
-    case toolNormalizeSize:
-        cursID = kcrsNormalizeSize;
-        break;
-    case toolDefault:
-        cursID = kcrsDefault;
-        break;
-    case toolTboxMove:
-        cursID = kcrsTboxMove;
-        break;
-    case toolTboxUpDown:
-        cursID = kcrsTboxUpDown;
-        break;
-    case toolTboxLeftRight:
-        cursID = kcrsTboxLeftRight;
-        break;
-    case toolTboxFalling:
-        cursID = kcrsTboxFalling;
-        break;
-    case toolTboxRising:
-        cursID = kcrsTboxRising;
-        break;
-    case toolSceneNuke:
-    case toolActorNuke:
-        cursID = kcrsNuke;
-        break;
-    case toolIBeam:
-        cursID = kcrsIBeam;
-        break;
-    case toolCutObject:
-        cursID = kcrsCutObject;
-        break;
-    case toolCopyObject:
-        cursID = kcrsCopyObject;
-        break;
-    case toolCopyRte:
-        cursID = kcrsCopyRte;
-        break;
-    case toolSceneChop:
-        cursID = kcrsSceneChop;
-        break;
-    case toolSceneChopBack:
-        cursID = kcrsSceneChopBack;
-        break;
-    case toolCutText:
-        cursID = kcrsCutText;
-        break;
-    case toolCopyText:
-        cursID = kcrsCopyText;
-        break;
-    case toolPasteText:
-        cursID = kcrsPasteText;
-        break;
-    case toolPasteRte:
-        cursID = kcrsPasteRte;
-        break;
-    case toolPasteObject:
-        cursID = kcrsDefault;
-        break;
-    case toolTboxPaintText:
-        cursID = kcrsPaintText;
-        break;
-    case toolTboxFillBkgd:
-        cursID = kcrsFillBkgd;
-        break;
-    case toolTboxStory:
-        cursID = kcrsTboxStory;
-        break;
-    case toolTboxCredit:
-        cursID = kcrsTboxCredit;
-        break;
-    case toolTboxFont:
-        cursID = kcrsTboxFont;
-        break;
-    case toolTboxSize:
-        cursID = kcrsTboxFontSize;
-        break;
-    case toolTboxStyle:
-        cursID = kcrsTboxFontStyle;
-        break;
-
-    default:
         Bug("Unknown tool type");
+        return;
     }
 
-    pcurs = (PCursor)_pcrm->PbacoFetch('GGCR', cursID, Cursor::FReadCurs);
-    if (pvNil != pcurs)
+    auto pcurs = (PCursor)_pcrm->PbacoFetch('GGCR', cursors[cursor], Cursor::FReadCurs);
+    if (pcurs)
     {
         vpappb->SetCurs(pcurs);
         ReleasePpo(&pcurs);
@@ -1520,23 +1403,9 @@ void Studio::ChangeTool(long tool)
 void Studio::SceneNuked(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    if (_pmvie->Pscen() == pvNil)
-    {
-
-        _SetToolStates();
-        _psmcc->UpdateRollCall();
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidUndosCover);
-
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        {
-            AssertPo(pgok, 0);
-            pgok->FChangeState(kstOpen);
-        }
-    }
+    ControlHost host(*this);
+    mm_studio_scene_removed(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1545,24 +1414,9 @@ void Studio::SceneNuked(void)
 void Studio::SceneUnnuked(void)
 {
     AssertThis(0);
-
-    if (_pmvie->Cscen() != 1)
-    {
-        return;
-    }
-
-    _SetToolStates();
-    _psmcc->UpdateRollCall();
-
-    if (_pmvie->Pscen()->Cactr() > 0)
-    {
-        EnableActorTools();
-    }
-
-    if (_pmvie->Pscen()->Ctbox() > 0)
-    {
-        EnableTboxTools();
-    }
+    ControlHost host(*this);
+    mm_studio_scene_restored(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1571,11 +1425,9 @@ void Studio::SceneUnnuked(void)
 void Studio::ActorNuked(void)
 {
     AssertThis(0);
-
-    if (_pmvie->Pscen() == pvNil)
-    {
-        _SetToolStates();
-    }
+    ControlHost host(*this);
+    mm_studio_actor_removed(&host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************

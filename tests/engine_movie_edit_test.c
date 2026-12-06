@@ -2485,7 +2485,7 @@ typedef struct StudioPlaybackProbe
     size_t count;
     int movie, playing, scene, shift, have_tooltip, have_sound_button, start_in_browser;
     unsigned long missing_roles;
-    int step_ok, accelerator_depth, scrollbar_depth, view, tool;
+    int step_ok, accelerator_depth, scrollbar_depth, view, tool, scenes, actors, text;
     MMI32 stepped_frames;
     long tooltip, pause, fallback_flag, script, undo_mode;
     int controls[MM_STUDIO_CONTROL_COUNT], states[MM_STUDIO_CONTROL_COUNT];
@@ -2493,7 +2493,7 @@ typedef struct StudioPlaybackProbe
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHru";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbat";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2550,6 +2550,9 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
             probe->script = request->value;
         break;
     case MM_STUDIO_PLAY_READ_UNDO_MODE: request->value = probe->undo_mode; break;
+    case MM_STUDIO_PLAY_READ_SCENE_COUNT: request->value = probe->scenes; break;
+    case MM_STUDIO_PLAY_HAS_SCENE_ACTORS: return probe->actors;
+    case MM_STUDIO_PLAY_HAS_SCENE_TEXT: return probe->text;
     default: break;
     }
     return 1;
@@ -2733,6 +2736,63 @@ static int studio_tool_commands(void)
     CHECK(mm_studio_undo_indicator(MM_MOVIE_UNDO_DISABLED, &services) == 1 &&
           probe.states[MM_STUDIO_CONTROL_UNDO] == MM_STUDIO_CONTROL_DISABLED);
     CHECK(!strcmp(probe.trace, "FDFD"));
+    return 0;
+}
+
+static int studio_scene_tool_notices(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    services.context = &probe;
+    probe.scene = 1;
+    CHECK(mm_studio_scene_removed(&services) == 1 && !strcmp(probe.trace, "S"));
+    probe.count = 0;
+    CHECK(mm_studio_actor_removed(&services) == 1 && !strcmp(probe.trace, "S"));
+    probe.count = 0;
+    probe.scene = 0;
+    CHECK(mm_studio_scene_removed(&services) == 1 && !strcmp(probe.trace, "SFHSrbFD"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_RESET &&
+          probe.states[MM_STUDIO_CONTROL_UNDOS_COVER] == MM_STUDIO_CONTROL_OPEN);
+    probe.count = 0;
+    CHECK(mm_studio_actor_removed(&services) == 1 && !strcmp(probe.trace, "SFHSr"));
+
+    probe.count = 0;
+    probe.scene = 1;
+    probe.scenes = 2;
+    CHECK(mm_studio_scene_restored(&services) == 1 && !strcmp(probe.trace, "c"));
+    probe.count = 0;
+    probe.scenes = 1;
+    CHECK(mm_studio_scene_restored(&services) == 1 && !strcmp(probe.trace, "cFHSrFDFDFDFDFDuFDFDbat"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_SCENE);
+    probe.count = 0;
+    probe.actors = 1;
+    CHECK(mm_studio_scene_restored(&services) == 1 && !strcmp(probe.trace, "cFHSrFDFDFDFDFDuFDFDbaFrt"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR);
+    probe.count = 0;
+    probe.text = 1;
+    CHECK(mm_studio_scene_restored(&services) == 1 && !strcmp(probe.trace, "cFHSrFDFDFDFDFDuFDFDbaFrtFr"));
+    CHECK(probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT);
+    return 0;
+}
+
+static int studio_rollover_cursors(void)
+{
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_PLACE) == MM_STUDIO_CURSOR_NONE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_COUNT) == MM_STUDIO_CURSOR_NONE);
+    CHECK(mm_studio_rollover_cursor(-1) == MM_STUDIO_CURSOR_NONE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_DEFAULT) == MM_STUDIO_CURSOR_DEFAULT);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_PASTE_OBJECT) == MM_STUDIO_CURSOR_DEFAULT);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_PASTE_ROUTE) == MM_STUDIO_CURSOR_PASTE_ROUTE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_COSTUME) == MM_STUDIO_CURSOR_COSTUME);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_ACTOR_EASEL) == MM_STUDIO_CURSOR_COSTUME);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_DELETE_ACTOR) == MM_STUDIO_CURSOR_DELETE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_DELETE_SCENE) == MM_STUDIO_CURSOR_DELETE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_COMPOSE_ALL) == MM_STUDIO_CURSOR_COMPOSE_ALL);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_TWEAK) == MM_STUDIO_CURSOR_TWEAK);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_SELECT_ACTOR) == MM_STUDIO_CURSOR_HAND);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_TEXT_LEFT_RIGHT) == MM_STUDIO_CURSOR_TEXT_LEFT_RIGHT);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_TEXT_STYLE) == MM_STUDIO_CURSOR_TEXT_STYLE);
+    CHECK(mm_studio_rollover_cursor(MM_MOVIE_TOOL_LISTENER) == MM_STUDIO_CURSOR_LISTENER);
     return 0;
 }
 
@@ -4712,7 +4772,7 @@ int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
-        studio_tool_commands() ||
+        studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||

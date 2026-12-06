@@ -3694,7 +3694,10 @@ return to Compose after a refused timing step.
 Studio's C89 controller now routes tool commands and updates the tool
 covers, radio buttons, and Undo indicator. It runs the scene and content
 enablement scripts through Studio's native bindings.
-Next, move Studio's rollover cursor selection and scene tool notifications
+C89 now chooses Studio's rollover cursor and handles tool notifications
+after deleting or restoring a scene or removing an actor. Studio binds
+the native cursor resources and publishes roll-call changes.
+Next, move Studio's tool sound selection and scrollbar command routing
 into C89.
 
 Retire each temporary backend path when both hosts use its C89

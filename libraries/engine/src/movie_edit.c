@@ -587,8 +587,106 @@ int mm_studio_enable_content_tools(int text, const MMStudioPlaybackServices *s)
     return STUDIO_PLAY_CALL(RUN_TOOL_SCRIPT);
 }
 
+int mm_studio_scene_removed(const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (status)
+        return 1;
+    status = mm_studio_refresh_tool_states(s);
+    if (status < 0)
+        return status;
+    STUDIO_PLAY_TRY(UPDATE_ROLL_CALL);
+    return studio_tool_button(MM_STUDIO_CONTROL_UNDOS_COVER, MM_STUDIO_CONTROL_OPEN, 0, s);
+}
+
+int mm_studio_scene_restored(const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    STUDIO_PLAY_TRY(READ_SCENE_COUNT);
+    if (request.value != 1)
+        return 1;
+    status = mm_studio_refresh_tool_states(s);
+    if (status < 0)
+        return status;
+    STUDIO_PLAY_TRY(UPDATE_ROLL_CALL);
+    STUDIO_PLAY_TRY(HAS_SCENE_ACTORS);
+    if (status)
+    {
+        status = mm_studio_enable_content_tools(0, s);
+        if (status < 0)
+            return status;
+    }
+    STUDIO_PLAY_TRY(HAS_SCENE_TEXT);
+    return status ? mm_studio_enable_content_tools(1, s) : 1;
+}
+
+int mm_studio_actor_removed(const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    return status ? 1 : mm_studio_refresh_tool_states(s);
+}
+
 #undef STUDIO_PLAY_TRY
 #undef STUDIO_PLAY_CALL
+
+MMStudioRolloverCursor mm_studio_rollover_cursor(long tool)
+{
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_DEFAULT:
+    case MM_MOVIE_TOOL_PASTE_OBJECT: return MM_STUDIO_CURSOR_DEFAULT;
+    case MM_MOVIE_TOOL_SELECT_ACTOR: return MM_STUDIO_CURSOR_HAND;
+    case MM_MOVIE_TOOL_ACTION: return MM_STUDIO_CURSOR_ACTION_BROWSER;
+    case MM_MOVIE_TOOL_COMPOSE: return MM_STUDIO_CURSOR_COMPOSE;
+    case MM_MOVIE_TOOL_COMPOSE_ALL: return MM_STUDIO_CURSOR_COMPOSE_ALL;
+    case MM_MOVIE_TOOL_TWEAK: return MM_STUDIO_CURSOR_TWEAK;
+    case MM_MOVIE_TOOL_ROTATE_X: return MM_STUDIO_CURSOR_ROTATE_X;
+    case MM_MOVIE_TOOL_ROTATE_Y: return MM_STUDIO_CURSOR_ROTATE_Y;
+    case MM_MOVIE_TOOL_ROTATE_Z: return MM_STUDIO_CURSOR_ROTATE_Z;
+    case MM_MOVIE_TOOL_COSTUME:
+    case MM_MOVIE_TOOL_ACTOR_EASEL: return MM_STUDIO_CURSOR_COSTUME;
+    case MM_MOVIE_TOOL_SQUASH_STRETCH: return MM_STUDIO_CURSOR_SQUASH_STRETCH;
+    case MM_MOVIE_TOOL_SOONER_LATER: return MM_STUDIO_CURSOR_SOONER_LATER;
+    case MM_MOVIE_TOOL_RESIZE: return MM_STUDIO_CURSOR_RESIZE;
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION: return MM_STUDIO_CURSOR_NORMALIZE_ROTATION;
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE: return MM_STUDIO_CURSOR_NORMALIZE_SIZE;
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION: return MM_STUDIO_CURSOR_RECORD;
+    case MM_MOVIE_TOOL_CUT_OBJECT: return MM_STUDIO_CURSOR_CUT_OBJECT;
+    case MM_MOVIE_TOOL_COPY_OBJECT: return MM_STUDIO_CURSOR_COPY_OBJECT;
+    case MM_MOVIE_TOOL_COPY_ROUTE: return MM_STUDIO_CURSOR_COPY_ROUTE;
+    case MM_MOVIE_TOOL_PASTE_ROUTE: return MM_STUDIO_CURSOR_PASTE_ROUTE;
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+    case MM_MOVIE_TOOL_DELETE_ACTOR: return MM_STUDIO_CURSOR_DELETE;
+    case MM_MOVIE_TOOL_CHOP_SCENE: return MM_STUDIO_CURSOR_CHOP_SCENE;
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK: return MM_STUDIO_CURSOR_CHOP_SCENE_BACK;
+    case MM_MOVIE_TOOL_IBEAM: return MM_STUDIO_CURSOR_IBEAM;
+    case MM_MOVIE_TOOL_TEXT_MOVE: return MM_STUDIO_CURSOR_TEXT_MOVE;
+    case MM_MOVIE_TOOL_TEXT_UP_DOWN: return MM_STUDIO_CURSOR_TEXT_UP_DOWN;
+    case MM_MOVIE_TOOL_TEXT_LEFT_RIGHT: return MM_STUDIO_CURSOR_TEXT_LEFT_RIGHT;
+    case MM_MOVIE_TOOL_TEXT_FALLING: return MM_STUDIO_CURSOR_TEXT_FALLING;
+    case MM_MOVIE_TOOL_TEXT_RISING: return MM_STUDIO_CURSOR_TEXT_RISING;
+    case MM_MOVIE_TOOL_CUT_TEXT: return MM_STUDIO_CURSOR_CUT_TEXT;
+    case MM_MOVIE_TOOL_COPY_TEXT: return MM_STUDIO_CURSOR_COPY_TEXT;
+    case MM_MOVIE_TOOL_PASTE_TEXT: return MM_STUDIO_CURSOR_PASTE_TEXT;
+    case MM_MOVIE_TOOL_TEXT_COLOR: return MM_STUDIO_CURSOR_TEXT_COLOR;
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND: return MM_STUDIO_CURSOR_TEXT_BACKGROUND;
+    case MM_MOVIE_TOOL_TEXT_STORY: return MM_STUDIO_CURSOR_TEXT_STORY;
+    case MM_MOVIE_TOOL_TEXT_CREDIT: return MM_STUDIO_CURSOR_TEXT_CREDIT;
+    case MM_MOVIE_TOOL_TEXT_FONT: return MM_STUDIO_CURSOR_TEXT_FONT;
+    case MM_MOVIE_TOOL_TEXT_SIZE: return MM_STUDIO_CURSOR_TEXT_SIZE;
+    case MM_MOVIE_TOOL_TEXT_STYLE: return MM_STUDIO_CURSOR_TEXT_STYLE;
+    case MM_MOVIE_TOOL_SOUNDER: return MM_STUDIO_CURSOR_SOUNDER;
+    case MM_MOVIE_TOOL_LOOPER: return MM_STUDIO_CURSOR_LOOPER;
+    case MM_MOVIE_TOOL_MATCHER: return MM_STUDIO_CURSOR_MATCHER;
+    case MM_MOVIE_TOOL_LISTENER: return MM_STUDIO_CURSOR_LISTENER;
+    default: return MM_STUDIO_CURSOR_NONE;
+    }
+}
 
 #undef ONLY_TRY
 #undef ONLY_CALL

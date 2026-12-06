@@ -34678,3 +34678,31 @@ Retail suite `20261206T201026Z-22880f9d` completed all 12 runs. SDL and
 Marcus each matched all 22 retail seek frames pixel for pixel. All 36
 comparison statuses matched the preceding suite, with 22 matches, four
 differences, and ten inconclusive results.
+
+## C89 Studio rollover cursors and scene tool notifications (6 December 2026)
+
+All 46 rollover tool IDs resolve to the same cursor resources as in the
+preceding build. The C89 fixture checks cursor aliases and the order of
+toolbar, Undo cover, and roll-call updates after scene removal and
+restoration. It also checks the actor-removal notification and separate
+actor and text tool enablement when the first scene is restored.
+
+In SDL Studio, deleting the only scene and undoing, redoing, and undoing
+again reproduced all five full-window captures and the saved movie byte
+for byte. The restored scene contained its prop and caption. SDL created
+and selected cursor resources during the workflow. Classic Studio
+reproduced the preceding build's opening and rewind viewports, frame
+sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Eight
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine Studio V3dmm checks
+passed, with six byte-identical VMM outputs.
+
+Retail suite `20261206T201804Z-3dd925cb` completed all 12 runs. SDL and
+Marcus each matched all 22 retail seek frames, and all 36 comparison
+statuses matched the preceding suite. A separate seek of the newly saved
+restored scene in suite `20261206T201917Z-441cfb7f` matched retail in
+Marcus. SDL differed from retail at 48 pixels in the caption area. The
+preceding SDL build reproduced the same frame pixel for pixel in suite
+`20261206T201950Z-4679fa37`.

@@ -6440,6 +6440,11 @@ the full native Action command before switching tools. It selects the
 tool covers and radio buttons, sequences the scene and content scripts,
 and maps the current undo mode to the Undo button. `studio.cpp` resolves
 the native view and controls, applies widget states, and runs the scripts.
+The controller also selects the rollover cursor for the tool that owns
+the pointer and sequences tool refreshes after scene removal, scene
+restoration, and actor removal. Restoring the first scene updates the
+roll call before checking the live actor and text-box counts. Studio
+loads and applies the selected cursor resource and publishes the roll call.
 
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
