@@ -6290,6 +6290,13 @@ teardown. Studio runs the prompts and storage operations. C89 clears the
 closing flag before the host can destroy the view and movie, and the
 surviving application finishes the busy cursor operation.
 
+`movie_edit.c` routes the movie-view Undo and Redo commands. It requests
+the command's sound cue, replays the document operation, and updates the
+shared button before redrawing the view and scrollbars. `movie_undo.c`
+reads the resulting history, gives Undo priority when both directions
+are available, and supplies the same button choice when Studio enables
+its scene tools.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

@@ -103,9 +103,9 @@ enum
 //
 enum
 {
-    undoDisabled = 1,
-    undoUndo,
-    undoRedo
+    undoDisabled = MM_MOVIE_UNDO_DISABLED,
+    undoUndo = MM_MOVIE_UNDO_READY,
+    undoRedo = MM_MOVIE_REDO_READY
 };
 
 //
@@ -914,6 +914,10 @@ class Movie : public Movie_PAR
     bool FAddUndo(PMovieUndo pmunb); // Add an item to the undo list
     bool FReserveUndo();
     void ClearUndo(void);
+    int UndoMode() const
+    {
+        return mm_movie_undo_mode(&_undoList);
+    }
 
     //
     // Accessors for MVUs only.

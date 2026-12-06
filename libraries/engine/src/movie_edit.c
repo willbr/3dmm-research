@@ -35,6 +35,18 @@ void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMo
     mm_actor_record_gesture_discard(&view->recording);
 }
 
+int mm_movie_view_undo(const MMDocumentUndo *undo, int redo, const MMMovieViewUndoServices *s)
+{
+    int status = s->cue(s->context, redo ? MM_MOVIE_TOOL_REDO : MM_MOVIE_TOOL_UNDO);
+    if (status >= 0)
+        status = s->replay(s->context, redo);
+    if (status >= 0)
+        status = s->notify(s->context, mm_movie_undo_mode(undo));
+    if (status >= 0)
+        status = s->redraw(s->context);
+    return status < 0 ? status : 1;
+}
+
 enum MovieToolMode
 {
     MOVIE_TOOL_FORMAT = -2,

@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_MOVIE_UNDO_H
 #define MM_ENGINE_MOVIE_UNDO_H
+#include "document_undo.h"
 #include "types.h"
 #ifdef __cplusplus
 extern "C" {
@@ -10,7 +11,9 @@ typedef struct MMMovieUndoContext
     void *movie; /* borrowed; undo does not retain the owning movie */
     MMI32 scene, frame;
 } MMMovieUndoContext;
-enum { MM_MOVIE_UNDO_DISABLED = 1, MM_MOVIE_UNDO_READY = 2 };
+enum { MM_MOVIE_UNDO_DISABLED = 1, MM_MOVIE_UNDO_READY, MM_MOVIE_REDO_READY };
+/* The shared Undo/Redo button offers Undo whenever both are available. */
+int mm_movie_undo_mode(const MMDocumentUndo *);
 typedef struct MMMovieUndoServices
 {
     void *context, *movie;

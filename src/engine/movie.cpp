@@ -522,7 +522,6 @@ MMMovieRollCallServices Movie::_RollCallServices()
 
 MMMovieUndoServices Movie::_UndoServices()
 {
-    static_assert(undoDisabled == MM_MOVIE_UNDO_DISABLED && undoUndo == MM_MOVIE_UNDO_READY, "Movie undo ABI");
     MMMovieUndoServices s = {};
     s.context = this;
     s.movie = this;
@@ -4621,24 +4620,33 @@ bool MovieView::FCmdUndo(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    bool fRet;
-
-    if (pcmd->cid == cidUndo)
+    struct UndoHost : DocumentStorageHost
     {
-        Pmvie()->Pmcc()->PlayUISound(toolUndo);
-    }
-    else
-    {
-        Pmvie()->Pmcc()->PlayUISound(toolRedo);
-    }
+        PMovie movie;
+        explicit UndoHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+    } host(Pmvie());
+    const MMMovieViewUndoServices services{
+        &host,
+        [](void *p, MMMovieViewTool tool) {
+            auto &h = *static_cast<UndoHost *>(p);
+            return h.Guard([&] { h.movie->Pmcc()->PlayUISound(tool); return 1; });
+        },
+        [](void *p, int redo) {
+            auto &h = *static_cast<UndoHost *>(p);
+            return h.Guard([&] { return int(redo ? h.movie->FRedo() : h.movie->FUndo()); });
+        },
+        [](void *p, int mode) {
+            auto &h = *static_cast<UndoHost *>(p);
+            return h.Guard([&] { h.movie->Pmcc()->SetUndo(mode); return 1; });
+        },
+        [](void *p) {
+            auto &h = *static_cast<UndoHost *>(p);
+            return h.Guard([&] { h.movie->InvalViewsAndScb(); return 1; });
+        }};
 
-    fRet = MovieView_PAR::FCmdUndo(pcmd);
-    Pmvie()->Pmcc()->SetUndo(Pmvie()->CundbUndo() != 0   ? undoUndo
-                             : Pmvie()->CundbRedo() != 0 ? undoRedo
-                                                         : undoDisabled);
-
-    Pmvie()->InvalViewsAndScb();
-    return (fRet);
+    const int result = mm_movie_view_undo(&host.movie->_undoList, pcmd->cid != cidUndo, &services);
+    host.Rethrow();
+    return result > 0;
 }
 
 struct MovieViewSaveHost : DocumentStorageHost

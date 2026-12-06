@@ -190,6 +190,18 @@ extern "C"
     /* Release view-owned resources before base document-view teardown. */
     void mm_movie_view_dispose(MMMovieViewState *, MMI32 tool_source, const MMMovieViewReleaseServices *);
 
+    typedef struct MMMovieViewUndoServices
+    {
+        void *context;
+        int (*cue)(void *, MMMovieViewTool);
+        int (*replay)(void *, int redo);
+        int (*notify)(void *, int mode);
+        int (*redraw)(void *);
+    } MMMovieViewUndoServices;
+    /* Consume the command even if replay finds no entry or declines it.
+     * Read the live history after replay. Negative host errors stop dispatch. */
+    int mm_movie_view_undo(const MMDocumentUndo *, int redo, const MMMovieViewUndoServices *);
+
     typedef enum MMMovieToolOperation
     {
         MM_MOVIE_TOOL_FIND_SCENE, MM_MOVIE_TOOL_READ_SELECTION, MM_MOVIE_TOOL_READ_TEMPLATE,

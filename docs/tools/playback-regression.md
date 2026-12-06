@@ -34066,3 +34066,29 @@ suite `20261206T055422Z-5a72b9fb` completed six static and scrolling
 caption runs and kept all 24 prior retail comparison statuses. All nine
 Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio movie-view Undo and Redo (6 December 2026)
+
+The engine fixture verifies cue, replay, button update, and redraw order.
+It covers empty history, declined replay, both directions available, and
+an exception reported at each step. The button uses the history after
+replay and offers Undo first when both actions are possible.
+
+Live Studio showed the disabled, Undo, and Redo button states. Clicking
+Undo and Redo from another frame returned to the edited frame and
+restored the actor position. The toolbar and movie canvases matched the
+preceding build. A second workflow interleaved a route edit with two 3D
+Text template edits and checked both directions and reopening. The
+recorded poses and both saved `.3mm` files matched the preceding build.
+
+The changed C sources and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. All 80 portable
+x64 checks passed, along with 21 classic Win32 x64 and six classic Win32
+x86 checks. Native SDL passed 18 of 19 checks and reproduced the existing
+System font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T060028Z-ffcfcbf6` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

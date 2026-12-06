@@ -3362,11 +3362,99 @@ static int view_mouse_up(void)
 #undef UP_CLEAR
 #undef UP
 
+typedef struct ViewUndoProbe
+{
+    MMDocumentUndo history;
+    char effects[5];
+    int count, direction, mode, step;
+    MMMovieViewTool tool;
+    char fail;
+} ViewUndoProbe;
+
+static int view_undo_effect(ViewUndoProbe *probe, char effect)
+{
+    probe->effects[probe->count++] = effect;
+    return effect == probe->fail ? -2 : 1;
+}
+
+static int view_undo_cue(void *context, MMMovieViewTool tool)
+{
+    ViewUndoProbe *probe = (ViewUndoProbe *)context;
+    probe->tool = tool;
+    return view_undo_effect(probe, 'C');
+}
+
+static int view_undo_replay(void *context, int redo)
+{
+    ViewUndoProbe *probe = (ViewUndoProbe *)context;
+    const int status = view_undo_effect(probe, 'R');
+    probe->direction = redo;
+    if (status < 0)
+        return status;
+    probe->history.done += probe->step;
+    return probe->step != 0;
+}
+
+static int view_undo_notify(void *context, int mode)
+{
+    ViewUndoProbe *probe = (ViewUndoProbe *)context;
+    probe->mode = mode;
+    return view_undo_effect(probe, 'N');
+}
+
+static int view_undo_redraw(void *context)
+{
+    return view_undo_effect((ViewUndoProbe *)context, 'D');
+}
+
+static int view_undo_commands(void)
+{
+    static const struct ViewUndoCase
+    {
+        int ready, count, done, redo, step, mode;
+    } cases[] = {
+        {0, 0, 0, 0, 0, MM_MOVIE_UNDO_DISABLED},
+        {1, 0, 0, 1, 0, MM_MOVIE_UNDO_DISABLED},
+        {1, 1, 1, 0, -1, MM_MOVIE_REDO_READY},
+        {1, 1, 0, 1, 1, MM_MOVIE_UNDO_READY},
+        {1, 2, 2, 0, -1, MM_MOVIE_UNDO_READY},
+        {1, 2, 0, 1, 1, MM_MOVIE_UNDO_READY},
+        {1, 1, 1, 0, 0, MM_MOVIE_UNDO_READY},
+        {1, 1, 0, 1, 0, MM_MOVIE_REDO_READY}
+    };
+    ViewUndoProbe probe;
+    MMMovieViewUndoServices services = {NULL, view_undo_cue, view_undo_replay, view_undo_notify, view_undo_redraw};
+    const char *effects = "CRND";
+    size_t i;
+
+    services.context = &probe;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        const struct ViewUndoCase *row = &cases[i];
+        memset(&probe, 0, sizeof(probe));
+        probe.history.ready = row->ready;
+        probe.history.count = row->count;
+        probe.history.done = row->done;
+        probe.step = row->step;
+        CHECK(mm_movie_view_undo(&probe.history, row->redo, &services) == 1);
+        CHECK(!strcmp(probe.effects, effects) && probe.direction == row->redo && probe.mode == row->mode);
+        CHECK(probe.tool == (row->redo ? MM_MOVIE_TOOL_REDO : MM_MOVIE_TOOL_UNDO));
+    }
+    for (i = 0; effects[i]; ++i)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.fail = effects[i];
+        CHECK(mm_movie_view_undo(&probe.history, 0, &services) == -2);
+        CHECK(strlen(probe.effects) == i + 1 && !strncmp(probe.effects, effects, i + 1));
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
-        registration() || choosing() || actor_edits() ||
+        view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;

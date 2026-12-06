@@ -3625,8 +3625,12 @@ the existing key handler.
 C89 now routes movie-view save and close. It handles empty-movie saves,
 saves a clean named movie when it contains unused sounds, and orders
 the close query, busy cursor, and optional view teardown.
-Next, move the movie-view Undo and Redo commands into C89, including
-the sound cue, the resulting Undo or Redo button, and the redraw.
+C89 now routes movie-view Undo and Redo. It picks the sound cue before
+replay, reads the live history afterward, and updates the button before
+redrawing the view and scrollbars. Studio also uses the C89 button
+decision when enabling the scene tools.
+Next, move the movie view's cursor-tool tag ownership into C89 so the
+same code replaces, retains, and releases those resource tags.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

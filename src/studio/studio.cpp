@@ -1794,7 +1794,7 @@ void Studio::_SetToolStates(void)
         pgok->FChangeState(kstOpen);
     }
 
-    SetUndo(_pmvie->CundbUndo() != 0 ? undoUndo : _pmvie->CundbRedo() != 0 ? undoRedo : undoDisabled);
+    SetUndo(_pmvie->UndoMode());
 
     pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBooksCover);
 

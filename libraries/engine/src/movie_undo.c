@@ -1,6 +1,14 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_undo.h"
 #include <string.h>
+
+int mm_movie_undo_mode(const MMDocumentUndo *undo)
+{
+    if (undo->done != 0)
+        return MM_MOVIE_UNDO_READY;
+    return mm_document_undo_redo_count(undo) != 0 ? MM_MOVIE_REDO_READY : MM_MOVIE_UNDO_DISABLED;
+}
+
 void mm_movie_undo_context_init(MMMovieUndoContext *state)
 {
     memset(state, 0, sizeof(*state));
