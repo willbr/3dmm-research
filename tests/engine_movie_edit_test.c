@@ -15,6 +15,7 @@
 #include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
+#include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
 #include "mm/studio_splot.h"
 #include "mm/studio_theater.h"
@@ -3823,6 +3824,119 @@ static int studio_place_lifecycle(void)
     return 0;
 }
 
+typedef struct StudioMovieLoadProbe
+{
+    int count[MM_STUDIO_MOVIE_PROJECT_RESULT + 1];
+    int current, candidate, previous, busy, lights, purges, canceled, fail_file, result;
+    int fail_effect, fail_status;
+} StudioMovieLoadProbe;
+
+static int studio_movie_load_effect(void *context, MMStudioMovieLoadEffect effect, int value)
+{
+    StudioMovieLoadProbe *probe = context;
+    ++probe->count[effect];
+    if ((int)effect == probe->fail_effect)
+        return probe->fail_status;
+    switch (effect)
+    {
+    case MM_STUDIO_MOVIE_HAS_CURRENT: return probe->current != 0;
+    case MM_STUDIO_MOVIE_QUERY_CLOSE: return !probe->canceled;
+    case MM_STUDIO_MOVIE_KEEP_LIGHTS: probe->lights = value; break;
+    case MM_STUDIO_MOVIE_CREATE:
+        if (value && probe->fail_file)
+            return 0;
+        if (probe->candidate || !probe->lights)
+            return -3;
+        probe->candidate = value ? 3 : 2;
+        break;
+    case MM_STUDIO_MOVIE_BUSY:
+        probe->busy += value ? 1 : -1;
+        if (probe->busy != value)
+            return -3;
+        break;
+    case MM_STUDIO_MOVIE_BIND:
+        if (!probe->busy || !probe->candidate)
+            return -3;
+        probe->previous = probe->current;
+        probe->current = probe->candidate;
+        probe->candidate = 0;
+        break;
+    case MM_STUDIO_MOVIE_HAS_SCENES: return probe->current >= 3;
+    case MM_STUDIO_MOVIE_ROLL_BACK:
+        probe->current = probe->previous;
+        probe->previous = 0;
+        break;
+    case MM_STUDIO_MOVIE_RETIRE_PREVIOUS:
+        if (probe->lights)
+            return -3;
+        probe->previous = 0;
+        break;
+    case MM_STUDIO_MOVIE_DROP_CANDIDATE: probe->candidate = 0; break;
+    case MM_STUDIO_MOVIE_PURGE_FILES:
+        if (!probe->busy || probe->previous || probe->current != 2)
+            return -3;
+        ++probe->purges;
+        break;
+    case MM_STUDIO_MOVIE_PROJECT_RESULT: probe->result = value; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_movie_replacement(void)
+{
+    StudioMovieLoadProbe probe;
+    MMStudioMovieLoadServices services = {NULL, 1, studio_movie_load_effect};
+    services.context = &probe;
+    memset(&probe, 0, sizeof(probe));
+    probe.fail_effect = -1;
+    probe.current = 1;
+    CHECK(mm_studio_movie_open_command(&services) == MM_STUDIO_MOVIE_LOADED && probe.current == 3);
+    CHECK(probe.count[MM_STUDIO_MOVIE_PICK_FILE] == 1 && probe.count[MM_STUDIO_MOVIE_QUERY_CLOSE] == 2 &&
+          probe.count[MM_STUDIO_MOVIE_CREATE] == 2 && probe.count[MM_STUDIO_MOVIE_SELECT_SCENE] == 1 &&
+          probe.count[MM_STUDIO_MOVIE_DROP_BROWSERS] == 2 && probe.count[MM_STUDIO_MOVIE_SHOW_SCENE_TOOLS] == 1 &&
+          probe.purges == 1 && !probe.previous && !probe.candidate && !probe.lights && !probe.busy);
+
+    memset(probe.count, 0, sizeof(probe.count));
+    probe.canceled = 1;
+    CHECK(mm_studio_movie_new_command(1, &services) == MM_STUDIO_MOVIE_LOAD_CANCELED);
+    CHECK(probe.count[MM_STUDIO_MOVIE_FIND_CAST] == 1 && !probe.count[MM_STUDIO_MOVIE_PLAY_CAST] &&
+          !probe.count[MM_STUDIO_MOVIE_CREATE] && probe.current == 3);
+    CHECK(mm_studio_movie_project_command(&services) == MM_STUDIO_MOVIE_LOAD_CANCELED);
+    CHECK(!probe.result && !probe.count[MM_STUDIO_MOVIE_PROJECT_ERROR] &&
+          !probe.count[MM_STUDIO_MOVIE_PROJECT_AUTOSAVE]);
+
+    probe.canceled = 0;
+    probe.fail_file = 1;
+    CHECK(mm_studio_movie_load(1, &services) == MM_STUDIO_MOVIE_LOAD_FAILED && probe.current == 2 &&
+          probe.purges == 2 && !probe.candidate && !probe.previous && !probe.lights && !probe.busy);
+    probe.fail_file = 0;
+    probe.fail_effect = MM_STUDIO_MOVIE_SELECT_SCENE;
+    probe.fail_status = -8;
+    CHECK(mm_studio_movie_load(1, &services) == -8 && probe.current == 2 &&
+          probe.count[MM_STUDIO_MOVIE_ROLL_BACK] == 1 && !probe.candidate && !probe.previous &&
+          !probe.lights && !probe.busy);
+
+    memset(probe.count, 0, sizeof(probe.count));
+    services.clear_files_before_open = 0;
+    probe.fail_effect = MM_STUDIO_MOVIE_NEW_VIEW;
+    probe.fail_status = 0;
+    CHECK(mm_studio_movie_load(1, &services) == MM_STUDIO_MOVIE_LOAD_FAILED && probe.current == 2 &&
+          probe.count[MM_STUDIO_MOVIE_ROLL_BACK] == 1 && !probe.count[MM_STUDIO_MOVIE_RETIRE_PREVIOUS] &&
+          !probe.previous && !probe.busy);
+    probe.fail_effect = -1;
+    CHECK(mm_studio_movie_project_command(&services) == MM_STUDIO_MOVIE_LOADED && probe.result &&
+          probe.count[MM_STUDIO_MOVIE_PROJECT_AUTOSAVE] == 1 && probe.count[MM_STUDIO_MOVIE_PROJECT_SAVE_AS] == 1);
+
+    memset(probe.count, 0, sizeof(probe.count));
+    probe.candidate = 4;
+    probe.current = 0;
+    CHECK(mm_studio_movie_adopt(&services) == MM_STUDIO_MOVIE_LOADED && probe.current == 4 &&
+          !probe.count[MM_STUDIO_MOVIE_CREATE] && !probe.count[MM_STUDIO_MOVIE_QUERY_CLOSE] &&
+          !probe.count[MM_STUDIO_MOVIE_COMMIT_CONTAINER] && !probe.lights && !probe.busy);
+    return 0;
+}
+
 static int studio_theater(void)
 {
     TheaterProbe probe = {0};
@@ -6438,7 +6552,7 @@ int main(void)
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
-        studio_theater() || studio_navigation() || studio_place_lifecycle() ||
+        studio_theater() || studio_navigation() || studio_place_lifecycle() || studio_movie_replacement() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

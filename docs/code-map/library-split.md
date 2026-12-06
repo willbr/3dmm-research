@@ -6576,6 +6576,15 @@ zeroing the outgoing ones. A failed Building script releases its references
 and ends the loading cursor. The host binds the existing place scripts,
 resource tables, save query, and movie view ownership.
 
+`studio_movie_load.c` owns Studio's New, Open, project movie, and movie
+adoption sequences. It checks close approval before replacing the movie,
+installs the legacy blank stage before opening a named file, and purges
+the file cache after that stage. C89 orders view creation, scene selection,
+and control binding before retiring the previous movie. A failed install
+returns ownership and the title and scrollbar bindings to the previous
+movie. The host supplies the existing movie factory, view and renderer
+bindings, Portfolio, and project file lookup.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

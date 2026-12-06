@@ -35197,3 +35197,34 @@ x64 and Linux x64. Twenty-four portable checks and fourteen Classic checks
 passed. Both builds' `movie-save-load` fixtures passed on isolated retry after
 intermittent template-construction failures. Marcus rebuilt, relaunched,
 and passed playback.
+
+## C89 Studio movie replacement (6 December 2026)
+
+The C89 fixture checks legacy blank replacement and file-cache purge, close
+cancellation, failed file creation, view and first-scene rollback, project
+autosave setup, and adoption of a supplied movie.
+
+Live SDL canceled a dirty replacement without writing the source file,
+discarded an edit to open a different movie, reopened that same file,
+created a blank movie, and reopened the original. All six stabilized
+captures matched the pre-change build byte for byte. A separate file with
+an unreadable first scene left the blank movie usable, and retrying with a
+valid movie succeeded. The Splot Machine handed off a movie that Studio
+saved and reopened with its cast and camera. Classic opened a named movie,
+returned to the Building, and re-entered Studio with a blank movie.
+
+The SDL Save As workflow reproduced all four saved and reopened movie
+files byte for byte. V3dmm passed nine checks and reproduced all six VMM
+files from the preceding checkpoint byte for byte.
+
+SDL and Marcus reproduced all 116 seek frames from the preceding checkpoint.
+The first fresh retail capture in `20261206T235441Z-744a3291` differed
+on 110 frames while both ports reproduced their prior captures exactly.
+The repeat without concurrent UI tests, `20261206T235609Z-25316bac`,
+matched retail on all 116 frames for both ports.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-four portable checks and fourteen Classic checks passed. The SDL
+`movie-save-load` fixture passed on isolated retry after an intermittent
+template-construction failure. Marcus rebuilt, relaunched, and passed
+playback.

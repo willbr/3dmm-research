@@ -16,6 +16,7 @@
 #include <exception>
 #include "studio.h"
 #include "document_storage_host.h"
+#include "mm/studio_movie_load.h"
 #include "studio_resources.h"
 #ifdef WIN
 #include <shlobj.h>
@@ -579,281 +580,248 @@ LFail:
     return fRet;
 }
 
-/***************************************************************************
-    Set the portfolio doc from one of Melanie's project documents
-***************************************************************************/
+struct Studio::MovieLoadHost : DocumentStorageHost
+{
+    Studio &studio;
+    Filename selection;
+    PFilename file = &selection;
+    ChunkNumber chunk = cnoNil;
+    long projectString = 0;
+    PMovie candidate = nullptr;
+    PMovie previous = nullptr;
+    PMovieView view = nullptr;
+    PBackground previousBackground = nullptr;
+    int savedLeaveOn = 0;
+    bool bound = false;
+#ifdef BUG1959
+    const MMStudioMovieLoadServices services{this, 1, Effect};
+#else
+    const MMStudioMovieLoadServices services{this, 0, Effect};
+#endif
+
+    explicit MovieLoadHost(Studio &studio) : DocumentStorageHost(nullptr), studio(studio) {}
+
+    static PBackground BackgroundOf(PMovie movie)
+    {
+        const auto scene = movie ? movie->Pscen() : nullptr;
+        return scene ? scene->Pbkgd() : nullptr;
+    }
+
+    static void CloseMovie(PMovie &movie)
+    {
+        if (movie)
+            movie->CloseAllDdg();
+        ReleasePpo(&movie);
+    }
+
+    void Title(PMovie movie)
+    {
+        String name;
+        movie->GetName(&name);
+        studio.UpdateTitle(&name);
+    }
+
+    void RollBack()
+    {
+        if (!bound)
+            return;
+        auto failed = studio._pmvie;
+        studio._pmvie = previous;
+        previous = nullptr;
+        bound = false;
+        studio._psmcc->Psscb()->SetMvie(studio._pmvie);
+        CloseMovie(failed);
+        if (studio._pmvie)
+            Title(studio._pmvie);
+        else
+            ReleasePpo(&studio._ptgobTitle);
+        studio._psmcc->UpdateRollCall();
+        if (studio._pmvie)
+            studio._SetToolStates();
+    }
+
+    void RetirePrevious()
+    {
+        const auto background = BackgroundOf(studio._pmvie);
+        const bool shared = background && background == previousBackground;
+        Assert(!shared || mm_background_owner_references(background) > 1, "Not enough refs for Background");
+        CloseMovie(previous);
+        if (shared)
+        {
+            const auto world = studio._pmvie->Pbwld()->BackgroundServices();
+            mm_brender_background_lights_on(background, &world);
+        }
+        previousBackground = nullptr;
+        bound = false;
+    }
+
+    bool FindProject()
+    {
+        String leaf;
+        if (!vapp.Pkwa()->Pstrg()->FGet(projectString, &leaf))
+        {
+            Bug("Missing string in FCmdLoadProjectMovie");
+            return false;
+        }
+        vapp.GetFniMelanie(&selection);
+        if (!selection.FSetLeaf(&leaf))
+            return false;
+        if (selection.TExists() == tYes)
+            return true;
+        PushErc(ercSocMissingMelanieDoc);
+        return false;
+    }
+
+    static int Effect(void *context, MMStudioMovieLoadEffect effect, int value)
+    {
+        auto &host = *static_cast<MovieLoadHost *>(context);
+        auto &studio = host.studio;
+        const auto firstError = host.exception;
+        const int status = host.Guard([&]() -> int {
+            const auto movie = studio._pmvie;
+            switch (effect)
+            {
+            case MM_STUDIO_MOVIE_HAS_CURRENT: return movie != nullptr;
+            case MM_STUDIO_MOVIE_QUERY_CLOSE:
+            {
+                auto currentView = static_cast<PMovieView>(movie->PddgActive());
+                return currentView ? currentView->FCloseDoc(fFalse, fTrue) : movie->FQueryClose(0);
+            }
+            case MM_STUDIO_MOVIE_FLUSH: movie->Flush(); break;
+            case MM_STUDIO_MOVIE_KEEP_LIGHTS:
+                if (value)
+                {
+                    host.previousBackground = BackgroundOf(movie);
+                    if (host.previousBackground)
+                    {
+                        auto resource = mm_background_owner_resource(host.previousBackground);
+                        host.savedLeaveOn = resource->leave_on;
+                        resource->leave_on = 1;
+                    }
+                }
+                else if (host.previousBackground)
+                    mm_background_owner_resource(host.previousBackground)->leave_on = host.savedLeaveOn;
+                break;
+            case MM_STUDIO_MOVIE_CREATE:
+                host.candidate = Movie::PmvieNew(vapp.FSlowCPU(), studio._psmcc, value ? host.file : nullptr,
+                                                value ? host.chunk : cnoNil);
+                return host.candidate != nullptr;
+            case MM_STUDIO_MOVIE_BUSY:
+                if (value)
+                    vapp.BeginLongOp();
+                else
+                    vapp.EndLongOp();
+                break;
+            case MM_STUDIO_MOVIE_BIND:
+                if (!studio._psmcc->Psscb() || !host.candidate)
+                    return 0;
+                host.previous = movie;
+                studio._pmvie = host.candidate;
+                host.candidate = nullptr;
+                host.bound = true;
+                studio._psmcc->Psscb()->SetMvie(nullptr);
+                break;
+            case MM_STUDIO_MOVIE_NEW_VIEW:
+            {
+                auto workspace = vapp.Pkwa()->PgobFromHid(kidWorkspace);
+                if (!workspace)
+                    return 0;
+                RC absolute(0, 0, 0, 0), relative(krelZero, krelZero, krelOne, krelOne);
+                GraphicsObjectBlock block;
+                block.Set(khidDdg, workspace, fgobNil, kginDefault, &absolute, &relative);
+                host.view = static_cast<PMovieView>(movie->PddgNew(&block));
+                return host.view != nullptr;
+            }
+            case MM_STUDIO_MOVIE_SET_TITLE: host.Title(movie); break;
+            case MM_STUDIO_MOVIE_SET_THUMB_PALETTE: movie->SetThumbPalette(studio._pglclr); break;
+            case MM_STUDIO_MOVIE_HAS_SCENES: return movie->Cscen() > 0;
+            case MM_STUDIO_MOVIE_SELECT_SCENE: return movie->FSwitchScen(0);
+            case MM_STUDIO_MOVIE_ENABLE_CONTENT_TOOLS: studio.EnableActorTools(); studio.EnableTboxTools(); break;
+            case MM_STUDIO_MOVIE_BIND_SCROLLBARS: studio._psmcc->Psscb()->SetMvie(movie); break;
+            case MM_STUDIO_MOVIE_RESET_TOOL: host.view->SetTool(toolDefault); break;
+            case MM_STUDIO_MOVIE_UPDATE_ROLL_CALL: studio._psmcc->UpdateRollCall(); break;
+            case MM_STUDIO_MOVIE_OPEN_SETTINGS:
+            {
+                auto cover = vapp.Pkwa()->PgobFromHid(kidSettingsCover);
+                if (cover && cover->FIs(kclsKidspaceGraphicObject))
+                    static_cast<PKidspaceGraphicObject>(cover)->FChangeState(kstOpen);
+                break;
+            }
+            case MM_STUDIO_MOVIE_REFRESH_TOOLS: studio._SetToolStates(); break;
+            case MM_STUDIO_MOVIE_COMMIT_CONTAINER: return movie->CommitContainer();
+            case MM_STUDIO_MOVIE_DROP_BROWSERS: studio.ReleaseBrcn(); break;
+            case MM_STUDIO_MOVIE_SHOW_SCENE_TOOLS:
+            {
+                auto background = vapp.Pkwa()->PgobFromHid(kidBackground);
+                if (background && background->FIs(kclsKidspaceGraphicObject))
+                {
+                    auto control = static_cast<PKidspaceGraphicObject>(background);
+                    control->FRunScript((kstDefault << 16) | kchidOpenDoorsAll);
+                    control->FRunScript((kstDefault << 16) | kchidPopoutSceneTools);
+                }
+                break;
+            }
+            case MM_STUDIO_MOVIE_ROLL_BACK: host.RollBack(); break;
+            case MM_STUDIO_MOVIE_RETIRE_PREVIOUS: host.RetirePrevious(); break;
+            case MM_STUDIO_MOVIE_DROP_CANDIDATE: ReleasePpo(&host.candidate); break;
+            case MM_STUDIO_MOVIE_PURGE_FILES: vptagm->ClearCache(sidNil, ftagmFile); break;
+            case MM_STUDIO_MOVIE_DISARM_CAST: studio._fDisplayCast = fFalse; break;
+            case MM_STUDIO_MOVIE_FIND_CAST:
+            {
+                String title;
+                title = PszLit("3dmovie.ms");
+                return vptagm->FFindFile(vapp.SidProduct(), &title, &host.selection, fFalse);
+            }
+            case MM_STUDIO_MOVIE_PICK_FILE: return studio.FGetFniMovieOpen(&host.selection);
+            case MM_STUDIO_MOVIE_PLAY_CAST: vpcex->EnqueueCid(cidPlay, &studio); break;
+            case MM_STUDIO_MOVIE_FIND_PROJECT: return host.FindProject();
+            case MM_STUDIO_MOVIE_PROJECT_ERROR: PushErc(ercSocCantLoadMelanieDoc); break;
+            case MM_STUDIO_MOVIE_PROJECT_AUTOSAVE: return movie->FEnsureAutosave();
+            case MM_STUDIO_MOVIE_PROJECT_SAVE_AS: movie->ForceSaveAs(); break;
+            case MM_STUDIO_MOVIE_PROJECT_RESULT: vpcex->EnqueueCid(cidProjectMovieLoaded, pvNil, pvNil, value); break;
+            }
+            return 1;
+        });
+        if (firstError)
+            host.exception = firstError;
+        return status;
+    }
+};
+
 bool Studio::FCmdLoadProjectMovie(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    long stid = pcmd->rglw[0];
-    String stn;
-    String stnLeaf;
-    Filename fni;
-    bool fLoaded = fFalse;
-
-    if (!vpapp->Pkwa()->Pstrg()->FGet(stid, &stnLeaf))
-    {
-        Bug("Missing string in FCmdLoadProjectMovie");
-        goto LEnd;
-    }
-    vpapp->GetFniMelanie(&fni); // Get Melanie's directory
-    if (!fni.FSetLeaf(&stnLeaf))
-        goto LEnd;
-    if (tYes != fni.TExists())
-    {
-        PushErc(ercSocMissingMelanieDoc);
-        goto LEnd;
-    }
-    if (!FLoadMovie(&fni))
-    {
-        PushErc(ercSocCantLoadMelanieDoc);
-        goto LEnd;
-    }
-    Assert(_pmvie != pvNil, "FLoadMovie lied to us");
-
-    /* Make sure the autosave file's been switched to a temp file */
-    if (!_pmvie->FEnsureAutosave())
-        goto LEnd;
-
-    /* Tell the movie to forget about the original file */
-    _pmvie->ForceSaveAs();
-
-    fLoaded = fTrue;
-LEnd:
-    vpcex->EnqueueCid(cidProjectMovieLoaded, pvNil, pvNil, fLoaded);
+    MovieLoadHost host(*this);
+    host.projectString = pcmd->rglw[0];
+    mm_studio_movie_project_command(&host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
- *
- * Change the current movie -- close any currently open movie.
- *
- * Parameters:
- *  pfni - File to read from.
- *  cno - Cno within the file.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
 bool Studio::FLoadMovie(PFilename pfni, ChunkNumber cno)
-#ifdef BUG1959
-{
-    bool fRet, fClosedOld;
-
-    /* If loading a specific movie, attempt to load a blank movie first */
-    if (pfni != pvNil)
-    {
-        if (!(fRet = _FLoadMovie(pvNil, cnoNil, &fClosedOld)) || !fClosedOld)
-            goto LDone;
-    }
-
-    /* Now do what the user asked us to do */
-    fRet = _FLoadMovie(pfni, cno, &fClosedOld);
-
-LDone:
-    return fRet;
-}
-
-bool Studio::_FLoadMovie(PFilename pfni, ChunkNumber cno, bool *pfClosedOld)
-#endif // BUG1959
 {
     AssertBaseThis(0);
     AssertNilOrPo(pfni, 0);
-
-    bool fRet = fFalse;
-    PMovieView pmvu;
-    PMovie pmvie = pvNil, pmvieOld = pvNil;
-    PBackground pbkgd = pvNil;
-
-#ifdef BUG1959
-    *pfClosedOld = fTrue;
-#endif // BUG1959
-
-    if (_pmvie != pvNil)
-    {
-        PScene pscen;
-
-        pmvu = (PMovieView)_pmvie->PddgActive();
-        AssertPo(pmvu, 0);
-
-        if (!pmvu->FCloseDoc(fFalse, fTrue))
-        {
-            fRet = fTrue;
-#ifdef BUG1959
-            *pfClosedOld = fFalse;
-#endif // BUG1959
-            goto LFail;
-        }
-        _pmvie->Flush();
-        pmvieOld = _pmvie;
-        pmvieOld->AddRef();
-        if ((pscen = pmvieOld->Pscen()) != pvNil)
-        {
-            if ((pbkgd = pscen->Pbkgd()) != pvNil)
-                mm_background_owner_resource(pbkgd)->leave_on = 1;
-        }
-    }
-
-    pmvie = Movie::PmvieNew(vpapp->FSlowCPU(), _psmcc, pfni, cno);
-    if (pmvie == pvNil)
-    {
-        ReleasePpo(&pmvieOld);
-        goto LFail;
-    }
-
-    fRet = FSetMovie(pmvie);
-
-    if (fRet)
-    {
-        if (pmvie->CommitContainer())
-            ReleaseBrcn();
-        PKidspaceGraphicObject pgok;
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject) && (_pmvie->Pscen() != pvNil))
-        {
-            AssertPo(pgok, 0);
-            pgok->FRunScript((kstDefault << 16) | kchidOpenDoorsAll);
-            pgok->FRunScript((kstDefault << 16) | kchidPopoutSceneTools);
-        }
-    }
-
-LFail:
-    ReleasePpo(&pmvie);
-
-    if (pbkgd != pvNil)
-        mm_background_owner_resource(pbkgd)->leave_on = 0;
-
-    /* Restore old movie if loading new one failed */
-    if (_pmvie == pvNil)
-    {
-        Assert(!fRet, "Bogus state for studio");
-        _pmvie = pmvieOld;
-        Psmcc()->UpdateRollCall();
-    }
-    else if (pmvieOld != pvNil && fRet)
-    {
-        bool fResetLites = (_pmvie->Pscen() != pvNil && _pmvie->Pscen()->Pbkgd() == pbkgd);
-
-        Assert(!fResetLites || mm_background_owner_references(pbkgd) > 1, "Not enough refs for Background");
-        pmvieOld->CloseAllDdg();
-        ReleasePpo(&pmvieOld);
-
-        /* Turn lights back on, in new World (they got turned off when releasing
-            the old movie) */
-        if (fResetLites)
-        {
-            const auto world = _pmvie->Pbwld()->BackgroundServices();
-            mm_brender_background_lights_on(pbkgd, &world);
-        }
-    }
-
-#ifdef BUG1959
-    if (pfni == pvNil && fRet && *pfClosedOld)
-    {
-        vpappb->BeginLongOp();
-        vptagm->ClearCache(sidNil, ftagmFile);
-        vpappb->EndLongOp();
-    }
-#endif // BUG1959
-
-    return fRet;
+    MovieLoadHost host(*this);
+    host.file = pfni;
+    host.chunk = cno;
+    const auto result = mm_studio_movie_load(pfni != nullptr, &host.services);
+    host.Rethrow();
+    return result == MM_STUDIO_MOVIE_LOADED;
 }
 
-/***************************************************************************
- *
- * Set the current movie -- close any currently open movie.
- *
- * Parameters:
- *  pmvie - The new movie.
- *
- * Returns:
- *  fTrue if it was succesful, else fFalse.
- *
- **************************************************************************/
-bool Studio::FSetMovie(PMovie pmvie)
+bool Studio::FSetMovie(PMovie movie)
 {
-    AssertPo(pmvie, 0);
-
-    bool fRet = fFalse;
-    String movieTitle;
-    PMovieView pmvu = pvNil;
-    RC rcRel, rcAbs;
-    PKidspaceGraphicObject pgok;
-    GraphicsObjectBlock gcb;
-
-    vapp.BeginLongOp();
-
-    ReleasePpo(&_pmvie);
-    _psmcc->Psscb()->SetMvie(pvNil);
-    _pmvie = pmvie;
-    _pmvie->AddRef();
-
-    //
-    // Position the view
-    //
-    rcRel.Set(krelZero, krelZero, krelOne, krelOne);
-    rcAbs.Set(0, 0, 0, 0);
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidWorkspace);
-    AssertPo(pgok, 0);
-
-    if (pvNil == _psmcc->Psscb())
-        goto LFail;
-
-    //
-    // Create the view
-    //
-    gcb.Set(khidDdg, pgok, fgobNil, kginDefault, &rcAbs, &rcRel);
-    pmvu = (PMovieView)_pmvie->PddgNew(&gcb);
-    if (pmvu == pvNil)
-        goto LFail;
-    AssertPo(pmvu, 0);
-
-    // Set the movie title
-    _pmvie->GetName(&movieTitle);
-    UpdateTitle(&movieTitle);
-
-    _pmvie->SetThumbPalette(_pglclr);
-
-    if (_pmvie->Cscen() > 0)
-    {
-        if (!_pmvie->FSwitchScen(0))
-        {
-            goto LFail;
-        }
-
-        EnableActorTools();
-        EnableTboxTools();
-    }
-
-    _psmcc->Psscb()->SetMvie(_pmvie);
-    pmvu->SetTool(toolDefault);
-    _psmcc->UpdateRollCall();
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidSettingsCover);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        pgok->FChangeState(kstOpen);
-    }
-
-    _SetToolStates();
-
-    fRet = fTrue;
-LFail:
-    if (!fRet)
-    {
-        ReleasePpo(&_ptgobTitle);
-        ReleasePpo(&pmvu);
-        ReleasePpo(&_pmvie);
-    }
-    vapp.EndLongOp();
-    return fRet;
+    AssertPo(movie, 0);
+    if (movie == _pmvie)
+        return true;
+    MovieLoadHost host(*this);
+    host.candidate = movie;
+    movie->AddRef();
+    const auto result = mm_studio_movie_adopt(&host.services);
+    host.Rethrow();
+    return result == MM_STUDIO_MOVIE_LOADED;
 }
 
 // Apply Studio's movement and ground controls through the C89 controller.
@@ -1011,47 +979,21 @@ bool Studio::FCmdOpen(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
+    MovieLoadHost host(*this);
     switch (pcmd->cid)
     {
+    case cidNew:
+        mm_studio_movie_new_command(_fDisplayCast && (vpappb->GrfcustCur() & fcustShift), &host.services);
+        break;
+    case cidOpen:
+        mm_studio_movie_open_command(&host.services);
+        break;
     default:
         Bug("why are we here?");
         return fFalse;
-
-    case cidNew:
-        if (_fDisplayCast && vpappb->GrfcustCur() & fcustShift)
-        {
-            Filename fni;
-            String stn;
-
-            _fDisplayCast = fFalse;
-
-            stn = PszLit("3dmovie.ms");
-            if (vptagm->FFindFile(vapp.SidProduct(), &stn, &fni, fFalse))
-            {
-                if (FLoadMovie(&fni))
-                    vpcex->EnqueueCid(cidPlay, this);
-            }
-        }
-        else
-            FLoadMovie();
-        break;
-
-    case cidOpen: {
-        Filename fni;
-
-        _fDisplayCast = fFalse;
-        if (FGetFniMovieOpen(&fni))
-        {
-            // User selected a file, so open it.
-
-            FLoadMovie(&fni, cnoNil);
-        }
-
-        break;
     }
-    }
-
-    return (fTrue);
+    host.Rethrow();
+    return fTrue;
 }
 
 /******************************************************************************

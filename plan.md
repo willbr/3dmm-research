@@ -3751,7 +3751,11 @@ publishes accepted selections, and orders modal cleanup and script results.
 C89 now sequences Studio entry, Building return, and application exit and
 switches resource cache budgets when a place starts. The document adapter
 preserves the Save, Discard, and Cancel responses through shutdown.
-Next, move Studio's movie opening and replacement transaction into C89.
+C89 now coordinates Studio movie opening, replacement, project loading,
+and Splot movie adoption. It orders the save query, legacy file-cache purge,
+view installation, and rollback. A canceled close leaves the movie installed
+and skips cast playback and project save setup.
+Next, move Studio startup's choice of a handed-off, named, or blank movie into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

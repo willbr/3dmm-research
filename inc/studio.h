@@ -56,7 +56,7 @@ class Studio : public Studio_PAR
   protected:
     PChunkyResourceManager _pcrm;
     PStringTable_GST _pgstMisc;
-    PMovie _pmvie;
+    PMovie _pmvie = nullptr;
     PSMCC _psmcc;
     PDynamicArray _pglpbrcn;
     long _aridSelected;
@@ -73,6 +73,7 @@ class Studio : public Studio_PAR
     int _actorTimingActive = 0;
 
     struct ControlHost;
+    struct MovieLoadHost;
     struct TextFormatHost;
     struct BrowserLaunchHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
@@ -80,9 +81,6 @@ class Studio : public Studio_PAR
     void _SetToolStates(void);
     bool _FBuildMenuCidCtg(long cid, ChunkTagOrType ctg, PDynamicArray pgl, ulong grfHotKey, ulong grfNum, bool fNew);
     PBrowserContext _PbrcnFromBrwdid(long brwdid);
-#ifdef BUG1959
-    bool _FLoadMovie(PFilename pfni, ChunkNumber cno, bool *pfClosedOld);
-#endif // BUG1959
 
   public:
     //
