@@ -34,6 +34,8 @@
 #ifndef BRWD_H
 #define BRWD_H
 
+#include "mm/studio_browser.h"
+
 const long kcmhlBrowser = 0x11000; // nice medium level for the Browser
 const long kcbMaxCrm = 300000;
 const long kdwTotalPhysLim = 10240000; // 10MB	heuristic
@@ -91,21 +93,14 @@ class BrowserDisplay : public BrowserDisplay_PAR
     PBrowserContext _pbrcn;          // context carryover
     long _idsFont;         // string id of Font
     long _kidThumOverride; // projects may override one thum gobid
-    long _ithumOverride;   // projects may override one thum gobid
     PTextGraphicsObject _ptgobPage;      // for page numbers
     PStudio _pstdio;
 
-    // Display State variables
     long _cthumCD;          // Non-user content
-    long _ithumSelect;      // Hilited frame
-    long _ithumPageFirst;   // Index to thd of first frame on current page
-    long _cfrmPageCur;      // Number of visible thumbnails per current page
-    long _cfrm;             // Total frames possible per page
-    long _cthumScroll;      // #items to scroll on fwd/back.  default ivNil -> page scrolling
-    bool _fWrapScroll;      // Wrap around.  Default = fTrue;
-    bool _fNoRepositionSel; // Don't reposition selection : default = fFalse;
+    MMStudioBrowserState _page{};
 
   protected:
+    struct BrowserHost;
     void _SetScrollState(void);
     long _CfrmCalc(void);
     static bool _FBuildGcb(GraphicsObjectBlock *pgcb, long kidPar, long kidBrws);
@@ -147,15 +142,12 @@ class BrowserDisplay : public BrowserDisplay_PAR
     virtual void _SetCbPcrmMin(void)
     {
     }
-    void _CalcIthumPageFirst(void);
     bool _FIsIthumOverride(long ithum)
     {
-        return FPure(ithum == _ithumOverride);
+        return FPure(ithum == _page.override_index);
     }
     PGraphicsObject _PgobFromIfrm(long ifrm);
     long _KidThumFromIfrm(long ifrm);
-    void _UnhiliteCurFrm(void);
-    bool _FHiliteFrm(long ifrmSelect);
     void _InitStateVars(PCommand pcmd, PStudio pstdio, bool fWrapScroll, long cthumScroll);
     void _InitFromData(PCommand pcmd, long ithumSelect, long ithumDisplay);
     virtual void _CacheContext(void);
@@ -166,7 +158,7 @@ class BrowserDisplay : public BrowserDisplay_PAR
     //
     BrowserDisplay(PGraphicsObjectBlock pgcb) : BrowserDisplay_PAR(pgcb)
     {
-        _ithumOverride = -1;
+        _page.override_index = MM_STUDIO_BROWSER_NONE;
         _kidThumOverride = -1;
     }
     ~BrowserDisplay(void);

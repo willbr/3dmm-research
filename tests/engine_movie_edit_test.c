@@ -10,6 +10,7 @@
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
+#include "mm/studio_browser.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "actor_stage_owner_fixture.h"
@@ -3016,6 +3017,112 @@ static int studio_actor_browser_choices(void)
     return 0;
 }
 
+typedef struct StudioBrowserProbe
+{
+    char trace[12];
+    size_t length;
+    MMStudioBrowserRequest frames[4], highlight, label;
+    long preview;
+    int refresh, reject_highlight;
+} StudioBrowserProbe;
+
+static int studio_browser_effect(void *context, MMStudioBrowserEffect effect, MMStudioBrowserRequest *request)
+{
+    StudioBrowserProbe *probe = context;
+    static const char events[] = "DLHPRT";
+    if ((unsigned)effect >= sizeof(events) - 1 || probe->length + 1 >= sizeof(probe->trace))
+        return -1;
+    probe->trace[probe->length++] = events[effect];
+    probe->trace[probe->length] = 0;
+    switch (effect)
+    {
+    case MM_STUDIO_BROWSER_DRAW_FRAME:
+        if (request->frame < 0 || request->frame >= 4)
+            return -1;
+        probe->frames[request->frame] = *request;
+        break;
+    case MM_STUDIO_BROWSER_SHOW_PAGE: probe->label = *request; break;
+    case MM_STUDIO_BROWSER_CHANGE_HIGHLIGHT:
+        probe->highlight = *request;
+        if (probe->reject_highlight && request->frame_state == MM_STUDIO_BROWSER_SELECTED)
+            return MM_STUDIO_BROWSER_HIGHLIGHT_REJECTED;
+        break;
+    case MM_STUDIO_BROWSER_PREVIEW: probe->preview = request->thumbnail; break;
+    case MM_STUDIO_BROWSER_REFRESH: return probe->refresh;
+    case MM_STUDIO_BROWSER_RESOLVE_THUMBNAIL:
+        if (request->thumbnail != 120 || request->source != 6)
+            return -1;
+        request->thumbnail = 9;
+        break;
+    }
+    return 1;
+}
+
+static int studio_browser_navigation(void)
+{
+    MMStudioBrowserState state = {0};
+    StudioBrowserProbe probe = {0};
+    MMStudioBrowserServices services = {NULL, studio_browser_effect};
+    services.context = &probe;
+    state.selection = 9;
+    state.capacity = 4;
+    state.scroll_step = MM_STUDIO_BROWSER_NONE;
+    state.wrap = 1;
+    CHECK(!mm_studio_browser_scroll_visible(&state, 4) && mm_studio_browser_scroll_visible(&state, 5));
+    mm_studio_browser_step(&state, 12, 0);
+    CHECK(mm_studio_browser_draw(&state, 12, &services) == 1 && !strcmp(probe.trace, "DDDDL"));
+    CHECK(state.first == 8 && state.visible == 4 && probe.label.page == 3 && probe.label.pages == 3);
+    CHECK(probe.frames[1].frame_state == MM_STUDIO_BROWSER_SELECTED && probe.frames[1].thumbnail == 9);
+    mm_studio_browser_step(&state, 12, 1);
+    CHECK(!state.first && state.selection == 9);
+
+    mm_studio_browser_step(&state, 11, 0);
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw(&state, 11, &services) == 1 && state.visible == 3);
+    CHECK(probe.frames[3].frame_state == MM_STUDIO_BROWSER_HIDDEN && probe.frames[3].thumbnail == -1);
+    CHECK(mm_studio_browser_select_frame(&state, 3, &services) == 0 && !strcmp(probe.trace, "DDDDL"));
+    probe.length = 0;
+    CHECK(mm_studio_browser_select_frame(&state, 2, &services) == 1 && !strcmp(probe.trace, "HHP"));
+    CHECK(state.selection == 10 && probe.highlight.frame == 2 && probe.preview == 10);
+    probe.length = 0;
+    probe.reject_highlight = 1;
+    CHECK(mm_studio_browser_select_frame(&state, 1, &services) == 0 && !strcmp(probe.trace, "HH"));
+    CHECK(state.selection == MM_STUDIO_BROWSER_NONE);
+    mm_studio_browser_step(&state, 11, 0);
+    mm_studio_browser_layout(&state, 11);
+    CHECK(state.first == 4);
+
+    probe.length = 0;
+    CHECK(mm_studio_browser_select_thumbnail(&state, 120, 6, 1, 1, &services) == 0);
+    CHECK(!strcmp(probe.trace, "R") && state.first == 4 && state.selection == -1);
+    probe.length = 0;
+    probe.refresh = 1;
+    CHECK(mm_studio_browser_select_thumbnail(&state, 120, 6, 1, 1, &services) == 1);
+    CHECK(!strcmp(probe.trace, "RT") && state.first == 8 && state.selection == 9);
+    probe.length = 0;
+    CHECK(mm_studio_browser_select_thumbnail(&state, 0, 0, 0, 0, &services) == 1);
+    CHECK(!probe.length && !state.first && state.selection == -1);
+
+    state.scroll_step = 1;
+    state.wrap = 0;
+    state.keep_visible_selection = 1;
+    mm_studio_browser_reveal_selection(&state, 4);
+    mm_studio_browser_layout(&state, 6);
+    CHECK(state.first == 2 && state.selection == 4);
+    mm_studio_browser_reveal_selection(&state, 5);
+    mm_studio_browser_step(&state, 6, 1);
+    CHECK(state.first == 2 && state.selection == 5);
+    mm_studio_browser_step(&state, 6, 0);
+    CHECK(state.first == 1);
+    mm_studio_browser_layout(&state, 3);
+    CHECK(!state.first);
+    state.capacity = 0;
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw(&state, 0, &services) == 1 && !strcmp(probe.trace, "L"));
+    CHECK(!state.visible && probe.label.page == 1 && probe.label.pages == 1);
+    return 0;
+}
+
 static int studio_camera_and_action_choices(void)
 {
     StudioPlaybackProbe probe = {0};
@@ -5346,7 +5453,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_camera_and_action_choices() || studio_action_preview() || studio_text_format_commands() || studio_tool_sounds() ||
+        studio_browser_navigation() || studio_camera_and_action_choices() || studio_action_preview() ||
+        studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

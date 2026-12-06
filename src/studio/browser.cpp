@@ -253,9 +253,9 @@ void BrowserDisplay::_InitStateVars(PCommand pcmd, PStudio pstdio, bool fWrapScr
     _kidControlFirst = pcmd->rglw[2];
     _dxpFrmOffset = SwHigh(pcmd->rglw[3]);
     _dypFrmOffset = SwLow(pcmd->rglw[3]);
-    _cthumScroll = cthumScroll;
-    _fWrapScroll = fWrapScroll;
-    _fNoRepositionSel = fFalse;
+    _page.scroll_step = cthumScroll;
+    _page.wrap = fWrapScroll;
+    _page.keep_visible_selection = fFalse;
 }
 
 /****************************************************
@@ -286,16 +286,16 @@ void BrowserDisplay::_InitFromData(PCommand pcmd, long ithumSelect, long ithumDi
     cthum = _Cthum();
     AssertIn(ithumDisplay, -1, cthum);
     AssertIn(ithumSelect, -1, cthum);
-    _ithumSelect = ithumSelect;
-    _cfrmPageCur = 0;
-    _cfrm = _CfrmCalc();
+    _page.selection = ithumSelect;
+    _page.visible = 0;
+    _page.capacity = _CfrmCalc();
     _SetScrollState(); // Set the state of the scroll arrows
 
     // Adjust the display ifrm to begin at a page boundary
     if (ithumDisplay != ivNil)
-        _ithumPageFirst = ithumDisplay;
+        _page.first = ithumDisplay;
     _SetVarForOverride();
-    _CalcIthumPageFirst();
+    mm_studio_browser_layout(&_page, cthum);
 }
 
 /****************************************************
@@ -316,15 +316,15 @@ void BrowserDisplay::_SetVarForOverride(void)
     {
         if (thumOverride >= 0)
         {
-            _ithumOverride = _IthumFromThum(thumOverride, thumSidOverride);
+            _page.override_index = _IthumFromThum(thumOverride, thumSidOverride);
 
             // Make sure this thum is on the displayed page
-            _ithumPageFirst = _ithumOverride;
+            _page.first = _page.override_index;
         }
         else
         {
             _kidThumOverride = -1;
-            _ithumOverride = -1;
+            _page.override_index = -1;
         }
     }
 }
@@ -373,117 +373,74 @@ long BrowserDisplay::_CfrmCalc(void)
     return 0;
 }
 
-/****************************************************
- *
- * Determine the first thumbnail to display on the page
- *
- ****************************************************/
-void BrowserDisplay::_CalcIthumPageFirst(void)
+struct BrowserDisplay::BrowserHost : DocumentStorageHost
 {
-    AssertThis(0);
-    long cthum = _Cthum();
+    BrowserDisplay &browser;
+    const MMStudioBrowserServices services{this, Call};
 
-    // Place the selection as close to the top as _cthumScroll permits
-    if (!_fNoRepositionSel || _cthumScroll == ivNil)
+    explicit BrowserHost(BrowserDisplay &browser) : DocumentStorageHost(nullptr), browser(browser) {}
+
+    static int Call(void *context, MMStudioBrowserEffect effect, MMStudioBrowserRequest *request)
     {
-        if (_cthumScroll != ivNil)
-            _ithumPageFirst = _ithumPageFirst - (_ithumPageFirst % _cthumScroll);
-        else
-            _ithumPageFirst = _ithumPageFirst - (_ithumPageFirst % _cfrm);
+        static const long states[] = {kstBrowserInvisible, kstBrowserEnabled, kstBrowserSelected};
+        auto &host = *static_cast<BrowserHost *>(context);
+        auto &browser = host.browser;
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_BROWSER_DRAW_FRAME:
+            {
+                browser._ReleaseThumFrame(request->frame);
+                auto frame = static_cast<PKidspaceGraphicObject>(
+                    vapp.Pkwa()->PgobFromHid(browser._kidFrmFirst + request->frame));
+                if (!frame)
+                    return 0;
+                Assert(frame->FIs(kclsKidspaceGraphicObject), "Invalid class");
+                if (request->frame_state == MM_STUDIO_BROWSER_HIDDEN)
+                {
+                    frame->FChangeState(states[request->frame_state]);
+                    browser._FClearHelp(request->frame);
+                }
+                else if (browser._FSetThumFrame(request->thumbnail, frame))
+                    frame->FChangeState(states[request->frame_state]);
+                break;
+            }
+            case MM_STUDIO_BROWSER_SHOW_PAGE:
+                if (browser._ptgobPage)
+                {
+                    String text, format;
+                    browser._pstdio->GetStnMisc(idsBrowserPage, &format);
+                    text.FFormat(&format, request->page, request->pages);
+                    browser._ptgobPage->SetText(&text);
+                }
+                break;
+            case MM_STUDIO_BROWSER_CHANGE_HIGHLIGHT:
+            {
+                auto frame = static_cast<PKidspaceGraphicObject>(
+                    vapp.Pkwa()->PgobFromHid(browser._kidFrmFirst + request->frame));
+                if (!frame)
+                    return 0;
+                Assert(frame->FIs(kclsKidspaceGraphicObject), "Invalid class");
+                return frame->FChangeState(states[request->frame_state]) ? 1 : MM_STUDIO_BROWSER_HIGHLIGHT_REJECTED;
+            }
+            case MM_STUDIO_BROWSER_PREVIEW: browser._ProcessSelection(); break;
+            case MM_STUDIO_BROWSER_REFRESH: return browser._FUpdateLists();
+            case MM_STUDIO_BROWSER_RESOLVE_THUMBNAIL:
+                request->thumbnail = browser._IthumFromThum(request->thumbnail, request->source);
+                break;
+            }
+            return 1;
+        });
     }
+};
 
-    // Verify that the viewed thumbnail is within range
-    if (_ithumPageFirst >= cthum)
-    {
-        if (cthum == 0)
-            _ithumPageFirst = 0;
-        else if (_cthumScroll != ivNil)
-            _ithumPageFirst = (cthum - 1) - ((cthum - 1) % _cthumScroll);
-        else
-            _ithumPageFirst = (cthum - 1) - ((cthum - 1) % _cfrm);
-    }
-
-    // Display a full last page if not wrapping around
-    if (!_fWrapScroll && (_ithumPageFirst + _cfrm > cthum) && _cthumScroll != ivNil)
-    {
-        while ((_ithumPageFirst - _cthumScroll) + _cfrm >= cthum)
-            _ithumPageFirst -= _cthumScroll;
-        if (_ithumPageFirst < 0)
-            _ithumPageFirst = 0;
-    }
-}
-
-/****************************************************
- *
- * Browser Display
- *
- ****************************************************/
 bool BrowserDisplay::FDraw(void)
 {
     AssertThis(0);
-
-    PGraphicsObject pgobPar;
-    GraphicsObjectBlock gcb;
-    long ithum;
-    long ifrm;
-    long cthum = _Cthum();
-
-    _CalcIthumPageFirst();
-
-    // Begin a new page
-    _cfrmPageCur = 0;
-
-    for (ifrm = 0; ifrm < _cfrm; ifrm++)
-    {
-        ithum = _ithumPageFirst + ifrm;
-        // Release the previouly attached thum from this frame
-        _ReleaseThumFrame(ifrm);
-
-        pgobPar = vapp.Pkwa()->PgobFromHid(_kidFrmFirst + ifrm);
-        if (pvNil == pgobPar)
-            goto LContinue;
-        Assert(pgobPar->FIs(kclsKidspaceGraphicObject), "Invalid class");
-
-        if (ithum >= cthum)
-        {
-            // Render invisible
-            ((PKidspaceGraphicObject)pgobPar)->FChangeState(kstBrowserInvisible); // Ignore error
-            _FClearHelp(ifrm);                                  // Clear rollover help
-            continue;
-        }
-
-        // Get next gob from list
-        if (!_FSetThumFrame(ithum, pgobPar))
-            goto LContinue;
-
-        if (ithum == _ithumSelect)
-        {
-            ((PKidspaceGraphicObject)pgobPar)->FChangeState(kstBrowserSelected);
-        }
-        else
-        {
-            ((PKidspaceGraphicObject)pgobPar)->FChangeState(kstBrowserEnabled);
-        }
-    LContinue:
-        if (ithum < cthum)
-            _cfrmPageCur++;
-    }
-
-    // Update page number
-    if (pvNil != _ptgobPage)
-    {
-        long pagen;
-        long cpage;
-        String stn;
-        String stnT;
-        pagen = (_cfrm == 0) ? 0 : (_ithumPageFirst / _cfrm);
-        cpage = ((cthum - 1) / _cfrm) + 1;
-        _pstdio->GetStnMisc(idsBrowserPage, &stnT);
-        stn.FFormat(&stnT, pagen + 1, cpage);
-        _ptgobPage->SetText(&stn);
-    }
-
-    return fTrue;
+    BrowserHost host(*this);
+    const int status = mm_studio_browser_draw(&_page, _Cthum(), &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************
@@ -496,7 +453,7 @@ long BrowserDisplay::_KidThumFromIfrm(long ifrm)
     AssertBaseThis(0);
     long kidThum;
 
-    if (_ithumPageFirst + ifrm == _ithumOverride)
+    if (_page.first + ifrm == _page.override_index)
         kidThum = _kidThumOverride;
     else
         kidThum = GraphicsObject::HidUnique();
@@ -529,7 +486,7 @@ void BrowserDisplay::_SetScrollState(void)
     AssertThis(0);
 
     PGraphicsObject pgob;
-    long st = (_Cthum() <= _cfrm) ? kstBrowserInvisible : kstBrowserEnabled;
+    long st = mm_studio_browser_scroll_visible(&_page, _Cthum()) ? kstBrowserEnabled : kstBrowserInvisible;
 
     pgob = vapp.Pkwa()->PgobFromHid(_kidControlFirst);
     if (pvNil != pgob)
@@ -557,25 +514,8 @@ bool BrowserDisplay::FCmdFwd(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    long cthumAdd;
-
-    // Default _cthumScroll -> page scrolling
-    if (ivNil == _cthumScroll)
-        cthumAdd = _cfrm;
-    else
-        cthumAdd = _cthumScroll;
-
-    // If either wrapping or there is more to see, increment first thumbnail index
-    if (_fWrapScroll || (_ithumPageFirst + _cfrm < _Cthum()))
-        _ithumPageFirst += cthumAdd;
-
-    if (_ithumPageFirst >= _Cthum())
-    {
-        _ithumPageFirst = 0;
-    }
-
-    FDraw(); // Ignore failure
-
+    mm_studio_browser_step(&_page, _Cthum(), 1);
+    FDraw();
     return fTrue;
 }
 
@@ -592,21 +532,15 @@ bool BrowserDisplay::FCmdSelectThum(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if (pcmd->rglw[3] != 0)
+    BrowserHost host(*this);
+    const int status = mm_studio_browser_select_thumbnail(&_page, pcmd->rglw[0], pcmd->rglw[1],
+                                                         pcmd->rglw[2] > 0, pcmd->rglw[3] != 0, &host.services);
+    host.Rethrow();
+    if (status > 0)
     {
-        if (!_FUpdateLists())
-            return fTrue;
+        _SetScrollState();
+        FDraw();
     }
-
-    if (pcmd->rglw[2] > 0)
-        _ithumSelect = _IthumFromThum(pcmd->rglw[0], pcmd->rglw[1]);
-    else
-        _ithumSelect = -1;
-    _ithumPageFirst = _ithumSelect - (_ithumSelect % _cfrm);
-
-    _SetScrollState(); // Set the state of the scroll arrows
-    FDraw();           // Ignore failure
     return fTrue;
 }
 
@@ -620,26 +554,8 @@ bool BrowserDisplay::FCmdBack(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if (_ithumPageFirst == 0)
-    {
-        if (_fWrapScroll)
-        {
-            // Wrap back to the last page
-            _ithumPageFirst = _Cthum() - (_Cthum() % _cfrm);
-        }
-    }
-    else
-    {
-        // Normal non-wrap page scroll back
-        if (ivNil == _cthumScroll)
-            _ithumPageFirst -= _cfrmPageCur;
-        else
-            _ithumPageFirst -= _cthumScroll;
-    }
-
-    // FDraw updates _cfrmPageCur
-    FDraw(); // Ignore failure
+    mm_studio_browser_step(&_page, _Cthum(), 0);
+    FDraw();
     return fTrue;
 }
 
@@ -658,15 +574,9 @@ bool BrowserDisplay::FCmdSelect(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    long ifrmSelect = pcmd->rglw[0] - _kidFrmFirst;
-
-    _UnhiliteCurFrm();
-    _ithumSelect = _ithumPageFirst + ifrmSelect;
-    _FHiliteFrm(ifrmSelect);
-
-    // Handle any derived class special actions (eg previews)
-    _ProcessSelection();
+    BrowserHost host(*this);
+    mm_studio_browser_select_frame(&_page, pcmd->rglw[0] - _kidFrmFirst, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -688,9 +598,9 @@ bool BrowserDisplay::FCreateAllTgob(void)
     RC rcAbs;
     RC rcRel;
 
-    for (ifrm = 0; ifrm < _cfrm; ifrm++)
+    for (ifrm = 0; ifrm < _page.capacity; ifrm++)
     {
-        if (_ithumPageFirst + ifrm == _ithumOverride)
+        if (_page.first + ifrm == _page.override_index)
             hid = _kidThumOverride;
         else
             hid = hidNil;
@@ -706,54 +616,6 @@ bool BrowserDisplay::FCreateAllTgob(void)
     }
 
     return fTrue;
-}
-
-/****************************************************
- *
- * Hilite frame
- *
- ****************************************************/
-bool BrowserDisplay::_FHiliteFrm(long ifrmSelect)
-{
-    AssertThis(0);
-    AssertIn(ifrmSelect, 0, _cfrm);
-    PGraphicsObject pgob;
-
-    // Hilite currently selected frame
-    AssertIn(ifrmSelect, 0, _cfrmPageCur);
-    pgob = vapp.Pkwa()->PgobFromHid(_kidFrmFirst + ifrmSelect);
-    if (pvNil == pgob)
-        return fFalse;
-
-    Assert(pgob->FIs(kclsKidspaceGraphicObject), "Invalid class");
-    if (!((PKidspaceGraphicObject)pgob)->FChangeState(kstBrowserSelected))
-    {
-        _ithumSelect = ivNil;
-        return fFalse;
-    }
-    return fTrue;
-}
-
-/****************************************************
- *
- * Unhilite currently selected Frame
- *
- ****************************************************/
-void BrowserDisplay::_UnhiliteCurFrm(void)
-{
-    AssertThis(0);
-    PGraphicsObject pgob;
-    long ifrmSelectOld = _ithumSelect - _ithumPageFirst;
-
-    // Unhilite currently selected frame
-    if ((_ithumPageFirst <= _ithumSelect) && (_ithumPageFirst + _cfrmPageCur > _ithumSelect))
-    {
-        pgob = vapp.Pkwa()->PgobFromHid(_kidFrmFirst + ifrmSelectOld);
-        if (pvNil == pgob)
-            return;
-        Assert(pgob->FIs(kclsKidspaceGraphicObject), "Invalid class");
-        ((PKidspaceGraphicObject)pgob)->FChangeState(kstBrowserEnabled); // Ignore failure
-    }
 }
 
 /****************************************************
@@ -803,10 +665,10 @@ bool BrowserDisplay::FCmdOk(PCommand pcmd)
 
     _pstdio->SetDisplayCast(fFalse);
 
-    if (ivNil != _ithumSelect)
+    if (ivNil != _page.selection)
     {
         // Get Selection from virtual function
-        _GetThumFromIthum(_ithumSelect, &thumSelect, &sid);
+        _GetThumFromIthum(_page.selection, &thumSelect, &sid);
 
         // Apply the selection (could take awhile)
         vapp.BeginLongOp();
@@ -828,7 +690,7 @@ bool BrowserDisplay::FCmdOk(PCommand pcmd)
 void BrowserDisplay::_CacheContext(void)
 {
     if (_pbrcn != pvNil)
-        _pbrcn->ithumPageFirst = _ithumPageFirst;
+        _pbrcn->ithumPageFirst = _page.first;
 }
 
 /****************************************************
@@ -908,7 +770,7 @@ bool BrowserList::FInit(PCommand pcmd, BrowserSelectionFlags bws, long thumSelec
     _bws = bws;
 
     _kidFrmFirst = pcmd->rglw[1];
-    _cfrm = _CfrmCalc();
+    _page.capacity = _CfrmCalc();
 
     // Initialize the state variables for the browser. This is required for
     // the creation of the tgobs beneath the call to _FCreateBuildThd below.
@@ -952,7 +814,7 @@ bool BrowserList::FInit(PCommand pcmd, BrowserSelectionFlags bws, long thumSelec
             mm_resource_cache_budget(mm_resource_manager_at(_pcrm->CoreManager(), icrf), kcbMaxCrm);
 
         // First thumbnail on display page is inherited
-        _ithumPageFirst = pbrcnl->ithumPageFirst;
+        _page.first = pbrcnl->ithumPageFirst;
 
         // This will make sure that we build any TGOBs
         if (!_FCreateBuildThd(ckiRoot, ctgContent, fBuildGl))
@@ -1380,7 +1242,7 @@ bool BrowserList::_FSetThumFrame(long ithd, PGraphicsObject pgobPar)
     // Associate the gob with the current frame
     _pglthd->Get(ithd, &thd);
 
-    kidThum = _KidThumFromIfrm(_cfrmPageCur);
+    kidThum = _KidThumFromIfrm(_page.visible);
     pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, thd.cno, _pcrm);
     if (pvNil == pgok)
         return fFalse;
@@ -1800,7 +1662,7 @@ LFail:
 void BrowserNamedList::_ReleaseThumFrame(long ifrm)
 {
     AssertThis(0);
-    AssertIn(ifrm, 0, _cfrm);
+    AssertIn(ifrm, 0, _page.capacity);
 
     String stn;
     PGraphicsObject pgob;
@@ -1853,7 +1715,7 @@ bool BrowserNamedList::FCmdOk(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (ivNil == _ithumSelect)
+    if (ivNil == _page.selection)
     {
         auto view = static_cast<PMovieView>(_pstdio->Pmvie()->PddgGet(0));
         view->SetTagTool(nullptr);
@@ -2126,7 +1988,7 @@ void BrowserMusic::_ProcessSelection(void)
     AssertThis(0);
     LegacyLong thumSelect;
     long sid;
-    _GetThumFromIthum(_ithumSelect, &thumSelect, &sid);
+    _GetThumFromIthum(_page.selection, &thumSelect, &sid);
     SoundBrowserHost host(*this);
     mm_studio_sound_preview(sid, static_cast<ChunkNumber>(thumSelect), _resources, &host.services);
     host.Rethrow();
@@ -2183,7 +2045,7 @@ bool BrowserMusic::FCmdDel(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
     SoundBrowserHost host(*this);
-    mm_studio_sound_delete(_sty, _resources, _cthumCD, &_ithumSelect, &_ithumPageFirst, &host.services);
+    mm_studio_sound_delete(_sty, _resources, _cthumCD, &_page.selection, &_page.first, &host.services);
     host.Rethrow();
     return fTrue;
 }
@@ -2465,7 +2327,7 @@ void BrowserAction::_ProcessSelection(void)
 {
     AssertThis(0);
     ActionPreviewHost host(_pape);
-    mm_studio_preview_action(_ithumSelect, &_celnStart, &host.services);
+    mm_studio_preview_action(_page.selection, &_celnStart, &host.services);
     host.Rethrow();
 }
 
@@ -2824,7 +2686,7 @@ bool BrowserRollCall::FInit(PCommand pcmd, ChunkTagOrType ctgTmplThum, long ithu
             goto LFail;
     }
 
-    _fNoRepositionSel = fTrue;
+    _page.keep_visible_selection = fTrue;
     return fTrue;
 LFail:
     Warn("Failed to initialize RollCall");
@@ -2839,24 +2701,9 @@ LFail:
 bool BrowserRollCall::FUpdate(long arid, PStudio pstdio)
 {
     AssertThis(0);
-    long ithumDisplay;
-
     _pstdio = pstdio;
-    _ithumSelect = ithumDisplay = _IthumFromArid(arid);
-
-    // Define the index of the first thum on the page
-    if (ithumDisplay != ivNil)
-    {
-        if (!_fNoRepositionSel || ithumDisplay < _ithumPageFirst || ithumDisplay >= _ithumPageFirst + _cfrm)
-        {
-            _ithumPageFirst = ithumDisplay;
-        }
-    }
-
-    // Define the number of frames on the previous page and
-    // account for wrap-around
-    _SetScrollState(); // Set the state of the scroll arrows
-
+    mm_studio_browser_reveal_selection(&_page, _IthumFromArid(arid));
+    _SetScrollState();
     return FDraw();
 }
 
@@ -2879,7 +2726,7 @@ void BrowserRollCall::_ProcessSelection(void)
     long sid;
 
     // Get Selection from virtual function
-    _GetThumFromIthum(_ithumSelect, &thumSelect, &sid);
+    _GetThumFromIthum(_page.selection, &thumSelect, &sid);
 
     // Apply the selection
     _ApplySelection(thumSelect, sid);
@@ -2949,7 +2796,7 @@ bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
     {
         PKidspaceGraphicObject pgok;
         ChunkNumber cno = _pstdio->CnoGokdFromCnoTmpl(tag.cno);
-        long kidThum = _KidThumFromIfrm(_cfrmPageCur);
+        long kidThum = _KidThumFromIfrm(_page.visible);
         pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, cno, _pcrm);
         if (pvNil == pgok)
             return fFalse;
@@ -2973,8 +2820,8 @@ bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
         long hidThum;
 
         // Display the text as the thumbnail
-        hidThum = _KidThumFromIfrm(_cfrmPageCur);
-        ptgob = TextGraphicsObject::PtgobCreate(_kidFrmFirst + _cfrmPageCur, _idsFont, tavCenter, hidThum);
+        hidThum = _KidThumFromIfrm(_page.visible);
+        ptgob = TextGraphicsObject::PtgobCreate(_kidFrmFirst + _page.visible, _idsFont, tavCenter, hidThum);
 
         if (pvNil != ptgob)
         {
@@ -2984,7 +2831,7 @@ bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
 
     // Put the name in the global string registry for rollover help
     stid = (_ctg == kctgPrth) ? kstidProp : kstidActor;
-    stid += _cfrmPageCur;
+    stid += _page.visible;
     return vapp.Pkwa()->Pstrg()->FPut(stid, &stnLabel);
 }
 
@@ -2996,7 +2843,7 @@ bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
 bool BrowserRollCall::_FClearHelp(long ifrm)
 {
     AssertThis(0);
-    AssertIn(ifrm, 0, _cfrm);
+    AssertIn(ifrm, 0, _page.capacity);
 
     String stn;
     stn.SetNil();
@@ -3014,7 +2861,7 @@ bool BrowserRollCall::_FClearHelp(long ifrm)
 void BrowserRollCall::_ReleaseThumFrame(long ifrm)
 {
     AssertThis(0);
-    AssertIn(ifrm, 0, _cfrm);
+    AssertIn(ifrm, 0, _page.capacity);
     PGraphicsObject pgob;
 
     // Release previous gob associated with the current frame

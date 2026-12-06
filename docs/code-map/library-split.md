@@ -6515,6 +6515,13 @@ After refresh, the controller clears the deleted tool tag or restores
 the current tool's highlight. Studio displays the confirmation and
 binds the row storage and redraw.
 
+`studio_browser.c` owns the page and selection state for Studio browsers
+and popups. It maps forward and back commands to page positions, preserves
+the roll call's visible selection, and classifies each frame as hidden,
+enabled, or selected. Thumbnail commands refresh the list before resolving
+the selection. Studio supplies the existing browser resources, lookup,
+preview callbacks, and graphics operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

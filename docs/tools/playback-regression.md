@@ -34934,3 +34934,33 @@ in both ports, with fewer audible samples than retail when the cue
 started on the last frame. The preceding SDL build reproduced all
 five seek images, comparison statuses, and audible sample counts
 in suite `20261206T214226Z-0c88dbca`.
+
+## C89 Studio browser navigation and selection (6 December 2026)
+
+The C89 fixture checks forward and backward wrapping, partially filled
+pages, roll-call clamping, and preserving a visible selection. It also
+checks refresh before lookup, clearing a highlight, skipping invalid
+frame clicks, and drawing an empty browser. A separate comparison
+exercised 1,110,456 layout and paging cases against the preceding formulas.
+
+Live SDL Studio wrapped from the first sound page to the last and back,
+restored the second page when reopening the browser, and exercised actor
+gallery selection and non-wrapping roll-call navigation. The 15 movie
+viewports and the saved six-actor movie matched the preceding build.
+The roll-call panels also matched after their highlight animations
+settled. Some full-window captures differed in the surrounding controls.
+The text-format and sound-import workflows reproduced all 23 captures
+and four saved movies byte for byte. Classic Studio reproduced the
+opening and rewind viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Seventeen portable and ten classic checks passed, including an isolated
+rerun of the portable save/load fixture after its template-construction
+count check failed in the first run. Marcus rebuilt, relaunched, and
+passed playback. All nine V3dmm checks passed, with six byte-identical
+VMM files.
+
+SDL and Marcus matched the authored frame position and reproduced the
+same two-pixel difference from retail as the preceding SDL build. The
+retail comparison is `20261206T214943Z-2b7d8cfb` and the preceding build's
+comparison is `20261206T214858Z-756b7c11`.

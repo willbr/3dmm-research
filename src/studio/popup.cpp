@@ -74,7 +74,7 @@ PMenuPopup MenuPopup::PmpNew(long kidParent, long kidMenu, PResourceCache prca, 
     // Need to adjust the size if cthum <= cfrm
     // New height should be dypTop + cthum * dypFrm + dypTop
     cthum = pmp->_Cthum();
-    cfrm = pmp->_cfrm;
+    cfrm = pmp->_page.capacity;
 
     if (cthum <= cfrm)
     {
@@ -259,7 +259,7 @@ PMenuPopupFont MenuPopupFont::PmpfntNew(PResourceCache prca, long kidParent, lon
 
     if (!pmpfnt->FDraw())
         goto LFail;
-    pmpfnt->_AdjustRc(pmpfnt->_Cthum(), pmpfnt->_cfrm);
+    pmpfnt->_AdjustRc(pmpfnt->_Cthum(), pmpfnt->_page.capacity);
 
     AssertPo(pmpfnt, 0);
     return pmpfnt;
