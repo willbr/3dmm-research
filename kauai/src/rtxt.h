@@ -490,9 +490,9 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     // the selection
     MMTextSelection _selection{};
     MMTextCaretColumn _caretColumn{};
+    int _selectByWord = 0;
     bool _fMark : 1;
     bool _fClear : 1;
-    bool _fSelByWord : 1;
 
     // the ruler
     PTextRuler _ptrul;

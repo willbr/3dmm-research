@@ -33204,3 +33204,32 @@ their retail pixel comparisons. Caption playback suite
 `20261206T001045Z-1d0d06d6` completed six 60-frame captures and kept all 24
 prior static and scrolling comparison statuses, including matched frame
 sequence and mixed PCM against retail.
+
+## C89 mouse selection in text views (6 December 2026)
+
+The C fixture checks half-open viewport bounds, scroll-before-hit order,
+word drags in both directions, Shift-click, missed hits, callback failure and
+mouse capture. It also checks when the preferred caret column is cleared and
+when the byte stream reveals the selection. The live SDL views check
+whole-word selection, Shift-click, edge dragging and pointer release.
+A temporary differential fixture matched 200,000 generated pointer events
+against the preceding implementation, including scroll requests, hit points,
+word steps, selection endpoints and capture order.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 47 focused portable x64 checks passed, including the full C89 syntax
+check. Classic Win32 x86 and x64 each passed twelve focused checks.
+Native SDL passed nine of ten focused checks with the existing 24-pixel
+System font metrics mismatch in `font-gdi`.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261206T002442Z-bdf79055` completed six 60-frame captures and kept all 24
+prior static and scrolling comparison statuses, including matched frame
+sequence and mixed PCM against retail.

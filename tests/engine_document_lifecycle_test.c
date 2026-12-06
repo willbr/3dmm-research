@@ -2405,6 +2405,136 @@ static void text_selection_paint(void)
     CHECK(selection->anchor == 1 && selection->focus == 3 && selection->timestamp == 8 && !strcmp(probe.trace, "pii"));
 }
 
+typedef struct PointerSelectionProbe
+{
+    MMTextSelection selection;
+    MMI32 x, y, target;
+    int horizontal, vertical, closest, hit_status;
+    unsigned count;
+    char trace[12];
+} PointerSelectionProbe;
+
+static int pointer_selection_trace(PointerSelectionProbe *probe, char event)
+{
+    CHECK(probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+    return 1;
+}
+
+static int pointer_selection_capture(void *context, int begin)
+{
+    return pointer_selection_trace(context, begin ? 'b' : 'e');
+}
+
+static int pointer_selection_bounds(void *context, MMPixelRect *bounds)
+{
+    bounds->left = 2;
+    bounds->top = 3;
+    bounds->right = 20;
+    bounds->bottom = 30;
+    return pointer_selection_trace(context, 'v');
+}
+
+static int pointer_selection_scroll(void *context, int horizontal, int vertical)
+{
+    PointerSelectionProbe *probe = context;
+    probe->horizontal = horizontal;
+    probe->vertical = vertical;
+    return pointer_selection_trace(probe, 's');
+}
+
+static int pointer_selection_hit(void *context, MMI32 x, MMI32 y, int closest, MMI32 *target)
+{
+    PointerSelectionProbe *probe = context;
+    probe->x = x;
+    probe->y = y;
+    probe->closest = closest;
+    *target = probe->target;
+    pointer_selection_trace(probe, 'h');
+    return probe->hit_status;
+}
+
+static int pointer_selection_word(void *context, MMI32 from, int forward, MMI32 *target)
+{
+    *target = forward ? (from / 5 + 1) * 5 : (from - 1) / 5 * 5;
+    return pointer_selection_trace(context, forward ? '+' : '-');
+}
+
+static int pointer_selection_set(void *context, MMI32 anchor, MMI32 focus)
+{
+    PointerSelectionProbe *probe = context;
+    probe->selection.anchor = anchor;
+    probe->selection.focus = focus;
+    return pointer_selection_trace(probe, 't');
+}
+
+static int pointer_selection_show(void *context) { return pointer_selection_trace(context, 'o'); }
+static int pointer_selection_reveal(void *context) { return pointer_selection_trace(context, 'r'); }
+
+static void text_selection_pointer(void)
+{
+    MMTextPointerServices host = {pointer_selection_capture, pointer_selection_bounds, pointer_selection_scroll,
+        pointer_selection_hit, pointer_selection_word, pointer_selection_set, pointer_selection_show, NULL};
+    PointerSelectionProbe probe = {0};
+    MMTextSelection *selection = &probe.selection;
+    MMTextPointerEvent event = {4, 6, 2, 1, 0, 1};
+    MMTextCaretColumn column = {42, 1};
+    int word = 0;
+    probe.target = 13;
+    probe.hit_status = 1;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == 1);
+    CHECK(word && !probe.closest && !column.valid && selection->anchor == 10 && selection->focus == 15);
+    CHECK(!strcmp(probe.trace, "bvh-+to"));
+
+    probe.count = 0;
+    probe.target = 4;
+    event.x = 1;
+    event.y = 30;
+    event.down = 0;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "vsh-to") && probe.x == 2 && probe.y == 29);
+    CHECK(probe.horizontal == MM_DOC_SCROLL_LINE_UP && probe.vertical == MM_DOC_SCROLL_LINE_DOWN);
+    CHECK(selection->anchor == 10 && selection->focus == 0);
+
+    probe.count = 0;
+    probe.target = 10;
+    event.x = 20;
+    event.y = 2;
+    event.held = 0;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "vsh+toe") && probe.x == 19 && probe.y == 3);
+    CHECK(probe.horizontal == MM_DOC_SCROLL_LINE_DOWN && probe.vertical == MM_DOC_SCROLL_LINE_UP);
+    CHECK(selection->anchor == 10 && selection->focus == 15);
+
+    probe.count = 0;
+    probe.target = 3;
+    event.x = 4;
+    event.y = 6;
+    event.down = event.shift = 1;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == 1);
+    CHECK(!word && probe.closest && selection->anchor == 10 && selection->focus == 3);
+    CHECK(!strcmp(probe.trace, "bvhtoe"));
+
+    probe.count = 0;
+    column.valid = 1;
+    probe.hit_status = 0;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "bvhoe") && column.valid && selection->focus == 3);
+    probe.count = 0;
+    probe.hit_status = -2;
+    CHECK(mm_text_selection_pointer(&event, selection, &word, &column, &host, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "bvh") && selection->focus == 3);
+
+    probe.count = 0;
+    probe.hit_status = 1;
+    event.shift = 0;
+    host.step_word = NULL;
+    host.reveal = pointer_selection_reveal;
+    CHECK(mm_text_selection_pointer(&event, selection, NULL, NULL, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "bvhtore") && probe.closest && selection->anchor == 3 && selection->focus == 3);
+}
+
 typedef struct SelectionLayoutProbe
 {
     MMPixelRect clip;
@@ -3066,6 +3196,7 @@ int main(void)
     rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();
+    text_selection_pointer();
     rich_selection_rects();
     byte_selection_rects();
     scrollbar_geometry();

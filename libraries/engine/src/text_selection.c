@@ -128,6 +128,90 @@ void mm_text_selection_move_range(const MMTextSelection *selection, MMI32 target
     result->focus = focus;
 }
 
+static int pointer_scroll(MMI32 *point, MMI32 first, MMI32 limit)
+{
+    if (*point < first)
+    {
+        *point = first;
+        return MM_DOC_SCROLL_LINE_UP;
+    }
+    if (*point >= limit)
+    {
+        *point = mm_signed_word((MMU32)limit - 1);
+        return MM_DOC_SCROLL_LINE_DOWN;
+    }
+    return MM_DOC_SCROLL_NONE;
+}
+
+int mm_text_selection_pointer(const MMTextPointerEvent *event, const MMTextSelection *selection, int *word_mode,
+                              MMTextCaretColumn *column, const MMTextPointerServices *host, void *context)
+{
+    MMPixelRect bounds;
+    MMI32 x = event->x, y = event->y, hit;
+    MMTextSelectionRange range;
+    int status, horizontal, vertical, word, extend, forward;
+    if (event->down)
+    {
+        if (word_mode)
+            *word_mode = event->clicks > 1 && !event->shift;
+        status = host->capture(context, 1);
+        if (status <= 0)
+            return status;
+    }
+
+    status = host->bounds(context, &bounds);
+    if (status <= 0)
+        return status;
+    horizontal = pointer_scroll(&x, bounds.left, bounds.right);
+    vertical = pointer_scroll(&y, bounds.top, bounds.bottom);
+    if (horizontal != MM_DOC_SCROLL_NONE || vertical != MM_DOC_SCROLL_NONE)
+    {
+        status = host->scroll(context, horizontal, vertical);
+        if (status <= 0)
+            return status;
+    }
+
+    word = word_mode && *word_mode;
+    status = host->hit(context, x, y, !word, &hit);
+    if (status < 0)
+        return status;
+    if (status > 0)
+    {
+        extend = !event->down || event->shift;
+        mm_text_selection_move_range(selection, hit, extend, 1, &range);
+        if (word)
+        {
+            if (!extend)
+            {
+                status = host->step_word(context, mm_signed_word((MMU32)hit + 1), 0, &range.anchor);
+                if (status <= 0)
+                    return status;
+                hit = range.anchor;
+            }
+            forward = hit >= range.anchor;
+            status = host->step_word(context, forward ? hit : mm_signed_word((MMU32)hit + 1), forward, &range.focus);
+            if (status <= 0)
+                return status;
+        }
+        status = host->select(context, range.anchor, range.focus);
+        if (status <= 0)
+            return status;
+        if (column)
+            column->valid = 0;
+    }
+
+    status = host->show(context);
+    if (status <= 0)
+        return status;
+    if (host->reveal)
+    {
+        status = host->reveal(context);
+        if (status <= 0)
+            return status;
+    }
+    return event->held ? 1 : host->capture(context, 0);
+}
+
 static int rich_vertical_target(MMI32 focus, MMTextCaretColumn *column, int down, int page, MMI32 horizontal,
                                  const MMRichTextNavigationServices *host, void *context, MMI32 *target)
 {

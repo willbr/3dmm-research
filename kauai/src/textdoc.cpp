@@ -661,54 +661,48 @@ bool TextDocumentByteStreamDisplay::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    RC rc;
-    long ich;
-    long scaHorz, scaVert;
-    long xp = pcmd->xp;
-    long yp = pcmd->yp;
-
-    if (pcmd->cid == cidMouseDown)
-    {
-        Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
-        vpcex->TrackMouse(this);
-    }
-    else
-    {
-        Assert(vpcex->PgobTracking() == this, "not tracking mouse!");
-        Assert(pcmd->cid == cidTrackMouse, 0);
-    }
-
-    // do autoscrolling
-    GetRc(&rc, cooLocal);
-    if (!FIn(xp, rc.xpLeft, rc.xpRight))
-    {
-        scaHorz = (xp < rc.xpLeft) ? scaLineUp : scaLineDown;
-        xp = LwBound(xp, rc.xpLeft, rc.xpRight);
-    }
-    else
-        scaHorz = scaNil;
-    if (!FIn(yp, rc.ypTop, rc.ypBottom))
-    {
-        scaVert = (yp < rc.ypTop) ? scaLineUp : scaLineDown;
-        yp = LwBound(yp, rc.ypTop, rc.ypBottom);
-    }
-    else
-        scaVert = scaNil;
-    if (scaHorz != scaNil || scaVert != scaNil)
-        _Scroll(scaHorz, scaVert);
-
-    // set the selection
-    ich = _IchFromPoint(xp, yp);
-    if (pcmd->cid != cidMouseDown || (pcmd->grfcust & fcustShift))
-        SetSel(_selection.anchor, ich, fTrue);
-    else
-        SetSel(ich, ich, fTrue);
-    _SwitchSel(fTrue, fTrue); // make sure the selection is on
-    ShowSel(fTrue);
-
-    if (!(pcmd->grfcust & fcustMouse))
-        vpcex->EndMouseTracking();
-
+    Assert(pcmd->cid == cidMouseDown || pcmd->cid == cidTrackMouse, 0);
+    Assert(vpcex->PgobTracking() == (pcmd->cid == cidMouseDown ? pvNil : this), "Unexpected mouse capture");
+    static const MMTextPointerServices services{
+        TextSelectionGraphicsHost::Capture, TextSelectionGraphicsHost::Bounds,
+        [](void *context, int horizontal, int vertical) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentByteStreamDisplay *>(host.view)->_Scroll(horizontal, vertical);
+                return 1;
+            });
+        },
+        [](void *context, MMI32 x, MMI32 y, int, MMI32 *position) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                *position = static_cast<TextDocumentByteStreamDisplay *>(host.view)->_IchFromPoint(x, y);
+                return 1;
+            });
+        },
+        nullptr,
+        [](void *context, MMI32 anchor, MMI32 focus) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentByteStreamDisplay *>(host.view)->SetSel(anchor, focus, fTrue);
+                return 1;
+            });
+        },
+        [](void *context) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentByteStreamDisplay *>(host.view)->_SwitchSel(fTrue, fTrue);
+                return 1;
+            });
+        },
+        [](void *context) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentByteStreamDisplay *>(host.view)->ShowSel(fTrue);
+                return 1;
+            });
+        }};
+    TextSelectionGraphicsHost host(this);
+    host.TrackPointer(pcmd, _selection, nullptr, nullptr, services);
     return fTrue;
 }
 

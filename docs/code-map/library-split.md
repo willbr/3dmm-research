@@ -9124,7 +9124,11 @@ hit testing.
 `text_selection.c` stores the endpoints, highlight visibility and last
 caret update for both views. It resolves rich-text navigation keys and
 keeps the preferred column across vertical moves. Both views use its
-selection extension and collapse rules. It selects endpoint-only or full redraws,
+selection extension and collapse rules. Its mouse tracking plans line scrolls
+at the view edges, clamps the hit point, extends the range from the anchor by
+character or word, and sequences selection visibility, byte-stream reveal and
+capture. Kauai supplies native capture, scrolling, hit testing and word
+navigation. C89 chooses endpoint-only or full redraws,
 publishes changed endpoints between full inversions and compares wrapped
 clock ticks to the blink interval. It also clips the two-pixel caret and
 single-line or multiline selection rectangles. It uses the scrolled

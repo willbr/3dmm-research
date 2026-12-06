@@ -56,6 +56,34 @@ typedef struct MMTextCaretColumn
     int valid;
 } MMTextCaretColumn;
 
+typedef int (*MMTextSelectionBounds)(void *, MMPixelRect *);
+
+typedef struct MMTextPointerEvent
+{
+    MMI32 x, y, clicks;
+    int down, shift, held;
+} MMTextPointerEvent;
+
+typedef struct MMTextPointerServices
+{
+    int (*capture)(void *, int begin);
+    MMTextSelectionBounds bounds;
+    int (*scroll)(void *, int horizontal, int vertical);
+    int (*hit)(void *, MMI32 x, MMI32 y, int closest, MMI32 *);
+    int (*step_word)(void *, MMI32 character, int forward, MMI32 *);
+    int (*select)(void *, MMI32 anchor, MMI32 focus);
+    int (*show)(void *);
+    int (*reveal)(void *);
+} MMTextPointerServices;
+
+/* Begin capture on mouse-down and end it after the last event. Scroll before
+ * hit testing. A zero hit skips selection but still shows the existing range.
+ * Pass persistent word mode and a word step callback for rich text. The caret
+ * column and reveal callback are optional. Other callbacks return positive on
+ * success. A failure returns immediately with completed effects in place. */
+int mm_text_selection_pointer(const MMTextPointerEvent *, const MMTextSelection *, int *word_mode,
+                              MMTextCaretColumn *, const MMTextPointerServices *, void *);
+
 typedef struct MMRichTextNavigationServices
 {
     MMRichTextScrollServices lines;
@@ -84,7 +112,6 @@ typedef struct MMTextSelectionRects
     int caret;
 } MMTextSelectionRects;
 
-typedef int (*MMTextSelectionBounds)(void *, MMPixelRect *);
 typedef struct MMRichTextSelectionLayout
 {
     MMTextSelectionBounds bounds;

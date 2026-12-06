@@ -112,6 +112,27 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         });
     }
 
+    static int Capture(void *context, int begin)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            if (begin)
+                vpcex->TrackMouse(host.view);
+            else
+                vpcex->EndMouseTracking();
+            return 1;
+        });
+    }
+
+    void TrackPointer(PCMD_MOUSE command, const MMTextSelection &selection, int *wordMode,
+                      MMTextCaretColumn *column, const MMTextPointerServices &services)
+    {
+        const MMTextPointerEvent event{command->xp, command->yp, command->cact, command->cid == cidMouseDown,
+                                       FPure(command->grfcust & fcustShift), FPure(command->grfcust & fcustMouse)};
+        mm_text_selection_pointer(&event, &selection, wordMode, column, &services, this);
+        Rethrow();
+    }
+
     void Paint(const MMTextSelectionRects &selection, long caret_mode, long range_mode) const
     {
         const auto mode = selection.caret ? caret_mode : range_mode;

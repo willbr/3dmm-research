@@ -822,67 +822,49 @@ bool TextDocumentGraphicsObject::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    RC rc;
-    long cp;
-    long scaHorz, scaVert;
-    long xp = pcmd->xp;
-    long yp = pcmd->yp;
-
-    if (pcmd->cid == cidMouseDown)
-    {
-        Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
-        _fSelByWord = (pcmd->cact > 1) && !(pcmd->grfcust & fcustShift);
-        vpcex->TrackMouse(this);
-    }
-    else
-    {
-        Assert(vpcex->PgobTracking() == this, "not tracking mouse!");
-        Assert(pcmd->cid == cidTrackMouse, 0);
-    }
-
-    // do autoscrolling
-    GetRc(&rc, cooLocal);
-    if (!FIn(xp, rc.xpLeft, rc.xpRight))
-    {
-        scaHorz = (xp < rc.xpLeft) ? scaLineUp : scaLineDown;
-        xp = LwBound(xp, rc.xpLeft, rc.xpRight);
-    }
-    else
-        scaHorz = scaNil;
-    if (!FIn(yp, rc.ypTop, rc.ypBottom))
-    {
-        scaVert = (yp < rc.ypTop) ? scaLineUp : scaLineDown;
-        yp = LwBound(yp, rc.ypTop, rc.ypBottom);
-    }
-    else
-        scaVert = scaNil;
-    if (scaHorz != scaNil || scaVert != scaNil)
-        _Scroll(scaHorz, scaVert);
-
-    // set the selection
-    if (_FGetCpFromPt(xp, yp, &cp, !_fSelByWord))
-    {
-        if (pcmd->cid != cidMouseDown || (pcmd->grfcust & fcustShift))
-        {
-            if (_fSelByWord)
-            {
-                cp = (cp < _selection.anchor) ? _ptxtb->CpPrev(cp + 1, fTrue) : _ptxtb->CpNext(cp, fTrue);
-            }
-            SetSel(_selection.anchor, cp);
-        }
-        else
-        {
-            if (_fSelByWord)
-                cp = _ptxtb->CpPrev(cp + 1, fTrue);
-            SetSel(cp, _fSelByWord ? _ptxtb->CpNext(cp, fTrue) : cp);
-        }
-        _caretColumn.valid = 0;
-    }
-    _SwitchSel(fTrue); // make sure the selection is on
-
-    if (!(pcmd->grfcust & fcustMouse))
-        vpcex->EndMouseTracking();
-
+    Assert(pcmd->cid == cidMouseDown || pcmd->cid == cidTrackMouse, 0);
+    Assert(vpcex->PgobTracking() == (pcmd->cid == cidMouseDown ? pvNil : this), "Unexpected mouse capture");
+    static const MMTextPointerServices services{
+        TextSelectionGraphicsHost::Capture, TextSelectionGraphicsHost::Bounds,
+        [](void *context, int horizontal, int vertical) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentGraphicsObject *>(host.view)->_Scroll(horizontal, vertical);
+                return 1;
+            });
+        },
+        [](void *context, MMI32 x, MMI32 y, int closest, MMI32 *position) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                long character;
+                if (!static_cast<TextDocumentGraphicsObject *>(host.view)->_FGetCpFromPt(x, y, &character, closest != 0))
+                    return 0;
+                *position = character;
+                return 1;
+            });
+        },
+        [](void *context, MMI32 character, int forward, MMI32 *word) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                auto document = static_cast<TextDocumentGraphicsObject *>(host.view)->_ptxtb;
+                *word = forward ? document->CpNext(character, fTrue) : document->CpPrev(character, fTrue);
+                return 1;
+            });
+        },
+        [](void *context, MMI32 anchor, MMI32 focus) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] {
+                static_cast<TextDocumentGraphicsObject *>(host.view)->SetSel(anchor, focus);
+                return 1;
+            });
+        },
+        [](void *context) {
+            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+            return host.Guard([&] { static_cast<TextDocumentGraphicsObject *>(host.view)->_SwitchSel(fTrue); return 1; });
+        },
+        nullptr};
+    TextSelectionGraphicsHost host(this);
+    host.TrackPointer(pcmd, _selection, &_selectByWord, &_caretColumn, services);
     return fTrue;
 }
 

@@ -98,6 +98,12 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long FirstCharacter() const { return _viewport.character; }
     long Top() const { return _viewport.top; }
     const MMTextSelection &Selection() const { return _selection; }
+    PT PointerAt(long character)
+    {
+        LegacyLong x, top, bottom;
+        _GetXpYpFromCp(character, &top, &bottom, &x, nullptr);
+        return {x + 1, top + (bottom - top) / 2};
+    }
     long LineTop(long index)
     {
         LIN line;
@@ -189,6 +195,11 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
     const MMTextSelection &Selection() const { return _selection; }
+    PT PointerAt(long byte)
+    {
+        return {static_cast<LegacyLong>(_XpFromIch(byte)),
+                static_cast<LegacyLong>(_LnFromIch(byte) * _dypLine + _dypLine / 2)};
+    }
     bool CaretIsVisible(long byte)
     {
         RC bounds;
@@ -288,6 +299,13 @@ static bool SelectionTransitions(View *view, Paint paint, long anchor)
         !view->Selection().visible)
         return false;
     return !view->FCmdSelIdle(&idle) && !view->Selection().visible;
+}
+
+template<class View>
+static bool SelectPointer(View *view, LegacyLong command, PT point, LegacyLong modifiers, LegacyLong clicks = 1)
+{
+    CMD_MOUSE event{view, command, nullptr, point.xp, point.yp, modifiers, clicks};
+    return view->FCmdTrackMouse(&event);
 }
 
 int main()
@@ -628,6 +646,42 @@ int main()
     byteStream->FetchRgb(0, 3, byteAfter);
 #endif
     CHECK(byteAfter[0] == 'A' && byteAfter[1] == 'B' && byteAfter[2] == '\r');
+
+    achar words[] = {'o', 'n', 'e', ' ', 't', 'w', 'o', '\r', 'a', '\r', 'b', '\r',
+                     'c', '\r', 'd', '\r', 'e', '\r', 'f', '\r', 'g', '\r', 'h'};
+    CHECK(richView->FReplace(words, sizeof(words) / sizeof(words[0]), 0, target->CpMac() - 1));
+    scroll.rglw[0] = khidHScroll;
+    scroll.rglw[1] = 0;
+    CHECK(richView->FCmdScroll(&scroll));
+    scroll.rglw[0] = khidVScroll;
+    CHECK(richView->FCmdScroll(&scroll));
+    CHECK(SelectPointer(richView, cidMouseDown, richView->PointerAt(5), fcustMouse, 2));
+    CHECK(vpcex->PgobTracking() == richView && richView->Selection().visible &&
+          richView->Selection().anchor == 4 && richView->Selection().focus == target->CpNext(4, true));
+    CHECK(SelectPointer(richView, cidTrackMouse, richView->PointerAt(1), 0));
+    CHECK(!vpcex->PgobTracking() && richView->Selection().anchor == 4 && richView->Selection().focus == 0);
+    CHECK(SelectPointer(richView, cidMouseDown, richView->PointerAt(2), fcustShift, 2));
+    CHECK(!vpcex->PgobTracking() && richView->Selection().anchor == 4 && richView->Selection().focus == 2);
+    const auto richStart = richView->PointerAt(0);
+    CHECK(SelectPointer(richView, cidMouseDown, richStart, fcustMouse));
+    CHECK(richView->Selection().anchor == 0 && richView->Selection().focus == 0);
+    CHECK(SelectPointer(richView, cidTrackMouse, {richStart.xp, bounds.ypBottom + 1}, 0));
+    CHECK(!vpcex->PgobTracking() && richView->FirstLine() == 1 && richView->Selection().anchor == 0 &&
+          richView->Selection().focus > 8);
+
+    std::vector<achar> byteRows(byteText, byteText + sizeof(byteText) - 1);
+    CHECK(byteView->FReplace(byteRows.data(), byteRows.size(), 0, byteStream->IbMac(), true));
+    CHECK(byteView->FCmdScroll(&resetByteScroll));
+    resetByteScroll.rglw[0] = khidVScroll;
+    CHECK(byteView->FCmdScroll(&resetByteScroll) && byteView->FirstByte() == 0);
+    const auto byteStart = byteView->PointerAt(0);
+    CHECK(SelectPointer(byteView, cidMouseDown, byteStart, fcustMouse, 2));
+    CHECK(vpcex->PgobTracking() == byteView && byteView->Selection().visible &&
+          byteView->Selection().anchor == 0 && byteView->Selection().focus == 0);
+    CHECK(SelectPointer(byteView, cidTrackMouse, {byteStart.xp, byteBounds.ypBottom}, 0));
+    const auto bottomRow = (byteBounds.ypBottom - 1) / byteView->LineHeight();
+    CHECK(!vpcex->PgobTracking() && byteView->Selection().anchor == 0 &&
+          byteView->Selection().focus == 3 * (bottomRow + 1));
 
     byteView->Activate(false);
     ReleasePpo(&byteView);
