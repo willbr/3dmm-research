@@ -34152,3 +34152,34 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T061538Z-ccd629d3` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 Studio supersize frame cache (6 December 2026)
+
+The engine fixture checks indexed drawing, lazy RGB conversion, and
+reuse of both ports. It covers recursive drawing, failed allocation
+and conversion, retry after failed drawing, serial wrap, and release
+when returning to original resolution. A failed resize allocation
+preserves both previous ports. A failed draw clears the re-entry guard
+and leaves the incomplete frame unavailable until the next redraw.
+
+Live Studio switched from original to 2x and 4x and back to original
+while toggling the pose label. All captured viewports matched the
+preceding build. The 2x movie-only workflow passed ordinary playback,
+Shift+Play, pause and resume, transitions, and window restoration.
+Six idle Studio captures and four paused movie-only captures matched
+at the pixel level.
+
+The changed C source and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. The cache fixture
+passed on portable and native SDL x64 and classic Win32 x86 and x64.
+Classic Win32 passed all 21 x64 checks and all six x86 checks. Native
+SDL passed 18 of 19 and reproduced the existing System font metrics
+failure in `font-gdi`.
+
+The portable run passed 79 of 80 checks. `movie-save-load` passed on
+isolated retry after the intermittent template construction mismatch.
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T062246Z-223a9cc3` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

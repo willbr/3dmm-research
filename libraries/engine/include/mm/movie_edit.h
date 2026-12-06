@@ -166,12 +166,36 @@ extern "C"
         MMU32 last_sample;
         MMActorMatrix axes;
     } MMMoviePointerState;
+    typedef struct MMMovieViewFrameCache
+    {
+        void *indexed, *rgb;
+        MMPixelRect bounds;
+        MMU32 serial;
+        int drawing, indexed_valid, rgb_current;
+    } MMMovieViewFrameCache;
+    typedef struct MMMovieViewFrameServices
+    {
+        void *context;
+        int (*native_bounds)(void *, MMPixelRect *);
+        int (*allocate)(void *, const MMPixelRect *, int depth, void **);
+        void (*release)(void *port);
+        int (*draw)(void *, void *indexed, const MMPixelRect *);
+        int (*convert)(void *, void *indexed, void *rgb, const MMPixelRect *);
+    } MMMovieViewFrameServices;
+    /* The zero-initialized cache owns its allocated ports. Positive callbacks
+     * succeed, zero declines, and negative status carries a host error.
+     * Allocate publishes a port only on success. Draw may re-enter this function
+     * during subtree drawing. Other callbacks cannot re-enter the cache.
+     * The returned port is borrowed until the next cache update or teardown. */
+    int mm_movie_view_cached_frame(MMMovieViewFrameCache *, MMI32 scale, int redraw, int indexed,
+                                   const MMMovieViewFrameServices *, void **port);
     typedef struct MMMovieViewState
     {
         long width, height, tool;
         int respect_ground, text_mode, mouse_down_seen, listener_over_scene, pause_until_click;
         MMTag tool_tag;
         MMPixelRect text_frame;
+        MMMovieViewFrameCache frame_cache;
         void *tool_template;
         void *listener_actor;
         MMMoviePointerState pointer;
@@ -182,8 +206,7 @@ extern "C"
     } MMMovieViewState;
     typedef struct MMMovieViewReleaseServices
     {
-        void *context;
-        void (*release_ports)(void *);
+        void (*release_port)(void *);
         const MMTagServices *tags;
         const MMActorDragUndoServices *undo;
         const MMActorOwnerServices *actors;

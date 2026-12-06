@@ -3133,6 +3133,14 @@ END_CMD_MAP_NIL()
 
 RTCLASS(MovieView)
 
+#ifdef KAUAI_SDL3
+static void ReleaseMovieFramePort(void *value) noexcept
+{
+    auto port = static_cast<PGraphicsPort>(value);
+    ReleasePpo(&port);
+}
+#endif
+
 /****************************************************
  *
  * Destructor for movie view objects
@@ -3143,13 +3151,8 @@ MovieView::~MovieView(void)
     const auto undo = ActorMoveGroupUndo::DragUndoServices(nullptr);
     const auto actors = Actor::_OwnerServices();
     const MMMovieViewReleaseServices services{
-        this,
 #ifdef KAUAI_SDL3
-        [](void *p) noexcept {
-            auto view = static_cast<PMovieView>(p);
-            ReleasePpo(&view->_pgptSuperSize);
-            ReleasePpo(&view->_pgptSuperSizeIndexed);
-        },
+        ReleaseMovieFramePort,
 #else
         nullptr,
 #endif
@@ -3296,69 +3299,64 @@ void MovieView::SetTagTool(PTAG tag)
 }
 
 #ifdef KAUAI_SDL3
+static RC MovieFrameRect(const MMPixelRect &bounds)
+{
+    return RC(bounds.left, bounds.top, bounds.right, bounds.bottom);
+}
+
 PGraphicsPort MovieView::PgptSuperSizeFrame(bool redraw, bool indexed)
 {
     const auto scale = Pmvie()->Pbwld()->RenderScale();
-    if (_fDrawingSuperSize)
-        return nullptr;
-    if (scale == 1)
+    struct FrameHost : DocumentStorageHost
     {
-        if (redraw)
-        {
-            ReleasePpo(&_pgptSuperSize);
-            ReleasePpo(&_pgptSuperSizeIndexed);
-        }
-        return nullptr;
-    }
-    RC native;
-    GetRc(&native, cooLocal);
-    RC high(0, 0, native.Dxp() * scale, native.Dyp() * scale);
-    if (native.FEmpty())
-        return nullptr;
-    if (!_pgptSuperSizeIndexed || _rcSuperSize != high)
-    {
-        if (!redraw)
-            return nullptr;
-        auto indexedPort = GraphicsPort::PgptNewOffscreen(&high, 8);
-        if (!indexedPort)
-        {
-            PushErc(ercGfxCantDraw);
-            return nullptr;
-        }
-        ReleasePpo(&_pgptSuperSize);
-        ReleasePpo(&_pgptSuperSizeIndexed);
-        _pgptSuperSizeIndexed = indexedPort;
-        _rcSuperSize = high;
-    }
-    if (redraw)
-    {
-        // Retain the movie palette while drawing the entire subtree, including
-        // text boxes. Studio and movie-only playback share the same pixels;
-        // the RGB copy is for SDL presentation, not another text rendering pass.
-        _fDrawingSuperSize = true;
-        DrawTree(_pgptSuperSizeIndexed, &high, nullptr, fgobNoVis);
-        _fDrawingSuperSize = false;
-        ++_superSizeFrameSerial;
-    }
-    if (indexed)
-        return _pgptSuperSizeIndexed;
-    if (!_pgptSuperSize)
-    {
-        _pgptSuperSize = GraphicsPort::PgptNewOffscreen(&high, 32);
-        if (!_pgptSuperSize)
-        {
-            PushErc(ercGfxCantDraw);
-            return nullptr;
-        }
-        _superSizeRgbSerial = _superSizeFrameSerial - 1;
-    }
-    if (_superSizeRgbSerial != _superSizeFrameSerial)
-    {
-        GraphicsEnvironment source(_pgptSuperSizeIndexed), color(_pgptSuperSize);
-        color.CopyPixels(&source, &high, &high);
-        _superSizeRgbSerial = _superSizeFrameSerial;
-    }
-    return _pgptSuperSize;
+        PMovieView view;
+        explicit FrameHost(PMovieView view) : DocumentStorageHost(nullptr), view(view) {}
+    } host(this);
+    const MMMovieViewFrameServices services{
+        &host,
+        [](void *context, MMPixelRect *out) {
+            auto &h = *static_cast<FrameHost *>(context);
+            return h.Guard([&] {
+                RC native;
+                h.view->GetRc(&native, cooLocal);
+                *out = {native.xpLeft, native.ypTop, native.xpRight, native.ypBottom};
+                return 1;
+            });
+        },
+        [](void *context, const MMPixelRect *bounds, int depth, void **out) {
+            auto &h = *static_cast<FrameHost *>(context);
+            return h.Guard([&] {
+                auto high = MovieFrameRect(*bounds);
+                const auto port = GraphicsPort::PgptNewOffscreen(&high, depth);
+                if (!port)
+                    PushErc(ercGfxCantDraw);
+                *out = port;
+                return int(port != nullptr);
+            });
+        },
+        ReleaseMovieFramePort,
+        [](void *context, void *port, const MMPixelRect *bounds) {
+            auto &h = *static_cast<FrameHost *>(context);
+            return h.Guard([&] {
+                auto high = MovieFrameRect(*bounds);
+                h.view->DrawTree(static_cast<PGraphicsPort>(port), &high, nullptr, fgobNoVis);
+                return 1;
+            });
+        },
+        [](void *context, void *indexedPort, void *rgbPort, const MMPixelRect *bounds) {
+            auto &h = *static_cast<FrameHost *>(context);
+            return h.Guard([&] {
+                auto high = MovieFrameRect(*bounds);
+                GraphicsEnvironment source(static_cast<PGraphicsPort>(indexedPort));
+                GraphicsEnvironment color(static_cast<PGraphicsPort>(rgbPort));
+                color.CopyPixels(&source, &high, &high);
+                return 1;
+            });
+        }};
+    void *port;
+    mm_movie_view_cached_frame(&_viewState.frame_cache, scale, redraw, indexed, &services, &port);
+    host.Rethrow();
+    return static_cast<PGraphicsPort>(port);
 }
 
 bool MovieView::FDrawSubtree(PGraphicsEnvironment pgnv, RC *prcClip, ulong grfgob)
@@ -3370,7 +3368,8 @@ bool MovieView::FDrawSubtree(PGraphicsEnvironment pgnv, RC *prcClip, ulong grfgo
     RC native;
     GetRc(&native, cooLocal);
     RC source = *prcClip;
-    source.Map(&native, &_rcSuperSize);
+    auto scaled = MovieFrameRect(_viewState.frame_cache.bounds);
+    source.Map(&native, &scaled);
     pgnv->CopyPixels(&image, &source, prcClip);
     return true;
 }
@@ -4829,8 +4828,8 @@ void MovieView::MarkMem(void)
     Actor::_MarkTrack(_viewState.placement.entrance.before.track);
     Actor::_MarkTrack(_viewState.recording.previous.track);
 #ifdef KAUAI_SDL3
-    MarkMemObj(_pgptSuperSize);
-    MarkMemObj(_pgptSuperSizeIndexed);
+    MarkMemObj(static_cast<PGraphicsPort>(_viewState.frame_cache.rgb));
+    MarkMemObj(static_cast<PGraphicsPort>(_viewState.frame_cache.indexed));
 #endif
 }
 #endif // DEBUG

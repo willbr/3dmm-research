@@ -6312,6 +6312,13 @@ in that order. The pose uses the live body origin and C89 converts it
 to whole world units. Studio binds its graphics port and font for the
 final draw operations.
 
+The supersize frame cache in `movie_edit.c` owns the indexed and RGB
+ports. It rejects recursive subtree redraws, keeps existing ports when
+a replacement allocation fails, and publishes a new frame serial after
+a successful indexed draw. RGB conversion happens on demand and is
+reused until the next draw. Studio supplies offscreen port allocation,
+subtree drawing, and pixel copying.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

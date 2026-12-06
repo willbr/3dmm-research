@@ -3636,8 +3636,11 @@ C89 now orders movie-view drawing. It chooses the viewport fills,
 renders and copies the scene, and requests the text-box frame and
 actor-pose label. It converts the live fixed-point pose to whole
 world units for the label.
-Next, move the movie view's supersize drawing cache policy into C89,
-including redraw eligibility and indexed versus RGB frame publication.
+C89 now owns the movie view's supersize frame cache. It manages port
+replacement, suppresses recursive redraws, and derives RGB from the
+completed indexed frame when needed.
+Next, move Studio's movie-only presentation lifecycle into C89,
+including viewport selection, pause overlay routing, and frame publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

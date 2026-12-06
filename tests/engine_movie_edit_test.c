@@ -2127,8 +2127,7 @@ static int view_lifecycle(void)
     char single = 'u', group = 'g', selected = 's', placed = 'a';
     undo.context = actors.context = &probe;
     undo.release = actors.release = view_release_handle;
-    release.context = &probe;
-    release.release_ports = view_release_ports;
+    release.release_port = view_release_ports;
     release.tags = &view_tag_services;
     release.undo = &undo;
     release.actors = &actors;
@@ -2154,6 +2153,7 @@ static int view_lifecycle(void)
     CHECK(cache.references == 2 && !strcmp(probe.order, "T"));
     mm_tag_close(&local, &view_tag_services);
     probe.count = 0;
+    view.frame_cache.indexed = &probe;
     view.recording.actor = &placed;
     view.recording.scene = &selected;
     view.recording.replace = 0;
@@ -2167,9 +2167,149 @@ static int view_lifecycle(void)
 
     probe.count = 0;
     probe.order[0] = 0;
-    release.release_ports = NULL;
+    release.release_port = NULL;
     mm_movie_view_dispose(&view, &release);
     CHECK(!probe.count);
+    return 0;
+}
+
+typedef struct FrameCacheProbe FrameCacheProbe;
+typedef struct FrameCachePort
+{
+    FrameCacheProbe *probe;
+    int depth, released;
+} FrameCachePort;
+
+struct FrameCacheProbe
+{
+    MMMovieViewFrameCache cache;
+    const MMMovieViewFrameServices *services;
+    MMPixelRect native, allocated;
+    FrameCachePort ports[6];
+    int count, allocations, drawing_guard, reentered, fault;
+    char trace[12];
+};
+
+static void frame_cache_event(FrameCacheProbe *probe, char step)
+{
+    probe->trace[probe->count++] = step;
+    probe->trace[probe->count] = '\0';
+}
+
+static int frame_cache_bounds(void *context, MMPixelRect *out)
+{
+    FrameCacheProbe *probe = (FrameCacheProbe *)context;
+    frame_cache_event(probe, 'G');
+    *out = probe->native;
+    return 1;
+}
+
+static int frame_cache_alloc(void *context, const MMPixelRect *bounds, int depth, void **out)
+{
+    FrameCacheProbe *probe = (FrameCacheProbe *)context;
+    FrameCachePort *port;
+    frame_cache_event(probe, depth == 8 ? 'I' : 'R');
+    if (probe->fault == depth)
+        return 0;
+    probe->allocated = *bounds;
+    port = &probe->ports[probe->allocations++];
+    port->probe = probe;
+    port->depth = depth;
+    *out = port;
+    return 1;
+}
+
+static void frame_cache_release(void *value)
+{
+    FrameCachePort *port = (FrameCachePort *)value;
+    ++port->released;
+    frame_cache_event(port->probe, port->depth == 8 ? 'i' : 'r');
+}
+
+static int frame_cache_draw(void *context, void *indexed, const MMPixelRect *bounds)
+{
+    FrameCacheProbe *probe = (FrameCacheProbe *)context;
+    void *nested = indexed;
+    int status;
+    frame_cache_event(probe, 'D');
+    if (probe->reentered || indexed != probe->cache.indexed || bounds->right != probe->cache.bounds.right)
+        return -7;
+    probe->reentered = 1;
+    status = mm_movie_view_cached_frame(&probe->cache, 2, 1, 0, probe->services, &nested);
+    probe->reentered = 0;
+    if (status == 0 && !nested)
+        ++probe->drawing_guard;
+    return probe->fault == 'D' ? -2 : 1;
+}
+
+static int frame_cache_convert(void *context, void *indexed, void *rgb, const MMPixelRect *bounds)
+{
+    FrameCacheProbe *probe = (FrameCacheProbe *)context;
+    frame_cache_event(probe, 'C');
+    if (indexed != probe->cache.indexed || rgb != probe->cache.rgb || bounds->bottom != probe->cache.bounds.bottom)
+        return -7;
+    return probe->fault == 'C' ? -3 : 1;
+}
+
+static int frame_cache_read(FrameCacheProbe *probe, int scale, int redraw, int indexed,
+                            int expected, void *value, const char *trace)
+{
+    void *port = probe;
+    probe->count = 0;
+    probe->trace[0] = '\0';
+    return mm_movie_view_cached_frame(&probe->cache, scale, redraw, indexed, probe->services, &port) == expected &&
+           port == value && !strcmp(probe->trace, trace);
+}
+
+static int view_frame_cache(void)
+{
+    FrameCacheProbe probe = {0};
+    MMMovieViewFrameServices services = {
+        NULL, frame_cache_bounds, frame_cache_alloc, frame_cache_release, frame_cache_draw, frame_cache_convert
+    };
+    services.context = &probe;
+    probe.services = &services;
+    probe.native.left = -10;
+    probe.native.top = 10;
+    probe.native.right = 90;
+    probe.native.bottom = 60;
+    CHECK(frame_cache_read(&probe, 2, 0, 1, 0, NULL, "G"));
+    CHECK(frame_cache_read(&probe, 2, 1, 1, 1, &probe.ports[0], "GID"));
+    CHECK(probe.allocated.left == 0 && probe.allocated.top == 0 && probe.allocated.right == 200 &&
+          probe.allocated.bottom == 100 && probe.cache.serial == 1 && probe.drawing_guard == 1);
+    CHECK(frame_cache_read(&probe, 2, 0, 1, 1, &probe.ports[0], "G"));
+    probe.fault = 32;
+    CHECK(frame_cache_read(&probe, 2, 0, 0, 0, NULL, "GR"));
+    probe.fault = 'C';
+    CHECK(frame_cache_read(&probe, 2, 0, 0, -3, NULL, "GRC"));
+    probe.fault = 0;
+    CHECK(frame_cache_read(&probe, 2, 0, 0, 1, &probe.ports[1], "GC"));
+    CHECK(frame_cache_read(&probe, 2, 0, 0, 1, &probe.ports[1], "G"));
+
+    probe.fault = 8;
+    CHECK(frame_cache_read(&probe, 4, 0, 1, 0, NULL, "G"));
+    CHECK(frame_cache_read(&probe, 4, 1, 1, 0, NULL, "GI"));
+    CHECK(frame_cache_read(&probe, 2, 0, 0, 1, &probe.ports[1], "G"));
+    probe.fault = 'D';
+    CHECK(frame_cache_read(&probe, 4, 1, 1, -2, NULL, "GIriD"));
+    CHECK(probe.ports[0].released == 1 && probe.ports[1].released == 1 && probe.cache.serial == 1 && !probe.cache.drawing);
+    CHECK(frame_cache_read(&probe, 4, 0, 1, 0, NULL, "G"));
+    probe.fault = 0;
+    CHECK(frame_cache_read(&probe, 4, 1, 0, 1, &probe.ports[3], "GDRC"));
+    CHECK(probe.allocated.right == 400 && probe.allocated.bottom == 200 && probe.cache.serial == 2);
+    probe.cache.serial = 0xffffffffUL;
+    CHECK(frame_cache_read(&probe, 4, 1, 1, 1, &probe.ports[2], "GD") && probe.cache.serial == 0);
+    CHECK(frame_cache_read(&probe, 4, 0, 0, 1, &probe.ports[3], "GC"));
+    CHECK(frame_cache_read(&probe, 1, 0, 0, 0, NULL, ""));
+    CHECK(frame_cache_read(&probe, 1, 1, 0, 0, NULL, "ri"));
+    CHECK(frame_cache_read(&probe, 1, 1, 0, 0, NULL, ""));
+    CHECK(!probe.cache.indexed && !probe.cache.rgb && probe.ports[2].released == 1 && probe.ports[3].released == 1);
+
+    probe.native.right = probe.native.left;
+    CHECK(frame_cache_read(&probe, 2, 1, 1, 0, NULL, "G"));
+    probe.native.left = 0;
+    probe.native.right = 2147483647L;
+    CHECK(frame_cache_read(&probe, 2, 1, 1, 0, NULL, "G"));
     return 0;
 }
 
@@ -3614,7 +3754,7 @@ static int view_undo_commands(void)
 
 int main(void)
 {
-    if (view_lifecycle() || view_tool_tag() || view_drawing() || view_tool_switch() || hover_cursors() ||
+    if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||

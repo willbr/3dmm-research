@@ -36,15 +36,95 @@ void mm_movie_view_set_tool_tag(MMMovieViewState *view, const MMTag *tag, const 
     view->tool_tag = next;
 }
 
+static void release_cached_frames(MMMovieViewFrameCache *cache, void (*release)(void *))
+{
+    if (cache->rgb)
+        release(cache->rgb);
+    if (cache->indexed)
+        release(cache->indexed);
+    cache->rgb = cache->indexed = NULL;
+    cache->rgb_current = cache->indexed_valid = 0;
+}
+
 void mm_movie_view_dispose(MMMovieViewState *view, const MMMovieViewReleaseServices *s)
 {
-    if (s->release_ports)
-        s->release_ports(s->context);
+    release_cached_frames(&view->frame_cache, s->release_port);
     mm_movie_view_set_tool_tag(view, NULL, s->tags);
     mm_actor_drag_undo_discard(&view->drag.undo, s->undo);
     mm_scene_actor_pointer_reset(&view->selection, s->actors);
     mm_actor_placement_discard(&view->placement, s->actors);
     mm_actor_record_gesture_discard(&view->recording);
+}
+
+int mm_movie_view_cached_frame(MMMovieViewFrameCache *cache, MMI32 scale, int redraw, int indexed,
+                               const MMMovieViewFrameServices *s, void **port)
+{
+    MMPixelRect native, bounds = {0, 0, 0, 0};
+    MMI32 width, height;
+    void *replacement;
+    int status;
+    *port = NULL;
+    if (cache->drawing)
+        return 0;
+    if (scale <= 1)
+    {
+        if (scale == 1 && redraw)
+            release_cached_frames(cache, s->release);
+        return 0;
+    }
+    status = s->native_bounds(s->context, &native);
+    if (status <= 0)
+        return status;
+    if (!mm_pixel_rect_extent(&native, &width, &height) || !width || !height ||
+        width > 2147483647L / scale || height > 2147483647L / scale)
+        return 0;
+    bounds.right = width * scale;
+    bounds.bottom = height * scale;
+    if (!cache->indexed || cache->bounds.right != bounds.right || cache->bounds.bottom != bounds.bottom)
+    {
+        if (!redraw)
+            return 0;
+        status = s->allocate(s->context, &bounds, 8, &replacement);
+        if (status <= 0)
+            return status;
+        release_cached_frames(cache, s->release);
+        cache->indexed = replacement;
+        cache->bounds = bounds;
+    }
+    if (redraw)
+    {
+        cache->drawing = 1;
+        cache->indexed_valid = cache->rgb_current = 0;
+        status = s->draw(s->context, cache->indexed, &bounds);
+        cache->drawing = 0;
+        if (status <= 0)
+            return status;
+        cache->indexed_valid = 1;
+        ++cache->serial;
+    }
+    if (!cache->indexed_valid)
+        return 0;
+    if (indexed)
+        *port = cache->indexed;
+    else
+    {
+        if (!cache->rgb)
+        {
+            status = s->allocate(s->context, &bounds, 32, &replacement);
+            if (status <= 0)
+                return status;
+            cache->rgb = replacement;
+        }
+        if (!cache->rgb_current)
+        {
+            status = s->convert(s->context, cache->indexed, cache->rgb, &bounds);
+            if (status <= 0)
+                return status;
+            cache->rgb_current = 1;
+        }
+        *port = cache->rgb;
+    }
+    return 1;
 }
 
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)

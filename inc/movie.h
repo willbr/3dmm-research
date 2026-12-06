@@ -160,13 +160,6 @@ class MovieView : public MovieView_PAR
   protected:
 
     MMMovieViewState _viewState{};
-#ifdef KAUAI_SDL3
-    PGraphicsPort _pgptSuperSize = nullptr, _pgptSuperSizeIndexed = nullptr;
-    RC _rcSuperSize;
-    bool _fDrawingSuperSize = false;
-    LegacyUlong _superSizeFrameSerial = 0;
-    LegacyUlong _superSizeRgbSerial = 0;
-#endif
 
     long _grfcust;        // Options in effect when mouse was down.
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
@@ -245,7 +238,7 @@ class MovieView : public MovieView_PAR
     PGraphicsPort PgptSuperSizeFrame(bool redraw = false, bool indexed = false);
     LegacyUlong SuperSizeFrameSerial() const
     {
-        return _superSizeFrameSerial;
+        return _viewState.frame_cache.serial;
     }
 #endif
     void SetTool(long tool);
