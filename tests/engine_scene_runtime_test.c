@@ -525,11 +525,43 @@ static void scans_and_steps_captions(void)
     mm_scene_owner_remove_background(&f.owner);
 }
 
+static void playback_background(void *p)
+{
+    log_op(p, 68);
+}
+
+static void replays_playback_scene(void)
+{
+    Fixture f = {0};
+    int fail;
+    for (fail = 0; fail < 2; ++fail)
+    {
+        init(&f);
+        events(&f);
+        add_members(&f, MM_SCENE_ACTORS, 1);
+        add_members(&f, MM_SCENE_TEXTS, 1);
+        f.owner.data.currentFrame = 3;
+        f.owner.runtime.next_event = 3;
+        f.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS;
+        f.fail_replay = fail;
+        CHECK(mm_scene_replay_playback(&f.services, playback_background) == !fail);
+        CHECK(f.owner.runtime.disabled == (MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS));
+        CHECK(f.owner.data.currentFrame == 3 && f.owner.runtime.next_event == 3);
+        CHECK(f.used == (fail ? 4 : 5));
+        CHECK(f.ops[0] == 12 && f.ops[1] == 16 && f.ops[2] == 11 && f.ops[3] == 60);
+        if (!fail)
+            CHECK(f.ops[4] == 68);
+    }
+    mm_scene_track_dispose(f.frames);
+    mm_scene_owner_remove_background(&f.owner);
+}
+
 int main(void)
 {
     seeks();
     prepares_playback_frame();
     scans_and_steps_captions();
+    replays_playback_scene();
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");

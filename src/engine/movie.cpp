@@ -2093,105 +2093,96 @@ bool Movie::FCmdRender(PCommand pcmd)
     AssertNilOrVarMem(pcmd);
     if (mm_alarm_playback_defer_render(&_runtime.transport, &_playback))
         return true;
+
     const auto started = TsCurrent();
-    PMovieView view = (PMovieView)PddgGet(0);
+    auto view = static_cast<PMovieView>(PddgGet(0));
     AssertPo(view, 0);
-    _playback.suppressAudioFades = MovieFadesDisabled(nullptr);
-    AlarmHost host{this, view};
-    const auto alarm = _AlarmServices(&host);
-    MMPlaybackEvaluator evaluator;
-    mm_playback_init(&evaluator, &_playback, started);
-    for (;;)
+    AlarmHost alarmHost{this, view};
+    const auto alarm = _AlarmServices(&alarmHost);
+    struct RenderHost : DocumentStorageHost
     {
-        MMPlaybackCommand command{MM_PLAYBACK_FINISHED, 0, 0};
-        AssertDo(mm_playback_next(&evaluator, &command), "Unacknowledged playback command");
-        if (command.kind == MM_PLAYBACK_FINISHED)
-            return true;
-        MMPlaybackReply reply;
-        mm_playback_reply_init(&reply);
-        switch (command.kind)
-        {
-        case MM_PLAYBACK_STOP:
-            mm_alarm_playback_stop(&_runtime.transport, &_playback, &alarm);
-            break;
-        case MM_PLAYBACK_READ_VOLUME:
-            reply.number = vpsndm->VlmCur();
-            break;
-        case MM_PLAYBACK_SET_VOLUME:
-            vpsndm->SetVlm(command.value);
-            break;
-        case MM_PLAYBACK_SCROLL_TEXT:
-            reply.value = _FPlaybackScroll(&_playback.scrolling);
-            if (_playback.unpaced)
-            {
-                vpappb->UpdateMarked();
+        PMovie movie;
+        PMovieView view;
+        RenderHost(PMovie movie, PMovieView view) : DocumentStorageHost(nullptr), movie(movie), view(view) {}
+    } host(this, view);
+    const MMMovieRenderServices services{
+        &host, &_data, &_scenes, &alarm,
+        [](void *scene) { return &static_cast<PScene>(scene)->_owner; },
+        [](void *context, MMI32 *volume) {
+            return static_cast<RenderHost *>(context)->Guard([&] {
+                *volume = vpsndm->VlmCur();
+                return 1;
+            });
+        },
+        [](void *context, int *scrolling) {
+            auto &h = *static_cast<RenderHost *>(context);
+            return h.Guard([&] { return h.movie->_FPlaybackScroll(scrolling); });
+        },
+        [](void *context, void *scene) {
+            return static_cast<RenderHost *>(context)->Guard([&] {
+                return static_cast<PScene>(scene)->_FPreparePlaybackFrame();
+            });
+        },
+        [](void *context, MMI32 index) {
+            auto &h = *static_cast<RenderHost *>(context);
+            return h.Guard([&] { return h.movie->FSwitchScen(index); });
+        },
+        [](void *context, void *scene) {
+            return static_cast<RenderHost *>(context)->Guard([&] {
+                auto opened = static_cast<PScene>(scene);
+                AssertPo(opened, 0);
+                const auto runtime = opened->_RuntimeServices();
+                return mm_scene_replay_playback(&runtime, [](void *p) { static_cast<PScene>(p)->PlayBkgdSnd(); });
+            });
+        },
+        [](void *context, void *scene, MMI32 frame) {
+            return static_cast<RenderHost *>(context)->Guard([&] { return static_cast<PScene>(scene)->FGotoFrm(frame); });
+        },
+        [](void *context, MMMovieRenderEffect effect, MMI32 value) {
+            auto &h = *static_cast<RenderHost *>(context);
+            auto movie = h.movie;
+            return h.Guard([&] {
+                switch (effect)
+                {
+                case MM_MOVIE_RENDER_VOLUME:
+                    vpsndm->SetVlm(value);
+                    break;
+                case MM_MOVIE_RENDER_BATCH_SCROLL:
+                    vpappb->UpdateMarked();
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-                ++_playbackTest.scrollSteps;
+                    ++movie->_playbackTest.scrollSteps;
 #endif
-            }
-            break;
-        case MM_PLAYBACK_PRESENT_FRAME:
-            reply.success = Pscen()->_FPreparePlaybackFrame();
-            break;
-        case MM_PLAYBACK_DISPLAY_FRAME:
-            _DisplayPlaybackFrame();
-            break;
-        case MM_PLAYBACK_QUERY_SCROLLING:
-            reply.value = _FPlaybackScroll(nullptr);
-            break;
-        case MM_PLAYBACK_SET_CLICK_PAUSE:
-            view->PauseUntilClick(command.flag);
-            break;
-        case MM_PLAYBACK_QUERY_SOUND:
-            reply.value = mm_frame_sound_queue_playing(SoundQueue(), 0);
-            break;
-        case MM_PLAYBACK_READ_TIME:
-            reply.timestamp = TsCurrent();
-            break;
-        case MM_PLAYBACK_SET_ALARM:
-            reply.success = mm_alarm_playback_schedule(&_runtime.transport, &_playback, started,
-                                                       command.value, command.flag, &alarm);
-            break;
-        case MM_PLAYBACK_READ_POSITION:
-            Pscen()->Disable(fscenTboxes);
-            reply.position = {static_cast<LegacyLong>(Iscen()), static_cast<LegacyLong>(Cscen()),
-                              static_cast<LegacyLong>(Pscen()->Nfrm()), static_cast<LegacyLong>(Pscen()->NfrmLast()),
-                              Pscen()->Trans()};
-            break;
-        case MM_PLAYBACK_SWITCH_SCENE:
-            if (_playback.unpaced)
-                std::fprintf(stderr, "BATCH_SCENE_LOAD scene=%ld\n", static_cast<long>(command.value));
-            reply.success = FSwitchScen(command.value);
-            break;
-        case MM_PLAYBACK_REPLAY_SCENE:
-            AssertPo(Pscen(), 0);
-            Pscen()->Disable(fscenTboxes);
-            Pscen()->Enable(fscenPauses);
-            reply.success = Pscen()->FReplayFrm(fscenPauses | fscenSounds | fscenActrs);
-            if (reply.success)
-                Pscen()->PlayBkgdSnd();
-            break;
-        case MM_PLAYBACK_ADVANCE_FRAME:
-            if (_playback.unpaced)
-                std::fprintf(stderr, "BATCH_FRAME scene=%ld frame=%ld\n", Iscen(), static_cast<long>(command.value));
-            reply.success = Pscen()->FGotoFrm(command.value);
-            break;
-        case MM_PLAYBACK_RENDER_WORLD:
-            RenderWorld();
-            break;
-        case MM_PLAYBACK_FINISHED:
-            break;
-        }
-        if (_playback.unpaced && !reply.success)
-        {
+                    break;
+                case MM_MOVIE_RENDER_DISPLAY:
+                    movie->_DisplayPlaybackFrame();
+                    break;
+                case MM_MOVIE_RENDER_CLICK_PAUSE:
+                    h.view->PauseUntilClick(value != 0);
+                    break;
+                case MM_MOVIE_RENDER_BATCH_SCENE:
+                    std::fprintf(stderr, "BATCH_SCENE_LOAD scene=%ld\n", static_cast<long>(value));
+                    break;
+                case MM_MOVIE_RENDER_BATCH_FRAME:
+                    std::fprintf(stderr, "BATCH_FRAME scene=%ld frame=%ld\n", movie->Iscen(), static_cast<long>(value));
+                    break;
+                case MM_MOVIE_RENDER_WORLD:
+                    movie->RenderWorld();
+                    break;
+                case MM_MOVIE_RENDER_BATCH_FAILURE:
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-            _playbackTest.failed = true;
-            _playbackTest.error = "playback_command_failed";
-            _playbackTest.failureCommand = static_cast<LegacyLong>(command.kind);
+                    movie->_playbackTest.failed = true;
+                    movie->_playbackTest.error = "playback_command_failed";
+                    movie->_playbackTest.failureCommand = value;
 #endif
-        }
-        AssertDo(mm_playback_complete(&evaluator, &reply), "No playback command to complete");
-    }
+                    break;
+                }
+                return 1;
+            });
+        }};
+    const int result = mm_movie_runtime_render(&_runtime, &_playback, started, &services);
+    host.Rethrow();
+    Assert(result > 0, "Invalid render command sequence");
+    return result > 0;
 }
 
 bool Movie::_FPlaybackScroll(int *scrolling)

@@ -273,6 +273,18 @@ int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
                 return 0;
     return 1;
 }
+
+int mm_scene_replay_playback(const MMSceneRuntimeServices *s, void (*background_sound)(void *))
+{
+    MMSceneRuntime *runtime = &s->events.owner->runtime;
+    runtime->disabled |= MM_SCENE_EFFECT_TEXTS;
+    runtime->disabled &= ~(MMU32)MM_SCENE_EFFECT_PAUSES;
+    if (!mm_scene_replay(MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS, s))
+        return 0;
+    background_sound(s->context);
+    return 1;
+}
+
 void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;

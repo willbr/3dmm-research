@@ -91,6 +91,38 @@ extern "C"
      * setting after the scrollbar update, then present and record the frame.
      * Negative effect status stops dispatch without undoing completed effects. */
     int mm_movie_runtime_display_frame(MMMovieRuntime *, const MMPlaybackState *, const MMMovieFrameDisplayServices *);
+    typedef enum MMMovieRenderEffect
+    {
+        MM_MOVIE_RENDER_VOLUME,
+        MM_MOVIE_RENDER_BATCH_SCROLL,
+        MM_MOVIE_RENDER_DISPLAY,
+        MM_MOVIE_RENDER_CLICK_PAUSE,
+        MM_MOVIE_RENDER_BATCH_SCENE,
+        MM_MOVIE_RENDER_BATCH_FRAME,
+        MM_MOVIE_RENDER_WORLD,
+        MM_MOVIE_RENDER_BATCH_FAILURE
+    } MMMovieRenderEffect;
+    typedef struct MMMovieRenderServices
+    {
+        void *context;
+        const MMMovieState *movie;
+        const MMMovieScenes *scenes;
+        const MMAlarmPlaybackServices *alarm;
+        MMSceneOwner *(*scene_owner)(void *scene);
+        int (*read_volume)(void *, MMI32 *volume);
+        int (*scroll)(void *, int *scrolling);
+        int (*prepare_frame)(void *, void *scene);
+        int (*switch_scene)(void *, MMI32 index);
+        int (*replay_scene)(void *, void *scene);
+        int (*advance_frame)(void *, void *scene, MMI32 frame);
+        int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
+    } MMMovieRenderServices;
+    /* Drive one render alarm after the host checks whether it is deferred.
+     * Scene and playback state are live across synchronous callbacks.
+     * Ordinary command failures go to the evaluator. A negative callback
+     * status aborts immediately. Zero denotes an evaluator protocol error. */
+    int mm_movie_runtime_render(MMMovieRuntime *, MMPlaybackState *, MMPlaybackU32 started,
+                                const MMMovieRenderServices *);
     void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *));
 #ifdef __cplusplus
 }

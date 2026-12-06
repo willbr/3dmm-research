@@ -6401,6 +6401,12 @@ A scroll step advances all eligible captions in order and marks playback
 as scrolling after the first step. Studio and Marcus already share the
 first-frame eligibility rule and the scroll distance used for each step.
 
+Studio's render command driver in `movie_runtime.c` reads the live scene
+and frame after scheduling the alarm. It disables caption evaluation
+for render-ahead, advances the scene or opens its successor, and reports
+failures before the evaluator schedules a stop. The scene runtime replays
+pauses, sounds, and actors on scene entry before starting background sound.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

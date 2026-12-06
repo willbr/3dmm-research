@@ -34522,3 +34522,27 @@ previous comparison statuses. Three frame-timing and three overall playback
 comparisons differed, and 15 comparisons were inconclusive. All nine
 Studio V3dmm checks passed, and all six VMM outputs matched the preceding
 build byte for byte.
+
+## C89 Studio render command dispatch (6 December 2026)
+
+The C89 fixtures cover advancing from a negative frame, opening and
+replaying the next scene, natural completion, and stopping after an
+advance, switch, or replay fails. The scene fixture checks that the
+incoming frame replays its pause, sound, and actor events before starting
+background sound, and that actor replay failure prevents that start.
+
+SDL Studio matched all 180 stepped canvases and frame observer events in
+the sampled-audio, scrolling-caption and dissolve movies. All four
+sampled-audio requests matched, including the request on the first frame
+of the incoming scene. Classic Studio matched the preceding build's frame
+and sound sequences, and its opening and rewind viewports matched retail
+exactly.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+The render and scene fixtures passed in both builds. Marcus rebuilt,
+relaunched, and passed its playback check. Studio's movie-only workflows
+passed at original and 2x resolution. Playback suite
+`20261206T192157Z-91ef436e` completed nine Studio, Marcus, and retail runs
+and reproduced all 36 comparison statuses from the previous suite.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

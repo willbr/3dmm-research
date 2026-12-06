@@ -1601,6 +1601,138 @@ static void check_display_frame(void)
     }
 }
 
+enum RenderScenario { R_ADVANCE, R_SWITCH, R_LAST, R_ADVANCE_FAIL, R_SWITCH_FAIL, R_REPLAY_FAIL, R_ABORT, R_SCROLL };
+
+typedef struct RenderRuntimeFixture
+{
+    MMMovieRuntime runtime;
+    MMPlaybackState playback;
+    MMMovieState movie;
+    MMMovieScenes scenes;
+    MMSceneOwner outgoing, incoming;
+    SoundOutputFixture output;
+    enum RenderScenario scenario;
+} RenderRuntimeFixture;
+
+static MMSceneOwner *render_scene_owner(void *scene) { return scene; }
+
+static int render_fades(void *context)
+{
+    RenderRuntimeFixture *f = context;
+    output_record(&f->output, 'F');
+    return 1;
+}
+
+static MMPlaybackU32 render_time(void *context)
+{
+    RenderRuntimeFixture *f = context;
+    output_record(&f->output, 'T');
+    return 1000;
+}
+
+static int render_prepare(void *context, void *scene)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(scene == &f->outgoing && !f->outgoing.runtime.disabled);
+    output_record(&f->output, 'P');
+    return 1;
+}
+
+static int render_scroll(void *context, int *scrolling)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK((scrolling != NULL) == (f->scenario == R_SCROLL));
+    if (scrolling)
+        CHECK(scrolling == &f->playback.scrolling && !*scrolling);
+    output_record(&f->output, scrolling ? 'q' : 'Q');
+    return 0;
+}
+
+static int render_switch(void *context, MMI32 index)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(index == 1 && f->playback.transition == 9);
+    CHECK(f->scenes.open == &f->outgoing && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
+    output_record(&f->output, 'S');
+    if (f->scenario == R_SWITCH_FAIL)
+        return 0;
+    f->scenes.index = index;
+    f->scenes.open = &f->incoming;
+    return 1;
+}
+
+static int render_replay(void *context, void *scene)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(scene == &f->incoming);
+    output_record(&f->output, 'R');
+    return f->scenario != R_REPLAY_FAIL;
+}
+
+static int render_advance(void *context, void *scene, MMI32 frame)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(scene == &f->outgoing && frame == -2 && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
+    output_record(&f->output, 'A');
+    return f->scenario != R_ADVANCE_FAIL;
+}
+
+static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
+{
+    static const char events[] = "vBDcsfW!";
+    RenderRuntimeFixture *f = context;
+    CHECK((unsigned)effect < sizeof(events) - 1);
+    output_record(&f->output, events[effect]);
+    if (effect == MM_MOVIE_RENDER_BATCH_SCENE)
+        CHECK(value == 1);
+    if (effect == MM_MOVIE_RENDER_BATCH_FRAME)
+        CHECK(value == -2);
+    if (effect == MM_MOVIE_RENDER_BATCH_FAILURE)
+    {
+        CHECK(!f->playback.stopRequested);
+        CHECK(value == (f->scenario == R_ADVANCE_FAIL ? MM_PLAYBACK_ADVANCE_FRAME :
+                        f->scenario == R_SWITCH_FAIL ? MM_PLAYBACK_SWITCH_SCENE : MM_PLAYBACK_REPLAY_SCENE));
+    }
+    return effect == MM_MOVIE_RENDER_BATCH_FRAME && f->scenario == R_ABORT ? -11 : 1;
+}
+
+static void check_render_runtime(void)
+{
+    static const char *const expected[] = {"FPDQTfAW", "FPDQTsSRW", "FPDQT", "FPDQTfA!",
+                                           "FPDQTsS!", "FPDQTsSR!", "FPDQTf", "FqBTfAW"};
+    enum RenderScenario i;
+    for (i = R_ADVANCE; i <= R_SCROLL; ++i)
+    {
+        RenderRuntimeFixture f = {0};
+        MMAlarmPlaybackServices alarm = {0};
+        MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scene_owner, NULL, render_scroll,
+                                          render_prepare, render_switch, render_replay, render_advance, render_effect};
+        int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL;
+        f.scenario = i;
+        services.context = alarm.context = &f;
+        services.alarm = &alarm;
+        services.movie = &f.movie;
+        services.scenes = &f.scenes;
+        alarm.audio_fades_disabled = render_fades;
+        alarm.wall_time = render_time;
+        f.movie.sceneCount = i == R_LAST ? 1 : 2;
+        f.scenes.open = &f.outgoing;
+        f.outgoing.data.currentFrame = -3;
+        f.outgoing.data.lastFrame = switches || i == R_LAST ? -3 : 10;
+        f.outgoing.data.transition = 9;
+        mm_playback_state_init(&f.playback);
+        f.playback.playing = f.playback.unpaced = 1;
+        f.playback.scrolling = i == R_SCROLL;
+        CHECK(mm_movie_runtime_render(&f.runtime, &f.playback, 1000, &services) == (i == R_ABORT ? -11 : 1));
+        output_expect(&f.output, expected[i]);
+        CHECK(f.outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS && !f.playback.scrolling);
+        CHECK(f.playback.transition == (switches ? 9 : -1));
+        CHECK(f.playback.stopRequested ==
+              (i == R_LAST || i == R_ADVANCE_FAIL || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL));
+        CHECK(f.playback.renderedFrames == (i == R_ADVANCE || i == R_SWITCH || i == R_SCROLL));
+    }
+}
+
 /* This executable links with the C linker and only the C89 backend. Existing
  * engine-core-link and Marcus regressions cover the host adapters and policy
  * branches. These checks exercise the public C contract independently. */
@@ -1690,6 +1822,7 @@ int main(void)
     check_startup_failure();
     check_play_runtime();
     check_display_frame();
+    check_render_runtime();
     check_caption_render();
     check_caption_owner();
     check_timing_input();

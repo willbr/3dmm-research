@@ -3675,7 +3675,11 @@ sound, and presents before recording batch progress.
 C89 also scans Studio's live captions in scene order and steps every
 caption that still needs to scroll. Studio and Marcus use the same
 first-frame eligibility rule and per-step pixel distance.
-Next, move Studio's playback frame advance and scene replay into C89.
+C89 now drives Studio's render commands. It reads the playhead with
+caption evaluation disabled, advances the live scene or opens and
+replays the next scene, and renders ahead after a successful advance.
+The incoming scene starts background sound after replay succeeds.
+Next, move Studio's remaining playback stop and scene reset policy into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

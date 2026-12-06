@@ -72,7 +72,7 @@ extern "C"
         MM_PLAYBACK_QUERY_SOUND,
         MM_PLAYBACK_READ_TIME,
         MM_PLAYBACK_SET_ALARM,     /* value is ticks; flag requests ordinary frame-delay adjustment. */
-        MM_PLAYBACK_READ_POSITION, /* Host disables text-box evaluation before supplying scene facts. */
+        MM_PLAYBACK_READ_POSITION, /* Disable caption evaluation before reading the current position. */
         MM_PLAYBACK_SWITCH_SCENE,
         MM_PLAYBACK_REPLAY_SCENE,
         MM_PLAYBACK_ADVANCE_FRAME,

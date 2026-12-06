@@ -1,6 +1,7 @@
 /* Live movie lifecycle converted from engine/movie.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_runtime.h"
+#include "mm/scene_runtime.h"
 
 void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *))
 {
@@ -245,3 +246,107 @@ int mm_movie_runtime_display_frame(MMMovieRuntime *runtime, const MMPlaybackStat
 }
 
 #undef FRAME_DISPLAY_TRY
+
+int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, MMPlaybackU32 started,
+                            const MMMovieRenderServices *s)
+{
+    MMPlaybackEvaluator evaluator;
+    MMPlaybackCommand command;
+    MMPlaybackReply reply;
+    MMSceneOwner *scene;
+    int status;
+    void *c = s->context;
+    const MMAlarmPlaybackServices *alarm = s->alarm;
+    playback->suppressAudioFades = alarm->audio_fades_disabled(alarm->context);
+    mm_playback_init(&evaluator, playback, started);
+    while (mm_playback_next(&evaluator, &command))
+    {
+        mm_playback_reply_init(&reply);
+        status = 1;
+        switch (command.kind)
+        {
+        case MM_PLAYBACK_STOP:
+            mm_alarm_playback_stop(&runtime->transport, playback, alarm);
+            break;
+        case MM_PLAYBACK_READ_VOLUME:
+            status = s->read_volume(c, &reply.number);
+            break;
+        case MM_PLAYBACK_SET_VOLUME:
+            status = s->effect(c, MM_MOVIE_RENDER_VOLUME, command.value);
+            break;
+        case MM_PLAYBACK_SCROLL_TEXT:
+            status = s->scroll(c, &playback->scrolling);
+            reply.value = status > 0;
+            if (status >= 0 && playback->unpaced)
+                status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCROLL, 0);
+            break;
+        case MM_PLAYBACK_PRESENT_FRAME:
+            status = s->prepare_frame(c, s->scenes->open);
+            reply.success = status > 0;
+            break;
+        case MM_PLAYBACK_DISPLAY_FRAME:
+            status = s->effect(c, MM_MOVIE_RENDER_DISPLAY, 0);
+            break;
+        case MM_PLAYBACK_QUERY_SCROLLING:
+            status = s->scroll(c, NULL);
+            reply.value = status > 0;
+            break;
+        case MM_PLAYBACK_SET_CLICK_PAUSE:
+            status = s->effect(c, MM_MOVIE_RENDER_CLICK_PAUSE, command.flag);
+            break;
+        case MM_PLAYBACK_QUERY_SOUND:
+            reply.value = mm_frame_sound_queue_playing(&runtime->sounds, 0);
+            break;
+        case MM_PLAYBACK_READ_TIME:
+            reply.timestamp = alarm->wall_time(alarm->context);
+            break;
+        case MM_PLAYBACK_SET_ALARM:
+            reply.success = mm_alarm_playback_schedule(&runtime->transport, playback, started,
+                                                       command.value, command.flag, alarm);
+            break;
+        case MM_PLAYBACK_READ_POSITION:
+            scene = s->scene_owner(s->scenes->open);
+            scene->runtime.disabled |= MM_SCENE_EFFECT_TEXTS;
+            reply.position.scene = s->scenes->index;
+            reply.position.sceneCount = s->movie->sceneCount;
+            reply.position.frame = scene->data.currentFrame;
+            reply.position.lastFrame = scene->data.lastFrame;
+            reply.position.transition = scene->data.transition;
+            break;
+        case MM_PLAYBACK_SWITCH_SCENE:
+            if (playback->unpaced)
+                status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCENE, command.value);
+            if (status >= 0)
+                status = s->switch_scene(c, command.value);
+            reply.success = status > 0;
+            break;
+        case MM_PLAYBACK_REPLAY_SCENE:
+            status = s->replay_scene(c, s->scenes->open);
+            reply.success = status > 0;
+            break;
+        case MM_PLAYBACK_ADVANCE_FRAME:
+            if (playback->unpaced)
+                status = s->effect(c, MM_MOVIE_RENDER_BATCH_FRAME, command.value);
+            if (status >= 0)
+                status = s->advance_frame(c, s->scenes->open, command.value);
+            reply.success = status > 0;
+            break;
+        case MM_PLAYBACK_RENDER_WORLD:
+            status = s->effect(c, MM_MOVIE_RENDER_WORLD, 0);
+            break;
+        case MM_PLAYBACK_FINISHED:
+            return 1;
+        }
+        if (status < 0)
+            return status;
+        if (playback->unpaced && !reply.success)
+        {
+            status = s->effect(c, MM_MOVIE_RENDER_BATCH_FAILURE, command.kind);
+            if (status < 0)
+                return status;
+        }
+        if (!mm_playback_complete(&evaluator, &reply))
+            return 0;
+    }
+    return 0;
+}
