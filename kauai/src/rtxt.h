@@ -484,9 +484,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
     PTextDocumentBase _ptxtb;
     MMRichTextLineCache _lineCache{};
-    long _ilinDisp;
-    long _cpDisp;
-    long _dypDisp;
+    MMRichTextViewport _viewport{};
     PGraphicsEnvironment _pgnv;
 
     // the selection
@@ -510,7 +508,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     virtual void _FetchPap(long cp, PPAP ppap, long *pcpMin = pvNil, long *pcpLim = pvNil) = 0;
 
     void _CalcLine(long cpMin, long dyp, LIN *plin);
-    void _Reformat(long cp, long ccpIns, long ccpDel, long *pyp = pvNil, long *pdypIns = pvNil, long *pdypDel = pvNil);
+    MMRichTextReflow _Reformat(long cp, long ccpIns, long ccpDel);
     void _ReformatAndDraw(long cp, long ccpIns, long ccpDel);
 
     void _FetchLin(long ilin, LIN *plin, long *pilinActual = pvNil);

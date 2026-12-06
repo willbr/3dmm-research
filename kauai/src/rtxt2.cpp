@@ -174,9 +174,6 @@ bool TextDocumentGraphicsObject::_FInit(void)
     if (pvNil == _pgnv)
         return fFalse;
 
-    _ilinDisp = 0;
-    _cpDisp = 0;
-    _dypDisp = 0;
     if (_DxpDoc() > 0)
     {
         long cpMac = _ptxtb->CpMac();
@@ -225,15 +222,33 @@ struct TextDocumentGraphicsObject::CacheHost : DocumentStorageHost
         return host.Guard([] { Bug("Invalid LINs"); return 0; });
     }
 
-    void Lookup(int mode, long key, bool calculate, LIN *line, long *index)
+    static int ParagraphStart(void *context, MMI32 cp, int *start)
     {
-        const MMRichTextCacheServices services{this, Length, Format, InvalidOffsets};
-        MMI32 actual = 0;
-        const auto result = mm_rich_text_cache_lookup(&view->_lineCache, mode, key, calculate, &services,
-                                                      line, index ? &actual : nullptr);
+        auto &host = *static_cast<CacheHost *>(context);
+        return host.Guard([&] { *start = host.view->_ptxtb->FMinPara(cp); return 0; });
+    }
+
+    static int AllocationStatus(void *context)
+    {
+        const auto &host = *static_cast<CacheHost *>(context);
+        return host.status < 0 ? host.status : 0;
+    }
+
+    MMRichTextCacheServices Services() { return {this, Length, Format, InvalidOffsets}; }
+
+    void Check(int result)
+    {
         Rethrow();
         if (result < 0)
             throw std::runtime_error("invalid rich-text line cache or formatter");
+    }
+
+    void Lookup(int mode, long key, bool calculate, LIN *line, long *index)
+    {
+        const auto services = Services();
+        MMI32 actual = 0;
+        Check(mm_rich_text_cache_lookup(&view->_lineCache, mode, key, calculate, &services,
+                                       line, index ? &actual : nullptr));
         if (index)
             *index = actual;
     }
@@ -282,166 +297,23 @@ void TextDocumentGraphicsObject::_FindDyp(long dypFind, LIN *plin, long *pilin, 
     host.Lookup(MM_RICH_CACHE_BY_HEIGHT, dypFind, fCalcLines, plin, pilin);
 }
 /***************************************************************************
-    Recalculate the line cache after an edit.  Sets *pyp, *pdypIns, *pdypDel
-    to indicate the vertical display space that was affected.
+    Reformat cached lines and locate the damage relative to the viewport.
 ***************************************************************************/
-void TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel, long *pyp, long *pdypIns, long *pdypDel)
+MMRichTextReflow TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, long ccpDel)
 {
     AssertThis(0);
     AssertIn(cp, 0, _ptxtb->CpMac());
     AssertIn(ccpIns, 0, _ptxtb->CpMac() - cp + 1);
     AssertIn(ccpDel, 0, kcbMax);
-    AssertNilOrVarMem(pyp);
-    AssertNilOrVarMem(pdypIns);
-    AssertNilOrVarMem(pdypDel);
-
-    long ypDel, dypDel, dypIns, dypCur;
-    long ccp, cpCur, cpNext, cpMac;
-    long ilin, ilinOld;
-    LIN linOld, lin, linT;
-    CacheHost cacheHost(this);
-    const auto lineCount = [&] { return static_cast<long>(_lineCache.rows.count); };
 
     _fClear = _ptxtb->AcrBack() == kacrClear;
     _caretColumn.valid = 0;
-    cpMac = _ptxtb->CpMac();
-
-    // Find the LIN that contains cp (if there is one) - don't calc any lines
-    // to get the LIN.
-    _FindCp(cp, &linOld, &ilinOld, fFalse);
-
-    if (cp >= linOld.cpMin + linOld.ccp)
-    {
-        // the LIN for this cp was not cached - recalc from the beginning of
-        // the last lin.
-        ccpIns += cp - linOld.cpMin;
-        ccpDel += cp - linOld.cpMin;
-        cp = linOld.cpMin;
-    }
-    AssertIn(cp, linOld.cpMin, linOld.cpMin + linOld.ccp + (linOld.ccp == 0));
-
-    // make sure the previous line is formatted correctly
-    if (ilinOld > 0 && !_ptxtb->FMinPara(linOld.cpMin))
-    {
-        _FetchLin(ilinOld - 1, &lin);
-        _CalcLine(lin.cpMin, lin.dypTot, &linT);
-        if (linT.ccp != lin.ccp)
-        {
-            // edit affected previous line - so start
-            // formatting from there
-            ilinOld--;
-            linOld = lin;
-        }
-    }
-    AssertIn(cp, linOld.cpMin, cpMac);
-
-    // remove deleted lines
-    Assert(ilinOld <= _lineCache.valid, 0);
-    _lineCache.valid = static_cast<MMI32>(ilinOld);
-    for (ccp = dypDel = 0; linOld.cpMin + ccp <= cp + ccpDel && ilinOld < lineCount();)
-    {
-        AssertDo(mm_rich_text_cache_read(&_lineCache, ilinOld, &lin) == MM_STORAGE_OK, "invalid deleted line");
-        dypDel += lin.dyp;
-        ccp += lin.ccp;
-        AssertDo(mm_rich_text_cache_delete(&_lineCache, ilinOld) == MM_STORAGE_OK, "could not delete line");
-        cacheHost.Rethrow();
-    }
-
-    // insert the new lines
-    cpCur = linOld.cpMin;
-    dypCur = linOld.dypTot;
-
-    // cpNext is the character offset of the next possibly stale row.
-    if (ilinOld < lineCount())
-    {
-        cpNext = linOld.cpMin + ccp - ccpDel + ccpIns;
-        AssertIn(cpNext, linOld.cpMin, cpMac + 1);
-    }
-    else
-        cpNext = cpMac;
-
-    AssertIn(ilinOld, 0, lineCount() + 1);
-    dypIns = 0;
-    for (ilin = ilinOld;;)
-    {
-        AssertIn(cpCur, linOld.cpMin, cpMac + 1);
-        AssertIn(dypCur, linOld.dypTot, kcbMax);
-        while (cpNext < cpCur && ilin < lineCount())
-        {
-            AssertDo(mm_rich_text_cache_read(&_lineCache, ilin, &lin) == MM_STORAGE_OK, "invalid deleted line");
-            AssertDo(mm_rich_text_cache_delete(&_lineCache, ilin) == MM_STORAGE_OK, "could not delete line");
-            cacheHost.Rethrow();
-            cpNext += lin.ccp;
-            dypDel += lin.dyp;
-        }
-        AssertIn(cpNext, cpCur, cpMac + 1);
-
-        if (ilin >= lineCount())
-        {
-            // no more LINs that might be preservable, so we may as well
-            // stop trying.
-            ilin = lineCount();
-            if (cpNext < cpMac)
-                dypDel = kswMax;
-            if (cpCur < cpMac)
-                dypIns = kswMax;
-            break;
-        }
-
-        AssertIn(ilin, 0, lineCount());
-        if (cpCur == cpNext)
-        {
-            // everything from here on should be correct - we still need to
-            // set _ilinDisp
-            break;
-        }
-
-        _CalcLine(cpCur, dypCur, &lin);
-        const auto inserted = mm_rich_text_cache_insert(&_lineCache, ilin, &lin);
-        cacheHost.Rethrow();
-        if (inserted != MM_STORAGE_OK)
-        {
-            AssertIn(ilin, 0, lineCount());
-            AssertDo(mm_rich_text_cache_read(&_lineCache, ilin, &linT) == MM_STORAGE_OK, "invalid replaced line");
-            cpNext += linT.ccp;
-            dypDel += linT.dyp;
-            AssertDo(mm_rich_text_cache_put(&_lineCache, ilin, &lin) == MM_STORAGE_OK, "could not replace line");
-        }
-
-        dypIns += lin.dyp;
-        cpCur += lin.ccp;
-        dypCur += lin.dyp;
-        ilin++;
-    }
-    _lineCache.valid = static_cast<MMI32>(ilin);
-
-    if (_cpDisp <= linOld.cpMin)
-        ypDel = linOld.dypTot - _dypDisp;
-    else
-    {
-        if (_cpDisp > cp)
-        {
-            if (_cpDisp >= cp + ccpDel)
-                _cpDisp += ccpIns - ccpDel;
-            else if (_cpDisp >= cp + ccpIns)
-                _cpDisp = cp + ccpIns;
-        }
-        ypDel = 0;
-        _FindCp(_cpDisp, &lin, &_ilinDisp);
-        _cpDisp = lin.cpMin;
-        dypDel = LwMax(0, linOld.dypTot + dypDel - _dypDisp);
-        _dypDisp = lin.dypTot;
-        dypIns = LwMax(0, linOld.dypTot + dypIns - _dypDisp);
-    }
-
-    if (pvNil != pyp)
-        *pyp = ypDel;
-    if (pvNil != pdypIns)
-        *pdypIns = dypIns;
-    if (pvNil != pdypDel)
-        *pdypDel = dypDel;
+    CacheHost host(this);
+    const MMRichTextReflowServices services{host.Services(), CacheHost::ParagraphStart, CacheHost::AllocationStatus};
+    MMRichTextReflow damage;
+    host.Check(mm_rich_text_cache_reflow(&_lineCache, cp, ccpIns, ccpDel, &services, &_viewport, &damage));
+    return damage;
 }
-
 /***************************************************************************
     Calculate the end of the line, the left position of the line, the height
     of the line and the ascent of the line.
@@ -518,7 +390,7 @@ bool TextDocumentGraphicsObject::_FGetCpFromPt(long xp, long yp, long *pcp, bool
     const auto services = host.Services();
     const auto provider = host.binding.Provider();
     MMI32 character = -1;
-    const auto status = mm_rich_text_hit_point(&provider, &services, xp, yp, bounds.ypBottom, _dypDisp,
+    const auto status = mm_rich_text_hit_point(&provider, &services, xp, yp, bounds.ypBottom, _viewport.top,
                                                kdxpIndentTxtg, _scrollPosition.horizontal, fClosest, &character);
     return host.Result(status, character, pcp);
 }
@@ -545,7 +417,7 @@ void TextDocumentGraphicsObject::_GetXpYpFromCp(long cp, LegacyLong *pypMin, Leg
     xp = lin.xpLeft;
     if (fView)
     {
-        lin.dypTot -= _dypDisp;
+        lin.dypTot -= _viewport.top;
         xp -= _scrollPosition.horizontal;
     }
 
@@ -635,57 +507,30 @@ void TextDocumentGraphicsObject::InvalCp(long cp, long ccpIns, long ccpDel)
 }
 
 /***************************************************************************
-    Reformat the TextDocumentGraphicsObject and update the display.  If this TextDocumentGraphicsObject is not the
-    active one, the display is invalidated instead of updated.
+    Reformat the view and apply the resulting damage.
 ***************************************************************************/
 void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccpDel)
 {
-    RC rcLoc, rc;
-    long yp, dypIns, dypDel;
-    RC rcUpdate(0, 0, 0, 0);
-
-    // reformat
-    _Reformat(cp, ccpIns, ccpDel, &yp, &dypIns, &dypDel);
-
-    // determine the dirty rectangles and if we're active, update them
-    GetRc(&rcLoc, cooLocal);
-    if (!_fActive)
+    const auto damage = _Reformat(cp, ccpIns, ccpDel);
+    RC bounds;
+    GetRc(&bounds, cooLocal);
+    const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+    const bool active = _fActive;
+    MMRichTextRedraw redraw;
+    mm_rich_text_reflow_redraw(&damage, &view, active, _fClear, _fMark, &redraw);
+    if (redraw.scroll_y)
     {
-        rc = rcLoc;
-        rc.ypTop = yp;
-        if (dypIns == dypDel)
-            rc.ypBottom = yp + dypIns;
-        InvalRc(&rc);
-        return;
+        RC scroll(redraw.scroll.left, redraw.scroll.top, redraw.scroll.right, redraw.scroll.bottom);
+        Scroll(&scroll, 0, redraw.scroll_y, redraw.scroll_mode);
     }
-
-    rc = rcLoc;
-    rc.ypTop = yp;
-    rc.ypBottom = yp + dypIns;
-    if (dypIns != dypDel)
+    if (redraw.invalidate_needed)
     {
-        // Have some bits to blt vertically. If the background isn't clear,
-        // but _fMark is set, still do the scroll, since _fMark is intended
-        // to avoid flashing (allowing offscreen drawing) and scrolling doesn't
-        // flash anyway.
-        if (_fClear)
-            rc.ypBottom = rcLoc.ypBottom;
-        else
-        {
-            rc = rcLoc;
-            rc.ypTop = LwMax(rc.ypTop, yp + LwMin(dypIns, dypDel));
-            Scroll(&rc, 0, dypIns - dypDel, _fMark ? kginMark : kginDraw);
-            rc.ypBottom = rc.ypTop;
-            rc.ypTop = yp;
-        }
+        RC dirty(redraw.invalidate.left, redraw.invalidate.top, redraw.invalidate.right, redraw.invalidate.bottom);
+        InvalRc(&dirty, redraw.invalidate_mode);
     }
-
-    if (!rc.FEmpty())
-        InvalRc(&rc, _fClear || _fMark ? kginMark : kginDraw);
-
-    _caretColumn.valid = 0;
+    if (active)
+        _caretColumn.valid = 0;
 }
-
 struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 {
     TextDocumentGraphicsObject *view;
@@ -799,8 +644,7 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 
     MMRichTextScrollLine First() const
     {
-        return {static_cast<MMI32>(view->_ilinDisp), static_cast<MMI32>(view->_cpDisp),
-                static_cast<MMI32>(view->_dypDisp), 0, 0, 0};
+        return {view->_viewport.index, view->_viewport.character, view->_viewport.top, 0, 0, 0};
     }
 };
 
@@ -828,14 +672,12 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
         host.Rethrow();
         if (result > 0)
         {
-            _ilinDisp = first.index;
-            _cpDisp = first.character;
-            _dypDisp = first.top;
+            _viewport = {first.index, first.character, first.top};
             dyp = moved;
         }
 
-        AssertIn(_cpDisp, 0, _ptxtb->CpMac());
-        _scrollPosition.vertical = _cpDisp;
+        AssertIn(_viewport.character, 0, _ptxtb->CpMac());
+        _scrollPosition.vertical = _viewport.character;
     }
 
     _SetScrollValues();
@@ -873,7 +715,7 @@ void TextDocumentGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    DrawLines(pgnv, prcClip, kdxpIndentTxtg - _scrollPosition.horizontal, 0, _ilinDisp);
+    DrawLines(pgnv, prcClip, kdxpIndentTxtg - _scrollPosition.horizontal, 0, _viewport.index);
     if (_selection.visible)
         _InvertSel(pgnv);
     _SetScrollValues();

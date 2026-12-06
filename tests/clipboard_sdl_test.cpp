@@ -94,9 +94,9 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     bool Init() { return _FInit(); }
     long Horizontal() const { return _scrollPosition.horizontal; }
     long Vertical() const { return _scrollPosition.vertical; }
-    long FirstLine() const { return _ilinDisp; }
-    long FirstCharacter() const { return _cpDisp; }
-    long Top() const { return _dypDisp; }
+    long FirstLine() const { return _viewport.index; }
+    long FirstCharacter() const { return _viewport.character; }
+    long Top() const { return _viewport.top; }
     const MMTextSelection &Selection() const { return _selection; }
     long LineTop(long index)
     {
@@ -456,6 +456,16 @@ int main()
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
     CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
     CHECK(richView->CharacterHitsMatch(12, false));
+
+    const auto anchoredTop = richView->Top();
+    const auto rowHeight = richView->LineTop(1);
+    achar prefix[] = {'q', '\r'};
+    richView->HideSel();
+    CHECK(target->FReplaceRgch(prefix, 2, 0, 0, &style));
+    CHECK(richView->FirstLine() == 7 && richView->FirstCharacter() == 14 && richView->Top() == anchoredTop + rowHeight);
+    CHECK(richView->CharacterHitsMatch(14, false));
+    CHECK(target->FReplaceRgch(pvNil, 0, 0, 2, &style));
+    CHECK(richView->FirstLine() == 6 && richView->FirstCharacter() == 12 && richView->Top() == anchoredTop);
 
     auto end = target->CpMac() - 1;
     CHECK(richView->LastLineMatches(11, end));

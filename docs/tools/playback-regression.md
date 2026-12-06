@@ -33175,3 +33175,32 @@ Fresh SDL and Marcus seek captures matched all 260 retained canvases and
 their retail pixel comparisons. Caption playback suite
 `20261205T235541Z-63f1165a` kept all 24 prior static and scrolling comparison
 statuses, including matched frame sequence and mixed PCM against retail.
+
+## C89 edit-driven rich-text reflow (6 December 2026)
+
+The rich-text fixture checks previous-row wrap changes, reuse of an
+unaffected suffix, anchored viewport offsets, refused cache growth and a
+native allocation error. It also checks scroll and invalidation rectangles
+for active and inactive views. The live SDL view inserts and deletes a
+paragraph above the viewport and verifies that the same text stays visible.
+A temporary differential fixture matched 48,000 edit reflows against the
+preceding implementation, including cached rows, viewport anchors,
+formatter calls and redraw plans.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 47 focused portable x64 checks passed, including the full C89 syntax
+check. Classic Win32 x86 and x64 each passed twelve focused checks.
+Native SDL passed nine of ten focused checks with the existing 24-pixel
+System font metrics mismatch in `font-gdi`.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261206T001045Z-1d0d06d6` completed six 60-frame captures and kept all 24
+prior static and scrolling comparison statuses, including matched frame
+sequence and mixed PCM against retail.

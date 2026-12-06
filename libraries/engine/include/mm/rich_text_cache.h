@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_RICH_TEXT_CACHE_H
 #define MM_ENGINE_RICH_TEXT_CACHE_H
 #include "collections.h"
+#include "pixel_raster.h"
 #include "rich_text_layout.h"
 
 #ifdef __cplusplus
@@ -49,6 +50,42 @@ typedef struct MMRichTextCacheServices
  * callback leaves any repaired or appended prefix in place. */
 int mm_rich_text_cache_lookup(MMRichTextLineCache *, int lookup, MMI32 key, int calculate,
                               const MMRichTextCacheServices *, MMRichTextLine *, MMI32 *index);
+
+typedef struct MMRichTextViewport
+{
+    MMI32 index, character, top;
+} MMRichTextViewport;
+
+typedef struct MMRichTextReflow
+{
+    MMI32 top, inserted_height, deleted_height;
+} MMRichTextReflow;
+
+typedef struct MMRichTextReflowServices
+{
+    MMRichTextCacheServices cache;
+    int (*paragraph_start)(void *, MMI32 character, int *);
+    int (*allocation_status)(void *); /* Optional native error after an unsuccessful insertion. */
+} MMRichTextReflowServices;
+
+/* Reflow after the document has already applied the edit. Kept rows retain
+ * their metrics and republish offsets on demand. A refused allocation can
+ * replace an old row in place. Callback errors leave a valid cache prefix
+ * and do not publish the viewport or damage. */
+int mm_rich_text_cache_reflow(MMRichTextLineCache *, MMI32 character, MMI32 inserted, MMI32 deleted,
+                              const MMRichTextReflowServices *, MMRichTextViewport *, MMRichTextReflow *);
+
+typedef struct MMRichTextRedraw
+{
+    MMPixelRect scroll, invalidate;
+    MMI32 scroll_y;
+    int scroll_mode, invalidate_mode, invalidate_needed;
+} MMRichTextRedraw;
+
+/* Plan a vertical scroll and redraw in view coordinates. Apply the scroll,
+ * if any, before invalidating the requested rectangle. */
+void mm_rich_text_reflow_redraw(const MMRichTextReflow *, const MMPixelRect *view, int active, int clear, int mark,
+                                MMRichTextRedraw *);
 
 #ifdef __cplusplus
 }

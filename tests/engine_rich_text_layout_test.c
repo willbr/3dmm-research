@@ -1,5 +1,6 @@
 #include "mm/caption_layout.h"
 #include "mm/caption_render.h"
+#include "mm/graphics_damage.h"
 #include "mm/rich_text_cache.h"
 #include "mm/rich_text_layout.h"
 #include <stdio.h>
@@ -569,6 +570,175 @@ static int test_rich_text_cache_failures(void)
     return 0;
 }
 
+static const MMRichTextLine old_reflow_rows[] = {
+    {0, 0, 4, 5, 10, 8}, {4, 10, 4, 6, 12, 9}, {8, 22, 4, 8, 14, 10},
+    {12, 36, 4, 9, 16, 12}, {16, 52, 2, 10, 9, 6}
+};
+
+static const MMRichTextLine new_reflow_rows[] = {
+    {0, 0, 3, -3, 9, 7}, {3, 9, 4, 1, 14, 11}, {7, 23, 3, 2, 11, 8},
+    {10, 34, 4, 8, 14, 10}, {14, 48, 4, 9, 16, 12}, {18, 64, 2, 10, 9, 6}
+};
+
+typedef struct ReflowProbe
+{
+    LineCacheProbe cache;
+    unsigned paragraphs, allocation_checks;
+    int allocation_error;
+} ReflowProbe;
+
+static int reflow_length(void *context, MMI32 *length)
+{
+    ReflowProbe *probe = context;
+    return cache_length(&probe->cache, length);
+}
+
+static int reflow_format(void *context, MMI32 cp, MMI32 top, MMRichTextLine *line)
+{
+    ReflowProbe *probe = context;
+    unsigned i;
+    ++probe->cache.formats;
+    for (i = 0; i < sizeof(new_reflow_rows) / sizeof(new_reflow_rows[0]); ++i)
+        if (new_reflow_rows[i].cpMin == cp && new_reflow_rows[i].dypTot == top)
+        {
+            *line = new_reflow_rows[i];
+            return 0;
+        }
+    return -82;
+}
+
+static int reflow_paragraph(void *context, MMI32 cp, int *start)
+{
+    ReflowProbe *probe = context;
+    ++probe->paragraphs;
+    if (cp != 4)
+        return -83;
+    *start = 0;
+    return 0;
+}
+
+static int reflow_allocation(void *context)
+{
+    ReflowProbe *probe = context;
+    ++probe->allocation_checks;
+    return probe->allocation_error;
+}
+
+static int seed_reflow_cache(MMRichTextLineCache *cache, ReflowProbe *probe, MMI32 count)
+{
+    MMStorageAllocator allocator = {NULL, cache_resize, cache_release};
+    MMI32 i;
+    allocator.context = &probe->cache;
+    CHECK(mm_rich_text_cache_init(cache, &allocator, 1) == MM_STORAGE_OK);
+    for (i = 0; i < count; ++i)
+        CHECK(mm_rich_text_cache_insert(cache, i, &old_reflow_rows[i]) == MM_STORAGE_OK);
+    cache->valid = count;
+    return 0;
+}
+
+static int test_rich_text_reflow(void)
+{
+    MMRichTextReflowServices host = {{NULL, reflow_length, reflow_format, NULL}, reflow_paragraph, reflow_allocation};
+    MMRichTextLineCache cache = {0};
+    MMRichTextViewport viewport;
+    MMRichTextReflow damage;
+    MMRichTextLine row;
+    ReflowProbe probe;
+    int mode;
+    host.cache.context = &probe;
+    for (mode = 0; mode < 4; ++mode)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.cache.length = 20;
+        CHECK(!seed_reflow_cache(&cache, &probe, 5));
+        viewport.index = mode == 1 ? 3 : 0;
+        viewport.character = mode == 1 ? 12 : 0;
+        viewport.top = mode == 1 ? 36 : 0;
+        if (mode >= 2)
+        {
+            CHECK(mm_storage_resize_exact(&cache.storage, 0, 5 * cache.rows.width, MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+            probe.cache.fail_resize = 1;
+        }
+
+        damage.top = damage.inserted_height = damage.deleted_height = -1;
+        probe.allocation_error = mode == 3 ? -84 : 0;
+        CHECK(mm_rich_text_cache_reflow(&cache, 5, 2, 0, &host, &viewport, &damage) == probe.allocation_error);
+        CHECK(probe.paragraphs == 1);
+        CHECK(mm_rich_text_cache_read(&cache, 0, &row) == MM_STORAGE_OK && row.ccp == 3 && row.dyp == 9);
+        if (mode == 0)
+        {
+            CHECK(cache.rows.count == 6 && cache.valid == 3 && probe.cache.formats == 4);
+            CHECK(damage.top == 0 && damage.inserted_height == 34 && damage.deleted_height == 22);
+            CHECK(mm_rich_text_cache_read(&cache, 3, &row) == MM_STORAGE_OK && row.cpMin == 8 && row.xpLeft == 8);
+        }
+        else if (mode == 1)
+        {
+            CHECK(cache.rows.count == 6 && cache.valid == 5 && probe.cache.formats == 4);
+            CHECK(viewport.index == 4 && viewport.character == 14 && viewport.top == 48);
+            CHECK(damage.top == 0 && damage.inserted_height == 0 && damage.deleted_height == 0);
+        }
+        else if (mode == 2)
+        {
+            CHECK(cache.rows.count == 5 && cache.valid == 5 && probe.cache.formats == 6 && probe.allocation_checks == 3);
+            CHECK(damage.top == 0 && damage.inserted_height == 0x7fff && damage.deleted_height == 61);
+            CHECK(mm_rich_text_cache_read(&cache, 4, &row) == MM_STORAGE_OK && row.cpMin == 14 && row.dypTot == 48);
+        }
+        else
+        {
+            CHECK(cache.rows.count == 5 && cache.valid == 2 && probe.allocation_checks == 1);
+            CHECK(viewport.index == 0 && viewport.character == 0 && viewport.top == 0);
+            CHECK(damage.top == -1 && damage.inserted_height == -1 && damage.deleted_height == -1);
+        }
+        CHECK(mm_rich_text_cache_dispose(&cache) == MM_STORAGE_OK);
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    probe.cache.length = 19;
+    CHECK(!seed_reflow_cache(&cache, &probe, 1));
+    CHECK(!mm_rich_text_cache_reflow(&cache, 9, 1, 0, &host, &viewport, &damage));
+    CHECK(!cache.rows.count && !cache.valid && !probe.cache.formats && !probe.paragraphs);
+    CHECK(damage.top == 0 && damage.deleted_height == 10 && damage.inserted_height == 0x7fff);
+    CHECK(mm_rich_text_cache_dispose(&cache) == MM_STORAGE_OK);
+    return 0;
+}
+
+static int test_rich_text_reflow_redraw(void)
+{
+    static const struct
+    {
+        MMRichTextReflow damage;
+        int active, clear, mark;
+        MMI32 top, bottom, scroll_y, scroll_top;
+        int redraw, mode;
+    } cases[] = {
+        {{8, 5, 10}, 0, 0, 0, 8, 90, 0, 0, 1, MM_GRAPHICS_DAMAGE_DEFAULT},
+        {{4, 8, 8}, 0, 0, 0, 4, 12, 0, 0, 1, MM_GRAPHICS_DAMAGE_DEFAULT},
+        {{4, 8, 8}, 1, 0, 0, 4, 12, 0, 0, 1, MM_GRAPHICS_DAMAGE_DRAW},
+        {{-4, 5, 2}, 1, 1, 0, -4, 90, 0, 0, 1, MM_GRAPHICS_DAMAGE_MARK},
+        {{8, 10, 5}, 1, 0, 0, 8, 13, 5, 13, 1, MM_GRAPHICS_DAMAGE_DRAW},
+        {{-12, 3, 20}, 1, 0, 1, -12, 0, -17, 0, 1, MM_GRAPHICS_DAMAGE_MARK},
+        {{8, 0, 0}, 1, 0, 0, 8, 8, 0, 0, 0, MM_GRAPHICS_DAMAGE_DRAW}
+    };
+    MMPixelRect view = {2, 0, 102, 90};
+    MMRichTextRedraw redraw;
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        mm_rich_text_reflow_redraw(&cases[i].damage, &view, cases[i].active, cases[i].clear, cases[i].mark, &redraw);
+        CHECK(redraw.invalidate.left == view.left && redraw.invalidate.right == view.right);
+        CHECK(redraw.invalidate.top == cases[i].top && redraw.invalidate.bottom == cases[i].bottom);
+        CHECK(redraw.invalidate_needed == cases[i].redraw && redraw.invalidate_mode == cases[i].mode);
+        CHECK(redraw.scroll_y == cases[i].scroll_y);
+        if (redraw.scroll_y)
+        {
+            CHECK(redraw.scroll.left == view.left && redraw.scroll.right == view.right);
+            CHECK(redraw.scroll.top == cases[i].scroll_top && redraw.scroll.bottom == view.bottom);
+            CHECK(redraw.scroll_mode == cases[i].mode);
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     Host h;
@@ -583,6 +753,8 @@ int main(void)
     CHECK(!test_rich_text_drawing());
     CHECK(!test_rich_text_line_cache());
     CHECK(!test_rich_text_cache_failures());
+    CHECK(!test_rich_text_reflow());
+    CHECK(!test_rich_text_reflow_redraw());
     for (ch = 0; ch < 65536U; ++ch)
     {
         MMU32 expected = ch == '\r' ? 22 : ch == '\n' ? 24 : ch == '\t' ? 52 :

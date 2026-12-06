@@ -4483,8 +4483,11 @@ also receives non-drawing runs for caret placement.
 with current character and height offsets. It searches that prefix, repairs
 offsets on reused rows and calls the shared formatter when a requested row
 is missing. If storage growth fails, the lookup still returns the calculated
-row and retains its stored prefix. Kauai supplies allocation and document and
-font bindings. Edit-driven reformatting uses the cache's row operations.
+row and retains its stored prefix. After an edit, the cache rechecks the prior
+row and preserves rows once the new formatting meets the old suffix. It owns
+the viewport anchor calculation and derives scroll and invalidation bounds
+from the changed row heights. Kauai supplies allocation, document and font
+bindings, and executes native scroll and redraw effects.
 
 `kauai/src/rich_text_layout.h` binds native document and graphics providers.
 It retains typed character and style storage, copies the run style and marshals

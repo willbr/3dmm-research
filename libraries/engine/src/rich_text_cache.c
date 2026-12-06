@@ -1,6 +1,7 @@
 /* Rich-text cache traversal converted from Kauai rtxt2.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/rich_text_cache.h"
+#include "mm/graphics_damage.h"
 #include "mm/wide.h"
 #include <string.h>
 
@@ -205,4 +206,183 @@ publish:
     if (index)
         *index = match;
     return 0;
+}
+
+static MMI32 difference(MMI32 a, MMI32 b)
+{
+    return mm_signed_word((MMU32)a - (MMU32)b);
+}
+
+static MMI32 maximum(MMI32 a, MMI32 b)
+{
+    return a > b ? a : b;
+}
+
+static int take_row(MMRichTextLineCache *cache, MMI32 index, MMRichTextLine *line)
+{
+    if (mm_rich_text_cache_read(cache, index, line) != MM_STORAGE_OK)
+        return -1;
+    return mm_rich_text_cache_delete(cache, index) == MM_STORAGE_OK ? 0 : -1;
+}
+
+int mm_rich_text_cache_reflow(MMRichTextLineCache *cache, MMI32 character, MMI32 inserted, MMI32 deleted,
+                              const MMRichTextReflowServices *host, MMRichTextViewport *viewport,
+                              MMRichTextReflow *damage)
+{
+    enum { DAMAGE_THROUGH_VIEW = 0x7fff };
+    const MMRichTextCacheServices *services = &host->cache;
+    void *context = services->context;
+    MMRichTextViewport next_view = *viewport;
+    MMRichTextReflow result = {0};
+    MMRichTextLine old, row, formatted;
+    MMI32 index, length, removed = 0, cp, top, next_cp, offset;
+    int status, paragraph;
+
+    status = services->length(context, &length);
+    if (status < 0)
+        return status;
+    status = mm_rich_text_cache_lookup(cache, MM_RICH_CACHE_BY_CHARACTER, character, 0, services, &old, &index);
+    if (status < 0)
+        return status;
+    if (character >= advance(old.cpMin, old.ccp))
+    {
+        /* An uncached edit falls back to the beginning of the last stored row. */
+        offset = difference(character, old.cpMin);
+        inserted = advance(inserted, offset);
+        deleted = advance(deleted, offset);
+        character = old.cpMin;
+    }
+    if (index > 0)
+    {
+        status = host->paragraph_start(context, old.cpMin, &paragraph);
+        if (status < 0)
+            return status;
+        if (!paragraph)
+        {
+            status = mm_rich_text_cache_lookup(cache, MM_RICH_CACHE_BY_INDEX, index - 1, 1, services, &row, NULL);
+            if (status < 0)
+                return status;
+            status = services->format(context, row.cpMin, row.dypTot, &formatted);
+            if (status < 0)
+                return status;
+            if (formatted.ccp != row.ccp)
+            {
+                old = row;
+                --index;
+            }
+        }
+    }
+
+    cache->valid = index;
+    while ((MMU32)index < cache->rows.count && advance(old.cpMin, removed) <= advance(character, deleted))
+    {
+        status = take_row(cache, index, &row);
+        if (status < 0)
+            return status;
+        removed = advance(removed, row.ccp);
+        result.deleted_height = advance(result.deleted_height, row.dyp);
+    }
+    cp = old.cpMin;
+    top = old.dypTot;
+    next_cp = (MMU32)index < cache->rows.count ? advance(advance(cp, removed), difference(inserted, deleted)) : length;
+    for (;;)
+    {
+        while ((MMU32)index < cache->rows.count && next_cp < cp)
+        {
+            status = take_row(cache, index, &row);
+            if (status < 0)
+                return status;
+            next_cp = advance(next_cp, row.ccp);
+            result.deleted_height = advance(result.deleted_height, row.dyp);
+        }
+        if ((MMU32)index == cache->rows.count)
+        {
+            if (next_cp < length)
+                result.deleted_height = DAMAGE_THROUGH_VIEW;
+            if (cp < length)
+                result.inserted_height = DAMAGE_THROUGH_VIEW;
+            break;
+        }
+        if (cp == next_cp)
+            break;
+
+        status = services->format(context, cp, top, &formatted);
+        if (status < 0)
+            return status;
+        if (formatted.ccp <= 0 || formatted.dyp <= 0)
+            return MM_RICH_RUN_STALLED;
+        if (mm_rich_text_cache_insert(cache, index, &formatted) != MM_STORAGE_OK)
+        {
+            /* An ordinary allocation failure reuses the next old row's slot. */
+            if (host->allocation_status)
+            {
+                status = host->allocation_status(context);
+                if (status < 0)
+                    return status;
+            }
+            if (mm_rich_text_cache_read(cache, index, &row) != MM_STORAGE_OK ||
+                mm_rich_text_cache_put(cache, index, &formatted) != MM_STORAGE_OK)
+                return -1;
+            next_cp = advance(next_cp, row.ccp);
+            result.deleted_height = advance(result.deleted_height, row.dyp);
+        }
+        result.inserted_height = advance(result.inserted_height, formatted.dyp);
+        cp = advance(cp, formatted.ccp);
+        top = advance(top, formatted.dyp);
+        cache->valid = ++index;
+    }
+
+    if (next_view.character <= old.cpMin)
+        result.top = difference(old.dypTot, next_view.top);
+    else
+    {
+        if (next_view.character > character)
+        {
+            if (next_view.character >= advance(character, deleted))
+                next_view.character = advance(next_view.character, difference(inserted, deleted));
+            else if (next_view.character >= advance(character, inserted))
+                next_view.character = advance(character, inserted);
+        }
+        status = mm_rich_text_cache_lookup(cache, MM_RICH_CACHE_BY_CHARACTER, next_view.character, 1,
+                                           services, &row, &next_view.index);
+        if (status < 0)
+            return status;
+        next_view.character = row.cpMin;
+        next_view.top = row.dypTot;
+        result.deleted_height = maximum(0, difference(advance(old.dypTot, result.deleted_height), row.dypTot));
+        result.inserted_height = maximum(0, difference(advance(old.dypTot, result.inserted_height), row.dypTot));
+    }
+    *viewport = next_view;
+    if (damage)
+        *damage = result;
+    return 0;
+}
+
+void mm_rich_text_reflow_redraw(const MMRichTextReflow *damage, const MMPixelRect *view, int active, int clear,
+                                int mark, MMRichTextRedraw *redraw)
+{
+    const MMI32 inserted = damage->inserted_height, deleted = damage->deleted_height;
+    MMPixelRect dirty = *view;
+    memset(redraw, 0, sizeof(*redraw));
+    dirty.top = damage->top;
+    if (active || inserted == deleted)
+        dirty.bottom = advance(damage->top, inserted);
+    if (active && inserted != deleted)
+    {
+        if (clear)
+            dirty.bottom = view->bottom;
+        else
+        {
+            MMI32 shared = inserted < deleted ? inserted : deleted;
+            redraw->scroll = *view;
+            redraw->scroll.top = maximum(view->top, advance(damage->top, shared));
+            redraw->scroll_y = difference(inserted, deleted);
+            redraw->scroll_mode = mark ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_DRAW;
+            dirty.bottom = redraw->scroll.top;
+        }
+    }
+    redraw->invalidate = dirty;
+    redraw->invalidate_mode = !active ? MM_GRAPHICS_DAMAGE_DEFAULT :
+                              clear || mark ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_DRAW;
+    redraw->invalidate_needed = !active || (dirty.left < dirty.right && dirty.top < dirty.bottom);
 }

@@ -3524,8 +3524,12 @@ character steps in rich text and byte steps in the stream view.
 C89 now owns the rich-text line cache. It finds rows by character, height or
 index, repairs offsets on reused rows, and formats missing rows lazily. A
 lookup still returns the requested row when it cannot store that row.
-Next, move edit-driven rich-text reformatting into C89. Preserve previous-row
-rechecks, reuse of unaffected rows, viewport anchoring and damage heights.
+C89 now reflows the rich-text cache after edits. It rechecks the previous row,
+reuses an unaffected suffix, and keeps the viewport anchored to the same text.
+It computes redraw bounds and when to scroll existing pixels. Kauai applies
+the scroll and invalidation through the native view.
+Next, move mouse selection tracking in the rich-text and byte-stream views
+into C89, including drag autoscroll and rich-text word selection.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

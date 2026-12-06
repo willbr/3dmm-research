@@ -1593,7 +1593,7 @@ bool TextBoxGobject::FNeedToScroll()
     // Get the height of the remaining text
     //
     GetNaturalSize(pvNil, &dyp);
-    dyp -= _dypDisp;
+    dyp -= _viewport.top;
     GetRc(&rc, cooLocal);
 
     //
