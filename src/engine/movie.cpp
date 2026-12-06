@@ -2143,27 +2143,10 @@ bool Movie::FCmdRender(PCommand pcmd)
             }
             break;
         case MM_PLAYBACK_PRESENT_FRAME:
-            Pscen()->Enable(fscenTboxes);
-            Pscen()->Disable(fscenActrs);
-            reply.success = Pscen()->FGotoFrm(Pscen()->Nfrm());
-            Pscen()->Enable(fscenActrs);
+            reply.success = Pscen()->_FPreparePlaybackFrame();
             break;
         case MM_PLAYBACK_DISPLAY_FRAME:
-            MarkViews();
-#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-            if (_playbackFrameObserver)
-                _playbackFrameObserver(this);
-#endif
-            Pmcc()->UpdateScrollbars();
-            if (FSoundsEnabled())
-                mm_frame_sound_queue_play(SoundQueue());
-            else
-                mm_frame_sound_queue_clear(SoundQueue());
-            vpappb->UpdateMarked();
-#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-            if (_playbackTest.active)
-                _RecordPlaybackTestFrame();
-#endif
+            _DisplayPlaybackFrame();
             break;
         case MM_PLAYBACK_QUERY_SCROLLING:
             for (long index = 0;; ++index)
@@ -2232,6 +2215,48 @@ bool Movie::FCmdRender(PCommand pcmd)
         }
         AssertDo(mm_playback_complete(&evaluator, &reply), "No playback command to complete");
     }
+}
+
+void Movie::_DisplayPlaybackFrame()
+{
+    struct DisplayHost : DocumentStorageHost
+    {
+        PMovie movie;
+        explicit DisplayHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+    } host(this);
+    const MMMovieFrameDisplayServices services{&host, [](void *context, MMMovieFrameDisplayEffect effect) {
+        auto &h = *static_cast<DisplayHost *>(context);
+        auto movie = h.movie;
+        return h.Guard([&] {
+            switch (effect)
+            {
+            case MM_MOVIE_FRAME_RENDER_VIEWS:
+                movie->MarkViews();
+                break;
+            case MM_MOVIE_FRAME_OBSERVE:
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+                if (movie->_playbackFrameObserver)
+                    movie->_playbackFrameObserver(movie);
+#endif
+                break;
+            case MM_MOVIE_FRAME_UPDATE_SCROLLBARS:
+                movie->Pmcc()->UpdateScrollbars();
+                break;
+            case MM_MOVIE_FRAME_PRESENT:
+                vpappb->UpdateMarked();
+                break;
+            case MM_MOVIE_FRAME_RECORD:
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+                if (movie->_playbackTest.active)
+                    movie->_RecordPlaybackTestFrame();
+#endif
+                break;
+            }
+            return 1;
+        });
+    }};
+    mm_movie_runtime_display_frame(&_runtime, &_playback, &services);
+    host.Rethrow();
 }
 
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)

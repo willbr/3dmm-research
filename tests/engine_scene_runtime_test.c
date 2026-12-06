@@ -431,9 +431,36 @@ static void prerenders(void)
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);
 }
+static void prepares_playback_frame(void)
+{
+    Fixture f = {0};
+    const MMU32 other_effects = MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_PAUSES;
+    int fail;
+    for (fail = 0; fail < 2; ++fail)
+    {
+        init(&f);
+        add_members(&f, MM_SCENE_ACTORS, 1);
+        add_members(&f, MM_SCENE_TEXTS, 2);
+        f.playing = 1;
+        f.actors[0].fail = 1;
+        f.texts[1].fail = fail;
+        f.owner.data.currentFrame = 4;
+        f.owner.runtime.disabled = other_effects | MM_SCENE_EFFECT_TEXTS;
+        if (fail)
+            f.owner.runtime.disabled |= MM_SCENE_EFFECT_ACTORS;
+        CHECK(mm_scene_prepare_playback_frame(&f.services) == !fail);
+        CHECK(f.owner.data.currentFrame == 4 && f.owner.runtime.disabled == other_effects);
+        CHECK(!f.snapshots && f.used == (fail ? 2 : 3) && f.ops[0] == 43 && f.ops[1] == 44);
+        CHECK(f.notices[MM_SCENE_INVALIDATE] == !fail);
+    }
+    mm_scene_track_dispose(f.frames);
+    mm_scene_owner_remove_background(&f.owner);
+}
+
 int main(void)
 {
     seeks();
+    prepares_playback_frame();
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, partial failures, range and two-pass prerender policy passed.");

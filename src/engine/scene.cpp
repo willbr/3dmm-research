@@ -593,6 +593,14 @@ bool Scene::FGotoFrm(long nfrm)
     return mm_scene_goto(nfrm, &services) != 0;
 }
 
+bool Scene::_FPreparePlaybackFrame()
+{
+    AssertThis(0);
+    auto services = _RuntimeServices();
+    services.movie = Pmvie()->MovieSession();
+    return mm_scene_prepare_playback_frame(&services) != 0;
+}
+
 /****************************************************
  *
  * This function is an optimization which could be completely

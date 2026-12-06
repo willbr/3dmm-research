@@ -74,6 +74,23 @@ extern "C"
      * dispatch. View and scene state are read at the point each command uses
      * them. Returns zero only if the evaluator protocol fails. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
+    typedef enum MMMovieFrameDisplayEffect
+    {
+        MM_MOVIE_FRAME_RENDER_VIEWS,
+        MM_MOVIE_FRAME_OBSERVE,
+        MM_MOVIE_FRAME_UPDATE_SCROLLBARS,
+        MM_MOVIE_FRAME_PRESENT,
+        MM_MOVIE_FRAME_RECORD
+    } MMMovieFrameDisplayEffect;
+    typedef struct MMMovieFrameDisplayServices
+    {
+        void *context;
+        int (*effect)(void *, MMMovieFrameDisplayEffect);
+    } MMMovieFrameDisplayServices;
+    /* Observe the rendered frame before updating the UI. Read the live sound
+     * setting after the scrollbar update, then present and record the frame.
+     * Negative effect status stops dispatch without undoing completed effects. */
+    int mm_movie_runtime_display_frame(MMMovieRuntime *, const MMPlaybackState *, const MMMovieFrameDisplayServices *);
     void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *));
 #ifdef __cplusplus
 }

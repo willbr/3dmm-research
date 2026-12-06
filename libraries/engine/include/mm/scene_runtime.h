@@ -51,6 +51,9 @@ extern "C"
         void (*notice)(void *, int notice, int value);
     } MMSceneRuntimeServices;
     int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *);
+    /* Refresh the current frame's captions with actor evaluation disabled.
+     * Enable actor evaluation again even if the refresh fails. */
+    int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *);
     int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *);
     int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServices *);
     void mm_scene_move_first(MMSceneOwner *, MMI32 target);

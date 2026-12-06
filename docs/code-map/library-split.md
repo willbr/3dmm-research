@@ -6389,6 +6389,12 @@ the opening view before playing background or queued frame sound.
 It also handles user-paused stops and uses the sound setting after
 the last host effect to choose between playback and discard.
 
+Playback frame preparation in `scene_runtime.c` refreshes the captions
+at the current frame with actor evaluation disabled, then enables actor
+evaluation again. The display sequence in `movie_runtime.c` renders and
+observes the frame, refreshes scrollbars, dispatches sound using the live
+setting, and presents before recording batch progress.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

@@ -133,6 +133,14 @@ void mm_movie_runtime_playback_start_failed(MMPlaybackState *playback, MMFrameSo
     playback->soundsEnabled = playback->oldSoundsEnabled;
 }
 
+static void dispatch_frame_sounds(MMFrameSoundQueue *sounds, int enabled)
+{
+    if (enabled)
+        mm_frame_sound_queue_play(sounds);
+    else
+        mm_frame_sound_queue_clear(sounds);
+}
+
 int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMoviePlayServices *s)
 {
     const MMMovieScenes *scenes = s->scenes->state;
@@ -207,10 +215,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             s->background_sound(scenes->open);
             break;
         case MM_PLAY_DISPATCH_SOUNDS:
-            if (command.flag)
-                mm_frame_sound_queue_play(sounds);
-            else
-                mm_frame_sound_queue_clear(sounds);
+            dispatch_frame_sounds(sounds, command.flag);
             break;
         case MM_PLAY_FINISHED:
             return 1;
@@ -220,3 +225,23 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
     }
     return 0;
 }
+
+#define FRAME_DISPLAY_TRY(operation) do { \
+    status = s->effect(s->context, MM_MOVIE_FRAME_##operation); \
+    if (status < 0) return status; \
+} while (0)
+
+int mm_movie_runtime_display_frame(MMMovieRuntime *runtime, const MMPlaybackState *playback,
+                                   const MMMovieFrameDisplayServices *s)
+{
+    int status;
+    FRAME_DISPLAY_TRY(RENDER_VIEWS);
+    FRAME_DISPLAY_TRY(OBSERVE);
+    FRAME_DISPLAY_TRY(UPDATE_SCROLLBARS);
+    dispatch_frame_sounds(&runtime->sounds, playback->soundsEnabled);
+    FRAME_DISPLAY_TRY(PRESENT);
+    FRAME_DISPLAY_TRY(RECORD);
+    return 1;
+}
+
+#undef FRAME_DISPLAY_TRY

@@ -1407,8 +1407,22 @@ typedef struct PlayRuntimeFixture
     MMMovieState movie;
     MMSceneState scene;
     SoundOutputFixture output;
-    int alarm_ok, prepare_ok, mute;
+    int alarm_ok, prepare_ok, mute, display_fail;
 } PlayRuntimeFixture;
+static void play_runtime_init_queue(PlayRuntimeFixture *f)
+{
+    MMFrameSoundQueue *queue = &f->runtime.sounds;
+    f->output.refs = 1;
+    mm_frame_sound_queue_prepare(queue);
+    CHECK(mm_frame_sound_queue_init(queue, NULL, output_retain, output_release, 0));
+    queue->output.context = &f->output;
+    queue->output.stop_class = output_stop_class;
+    queue->output.begin = output_begin;
+    queue->output.play = output_play;
+    queue->output.end = output_end;
+    queue->duration = MM_FRAME_SOUND_LONG;
+}
+
 static int play_runtime_queue(PlayRuntimeFixture *f)
 {
     MMFrameSoundRequest request = {NULL, 2, 0, 500, 6, 15, 0, 1, 1};
@@ -1529,15 +1543,7 @@ static void check_play_runtime(void)
         f.playback.playing = scenario >= FROZEN;
         f.runtime.transport.paused = scenario == FROZEN;
         f.playback.pausing = scenario == CLICK_WAIT;
-        f.output.refs = 1;
-        mm_frame_sound_queue_prepare(queue);
-        CHECK(mm_frame_sound_queue_init(queue, NULL, output_retain, output_release, 0));
-        queue->output.context = &f.output;
-        queue->output.stop_class = output_stop_class;
-        queue->output.begin = output_begin;
-        queue->output.play = output_play;
-        queue->output.end = output_end;
-        queue->duration = MM_FRAME_SOUND_LONG;
+        play_runtime_init_queue(&f);
         CHECK(play_runtime_queue(&f));
 
         CHECK(mm_movie_runtime_play(&f.runtime, &f.playback, &s));
@@ -1548,6 +1554,49 @@ static void check_play_runtime(void)
         CHECK(f.scene.currentFrame == (scenario == REWIND ? -2 : 2));
         CHECK(queue->count == (unsigned)(scenario == EMPTY || scenario == FROZEN));
         mm_frame_sound_queue_dispose(queue);
+        CHECK(f.output.refs == 1);
+    }
+}
+
+static int display_frame(void *p, MMMovieFrameDisplayEffect effect)
+{
+    static const char trace[] = "ROSPT";
+    PlayRuntimeFixture *f = p;
+    CHECK((unsigned)effect < sizeof(trace) - 1);
+    output_record(&f->output, trace[effect]);
+    if (effect == MM_MOVIE_FRAME_UPDATE_SCROLLBARS)
+        f->playback.soundsEnabled = !f->mute;
+    if (effect == MM_MOVIE_FRAME_PRESENT)
+        CHECK(!f->runtime.sounds.count && f->output.refs == 1);
+    return (int)effect + 1 == f->display_fail ? -19 : 1;
+}
+static void check_display_frame(void)
+{
+    static const struct DisplayCase
+    {
+        int fail, mute;
+        const char *trace;
+    } cases[] = {
+        {0, 0, "ROSBirEPT"}, {0, 1, "ROSrPT"},
+        {1, 0, "R"}, {2, 0, "RO"}, {3, 0, "ROS"},
+        {4, 0, "ROSBirEP"}, {5, 0, "ROSBirEPT"}
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        const struct DisplayCase *test = &cases[i];
+        PlayRuntimeFixture f = {0};
+        MMMovieFrameDisplayServices s = {NULL, display_frame};
+        s.context = &f;
+        f.display_fail = test->fail;
+        f.mute = test->mute;
+        f.playback.soundsEnabled = test->mute;
+        play_runtime_init_queue(&f);
+        CHECK(play_runtime_queue(&f));
+        CHECK(mm_movie_runtime_display_frame(&f.runtime, &f.playback, &s) == (test->fail ? -19 : 1));
+        output_expect(&f.output, test->trace);
+        CHECK(f.runtime.sounds.count == (unsigned)(test->fail >= 1 && test->fail <= 3));
+        mm_frame_sound_queue_dispose(&f.runtime.sounds);
         CHECK(f.output.refs == 1);
     }
 }
@@ -1640,6 +1689,7 @@ int main(void)
     check_sound_output();
     check_startup_failure();
     check_play_runtime();
+    check_display_frame();
     check_caption_render();
     check_caption_owner();
     check_timing_input();

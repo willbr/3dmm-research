@@ -579,6 +579,7 @@ class Movie : public Movie_PAR
     MMMovieUndoServices _UndoServices();
     MMMovieEditServices _EditServices();
     void _RefreshViews(MMMovieViewRefresh refresh);
+    void _DisplayPlaybackFrame();
     bool _FPasteActorClipboard(const struct MMActorClipboard &);
     MMMovieContentServices _ContentServices(const MMMovieSaveServices * = nullptr,
                                             const struct MMSceneContentServices * = nullptr);

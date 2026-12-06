@@ -216,6 +216,17 @@ int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *s)
     services.published = published_seek;
     return mm_movie_session_seek_live(s->movie, &owner->runtime.publication, target, &services) == MM_MOVIE_OK;
 }
+int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *s)
+{
+    MMSceneOwner *owner = s->events.owner;
+    int result;
+    owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_TEXTS;
+    owner->runtime.disabled |= MM_SCENE_EFFECT_ACTORS;
+    result = mm_scene_goto(owner->data.currentFrame, s);
+    owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_ACTORS;
+    return result;
+}
+
 int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;

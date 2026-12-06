@@ -3669,8 +3669,10 @@ authored first frame and distinguishes an initial alarm failure from
 a preparation failure that must stop through the running clock.
 C89 now drives the play-button commands, including the opening
 refresh, sound dispatch, and stopping a movie while its clock is frozen.
-Next, move playback's rendered-frame publication into C89, including
-scrollbar refresh, sound dispatch, and presentation order.
+C89 now prepares playback captions for display and publishes the
+rendered frame in order. It updates the scrollbars, dispatches frame
+sound, and presents before recording batch progress.
+Next, move playback's caption scroll scan and step into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

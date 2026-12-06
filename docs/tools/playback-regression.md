@@ -34463,3 +34463,33 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio playback frame publication (6 December 2026)
+
+The C89 fixtures verify caption refresh with actor evaluation suspended,
+actor evaluation reenabled after either refresh result, and the order of
+rendering, observation, scrollbar refresh, sound, presentation, and batch
+frame recording. The sound decision uses the setting after scrollbar
+refresh.
+
+SDL Studio matched the preceding build across 120 stepped canvases and
+their frame observer events for the sampled-audio and scrolling-caption
+movies. All four sampled-audio requests matched. Classic Studio matched
+the preceding opening and rewind frame and sound sequences, and both
+viewports matched retail exactly. The 2x Studio and movie-only workflow
+passed. Eighteen of 21 captures matched the preceding build exactly.
+Three captures differed within scrolling captions after playback resumed.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. The portable checks passed 84 of 85 on
+the first run. The intermittent `movie-save-load` template construction
+mismatch passed on an isolated retry. Classic Win32 passed 25 x64 and
+ten x86 checks. Native SDL passed 22 of 23 checks and reproduced the
+existing System font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T190405Z-1e3859a3` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.
