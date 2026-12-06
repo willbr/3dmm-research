@@ -12,6 +12,7 @@
 //
 
 #include <ctime>
+#include <cstring>
 #include <exception>
 #include "studio.h"
 #include "document_storage_host.h"
@@ -75,6 +76,14 @@ struct Studio::ControlHost : DocumentStorageHost
         auto &studio = host.studio;
         auto app = static_cast<Application *>(vpappb);
         auto control = static_cast<PKidspaceGraphicObject>(request->control);
+        if (effect == MM_STUDIO_PLAY_SCENE_BUSY && !request->value)
+        {
+            auto pending = host.exception;
+            int ended = host.Guard([&] { app->EndLongOp(); return 1; });
+            if (pending)
+                host.exception = pending;
+            return ended;
+        }
         return host.Guard([&]() -> int {
             switch (effect)
             {
@@ -177,6 +186,32 @@ struct Studio::ControlHost : DocumentStorageHost
             case MM_STUDIO_PLAY_SET_RESPECT_GROUND: host.toolView->SetFRespectGround(request->value != 0); break;
             case MM_STUDIO_PLAY_TEXT_MODE: return host.toolView->FTextMode();
             case MM_STUDIO_PLAY_QUEUE_CLICK: vpcex->EnqueueCid(cidClicked, control, pvNil, pvNil); break;
+            case MM_STUDIO_PLAY_SCENE_BUSY: app->BeginLongOp(); break;
+            case MM_STUDIO_PLAY_ADD_BACKGROUND:
+            {
+                TAG tag;
+                TagFromCore(&tag, *request->background);
+                return studio._pmvie->FAddScen(&tag);
+            }
+            case MM_STUDIO_PLAY_INSERT_TEXT_BOX:
+            {
+                const auto &bounds = *request->text_bounds;
+                RC rect;
+                rect.Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
+                return studio._pmvie->FInsTbox(&rect, request->value != 0);
+            }
+            case MM_STUDIO_PLAY_QUEUE_SCENE:
+            {
+                Command command{};
+                command.cid = cidNewScene;
+                command.pcmh = &studio;
+                const auto &background = *request->background;
+                const TAGOnFile wire{background.sid, 0, background.type, background.number};
+                static_assert(sizeof(command.rglw) == sizeof(wire), "Studio scene command holds four tag words");
+                std::memcpy(command.rglw, &wire, sizeof(wire));
+                vpcex->EnqueueCmd(&command);
+                break;
+            }
             }
             return 1;
         });
@@ -289,7 +324,7 @@ ON_CID_GEN(cidXYAxis, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidXZAxis, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidSetTool, &Studio::FCmdSetTool, pvNil)
 ON_CID_GEN(cidPlay, &Studio::FCmdPlay, pvNil)
-ON_CID_GEN(cidNewScene, &Studio::FCmdNewScene, pvNil)
+ON_CID_GEN(cidNewScene, &Studio::FCmdCreateContent, pvNil)
 ON_CID_GEN(cidRespectGround, &Studio::FCmdMovement, pvNil)
 ON_CID_GEN(cidPauseUntilClick, &Studio::FCmdPause, pvNil)
 ON_CID_GEN(cidPauseForSound, &Studio::FCmdPause, pvNil)
@@ -320,7 +355,7 @@ ON_CID_GEN(cidHelpBook, &Studio::FCmdHelpBook, pvNil)
 ON_CID_GEN(cidMovieGoto, &Studio::FCmdMovieGoto, pvNil)
 ON_CID_GEN(cidLoadProjectMovie, &Studio::FCmdLoadProjectMovie, pvNil)
 ON_CID_GEN(cidSoundsEnabled, &Studio::FCmdSoundsEnabled, pvNil)
-ON_CID_GEN(cidCreateTbox, &Studio::FCmdCreateTbox, pvNil)
+ON_CID_GEN(cidCreateTbox, &Studio::FCmdCreateContent, pvNil)
 ON_CID_GEN(cidActorEaselOpen, &Studio::FCmdActorEaselOpen, pvNil)
 ON_CID_GEN(cidListenerEaselOpen, &Studio::FCmdListenerEaselOpen, pvNil)
 #ifdef DEBUG
@@ -867,50 +902,33 @@ bool Studio::FCmdPlay(PCommand pcmd)
     return fTrue;
 }
 
-/***************************************************************************
- *
- * Handle New Scene command
- *
- * Parameters:
- *  pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- **************************************************************************/
-bool Studio::FCmdNewScene(PCommand pcmd)
+bool Studio::FCmdCreateContent(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
+    static_assert(cidNewScene == MM_STUDIO_CREATE_SCENE && cidCreateTbox == MM_STUDIO_CREATE_TEXT_BOX,
+                  "Studio creation commands");
+    static_assert(offsetof(TAGOnFile, sid) == 0 && offsetof(TAGOnFile, ctg) == 8 && offsetof(TAGOnFile, cno) == 12,
+                  "Studio scene tag word order");
+    static_assert(kxpDefaultTbox == MM_BOX_DEFAULT_LEFT && kypDefaultTbox == MM_BOX_DEFAULT_TOP &&
+                      kdxpDefaultTbox == MM_BOX_DEFAULT_WIDTH && kdypDefaultTbox == MM_BOX_DEFAULT_HEIGHT,
+                  "Studio text-box bounds");
 
-    TAG tag;
-    bool fEnable;
+    MMI32 arguments[4];
+    static_assert(sizeof(arguments) == sizeof(pcmd->rglw), "Studio creation command arguments");
+    std::memcpy(arguments, pcmd->rglw, sizeof(arguments));
+    ControlHost host(*this);
+    int handled = mm_studio_create_command(pcmd->cid, arguments, &host.services);
+    host.Rethrow();
+    return handled > 0;
+}
 
-    vapp.BeginLongOp();
-
-    // BrowserBackground::_ApplySelection packs the picked scene's tag as
-    // TAGOnFile (16 bytes) into pcmd->rglw with pcrf elided. Reconstruct the
-    // runtime TAG here. We can't just cast via PTAG because on x64 TAG is 24
-    // bytes (pcrf is an 8-byte pointer plus 4 bytes of alignment padding)
-    // and rglw is only 16 bytes -- the cast would read 8 bytes of garbage
-    // off the end. See stdiobrw.cpp:_ApplySelection for the matching pack.
-    TagFromOnFile(&tag, *(TAGOnFile *)(pcmd->rglw));
-
-    if (pvNil != _pmvie)
-    {
-        AssertPo(_pmvie, 0);
-
-        fEnable = (_pmvie->Pscen() == pvNil);
-
-        if (_pmvie->FAddScen(&tag) && fEnable)
-        {
-            _SetToolStates();
-        }
-    }
-
-    vapp.EndLongOp();
-
-    return fTrue;
+void Studio::ChooseBackground(MMI32 source, ChunkNumber number)
+{
+    AssertThis(0);
+    ControlHost host(*this);
+    mm_studio_choose_background(source, number, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1654,33 +1672,6 @@ bool Studio::FCmdSoundsEnabled(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
     _pmvie->SetFSoundsEnabled(FPure(pcmd->rglw[0]));
-    return fTrue;
-}
-
-/******************************************************************************
-    FCmdCreateTbox
-        Command handler to create a textbox.
-
-    Arguments:
-        PCommand pcmd  --  the command to process
-
-    Returns:  fTrue; always handles the command
-
-************************************************************ SEANSE ***********/
-bool Studio::FCmdCreateTbox(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    RC rc;
-
-    rc.Set(kxpDefaultTbox, kypDefaultTbox, kxpDefaultTbox + kdxpDefaultTbox, kypDefaultTbox + kdypDefaultTbox);
-
-    if (_pmvie->FInsTbox(&rc, !FPure(pcmd->rglw[0])))
-    {
-        EnableTboxTools();
-    }
-
     return fTrue;
 }
 

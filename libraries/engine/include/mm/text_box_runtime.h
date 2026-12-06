@@ -13,6 +13,7 @@ typedef struct MMTextBoxRuntime
 } MMTextBoxRuntime;
 typedef struct MMTextBoxBounds { MMI32 left, top, right, bottom; } MMTextBoxBounds;
 enum { MM_BOX_BORDER_WIDTH = 5, MM_BOX_TEXT_INDENT = 9, MM_BOX_SCROLL_PIXELS = 1 };
+enum { MM_BOX_DEFAULT_LEFT = 177, MM_BOX_DEFAULT_TOP = 78, MM_BOX_DEFAULT_WIDTH = 140, MM_BOX_DEFAULT_HEIGHT = 100 };
 enum { MM_BOX_RGB_BLACK = 0x01000000, MM_BOX_RGB_YELLOW = 0x01ffff00 };
 typedef struct MMTextBoxLifetime
 {

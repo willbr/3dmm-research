@@ -3710,7 +3710,10 @@ the movement settings change.
 C89 now routes Studio's five text-format popups and their selections. It
 chooses the initial menu selection, filters the font list, applies the
 style mask, and selects the matching text tool and cursor.
-Next, move Studio's scene and text-box creation commands into C89.
+C89 now routes Studio background selections, scene creation, and Story
+and Credits creation. It balances the busy cursor, refreshes the toolbar
+after the first scene, and shares the default caption origin with paste.
+Next, move Studio's actor and prop browser selections into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

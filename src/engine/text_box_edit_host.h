@@ -245,6 +245,6 @@ struct TextBoxUndoHost : TextBoxEditHost
         catch (...) { h.exception = std::current_exception(); return -2; }
     }
 };
-static_assert(kdzpBorderTbox == 5 && kxpDefaultTbox == 177 && kypDefaultTbox == 78 &&
+static_assert(kdzpBorderTbox == 5 && kxpDefaultTbox == MM_BOX_DEFAULT_LEFT && kypDefaultTbox == MM_BOX_DEFAULT_TOP &&
               fontBold == 1 && fontItalic == 2 && kgrfchpAll == 15, "C89 text-box policy constants");
 #endif

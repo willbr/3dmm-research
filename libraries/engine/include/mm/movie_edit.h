@@ -14,6 +14,7 @@
 #include "scene_control.h"
 #include "scene_edit.h"
 #include "scene_selection.h"
+#include "text_box_runtime.h"
 #include "text_format.h"
 #ifdef __cplusplus
 extern "C"
@@ -278,13 +279,16 @@ extern "C"
         MM_STUDIO_PLAY_READ_SCENE_COUNT, MM_STUDIO_PLAY_UPDATE_ROLL_CALL,
         MM_STUDIO_PLAY_HAS_SCENE_ACTORS, MM_STUDIO_PLAY_HAS_SCENE_TEXT,
         MM_STUDIO_PLAY_SET_MOVEMENT_PLANE, MM_STUDIO_PLAY_SET_RESPECT_GROUND,
-        MM_STUDIO_PLAY_TEXT_MODE, MM_STUDIO_PLAY_QUEUE_CLICK
+        MM_STUDIO_PLAY_TEXT_MODE, MM_STUDIO_PLAY_QUEUE_CLICK, MM_STUDIO_PLAY_SCENE_BUSY,
+        MM_STUDIO_PLAY_ADD_BACKGROUND, MM_STUDIO_PLAY_INSERT_TEXT_BOX, MM_STUDIO_PLAY_QUEUE_SCENE
     } MMStudioPlaybackEffect;
     typedef struct MMStudioPlaybackRequest
     {
         MMStudioPlaybackControl role;
         void *control;
         long value;
+        const MMTag *background;
+        const MMTextBoxBounds *text_bounds;
     } MMStudioPlaybackRequest;
     typedef struct MMStudioPlaybackServices
     {
@@ -344,6 +348,14 @@ extern "C"
     };
     int mm_studio_movement_command(long command, long argument, const MMStudioPlaybackServices *);
     int mm_studio_actor_placed(const MMStudioPlaybackServices *);
+
+    enum { MM_STUDIO_CREATE_SCENE = 50006, MM_STUDIO_CREATE_TEXT_BOX = 50104 };
+    /* Scene commands carry the four fixed-width tag words (source, unused,
+     * type, number). A text-box command uses only the first word (credits).
+     * SCENE_BUSY begins a scope on a nonzero result, including an error from
+     * publishing the busy cursor. The scope is always ended once begun. */
+    int mm_studio_create_command(long command, const MMI32 arguments[4], const MMStudioPlaybackServices *);
+    int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlaybackServices *);
 
     enum
     {

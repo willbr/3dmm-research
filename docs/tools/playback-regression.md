@@ -34802,3 +34802,28 @@ SDL and Marcus matched all four retail seek frames of the newly formatted
 movie in suite `20261206T205126Z-82efbbca`. The caption-history suite
 `20261206T205046Z-27d13d99` reproduced all 18 earlier comparison statuses
 and the same seek pixel difference counts.
+
+## C89 Studio scene and text-box creation (6 December 2026)
+
+The C89 fixture checks the four scene tag words, the order of the
+background selection and tool reset, first-scene toolbar refresh, and
+busy cursor cleanup after a failed insertion. It also verifies the
+default text rectangle and the Story and Credits arguments.
+
+Live SDL Studio created a first scene, replaced its empty background,
+placed and typed into Story and Credits boxes, and added a second scene.
+All ten live captures and the saved movie matched the preceding build.
+Reopening restored both captions. Classic Studio reproduced the opening
+and rewind viewports, frame sequence, and sound requests.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64. Ten
+portable checks and four classic Windows checks passed. Marcus rebuilt,
+relaunched, and passed its playback check. All nine V3dmm workflow checks
+passed, with six byte-identical VMM outputs.
+
+Retail suite `20261206T210011Z-e3b6bbc0` completed all six runs. SDL and
+Marcus matched six of seven retail seek images and differed on the first
+frame of the second scene. The preceding SDL build reproduced all seven
+SDL seek images and the same comparison statuses in suite
+`20261206T210103Z-fb5ffc66`. Both ports matched the authored frame
+sequence during playback. SDL timing differed from retail in both builds.

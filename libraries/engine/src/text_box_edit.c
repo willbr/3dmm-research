@@ -376,9 +376,10 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     if (result <= 0)
         goto done;
     bounds = clipboard->bounds;
-    bounds.right = mm_signed_word((MMU32)bounds.right - (MMU32)bounds.left + 177U);
-    bounds.bottom = mm_signed_word((MMU32)bounds.bottom - (MMU32)bounds.top + 78U);
-    bounds.left = 177; bounds.top = 78;
+    bounds.right = mm_signed_word((MMU32)bounds.right - (MMU32)bounds.left + MM_BOX_DEFAULT_LEFT);
+    bounds.bottom = mm_signed_word((MMU32)bounds.bottom - (MMU32)bounds.top + MM_BOX_DEFAULT_TOP);
+    bounds.left = MM_BOX_DEFAULT_LEFT;
+    bounds.top = MM_BOX_DEFAULT_TOP;
     if (bounds.right > right) bounds.right = right;
     if (bounds.bottom > bottom) bounds.bottom = bottom;
     if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) memset(&bounds, 0, sizeof(bounds));

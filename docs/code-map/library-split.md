@@ -6474,6 +6474,15 @@ font from the picker. Selection writes the first view's format defaults
 before selecting the tool and cursor on the active view. `studio.cpp`
 supplies the native font names, popup resources, and view operations.
 
+The Studio creation controller in `movie_edit.c` queues the background
+choice before resetting the editor tool. It reads the four tag words,
+keeps the busy cursor active through insertion, and refreshes the
+toolbar after the first scene. The shared movie edit code decides whether
+to replace an empty scene's background or append a scene. Story and
+Credits creation supply the default rectangle and enable the text tools
+after successful insertion. `studio.cpp` binds the command queue and
+native view and resource operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

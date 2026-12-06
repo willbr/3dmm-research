@@ -99,7 +99,8 @@ class Studio : public Studio_PAR
     bool FCmdRerecordPath(PCommand pcmd);
     bool FCmdSetTool(PCommand pcmd);
     bool FCmdPlay(PCommand pcmd);
-    bool FCmdNewScene(PCommand pcmd);
+    bool FCmdCreateContent(PCommand pcmd);
+    void ChooseBackground(MMI32 source, ChunkNumber number);
     bool FCmdPause(PCommand pcmd);
     bool FCmdOpen(PCommand pcmb);
     bool FCmdBrowserReady(PCommand pcmd);
@@ -114,7 +115,6 @@ class Studio : public Studio_PAR
     bool FCmdMovieGoto(PCommand pcmd);
     bool FCmdLoadProjectMovie(PCommand pcmd);
     bool FCmdSoundsEnabled(PCommand pcmd);
-    bool FCmdCreateTbox(PCommand pcmd);
     bool FCmdActorEaselOpen(PCommand pcmd);
     bool FCmdListenerEaselOpen(PCommand pcmd);
 

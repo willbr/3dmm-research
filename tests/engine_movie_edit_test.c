@@ -3,6 +3,7 @@
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/background_resource.h"
 #include "mm/document_views.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
@@ -2487,6 +2488,9 @@ typedef struct StudioPlaybackProbe
     unsigned long missing_roles;
     int step_ok, accelerator_depth, scrollbar_depth, view, tool, scenes, actors, text;
     int text_mode, ground, view_role, plane, clicked, scripts_run;
+    int create_ok, busy_depth, begin_error, added, inserted, queued, story;
+    MMTag background;
+    MMTextBoxBounds text_bounds;
     MMI32 stepped_frames;
     long tooltip, pause, fallback_flag, script, undo_mode;
     int controls[MM_STUDIO_CONTROL_COUNT], states[MM_STUDIO_CONTROL_COUNT];
@@ -2494,7 +2498,7 @@ typedef struct StudioPlaybackProbe
 
 static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
 {
-    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgme";
+    static const char events[] = "MPSCFIDWBRTONVEUXGAJQKLYZHrucbatpgmelixq";
     StudioPlaybackProbe *probe = context;
     if ((unsigned)effect >= sizeof(events) - 1 || probe->count + 1 >= sizeof(probe->trace))
         return -1;
@@ -2563,6 +2567,24 @@ static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, 
     case MM_STUDIO_PLAY_SET_RESPECT_GROUND: probe->ground = (int)request->value; break;
     case MM_STUDIO_PLAY_TEXT_MODE: return probe->text_mode;
     case MM_STUDIO_PLAY_QUEUE_CLICK: probe->clicked = request->role; break;
+    case MM_STUDIO_PLAY_SCENE_BUSY:
+        probe->busy_depth += request->value ? 1 : -1;
+        return request->value && probe->begin_error ? probe->begin_error : 1;
+    case MM_STUDIO_PLAY_ADD_BACKGROUND:
+        ++probe->added;
+        probe->background = *request->background;
+        if (probe->create_ok > 0)
+            probe->scene = 1;
+        return probe->create_ok;
+    case MM_STUDIO_PLAY_INSERT_TEXT_BOX:
+        ++probe->inserted;
+        probe->story = (int)request->value;
+        probe->text_bounds = *request->text_bounds;
+        return probe->create_ok;
+    case MM_STUDIO_PLAY_QUEUE_SCENE:
+        ++probe->queued;
+        probe->background = *request->background;
+        break;
     default: break;
     }
     return 1;
@@ -2880,6 +2902,66 @@ static int studio_actor_placement_controls(void)
     CHECK(mm_studio_actor_placed(&services) == 1 && !strcmp(probe.trace, "QFHpFrFHgFrFD"));
     CHECK(probe.plane == MM_MOVIE_MOVEMENT_XZ && !probe.ground);
     CHECK(probe.scripts_run == 2 && probe.script == MM_STUDIO_TOOL_SCRIPT_RESET_MOVEMENT);
+    return 0;
+}
+
+static int studio_creation_commands(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    MMI32 tag[4] = {2, -1, MM_BACKGROUND, -180};
+    MMI32 text[4] = {0};
+    services.context = &probe;
+    CHECK(mm_studio_create_command(-1, tag, &services) == 0 && !probe.count);
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == 1 && !strcmp(probe.trace, "lMl"));
+    CHECK(!probe.added && !probe.busy_depth);
+    probe.count = 0;
+    probe.movie = 1;
+    probe.create_ok = 1;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == 1);
+    CHECK(!strcmp(probe.trace, "lMSiFHSrFDFDFDFDFDuFDFDl") && probe.added == 1 && !probe.busy_depth);
+    CHECK(probe.background.sid == 2 && probe.background.type == MM_BACKGROUND && !probe.background.cache);
+    CHECK(probe.background.number == (MMU32)tag[3] && probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_SCENE);
+    probe.count = 0;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == 1);
+    CHECK(!strcmp(probe.trace, "lMSil") && probe.added == 2 && !probe.busy_depth);
+
+    probe.count = 0;
+    probe.scene = probe.create_ok = 0;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == 1 && !strcmp(probe.trace, "lMSil"));
+    probe.count = 0;
+    probe.create_ok = -5;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == -5 && !strcmp(probe.trace, "lMSil"));
+    CHECK(!probe.busy_depth);
+    probe.count = 0;
+    probe.begin_error = -7;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_SCENE, tag, &services) == -7 && !strcmp(probe.trace, "ll"));
+    CHECK(!probe.busy_depth);
+
+    probe.count = 0;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_TEXT_BOX, text, &services) == 1 && !strcmp(probe.trace, "S"));
+    CHECK(!probe.inserted);
+    probe.count = 0;
+    probe.scene = probe.create_ok = 1;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_TEXT_BOX, text, &services) == 1 && !strcmp(probe.trace, "SxFr"));
+    CHECK(probe.story && probe.script == MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT);
+    CHECK(probe.text_bounds.left == 177 && probe.text_bounds.top == 78);
+    CHECK(probe.text_bounds.right == 317 && probe.text_bounds.bottom == 178);
+    probe.count = 0;
+    text[0] = -1;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_TEXT_BOX, text, &services) == 1 && !strcmp(probe.trace, "SxFr"));
+    CHECK(!probe.story);
+    probe.count = 0;
+    probe.create_ok = 0;
+    CHECK(mm_studio_create_command(MM_STUDIO_CREATE_TEXT_BOX, text, &services) == 1 && !strcmp(probe.trace, "Sx"));
+
+    probe.count = 0;
+    probe.view = 1;
+    probe.tool = MM_MOVIE_TOOL_TEXT_MOVE;
+    CHECK(mm_studio_choose_background(7, 0x80000001UL, &services) == 1 && !strcmp(probe.trace, "qQYFIDFr"));
+    CHECK(probe.queued == 1 && probe.tool == MM_MOVIE_TOOL_DEFAULT && probe.view_role == MM_STUDIO_VIEW_ACTIVE);
+    CHECK(probe.background.sid == 7 && probe.background.type == MM_BACKGROUND && probe.background.number == 0x80000001UL);
+    CHECK(!probe.background.cache && probe.script == MM_STUDIO_TOOL_SCRIPT_RESET);
     return 0;
 }
 
@@ -5125,7 +5207,7 @@ int main(void)
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
-        studio_actor_placement_controls() || studio_text_format_commands() || studio_tool_sounds() ||
+        studio_actor_placement_controls() || studio_creation_commands() || studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||

@@ -5,6 +5,7 @@
 #include "mm/actor_transform_edit.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/background_resource.h"
 #include "mm/document_views.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
@@ -731,6 +732,75 @@ int mm_studio_actor_placed(const MMStudioPlaybackServices *s)
     if (status < 0)
         return status;
     return studio_tool_button(MM_STUDIO_CONTROL_COMPOSE, MM_STUDIO_CONTROL_SELECTED, 0, s);
+}
+
+static int studio_add_scene(const MMTag *background, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status, first;
+    STUDIO_PLAY_TRY(HAS_MOVIE);
+    if (!status)
+        return 1;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    first = !status;
+    request.background = background;
+    STUDIO_PLAY_TRY(ADD_BACKGROUND);
+    return status && first ? mm_studio_refresh_tool_states(s) : 1;
+}
+
+int mm_studio_create_command(long command, const MMI32 arguments[4], const MMStudioPlaybackServices *s)
+{
+    static const MMTextBoxBounds bounds = {
+        MM_BOX_DEFAULT_LEFT, MM_BOX_DEFAULT_TOP, MM_BOX_DEFAULT_LEFT + MM_BOX_DEFAULT_WIDTH,
+        MM_BOX_DEFAULT_TOP + MM_BOX_DEFAULT_HEIGHT
+    };
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    if (command == MM_STUDIO_CREATE_SCENE)
+    {
+        MMTag background = {0};
+        int ended;
+        background.sid = arguments[0];
+        background.type = (MMU32)arguments[2];
+        background.number = (MMU32)arguments[3];
+        request.value = 1;
+        status = STUDIO_PLAY_CALL(SCENE_BUSY);
+        if (!status)
+            return 0;
+        if (status > 0)
+            status = studio_add_scene(&background, s);
+        request.value = 0;
+        ended = STUDIO_PLAY_CALL(SCENE_BUSY);
+        return status < 0 ? status : ended;
+    }
+    if (command != MM_STUDIO_CREATE_TEXT_BOX)
+        return 0;
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (!status)
+        return 1;
+    request.value = arguments[0] == 0;
+    request.text_bounds = &bounds;
+    STUDIO_PLAY_TRY(INSERT_TEXT_BOX);
+    return status ? mm_studio_enable_content_tools(1, s) : 1;
+}
+
+int mm_studio_choose_background(MMI32 source, MMU32 number, const MMStudioPlaybackServices *s)
+{
+    MMTag background = {0};
+    MMStudioPlaybackRequest request = {0};
+    int status;
+    background.sid = source;
+    background.type = MM_BACKGROUND;
+    background.number = number;
+    request.background = &background;
+    STUDIO_PLAY_TRY(QUEUE_SCENE);
+    request.value = MM_STUDIO_VIEW_ACTIVE;
+    STUDIO_PLAY_TRY(FIND_TOOL_VIEW);
+    if (!status)
+        return 1;
+    request.value = MM_MOVIE_TOOL_DEFAULT;
+    STUDIO_PLAY_TRY(SET_TOOL);
+    return mm_studio_tool_changed(MM_MOVIE_TOOL_DEFAULT, s);
 }
 
 #undef STUDIO_PLAY_TRY
