@@ -3981,6 +3981,14 @@ before dispatching the terminating key, and chooses the range for Backspace
 or Delete. Rich text steps by character and protects its final paragraph
 mark. The byte-stream view steps by byte and clamps at the stream boundaries.
 
+Plain and rich-text views share the C89 replacement sequence. It hides the
+selection, sorts the requested range, applies the replacement, and reveals
+the new caret. Rich text uses the typing cache for the current selection
+and restores it after revealing the caret. Other ranges read the editing
+style from the document. C89 selects the source character using the same
+paragraph and character navigation as the editor. Kauai supplies the native
+style values and drawing and replacement callbacks.
+
 Formatted replacement generates deltas before undo, selects contained old
 paragraph ranges, reserves space before setup, and calls virtual unformatted
 replacement. Character and paragraph batches apply afterward over the new stream;

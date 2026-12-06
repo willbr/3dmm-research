@@ -33320,3 +33320,31 @@ their retail pixel comparisons. Caption playback suite
 `20261206T010525Z-f730e405` completed six 60-frame captures and kept all 24
 prior static and scrolling comparison statuses, including matched frame
 sequence and mixed PCM against retail. The run used `--min-free-mib 3072`.
+
+## C89 text view replacement (6 December 2026)
+
+The C fixture checks editing-style lookup at paragraph boundaries, reversed
+ranges, cached typing-style refresh, caret reveal and callback failures. The
+live SDL views check continued rich-text typing, replacement outside its
+selection, and plain-text replacement of a reversed range. A temporary
+differential fixture matched 100,000 replacements against the preceding
+implementation, including 24,469 injected failures, 9,386 refused edits and
+13,746 restored typing styles.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 48 focused portable x64 checks passed, including the full C89 syntax
+check and the text copy fixture. Classic Win32 passed thirteen focused checks
+on x86 and fourteen on x64. Native SDL passed eleven of twelve focused checks
+with the existing 24-pixel System font metrics mismatch in `font-gdi`.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261206T012013Z-6a2453f2` completed six 60-frame captures and kept all 24
+prior static and scrolling comparison statuses, including matched frame
+sequence and mixed PCM against retail. The run used `--min-free-mib 3072`.

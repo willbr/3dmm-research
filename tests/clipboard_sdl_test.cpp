@@ -117,6 +117,10 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     const MMTextSelection &Selection() const { return _selection; }
     int Reformats() const { return _reformats; }
     void AttachRuler(PTextRuler ruler) { _ptrul = ruler; }
+    bool TypingStyleMatches(const CHP &style) const
+    {
+        return _fValidChp && _chpIns.grfont == style.grfont && _chpIns.dypFont == style.dypFont;
+    }
     void InvalCp(long at, long inserted, long deleted) override
     {
         ++_reformats;
@@ -733,6 +737,41 @@ int main()
     richSibling->AttachRuler(nullptr);
     ReleasePpo(&ruler);
     ReleasePpo(&richSibling);
+
+    achar sampleRuns[] = {'a', 'b', '\r', 'c', 'd'};
+    CHECK(richView->FReplace(sampleRuns, 5, 0, target->CpMac() - 1));
+    CHP original;
+    target->FetchChp(0, &original);
+    CHP typing = original;
+    typing.grfont ^= fontBold;
+    typing.dypFont += 2;
+    richView->SetSel(1, 1);
+    CHECK(richView->FApplyChp(&typing));
+    CMD_KEY typed{richView, cidKey, nullptr, 'X', vkNil, 0, 1};
+    CHECK(richView->FCmdKey(&typed) && richView->Selection().focus == 2 && richView->TypingStyleMatches(typing));
+    typed.ch = 'Y';
+    CHECK(richView->FCmdKey(&typed) && richView->Selection().focus == 3 && richView->TypingStyleMatches(typing));
+    CHECK(richView->CaretIsVisible(3));
+    for (long character = 1; character <= 2; ++character)
+    {
+        CHP applied;
+        target->FetchChp(character, &applied);
+        CHECK(applied.grfont == typing.grfont && applied.dypFont == typing.dypFont);
+    }
+    CHECK(richView->FReplace(&letter, 1, 0, 0));
+    CHP outsideSelection;
+    target->FetchChp(0, &outsideSelection);
+    CHECK(outsideSelection.grfont == original.grfont && outsideSelection.dypFont == original.dypFont);
+    CHECK(richView->Selection().anchor == 1 && richView->Selection().focus == 1 &&
+          !richView->TypingStyleMatches(typing));
+
+    achar plainLetter = 'Z', plainAfter[4];
+    CHECK(plainView->FReplace(&plainLetter, 1, 4, 1) && plain->CpMac() == 4);
+    plain->FetchRgch(0, 4, plainAfter);
+    CHECK(plainAfter[0] == '[' && plainAfter[1] == 'Z' && plainAfter[2] == ']' && plainAfter[3] == '\r');
+    long plainAnchor, plainFocus;
+    plainView->GetSel(&plainAnchor, &plainFocus);
+    CHECK(plainAnchor == 2 && plainFocus == 2);
 
     std::vector<achar> byteRows(byteText, byteText + sizeof(byteText) - 1);
     CHECK(byteView->FReplace(byteRows.data(), byteRows.size(), 0, byteStream->IbMac(), true));

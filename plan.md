@@ -3544,8 +3544,12 @@ C89 now rebases the rich-text selection after an edit, reflows the view, and
 refreshes the ruler from the resulting selection. Ordinary selection changes
 share the tab-stop refresh. Rich-text and byte-stream views use the same
 offset rules for insertion and deletion.
-Next, move rich-text view replacement into C89, including insertion-style
-selection, caret reveal and preserving the typing style after an edit.
+C89 now handles replacement in plain and rich-text views. It chooses the
+document character that supplies the editing style, uses the typing cache
+for edits to the selection, and restores that cache after revealing the new
+caret. Kauai supplies the native style values and virtual document operations.
+Next, move character and paragraph formatting in the rich-text view into
+C89, including caret-only style changes and selected-range updates.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -452,6 +452,108 @@ long TextDocumentGraphicsObject::_DxpFromCp(long cpLine, long cp)
     return offset;
 }
 
+struct TextDocumentGraphicsObject::ReplaceViewHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+    explicit ReplaceViewHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    PRichTextDocumentGraphicsObject RichView() const { return static_cast<PRichTextDocumentGraphicsObject>(view); }
+
+    static int ParagraphStart(void *context, MMI32 character, int *start)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] { *start = host.view->_ptxtb->FMinPara(character); return 1; });
+    }
+
+    static int Step(void *context, MMI32 character, int forward, MMI32 *next)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] {
+            auto document = host.view->_ptxtb;
+            *next = forward ? document->CpNext(character) : document->CpPrev(character);
+            return 1;
+        });
+    }
+
+    static int Length(void *context, MMI32 *length)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] { *length = host.view->_ptxtb->CpMac(); return 1; });
+    }
+
+    static int ReadStyle(void *context, MMI32 character, void *style)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] {
+            // Fetch document properties because a derived view can alter display properties.
+            static_cast<PRichTextDocument>(host.view->_ptxtb)->FetchChp(character, static_cast<PCHP>(style));
+            return 1;
+        });
+    }
+
+    static int Hide(void *context)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] { host.view->HideSel(); return 1; });
+    }
+
+    static int CachedStyle(void *context, void *style)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        auto rich = host.RichView();
+        const auto status = mm_text_view_ensure_style(&rich->_selection, &rich->_fValidChp, &rich->_chpIns,
+                                                     &insertionStyle, context);
+        if (status > 0)
+            *static_cast<PCHP>(style) = rich->_chpIns;
+        return status;
+    }
+
+    static int RangeStyle(void *context, MMI32 first, MMI32 end, void *style)
+    {
+        return mm_text_view_fetch_style(first, end, style, &insertionStyle, context);
+    }
+
+    static int Replace(void *context, void *characters, MMI32 inserted, MMI32 at, MMI32 deleted, void *style)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] {
+            auto document = host.view->_ptxtb;
+            if (style)
+                return static_cast<PRichTextDocument>(document)->FReplaceRgch(characters, inserted, at, deleted,
+                                                                            static_cast<PCHP>(style));
+            return document->FReplaceRgch(characters, inserted, at, deleted);
+        });
+    }
+
+    static int Caret(void *context, MMI32 at)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] { host.view->SetSel(at, at); return 1; });
+    }
+
+    static int Reveal(void *context)
+    {
+        auto &host = *static_cast<ReplaceViewHost *>(context);
+        return host.Guard([&] { host.view->ShowSel(); return 1; });
+    }
+
+    static int RememberStyle(void *context, const void *style)
+    {
+        auto rich = static_cast<ReplaceViewHost *>(context)->RichView();
+        rich->_chpIns = *static_cast<const CHP *>(style);
+        rich->_fValidChp = true;
+        return 1;
+    }
+
+    static const MMTextInsertionStyleServices insertionStyle;
+    static const MMTextViewReplaceServices replacement;
+};
+
+const MMTextInsertionStyleServices TextDocumentGraphicsObject::ReplaceViewHost::insertionStyle{
+    ParagraphStart, Step, Length, ReadStyle};
+const MMTextViewReplaceServices TextDocumentGraphicsObject::ReplaceViewHost::replacement{
+    Hide, CachedStyle, RangeStyle, Replace, Caret, Reveal, RememberStyle};
+
 /***************************************************************************
     Replaces the characters between cp1 and cp2 with the given ones.
 ***************************************************************************/
@@ -462,16 +564,10 @@ bool TextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, long
     AssertPvCb(prgch, cch);
     AssertIn(cp1, 0, _ptxtb->CpMac());
     AssertIn(cp2, 0, _ptxtb->CpMac());
-
-    HideSel();
-    SortLw(&cp1, &cp2);
-    if (!_ptxtb->FReplaceRgch(prgch, cch, cp1, cp2 - cp1))
-        return fFalse;
-
-    cp1 += cch;
-    SetSel(cp1, cp1);
-    ShowSel();
-    return fTrue;
+    ReplaceViewHost host(this);
+    const auto status = mm_text_view_replace(prgch, cch, cp1, cp2, &_selection, nullptr, &host.replacement, &host);
+    host.Rethrow();
+    return status > 0;
 }
 
 struct TextDocumentGraphicsObject::EditViewHost : DocumentStorageHost
@@ -1513,45 +1609,14 @@ void RichTextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gi
 }
 
 /***************************************************************************
-    Get the chp to use to replace the given range of characters. If the
-    range is empty and not at the beginning of a paragraph, gets the chp
-    of the previous character. Otherwise gets the chp of the character at
-    LwMin(cp1, cp2).
-***************************************************************************/
-void RichTextDocumentGraphicsObject::_FetchChpSel(long cp1, long cp2, PCHP pchp)
-{
-    AssertThis(0);
-    AssertVarMem(pchp);
-
-    long cp = LwMin(cp1, cp2);
-
-    if (cp1 == cp2 && cp1 > 0)
-    {
-        if (!_ptxtb->FMinPara(cp) || _ptxtb->FMinPara(cp2 = _ptxtb->CpNext(cp)) || cp2 >= _ptxtb->CpMac())
-        {
-            cp = _ptxtb->CpPrev(cp);
-        }
-    }
-
-    // NOTE: don't just call _FetchChp here.  _FetchChp allows derived
-    // classes to modify the chp used for display without affecting the
-    // chp used for editing.  This chp is an editing chp.  Same note
-    // applies several other places in this file.
-    ((PRichTextDocument)_ptxtb)->FetchChp(cp, pchp);
-}
-
-/***************************************************************************
     Make sure the _chpIns is valid.
 ***************************************************************************/
 void RichTextDocumentGraphicsObject::_EnsureChpIns(void)
 {
     AssertThis(0);
-
-    if (!_fValidChp)
-    {
-        _FetchChpSel(_selection.anchor, _selection.focus, &_chpIns);
-        _fValidChp = fTrue;
-    }
+    ReplaceViewHost host(this);
+    mm_text_view_ensure_style(&_selection, &_fValidChp, &_chpIns, &host.insertionStyle, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1564,34 +1629,10 @@ bool RichTextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, 
     AssertIn(cp1, 0, _ptxtb->CpMac());
     AssertIn(cp2, 0, _ptxtb->CpMac());
     CHP chp;
-    bool fSetChpIns = fFalse;
-
-    HideSel();
-    SortLw(&cp1, &cp2);
-    if (cp1 == LwMin(_selection.anchor, _selection.focus) && cp2 == LwMax(_selection.anchor, _selection.focus))
-    {
-        _EnsureChpIns();
-        chp = _chpIns;
-        fSetChpIns = fTrue;
-    }
-    else
-        _FetchChpSel(cp1, cp2, &chp);
-
-    if (!((PRichTextDocument)_ptxtb)->FReplaceRgch(prgch, cch, cp1, cp2 - cp1, &chp))
-        return fFalse;
-
-    cp1 += cch;
-    SetSel(cp1, cp1);
-    ShowSel();
-
-    if (fSetChpIns)
-    {
-        // preserve the _chpIns
-        _chpIns = chp;
-        _fValidChp = fTrue;
-    }
-
-    return fTrue;
+    ReplaceViewHost host(this);
+    const auto status = mm_text_view_replace(prgch, cch, cp1, cp2, &_selection, &chp, &host.replacement, &host);
+    host.Rethrow();
+    return status > 0;
 }
 
 /***************************************************************************

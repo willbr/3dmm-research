@@ -481,6 +481,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     struct ScrollHost;
     struct SelectionHost;
     struct EditViewHost;
+    struct ReplaceViewHost;
     using LIN = MMRichTextLine;
 
     PTextDocumentBase _ptxtb;
@@ -606,10 +607,11 @@ class RichTextDocumentGraphicsObject : public RichTextDocumentGraphicsObject_PAR
 
   protected:
     friend struct TextDocumentGraphicsObject::ClipboardHost;
+    friend struct TextDocumentGraphicsObject::ReplaceViewHost;
     RichTextDocumentGraphicsObject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb);
 
     CHP _chpIns;
-    bool _fValidChp;
+    int _fValidChp = 0;
 
     virtual void _FetchChp(long cp, PCHP pchp, long *pcpMin = pvNil, long *pcpLim = pvNil);
     virtual void _FetchPap(long cp, PPAP ppap, long *pcpMin = pvNil, long *pcpLim = pvNil);
@@ -617,7 +619,6 @@ class RichTextDocumentGraphicsObject : public RichTextDocumentGraphicsObject_PAR
     virtual bool _FGetOtherSize(long *pdypFont);
     virtual bool _FGetOtherSubSuper(long *pdypOffset);
 
-    void _FetchChpSel(long cp1, long cp2, PCHP pchp);
     void _EnsureChpIns(void);
 
   public:

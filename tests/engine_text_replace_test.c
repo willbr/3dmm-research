@@ -747,6 +747,212 @@ static void keyboard_deletion_ranges(void)
     }
 }
 
+typedef struct ViewEditProbe
+{
+    MMTextSelection selection;
+    MMI32 length, first, deleted, inserted, caret;
+    int starts, next_starts, hidden, selection_on_hide, saved_style;
+    int used, fail_at, failure;
+    char trace[10];
+} ViewEditProbe;
+
+static int view_edit_step(ViewEditProbe *probe, char event)
+{
+    CHECK(probe->used + 1 < (int)sizeof(probe->trace));
+    probe->trace[probe->used++] = event;
+    probe->trace[probe->used] = 0;
+    return probe->used == probe->fail_at ? probe->failure : 1;
+}
+
+static int insertion_style_start(void *context, MMI32 cp, int *starts)
+{
+    ViewEditProbe *probe = context;
+    int status = view_edit_step(probe, 'p');
+    CHECK(cp == 7 || cp == 8);
+    if (status > 0)
+        *starts = cp == 7 ? probe->starts : probe->next_starts;
+    return status;
+}
+
+static int insertion_style_step(void *context, MMI32 cp, int forward, MMI32 *next)
+{
+    int status = view_edit_step(context, forward ? 'n' : 'b');
+    if (status > 0)
+        *next = cp + (forward ? 1 : -1);
+    return status;
+}
+
+static int insertion_style_length(void *context, MMI32 *out)
+{
+    ViewEditProbe *probe = context;
+    int status = view_edit_step(probe, 'l');
+    if (status > 0)
+        *out = probe->length;
+    return status;
+}
+
+static int insertion_style_read(void *context, MMI32 cp, void *style)
+{
+    int status = view_edit_step(context, 'r');
+    if (status > 0)
+        *(MMI32 *)style = cp;
+    return status;
+}
+
+static void view_insertion_styles(void)
+{
+    static const MMTextInsertionStyleServices host = {
+        insertion_style_start, insertion_style_step, insertion_style_length, insertion_style_read};
+    static const struct
+    {
+        MMI32 anchor, focus, length, style;
+        int starts, next_starts;
+        const char *trace;
+    } cases[] = {
+        {0, 0, 16, 0, 0, 0, "r"},
+        {9, 7, 16, 7, 0, 0, "r"},
+        {7, 7, 16, 6, 0, 0, "pbr"},
+        {7, 7, 16, 7, 1, 0, "pnplr"},
+        {7, 7, 16, 6, 1, 1, "pnpbr"},
+        {7, 7, 8, 6, 1, 0, "pnplbr"}
+    };
+    ViewEditProbe probe;
+    MMI32 style;
+    unsigned i;
+    int failure, valid, length, status;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        length = (int)strlen(cases[i].trace);
+        for (failure = 0; failure <= length; ++failure)
+        {
+            memset(&probe, 0, sizeof(probe));
+            probe.length = cases[i].length;
+            probe.starts = cases[i].starts;
+            probe.next_starts = cases[i].next_starts;
+            probe.selection.anchor = cases[i].anchor;
+            probe.selection.focus = cases[i].focus;
+            probe.fail_at = failure;
+            probe.failure = -2;
+            valid = 0;
+            style = -1;
+            status = mm_text_view_ensure_style(&probe.selection, &valid, &style, &host, &probe);
+            CHECK(status == (failure ? -2 : 1) && valid == !failure);
+            CHECK(style == (failure ? -1 : cases[i].style));
+            CHECK(probe.used == (failure ? failure : length) && !strncmp(probe.trace, cases[i].trace, probe.used));
+            if (!failure)
+            {
+                CHECK(mm_text_view_ensure_style(&probe.selection, &valid, &style, &host, &probe) == 1);
+                CHECK(!strcmp(probe.trace, cases[i].trace));
+            }
+        }
+    }
+}
+
+static int view_replace_hide(void *context)
+{
+    ViewEditProbe *probe = context;
+    int status = view_edit_step(probe, 'h');
+    if (status > 0)
+    {
+        probe->hidden = 1;
+        if (probe->selection_on_hide)
+        {
+            probe->selection.anchor = 9;
+            probe->selection.focus = 5;
+        }
+    }
+    return status;
+}
+
+static int view_replace_cached(void *context, void *style)
+{
+    *(MMI32 *)style = 31;
+    return view_edit_step(context, 'c');
+}
+
+static int view_replace_range(void *context, MMI32 first, MMI32 end, void *style)
+{
+    CHECK(first == 5 && end == 9);
+    *(MMI32 *)style = 13;
+    return view_edit_step(context, 'f');
+}
+
+static int view_replace_text(void *context, void *characters, MMI32 inserted, MMI32 at, MMI32 deleted, void *style)
+{
+    ViewEditProbe *probe = context;
+    CHECK(probe->hidden && *(char *)characters == 'x');
+    probe->first = at;
+    probe->inserted = inserted;
+    probe->deleted = deleted;
+    if (style)
+        *(MMI32 *)style += 2;
+    return view_edit_step(probe, 'r');
+}
+
+static int view_replace_caret(void *context, MMI32 position)
+{
+    ViewEditProbe *probe = context;
+    probe->caret = position;
+    return view_edit_step(probe, 'm');
+}
+
+static int view_replace_reveal(void *context)
+{
+    return view_edit_step(context, 'v');
+}
+
+static int view_replace_remember(void *context, const void *style)
+{
+    ViewEditProbe *probe = context;
+    probe->saved_style = *(const MMI32 *)style;
+    return view_edit_step(probe, 's');
+}
+
+static void view_replacements(void)
+{
+    static const MMTextViewReplaceServices host = {view_replace_hide, view_replace_cached, view_replace_range,
+        view_replace_text, view_replace_caret, view_replace_reveal, view_replace_remember};
+    static const struct
+    {
+        int styled, selection_on_hide;
+        MMI32 anchor, focus, inserted, saved_style;
+        const char *trace;
+    } cases[] = {
+        {0, 0, 0, 0, 2, 0, "hrmv"},
+        {1, 0, 9, 5, 2, 33, "hcrmvs"},
+        {1, 0, 5, 9, 0, 33, "hcrmvs"},
+        {1, 0, 1, 9, 2, 0, "hfrmv"},
+        {1, 1, 0, 0, 3, 33, "hcrmvs"}
+    };
+    ViewEditProbe probe;
+    char text = 'x';
+    MMI32 style;
+    unsigned i;
+    int failure, length, status;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        length = (int)strlen(cases[i].trace);
+        for (failure = 0; failure <= length; ++failure)
+        {
+            memset(&probe, 0, sizeof(probe));
+            probe.selection.anchor = cases[i].anchor;
+            probe.selection.focus = cases[i].focus;
+            probe.selection_on_hide = cases[i].selection_on_hide;
+            probe.fail_at = failure;
+            probe.failure = failure == 1 ? -2 : 0;
+            status = mm_text_view_replace(&text, cases[i].inserted, 9, 5, &probe.selection,
+                                          cases[i].styled ? &style : NULL, &host, &probe);
+            CHECK(status == (failure ? probe.failure : 1));
+            CHECK(probe.used == (failure ? failure : length) && !strncmp(probe.trace, cases[i].trace, probe.used));
+            if (!failure)
+            {
+                CHECK(probe.first == 5 && probe.deleted == 4 && probe.inserted == cases[i].inserted);
+                CHECK(probe.caret == 5 + cases[i].inserted && probe.saved_style == cases[i].saved_style);
+            }
+        }
+    }
+}
+
 int main(void)
 {
     base_cases();
@@ -754,6 +960,8 @@ int main(void)
     formatted_cases();
     formatted_locations();
     long_locations();
+    view_insertion_styles();
+    view_replacements();
     keyboard_batches();
     keyboard_deletion_ranges();
     puts("Text replacement checks passed");

@@ -75,6 +75,38 @@ extern "C"
     int mm_text_replace_formatted_location(unsigned unit, int system, const MMTextReplaceRequest *,
                                            const MMTextReplaceRichServices *);
 
+    typedef struct MMTextInsertionStyleServices
+    {
+        int (*paragraph_start)(void *, MMI32 position, int *);
+        int (*step)(void *, MMI32 position, int forward, MMI32 *);
+        int (*length)(void *, MMI32 *);
+        int (*read)(void *, MMI32 position, void *style);
+    } MMTextInsertionStyleServices;
+    /* A selected range uses the lower endpoint. At an interior caret, use
+     * the previous character unless this starts a nonempty paragraph. The
+     * view supplies its native editing style. */
+    int mm_text_view_fetch_style(MMI32 first, MMI32 end, void *style, const MMTextInsertionStyleServices *, void *);
+    int mm_text_view_ensure_style(const MMTextSelection *, int *valid, void *style,
+                                 const MMTextInsertionStyleServices *, void *);
+
+    typedef struct MMTextViewReplaceServices
+    {
+        int (*hide)(void *);
+        int (*cached_style)(void *, void *style);
+        int (*range_style)(void *, MMI32 first, MMI32 end, void *style);
+        int (*replace)(void *, void *characters, MMI32 inserted, MMI32 at, MMI32 deleted, void *style);
+        int (*caret)(void *, MMI32 at);
+        int (*reveal)(void *);
+        int (*remember_style)(void *, const void *style);
+    } MMTextViewReplaceServices;
+    /* A null style selects plain-text replacement. For rich text, the current
+     * selection uses its cached typing style, which is restored after caret
+     * movement and reveal. Other ranges fetch their editing style. Callbacks
+     * return positive on success and nonpositive on failure. A failure stops
+     * subsequent effects in place. */
+    int mm_text_view_replace(void *characters, MMI32 inserted, MMI32 first, MMI32 end,
+                             const MMTextSelection *, void *style, const MMTextViewReplaceServices *, void *);
+
     enum { MM_TEXT_KEY_BATCH_LIMIT = 64, MM_TEXT_KEY_BATCH_CAPACITY = MM_TEXT_KEY_BATCH_LIMIT + 1 };
     typedef struct MMTextKeyEvent
     {

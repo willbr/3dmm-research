@@ -2,6 +2,86 @@
 #include "mm/wide.h"
 #include <string.h>
 
+int mm_text_view_fetch_style(MMI32 first, MMI32 end, void *style, const MMTextInsertionStyleServices *host,
+                             void *context)
+{
+    MMI32 position = first < end ? first : end, next, length;
+    int starts, status;
+    if (first == end && position > 0)
+    {
+        status = host->paragraph_start(context, position, &starts);
+        if (status <= 0)
+            return status;
+        if (starts)
+        {
+            status = host->step(context, position, 1, &next);
+            if (status <= 0)
+                return status;
+            status = host->paragraph_start(context, next, &starts);
+            if (status <= 0)
+                return status;
+            if (!starts)
+            {
+                status = host->length(context, &length);
+                if (status <= 0)
+                    return status;
+                if (next < length)
+                    return host->read(context, position, style);
+            }
+        }
+        status = host->step(context, position, 0, &position);
+        if (status <= 0)
+            return status;
+    }
+    return host->read(context, position, style);
+}
+
+int mm_text_view_ensure_style(const MMTextSelection *selection, int *valid, void *style,
+                              const MMTextInsertionStyleServices *host, void *context)
+{
+    int status;
+    if (*valid)
+        return 1;
+    status = mm_text_view_fetch_style(selection->anchor, selection->focus, style, host, context);
+    if (status > 0)
+        *valid = 1;
+    return status;
+}
+
+int mm_text_view_replace(void *characters, MMI32 inserted, MMI32 first, MMI32 end,
+                         const MMTextSelection *selection, void *style, const MMTextViewReplaceServices *host,
+                         void *context)
+{
+    MMI32 swap;
+    int preserve = 0, status = host->hide(context);
+    if (status <= 0)
+        return status;
+    if (first > end)
+    {
+        swap = first;
+        first = end;
+        end = swap;
+    }
+    if (style)
+    {
+        preserve = (first == selection->anchor && end == selection->focus) ||
+                   (first == selection->focus && end == selection->anchor);
+        status = preserve ? host->cached_style(context, style) : host->range_style(context, first, end, style);
+        if (status <= 0)
+            return status;
+    }
+    status = host->replace(context, characters, inserted, first, end - first, style);
+    if (status <= 0)
+        return status;
+    status = host->caret(context, first + inserted);
+    if (status <= 0)
+        return status;
+    status = host->reveal(context);
+    if (status <= 0 || !preserve)
+        return status;
+    return host->remember_style(context, style);
+}
+
 static void store_key_unit(unsigned char *buffer, MMI32 at, unsigned unit, MMU32 character)
 {
     if (unit == 1)
