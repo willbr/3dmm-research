@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include "portfolio_data.h"
 #include "mm/portfolio.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
@@ -25,6 +26,104 @@ static void Check(bool value, int line)
     }
 }
 #define CHECK(value) Check(value, __LINE__)
+
+struct DialogTrace
+{
+    int prepare = 1;
+    int choose = 1;
+    int active = 0;
+    int remembered = 0;
+    MMPortfolioDialog dialog{};
+    std::vector<MMPortfolioDialogEffect> effects;
+
+    static int Effect(void *context, MMPortfolioDialogEffect effect, const MMPortfolioDialog *dialog, int value)
+    {
+        auto &trace = *static_cast<DialogTrace *>(context);
+        trace.effects.push_back(effect);
+        switch (effect)
+        {
+        case MM_PORTFOLIO_PREPARE:
+            trace.dialog = *dialog;
+            return trace.prepare;
+        case MM_PORTFOLIO_SET_ACTIVE:
+            CHECK(trace.active != value);
+            trace.active = value;
+            break;
+        case MM_PORTFOLIO_CHOOSE:
+            CHECK(trace.active);
+            return trace.choose;
+        case MM_PORTFOLIO_STOP_DIALOG_SOUNDS:
+            CHECK(trace.active);
+            break;
+        case MM_PORTFOLIO_CLOSED:
+        case MM_PORTFOLIO_RESULT:
+            CHECK(!trace.active && value == (trace.choose > 0));
+            break;
+        case MM_PORTFOLIO_REMEMBER:
+            CHECK(!trace.active && trace.choose > 0);
+            ++trace.remembered;
+            break;
+        default: break;
+        }
+        return 1;
+    }
+};
+
+static void CheckDialogDispatch()
+{
+    const MMPortfolioOpenDialogs profiles{
+        {11, 21, 31, MM_PORTFOLIO_PREVIEW_MOVIE, 41, 1, 0},
+        {12, 22, 32, MM_PORTFOLIO_PREVIEW_MOVIE | MM_PORTFOLIO_PREVIEW_SOUND, 42, 1, 0},
+        {12, 22, 33, MM_PORTFOLIO_PREVIEW_MOVIE | MM_PORTFOLIO_PREVIEW_SOUND, 42, 1, 0},
+        {13, 23, 34, MM_PORTFOLIO_PREVIEW_BITMAP, 0xffffffffu, 1, 0}
+    };
+    const std::vector<MMPortfolioDialogEffect> modal{
+        MM_PORTFOLIO_PREPARE, MM_PORTFOLIO_STOP_MOVIE_SOUNDS, MM_PORTFOLIO_ENSURE_INTERACTIVE,
+        MM_PORTFOLIO_SET_ACTIVE, MM_PORTFOLIO_CHOOSE, MM_PORTFOLIO_STOP_DIALOG_SOUNDS, MM_PORTFOLIO_SET_ACTIVE
+    };
+    auto reported = modal;
+    reported.push_back(MM_PORTFOLIO_CLOSED);
+    reported.push_back(MM_PORTFOLIO_RESULT);
+    auto remembered = reported;
+    remembered.push_back(MM_PORTFOLIO_REMEMBER);
+
+    DialogTrace trace;
+    const MMPortfolioDialogServices services{&trace, DialogTrace::Effect};
+    CHECK(mm_portfolio_open_command(MM_PORTFOLIO_OPEN_MOVIE, 0, 1, &profiles, &services) == 1);
+    CHECK(trace.effects == remembered && trace.remembered == 1);
+    CHECK(trace.dialog.title == 11 && trace.dialog.filter_label == 21 && trace.dialog.filter_pattern == 31 &&
+          trace.dialog.sound == 41 && trace.dialog.open && trace.dialog.users_directory);
+
+    trace = {};
+    trace.choose = 0;
+    CHECK(mm_portfolio_open_command(MM_PORTFOLIO_OPEN_SOUND, 1, 0, &profiles, &services) == 1);
+    CHECK(trace.effects == reported && trace.remembered == 0);
+    CHECK(trace.dialog.filter_pattern == 32 && !trace.dialog.users_directory &&
+          trace.dialog.previews == (MM_PORTFOLIO_PREVIEW_MOVIE | MM_PORTFOLIO_PREVIEW_SOUND));
+
+    trace = {};
+    trace.choose = -7;
+    CHECK(mm_portfolio_open_command(MM_PORTFOLIO_OPEN_SOUND, 0, 0, &profiles, &services) == -7);
+    CHECK(trace.effects == modal && !trace.active && trace.remembered == 0);
+    CHECK(trace.dialog.filter_pattern == 33);
+
+    trace = {};
+    trace.prepare = 0;
+    CHECK(mm_portfolio_open_command(MM_PORTFOLIO_OPEN_TEXTURE, 0, 0, &profiles, &services) == 1);
+    CHECK((trace.effects == std::vector<MMPortfolioDialogEffect>{MM_PORTFOLIO_PREPARE}));
+    CHECK(trace.dialog.previews == MM_PORTFOLIO_PREVIEW_BITMAP && trace.dialog.sound == 0xffffffffu);
+    trace.effects.clear();
+    CHECK(mm_portfolio_open_command(47, 0, 0, &profiles, &services) == 0 && trace.effects.empty());
+
+    const MMPortfolioDialog save{14, 21, 31, MM_PORTFOLIO_PREVIEW_MOVIE, 43, 0, 0};
+    trace = {};
+    CHECK(mm_portfolio_choose_dialog(&save, &services) == 1);
+    CHECK(trace.effects == reported && !trace.dialog.open && trace.remembered == 0);
+    trace = {};
+    trace.choose = 0;
+    CHECK(mm_portfolio_choose_dialog(&save, &services) == 0 && trace.effects == reported);
+}
+
 static void CheckPixels(PMaskedBitmapMBMP bitmap, const byte *expected)
 {
     CHECK(bitmap != nullptr);
@@ -40,6 +139,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
         return 2;
+    CheckDialogDispatch();
     String base;
     base.SetSzs(argv[1]);
     String path = base;
@@ -126,6 +226,6 @@ int main(int argc, char **argv)
     CHECK(mm_string_value_equal(&wideName, stem, 251));
 
     CHECK(movie.FDelete() && texture.FDelete());
-    std::puts("Portfolio data: movie thumbnail pixels, BMP fallback, quiet failures, legacy save suffixes and "
+    std::puts("Portfolio data: dialog dispatch, movie thumbnail pixels, BMP fallback, quiet failures, legacy save suffixes and "
               "transactional overflow passed without UI/SDK services.");
 }

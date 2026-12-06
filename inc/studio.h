@@ -199,8 +199,7 @@ class Studio : public Studio_PAR
     };
     bool FGetFniMovieOpen(PFilename pfni)
     {
-        return FPortDisplayWithIds(pfni, fTrue, idsPortfMovieFilterLabel, idsPortfMovieFilterExt,
-                                   idsPortfOpenMovieTitle, pvNil, pvNil, pvNil, fpfPortPrevMovie, kwavPortOpenMovie);
+        return FPortGetFniMovieOpen(pfni);
     }
     PSMCC Psmcc(void)
     {
@@ -346,8 +345,7 @@ class StudioClientCallbacks : public StudioClientCallbacks_PAR
     virtual bool GetFniSave(Filename *pfni, long lFilterLabel, long lFilterExt, long lTitle, achar *lpstrDefExt,
                             PString pstnDefFileName)
     {
-        return (FPortDisplayWithIds(pfni, fFalse, lFilterLabel, lFilterExt, lTitle, lpstrDefExt, pstnDefFileName, pvNil,
-                                    fpfPortPrevMovie, kwavPortSaveMovie));
+        return FPortGetFniMovieSave(pfni, lFilterLabel, lFilterExt, lTitle, lpstrDefExt, pstnDefFileName);
     }
     virtual void PlayUISound(long tool, long grfcust)
     {

@@ -35146,3 +35146,30 @@ V3dmm passed nine checks and reproduced six VMM files byte for byte.
 Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
 relaunched, and passed playback.
+
+## C89 Studio Portfolio (6 December 2026)
+
+The Portfolio fixture covers Open command selection for movie, MIDI, WAVE,
+and texture, as well as Save acceptance and cancellation. It checks the
+initial-directory request, modal activation and cleanup, the order of the
+two script notifications, and preservation of the stored filename after
+cancellation or a failed dialog.
+
+Live SDL Open and Save As passed cancellation, overwrite refusal and
+acceptance, preview, and reopen. All four saved and reopened movie files
+matched the pre-change build byte for byte. Favorites and remembered folders
+survived cancellation and restart. Theater loaded both movies through the
+application Open command and reproduced the opening, stopped, rewound,
+and replacement viewports. Classic Win32 Open and Save As canceled cleanly,
+and a Classic Save As produced the same bytes as the pre-change build.
+
+SDL and Marcus matched all 117 seek frames against retail across the SDL
+Portfolio round trip in `20261206T232717Z-3dab07d2` and the Classic round
+trip in `20261206T232935Z-ffaab744`. V3dmm passed nine checks and reproduced
+the six bundled movie files from the preceding checkpoint byte for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-three portable checks and twelve Classic checks passed. The
+`movie-save-load` fixture passed on isolated retry after its intermittent
+template-construction check failed. Marcus rebuilt, relaunched, and passed
+playback.

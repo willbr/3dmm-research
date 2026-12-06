@@ -6559,6 +6559,14 @@ and suppresses redundant play-state toggles. Studio binds the Portfolio
 filename, movie view and cache operations, and the shared movie playback
 runtime.
 
+`portfolio.c` also owns Open command selection and the Open and Save dialog
+lifecycle. It picks the media filter, requests the Users directory when
+specified, stops dialog audio before clearing modal state, and posts the
+script and help results in order. An accepted application Open command updates
+the stored filename. Studio supplies localized strings, the file and sound
+services, and the existing SDL or Win32 dialog. Movie Save As passes its
+default filename and extension through that same lifecycle.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

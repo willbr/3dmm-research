@@ -14,13 +14,11 @@
 ***************************************************************************/
 
 // Top level portoflio routines.
+bool FPortOpenCommand(LegacyLong kind, LegacyLong soundTarget, LegacyLong directory);
 bool FPortGetFniMovieOpen(Filename *pfni);
-bool FPortDisplayWithIds(Filename *pfni, bool fOpen, LegacyLong lFilterLabel, LegacyLong lFilterExt, LegacyLong lTitle,
-                         achar *lpstrDefExt, PString pstnDefFileName, Filename *pfniInitialDir, LegacyUlong grfPrevType,
-                         ChunkNumber cnoWave);
+bool FPortGetFniMovieSave(Filename *pfni, LegacyLong filterLabel, LegacyLong filterPattern, LegacyLong title,
+                          achar *defaultExtension, PString defaultName);
 bool FPortGetFniOpen(Filename *pfni, achar *lpstrFilter, achar *lpstrTitle, Filename *pfniInitialDir,
-                     LegacyUlong grfPrevType, ChunkNumber cnoWave);
-bool FPortGetFniSave(Filename *pfni, achar *lpstrFilter, achar *lpstrTitle, achar *lpstrDefExt, PString pstnDefFileName,
                      LegacyUlong grfPrevType, ChunkNumber cnoWave);
 
 enum

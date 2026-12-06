@@ -3745,7 +3745,10 @@ C89 now drives the Splot Machine's shuffle decks, partial rerolls, scene
 rebuilds, preview sound, and movie handoff.
 C89 now coordinates Theater opening, movie replacement, Play, Stop, and
 Rewind. It balances the loading cursor and releases the movie view on close.
-Next, move the application's Portfolio Open and Save command dispatch into C89.
+C89 now dispatches Portfolio Open commands and coordinates the movie Open
+and Save dialogs. It selects the movie, MIDI, WAVE, or texture request,
+publishes accepted selections, and orders modal cleanup and script results.
+Next, move the application's Studio and Building load and exit commands into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
