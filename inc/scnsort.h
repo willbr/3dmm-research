@@ -12,6 +12,7 @@
 
 #ifndef SCNSORT_H
 #define SCNSORT_H
+#include "mm/studio_scene_sorter.h"
 
 #define SceneSorter_PAR KidspaceGraphicObject
 #define kclsSceneSorter 'SCRT'
@@ -24,42 +25,14 @@ class SceneSorter : public SceneSorter_PAR
     CMD_MAP_DEC(SceneSorter)
 
   protected:
-    static const TRANS _mplwtrans[];
-
-    /* Obtained from the script */
-    long _kidFrameMin;  // kid of first frame KidspaceGraphicObject in the easel
-    long _kidScbtnsMin; // kid of the first scroll button (scroll up)
-    long _cfrmPage;     // number of frame GOKs on the easel
-    long _cgokFrame;    // number of pieces to a frame KidspaceGraphicObject
-
-    /* Hidden from the script */
-    long _iscenCur;   // currently selected scene
-    long _iscenTop;   // first scene visible in the browser
-    long _iscenMac;   // number of scenes
-    PMovie _pmvie;     // pointer to movie we're editing
+    MMStudioSceneSorter _sort{};
+    PMovie _pmvie = nullptr;     // pointer to movie we're editing
     CompositeMovie _cmvi{};     // Composite movie
-    bool _fError : 1, // Did an error occur during the easel?
-        _fInited : 1; // Have I seen the cidSceneSortInit yet?
-    PStudio _pstdio;   // The Studio that instantiated me
+    PStudio _pstdio = nullptr;   // The Studio that instantiated me
 
   protected:
-    long _IscenFromKid(long kid)
-    {
-        AssertIn(kid, _kidFrameMin, _kidFrameMin + _cfrmPage * _cgokFrame + 1);
-        return LwMin(_iscenMac, (_iscenTop + (kid - _kidFrameMin) / _cgokFrame));
-    }
-    long _KidFromIscen(long iscen)
-    {
-        AssertIn(iscen, _iscenTop, _iscenTop + _cfrmPage);
-        return (_kidFrameMin + (iscen - _iscenTop) * _cgokFrame);
-    }
-    void _EnableScroll(void);
-    void _SetSelectionVis(bool fShow, bool fHideSel = fFalse);
-    void _ErrorExit(void);
-    bool _FResetThumbnails(bool fHideSel);
-    bool _FResetTransition(PKidspaceGraphicObject pgokPar, TRANS trans);
-    TRANS _TransFromLw(long lwTrans);
-    long _LwFromTrans(TRANS trans);
+    struct SortHost;
+    bool _FCommand(MMStudioSceneSortCommand, PCommand);
 
   public:
     SceneSorter(PGraphicsObjectBlock pgcb);

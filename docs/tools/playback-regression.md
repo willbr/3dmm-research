@@ -35072,3 +35072,25 @@ Retail, SDL, and Marcus matched all six seek frames of the sorted movie in
 `20261206T223809Z-d5cf490a` reproduced both players' five seek captures from
 `20261206T222929Z-217eb47f`. Against retail, the cast frame differed by
 two pixels and three camera frames differed by one pixel each.
+
+## C89 Studio scene sorter (6 December 2026)
+
+The composition fixture checks initial paging, drag scrolling, insertion at
+the page boundary, transition mapping, removal, and appending ahead of
+staged deletions. It checks OK and Cancel, malformed frame layouts, and
+cleanup after failed initialization or application.
+
+Live Studio workflows reproduced three movies byte for byte. The extended
+workflow canceled a staged removal and a portfolio import, then reordered
+scenes, changed a transition, and appended two scenes. Reopening preserved
+all eight scene positions and both props. All seven sorter screenshots
+matched the previous build. Classic Studio reproduced the opening and
+rewind viewports, frame sequence, and sound requests.
+
+Retail, SDL, and Marcus matched all 59 seek frames across the two edited
+movies with zero changed pixels in comparison `20261206T225234Z-535ff6f8`.
+V3dmm passed nine checks and reproduced six VMM files byte for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Nineteen portable checks and eleven Classic checks passed. Marcus rebuilt,
+relaunched, and passed playback.

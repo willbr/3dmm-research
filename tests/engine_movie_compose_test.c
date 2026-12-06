@@ -4,12 +4,14 @@
 #include "mm/actor_events.h"
 #include "mm/actor_motion.h"
 #include "mm/background_resource.h"
+#include "mm/graphics_transition.h"
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
 #include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include "mm/scene_thumbnail.h"
+#include "mm/studio_scene_sorter.h"
 #include "engine_resource_block_fixture.h"
 #include "movie_scene_archive_fixture.h"
 #include <stdio.h>
@@ -1232,9 +1234,150 @@ static int emptying(void)
     mm_composite_empty(&t.composite, release, release);
     return 0;
 }
+typedef struct SorterProbe
+{
+    MMStudioSceneSortEffect effects[40];
+    MMStudioSceneSortRequest slots[3], arrows;
+    MMCompositeMovie *movie;
+    MMU32 size, drawn;
+    long scene, slots_available, switched;
+    int fail_effect, has_import, busy;
+} SorterProbe;
+
+static int sorter_effect(void *context, MMStudioSceneSortEffect effect, MMStudioSceneSortRequest *request)
+{
+    SorterProbe *probe = context;
+    MMComposeScene *rows = (MMComposeScene *)probe->movie->rows.buffers[0].data;
+    if (probe->size >= sizeof(probe->effects) / sizeof(probe->effects[0]))
+        return -1;
+    probe->effects[probe->size++] = effect;
+    if (probe->fail_effect == (int)effect + 1)
+        return 0;
+    switch (effect)
+    {
+    case MM_STUDIO_SORT_BIND_MOVIE:
+        request->current = probe->scene;
+        request->count = probe->movie->scene_count;
+        break;
+    case MM_STUDIO_SORT_MAKE_SLOT: return request->frame < 100 + 7 * probe->slots_available;
+    case MM_STUDIO_SORT_DRAW_SLOT:
+        if (probe->drawn >= sizeof(probe->slots) / sizeof(probe->slots[0]))
+            return -1;
+        probe->slots[probe->drawn++] = *request;
+        break;
+    case MM_STUDIO_SORT_ARROWS: probe->arrows = *request; break;
+    case MM_STUDIO_SORT_BUSY: probe->busy += request->enabled ? 1 : -1; break;
+    case MM_STUDIO_SORT_APPLY:
+        request->count = 3;
+        request->current = 0;
+        break;
+    case MM_STUDIO_SORT_SWITCH_SCENE: probe->switched = request->current; break;
+    case MM_STUDIO_SORT_PICK_IMPORT: return probe->has_import;
+    case MM_STUDIO_SORT_ADD_IMPORT:
+        memmove(rows + request->count + 1, rows + request->count,
+                (probe->movie->scene_count - (MMU32)request->count) * sizeof(*rows));
+        memset(rows + request->count, 0, sizeof(*rows));
+        rows[request->count++].number = 200;
+        ++probe->movie->scene_count;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static int sorter_command(MMStudioSceneSorter *sorter, SorterProbe *probe, MMStudioSceneSortCommand command,
+                          long first, long second, long third, const MMStudioSceneSortServices *services)
+{
+    probe->size = probe->drawn = 0;
+    return mm_studio_scene_sorter_command(sorter, probe->movie, command, first, second, third, services);
+}
+
+static int studio_sorter(void)
+{
+    MMStudioSceneSorter sorter = {0}, broken = {0};
+    MMCompositeMovie movie = {0};
+    MMComposeScene rows[5] = {{0}};
+    SorterProbe probe = {0};
+    MMStudioSceneSortServices services = {NULL, sorter_effect};
+    MMU32 i;
+    const MMStudioSceneSortEffect accept[] = {
+        MM_STUDIO_SORT_BUSY, MM_STUDIO_SORT_APPLY, MM_STUDIO_SORT_SWITCH_SCENE, MM_STUDIO_SORT_CLEAR_UNDO,
+        MM_STUDIO_SORT_BUSY, MM_STUDIO_SORT_SCENE_TOOL, MM_STUDIO_SORT_EMPTY_COMPOSITION,
+        MM_STUDIO_SORT_RELEASE_MOVIE, MM_STUDIO_SORT_RELEASE_GRAPHICS
+    };
+    for (i = 0; i < 4; ++i)
+    {
+        rows[i].number = 100 + i;
+        rows[i].thumbnail = rows + i;
+    }
+    movie.scene_count = 4;
+    movie.rows.buffers[0].data = (unsigned char *)rows;
+    movie.rows.buffers[0].capacity = sizeof(rows);
+    services.context = &probe;
+    probe.movie = &movie;
+    probe.scene = 3;
+    probe.slots_available = 3;
+    CHECK(mm_studio_scene_sorter_open(&sorter, &services));
+    CHECK(sorter.current == 3 && sorter.count == 4 && probe.size == 4 &&
+          probe.effects[0] == MM_STUDIO_SORT_PREPARE_GRAPHICS && probe.effects[3] == MM_STUDIO_SORT_BIND_MOVIE);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_INIT, 100, 90, 7, &services));
+    CHECK(sorter.initialized && sorter.page == 2 && sorter.top == 2 && probe.drawn == 3);
+    CHECK(probe.slots[0].frame == 100 && probe.slots[0].thumbnail_id == 99 &&
+          probe.slots[0].thumbnail == rows + 2 && probe.slots[1].frame_state == MM_STUDIO_SORT_SELECTED);
+    CHECK(probe.slots[2].frame == 114 && probe.slots[2].thumbnail_id == 97 && probe.slots[2].preview &&
+          probe.slots[2].thumbnail == rows + 3 && probe.arrows.back && !probe.arrows.forward);
+    CHECK(!sorter_command(&sorter, &probe, MM_STUDIO_SORT_INIT, 100, 90, 7, &services) && !probe.size);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_SCROLL, -2, 0, 0, &services));
+    CHECK(sorter.top == 0 && probe.effects[0] == MM_STUDIO_SORT_SHOW_SELECTION &&
+          !probe.arrows.back && probe.arrows.forward);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_SELECT, 107, 0, 0, &services));
+    CHECK(sorter.current == 1 && probe.slots[1].frame_state == MM_STUDIO_SORT_SELECTED);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_SCROLL, 1, 1, 0, &services));
+    CHECK(sorter.top == 1 && probe.slots[0].frame_state == MM_STUDIO_SORT_DRAGGING &&
+          probe.effects[probe.size - 1] == MM_STUDIO_SORT_SHOW_SELECTION);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_INSERT, 114, 0, 0, &services));
+    CHECK(sorter.current == 2 && rows[1].number == 102 && rows[2].number == 101);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_TRANSITION, 107, 4, 0, &services));
+    CHECK(rows[2].transition == MM_GRAPHICS_MOVIE_FADE_WHITE && probe.size == 2 &&
+          probe.effects[0] == MM_STUDIO_SORT_FIND_TRANSITION_FRAME && probe.effects[1] == MM_STUDIO_SORT_DRAW_TRANSITION);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_REMOVE, 0, 0, 0, &services));
+    CHECK(sorter.current == 2 && sorter.count == 3 && rows[2].number == 103 && rows[3].deleted);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_REMOVE, 0, 0, 0, &services));
+    CHECK(sorter.current == 1 && sorter.count == 2 && probe.slots[1].frame_state == MM_STUDIO_SORT_DISABLED);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_IMPORT, 0, 0, 0, &services));
+    CHECK(sorter.count == 2 && probe.size == 2 && probe.effects[1] == MM_STUDIO_SORT_RELEASE_IMPORT);
+    probe.has_import = 1;
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_IMPORT, 0, 0, 0, &services));
+    CHECK(sorter.count == 3 && rows[2].number == 200 && rows[3].deleted && rows[4].deleted);
+    CHECK(probe.drawn == 3 && probe.effects[probe.size - 1] == MM_STUDIO_SORT_RELEASE_IMPORT);
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_OK, 0, 0, 0, &services));
+    CHECK(!sorter.error && !probe.busy && probe.switched == 1 &&
+          probe.size == sizeof(accept) / sizeof(accept[0]) && !memcmp(probe.effects, accept, sizeof(accept)));
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_CANCEL, 0, 0, 0, &services));
+    CHECK(probe.size == 4 && probe.effects[0] == MM_STUDIO_SORT_SCENE_TOOL &&
+          probe.effects[3] == MM_STUDIO_SORT_RELEASE_GRAPHICS);
+    probe.fail_effect = MM_STUDIO_SORT_APPLY + 1;
+    CHECK(sorter_command(&sorter, &probe, MM_STUDIO_SORT_OK, 0, 0, 0, &services));
+    CHECK(sorter.error && !probe.busy && probe.size == 8 && probe.effects[2] == MM_STUDIO_SORT_CLEAR_UNDO &&
+          probe.effects[7] == MM_STUDIO_SORT_RELEASE_GRAPHICS);
+    probe.fail_effect = MM_STUDIO_SORT_ADD_ORIGINAL + 1;
+    probe.size = 0;
+    CHECK(!mm_studio_scene_sorter_open(&broken, &services));
+    CHECK(!broken.count && probe.size == 4 && probe.effects[3] == MM_STUDIO_SORT_RELEASE_GRAPHICS);
+    probe.fail_effect = 0;
+
+    probe.slots_available = 1;
+    CHECK(sorter_command(&broken, &probe, MM_STUDIO_SORT_INIT, 100, 90, 7, &services));
+    CHECK(broken.error && !broken.page && probe.effects[probe.size - 1] == MM_STUDIO_SORT_QUEUE_CANCEL);
+    CHECK(sorter_command(&broken, &probe, MM_STUDIO_SORT_REMOVE, 0, 0, 0, &services) && !probe.size);
+    CHECK(mm_studio_scene_sorter_dispose(&broken, &services) && probe.size == 5 &&
+          probe.effects[3] == MM_STUDIO_SORT_ACCELERATORS && probe.effects[4] == MM_STUDIO_SORT_REPORT_ERROR);
+    return 0;
+}
+
 int main(void)
 {
-    if (adding() || merging() || applying() || emptying())
+    if (adding() || merging() || applying() || emptying() || studio_sorter())
         return 1;
     puts("Movie composition, ownership, rollback and shared actor remapping passed");
     return 0;

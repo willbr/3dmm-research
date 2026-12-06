@@ -4978,9 +4978,13 @@ host/facade integration remains. Verification and coverage limits are in
 cache reference transfer, reverse composite disposal, storyboard application,
 temporary imported Movie cleanup, roll-call row ownership transfer and actor-ID
 remapping. One C collection owns the two descriptor arrays and their counts.
-The Studio sorter reads scene rows and uses C89 to move a row, stage a removal,
-or set a transition. Native services provide file, thumbnail, scene and client
-primitives.
+`studio_scene_sorter.c` uses that collection for selection, reordering,
+deletion, and transition editing. It initializes the sorter, maps scenes to
+display frames, and controls the drag preview and scroll buttons. It appends
+imported movies ahead of staged deletions. On OK it applies the composition,
+restores the selected scene, and clears undo. Cancel releases the composition
+and leaves the movie order intact. Studio supplies thumbnail graphics,
+portfolio access, and the native movie and window operations.
 
 Descriptor collection retains the BUG1929 temporary-file-before-autosave order
 when enabled. Working resources are a precondition for that legacy branch.

@@ -3738,7 +3738,10 @@ C89 now routes Studio browser launches and chooses their starting selections
 from scene, actor, and sound tool state. It carries list context across opens
 and publishes initialized roll calls. Scene sorter launch keeps its own
 error handling.
-Next, move Studio's scene sorter initialization and editing commands into C89.
+C89 now initializes Studio's scene sorter, lays out its page and drag
+thumbnail, and handles selection, scrolling, reordering, deletion,
+transition changes, movie import, and dismissal.
+Next, move the Splot Machine's content selection and scene updates into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

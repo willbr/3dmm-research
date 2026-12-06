@@ -346,6 +346,7 @@ target_sources(mm-engine-c89 PRIVATE src/movie_save.c src/movie_publish.c src/mo
 target_sources(mm-engine-c89 PRIVATE src/movie_rollcall.c src/movie_edit.c)
 target_sources(mm-engine-c89 PRIVATE src/movie_content.c)
 target_sources(mm-engine-c89 PRIVATE src/movie_compose.c)
+target_sources(mm-engine-c89 PRIVATE src/studio_scene_sorter.c)
 target_sources(mm-engine-c89 PRIVATE src/text_store.c)
 target_sources(mm-engine-c89 PRIVATE src/text_live.c)
 target_sources(mm-engine-c89 PRIVATE src/text_document.c)
@@ -1419,6 +1420,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_sound_browser.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_content.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_compose.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_scene_sorter.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_geometry.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_render.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_pick.c"
