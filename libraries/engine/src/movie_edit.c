@@ -386,9 +386,26 @@ int mm_movie_view_track_mouse(const MMMovieViewState *view, int initial_down, in
     return 1;
 }
 
-int mm_movie_view_begin_place_tracking(MMMovieViewState *view, const MMMovieTrackServices *s)
+#define PLACE_TRY(operation) \
+    do { status = placement->call(placement->context, MM_MOVIE_PLACE_##operation, &request); \
+         if (status < 0) return status; } while (0)
+
+int mm_movie_view_begin_placement(MMMovieViewState *view, int entire_scene, MMActorTrackEdit *entrance,
+                                  const MMMoviePlacementServices *placement)
 {
+    MMMoviePlacementRequest request = {0};
+    const MMMovieTrackServices *s = placement->tracking;
     int status;
+    PLACE_TRY(SELECTED_ACTOR);
+    if (!request.actor)
+        return 0;
+    PLACE_TRY(HIDE_CURSOR);
+    PLACE_TRY(WARP_CENTER);
+    request.tool = MM_MOVIE_TOOL_PLACE;
+    PLACE_TRY(SET_TOOL);
+    mm_actor_placement_begin(&view->placement, request.actor, entire_scene, entrance,
+                             placement->actors, placement->edit);
+    PLACE_TRY(NEW_ACTOR);
     TRACK_TRY(CAPTURE);
     TRACK_TRY(CONFINE);
     view->mouse_down_seen = 0;
@@ -396,13 +413,25 @@ int mm_movie_view_begin_place_tracking(MMMovieViewState *view, const MMMovieTrac
     return TRACK_CALL(SLOW_KEYS);
 }
 
-int mm_movie_view_end_place_tracking(MMMovieViewState *view, const MMMovieTrackServices *s)
+int mm_movie_view_end_placement(MMMovieViewState *view, const MMMoviePlacementServices *placement)
 {
+    MMMoviePlacementRequest request = {0};
+    const MMMovieTrackServices *s = placement->tracking;
     int status;
+    if (view->tool != MM_MOVIE_TOOL_PLACE)
+        return 0;
+    PLACE_TRY(SHOW_CURSOR);
+    PLACE_TRY(WARP_CENTER);
+    request.tool = MM_MOVIE_TOOL_COMPOSE;
+    PLACE_TRY(SET_TOOL);
+    mm_actor_placement_end(&view->placement, placement->actors, placement->edit);
+    PLACE_TRY(ANNOUNCE_TOOL);
     TRACK_TRY(RELEASE);
     view->mouse_down_seen = 0;
     return 1;
 }
+
+#undef PLACE_TRY
 
 int mm_movie_view_handoff_tracking(const MMMovieTrackServices *s)
 {

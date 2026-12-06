@@ -132,7 +132,7 @@ class Scene : public Scene_PAR
     MMSceneStoreServices _StoreServices(void *context);
     MMSceneSelectionServices _SelectionServices();
     static MMActorGroupTransformServices _GroupTransformServices();
-    MMActorPlacementEditServices _PlacementServices();
+    static MMActorPlacementEditServices _PlacementServices(PMovie movie);
     MMSceneChopServices _ChopServices();
     MMScenePropertyServices _PropertyServices();
     MMScenePlaybackServices _PlaybackServices();
@@ -296,8 +296,6 @@ class Scene : public Scene_PAR
     void EditActorSelectionTags(bool strip);
     void CaptureActorDragUndo(MMActorDragUndo *, PActor, bool useGroup, bool freezePivot);
     bool FTransformSelectedActors(const struct MMActorGroupTransform &);
-    void BeginActorPlacement(MMActorPlacementState *, PActor, bool entireScene, MMActorTrackEdit *entrance);
-    void EndActorPlacement(MMActorPlacementState *);
     bool FMoveActorPlacement(const MMActorPlacementState &, const MMActorPoint &, bool ground);
     bool FFinishActorPlacement(MMActorPlacementState *);
     // Select pactrSeed and every other actor in the current scene that

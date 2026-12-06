@@ -185,6 +185,7 @@ class MovieView : public MovieView_PAR
 
     struct HoverHost;
     struct TrackHost;
+    struct PlaceHost;
     struct PressHost;
     struct DragHost;
     struct MouseUpHost;

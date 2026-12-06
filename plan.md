@@ -3615,8 +3615,11 @@ anchor, depth timing, camera scaling, and tool dispatch.
 C89 now routes movie-view mouse-up. It releases deferred selection,
 resumes click-paused playback, completes placement, commits or rolls
 back recording, and enters Sooner/Later before capture cleanup.
-Next, move the remaining actor-placement entry and cancellation into
-C89, including the order of cursor, tool, and scene placement effects.
+C89 now begins and cancels actor placement. It orders cursor and tool
+effects, owns the retained actor or entrance revision, and coordinates
+roll-call membership and pointer capture.
+Next, move movie-view keyboard selection into C89, including Escape,
+Select All, and assigning and recalling numbered actor groups.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

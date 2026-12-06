@@ -6268,6 +6268,13 @@ again before rolling back the unfinished track. Sooner/Later captures
 timing undo before invalidation and opening the panel. Capture cleanup
 then discards pending drag undo and refreshes the pose readout.
 
+C89 begins and cancels actor placement. It reads the selected actor
+before changing the cursor and tool, retains the actor or consumes its
+entrance revision, and announces the new actor before taking capture.
+Cancellation restores the cursor and Compose, ends the placement and
+restores roll-call ownership where needed, then announces Compose and
+releases capture. Studio supplies the cursor, tool, and roll-call effects.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

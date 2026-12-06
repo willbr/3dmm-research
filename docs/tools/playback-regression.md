@@ -33972,3 +33972,35 @@ and kept the same retail pixel comparisons. Playback suite
 runs and kept all 24 prior retail comparison statuses, including matched
 frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
 all six saved VMM files matched the preceding build byte for byte.
+
+## C89 Studio actor placement entry and cancellation (6 December 2026)
+
+The engine fixture checks cursor, tool, actor binding, and capture order
+for new actors and existing entrances. It verifies that a new actor
+temporarily gives up its roll-call reference, an existing entrance keeps
+its reference, and the transferred entrance revision is discarded on
+cancellation. A missing selected actor leaves the cursor and tool alone.
+
+Live Studio placed an actor and a prop through the original browsers.
+Floating motion and all 14 smoke-test movie canvases matched the
+preceding build. Three full-window captures differed outside the
+movie canvas. Cutting a floating actor kept the other actors in the
+scene and cleared capture, confinement, and slow key repeat. Its input
+trace and movie canvas matched. The earlier-entrance trace and both
+saved movies also matched byte for byte.
+
+The engine compiled and the focused fixtures passed on portable and
+native SDL x64 and classic Win32 x86 and x64. The changed engine source
+and fixture compiled in strict C89 on Windows x86 and x64 and Linux x64.
+The portable x64 and classic Win32 x64 runs passed 77 of 78 and 17 of 18
+checks. Each hit the template-construction count mismatch in
+`movie-save-load` and passed on isolated retry. Native SDL passed 15 of
+16 checks and reproduced the existing System font metrics failure in
+`font-gdi`. Marcus rebuilt and relaunched.
+
+All 260 Studio and Marcus seek canvases matched the previous port captures
+and kept the same retail pixel comparisons. Playback suite
+`20261206T053521Z-b626559d` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses, including matched
+frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
+all six saved VMM files matched the preceding build byte for byte.

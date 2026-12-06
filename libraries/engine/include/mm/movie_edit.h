@@ -266,9 +266,31 @@ extern "C"
         int (*call)(void *, MMMovieTrackOperation);
     } MMMovieTrackServices;
     int mm_movie_view_track_mouse(const MMMovieViewState *, int initial_down, int held, const MMMovieTrackServices *);
-    int mm_movie_view_begin_place_tracking(MMMovieViewState *, const MMMovieTrackServices *);
-    int mm_movie_view_end_place_tracking(MMMovieViewState *, const MMMovieTrackServices *);
     int mm_movie_view_handoff_tracking(const MMMovieTrackServices *);
+
+    typedef enum MMMoviePlacementOperation
+    {
+        MM_MOVIE_PLACE_SELECTED_ACTOR, MM_MOVIE_PLACE_HIDE_CURSOR, MM_MOVIE_PLACE_SHOW_CURSOR,
+        MM_MOVIE_PLACE_WARP_CENTER, MM_MOVIE_PLACE_SET_TOOL, MM_MOVIE_PLACE_NEW_ACTOR, MM_MOVIE_PLACE_ANNOUNCE_TOOL
+    } MMMoviePlacementOperation;
+    typedef struct MMMoviePlacementRequest
+    {
+        void *actor;
+        long tool;
+    } MMMoviePlacementRequest;
+    typedef struct MMMoviePlacementServices
+    {
+        void *context;
+        const MMMovieTrackServices *tracking;
+        const MMActorOwnerServices *actors;
+        const MMActorPlacementEditServices *edit;
+        /* Selection publishes a borrowed actor. Negative host errors stop
+         * dispatch. Placement itself owns the actor after binding. */
+        int (*call)(void *, MMMoviePlacementOperation, MMMoviePlacementRequest *);
+    } MMMoviePlacementServices;
+    int mm_movie_view_begin_placement(MMMovieViewState *, int entire_scene, MMActorTrackEdit *entrance,
+                                      const MMMoviePlacementServices *);
+    int mm_movie_view_end_placement(MMMovieViewState *, const MMMoviePlacementServices *);
 
     typedef enum MMMoviePressOperation
     {

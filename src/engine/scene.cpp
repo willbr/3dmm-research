@@ -1275,10 +1275,10 @@ bool Scene::FTransformSelectedActors(const MMActorGroupTransform &edit)
     return mm_actor_group_transform(&edit, &selection, &services) != 0;
 }
 
-MMActorPlacementEditServices Scene::_PlacementServices()
+MMActorPlacementEditServices Scene::_PlacementServices(PMovie movie)
 {
     MMActorPlacementEditServices services{};
-    services.context = Pmvie();
+    services.context = movie;
     services.remove_roll = [](void *p, void *actor) {
         static_cast<PMovie>(p)->RemFromRollCall(static_cast<PActor>(actor), false);
     };
@@ -1294,21 +1294,6 @@ MMActorPlacementEditServices Scene::_PlacementServices()
     return services;
 }
 
-void Scene::BeginActorPlacement(MMActorPlacementState *state, PActor actor, bool entireScene,
-                                MMActorTrackEdit *entrance)
-{
-    const auto actors = Actor::_OwnerServices();
-    const auto edit = _PlacementServices();
-    mm_actor_placement_begin(state, actor, entireScene, entrance, &actors, &edit);
-}
-
-void Scene::EndActorPlacement(MMActorPlacementState *state)
-{
-    const auto actors = Actor::_OwnerServices();
-    const auto edit = _PlacementServices();
-    mm_actor_placement_end(state, &actors, &edit);
-}
-
 bool Scene::FMoveActorPlacement(const MMActorPlacementState &state, const MMActorPoint &delta, bool ground)
 {
     auto actor = static_cast<PActor>(state.actor);
@@ -1322,7 +1307,7 @@ bool Scene::FFinishActorPlacement(MMActorPlacementState *state)
 {
     const auto actors = Actor::_OwnerServices();
     const auto content = _ContentServices();
-    const auto edit = _PlacementServices();
+    const auto edit = _PlacementServices(Pmvie());
     const auto undo = state->actor ? static_cast<PActor>(state->actor)->_UndoCreateServices() : MMActorUndoCreateServices{};
     return mm_actor_placement_finish(state, &actors, &content, &edit, &undo) != 0;
 }

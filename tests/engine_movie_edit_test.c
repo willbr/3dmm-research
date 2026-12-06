@@ -2511,7 +2511,7 @@ typedef struct TrackProbe
 {
     MMMovieViewState view;
     char calls[16];
-    int count, fail_at, captured, finish_up, down_seen_at_clock, down_seen_at_release;
+    int count, fail_at, captured, finish_up;
 } TrackProbe;
 
 static int track_probe_call(void *context, MMMovieTrackOperation operation)
@@ -2527,11 +2527,9 @@ static int track_probe_call(void *context, MMMovieTrackOperation operation)
     case MM_MOVIE_TRACK_EXPECT_FREE: return probe->captured ? -88 : 1;
     case MM_MOVIE_TRACK_EXPECT_SELF: return probe->captured ? 1 : -88;
     case MM_MOVIE_TRACK_CAPTURE: probe->captured = 1; break;
-    case MM_MOVIE_TRACK_SAMPLE_CLOCK: probe->down_seen_at_clock = probe->view.mouse_down_seen; break;
     case MM_MOVIE_TRACK_DOWN: probe->view.mouse_down_seen = 1; break;
     case MM_MOVIE_TRACK_UP: return probe->finish_up;
     case MM_MOVIE_TRACK_RELEASE:
-        probe->down_seen_at_release = probe->view.mouse_down_seen;
         probe->captured = 0;
         break;
     default: break;
@@ -2564,21 +2562,14 @@ static int view_track_mouse(void)
 
     probe.count = 0;
     probe.finish_up = 0;
-    probe.down_seen_at_clock = -1;
-    CHECK(mm_movie_view_begin_place_tracking(&probe.view, &services) == 1);
-    CHECK(!strcmp(probe.calls, "CQLK") && probe.captured && !probe.down_seen_at_clock);
-    probe.count = 0;
+    probe.captured = 1;
+    probe.view.mouse_down_seen = 0;
     CHECK(mm_movie_view_track_mouse(&probe.view, 0, 0, &services) == 1);
     CHECK(!strcmp(probe.calls, "SGU") && probe.captured && !probe.view.mouse_down_seen);
     probe.count = 0;
     CHECK(mm_movie_view_track_mouse(&probe.view, 0, 1, &services) == 1);
     CHECK(!strcmp(probe.calls, "SD") && probe.captured && probe.view.mouse_down_seen);
     probe.count = 0;
-    CHECK(mm_movie_view_end_place_tracking(&probe.view, &services) == 1);
-    CHECK(!strcmp(probe.calls, "E") && !probe.captured && probe.down_seen_at_release && !probe.view.mouse_down_seen);
-
-    probe.count = 0;
-    probe.captured = 1;
     CHECK(mm_movie_view_handoff_tracking(&services) == 1);
     CHECK(!strcmp(probe.calls, "EK") && !probe.captured);
     probe.count = 0;
@@ -2596,6 +2587,153 @@ static int view_track_mouse(void)
         CHECK(mm_movie_view_track_mouse(&probe.view, 0, 0, &services) == -87);
         CHECK(probe.count == fault && !strncmp(probe.calls, release, fault));
     }
+    return 0;
+}
+
+typedef struct PlaceProbe
+{
+    MMMovieViewState view;
+    char calls[24];
+    int count, selected, actor, actor_refs, roll_refs, captured, fail_at;
+    int seen_at_clock, seen_at_release;
+} PlaceProbe;
+
+static int place_trace(PlaceProbe *probe, char event)
+{
+    probe->calls[probe->count++] = event;
+    probe->calls[probe->count] = '\0';
+    return probe->count == probe->fail_at ? -98 : 1;
+}
+
+static void place_retain(void *context, void *actor)
+{
+    PlaceProbe *probe = context;
+    (void)actor;
+    place_trace(probe, '+');
+    ++probe->actor_refs;
+}
+
+static void place_release(void *context, void *actor)
+{
+    PlaceProbe *probe = context;
+    (void)actor;
+    place_trace(probe, '-');
+    --probe->actor_refs;
+}
+
+static void place_remove_roll(void *context, void *actor)
+{
+    PlaceProbe *probe = context;
+    (void)actor;
+    place_trace(probe, 'M');
+    --probe->roll_refs;
+}
+
+static void place_add_roll(void *context, void *actor)
+{
+    PlaceProbe *probe = context;
+    (void)actor;
+    place_trace(probe, 'B');
+    ++probe->roll_refs;
+}
+
+static int place_probe_call(void *context, MMMoviePlacementOperation operation, MMMoviePlacementRequest *request)
+{
+    static const char trace[] = "LHSWTNU";
+    PlaceProbe *probe = context;
+    int status = place_trace(probe, trace[operation]);
+    if (status < 0)
+        return status;
+    switch (operation)
+    {
+    case MM_MOVIE_PLACE_SELECTED_ACTOR: request->actor = probe->selected ? &probe->actor : NULL; break;
+    case MM_MOVIE_PLACE_SET_TOOL: probe->view.tool = request->tool; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int place_probe_track(void *context, MMMovieTrackOperation operation)
+{
+    PlaceProbe *probe = context;
+    int status;
+    switch (operation)
+    {
+    case MM_MOVIE_TRACK_CAPTURE:
+        status = place_trace(probe, 'C');
+        if (status > 0)
+            probe->captured = 1;
+        return status;
+    case MM_MOVIE_TRACK_CONFINE: return place_trace(probe, 'Q');
+    case MM_MOVIE_TRACK_SAMPLE_CLOCK:
+        probe->seen_at_clock = probe->view.mouse_down_seen;
+        return place_trace(probe, 'K');
+    case MM_MOVIE_TRACK_SLOW_KEYS: return place_trace(probe, 'Y');
+    case MM_MOVIE_TRACK_RELEASE:
+        status = place_trace(probe, 'E');
+        probe->seen_at_release = probe->view.mouse_down_seen;
+        if (status > 0)
+            probe->captured = 0;
+        return status;
+    default: return -99;
+    }
+}
+
+static int view_placement(void)
+{
+    PlaceProbe probe = {0};
+    MMMovieTrackServices tracking;
+    MMActorOwnerServices actors = {0};
+    MMActorPlacementEditServices edit = {0};
+    MMMoviePlacementServices services;
+    MMActorTrackEdit entrance = {0};
+    tracking.context = actors.context = edit.context = services.context = &probe;
+    tracking.call = place_probe_track;
+    actors.retain = place_retain;
+    actors.release = place_release;
+    edit.remove_roll = place_remove_roll;
+    edit.add_roll = place_add_roll;
+    services.tracking = &tracking;
+    services.actors = &actors;
+    services.edit = &edit;
+    services.call = place_probe_call;
+
+    mm_movie_view_init(&probe.view, 544, 306);
+    CHECK(mm_movie_view_end_placement(&probe.view, &services) == 0 && !probe.count);
+    CHECK(mm_movie_view_begin_placement(&probe.view, 1, NULL, &services) == 0);
+    CHECK(!strcmp(probe.calls, "L") && probe.view.tool == MM_MOVIE_TOOL_COMPOSE && !probe.captured);
+
+    probe.count = 0;
+    probe.selected = probe.actor_refs = probe.roll_refs = probe.view.mouse_down_seen = 1;
+    CHECK(mm_movie_view_begin_placement(&probe.view, 1, NULL, &services) == 1);
+    CHECK(!strcmp(probe.calls, "LHWT+MNCQKY") && probe.view.tool == MM_MOVIE_TOOL_PLACE);
+    CHECK(probe.view.placement.actor == &probe.actor && probe.view.placement.entire_scene);
+    CHECK(probe.actor_refs == 2 && !probe.roll_refs && probe.captured && !probe.seen_at_clock);
+
+    probe.count = 0;
+    probe.view.mouse_down_seen = 1;
+    CHECK(mm_movie_view_end_placement(&probe.view, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SWTB-UE") && probe.view.tool == MM_MOVIE_TOOL_COMPOSE);
+    CHECK(!probe.view.placement.actor && probe.actor_refs == 1 && probe.roll_refs == 1);
+    CHECK(!probe.captured && probe.seen_at_release && !probe.view.mouse_down_seen);
+
+    CHECK(mm_actor_track_create(&entrance.before.track, NULL, 0, NULL));
+    entrance.frame = 7;
+    probe.count = 0;
+    CHECK(mm_movie_view_begin_placement(&probe.view, 0, &entrance, &services) == 1);
+    CHECK(!strcmp(probe.calls, "LHWT+NCQKY") && !probe.view.placement.entire_scene);
+    CHECK(probe.view.placement.entrance.frame == 7 && probe.view.placement.entrance.before.track.events);
+    CHECK(!entrance.before.track.events && probe.actor_refs == 2 && probe.roll_refs == 1);
+    probe.count = 0;
+    CHECK(mm_movie_view_end_placement(&probe.view, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SWT-UE") && probe.actor_refs == 1 && probe.roll_refs == 1);
+    CHECK(!probe.view.placement.entrance.before.track.events && !probe.captured);
+
+    probe.count = 0;
+    probe.fail_at = 4;
+    CHECK(mm_movie_view_begin_placement(&probe.view, 1, NULL, &services) == -98);
+    CHECK(!strcmp(probe.calls, "LHWT") && !probe.view.placement.actor && !probe.captured);
+    CHECK(probe.view.tool == MM_MOVIE_TOOL_COMPOSE && probe.actor_refs == 1 && probe.roll_refs == 1);
     return 0;
 }
 
@@ -3227,7 +3365,7 @@ static int view_mouse_up(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
-        view_track_mouse() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
+        view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())

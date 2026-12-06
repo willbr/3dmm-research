@@ -3705,66 +3705,70 @@ struct MovieView::TrackHost : DocumentStorageHost
 };
 
 /***************************************************************************
- *
- * An actor has just been added, so enter "place actor" mode, where the
- * actor floats with the cursor.
- *
- * Parameters:
- *  fEntireScene flags whether the whole scene's route is to be translated on
- *  positioning, or whether only the current subroute is to be translated.
- *
- * Returns
- *  None.
- *
+ * Bind the platform and roll-call effects for entering and ending placement.
  **************************************************************************/
+struct MovieView::PlaceHost : TrackHost
+{
+    const MMActorOwnerServices actors = Actor::_OwnerServices();
+    const MMActorPlacementEditServices edit;
+    const MMMoviePlacementServices placement{this, &services, &actors, &edit, Call};
+
+    explicit PlaceHost(MovieView *view) : TrackHost(view), edit(Scene::_PlacementServices(view->Pmvie())) {}
+
+    static int Call(void *context, MMMoviePlacementOperation operation, MMMoviePlacementRequest *request)
+    {
+        auto &host = *static_cast<PlaceHost *>(context);
+        auto view = host.view;
+        auto movie = view->Pmvie();
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_PLACE_SELECTED_ACTOR:
+            {
+                auto scene = movie->Pscen();
+                AssertNilOrPo(scene, 0);
+                auto actor = scene ? scene->PactrSelected() : nullptr;
+                AssertNilOrPo(actor, 0);
+                request->actor = actor;
+                break;
+            }
+            case MM_MOVIE_PLACE_HIDE_CURSOR:
+                vpappb->HideCurs();
+                break;
+            case MM_MOVIE_PLACE_SHOW_CURSOR:
+                vpappb->ShowCurs();
+                break;
+            case MM_MOVIE_PLACE_WARP_CENTER:
+                view->WarpCursToCenter();
+                break;
+            case MM_MOVIE_PLACE_SET_TOOL:
+                view->SetTool(request->tool);
+                break;
+            case MM_MOVIE_PLACE_NEW_ACTOR:
+                movie->Pmcc()->NewActor();
+                break;
+            case MM_MOVIE_PLACE_ANNOUNCE_TOOL:
+                movie->Pmcc()->ChangeTool(request->tool);
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
 void MovieView::StartPlaceActor(bool fEntireScene, MMActorTrackEdit *entrance)
 {
     AssertThis(0);
-    AssertPo(Pmvie()->Pscen(), 0);
-
-    PActor pactr = Pmvie()->Pscen()->PactrSelected();
-
-    AssertPo(pactr, 0);
-
-    vpappb->HideCurs();
-    WarpCursToCenter();
-
-    SetTool(toolPlace);
-    Pmvie()->Pscen()->BeginActorPlacement(&_viewState.placement, pactr, fEntireScene, entrance);
-    Pmvie()->Pmcc()->NewActor();
-    TrackHost host(this);
-    mm_movie_view_begin_place_tracking(&_viewState, &host.services);
+    PlaceHost host(this);
+    mm_movie_view_begin_placement(&_viewState, fEntireScene, entrance, &host.placement);
     host.Rethrow();
 }
 
-/***************************************************************************
- *
- * Undoes the place tool.
- *
- * Parameters:
- *  None.
- *
- * Returns
- *  fTrue if successful, else fFalse.
- *
- **************************************************************************/
 void MovieView::EndPlaceActor()
 {
     AssertThis(0);
-    AssertPo(Pmvie()->Pscen(), 0);
-
-    if (Tool() != toolPlace)
-    {
-        return;
-    }
-
-    vpappb->ShowCurs();
-    WarpCursToCenter();
-    SetTool(toolCompose);
-    Pmvie()->Pscen()->EndActorPlacement(&_viewState.placement);
-    Pmvie()->Pmcc()->ChangeTool(toolCompose);
-    TrackHost host(this);
-    mm_movie_view_end_place_tracking(&_viewState, &host.services);
+    PlaceHost host(this);
+    mm_movie_view_end_placement(&_viewState, &host.placement);
     host.Rethrow();
 }
 
