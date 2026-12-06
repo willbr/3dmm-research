@@ -16,6 +16,7 @@
 #include "document_storage_host.h"
 #include "text_selection_host.h"
 #include "text_format_values.h"
+#include "mm/rich_text_view.h"
 #include "mm/text_copy.h"
 ASSERTNAME
 
@@ -96,14 +97,82 @@ TextDocumentGraphicsObject::TextDocumentGraphicsObject(PTextDocumentBase ptxtb, 
     _pgnv = pvNil;
 }
 
+struct TextDocumentGraphicsObject::LifecycleHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+
+    explicit LifecycleHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    MMRichTextViewServices Services() { return {this, Call}; }
+
+    static int Call(void *context, MMRichTextViewOperation operation, MMRichTextViewRequest *request)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        auto view = host.view;
+        auto &q = *request;
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_RICH_VIEW_REGISTER:
+                return int(view->TextDocumentGraphicsObject_PAR::_FInit());
+            case MM_RICH_VIEW_NEW_PORT:
+            {
+                RC bounds(q.bounds.left, q.bounds.top, q.bounds.right, q.bounds.bottom);
+                q.port = GraphicsPort::PgptNewOffscreen(&bounds, q.value);
+                break;
+            }
+            case MM_RICH_VIEW_RETAIN_PORT:
+            {
+                auto port = view->Pgpt();
+                port->AddRef();
+                q.port = port;
+                break;
+            }
+            case MM_RICH_VIEW_NEW_FORMATTER:
+                view->_pgnv = NewObj GraphicsEnvironment(view, static_cast<PGraphicsPort>(q.port));
+                break;
+            case MM_RICH_VIEW_RELEASE_PORT:
+                static_cast<PGraphicsPort>(q.port)->Release();
+                break;
+            case MM_RICH_VIEW_HAS_FORMATTER:
+                return int(view->_pgnv != pvNil);
+            case MM_RICH_VIEW_WIDTH:
+                q.value = view->_DxpDoc();
+                break;
+            case MM_RICH_VIEW_LENGTH:
+                q.value = view->_ptxtb->CpMac();
+                break;
+            case MM_RICH_VIEW_REFLOW:
+                view->_Reformat(0, q.value, q.value);
+                break;
+            case MM_RICH_VIEW_CACHE_DIAGNOSTIC:
+                Assert(false, "freeing locked rich-text line cache");
+                break;
+            case MM_RICH_VIEW_RELEASE_FORMATTER:
+                ReleasePpo(&view->_pgnv);
+                break;
+            case MM_RICH_VIEW_ACTIVATE_PARENT:
+                view->TextDocumentGraphicsObject_PAR::_Activate(q.value != 0);
+                break;
+            case MM_RICH_VIEW_HIDE_SELECTION:
+                view->_SwitchSel(fFalse, q.value);
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Destructor for TextDocumentGraphicsObject.
 ***************************************************************************/
 TextDocumentGraphicsObject::~TextDocumentGraphicsObject(void)
 {
     AssertBaseThis(0);
-    AssertDo(mm_rich_text_cache_dispose(&_lineCache) == MM_STORAGE_OK, "freeing locked rich-text line cache");
-    ReleasePpo(&_pgnv);
+    LifecycleHost host(this);
+    const auto services = host.Services();
+    mm_rich_text_view_dispose(&_lineCache, &services);
+    host.Rethrow();
 }
 
 #ifdef DEBUG
@@ -142,47 +211,20 @@ void TextDocumentGraphicsObject::MarkMem(void)
 bool TextDocumentGraphicsObject::_FInit(void)
 {
     AssertBaseThis(0);
-    PGraphicsPort pgpt;
-
-    if (!TextDocumentGraphicsObject_PAR::_FInit())
-        return fFalse;
     const auto allocator = Group::CollectionAllocator();
     int trash = 0;
 #ifdef DEBUG
     trash = 1;
 #endif
-    if (mm_rich_text_cache_init(&_lineCache, &allocator, trash) != MM_STORAGE_OK)
-        return fFalse;
-
-    // Allocate the GraphicsEnvironment for formatting. Use an offscreen one iff _fMark
-    // is set.
-    if (_fMark)
+    LifecycleHost host(this);
+    const auto services = host.Services();
+    const auto result = mm_rich_text_view_init(&_lineCache, &allocator, trash, _fMark, &services);
+    host.Rethrow();
+    if (result > 0)
     {
-        RC rc(0, 0, 1, 1);
-
-        if (pvNil == (pgpt = GraphicsPort::PgptNewOffscreen(&rc, 8)))
-            return fFalse;
+        AssertThis(0);
     }
-    else
-    {
-        pgpt = Pgpt();
-        pgpt->AddRef();
-    }
-
-    _pgnv = NewObj GraphicsEnvironment(this, pgpt);
-    ReleasePpo(&pgpt);
-
-    if (pvNil == _pgnv)
-        return fFalse;
-
-    if (_DxpDoc() > 0)
-    {
-        long cpMac = _ptxtb->CpMac();
-        _Reformat(0, cpMac, cpMac);
-    }
-
-    AssertThis(0);
-    return fTrue;
+    return result > 0;
 }
 
 /***************************************************************************
@@ -191,10 +233,10 @@ bool TextDocumentGraphicsObject::_FInit(void)
 void TextDocumentGraphicsObject::_Activate(bool fActive)
 {
     AssertThis(0);
-
-    TextDocumentGraphicsObject_PAR::_Activate(fActive);
-    if (!fActive)
-        _SwitchSel(fFalse, kginSysInval);
+    LifecycleHost host(this);
+    const auto services = host.Services();
+    mm_rich_text_view_activate(fActive, &services);
+    host.Rethrow();
 }
 
 struct TextDocumentGraphicsObject::CacheHost : DocumentStorageHost

@@ -4231,6 +4231,16 @@ before calling the view's format handler. Cut publishes the clipboard copy and
 releases its local reference before clearing the selection. Studio translates
 command IDs and supplies the native clipboard and virtual document operations.
 
+C89 sequences document-view registration and activation. It controls the
+creation flag, deactivates the old view, raises each live ancestor in the MDI
+chain, promotes the view in the document, and updates command handlers.
+Kauai supplies the virtual activation and graphics-tree operations.
+`rich_text_view.c` initializes the line cache, acquires the on-screen or
+offscreen formatting port, releases the temporary port reference, and
+reflows at the initial document width. It disposes of the line cache and
+formatter during rich-text view destruction and hides the selection on
+deactivation.
+
 Inline rich-text copies, plain-text copies and system clipboard imports
 carry native text units in an owned C89 snapshot. Rich selections also
 carry their property and object tables. Paste uses the destination's

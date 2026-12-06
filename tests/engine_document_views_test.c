@@ -547,6 +547,114 @@ static void edit_commands(void)
     CHECK(mm_document_edit_clipboard(MM_DOC_COMMAND_PASTE, &s) == -1 && !strcmp(t.calls, "ESA"));
 }
 
+typedef struct DisplayNode
+{
+    struct DisplayNode *parent;
+    int active;
+} DisplayNode;
+
+typedef struct DisplayTest
+{
+    DisplayNode view, previous, parent, other_parent, mdi;
+    char calls[16];
+    int count, fail_at, creates, allow_register, allow_handler, in_mdi, with_previous, change_parent;
+} DisplayTest;
+
+static int display_call(void *context, MMDocumentDisplayOperation op, MMDocumentDisplayRequest *q)
+{
+    static const char marks[] = "CrFMPRfhsxc";
+    DisplayTest *test = context;
+    DisplayNode *view = q->view;
+    test->calls[test->count++] = marks[op];
+    test->calls[test->count] = 0;
+    if (test->count == test->fail_at)
+        return -73;
+    switch (op)
+    {
+    case MM_DISPLAY_SET_CREATING: test->creates = q->active; break;
+    case MM_DISPLAY_REGISTER_VIEW: CHECK(test->creates); return test->allow_register;
+    case MM_DISPLAY_FIND_ACTIVE: q->related = test->with_previous ? &test->previous : NULL; break;
+    case MM_DISPLAY_FIND_MDI: q->related = test->in_mdi ? &test->mdi : NULL; break;
+    case MM_DISPLAY_READ_PARENT: q->related = view->parent; break;
+    case MM_DISPLAY_RAISE:
+        if (test->change_parent)
+        {
+            if (view == &test->view)
+                view->parent = &test->other_parent;
+            else
+                CHECK(view == &test->other_parent);
+        }
+        break;
+    case MM_DISPLAY_MAKE_FIRST:
+        CHECK(view == &test->view && !test->previous.active);
+        break;
+    case MM_DISPLAY_APPLY_ACTIVE:
+        CHECK(view->active != q->active);
+        break;
+    case MM_DISPLAY_STORE_ACTIVE:
+        view->active = q->active;
+        break;
+    case MM_DISPLAY_ADD_HANDLER: return test->allow_handler;
+    default: break;
+    }
+    return 1;
+}
+
+static void display_setup(DisplayTest *test)
+{
+    memset(test, 0, sizeof(*test));
+    test->allow_register = test->with_previous = test->in_mdi = test->change_parent = 1;
+    test->previous.active = 1;
+    test->view.parent = &test->parent;
+    test->parent.parent = test->other_parent.parent = &test->mdi;
+}
+
+static void display_lifecycle(void)
+{
+    static const char activation[] = "FhsMRPRPfhs";
+    DisplayTest test;
+    MMDocumentDisplayServices services;
+    int i;
+    services.context = &test;
+    services.call = display_call;
+
+    display_setup(&test);
+    CHECK(mm_document_display_register(&test.view, &services) == 1 && !strcmp(test.calls, "CrC") && !test.creates);
+    test.count = test.allow_register = 0;
+    CHECK(!mm_document_display_register(&test.view, &services) && !strcmp(test.calls, "Cr") && test.creates);
+    test.count = 0;
+    test.fail_at = 2;
+    CHECK(mm_document_display_register(&test.view, &services) == -73 && test.creates);
+
+    display_setup(&test);
+    CHECK(mm_document_display_activate(&test.view, 0, 0, &services) == 0 && test.count == 0);
+    CHECK(mm_document_display_activate(&test.view, 0, 7, &services) == 1);
+    CHECK(!strcmp(test.calls, activation) && !test.previous.active && test.view.active == 1);
+    CHECK(test.view.parent == &test.other_parent);
+    test.count = 0;
+    CHECK(mm_document_display_activate(&test.view, 1, 0, &services) == 1 && !strcmp(test.calls, "hs"));
+    CHECK(!test.view.active);
+
+    for (i = 1; i <= (int)strlen(activation); ++i)
+    {
+        display_setup(&test);
+        test.fail_at = i;
+        CHECK(mm_document_display_activate(&test.view, 0, 1, &services) == -73);
+        CHECK(test.count == i && !memcmp(test.calls, activation, i));
+        CHECK(test.previous.active == (i <= 3) && !test.view.active);
+    }
+    display_setup(&test);
+    test.with_previous = test.previous.active = test.in_mdi = 0;
+    CHECK(mm_document_display_activate(&test.view, 0, 1, &services) == 1 && !strcmp(test.calls, "FMfhs"));
+    test.count = 0;
+    CHECK(mm_document_display_handlers(&test.view, 1, &services) == 1 && !strcmp(test.calls, "xc"));
+    test.count = 0;
+    CHECK(mm_document_display_handlers(&test.view, 0, &services) == 1 && !strcmp(test.calls, "x"));
+    test.count = 0;
+    test.fail_at = 1;
+    CHECK(mm_document_display_handlers(&test.view, 1, &services) == -73 && !strcmp(test.calls, "x"));
+}
+
 int main(void)
 {
     storage();
@@ -554,6 +662,7 @@ int main(void)
     names();
     model();
     edit_commands();
-    puts("document views and edit command tests passed");
+    display_lifecycle();
+    puts("document views, display activation and edit command tests passed");
     return 0;
 }

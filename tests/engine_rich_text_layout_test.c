@@ -3,6 +3,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/rich_text_cache.h"
 #include "mm/rich_text_layout.h"
+#include "mm/rich_text_view.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -740,6 +741,147 @@ static int test_rich_text_reflow_redraw(void)
     return 0;
 }
 
+typedef struct ViewLifecycle
+{
+    MMRichTextLineCache cache;
+    MMRichTextViewOperation calls[12];
+    MMI32 width, length, reflow_length;
+    int count, fail_at, allow_register, allow_port, allow_formatter, formatter, port_refs;
+    int active, hidden;
+} ViewLifecycle;
+
+static int view_lifecycle_call(void *context, MMRichTextViewOperation op, MMRichTextViewRequest *q)
+{
+    ViewLifecycle *test = context;
+    test->calls[test->count++] = op;
+    if (test->count == test->fail_at)
+        return -73;
+    switch (op)
+    {
+    case MM_RICH_VIEW_REGISTER: return test->allow_register;
+    case MM_RICH_VIEW_NEW_PORT:
+        if (q->bounds.left || q->bounds.top || q->bounds.right != 1 || q->bounds.bottom != 1 || q->value != 8)
+            return -74;
+        /* The two port paths both grant the initializer a reference. */
+        /* fall through */
+    case MM_RICH_VIEW_RETAIN_PORT:
+        if (test->cache.rows.storage != &test->cache.storage)
+            return -75;
+        if (test->allow_port)
+        {
+            q->port = &test->port_refs;
+            ++test->port_refs;
+        }
+        break;
+    case MM_RICH_VIEW_NEW_FORMATTER:
+        if (q->port != &test->port_refs || test->port_refs != 1)
+            return -76;
+        if (test->allow_formatter)
+        {
+            test->formatter = 1;
+            ++test->port_refs;
+        }
+        break;
+    case MM_RICH_VIEW_RELEASE_PORT:
+        if (q->port != &test->port_refs)
+            return -77;
+        --test->port_refs;
+        break;
+    case MM_RICH_VIEW_HAS_FORMATTER:
+        if (test->port_refs != test->formatter)
+            return -78;
+        return test->formatter;
+    case MM_RICH_VIEW_WIDTH: q->value = test->width; break;
+    case MM_RICH_VIEW_LENGTH: q->value = test->length; break;
+    case MM_RICH_VIEW_REFLOW: test->reflow_length = q->value; break;
+    case MM_RICH_VIEW_RELEASE_FORMATTER:
+        if (test->formatter)
+            --test->port_refs;
+        test->formatter = 0;
+        break;
+    case MM_RICH_VIEW_ACTIVATE_PARENT: test->active = q->value; break;
+    case MM_RICH_VIEW_HIDE_SELECTION:
+        if (q->value != MM_GRAPHICS_DAMAGE_SYSTEM || test->active)
+            return -79;
+        ++test->hidden;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static void init_view_lifecycle(ViewLifecycle *test)
+{
+    memset(test, 0, sizeof(*test));
+    test->allow_register = test->allow_port = test->allow_formatter = 1;
+    test->width = 100;
+    test->length = 17;
+}
+
+static int test_rich_view_lifecycle(void)
+{
+    static const MMRichTextViewOperation formatting[] = {
+        MM_RICH_VIEW_REGISTER, MM_RICH_VIEW_NEW_PORT, MM_RICH_VIEW_NEW_FORMATTER, MM_RICH_VIEW_RELEASE_PORT,
+        MM_RICH_VIEW_HAS_FORMATTER, MM_RICH_VIEW_WIDTH, MM_RICH_VIEW_LENGTH, MM_RICH_VIEW_REFLOW
+    };
+    MMStorageAllocator allocator = {NULL, cache_resize, cache_release};
+    MMRichTextViewServices services;
+    ViewLifecycle test;
+    int i;
+    services.context = &test;
+    services.call = view_lifecycle_call;
+
+    init_view_lifecycle(&test);
+    CHECK(mm_rich_text_view_init(&test.cache, &allocator, 1, 1, &services) == 1);
+    CHECK(test.count == 8 && test.formatter && test.port_refs == 1 && test.reflow_length == 17);
+    CHECK(test.cache.rows.trash_unused);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == formatting[i]);
+    test.count = 0;
+    CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1 && !test.formatter && !test.port_refs);
+    CHECK(test.count == 1 && test.calls[0] == MM_RICH_VIEW_RELEASE_FORMATTER);
+
+    init_view_lifecycle(&test);
+    test.width = 0;
+    CHECK(mm_rich_text_view_init(&test.cache, &allocator, 0, 0, &services) == 1);
+    CHECK(test.count == 6 && test.calls[1] == MM_RICH_VIEW_RETAIN_PORT && !test.reflow_length);
+    CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1 && !test.port_refs);
+
+    init_view_lifecycle(&test);
+    test.allow_register = 0;
+    CHECK(mm_rich_text_view_init(&test.cache, &allocator, 0, 0, &services) == 0 && test.count == 1);
+    CHECK(!test.cache.rows.storage);
+    test.count = 0;
+    test.allow_register = 1;
+    test.allow_port = 0;
+    CHECK(mm_rich_text_view_init(&test.cache, &allocator, 0, 1, &services) == 0 && test.count == 2);
+    CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1);
+    test.count = 0;
+    test.allow_port = 1;
+    test.allow_formatter = 0;
+    CHECK(mm_rich_text_view_init(&test.cache, &allocator, 0, 1, &services) == 0);
+    CHECK(test.count == 5 && test.calls[3] == MM_RICH_VIEW_RELEASE_PORT && !test.port_refs);
+    CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1);
+    for (i = 1; i <= 8; ++i)
+    {
+        init_view_lifecycle(&test);
+        test.fail_at = i;
+        CHECK(mm_rich_text_view_init(&test.cache, &allocator, 0, 1, &services) == -73);
+        CHECK(test.count == i && !memcmp(test.calls, formatting, i * sizeof(*formatting)));
+        CHECK(!test.reflow_length);
+        test.count = test.fail_at = 0;
+        CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1);
+    }
+
+    init_view_lifecycle(&test);
+    CHECK(mm_rich_text_view_activate(1, &services) == 1 && test.count == 1 && test.active && !test.hidden);
+    CHECK(mm_rich_text_view_activate(0, &services) == 1 && test.count == 3 && !test.active && test.hidden == 1);
+    CHECK(test.calls[1] == MM_RICH_VIEW_ACTIVATE_PARENT && test.calls[2] == MM_RICH_VIEW_HIDE_SELECTION);
+    test.fail_at = 4;
+    CHECK(mm_rich_text_view_activate(0, &services) == -73 && test.count == 4 && test.hidden == 1);
+    return 0;
+}
+
 int main(void)
 {
     Host h;
@@ -756,6 +898,7 @@ int main(void)
     CHECK(!test_rich_text_cache_failures());
     CHECK(!test_rich_text_reflow());
     CHECK(!test_rich_text_reflow_redraw());
+    CHECK(!test_rich_view_lifecycle());
     for (ch = 0; ch < 65536U; ++ch)
     {
         MMU32 expected = ch == '\r' ? 22 : ch == '\n' ? 24 : ch == '\t' ? 52 :

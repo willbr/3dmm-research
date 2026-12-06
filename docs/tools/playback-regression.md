@@ -33563,3 +33563,39 @@ Text Acid canvases in `20261204T030045Z-142fcd64`. Caption playback suite
 `20261206T025234Z-5b62c113` completed six 60-frame captures and kept all
 24 prior comparison statuses, including matched frame sequence and mixed
 PCM against retail. The run used `--min-free-mib 768`.
+
+## C89 Kauai rich-text view initialization and activation (6 December 2026)
+
+The document-view fixture checks the creation flag, active-view handoff,
+MDI stacking through the live parent chain, and command-handler changes.
+The rich-text fixture checks line-cache ownership, both formatting-port
+paths, the first reflow, and the order of cleanup. A refused formatter
+allocation releases the temporary port reference. The SDL clipboard
+fixture switches between two live rich-text views and checks that
+deactivation hides the previous view's selection.
+
+The Studio overlapping-caption workflow matched the preceding build's
+six live canvases, view and selection trace, and saved movie byte for
+byte. Studio released the shorter-lived view when seeking past its last
+frame, recreated it after seeking back, and reopened the movie.
+
+The engine fixtures passed on portable x64, native SDL, and classic
+Win32 x86 and x64. The changed C sources and fixtures passed strict C89
+compilation on Windows x86 and x64 and Linux x64. All 28 C89 syntax checks
+passed, including Marcus. Marcus rebuilt and relaunched. The 260 fresh
+SDL and Marcus seek canvases matched the preceding build and preserved
+its retail pixel comparisons.
+
+Caption playback suite `20261206T031001Z-e7a2283d` completed six 60-frame
+captures and kept all 24 prior comparison statuses, including matched
+frame sequence and mixed PCM against retail. The run used
+`--min-free-mib 512`.
+
+Studio passed scene selection, text and font selection, Help, and save
+and reopen. All 15 Movie Techniques screens and its frame and PCM
+counters matched. All nine Studio V3dmm checks passed. Six VMM files,
+nine camera images, and three Marcus fixture frames matched the
+preceding build byte for byte. All 49 focused portable x64 checks and
+15 classic Win32 x64 checks passed. Native SDL passed twelve of thirteen
+checks and reproduced the existing 24-pixel System font metrics
+failure in `font-gdi`.

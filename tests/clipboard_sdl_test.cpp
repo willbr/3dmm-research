@@ -718,6 +718,14 @@ int main()
     GraphicsObjectBlock richSiblingBlock(12349, root, fgobNil, ginNil, &bounds);
     auto richSibling = NewObj ScrollableRichView(target, &richSiblingBlock);
     CHECK(richSibling && richSibling->Init());
+    CHECK(target->PddgActive() == richView && richView->Selection().visible);
+    richSibling->Activate(true);
+    CHECK(target->PddgActive() == richSibling && !richView->FActive() && !richView->Selection().visible);
+    CHECK(SelectPointer(richSibling, cidMouseDown, richSibling->PointerAt(5), fcustMouse, 2));
+    CHECK(SelectPointer(richSibling, cidTrackMouse, richSibling->PointerAt(7), 0));
+    CHECK(!vpcex->PgobTracking() && richSibling->Selection().visible);
+    richView->Activate(true);
+    CHECK(target->PddgActive() == richView && !richSibling->FActive() && !richSibling->Selection().visible);
     richSibling->Activate(false);
     richSibling->SetSel(2, 3, kginMark);
     GraphicsObjectBlock rulerBlock(12350, root, fgobNil, ginNil, &bounds);

@@ -53,6 +53,31 @@ extern "C"
     MMI32 mm_document_untitled(MMDocumentRegistry *, MMDocumentNode *);
     int mm_document_name(MMDocumentRegistry *, MMDocumentNode *, const MMDocumentViewServices *);
 
+    typedef enum MMDocumentDisplayOperation
+    {
+        MM_DISPLAY_SET_CREATING, MM_DISPLAY_REGISTER_VIEW,
+        MM_DISPLAY_FIND_ACTIVE, MM_DISPLAY_FIND_MDI, MM_DISPLAY_READ_PARENT,
+        MM_DISPLAY_RAISE, MM_DISPLAY_MAKE_FIRST, MM_DISPLAY_APPLY_ACTIVE, MM_DISPLAY_STORE_ACTIVE,
+        MM_DISPLAY_REMOVE_HANDLER, MM_DISPLAY_ADD_HANDLER
+    } MMDocumentDisplayOperation;
+    typedef struct MMDocumentDisplayRequest
+    {
+        void *view, *related;
+        int active;
+    } MMDocumentDisplayRequest;
+    typedef struct MMDocumentDisplayServices
+    {
+        void *context;
+        /* FIND operations and READ_PARENT publish a borrowed object in
+         * related. REGISTER_VIEW returns 1/0. Negative results stop at the
+         * current operation, preserving the completed effects. */
+        int (*call)(void *, MMDocumentDisplayOperation, MMDocumentDisplayRequest *);
+    } MMDocumentDisplayServices;
+    int mm_document_display_register(void *view, const MMDocumentDisplayServices *);
+    /* Zero means the requested state was already set. */
+    int mm_document_display_activate(void *view, int was_active, int active, const MMDocumentDisplayServices *);
+    int mm_document_display_handlers(void *view, int active, const MMDocumentDisplayServices *);
+
     enum
     {
         MM_DOC_COMMAND_UNKNOWN,

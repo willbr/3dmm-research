@@ -231,6 +231,7 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
     virtual void _Activate(bool fActive);
     virtual void _NewRc(void);
 
+    struct LifecycleHost;
     // scrolling support
     struct ScrollHost;
     bool _FScrollHorizontal(long action, long width, long value, long *delta);

@@ -710,18 +710,72 @@ DocumentDisplayGraphicsObject::~DocumentDisplayGraphicsObject(void)
     _pdocb->Release();
 }
 
+struct DocumentDisplayGraphicsObject::LifecycleHost : DocumentStorageHost
+{
+    LifecycleHost() : DocumentStorageHost(nullptr) {}
+
+    MMDocumentDisplayServices Services() { return {this, Call}; }
+
+    static int Call(void *context, MMDocumentDisplayOperation operation, MMDocumentDisplayRequest *request)
+    {
+        auto &q = *request;
+        auto object = static_cast<PGraphicsObject>(q.view);
+        return static_cast<LifecycleHost *>(context)->Guard([&] {
+            switch (operation)
+            {
+            case MM_DISPLAY_SET_CREATING:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->_fCreating = q.active != 0;
+                break;
+            case MM_DISPLAY_REGISTER_VIEW:
+            {
+                auto view = static_cast<PDocumentDisplayGraphicsObject>(object);
+                return int(view->_pdocb->FAddDdg(view));
+            }
+            case MM_DISPLAY_FIND_ACTIVE:
+                q.related = static_cast<PGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(object)->_pdocb->PddgActive());
+                break;
+            case MM_DISPLAY_FIND_MDI:
+                q.related = static_cast<PGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(object)->Pdmd());
+                break;
+            case MM_DISPLAY_READ_PARENT:
+                q.related = object->PgobPar();
+                break;
+            case MM_DISPLAY_RAISE:
+                object->BringToFront();
+                break;
+            case MM_DISPLAY_MAKE_FIRST:
+            {
+                auto view = static_cast<PDocumentDisplayGraphicsObject>(object);
+                view->_pdocb->MakeFirstDdg(view);
+                break;
+            }
+            case MM_DISPLAY_APPLY_ACTIVE:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->_Activate(q.active != 0);
+                break;
+            case MM_DISPLAY_STORE_ACTIVE:
+                static_cast<PDocumentDisplayGraphicsObject>(object)->_fActive = q.active != 0;
+                break;
+            case MM_DISPLAY_REMOVE_HANDLER:
+                vpcex->RemoveCmh(object, 0);
+                break;
+            case MM_DISPLAY_ADD_HANDLER:
+                return int(vpcex->FAddCmh(object, 0));
+            }
+            return 1;
+        });
+    }
+};
+
 /***************************************************************************
     Initialize the DocumentDisplayGraphicsObject - including setting its position.
 ***************************************************************************/
 bool DocumentDisplayGraphicsObject::_FInit(void)
 {
-    _fCreating = fTrue;
-
-    if (!_pdocb->FAddDdg(this))
-        return fFalse;
-
-    _fCreating = fFalse;
-    return fTrue;
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_display_register(static_cast<PGraphicsObject>(this), &services);
+    host.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************
@@ -740,36 +794,14 @@ PDocumentMDIWindow DocumentDisplayGraphicsObject::Pdmd(void)
 void DocumentDisplayGraphicsObject::Activate(bool fActive)
 {
     AssertThis(fobjAssertFull);
-    PDocumentDisplayGraphicsObject pddg;
-    PDocumentMDIWindow pdmd;
-
-    if (FPure(fActive) == FPure(_fActive))
-        return;
-
-    if (fActive)
+    LifecycleHost host;
+    const auto services = host.Services();
+    const auto result = mm_document_display_activate(static_cast<PGraphicsObject>(this), _fActive, fActive, &services);
+    host.Rethrow();
+    if (result > 0)
     {
-        // deactivate the current active one
-        pddg = _pdocb->PddgActive();
-        if (pvNil != pddg)
-        {
-            pddg->_Activate(fFalse);
-            pddg->_fActive = fFalse;
-        }
-
-        // activate ourself
-        if (pvNil != (pdmd = Pdmd()))
-        {
-            // bring our parent chain to the front
-            PGraphicsObject pgob;
-
-            for (pgob = this; pgob != pdmd; pgob = pgob->PgobPar())
-                pgob->BringToFront();
-        }
-        _pdocb->MakeFirstDdg(this);
+        AssertThis(fobjAssertFull);
     }
-    _Activate(fActive);
-    _fActive = FPure(fActive);
-    AssertThis(fobjAssertFull);
 }
 
 /***************************************************************************
@@ -777,9 +809,10 @@ void DocumentDisplayGraphicsObject::Activate(bool fActive)
 ***************************************************************************/
 void DocumentDisplayGraphicsObject::_Activate(bool fActive)
 {
-    vpcex->RemoveCmh(this, 0);
-    if (fActive)
-        vpcex->FAddCmh(this, 0);
+    LifecycleHost host;
+    const auto services = host.Services();
+    mm_document_display_handlers(static_cast<PGraphicsObject>(this), fActive, &services);
+    host.Rethrow();
 }
 
 static int DocumentEditCommand(long command)

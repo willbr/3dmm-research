@@ -122,6 +122,79 @@ int mm_document_view_activate(MMDocumentNode *n, const MMDocumentViewServices *s
             return s->activate_window(s->context, window);
     return 1;
 }
+
+#define DISPLAY_TRY(op) do { int status_ = s->call(s->context, op, &q); if (status_ < 0) return status_; } while (0)
+
+int mm_document_display_register(void *view, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    int status;
+    q.view = view;
+    q.related = NULL;
+    q.active = 1;
+    DISPLAY_TRY(MM_DISPLAY_SET_CREATING);
+    status = s->call(s->context, MM_DISPLAY_REGISTER_VIEW, &q);
+    if (status <= 0)
+        return status;
+    q.active = 0;
+    DISPLAY_TRY(MM_DISPLAY_SET_CREATING);
+    return 1;
+}
+
+int mm_document_display_activate(void *view, int was_active, int active, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    void *mdi;
+    active = active != 0;
+    if ((was_active != 0) == active)
+        return 0;
+    q.view = view;
+    q.related = NULL;
+    q.active = 0;
+    if (active)
+    {
+        DISPLAY_TRY(MM_DISPLAY_FIND_ACTIVE);
+        if (q.related)
+        {
+            q.view = q.related;
+            DISPLAY_TRY(MM_DISPLAY_APPLY_ACTIVE);
+            DISPLAY_TRY(MM_DISPLAY_STORE_ACTIVE);
+        }
+        q.view = view;
+        DISPLAY_TRY(MM_DISPLAY_FIND_MDI);
+        mdi = q.related;
+        if (mdi)
+        {
+            while (q.view != mdi)
+            {
+                DISPLAY_TRY(MM_DISPLAY_RAISE);
+                DISPLAY_TRY(MM_DISPLAY_READ_PARENT);
+                q.view = q.related;
+            }
+        }
+        q.view = view;
+        DISPLAY_TRY(MM_DISPLAY_MAKE_FIRST);
+    }
+    q.active = active;
+    DISPLAY_TRY(MM_DISPLAY_APPLY_ACTIVE);
+    DISPLAY_TRY(MM_DISPLAY_STORE_ACTIVE);
+    return 1;
+}
+
+int mm_document_display_handlers(void *view, int active, const MMDocumentDisplayServices *s)
+{
+    MMDocumentDisplayRequest q;
+    q.view = view;
+    q.related = NULL;
+    q.active = active != 0;
+    DISPLAY_TRY(MM_DISPLAY_REMOVE_HANDLER);
+    if (active)
+        DISPLAY_TRY(MM_DISPLAY_ADD_HANDLER);
+    return 1;
+}
+
+#undef DISPLAY_TRY
+
 int mm_document_titles(MMDocumentNode *n, const MMDocumentViewServices *s)
 {
     MMDocumentTree t;

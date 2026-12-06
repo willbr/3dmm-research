@@ -3570,9 +3570,15 @@ foreground as yellow, matching retail.
 C89 now creates and activates Studio text-box views. It supplies the
 child geometry, links the child after initialization, and sequences
 ordinary failure cleanup and scene selection.
-Next, move Kauai's shared rich-text view initialization and activation
-into C89, including line-cache setup, graphics-port ownership, and the
-first document reflow.
+C89 now handles Kauai's shared rich-text view initialization and
+activation. It sets up the line cache, manages the temporary formatting
+port reference, and reflows the document at its initial width. Common
+views share registration, MDI raising, and active-view handoff. Rich-text
+views hide their selection when deactivated.
+Next, move Kauai's document-view factories and teardown into C89. Cover
+initial activation for new views, cleanup after a refused initialization,
+unlinking on destruction, handing off the active MDI view, and releasing
+the document reference.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

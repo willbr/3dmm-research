@@ -474,6 +474,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
   protected:
     struct LayoutHost;
+    struct LifecycleHost;
     struct CacheHost;
     struct HitHost;
     struct DrawHost;
