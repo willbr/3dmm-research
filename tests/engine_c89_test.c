@@ -1399,6 +1399,159 @@ static void check_startup_failure(void)
     output_expect(&f, "t012d");
 }
 
+typedef struct PlayRuntimeFixture
+{
+    MMMovieRuntime runtime;
+    MMPlaybackState playback;
+    MMMovieScenes scenes;
+    MMMovieState movie;
+    MMSceneState scene;
+    SoundOutputFixture output;
+    int alarm_ok, prepare_ok, mute;
+} PlayRuntimeFixture;
+static int play_runtime_queue(PlayRuntimeFixture *f)
+{
+    MMFrameSoundRequest request = {NULL, 2, 0, 500, 6, 15, 0, 1, 1};
+    request.sound = &f->output;
+    return mm_frame_sound_queue_enqueue(&f->runtime.sounds, &request, 0);
+}
+static const MMSceneState *play_runtime_scene(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    output_record(&f->output, 'Q');
+    return &f->scene;
+}
+static int play_runtime_rewind(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    output_record(&f->output, 'W');
+    f->scene.currentFrame = f->scene.firstFrame;
+    return 1;
+}
+static double play_runtime_fps(void *p)
+{
+    output_record(&((PlayRuntimeFixture *)p)->output, 'F');
+    return 24;
+}
+static MMPlaybackU32 play_runtime_time(void *p)
+{
+    output_record(&((PlayRuntimeFixture *)p)->output, 'T');
+    return 17;
+}
+static void play_runtime_clock(void *p, MMPlaybackU32 ticks)
+{
+    CHECK(ticks == 0);
+    output_record(&((PlayRuntimeFixture *)p)->output, 'S');
+}
+static int play_runtime_alarm(void *p, MMPlaybackI32 delay, int adjust)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(f->playback.playing && !delay && !adjust);
+    output_record(&f->output, 'A');
+    return f->alarm_ok;
+}
+static void play_runtime_effect(void *p, MMAlarmPlaybackEffect effect, int value)
+{
+    PlayRuntimeFixture *f = p;
+    char event;
+    CHECK(value == (effect == MM_ALARM_PLAYING_NOTICE));
+    switch (effect)
+    {
+    case MM_ALARM_PLAYING_NOTICE: event = 'L'; break;
+    case MM_ALARM_NOTIFY_STOPPED: event = 'N'; break;
+    case MM_ALARM_CLEAR_PLAYING: event = 'C'; break;
+    case MM_ALARM_REFRESH_VIEWS: event = 'V'; break;
+    default: CHECK(0); return;
+    }
+    output_record(&f->output, event);
+}
+static int play_runtime_prepare(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    output_record(&f->output, 'P');
+    CHECK(f->playback.playing && f->playback.soundsEnabled && play_runtime_queue(f));
+    return f->prepare_ok;
+}
+static void play_runtime_render_stop(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(f->playback.playing && f->playback.stopRequested);
+    f->playback.playing = f->playback.stopRequested = 0;
+    f->playback.soundsEnabled = f->playback.oldSoundsEnabled;
+    output_record(&f->output, 'H');
+}
+static void play_runtime_disable(void *p) { output_record(&((PlayRuntimeFixture *)p)->output, 'D'); }
+static void play_runtime_update(void *p) { output_record(&((PlayRuntimeFixture *)p)->output, 'U'); }
+static void play_runtime_background(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    if (f->mute)
+        f->playback.soundsEnabled = 0;
+    output_record(&f->output, 'G');
+}
+static void check_play_runtime(void)
+{
+    enum { EMPTY, REWIND, MID_SCENE, CLOCK_FAILURE, PREPARE_FAILURE, FROZEN, CLICK_WAIT };
+    static const char *const expected[] = {
+        "N", "012rQWTFSLAPDQVUGBirE", "012rQTFSLAPDQGr",
+        "012rQTFSLANC", "012rQTFSLAPNBirE", "H", "Hr"
+    };
+    int scenario;
+    for (scenario = EMPTY; scenario <= CLICK_WAIT; ++scenario)
+    {
+        PlayRuntimeFixture f = {0};
+        MMMovieSceneServices scenes = {0};
+        MMAlarmPlaybackServices alarm = {0};
+        MMMoviePlayServices s = {NULL, NULL, NULL, play_runtime_scene, play_runtime_fps,
+            play_runtime_prepare, play_runtime_render_stop, play_runtime_disable, play_runtime_update,
+            play_runtime_background};
+        MMFrameSoundQueue *queue = &f.runtime.sounds;
+        s.context = alarm.context = &f;
+        s.scenes = &scenes;
+        s.alarm = &alarm;
+        scenes.state = &f.scenes;
+        scenes.movie = &f.movie;
+        scenes.seek_first = play_runtime_rewind;
+        alarm.wall_time = play_runtime_time;
+        alarm.start_clock = play_runtime_clock;
+        alarm.set_alarm = play_runtime_alarm;
+        alarm.effect = play_runtime_effect;
+        mm_playback_state_init(&f.playback);
+        mm_alarm_playback_init(&f.runtime.transport);
+        f.movie.sceneCount = 1;
+        f.scenes.open = scenario == EMPTY ? NULL : &f;
+        f.scene.firstFrame = -2;
+        f.scene.lastFrame = 9;
+        f.scene.currentFrame = scenario == REWIND ? 9 : 2;
+        f.alarm_ok = scenario != CLOCK_FAILURE;
+        f.prepare_ok = scenario != PREPARE_FAILURE;
+        f.mute = scenario == MID_SCENE;
+        f.playback.playing = scenario >= FROZEN;
+        f.runtime.transport.paused = scenario == FROZEN;
+        f.playback.pausing = scenario == CLICK_WAIT;
+        f.output.refs = 1;
+        mm_frame_sound_queue_prepare(queue);
+        CHECK(mm_frame_sound_queue_init(queue, NULL, output_retain, output_release, 0));
+        queue->output.context = &f.output;
+        queue->output.stop_class = output_stop_class;
+        queue->output.begin = output_begin;
+        queue->output.play = output_play;
+        queue->output.end = output_end;
+        queue->duration = MM_FRAME_SOUND_LONG;
+        CHECK(play_runtime_queue(&f));
+
+        CHECK(mm_movie_runtime_play(&f.runtime, &f.playback, &s));
+        output_expect(&f.output, expected[scenario]);
+        CHECK(f.playback.playing == (scenario == REWIND || scenario == MID_SCENE || scenario == PREPARE_FAILURE));
+        CHECK(f.playback.stopRequested == (scenario == PREPARE_FAILURE));
+        CHECK(f.runtime.transport.pacer.fps == (scenario >= REWIND && scenario <= PREPARE_FAILURE ? 24 : -1));
+        CHECK(f.scene.currentFrame == (scenario == REWIND ? -2 : 2));
+        CHECK(queue->count == (unsigned)(scenario == EMPTY || scenario == FROZEN));
+        mm_frame_sound_queue_dispose(queue);
+        CHECK(f.output.refs == 1);
+    }
+}
+
 /* This executable links with the C linker and only the C89 backend. Existing
  * engine-core-link and Marcus regressions cover the host adapters and policy
  * branches. These checks exercise the public C contract independently. */
@@ -1486,6 +1639,7 @@ int main(void)
     check_frame_sound();
     check_sound_output();
     check_startup_failure();
+    check_play_runtime();
     check_caption_render();
     check_caption_owner();
     check_timing_input();

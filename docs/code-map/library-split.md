@@ -6383,6 +6383,12 @@ failed initial alarm or requests a deferred stop after failed scene
 preparation, then dispatches pending sound before restoring the saved
 sound setting.
 
+The play-button driver in `movie_runtime.c` reads live scene state
+and applies the C89 evaluator's commands. It refreshes and presents
+the opening view before playing background or queued frame sound.
+It also handles user-paused stops and uses the sound setting after
+the last host effect to choose between playback and discard.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

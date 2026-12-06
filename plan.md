@@ -3667,8 +3667,10 @@ current frame before caption preparation and prerendering.
 C89 now handles play-button rewind and startup failures. It seeks the
 authored first frame and distinguishes an initial alarm failure from
 a preparation failure that must stop through the running clock.
-Next, move the remaining play-button dispatch into C89, including
-the opening refresh and sound dispatch.
+C89 now drives the play-button commands, including the opening
+refresh, sound dispatch, and stopping a movie while its clock is frozen.
+Next, move playback's rendered-frame publication into C89, including
+scrollbar refresh, sound dispatch, and presentation order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

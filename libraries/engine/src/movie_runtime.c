@@ -132,3 +132,91 @@ void mm_movie_runtime_playback_start_failed(MMPlaybackState *playback, MMFrameSo
     mm_frame_sound_queue_play(sounds);
     playback->soundsEnabled = playback->oldSoundsEnabled;
 }
+
+int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMoviePlayServices *s)
+{
+    const MMMovieScenes *scenes = s->scenes->state;
+    const MMAlarmPlaybackServices *alarm = s->alarm;
+    MMFrameSoundQueue *sounds = &runtime->sounds;
+    const MMSceneState *scene;
+    MMPlayEvaluator evaluator;
+    MMPlayCommand command;
+    MMPlaybackReply reply;
+    if (mm_alarm_playback_stop_frozen(&runtime->transport, playback))
+    {
+        /* The frozen clock cannot deliver the ordinary stop alarm. */
+        s->render_stop(s->context);
+        return 1;
+    }
+    mm_play_init(&evaluator, playback);
+    while (mm_play_next(&evaluator, &command))
+    {
+        mm_playback_reply_init(&reply);
+        switch (command.kind)
+        {
+        case MM_PLAY_RENDER_STOP:
+            s->render_stop(s->context);
+            break;
+        case MM_PLAY_CHECK_SCENE:
+            reply.value = scenes->open != NULL;
+            break;
+        case MM_PLAY_RESET_SOUNDS:
+            mm_frame_sound_queue_stop(sounds);
+            mm_frame_sound_queue_clear(sounds);
+            break;
+        case MM_PLAY_QUERY_END:
+            if (scenes->index == s->scenes->movie->sceneCount - 1)
+            {
+                scene = s->scene_state(scenes->open);
+                reply.value = scene->currentFrame == scene->lastFrame;
+            }
+            break;
+        case MM_PLAY_REWIND:
+            reply.success = mm_movie_scene_rewind(s->scenes);
+            break;
+        case MM_PLAY_READ_TIME:
+            reply.timestamp = alarm->wall_time(alarm->context);
+            break;
+        case MM_PLAY_START_CLOCK:
+            reply.success = mm_alarm_playback_start(&runtime->transport, playback, s->fps(s->context), alarm);
+            break;
+        case MM_PLAY_PREPARE_SCENE:
+            reply.success = s->prepare_scene(scenes->open);
+            break;
+        case MM_PLAY_NOTIFY_STOPPED:
+            alarm->effect(alarm->context, MM_ALARM_NOTIFY_STOPPED, 0);
+            break;
+        case MM_PLAY_STARTUP_FAILED:
+            mm_movie_runtime_playback_start_failed(playback, sounds, command.flag, alarm);
+            break;
+        case MM_PLAY_DISABLE_ACCELERATORS:
+            s->disable_accelerators(s->context);
+            break;
+        case MM_PLAY_QUERY_OPENING:
+            if (scenes->index == 0)
+            {
+                scene = s->scene_state(scenes->open);
+                reply.value = scene->currentFrame == scene->firstFrame;
+            }
+            break;
+        case MM_PLAY_REFRESH_OPENING:
+            alarm->effect(alarm->context, MM_ALARM_REFRESH_VIEWS, 0);
+            s->update_marked(s->context);
+            break;
+        case MM_PLAY_BACKGROUND_SOUND:
+            s->background_sound(scenes->open);
+            break;
+        case MM_PLAY_DISPATCH_SOUNDS:
+            if (command.flag)
+                mm_frame_sound_queue_play(sounds);
+            else
+                mm_frame_sound_queue_clear(sounds);
+            break;
+        case MM_PLAY_FINISHED:
+            return 1;
+        }
+        if (!mm_play_complete(&evaluator, &reply))
+            return 0;
+    }
+    return 0;
+}

@@ -2009,81 +2009,19 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
 void Movie::Play()
 {
     AssertThis(0);
-    if (mm_alarm_playback_stop_frozen(&_runtime.transport, &_playback))
-    {
-        FCmdRender(nullptr); // The frozen clock cannot deliver the ordinary stop alarm.
-        return;
-    }
+    SceneHost scenes(this);
     AlarmHost host{this, nullptr};
     const auto alarm = _AlarmServices(&host);
-    MMPlayEvaluator evaluator;
-    mm_play_init(&evaluator, &_playback);
-    for (;;)
-    {
-        MMPlayCommand command{MM_PLAY_FINISHED, 0};
-        AssertDo(mm_play_next(&evaluator, &command), "Unacknowledged play command");
-        if (command.kind == MM_PLAY_FINISHED)
-            return;
-        MMPlaybackReply reply;
-        mm_playback_reply_init(&reply);
-        switch (command.kind)
-        {
-        case MM_PLAY_RENDER_STOP:
-            FCmdRender(pvNil);
-            break;
-        case MM_PLAY_CHECK_SCENE:
-            reply.value = Pscen() != pvNil;
-            break;
-        case MM_PLAY_RESET_SOUNDS:
-            mm_frame_sound_queue_stop(SoundQueue());
-            mm_frame_sound_queue_clear(SoundQueue());
-            break;
-        case MM_PLAY_QUERY_END:
-            reply.value = Iscen() + 1 == Cscen() && Pscen()->Nfrm() == Pscen()->NfrmLast();
-            break;
-        case MM_PLAY_REWIND:
-            reply.success = _FRewind();
-            break;
-        case MM_PLAY_READ_TIME:
-            reply.timestamp = TsCurrent();
-            break;
-        case MM_PLAY_START_CLOCK:
-            reply.success = mm_alarm_playback_start(&_runtime.transport, &_playback,
-                                                    CurrentStudioPreferences().PlaybackFps(), &alarm);
-            break;
-        case MM_PLAY_PREPARE_SCENE:
-            reply.success = Pscen()->_FPreparePlayback();
-            break;
-        case MM_PLAY_NOTIFY_STOPPED:
-            alarm.effect(alarm.context, MM_ALARM_NOTIFY_STOPPED, 0);
-            break;
-        case MM_PLAY_STARTUP_FAILED:
-            mm_movie_runtime_playback_start_failed(&_playback, SoundQueue(), command.flag, &alarm);
-            break;
-        case MM_PLAY_DISABLE_ACCELERATORS:
-            Pmcc()->DisableAccel();
-            break;
-        case MM_PLAY_QUERY_OPENING:
-            reply.value = Iscen() == 0 && Pscen()->Nfrm() == Pscen()->NfrmFirst();
-            break;
-        case MM_PLAY_REFRESH_OPENING:
-            InvalViewsAndScb();
-            vpappb->UpdateMarked();
-            break;
-        case MM_PLAY_BACKGROUND_SOUND:
-            Pscen()->PlayBkgdSnd();
-            break;
-        case MM_PLAY_DISPATCH_SOUNDS:
-            if (command.flag)
-                mm_frame_sound_queue_play(SoundQueue());
-            else
-                mm_frame_sound_queue_clear(SoundQueue());
-            break;
-        case MM_PLAY_FINISHED:
-            break;
-        }
-        AssertDo(mm_play_complete(&evaluator, &reply), "No play command to complete");
-    }
+    const MMMoviePlayServices services{
+        this, &scenes.scenes, &alarm,
+        [](void *scene) -> const MMSceneState * { return &static_cast<PScene>(scene)->_owner.data; },
+        [](void *) { return CurrentStudioPreferences().PlaybackFps(); },
+        [](void *scene) -> int { return static_cast<PScene>(scene)->_FPreparePlayback(); },
+        [](void *p) { static_cast<PMovie>(p)->FCmdRender(nullptr); },
+        [](void *p) { static_cast<PMovie>(p)->Pmcc()->DisableAccel(); },
+        [](void *) { vpappb->UpdateMarked(); },
+        [](void *scene) { static_cast<PScene>(scene)->PlayBkgdSnd(); }};
+    AssertDo(mm_movie_runtime_play(&_runtime, &_playback, &services), "Invalid play command sequence");
 }
 
 /***************************************************************************

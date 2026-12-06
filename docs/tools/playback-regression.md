@@ -34432,3 +34432,34 @@ and kept the same comparisons against retail pixels. Playback suite
 comparison statuses for static captions, scrolling captions, and dissolve.
 All nine Studio V3dmm checks passed, and all six VMM outputs matched the
 preceding build byte for byte.
+
+## C89 Studio play-button dispatch (6 December 2026)
+
+The runtime fixture drives the play-button evaluator through the C89
+dispatch loop. It checks an empty movie, rewind, opening refresh
+before audio, a mid-scene start with muted dispatch, initial alarm and
+scene preparation failures, and stops during a frozen clock and an
+authored click wait.
+
+Classic and SDL Studio matched their preceding opening and rewind
+viewports and speech requests. Classic matched both retail viewports
+exactly. SDL kept the existing 1,028-pixel difference. The movie-only
+workflows passed at original and 2x resolution, including Space pause
+and resume, natural completion, Escape, and window restoration. All
+15 original-resolution PNGs and 20 of 21 at 2x matched the preceding
+build. The one difference was confined to a resumed scrolling caption.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Marcus rebuilt and relaunched. The portable suite passed 84 of 85 on
+the initial run. The intermittent `movie-save-load` template construction
+mismatch passed on an isolated retry after the other workloads completed.
+Classic Win32 passed 25 x64 and ten x86 checks. Native SDL passed 22 of
+23 checks and reproduced the existing System font metrics failure in
+`font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T184913Z-9887d135` completed nine runs and kept all 36 prior
+comparison statuses for static captions, scrolling captions, and dissolve.
+All nine Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.
