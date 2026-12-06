@@ -393,7 +393,7 @@ add_executable(engine-text-box-undo-test EXCLUDE_FROM_ALL "${engine_text_box_und
 target_link_libraries(engine-text-box-undo-test PRIVATE mm-engine-c89)
 set_target_properties(engine-text-box-undo-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-text-box-undo COMMAND engine-text-box-undo-test)
-target_sources(mm-engine-c89 PRIVATE src/text_box_runtime.c)
+target_sources(mm-engine-c89 PRIVATE src/text_box_runtime.c src/text_box_border.c)
 get_filename_component(engine_text_box_runtime_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_text_box_runtime_test.c" ABSOLUTE)
 add_executable(engine-text-box-runtime-test EXCLUDE_FROM_ALL "${engine_text_box_runtime_test_source}")
 target_link_libraries(engine-text-box-runtime-test PRIVATE mm-engine-c89)
@@ -1482,6 +1482,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_box_edit.c" "${engine_text_box_edit_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_box_undo.c" "${engine_text_box_undo_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/text_box_runtime.c" "${engine_text_box_runtime_test_source}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/text_box_border.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/rich_text_layout.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/rich_text_cache.c"
     "${engine_rich_text_layout_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/help_topic.c"

@@ -4572,9 +4572,23 @@ output survives a failed last-frame query. The native headless fixture freezes
 viewless loaded metadata, lifetime, type, selection, bounds and frame behavior.
 C providers cover view creation/reuse/release, order, callback mutation and failure
 prefixes, including freeing state during frame-change release under AddressSanitizer.
-Factory/edit/undo/clipboard control is covered below. Physical view implementation
-and Marcus paint-order storage remain conversion work. Evidence and limits are in
-`docs/tools/playback-regression.md`.
+Factory/edit/undo/clipboard control is covered below. Inner view clipping and
+reflow, scroll geometry, and Marcus paint-order storage remain conversion work.
+Evidence and limits are in `docs/tools/playback-regression.md`.
+
+`text_box_border.c` computes the outline and eight painted handles and
+applies the original hit-test edge rules. It owns floating placement,
+border capture, the drag cursor, and move and resize geometry. Moves pin
+the rectangle to the workspace. Resizes keep the minimum dimensions and
+advance the pointer by the distance the edge actually moved. Minimized
+samples warp the pointer before deciding whether to apply the bounds.
+Studio supplies native drawing, capture, cursor warping, and undo storage.
+
+On release the controller compares the original parent-space rectangle
+with the current local bounds, preserving the original undo rule. It
+registers undo using the live scene slot and clears undo when allocation or
+registration fails. Cut and copy notify with the press-time slot after
+ending capture. Paste notifies before ending capture.
 
 ### Text-box document transactions, undo and clipboard
 

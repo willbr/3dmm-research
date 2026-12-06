@@ -33443,3 +33443,41 @@ their retail pixel comparisons. Caption playback suite
 `20261206T020657Z-066e08a2` completed six 60-frame captures and kept all 24
 prior static and scrolling comparison statuses, including matched frame
 sequence and mixed PCM against retail. The run used `--min-free-mib 1536`.
+
+## C89 Studio text-box borders (6 December 2026)
+
+The C fixture checks all eight handles, cursor choice, hit-test edges, the
+minimum width and height, workspace clamping, floating placement,
+minimized drag samples, clipboard routing, and release and undo sequencing.
+It also checks failure prefixes and the original parent-space versus
+local-space comparison on release. A temporary fixture matched 100,000
+handle classifications and 100,000 drag samples against the legacy rules.
+
+The text-box runtime, edit, and undo fixtures passed on portable x64,
+native SDL, and classic Win32 x86 and x64. Strict C89 compilation passed
+on Windows x86 and x64 and Linux x64. All 28 C89 syntax tests passed,
+including Marcus. Marcus rebuilt and relaunched from the workspace.
+
+Studio's floating placement produced identical saved movie bytes and
+reopened frames before and after the migration. Retail reopened the
+saved movie and rendered the placed caption in seek suite
+`20261206T023010Z-982cb31e`. The desktop drag probe captured and released
+the pointer with identical border images in both builds. The scripted
+pointer movement left the box stationary in both, so move, resize, and
+release undo are covered by the C fixtures.
+
+Studio also passed scene selection, textbox input and font selection,
+Help, and save and reopen. A serial Movie Techniques rerun matched all
+15 sampled screens and its frame and PCM counters. The initial run
+differed in the Play Button tooltip. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images, and three Marcus fixture frames matched
+the preceding build byte for byte.
+All 49 focused portable x64 checks and 15 classic Win32 x64 checks passed.
+Native SDL passed twelve of thirteen checks and reproduced the existing
+24-pixel System font metrics failure in `font-gdi`.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261206T022223Z-a048aaaf` completed six 60-frame captures and kept all 24
+prior static and scrolling comparison statuses, including matched frame
+sequence and mixed PCM against retail. The run used `--min-free-mib 1024`.

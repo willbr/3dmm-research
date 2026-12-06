@@ -31,12 +31,13 @@
 
 #ifndef TBOX_H
 #define TBOX_H
+#include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
 
 //
 // Defines for global text box constant values
 //
-#define kdzpBorderTbox 5                    // Width of the border in pixels
+#define kdzpBorderTbox MM_BOX_BORDER_WIDTH  // Width of the border in pixels
 #define kdxpMinTbox 16 + 2 * kdxpIndentTxtg // Minimum Width of a tbox in pixels
 #define kdypMinTbox 12                      // Minimum Height of a tbox in pixels
 #define kxpDefaultTbox 177                  // Default location of a tbox
@@ -50,22 +51,6 @@
 //
 //
 
-//
-// Definitions for each of the anchor points in a border
-//
-enum TBXT
-{
-    tbxtUp,
-    tbxtUpRight,
-    tbxtRight,
-    tbxtDownRight,
-    tbxtDown,
-    tbxtDownLeft,
-    tbxtLeft,
-    tbxtUpLeft,
-    tbxtMove
-};
-
 #define TextBoxBase_PAR GraphicsObject
 
 typedef class TextBoxBase *PTextBoxBase;
@@ -78,18 +63,13 @@ class TextBoxBase : public TextBoxBase_PAR
 
   private:
     PTBOX _ptbox;         // Owning text box.
-    bool _fTrackingMouse; // Are we tracking the mouse.
-    TBXT _tbxt;           // The anchor point being dragged.
-    long _xpPrev;         // Previous x coord of the mouse.
-    long _ypPrev;         // Previous y coord of the mouse.
-    RC _rcOrig;           // Original size of the border.
+    MMTextBoxBorder _border{};
+    struct BorderHost;
 
     TextBoxBase(PTBOX ptbox, PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb)
     {
         _ptbox = ptbox;
     }
-
-    TBXT _TbxtAnchor(long xp, long yp); // Returns the anchor point the mouse is at.
 
   public:
     //

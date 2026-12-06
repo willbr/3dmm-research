@@ -1,4 +1,6 @@
 #include "mm/text_box_runtime.h"
+#include "mm/text_box_border.h"
+#include "mm/text_box_edit.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +88,219 @@ static int invoke(int kind, Host *h, const MMTextBoxRuntimeServices *p)
     default: return mm_text_box_text_selected(h->live, p);
     }
 }
+typedef struct BorderFixture
+{
+    MMTextBoxBounds parent, stored_undo;
+    MMTextBoxBorderOperation calls[20];
+    MMI32 index, clicked_index, undo_index, warp_x, warp_y;
+    int count, tool, selected, clicked, minimized, allocated, accepted, fail_at;
+} BorderFixture;
+
+static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *q)
+{
+    BorderFixture *test = context;
+    test->calls[test->count++] = op;
+    if (test->count == test->fail_at)
+        return -54;
+    switch (op)
+    {
+    case MM_BOX_BORDER_TOOL: q->value = test->tool; break;
+    case MM_BOX_BORDER_PARENT: q->bounds = test->parent; break;
+    case MM_BOX_BORDER_LOCAL:
+        q->bounds.left = q->bounds.top = 0;
+        q->bounds.right = test->parent.right - test->parent.left;
+        q->bounds.bottom = test->parent.bottom - test->parent.top;
+        break;
+    case MM_BOX_BORDER_SELECTED: return test->selected;
+    case MM_BOX_BORDER_SELECT: test->selected = 1; break;
+    case MM_BOX_BORDER_INDEX: q->index = test->index; break;
+    case MM_BOX_BORDER_CLICK: test->clicked_index = q->index; test->clicked = q->value; break;
+    case MM_BOX_BORDER_CLIPBOARD: test->index = -1; return 0;
+    case MM_BOX_BORDER_WARP: test->warp_x = q->x; test->warp_y = q->y; break;
+    case MM_BOX_BORDER_MINIMIZED: return test->minimized;
+    case MM_BOX_BORDER_SET_BOUNDS: test->parent = q->bounds; break;
+    case MM_BOX_BORDER_ENABLE_MOVE: test->tool = MM_BOX_TOOL_MOVE; break;
+    case MM_BOX_BORDER_NEW_UNDO: q->undo = test->allocated ? &test->stored_undo : NULL; break;
+    case MM_BOX_BORDER_ADD_UNDO:
+        if (q->undo != &test->stored_undo)
+            return -55;
+        test->stored_undo = q->bounds;
+        test->undo_index = q->index;
+        return test->accepted;
+    default: break;
+    }
+    return 1;
+}
+
+static void border_setup(BorderFixture *test, MMTextBoxBorder *border)
+{
+    static const MMTextBoxBounds initial = {20, 20, 120, 70};
+    memset(test, 0, sizeof(*test));
+    memset(border, 0, sizeof(*border));
+    test->parent = initial;
+    test->index = 17;
+    test->tool = MM_BOX_TOOL_MOVE;
+    test->allocated = test->accepted = 1;
+}
+
+static int border_view(void)
+{
+    static const MMI32 x[] = {50, 98, 98, 98, 50, 2, 2, 2, 12};
+    static const MMI32 y[] = {2, 2, 25, 48, 48, 48, 25, 2, 2};
+    static const int cursors[] = {
+        MM_BOX_TOOL_VERTICAL, MM_BOX_TOOL_RISING, MM_BOX_TOOL_HORIZONTAL, MM_BOX_TOOL_FALLING,
+        MM_BOX_TOOL_VERTICAL, MM_BOX_TOOL_RISING, MM_BOX_TOOL_HORIZONTAL, MM_BOX_TOOL_FALLING, MM_BOX_TOOL_MOVE
+    };
+    static const MMTextBoxBorderOperation begin[] = {
+        MM_BOX_BORDER_EXPECT_CAPTURE, MM_BOX_BORDER_SELECTED, MM_BOX_BORDER_SELECT, MM_BOX_BORDER_INDEX,
+        MM_BOX_BORDER_CLICK, MM_BOX_BORDER_TOOL, MM_BOX_BORDER_LOCAL, MM_BOX_BORDER_PARENT,
+        MM_BOX_BORDER_HIDE_CURSOR, MM_BOX_BORDER_CAPTURE
+    };
+    static const MMTextBoxBorderOperation finish[] = {
+        MM_BOX_BORDER_TOOL, MM_BOX_BORDER_EXPECT_CAPTURE, MM_BOX_BORDER_PARENT, MM_BOX_BORDER_WARP,
+        MM_BOX_BORDER_LOCAL, MM_BOX_BORDER_NEW_UNDO, MM_BOX_BORDER_INDEX, MM_BOX_BORDER_ADD_UNDO,
+        MM_BOX_BORDER_RELEASE_UNDO, MM_BOX_BORDER_INDEX, MM_BOX_BORDER_CLICK, MM_BOX_BORDER_END_CAPTURE,
+        MM_BOX_BORDER_SHOW_CURSOR
+    };
+    const MMTextBoxBounds local = {0, 0, 100, 50}, origin = {7, 9, 107, 59};
+    MMTextBoxBounds outline, handles[8];
+    MMTextBoxBorder border;
+    BorderFixture test;
+    MMTextBoxBorderServices services;
+    MMTextBoxBorderInput input = {{0, 0, 300, 200}, 12, 2, 32, 22, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD};
+    MMI32 pressed_index = -1;
+    int i, reject;
+    services.context = &test;
+    services.call = border_call;
+
+    mm_text_box_border_geometry(&origin, &outline, handles);
+    CHECK(outline.left == 9 && outline.top == 11 && outline.right == 105 && outline.bottom == 57);
+    CHECK(handles[0].left == 7 && handles[0].top == 9 && handles[0].right == 12 && handles[0].bottom == 14);
+    CHECK(handles[1].left == 47 && handles[1].top == 9 && handles[3].top == 22);
+    CHECK(handles[7].left == 102 && handles[7].top == 54 && handles[7].right == 107 && handles[7].bottom == 59);
+    CHECK(mm_text_box_border_handle(&local, 95, 2) == MM_BOX_HANDLE_MOVE);
+    CHECK(mm_text_box_border_handle(&local, 96, 2) == MM_BOX_HANDLE_UP_RIGHT);
+    CHECK(mm_text_box_border_handle(&local, 50, 45) == MM_BOX_HANDLE_MOVE);
+    CHECK(mm_text_box_border_handle(&local, 50, 46) == MM_BOX_HANDLE_DOWN);
+    CHECK(mm_text_box_border_cursor(MM_BOX_TOOL_CUT_OBJECT, &local, 12, 2) == MM_BOX_TOOL_CUT_OBJECT);
+    CHECK(mm_text_box_border_cursor(MM_BOX_TOOL_DELETE, &local, 12, 2) == MM_BOX_TOOL_DELETE);
+    CHECK(!mm_text_box_border_hits(MM_BOX_TOOL_MOVE, 0, 1));
+    CHECK(!mm_text_box_border_hits(MM_BOX_TOOL_CHOP_BACK, 1, 1));
+    CHECK(!mm_text_box_border_hits(MM_BOX_TOOL_STORY, 1, 0));
+    CHECK(mm_text_box_border_hits(MM_BOX_TOOL_CREDIT, 1, 1));
+    CHECK(mm_text_box_border_hits(MM_BOX_TOOL_MOVE, 1, 0));
+    for (i = 0; i <= MM_BOX_HANDLE_MOVE; ++i)
+    {
+        CHECK((int)mm_text_box_border_handle(&local, x[i], y[i]) == i);
+        CHECK(mm_text_box_border_cursor(MM_BOX_TOOL_MOVE, &local, x[i], y[i]) == cursors[i]);
+    }
+
+    border_setup(&test, &border);
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+    CHECK(test.count == 10 && pressed_index == 17 && test.clicked == 1 && test.clicked_index == 17);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == begin[i]);
+    CHECK(border.previous_x == 32 && border.previous_y == 22 && border.handle == MM_BOX_HANDLE_MOVE);
+    input.pointer = MM_BOX_POINTER_HELD;
+    input.parent_x = 999;
+    input.parent_y = -50;
+    test.count = 0;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+    CHECK(test.count == 6 && test.calls[3] == MM_BOX_BORDER_WARP && test.calls[5] == MM_BOX_BORDER_SET_BOUNDS);
+    CHECK(test.parent.left == 200 && test.parent.top == 0 && test.parent.right == 300 && test.parent.bottom == 50);
+    CHECK(test.warp_x == 212 && test.warp_y == 2);
+    input.pointer = 0;
+    input.parent_x = test.warp_x;
+    input.parent_y = test.warp_y;
+    test.index = 21;
+    test.count = 0;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+    CHECK(test.count == 13 && test.clicked == 0 && test.clicked_index == 21);
+    CHECK(test.undo_index == 21 && test.stored_undo.left == 20 && test.stored_undo.top == 20);
+    for (i = 0; i < test.count; ++i)
+        CHECK(test.calls[i] == finish[i]);
+    for (i = 0; i < (int)(sizeof(finish) / sizeof(finish[0])); ++i)
+    {
+        test.count = 0;
+        test.fail_at = i + 1;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == -54);
+        CHECK(test.count == i + 1 && test.calls[i] == finish[i]);
+    }
+    for (reject = 0; reject < 2; ++reject)
+    {
+        test.count = test.fail_at = 0;
+        test.allocated = reject;
+        test.accepted = 0;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+        CHECK(test.calls[reject ? 8 : 6] == MM_BOX_BORDER_UNDO_ERROR);
+        CHECK(test.calls[reject ? 9 : 7] == MM_BOX_BORDER_CLEAR_UNDO);
+        CHECK(test.calls[10] == (reject ? MM_BOX_BORDER_RELEASE_UNDO : MM_BOX_BORDER_END_CAPTURE));
+        CHECK(test.calls[test.count - 1] == MM_BOX_BORDER_SHOW_CURSOR);
+    }
+
+    for (i = 0; i < MM_BOX_HANDLE_MOVE; ++i)
+    {
+        int left = i == MM_BOX_HANDLE_UP_LEFT || i == MM_BOX_HANDLE_LEFT || i == MM_BOX_HANDLE_DOWN_LEFT;
+        int right = i == MM_BOX_HANDLE_UP_RIGHT || i == MM_BOX_HANDLE_RIGHT || i == MM_BOX_HANDLE_DOWN_RIGHT;
+        int top = i == MM_BOX_HANDLE_UP_LEFT || i == MM_BOX_HANDLE_UP || i == MM_BOX_HANDLE_UP_RIGHT;
+        int bottom = i == MM_BOX_HANDLE_DOWN_LEFT || i == MM_BOX_HANDLE_DOWN || i == MM_BOX_HANDLE_DOWN_RIGHT;
+        border_setup(&test, &border);
+        border.handle = (MMTextBoxHandle)i;
+        border.previous_x = border.previous_y = 40;
+        input.pointer = MM_BOX_POINTER_HELD;
+        input.parent_x = left ? 400 : -300;
+        input.parent_y = top ? 400 : -300;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+        CHECK(test.parent.left == (left ? 76 : 20) && test.parent.right == (right ? 64 : 120));
+        CHECK(test.parent.top == (top ? 48 : 20) && test.parent.bottom == (bottom ? 42 : 70));
+        CHECK(test.warp_x == (left ? 96 : right ? -16 : 40) && test.warp_y == (top ? 68 : bottom ? 12 : 40));
+    }
+
+    border_setup(&test, &border);
+    CHECK(mm_text_box_border_attach(&border, &services) == 1 && border.floating);
+    CHECK(test.count == 5 && test.calls[1] == MM_BOX_BORDER_ENABLE_MOVE && test.calls[4] == MM_BOX_BORDER_CAPTURE);
+    CHECK(test.warp_x == 20 && test.warp_y == 20);
+    input.parent_x = input.parent_y = 50;
+    input.pointer = 0;
+    test.count = 0;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1 && border.floating);
+    CHECK(test.count == 6 && test.parent.left == 50 && test.parent.top == 50);
+    test.count = 0;
+    input.pointer = MM_BOX_POINTER_HELD;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1 && !border.floating);
+    CHECK(test.count == 4 && test.calls[0] == MM_BOX_BORDER_END_CAPTURE &&
+          test.calls[1] == MM_BOX_BORDER_SHOW_CURSOR && test.clicked == 1);
+
+    border_setup(&test, &border);
+    test.minimized = 1;
+    test.count = 0;
+    border.handle = MM_BOX_HANDLE_MOVE;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+    CHECK(test.count == 5 && test.calls[4] == MM_BOX_BORDER_MINIMIZED && test.parent.left == 20 && test.warp_x == 50);
+
+    for (i = MM_BOX_TOOL_COPY_OBJECT; i <= MM_BOX_TOOL_PASTE_OBJECT; ++i)
+    {
+        border_setup(&test, &border);
+        test.tool = i;
+        input.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+        CHECK(test.count == 7 && test.calls[6] == MM_BOX_BORDER_CAPTURE);
+        test.count = 0;
+        input.pointer = 0;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+        CHECK(test.clicked == 0 && test.clicked_index == 17);
+        CHECK(test.calls[2] == (i == MM_BOX_TOOL_PASTE_OBJECT ? MM_BOX_BORDER_CLICK : MM_BOX_BORDER_CLIPBOARD));
+        CHECK(test.calls[3] == MM_BOX_BORDER_END_CAPTURE);
+        CHECK(test.count == (i == MM_BOX_TOOL_PASTE_OBJECT ? 4 : 5));
+    }
+    border_setup(&test, &border);
+    test.tool = MM_BOX_TOOL_DELETE;
+    input.pointer = MM_BOX_POINTER_DOWN;
+    CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+    CHECK(test.count == 8 && test.calls[6] == MM_BOX_BORDER_DELETE_SOUND && test.calls[7] == MM_BOX_BORDER_REMOVE);
+    return 0;
+}
+
 int main(void)
 {
     const MMI32 values[] = {(-2147483647L - 1), -3, 0, 1, 3, 2147483647L};
@@ -174,6 +389,7 @@ int main(void)
     p = setup(&h); h.views = 1; h.freeOnRelease = 1;
     h.live = (MMTextBoxState *)malloc(sizeof(*h.live)); CHECK(h.live != NULL); *h.live = h.state;
     CHECK(mm_text_box_goto(h.live, 10, &p) == 1 && h.live == NULL);
-    puts("C89 text-box state, frame/view policy, lifetime, selection, live callbacks and errors passed");
+    CHECK(!border_view());
+    puts("C89 text-box state, frame/view policy, lifetime, selection, border drags, live callbacks and errors passed");
     return 0;
 }

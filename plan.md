@@ -3560,8 +3560,11 @@ C89 now routes Studio text-box editing tools. It switches back to Move
 after a length-changing edit, chooses hover cursors and hit eligibility,
 and sequences text selection, clipboard actions, formatting, fill, type
 changes, and deletion. Studio supplies the view, cursor, and sound effects.
-Next, move Studio text-box border and drag behavior into C89, including
-handle hit testing, the move and resize rules, and undo at release.
+C89 now lays out and hit-tests Studio text-box borders. It chooses the
+drag cursor, clamps moves and resizes to the workspace, and owns placement,
+capture, border clipboard routing, and undo registration on release.
+Next, move the inner text-box viewport rules into C89, including width
+changes and reflow, scrolling and clipping, and default foreground color.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

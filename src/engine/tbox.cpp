@@ -103,15 +103,6 @@ class TextBoxUndoSize : public TextBoxUndoSize_PAR
     static PTextBoxUndoSize PtunsNew(void);
     ~TextBoxUndoSize(void);
 
-    void SetRc(RC *prc)
-    {
-        _undo.bounds = {prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
-    }
-    void SetItbox(long itbox)
-    {
-        _undo.index = itbox;
-    }
-
     virtual bool FDo(PDocumentBase pdocb);
     virtual bool FUndo(PDocumentBase pdocb);
 };
@@ -293,538 +284,211 @@ PTextBoxBase TextBoxBase::PtbxbNew(PTBOX ptbox, PGraphicsObjectBlock pgcb)
     return ptbxb;
 }
 
-/****************************************************
- *
- * Draws a textbox border
- *
- * Parameters:
- *	pgnv - The graphic environment describing the draw.
- *	prcClip - the clipping rectangle to draw into.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
+static_assert(toolTboxUpDown == MM_BOX_TOOL_VERTICAL && toolTboxLeftRight == MM_BOX_TOOL_HORIZONTAL &&
+                  toolTboxFalling == MM_BOX_TOOL_FALLING && toolTboxRising == MM_BOX_TOOL_RISING,
+              "Studio text-box border cursor IDs must agree");
+static_assert(MM_BOX_BORDER_MIN_WIDTH == (kdxpMinTbox) + 2 * kdzpBorderTbox &&
+                  MM_BOX_BORDER_MIN_HEIGHT == kdypMinTbox + 2 * kdzpBorderTbox,
+              "text-box minimum bounds must include the border");
+
+struct TextBoxBase::BorderHost
+{
+    PTextBoxBase border;
+    PTBOX box;
+    PMovieView view;
+    PCMD_MOUSE command;
+    std::exception_ptr exception;
+
+    BorderHost(PTextBoxBase border, PCMD_MOUSE command = nullptr)
+        : border(border), box(border->_ptbox), view(static_cast<PMovieView>(Movie()->PddgGet(0))), command(command)
+    {
+        AssertPo(view, 0);
+    }
+
+    PMovie Movie() const { return box->Pscen()->Pmvie(); }
+    MMTextBoxBorderServices Services() { return {this, Call}; }
+
+    int Check(int status) const
+    {
+        if (exception)
+            std::rethrow_exception(exception);
+        return status;
+    }
+
+    static MMTextBoxBounds Pack(const RC &rc) { return {rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom}; }
+    static RC Unpack(const MMTextBoxBounds &rc) { return RC(rc.left, rc.top, rc.right, rc.bottom); }
+
+    static int Call(void *context, MMTextBoxBorderOperation operation, MMTextBoxBorderRequest *request)
+    {
+        auto &host = *static_cast<BorderHost *>(context);
+        auto &q = *request;
+        auto border = host.border;
+        auto box = host.box;
+        try
+        {
+            switch (operation)
+            {
+            case MM_BOX_BORDER_TOOL:
+                q.value = host.view->Tool();
+                break;
+            case MM_BOX_BORDER_PARENT:
+            case MM_BOX_BORDER_LOCAL:
+            {
+                RC rc;
+                border->GetRc(&rc, operation == MM_BOX_BORDER_PARENT ? cooParent : cooLocal);
+                q.bounds = Pack(rc);
+                break;
+            }
+            case MM_BOX_BORDER_EXPECT_CAPTURE:
+                if (q.value)
+                {
+                    Assert(vpcex->PgobTracking() == border, "not tracking mouse!");
+                    Assert(host.command->cid == cidTrackMouse, 0);
+                }
+                else
+                {
+                    Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
+                }
+                break;
+            case MM_BOX_BORDER_SELECTED:
+                return box->Pscen()->PtboxSelected() == box;
+            case MM_BOX_BORDER_SELECT:
+                box->Pscen()->SelectTbox(box);
+                break;
+            case MM_BOX_BORDER_INDEX:
+                q.index = box->Itbox();
+                break;
+            case MM_BOX_BORDER_CLICK:
+                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, q.index, q.value != 0);
+                break;
+            case MM_BOX_BORDER_DELETE_SOUND:
+                host.Movie()->Pmcc()->PlayUISound(toolActorNuke, fcustShift);
+                break;
+            case MM_BOX_BORDER_REMOVE:
+                return box->Pscen()->FRemTbox(box);
+            case MM_BOX_BORDER_CLIPBOARD:
+            {
+                auto view = static_cast<PTextBoxGobject>(box->PddgGet(0));
+                AssertPo(view, 0);
+                return view->_FDoClip(q.value);
+            }
+            case MM_BOX_BORDER_WARP:
+                vpappb->PositionCurs(border->PgobPar(), q.x, q.y);
+                break;
+            case MM_BOX_BORDER_CAPTURE:
+                vpcex->TrackMouse(border);
+                break;
+            case MM_BOX_BORDER_END_CAPTURE:
+                vpcex->EndMouseTracking();
+                break;
+            case MM_BOX_BORDER_HIDE_CURSOR:
+                vpappb->HideCurs();
+                break;
+            case MM_BOX_BORDER_SHOW_CURSOR:
+                vpappb->ShowCurs();
+                break;
+            case MM_BOX_BORDER_MINIMIZED:
+                return host.Movie()->Pmcc()->FMinimized();
+            case MM_BOX_BORDER_SET_BOUNDS:
+            {
+                RC rc = Unpack(q.bounds);
+                border->SetPos(&rc);
+                box->SetRc(&rc);
+                break;
+            }
+            case MM_BOX_BORDER_ENABLE_MOVE:
+                host.view->SetTool(toolTboxMove);
+                host.Movie()->Pmcc()->ChangeTool(toolTboxMove);
+                break;
+            case MM_BOX_BORDER_NEW_UNDO:
+                q.undo = TextBoxUndoSize::PtunsNew();
+                break;
+            case MM_BOX_BORDER_ADD_UNDO:
+            {
+                auto undo = static_cast<PTextBoxUndoSize>(q.undo);
+                undo->Backend()->index = q.index;
+                undo->Backend()->bounds = q.bounds;
+                return host.Movie()->FAddUndo(undo);
+            }
+            case MM_BOX_BORDER_UNDO_ERROR:
+                PushErc(ercSocNotUndoable);
+                break;
+            case MM_BOX_BORDER_CLEAR_UNDO:
+                host.Movie()->ClearUndo();
+                break;
+            case MM_BOX_BORDER_RELEASE_UNDO:
+                static_cast<PTextBoxUndoSize>(q.undo)->Release();
+                break;
+            }
+            return 1;
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+};
+
 void TextBoxBase::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 {
     AssertThis(0);
     AssertPo(pgnv, 0);
     AssertPvCb(prcClip, size(RC));
-
-    RC rc;
-    RC rcClip;
-    long lwSave;
-
     Assert(_ptbox->FIsVisible(), "DocumentDisplayGraphicsObject existing for invisible tbox");
 
     if (!_ptbox->FSelected())
-    {
         return;
-    }
 
-    //
-    // Draw border
-    //
-    pgnv->GetRcSrc(&rc);
-    rc.Inset(kdzpBorderTbox / 2, kdzpBorderTbox / 2);
+    RC source;
+    pgnv->GetRcSrc(&source);
+    const auto bounds = BorderHost::Pack(source);
+    MMTextBoxBounds outline, handles[8];
+    mm_text_box_border_geometry(&bounds, &outline, handles);
+    RC frame = BorderHost::Unpack(outline);
+    pgnv->FrameRcApt(&frame, &vaptLtGray, _ptbox->FStory() ? kacrBlack : kacrYellow, kacrClear);
 
-    if (_ptbox->FStory())
+    for (const auto &handle : handles)
     {
-        pgnv->FrameRcApt(&rc, &vaptLtGray, kacrBlack, kacrClear);
-    }
-    else
-    {
-        pgnv->FrameRcApt(&rc, &vaptLtGray, kacrYellow, kacrClear);
-    }
-
-    //
-    // Upper left anchor
-    //
-    pgnv->GetRcSrc(&rc);
-    rc.ypBottom = rc.ypTop + kdzpBorderTbox;
-    lwSave = rc.xpRight;
-    rc.xpRight = rc.xpLeft + kdzpBorderTbox;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Upper Middle anchor
-    //
-    rc.xpLeft = (lwSave - rc.xpLeft - kdzpBorderTbox) / 2;
-    rc.xpRight = rc.xpLeft + kdzpBorderTbox;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Upper right anchor
-    //
-    rc.xpLeft = (lwSave - kdzpBorderTbox);
-    rc.xpRight = lwSave;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Middle left anchor
-    //
-    pgnv->GetRcSrc(&rc);
-    rc.ypTop = (rc.ypBottom - rc.ypTop - kdzpBorderTbox) / 2;
-    rc.ypBottom = rc.ypTop + kdzpBorderTbox;
-    lwSave = rc.xpRight;
-    rc.xpRight = rc.xpLeft + kdzpBorderTbox;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Middle right anchor
-    //
-    rc.xpLeft = (lwSave - kdzpBorderTbox);
-    rc.xpRight = lwSave;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Lower left anchor
-    //
-    pgnv->GetRcSrc(&rc);
-    rc.ypTop = rc.ypBottom - kdzpBorderTbox;
-    lwSave = rc.xpRight;
-    rc.xpRight = rc.xpLeft + kdzpBorderTbox;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Lower middle anchor
-    //
-    rc.xpLeft = (lwSave - rc.xpLeft - kdzpBorderTbox) / 2;
-    rc.xpRight = rc.xpLeft + kdzpBorderTbox;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
-    }
-
-    //
-    // Lower right anchor
-    //
-    rc.xpLeft = (lwSave - kdzpBorderTbox);
-    rc.xpRight = lwSave;
-    if (rcClip.FIntersect(&rc, prcClip))
-    {
-        pgnv->FillRc(&rcClip, kacrWhite);
-        pgnv->FrameRc(&rcClip, kacrBlack);
+        RC rectangle = BorderHost::Unpack(handle);
+        if (rectangle.FIntersect(prcClip))
+        {
+            pgnv->FillRc(&rectangle, kacrWhite);
+            pgnv->FrameRc(&rectangle, kacrBlack);
+        }
     }
 }
 
-/***************************************************************************
- *
- * Handles mouse commands for clicking and dragging.
- *
- * Parameters:
- *  pcmd - Pointer to the mouse command.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxBase::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PMovieView pmvu;
-    PT pt;
-    RC rc, rcOld;
-    RC rcBound(0, 0, _ptbox->Pscen()->Pmvie()->Pmcc()->Dxp(), _ptbox->Pscen()->Pmvie()->Pmcc()->Dyp());
-    static long itbox = ivNil;
-
-    pmvu = (PMovieView)_ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    pt.xp = pcmd->xp;
-    pt.yp = pcmd->yp;
-    MapPt(&pt, cooLocal, cooParent);
-
-    if (_fTrackingMouse)
-    {
-
-        if (pcmd->grfcust & fcustMouse)
-        {
-            _fTrackingMouse = fFalse;
-            vpcex->EndMouseTracking();
-            vpappb->ShowCurs();
-            vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, _ptbox->Itbox(), fTrue);
-            return (fTrue);
-        }
-    }
-
-    if (pcmd->cid == cidMouseDown)
-    {
-
-        Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
-        //
-        // Select this text box if not already
-        //
-        if (_ptbox->Pscen()->PtboxSelected() != _ptbox)
-        {
-            _ptbox->Pscen()->SelectTbox(_ptbox);
-        }
-
-        itbox = _ptbox->Itbox();
-
-        vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, itbox, fTrue);
-
-        //
-        // Check for nuker
-        //
-        if (pmvu->Tool() == toolActorNuke)
-        {
-            _ptbox->Pscen()->Pmvie()->Pmcc()->PlayUISound(toolActorNuke, fcustShift);
-            _ptbox->Pscen()->FRemTbox(_ptbox);
-            return (fTrue);
-        }
-
-        if ((pmvu->Tool() != toolCutObject) && (pmvu->Tool() != toolCopyObject) && (pmvu->Tool() != toolPasteObject))
-        {
-            _tbxt = _TbxtAnchor(pcmd->xp, pcmd->yp);
-            GetRc(&_rcOrig, cooParent);
-            _xpPrev = pt.xp;
-            _ypPrev = pt.yp;
-            vpappb->HideCurs();
-        }
-
-        //
-        // Store all initial information
-        //
-        vpcex->TrackMouse(this);
-    }
-    else
-    {
-
-        if (pmvu->Tool() == toolActorNuke)
-        {
-            return (fTrue);
-        }
-
-        //
-        // mouse drag/up
-        //
-        Assert(vpcex->PgobTracking() == this, "not tracking mouse!");
-        Assert(pcmd->cid == cidTrackMouse, 0);
-
-        if (pmvu->Tool() == toolPasteObject)
-        {
-
-            if (!(pcmd->grfcust & fcustMouse))
-            {
-                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, itbox, fFalse);
-                vpcex->EndMouseTracking();
-            }
-
-            return (fTrue);
-        }
-
-        if ((pmvu->Tool() == toolCutObject) || (pmvu->Tool() == toolCopyObject))
-        {
-
-            if (!(pcmd->grfcust & fcustMouse))
-            {
-                PTextBoxGobject ptbxg = (PTextBoxGobject)_ptbox->PddgGet(0);
-                AssertPo(ptbxg, 0);
-                ptbxg->_FDoClip(mm_text_box_tool_clipboard(pmvu->Tool()));
-                vpcex->EndMouseTracking();
-                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, itbox, fFalse);
-            }
-
-            return (fTrue);
-        }
-
-        //
-        // Now do work based on what we are doing -- dragging, stretching, shrinking.
-        //
-        GetRc(&rc, cooParent);
-        rcOld = rc;
-
-        //
-        // Do vertical adjustment
-        //
-        switch (_tbxt)
-        {
-        case tbxtDown:
-        case tbxtDownRight:
-        case tbxtDownLeft:
-            rc.ypBottom = LwBound(rcOld.ypBottom + pt.yp - _ypPrev, rc.ypTop + kdypMinTbox + LwMul(2, kdzpBorderTbox),
-                                  rcBound.ypBottom + 1);
-            _ypPrev += rc.ypBottom - rcOld.ypBottom;
-            break;
-
-        case tbxtUp:
-        case tbxtUpRight:
-        case tbxtUpLeft:
-            rc.ypTop = LwBound(rcOld.ypTop + pt.yp - _ypPrev, rcBound.ypTop,
-                               rc.ypBottom - kdypMinTbox - LwMul(2, kdzpBorderTbox) + 1);
-            _ypPrev += rc.ypTop - rcOld.ypTop;
-            break;
-
-        case tbxtMove:
-            break;
-        }
-
-        //
-        // Do horizontal adjustment
-        //
-        switch (_tbxt)
-        {
-        case tbxtRight:
-        case tbxtDownRight:
-        case tbxtUpRight:
-            rc.xpRight = LwBound(rcOld.xpRight + pt.xp - _xpPrev, rc.xpLeft + kdxpMinTbox + LwMul(2, kdzpBorderTbox),
-                                 rcBound.xpRight + 1);
-            _xpPrev += rc.xpRight - rcOld.xpRight;
-            break;
-
-        case tbxtLeft:
-        case tbxtDownLeft:
-        case tbxtUpLeft:
-            rc.xpLeft = LwBound(rcOld.xpLeft + pt.xp - _xpPrev, rcBound.xpLeft,
-                                (rc.xpRight - (kdxpMinTbox + LwMul(2, kdzpBorderTbox))) + 1);
-            _xpPrev += rc.xpLeft - rcOld.xpLeft;
-            break;
-
-        case tbxtMove:
-            rc.Offset(pt.xp - _xpPrev, pt.yp - _ypPrev);
-            rc.PinToRc(&rcBound);
-            _xpPrev += rc.xpLeft - rcOld.xpLeft;
-            _ypPrev += rc.ypTop - rcOld.ypTop;
-            break;
-        }
-
-        vpappb->PositionCurs(PgobPar(), _xpPrev, _ypPrev);
-
-        if ((rc != rcOld) && !_ptbox->Pscen()->Pmvie()->Pmcc()->FMinimized())
-        {
-            //
-            // Reposition the textbox.
-            //
-
-            SetPos(&rc);
-            _ptbox->SetRc(&rc);
-        }
-
-        //
-        // If mouse up
-        //
-        if (!(pcmd->grfcust & fcustMouse) && !_fTrackingMouse)
-        {
-
-            //
-            // Add an undo object for the resize/move
-            //
-            GetRc(&rc, cooLocal);
-            if (_rcOrig != rc)
-            {
-                PTextBoxUndoSize ptuns;
-
-                ptuns = TextBoxUndoSize::PtunsNew();
-                if (ptuns == pvNil)
-                {
-                    PushErc(ercSocNotUndoable);
-                    _ptbox->Pscen()->Pmvie()->ClearUndo();
-                }
-                else
-                {
-                    ptuns->SetItbox(_ptbox->Itbox());
-                    ptuns->SetRc(&_rcOrig);
-
-                    if (!_ptbox->Pscen()->Pmvie()->FAddUndo(ptuns))
-                    {
-                        PushErc(ercSocNotUndoable);
-                        _ptbox->Pscen()->Pmvie()->ClearUndo();
-                    }
-                    ReleasePpo(&ptuns);
-                }
-            }
-
-            vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, _ptbox->Itbox(), fFalse);
-
-            vpcex->EndMouseTracking();
-            vpappb->ShowCurs();
-        }
-    }
-
-    return (fTrue);
+    auto client = _ptbox->Pscen()->Pmvie()->Pmcc();
+    const MMTextBoxBounds workspace{0, 0, client->Dxp(), client->Dyp()};
+    BorderHost host(this, pcmd);
+    PT point(pcmd->xp, pcmd->yp);
+    MapPt(&point, cooLocal, cooParent);
+    const int pointer = (pcmd->cid == cidMouseDown ? MM_BOX_POINTER_DOWN : 0) |
+                        (pcmd->grfcust & fcustMouse ? MM_BOX_POINTER_HELD : 0);
+    const MMTextBoxBorderInput input{workspace, pcmd->xp, pcmd->yp, point.xp, point.yp, pointer};
+    const auto services = host.Services();
+    static MMI32 pressedIndex = ivNil; // The command dispatcher captures one border at a time.
+    return host.Check(mm_text_box_border_track(&_border, &pressedIndex, &input, &services)) > 0;
 }
 
-/***************************************************************************
- *
- * Handles mouse move commands
- *
- * Parameters:
- *  pcmd - Pointer to the mouse move command.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxBase::FCmdMouseMove(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PMovieView pmvu;
-
-    pmvu = (PMovieView)_ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    //
-    // Check for cut, copy, paste, nuke tools
-    //
-    if ((pmvu->Tool() == toolCutObject) || (pmvu->Tool() == toolCopyObject) || (pmvu->Tool() == toolPasteObject) ||
-        (pmvu->Tool() == toolActorNuke))
-    {
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(pmvu->Tool());
-        return (fTrue);
-    }
-
-    switch (_TbxtAnchor(pcmd->xp, pcmd->yp))
-    {
-    case tbxtUp:
-    case tbxtDown:
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolTboxUpDown);
-        break;
-
-    case tbxtUpRight:
-    case tbxtDownLeft:
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolTboxRising);
-        break;
-
-    case tbxtLeft:
-    case tbxtRight:
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolTboxLeftRight);
-        break;
-
-    case tbxtUpLeft:
-    case tbxtDownRight:
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolTboxFalling);
-        break;
-
-    default:
-        _ptbox->Pscen()->Pmvie()->Pmcc()->SetCurs(toolTboxMove);
-        break;
-    }
-
-    return (fTrue);
-}
-
-/***************************************************************************
- *
- * Finds which anchor point the given point is in.
- *
- * Parameters:
- *  xp - X position in local coordinates
- *	yp - Y position in local coordinates
- *
- * Returns:
- *  Anchor point number.
- *
- **************************************************************************/
-TBXT TextBoxBase::_TbxtAnchor(long xp, long yp)
-{
-    AssertThis(0);
-
-    RC rc;
-
-    GetRc(&rc, cooLocal);
-
-    //
-    // Is the cursor in upper-left anchor?
-    //
-    if ((xp < kdzpBorderTbox) && (yp < kdzpBorderTbox))
-    {
-        return (tbxtUpLeft);
-    }
-
-    //
-    // Is the cursor in lower-right anchor?
-    //
-    if ((xp > rc.xpRight - kdzpBorderTbox) && (yp > rc.ypBottom - kdzpBorderTbox))
-    {
-        return (tbxtDownRight);
-    }
-
-    //
-    // Is the cursor in upper-right anchor?
-    //
-    if ((xp > rc.xpRight - kdzpBorderTbox) && (yp < kdzpBorderTbox))
-    {
-        return (tbxtUpRight);
-    }
-
-    //
-    // Is the cursor in lower-left anchor?
-    //
-    if ((xp < kdzpBorderTbox) && (yp > rc.ypBottom - kdzpBorderTbox))
-    {
-        return (tbxtDownLeft);
-    }
-
-    //
-    // Is the cursor in middle top?
-    //
-    if ((xp <= (rc.xpRight - rc.xpLeft + kdzpBorderTbox) / 2) &&
-        (xp >= (rc.xpRight - rc.xpLeft - kdzpBorderTbox) / 2) && (yp < kdzpBorderTbox))
-    {
-        return (tbxtUp);
-    }
-
-    //
-    // Is the cursor in middle bottom?
-    //
-    if ((xp <= (rc.xpRight - rc.xpLeft + kdzpBorderTbox) / 2) &&
-        (xp >= (rc.xpRight - rc.xpLeft - kdzpBorderTbox) / 2) && (yp > rc.ypBottom - kdzpBorderTbox))
-    {
-        return (tbxtDown);
-    }
-
-    //
-    // Is the cursor in middle left?
-    //
-    if ((yp <= (rc.ypBottom - rc.ypTop + kdzpBorderTbox) / 2) &&
-        (yp >= (rc.ypBottom - rc.ypTop - kdzpBorderTbox) / 2) && (xp < kdzpBorderTbox))
-    {
-        return (tbxtLeft);
-    }
-
-    //
-    // Is the cursor in middle right?
-    //
-    if ((yp <= (rc.ypBottom - rc.ypTop + kdzpBorderTbox) / 2) &&
-        (yp >= (rc.ypBottom - rc.ypTop - kdzpBorderTbox) / 2) && (xp > rc.xpRight - kdzpBorderTbox))
-    {
-        return (tbxtRight);
-    }
-
-    //
-    // Not in an anchor.
-    //
-    return (tbxtMove);
+    BorderHost host(this);
+    RC local;
+    GetRc(&local, cooLocal);
+    const auto bounds = BorderHost::Pack(local);
+    const auto cursor = mm_text_box_border_cursor(host.view->Tool(), &bounds, pcmd->xp, pcmd->yp);
+    host.Movie()->Pmcc()->SetCurs(cursor);
+    return fTrue;
 }
 
 /***************************************************************************
@@ -853,73 +517,20 @@ void TextBoxBase::Activate(bool fActive)
     }
 }
 
-/***************************************************************************
- *
- * Will return fFalse if tbox is to be ignored.
- *
- * Parameters:
- *  xp, yp - The current mouse point.
- *
- * Returns:
- *  fTrue if it handles the command, else fFalse.
- *
- **************************************************************************/
 bool TextBoxBase::FPtIn(long xp, long yp)
 {
     AssertThis(0);
-
-    PMovieView pmvu;
-
-    pmvu = (PMovieView)_ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    //
-    // Pass through if not in text mode, or in a tool that
-    // does not select this text box.
-    //
-    if (!pmvu->FTextMode() ||
-        ((pmvu->Tool() == toolSceneNuke) || (pmvu->Tool() == toolSceneChop) || (pmvu->Tool() == toolSceneChopBack)) ||
-        ((_ptbox->Pscen()->PtboxSelected() != _ptbox) &&
-         ((pmvu->Tool() == toolTboxStory) || (pmvu->Tool() == toolTboxCredit))))
-    {
-        return (fFalse);
-    }
-
-    return (TextBoxBase_PAR::FPtIn(xp, yp));
+    BorderHost host(this);
+    return mm_text_box_border_hits(host.view->Tool(), host.view->FTextMode(), _ptbox->Pscen()->PtboxSelected() == _ptbox) &&
+           TextBoxBase_PAR::FPtIn(xp, yp);
 }
 
-/****************************************************
- * Attach the mouse to this border.
- *
- * Parameters:
- * 	None.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
 void TextBoxBase::AttachToMouse(void)
 {
     AssertThis(0);
-
-    PMovieView pmvu;
-    PT pt;
-
-    pmvu = (PMovieView)_ptbox->Pscen()->Pmvie()->PddgGet(0);
-    AssertPo(pmvu, 0);
-
-    _fTrackingMouse = fTrue;
-    _tbxt = tbxtMove;
-    GetRc(&_rcOrig, cooParent);
-    pt.xp = _rcOrig.xpLeft;
-    pt.yp = _rcOrig.ypTop;
-    _xpPrev = pt.xp;
-    _ypPrev = pt.yp;
-    pmvu->SetTool(toolTboxMove);
-    _ptbox->Pscen()->Pmvie()->Pmcc()->ChangeTool(toolTboxMove);
-    vpappb->PositionCurs(PgobPar(), _xpPrev, _ypPrev);
-    vpappb->HideCurs();
-    vpcex->TrackMouse(this);
+    BorderHost host(this);
+    const auto services = host.Services();
+    host.Check(mm_text_box_border_attach(&_border, &services));
 }
 
 #ifdef DEBUG
