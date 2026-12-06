@@ -40,6 +40,26 @@ extern "C"
         MMMovieContainer container;
         int autosaveDirty, nameValid, closing, readOnly, containerNamed;
     } MMMovieSaveState;
+    typedef enum MMMovieViewSaveOperation
+    {
+        MM_MOVIE_VIEW_SAVE_EMPTY, MM_MOVIE_VIEW_SAVE_DOCUMENT, MM_MOVIE_VIEW_SAVE_DIRTY,
+        MM_MOVIE_VIEW_SAVE_UNUSED_SOUNDS, MM_MOVIE_VIEW_SAVE_QUERY_CLOSE,
+        MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP, MM_MOVIE_VIEW_SAVE_CLOSE_VIEWS, MM_MOVIE_VIEW_SAVE_END_LONG_OP
+    } MMMovieViewSaveOperation;
+    typedef struct MMMovieViewSaveServices
+    {
+        void *context;
+        /* Save commands and close query flags are passed through value.
+         * Negative host errors stop normal dispatch. BEGIN_LONG_OP acquires
+         * one operation before updating the cursor, so END_LONG_OP runs
+         * even when that update fails. CLOSE_VIEWS may destroy the movie
+         * and its view. END_LONG_OP uses a surviving application context. */
+        int (*call)(void *, MMMovieViewSaveOperation, MMI32 value);
+    } MMMovieViewSaveServices;
+    int mm_movie_view_save(const MMMovieState *, MMI32 command, const MMMovieViewSaveServices *);
+    int mm_movie_view_close(const MMMovieState *, MMMovieSaveState *, MMI32 save_command, int assume_yes,
+                            int keep_views, const MMMovieViewSaveServices *);
+
     typedef struct MMMovieSaveServices
     {
         void *context;

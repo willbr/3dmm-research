@@ -34034,3 +34034,35 @@ and kept the same comparisons against retail pixels. Playback suite
 runs and kept all 24 prior retail comparison statuses, including matching
 frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
 all six saved VMM files matched the preceding build byte for byte.
+
+## C89 Studio movie-view save and close (6 December 2026)
+
+The engine fixture covers an empty movie, raw Save, Save As and Save a
+Copy commands, a declined save, and a close that keeps the movie view.
+It verifies the clean named movie's unused-sound save, the fallback
+close query for unnamed and read-only movies, and busy cursor cleanup
+after host errors. The closing flag is cleared before view teardown.
+
+Live Studio exercised Save As, both overwrite decisions, reopening,
+and quitting with save or discard. All four output movies matched the
+preceding build byte for byte. A second workflow imported speech,
+removed its cue in the Listener, and saved the movie. Quitting after
+reopening the clean file prompted for unused sounds in both builds.
+Keeping the sound yielded 16,157 bytes and removing it yielded 14,159
+bytes. Each output matched its counterpart in the preceding build.
+
+The engine save fixture passed on portable and native SDL x64 and
+classic Win32 x86 and x64. The changed C source and fixture compiled
+in strict C89 on Windows x86 and x64 and Linux x64. Marcus rebuilt and
+relaunched. The portable run passed 79 of 80 checks, with the existing
+`movie-save-load` template construction mismatch passing on isolated
+retry. Classic Win32 passed 20 of 20 checks on x64 and 5 of 5 on x86.
+Native SDL passed 17 of 18 checks and reproduced the existing System
+font metrics failure in `font-gdi`.
+
+All 260 Studio and Marcus seek canvases matched the preceding port
+captures and kept the same comparisons against retail pixels. Playback
+suite `20261206T055422Z-5a72b9fb` completed six static and scrolling
+caption runs and kept all 24 prior retail comparison statuses. All nine
+Studio V3dmm checks passed, and all six VMM outputs matched the
+preceding build byte for byte.

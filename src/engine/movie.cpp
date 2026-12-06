@@ -4641,83 +4641,73 @@ bool MovieView::FCmdUndo(PCommand pcmd)
     return (fRet);
 }
 
-/***************************************************************************
- *
- * Handle a close command.
- *
- * Parameters:
- *	fAssumeYes - Should the dialog assume yes.
- *
- * Returns:
- * 	fTrue if the client should close this document.
- *
- **************************************************************************/
+struct MovieViewSaveHost : DocumentStorageHost
+{
+    PMovie movie;
+    PApplicationBase app;
+    const MMMovieViewSaveServices services{this, Call};
+
+    explicit MovieViewSaveHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie), app(vpappb) {}
+
+    static int Call(void *context, MMMovieViewSaveOperation operation, MMI32 value)
+    {
+        auto &host = *static_cast<MovieViewSaveHost *>(context);
+        const auto firstError = host.exception;
+        const auto firstStatus = host.status;
+        const int result = host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_VIEW_SAVE_EMPTY:
+                PushErc(ercSocSaveFailure);
+                break;
+            case MM_MOVIE_VIEW_SAVE_DOCUMENT:
+                return int(host.movie->FSave(value));
+            case MM_MOVIE_VIEW_SAVE_DIRTY:
+                return int(host.movie->FDirty());
+            case MM_MOVIE_VIEW_SAVE_UNUSED_SOUNDS:
+                return int(host.movie->FUnusedSndsUser());
+            case MM_MOVIE_VIEW_SAVE_QUERY_CLOSE:
+                return int(host.movie->FQueryClose(value));
+            case MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP:
+                host.app->BeginLongOp();
+                break;
+            case MM_MOVIE_VIEW_SAVE_CLOSE_VIEWS:
+                host.movie->CloseAllDdg();
+                break;
+            case MM_MOVIE_VIEW_SAVE_END_LONG_OP:
+                host.app->EndLongOp();
+                break;
+            }
+            return 1;
+        });
+        if (firstError)
+        {
+            host.exception = firstError;
+            host.status = firstStatus;
+        }
+        return result;
+    }
+};
+
 bool MovieView::FCloseDoc(bool fAssumeYes, bool fSaveDDG)
 {
     AssertThis(0);
-    bool fRet;
-    Filename fni;
 
-    //
-    // FQueryClose calls FAutosave depending on the result of the query.
-    // FAutosave needs to know whether the doc is closing as unused user
-    // sounds are to be deleted from the movie only upon close.
-    //
-    Pmvie()->SetDocClosing(fTrue);
-    // If not dirty, flush snds on close without user query
-    // Irrelevant if there are no user sounds in the movie or if
-    // the file is read-only (can't save to the original file)
-    if (!Pmvie()->FDirty() && Pmvie()->FUnusedSndsUser() && !Pmvie()->FReadOnly() && Pmvie()->FGetFni(&fni))
-    {
-        vpappb->BeginLongOp();
-        fRet = _pdocb->FSave(); // Flush sounds
-        goto LSaved;
-    }
-
-    if (Pmvie()->Cscen() > 0)
-    {
-        fRet = _pdocb->FQueryClose(fAssumeYes ? fdocAssumeYes : fdocNil);
-    }
-    else
-    {
-        fRet = fTrue;
-    }
-    vpappb->BeginLongOp();
-
-LSaved:
-    Pmvie()->SetDocClosing(fFalse);
-    if (fRet && !fSaveDDG)
-    {
-        // Beware: the following line destroys the this pointer!
-        _pdocb->CloseAllDdg();
-    }
-    vpappb->EndLongOp();
-    return fRet;
+    const auto movie = Pmvie();
+    MovieViewSaveHost host(movie);
+    const int result = mm_movie_view_close(&movie->_data, &movie->_save, cidSave,
+                                          fAssumeYes, fSaveDDG, &host.services);
+    host.Rethrow();
+    return result > 0;
 }
 
-/***************************************************************************
- *
- * Handle a save, save as or save a copy command.
- *
- * Parameters:
- *	pcmd - The command to process
- *
- * Returns:
- *  fTrue.
- *
- **************************************************************************/
 bool MovieView::FCmdSave(PCommand pcmd)
 {
-    if (Pmvie()->Cscen() < 1)
-    {
-        PushErc(ercSocSaveFailure);
-    }
-    else
-    {
-        _pdocb->FSave(pcmd->cid);
-    }
-
-    return fTrue;
+    const auto movie = Pmvie();
+    MovieViewSaveHost host(movie);
+    const int result = mm_movie_view_save(&movie->_data, pcmd->cid, &host.services);
+    host.Rethrow();
+    return result > 0;
 }
 
 /***************************************************************************

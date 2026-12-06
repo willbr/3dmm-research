@@ -5,6 +5,7 @@
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
 #include "mm/movie_sound.h"
+#include "mm/document_lifecycle.h"
 #include "mm/scene_store.h"
 #include <string.h>
 #define NIL_NUMBER ((MMU32)0xffffffffUL)
@@ -54,6 +55,65 @@ MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
 {
     return command == save && state->readOnly ? save_as : command;
 }
+
+#define VIEW_SAVE(operation, value) s->call(s->context, MM_MOVIE_VIEW_SAVE_##operation, value)
+
+int mm_movie_view_save(const MMMovieState *movie, MMI32 command, const MMMovieViewSaveServices *s)
+{
+    const int status = movie->sceneCount > 0 ? VIEW_SAVE(DOCUMENT, command) : VIEW_SAVE(EMPTY, 0);
+    return status < 0 ? status : 1;
+}
+
+int mm_movie_view_close(const MMMovieState *movie, MMMovieSaveState *state, MMI32 save_command, int assume_yes,
+                        int keep_views, const MMMovieViewSaveServices *s)
+{
+    int status, cleanup, save_sounds = 0, long_op = 0, accepted = 1;
+
+    state->closing = 1;
+    status = VIEW_SAVE(DIRTY, 0);
+    if (status < 0)
+        goto finish;
+    if (!status)
+    {
+        status = VIEW_SAVE(UNUSED_SOUNDS, 0);
+        if (status < 0)
+            goto finish;
+        save_sounds = status && !state->readOnly && state->nameValid;
+    }
+
+    /* A clean named movie can still need a save to purge unused sounds. */
+    if (!save_sounds && movie->sceneCount > 0)
+    {
+        accepted = VIEW_SAVE(QUERY_CLOSE, assume_yes ? MM_DOC_ASSUME_YES : 0);
+        if (accepted < 0)
+        {
+            status = accepted;
+            goto finish;
+        }
+    }
+
+    long_op = 1;
+    status = VIEW_SAVE(BEGIN_LONG_OP, 0);
+    if (status >= 0)
+        status = save_sounds ? VIEW_SAVE(DOCUMENT, save_command) : accepted;
+
+finish:
+    state->closing = 0;
+    if (!long_op)
+        return status;
+
+    if (status > 0 && !keep_views)
+    {
+        cleanup = VIEW_SAVE(CLOSE_VIEWS, 0);
+        if (cleanup < 0)
+            status = cleanup;
+    }
+    /* The movie and state may have been freed by CLOSE_VIEWS. */
+    cleanup = VIEW_SAVE(END_LONG_OP, 0);
+    return status < 0 || cleanup >= 0 ? status : cleanup;
+}
+
+#undef VIEW_SAVE
 
 static MMChunkOwnerStorage *archive_storage(void *resources, const MMMovieSaveServices *s)
 {

@@ -1,5 +1,6 @@
 /* Movie save replacement/publication, rollback, retry and ownership checks. */
 #include "mm/movie_save.h"
+#include "mm/document_lifecycle.h"
 #include "mm/file_owner.h"
 #include "mm/movie_root.h"
 #include "mm/movie_sound.h"
@@ -1634,10 +1635,126 @@ static int publishing(void)
     return 0;
 }
 
+typedef struct ViewSaveTest
+{
+    MMMovieSaveState state;
+    char calls[9];
+    size_t used;
+    char fail;
+    int dirty, unused, accept, fail_end, busy;
+    MMI32 value;
+} ViewSaveTest;
+
+static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI32 value)
+{
+    ViewSaveTest *test = (ViewSaveTest *)context;
+    const char code = "ESDUQBVF"[operation];
+    const int closing = test->calls[0] == 'D' || code == 'D';
+
+    assert(test->used + 1 < sizeof(test->calls));
+    assert(test->state.closing == (closing && code != 'V' && code != 'F'));
+    test->calls[test->used++] = code;
+    if (code == 'B')
+        ++test->busy;
+    if (code == 'V' || code == 'F')
+        assert(test->busy == 1);
+    if (code == 'F')
+        --test->busy;
+    if (code == test->fail)
+        return -2;
+    if (code == 'F' && test->fail_end)
+        return -3;
+    if (code == 'D')
+        return test->dirty;
+    if (code == 'U')
+        return test->unused;
+    if (code == 'S' || code == 'Q')
+    {
+        test->value = value;
+        return test->accept;
+    }
+    return 0;
+}
+
+static int view_saving(void)
+{
+    MMMovieState movie = {0};
+    ViewSaveTest test;
+    MMMovieViewSaveServices services = {NULL, view_save_call};
+    MMI32 command;
+
+    services.context = &test;
+    memset(&test, 0, sizeof(test));
+    CHECK(mm_movie_view_save(&movie, 103, &services) == 1 && !strcmp(test.calls, "E"));
+    movie.sceneCount = 1;
+    for (command = 103; command <= 105; ++command)
+    {
+        memset(&test, 0, sizeof(test));
+        CHECK(mm_movie_view_save(&movie, command, &services) == 1 && !strcmp(test.calls, "S") &&
+              test.value == command);
+    }
+    memset(&test, 0, sizeof(test));
+    test.fail = 'S';
+    CHECK(mm_movie_view_save(&movie, 103, &services) == -2);
+    return 0;
+}
+
+static int view_closing(void)
+{
+    static const struct CloseCase
+    {
+        int scenes, dirty, unused, read_only, named, assume_yes, keep_views, accept;
+        char fail;
+        int fail_end, result;
+        MMI32 value;
+        const char *calls;
+    } cases[] = {
+        {1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 103, "DUBSVF"},
+        {1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 103, "DUBSF"},
+        {1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 103, "DUBSF"},
+        {1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
+        {1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
+        {1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, MM_DOC_ASSUME_YES, "DUQBVF"},
+        {1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, "DQBF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, "DBVF"},
+        {0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, "DBF"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'D', 0, -2, 0, "D"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'U', 0, -2, 0, "DU"},
+        {1, 1, 1, 0, 1, 0, 0, 1, 'Q', 0, -2, 0, "DQ"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'B', 0, -2, 0, "DUBF"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'S', 1, -2, 0, "DUBSF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 'V', 0, -2, 0, "DBVF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 0, 1, -3, 0, "DBVF"}
+    };
+    MMMovieState movie = {0};
+    ViewSaveTest test;
+    MMMovieViewSaveServices services = {NULL, view_save_call};
+    size_t i;
+
+    services.context = &test;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        const struct CloseCase *row = &cases[i];
+        memset(&test, 0, sizeof(test));
+        movie.sceneCount = row->scenes;
+        test.state.readOnly = row->read_only;
+        test.state.nameValid = row->named;
+        test.dirty = row->dirty;
+        test.unused = row->unused;
+        test.accept = row->accept;
+        test.fail = row->fail;
+        test.fail_end = row->fail_end;
+        CHECK(mm_movie_view_close(&movie, &test.state, 103, row->assume_yes, row->keep_views, &services) == row->result);
+        CHECK(!test.state.closing && !test.busy && !strcmp(test.calls, row->calls) && test.value == row->value);
+    }
+    return 0;
+}
+
 int main(void)
 {
-    if (autosaving() || ownership() || retrying() || packaging() || collecting() || publishing())
+    if (autosaving() || ownership() || retrying() || packaging() || collecting() || publishing() || view_saving() ||
+        view_closing())
         return 1;
-    puts("Movie autosave rollback, publication, ownership, packaging and collection passed");
+    puts("Movie autosave, publication, ownership, packaging, collection and view save/close passed");
     return 0;
 }

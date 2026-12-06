@@ -3622,8 +3622,11 @@ C89 now routes movie-view keyboard selection. It handles Escape, Select
 All, assigning and stripping actor group tags, and recalling numbered
 groups. In text mode it leaves the actor-selection Command shortcuts to
 the existing key handler.
-Next, move movie-view save and close decisions into C89, including
-empty-movie saves, unused-sound cleanup, and closing the document view.
+C89 now routes movie-view save and close. It handles empty-movie saves,
+saves a clean named movie when it contains unused sounds, and orders
+the close query, busy cursor, and optional view teardown.
+Next, move the movie-view Undo and Redo commands into C89, including
+the sound cue, the resulting Undo or Redo button, and the redraw.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -6283,6 +6283,13 @@ edits use the existing scene rename and undo services. In text mode the
 actor-selection Command shortcuts go through the native base key handler,
 as do unrecognized keys.
 
+`movie_save.c` routes Studio's movie-view save and close commands. It
+checks for an empty movie, decides when a clean named movie needs an
+unused-sound save, and orders the close query, busy cursor, and view
+teardown. Studio runs the prompts and storage operations. C89 clears the
+closing flag before the host can destroy the view and movie, and the
+surviving application finishes the busy cursor operation.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
