@@ -6428,6 +6428,12 @@ maps the Pause commands to authored waits and chooses the sound-pause
 button or its background script. `studio.cpp` supplies the native controls
 and command bindings.
 
+The same Studio controller selects the Play button's recording state and
+sequences actor timing controls. It re-resolves Sooner when Later is
+unavailable, balances accelerator and scrollbar changes around timing
+mode, and restores Compose before resolving the button after a refused
+step. The actor move uses the existing C89 time-step operation.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

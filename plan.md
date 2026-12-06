@@ -3688,7 +3688,10 @@ actions are available during movie-only playback.
 C89 now drives the Studio Play and Pause commands, including tooltip
 delay, browser and workspace state, movie-only entry and exit, and the
 sound-pause indicator.
-Next, move Studio's recording and actor timing button updates into C89.
+C89 now updates the recording indicator and drives Studio's Sooner and
+Later controls, including scrollbar suspension, accelerators, and the
+return to Compose after a refused timing step.
+Next, move Studio's tool selection and tool-button state updates into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

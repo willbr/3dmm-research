@@ -70,7 +70,7 @@ class Studio : public Studio_PAR
     long _dtimToolTipDelay;
     bool _fStopUISound;
     PTextGraphicsObject _ptgobTitle;
-    bool _fStartedSoonerLater;
+    int _actorTimingActive = 0;
 
     struct PlaybackUiHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};

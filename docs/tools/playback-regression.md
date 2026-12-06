@@ -34628,3 +34628,30 @@ passed at original and 2x resolution. All nine Studio V3dmm checks passed,
 and six VMM outputs matched the preceding build byte for byte.
 Retail comparison suite `20261206T195140Z-d9751581` completed nine runs
 and reproduced all 36 previous comparison statuses.
+
+## C89 Studio recording and actor timing controls (6 December 2026)
+
+The C89 fixture checks recording-state changes, a missing Sooner or Later
+button, and balanced accelerator and scrollbar changes around timing
+mode. It also verifies that a refused timing step restores Compose before
+closing Sooner.
+
+Live Studio moved a routed actor earlier and later, including extending
+the first frame to -1. Sampled poses, undo, redo, and reopening matched
+the preceding build. Both saved retiming movies matched the existing
+retail test movies byte for byte. Sooner and Later button pixels matched
+in and out of timing mode. Native mouse recording, undo, and redo also
+produced a byte-identical movie. Switching tools during a recording
+restored the original frame, actor pose, and undo entry.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eight targeted portable checks and four classic Windows checks passed.
+Marcus rebuilt, relaunched, and passed its playback check. All nine
+Studio V3dmm checks passed, and the six output bundles matched the
+preceding build byte for byte.
+
+Retail suite `20261206T200055Z-f84f61d9` completed 12 seek and playback
+runs for the two retimed movies. SDL and Marcus each matched all 22
+retail seek frames pixel for pixel. The 36 comparison statuses matched
+the preceding retail suite, with 22 matches, four differences, and ten
+inconclusive results.

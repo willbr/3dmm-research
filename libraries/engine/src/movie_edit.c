@@ -305,9 +305,12 @@ int mm_studio_play_stopped(long saved_tooltip_delay, const MMStudioPlaybackServi
     if (s->supports_movie_only)
         STUDIO_PLAY_TRY(END_MOVIE_ONLY);
     STUDIO_PLAY_TRY(FIND_CONTROL);
-    STUDIO_PLAY_TRY(IS_DEFAULT);
-    if (!status)
-        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    if (request.control)
+    {
+        STUDIO_PLAY_TRY(HAS_CONTROL_STATE);
+        if (!status)
+            STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    }
     request.role = MM_STUDIO_CONTROL_ACTION_BROWSER;
     STUDIO_PLAY_TRY(FIND_CONTROL);
     STUDIO_PLAY_TRY(SET_CONTROL_STATE);
@@ -351,6 +354,84 @@ int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *s)
             request.value = sound;
             STUDIO_PLAY_TRY(RUN_PAUSE_SCRIPT);
         }
+    }
+    return 1;
+}
+
+int mm_studio_recording_indicator(int recording, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT};
+    int status;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (!request.control)
+        return 0;
+    if (recording)
+        request.value = MM_STUDIO_CONTROL_RECORDING;
+    STUDIO_PLAY_TRY(HAS_CONTROL_STATE);
+    if (!status)
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    return 1;
+}
+
+int mm_studio_actor_timing_begin(int *active, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, MM_STUDIO_CONTROL_OPEN};
+    int status;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (!request.control)
+        return 0;
+    STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.role = MM_STUDIO_CONTROL_LATER;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (!request.control)
+    {
+        request.role = MM_STUDIO_CONTROL_SOONER;
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        request.value = MM_STUDIO_CONTROL_CLOSED;
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+        return 0;
+    }
+    STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.value = 0;
+    STUDIO_PLAY_TRY(ACCELERATORS);
+    STUDIO_PLAY_TRY(SCROLL_AUTOADJUST);
+    *active = 1;
+    return 1;
+}
+
+int mm_studio_actor_timing_end(int *active, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 1};
+    int status;
+    if (!*active)
+        return 0;
+    STUDIO_PLAY_TRY(SCROLL_AUTOADJUST);
+    request.value = MM_STUDIO_CONTROL_CLOSED;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (request.control)
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.role = MM_STUDIO_CONTROL_LATER;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    if (request.control)
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.value = 1;
+    STUDIO_PLAY_TRY(ACCELERATORS);
+    *active = 0;
+    return 1;
+}
+
+int mm_studio_actor_timing_step(MMI32 frames, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, frames};
+    int status;
+    STUDIO_PLAY_TRY(STEP_ACTOR_TIME);
+    if (!status)
+    {
+        /* Restoring Compose can exit timing mode before this button is resolved. */
+        STUDIO_PLAY_TRY(SELECT_COMPOSE);
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        request.value = MM_STUDIO_CONTROL_CLOSED;
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
     }
     return 1;
 }

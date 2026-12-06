@@ -42,8 +42,9 @@ struct Studio::PlaybackUiHost : DocumentStorageHost
         static_assert(cidPauseUntilClick == MM_STUDIO_PAUSE_CLICK && cidPauseForSound == MM_STUDIO_PAUSE_SOUND &&
                       cidClearPause == MM_STUDIO_PAUSE_CLEAR, "Studio pause commands");
         static_assert(kdtimSecond == MM_PLAYBACK_TICKS_PER_SECOND, "Studio tooltip clock");
-        static const long controls[] = {kidActorsActionBrowser, kidWorkspace, kidPlay, kidPausesSound, kidBackground};
-        static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed};
+        static const long controls[] = {kidActorsActionBrowser, kidWorkspace, kidPlay, kidPausesSound, kidBackground,
+                                        kidActorsSoonerButton, kidActorsLaterButton};
+        static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed, kstRecording};
         auto &host = *static_cast<PlaybackUiHost *>(context);
         auto &studio = host.studio;
         auto app = static_cast<Application *>(vpappb);
@@ -60,8 +61,8 @@ struct Studio::PlaybackUiHost : DocumentStorageHost
             case MM_STUDIO_PLAY_FIND_CONTROL:
                 request->control = app->Pkwa()->PgobFromHid(controls[request->role]);
                 break;
-            case MM_STUDIO_PLAY_IS_DEFAULT:
-                return !control || !control->FIs(kclsKidspaceGraphicObject) || control->Sno() == kstDefault;
+            case MM_STUDIO_PLAY_HAS_CONTROL_STATE:
+                return !control || !control->FIs(kclsKidspaceGraphicObject) || control->Sno() == states[request->value];
             case MM_STUDIO_PLAY_SET_CONTROL_STATE:
                 if (!control || !control->FIs(kclsKidspaceGraphicObject))
                     return 0;
@@ -96,6 +97,22 @@ struct Studio::PlaybackUiHost : DocumentStorageHost
             case MM_STUDIO_PLAY_TOGGLE: studio._pmvie->Play(); break;
             case MM_STUDIO_PLAY_EDIT_PAUSE: studio._pmvie->FPause(static_cast<WaitReason>(request->value), 0); break;
             case MM_STUDIO_PLAY_UNKNOWN_PAUSE: Bug("Unknown cid"); break;
+            case MM_STUDIO_PLAY_STEP_ACTOR_TIME: return studio._pmvie->FStepActorTime(request->value);
+            case MM_STUDIO_PLAY_SELECT_COMPOSE:
+                static_cast<PMovieView>(studio._pmvie->PddgActive())->SetTool(toolCompose);
+                break;
+            case MM_STUDIO_PLAY_ACCELERATORS:
+                if (request->value)
+                    vpapp->EnableAccel();
+                else
+                    vpapp->DisableAccel();
+                break;
+            case MM_STUDIO_PLAY_SCROLL_AUTOADJUST:
+                if (request->value)
+                    studio._psmcc->Psscb()->EndNoAutoadjust();
+                else
+                    studio._psmcc->Psscb()->StartNoAutoadjust();
+                break;
             }
             return 1;
         });
@@ -1048,24 +1065,9 @@ bool Studio::FCmdSooner(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if (!Pmvie()->FStepActorTime(-1))
-    {
-        PMovieView pmvu;
-        PKidspaceGraphicObject pgok;
-
-        pmvu = (PMovieView)Pmvie()->PddgActive();
-        pmvu->SetTool(toolCompose);
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsSoonerButton);
-
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        {
-            AssertPo(pgok, 0);
-            pgok->FChangeState(kstClosed);
-        }
-    }
-
+    PlaybackUiHost host(*this);
+    mm_studio_actor_timing_step(-1, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -1080,24 +1082,9 @@ bool Studio::FCmdLater(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if (!Pmvie()->FStepActorTime(1))
-    {
-        PMovieView pmvu;
-        PKidspaceGraphicObject pgok;
-
-        pmvu = (PMovieView)Pmvie()->PddgActive();
-        pmvu->SetTool(toolCompose);
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsSoonerButton);
-
-        if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        {
-            AssertPo(pgok, 0);
-            pgok->FChangeState(kstClosed);
-        }
-    }
-
+    PlaybackUiHost host(*this);
+    mm_studio_actor_timing_step(1, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -1919,33 +1906,9 @@ void Studio::PauseType(WaitReason wit)
 void Studio::Recording(bool fRecording, bool fRecord)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidPlay);
-    AssertNilOrPo(pgok, 0);
-
-    if (pgok == pvNil)
-    {
-        return;
-    }
-
-    if (fRecording)
-    {
-
-        if (pgok->Sno() != kstRecording)
-        {
-            pgok->FChangeState(kstRecording);
-        }
-    }
-    else
-    {
-
-        if (pgok->Sno() != kstDefault)
-        {
-            pgok->FChangeState(kstDefault);
-        }
-    }
+    PlaybackUiHost host(*this);
+    mm_studio_recording_indicator(fRecording, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1954,35 +1917,9 @@ void Studio::Recording(bool fRecording, bool fRecord)
 void Studio::StartSoonerLater(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsSoonerButton);
-    AssertNilOrPo(pgok, 0);
-
-    if (pgok == pvNil)
-    {
-        return;
-    }
-
-    pgok->FChangeState(kstOpen);
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsLaterButton);
-    AssertNilOrPo(pgok, 0);
-
-    if (pgok == pvNil)
-    {
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsSoonerButton);
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstClosed);
-        return;
-    }
-
-    pgok->FChangeState(kstOpen);
-    vpapp->DisableAccel();
-    _psmcc->Psscb()->StartNoAutoadjust();
-
-    _fStartedSoonerLater = fTrue;
+    PlaybackUiHost host(*this);
+    mm_studio_actor_timing_begin(&_actorTimingActive, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1991,32 +1928,9 @@ void Studio::StartSoonerLater(void)
 void Studio::EndSoonerLater(void)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-
-    if (!_fStartedSoonerLater)
-        return;
-
-    _psmcc->Psscb()->EndNoAutoadjust();
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsSoonerButton);
-    AssertNilOrPo(pgok, 0);
-
-    if (pgok != pvNil)
-    {
-        pgok->FChangeState(kstClosed);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsLaterButton);
-    AssertNilOrPo(pgok, 0);
-
-    if (pgok != pvNil)
-    {
-        pgok->FChangeState(kstClosed);
-    }
-
-    vpapp->EnableAccel();
-    _fStartedSoonerLater = fFalse;
+    PlaybackUiHost host(*this);
+    mm_studio_actor_timing_end(&_actorTimingActive, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************

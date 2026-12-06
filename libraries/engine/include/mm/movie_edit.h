@@ -249,20 +249,22 @@ extern "C"
     typedef enum MMStudioPlaybackControl
     {
         MM_STUDIO_CONTROL_ACTION_BROWSER, MM_STUDIO_CONTROL_WORKSPACE, MM_STUDIO_CONTROL_PLAY,
-        MM_STUDIO_CONTROL_SOUND_PAUSE, MM_STUDIO_CONTROL_BACKGROUND
+        MM_STUDIO_CONTROL_SOUND_PAUSE, MM_STUDIO_CONTROL_BACKGROUND, MM_STUDIO_CONTROL_SOONER, MM_STUDIO_CONTROL_LATER
     } MMStudioPlaybackControl;
     typedef enum MMStudioPlaybackControlState
     {
-        MM_STUDIO_CONTROL_DEFAULT, MM_STUDIO_CONTROL_FROZEN, MM_STUDIO_CONTROL_OPEN, MM_STUDIO_CONTROL_CLOSED
+        MM_STUDIO_CONTROL_DEFAULT, MM_STUDIO_CONTROL_FROZEN, MM_STUDIO_CONTROL_OPEN, MM_STUDIO_CONTROL_CLOSED,
+        MM_STUDIO_CONTROL_RECORDING
     } MMStudioPlaybackControlState;
     typedef enum MMStudioPlaybackEffect
     {
         MM_STUDIO_PLAY_HAS_MOVIE, MM_STUDIO_PLAY_IS_PLAYING, MM_STUDIO_PLAY_HAS_SCENE, MM_STUDIO_PLAY_SHIFT_HELD,
-        MM_STUDIO_PLAY_FIND_CONTROL, MM_STUDIO_PLAY_IS_DEFAULT, MM_STUDIO_PLAY_SET_CONTROL_STATE,
+        MM_STUDIO_PLAY_FIND_CONTROL, MM_STUDIO_PLAY_HAS_CONTROL_STATE, MM_STUDIO_PLAY_SET_CONTROL_STATE,
         MM_STUDIO_PLAY_SET_WORKSPACE_FRONT, MM_STUDIO_PLAY_RUN_PAUSE_SCRIPT,
         MM_STUDIO_PLAY_READ_TOOLTIP, MM_STUDIO_PLAY_SET_TOOLTIP,
         MM_STUDIO_PLAY_BEGIN_MOVIE_ONLY, MM_STUDIO_PLAY_END_MOVIE_ONLY, MM_STUDIO_PLAY_TOGGLE,
-        MM_STUDIO_PLAY_EDIT_PAUSE, MM_STUDIO_PLAY_UNKNOWN_PAUSE
+        MM_STUDIO_PLAY_EDIT_PAUSE, MM_STUDIO_PLAY_UNKNOWN_PAUSE, MM_STUDIO_PLAY_STEP_ACTOR_TIME,
+        MM_STUDIO_PLAY_SELECT_COMPOSE, MM_STUDIO_PLAY_ACCELERATORS, MM_STUDIO_PLAY_SCROLL_AUTOADJUST
     } MMStudioPlaybackEffect;
     typedef struct MMStudioPlaybackRequest
     {
@@ -276,15 +278,20 @@ extern "C"
         int supports_movie_only;
         int (*effect)(void *, MMStudioPlaybackEffect, MMStudioPlaybackRequest *);
     } MMStudioPlaybackServices;
-    /* FIND_CONTROL publishes a borrowed control. IS_DEFAULT includes an
-     * absent play button. SET_CONTROL_STATE returns zero for an unavailable
-     * control and does not report the result of running its state script.
+    /* FIND_CONTROL publishes a borrowed control. HAS_CONTROL_STATE reports
+     * whether the control needs no change to reach the requested state.
+     * SET_CONTROL_STATE returns zero for an unavailable control and does
+     * not report the result of running its state script.
      * Negative effect status aborts the command. Movie and scene queries
      * read live state at each point of use. */
     int mm_studio_play_command(long *saved_tooltip_delay, const MMStudioPlaybackServices *);
     int mm_studio_play_stopped(long saved_tooltip_delay, const MMStudioPlaybackServices *);
     int mm_studio_pause_command(long command, const MMStudioPlaybackServices *);
     int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *);
+    int mm_studio_recording_indicator(int recording, const MMStudioPlaybackServices *);
+    int mm_studio_actor_timing_begin(int *active, const MMStudioPlaybackServices *);
+    int mm_studio_actor_timing_end(int *active, const MMStudioPlaybackServices *);
+    int mm_studio_actor_timing_step(MMI32 frames, const MMStudioPlaybackServices *);
 
     typedef struct MMStudioPresentation
     {
