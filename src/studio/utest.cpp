@@ -53,6 +53,7 @@
 #include <exception>
 #include "document_storage_host.h"
 #include "mm/graphics_transition.h"
+#include "mm/studio_navigation.h"
 #ifdef KAUAI_SDL3
 #include "studio_pack_options.h"
 #include "studio_v3dmm.h"
@@ -2213,107 +2214,102 @@ LFail:
     return fRet;
 }
 
-/***************************************************************************
-    Initialize and start the building script
-***************************************************************************/
+struct Application::PlaceHost : DocumentStorageHost
+{
+    Application &app;
+    PFilename file;
+    bool strictOpen;
+    PGraphicsObjectInterpreter interpreter = nullptr;
+    PScript script = nullptr;
+    const MMStudioPlaceServices services{this, Effect, CacheCount, CacheBudget};
+
+    PlaceHost(Application &app, PFilename file, bool strictOpen)
+        : DocumentStorageHost(nullptr), app(app), file(file), strictOpen(strictOpen) {}
+
+    PDynamicArray CacheList(MMStudioPlace place) const
+    {
+        return place == MM_STUDIO_PLACE_EDITOR ? app._pglicrfStudio : app._pglicrfBuilding;
+    }
+
+    static MMI32 CacheCount(void *context, MMStudioPlace place)
+    {
+        auto &host = *static_cast<PlaceHost *>(context);
+        return host.Guard([&] { return host.CacheList(place)->IvMac(); });
+    }
+
+    static int CacheBudget(void *context, MMStudioPlace place, MMI32 index, int restore)
+    {
+        auto &host = *static_cast<PlaceHost *>(context);
+        return host.Guard([&] {
+            LegacyLong cacheIndex, budget = 0;
+            if (restore)
+            {
+                auto files = place == MM_STUDIO_PLACE_EDITOR ? host.app._pgstStudioFiles : host.app._pgstBuildingFiles;
+                files->GetExtra(index, &budget);
+            }
+            host.CacheList(place)->Get(index, &cacheIndex);
+            auto cache = mm_resource_manager_at(host.app._pcrmAll->CoreManager(), cacheIndex);
+            AssertVarMem(cache);
+            mm_resource_cache_budget(cache, budget);
+            return 1;
+        });
+    }
+
+    static int Effect(void *context, MMStudioPlaceEffect effect)
+    {
+        auto &host = *static_cast<PlaceHost *>(context);
+        auto &app = host.app;
+        const auto firstError = host.exception;
+        const int result = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_PLACE_CREATE_EDITOR:
+                app._pstdio = Studio::PstdioNew(khidStudio, app._pcrmAll,
+                                                host.file->Ftg() == ftgNil ? nullptr : host.file, host.strictOpen);
+                return app._pstdio != nullptr;
+            case MM_STUDIO_PLACE_REPORT_EDITOR_FAILURE: PushErc(ercSocCantInitStudio); break;
+            case MM_STUDIO_PLACE_BEGIN_BUSY: app.BeginLongOp(); break;
+            case MM_STUDIO_PLACE_PREPARE_BUILDING:
+                host.interpreter = app._pkwa->PscegNew(app._pcrmAll, app._pkwa);
+                if (!host.interpreter)
+                    return 0;
+                host.script = ScriptInterpreter::FetchScript(app._pcrmAll->Resources(), kctgScript, kcnoStartApp);
+                return host.script != nullptr;
+            case MM_STUDIO_PLACE_RUN_BUILDING:
+                return host.interpreter->FRunScript(host.script);
+            case MM_STUDIO_PLACE_END_BUSY: app.EndLongOp(); break;
+            case MM_STUDIO_PLACE_RELEASE_BUILDING:
+                ReleasePpo(&host.interpreter);
+                ScriptInterpreter::ReleaseScript(&host.script);
+                break;
+            }
+            return 1;
+        });
+        if (firstError)
+            host.exception = firstError;
+        return result;
+    }
+
+    bool Start(MMStudioPlace place)
+    {
+        const auto result = mm_studio_start_place(place, &services);
+        Rethrow();
+        return result > 0;
+    }
+};
+
 bool Application::_FInitBuilding(void)
 {
     AssertBaseThis(0);
-
-    bool fRet = fFalse;
-    long i;
-    LegacyLong cbCache;
-    LegacyLong iv;
-    PGraphicsObjectInterpreter psceg = pvNil;
-    PScript pscpt = pvNil;
-
-    BeginLongOp();
-
-    psceg = _pkwa->PscegNew(_pcrmAll, _pkwa);
-    if (pvNil == psceg)
-        goto LFail;
-
-    pscpt = ScriptInterpreter::FetchScript(_pcrmAll->Resources(), kctgScript, kcnoStartApp);
-    if (pvNil == pscpt)
-        goto LFail;
-
-    if (!psceg->FRunScript(pscpt))
-        goto LFail;
-
-    // Up the cache limits of the building crfs in the global crm.
-    // Assumption: since the files were added to the crm in the order they
-    // appear in _pgstBuilding, I can get the cache amounts from there.
-    for (i = 0; i < _pglicrfBuilding->IvMac(); i++)
-    {
-        _pgstBuildingFiles->GetExtra(i, &cbCache);
-        _pglicrfBuilding->Get(i, &iv);
-        auto cache = mm_resource_manager_at(_pcrmAll->CoreManager(), iv);
-        AssertVarMem(cache);
-        mm_resource_cache_budget(cache, cbCache);
-    }
-
-    // Zero the cache for the studio crfs in the global crm.
-    for (i = 0; i < _pglicrfStudio->IvMac(); i++)
-    {
-        _pglicrfStudio->Get(i, &iv);
-        auto cache = mm_resource_manager_at(_pcrmAll->CoreManager(), iv);
-        AssertVarMem(cache);
-        mm_resource_cache_budget(cache, 0);
-    }
-
-    fRet = fTrue;
-LFail:
-    if (!fRet)
-        EndLongOp();
-    ReleasePpo(&psceg);
-    ScriptInterpreter::ReleaseScript(&pscpt);
-    return fRet;
+    PlaceHost host(*this, nullptr, false);
+    return host.Start(MM_STUDIO_PLACE_BUILDING);
 }
 
-/***************************************************************************
-    Initialize and start the studio script
-***************************************************************************/
 bool Application::_FInitStudio(PFilename pfniUserDoc, bool fFailIfDocOpenFailed)
 {
     AssertBaseThis(0);
-
-    long i;
-    LegacyLong cbCache;
-    LegacyLong iv;
-    bool fRet = fFalse;
-
-    _pstdio = Studio::PstdioNew(khidStudio, _pcrmAll, (pfniUserDoc->Ftg() == ftgNil ? pvNil : pfniUserDoc),
-                               fFailIfDocOpenFailed);
-    if (_pstdio == pvNil)
-    {
-        goto LFail;
-    }
-
-    // Up the cache limits of the studio crfs in the global crm.
-    for (i = 0; i < _pglicrfStudio->IvMac(); i++)
-    {
-        _pgstStudioFiles->GetExtra(i, &cbCache);
-        _pglicrfStudio->Get(i, &iv);
-        auto cache = mm_resource_manager_at(_pcrmAll->CoreManager(), iv);
-        AssertVarMem(cache);
-        mm_resource_cache_budget(cache, cbCache);
-    }
-
-    // Zero the cache for the building crfs in the global crm.
-    for (i = 0; i < _pglicrfBuilding->IvMac(); i++)
-    {
-        _pglicrfBuilding->Get(i, &iv);
-        auto cache = mm_resource_manager_at(_pcrmAll->CoreManager(), iv);
-        AssertVarMem(cache);
-        mm_resource_cache_budget(cache, 0);
-    }
-
-    fRet = fTrue;
-
-LFail:
-    if (!fRet)
-        PushErc(ercSocCantInitStudio);
-    return fRet;
+    PlaceHost host(*this, pfniUserDoc, fFailIfDocOpenFailed);
+    return host.Start(MM_STUDIO_PLACE_EDITOR);
 }
 
 /***************************************************************************
@@ -3122,122 +3118,105 @@ void Application::_CopyPixels(PGraphicsEnvironment pgnvSrc, RC *prcSrc, PGraphic
     host.Rethrow();
 }
 
-/***************************************************************************
-    Load the Studio
-***************************************************************************/
+struct Application::NavigationHost : DocumentStorageHost
+{
+    Application &app;
+    const MMStudioNavigationServices services{this, Effect};
+
+    explicit NavigationHost(Application &app) : DocumentStorageHost(nullptr), app(app) {}
+
+    static int Effect(void *context, MMStudioNavigationEffect effect, MMU32 value)
+    {
+        auto &host = *static_cast<NavigationHost *>(context);
+        auto &app = host.app;
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_NAV_LOAD_STUDIO:
+            {
+                Filename file;
+                app.GetPortfolioDoc(&file);
+                return app._FInitStudio(&file);
+            }
+            case MM_STUDIO_NAV_LOAD_FAILED:
+                Assert(app._pstdio == nullptr, "_FInitStudio didn't clean up");
+                vpcex->EnqueueCid(cidLoadStudioFailed);
+                break;
+            case MM_STUDIO_NAV_RELEASE_ROOM:
+            {
+                auto room = app.Pkwa()->PgobFromHid(value);
+                ReleasePpo(&room);
+                break;
+            }
+            case MM_STUDIO_NAV_RUN_PROJECT:
+            {
+                auto background = app.Pkwa()->PgobFromHid(kidBackground);
+                if (background && background->FIs(kclsKidspaceGraphicObject))
+                    return static_cast<PKidspaceGraphicObject>(background)->FRunScript((kstDefault << 16) | value);
+                return 0;
+            }
+            case MM_STUDIO_NAV_QUERY_EXIT:
+            {
+                String backup;
+                if (!app.FGetStnApp(idsExitStudio, &backup))
+                    return MM_STUDIO_EXIT_CANCEL;
+                const auto choice = app.TModal(app.PcrmAll(), ktpcQueryExitStudio, &backup, bkYesNoCancel);
+                if (choice == tYes)
+                    return MM_STUDIO_EXIT_BUILDING;
+                return choice == tNo ? MM_STUDIO_EXIT_QUIT : MM_STUDIO_EXIT_CANCEL;
+            }
+            case MM_STUDIO_NAV_CLOSE_STUDIO:
+                return !app._pstdio || app._pstdio->FShutdown(value != 0);
+            case MM_STUDIO_NAV_RESTORE_ROOM:
+            {
+                // Studio scripts preserve both properties before changing the room.
+                long saved;
+                if (app.FGetProp(kpridBuildingGobT, &saved))
+                    app.FSetProp(kpridBuildingGob, saved);
+                if (app.FGetProp(kpridBuildingStateT, &saved))
+                    app.FSetProp(kpridBuildingState, saved);
+                Warn("Shutting down Studio failed");
+                break;
+            }
+            case MM_STUDIO_NAV_LOAD_BUILDING: return app._FInitBuilding();
+            case MM_STUDIO_NAV_RELEASE_STUDIO: ReleasePpo(&app._pstdio); break;
+            case MM_STUDIO_NAV_ENSURE_INTERACTIVE: app.EnsureInteractive(); break;
+            case MM_STUDIO_NAV_FORCE_CLOSE: DocumentBase::FQueryCloseAll(fdocForceClose); break;
+            case MM_STUDIO_NAV_MARK_QUIT: app._fQuit = fTrue; break;
+            }
+            return 1;
+        });
+    }
+};
+
 bool Application::FCmdLoadStudio(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    Filename fniUserDoc;
-    ChildChunkID chidProject;
-    long kidBuilding;
-    PGraphicsObject pgob;
-    PKidspaceGraphicObject pgokBackground;
-
-    kidBuilding = pcmd->rglw[0];
-    chidProject = pcmd->rglw[1];
-
-    GetPortfolioDoc(&fniUserDoc); // might be ftgNil
-
-    if (_FInitStudio(&fniUserDoc))
-    {
-        // Nuke the building gob
-        pgob = Pkwa()->PgobFromHid(kidBuilding);
-        if (pvNil != pgob)
-            pgob->Release();
-
-        // Start a project, if requested
-        if (chidProject != chidNil)
-        {
-            pgokBackground = (PKidspaceGraphicObject)Pkwa()->PgobFromHid(kidBackground);
-            if ((pgokBackground != pvNil) && pgokBackground->FIs(kclsKidspaceGraphicObject))
-            {
-                AssertPo(pgokBackground, 0);
-                // REVIEW *****: if this fails, what happens?
-                pgokBackground->FRunScript((kstDefault << 16) | chidProject);
-            }
-        }
-    }
-    else
-    {
-        Assert(_pstdio == pvNil, "_FInitStudio didn't clean up");
-        vpcex->EnqueueCid(cidLoadStudioFailed);
-    }
-
+    static_assert(chidNil == MM_STUDIO_NO_PROJECT);
+    NavigationHost host(*this);
+    mm_studio_enter(pcmd->rglw[0], pcmd->rglw[1], &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Load the Building
-***************************************************************************/
 bool Application::FCmdLoadBuilding(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if ((_pstdio != pvNil) && !_pstdio->FShutdown())
-    {
-        long kgobReturn;
-
-        // This attempt may have destroyed the contents of kpridBuildingGob;
-        // Try to reset it from kpridBuildingGobT.
-        if (FGetProp(kpridBuildingGobT, &kgobReturn))
-            FSetProp(kpridBuildingGob, kgobReturn);
-        if (FGetProp(kpridBuildingStateT, &kgobReturn))
-            FSetProp(kpridBuildingState, kgobReturn);
-        Warn("Shutting down Studio failed");
-        return fTrue;
-    }
-
-    if (_FInitBuilding())
-        ReleasePpo(&_pstdio);
+    NavigationHost host(*this);
+    mm_studio_return_to_building(&host.services);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Exit the studio
-***************************************************************************/
 bool Application::FCmdExitStudio(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    tribool tRet;
-    String stnBackup;
-
-    // Now query the user to find whether they want to go to the
-    // building or to exit the app completely.
-
-    if (!FGetStnApp(idsExitStudio, &stnBackup))
-        return fTrue;
-
-    tRet = TModal(vpapp->PcrmAll(), ktpcQueryExitStudio, &stnBackup, bkYesNoCancel);
-
-    // Take more action if the user did not hit cancel.
-    if (tRet != tMaybe)
-    {
-        // Save the current movie if necessary.
-        if ((_pstdio != pvNil) && !_pstdio->FShutdown(tRet == tYes))
-            return fTrue;
-
-        // Either go to the building, or leave the app.
-        if (tRet == tYes)
-        {
-            // Go to the building.
-            if (_FInitBuilding())
-                ReleasePpo(&_pstdio);
-        }
-        else if (tRet == tNo)
-        {
-            // User wants to quit. We have have any dirty doc already by now.
-            // Note that Application::Quit() doesn't release _pstdio when we quit so
-            // we don't need to do it here either.
-            _fQuit = fTrue;
-        }
-    }
-
+    NavigationHost host(*this);
+    mm_studio_exit(&host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -3424,52 +3403,10 @@ tribool Application::TQuerySaveDoc(PDocumentBase pdocb, bool fForce)
 void Application::Quit(bool fForce)
 {
     AssertThis(0);
-
-    bool tRet;
-    String stnBackup;
-
-    // If we already know we have to quit, or a modal topic is already
-    // being  displayed, then do not query the user to quit here.
-    if (_fQuit || vpappb->CactModal() > (_pcex != pvNil ? 1 : 0) || FInPortfolio())
-    {
-        // Make sure the app is visible to the user. Otherwise if this
-        // return is preventing a system shutdown and we're minimized
-        // on the taskbar, then the user won't know why the shutdown failed.
-        if (!_fQuit)
-            EnsureInteractive();
-        return;
-    }
-
-    if (fForce)
-    {
-        // Force quit, don't ask the user if they want to quit.  But
-        // do ask if they want to save their documents.
-        DocumentBase::FQueryCloseAll(fdocForceClose);
-        _fQuit = fTrue;
-
-        return;
-    }
-
-    // If we're minimized, user is closing app from the taskbar.  Quit
-    // without confirmation (we'll still confirm movie save if user has
-    // a dirty doc)
-    // if (_fMinimized)
-    // {
-    //     tRet = tYes;
-    // }
-    // else
-    // {
-    //     if (!FGetStnApp(idsConfirmExitBkp, &stnBackup))
-    //         stnBackup.SetNil();
-    //     tRet = TModal(vpapp->PcrmAll(), ktpcQueryQuit, &stnBackup, bkYesNo);
-    // }
-
-    // if (tRet == tYes)
-    // {
-        // User wants to quit, so shut down studio if necessary
-        if (_pstdio == pvNil || _pstdio->FShutdown(fFalse))
-            _fQuit = fTrue;
-    // }
+    NavigationHost host(*this);
+    const MMStudioQuitState state{_fQuit, static_cast<int>(CactModal()), _pcex != nullptr, FInPortfolio()};
+    mm_studio_quit(&state, fForce, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************

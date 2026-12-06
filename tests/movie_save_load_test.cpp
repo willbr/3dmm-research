@@ -119,6 +119,11 @@ class TestApp : public ApplicationBase
 {
   public:
     TestApp() : ApplicationBase() {}
+    PDocumentBase cancelSaveFor = nullptr;
+    tribool TQuerySaveDoc(PDocumentBase document, bool force) override
+    {
+        return document == cancelSaveFor ? tMaybe : ApplicationBase::TQuerySaveDoc(document, force);
+    }
 #ifdef DEBUG
     bool FAssertProcApp(PSZS file, long line, PSZS message, void *, long) override
     {
@@ -127,6 +132,28 @@ class TestApp : public ApplicationBase
     }
 #endif
 };
+
+static bool TestDocumentCloseCancellation(TestApp &app)
+{
+    struct CancelCloseDocument : DocumentBase
+    {
+        bool saved = false;
+        bool FSave(long) override
+        {
+            saved = true;
+            return true;
+        }
+    };
+    auto document = NewObj CancelCloseDocument();
+    if (!document)
+        return false;
+    document->SetDirty(true);
+    app.cancelSaveFor = document;
+    const bool canceled = !document->FQueryClose(0) && !document->saved && document->FDirty();
+    app.cancelSaveFor = nullptr;
+    ReleasePpo(&document);
+    return canceled;
+}
 
 #include "movie_scene_fixture.h"
 #include "movie_save_fixture.h"
@@ -2561,6 +2588,8 @@ int __cdecl main(int argc, char **argv)
         ReleasePpo(&papp);
         return rc;
     }
+    if (!TestDocumentCloseCancellation(*papp))
+        BAIL("close cancellation requested a save or closed the dirty document");
 #if defined(KAUAI_SDL3) && !defined(WIN)
     {
         auto palette = DynamicArray::PglNew(sizeof(Color), 256);

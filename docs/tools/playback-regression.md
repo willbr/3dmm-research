@@ -35173,3 +35173,27 @@ Twenty-three portable checks and twelve Classic checks passed. The
 `movie-save-load` fixture passed on isolated retry after its intermittent
 template-construction check failed. Marcus rebuilt, relaunched, and passed
 playback.
+
+## C89 Studio and Building navigation (6 December 2026)
+
+The C89 fixtures cover Studio load failure, place startup and cache budget
+order, optional project launch, a refused close, modal quit, and forced quit.
+The native document fixture verifies that Cancel leaves a dirty document
+open and never calls Save.
+
+Live SDL kept the edited movie open after canceling a Building return and
+after canceling the save prompt from Exit Studio. Its input file remained
+byte-identical. The workflow then discarded the edit, returned to the
+Building, and opened a different movie through the Portfolio. SDL and
+Classic reproduced the Exit prompt, Building room, and returning Studio
+captures byte for byte against the pre-change builds. The Flying Logo
+project opened through the original SDL map and Building scripts and
+reproduced its pre-change capture.
+
+SDL and Marcus matched all 116 retail seek frames in
+`20261206T234344Z-a3928f6b`. V3dmm passed nine checks and reproduced six
+VMM files byte for byte. Strict C89 compilation passed on Windows x86 and
+x64 and Linux x64. Twenty-four portable checks and fourteen Classic checks
+passed. Both builds' `movie-save-load` fixtures passed on isolated retry after
+intermittent template-construction failures. Marcus rebuilt, relaunched,
+and passed playback.

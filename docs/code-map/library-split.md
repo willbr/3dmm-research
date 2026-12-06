@@ -6567,6 +6567,15 @@ the stored filename. Studio supplies localized strings, the file and sound
 services, and the existing SDL or Win32 dialog. Movie Save As passes its
 default filename and extension through that same lifecycle.
 
+`studio_navigation.c` sequences Studio entry, Building return, and exit.
+Studio entry releases the previous room before starting an optional project.
+Returning to the Building restores saved room properties when the document
+close is refused. Quit respects active modal prompts and the Portfolio.
+The place initializer restores the incoming resource cache budgets before
+zeroing the outgoing ones. A failed Building script releases its references
+and ends the loading cursor. The host binds the existing place scripts,
+resource tables, save query, and movie view ownership.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

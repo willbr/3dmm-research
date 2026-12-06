@@ -196,6 +196,8 @@ class Application : public Application_PAR
     bool _FSetWindowTitle(void);
     bool _FInitCrm(void);
     bool _FAddToCrm(PStringTable_GST pgstFiles, PChunkyResourceManager pcrm, PDynamicArray pglFiles);
+    struct PlaceHost;
+    struct NavigationHost;
     bool _FInitBuilding(void);
     bool _FInitStudio(PFilename pfniUserDoc, bool fFailIfDocOpenFailed = fTrue);
 #ifdef WIN

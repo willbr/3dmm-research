@@ -15,6 +15,7 @@
 #include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
+#include "mm/studio_navigation.h"
 #include "mm/studio_splot.h"
 #include "mm/studio_theater.h"
 #include "mm/template_create.h"
@@ -3670,6 +3671,158 @@ static int theater_effect(void *context, MMStudioTheaterEffect effect, MMStudioT
     return 1;
 }
 
+typedef struct NavigationProbe
+{
+    MMStudioNavigationEffect effects[8];
+    MMU32 values[8];
+    int count, editor, building, close, choice;
+} NavigationProbe;
+
+static int navigation_effect(void *context, MMStudioNavigationEffect effect, MMU32 value)
+{
+    NavigationProbe *probe = context;
+    if (probe->count >= 8)
+        return -1;
+    probe->effects[probe->count] = effect;
+    probe->values[probe->count++] = value;
+    switch (effect)
+    {
+    case MM_STUDIO_NAV_LOAD_STUDIO: return probe->editor;
+    case MM_STUDIO_NAV_LOAD_BUILDING: return probe->building;
+    case MM_STUDIO_NAV_CLOSE_STUDIO: return probe->close;
+    case MM_STUDIO_NAV_QUERY_EXIT: return probe->choice;
+    default: return 1;
+    }
+}
+
+static int studio_navigation(void)
+{
+    NavigationProbe probe = {{MM_STUDIO_NAV_LOAD_STUDIO}, {0}, 0, 1, 1, 1, MM_STUDIO_EXIT_CANCEL};
+    MMStudioNavigationServices services = {NULL, navigation_effect};
+    MMStudioQuitState quit = {0, 0, 0, 0};
+    services.context = &probe;
+
+    CHECK(mm_studio_enter(71, 315, &services) > 0 && probe.count == 3 &&
+          probe.effects[0] == MM_STUDIO_NAV_LOAD_STUDIO && probe.effects[1] == MM_STUDIO_NAV_RELEASE_ROOM &&
+          probe.values[1] == 71 && probe.effects[2] == MM_STUDIO_NAV_RUN_PROJECT && probe.values[2] == 315);
+    probe.count = 0;
+    CHECK(mm_studio_enter(71, MM_STUDIO_NO_PROJECT, &services) > 0 && probe.count == 2);
+    probe.count = probe.editor = 0;
+    CHECK(!mm_studio_enter(71, 315, &services) && probe.count == 2 && probe.effects[1] == MM_STUDIO_NAV_LOAD_FAILED);
+    probe.count = probe.close = 0;
+    CHECK(!mm_studio_return_to_building(&services) && probe.count == 2 &&
+          probe.effects[0] == MM_STUDIO_NAV_CLOSE_STUDIO && probe.values[0] == 1 &&
+          probe.effects[1] == MM_STUDIO_NAV_RESTORE_ROOM);
+    probe.count = 0;
+    probe.close = 1;
+    probe.building = 0;
+    CHECK(!mm_studio_return_to_building(&services) && probe.count == 2 &&
+          probe.effects[1] == MM_STUDIO_NAV_LOAD_BUILDING);
+    probe.count = 0;
+    probe.building = 1;
+    CHECK(mm_studio_return_to_building(&services) > 0 && probe.count == 3 &&
+          probe.effects[2] == MM_STUDIO_NAV_RELEASE_STUDIO);
+
+    probe.count = 0;
+    CHECK(!mm_studio_exit(&services) && probe.count == 1 && probe.effects[0] == MM_STUDIO_NAV_QUERY_EXIT);
+    probe.count = 0;
+    probe.choice = MM_STUDIO_EXIT_BUILDING;
+    CHECK(mm_studio_exit(&services) > 0 && probe.count == 4 && probe.values[1] == 1 &&
+          probe.effects[2] == MM_STUDIO_NAV_LOAD_BUILDING && probe.effects[3] == MM_STUDIO_NAV_RELEASE_STUDIO);
+    probe.count = 0;
+    probe.choice = MM_STUDIO_EXIT_QUIT;
+    CHECK(mm_studio_exit(&services) > 0 && probe.count == 3 && probe.values[1] == 0 &&
+          probe.effects[2] == MM_STUDIO_NAV_MARK_QUIT);
+    probe.count = probe.close = 0;
+    CHECK(!mm_studio_exit(&services) && probe.count == 2);
+
+    probe.count = 0;
+    quit.quitting = quit.in_portfolio = 1;
+    CHECK(!mm_studio_quit(&quit, 1, &services) && !probe.count);
+    quit.quitting = 0;
+    CHECK(!mm_studio_quit(&quit, 0, &services) && probe.count == 1 &&
+          probe.effects[0] == MM_STUDIO_NAV_ENSURE_INTERACTIVE);
+    probe.count = quit.in_portfolio = 0;
+    quit.modal_depth = 1;
+    CHECK(!mm_studio_quit(&quit, 1, &services) && probe.count == 1 &&
+          probe.effects[0] == MM_STUDIO_NAV_ENSURE_INTERACTIVE);
+    probe.count = 0;
+    quit.suspended_commands = 1;
+    CHECK(!mm_studio_quit(&quit, 0, &services) && probe.count == 1 && probe.effects[0] == MM_STUDIO_NAV_CLOSE_STUDIO);
+    probe.count = 0;
+    CHECK(mm_studio_quit(&quit, 1, &services) > 0 && probe.count == 2 &&
+          probe.effects[0] == MM_STUDIO_NAV_FORCE_CLOSE && probe.effects[1] == MM_STUDIO_NAV_MARK_QUIT);
+    return 0;
+}
+
+enum { PLACE_RESTORE_BUILDING = 10, PLACE_PURGE_BUILDING, PLACE_RESTORE_EDITOR, PLACE_PURGE_EDITOR };
+
+typedef struct StudioPlaceProbe
+{
+    int steps[12];
+    int count, fail_effect, fail_status, fail_budget;
+} StudioPlaceProbe;
+
+static int place_effect(void *context, MMStudioPlaceEffect effect)
+{
+    StudioPlaceProbe *probe = context;
+    if (probe->count >= 12)
+        return -1;
+    probe->steps[probe->count++] = effect;
+    return (int)effect == probe->fail_effect ? probe->fail_status : 1;
+}
+
+static MMI32 place_cache_count(void *context, MMStudioPlace place)
+{
+    (void)context;
+    return place == MM_STUDIO_PLACE_BUILDING ? 2 : 1;
+}
+
+static int place_cache_budget(void *context, MMStudioPlace place, MMI32 index, int restore)
+{
+    StudioPlaceProbe *probe = context;
+    if (probe->count >= 12 || index < 0 || index >= place_cache_count(context, place))
+        return -1;
+    probe->steps[probe->count++] =
+        (place == MM_STUDIO_PLACE_BUILDING ? PLACE_RESTORE_BUILDING : PLACE_RESTORE_EDITOR) + !restore;
+    return probe->fail_budget ? -3 : 1;
+}
+
+static int studio_place_lifecycle(void)
+{
+    StudioPlaceProbe probe = {{0}, 0, -1, 0, 0};
+    MMStudioPlaceServices services = {NULL, place_effect, place_cache_count, place_cache_budget};
+    services.context = &probe;
+    CHECK(mm_studio_start_place(MM_STUDIO_PLACE_EDITOR, &services) > 0 && probe.count == 4 &&
+          probe.steps[0] == MM_STUDIO_PLACE_CREATE_EDITOR && probe.steps[1] == PLACE_RESTORE_EDITOR &&
+          probe.steps[2] == PLACE_PURGE_BUILDING && probe.steps[3] == PLACE_PURGE_BUILDING);
+    probe.count = 0;
+    probe.fail_effect = MM_STUDIO_PLACE_CREATE_EDITOR;
+    CHECK(!mm_studio_start_place(MM_STUDIO_PLACE_EDITOR, &services) && probe.count == 2 &&
+          probe.steps[1] == MM_STUDIO_PLACE_REPORT_EDITOR_FAILURE);
+    probe.count = 0;
+    CHECK(mm_studio_start_place(MM_STUDIO_PLACE_BUILDING, &services) > 0 && probe.count == 7 &&
+          probe.steps[0] == MM_STUDIO_PLACE_BEGIN_BUSY && probe.steps[1] == MM_STUDIO_PLACE_PREPARE_BUILDING &&
+          probe.steps[2] == MM_STUDIO_PLACE_RUN_BUILDING && probe.steps[3] == PLACE_RESTORE_BUILDING &&
+          probe.steps[4] == PLACE_RESTORE_BUILDING && probe.steps[5] == PLACE_PURGE_EDITOR &&
+          probe.steps[6] == MM_STUDIO_PLACE_RELEASE_BUILDING);
+    probe.count = 0;
+    probe.fail_effect = MM_STUDIO_PLACE_PREPARE_BUILDING;
+    CHECK(!mm_studio_start_place(MM_STUDIO_PLACE_BUILDING, &services) && probe.count == 4 &&
+          probe.steps[2] == MM_STUDIO_PLACE_END_BUSY && probe.steps[3] == MM_STUDIO_PLACE_RELEASE_BUILDING);
+    probe.count = 0;
+    probe.fail_effect = MM_STUDIO_PLACE_RUN_BUILDING;
+    probe.fail_status = -2;
+    CHECK(mm_studio_start_place(MM_STUDIO_PLACE_BUILDING, &services) == -2 && probe.count == 5 &&
+          probe.steps[3] == MM_STUDIO_PLACE_END_BUSY && probe.steps[4] == MM_STUDIO_PLACE_RELEASE_BUILDING);
+    probe.count = 0;
+    probe.fail_effect = -1;
+    probe.fail_budget = 1;
+    CHECK(mm_studio_start_place(MM_STUDIO_PLACE_BUILDING, &services) == -3 && probe.count == 5 &&
+          probe.steps[3] == PLACE_RESTORE_BUILDING && probe.steps[4] == MM_STUDIO_PLACE_RELEASE_BUILDING);
+    return 0;
+}
+
 static int studio_theater(void)
 {
     TheaterProbe probe = {0};
@@ -6285,7 +6438,7 @@ int main(void)
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
-        studio_theater() ||
+        studio_theater() || studio_navigation() || studio_place_lifecycle() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

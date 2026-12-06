@@ -3748,7 +3748,10 @@ Rewind. It balances the loading cursor and releases the movie view on close.
 C89 now dispatches Portfolio Open commands and coordinates the movie Open
 and Save dialogs. It selects the movie, MIDI, WAVE, or texture request,
 publishes accepted selections, and orders modal cleanup and script results.
-Next, move the application's Studio and Building load and exit commands into C89.
+C89 now sequences Studio entry, Building return, and application exit and
+switches resource cache budgets when a place starts. The document adapter
+preserves the Save, Discard, and Cancel responses through shutdown.
+Next, move Studio's movie opening and replacement transaction into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

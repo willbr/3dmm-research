@@ -349,6 +349,7 @@ target_sources(mm-engine-c89 PRIVATE src/movie_compose.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_scene_sorter.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_splot.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_theater.c)
+target_sources(mm-engine-c89 PRIVATE src/studio_navigation.c)
 target_sources(mm-engine-c89 PRIVATE src/text_store.c)
 target_sources(mm-engine-c89 PRIVATE src/text_live.c)
 target_sources(mm-engine-c89 PRIVATE src/text_document.c)
@@ -1425,6 +1426,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_scene_sorter.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_splot.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_theater.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_navigation.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_geometry.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_render.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/preview_pick.c"
