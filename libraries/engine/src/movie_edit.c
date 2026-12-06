@@ -20,15 +20,27 @@ void mm_movie_view_init(MMMovieViewState *view, long width, long height)
     view->width = width;
     view->height = height;
     view->tool = MM_MOVIE_TOOL_COMPOSE;
+    view->tool_tag.sid = MM_MOVIE_VIEW_NO_TOOL_TAG;
     view->pointer.axes = axes;
 }
 
-void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMovieViewReleaseServices *s)
+void mm_movie_view_set_tool_tag(MMMovieViewState *view, const MMTag *tag, const MMTagServices *tags)
+{
+    MMTag next = {MM_MOVIE_VIEW_NO_TOOL_TAG, NULL, 0, 0};
+    if (tag && tag->sid >= 0)
+    {
+        next = *tag;
+        mm_tag_dup(&next, tags);
+    }
+    mm_tag_close(&view->tool_tag, tags);
+    view->tool_tag = next;
+}
+
+void mm_movie_view_dispose(MMMovieViewState *view, const MMMovieViewReleaseServices *s)
 {
     if (s->release_ports)
         s->release_ports(s->context);
-    if (tool_source != MM_MOVIE_VIEW_NO_TOOL_TAG)
-        s->close_tool_tag(s->context);
+    mm_movie_view_set_tool_tag(view, NULL, s->tags);
     mm_actor_drag_undo_discard(&view->drag.undo, s->undo);
     mm_scene_actor_pointer_reset(&view->selection, s->actors);
     mm_actor_placement_discard(&view->placement, s->actors);
@@ -316,7 +328,7 @@ int mm_movie_view_hover(MMMovieViewState *view, const MMMovieHoverInput *input, 
     case MM_MOVIE_TOOL_SOUNDER:
     case MM_MOVIE_TOOL_LOOPER:
     case MM_MOVIE_TOOL_MATCHER:
-        return hover_cursor(input->tool_source == MM_MOVIE_VIEW_NO_TOOL_TAG ? MM_MOVIE_TOOL_DEFAULT : view->tool,
+        return hover_cursor(view->tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG ? MM_MOVIE_TOOL_DEFAULT : view->tool,
                             &request, s);
 
     case MM_MOVIE_TOOL_LISTENER:
@@ -484,9 +496,9 @@ static int movie_press_tool(MMMovieViewState *view, MMMoviePressRequest *request
     case MM_MOVIE_TOOL_SOUNDER:
     case MM_MOVIE_TOOL_LOOPER:
     case MM_MOVIE_TOOL_MATCHER:
-        PRESS_TRY(HAS_SOUND_TAG);
-        if (!status)
+        if (view->tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG)
             break;
+        request->sound_tag = &view->tool_tag;
         request->loop = tool == MM_MOVIE_TOOL_LOOPER;
         request->queue = (request->modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
         request->cel = tool == MM_MOVIE_TOOL_MATCHER;

@@ -6297,6 +6297,14 @@ reads the resulting history, gives Undo priority when both directions
 are available, and supplies the same button choice when Studio enables
 its scene tools.
 
+The movie view owns its cursor-tool resource tag in `movie_edit.c`.
+Replacing a tag retains the new document cache before releasing the old
+one. External sources carry only a source and chunk identity. Cursor
+selection and sound dispatch read the same tag, and view teardown releases
+it before the remaining edit records. The Studio sound browsers read the
+tag when reopening a selection and clear it when the selected sound is
+deleted.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

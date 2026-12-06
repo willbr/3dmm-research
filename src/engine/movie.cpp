@@ -3153,9 +3153,9 @@ MovieView::~MovieView(void)
 #else
         nullptr,
 #endif
-        [](void *p) noexcept { TagManager::CloseTag(&static_cast<PMovieView>(p)->_tagTool); },
+        mm_tag_local_cache_services(),
         &undo, &actors};
-    mm_movie_view_dispose(&_viewState, _tagTool.sid, &services);
+    mm_movie_view_dispose(&_viewState, &services);
 }
 
 /***************************************************************************
@@ -3278,40 +3278,21 @@ void MovieView::SetTool(long tool)
     host.Rethrow();
 }
 
-/***************************************************************************
- *
- * Change the current loaded tag attached to the cursor.  If the previous
- * tag was a "ksidUseCrf" tag, it must be closed to release its refcount on
- * the tag's pcrf.
- *
- * Parameters:
- *	ptag - The new tag to attach to the cursor
- *
- * Returns:
- *  None.
- *
- ***************************************************************************/
-void MovieView::SetTagTool(PTAG ptag)
+void MovieView::SetTagTool(PTAG tag)
 {
     AssertThis(0);
-    AssertVarMem(ptag);
-
-    if (_tagTool.sid != ksidInvalid)
+    AssertNilOrVarMem(tag);
+    const auto tags = mm_tag_local_cache_services();
+    if (tag && tag->sid != ksidInvalid)
     {
-        TagManager::CloseTag(&_tagTool);
+        Assert(tag->sid >= 0, "Invalid sid");
+        if (tag->sid == ksidUseCrf)
+            AssertVarMem(tag->cache);
+        const auto value = TagToCore(*tag);
+        mm_movie_view_set_tool_tag(&_viewState, &value, tags);
     }
-
-#ifdef DEBUG
-    // Make sure the new tag has been opened, if it's a "ksidUseCrf" tag
-    if (ptag->sid == ksidUseCrf)
-    {
-        AssertVarMem(ptag->cache);
-    }
-#endif
-
-    _tagTool = *ptag;
-    if (_tagTool.sid != ksidInvalid)
-        TagManager::DupTag(ptag);
+    else
+        mm_movie_view_set_tool_tag(&_viewState, nullptr, tags);
 }
 
 #ifdef KAUAI_SDL3
@@ -3872,7 +3853,7 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
 
     const unsigned modifiers = ((pcmd->grfcust & fcustCmd) ? MM_MOVIE_HOVER_COMMAND : 0) |
                                ((pcmd->grfcust & fcustShift) ? MM_MOVIE_HOVER_SHIFT : 0);
-    const MMMovieHoverInput input{pcmd->xp, pcmd->yp, modifiers, static_cast<MMI32>(_tagTool.sid)};
+    const MMMovieHoverInput input{pcmd->xp, pcmd->yp, modifiers};
     HoverHost host(this);
     const MMMovieHoverServices services{&host, HoverHost::Call};
     const auto handled = mm_movie_view_hover(&_viewState, &input, &services);
@@ -4065,16 +4046,18 @@ struct MovieView::PressHost : DocumentStorageHost
                 view->_grfcust = host.command->grfcust;
                 view->_viewState.pointer.last_sample = TsCurrent();
                 break;
-            case MM_MOVIE_PRESS_HAS_SOUND_TAG:
-                return int(view->_tagTool.sid != ksidInvalid);
             case MM_MOVIE_PRESS_BAD_SCENE_SOUND:
                 PushErc(ercSocBadSceneSound);
                 break;
             case MM_MOVIE_PRESS_ADD_SCENE_SOUND:
-                return int(movie->FAddBkgdSnd(&view->_tagTool, loop, queue, vlmNil, styNil));
             case MM_MOVIE_PRESS_ADD_ACTOR_SOUND:
-                return int(movie->FAddActrSnd(&view->_tagTool, loop, queue, static_cast<tribool>(request->cel),
-                                              vlmNil, styNil));
+            {
+                TAG sound;
+                TagFromCore(&sound, *request->sound_tag);
+                if (operation == MM_MOVIE_PRESS_ADD_SCENE_SOUND)
+                    return int(movie->FAddBkgdSnd(&sound, loop, queue, vlmNil, styNil));
+                return int(movie->FAddActrSnd(&sound, loop, queue, static_cast<tribool>(request->cel), vlmNil, styNil));
+            }
             case MM_MOVIE_PRESS_ACTOR_CLICKED:
                 view->_ActorClicked(actor, fFalse);
                 break;

@@ -170,7 +170,6 @@ class MovieView : public MovieView_PAR
 
     long _grfcust;        // Options in effect when mouse was down.
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
-    TAG _tagTool{MM_MOVIE_VIEW_NO_TOOL_TAG, nullptr, 0, 0}; // Tag associated with current tool.
     long _cmidTool;     // Costume id associated with current tool.
     RC _rcFrame;         // Frame for creating a text box.
 
@@ -263,15 +262,15 @@ class MovieView : public MovieView_PAR
     {
         return _cmidTool;
     }
-    PTAG PtagTool(void)
+    const MMTag &ToolTag() const
     {
-        return &_tagTool;
+        return _viewState.tool_tag;
     }
     void SetAnidTool(long anid)
     {
         _viewState.recording.action = anid;
     }
-    void SetTagTool(PTAG ptag);
+    void SetTagTool(PTAG tag);
     void SetCmidTool(long cmid)
     {
         _cmidTool = cmid;

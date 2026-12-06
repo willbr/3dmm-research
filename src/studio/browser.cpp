@@ -1851,12 +1851,8 @@ bool BrowserNamedList::FCmdOk(PCommand pcmd)
 
     if (ivNil == _ithumSelect)
     {
-        TAG tag;
-        PMovieView pmvu;
-        pmvu = (PMovieView)(_pstdio->Pmvie()->PddgGet(0));
-        tag.sid = ksidInvalid;
-        tag.cache = pvNil;
-        pmvu->SetTagTool(&tag); // No need to close tag with ksidInvalid
+        auto view = static_cast<PMovieView>(_pstdio->Pmvie()->PddgGet(0));
+        view->SetTagTool(nullptr);
     }
 
     if (BrowserDisplay::FCmdOk(pcmd))
@@ -2243,7 +2239,6 @@ bool BrowserMusic::FCmdDel(PCommand pcmd)
 
     long sid;
     TAG tag;
-    PTAG ptag;
     PMovieSoundMSND pmsnd;
     String stnErr;
     String stnSnd;
@@ -2294,16 +2289,15 @@ bool BrowserMusic::FCmdDel(PCommand pcmd)
     _ithumSelect = ivNil;
 
     // Clear the selection if deleted
-    tag.sid = ksidInvalid;
-    ptag = pmvu->PtagTool();
-    if (ptag->sid == ksidUseCrf && ptag->cno == tag.cno)
+    const auto &toolTag = pmvu->ToolTag();
+    if (toolTag.sid == ksidUseCrf && toolTag.number == tag.cno)
     {
-        pmvu->SetTagTool(&tag); // No need to close tag with ksidInvalid
+        pmvu->SetTagTool(nullptr);
     }
-    else if (ptag->sid != ksidInvalid)
+    else if (toolTag.sid != ksidInvalid)
     {
         // Show current cursor selection
-        _ithumSelect = _IthumFromThum(ptag->cno, ptag->sid);
+        _ithumSelect = _IthumFromThum(toolTag.number, toolTag.sid);
     }
 
     _SetScrollState(); // Set the state of the scroll arrows

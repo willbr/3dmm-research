@@ -3629,8 +3629,11 @@ C89 now routes movie-view Undo and Redo. It picks the sound cue before
 replay, reads the live history afterward, and updates the button before
 redrawing the view and scrollbars. Studio also uses the C89 button
 decision when enabling the scene tools.
-Next, move the movie view's cursor-tool tag ownership into C89 so the
-same code replaces, retains, and releases those resource tags.
+C89 now owns the movie view's cursor-tool tag. It retains a replacement
+before releasing the old cache reference, clears the tag on request or
+view teardown, and supplies it to cursor and sound routing.
+Next, move movie-view drawing decisions into C89, including viewport
+fills, the scene render, and the text-box and actor-pose overlays.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

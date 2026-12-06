@@ -80,7 +80,6 @@ bool Studio::FCmdBrowserReady(PCommand pcmd)
     PBrowserDisplay pbrwd = pvNil;
     ChunkIdentification ckiRoot;
     TAG tag;
-    PTAG ptag;
     PMovieView pmvu;
     long thumSelect;
     long sid = ((Application *)vpappb)->SidProduct();
@@ -236,11 +235,13 @@ bool Studio::FCmdBrowserReady(PCommand pcmd)
             pbrcn = NewObj BrowserListContext;
 
         pmvu = (PMovieView)(Pmvie()->PddgGet(0));
-        ptag = pmvu->PtagTool();
-        if (ptag->sid != ksidInvalid)
         {
-            thumSelect = ptag->cno;
-            sid = ptag->sid;
+            const auto &toolTag = pmvu->ToolTag();
+            if (toolTag.sid != ksidInvalid)
+            {
+                thumSelect = toolTag.number;
+                sid = toolTag.sid;
+            }
         }
         // Selection is cno based
         if (!((PBrowserMusic)pbrwd)->FInit(pcmd, kbwsCnoRoot, thumSelect, sid, ckiRoot, ctgNil, this, (PBrowserListContext)pbrcn))

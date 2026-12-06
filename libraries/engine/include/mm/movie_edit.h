@@ -169,6 +169,7 @@ extern "C"
     {
         long width, height, tool;
         int respect_ground, text_mode, mouse_down_seen, listener_over_scene, pause_until_click;
+        MMTag tool_tag;
         void *tool_template;
         void *listener_actor;
         MMMoviePointerState pointer;
@@ -180,15 +181,20 @@ extern "C"
     typedef struct MMMovieViewReleaseServices
     {
         void *context;
-        void (*release_ports)(void *), (*close_tool_tag)(void *);
+        void (*release_ports)(void *);
+        const MMTagServices *tags;
         const MMActorDragUndoServices *undo;
         const MMActorOwnerServices *actors;
     } MMMovieViewReleaseServices;
     /* Set defaults after registration and before activation. The transient
      * edit records belong to the view and start zero-initialized. */
     void mm_movie_view_init(MMMovieViewState *, long width, long height);
+    /* Retain the incoming local cache before releasing the previous one.
+     * A null or invalid tag clears the tool. An incoming local tag must
+     * already be open. Tag lifetime callbacks cannot re-enter the view. */
+    void mm_movie_view_set_tool_tag(MMMovieViewState *, const MMTag *, const MMTagServices *);
     /* Release view-owned resources before base document-view teardown. */
-    void mm_movie_view_dispose(MMMovieViewState *, MMI32 tool_source, const MMMovieViewReleaseServices *);
+    void mm_movie_view_dispose(MMMovieViewState *, const MMMovieViewReleaseServices *);
 
     typedef struct MMMovieViewUndoServices
     {
@@ -234,7 +240,6 @@ extern "C"
     {
         long x, y;
         unsigned modifiers;
-        MMI32 tool_source;
     } MMMovieHoverInput;
     typedef enum MMMovieHoverOperation
     {
@@ -307,7 +312,7 @@ extern "C"
     typedef enum MMMoviePressOperation
     {
         MM_MOVIE_PRESS_RESET_SELECTION, MM_MOVIE_PRESS_IS_PLAYING, MM_MOVIE_PRESS_HAS_SCENE,
-        MM_MOVIE_PRESS_PICK_ACTOR, MM_MOVIE_PRESS_REMEMBER_POINTER, MM_MOVIE_PRESS_HAS_SOUND_TAG,
+        MM_MOVIE_PRESS_PICK_ACTOR, MM_MOVIE_PRESS_REMEMBER_POINTER,
         MM_MOVIE_PRESS_BAD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_ACTOR_SOUND,
         MM_MOVIE_PRESS_ACTOR_CLICKED, MM_MOVIE_PRESS_OPEN_LISTENER, MM_MOVIE_PRESS_UI_SOUND,
         MM_MOVIE_PRESS_REMOVE_SCENE, MM_MOVIE_PRESS_UPDATE_ROLL_CALL, MM_MOVIE_PRESS_SCENE_REMOVED,
@@ -329,6 +334,7 @@ extern "C"
     {
         MMSceneActorPointerInput pointer;
         void *actor, *actor_template;
+        const MMTag *sound_tag; /* Borrowed for the add-sound callback. */
         MMI32 part;
         unsigned modifiers;
         int loop, queue, cel;

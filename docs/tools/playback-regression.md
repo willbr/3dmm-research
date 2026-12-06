@@ -34092,3 +34092,34 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T060028Z-ffcfcbf6` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 Studio cursor-tool tags (6 December 2026)
+
+The engine fixture checks cache retain and release order when replacing
+a local tag with itself, a different local tag, or an external source.
+It checks clearing and teardown, the cursor with no selected sound,
+and the tag delivered to scene and actor sound edits. The scene-content
+fixture verifies the actual cache reference counts when the Studio view
+sets, clears, and releases a tag.
+
+Live Studio replaced a stock effect with embedded speech and applied
+the speech to the scene. Reopening the Speech browser restored its
+selection. Deleting that sound cleared the tool, and a subsequent
+canvas click played no sound. The browser and confirmation captures
+and both saved movies matched the preceding build byte for byte. The
+stock actor-sound workflow also matched, including sound on a cel,
+queued sound, undo and redo, and a saved and reopened movie.
+
+The changed C source and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. The portable run
+passed 78 of 80 checks on its first pass. The corrected fixture passed
+the engine syntax gate and the intermittent template construction
+mismatch in `movie-save-load` passed on isolated retry. Classic Win32
+passed 21 checks on x64 and six on x86. Native SDL passed 18 of 19 and
+reproduced the existing System font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T060820Z-e349a797` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

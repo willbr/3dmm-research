@@ -3,6 +3,7 @@
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
+#include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
 #include "mm/text_resource.h"
@@ -2081,10 +2082,32 @@ static void view_release_ports(void *context)
     view_release_event(context, 'p');
 }
 
-static void view_close_tag(void *context)
+typedef struct ViewTagCache
 {
-    view_release_event(context, 't');
+    MovieViewReleaseProbe *probe;
+    int references;
+    char retained, released;
+} ViewTagCache;
+
+static void view_retain_tag(void *context)
+{
+    ViewTagCache *cache = (ViewTagCache *)context;
+    if (cache->references <= 0)
+        view_release_event(cache->probe, '!');
+    ++cache->references;
+    view_release_event(cache->probe, cache->retained);
 }
+
+static void view_release_tag(void *context)
+{
+    ViewTagCache *cache = (ViewTagCache *)context;
+    --cache->references;
+    view_release_event(cache->probe, cache->released);
+}
+
+static const MMTagServices view_tag_services = {
+    NULL, view_retain_tag, view_release_tag, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+};
 
 static void view_release_handle(void *context, void *handle)
 {
@@ -2096,6 +2119,8 @@ static int view_lifecycle(void)
     MMMovieViewState view = {0};
     MMSceneOwner origin = {0};
     MovieViewReleaseProbe probe = {{0}, 0};
+    ViewTagCache cache = {NULL, 1, 'T', 't'};
+    MMTag local = {0, NULL, MM_SOUND_CHUNK, 11};
     MMActorDragUndoServices undo = {0};
     MMActorOwnerServices actors = {0};
     MMMovieViewReleaseServices release;
@@ -2104,7 +2129,7 @@ static int view_lifecycle(void)
     undo.release = actors.release = view_release_handle;
     release.context = &probe;
     release.release_ports = view_release_ports;
-    release.close_tool_tag = view_close_tag;
+    release.tags = &view_tag_services;
     release.undo = &undo;
     release.actors = &actors;
 
@@ -2119,15 +2144,23 @@ static int view_lifecycle(void)
     view.placement.actor = &placed;
     mm_movie_view_init(&view, 641, 359);
     CHECK(view.width == 641 && view.height == 359 && view.tool == MM_MOVIE_TOOL_COMPOSE);
+    CHECK(view.tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG && !view.tool_tag.cache);
     CHECK(view.recording.replace && !view.respect_ground);
     CHECK(view.drag.undo.single == &single && view.selection.target == &selected && view.placement.actor == &placed);
 
+    cache.probe = &probe;
+    local.cache = &cache;
+    mm_movie_view_set_tool_tag(&view, &local, &view_tag_services);
+    CHECK(cache.references == 2 && !strcmp(probe.order, "T"));
+    mm_tag_close(&local, &view_tag_services);
+    probe.count = 0;
     view.recording.actor = &placed;
     view.recording.scene = &selected;
     view.recording.replace = 0;
     view.recording.restore_default = 1;
-    mm_movie_view_dispose(&view, 0, &release);
-    CHECK(!strcmp(probe.order, "ptugsa"));
+    mm_movie_view_dispose(&view, &release);
+    CHECK(!strcmp(probe.order, "ptugsa") && cache.references == 0);
+    CHECK(view.tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG && !view.tool_tag.cache);
     CHECK(!view.drag.undo.single && !view.drag.undo.group && !view.placement.actor);
     CHECK(!view.selection.target && !view.selection.origin && !view.selection.cancelled);
     CHECK(!view.recording.actor && !view.recording.scene && !view.recording.restore_default && view.recording.replace);
@@ -2135,8 +2168,39 @@ static int view_lifecycle(void)
     probe.count = 0;
     probe.order[0] = 0;
     release.release_ports = NULL;
-    mm_movie_view_dispose(&view, MM_MOVIE_VIEW_NO_TOOL_TAG, &release);
+    mm_movie_view_dispose(&view, &release);
     CHECK(!probe.count);
+    return 0;
+}
+
+static int view_tool_tag(void)
+{
+    MMMovieViewState view = {0};
+    MovieViewReleaseProbe probe = {{0}, 0};
+    ViewTagCache first = {NULL, 1, 'A', 'a'}, second = {NULL, 1, 'B', 'b'};
+    MMTag a = {0, NULL, MM_SOUND_CHUNK, 101}, b = {0, NULL, MM_SOUND_CHUNK, 102};
+    const MMTag source = {6, NULL, MM_SOUND_CHUNK, 103};
+    const MMTag invalid = {MM_MOVIE_VIEW_NO_TOOL_TAG, NULL, MM_SOUND_CHUNK, 104};
+
+    first.probe = second.probe = &probe;
+    a.cache = &first;
+    b.cache = &second;
+    mm_movie_view_init(&view, 640, 480);
+    mm_movie_view_set_tool_tag(&view, &a, &view_tag_services);
+    mm_tag_close(&a, &view_tag_services);
+    CHECK(first.references == 1 && view.tool_tag.cache == &first && !strcmp(probe.order, "Aa"));
+    mm_movie_view_set_tool_tag(&view, &view.tool_tag, &view_tag_services);
+    CHECK(first.references == 1 && view.tool_tag.number == 101 && !strcmp(probe.order, "AaAa"));
+    mm_movie_view_set_tool_tag(&view, &b, &view_tag_services);
+    CHECK(first.references == 0 && second.references == 2 && !strcmp(probe.order, "AaAaBa"));
+    CHECK(view.tool_tag.cache == &second && view.tool_tag.number == 102 && view.tool_tag.type == MM_SOUND_CHUNK);
+    mm_movie_view_set_tool_tag(&view, &source, &view_tag_services);
+    CHECK(second.references == 1 && b.cache == &second && !strcmp(probe.order, "AaAaBab"));
+    CHECK(view.tool_tag.sid == 6 && view.tool_tag.number == 103 && !view.tool_tag.cache);
+    mm_tag_close(&b, &view_tag_services);
+    mm_movie_view_set_tool_tag(&view, &invalid, &view_tag_services);
+    CHECK(second.references == 0 && !strcmp(probe.order, "AaAaBabb"));
+    CHECK(view.tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG && !view.tool_tag.cache && !view.tool_tag.number);
     return 0;
 }
 
@@ -2363,12 +2427,13 @@ static void hover_setup(HoverProbe *probe, long tool)
     probe->cursor = -1;
     probe->release_status = 1;
     probe->view.tool = tool;
+    probe->view.tool_tag.sid = MM_MOVIE_VIEW_NO_TOOL_TAG;
 }
 
 static int hover_cursors(void)
 {
     HoverProbe probe;
-    MMMovieHoverInput input = {-17, 259, 0, MM_MOVIE_VIEW_NO_TOOL_TAG};
+    MMMovieHoverInput input = {-17, 259, 0};
     MMMovieHoverServices services;
     services.context = &probe;
     services.call = hover_probe_call;
@@ -2396,7 +2461,7 @@ static int hover_cursors(void)
     CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
     hover_setup(&probe, MM_MOVIE_TOOL_MATCHER);
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && probe.cursor == MM_MOVIE_TOOL_DEFAULT);
-    input.tool_source = 0;
+    probe.view.tool_tag.sid = 7;
     probe.count = 0;
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
     CHECK(!strcmp(probe.calls, "SPC") && probe.cursor == MM_MOVIE_TOOL_MATCHER);
@@ -2742,7 +2807,7 @@ typedef struct PressProbe
     MMMovieViewState view;
     MMMoviePressRequest last_request;
     int calls[24];
-    int count, playing, scene, hit, tag, enabled, accepted, fail_at;
+    int count, playing, scene, hit, enabled, accepted, fail_at;
     int actor, actor_template, seen_at_sound, size_at_undo;
 } PressProbe;
 
@@ -2770,7 +2835,6 @@ static int press_probe_call(void *context, MMMoviePressOperation operation, MMMo
     {
     case MM_MOVIE_PRESS_IS_PLAYING: return probe->playing;
     case MM_MOVIE_PRESS_HAS_SCENE: return probe->scene;
-    case MM_MOVIE_PRESS_HAS_SOUND_TAG: return probe->tag;
     case MM_MOVIE_PRESS_SOUNDS_ENABLED: return probe->enabled;
     case MM_MOVIE_PRESS_PICK_ACTOR:
         if (probe->hit)
@@ -2833,9 +2897,10 @@ static int view_mouse_down(void)
     static const int action[] = {PRESS_ACTOR, PRESS_RELEASE, PRESS_RESTORE_KEYS, PRESS(ACTOR_CLICKED),
                                  PRESS(SELECT_ACTOR), PRESS(READ_TEMPLATE), PRESS(OPEN_ACTION), PRESS_FINISH};
     static const int record_refused[] = {PRESS_ACTOR, PRESS(READ_TEMPLATE), PRESS(START_RECORDING), PRESS_FINISH};
-    static const int scene_matcher[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(BAD_SCENE_SOUND), PRESS_FINISH};
-    static const int scene_looper[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(ADD_SCENE_SOUND), PRESS_FINISH};
-    static const int actor_matcher[] = {PRESS_ACTOR, PRESS(HAS_SOUND_TAG), PRESS(ADD_ACTOR_SOUND), PRESS_FINISH};
+    static const int unarmed[] = {PRESS_ACTOR, PRESS_FINISH};
+    static const int scene_matcher[] = {PRESS_ACTOR, PRESS(BAD_SCENE_SOUND), PRESS_FINISH};
+    static const int scene_looper[] = {PRESS_ACTOR, PRESS(ADD_SCENE_SOUND), PRESS_FINISH};
+    static const int actor_matcher[] = {PRESS_ACTOR, PRESS(ADD_ACTOR_SOUND), PRESS_FINISH};
     static const int deleted[] = {PRESS_ACTOR, PRESS(REMOVE_SCENE), PRESS(UPDATE_ROLL_CALL), PRESS(SCENE_REMOVED),
                                   PRESS(INVALIDATE_BARS), PRESS(UI_SOUND), PRESS_FINISH};
     static const int chop_refused[] = {PRESS_NO_ACTOR, PRESS(CHOP_SCENE), PRESS_FINISH};
@@ -2847,6 +2912,7 @@ static int view_mouse_down(void)
     static const int text[] = {PRESS_NO_ACTOR, PRESS(DESELECT_TEXT), PRESS(SOUNDS_ENABLED), PRESS(CLEAR_SOUND),
                                PRESS(MARK_VIEWS)};
     PressProbe probe;
+    const MMTag sound_tag = {6, NULL, MM_SOUND_CHUNK, 115};
     MMMoviePressInput input = {100, -20, MM_RECORD_GESTURE_COMMAND | MM_RECORD_GESTURE_SHIFT};
     MMMovieTrackServices tracking;
     MMMoviePressServices services;
@@ -2907,19 +2973,25 @@ static int view_mouse_down(void)
     CHECK(probe.view.tool_template == &probe.actor_template && probe.last_request.modifiers == input.modifiers);
 
     press_setup(&probe, MM_MOVIE_TOOL_MATCHER);
-    probe.tag = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(unarmed);
+    CHECK(!probe.last_request.sound_tag);
+    probe.count = 0;
+    mm_movie_view_set_tool_tag(&probe.view, &sound_tag, mm_tag_local_cache_services());
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(scene_matcher);
     probe.count = 0;
     probe.hit = 1;
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(actor_matcher);
-    CHECK(probe.last_request.cel && probe.last_request.queue && !probe.last_request.loop);
+    CHECK(probe.last_request.cel && probe.last_request.queue && !probe.last_request.loop &&
+          probe.last_request.sound_tag == &probe.view.tool_tag && probe.last_request.sound_tag->number == 115);
     press_setup(&probe, MM_MOVIE_TOOL_LOOPER);
-    probe.tag = 1;
+    mm_movie_view_set_tool_tag(&probe.view, &sound_tag, mm_tag_local_cache_services());
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(scene_looper);
-    CHECK(!probe.last_request.cel && probe.last_request.queue && probe.last_request.loop);
+    CHECK(!probe.last_request.cel && probe.last_request.queue && probe.last_request.loop &&
+          probe.last_request.sound_tag == &probe.view.tool_tag);
 
     press_setup(&probe, MM_MOVIE_TOOL_DELETE_SCENE);
     probe.accepted = 1;
@@ -3452,7 +3524,8 @@ static int view_undo_commands(void)
 
 int main(void)
 {
-    if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
+    if (view_lifecycle() || view_tool_tag() || view_tool_switch() || hover_cursors() || hover_clipboard() ||
+        hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||

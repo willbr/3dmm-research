@@ -1215,7 +1215,7 @@ int main()
         auto view = MovieView::PmvuNew(movie, &block, 32, 24);
         CHECK(view && movie->PddgActive() == view && view->FActive());
         CHECK(view->FRecordDefault() && !view->FRespectGround() && view->Tool() == toolCompose);
-        CHECK(view->PtagTool()->sid == ksidInvalid);
+        CHECK(view->ToolTag().sid == ksidInvalid);
         movie->SetDirty();
         auto thumbnail = scene->PmbmpThumbnail();
         Value(thumbnail != nullptr);
@@ -1244,7 +1244,15 @@ int main()
         Access::ControlState(scene);
         Value(scene->GrfScen());
         CaptionHistory(scene);
+        const auto references = observed->references->count;
+        TAG localSound = {ksidUseCrf, observed, kctgMsnd, 17};
+        view->SetTagTool(&localSound);
+        CHECK(view->ToolTag().cache == observed && observed->references->count == references + 1);
+        view->SetTagTool(nullptr);
+        CHECK(view->ToolTag().sid == ksidInvalid && observed->references->count == references);
+        view->SetTagTool(&localSound);
         ReleasePpo(&view);
+        CHECK(observed->references->count == references);
     }
     movie->ClearUndo();
     ReleasePpo(&movie);
