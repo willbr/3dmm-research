@@ -34605,3 +34605,26 @@ Classic Studio's opening and rewind viewports matched retail. Retail
 suite `20261206T194156Z-e4b8e99a` completed nine runs and reproduced all 36
 comparison statuses. All nine V3dmm workflow checks passed, and six VMM
 outputs matched the preceding build byte for byte.
+
+## C89 Studio Play and Pause commands (6 December 2026)
+
+The C89 fixture checks tooltip delay restoration, browser and workspace
+updates, and movie and scene queries after control scripts can change
+playback. It also covers the three Pause commands and the sound-pause
+indicator's background-script fallback.
+
+The live Studio comparison sent Pause Until Click, Pause For Sound, and
+Clear Pause through the toolbar command handler. The saved frame-event
+bytes matched the preceding SDL build before and after clearing the sound
+wait. Play and Shift+Play reached the authored waits at frames 3 and 5.
+Playback traces, sound requests, and captured Play button and movie
+pixels matched when starting and stopping in both modes. Classic Studio's
+opening and rewind viewports matched retail exactly.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Eight portable checks and four classic Windows checks passed. Marcus
+rebuilt, relaunched, and passed its playback check. Movie-only playback
+passed at original and 2x resolution. All nine Studio V3dmm checks passed,
+and six VMM outputs matched the preceding build byte for byte.
+Retail comparison suite `20261206T195140Z-d9751581` completed nine runs
+and reproduced all 36 previous comparison statuses.

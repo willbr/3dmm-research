@@ -72,6 +72,7 @@ class Studio : public Studio_PAR
     PTextGraphicsObject _ptgobTitle;
     bool _fStartedSoonerLater;
 
+    struct PlaybackUiHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
     bool _FOpenStudio(bool fPaletteFade);
     void _SetToolStates(void);

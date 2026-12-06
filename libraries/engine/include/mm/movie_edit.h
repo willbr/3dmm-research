@@ -245,6 +245,47 @@ extern "C"
     MMStudioWindowAction mm_studio_window_shortcut(const MMMovieOnlyPresentation *, const MMStudioWindowInput *,
                                                    int has_movie, int playing);
 
+    enum { MM_STUDIO_PAUSE_CLICK = 50010, MM_STUDIO_PAUSE_SOUND = 50011, MM_STUDIO_PAUSE_CLEAR = 50012 };
+    typedef enum MMStudioPlaybackControl
+    {
+        MM_STUDIO_CONTROL_ACTION_BROWSER, MM_STUDIO_CONTROL_WORKSPACE, MM_STUDIO_CONTROL_PLAY,
+        MM_STUDIO_CONTROL_SOUND_PAUSE, MM_STUDIO_CONTROL_BACKGROUND
+    } MMStudioPlaybackControl;
+    typedef enum MMStudioPlaybackControlState
+    {
+        MM_STUDIO_CONTROL_DEFAULT, MM_STUDIO_CONTROL_FROZEN, MM_STUDIO_CONTROL_OPEN, MM_STUDIO_CONTROL_CLOSED
+    } MMStudioPlaybackControlState;
+    typedef enum MMStudioPlaybackEffect
+    {
+        MM_STUDIO_PLAY_HAS_MOVIE, MM_STUDIO_PLAY_IS_PLAYING, MM_STUDIO_PLAY_HAS_SCENE, MM_STUDIO_PLAY_SHIFT_HELD,
+        MM_STUDIO_PLAY_FIND_CONTROL, MM_STUDIO_PLAY_IS_DEFAULT, MM_STUDIO_PLAY_SET_CONTROL_STATE,
+        MM_STUDIO_PLAY_SET_WORKSPACE_FRONT, MM_STUDIO_PLAY_RUN_PAUSE_SCRIPT,
+        MM_STUDIO_PLAY_READ_TOOLTIP, MM_STUDIO_PLAY_SET_TOOLTIP,
+        MM_STUDIO_PLAY_BEGIN_MOVIE_ONLY, MM_STUDIO_PLAY_END_MOVIE_ONLY, MM_STUDIO_PLAY_TOGGLE,
+        MM_STUDIO_PLAY_EDIT_PAUSE, MM_STUDIO_PLAY_UNKNOWN_PAUSE
+    } MMStudioPlaybackEffect;
+    typedef struct MMStudioPlaybackRequest
+    {
+        MMStudioPlaybackControl role;
+        void *control;
+        long value;
+    } MMStudioPlaybackRequest;
+    typedef struct MMStudioPlaybackServices
+    {
+        void *context;
+        int supports_movie_only;
+        int (*effect)(void *, MMStudioPlaybackEffect, MMStudioPlaybackRequest *);
+    } MMStudioPlaybackServices;
+    /* FIND_CONTROL publishes a borrowed control. IS_DEFAULT includes an
+     * absent play button. SET_CONTROL_STATE returns zero for an unavailable
+     * control and does not report the result of running its state script.
+     * Negative effect status aborts the command. Movie and scene queries
+     * read live state at each point of use. */
+    int mm_studio_play_command(long *saved_tooltip_delay, const MMStudioPlaybackServices *);
+    int mm_studio_play_stopped(long saved_tooltip_delay, const MMStudioPlaybackServices *);
+    int mm_studio_pause_command(long command, const MMStudioPlaybackServices *);
+    int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *);
+
     typedef struct MMStudioPresentation
     {
         void *port, *snapshot;

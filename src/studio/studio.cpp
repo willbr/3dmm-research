@@ -12,7 +12,9 @@
 //
 
 #include <ctime>
+#include <exception>
 #include "studio.h"
+#include "document_storage_host.h"
 #include "studio_resources.h"
 #ifdef WIN
 #include <shlobj.h>
@@ -21,6 +23,84 @@
 ASSERTNAME
 RTCLASS(Studio)
 RTCLASS(StudioClientCallbacks)
+
+struct Studio::PlaybackUiHost : DocumentStorageHost
+{
+    Studio &studio;
+    static constexpr int supportsMovieOnly =
+#ifdef KAUAI_SDL3
+        1;
+#else
+        0;
+#endif
+    const MMStudioPlaybackServices services{this, supportsMovieOnly, Call};
+
+    explicit PlaybackUiHost(Studio &studio) : DocumentStorageHost(nullptr), studio(studio) {}
+
+    static int Call(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
+    {
+        static_assert(cidPauseUntilClick == MM_STUDIO_PAUSE_CLICK && cidPauseForSound == MM_STUDIO_PAUSE_SOUND &&
+                      cidClearPause == MM_STUDIO_PAUSE_CLEAR, "Studio pause commands");
+        static_assert(kdtimSecond == MM_PLAYBACK_TICKS_PER_SECOND, "Studio tooltip clock");
+        static const long controls[] = {kidActorsActionBrowser, kidWorkspace, kidPlay, kidPausesSound, kidBackground};
+        static const long states[] = {kstDefault, kstFreeze, kstOpen, kstClosed};
+        auto &host = *static_cast<PlaybackUiHost *>(context);
+        auto &studio = host.studio;
+        auto app = static_cast<Application *>(vpappb);
+        auto control = static_cast<PKidspaceGraphicObject>(request->control);
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_PLAY_HAS_MOVIE:
+                AssertNilOrPo(studio._pmvie, 0);
+                return studio._pmvie != nullptr;
+            case MM_STUDIO_PLAY_IS_PLAYING: return studio._pmvie && studio._pmvie->FPlaying();
+            case MM_STUDIO_PLAY_HAS_SCENE: return studio._pmvie && studio._pmvie->Pscen();
+            case MM_STUDIO_PLAY_SHIFT_HELD: return (app->GrfcustCur() & fcustShift) != 0;
+            case MM_STUDIO_PLAY_FIND_CONTROL:
+                request->control = app->Pkwa()->PgobFromHid(controls[request->role]);
+                break;
+            case MM_STUDIO_PLAY_IS_DEFAULT:
+                return !control || !control->FIs(kclsKidspaceGraphicObject) || control->Sno() == kstDefault;
+            case MM_STUDIO_PLAY_SET_CONTROL_STATE:
+                if (!control || !control->FIs(kclsKidspaceGraphicObject))
+                    return 0;
+                AssertPo(control, 0);
+                control->FChangeState(states[request->value]);
+                break;
+            case MM_STUDIO_PLAY_SET_WORKSPACE_FRONT:
+                if (control && control->FIs(kclsKidspaceGraphicObject))
+                {
+                    AssertPo(control, 0);
+                    control->SetZPlane(0);
+                }
+                break;
+            case MM_STUDIO_PLAY_RUN_PAUSE_SCRIPT:
+            {
+                LegacyLong flag = FPure(request->value != 0);
+                control->FRunScript((kstDefault << 16) | kchidSetPauseType, &flag, 1);
+                break;
+            }
+            case MM_STUDIO_PLAY_READ_TOOLTIP: return app->FGetProp(kpridToolTipDelay, &request->value);
+            case MM_STUDIO_PLAY_SET_TOOLTIP: app->FSetProp(kpridToolTipDelay, request->value); break;
+            case MM_STUDIO_PLAY_BEGIN_MOVIE_ONLY:
+#ifdef KAUAI_SDL3
+                app->FBeginMovieOnlyPlayback();
+#endif
+                break;
+            case MM_STUDIO_PLAY_END_MOVIE_ONLY:
+#ifdef KAUAI_SDL3
+                app->EndMovieOnlyPlayback();
+#endif
+                break;
+            case MM_STUDIO_PLAY_TOGGLE: studio._pmvie->Play(); break;
+            case MM_STUDIO_PLAY_EDIT_PAUSE: studio._pmvie->FPause(static_cast<WaitReason>(request->value), 0); break;
+            case MM_STUDIO_PLAY_UNKNOWN_PAUSE: Bug("Unknown cid"); break;
+            }
+            return 1;
+        });
+    }
+};
 
 BEGIN_CMD_MAP(Studio, CommandHandler)
 ON_CID_GEN(cidNew, &Studio::FCmdOpen, pvNil)
@@ -778,58 +858,9 @@ bool Studio::FCmdPlay(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PKidspaceGraphicObject pgok;
-
-    if (pvNil != _pmvie)
-    {
-        AssertPo(_pmvie, 0);
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsActionBrowser);
-
-        if (_pmvie->FPlaying())
-        {
-
-            vpappb->FSetProp(kpridToolTipDelay, _dtimToolTipDelay);
-            if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-            {
-                AssertPo(pgok, 0);
-                pgok->FChangeState(kstDefault);
-            }
-
-            pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidWorkspace);
-            if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-            {
-                AssertPo(pgok, 0);
-                pgok->SetZPlane(0);
-            }
-        }
-        else
-        {
-
-            if (!vpappb->FGetProp(kpridToolTipDelay, &_dtimToolTipDelay))
-            {
-                _dtimToolTipDelay = 3 * kdtimSecond;
-            }
-
-            vpappb->FSetProp(kpridToolTipDelay, 0x0FFFFFFF);
-            if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-            {
-                AssertPo(pgok, 0);
-                pgok->FChangeState(kstFreeze);
-            }
-        }
-
-        if (_pmvie->Pscen() != pvNil)
-        {
-#ifdef KAUAI_SDL3
-            if (!_pmvie->FPlaying() && (vpappb->GrfcustCur() & fcustShift))
-                static_cast<Application *>(vpappb)->FBeginMovieOnlyPlayback();
-#endif
-            _pmvie->Play();
-        }
-    }
-
+    PlaybackUiHost host(*this);
+    mm_studio_play_command(&_dtimToolTipDelay, &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -924,30 +955,10 @@ bool Studio::FCmdPause(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    if (_pmvie->Pscen() == pvNil)
-    {
-        return (fTrue);
-    }
-
-    switch (pcmd->cid)
-    {
-    case cidPauseUntilClick:
-        _pmvie->FPause(witUntilClick, 0);
-        break;
-
-    case cidPauseForSound:
-        _pmvie->FPause(witUntilSnd, 0);
-        break;
-
-    case cidClearPause:
-        _pmvie->FPause(witNil, 0);
-        break;
-
-    default:
-        Bug("Unknown cid");
-    }
-    return (fTrue);
+    PlaybackUiHost host(*this);
+    mm_studio_pause_command(pcmd->cid, &host.services);
+    host.Rethrow();
+    return fTrue;
 }
 
 /***************************************************************************
@@ -1578,29 +1589,9 @@ void Studio::SetCurs(long tool)
 void Studio::PlayStopped(void)
 {
     AssertThis(0);
-#ifdef KAUAI_SDL3
-    static_cast<Application *>(vpappb)->EndMovieOnlyPlayback();
-#endif
-
-    PKidspaceGraphicObject pgok;
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidPlay);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject) && (pgok->Sno() != kstDefault))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstDefault);
-    }
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidActorsActionBrowser);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-        AssertPo(pgok, 0);
-        pgok->FChangeState(kstDefault);
-    }
-
-    vpappb->FSetProp(kpridToolTipDelay, _dtimToolTipDelay);
+    PlaybackUiHost host(*this);
+    mm_studio_play_stopped(_dtimToolTipDelay, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1917,41 +1908,9 @@ bool Studio::FCmdActorEaselOpen(PCommand pcmd)
 void Studio::PauseType(WaitReason wit)
 {
     AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-    LegacyLong fFlag;
-
-    fFlag = FPure(wit == witUntilSnd);
-
-    pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidPausesSound);
-    AssertNilOrPo(pgok, 0);
-
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-    {
-
-        if (fFlag)
-        {
-            pgok->FChangeState(kstOpen);
-        }
-        else
-        {
-            pgok->FChangeState(kstClosed);
-        }
-    }
-    else
-    {
-
-        pgok = (PKidspaceGraphicObject)((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
-        if (pgok != pvNil)
-        {
-            pgok->FRunScript((kstDefault << 16) | kchidSetPauseType, &fFlag, 1);
-        }
-    }
-
-    if (!_pmvie->FPlaying())
-    {
-        return;
-    }
+    PlaybackUiHost host(*this);
+    mm_studio_pause_indicator(wit, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************

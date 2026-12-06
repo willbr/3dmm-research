@@ -2479,6 +2479,118 @@ static int studio_window_shortcuts(void)
     return 0;
 }
 
+typedef struct StudioPlaybackProbe
+{
+    char trace[32];
+    size_t count;
+    int movie, playing, scene, shift, have_tooltip, have_sound_button, play_is_default, start_in_browser;
+    long tooltip, pause, fallback_flag;
+    int controls[5], states[5];
+} StudioPlaybackProbe;
+
+static int studio_playback_effect(void *context, MMStudioPlaybackEffect effect, MMStudioPlaybackRequest *request)
+{
+    static const char events[] = "MPSCFIDWBRTONVEU";
+    StudioPlaybackProbe *probe = context;
+    CHECK((unsigned)effect < sizeof(events) - 1 && probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = events[effect];
+    probe->trace[probe->count] = 0;
+    switch (effect)
+    {
+    case MM_STUDIO_PLAY_HAS_MOVIE: return probe->movie;
+    case MM_STUDIO_PLAY_IS_PLAYING: return probe->playing;
+    case MM_STUDIO_PLAY_HAS_SCENE: return probe->scene;
+    case MM_STUDIO_PLAY_SHIFT_HELD: return probe->shift;
+    case MM_STUDIO_PLAY_FIND_CONTROL:
+        request->control = &probe->controls[request->role];
+        if (request->role == MM_STUDIO_CONTROL_SOUND_PAUSE && !probe->have_sound_button)
+            request->control = NULL;
+        break;
+    case MM_STUDIO_PLAY_IS_DEFAULT: return probe->play_is_default;
+    case MM_STUDIO_PLAY_SET_CONTROL_STATE:
+        if (!request->control)
+            return 0;
+        CHECK(request->control == &probe->controls[request->role]);
+        probe->states[request->role] = (int)request->value;
+        if (request->role == MM_STUDIO_CONTROL_ACTION_BROWSER && request->value == MM_STUDIO_CONTROL_FROZEN &&
+            probe->start_in_browser)
+            probe->playing = 1;
+        break;
+    case MM_STUDIO_PLAY_SET_WORKSPACE_FRONT:
+        CHECK(request->control == &probe->controls[MM_STUDIO_CONTROL_WORKSPACE]);
+        break;
+    case MM_STUDIO_PLAY_RUN_PAUSE_SCRIPT:
+        CHECK(request->control == &probe->controls[MM_STUDIO_CONTROL_BACKGROUND]);
+        probe->fallback_flag = request->value;
+        break;
+    case MM_STUDIO_PLAY_READ_TOOLTIP:
+        request->value = probe->tooltip;
+        return probe->have_tooltip;
+    case MM_STUDIO_PLAY_SET_TOOLTIP: probe->tooltip = request->value; break;
+    case MM_STUDIO_PLAY_EDIT_PAUSE: probe->pause = request->value; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_playback_commands(void)
+{
+    StudioPlaybackProbe probe = {0};
+    MMStudioPlaybackServices services = {NULL, 1, studio_playback_effect};
+    long saved = 99;
+    services.context = &probe;
+    CHECK(!mm_studio_play_command(&saved, &services) && !strcmp(probe.trace, "M"));
+    CHECK(saved == 99);
+
+    probe.count = 0;
+    probe.movie = probe.scene = probe.shift = probe.have_tooltip = 1;
+    probe.tooltip = 222;
+    CHECK(mm_studio_play_command(&saved, &services) == 1 && !strcmp(probe.trace, "MFPRTDSPCOV"));
+    CHECK(saved == 222 && probe.tooltip == 0x0FFFFFFFL);
+    CHECK(probe.states[MM_STUDIO_CONTROL_ACTION_BROWSER] == MM_STUDIO_CONTROL_FROZEN);
+
+    probe.count = 0;
+    probe.have_tooltip = 0;
+    probe.start_in_browser = 1;
+    CHECK(mm_studio_play_command(&saved, &services) == 1 && !strcmp(probe.trace, "MFPRTDSPV"));
+    CHECK(saved == 180 && probe.tooltip == 0x0FFFFFFFL);
+
+    probe.count = 0;
+    CHECK(mm_studio_play_command(&saved, &services) == 1 && !strcmp(probe.trace, "MFPTDFWSPV"));
+    CHECK(probe.tooltip == saved && probe.states[MM_STUDIO_CONTROL_ACTION_BROWSER] == MM_STUDIO_CONTROL_DEFAULT);
+
+    probe.count = 0;
+    probe.playing = probe.scene = 0;
+    CHECK(mm_studio_play_command(&saved, &services) == 1 && !strcmp(probe.trace, "MFPRTDS"));
+    probe.count = 0;
+    CHECK(!mm_studio_pause_command(MM_STUDIO_PAUSE_CLICK, &services) && !strcmp(probe.trace, "S"));
+
+    probe.count = 0;
+    CHECK(mm_studio_play_stopped(saved, &services) == 1 && !strcmp(probe.trace, "NFIDFDT"));
+    CHECK(probe.tooltip == saved && probe.states[MM_STUDIO_CONTROL_PLAY] == MM_STUDIO_CONTROL_DEFAULT);
+    probe.count = 0;
+    probe.play_is_default = 1;
+    services.supports_movie_only = 0;
+    CHECK(mm_studio_play_stopped(saved, &services) == 1 && !strcmp(probe.trace, "FIFDT"));
+
+    probe.count = 0;
+    probe.scene = 1;
+    CHECK(mm_studio_pause_command(MM_STUDIO_PAUSE_CLICK, &services) == 1 && probe.pause == MM_PLAYBACK_WAIT_CLICK);
+    CHECK(mm_studio_pause_command(MM_STUDIO_PAUSE_SOUND, &services) == 1 && probe.pause == MM_PLAYBACK_WAIT_SOUND);
+    CHECK(mm_studio_pause_command(MM_STUDIO_PAUSE_CLEAR, &services) == 1 && probe.pause == MM_PLAYBACK_WAIT_NONE);
+    CHECK(mm_studio_pause_command(0, &services) == 1 && !strcmp(probe.trace, "SESESESU"));
+
+    probe.count = 0;
+    probe.have_sound_button = 1;
+    CHECK(mm_studio_pause_indicator(MM_PLAYBACK_WAIT_SOUND, &services) == 1 && !strcmp(probe.trace, "FD"));
+    CHECK(probe.states[MM_STUDIO_CONTROL_SOUND_PAUSE] == MM_STUDIO_CONTROL_OPEN);
+    probe.count = 0;
+    probe.have_sound_button = 0;
+    CHECK(mm_studio_pause_indicator(MM_PLAYBACK_WAIT_CLICK, &services) == 1 && !strcmp(probe.trace, "FDFB"));
+    CHECK(!probe.fallback_flag);
+    return 0;
+}
+
 static int view_draw_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
 {
     return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
@@ -4454,7 +4566,7 @@ static int view_undo_commands(void)
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
-        studio_window_shortcuts() ||
+        studio_window_shortcuts() || studio_playback_commands() ||
         studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||

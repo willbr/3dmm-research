@@ -3685,8 +3685,10 @@ client. The same code handles ordinary stops and failed alarm retries.
 C89 now applies authored waits after notifying the client of the pause
 type. It handles click-to-resume alarm failure and decides which key
 actions are available during movie-only playback.
-Next, move Studio's Play and pause command routing and its playback UI
-state changes into C89.
+C89 now drives the Studio Play and Pause commands, including tooltip
+delay, browser and workspace state, movie-only entry and exit, and the
+sound-pause indicator.
+Next, move Studio's recording and actor timing button updates into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

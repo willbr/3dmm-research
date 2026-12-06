@@ -6420,6 +6420,14 @@ requests a stop if the clock refuses the alarm. `movie_edit.c` routes
 movie-only Space and Escape, consumes hidden editor input, and retains
 Alt+Enter in both window modes. The SDL host applies the returned action.
 
+The Studio Play command in `movie_edit.c` saves and restores the tooltip
+delay, freezes or restores the action browser, and checks the live scene
+and Shift modifier before entering movie-only playback. The stop handler
+restores the Play button after leaving movie-only mode. The same controller
+maps the Pause commands to authored waits and chooses the sound-pause
+button or its background script. `studio.cpp` supplies the native controls
+and command bindings.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

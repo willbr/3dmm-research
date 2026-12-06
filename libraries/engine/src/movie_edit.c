@@ -9,6 +9,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/pixel_raster.h"
+#include "mm/playback.h"
 #include "mm/random.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
@@ -249,6 +250,113 @@ MMStudioWindowAction mm_studio_window_shortcut(const MMMovieOnlyPresentation *st
     }
     return MM_STUDIO_WINDOW_CONSUME;
 }
+
+#define STUDIO_PLAY_CALL(operation) s->effect(s->context, MM_STUDIO_PLAY_##operation, &request)
+#define STUDIO_PLAY_TRY(operation) do { status = STUDIO_PLAY_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_studio_play_command(long *saved_tooltip_delay, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_ACTION_BROWSER, NULL, 0};
+    int status = STUDIO_PLAY_CALL(HAS_MOVIE);
+    if (status <= 0)
+        return status;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    STUDIO_PLAY_TRY(IS_PLAYING);
+    if (status)
+    {
+        request.value = *saved_tooltip_delay;
+        STUDIO_PLAY_TRY(SET_TOOLTIP);
+        request.value = MM_STUDIO_CONTROL_DEFAULT;
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+        request.role = MM_STUDIO_CONTROL_WORKSPACE;
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        STUDIO_PLAY_TRY(SET_WORKSPACE_FRONT);
+    }
+    else
+    {
+        STUDIO_PLAY_TRY(READ_TOOLTIP);
+        *saved_tooltip_delay = status ? request.value : 3 * MM_PLAYBACK_TICKS_PER_SECOND;
+        request.value = 0x0FFFFFFFL;
+        STUDIO_PLAY_TRY(SET_TOOLTIP);
+        request.value = MM_STUDIO_CONTROL_FROZEN;
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    }
+    STUDIO_PLAY_TRY(HAS_SCENE);
+    if (!status)
+        return 1;
+    if (s->supports_movie_only)
+    {
+        STUDIO_PLAY_TRY(IS_PLAYING);
+        if (!status)
+        {
+            STUDIO_PLAY_TRY(SHIFT_HELD);
+            if (status)
+                STUDIO_PLAY_TRY(BEGIN_MOVIE_ONLY);
+        }
+    }
+    STUDIO_PLAY_TRY(TOGGLE);
+    return 1;
+}
+
+int mm_studio_play_stopped(long saved_tooltip_delay, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT};
+    int status;
+    if (s->supports_movie_only)
+        STUDIO_PLAY_TRY(END_MOVIE_ONLY);
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    STUDIO_PLAY_TRY(IS_DEFAULT);
+    if (!status)
+        STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.role = MM_STUDIO_CONTROL_ACTION_BROWSER;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    request.value = saved_tooltip_delay;
+    STUDIO_PLAY_TRY(SET_TOOLTIP);
+    return 1;
+}
+
+int mm_studio_pause_command(long command, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {0};
+    int status = STUDIO_PLAY_CALL(HAS_SCENE);
+    if (status <= 0)
+        return status;
+    switch (command)
+    {
+    case MM_STUDIO_PAUSE_CLICK: request.value = MM_PLAYBACK_WAIT_CLICK; break;
+    case MM_STUDIO_PAUSE_SOUND: request.value = MM_PLAYBACK_WAIT_SOUND; break;
+    case MM_STUDIO_PAUSE_CLEAR: request.value = MM_PLAYBACK_WAIT_NONE; break;
+    default:
+        STUDIO_PLAY_TRY(UNKNOWN_PAUSE);
+        return 1;
+    }
+    STUDIO_PLAY_TRY(EDIT_PAUSE);
+    return 1;
+}
+
+int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *s)
+{
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOUND_PAUSE, NULL, 0};
+    int status, sound = reason == MM_PLAYBACK_WAIT_SOUND;
+    STUDIO_PLAY_TRY(FIND_CONTROL);
+    request.value = sound ? MM_STUDIO_CONTROL_OPEN : MM_STUDIO_CONTROL_CLOSED;
+    STUDIO_PLAY_TRY(SET_CONTROL_STATE);
+    if (!status)
+    {
+        request.role = MM_STUDIO_CONTROL_BACKGROUND;
+        STUDIO_PLAY_TRY(FIND_CONTROL);
+        if (request.control)
+        {
+            request.value = sound;
+            STUDIO_PLAY_TRY(RUN_PAUSE_SCRIPT);
+        }
+    }
+    return 1;
+}
+
+#undef STUDIO_PLAY_TRY
+#undef STUDIO_PLAY_CALL
 
 #undef ONLY_TRY
 #undef ONLY_CALL
