@@ -6259,6 +6259,15 @@ samples use the current modifiers and dispatch scrollbar, cursor, and
 cancellation feedback according to the result. Studio supplies the clock,
 native key state, and physical cursor warp.
 
+C89 routes movie-view pointer release. It resolves deferred selection,
+restores key repeat when appropriate, and requests the playback alarm for
+an authored click pause. It preserves capture while an actor is still
+floating and sequences placement, cursor, and actor notifications after
+the first press. It commits an owned recording or resolves its live actor
+again before rolling back the unfinished track. Sooner/Later captures
+timing undo before invalidation and opening the panel. Capture cleanup
+then discards pending drag undo and refreshes the pose readout.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

@@ -168,7 +168,7 @@ extern "C"
     typedef struct MMMovieViewState
     {
         long width, height, tool;
-        int respect_ground, text_mode, mouse_down_seen, listener_over_scene;
+        int respect_ground, text_mode, mouse_down_seen, listener_over_scene, pause_until_click;
         void *tool_template;
         void *listener_actor;
         MMMoviePointerState pointer;
@@ -254,7 +254,7 @@ extern "C"
         MM_MOVIE_TRACK_EXPECT_FREE, MM_MOVIE_TRACK_EXPECT_SELF, MM_MOVIE_TRACK_CAPTURE,
         MM_MOVIE_TRACK_CONFINE, MM_MOVIE_TRACK_SAMPLE_CLOCK, MM_MOVIE_TRACK_SLOW_KEYS,
         MM_MOVIE_TRACK_DOWN, MM_MOVIE_TRACK_DRAG, MM_MOVIE_TRACK_UP,
-        MM_MOVIE_TRACK_CANCEL_RECORDING, MM_MOVIE_TRACK_DISCARD_UNDO, MM_MOVIE_TRACK_RELEASE,
+        MM_MOVIE_TRACK_DISCARD_UNDO, MM_MOVIE_TRACK_RELEASE,
         MM_MOVIE_TRACK_UNCONFINE, MM_MOVIE_TRACK_REFRESH_POSE, MM_MOVIE_TRACK_RESTORE_KEYS
     } MMMovieTrackOperation;
     typedef struct MMMovieTrackServices
@@ -379,6 +379,38 @@ extern "C"
     } MMMovieDragServices;
     int mm_movie_view_mouse_drag(MMMovieViewState *, const MMMovieDragInput *, const MMMovieDragServices *);
     int mm_movie_view_record_template_matches(const MMMovieViewState *, const struct MMTemplateOwner *);
+
+    typedef enum MMMovieMouseUpOperation
+    {
+        MM_MOVIE_MOUSE_UP_RESOLVE_SELECTION, MM_MOVIE_MOUSE_UP_CLEAR_MODIFIERS,
+        MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME, MM_MOVIE_MOUSE_UP_REQUEST_STOP, MM_MOVIE_MOUSE_UP_DISPATCH_ALARM,
+        MM_MOVIE_MOUSE_UP_IS_PLAYING, MM_MOVIE_MOUSE_UP_STOP_UI_SOUND, MM_MOVIE_MOUSE_UP_READ_SCENE,
+        MM_MOVIE_MOUSE_UP_SELECTED_ACTOR, MM_MOVIE_MOUSE_UP_ACTOR_CLICKED, MM_MOVIE_MOUSE_UP_SET_COMPOSE,
+        MM_MOVIE_MOUSE_UP_ANNOUNCE_COMPOSE, MM_MOVIE_MOUSE_UP_FINISH_PLACEMENT, MM_MOVIE_MOUSE_UP_WARP_CENTER,
+        MM_MOVIE_MOUSE_UP_WARP_ACTOR, MM_MOVIE_MOUSE_UP_SHOW_CURSOR, MM_MOVIE_MOUSE_UP_ACTOR_PLACED,
+        MM_MOVIE_MOUSE_UP_READ_TEMPLATE, MM_MOVIE_MOUSE_UP_COMMIT_RECORDING, MM_MOVIE_MOUSE_UP_INVALIDATE_BARS,
+        MM_MOVIE_MOUSE_UP_RECORDING_STOPPED, MM_MOVIE_MOUSE_UP_CAPTURE_TIMING_UNDO, MM_MOVIE_MOUSE_UP_WORLD_DIRTY,
+        MM_MOVIE_MOUSE_UP_MARK_VIEWS, MM_MOVIE_MOUSE_UP_START_SOONER_LATER, MM_MOVIE_MOUSE_UP_UNKNOWN,
+        MM_MOVIE_MOUSE_UP_FIND_ACTOR, MM_MOVIE_MOUSE_UP_CANCEL_RECORDING
+    } MMMovieMouseUpOperation;
+    typedef struct MMMovieMouseUpRequest
+    {
+        void *scene, *actor;
+        const struct MMTemplateOwner *actor_template;
+        MMI32 x, y, actor_id;
+    } MMMovieMouseUpRequest;
+    typedef struct MMMovieMouseUpServices
+    {
+        void *context;
+        const MMMovieTrackServices *tracking;
+        /* Selection resolution returns whether it toggled membership. Scene,
+         * actor and template reads publish borrowed handles. A resume alarm
+         * or placement can be refused. Negative host errors stop dispatch. */
+        int (*call)(void *, MMMovieMouseUpOperation, MMMovieMouseUpRequest *);
+    } MMMovieMouseUpServices;
+    /* Finish release and roll back any unfinished recording. Returns 0 while
+     * placing an actor before the first press, or 1 to end capture. */
+    int mm_movie_view_mouse_up(MMMovieViewState *, MMI32 x, MMI32 y, const MMMovieMouseUpServices *);
 
     enum
     {

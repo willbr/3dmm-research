@@ -174,8 +174,6 @@ class MovieView : public MovieView_PAR
     long _cmidTool;     // Costume id associated with current tool.
     RC _rcFrame;         // Frame for creating a text box.
 
-    bool _fPause : 1;             // fTrue if pausing play until a click.
-
     AbstractColor _acr;         // Color for painting text.
     long _onn;        // Font for text
     long _dypFont;    // Font size for text
@@ -189,6 +187,7 @@ class MovieView : public MovieView_PAR
     struct TrackHost;
     struct PressHost;
     struct DragHost;
+    struct MouseUpHost;
     struct ClipboardHost
     {
         MovieView *view;
@@ -200,8 +199,7 @@ class MovieView : public MovieView_PAR
     void _SampleActorDrag(const MMSceneActorPointerInput &pointer, const MMMovieActorDragInput &sample);
     int _MouseDown(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking);
     int _MouseDrag(CMD_MOUSE *pcmd);
-    bool _FMouseUp(CMD_MOUSE *pcmd);
-    void _CancelMouseRecording();
+    int _MouseUp(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking);
 
     void _DiscardMoveUndo();
     MMActorRecordGestureServices _RecordGestureServices();
@@ -300,11 +298,11 @@ class MovieView : public MovieView_PAR
     }
     void PauseUntilClick(bool fPause)
     {
-        _fPause = fPause;
+        _viewState.pause_until_click = fPause;
     }
     bool FPausing(void)
     {
-        return _fPause;
+        return _viewState.pause_until_click != 0;
     }
     bool FTextMode(void)
     {

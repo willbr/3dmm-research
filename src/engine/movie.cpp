@@ -3676,10 +3676,7 @@ struct MovieView::TrackHost : DocumentStorageHost
             case MM_MOVIE_TRACK_DRAG:
                 return view->_MouseDrag(host.command);
             case MM_MOVIE_TRACK_UP:
-                return int(view->_FMouseUp(host.command));
-            case MM_MOVIE_TRACK_CANCEL_RECORDING:
-                view->_CancelMouseRecording();
-                break;
+                return view->_MouseUp(host.command, host.services);
             case MM_MOVIE_TRACK_DISCARD_UNDO:
                 view->_DiscardMoveUndo();
                 break;
@@ -4341,215 +4338,147 @@ int MovieView::_MouseDrag(CMD_MOUSE *pcmd)
     return status;
 }
 
-/***************************************************************************
- *
- * Handle Mouseup
- *
- * Parameters:
- *  pcmd - The mouse command.
- *
- * Returns:
- *  fTrue when the gesture can stop tracking.
- *
- **************************************************************************/
-bool MovieView::_FMouseUp(CMD_MOUSE *pcmd)
+struct MovieView::MouseUpHost : DocumentStorageHost
+{
+    MovieView *view;
+
+    explicit MouseUpHost(MovieView *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Call(void *context, MMMovieMouseUpOperation operation, MMMovieMouseUpRequest *request)
+    {
+        auto &host = *static_cast<MouseUpHost *>(context);
+        auto view = host.view;
+        auto movie = view->Pmvie();
+        auto scene = static_cast<PScene>(request->scene);
+        auto actor = static_cast<PActor>(request->actor);
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_MOUSE_UP_RESOLVE_SELECTION:
+            {
+                auto current = movie->Pscen();
+                const auto selection = current ? current->_SelectionServices() : MMSceneSelectionServices{};
+                const auto actors = Actor::_OwnerServices();
+                const auto pointer = view->_ActorPointerView();
+                return mm_scene_actor_pointer_up(&view->_viewState.selection, request->x, request->y,
+                                                 current ? &selection : nullptr, &actors, &pointer);
+            }
+            case MM_MOVIE_MOUSE_UP_CLEAR_MODIFIERS:
+                AssertPo(movie, 0);
+                view->_grfcust = fcustNil;
+                break;
+            case MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME:
+                Assert(movie->FPlaying(), "Bad Pause type");
+                return int(movie->Pclok()->FSetAlarm(0, movie));
+            case MM_MOVIE_MOUSE_UP_REQUEST_STOP:
+                movie->SetFStopPlaying(fTrue);
+                break;
+            case MM_MOVIE_MOUSE_UP_DISPATCH_ALARM:
+            {
+                Command cmd;
+                cmd.pcmh = movie;
+                cmd.cid = cidAlarm;
+                cmd.rglw[0] = khidMvieClock;
+                movie->FCmdAlarm(&cmd);
+                break;
+            }
+            case MM_MOVIE_MOUSE_UP_IS_PLAYING:
+                return int(movie->FPlaying());
+            case MM_MOVIE_MOUSE_UP_STOP_UI_SOUND:
+                movie->Pmcc()->StopUISound();
+                break;
+            case MM_MOVIE_MOUSE_UP_READ_SCENE:
+                request->scene = movie->Pscen();
+                AssertNilOrPo(static_cast<PScene>(request->scene), 0);
+                break;
+            case MM_MOVIE_MOUSE_UP_SELECTED_ACTOR:
+                request->actor = scene->PactrSelected();
+                AssertNilOrPo(static_cast<PActor>(request->actor), 0);
+                break;
+            case MM_MOVIE_MOUSE_UP_ACTOR_CLICKED:
+                view->_ActorClicked(actor, fFalse);
+                break;
+            case MM_MOVIE_MOUSE_UP_SET_COMPOSE:
+                AssertPo(actor, 0);
+                view->SetTool(toolCompose);
+                break;
+            case MM_MOVIE_MOUSE_UP_ANNOUNCE_COMPOSE:
+                movie->Pmcc()->ChangeTool(toolCompose);
+                break;
+            case MM_MOVIE_MOUSE_UP_FINISH_PLACEMENT:
+                return int(scene->FFinishActorPlacement(&view->_viewState.placement));
+            case MM_MOVIE_MOUSE_UP_WARP_CENTER:
+                view->WarpCursToCenter();
+                break;
+            case MM_MOVIE_MOUSE_UP_WARP_ACTOR:
+                view->WarpCursToActor(actor);
+                break;
+            case MM_MOVIE_MOUSE_UP_SHOW_CURSOR:
+                vpappb->ShowCurs();
+                break;
+            case MM_MOVIE_MOUSE_UP_ACTOR_PLACED:
+                vpcex->EnqueueCid(cidActorPlaced, pvNil, pvNil, actor->Arid());
+                break;
+            case MM_MOVIE_MOUSE_UP_READ_TEMPLATE:
+                request->actor_template = actor->Ptmpl();
+                break;
+            case MM_MOVIE_MOUSE_UP_COMMIT_RECORDING:
+            {
+                const auto transaction = actor->_TransactionServices();
+                const auto recording = actor->_RecordServices();
+                return mm_actor_record_gesture_end(&view->_viewState.recording, &recording, &transaction);
+            }
+            case MM_MOVIE_MOUSE_UP_INVALIDATE_BARS:
+                movie->InvalViewsAndScb();
+                break;
+            case MM_MOVIE_MOUSE_UP_RECORDING_STOPPED:
+                movie->Pmcc()->Recording(fFalse, view->FRecordDefault());
+                break;
+            case MM_MOVIE_MOUSE_UP_CAPTURE_TIMING_UNDO:
+            {
+                Assert(actor->FTimeFrozen(), "Something odd is going on");
+                const auto actors = Actor::_OwnerServices();
+                const auto undo = ActorMoveGroupUndo::DragUndoServices(movie);
+                mm_actor_time_undo_begin(actor, scene->Nfrm(), &actors, &undo);
+                break;
+            }
+            case MM_MOVIE_MOUSE_UP_WORLD_DIRTY:
+                movie->Pbwld()->MarkDirty();
+                break;
+            case MM_MOVIE_MOUSE_UP_MARK_VIEWS:
+                movie->MarkViews();
+                break;
+            case MM_MOVIE_MOUSE_UP_START_SOONER_LATER:
+                movie->Pmcc()->StartSoonerLater();
+                break;
+            case MM_MOVIE_MOUSE_UP_UNKNOWN:
+                Bug("Tool unknown on mouse up");
+                break;
+            case MM_MOVIE_MOUSE_UP_FIND_ACTOR:
+                request->actor = scene->PactrFromArid(request->actor_id);
+                break;
+            case MM_MOVIE_MOUSE_UP_CANCEL_RECORDING:
+            {
+                const auto recording = actor ? actor->_RecordServices() : MMActorRecordServices{};
+                mm_actor_record_gesture_cancel(&view->_viewState.recording, actor ? &recording : nullptr);
+                break;
+            }
+            }
+            return 1;
+        });
+    }
+};
+
+int MovieView::_MouseUp(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PMovie pmvie;
-    PScene pscen;
-    PActor pactr = pvNil;
-    bool fJustToggledSel = fFalse; // user shift-click-released without dragging
-
-    if (_viewState.selection.target || _viewState.selection.cancelled)
-    {
-        auto scene = Pmvie()->Pscen();
-        const auto selection = scene ? scene->_SelectionServices() : MMSceneSelectionServices{};
-        const auto actors = Actor::_OwnerServices();
-        const auto view = _ActorPointerView();
-        fJustToggledSel = mm_scene_actor_pointer_up(&_viewState.selection, pcmd->xp, pcmd->yp,
-                                                   scene ? &selection : nullptr, &actors, &view) != 0;
-    }
-
-    pmvie = Pmvie();
-    AssertPo(pmvie, 0);
-
-    _grfcust = fcustNil;
-
-    if (Tool() != toolPlace || _viewState.mouse_down_seen)
-        RestoreKeyboardRepeat();
-
-    if (_fPause)
-    {
-
-        Assert(Pmvie()->FPlaying(), "Bad Pause type");
-
-        //
-        // If we are pausing in the middle of playing, restart playing
-        //
-        if (!pmvie->Pclok()->FSetAlarm(0, pmvie))
-        {
-            Command cmd;
-
-            pmvie->SetFStopPlaying(fTrue);
-            cmd.pcmh = pmvie;
-            cmd.cid = cidAlarm;
-            cmd.rglw[0] = khidMvieClock;
-            pmvie->FCmdAlarm(&cmd);
-        }
-
-        return fTrue;
-    }
-
-    if (Pmvie()->FPlaying())
-    {
-        return fTrue;
-    }
-
-    Pmvie()->Pmcc()->StopUISound();
-
-    pscen = pmvie->Pscen();
-    AssertNilOrPo(pscen, 0);
-    if (pvNil == pscen)
-    {
-        return fTrue;
-    }
-
-    pactr = pscen->PactrSelected();
-    AssertNilOrPo(pactr, 0);
-    if (pvNil != pactr && Tool() != toolPlace)
-    {
-        _ActorClicked(pactr, fFalse);
-    }
-
-    switch (Tool())
-    {
-    case toolDefault:
-    case toolActorSelect:
-        break;
-
-    case toolPlace:
-
-        if (!_viewState.mouse_down_seen)
-        {
-            return fFalse;
-        }
-
-        pactr = static_cast<PActor>(_viewState.placement.actor);
-        AssertPo(pactr, 0);
-        SetTool(toolCompose);
-        Pmvie()->Pmcc()->ChangeTool(toolCompose);
-        if (!pscen->FFinishActorPlacement(&_viewState.placement))
-        {
-            WarpCursToCenter();
-            vpappb->ShowCurs();
-            break;
-        }
-        WarpCursToActor(pactr);
-        vpappb->ShowCurs();
-        vpcex->EnqueueCid(cidActorPlaced, pvNil, pvNil, pactr->Arid());
-        break;
-
-    case toolCompose:
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-    case toolResize:
-    case toolSquashStretch:
-        if (pactr != pvNil)
-        {
-            // Don't snap the cursor to the primary actor when the user just
-            // shift-clicked an actor without dragging -- they were modifying
-            // the selection set, not moving anything, and warping the cursor
-            // away from the click point feels jarring.
-            if (!fJustToggledSel)
-            {
-                WarpCursToActor(pactr);
-            }
-            vpappb->ShowCurs();
-        }
-        break;
-
-    case toolRecordSameAction: {
-        if (pactr != pvNil && !mm_movie_view_record_template_matches(&_viewState, pactr->Ptmpl()))
-            break;
-        if (pactr && pactr == _viewState.recording.actor)
-        {
-            const auto transaction = pactr->_TransactionServices();
-            const auto actorRecording = pactr->_RecordServices();
-            mm_actor_record_gesture_end(&_viewState.recording, &actorRecording, &transaction);
-        }
-        if (pvNil != pactr)
-        {
-            Pmvie()->InvalViewsAndScb();
-            WarpCursToActor(pactr);
-            vpappb->ShowCurs();
-        }
-        Pmvie()->Pmcc()->Recording(fFalse, FRecordDefault());
-        break;
-    }
-
-    case toolSoonerLater:
-        if (pactr != pvNil)
-        {
-            Assert(pactr->FTimeFrozen(), "Something odd is going on");
-            const auto actors = Actor::_OwnerServices();
-            const auto undo = ActorMoveGroupUndo::DragUndoServices(Pmvie());
-            mm_actor_time_undo_begin(pactr, pscen->Nfrm(), &actors, &undo);
-
-            Pmvie()->Pbwld()->MarkDirty();
-            Pmvie()->MarkViews();
-
-            Pmvie()->Pmcc()->StartSoonerLater();
-        }
-
-        break;
-
-    case toolNormalizeRot:
-    case toolNormalizeSize:
-    case toolCostumeCmid:
-    case toolSceneNuke:
-    case toolActorNuke:
-    case toolSceneChop:
-    case toolSceneChopBack:
-    case toolCutObject:
-    case toolCopyObject:
-    case toolPasteObject:
-    case toolCopyRte:
-    case toolTboxPaintText:
-    case toolTboxFillBkgd:
-    case toolTboxMove:
-    case toolTboxFont:
-    case toolTboxSize:
-    case toolTboxStyle:
-    case toolActorEasel:
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolSounder:
-    case toolLooper:
-    case toolMatcher:
-        break;
-
-    default:
-        Bug("Tool unknown on mouse up");
-    }
-
-    return fTrue;
-}
-
-void MovieView::_CancelMouseRecording()
-{
-    if (_viewState.recording.previous.track.events)
-    {
-        auto pmvie = Pmvie();
-        auto scene = pmvie->Pscen();
-        auto actor = scene == _viewState.recording.scene ? scene->PactrFromArid(_viewState.recording.actor_id) : nullptr;
-        const auto recording = actor ? actor->_RecordServices() : MMActorRecordServices{};
-        mm_actor_record_gesture_cancel(&_viewState.recording, actor ? &recording : nullptr);
-        pmvie->Pmcc()->Recording(false, FRecordDefault());
-        vpappb->ShowCurs();
-    }
+    MouseUpHost host(this);
+    const MMMovieMouseUpServices services{&host, &tracking, MouseUpHost::Call};
+    const int status = mm_movie_view_mouse_up(&_viewState, pcmd->xp, pcmd->yp, &services);
+    host.Rethrow();
+    return status;
 }
 
 static long NativeClipboardTool(int tool)

@@ -2516,7 +2516,7 @@ typedef struct TrackProbe
 
 static int track_probe_call(void *context, MMMovieTrackOperation operation)
 {
-    static const char trace[] = "FSCQLKDGURBEVPK";
+    static const char trace[] = "FSCQLKDGUBEVPK";
     TrackProbe *probe = context;
     probe->calls[probe->count++] = trace[operation];
     probe->calls[probe->count] = '\0';
@@ -2543,7 +2543,7 @@ static int view_track_mouse(void)
 {
     TrackProbe probe = {0};
     MMMovieTrackServices services;
-    const char *release = "SGURBEVP";
+    const char *release = "SGUBEVP";
     int fault;
     services.context = &probe;
     services.call = track_probe_call;
@@ -2560,7 +2560,7 @@ static int view_track_mouse(void)
     CHECK(!strcmp(probe.calls, release) && !probe.captured && probe.view.mouse_down_seen);
     probe.count = 0;
     CHECK(mm_movie_view_track_mouse(&probe.view, 1, 0, &services) == 1);
-    CHECK(!strcmp(probe.calls, "FCDURBEVP") && !probe.captured);
+    CHECK(!strcmp(probe.calls, "FCDUBEVP") && !probe.captured);
 
     probe.count = 0;
     probe.finish_up = 0;
@@ -3018,10 +3018,216 @@ static int view_mouse_drag(void)
 #undef DRAG_GUARD
 #undef DRAG
 
+typedef struct MouseUpProbe
+{
+    MMMovieViewState view;
+    int calls[24], count, fail_at;
+    int toggled, alarm, playing, scene, selected, placed;
+    int original_scene, other_scene, selection, placement, recorded_actor;
+    const MMTemplateOwner *actor_template;
+    void *warp_actor, *notice_actor, *cancel_actor;
+    MMI32 x, y, found_id;
+} MouseUpProbe;
+
+enum { MOUSE_UP_RESTORE_KEYS = -1 };
+
+static int mouse_up_probe_track(void *context, MMMovieTrackOperation operation)
+{
+    MouseUpProbe *probe = context;
+    if (operation != MM_MOVIE_TRACK_RESTORE_KEYS)
+        return -97;
+    probe->calls[probe->count++] = MOUSE_UP_RESTORE_KEYS;
+    return probe->count == probe->fail_at ? -96 : 1;
+}
+
+static int mouse_up_probe_call(void *context, MMMovieMouseUpOperation operation, MMMovieMouseUpRequest *request)
+{
+    MouseUpProbe *probe = context;
+    probe->calls[probe->count++] = operation;
+    if (probe->count == probe->fail_at)
+        return -96;
+    switch (operation)
+    {
+    case MM_MOVIE_MOUSE_UP_RESOLVE_SELECTION:
+        probe->x = request->x;
+        probe->y = request->y;
+        return probe->toggled;
+    case MM_MOVIE_MOUSE_UP_SCHEDULE_RESUME: return probe->alarm;
+    case MM_MOVIE_MOUSE_UP_IS_PLAYING: return probe->playing;
+    case MM_MOVIE_MOUSE_UP_READ_SCENE:
+        request->scene = probe->scene == 1 ? &probe->original_scene : probe->scene ? &probe->other_scene : NULL;
+        break;
+    case MM_MOVIE_MOUSE_UP_SELECTED_ACTOR: request->actor = probe->selected ? &probe->selection : NULL; break;
+    case MM_MOVIE_MOUSE_UP_FINISH_PLACEMENT:
+        probe->view.placement.actor = NULL;
+        return probe->placed;
+    case MM_MOVIE_MOUSE_UP_WARP_ACTOR: probe->warp_actor = request->actor; break;
+    case MM_MOVIE_MOUSE_UP_ACTOR_PLACED: probe->notice_actor = request->actor; break;
+    case MM_MOVIE_MOUSE_UP_READ_TEMPLATE: request->actor_template = probe->actor_template; break;
+    case MM_MOVIE_MOUSE_UP_COMMIT_RECORDING: probe->view.recording.previous.track.events = NULL; break;
+    case MM_MOVIE_MOUSE_UP_FIND_ACTOR:
+        probe->found_id = request->actor_id;
+        request->actor = &probe->recorded_actor;
+        break;
+    case MM_MOVIE_MOUSE_UP_CANCEL_RECORDING:
+        probe->cancel_actor = request->actor;
+        probe->view.recording.previous.track.events = NULL;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static void mouse_up_setup(MouseUpProbe *probe, long tool)
+{
+    memset(probe, 0, sizeof(*probe));
+    mm_movie_view_init(&probe->view, 544, 306);
+    probe->view.tool = tool;
+    probe->scene = probe->selected = 1;
+}
+
+#define UP(op) MM_MOVIE_MOUSE_UP_##op
+#define UP_CLEAR UP(CLEAR_MODIFIERS), MOUSE_UP_RESTORE_KEYS
+#define UP_SCENE UP(IS_PLAYING), UP(STOP_UI_SOUND), UP(READ_SCENE)
+#define UP_ACTOR UP_CLEAR, UP_SCENE, UP(SELECTED_ACTOR), UP(ACTOR_CLICKED)
+#define UP_PLACE UP_CLEAR, UP_SCENE, UP(SELECTED_ACTOR), UP(SET_COMPOSE), UP(ANNOUNCE_COMPOSE), UP(FINISH_PLACEMENT)
+#define EXPECT_UP(sequence) \
+    CHECK(probe.count == (int)(sizeof(sequence) / sizeof(sequence[0])) && \
+          !memcmp(probe.calls, sequence, sizeof(sequence)))
+
+static int view_mouse_up(void)
+{
+    static const int paused[] = {UP_CLEAR, UP(SCHEDULE_RESUME)};
+    static const int fallback[] = {UP_CLEAR, UP(SCHEDULE_RESUME), UP(REQUEST_STOP), UP(DISPATCH_ALARM)};
+    static const int playing[] = {UP_CLEAR, UP(IS_PLAYING)};
+    static const int no_scene[] = {UP_CLEAR, UP_SCENE};
+    static const int toggled[] = {UP(RESOLVE_SELECTION), UP_ACTOR, UP(SHOW_CURSOR)};
+    static const int moved[] = {UP_ACTOR, UP(WARP_ACTOR), UP(SHOW_CURSOR)};
+    static const int floating[] = {UP(CLEAR_MODIFIERS), UP_SCENE, UP(SELECTED_ACTOR)};
+    static const int placed[] = {UP_PLACE, UP(WARP_ACTOR), UP(SHOW_CURSOR), UP(ACTOR_PLACED)};
+    static const int refused[] = {UP_PLACE, UP(WARP_CENTER), UP(SHOW_CURSOR)};
+    static const int sooner_later[] = {UP_ACTOR, UP(CAPTURE_TIMING_UNDO), UP(WORLD_DIRTY), UP(MARK_VIEWS),
+                                     UP(START_SOONER_LATER)};
+    static const int committed[] = {UP_ACTOR, UP(READ_TEMPLATE), UP(COMMIT_RECORDING), UP(INVALIDATE_BARS),
+                                    UP(WARP_ACTOR), UP(SHOW_CURSOR), UP(RECORDING_STOPPED)};
+    static const int restored[] = {UP_ACTOR, UP(READ_TEMPLATE), UP(READ_SCENE), UP(FIND_ACTOR),
+                                   UP(CANCEL_RECORDING), UP(RECORDING_STOPPED), UP(SHOW_CURSOR)};
+    static const int discarded[] = {UP_ACTOR, UP(READ_TEMPLATE), UP(READ_SCENE), UP(CANCEL_RECORDING),
+                                    UP(RECORDING_STOPPED), UP(SHOW_CURSOR)};
+    MouseUpProbe probe;
+    MMMovieTrackServices tracking;
+    MMMovieMouseUpServices services;
+    MMActorTrack track = {0};
+    MMTemplateOwnerHost host = {0};
+    MMTemplateOwner *actor_template;
+    int fault;
+    tracking.context = services.context = &probe;
+    tracking.call = mouse_up_probe_track;
+    services.tracking = &tracking;
+    services.call = mouse_up_probe_call;
+    CHECK(mm_actor_track_create(&track, NULL, 0, NULL));
+    host.name_unit = 1;
+    actor_template = mm_template_owner_create(&host, 0);
+    CHECK(actor_template);
+
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    probe.view.pause_until_click = probe.alarm = 1;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(paused);
+    probe.count = probe.alarm = 0;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(fallback);
+    probe.count = probe.view.pause_until_click = 0;
+    probe.playing = 1;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(playing);
+    probe.count = probe.playing = probe.scene = 0;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(no_scene);
+
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
+    probe.view.selection.target = &probe.selection;
+    probe.toggled = 1;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 21, 55, &services) == 1);
+    EXPECT_UP(toggled);
+    CHECK(probe.x == 21 && probe.y == 55 && !probe.warp_actor);
+    probe.count = 0;
+    probe.view.selection.target = NULL;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 21, 55, &services) == 1);
+    EXPECT_UP(moved);
+    CHECK(probe.warp_actor == &probe.selection);
+
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_PLACE);
+    probe.view.placement.actor = &probe.placement;
+    probe.view.recording.previous.track.events = track.events;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 0);
+    EXPECT_UP(floating);
+    CHECK(probe.view.recording.previous.track.events == track.events && !probe.cancel_actor);
+    probe.count = 0;
+    probe.view.recording.previous.track.events = NULL;
+    probe.view.mouse_down_seen = probe.placed = 1;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(placed);
+    CHECK(!probe.view.placement.actor && probe.warp_actor == &probe.placement && probe.notice_actor == &probe.placement);
+    for (fault = 1; fault <= (int)(sizeof(placed) / sizeof(placed[0])); ++fault)
+    {
+        mouse_up_setup(&probe, MM_MOVIE_TOOL_PLACE);
+        probe.view.placement.actor = &probe.placement;
+        probe.view.mouse_down_seen = probe.placed = 1;
+        probe.fail_at = fault;
+        CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == -96);
+        CHECK(probe.count == fault && !memcmp(probe.calls, placed, fault * sizeof(placed[0])));
+    }
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_PLACE);
+    probe.view.placement.actor = &probe.placement;
+    probe.view.mouse_down_seen = 1;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(refused);
+    CHECK(!probe.warp_actor && !probe.notice_actor);
+
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_SOONER_LATER);
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(sooner_later);
+    mouse_up_setup(&probe, MM_MOVIE_TOOL_RECORD_SAME_ACTION);
+    probe.actor_template = probe.view.tool_template = actor_template;
+    probe.view.recording.actor = &probe.selection;
+    probe.view.recording.previous.track.events = track.events;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(committed);
+    CHECK(!probe.view.recording.previous.track.events && !probe.cancel_actor);
+
+    probe.count = 0;
+    probe.view.tool_template = NULL;
+    probe.view.recording.previous.track.events = track.events;
+    probe.view.recording.scene = &probe.original_scene;
+    probe.view.recording.actor_id = 17;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(restored);
+    CHECK(probe.found_id == 17 && probe.cancel_actor == &probe.recorded_actor);
+    probe.count = 0;
+    probe.scene = 2;
+    probe.view.recording.previous.track.events = track.events;
+    probe.cancel_actor = &probe.selection;
+    CHECK(mm_movie_view_mouse_up(&probe.view, 3, 5, &services) == 1);
+    EXPECT_UP(discarded);
+    CHECK(!probe.cancel_actor && !probe.view.recording.previous.track.events);
+
+    mm_template_owner_release(actor_template);
+    mm_actor_track_dispose(&track, NULL);
+    return 0;
+}
+
+#undef EXPECT_UP
+#undef UP_PLACE
+#undef UP_ACTOR
+#undef UP_SCENE
+#undef UP_CLEAR
+#undef UP
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
-        view_track_mouse() || view_mouse_down() || view_mouse_drag() ||
+        view_track_mouse() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())

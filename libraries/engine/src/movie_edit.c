@@ -378,7 +378,6 @@ int mm_movie_view_track_mouse(const MMMovieViewState *view, int initial_down, in
     TRACK_TRY(UP);
     if (status)
     {
-        TRACK_TRY(CANCEL_RECORDING);
         TRACK_TRY(DISCARD_UNDO);
         TRACK_TRY(RELEASE);
         TRACK_TRY(UNCONFINE);
@@ -853,6 +852,178 @@ int mm_movie_view_mouse_drag(MMMovieViewState *view, const MMMovieDragInput *inp
 
 #undef DRAG_TRY
 #undef DRAG_CALL
+
+#define UP_CALL(operation) s->call(s->context, MM_MOVIE_MOUSE_UP_##operation, request)
+#define UP_TRY(operation) do { status = UP_CALL(operation); if (status < 0) return status; } while (0)
+
+static int movie_release_tool(MMMovieViewState *view, MMMovieMouseUpRequest *request, int toggled,
+                              const MMMovieMouseUpServices *s)
+{
+    int status;
+    switch (view->tool)
+    {
+    case MM_MOVIE_TOOL_PLACE:
+        if (!view->mouse_down_seen)
+            return 0;
+        request->actor = view->placement.actor;
+        UP_TRY(SET_COMPOSE);
+        UP_TRY(ANNOUNCE_COMPOSE);
+        UP_TRY(FINISH_PLACEMENT);
+        if (status)
+        {
+            UP_TRY(WARP_ACTOR);
+            UP_TRY(SHOW_CURSOR);
+            UP_TRY(ACTOR_PLACED);
+        }
+        else
+        {
+            UP_TRY(WARP_CENTER);
+            UP_TRY(SHOW_CURSOR);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_COMPOSE:
+    case MM_MOVIE_TOOL_ROTATE_X:
+    case MM_MOVIE_TOOL_ROTATE_Y:
+    case MM_MOVIE_TOOL_ROTATE_Z:
+    case MM_MOVIE_TOOL_RESIZE:
+    case MM_MOVIE_TOOL_SQUASH_STRETCH:
+        if (request->actor)
+        {
+            if (!toggled)
+                UP_TRY(WARP_ACTOR);
+            UP_TRY(SHOW_CURSOR);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+        if (request->actor)
+        {
+            UP_TRY(READ_TEMPLATE);
+            if (!mm_movie_view_record_template_matches(view, request->actor_template))
+                break;
+            if (request->actor == view->recording.actor)
+                UP_TRY(COMMIT_RECORDING);
+            UP_TRY(INVALIDATE_BARS);
+            UP_TRY(WARP_ACTOR);
+            UP_TRY(SHOW_CURSOR);
+        }
+        UP_TRY(RECORDING_STOPPED);
+        break;
+
+    case MM_MOVIE_TOOL_SOONER_LATER:
+        if (request->actor)
+        {
+            UP_TRY(CAPTURE_TIMING_UNDO);
+            UP_TRY(WORLD_DIRTY);
+            UP_TRY(MARK_VIEWS);
+            UP_TRY(START_SOONER_LATER);
+        }
+        break;
+
+    case MM_MOVIE_TOOL_DEFAULT:
+    case MM_MOVIE_TOOL_SELECT_ACTOR:
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION:
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE:
+    case MM_MOVIE_TOOL_COSTUME:
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+    case MM_MOVIE_TOOL_CHOP_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK:
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+    case MM_MOVIE_TOOL_COPY_ROUTE:
+    case MM_MOVIE_TOOL_TEXT_COLOR:
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND:
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_TEXT_FONT:
+    case MM_MOVIE_TOOL_TEXT_SIZE:
+    case MM_MOVIE_TOOL_TEXT_STYLE:
+    case MM_MOVIE_TOOL_ACTOR_EASEL:
+    case MM_MOVIE_TOOL_TEXT_STORY:
+    case MM_MOVIE_TOOL_TEXT_CREDIT:
+    case MM_MOVIE_TOOL_SOUNDER:
+    case MM_MOVIE_TOOL_LOOPER:
+    case MM_MOVIE_TOOL_MATCHER:
+        break;
+
+    default:
+        UP_TRY(UNKNOWN);
+        break;
+    }
+    return 1;
+}
+
+static int movie_release(MMMovieViewState *view, MMMovieMouseUpRequest *request, const MMMovieMouseUpServices *s)
+{
+    int status, toggled = 0;
+    if (view->selection.target || view->selection.cancelled)
+    {
+        UP_TRY(RESOLVE_SELECTION);
+        toggled = status;
+    }
+
+    UP_TRY(CLEAR_MODIFIERS);
+    if (view->tool != MM_MOVIE_TOOL_PLACE || view->mouse_down_seen)
+    {
+        status = s->tracking->call(s->tracking->context, MM_MOVIE_TRACK_RESTORE_KEYS);
+        if (status < 0)
+            return status;
+    }
+
+    if (view->pause_until_click)
+    {
+        UP_TRY(SCHEDULE_RESUME);
+        if (!status)
+        {
+            UP_TRY(REQUEST_STOP);
+            UP_TRY(DISPATCH_ALARM);
+        }
+        return 1;
+    }
+
+    UP_TRY(IS_PLAYING);
+    if (status)
+        return 1;
+    UP_TRY(STOP_UI_SOUND);
+    UP_TRY(READ_SCENE);
+    if (!request->scene)
+        return 1;
+    UP_TRY(SELECTED_ACTOR);
+    if (request->actor && view->tool != MM_MOVIE_TOOL_PLACE)
+        UP_TRY(ACTOR_CLICKED);
+    return movie_release_tool(view, request, toggled, s);
+}
+
+int mm_movie_view_mouse_up(MMMovieViewState *view, MMI32 x, MMI32 y, const MMMovieMouseUpServices *s)
+{
+    MMMovieMouseUpRequest release = {0};
+    MMMovieMouseUpRequest *request = &release;
+    int status;
+    request->x = x;
+    request->y = y;
+    status = movie_release(view, request, s);
+    if (status <= 0 || !view->recording.previous.track.events)
+        return status;
+
+    /* A recording that could not commit may still own a rollback snapshot.
+     * Resolve its actor again in the live scene before releasing capture. */
+    UP_TRY(READ_SCENE);
+    request->actor = NULL;
+    if (request->scene && request->scene == view->recording.scene)
+    {
+        request->actor_id = view->recording.actor_id;
+        UP_TRY(FIND_ACTOR);
+    }
+    UP_TRY(CANCEL_RECORDING);
+    UP_TRY(RECORDING_STOPPED);
+    UP_TRY(SHOW_CURSOR);
+    return 1;
+}
+
+#undef UP_TRY
+#undef UP_CALL
 
 static void changed(int bars, const MMMovieEditServices *s)
 {

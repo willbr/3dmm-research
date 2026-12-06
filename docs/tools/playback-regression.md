@@ -33941,3 +33941,34 @@ and kept the same comparisons against retail pixels. Playback suite
 runs. All 24 prior comparison statuses carried over, including matched
 retail frame sequences and mixed PCM. All nine Studio V3dmm checks passed,
 and all six saved VMM files matched the preceding build byte for byte.
+
+## C89 Studio movie-view mouse-up routing (6 December 2026)
+
+The engine fixture checks the click-resume alarm and its stop fallback,
+selection toggling without a cursor warp, floating placement, successful
+and refused placement, and Sooner/Later timing undo. It also checks
+recording commit and cleanup in the original and a different scene, and
+the completed callback prefixes after a placement host error.
+
+Studio played through two authored click pauses in both ordinary and
+movie-only playback. The test sent a native mouse press to the movie view
+and let capture dispatch the release. The pause trace and saved movie
+matched the preceding build. Visible drag, placement, Sooner/Later, and
+route recording produced byte-identical saved movies. Switching tools
+during recording restored the original frame, pose, and undo entry.
+
+The engine compiled and the focused fixtures passed on portable and native
+SDL x64 and classic Win32 x86 and x64. The changed engine source and
+fixture compiled in strict C89 on Windows x86 and x64 and Linux x64.
+The portable x64 and classic Win32 x64 runs passed 77 of 78 and 17 of 18
+checks. Each hit a template-construction count mismatch in
+`movie-save-load` and passed on isolated retry. Native SDL passed 15 of
+16 checks and reproduced the existing 24-pixel System font metrics
+failure in `font-gdi`. Marcus rebuilt and relaunched.
+
+All 260 Studio and Marcus seek canvases matched the previous port captures
+and kept the same retail pixel comparisons. Playback suite
+`20261206T052535Z-e988e57e` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses, including matched
+frame sequences and mixed PCM. All nine Studio V3dmm checks passed, and
+all six saved VMM files matched the preceding build byte for byte.

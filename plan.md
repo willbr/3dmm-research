@@ -3612,9 +3612,11 @@ tool's effects, and publishes frame sound and redraws in order.
 C89 now routes movie-view drag samples. It checks playback, minimized
 state and deferred selection before sampling, and owns the pointer
 anchor, depth timing, camera scaling, and tool dispatch.
-Next, move movie-view mouse-up tool routing into C89, including deferred
-selection release, playback pause, placement finish, recording commit,
-and Sooner/Later entry.
+C89 now routes movie-view mouse-up. It releases deferred selection,
+resumes click-paused playback, completes placement, commits or rolls
+back recording, and enters Sooner/Later before capture cleanup.
+Next, move the remaining actor-placement entry and cancellation into
+C89, including the order of cursor, tool, and scene placement effects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
