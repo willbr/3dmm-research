@@ -3890,6 +3890,17 @@ document change, then restores the directed selection and reveals it. A refused
 edit restores the highlight. Kauai supplies the native style records and
 view effects.
 
+The command controller reads the typing style, handles Plain and style
+toggles, font choices, size and baseline prompts, alignment, and indentation.
+It publishes prompted values back to the command for recording. Menu checks
+use the live typing style and the paragraph at the low end of the selection.
+A missing or malformed font choice stays enabled and unchecked. Kauai
+supplies the font lookup and name comparison, dialogs, and native document
+and view operations. The ruler uses the shared paragraph edit sequence and
+rounds tab widths to an eighth of an inch, then clamps to the document's
+9 through 7199 point range. It restores and reveals the directed selection
+even when the document refuses the edit.
+
 Style deltas keep short height differences, byte offsets and font-style masks.
 Paragraph deltas keep per-field masks and signed-short wrapping. Color differences
 retain the native black/clear origins and 32-bit arithmetic. Font arguments retain

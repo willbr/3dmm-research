@@ -512,6 +512,196 @@ static void range_format(void)
     }
 }
 
+typedef struct FormatCommandProbe
+{
+    MMTextCharacter typing, value, difference;
+    MMTextParagraph paragraph, new_paragraph, old_paragraph;
+    MMI32 choice, argument, paragraph_at;
+    int decline, fail_at, used;
+    char trace[10];
+} FormatCommandProbe;
+
+static int format_command_step(FormatCommandProbe *probe, char effect)
+{
+    CHECK(probe->used + 1 < (int)sizeof(probe->trace));
+    probe->trace[probe->used++] = effect;
+    probe->trace[probe->used] = 0;
+    return probe->used == probe->fail_at ? -2 : 1;
+}
+
+static int command_typing(void *context, MMTextCharacter *typing)
+{
+    FormatCommandProbe *probe = context;
+    *typing = probe->typing;
+    return format_command_step(probe, 't');
+}
+
+static int command_read_paragraph(void *context, MMI32 at, MMTextParagraph *paragraph)
+{
+    FormatCommandProbe *probe = context;
+    probe->paragraph_at = at;
+    *paragraph = probe->paragraph;
+    return format_command_step(probe, 'p');
+}
+
+static int command_lookup_font(void *context, MMI32 *font)
+{
+    FormatCommandProbe *probe = context;
+    int status = format_command_step(probe, 'f');
+    *font = probe->choice;
+    return status < 0 ? status : !probe->decline;
+}
+
+static int command_check_font(void *context, MMI32 font, int *checked)
+{
+    FormatCommandProbe *probe = context;
+    int status = format_command_step(probe, 'k');
+    *checked = font == probe->choice;
+    return status < 0 ? status : !probe->decline;
+}
+
+static int command_prompt(void *context, int offset, MMI32 *value)
+{
+    FormatCommandProbe *probe = context;
+    int status = format_command_step(probe, offset ? 'o' : 'z');
+    CHECK(*value == (offset ? probe->typing.offset : probe->typing.height));
+    *value = probe->choice;
+    return status < 0 ? status : !probe->decline;
+}
+
+static void command_argument(void *context, MMI32 value)
+{
+    FormatCommandProbe *probe = context;
+    probe->argument = value;
+    format_command_step(probe, 'u');
+}
+
+static int command_character(void *context, const MMTextCharacter *value, const MMTextCharacter *difference)
+{
+    FormatCommandProbe *probe = context;
+    probe->value = *value;
+    probe->difference = *difference;
+    return format_command_step(probe, 'c');
+}
+
+static int command_paragraph(void *context, const MMTextParagraph *value, const MMTextParagraph *difference)
+{
+    FormatCommandProbe *probe = context;
+    probe->new_paragraph = *value;
+    probe->old_paragraph = *difference;
+    return format_command_step(probe, 'a');
+}
+
+static const MMTextFormatCommandServices format_commands = {command_typing, command_read_paragraph, command_lookup_font,
+    command_check_font, command_prompt, command_argument, command_character, command_paragraph};
+
+static void init_command(FormatCommandProbe *probe)
+{
+    memset(probe, 0, sizeof(*probe));
+    probe->typing.style = 5;
+    probe->typing.font = 8;
+    probe->typing.height = 18;
+    probe->typing.offset = -2;
+    probe->choice = 27;
+    probe->paragraph.justification = 2;
+    probe->paragraph.indent = 2;
+}
+
+static void property_commands(void)
+{
+    static const struct
+    {
+        int command, decline;
+        MMI32 argument;
+        const char *trace;
+    } cases[] = {
+        {0, 0, 0, "t"}, {MM_TEXT_PROP_PLAIN, 0, 0, "tc"}, {MM_TEXT_PROP_BOLD, 0, 0, "tc"},
+        {MM_TEXT_PROP_FONT, 0, 0, "tfc"}, {MM_TEXT_PROP_FONT, 1, 0, "tf"}, {MM_TEXT_PROP_SIZE, 0, 5, "t"},
+        {MM_TEXT_PROP_SIZE, 0, 6, "tc"}, {MM_TEXT_PROP_SIZE, 0, 255, "tc"}, {MM_TEXT_PROP_SIZE, 0, 256, "t"},
+        {MM_TEXT_PROP_SIZE, 0, 0, "tzuc"}, {MM_TEXT_PROP_SIZE, 1, 0, "tz"},
+        {MM_TEXT_PROP_OFFSET, 0, 0, "touc"}, {MM_TEXT_PROP_OFFSET, 1, 0, "to"},
+        {MM_TEXT_PROP_OFFSET, 0, 2147483641, "tc"},
+        {MM_TEXT_PROP_CENTER, 0, 0, "ta"}, {MM_TEXT_PROP_INDENT_ALL, 0, 0, "ta"}
+    };
+    FormatCommandProbe probe;
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        init_command(&probe);
+        probe.decline = cases[i].decline;
+        CHECK(mm_text_format_command(cases[i].command, cases[i].argument, &format_commands, &probe) == 1);
+        CHECK(!strcmp(probe.trace, cases[i].trace));
+        if (cases[i].command == MM_TEXT_PROP_BOLD)
+            CHECK(probe.value.style == 4 && probe.difference.style == 5);
+        if (cases[i].command == MM_TEXT_PROP_PLAIN)
+            CHECK(probe.value.style == 0 && probe.difference.style == ~(MMU32)0);
+        if (cases[i].command == MM_TEXT_PROP_OFFSET && strchr(probe.trace, 'c'))
+            CHECK(probe.value.offset == (cases[i].argument ? -7 : 27));
+        if (cases[i].command == MM_TEXT_PROP_CENTER)
+            CHECK(probe.new_paragraph.justification == 2 && probe.old_paragraph.justification == 3);
+        if (cases[i].command == MM_TEXT_PROP_INDENT_ALL)
+            CHECK(probe.new_paragraph.indent == 3 && probe.old_paragraph.indent == 4);
+    }
+
+    init_command(&probe);
+    probe.choice = 256;
+    CHECK(mm_text_format_command(MM_TEXT_PROP_SIZE, 0, &format_commands, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "tzu") && probe.argument == 256);
+    init_command(&probe);
+    probe.fail_at = 4;
+    CHECK(mm_text_format_command(MM_TEXT_PROP_OFFSET, 0, &format_commands, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "touc") && probe.argument == (-2147483647L - 1) + 27);
+}
+
+static void property_menu(void)
+{
+    static const struct { int command, checked; MMI32 argument; } cases[] = {
+        {MM_TEXT_PROP_BOLD, 1, 0}, {MM_TEXT_PROP_ITALIC, 0, 0}, {MM_TEXT_PROP_PLAIN, 0, 0},
+        {MM_TEXT_PROP_FONT, 1, 0}, {MM_TEXT_PROP_SIZE, 1, 18}, {MM_TEXT_PROP_OFFSET, 1, 2147483646},
+        {MM_TEXT_PROP_CENTER, 1, 0}, {MM_TEXT_PROP_RIGHT, 0, 0}, {MM_TEXT_PROP_INDENT_REST, 1, 0}, {0, 0, 0}
+    };
+    FormatCommandProbe probe;
+    MMTextSelection selection = {7, 3, 0, 1};
+    unsigned i;
+    int checked;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        init_command(&probe);
+        probe.choice = probe.typing.font;
+        CHECK(mm_text_format_command_checked(cases[i].command, cases[i].argument, &selection, &checked,
+                                             &format_commands, &probe) == 1);
+        CHECK(checked == cases[i].checked && probe.paragraph_at == 3);
+        CHECK(!strcmp(probe.trace, cases[i].command == MM_TEXT_PROP_FONT ? "tpk" : "tp"));
+    }
+    init_command(&probe);
+    probe.choice = probe.typing.font;
+    probe.decline = 1;
+    CHECK(mm_text_format_command_checked(MM_TEXT_PROP_FONT, 0, &selection, &checked, &format_commands, &probe) == 1);
+    CHECK(checked == 0 && !strcmp(probe.trace, "tpk"));
+}
+
+static void ruler_edit(void)
+{
+    ViewFormatProbe probe;
+    int refuse;
+    CHECK(mm_text_view_tab_width(-2147483647L - 1) == 9 && mm_text_view_tab_width(0) == 9);
+    CHECK(mm_text_view_tab_width(13) == 9 && mm_text_view_tab_width(14) == 18);
+    CHECK(mm_text_view_tab_width(7195) == 7191 && mm_text_view_tab_width(7196) == 7199);
+    CHECK(mm_text_view_tab_width(2147483647L) == 7199);
+    for (refuse = 0; refuse <= 1; ++refuse)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.selection.anchor = 11;
+        probe.selection.focus = 4;
+        probe.selection.visible = probe.valid = 1;
+        probe.refuse = refuse;
+        CHECK(mm_text_view_apply_tabs(&probe.selection, &view_format, &probe) == !refuse);
+        CHECK(!strcmp(probe.trace, refuse ? "hamsr" : "hasr"));
+        CHECK(probe.first == 4 && probe.count == 7 && probe.paragraph && probe.expand);
+        CHECK(probe.selection.anchor == 11 && probe.selection.focus == 4 && probe.valid);
+    }
+}
+
 int main(void)
 {
     deltas();
@@ -520,6 +710,9 @@ int main(void)
     edits();
     typing_format();
     range_format();
+    property_commands();
+    property_menu();
+    ruler_edit();
     puts("Text format checks passed");
     return 0;
 }

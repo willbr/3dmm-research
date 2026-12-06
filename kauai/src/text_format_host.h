@@ -10,16 +10,6 @@ struct RichTextDocument::FormatHost : PropertyHost
     explicit FormatHost(RichTextDocument *p) : PropertyHost(p)
     {
     }
-    static MMTextParagraph Paragraph(const PAP &p)
-    {
-        return {p.jc, p.nd, p.dxpTab, p.numLine, p.dypExtraLine, p.numAfter, p.dypExtraAfter};
-    }
-    static PAP Paragraph(const MMTextParagraph &p)
-    {
-        return {static_cast<byte>(p.justification), static_cast<byte>(p.indent),      static_cast<short>(p.tab),
-                static_cast<short>(p.line),         static_cast<short>(p.extra_line), static_cast<short>(p.after),
-                static_cast<short>(p.extra_after)};
-    }
     MMTextFormatConfig Configuration()
     {
         return {Config(),
@@ -47,7 +37,7 @@ struct RichTextDocument::FormatHost : PropertyHost
         c.first = rich->_cpMinPap;
         c.end = rich->_cpLimPap;
         if (c.first < c.end)
-            c.value = Paragraph(rich->_pap);
+            c.value = KauaiTextFormat::PackParagraph(rich->_pap);
         return c;
     }
     void Publish(const MMTextCharacterCache &c)
@@ -58,7 +48,7 @@ struct RichTextDocument::FormatHost : PropertyHost
     }
     void Publish(const MMTextParagraphCache &c)
     {
-        rich->_pap = Paragraph(c.value);
+        rich->_pap = KauaiTextFormat::UnpackParagraph(c.value);
         rich->_cpMinPap = c.first;
         rich->_cpLimPap = c.end;
     }
@@ -115,10 +105,10 @@ struct RichTextDocument::FormatHost : PropertyHost
             if (paragraph)
             {
                 AssertVarMem(h.pap);
-                *static_cast<MMTextParagraph *>(value) = Paragraph(*h.pap);
+                *static_cast<MMTextParagraph *>(value) = KauaiTextFormat::PackParagraph(*h.pap);
                 *hasOld = h.oldPap != nullptr;
                 if (h.oldPap)
-                    *static_cast<MMTextParagraph *>(old) = Paragraph(*h.oldPap);
+                    *static_cast<MMTextParagraph *>(old) = KauaiTextFormat::PackParagraph(*h.oldPap);
             }
             else
             {

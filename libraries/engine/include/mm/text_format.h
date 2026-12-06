@@ -126,6 +126,42 @@ extern "C"
      * on success, zero on refusal, or a negative exception status. */
     int mm_text_view_apply_format(const MMTextSelection *, int paragraph, int expand, int has_difference,
                                   int *typing_valid, const MMTextViewFormatServices *, void *);
+
+    /* Legacy menu command IDs shared with the native command dispatcher. */
+    enum MMTextFormatCommand
+    {
+        MM_TEXT_PROP_FONT = 112,
+        MM_TEXT_PROP_LEFT = 123, MM_TEXT_PROP_CENTER, MM_TEXT_PROP_RIGHT,
+        MM_TEXT_PROP_INDENT_NONE, MM_TEXT_PROP_INDENT_FIRST, MM_TEXT_PROP_INDENT_REST, MM_TEXT_PROP_INDENT_ALL,
+        MM_TEXT_PROP_BOLD, MM_TEXT_PROP_ITALIC, MM_TEXT_PROP_UNDERLINE,
+        MM_TEXT_PROP_SIZE = 135, MM_TEXT_PROP_PLAIN, MM_TEXT_PROP_OFFSET
+    };
+
+    enum { MM_TEXT_POINTS_PER_INCH = 72 };
+
+    typedef struct MMTextFormatCommandServices
+    {
+        int (*read_typing)(void *, MMTextCharacter *);
+        int (*read_paragraph)(void *, MMI32 character, MMTextParagraph *);
+        int (*lookup_font)(void *, MMI32 *font);
+        int (*check_font)(void *, MMI32 font, int *checked);
+        int (*prompt)(void *, int offset, MMI32 *value);
+        void (*publish_argument)(void *, MMI32 value);
+        int (*character)(void *, const MMTextCharacter *value, const MMTextCharacter *difference);
+        int (*paragraph)(void *, const MMTextParagraph *value, const MMTextParagraph *difference);
+    } MMTextFormatCommandServices;
+
+    /* The dispatcher consumes declined prompts and format operations. A menu
+     * query uses the start of the live selection and reports a declined font
+     * lookup or an unknown command as unchecked. */
+    int mm_text_format_command(int command, MMI32 argument, const MMTextFormatCommandServices *, void *);
+    int mm_text_format_command_checked(int command, MMI32 argument, const MMTextSelection *, int *checked,
+                                       const MMTextFormatCommandServices *, void *);
+
+    MMI32 mm_text_view_tab_width(MMI32 requested);
+    /* Use a paragraph edit with expansion. A refused ruler edit restores the
+     * highlight and also restores and reveals the original selection. */
+    int mm_text_view_apply_tabs(const MMTextSelection *, const MMTextViewFormatServices *, void *);
 #ifdef __cplusplus
 }
 #endif

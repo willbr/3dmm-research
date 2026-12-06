@@ -20,10 +20,36 @@ static void merge_typing(MMTextCharacter *typing, const MMTextCharacter *value, 
         typing->background = value->background;
 }
 
+static int format_view_range(MMI32 anchor, MMI32 focus, int paragraph, int expand, int ruler,
+                             int *typing_valid, const MMTextViewFormatServices *host, void *context)
+{
+    MMI32 first = anchor < focus ? anchor : focus;
+    MMI32 end = anchor < focus ? focus : anchor;
+    int result, status = host->visibility(context, 0, MM_GRAPHICS_DAMAGE_NONE);
+    if (status <= 0)
+        return status;
+    result = host->apply(context, first, end - first, paragraph, expand);
+    if (result < 0)
+        return result;
+    if (result == 0)
+    {
+        status = host->visibility(context, 1, MM_GRAPHICS_DAMAGE_MARK);
+        if (status < 0 || !ruler)
+            return status < 0 ? status : 0;
+    }
+    else if (!paragraph)
+        *typing_valid = 0;
+    status = host->select(context, anchor, focus);
+    if (status <= 0)
+        return status;
+    status = host->reveal(context);
+    return status < 0 || result > 0 ? status : 0;
+}
+
 int mm_text_view_apply_format(const MMTextSelection *selection, int paragraph, int expand, int has_difference,
                               int *typing_valid, const MMTextViewFormatServices *host, void *context)
 {
-    MMI32 anchor = selection->anchor, focus = selection->focus, first, end;
+    MMI32 anchor = selection->anchor, focus = selection->focus;
     MMTextCharacter typing, value, difference;
     int status;
     if (!paragraph && anchor == focus)
@@ -47,25 +73,154 @@ int mm_text_view_apply_format(const MMTextSelection *selection, int paragraph, i
         return status;
     }
 
-    first = anchor < focus ? anchor : focus;
-    end = anchor < focus ? focus : anchor;
-    status = host->visibility(context, 0, MM_GRAPHICS_DAMAGE_NONE);
+    return format_view_range(anchor, focus, paragraph, expand, 0, typing_valid, host, context);
+}
+
+MMI32 mm_text_view_tab_width(MMI32 requested)
+{
+    enum { step = MM_TEXT_POINTS_PER_INCH / 8, limit = 100 * MM_TEXT_POINTS_PER_INCH };
+    if (requested <= step)
+        return step;
+    if (requested >= limit)
+        return limit - 1;
+    requested = (requested + step / 2) / step * step;
+    return requested < limit ? requested : limit - 1;
+}
+
+int mm_text_view_apply_tabs(const MMTextSelection *selection, const MMTextViewFormatServices *host, void *context)
+{
+    return format_view_range(selection->anchor, selection->focus, 1, 1, 1, NULL, host, context);
+}
+
+/* Menu order is left, center, right. The document stores left, right, center. */
+static const unsigned justification_by_command[] = {0, 2, 1};
+
+int mm_text_format_command(int command, MMI32 argument, const MMTextFormatCommandServices *host, void *context)
+{
+    MMTextCharacter value, old;
+    MMTextParagraph paragraph = {0}, old_paragraph = {0};
+    MMI32 choice;
+    int status = host->read_typing(context, &value);
     if (status <= 0)
         return status;
-    status = host->apply(context, first, end - first, paragraph, expand);
-    if (status < 0)
-        return status;
-    if (status == 0)
+    old = value;
+
+    switch (command)
     {
-        status = host->visibility(context, 1, MM_GRAPHICS_DAMAGE_MARK);
-        return status < 0 ? status : 0;
+    case MM_TEXT_PROP_PLAIN:
+        value.style = 0;
+        old.style = ~(MMU32)0;
+        break;
+    case MM_TEXT_PROP_BOLD:
+    case MM_TEXT_PROP_ITALIC:
+    case MM_TEXT_PROP_UNDERLINE:
+        value.style ^= (MMU32)1 << (command - MM_TEXT_PROP_BOLD);
+        break;
+    case MM_TEXT_PROP_FONT:
+        status = host->lookup_font(context, &choice);
+        if (status <= 0)
+            return status < 0 ? status : 1;
+        value.font = choice;
+        old.font = mm_signed_word(~(MMU32)choice);
+        break;
+    case MM_TEXT_PROP_OFFSET:
+    case MM_TEXT_PROP_SIZE:
+        if (argument == 0)
+        {
+            int offset = command == MM_TEXT_PROP_OFFSET;
+            choice = offset ? value.offset : value.height;
+            status = host->prompt(context, offset, &choice);
+            if (status <= 0)
+                return status < 0 ? status : 1;
+            argument = offset ? mm_signed_word((MMU32)choice ^ 0x80000000UL) : choice;
+            host->publish_argument(context, argument);
+        }
+        if (command == MM_TEXT_PROP_OFFSET)
+        {
+            value.offset = mm_signed_word((MMU32)argument ^ 0x80000000UL);
+            old.offset = mm_signed_word(~(MMU32)value.offset);
+        }
+        else
+        {
+            if (argument < 6 || argument >= 256)
+                return 1;
+            value.height = argument;
+            old.height = mm_signed_word(~(MMU32)argument);
+        }
+        break;
+    case MM_TEXT_PROP_LEFT:
+    case MM_TEXT_PROP_CENTER:
+    case MM_TEXT_PROP_RIGHT:
+        paragraph.justification = justification_by_command[command - MM_TEXT_PROP_LEFT];
+        old_paragraph.justification = 3;
+        status = host->paragraph(context, &paragraph, &old_paragraph);
+        return status < 0 ? status : 1;
+    case MM_TEXT_PROP_INDENT_NONE:
+    case MM_TEXT_PROP_INDENT_FIRST:
+    case MM_TEXT_PROP_INDENT_REST:
+    case MM_TEXT_PROP_INDENT_ALL:
+        paragraph.indent = command - MM_TEXT_PROP_INDENT_NONE;
+        old_paragraph.indent = 4;
+        status = host->paragraph(context, &paragraph, &old_paragraph);
+        return status < 0 ? status : 1;
+    default:
+        return 1;
     }
-    if (!paragraph)
-        *typing_valid = 0;
-    status = host->select(context, anchor, focus);
+    status = host->character(context, &value, &old);
+    return status < 0 ? status : 1;
+}
+
+int mm_text_format_command_checked(int command, MMI32 argument, const MMTextSelection *selection, int *checked,
+                                   const MMTextFormatCommandServices *host, void *context)
+{
+    MMTextCharacter typing;
+    MMTextParagraph paragraph;
+    MMI32 first;
+    int match = 0, status = host->read_typing(context, &typing);
     if (status <= 0)
         return status;
-    return host->reveal(context);
+    first = selection->anchor < selection->focus ? selection->anchor : selection->focus;
+    status = host->read_paragraph(context, first, &paragraph);
+    if (status <= 0)
+        return status;
+
+    switch (command)
+    {
+    case MM_TEXT_PROP_PLAIN:
+        match = typing.style == 0;
+        break;
+    case MM_TEXT_PROP_BOLD:
+    case MM_TEXT_PROP_ITALIC:
+    case MM_TEXT_PROP_UNDERLINE:
+        match = (typing.style & ((MMU32)1 << (command - MM_TEXT_PROP_BOLD))) != 0;
+        break;
+    case MM_TEXT_PROP_FONT:
+        status = host->check_font(context, typing.font, &match);
+        if (status < 0)
+            return status;
+        if (!status)
+            match = 0;
+        break;
+    case MM_TEXT_PROP_SIZE:
+        match = typing.height == argument;
+        break;
+    case MM_TEXT_PROP_OFFSET:
+        match = typing.offset == mm_signed_word((MMU32)argument ^ 0x80000000UL);
+        break;
+    case MM_TEXT_PROP_LEFT:
+    case MM_TEXT_PROP_CENTER:
+    case MM_TEXT_PROP_RIGHT:
+        match = paragraph.justification == justification_by_command[command - MM_TEXT_PROP_LEFT];
+        break;
+    case MM_TEXT_PROP_INDENT_NONE:
+    case MM_TEXT_PROP_INDENT_FIRST:
+    case MM_TEXT_PROP_INDENT_REST:
+    case MM_TEXT_PROP_INDENT_ALL:
+        match = paragraph.indent == (unsigned)(command - MM_TEXT_PROP_INDENT_NONE);
+        break;
+    }
+    *checked = match;
+    return 1;
 }
 
 static MMU32 get(const unsigned char *p, unsigned bytes, int big)

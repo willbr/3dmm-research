@@ -609,6 +609,7 @@ class RichTextDocumentGraphicsObject : public RichTextDocumentGraphicsObject_PAR
     friend struct TextDocumentGraphicsObject::ClipboardHost;
     friend struct TextDocumentGraphicsObject::ReplaceViewHost;
     struct FormatViewHost;
+    struct PropertyCommandHost;
     RichTextDocumentGraphicsObject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb);
 
     CHP _chpIns;

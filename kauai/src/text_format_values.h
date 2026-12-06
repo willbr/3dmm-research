@@ -23,6 +23,18 @@ inline CHP UnpackCharacter(const MMTextCharacter &value)
     native.acrBack.SetFromLw(value.background);
     return native;
 }
+
+inline MMTextParagraph PackParagraph(const PAP &value)
+{
+    return {value.jc, value.nd, value.dxpTab, value.numLine, value.dypExtraLine, value.numAfter, value.dypExtraAfter};
+}
+
+inline PAP UnpackParagraph(const MMTextParagraph &value)
+{
+    return {static_cast<byte>(value.justification), static_cast<byte>(value.indent), static_cast<short>(value.tab),
+            static_cast<short>(value.line), static_cast<short>(value.extra_line), static_cast<short>(value.after),
+            static_cast<short>(value.extra_after)};
+}
 }
 
 #endif

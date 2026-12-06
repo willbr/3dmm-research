@@ -33376,3 +33376,33 @@ their retail pixel comparisons. Caption playback suite
 `20261206T013456Z-a4fdcad6` completed six 60-frame captures and kept all 24
 prior static and scrolling comparison statuses, including matched frame
 sequence and mixed PCM against retail. The run used `--min-free-mib 2560`.
+
+## C89 rich-text formatting commands (6 December 2026)
+
+The C fixture checks style and paragraph dispatch, prompted command
+arguments, callback refusal, malformed font choices, and the ruler's
+rounding and selection restore. The live SDL view checks menu state,
+prompt cancellation and recording, center alignment, and tab changes.
+A temporary differential fixture matched 100,000 generated command
+comparisons, including 50,000 menu queries and 7,047 refused callbacks,
+and 100,000 tab widths against the prior implementation.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+All 28 C89 syntax checks passed, including Marcus, and all 49 focused
+portable x64 checks passed. Classic Win32 passed fourteen
+focused checks on x86 and fifteen on x64. Native SDL passed twelve of
+thirteen focused checks. The 24-pixel System font metrics mismatch in
+`font-gdi` reproduced the existing failure. Marcus rebuilt and relaunched
+from the workspace.
+
+Studio passed scene selection, text and font selection, Help, and save and
+reopen. All 15 sampled Movie Techniques screens and its frame and PCM
+counters matched the preceding build. All nine Studio V3dmm checks passed.
+Six VMM files, nine camera images and three Marcus fixture frames matched
+the preceding build byte for byte.
+
+Fresh SDL and Marcus seek captures matched all 260 retained canvases and
+their retail pixel comparisons. Caption playback suite
+`20261206T015400Z-1e65dc90` completed six 60-frame captures and kept all 24
+prior static and scrolling comparison statuses, including matched frame
+sequence and mixed PCM against retail. The run used `--min-free-mib 2048`.

@@ -121,6 +121,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     {
         return _fValidChp && _chpIns.grfont == style.grfont && _chpIns.dypFont == style.dypFont;
     }
+    void SetPromptSize(long size) { _promptSize = size; }
     void InvalCp(long at, long inserted, long deleted) override
     {
         ++_reformats;
@@ -208,8 +209,19 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         return !shortDocument || (_FGetCpFromPt(left, bottom, &hit, false) && hit == _ptxtb->CpMac() - 1);
     }
 
+  protected:
+    bool _FGetOtherSize(long *size) override
+    {
+        if (!_promptSize)
+            return false;
+        *size = _promptSize;
+        _promptSize = 0;
+        return true;
+    }
+
   private:
     int _reformats = 0;
+    long _promptSize = 0;
 };
 
 class ScrollableByteView : public TextDocumentByteStreamDisplay
@@ -807,6 +819,31 @@ int main()
     CHECK(richView->Selection().anchor == 2 && richView->Selection().focus == 2);
     target->FetchPap(0, &appliedParagraph);
     CHECK(appliedParagraph.dxpTab == changedParagraph.dxpTab);
+
+    Command property{richView, cidBold, nullptr, {0, 0, 0, 0}};
+    ulong menuState = 0;
+    CHECK(richView->FEnablePropCmd(&property, &menuState));
+    const bool wasBold = (menuState & fedsCheck) != 0;
+    CHECK(richView->FCmdApplyProperty(&property));
+    CHECK(richView->FEnablePropCmd(&property, &menuState) && ((menuState & fedsCheck) != 0) != wasBold);
+    property.cid = cidChooseFontSize;
+    CHECK(richView->FCmdApplyProperty(&property) && property.rglw[0] == 0);
+    richView->SetPromptSize(41);
+    CHECK(richView->FCmdApplyProperty(&property) && property.rglw[0] == 41);
+    CHECK(richView->FEnablePropCmd(&property, &menuState) && (menuState & fedsCheck));
+    property.cid = cidChooseSubSuper;
+    property.rglw[0] = (-2147483647L - 1) + 9;
+    CHECK(richView->FCmdApplyProperty(&property));
+    CHECK(richView->FEnablePropCmd(&property, &menuState) && (menuState & fedsCheck));
+    property.cid = cidChooseFont;
+    CHECK(richView->FEnablePropCmd(&property, &menuState) && menuState == (fedsEnable | fedsUncheck));
+    property.cid = cidJustifyCenter;
+    CHECK(richView->FCmdApplyProperty(&property));
+    CHECK(richView->FEnablePropCmd(&property, &menuState) && (menuState & fedsCheck));
+    richView->SetDxpTab(14);
+    target->FetchPap(0, &appliedParagraph);
+    CHECK(appliedParagraph.dxpTab == 18 && appliedParagraph.jc == jcCenter);
+    CHECK(richView->Selection().anchor == 2 && richView->Selection().focus == 2);
 
     achar plainLetter = 'Z', plainAfter[4];
     CHECK(plainView->FReplace(&plainLetter, 1, 4, 1) && plain->CpMac() == 4);

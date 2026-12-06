@@ -1195,8 +1195,8 @@ bool RichTextDocument::_FGetRgspvmFromPap(PPAP ppap, PPAP ppapDiff, SPVM *prgspv
     FormatHost host(this);
     auto config = host.Configuration();
     auto services = host.Values();
-    auto value = host.Paragraph(*ppap);
-    auto old = ppapDiff ? host.Paragraph(*ppapDiff) : decltype(value){};
+    auto value = KauaiTextFormat::PackParagraph(*ppap);
+    auto old = ppapDiff ? KauaiTextFormat::PackParagraph(*ppapDiff) : decltype(value){};
     MMTextPropertyChange changes[3];
     MMI32 count;
     int result = mm_text_format_changes(1, &config, &value, ppapDiff ? &old : nullptr, changes, &count, &services);
@@ -1354,8 +1354,8 @@ tribool RichTextDocument::_TGetLwFromPap(byte sprm, PPAP ppapNew, PPAP ppapOld, 
     AssertVarMem(plwMask);
     FormatHost host(this);
     auto config = host.Configuration();
-    auto value = host.Paragraph(*ppapNew);
-    auto old = ppapOld ? host.Paragraph(*ppapOld) : decltype(value){};
+    auto value = KauaiTextFormat::PackParagraph(*ppapNew);
+    auto old = ppapOld ? KauaiTextFormat::PackParagraph(*ppapOld) : decltype(value){};
     MMU32 word, mask;
     int result = mm_text_paragraph_delta(sprm, &config, &value, ppapOld ? &old : nullptr, &word, &mask);
     *plwMask = static_cast<LegacyLong>(mask);

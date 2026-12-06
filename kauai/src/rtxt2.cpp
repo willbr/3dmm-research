@@ -1565,34 +1565,6 @@ void RichTextDocumentGraphicsObject::_FetchPap(long cp, PPAP ppap, long *pcpMin,
 }
 
 /***************************************************************************
-    Set the tab width for the currently selected paragraph(s).
-***************************************************************************/
-void RichTextDocumentGraphicsObject::SetDxpTab(long dxp)
-{
-    AssertThis(0);
-    long cpMin, cpLim, cpAnchor, cpOther;
-    PAP papOld, papNew;
-
-    dxp = LwRoundClosest(dxp, kdzpInch / 8);
-    dxp = LwBound(dxp, kdzpInch / 8, 100 * kdzpInch);
-    ClearPb(&papOld, size(PAP));
-    papNew = papOld;
-
-    cpMin = LwMin(cpAnchor = _selection.anchor, cpOther = _selection.focus);
-    cpLim = LwMax(_selection.anchor, _selection.focus);
-
-    papNew.dxpTab = (short)dxp;
-    _SwitchSel(fFalse, ginNil);
-    if (!((PRichTextDocument)_ptxtb)->FApplyPap(cpMin, cpLim - cpMin, &papNew, &papOld, &cpMin, &cpLim))
-    {
-        _SwitchSel(fTrue, kginMark);
-    }
-
-    SetSel(cpAnchor, cpOther);
-    ShowSel();
-}
-
-/***************************************************************************
     Set the selection for the RichTextDocumentGraphicsObject.  Invalidates _chpIns if the selection
     changes.
 ***************************************************************************/
@@ -1689,6 +1661,17 @@ struct RichTextDocumentGraphicsObject::FormatViewHost : DocumentStorageHost
         });
     }
 
+    static int ApplyTab(void *context, MMI32 first, MMI32 count, int, int expand)
+    {
+        auto &host = *static_cast<FormatViewHost *>(context);
+        return host.Guard([&] {
+            auto document = static_cast<PRichTextDocument>(host.view->_ptxtb);
+            long firstOut = first, endOut = first + count;
+            return document->FApplyPap(first, count, static_cast<PPAP>(host.value), static_cast<PPAP>(host.difference),
+                                       &firstOut, &endOut, expand != 0);
+        });
+    }
+
     static int Select(void *context, MMI32 anchor, MMI32 focus)
     {
         auto &host = *static_cast<FormatViewHost *>(context);
@@ -1708,6 +1691,13 @@ struct RichTextDocumentGraphicsObject::FormatViewHost : DocumentStorageHost
                                                       &view->_fValidChp, &services, this);
         Rethrow();
         return status > 0;
+    }
+
+    void FormatTabs()
+    {
+        static const MMTextViewFormatServices services{nullptr, nullptr, nullptr, Visibility, ApplyTab, Select, Reveal};
+        mm_text_view_apply_tabs(&view->_selection, &services, this);
+        Rethrow();
     }
 };
 
@@ -1734,114 +1724,148 @@ bool RichTextDocumentGraphicsObject::FApplyPap(PPAP ppap, PPAP ppapDiff, bool fE
 }
 
 /***************************************************************************
+    Set the tab width for the currently selected paragraph(s).
+***************************************************************************/
+void RichTextDocumentGraphicsObject::SetDxpTab(long dxp)
+{
+    AssertThis(0);
+    static_assert(MM_TEXT_POINTS_PER_INCH == kdzpInch, "ruler units must agree");
+    PAP old{}, value{};
+    value.dxpTab = static_cast<short>(mm_text_view_tab_width(dxp));
+    FormatViewHost(this, &value, &old).FormatTabs();
+}
+
+static_assert(cidChooseFont == MM_TEXT_PROP_FONT && cidJustifyLeft == MM_TEXT_PROP_LEFT &&
+                  cidJustifyCenter == MM_TEXT_PROP_CENTER && cidJustifyRight == MM_TEXT_PROP_RIGHT &&
+                  cidIndentNone == MM_TEXT_PROP_INDENT_NONE && cidIndentFirst == MM_TEXT_PROP_INDENT_FIRST &&
+                  cidIndentRest == MM_TEXT_PROP_INDENT_REST && cidIndentAll == MM_TEXT_PROP_INDENT_ALL &&
+                  cidBold == MM_TEXT_PROP_BOLD && cidItalic == MM_TEXT_PROP_ITALIC &&
+                  cidUnderline == MM_TEXT_PROP_UNDERLINE && cidChooseFontSize == MM_TEXT_PROP_SIZE &&
+                  cidPlain == MM_TEXT_PROP_PLAIN && cidChooseSubSuper == MM_TEXT_PROP_OFFSET,
+              "rich-text command IDs must agree");
+static_assert(fontNil == 0 && fontBold == 1 && fontItalic == 2 && fontUnderline == 4 &&
+                  jcLeft == 0 && jcRight == 1 && jcCenter == 2 && jcLim == 3 &&
+                  ndNone == 0 && ndFirst == 1 && ndRest == 2 && ndAll == 3 && ndLim == 4,
+              "rich-text format values must agree");
+
+struct RichTextDocumentGraphicsObject::PropertyCommandHost : DocumentStorageHost
+{
+    RichTextDocumentGraphicsObject *view;
+    PCommand command;
+
+    PropertyCommandHost(RichTextDocumentGraphicsObject *view, PCommand command)
+        : DocumentStorageHost(nullptr), view(view), command(command) {}
+
+    static int ReadTyping(void *context, MMTextCharacter *typing)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            host.view->_EnsureChpIns();
+            *typing = KauaiTextFormat::PackCharacter(host.view->_chpIns);
+            return 1;
+        });
+    }
+
+    static int ReadParagraph(void *context, MMI32 character, MMTextParagraph *paragraph)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            PAP value;
+            static_cast<PRichTextDocument>(host.view->_ptxtb)->FetchPap(character, &value);
+            *paragraph = KauaiTextFormat::PackParagraph(value);
+            return 1;
+        });
+    }
+
+    static int LookupFont(void *context, MMI32 *font)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            auto group = host.command->pgg;
+            String requested;
+            long found;
+            if (!group || group->IvMac() != 1 || !requested.FSetData(group->QvGet(0), group->Cb(0)) ||
+                !vntl.FGetOnn(&requested, &found))
+                return 0;
+            *font = found;
+            return 1;
+        });
+    }
+
+    static int CheckFont(void *context, MMI32 font, int *checked)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            auto group = host.command->pgg;
+            if (!group || group->IvMac() != 1)
+                return 0;
+            String requested, current;
+            const auto bytes = group->Cb(0);
+            auto data = group->PvLock(0);
+            const auto status = host.Guard([&] { return requested.FSetData(data, bytes); });
+            group->Unlock();
+            if (status <= 0)
+                return status;
+            vntl.GetStn(font, &current);
+            *checked = current.FEqual(&requested);
+            return 1;
+        });
+    }
+
+    static int Prompt(void *context, int offset, MMI32 *value)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            long chosen = *value;
+            if (!(offset ? host.view->_FGetOtherSubSuper(&chosen) : host.view->_FGetOtherSize(&chosen)))
+                return 0;
+            *value = chosen;
+            return 1;
+        });
+    }
+
+    static void PublishArgument(void *context, MMI32 value)
+    {
+        static_cast<PropertyCommandHost *>(context)->command->rglw[0] = value;
+    }
+
+    static int ApplyCharacter(void *context, const MMTextCharacter *value, const MMTextCharacter *difference)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            auto native = KauaiTextFormat::UnpackCharacter(*value);
+            auto old = KauaiTextFormat::UnpackCharacter(*difference);
+            return host.view->FApplyChp(&native, &old);
+        });
+    }
+
+    static int ApplyParagraph(void *context, const MMTextParagraph *value, const MMTextParagraph *difference)
+    {
+        auto &host = *static_cast<PropertyCommandHost *>(context);
+        return host.Guard([&] {
+            auto native = KauaiTextFormat::UnpackParagraph(*value);
+            auto old = KauaiTextFormat::UnpackParagraph(*difference);
+            return host.view->FApplyPap(&native, &old);
+        });
+    }
+
+    static const MMTextFormatCommandServices services;
+};
+
+const MMTextFormatCommandServices RichTextDocumentGraphicsObject::PropertyCommandHost::services{
+    ReadTyping, ReadParagraph, LookupFont, CheckFont, Prompt, PublishArgument, ApplyCharacter, ApplyParagraph};
+
+/***************************************************************************
     Apply a character or paragraph property
 ***************************************************************************/
 bool RichTextDocumentGraphicsObject::FCmdApplyProperty(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-    CHP chpOld, chpNew;
-    PAP papOld, papNew;
-    long onn;
-    String stn;
-
-    ClearPb(&papOld, size(PAP));
-    papNew = papOld;
-
-    _EnsureChpIns();
-    chpOld = chpNew = _chpIns;
-
-    switch (pcmd->cid)
-    {
-    case cidPlain:
-        chpNew.grfont = fontNil;
-        chpOld.grfont = (ulong)~fontNil;
-        goto LApplyChp;
-    case cidBold:
-        chpNew.grfont ^= fontBold;
-        goto LApplyChp;
-    case cidItalic:
-        chpNew.grfont ^= fontItalic;
-        goto LApplyChp;
-    case cidUnderline:
-        chpNew.grfont ^= fontUnderline;
-        goto LApplyChp;
-    case cidChooseFont:
-        if (pvNil == pcmd->pgg || pcmd->pgg->IvMac() != 1 || !stn.FSetData(pcmd->pgg->QvGet(0), pcmd->pgg->Cb(0)))
-        {
-            break;
-        }
-        if (!vntl.FGetOnn(&stn, &onn))
-            break;
-        chpNew.onn = onn;
-        chpOld.onn = ~onn;
-        goto LApplyChp;
-    case cidChooseSubSuper:
-        // the amount to offset by is pcmd->rglw[0] ^ (1L << 31), so 0 can be
-        // used to indicate that we're to ask the user.
-        if (pcmd->rglw[0] == 0)
-        {
-            long dyp = _chpIns.dypOffset;
-
-            // ask the user for the amount to sub/superscript by
-            if (!_FGetOtherSubSuper(&dyp))
-                return fTrue;
-            pcmd->rglw[0] = dyp ^ (1L << 31);
-        }
-        chpNew.dypOffset = pcmd->rglw[0] ^ (1L << 31);
-        chpOld.dypOffset = ~chpNew.dypOffset;
-        goto LApplyChp;
-    case cidChooseFontSize:
-        if (pcmd->rglw[0] == 0)
-        {
-            long dyp = _chpIns.dypFont;
-
-            // ask the user for the font size
-            if (!_FGetOtherSize(&dyp))
-                return fTrue;
-            pcmd->rglw[0] = dyp;
-        }
-        if (!FIn(pcmd->rglw[0], 6, 256))
-            return fTrue;
-        chpNew.dypFont = pcmd->rglw[0];
-        chpOld.dypFont = ~pcmd->rglw[0];
-    LApplyChp:
-        FApplyChp(&chpNew, &chpOld);
-        break;
-
-    case cidJustifyLeft:
-        papNew.jc = jcLeft;
-        papOld.jc = jcLim;
-        goto LApplyPap;
-    case cidJustifyCenter:
-        papNew.jc = jcCenter;
-        papOld.jc = jcLim;
-        goto LApplyPap;
-    case cidJustifyRight:
-        papNew.jc = jcRight;
-        papOld.jc = jcLim;
-        goto LApplyPap;
-    case cidIndentNone:
-        papNew.nd = ndNone;
-        papOld.nd = ndLim;
-        goto LApplyPap;
-    case cidIndentFirst:
-        papNew.nd = ndFirst;
-        papOld.nd = ndLim;
-        goto LApplyPap;
-    case cidIndentRest:
-        papNew.nd = ndRest;
-        papOld.nd = ndLim;
-        goto LApplyPap;
-    case cidIndentAll:
-        papNew.nd = ndAll;
-        papOld.nd = ndLim;
-    LApplyPap:
-        FApplyPap(&papNew, &papOld);
-        break;
-    }
-
-    return fTrue;
+    PropertyCommandHost host(this, pcmd);
+    const auto status = mm_text_format_command(pcmd->cid, pcmd->rglw[0], &host.services, &host);
+    host.Rethrow();
+    return status > 0;
 }
 
 /***************************************************************************
@@ -1904,71 +1928,11 @@ bool RichTextDocumentGraphicsObject::FSetColor(AbstractColor *pacrFore, Abstract
 ***************************************************************************/
 bool RichTextDocumentGraphicsObject::FEnablePropCmd(PCommand pcmd, ulong *pgrfeds)
 {
-    PAP pap;
-    bool fCheck;
-    String stn, stnT;
-
-    _EnsureChpIns();
-    ((PRichTextDocument)_ptxtb)->FetchPap(LwMin(_selection.anchor, _selection.focus), &pap);
-
-    switch (pcmd->cid)
-    {
-    case cidPlain:
-        fCheck = (_chpIns.grfont == fontNil);
-        break;
-    case cidBold:
-        fCheck = FPure(_chpIns.grfont & fontBold);
-        break;
-    case cidItalic:
-        fCheck = FPure(_chpIns.grfont & fontItalic);
-        break;
-    case cidUnderline:
-        fCheck = FPure(_chpIns.grfont & fontUnderline);
-        break;
-
-    case cidChooseFont:
-        if (pvNil == pcmd->pgg || pcmd->pgg->IvMac() != 1)
-            break;
-        if (!stnT.FSetData(pcmd->pgg->PvLock(0), pcmd->pgg->Cb(0)))
-        {
-            pcmd->pgg->Unlock();
-            break;
-        }
-        pcmd->pgg->Unlock();
-        vntl.GetStn(_chpIns.onn, &stn);
-        fCheck = stn.FEqual(&stnT);
-        break;
-
-    case cidChooseFontSize:
-        fCheck = (_chpIns.dypFont == pcmd->rglw[0]);
-        break;
-    case cidChooseSubSuper:
-        fCheck = (_chpIns.dypOffset == (pcmd->rglw[0] ^ (1L << 31)));
-        break;
-
-    case cidJustifyLeft:
-        fCheck = (pap.jc == jcLeft);
-        break;
-    case cidJustifyCenter:
-        fCheck = (pap.jc == jcCenter);
-        break;
-    case cidJustifyRight:
-        fCheck = (pap.jc == jcRight);
-        break;
-    case cidIndentNone:
-        fCheck = (pap.nd == ndNone);
-        break;
-    case cidIndentFirst:
-        fCheck = (pap.nd == ndFirst);
-        break;
-    case cidIndentRest:
-        fCheck = (pap.nd == ndRest);
-        break;
-    case cidIndentAll:
-        fCheck = (pap.nd == ndAll);
-        break;
-    }
-    *pgrfeds = fCheck ? fedsEnable | fedsCheck : fedsEnable | fedsUncheck;
-
-    return fTrue;
+    int checked = 0;
+    PropertyCommandHost host(this, pcmd);
+    const auto status = mm_text_format_command_checked(pcmd->cid, pcmd->rglw[0], &_selection, &checked,
+                                                       &host.services, &host);
+    host.Rethrow();
+    *pgrfeds = fedsEnable | (checked ? fedsCheck : fedsUncheck);
+    return status > 0;
 }
