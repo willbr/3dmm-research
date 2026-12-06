@@ -56,6 +56,15 @@ typedef struct MMTextCaretColumn
     int valid;
 } MMTextCaretColumn;
 
+/* Apply the optional scroll and invalidation in view coordinates, then reset
+ * the preferred caret column when requested. Modes use MMGraphicsDamageMode. */
+typedef struct MMTextRedraw
+{
+    MMPixelRect scroll, invalidate;
+    MMI32 scroll_y;
+    int scroll_mode, invalidate_mode, invalidate_needed, reset_column;
+} MMTextRedraw;
+
 typedef int (*MMTextSelectionBounds)(void *, MMPixelRect *);
 
 typedef struct MMTextPointerEvent

@@ -3532,8 +3532,12 @@ C89 now handles mouse selection in the rich-text and byte-stream views. It
 scrolls before hit testing, extends selections from the original anchor, and
 preserves whole-word drags in rich text and endpoint reveal in the byte stream.
 Kauai applies pointer capture, scrolling and selection through the native view.
-Next, move byte-stream edit damage planning into C89, including the lookback
-row, scroll rectangle and caret-column reset.
+C89 now refreshes byte-stream views after edits. It rebases selections,
+rebuilds the affected rows, and includes the preceding row in redraws. It
+chooses when to scroll existing pixels and when to reset the caret column.
+Both text views use the same native code to apply the resulting damage.
+Next, move text edit notifications across linked views into C89, including
+document dirtying and the choice between reformatting or full invalidation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/byte_text.h"
 #include "mm/document_scroll.h"
+#include "mm/graphics_damage.h"
 #include "mm/wide.h"
 #include <string.h>
 
@@ -305,6 +306,67 @@ int mm_byte_text_reformat_edit(MMByteTextView *v, MMPieceTable *pieces, MMI32 vi
     *changed_line = line;
     return reformat(v, pieces, visible, visible, NULL) && ok;
 }
+
+int mm_byte_text_refresh_edit(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 first, MMI32 inserted,
+                              MMI32 deleted, MMTextSelection *selection, const MMTextSelectionServices *services,
+                              void *context, MMByteTextRowChanges *change)
+{
+    MMI32 anchor = mm_byte_text_rebase(selection->anchor, first, inserted, deleted);
+    MMI32 focus = mm_byte_text_rebase(selection->focus, first, inserted, deleted);
+    if (anchor != selection->anchor || focus != selection->focus)
+    {
+        int status = mm_text_selection_update(selection, anchor, focus, pieces->length, MM_GRAPHICS_DAMAGE_MARK,
+                                              0, services, context);
+        if (status < 0)
+            return status;
+    }
+    mm_byte_text_invalidate(v, first, inserted, deleted);
+    return mm_byte_text_reformat_edit(v, pieces, visible, first, inserted, deleted,
+                                     &change->first, &change->inserted, &change->deleted);
+}
+
+void mm_byte_text_edit_redraw(const MMByteTextRowChanges *change, const MMPixelRect *view, MMI32 visible,
+                              MMI32 line_height, int active, MMTextRedraw *redraw)
+{
+    MMU32 first = change->first, inserted = change->inserted, deleted = change->deleted;
+    MMU32 height = line_height;
+    MMI32 inserted_height, deleted_height;
+    MMPixelRect dirty = *view;
+    memset(redraw, 0, sizeof(*redraw));
+
+    if (first > 0)
+    {
+        --first;
+        ++inserted;
+        ++deleted;
+    }
+    dirty.top = mm_signed_word(first * height);
+    redraw->reset_column = active != 0;
+    if (!active)
+    {
+        if (inserted == deleted)
+            dirty.bottom = mm_signed_word((first + inserted) * height);
+        redraw->invalidate_mode = MM_GRAPHICS_DAMAGE_DEFAULT;
+        redraw->invalidate_needed = 1;
+    }
+    else
+    {
+        inserted_height = mm_signed_word(inserted * height);
+        deleted_height = mm_signed_word(deleted * height);
+        dirty.bottom = mm_signed_word((MMU32)dirty.top + (MMU32)minimum(inserted_height, deleted_height));
+        if (inserted != deleted && visible > mm_signed_word(first + inserted - deleted))
+        {
+            redraw->scroll = *view;
+            redraw->scroll.top = dirty.bottom;
+            redraw->scroll_y = mm_signed_word((MMU32)inserted_height - (MMU32)deleted_height);
+            redraw->scroll_mode = MM_GRAPHICS_DAMAGE_DRAW;
+        }
+        redraw->invalidate_mode = MM_GRAPHICS_DAMAGE_DRAW;
+        redraw->invalidate_needed = dirty.left < dirty.right && dirty.top < dirty.bottom;
+    }
+    redraw->invalidate = dirty;
+}
+
 MMI32 mm_byte_text_scroll_max(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible)
 {
     MMI32 first = 0;

@@ -133,6 +133,24 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         Rethrow();
     }
 
+    static void ApplyRedraw(PGraphicsObject view, const MMTextRedraw &redraw, MMTextCaretColumn &column)
+    {
+        if (redraw.scroll_mode != MM_GRAPHICS_DAMAGE_NONE)
+        {
+            const auto &area = redraw.scroll;
+            RC scroll(area.left, area.top, area.right, area.bottom);
+            view->Scroll(&scroll, 0, redraw.scroll_y, redraw.scroll_mode);
+        }
+        if (redraw.invalidate_needed)
+        {
+            const auto &area = redraw.invalidate;
+            RC dirty(area.left, area.top, area.right, area.bottom);
+            view->InvalRc(&dirty, redraw.invalidate_mode);
+        }
+        if (redraw.reset_column)
+            column.valid = 0;
+    }
+
     void Paint(const MMTextSelectionRects &selection, long caret_mode, long range_mode) const
     {
         const auto mode = selection.caret ? caret_mode : range_mode;

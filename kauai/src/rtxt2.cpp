@@ -515,21 +515,9 @@ void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccp
     RC bounds;
     GetRc(&bounds, cooLocal);
     const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
-    const bool active = _fActive;
     MMRichTextRedraw redraw;
-    mm_rich_text_reflow_redraw(&damage, &view, active, _fClear, _fMark, &redraw);
-    if (redraw.scroll_y)
-    {
-        RC scroll(redraw.scroll.left, redraw.scroll.top, redraw.scroll.right, redraw.scroll.bottom);
-        Scroll(&scroll, 0, redraw.scroll_y, redraw.scroll_mode);
-    }
-    if (redraw.invalidate_needed)
-    {
-        RC dirty(redraw.invalidate.left, redraw.invalidate.top, redraw.invalidate.right, redraw.invalidate.bottom);
-        InvalRc(&dirty, redraw.invalidate_mode);
-    }
-    if (active)
-        _caretColumn.valid = 0;
+    mm_rich_text_reflow_redraw(&damage, &view, _fActive, _fClear, _fMark, &redraw);
+    TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
 }
 struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 {

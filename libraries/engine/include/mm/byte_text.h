@@ -43,6 +43,21 @@ extern "C"
     int mm_byte_text_reformat(MMByteTextView *, MMPieceTable *, MMI32 first_line, MMI32 visible);
     int mm_byte_text_reformat_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
                                   MMI32 deleted, MMI32 *changed_line, MMI32 *added, MMI32 *removed);
+    typedef struct MMByteTextRowChanges
+    {
+        MMI32 first, inserted, deleted;
+    } MMByteTextRowChanges;
+    /* Adjust the view after the piece table has applied an edit. Rebase the
+     * selection, then invalidate and rebuild the cache. Returns 1 on success,
+     * 0 for a partial rebuild with usable row changes, or a negative selection
+     * callback error before touching the cache or publishing row changes.
+     * Selection services can be omitted when the selection is hidden. */
+    int mm_byte_text_refresh_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
+                                  MMI32 deleted, MMTextSelection *, const MMTextSelectionServices *, void *,
+                                  MMByteTextRowChanges *);
+    /* Include the preceding row because the edit can change its line ending. */
+    void mm_byte_text_edit_redraw(const MMByteTextRowChanges *, const MMPixelRect *view, MMI32 visible,
+                                  MMI32 line_height, int active, MMTextRedraw *);
     MMI32 mm_byte_text_scroll_max(MMByteTextView *, MMPieceTable *, MMI32 visible);
     /* Apply an MMDocumentScrollAction to the live line index. Viewport line
      * counts can be zero before layout. Line height is positive. The index,

@@ -191,6 +191,9 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     bool Init() { return _FInit(); }
     long Vertical() const { return _scrollPosition.vertical; }
     long FirstByte() const { return mm_byte_text_line_at(&_byteText, 0, -1); }
+    long RowStart(long row) const { return mm_byte_text_line_at(&_byteText, row, -1); }
+    void RememberColumn() { _caretColumn = {17, 1}; }
+    bool HasRememberedColumn() const { return _caretColumn.valid && _caretColumn.x == 17; }
     long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
@@ -682,6 +685,25 @@ int main()
     const auto bottomRow = (byteBounds.ypBottom - 1) / byteView->LineHeight();
     CHECK(!vpcex->PgobTracking() && byteView->Selection().anchor == 0 &&
           byteView->Selection().focus == 3 * (bottomRow + 1));
+
+    CHECK(byteView->FCmdScroll(&resetByteScroll));
+    GraphicsObjectBlock siblingBlock(12348, root, fgobNil, ginNil, &byteBounds);
+    auto sibling = NewObj ScrollableByteView(byteDocument, &siblingBlock);
+    CHECK(sibling && sibling->Init());
+    sibling->SetPos(&byteBounds);
+    sibling->Activate(false);
+    sibling->SetSel(8, 2, false);
+    byteView->RememberColumn();
+    sibling->RememberColumn();
+    achar insertedLine[] = {'Z', 'z', '\r', '\n'};
+    CHECK(byteView->FReplace(insertedLine, 4, 3, 3, true));
+    CHECK(byteView->RowStart(2) == 7 && sibling->RowStart(2) == 7);
+    CHECK(byteView->Selection().anchor == 7 && byteView->Selection().focus == 7 && !byteView->HasRememberedColumn());
+    CHECK(sibling->Selection().anchor == 12 && sibling->Selection().focus == 2 && sibling->HasRememberedColumn());
+    CHECK(byteView->FReplace(nullptr, 0, 3, 7, true));
+    CHECK(byteView->RowStart(2) == 6 && sibling->RowStart(2) == 6);
+    CHECK(sibling->Selection().anchor == 8 && sibling->Selection().focus == 2 && sibling->HasRememberedColumn());
+    ReleasePpo(&sibling);
 
     byteView->Activate(false);
     ReleasePpo(&byteView);

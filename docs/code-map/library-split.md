@@ -3924,8 +3924,11 @@ and caps displacement at the number of visible lines. The cache keeps the
 original overlap and invalidation rules, and line reads can widen raw bytes
 for the native renderer. Allocation failure leaves the valid
 prefix of the line index available for a later retry. C89 also rebases the
-selection and sequences byte replacements. The view provides drawing and
-notification callbacks.
+selection and sequences byte replacements. After an edit it updates the
+selection and cache, includes the preceding row in redraw bounds, and decides
+whether to scroll existing pixels or reset the preferred caret column. The
+byte-stream and rich-text views share the native code that applies these
+effects. Kauai supplies view geometry, drawing and notification callbacks.
 
 The same byte-stream module measures line prefixes, expands tabs and finds
 the closest byte for pointer hits and vertical keyboard movement. The search

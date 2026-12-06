@@ -1,6 +1,7 @@
 #include "mm/text_access.h"
 #include "mm/byte_text.h"
 #include "mm/document_scroll.h"
+#include "mm/graphics_damage.h"
 #include "mm/pixel_paint.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -531,7 +532,9 @@ static void byte_line_index(void)
 {
     Host h = {0};
     MMByteTextView view;
-    MMI32 at, changed, added, removed, i;
+    MMByteTextRowChanges change;
+    MMTextSelection selection = {2, 11, 20, 0};
+    MMI32 at, i;
     unsigned short wide[6];
     static const MMI32 starts[] = {0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 10, 10};
     static const char input[] = "A\r\n\nB\nC\r\r\nD";
@@ -557,20 +560,60 @@ static void byte_line_index(void)
     CHECK(mm_byte_text_line_at(&view, 1, 11) == 4 && mm_byte_text_line_at(&view, 3, 11) == 10);
 
     CHECK(mm_piece_table_replace(&h.pieces, 11, 0, "\r", 1) == MM_DATA_OK);
-    mm_byte_text_invalidate(&view, 11, 1, 0);
-    CHECK(view.cache_first == view.cache_end);
-    CHECK(mm_byte_text_reformat_edit(&view, &h.pieces, 6, 11, 1, 0, &changed, &added, &removed));
-    CHECK(changed == 4 && added == 1 && !removed && view.lines.count == 5 && mm_byte_text_line_at(&view, 4, 0) == 12);
+    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 6, 11, 1, 0, &selection, NULL, NULL, &change));
+    CHECK(change.first == 4 && change.inserted == 1 && !change.deleted && view.lines.count == 5);
+    CHECK(mm_byte_text_line_at(&view, 4, 0) == 12 && selection.focus == 11 && selection.timestamp == 20);
     CHECK(mm_piece_table_replace(&h.pieces, 1, 3, NULL, 0) == MM_DATA_OK);
-    mm_byte_text_invalidate(&view, 1, 0, 3);
-    CHECK(mm_byte_text_reformat_edit(&view, &h.pieces, 6, 1, 0, 3, &changed, &added, &removed));
-    CHECK(changed == 1 && !added && removed == 1 && view.lines.count == 4);
+    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 6, 1, 0, 3, &selection, NULL, NULL, &change));
+    CHECK(change.first == 1 && !change.inserted && change.deleted == 1 && view.lines.count == 4);
+    CHECK(selection.anchor == 1 && selection.focus == 8 && selection.timestamp == 0 && !selection.visible);
     CHECK(mm_byte_text_line_at(&view, 1, 0) == 5 && mm_byte_text_line_at(&view, 3, 0) == 9);
     mm_byte_text_set_first_line(&view, 5);
     CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 2) && view.lines.count == 3);
     CHECK(mm_byte_text_line_at(&view, 0, 0) == 5 && mm_byte_text_line_at(&view, 1, 0) == 7);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
+}
+
+static void byte_edit_redraw(void)
+{
+    static const struct
+    {
+        MMByteTextRowChanges change;
+        int active, invalidate;
+        MMI32 top, bottom, scroll;
+    } cases[] = {
+        {{3, 2, 2}, 0, 1, 16, 40, 0},
+        {{3, 2, 1}, 0, 1, 16, 45, 0},
+        {{3, 2, 2}, 1, 1, 16, 40, 0},
+        {{3, 2, 1}, 1, 1, 16, 32, 8},
+        {{3, 1, 2}, 1, 1, 16, 32, -8},
+        {{6, 2, 1}, 1, 1, 40, 56, 0},
+        {{0, 2, 0}, 1, 0, 0, 0, 16},
+        {{0, 0, 0}, 0, 1, 0, 0, 0},
+        {{0, 0, 0}, 1, 0, 0, 0, 0}
+    };
+    MMPixelRect view = {3, 5, 103, 45};
+    MMTextRedraw redraw;
+    unsigned i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        mm_byte_text_edit_redraw(&cases[i].change, &view, 6, 8, cases[i].active, &redraw);
+        CHECK(redraw.invalidate.left == view.left && redraw.invalidate.right == view.right);
+        CHECK(redraw.invalidate.top == cases[i].top && redraw.invalidate.bottom == cases[i].bottom);
+        CHECK(redraw.invalidate_needed == cases[i].invalidate && redraw.reset_column == cases[i].active);
+        CHECK(redraw.invalidate_mode == (cases[i].active ? MM_GRAPHICS_DAMAGE_DRAW : MM_GRAPHICS_DAMAGE_DEFAULT));
+        CHECK(redraw.scroll_y == cases[i].scroll);
+        CHECK(redraw.scroll_mode == (cases[i].scroll ? MM_GRAPHICS_DAMAGE_DRAW : MM_GRAPHICS_DAMAGE_NONE));
+        if (redraw.scroll_y)
+        {
+            CHECK(redraw.scroll.left == view.left && redraw.scroll.right == view.right);
+            CHECK(redraw.scroll.top == cases[i].bottom && redraw.scroll.bottom == view.bottom);
+        }
+    }
+    view.right = view.left;
+    mm_byte_text_edit_redraw(&cases[3].change, &view, 6, 8, 1, &redraw);
+    CHECK(redraw.scroll_y == 8 && !redraw.invalidate_needed && redraw.reset_column);
 }
 static void byte_vertical_scroll(void)
 {
@@ -1052,6 +1095,53 @@ static void byte_index_failure(void)
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }
+
+static int refuse_selection_update(void *context)
+{
+    (void)context;
+    return -2;
+}
+
+static void byte_refresh_failure(void)
+{
+    static const MMTextSelectionServices services = {refuse_selection_update, NULL, NULL, NULL, NULL};
+    Host h = {0};
+    MMByteTextView view;
+    MMByteTextRowChanges change = {90, 91, 92};
+    MMTextSelection selection = {4, 8, 15, 1};
+    int fail = 0;
+    MMStorageAllocator allocator;
+    MMI32 cache_first, cache_end, partial;
+    init(&h, 1);
+    h.characters = 128;
+    memset(h.text, 13, h.characters);
+    open_pieces(&h);
+    allocator.context = &fail;
+    allocator.resize = resize_lines;
+    allocator.release = free_lines;
+    CHECK(mm_byte_text_init(&view, &allocator, 1));
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3));
+    cache_first = view.cache_first;
+    cache_end = view.cache_end;
+    CHECK(mm_piece_table_replace(&h.pieces, 1, 0, "x", 1) == MM_DATA_OK);
+    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, &services, NULL, &change) == -2);
+    CHECK(selection.anchor == 4 && selection.focus == 8 && selection.timestamp == 15);
+    CHECK(change.first == 90 && change.inserted == 91 && change.deleted == 92 && view.lines.count == 4);
+    CHECK(view.cache_first == cache_first && view.cache_end == cache_end);
+
+    selection.visible = 0;
+    fail = 1;
+    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, NULL, NULL, &change) == 0);
+    CHECK(selection.anchor == 5 && selection.focus == 9 && selection.timestamp == 0);
+    CHECK(change.first == 2 && !change.inserted && !change.deleted);
+    partial = view.lines.count;
+    CHECK(partial > 4 && partial < 101 && mm_byte_text_line_at(&view, partial - 1, -1) == partial);
+    fail = 0;
+    CHECK(mm_byte_text_reformat(&view, &h.pieces, partial - 1, 100) && view.lines.count == 101);
+    CHECK(mm_byte_text_line_at(&view, 100, -1) == 101);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
 int main(void)
 {
     fills();
@@ -1060,6 +1150,7 @@ int main(void)
     navigation();
     searches();
     byte_line_index();
+    byte_edit_redraw();
     byte_vertical_scroll();
     byte_selection_scroll();
     byte_hits();
@@ -1067,6 +1158,7 @@ int main(void)
     byte_draw();
     byte_cache_windows();
     byte_index_failure();
+    byte_refresh_failure();
     puts("Text access checks passed");
     return 0;
 }

@@ -795,59 +795,22 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
 {
     AssertThis(0);
     Assert(!_selection.visible, "why is the sel on during an invalidation?");
-    RC rcLoc, rc;
-    LegacyLong ichAnchor, ichOther;
-    MMI32 lnNew, clnIns, clnDel;
-    long yp, dypIns, dypDel;
-
-    // adjust the sel
-    ichAnchor = mm_byte_text_rebase(_selection.anchor, ich, cchIns, cchDel);
-    ichOther = mm_byte_text_rebase(_selection.focus, ich, cchIns, cchDel);
-    if (ichAnchor != _selection.anchor || ichOther != _selection.focus)
-        SetSel(ichAnchor, ichOther, fFalse);
-
-    mm_byte_text_invalidate(&_byteText, ich, cchIns, cchDel);
-    if (!mm_byte_text_reformat_edit(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, cchIns, cchDel,
-                                   &lnNew, &clnIns, &clnDel))
-        Warn("Reformatting failed");
-    if (lnNew > 0)
-    {
-        lnNew--;
-        clnIns++;
-        clnDel++;
-    }
-
-    // determine the dirty rectangles and if we're active, update them
-    GetRc(&rcLoc, cooLocal);
-    if (!_fActive)
-    {
-        rc = rcLoc;
-        rc.ypTop = LwMul(lnNew, _dypLine);
-        if (clnIns == clnDel)
-            rc.ypBottom = LwMul(lnNew + clnIns, _dypLine);
-        InvalRc(&rc);
+    MMByteTextRowChanges change;
+    TextSelectionGraphicsHost host(this);
+    const auto status = mm_byte_text_refresh_edit(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, cchIns, cchDel,
+                                                  &_selection, &SelectionHost::services, &host, &change);
+    host.Rethrow();
+    if (status < 0)
         return;
-    }
+    if (status == 0)
+        Warn("Reformatting failed");
 
-    dypIns = LwMul(clnIns, _dypLine);
-    dypDel = LwMul(clnDel, _dypLine);
-    yp = LwMul(lnNew, _dypLine);
-    rc = rcLoc;
-    rc.ypTop = yp;
-    rc.ypBottom = yp + LwMin(dypIns, dypDel);
-    if (_clnDisp > lnNew + clnIns - clnDel && clnIns != clnDel)
-    {
-        // have some bits to blt vertically
-        rc = rcLoc;
-        rc.ypTop = yp + LwMin(dypIns, dypDel);
-        Scroll(&rc, 0, dypIns - dypDel, kginDraw);
-        rc.ypBottom = rc.ypTop;
-        rc.ypTop = yp;
-    }
-    if (!rc.FEmpty())
-        InvalRc(&rc, kginDraw);
-
-    _caretColumn.valid = 0;
+    RC bounds;
+    GetRc(&bounds, cooLocal);
+    const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+    MMTextRedraw redraw;
+    mm_byte_text_edit_redraw(&change, &view, _clnDisp, _dypLine, _fActive, &redraw);
+    TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
 }
 
 struct TextDocumentByteStreamDisplay::EditHost : ClipboardViewHost

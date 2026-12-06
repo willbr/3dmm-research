@@ -385,4 +385,5 @@ void mm_rich_text_reflow_redraw(const MMRichTextReflow *damage, const MMPixelRec
     redraw->invalidate_mode = !active ? MM_GRAPHICS_DAMAGE_DEFAULT :
                               clear || mark ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_DRAW;
     redraw->invalidate_needed = !active || (dirty.left < dirty.right && dirty.top < dirty.bottom);
+    redraw->reset_column = active != 0;
 }

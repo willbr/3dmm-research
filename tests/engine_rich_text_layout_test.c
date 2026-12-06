@@ -728,6 +728,7 @@ static int test_rich_text_reflow_redraw(void)
         CHECK(redraw.invalidate.left == view.left && redraw.invalidate.right == view.right);
         CHECK(redraw.invalidate.top == cases[i].top && redraw.invalidate.bottom == cases[i].bottom);
         CHECK(redraw.invalidate_needed == cases[i].redraw && redraw.invalidate_mode == cases[i].mode);
+        CHECK(redraw.reset_column == cases[i].active);
         CHECK(redraw.scroll_y == cases[i].scroll_y);
         if (redraw.scroll_y)
         {

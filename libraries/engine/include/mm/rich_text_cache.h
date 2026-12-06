@@ -2,8 +2,8 @@
 #ifndef MM_ENGINE_RICH_TEXT_CACHE_H
 #define MM_ENGINE_RICH_TEXT_CACHE_H
 #include "collections.h"
-#include "pixel_raster.h"
 #include "rich_text_layout.h"
+#include "text_selection.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,12 +75,7 @@ typedef struct MMRichTextReflowServices
 int mm_rich_text_cache_reflow(MMRichTextLineCache *, MMI32 character, MMI32 inserted, MMI32 deleted,
                               const MMRichTextReflowServices *, MMRichTextViewport *, MMRichTextReflow *);
 
-typedef struct MMRichTextRedraw
-{
-    MMPixelRect scroll, invalidate;
-    MMI32 scroll_y;
-    int scroll_mode, invalidate_mode, invalidate_needed;
-} MMRichTextRedraw;
+typedef MMTextRedraw MMRichTextRedraw;
 
 /* Plan a vertical scroll and redraw in view coordinates. Apply the scroll,
  * if any, before invalidating the requested rectangle. */
