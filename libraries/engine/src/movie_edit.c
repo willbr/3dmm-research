@@ -47,6 +47,59 @@ void mm_movie_view_dispose(MMMovieViewState *view, const MMMovieViewReleaseServi
     mm_actor_record_gesture_discard(&view->recording);
 }
 
+#define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
+#define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)
+
+int mm_movie_view_draw(const MMMovieViewState *view, const MMPixelRect *clip, int show_pose,
+                       const MMMovieViewDrawServices *s)
+{
+    MMMovieViewDrawRequest request = {0};
+    int status;
+    if (clip->right > view->width)
+    {
+        request.bounds = *clip;
+        request.bounds.left = (MMI32)view->width;
+        DRAW_TRY(FILL_MARGIN);
+    }
+    if (clip->bottom > view->height)
+    {
+        request.bounds = *clip;
+        request.bounds.top = (MMI32)view->height;
+        DRAW_TRY(FILL_MARGIN);
+    }
+    DRAW_TRY(HAS_SCENE);
+    if (!status)
+    {
+        request.bounds.left = request.bounds.top = 0;
+        request.bounds.right = (MMI32)view->width;
+        request.bounds.bottom = (MMI32)view->height;
+        return DRAW_CALL(FILL_EMPTY);
+    }
+
+    DRAW_TRY(RENDER_WORLD);
+    request.bounds = *clip;
+    DRAW_TRY(BLIT_WORLD);
+    request.bounds = view->text_frame;
+    if (request.bounds.left < request.bounds.right && request.bounds.top < request.bounds.bottom)
+        DRAW_TRY(TEXT_FRAME);
+    if (show_pose)
+    {
+        DRAW_TRY(READ_POSE);
+        if (status)
+        {
+            mm_word_divide(request.pose.dxr, 65536L, 0, &request.pose.dxr);
+            mm_word_divide(request.pose.dyr, 65536L, 0, &request.pose.dyr);
+            mm_word_divide(request.pose.dzr, 65536L, 0, &request.pose.dzr);
+            request.x = request.y = 4;
+            DRAW_TRY(POSE_LABEL);
+        }
+    }
+    return 1;
+}
+
+#undef DRAW_TRY
+#undef DRAW_CALL
+
 int mm_movie_view_undo(const MMDocumentUndo *undo, int redo, const MMMovieViewUndoServices *s)
 {
     int status = s->cue(s->context, redo ? MM_MOVIE_TOOL_REDO : MM_MOVIE_TOOL_UNDO);

@@ -3394,66 +3394,66 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    RC rcDest;
-
-    //
-    // Clear non-rendering areas
-    //
-    if (prcClip->xpRight > _viewState.width)
+    struct DrawHost : DocumentStorageHost
     {
-        rcDest = *prcClip;
-        rcDest.xpLeft = _viewState.width;
-        pgnv->FillRc(&rcDest, kacrWhite);
-    }
-    if (prcClip->ypBottom > _viewState.height)
-    {
-        rcDest = *prcClip;
-        rcDest.ypTop = _viewState.height;
-        pgnv->FillRc(&rcDest, kacrWhite);
-    }
+        PMovie movie;
+        PGraphicsEnvironment graphics;
+        DrawHost(PMovie movie, PGraphicsEnvironment graphics)
+            : DocumentStorageHost(nullptr), movie(movie), graphics(graphics) {}
+    } host(Pmvie(), pgnv);
 
-    //
-    // Render
-    //
-    if (Pmvie()->Pscen() != pvNil)
-    {
-        Pmvie()->RenderWorld();
-        Pmvie()->Pbwld()->Draw(pgnv, prcClip, 0, 0);
-
-        //
-        // This draws a currently being dragged out text box frame.
-        //
-        if (!_rcFrame.FEmpty())
-        {
-            pgnv->FrameRcApt(&_rcFrame, &vaptLtGray, kacrBlack, kacrWhite);
-        }
-
-        //
-        // Numeric pose readout for selected actor (UI-2). Shows world X/Y/Z
-        // of the primary selection in the top-left of the viewport when the
-        // toggle is on (Product Info dialog).
-        //
-        if (_fShowPoseReadout)
-        {
-            PActor pactrSel = Pmvie()->Pscen()->PactrSelected();
-            if (pactrSel != pvNil && pactrSel->Pbody() != pvNil)
+    const MMMovieViewDrawServices services{&host, [](void *context, MMMovieViewDrawOperation operation,
+                                                   MMMovieViewDrawRequest *request) {
+        auto &h = *static_cast<DrawHost *>(context);
+        return h.Guard([&] {
+            const auto &bounds = request->bounds;
+            RC rc(bounds.left, bounds.top, bounds.right, bounds.bottom);
+            switch (operation)
             {
-                // Read live BRender transform so the readout tracks during
-                // drag. Actor::GetXyzWorld reads committed path data and is
-                // stale until mouseup.
-                String stn;
-                const auto origin = mm_body_origin(&mm_body_owner_state(pactrSel->Pbody())->shape);
-                stn.FFormatSz(PszLit("X=%d Y=%d Z=%d"), BrScalarToInt(origin.dxr), BrScalarToInt(origin.dyr),
-                              BrScalarToInt(origin.dzr));
-                pgnv->DrawStn(&stn, 4, 4, kacrBlack, kacrWhite);
+            case MM_MOVIE_DRAW_FILL_MARGIN:
+                h.graphics->FillRc(&rc, kacrWhite);
+                break;
+            case MM_MOVIE_DRAW_FILL_EMPTY:
+                h.graphics->FillRc(&rc, kacrBlack);
+                break;
+            case MM_MOVIE_DRAW_HAS_SCENE:
+                return int(h.movie->Pscen() != nullptr);
+            case MM_MOVIE_DRAW_RENDER_WORLD:
+                h.movie->RenderWorld();
+                break;
+            case MM_MOVIE_DRAW_BLIT_WORLD:
+                h.movie->Pbwld()->Draw(h.graphics, &rc, 0, 0);
+                break;
+            case MM_MOVIE_DRAW_TEXT_FRAME:
+                h.graphics->FrameRcApt(&rc, &vaptLtGray, kacrBlack, kacrWhite);
+                break;
+            case MM_MOVIE_DRAW_READ_POSE:
+            {
+                const auto scene = h.movie->Pscen();
+                const auto actor = scene ? scene->PactrSelected() : nullptr;
+                const auto body = actor ? actor->Pbody() : nullptr;
+                if (!body)
+                    return 0;
+                // The live transform tracks movement before the route is committed.
+                request->pose = mm_body_origin(&mm_body_owner_state(body)->shape);
+                break;
             }
-        }
-    }
-    else
-    {
-        rcDest.Set(0, 0, _viewState.width, _viewState.height);
-        pgnv->FillRc(&rcDest, kacrBlack);
-    }
+            case MM_MOVIE_DRAW_POSE_LABEL:
+            {
+                String label;
+                const auto &pose = request->pose;
+                label.FFormatSz(PszLit("X=%d Y=%d Z=%d"), static_cast<int>(pose.dxr), static_cast<int>(pose.dyr),
+                                static_cast<int>(pose.dzr));
+                h.graphics->DrawStn(&label, request->x, request->y, kacrBlack, kacrWhite);
+                break;
+            }
+            }
+            return 1;
+        });
+    }};
+    const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
+    mm_movie_view_draw(&_viewState, &clip, _fShowPoseReadout, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************

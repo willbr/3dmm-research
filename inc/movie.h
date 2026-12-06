@@ -171,7 +171,6 @@ class MovieView : public MovieView_PAR
     long _grfcust;        // Options in effect when mouse was down.
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
     long _cmidTool;     // Costume id associated with current tool.
-    RC _rcFrame;         // Frame for creating a text box.
 
     AbstractColor _acr;         // Color for painting text.
     long _onn;        // Font for text

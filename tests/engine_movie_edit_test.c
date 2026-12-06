@@ -2204,6 +2204,96 @@ static int view_tool_tag(void)
     return 0;
 }
 
+typedef struct ViewDrawProbe
+{
+    char effects[9];
+    MMMovieViewDrawRequest requests[8];
+    int count, scene, pose, fail_at;
+} ViewDrawProbe;
+
+static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMMovieViewDrawRequest *request)
+{
+    static const char effects[] = "MESRBTPL";
+    ViewDrawProbe *probe = (ViewDrawProbe *)context;
+    if (probe->count == (int)(sizeof(probe->requests) / sizeof(probe->requests[0])))
+        return -8;
+    probe->requests[probe->count] = *request;
+    probe->effects[probe->count++] = effects[operation];
+    if (probe->count == probe->fail_at)
+        return -9;
+    if (operation == MM_MOVIE_DRAW_HAS_SCENE)
+        return probe->scene;
+    if (operation == MM_MOVIE_DRAW_READ_POSE)
+    {
+        request->pose.dxr = 131071L;
+        request->pose.dyr = -131071L;
+        request->pose.dzr = -2147483647L - 1;
+        return probe->pose;
+    }
+    return 1;
+}
+
+static int view_draw_rect(const MMPixelRect *rect, MMI32 left, MMI32 top, MMI32 right, MMI32 bottom)
+{
+    return rect->left == left && rect->top == top && rect->right == right && rect->bottom == bottom;
+}
+
+static int view_drawing(void)
+{
+    MMMovieViewState view = {0};
+    ViewDrawProbe probe = {0};
+    MMMovieViewDrawServices services = {NULL, view_draw_call};
+    const MMPixelRect overflow = {51, 43, 280, 121};
+    const MMPixelRect inside = {17, 21, 260, 100};
+    const MMPixelRect outside_right = {263, 25, 280, 100};
+    const MMPixelRect outside_bottom = {40, 108, 220, 119};
+    const MMPixelRect frame = {8, 11, 45, 47};
+    const MMMovieViewDrawRequest *label;
+    int n;
+
+    services.context = &probe;
+    mm_movie_view_init(&view, 260, 100);
+    view.text_frame = frame;
+    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMSE"));
+    CHECK(view_draw_rect(&probe.requests[0].bounds, 260, 43, 280, 121));
+    CHECK(view_draw_rect(&probe.requests[1].bounds, 51, 100, 280, 121));
+    CHECK(view_draw_rect(&probe.requests[3].bounds, 0, 0, 260, 100));
+
+    memset(&probe, 0, sizeof(probe));
+    CHECK(mm_movie_view_draw(&view, &outside_right, 0, &services) == 1 && !strcmp(probe.effects, "MSE"));
+    CHECK(view_draw_rect(&probe.requests[0].bounds, 260, 25, 280, 100));
+    memset(&probe, 0, sizeof(probe));
+    CHECK(mm_movie_view_draw(&view, &outside_bottom, 0, &services) == 1 && !strcmp(probe.effects, "MSE"));
+    CHECK(view_draw_rect(&probe.requests[0].bounds, 40, 100, 220, 119));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.scene = 1;
+    view.text_frame.bottom = view.text_frame.top;
+    CHECK(mm_movie_view_draw(&view, &inside, 0, &services) == 1 && !strcmp(probe.effects, "SRB"));
+    CHECK(view_draw_rect(&probe.requests[2].bounds, 17, 21, 260, 100));
+    memset(&probe, 0, sizeof(probe));
+    probe.scene = 1;
+    CHECK(mm_movie_view_draw(&view, &inside, 1, &services) == 1 && !strcmp(probe.effects, "SRBP"));
+
+    memset(&probe, 0, sizeof(probe));
+    probe.scene = probe.pose = 1;
+    view.text_frame = frame;
+    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMSRBTPL"));
+    CHECK(view_draw_rect(&probe.requests[4].bounds, 51, 43, 280, 121));
+    CHECK(view_draw_rect(&probe.requests[5].bounds, 8, 11, 45, 47));
+    label = &probe.requests[7];
+    CHECK(label->x == 4 && label->y == 4 && label->pose.dxr == 1 && label->pose.dyr == -1 && label->pose.dzr == -32768L);
+
+    for (n = 1; n <= 8; ++n)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.scene = probe.pose = 1;
+        probe.fail_at = n;
+        CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == -9 && probe.count == n);
+    }
+    return 0;
+}
+
 typedef struct ToolSwitchProbe
 {
     MMMovieViewState view;
@@ -3524,8 +3614,8 @@ static int view_undo_commands(void)
 
 int main(void)
 {
-    if (view_lifecycle() || view_tool_tag() || view_tool_switch() || hover_cursors() || hover_clipboard() ||
-        hover_listener() ||
+    if (view_lifecycle() || view_tool_tag() || view_drawing() || view_tool_switch() || hover_cursors() ||
+        hover_clipboard() || hover_listener() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||

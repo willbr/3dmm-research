@@ -34123,3 +34123,32 @@ and kept the same comparisons against retail pixels. Playback suite
 `20261206T060820Z-e349a797` completed six static and scrolling caption
 runs and kept all 24 prior retail comparison statuses. All nine Studio
 V3dmm checks passed, and all six VMM outputs matched the preceding build.
+
+## C89 Studio movie-view drawing (6 December 2026)
+
+The engine fixture checks the exact rectangles and order of right and
+bottom margin fills, the empty canvas, the world render and blit, and
+the text-box drag frame. It covers the missing-selection pose path,
+signed fixed-point conversion toward zero, and failure at each draw
+step.
+
+Live Studio showed the pose label at original and 2x resolution. The
+pixels outside the label area stayed the same, and the label disappeared
+after clearing the selection. All five viewport captures matched the
+preceding build. The 2x movie-only workflow passed ordinary playback
+through a dissolve, Shift+Play, Space pause and resume, frozen and
+scrolling captions, Escape, and window restoration. All six idle Studio
+captures from the original and 2x presentations matched.
+
+The changed C source and fixture compiled in strict C89 on Windows x86
+and x64 and Linux x64. Marcus rebuilt and relaunched. The portable run
+passed 79 of 80 checks, and `movie-save-load` passed on isolated retry
+after the intermittent template construction mismatch. Classic Win32
+passed all 21 x64 checks and all six x86 checks. Native SDL passed 18 of
+19 and reproduced the existing System font metrics failure in `font-gdi`.
+
+All 260 seek canvases matched the preceding Studio and Marcus captures
+and kept the same comparisons against retail pixels. Playback suite
+`20261206T061538Z-ccd629d3` completed six static and scrolling caption
+runs and kept all 24 prior retail comparison statuses. All nine Studio
+V3dmm checks passed, and all six VMM outputs matched the preceding build.

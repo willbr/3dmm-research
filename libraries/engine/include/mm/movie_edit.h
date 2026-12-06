@@ -10,6 +10,7 @@
 #include "movie_rollcall.h"
 #include "movie_scene.h"
 #include "movie_undo.h"
+#include "pixel_raster.h"
 #include "scene_control.h"
 #include "scene_edit.h"
 #include "scene_selection.h"
@@ -170,6 +171,7 @@ extern "C"
         long width, height, tool;
         int respect_ground, text_mode, mouse_down_seen, listener_over_scene, pause_until_click;
         MMTag tool_tag;
+        MMPixelRect text_frame;
         void *tool_template;
         void *listener_actor;
         MMMoviePointerState pointer;
@@ -195,6 +197,29 @@ extern "C"
     void mm_movie_view_set_tool_tag(MMMovieViewState *, const MMTag *, const MMTagServices *);
     /* Release view-owned resources before base document-view teardown. */
     void mm_movie_view_dispose(MMMovieViewState *, const MMMovieViewReleaseServices *);
+
+    typedef enum MMMovieViewDrawOperation
+    {
+        MM_MOVIE_DRAW_FILL_MARGIN, MM_MOVIE_DRAW_FILL_EMPTY, MM_MOVIE_DRAW_HAS_SCENE,
+        MM_MOVIE_DRAW_RENDER_WORLD, MM_MOVIE_DRAW_BLIT_WORLD, MM_MOVIE_DRAW_TEXT_FRAME,
+        MM_MOVIE_DRAW_READ_POSE, MM_MOVIE_DRAW_POSE_LABEL
+    } MMMovieViewDrawOperation;
+    typedef struct MMMovieViewDrawRequest
+    {
+        MMPixelRect bounds;
+        MMActorPoint pose;
+        MMI32 x, y;
+    } MMMovieViewDrawRequest;
+    typedef struct MMMovieViewDrawServices
+    {
+        void *context;
+        /* READ_POSE returns 1 and writes the live fixed-point origin if
+         * the selection has a body. POSE_LABEL receives whole world units.
+         * A negative host error stops drawing. */
+        int (*call)(void *, MMMovieViewDrawOperation, MMMovieViewDrawRequest *);
+    } MMMovieViewDrawServices;
+    int mm_movie_view_draw(const MMMovieViewState *, const MMPixelRect *clip, int show_pose,
+                           const MMMovieViewDrawServices *);
 
     typedef struct MMMovieViewUndoServices
     {

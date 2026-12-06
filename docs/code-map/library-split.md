@@ -6305,6 +6305,13 @@ it before the remaining edit records. The Studio sound browsers read the
 tag when reopening a selection and clear it when the selected sound is
 deleted.
 
+`movie_edit.c` also orders viewport drawing. It fills the margins,
+chooses between the empty canvas and the scene, renders before copying
+the world buffer, and adds the text-box frame and selected actor pose
+in that order. The pose uses the live body origin and C89 converts it
+to whole world units. Studio binds its graphics port and font for the
+final draw operations.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It
