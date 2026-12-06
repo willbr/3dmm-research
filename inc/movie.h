@@ -168,17 +168,12 @@ class MovieView : public MovieView_PAR
     LegacyUlong _superSizeRgbSerial = 0;
 #endif
 
-    long _xpPrev;         // X location of the mouse.
-    long _ypPrev;         // Y location of the mouse.
-    BRS _dzrPrev;         // Z motion of the "mouse" (arrow keys)
     long _grfcust;        // Options in effect when mouse was down.
     PCursor _pcursDefault;  // Default cursor for when a tool is not applicable.
     TAG _tagTool{MM_MOVIE_VIEW_NO_TOOL_TAG, nullptr, 0, 0}; // Tag associated with current tool.
     long _cmidTool;     // Costume id associated with current tool.
-    ulong _tsLastSample; // Last time mouse/kbd sampled
     RC _rcFrame;         // Frame for creating a text box.
 
-    MMActorMatrix _mouseAxes{{{rOne, rZero, rZero}, {rZero, rZero, rOne}, {rZero, -rOne, rZero}}};
     bool _fPause : 1;             // fTrue if pausing play until a click.
 
     AbstractColor _acr;         // Color for painting text.
@@ -193,6 +188,7 @@ class MovieView : public MovieView_PAR
     struct HoverHost;
     struct TrackHost;
     struct PressHost;
+    struct DragHost;
     struct ClipboardHost
     {
         MovieView *view;
@@ -201,16 +197,14 @@ class MovieView : public MovieView_PAR
     static MMMovieClipboardServices _ClipboardServices(ClipboardHost *host);
     void _ClipboardClick(int tool, bool hitActor);
 
-    void _PositionActr(const MMActorPoint &delta);
-    void _SampleActorDrag(const CMD_MOUSE &pointer, const MMActorPoint &mouse, const MMActorPoint &world);
+    void _SampleActorDrag(const MMSceneActorPointerInput &pointer, const MMMovieActorDragInput &sample);
     int _MouseDown(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking);
-    void _MouseDrag(CMD_MOUSE *pcmd);
+    int _MouseDrag(CMD_MOUSE *pcmd);
     bool _FMouseUp(CMD_MOUSE *pcmd);
     void _CancelMouseRecording();
 
     void _DiscardMoveUndo();
     MMActorRecordGestureServices _RecordGestureServices();
-    bool _FRecordTemplateMatches(PActor actor);
 
     void _ActorClicked(PActor pactr, bool fDown);
     MMSceneActorPointerView _ActorPointerView();
@@ -288,10 +282,9 @@ class MovieView : public MovieView_PAR
     void WarpCursToCenter(void);
     void WarpCursToActor(PActor pactr);
     void AdjustCursor(long xp, long yp);
-    void MouseToWorld(MMActorPoint &delta, bool recording);
     void SetAxis(BRS rgrAxis[3][3])
     {
-        BltPb(rgrAxis, _mouseAxes.m, size(BRS) * 9);
+        BltPb(rgrAxis, _viewState.pointer.axes.m, size(BRS) * 9);
     }
     void SetFRecordDefault(bool f)
     {

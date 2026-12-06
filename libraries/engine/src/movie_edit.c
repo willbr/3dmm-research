@@ -4,18 +4,23 @@
 #include "mm/actor_motion.h"
 #include "mm/actor_transform_edit.h"
 #include "mm/actor_undo.h"
+#include "mm/background_camera.h"
+#include "mm/pixel_raster.h"
 #include "mm/scene_content.h"
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
+#include "mm/text_resource.h"
 #include "mm/wide.h"
 
 void mm_movie_view_init(MMMovieViewState *view, long width, long height)
 {
+    static const MMActorMatrix axes = {{{65536L, 0, 0}, {0, 0, 65536L}, {0, -65536L, 0}, {0, 0, 0}}};
     view->recording.replace = 1;
     view->respect_ground = 0;
     view->width = width;
     view->height = height;
     view->tool = MM_MOVIE_TOOL_COMPOSE;
+    view->pointer.axes = axes;
 }
 
 void mm_movie_view_dispose(MMMovieViewState *view, MMI32 tool_source, const MMMovieViewReleaseServices *s)
@@ -640,6 +645,7 @@ int mm_movie_view_mouse_down(MMMovieViewState *view, const MMMoviePressInput *in
         request->pointer.shift = (input->modifiers & MM_RECORD_GESTURE_SHIFT) != 0;
         PRESS_TRY(PICK_ACTOR);
     }
+    mm_movie_view_anchor_pointer(view, input->x, input->y);
     PRESS_TRY(REMEMBER_POINTER);
     status = movie_press_tool(view, request, s);
     if (status < 0)
@@ -658,6 +664,195 @@ int mm_movie_view_mouse_down(MMMovieViewState *view, const MMMoviePressInput *in
 
 #undef PRESS_TRY
 #undef PRESS_CALL
+
+void mm_movie_view_anchor_pointer(MMMovieViewState *view, MMI32 x, MMI32 y)
+{
+    view->pointer.x = x;
+    view->pointer.y = y;
+    view->pointer.depth = 0;
+}
+
+void mm_movie_view_center_pointer(MMMovieViewState *view)
+{
+    mm_movie_view_anchor_pointer(view, (MMI32)(view->width / 2), (MMI32)(view->height / 2));
+}
+
+int mm_movie_view_adjust_pointer(MMMovieViewState *view, MMI32 x, MMI32 y, const MMPixelRect *bounds)
+{
+    const int inset = 50;
+    if (x >= mm_fixed_add(bounds->left, inset) && x < mm_fixed_sub(bounds->right, inset) &&
+        y >= mm_fixed_add(bounds->top, inset) && y < mm_fixed_sub(bounds->bottom, inset))
+    {
+        mm_movie_view_anchor_pointer(view, x, y);
+        return 0;
+    }
+    mm_movie_view_center_pointer(view);
+    return 1;
+}
+
+int mm_movie_view_record_template_matches(const MMMovieViewState *view, const MMTemplateOwner *actor_template)
+{
+    const MMTemplateOwner *tool_template = view->tool_template;
+    return actor_template == tool_template ||
+        (tool_template && actor_template && mm_template_owner_has_flag(tool_template, MM_TEMPLATE_TEXT) &&
+         mm_template_owner_has_flag(actor_template, MM_TEMPLATE_TEXT));
+}
+
+#define DRAG_CALL(operation) s->call(s->context, MM_MOVIE_DRAG_##operation, request)
+#define DRAG_TRY(operation) do { status = DRAG_CALL(operation); if (status < 0) return status; } while (0)
+
+static int movie_drag_transform(long tool)
+{
+    switch (tool)
+    {
+    case MM_MOVIE_TOOL_COMPOSE: return MM_MOVIE_DRAG_COMPOSE;
+    case MM_MOVIE_TOOL_ROTATE_X: return MM_MOVIE_DRAG_ROTATE_X;
+    case MM_MOVIE_TOOL_ROTATE_Y: return MM_MOVIE_DRAG_ROTATE_Y;
+    case MM_MOVIE_TOOL_ROTATE_Z: return MM_MOVIE_DRAG_ROTATE_Z;
+    case MM_MOVIE_TOOL_RESIZE: return MM_MOVIE_DRAG_RESIZE;
+    case MM_MOVIE_TOOL_SQUASH_STRETCH: return MM_MOVIE_DRAG_SQUASH;
+    default: return -1;
+    }
+}
+
+static int movie_drag_tool(MMMovieViewState *view, MMMovieDragRequest *request, const MMMovieDragServices *s)
+{
+    const int transform = movie_drag_transform(view->tool);
+    int status, result;
+    if (transform >= 0)
+    {
+        request->sample.tool = transform;
+        DRAG_TRY(TRANSFORM);
+        return 1;
+    }
+    switch (view->tool)
+    {
+    case MM_MOVIE_TOOL_PLACE:
+        DRAG_TRY(PLACE_ACTOR);
+        if (status)
+        {
+            DRAG_TRY(WORLD_DIRTY);
+            DRAG_TRY(MARK_VIEWS);
+            DRAG_TRY(CAMERA);
+            mm_background_reuse_place(request->camera);
+        }
+        DRAG_TRY(ADJUST_POINTER);
+        break;
+
+    case MM_MOVIE_TOOL_RECORD_SAME_ACTION:
+        DRAG_TRY(CLOCK);
+        if (!mm_movie_view_record_template_matches(view, request->actor->runtime.template_object))
+            break;
+        DRAG_TRY(RECORD);
+        result = status;
+        if (result == MM_RECORD_GESTURE_FRAME || result == MM_RECORD_GESTURE_POINT)
+        {
+            DRAG_TRY(UPDATE_SCROLLBARS);
+            if (result == MM_RECORD_GESTURE_POINT)
+                DRAG_TRY(ADJUST_POINTER);
+        }
+        if (result == MM_RECORD_GESTURE_CANCELLED)
+            DRAG_TRY(RECORD_CANCELLED);
+        if (result != MM_RECORD_GESTURE_IDLE)
+            DRAG_TRY(MARK_VIEWS);
+        break;
+
+    case MM_MOVIE_TOOL_DEFAULT:
+    case MM_MOVIE_TOOL_SELECT_ACTOR:
+    case MM_MOVIE_TOOL_DELETE_SCENE:
+    case MM_MOVIE_TOOL_DELETE_ACTOR:
+    case MM_MOVIE_TOOL_CHOP_SCENE:
+    case MM_MOVIE_TOOL_CHOP_SCENE_BACK:
+    case MM_MOVIE_TOOL_CUT_OBJECT:
+    case MM_MOVIE_TOOL_COPY_OBJECT:
+    case MM_MOVIE_TOOL_PASTE_OBJECT:
+    case MM_MOVIE_TOOL_COPY_ROUTE:
+    case MM_MOVIE_TOOL_TEXT_COLOR:
+    case MM_MOVIE_TOOL_TEXT_BACKGROUND:
+    case MM_MOVIE_TOOL_TEXT_MOVE:
+    case MM_MOVIE_TOOL_TEXT_FONT:
+    case MM_MOVIE_TOOL_TEXT_SIZE:
+    case MM_MOVIE_TOOL_TEXT_STORY:
+    case MM_MOVIE_TOOL_TEXT_CREDIT:
+    case MM_MOVIE_TOOL_TEXT_STYLE:
+    case MM_MOVIE_TOOL_ACTOR_EASEL:
+    case MM_MOVIE_TOOL_SOUNDER:
+    case MM_MOVIE_TOOL_LOOPER:
+    case MM_MOVIE_TOOL_MATCHER:
+    case MM_MOVIE_TOOL_SOONER_LATER:
+    case MM_MOVIE_TOOL_NORMALIZE_ROTATION:
+    case MM_MOVIE_TOOL_NORMALIZE_SIZE:
+    case MM_MOVIE_TOOL_COSTUME:
+        break;
+
+    default:
+        DRAG_TRY(UNKNOWN);
+        break;
+    }
+    return 1;
+}
+
+int mm_movie_view_mouse_drag(MMMovieViewState *view, const MMMovieDragInput *input, const MMMovieDragServices *s)
+{
+    MMMovieDragRequest drag = {0};
+    MMMovieDragRequest *request = &drag;
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    MMActorPoint actor_position;
+    int status;
+
+    DRAG_TRY(IS_PLAYING);
+    if (status)
+        return 0;
+    DRAG_TRY(IS_MINIMIZED);
+    if (status)
+        return 0;
+    DRAG_TRY(HAS_SCENE);
+    if (!status)
+        return 0;
+    request->pointer.x = input->x;
+    request->pointer.y = input->y;
+    if (view->selection.target || view->selection.cancelled)
+    {
+        request->pointer.tool = mm_movie_view_actor_pointer_tool(view->tool);
+        DRAG_TRY(RESOLVE_SELECTION);
+        if (status)
+            return 0;
+    }
+    DRAG_TRY(SELECTED_ACTOR);
+    if (!request->actor)
+        return 0;
+
+    request->sample.mouse = mm_actor_mouse_delta(input->x, input->y, view->pointer.x, view->pointer.y,
+                                                view->pointer.depth);
+    if (s->keyboard_depth)
+    {
+        DRAG_TRY(CLOCK);
+        DRAG_TRY(DEPTH_KEYS);
+        request->sample.mouse.dzr = mm_actor_mouse_key_depth(request->sample.mouse.dzr,
+            request->tick - view->pointer.last_sample, request->up, request->down);
+        if ((request->up || request->down) && view->tool == MM_MOVIE_TOOL_RECORD_SAME_ACTION)
+            mm_actor_record_gesture_filter_axes(&view->recording, request->actor->runtime.recording.recording,
+                                                &request->sample.mouse);
+        view->pointer.depth = request->sample.mouse.dzr;
+        DRAG_TRY(CLOCK);
+        view->pointer.last_sample = request->tick;
+    }
+
+    DRAG_TRY(CAMERA);
+    request->sample.world = request->sample.mouse;
+    mm_actor_mouse_to_world(&request->sample.world, &view->pointer.axes, &request->camera->mouse,
+                            view->tool == MM_MOVIE_TOOL_RECORD_SAME_ACTION);
+    mm_actor_world_position(&request->actor->runtime.state, request->actor->track.route, &actor_position, &motion);
+    mm_actor_scale_drag_depth(&request->sample.world, actor_position.dzr, request->camera->position.dzr);
+    request->modifiers = input->modifiers;
+    request->sample.command = (input->press_modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
+    request->sample.shift = (input->press_modifiers & MM_RECORD_GESTURE_SHIFT) != 0;
+    request->sample.ground = view->respect_ground;
+    return movie_drag_tool(view, request, s);
+}
+
+#undef DRAG_TRY
+#undef DRAG_CALL
 
 static void changed(int bars, const MMMovieEditServices *s)
 {

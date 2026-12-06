@@ -6250,6 +6250,15 @@ sound, and view invalidation. A missed or already armed Sooner/Later
 press only redraws after sampling the pointer. Studio supplies native
 operations for actor selection, cursor sampling, and client panels.
 
+C89 routes movie-view drag samples after the playback, minimized, scene,
+and deferred selection checks. It owns the pointer anchor and axes,
+Windows depth accumulation, camera conversion, and distance scaling.
+Placement invalidates views and reuses the placement point after a
+successful move. Transform samples use the press modifiers. Recording
+samples use the current modifiers and dispatch scrollbar, cursor, and
+cancellation feedback according to the result. Studio supplies the clock,
+native key state, and physical cursor warp.
+
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,
 immediate actor or text-box paste, or a tool that acts on the next click. It

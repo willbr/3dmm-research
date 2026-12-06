@@ -40,6 +40,7 @@ Actors, Text boxes, etc.
 #include "mm/actor_archive.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_sound_archive.h"
+#include "mm/pixel_raster.h"
 #include "engine_sound_writer.h"
 ASSERTNAME
 
@@ -63,11 +64,6 @@ static_assert(int(witNil) == MM_PLAYBACK_WAIT_NONE && int(witUntilClick) == MM_P
               "Playback enum contract");
 
 const ChildChunkID kchidGstSource = 1;
-
-//
-// How many pixels from edge to warp cursor back to center
-//
-const long kdpInset = 50;
 
 //
 //
@@ -3482,8 +3478,7 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 
 /***************************************************************************
  *
- * Warps the cursor to the center of this gob.  Also sets _xpPrev and
- * _ypPrev so that future mouse deltas are from the center.
+ * Warps the cursor to the center of this gob and anchors the next sample there.
  *
  * Parameters:
  *	None.
@@ -3496,14 +3491,8 @@ void MovieView::WarpCursToCenter(void)
 {
     AssertThis(0);
 
-    PT pt;
-
-    _xpPrev = _viewState.width / 2;
-    _ypPrev = _viewState.height / 2;
-    _dzrPrev = rZero;
-    pt.xp = _xpPrev;
-    pt.yp = _ypPrev;
-    vpappb->PositionCurs(this, pt.xp, pt.yp);
+    mm_movie_view_center_pointer(&_viewState);
+    vpappb->PositionCurs(this, _viewState.pointer.x, _viewState.pointer.y);
 }
 
 /***************************************************************************
@@ -3532,8 +3521,7 @@ void MovieView::WarpCursToActor(PActor pactr)
  *
  * Call this function when you have the cursor hidden and you want to
  * "reset" its position after using the mouse position to adjust an actor.
- * It updates _xpPrev and _ypPrev.  Then, if the cursor has gone outside
- * the gob, it warps the cursor to the center of the gob.  This way, the
+ * It updates the pointer anchor and recenters the cursor near the edge. The
  * actor doesn't seem to hit an invisible "wall" just because the (hidden)
  * cursor has hit the edge of the screen.
  *
@@ -3551,32 +3539,9 @@ void MovieView::AdjustCursor(long xp, long yp)
     RC rc;
 
     GetRc(&rc, cooLocal);
-    rc.Inset(kdpInset, kdpInset); // warp before the cursor gets close to the gob's edge
-    if (rc.FPtIn(xp, yp))
-    {
-        _xpPrev = xp;
-        _ypPrev = yp;
-        _dzrPrev = rZero;
-    }
-    else
-    {
-        WarpCursToCenter();
-    }
-}
-
-/***************************************************************************
- *
- * Converts from mouse coordinates to world coordinates
- *
- * The delta uses signed 16.16 pixels on input and world units on return.
- *
- **************************************************************************/
-void MovieView::MouseToWorld(MMActorPoint &delta, bool recording)
-{
-    AssertThis(0);
-
-    const auto camera = mm_background_owner_camera(Pmvie()->Pscen()->Pbkgd());
-    mm_actor_mouse_to_world(&delta, &_mouseAxes, &camera->mouse, recording);
+    const MMPixelRect bounds{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
+    if (mm_movie_view_adjust_pointer(&_viewState, xp, yp, &bounds))
+        vpappb->PositionCurs(this, _viewState.pointer.x, _viewState.pointer.y);
 }
 
 bool MovieView::_fKbdDelayed = fFalse;
@@ -3701,7 +3666,7 @@ struct MovieView::TrackHost : DocumentStorageHost
                 vpappb->ConfineCurs(view);
                 break;
             case MM_MOVIE_TRACK_SAMPLE_CLOCK:
-                view->_tsLastSample = TsCurrent();
+                view->_viewState.pointer.last_sample = TsCurrent();
                 break;
             case MM_MOVIE_TRACK_SLOW_KEYS:
                 SlowKeyboardRepeat();
@@ -3709,8 +3674,7 @@ struct MovieView::TrackHost : DocumentStorageHost
             case MM_MOVIE_TRACK_DOWN:
                 return view->_MouseDown(host.command, host.services);
             case MM_MOVIE_TRACK_DRAG:
-                view->_MouseDrag(host.command);
-                break;
+                return view->_MouseDrag(host.command);
             case MM_MOVIE_TRACK_UP:
                 return int(view->_FMouseUp(host.command));
             case MM_MOVIE_TRACK_CANCEL_RECORDING:
@@ -3942,31 +3906,6 @@ bool MovieView::FCmdTrackMouse(PCMD_MOUSE pcmd)
 
 /***************************************************************************
  *
- * Handle positioning an actor when the place tool is in effect.
- *
- * Parameters:
- *  delta - the change in position in worldspace
- *
- * Returns:
- *  None.
- *
- **************************************************************************/
-void MovieView::_PositionActr(const MMActorPoint &delta)
-{
-    AssertThis(0);
-    Assert(Tool() == toolPlace, "Wrong tool in effect");
-
-    auto scene = Pmvie()->Pscen();
-    if (scene->FMoveActorPlacement(_viewState.placement, delta, FRespectGround()))
-    {
-        Pmvie()->Pbwld()->MarkDirty();
-        Pmvie()->MarkViews();
-        mm_background_reuse_place(mm_background_owner_camera(scene->Pbkgd()));
-    }
-}
-
-/***************************************************************************
- *
  * Notify script that an actor was clicked.  Note that we sometimes call
  * this function with fDown fFalse even though the user hasn't mouseup'ed
  * yet, because of bringing up easels on mousedown.
@@ -4123,11 +4062,8 @@ struct MovieView::PressHost : DocumentStorageHost
                 break;
             }
             case MM_MOVIE_PRESS_REMEMBER_POINTER:
-                view->_xpPrev = host.command->xp;
-                view->_ypPrev = host.command->yp;
-                view->_dzrPrev = rZero;
                 view->_grfcust = host.command->grfcust;
-                view->_tsLastSample = TsCurrent();
+                view->_viewState.pointer.last_sample = TsCurrent();
                 break;
             case MM_MOVIE_PRESS_HAS_SOUND_TAG:
                 return int(view->_tagTool.sid != ksidInvalid);
@@ -4254,20 +4190,8 @@ void MovieView::_DiscardMoveUndo()
     mm_actor_drag_undo_discard(&_viewState.drag.undo, &undo);
 }
 
-void MovieView::_SampleActorDrag(const CMD_MOUSE &pointer, const MMActorPoint &mouse, const MMActorPoint &world)
+void MovieView::_SampleActorDrag(const MMSceneActorPointerInput &pointer, const MMMovieActorDragInput &sample)
 {
-    int tool;
-    switch (Tool())
-    {
-    case toolRotateX: tool = MM_MOVIE_DRAG_ROTATE_X; break;
-    case toolRotateY: tool = MM_MOVIE_DRAG_ROTATE_Y; break;
-    case toolRotateZ: tool = MM_MOVIE_DRAG_ROTATE_Z; break;
-    case toolResize: tool = MM_MOVIE_DRAG_RESIZE; break;
-    case toolSquashStretch: tool = MM_MOVIE_DRAG_SQUASH; break;
-    default: tool = MM_MOVIE_DRAG_COMPOSE; break;
-    }
-    const MMMovieActorDragInput sample{tool, (_grfcust & fcustCmd) != 0, (_grfcust & fcustShift) != 0,
-                                      _viewState.respect_ground, mouse, world};
     auto movie = Pmvie();
     const auto edit = movie->_EditServices();
     const auto undo = ActorMoveGroupUndo::DragUndoServices(movie);
@@ -4277,7 +4201,7 @@ void MovieView::_SampleActorDrag(const CMD_MOUSE &pointer, const MMActorPoint &m
     {
         PMovieView view;
         long x, y;
-    } feedback{this, pointer.xp, pointer.yp};
+    } feedback{this, pointer.x, pointer.y};
     const MMMovieActorDragServices services{
         &selection, &actors, &edit, &undo, &feedback,
         [](void *p) {
@@ -4307,170 +4231,114 @@ MMActorRecordGestureServices MovieView::_RecordGestureServices()
     return services;
 }
 
-bool MovieView::_FRecordTemplateMatches(PActor actor)
+struct MovieView::DragHost : DocumentStorageHost
 {
-    auto tmpl = actor->Ptmpl();
-    auto toolTemplate = static_cast<PTemplate>(_viewState.tool_template);
-    return tmpl == toolTemplate || (toolTemplate && mm_template_owner_has_flag(toolTemplate, MM_TEMPLATE_TEXT) &&
-                                   mm_template_owner_has_flag(tmpl, MM_TEMPLATE_TEXT));
-}
+    MovieView *view;
+    PScene scene = nullptr;
+    PActor actor = nullptr;
 
-/***************************************************************************
- *
- * Handle Mouse drag (mouse move while button down)
- *
- * Parameters:
- *  pcmd - The mouse command
- *
- * Returns:
- *  None.
- *
- **************************************************************************/
-void MovieView::_MouseDrag(CMD_MOUSE *pcmd)
+    explicit DragHost(MovieView *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Call(void *context, MMMovieDragOperation operation, MMMovieDragRequest *request)
+    {
+        auto &host = *static_cast<DragHost *>(context);
+        auto view = host.view;
+        auto movie = view->Pmvie();
+        return host.Guard([&] {
+            switch (operation)
+            {
+            case MM_MOVIE_DRAG_IS_PLAYING:
+                return int(movie->FPlaying());
+            case MM_MOVIE_DRAG_IS_MINIMIZED:
+                return int(movie->Pmcc()->FMinimized());
+            case MM_MOVIE_DRAG_HAS_SCENE:
+                AssertPo(movie, 0);
+                host.scene = movie->Pscen();
+                AssertNilOrPo(host.scene, 0);
+                return int(host.scene != nullptr);
+            case MM_MOVIE_DRAG_RESOLVE_SELECTION:
+            {
+                const auto selection = host.scene->_SelectionServices();
+                const auto actors = Actor::_OwnerServices();
+                const auto undo = ActorMoveGroupUndo::DragUndoServices(movie);
+                return mm_scene_actor_pointer_drag(&view->_viewState.selection, &request->pointer,
+                                                   &view->_viewState.drag.undo, &selection, &actors, &undo);
+            }
+            case MM_MOVIE_DRAG_SELECTED_ACTOR:
+                host.actor = host.scene->PactrSelected();
+                AssertNilOrPo(host.actor, 0);
+                request->actor = host.actor ? &host.actor->_owner : nullptr;
+                break;
+            case MM_MOVIE_DRAG_CLOCK:
+                request->tick = TsCurrent();
+                break;
+            case MM_MOVIE_DRAG_DEPTH_KEYS:
+#ifdef WIN
+                request->up = GetKeyState(VK_UP) < 0;
+                request->down = GetKeyState(VK_DOWN) < 0;
+#endif
+                break;
+            case MM_MOVIE_DRAG_CAMERA:
+#ifdef MAC
+                if (!request->camera)
+                    RawRtn();
+#endif
+                request->camera = mm_background_owner_camera(host.scene->Pbkgd());
+                break;
+            case MM_MOVIE_DRAG_PLACE_ACTOR:
+                return int(host.scene->FMoveActorPlacement(view->_viewState.placement, request->sample.world,
+                                                           request->sample.ground != 0));
+            case MM_MOVIE_DRAG_WORLD_DIRTY:
+                movie->Pbwld()->MarkDirty();
+                break;
+            case MM_MOVIE_DRAG_MARK_VIEWS:
+                movie->MarkViews();
+                break;
+            case MM_MOVIE_DRAG_ADJUST_POINTER:
+                view->AdjustCursor(request->pointer.x, request->pointer.y);
+                break;
+            case MM_MOVIE_DRAG_TRANSFORM:
+                view->_SampleActorDrag(request->pointer, request->sample);
+                break;
+            case MM_MOVIE_DRAG_RECORD:
+            {
+                const auto recording = view->_RecordGestureServices();
+                const auto actorRecording = host.actor->_RecordServices();
+                return mm_actor_record_gesture_sample(&view->_viewState.recording, &request->sample.world,
+                    request->modifiers, request->sample.ground, request->tick, &actorRecording, &recording);
+            }
+            case MM_MOVIE_DRAG_UPDATE_SCROLLBARS:
+                movie->Pmcc()->UpdateScrollbars();
+                break;
+            case MM_MOVIE_DRAG_RECORD_CANCELLED:
+                movie->Pmcc()->Recording(false, view->FRecordDefault());
+                break;
+            case MM_MOVIE_DRAG_UNKNOWN:
+                Bug("Tool unknown on mouse move");
+                break;
+            }
+            return 1;
+        });
+    }
+};
+
+int MovieView::_MouseDrag(CMD_MOUSE *pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PMovie pmvie;
-    PScene pscen;
-    PActor pactr = pvNil;
-    BRS zrActr, zrCam;
-
-    if (Pmvie()->FPlaying() || Pmvie()->Pmcc()->FMinimized())
-    {
-        //
-        // If we are in the middle of playing, or been minimized, ignore mouse dragging.
-        //
-        return;
-    }
-
-    pmvie = Pmvie();
-    AssertPo(pmvie, 0);
-    pscen = pmvie->Pscen();
-    AssertNilOrPo(pscen, 0);
-
-    if (pvNil == pscen)
-    {
-        return;
-    }
-
-    if (_viewState.selection.target || _viewState.selection.cancelled)
-    {
-        const MMSceneActorPointerInput input{pcmd->xp, pcmd->yp, mm_movie_view_actor_pointer_tool(Tool()), 0};
-        const auto selection = pscen->_SelectionServices();
-        const auto actors = Actor::_OwnerServices();
-        const auto undo = ActorMoveGroupUndo::DragUndoServices(pmvie);
-        if (mm_scene_actor_pointer_drag(&_viewState.selection, &input, &_viewState.drag.undo, &selection, &actors, &undo))
-            return;
-    }
-
-    pactr = pscen->PactrSelected();
-
-    AssertNilOrPo(pactr, 0);
-
-    if (pactr == pvNil)
-    {
-        return;
-    }
-
-    auto mouse = mm_actor_mouse_delta(pcmd->xp, pcmd->yp, _xpPrev, _ypPrev, _dzrPrev);
 #ifdef WIN
-    const auto elapsed = TsCurrent() - _tsLastSample;
-    const bool up = GetKeyState(VK_UP) < 0;
-    const bool down = GetKeyState(VK_DOWN) < 0;
-    mouse.dzr = mm_actor_mouse_key_depth(mouse.dzr, elapsed, up, down);
-    if ((up || down) && Tool() == toolRecordSameAction)
-        mm_actor_record_gesture_filter_axes(&_viewState.recording, pactr->FIsModeRecord(), &mouse);
-    _dzrPrev = mouse.dzr;
-    _tsLastSample = TsCurrent();
+    const bool keyboardDepth = true;
+#else
+    const bool keyboardDepth = false;
 #endif
-#ifdef MAC
-    RawRtn();
-#endif
-
-    auto world = mouse;
-    MouseToWorld(world, Tool() == toolRecordSameAction);
-
-    //
-    // Scale movement based on selected actor
-    //
-    pactr->GetXyzWorld(pvNil, pvNil, &zrActr);
-    zrCam = mm_background_owner_camera(pscen->Pbkgd())->position.dzr;
-    mm_actor_scale_drag_depth(&world, zrActr, zrCam);
-
-    switch (Tool())
-    {
-    default:
-        Bug("Tool unknown on mouse move");
-        break;
-
-    case toolDefault:
-    case toolActorSelect:
-        break;
-
-    case toolSceneNuke:
-    case toolActorNuke:
-    case toolSceneChop:
-    case toolSceneChopBack:
-    case toolCutObject:
-    case toolCopyObject:
-    case toolPasteObject:
-    case toolCopyRte:
-    case toolTboxPaintText:
-    case toolTboxFillBkgd:
-    case toolTboxMove:
-    case toolTboxFont:
-    case toolTboxSize:
-    case toolTboxStory:
-    case toolTboxCredit:
-    case toolTboxStyle:
-    case toolActorEasel:
-    case toolSounder:
-    case toolLooper:
-    case toolMatcher:
-        break;
-
-    case toolPlace:
-        _PositionActr(world);
-        AdjustCursor(pcmd->xp, pcmd->yp);
-        break;
-
-    case toolCompose:
-    case toolRotateX:
-    case toolRotateY:
-    case toolRotateZ:
-    case toolResize:
-    case toolSquashStretch:
-        _SampleActorDrag(*pcmd, mouse, world);
-        break;
-
-    case toolSoonerLater:
-    case toolNormalizeRot:
-    case toolNormalizeSize:
-    case toolCostumeCmid:
-        break;
-
-    case toolRecordSameAction: {
-        const auto now = TsCurrent();
-        if (!_FRecordTemplateMatches(pactr))
-            break;
-        const auto recording = _RecordGestureServices();
-        const auto actorRecording = pactr->_RecordServices();
-        const int result = mm_actor_record_gesture_sample(&_viewState.recording,
-            &world, RecordGestureModifiers(pcmd->grfcust), _viewState.respect_ground, now, &actorRecording, &recording);
-        if (result == MM_RECORD_GESTURE_FRAME || result == MM_RECORD_GESTURE_POINT)
-        {
-            Pmvie()->Pmcc()->UpdateScrollbars();
-            if (result == MM_RECORD_GESTURE_POINT)
-                AdjustCursor(pcmd->xp, pcmd->yp);
-        }
-        if (result == MM_RECORD_GESTURE_CANCELLED)
-            Pmvie()->Pmcc()->Recording(false, FRecordDefault());
-        if (result != MM_RECORD_GESTURE_IDLE)
-            Pmvie()->MarkViews();
-    }
-    break;
-    }
+    DragHost host(this);
+    const MMMovieDragInput input{pcmd->xp, pcmd->yp, RecordGestureModifiers(pcmd->grfcust),
+                                 RecordGestureModifiers(_grfcust)};
+    const MMMovieDragServices services{&host, keyboardDepth, DragHost::Call};
+    const int status = mm_movie_view_mouse_drag(&_viewState, &input, &services);
+    host.Rethrow();
+    return status;
 }
 
 /***************************************************************************
@@ -4604,7 +4472,7 @@ bool MovieView::_FMouseUp(CMD_MOUSE *pcmd)
         break;
 
     case toolRecordSameAction: {
-        if (pactr != pvNil && !_FRecordTemplateMatches(pactr))
+        if (pactr != pvNil && !mm_movie_view_record_template_matches(&_viewState, pactr->Ptmpl()))
             break;
         if (pactr && pactr == _viewState.recording.actor)
         {

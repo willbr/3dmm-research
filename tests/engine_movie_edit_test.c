@@ -2,7 +2,10 @@
 #include "mm/movie_edit.h"
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
+#include "mm/background_camera.h"
+#include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
+#include "mm/text_resource.h"
 #include "actor_stage_owner_fixture.h"
 #include "chunk_seed_fixture.h"
 #include "movie_scene_session_fixture.h"
@@ -2832,10 +2835,193 @@ static int view_mouse_down(void)
 #undef PRESS_GUARD
 #undef PRESS
 
+typedef struct ViewDragProbe
+{
+    MMMovieViewState view;
+    MMActorOwner actor;
+    MMBackgroundCameraState camera;
+    MMMovieDragRequest last;
+    int calls[16], count, fail_at;
+    int playing, minimized, scene, consumed, selected, placed, up, down, record_result;
+    MMU32 tick;
+} ViewDragProbe;
+
+static int view_drag_call(void *context, MMMovieDragOperation operation, MMMovieDragRequest *request)
+{
+    ViewDragProbe *probe = context;
+    probe->calls[probe->count++] = operation;
+    if (probe->count == probe->fail_at)
+        return -95;
+    switch (operation)
+    {
+    case MM_MOVIE_DRAG_IS_PLAYING: return probe->playing;
+    case MM_MOVIE_DRAG_IS_MINIMIZED: return probe->minimized;
+    case MM_MOVIE_DRAG_HAS_SCENE: return probe->scene;
+    case MM_MOVIE_DRAG_RESOLVE_SELECTION: return probe->consumed;
+    case MM_MOVIE_DRAG_SELECTED_ACTOR: request->actor = probe->selected ? &probe->actor : NULL; break;
+    case MM_MOVIE_DRAG_DEPTH_KEYS: request->up = probe->up; request->down = probe->down; break;
+    case MM_MOVIE_DRAG_CLOCK: request->tick = probe->tick; probe->tick += 10; break;
+    case MM_MOVIE_DRAG_CAMERA: request->camera = &probe->camera; break;
+    case MM_MOVIE_DRAG_PLACE_ACTOR: return probe->placed;
+    case MM_MOVIE_DRAG_RECORD: probe->last = *request; return probe->record_result;
+    default: break;
+    }
+    probe->last = *request;
+    return 1;
+}
+
+#define DRAG(op) MM_MOVIE_DRAG_##op
+#define DRAG_GUARD DRAG(IS_PLAYING), DRAG(IS_MINIMIZED), DRAG(HAS_SCENE)
+#define DRAG_SELECTED DRAG_GUARD, DRAG(SELECTED_ACTOR)
+#define DRAG_KEYBOARD DRAG(CLOCK), DRAG(DEPTH_KEYS), DRAG(CLOCK)
+#define DRAG_RECORD_SAMPLE DRAG_SELECTED, DRAG_KEYBOARD, DRAG(CAMERA), DRAG(CLOCK)
+#define EXPECT_DRAG(sequence) \
+    CHECK(probe.count == (int)(sizeof(sequence) / sizeof(sequence[0])) && \
+          !memcmp(probe.calls, sequence, sizeof(sequence)))
+
+static int view_mouse_drag(void)
+{
+    static const int playing[] = {DRAG(IS_PLAYING)};
+    static const int minimized[] = {DRAG(IS_PLAYING), DRAG(IS_MINIMIZED)};
+    static const int no_scene[] = {DRAG_GUARD};
+    static const int deferred[] = {DRAG_GUARD, DRAG(RESOLVE_SELECTION)};
+    static const int no_actor[] = {DRAG_SELECTED};
+    static const int rotate[] = {DRAG_GUARD, DRAG(RESOLVE_SELECTION), DRAG(SELECTED_ACTOR), DRAG(CAMERA), DRAG(TRANSFORM)};
+    static const int placed[] = {DRAG_SELECTED, DRAG(CAMERA), DRAG(PLACE_ACTOR), DRAG(WORLD_DIRTY), DRAG(MARK_VIEWS),
+                                DRAG(CAMERA), DRAG(ADJUST_POINTER)};
+    static const int refused[] = {DRAG_SELECTED, DRAG(CAMERA), DRAG(PLACE_ACTOR), DRAG(ADJUST_POINTER)};
+    static const int mismatch[] = {DRAG_RECORD_SAMPLE};
+    static const int point[] = {DRAG_RECORD_SAMPLE, DRAG(RECORD), DRAG(UPDATE_SCROLLBARS), DRAG(ADJUST_POINTER),
+                               DRAG(MARK_VIEWS)};
+    static const int cancelled[] = {DRAG_RECORD_SAMPLE, DRAG(RECORD), DRAG(RECORD_CANCELLED), DRAG(MARK_VIEWS)};
+    static const int cel[] = {DRAG_RECORD_SAMPLE, DRAG(RECORD), DRAG(MARK_VIEWS)};
+    static const MMPixelRect bounds = {0, 0, 544, 306};
+    const MMI32 world_scale = mm_fixed_mul(163840L, 72089L);
+    ViewDragProbe probe = {0};
+    MMMovieDragInput input = {91, 59, MM_RECORD_GESTURE_COMMAND, MM_RECORD_GESTURE_SHIFT};
+    MMMovieDragServices services;
+    MMActorRoutePoint route = {{0, 0, 0}, 0};
+    MMTemplateOwnerHost host = {0};
+    MMTemplateOwner *text, *other_text;
+    int fault;
+    services.context = &probe;
+    services.keyboard_depth = 0;
+    services.call = view_drag_call;
+
+    mm_movie_view_init(&probe.view, 544, 306);
+    mm_movie_view_center_pointer(&probe.view);
+    CHECK(probe.view.pointer.x == 272 && probe.view.pointer.y == 153);
+    probe.view.pointer.depth = 123;
+    CHECK(mm_movie_view_adjust_pointer(&probe.view, 50, 50, &bounds) == 0);
+    CHECK(probe.view.pointer.x == 50 && probe.view.pointer.y == 50 && !probe.view.pointer.depth);
+    CHECK(mm_movie_view_adjust_pointer(&probe.view, 494, 50, &bounds) == 1);
+    CHECK(probe.view.pointer.x == 272 && probe.view.pointer.y == 153);
+    mm_movie_view_anchor_pointer(&probe.view, 90, 60);
+
+    probe.playing = 1;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 0);
+    EXPECT_DRAG(playing);
+    probe.count = probe.playing = 0;
+    probe.minimized = 1;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 0);
+    EXPECT_DRAG(minimized);
+    probe.count = probe.minimized = 0;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 0);
+    EXPECT_DRAG(no_scene);
+    probe.count = 0;
+    probe.scene = probe.view.selection.cancelled = probe.consumed = 1;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 0);
+    EXPECT_DRAG(deferred);
+    probe.count = probe.view.selection.cancelled = probe.consumed = 0;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 0);
+    EXPECT_DRAG(no_actor);
+
+    mm_actor_owner_init(&probe.actor);
+    CHECK(mm_actor_track_create(&probe.actor.track, NULL, 0, NULL));
+    CHECK(mm_actor_path_insert(probe.actor.track.route, 0, &route));
+    probe.camera.mouse.m[0][0] = probe.camera.mouse.m[1][1] = probe.camera.mouse.m[2][2] = 65536L;
+    probe.camera.position.dzr = -250 * 65536L;
+    probe.count = 0;
+    probe.selected = probe.view.selection.cancelled = probe.view.respect_ground = 1;
+    probe.view.tool = MM_MOVIE_TOOL_ROTATE_Y;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(rotate);
+    CHECK(probe.last.pointer.tool == MM_SCENE_POINTER_TRANSFORM && probe.last.sample.tool == MM_MOVIE_DRAG_ROTATE_Y);
+    CHECK(probe.last.sample.mouse.dxr == 65536L && probe.last.sample.mouse.dyr == 65536L);
+    CHECK(probe.last.sample.world.dxr == mm_fixed_mul(1310L, world_scale) && !probe.last.sample.world.dyr);
+    CHECK(probe.last.sample.world.dzr == mm_fixed_mul(-1310L, world_scale));
+    CHECK(probe.last.sample.shift && !probe.last.sample.command && probe.last.sample.ground);
+    probe.count = probe.view.selection.cancelled = 0;
+    probe.placed = 1;
+    probe.camera.next_point = 7;
+    probe.camera.last_point = 3;
+    probe.view.tool = MM_MOVIE_TOOL_PLACE;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(placed);
+    CHECK(probe.camera.next_point == 3);
+    probe.count = probe.placed = 0;
+    probe.camera.next_point = 7;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(refused);
+    CHECK(probe.camera.next_point == 7);
+
+    host.name_unit = 1;
+    text = mm_template_owner_create(&host, 1);
+    other_text = mm_template_owner_create(&host, 1);
+    CHECK(text && other_text);
+    mm_template_owner_state(text)->flags = MM_TEMPLATE_TEXT;
+    mm_template_owner_state(other_text)->flags = MM_TEMPLATE_TEXT;
+    services.keyboard_depth = 1;
+    probe.count = 0;
+    probe.up = probe.actor.runtime.recording.recording = 1;
+    probe.view.tool = MM_MOVIE_TOOL_RECORD_SAME_ACTION;
+    probe.actor.runtime.template_object = text;
+    probe.tick = 200;
+    probe.view.pointer.last_sample = 100;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(mismatch);
+    CHECK(!mm_movie_view_record_template_matches(&probe.view, text));
+    CHECK(probe.view.pointer.last_sample == 210 && probe.view.pointer.depth > 4 * 65536L);
+    probe.count = 0;
+    probe.view.tool_template = other_text;
+    probe.record_result = MM_RECORD_GESTURE_POINT;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(point);
+    CHECK(!probe.last.sample.mouse.dxr && !probe.last.sample.mouse.dyr && probe.last.sample.mouse.dzr > 4 * 65536L);
+    CHECK(probe.last.modifiers == MM_RECORD_GESTURE_COMMAND && probe.last.tick == 250);
+    probe.count = 0;
+    probe.record_result = MM_RECORD_GESTURE_CEL;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(cel);
+    probe.count = 0;
+    probe.record_result = MM_RECORD_GESTURE_CANCELLED;
+    CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == 1);
+    EXPECT_DRAG(cancelled);
+
+    for (fault = 1; fault <= (int)(sizeof(cancelled) / sizeof(cancelled[0])); ++fault)
+    {
+        probe.fail_at = fault;
+        probe.count = 0;
+        CHECK(mm_movie_view_mouse_drag(&probe.view, &input, &services) == -95);
+        CHECK(probe.count == fault && !memcmp(probe.calls, cancelled, fault * sizeof(cancelled[0])));
+    }
+    mm_template_owner_release(other_text);
+    mm_template_owner_release(text);
+    mm_actor_track_dispose(&probe.actor.track, NULL);
+    return 0;
+}
+
+#undef EXPECT_DRAG
+#undef DRAG_RECORD_SAMPLE
+#undef DRAG_KEYBOARD
+#undef DRAG_SELECTED
+#undef DRAG_GUARD
+#undef DRAG
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_switch() || hover_cursors() || hover_clipboard() || hover_listener() ||
-        view_track_mouse() || view_mouse_down() ||
+        view_track_mouse() || view_mouse_down() || view_mouse_drag() ||
         registration() || choosing() || actor_edits() ||
         costume_batch() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())

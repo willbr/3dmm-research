@@ -159,12 +159,19 @@ extern "C"
         MM_MOVIE_TOOL_COUNT
     } MMMovieViewTool;
     enum { MM_MOVIE_VIEW_NO_TOOL_TAG = -1 };
+    typedef struct MMMoviePointerState
+    {
+        MMI32 x, y, depth;
+        MMU32 last_sample;
+        MMActorMatrix axes;
+    } MMMoviePointerState;
     typedef struct MMMovieViewState
     {
         long width, height, tool;
         int respect_ground, text_mode, mouse_down_seen, listener_over_scene;
         void *tool_template;
         void *listener_actor;
+        MMMoviePointerState pointer;
         MMMovieActorDrag drag;
         MMActorPlacementState placement;
         MMActorRecordGesture recording;
@@ -305,6 +312,13 @@ extern "C"
     int mm_movie_view_actor_pointer_tool(long tool);
     int mm_movie_view_mouse_down(MMMovieViewState *, const MMMoviePressInput *, const MMMoviePressServices *);
 
+    struct MMPixelRect;
+    void mm_movie_view_anchor_pointer(MMMovieViewState *, MMI32 x, MMI32 y);
+    void mm_movie_view_center_pointer(MMMovieViewState *);
+    /* Anchor at the sample or recenter near an edge. Returns 1 when the
+     * host needs to warp the physical cursor to the new anchor. */
+    int mm_movie_view_adjust_pointer(MMMovieViewState *, MMI32 x, MMI32 y, const struct MMPixelRect *bounds);
+
     typedef struct MMMovieActorDragInput
     {
         int tool, command, shift, ground;
@@ -328,6 +342,43 @@ extern "C"
      * synchronously in the original cursor, sound and invalidation order. */
     void mm_movie_actor_drag_sample(MMMovieActorDrag *, const MMMovieActorDragInput *,
                                     const MMMovieActorDragServices *);
+
+    typedef enum MMMovieDragOperation
+    {
+        MM_MOVIE_DRAG_IS_PLAYING, MM_MOVIE_DRAG_IS_MINIMIZED, MM_MOVIE_DRAG_HAS_SCENE,
+        MM_MOVIE_DRAG_RESOLVE_SELECTION, MM_MOVIE_DRAG_SELECTED_ACTOR, MM_MOVIE_DRAG_CLOCK,
+        MM_MOVIE_DRAG_DEPTH_KEYS, MM_MOVIE_DRAG_CAMERA, MM_MOVIE_DRAG_PLACE_ACTOR,
+        MM_MOVIE_DRAG_WORLD_DIRTY, MM_MOVIE_DRAG_MARK_VIEWS,
+        MM_MOVIE_DRAG_ADJUST_POINTER, MM_MOVIE_DRAG_TRANSFORM, MM_MOVIE_DRAG_RECORD,
+        MM_MOVIE_DRAG_UPDATE_SCROLLBARS, MM_MOVIE_DRAG_RECORD_CANCELLED, MM_MOVIE_DRAG_UNKNOWN
+    } MMMovieDragOperation;
+    typedef struct MMMovieDragInput
+    {
+        MMI32 x, y;
+        unsigned modifiers, press_modifiers; /* MM_RECORD_GESTURE_* */
+    } MMMovieDragInput;
+    struct MMBackgroundCameraState;
+    typedef struct MMMovieDragRequest
+    {
+        MMSceneActorPointerInput pointer;
+        MMMovieActorDragInput sample;
+        const struct MMActorOwner *actor;
+        struct MMBackgroundCameraState *camera;
+        MMU32 tick;
+        unsigned modifiers;
+        int up, down;
+    } MMMovieDragRequest;
+    typedef struct MMMovieDragServices
+    {
+        void *context;
+        int keyboard_depth;
+        /* Selection and camera reads publish borrowed pointers. A resolved
+         * selection can consume the sample. RECORD returns the gesture result.
+         * Negative host errors stop the sequence. */
+        int (*call)(void *, MMMovieDragOperation, MMMovieDragRequest *);
+    } MMMovieDragServices;
+    int mm_movie_view_mouse_drag(MMMovieViewState *, const MMMovieDragInput *, const MMMovieDragServices *);
+    int mm_movie_view_record_template_matches(const MMMovieViewState *, const struct MMTemplateOwner *);
 
     enum
     {

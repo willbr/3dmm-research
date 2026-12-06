@@ -3609,9 +3609,12 @@ orders capture handoff before Listener and Action open their panels.
 C89 now routes movie-view mouse-down. It gates edits on playback and the
 open scene, picks actors where the tool uses them, sequences the active
 tool's effects, and publishes frame sound and redraws in order.
-Next, move movie-view drag routing into C89, including gesture guards,
-deferred selection, pointer sampling, and the dispatch to placement,
-transform, and recording operations.
+C89 now routes movie-view drag samples. It checks playback, minimized
+state and deferred selection before sampling, and owns the pointer
+anchor, depth timing, camera scaling, and tool dispatch.
+Next, move movie-view mouse-up tool routing into C89, including deferred
+selection release, playback pause, placement finish, recording commit,
+and Sooner/Later entry.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
