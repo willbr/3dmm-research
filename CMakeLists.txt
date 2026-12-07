@@ -1473,14 +1473,15 @@ target_include_directories(mm-archive PUBLIC "${PROJECT_SOURCE_DIR}/libraries/ar
 target_compile_features(mm-archive PUBLIC cxx_std_14)
 target_include_directories(mm-archive PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(mm-archive PRIVATE kauai-core mm-native-archive-file)
-add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_frame.c)
+add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL
+  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c)
 add_library(MM::PreviewFrame ALIAS mm-preview-frame)
 set_target_properties(mm-preview-frame PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")
 target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-movie-content mm-native-archive-file mm-brender-resources BRender::Libraries)
 add_library(mm-preview STATIC EXCLUDE_FROM_ALL
   libraries/archive/src/preview.cpp libraries/archive/src/preview_actor.cpp libraries/archive/src/preview_archive.cpp
-  libraries/archive/src/preview_presentation.cpp libraries/archive/src/preview_draft.c)
+  libraries/archive/src/preview_presentation.cpp)
 add_library(MM::Preview ALIAS mm-preview)
 set_target_properties(mm-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")

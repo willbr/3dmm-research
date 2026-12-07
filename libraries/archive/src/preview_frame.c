@@ -14,11 +14,13 @@
 #include "mm/private_archive_cache.h"
 #include "mm/scene_data.h"
 #include "mm/scene_edit.h"
+#include "mm/scene_reframe.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_events.h"
 #include "mm/text_resource.h"
 #include "model_renderer.h"
 #include "preview_actor_renderer.h"
+#include "preview_draft.h"
 #include "renderer_runtime.h"
 #include "scene_pick.h"
 #include "scene_renderer.h"
@@ -615,6 +617,8 @@ typedef struct FileActorDraft
 {
     MMPreviewSession *session;
     MMActorTrack track;
+    const MMPreviewTrackDraftArchive *archive;
+    int keep_route;
     MMBRenderPreviewActor binding;
     MMPreviewActorServices playback;
     MMPreviewActorEditServices edit;
@@ -627,10 +631,40 @@ static int capture_actor_track(void *context, const MMActorTrack *track, int wit
     return mm_actor_track_clone(&draft->track, track, draft->playback.tags) ? 1 : -1;
 }
 
+static int store_actor_track(void *context, const MMActorTrack *track, int with_route)
+{
+    const FileActorDraft *draft = context;
+    const MMPreviewTrackDraftArchive *archive = draft->archive;
+    return mm_preview_store_actor_tracks(archive->path, archive->profile, archive->creator, track,
+                                         with_route || draft->keep_route);
+}
+
 static int animation_sound_graph(void *context, const MMTag *tag, MMMovieSessionGraph *graph)
 {
     FileActorDraft *draft = context;
     return mm_preview_session_resolve_graph(draft->session, tag->sid, tag->type, tag->number, graph);
+}
+
+static MMPreviewActor *draft_actor(const MMPreviewSession *session, MMU32 index)
+{
+    const MMPreviewLive *live = &session->live;
+    return live->status.ready && live->actor_view == mm_preview_frame_file_actor_view ?
+        mm_preview_live_actor(live, index) : NULL;
+}
+
+static void bind_actor_draft(MMPreviewSession *session, MMPreviewActor *actor, FileActorDraft *draft,
+                             void (*diagnostic)(void *, int))
+{
+    draft->binding = file_actor_binding(session, NULL);
+    draft->binding.actor = actor;
+    draft->binding.diagnostic = diagnostic;
+    mm_brender_preview_actor_services(&draft->binding, &draft->playback);
+    draft->session = session;
+    draft->edit.context = draft;
+    draft->edit.playback = &draft->playback;
+    draft->edit.write = draft->archive ? store_actor_track : capture_actor_track;
+    draft->edit.sound_graph = animation_sound_graph;
+    mm_brender_preview_actor_edit_services(&draft->edit);
 }
 
 static MMPreviewActor *file_actor_draft(MMPreviewSession *session, MMU32 index, FileActorDraft *draft)
@@ -642,15 +676,7 @@ static MMPreviewActor *file_actor_draft(MMPreviewSession *session, MMU32 index, 
     actor = mm_preview_live_actor(live, index);
     if (!actor || actor->state.frame != live->publication.frame)
         return NULL;
-    draft->binding = file_actor_binding(session, NULL);
-    draft->binding.actor = actor;
-    mm_brender_preview_actor_services(&draft->binding, &draft->playback);
-    draft->session = session;
-    draft->edit.context = draft;
-    draft->edit.playback = &draft->playback;
-    draft->edit.write = capture_actor_track;
-    draft->edit.sound_graph = animation_sound_graph;
-    mm_brender_preview_actor_edit_services(&draft->edit);
+    bind_actor_draft(session, actor, draft, NULL);
     return actor;
 }
 
@@ -676,6 +702,51 @@ int mm_preview_frame_edit_actor_animation(MMPreviewSession *session, MMU32 index
     return mm_movie_scene_edits_animate(&session->scene_edits, &bounds, actor->number, &draft.track, draft.playback.tags,
                                         actor->header.first_frame, actor->header.last_frame, &range,
                                         session, apply_file_scene_edit);
+}
+
+int mm_preview_frame_write_actor_animation(MMPreviewSession *session, MMU32 index, const MMActorAnimation *request,
+                                           const MMPreviewTrackDraftArchive *archive, MMActorAnimationRange *range,
+                                           void (*diagnostic)(void *, int))
+{
+    FileActorDraft draft = {0};
+    MMPreviewActor *actor = draft_actor(session, index);
+    if (!actor || !request || !archive || !range)
+        return 0;
+    draft.archive = archive;
+    bind_actor_draft(session, actor, &draft, diagnostic);
+    return mm_preview_actor_write_animation(actor, request, range, &draft.edit);
+}
+
+int mm_preview_frame_write_actor_costumes(MMPreviewSession *session, MMU32 index, const MMPreviewCostumeEdits *edits,
+                                          const MMPreviewTrackDraftArchive *archive, int with_route,
+                                          void (*diagnostic)(void *, int))
+{
+    FileActorDraft draft = {0};
+    MMPreviewActor *actor = draft_actor(session, index);
+    MMPreviewCostumeCatalog catalog;
+    if (!actor || !edits || !archive)
+        return 0;
+    draft.archive = archive;
+    draft.keep_route = with_route;
+    bind_actor_draft(session, actor, &draft, diagnostic);
+    catalog = mm_brender_preview_actor_costumes(draft.binding.resources);
+    return mm_preview_actor_write_costumes(actor, edits, &catalog, &draft.edit);
+}
+
+int mm_preview_frame_write_reframed_actor(MMPreviewSession *session, MMU32 index, const MMSceneReframeTransform *change,
+                                          const MMPreviewTrackDraftArchive *archive, void (*diagnostic)(void *, int))
+{
+    const MMPreviewLive *live = &session->live;
+    FileActorDraft draft = {0};
+    MMPreviewActor *actor = draft_actor(session, index);
+    if (!actor || !live->status.scene || index >= live->original_actors || !change)
+        return MM_SCENE_REFRAME_ACTOR;
+    if (!archive)
+        return MM_SCENE_REFRAME_WRITE;
+    session->has_missing_resource = 0;
+    draft.archive = archive;
+    bind_actor_draft(session, actor, &draft, diagnostic);
+    return mm_preview_actor_write_reframed(actor, live->status.frame, change, &draft.edit);
 }
 
 int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MMI32 action, MMI32 cel, int freeze)

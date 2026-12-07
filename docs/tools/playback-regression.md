@@ -36988,3 +36988,23 @@ after mapping generated names and chunk numbers. SDL's V3dmm workflow
 passed all nine checks and reproduced six VMM bundles byte for byte.
 The C frame source compiled in strict C89 for Windows x86, Windows x64 with
 narrow and wide native paths, and Linux x64. Marcus rebuilt and relaunched.
+
+## C89 Preview actor track draft staging (7 December 2026)
+
+Action, costume, path recording and path tweak draft archives matched the
+previous build byte for byte. The actor draft trace also matched. It checks
+that a rejected write leaves the reported range untouched and that each
+operation preserves the live frame, sound cues and rendered pixels.
+
+Suite `20261207T164519Z-aae5fdf9` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 59 selected checks passed, including copying an edited actor into a new
+camera view, save/reopen and undo. The C frame and archive writer compiled
+in strict C89 for Windows x86, Windows x64 with narrow and wide native paths,
+and Linux x64. Marcus rebuilt and relaunched. All 23 native movie and archive
+outputs matched byte for byte. Three Marcus VMM exports matched after
+mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
+nine checks and reproduced six VMM bundles byte for byte.

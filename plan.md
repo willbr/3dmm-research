@@ -4020,8 +4020,12 @@ use the same C renderer binding as scene admission, including virtual scene
 removal. The C++ actor service table for these operations has been retired.
 Marcus's live animation timeline query now uses the C frame binding to
 select the actor, clone its track and replay the current scene range. The
-host formats action names and publishes the typed markers and spans. Next,
-use the C frame binding to stage Marcus's animation track drafts for editing.
+host formats action names and publishes the typed markers and spans. The C
+frame binding now also stages animation, costume and camera-reframe tracks
+through one native archive writer. It returns the animation range after a
+successful save. Marcus supplies the temporary file lease and publishes the
+staged edit. Next, move isolated actor action and costume renders onto the
+C frame binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -5,8 +5,6 @@
 #include "soc_core.h"
 #include "preview_actor_renderer.h"
 
-struct MMPreviewSession;
-
 namespace MM
 {
 namespace Internal
@@ -18,14 +16,12 @@ std::string PreviewActionName(const MMPreviewActor &, LegacyLong action);
 class PreviewActorView
 {
     struct Host;
-    struct DraftHost;
     MMPreviewActor &core;
     MMBRenderPreviewActor binding;
-    MMPreviewSession &session;
 
   public:
-    PreviewActorView(MMPreviewActor &actor, const MMBRenderPreviewActor &renderer, MMPreviewSession &owner)
-        : core(actor), binding(renderer), session(owner)
+    PreviewActorView(MMPreviewActor &actor, const MMBRenderPreviewActor &renderer)
+        : core(actor), binding(renderer)
     {
         binding.actor = &actor;
     }
@@ -41,10 +37,6 @@ class PreviewActorView
     LegacyLong ActionCelCount(LegacyLong action) const;
     int RenderAction(LegacyLong action, LegacyLong cel, float *clip, int *clipValid, const MMPreviewIsolatedView &);
     int RenderCostumes(const MMPreviewCostumeEdits &, MMI32 set, const MMPreviewIsolatedView &);
-    bool WriteAnimation(const MMActorAnimation &, const std::string &path, int &lastActorFrame,
-                        int &lastEditedFrame);
-    int WriteReframed(MMI32 frame, const MMSceneReframeTransform &, const std::string &path);
-    bool WriteCostumes(const MMPreviewCostumeEdits &, const std::string &path, bool withRoute);
     bool SetEventTrack(std::int32_t source);
     bool SetTextMaterial(std::int32_t source, std::uint32_t number);
     bool SetTextTemplate(std::int32_t source, std::uint32_t number);

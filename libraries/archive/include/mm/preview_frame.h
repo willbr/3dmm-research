@@ -14,6 +14,9 @@ extern "C" {
 
 struct BrRasterTriangle;
 struct MMActorAnimation;
+struct MMActorAnimationRange;
+struct MMPrivateArchiveProfile;
+struct MMSceneReframeTransform;
 struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
@@ -129,6 +132,24 @@ int mm_preview_frame_replay_placements(struct MMPreviewSession *, const struct M
 /* Commit an action, recorded route or position tweak at the current frame.
  * The request and its point reader are borrowed for this call. */
 int mm_preview_frame_edit_actor_animation(struct MMPreviewSession *, MMU32 index, const struct MMActorAnimation *);
+typedef struct MMPreviewTrackDraftArchive
+{
+    const char *path;
+    const struct MMPrivateArchiveProfile *profile;
+    MMU32 creator;
+} MMPreviewTrackDraftArchive;
+/* Evaluate a private edit and save its track to the borrowed UTF-8 archive
+ * path. All inputs and callbacks are synchronous. The animation range is
+ * published after a successful write. Animation and costume return 1, 0 on
+ * failure, or a negative actor-edit status. Reframe returns MM_SCENE_REFRAME. */
+int mm_preview_frame_write_actor_animation(struct MMPreviewSession *, MMU32 index, const struct MMActorAnimation *,
+                                           const MMPreviewTrackDraftArchive *, struct MMActorAnimationRange *,
+                                           void (*diagnostic)(void *, int issue));
+int mm_preview_frame_write_actor_costumes(struct MMPreviewSession *, MMU32 index, const MMPreviewCostumeEdits *,
+                                          const MMPreviewTrackDraftArchive *, int with_route,
+                                          void (*diagnostic)(void *, int issue));
+int mm_preview_frame_write_reframed_actor(struct MMPreviewSession *, MMU32 index, const struct MMSceneReframeTransform *,
+                                          const MMPreviewTrackDraftArchive *, void (*diagnostic)(void *, int issue));
 /* Author an action at the committed frame, optionally freezing the selected cel. */
 int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
 typedef struct MMPreviewFrameTimelineOutput

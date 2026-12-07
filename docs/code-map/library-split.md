@@ -2952,6 +2952,13 @@ to create, seek and release props. The C session clears the view when its
 active virtual scene is removed. Preview publishes the resulting info and
 translates the C status into its public error.
 
+The C frame library stages animation, costume and camera-reframe track
+drafts through the native archive writer. The same actor binding supplies
+the in-memory editor. Draft writes preserve the live actor and cues, keep
+the route when the edit requires it, and publish an animation range after
+the archive saves. The C++ adapter supplies the file profile and translates
+status. Marcus owns the file lease and edit history.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

@@ -3,11 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include "preview_actor.h"
-#include "mm/preview_session.h"
 #include "mm/preview_live.h"
 #include "preview_actor_renderer.h"
-#include "preview_draft.h"
-#include "private_archive_host.h"
 #undef size
 ASSERTNAME
 using namespace ActorEvent;
@@ -135,92 +132,6 @@ int PreviewActorView::RenderCostumes(const MMPreviewCostumeEdits &edits, MMI32 s
     const auto services = host.Services();
     const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
     return mm_preview_actor_costume_render(&core, set, &edits, &catalog, &services, &view);
-}
-struct PreviewActorView::DraftHost : PreviewActorView::Host
-{
-    const std::string &path;
-    bool readSound, keepRoute = false;
-    std::exception_ptr exception;
-
-    DraftHost(PreviewActorView *actor, const std::string &path, bool readSound = false)
-        : Host{actor}, path(path), readSound(readSound) {}
-
-    template <class F> int Guard(F f)
-    {
-        try
-        {
-            return f();
-        }
-        catch (const std::bad_alloc &)
-        {
-            exception = std::current_exception();
-            return -1;
-        }
-        catch (...)
-        {
-            exception = std::current_exception();
-            return -2;
-        }
-    }
-    bool Result(int result)
-    {
-        if (exception)
-            std::rethrow_exception(exception);
-        return Host::Result(result);
-    }
-
-    MMPreviewActorEditServices EditServices(const MMPreviewActorServices &playback)
-    {
-        MMPreviewActorEditServices s = {};
-        s.context = this;
-        s.playback = &playback;
-        s.write = [](void *p, const MMActorTrack *track, int withRoute) -> int {
-            auto &h = *static_cast<DraftHost *>(p);
-            const auto profile = KauaiPrivateArchiveProfile();
-            return mm_preview_store_actor_tracks(h.path.c_str(), &profile, kctgSoc, track, withRoute || h.keepRoute);
-        };
-        if (readSound)
-            s.sound_graph = [](void *p, const MMTag *tag, MMMovieSessionGraph *out) -> int {
-                auto &h = *static_cast<DraftHost *>(p);
-                return mm_preview_session_resolve_graph(&h.actor->session, tag->sid, tag->type, tag->number, out);
-            };
-        mm_brender_preview_actor_edit_services(&s);
-        return s;
-    }
-};
-
-bool PreviewActorView::WriteCostumes(const MMPreviewCostumeEdits &edits, const std::string &path, bool withRoute)
-{
-    DraftHost host(this, path);
-    host.keepRoute = withRoute;
-    const auto playback = host.Services();
-    const auto services = host.EditServices(playback);
-    const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
-    return host.Result(mm_preview_actor_write_costumes(&core, &edits, &catalog, &services));
-}
-
-bool PreviewActorView::WriteAnimation(const MMActorAnimation &edit, const std::string &path,
-                                  int &lastActorFrame, int &lastEditedFrame)
-{
-    DraftHost host(this, path, true);
-    const auto playback = host.Services();
-    const auto services = host.EditServices(playback);
-    MMActorAnimationRange range;
-    if (!host.Result(mm_preview_actor_write_animation(&core, &edit, &range, &services)))
-        return false;
-    lastActorFrame = range.actor_last;
-    lastEditedFrame = range.edited_last;
-    return true;
-}
-int PreviewActorView::WriteReframed(MMI32 frame, const MMSceneReframeTransform &change, const std::string &path)
-{
-    DraftHost host(this, path);
-    const auto playback = host.Services();
-    const auto services = host.EditServices(playback);
-    const int result = mm_preview_actor_write_reframed(&core, frame, &change, &services);
-    if (host.exception)
-        std::rethrow_exception(host.exception);
-    return result;
 }
 bool PreviewActorView::SetEventTrack(std::int32_t source)
 {

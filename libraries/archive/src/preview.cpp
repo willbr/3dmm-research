@@ -105,7 +105,7 @@ struct Preview::Impl
         Internal::PreviewActorView operator[](std::size_t i) const
         {
             auto *actor = static_cast<MMPreviewActor *>(mm_preview_live_actor(&owner->live, static_cast<MMU32>(i)));
-            return {*actor, owner->ActorBinding(), owner->session};
+            return {*actor, owner->ActorBinding()};
         }
     } actors = {this};
     const bool storedArchives;
@@ -380,9 +380,18 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
                                           int &lastActorFrame, int &lastEditedFrame, Error &error)
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-            _impl->actors[object].WriteAnimation(edit, path, lastActorFrame, lastEditedFrame)) ||
-        Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
+    MMActorAnimationRange range;
+    const int result = object < 0 ? 0 : mm_preview_frame_write_actor_animation(&_impl->session, object, &edit, &archive,
+                                                                               &range, EngineActorTimeline::Diagnostic);
+    if (result == -1)
+        throw std::bad_alloc();
+    if (result <= 0)
+        return Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
+    lastActorFrame = range.actor_last;
+    lastEditedFrame = range.edited_last;
+    return true;
 }
 std::uint32_t Preview::SceneActorCount() const
 {
@@ -390,10 +399,10 @@ std::uint32_t Preview::SceneActorCount() const
 }
 int Preview::WriteReframedActor(std::uint32_t object, const MMSceneReframeTransform &change, const std::string &path)
 {
-    if (object >= SceneActorCount() || object >= _impl->actors.size())
-        return MM_SCENE_REFRAME_ACTOR;
-    _impl->session.has_missing_resource = 0;
-    return _impl->actors[object].WriteReframed(_impl->live.status.frame, change, path);
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
+    return mm_preview_frame_write_reframed_actor(&_impl->session, object, &change, &archive,
+                                                 EngineActorTimeline::Diagnostic);
 }
 int Preview::WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchiveEdit &edit, const MMMovieTimingCue &cue,
                                   std::size_t occurrence, const std::string &path, MMPreviewActorSoundDraft &out)
@@ -411,8 +420,13 @@ bool Preview::WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &e
                                      Error &error, bool withRoute)
 {
     error = {};
-    return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-            _impl->actors[object].WriteCostumes(edits, path, withRoute)) ||
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
+    const int result = object < 0 ? 0 : mm_preview_frame_write_actor_costumes(&_impl->session, object, &edits, &archive,
+                                                                              withRoute, EngineActorTimeline::Diagnostic);
+    if (result == -1)
+        throw std::bad_alloc();
+    return result > 0 ||
         Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
