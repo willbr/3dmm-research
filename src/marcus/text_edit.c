@@ -1,0 +1,128 @@
+#include "text_edit.h"
+#include "mm/font_resource.h"
+#include "mm/movie_scene_journal.h"
+#include "mm/movie_source_ids.h"
+#include "mm/preview_objects.h"
+#include <string.h>
+
+void marcus_text_material_values(const MarcusTextMaterial *material, MMMaterialAppearance *values)
+{
+    values->colour = (MMU32)material->colour;
+    values->index_base = material->index_base;
+    values->index_range = material->index_range;
+    values->ambient = material->ambient;
+    values->diffuse = material->diffuse;
+    values->specular = material->specular;
+    values->shininess = material->shininess;
+    values->textured = material->textured != 0;
+    memcpy(values->mapping, material->mapping, sizeof(values->mapping));
+}
+
+static int resolve_font(const MarcusTextEdit *request, const MarcusText *options, const MMMovieTextDescription *before,
+                        MMMovieTextDescription *after, const MarcusTextEditHost *host)
+{
+    const MMI32 retail = *request->retail_source;
+    const long source = options->font_source == -1 ? retail : options->font_source;
+    const int font_in_range = options->font <= (MMU32)-1;
+    const MarcusProp *preset;
+    int status;
+
+    if (source < (-2147483647L - 1) || source > 2147483647L || (!font_in_range && source != retail))
+        return MARCUS_TEXT_EDIT_FONT_SOURCE;
+    if (!font_in_range)
+        return MARCUS_TEXT_EDIT_FONT;
+    after->font_source = (MMI32)source;
+    after->font = (MMU32)options->font;
+    status = mm_movie_text_font_change(before, after, retail);
+    if (status == MM_MOVIE_TEXT_UNAVAILABLE_FONT)
+        return MARCUS_TEXT_EDIT_FONT_SOURCE;
+    if (status == MM_MOVIE_TEXT_KEEP_FONT)
+        return MARCUS_TEXT_EDIT_OK;
+    if (host->mount_retail(host->context) <= 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    status = marcus_asset_catalog_resolve(request->fonts, request->content, MARCUS_ASSET_FONT, options->font,
+                                          host->context, host->load_catalogue, &preset);
+    if (status < 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    return status ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FONT;
+}
+
+int marcus_replace_live_text(const MarcusTextEdit *request, int object, const MarcusText *options,
+                             const MarcusTextEditHost *host, int *name_status)
+{
+    const MMMovieActorTextEdit *previous;
+    MMMovieActorTextEdit edit = {0};
+    MMMovieTextDescription before, after;
+    MMMaterialAppearance current, requested;
+    const MMMaterialAppearance *appearance = NULL;
+    const MarcusTextMaterial *material;
+    MMTextDescriptor descriptor = {0};
+    MMTag preset = {0};
+    MMMovieTextJournal *draft;
+    int status, flags;
+
+    if (!options || !memchr(options->text, 0, sizeof(options->text)) || object < 0 ||
+        (MMU32)object >= request->objects->count || !marcus_actor_edit_scene(&request->scene, &edit.scene))
+        return MARCUS_TEXT_EDIT_FAILED;
+    edit.actor = mm_preview_object_rows_data(request->objects)[object].number;
+    if (host->read_text(host->context, object, &before) <= 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    *name_status = mm_text_author_prepare_name(options->text, &edit.name);
+    if (*name_status != MM_TEXT_NAME_OK)
+        return MARCUS_TEXT_EDIT_NAME;
+    if (options->shape < 0 || options->shape >= MM_TEXT_SHAPE_COUNT)
+        return MARCUS_TEXT_EDIT_SHAPE;
+    after.utf8 = edit.name.utf8;
+    after.bytes = strlen(edit.name.utf8);
+    after.shape = options->shape;
+    status = resolve_font(request, options, &before, &after, host);
+    if (status != MARCUS_TEXT_EDIT_OK)
+        return status;
+
+    material = &options->appearance;
+    if (material->enabled)
+    {
+        marcus_text_material_values(material, &requested);
+        if (!mm_material_appearance_valid(&requested))
+            return MARCUS_TEXT_EDIT_MATERIAL;
+        appearance = &requested;
+        if (material->preset)
+        {
+            preset.type = MM_MATERIAL_CHUNK;
+            preset.sid = material->source == -1 ? *request->retail_source : (MMI32)material->source;
+            preset.number = (MMU32)material->chunk;
+        }
+    }
+    if (host->read_appearance(host->context, object, &current) <= 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    previous = mm_movie_text_journal_find(request->texts, edit.scene, edit.actor);
+    flags = mm_movie_text_change(&before, &after, &current, appearance, preset.type != 0, previous);
+    if (!(flags & MM_MOVIE_TEXT_CHANGED))
+        return MARCUS_TEXT_EDIT_OK;
+
+    if (host->cancel_previews(host->context) <= 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    if (!mm_movie_source_ids_take(request->sources, *request->retail_source, &edit.source))
+        return MARCUS_TEXT_EDIT_SOURCE;
+    edit.retail_font = after.font_source == *request->retail_source;
+    edit.custom_material = (flags & MM_MOVIE_TEXT_WRITE_MATERIAL) != 0;
+    if (edit.custom_material && !appearance)
+    {
+        if (!mm_material_appearance_valid(&current))
+            return MARCUS_TEXT_EDIT_MATERIAL;
+        appearance = &current;
+    }
+    descriptor.shape = after.shape;
+    descriptor.font.type = MM_FONT_TYPE;
+    descriptor.font.sid = after.font_source;
+    descriptor.font.number = after.font;
+    if (host->write(host->context, object, &edit.name, &descriptor, edit.custom_material ? appearance : NULL,
+                    preset.type ? &preset : NULL, &edit.file) <= 0)
+        return MARCUS_TEXT_EDIT_FAILED;
+    draft = host->begin(host->context);
+    if (!draft)
+        return MARCUS_TEXT_EDIT_FAILED;
+    if (!mm_movie_text_journal_set(draft, &edit))
+        return MARCUS_TEXT_EDIT_MEMORY;
+    return host->publish(host->context, edit.actor) > 0 ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
+}

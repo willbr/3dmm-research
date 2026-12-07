@@ -36244,3 +36244,31 @@ numbers. All 30 C89 checks and 18 other tests passed, and the affected
 controllers compiled under strict C89 for Windows x86, Windows x64, and
 Linux x64. Marcus was rebuilt and relaunched. SDL's V3dmm workflow passed
 nine checks and reproduced six VMM outputs byte for byte.
+
+## C89 Marcus live 3D text replacement (7 December 2026)
+
+The insertion fixture rejected a different non-retail font and preserved a
+pending material through a wording edit whose appearance override was
+disabled. An additional native fixture embedded a retail font and its glyphs
+in a movie with patterned 3D text. Marcus edited and undid the wording change
+and reopened the save with the same embedded font and material. All 16
+retained native movie outputs matched the preceding build byte for byte.
+Three storyboard bundles matched after mapping generated package names and
+chunk numbers.
+
+The preceding C++ replacement implementation also passed the expanded
+insertion fixture and produced byte-identical input and edited
+embedded-font movies. In suite `20261207T110915Z-99b3d7fd`, Marcus completed
+both seeks and playback of the edited embedded-font save. Retail raised a
+native exception on the second frame and ended playback early. Studio SDL
+reported a missing local font. Suite `20261207T111251Z-b97e9267` reproduced
+the retail seek exception on the fixture before editing. On the saved edit
+using a retail font, both ports matched retail's frame sequence and their
+seek images differed from retail by two pixels across two frames. The four
+retained cases reproduced all 181 Marcus seek canvases and 72 retail
+comparison verdicts.
+
+All 30 C89 checks and 21 other tests passed. The modified controllers
+compiled under strict C89 for Windows x86, Windows x64, and Linux x64.
+Marcus was rebuilt and relaunched. SDL's V3dmm compatibility workflow
+passed nine checks and reproduced six VMM outputs byte for byte.

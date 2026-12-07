@@ -31,6 +31,11 @@ void marcus_asset_catalog_clear(MarcusAssetCatalog *);
 int marcus_asset_catalog_matches(const MarcusAssetCatalog *, const char *directory);
 const MarcusProp *marcus_asset_catalog_row(const MarcusAssetCatalog *, int index);
 const MarcusProp *marcus_asset_catalog_find(const MarcusAssetCatalog *, unsigned long chunk);
+typedef int MarcusAssetCatalogLoad(void *, const char *directory, MarcusAssetKind);
+/* Refresh on demand. Return 1 for an available entry, 0 for a missing entry,
+ * or -1 when the catalogue cannot be loaded. */
+int marcus_asset_catalog_resolve(const MarcusAssetCatalog *, const char *directory, MarcusAssetKind,
+                                 unsigned long chunk, void *, MarcusAssetCatalogLoad *, const MarcusProp **);
 
 #ifdef __cplusplus
 }

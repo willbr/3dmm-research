@@ -3888,8 +3888,12 @@ Marcus now validates the target for live action, cel, and path edits in
 C89. It stages the edited track and any scene extension together, publishes
 them with one undo record, and resets playback after the commit. Costume
 and actor sound edits share the C89 track publication path.
-Next, move live 3D text replacement into C89, including font resolution,
-material retention, and publication of the replacement template.
+Marcus now validates live 3D text replacements in C89, resolves the font
+and material, and stages the replacement in the text journal before the
+live snapshot transaction publishes the edit. Wording and shape changes
+can retain the current embedded font and pending material.
+Next, move preparation of isolated 3D text previews into C89, including
+the selected font and the current or requested material.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

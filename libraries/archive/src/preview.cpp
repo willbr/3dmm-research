@@ -545,12 +545,8 @@ static MMMaterialAppearance NativeTextAppearance(const PreviewTextMaterial &valu
 
 bool Preview::TextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number, PreviewTextMaterial &out, Error &error)
 {
-    error = {};
-    Impl::TextDraftHost host(*_impl);
-    const auto services = host.Services();
-    const MMPreviewMaterialSource selection{object, source, number, preset};
     MMMaterialAppearance appearance;
-    if (!host.Result(mm_preview_read_text_material(&_impl->live, &selection, &appearance, &services), error))
+    if (!ReadTextAppearance(object, preset, source, number, appearance, error))
         return false;
     out.textured = appearance.textured != 0;
     out.colour = appearance.colour;
@@ -563,14 +559,27 @@ bool Preview::TextMaterial(int object, bool preset, std::int32_t source, std::ui
     std::copy_n(appearance.mapping, 6, out.mapping);
     return true;
 }
+bool Preview::ReadTextAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+                                 MMMaterialAppearance &out, Error &error)
+{
+    error = {};
+    Impl::TextDraftHost host(*_impl);
+    const auto services = host.Services();
+    const MMPreviewMaterialSource selection{object, source, number, preset};
+    return host.Result(mm_preview_read_text_material(&_impl->live, &selection, &out, &services), error);
+}
 bool Preview::WriteTextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number,
     const PreviewTextMaterial &value, const std::string &path, Error &error)
+{
+    return WriteTextAppearance(object, preset, source, number, NativeTextAppearance(value), path, error);
+}
+bool Preview::WriteTextAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+    const MMMaterialAppearance &appearance, const std::string &path, Error &error)
 {
     error = {};
     Impl::TextDraftHost host(*_impl, &path);
     const auto services = host.Services();
     const MMPreviewMaterialSource selection{object, source, number, preset};
-    const auto appearance = NativeTextAppearance(value);
     return host.Result(mm_preview_store_text_material(&_impl->live, &selection, &appearance, &services), error);
 }
 bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &error)

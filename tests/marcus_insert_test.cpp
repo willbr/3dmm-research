@@ -1,7 +1,9 @@
 // Headless insertion/native round-trip checks; no application window or UI input.
 #include "player.h"
 #include "actor_membership.h"
+#include "archive_file.h"
 #include "mm/archive_reader.h"
+#include "mm/chunk_copy.h"
 #include "mm/movie_scene_journal.h"
 #include "storyboard.h"
 #include "preview_process.h"
@@ -314,6 +316,13 @@ int main(int argc, char **argv)
         MarcusObject textBefore = {}, textAfter = {};
         auto animatedText = readAppearance;
         std::strcpy(animatedText.text, "Animated");
+        auto unavailableFont = animatedText;
+        unavailableFont.font_source = 123456789;
+        const auto pendingTextDocument = marcus_document(player.get());
+        require(!marcus_set_text(player.get(), editIndex, &unavailableFont) &&
+            marcus_document(player.get()) == pendingTextDocument,
+            "Reject a different non-retail font while retaining the current text revision");
+        animatedText.appearance = {};
         require(marcus_set_text(player.get(), editIndex, &animatedText) &&
             marcus_object(player.get(), editIndex, &textBefore) &&
             marcus_tweak_object_path(player.get(), editIndex, 1, 0, 0) &&
@@ -703,6 +712,43 @@ int main(int argc, char **argv)
             after.frame == endpoint && marcus_object(player.get(), movingProp, &movedProp) &&
             movedProp.chunk == stationary.chunk && movedProp.z == stationary.z,
             "Undo restores the original track, playhead and scene range");
+
+        require(marcus_open(player.get(), materialPath.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2) &&
+            marcus_object(player.get(), editIndex, &original) && std::strcmp(original.name, "Edited") == 0 &&
+            marcus_text(player.get(), editIndex, &settings), "Find the patterned text and retail font for an embedded fixture");
+        const auto embeddedDir = std::filesystem::u8path(argv[3]).parent_path() / "embedded-font";
+        std::filesystem::create_directories(embeddedDir);
+        const auto embedded = embeddedDir / "original.3mm";
+        const auto editedEmbedded = (embeddedDir / "edited.3mm").u8string();
+        std::filesystem::copy_file(std::filesystem::u8path(materialPath), embedded, std::filesystem::copy_options::overwrite_existing);
+        {
+            auto movie = MarcusOpenArchive(embedded, MM_PRIVATE_ARCHIVE_EDIT);
+            auto fonts = MarcusOpenArchive(std::filesystem::u8path(argv[2]) / "tdfs.3cn", MM_PRIVATE_ARCHIVE_READ);
+            require(movie && fonts, "Open native movie and retail font archives");
+            MMChunkFileCopy binding;
+            const auto source = mm_private_archive_copy_endpoint(fonts.get(), &binding);
+            constexpr MMU32 movieCreator = 0x534f4320UL;
+            require(mm_private_archive_bind_font(movie.get(), &source, static_cast<MMU32>(original.template_chunk),
+                                                 static_cast<MMU32>(settings.font)) == MM_CHUNK_OK &&
+                mm_private_archive_save(movie.get(), movieCreator), "Embed the 3D font and bind it to the saved template");
+        }
+        const auto embeddedPath = embedded.u8string();
+        require(marcus_open(player.get(), embeddedPath.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2) &&
+            marcus_text(player.get(), editIndex, &settings) && settings.font_source == 0,
+            "Read the embedded font from the live object");
+        auto localWording = settings;
+        std::strcpy(localWording.text, "Embedded");
+        localWording.appearance = {};
+        require(marcus_set_text(player.get(), editIndex, &localWording) &&
+            marcus_text(player.get(), editIndex, &readAppearance) && readAppearance.font_source == settings.font_source &&
+            readAppearance.font == settings.font && appearanceMatches(readAppearance.appearance) &&
+            marcus_save_copy(player.get(), editedEmbedded.c_str()) && marcus_undo(player.get()) &&
+            marcus_text(player.get(), editIndex, &readAppearance) && std::strcmp(readAppearance.text, settings.text) == 0,
+            "Edit and undo wording using the embedded font and patterned material");
+        require(marcus_open(player.get(), editedEmbedded.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2) &&
+            marcus_text(player.get(), editIndex, &readAppearance) && std::strcmp(readAppearance.text, localWording.text) == 0 &&
+            readAppearance.font_source == 0 && readAppearance.font == settings.font && appearanceMatches(readAppearance.appearance),
+            "Reopen edited text with the embedded font and patterned material");
         std::puts("Actor and 3D text insertion, native action and path authoring, save/reopen and undo passed.");
         return 0;
     }

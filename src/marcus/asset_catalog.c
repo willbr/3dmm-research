@@ -144,3 +144,13 @@ const MarcusProp *marcus_asset_catalog_find(const MarcusAssetCatalog *catalog, u
             return catalog->rows + i;
     return NULL;
 }
+
+int marcus_asset_catalog_resolve(const MarcusAssetCatalog *catalog, const char *directory, MarcusAssetKind kind,
+                                 unsigned long chunk, void *context, MarcusAssetCatalogLoad *load,
+                                 const MarcusProp **asset)
+{
+    if (!marcus_asset_catalog_matches(catalog, directory) && load(context, directory, kind) <= 0)
+        return -1;
+    *asset = marcus_asset_catalog_find(catalog, chunk);
+    return *asset != NULL;
+}

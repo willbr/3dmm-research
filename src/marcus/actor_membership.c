@@ -77,12 +77,11 @@ static int insert_actor(const MarcusActorInsertRequest *req, MMPreviewLiveProp *
 static int find_asset(const MarcusActorInsertRequest *req, MarcusAssetKind kind, unsigned long chunk,
                       const MarcusActorInsertHost *host, const MarcusProp **asset)
 {
-    const MarcusAssetCatalog *catalogue = &req->catalogues[kind];
-    if (!marcus_asset_catalog_matches(catalogue, req->content) &&
-        host->load_catalogue(host->edit.context, req->content, kind) <= 0)
+    const int status = marcus_asset_catalog_resolve(&req->catalogues[kind], req->content, kind, chunk,
+                                                     host->edit.context, host->load_catalogue, asset);
+    if (status < 0)
         return MARCUS_ACTOR_INSERT_FAILED;
-    *asset = marcus_asset_catalog_find(catalogue, chunk);
-    return *asset ? MARCUS_ACTOR_INSERT_OK : MARCUS_ACTOR_INSERT_ASSET;
+    return status ? MARCUS_ACTOR_INSERT_OK : MARCUS_ACTOR_INSERT_ASSET;
 }
 
 int marcus_actor_insert_template(const MarcusActorInsertRequest *req, unsigned long chunk, int character,

@@ -162,7 +162,7 @@ static void CheckActorAuthor(int status, int detail)
     }
 }
 
-static void CheckTextName(int status)
+void MarcusCheckTextName(int status)
 {
     static const char *const messages[] = {
         nullptr,
@@ -178,7 +178,7 @@ static void CheckTextName(int status)
 MMTextAuthorName MarcusPrepareTextName(const char *utf8)
 {
     MMTextAuthorName name;
-    CheckTextName(mm_text_author_prepare_name(utf8, &name));
+    MarcusCheckTextName(mm_text_author_prepare_name(utf8, &name));
     return name;
 }
 std::shared_ptr<MarcusMovieFile> MarcusCreateTextTemplate(MMTextAuthorName textName, MMU32 font, MMI32 source, MMI32 shape)
@@ -305,7 +305,7 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
     {
         MarcusCheckClipboard(error.transfer);
         if (error.insertion == MM_MOVIE_ACTORS_NAME)
-            CheckTextName(error.status);
+            MarcusCheckTextName(error.status);
         if (error.insertion == MM_MOVIE_ACTORS_INSERT)
             CheckActorAuthor(error.status, error.detail);
         CheckAppearanceEdit(error.pose);
@@ -352,7 +352,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
     case MARCUS_MATERIALIZE_FRAME: CheckSceneFrameEdit(edit.status); break;
     case MARCUS_MATERIALIZE_LIBRARY: throw std::runtime_error("Cannot open the prop library.");
     case MARCUS_MATERIALIZE_TEXT_OPEN: throw std::runtime_error("Cannot open the 3D text template.");
-    case MARCUS_MATERIALIZE_TEXT_NAME: CheckTextName(edit.status); break;
+    case MARCUS_MATERIALIZE_TEXT_NAME: MarcusCheckTextName(edit.status); break;
     case MARCUS_MATERIALIZE_INSERT: CheckActorAuthor(edit.status, edit.detail); break;
     case MARCUS_MATERIALIZE_REMOVE: throw std::runtime_error("Cannot remove an actor from the movie working copy.");
     case MARCUS_MATERIALIZE_PASTE: MarcusCheckClipboard(edit.paste); break;

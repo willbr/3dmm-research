@@ -16,6 +16,7 @@ void MarcusPasteArchiveServices(MarcusActorPasteArchive &);
 void MarcusCheckClipboard(const MarcusClipboardError &);
 void MarcusCheckReframe(int status);
 MMTextAuthorName MarcusPrepareTextName(const char *utf8);
+void MarcusCheckTextName(int status);
 std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile();
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source);
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &path,

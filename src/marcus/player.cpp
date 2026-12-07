@@ -30,6 +30,7 @@
 #include "actor_track_edit.h"
 #include "object_clipboard.h"
 #include "costume_edit.h"
+#include "text_edit.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -1903,26 +1904,14 @@ static MarcusTextMaterial PublicMaterial(const MM::PreviewTextMaterial &m)
     out.ambient = m.ambient; out.diffuse = m.diffuse; out.specular = m.specular; out.shininess = m.shininess;
     std::copy(m.mapping, m.mapping + 6, out.mapping); return out;
 }
-static MMMaterialAppearance CoreMaterial(const MM::PreviewTextMaterial &m)
-{
-    MMMaterialAppearance out = {m.colour, m.indexBase, m.indexRange, m.ambient, m.diffuse, m.specular, m.shininess,
-                                {}, m.textured};
-    std::copy_n(m.mapping, 6, out.mapping);
-    return out;
-}
-static bool ValidMaterial(const MarcusTextMaterial &m, MM::Error &error)
-{
-    if (!m.enabled) return true;
-    const auto value = CoreMaterial(NativeMaterial(m));
-    if (!mm_material_appearance_valid(&value))
-    { error.message = "Material lighting or texture placement is out of range."; return false; }
-    return true;
-}
 static bool WriteMaterial(MarcusPlayer *p, int object, const MarcusTextMaterial &m, const MarcusMovieFile &file, MM::Error &error)
 {
-    if (!ValidMaterial(m, error)) return false;
-    return p->preview.WriteTextMaterial(object, m.preset != 0, m.source == -1 ? p->retail_source : m.source,
-        static_cast<std::uint32_t>(m.chunk), NativeMaterial(m), file.path.u8string(), error);
+    MMMaterialAppearance value;
+    marcus_text_material_values(&m, &value);
+    if (!mm_material_appearance_valid(&value))
+    { error.message = "Material lighting or texture placement is out of range."; return false; }
+    return p->preview.WriteTextAppearance(object, m.preset != 0, m.source == -1 ? p->retail_source : m.source,
+        static_cast<MMU32>(m.chunk), value, file.path.u8string(), error);
 }
 std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text)
 {
@@ -2114,6 +2103,13 @@ static int ReadCatalogue(MarcusPlayer *player, const char *directory, MarcusAsse
     });
     return ok ? player->assets[kind].count : -1;
 }
+static bool LoadEditCatalogue(MarcusPlayer &movie, MM::Error &error, const char *directory, MarcusAssetKind kind)
+{
+    if (ReadCatalogue(&movie, directory, kind) >= 0)
+        return true;
+    error.message = movie.error;
+    return false;
+}
 template <typename Row> int CatalogueRow(const MarcusPlayer *player, MarcusAssetKind kind, int index, Row *out)
 {
     if (!player || !out) return 0;
@@ -2136,12 +2132,7 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host)
     return {host.Services(),
         [](void *p, const char *content, MarcusAssetKind kind) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
-            return h.Run([&] {
-                if (ReadCatalogue(&h.movie, content, kind) >= 0)
-                    return true;
-                h.error.message = h.movie.error;
-                return false;
-            });
+            return h.Run([&] { return LoadEditCatalogue(h.movie, h.error, content, kind); });
         },
         [](void *p, float point[3]) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
@@ -2158,6 +2149,75 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host)
             });
         }};
 }
+
+struct TextEditHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    MM::PreviewObjectText before;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    TextEditHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &h = *static_cast<TextEditHost *>(p);
+        try { return effect(h); }
+        catch (...) { h.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusTextEditHost Services()
+    {
+        return {this,
+            [](void *p, int object, MMMovieTextDescription *value) {
+                return Run(p, [&](auto &h) {
+                    if (!h.movie.preview.ObjectText(object, h.before, h.error))
+                        return false;
+                    const auto &text = h.before;
+                    *value = {text.text.data(), text.text.size(), text.fontSource, text.shape, text.font};
+                    return true;
+                });
+            },
+            [](void *p, int object, MMMaterialAppearance *value) {
+                return Run(p, [&](auto &h) { return h.movie.preview.ReadTextAppearance(object, false, 0, 0, *value, h.error); });
+            },
+            [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
+            [](void *p, const char *content, MarcusAssetKind kind) {
+                return Run(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, content, kind); });
+            },
+            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
+            [](void *p, int object, const MMTextAuthorName *name, const MMTextDescriptor *text,
+               const MMMaterialAppearance *appearance, const MMTag *preset, void **lease) {
+                return Run(p, [&](auto &h) {
+                    const auto file = MarcusCreateTextTemplate(*name, text->font.number, text->font.sid, text->shape);
+                    if (appearance && !h.movie.preview.WriteTextAppearance(object, preset != nullptr,
+                        preset ? preset->sid : 0, preset ? preset->number : 0, *appearance, file->path.u8string(), h.error))
+                        return false;
+                    h.lease = MarcusEditFile::Hold(file);
+                    *lease = h.lease.get();
+                    return true;
+                });
+            },
+            [](void *p) -> MMMovieTextJournal * {
+                MMMovieTextJournal *draft = nullptr;
+                Run(p, [&](auto &h) {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    auto texts = std::make_shared<MarcusEditedTexts>(*h.edits->texts);
+                    draft = texts.get();
+                    h.edits->texts = std::move(texts);
+                    return true;
+                });
+                return draft;
+            },
+            [](void *p, MMU32 actor) {
+                return Run(p, [&](auto &h) {
+                    return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance}, std::move(h.edits), h.error);
+                });
+            }};
+    }
+};
 
 static bool CheckActorInsert(int status, bool text, MM::Error &error)
 {
@@ -2730,67 +2790,28 @@ extern "C"
     int marcus_set_text(MarcusPlayer *player, int index, const MarcusText *text)
     {
         return Guard(player, [&](MM::Error &error) {
-            MarcusObject object = {}; MM::PreviewObjectText before;
-            if (!text || !std::memchr(text->text, 0, sizeof(text->text)) || !marcus_object(player, index, &object) ||
-                !player->preview.ObjectText(index, before, error)) return false;
-            const auto name = MarcusPrepareTextName(text->text);
-            if (text->shape < 0 || text->shape >= MM_TEXT_SHAPE_COUNT)
-            { error.message = "Choose a valid 3D text shape."; return false; }
-            const auto source = text->font_source == -1 ? player->retail_source : text->font_source;
-            const bool fontInRange = text->font <= std::numeric_limits<MMU32>::max();
-            if (source < std::numeric_limits<MMI32>::min() || source > std::numeric_limits<MMI32>::max() ||
-                (!fontInRange && source != player->retail_source))
-            { error.message = "Choose an original 3D font or keep this text's current font."; return false; }
-            if (!fontInRange)
-            { error.message = "The selected 3D font is unavailable."; return false; }
-            const auto fontSource = static_cast<MMI32>(source);
-            const MMMovieTextDescription currentText{before.text.data(), before.text.size(), before.fontSource,
-                                                     before.shape, before.font};
-            const MMMovieTextDescription requestedText{name.utf8, std::strlen(name.utf8), fontSource, text->shape,
-                                                       static_cast<MMU32>(text->font)};
-            const auto fontChange = mm_movie_text_font_change(&currentText, &requestedText, player->retail_source);
-            if (fontChange == MM_MOVIE_TEXT_UNAVAILABLE_FONT)
-            { error.message = "Choose an original 3D font or keep this text's current font."; return false; }
-            if (fontChange == MM_MOVIE_TEXT_RETAIL_FONT)
+            const MarcusTextEdit request{ActorEditScene(*player), &player->objects, player->edits->texts.get(),
+                &player->sourceIds, &player->retail_source, &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
+            TextEditHost host(*player, error);
+            const auto services = host.Services();
+            int nameStatus = MM_TEXT_NAME_OK;
+            const int status = marcus_replace_live_text(&request, index, text, &services, &nameStatus);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            switch (status)
             {
-                if (!EnsureRetailContent(*player, error)) return false;
-                const auto &fonts = player->assets[MARCUS_ASSET_FONT];
-                const auto directory = player->timingContent.c_str();
-                if (!marcus_asset_catalog_matches(&fonts, directory) &&
-                    ReadCatalogue(player, directory, MARCUS_ASSET_FONT) < 0) { error.message = player->error; return false; }
-                if (!marcus_asset_catalog_find(&fonts, text->font))
-                { error.message = "The selected 3D font is unavailable."; return false; }
+            case MARCUS_TEXT_EDIT_OK: return true;
+            case MARCUS_TEXT_EDIT_NAME: MarcusCheckTextName(nameStatus); break;
+            case MARCUS_TEXT_EDIT_SHAPE: error.message = "Choose a valid 3D text shape."; break;
+            case MARCUS_TEXT_EDIT_FONT_SOURCE:
+                error.message = "Choose an original 3D font or keep this text's current font.";
+                break;
+            case MARCUS_TEXT_EDIT_FONT: error.message = "The selected 3D font is unavailable."; break;
+            case MARCUS_TEXT_EDIT_MATERIAL: error.message = "Material lighting or texture placement is out of range."; break;
+            case MARCUS_TEXT_EDIT_SOURCE: error.message = "No text source IDs are available."; break;
+            case MARCUS_TEXT_EDIT_MEMORY: throw std::bad_alloc();
             }
-            if (!ValidMaterial(text->appearance, error)) return false;
-            MM::PreviewTextMaterial current;
-            if (!player->preview.TextMaterial(index, false, 0, 0, current, error)) return false;
-            const auto currentMaterial = CoreMaterial(current);
-            const bool styled = text->appearance.enabled != 0;
-            const auto requestedMaterial = styled ? CoreMaterial(NativeMaterial(text->appearance)) : MMMaterialAppearance{};
-            MMMovieActorTextEdit change{};
-            change.scene = player->sceneInfo.Number(player->Selected());
-            change.actor = static_cast<MMU32>(object.chunk);
-            const auto previousText = mm_movie_text_journal_find(player->edits->texts.get(), change.scene, change.actor);
-            const auto flags = mm_movie_text_change(&currentText, &requestedText, &currentMaterial,
-                styled ? &requestedMaterial : nullptr, styled && text->appearance.preset, previousText);
-            if (!(flags & MM_MOVIE_TEXT_CHANGED)) return true;
-            if (!CancelPropPreviews(player, error)) return false;
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &change.source))
-            { error.message = "No text source IDs are available."; return false; }
-            change.name = name;
-            change.retail_font = fontSource == player->retail_source;
-            change.custom_material = (flags & MM_MOVIE_TEXT_WRITE_MATERIAL) != 0;
-            const auto file = MarcusCreateTextTemplate(name, requestedText.font, fontSource, text->shape);
-            if (change.custom_material)
-            {
-                const auto appearance = text->appearance.enabled ? text->appearance : PublicMaterial(current);
-                if (!WriteMaterial(player, index, appearance, *file, error)) return false;
-            }
-            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-            auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
-            texts->Set(change, file);
-            edits->texts = texts;
-            return CommitActorEdits(*player, {change.actor, MarcusPlayer::ActorEdit::Appearance}, std::move(edits), error);
+            return false;
         });
     }
     unsigned long marcus_document(const MarcusPlayer *player) { return player ? player->document : 0; }

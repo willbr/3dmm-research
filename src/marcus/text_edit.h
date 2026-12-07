@@ -1,0 +1,55 @@
+#ifndef MARCUS_TEXT_EDIT_H
+#define MARCUS_TEXT_EDIT_H
+
+#include "actor_membership.h"
+#include "mm/material_resource.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct MMMovieTextDescription;
+struct MMPreviewObjectRows;
+
+typedef struct MarcusTextEdit
+{
+    MarcusActorEditScene scene;
+    const struct MMPreviewObjectRows *objects;
+    const struct MMMovieTextJournal *texts;
+    struct MMMovieSourceIds *sources;
+    const MMI32 *retail_source;
+    const MarcusAssetCatalog *fonts;
+    const char *content;
+} MarcusTextEdit;
+
+typedef struct MarcusTextEditHost
+{
+    void *context;
+    int (*read_text)(void *, int object, struct MMMovieTextDescription *);
+    int (*read_appearance)(void *, int object, MMMaterialAppearance *);
+    int (*mount_retail)(void *);
+    MarcusAssetCatalogLoad *load_catalogue;
+    int (*cancel_previews)(void *);
+    int (*write)(void *, int object, const MMTextAuthorName *, const MMTextDescriptor *,
+                 const MMMaterialAppearance *, const MMTag *preset, void **file);
+    struct MMMovieTextJournal *(*begin)(void *);
+    int (*publish)(void *, MMU32 actor);
+} MarcusTextEditHost;
+
+enum
+{
+    MARCUS_TEXT_EDIT_FAILED, MARCUS_TEXT_EDIT_OK, MARCUS_TEXT_EDIT_NAME = -1,
+    MARCUS_TEXT_EDIT_SHAPE = -2, MARCUS_TEXT_EDIT_FONT_SOURCE = -3, MARCUS_TEXT_EDIT_FONT = -4,
+    MARCUS_TEXT_EDIT_MATERIAL = -5, MARCUS_TEXT_EDIT_SOURCE = -6, MARCUS_TEXT_EDIT_MEMORY = -7
+};
+
+void marcus_text_material_values(const MarcusTextMaterial *, MMMaterialAppearance *);
+/* Synchronous effects borrow the edit. The host owns the private archive
+ * lease and journal until publication. */
+int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusText *,
+                             const MarcusTextEditHost *, int *name_status);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

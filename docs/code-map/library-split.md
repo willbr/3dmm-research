@@ -2700,6 +2700,15 @@ live renderer and ASM worker with pending definitions. Save Copy shares
 the native membership writer with Preview Save As to embed the template
 and write the actor, scene start, and roll call.
 
+Marcus's C89 3D text replacement validates wording and shape, checks
+whether the current font can be retained or a retail font must be resolved,
+and compares the requested and current material. The controller uses the
+shared appearance record for material validation and carries any pending
+material into the replacement template. It stages the completed archive in
+the text journal before the live snapshot transaction publishes one undo
+record. The host supplies UTF-8 text from the native actor and writes the
+private template and material.
+
 The C89 actor clipboard controller takes the selected scene, frame and live
 edit journals for Copy. The writer reads the actor from the base archive, a
 pending template insertion, or a mounted paste draft. It combines the actor

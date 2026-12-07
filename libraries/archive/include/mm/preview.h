@@ -45,6 +45,7 @@ struct MMMovieSoundArchiveEdit;
 struct MMMovieTimingCue;
 struct MMPreviewActorSoundDraft;
 struct MMPreviewCostumeEdits;
+struct MMMaterialAppearance;
 
 namespace MM
 {
@@ -410,8 +411,12 @@ class Preview
     // Change only this instance's text template, retaining its authored track.
     bool SetObjectTextTemplate(int object, std::int32_t source, std::uint32_t number, Error &);
     bool TextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number, PreviewTextMaterial &, Error &);
+    bool ReadTextAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+                            MMMaterialAppearance &, Error &);
     bool WriteTextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number,
         const PreviewTextMaterial &, const std::string &path, Error &);
+    bool WriteTextAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+                             const MMMaterialAppearance &, const std::string &path, Error &);
     bool SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &);
     bool PrepareTextPreview(const std::string &path, std::int32_t fontSource, std::uint32_t font, Error &);
     // Complete an unpublished text template with its appearance and embedded font.
