@@ -35381,3 +35381,30 @@ save/load passed on an isolated retry after the intermittent template
 construction failure. Marcus rebuilt, relaunched, and passed playback.
 The standalone counted-string check passed at both character widths.
 V3dmm passed nine checks and reproduced six VMM files byte for byte.
+
+## C89 Studio actor preview lifecycle (7 December 2026)
+
+The C89 fixture covers preview setup and rollback, the initial and recurring
+alarms, pausing and stepping, pose failure, and camera framing across
+different aspect ratios and clipping depths.
+
+In SDL, the Action browser cycled automatically, paused on a manual step,
+stepped in both directions, resumed when a new action was selected, and
+reopened after cancellation. The authored movie and recorded editor state
+matched the pre-change build byte for byte. SDL matched all eight sampled
+costume views and all seven sampled 3D text views, and Classic matched all
+eight sampled costume views.
+
+In suite `20261207T012346Z-f0e6892a`, SDL and Marcus matched the four
+authored retail frames in both seek and playback, and all mixed audio was
+silent. Both ports reproduced their four earlier seek canvases byte for
+byte, with three pixels across three canvases still differing from retail.
+Two SDL frame timestamps exceeded the 25 ms tolerance in both the current
+run and the pre-change run `20261207T012428Z-70a33972`. Marcus marker
+timing and sound-request observation and both ports' continuous image
+alignment remained inconclusive.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Thirty portable checks and fourteen Classic checks passed. Marcus rebuilt,
+relaunched, and passed playback. V3dmm passed nine checks and reproduced
+six VMM files byte for byte.

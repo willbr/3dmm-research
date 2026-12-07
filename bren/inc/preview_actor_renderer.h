@@ -12,6 +12,11 @@ struct MMTemplateFontProvider;
 struct MMBRenderBody;
 struct MMMovieActorPoseEdit;
 struct MMMovieSceneJournal;
+struct br_actor;
+struct br_light;
+
+/* Initialize the directional light used by Studio's actor previews. */
+void mm_brender_studio_preview_light(struct br_actor *, struct br_light *);
 
 typedef struct MMBRenderPreviewActorResources
 {

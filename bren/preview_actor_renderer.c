@@ -16,6 +16,20 @@
 
 typedef char PreviewScalarSize[BASED_FIXED && sizeof(br_scalar) == sizeof(MMI32) ? 1 : -1];
 
+/* Converted from Studio ape.cpp. Copyright (c) Microsoft Corporation. */
+void mm_brender_studio_preview_light(br_actor *actor, br_light *light)
+{
+    light->type = BR_LIGHT_DIRECT;
+    light->colour = BR_COLOUR_RGB(0xff, 0xff, 0xff);
+    light->attenuation_c = BR_SCALAR(1);
+    actor->type = BR_ACTOR_LIGHT;
+    actor->type_data = light;
+    actor->t.type = BR_TRANSFORM_MATRIX34;
+    BrMatrix34Identity(&actor->t.t.mat);
+    BrMatrix34PostRotateX(&actor->t.t.mat, BR_ANGLE_DEG(-40));
+    BrMatrix34PostRotateY(&actor->t.t.mat, BR_ANGLE_DEG(-40));
+}
+
 static MMI32 edit_distance(const MMActorPoint *point)
 {
     return BR_LENGTH3(point->dxr, point->dyr, point->dzr);

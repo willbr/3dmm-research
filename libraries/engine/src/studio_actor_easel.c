@@ -1,6 +1,8 @@
 /* Actor costume easel and preview policy converted from esl.cpp and ape.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/studio_actor_easel.h"
+#include "mm/playback.h"
+#include "mm/wide.h"
 #include <string.h>
 
 typedef struct PreviewCostume
@@ -35,6 +37,9 @@ int mm_studio_actor_preview_init(MMStudioActorPreview *preview, const MMStorageA
     preview->count = 0;
     preview->single_accessory = -1;
     preview->viewpoint = 0;
+    preview->action = preview->cel = 0;
+    preview->resources = 0;
+    preview->cycling = 0;
     preview->tool = MM_STUDIO_PREVIEW_NONE;
     return status == MM_STORAGE_OK;
 }
@@ -202,4 +207,152 @@ unsigned mm_studio_actor_preview_view(MMStudioActorPreview *preview, MMStudioPre
     }
     angles[1] = (unsigned short)(QUARTER_TURN * preview->viewpoint);
     return preview->viewpoint ? 2 : 0;
+}
+
+enum
+{
+    PREVIEW_TEMPLATE = 1, PREVIEW_BODY = 2, PREVIEW_WORLD = 4, PREVIEW_LIGHT = 8, PREVIEW_CLOCK = 16
+};
+
+#define SCENE(operation, value) scene->effect(scene->context, MM_STUDIO_PREVIEW_##operation, value)
+
+static int acquire(MMStudioActorPreview *preview, const MMStudioPreviewSceneServices *scene,
+                   MMStudioPreviewEffect effect, unsigned resource)
+{
+    int status = scene->effect(scene->context, effect, 0);
+    if (status > 0)
+        preview->resources |= resource;
+    return status;
+}
+
+static int reframe(const MMStudioPreviewSceneServices *scene)
+{
+    int status = SCENE(SCALE, 0);
+    return status > 0 ? SCENE(REDRAW, 0) : status;
+}
+
+int mm_studio_actor_preview_set_view(MMStudioActorPreview *preview, MMStudioPreviewView view,
+                                     const unsigned short custom[3], const MMStudioPreviewSceneServices *scene)
+{
+    unsigned short angles[3];
+    unsigned axes = mm_studio_actor_preview_view(preview, view, custom, angles);
+    int status = scene->orient(scene->context, axes, angles);
+    return status > 0 ? reframe(scene) : status;
+}
+
+int mm_studio_actor_preview_action(MMStudioActorPreview *preview, MMI32 action,
+                                   const MMStudioPreviewSceneServices *scene)
+{
+    int status = scene->pose(scene->context, action, 0);
+    if (status <= 0)
+        return status;
+    preview->action = action;
+    preview->cel = 0;
+    return reframe(scene);
+}
+
+int mm_studio_actor_preview_display(MMStudioActorPreview *preview, MMI32 cel,
+                                    const MMStudioPreviewSceneServices *scene)
+{
+    int status = scene->pose(scene->context, preview->action, cel);
+    if (status > 0)
+    {
+        preview->cel = cel;
+        status = SCENE(REDRAW, 0);
+    }
+    return status < 0 ? status : 1;
+}
+
+int mm_studio_actor_preview_tick(MMStudioActorPreview *preview, const MMStudioPreviewSceneServices *scene)
+{
+    int status = 1;
+    if (preview->cycling)
+        status = mm_studio_actor_preview_display(preview, mm_signed_word((MMU32)preview->cel + 1), scene);
+    if (status >= 0)
+        status = SCENE(ARM_ALARM, MM_PLAYBACK_FRAME_TICKS);
+    return status < 0 ? status : 1;
+}
+
+int mm_studio_actor_preview_setup(MMStudioActorPreview *preview, MMI32 action, int cycling, int copy_costume,
+                                  const MMStudioActorPreviewServices *brush, const MMStudioPreviewSceneServices *scene)
+{
+    int cleanup, status = acquire(preview, scene, MM_STUDIO_PREVIEW_RETAIN_TEMPLATE, PREVIEW_TEMPLATE);
+    preview->cycling = cycling != 0;
+    if (status > 0)
+        status = acquire(preview, scene, MM_STUDIO_PREVIEW_CREATE_BODY, PREVIEW_BODY);
+    if (status > 0 && copy_costume)
+        status = SCENE(COPY_COSTUME, 0);
+    if (status > 0)
+    {
+        MMI32 count = scene->body_set_count(scene->context);
+        status = count < 0 ? count : mm_studio_actor_preview_prepare(preview, count, brush);
+    }
+    if (status > 0)
+        status = acquire(preview, scene, MM_STUDIO_PREVIEW_CREATE_WORLD, PREVIEW_WORLD);
+    if (status > 0)
+        status = acquire(preview, scene, MM_STUDIO_PREVIEW_ADD_LIGHT, PREVIEW_LIGHT);
+    if (status > 0)
+        status = SCENE(SHOW_BODY, 0);
+    if (status > 0)
+        status = mm_studio_actor_preview_set_view(preview, MM_STUDIO_PREVIEW_VIEW_DEFAULT, NULL, scene);
+    if (status > 0)
+        status = mm_studio_actor_preview_action(preview, action, scene);
+    if (status > 0 && preview->cycling)
+    {
+        status = acquire(preview, scene, MM_STUDIO_PREVIEW_START_CLOCK, PREVIEW_CLOCK);
+        if (status > 0)
+            status = SCENE(ARM_ALARM, 0);
+    }
+    if (status > 0)
+        return status;
+    cleanup = mm_studio_actor_preview_release(preview, scene);
+    return status == 0 && cleanup < 0 ? cleanup : status;
+}
+
+int mm_studio_actor_preview_release(MMStudioActorPreview *preview, const MMStudioPreviewSceneServices *scene)
+{
+    static const struct PreviewRelease
+    {
+        unsigned owned;
+        MMStudioPreviewEffect effect;
+    } order[] = {
+        {PREVIEW_CLOCK, MM_STUDIO_PREVIEW_STOP_CLOCK},
+        {PREVIEW_LIGHT, MM_STUDIO_PREVIEW_REMOVE_LIGHT},
+        {PREVIEW_TEMPLATE, MM_STUDIO_PREVIEW_RELEASE_TEMPLATE},
+        {PREVIEW_BODY, MM_STUDIO_PREVIEW_RELEASE_BODY},
+        {PREVIEW_WORLD, MM_STUDIO_PREVIEW_RELEASE_WORLD}
+    };
+    unsigned i, acquired = preview->resources;
+    int result = 1;
+    preview->resources = 0;
+    preview->cycling = 0;
+    for (i = 0; i < sizeof(order) / sizeof(order[0]); ++i)
+        if (acquired & order[i].owned)
+        {
+            int status = scene->effect(scene->context, order[i].effect, 0);
+            if (status < 0 && result > 0)
+                result = status;
+        }
+    mm_studio_actor_preview_dispose(preview);
+    return result;
+}
+#undef SCENE
+
+void mm_studio_actor_preview_camera(const MMBodyBounds *bounds, MMI32 width, MMI32 height, MMStudioPreviewCamera *camera)
+{
+    enum { PREVIEW_FOV = 60 * 182 };
+    MMI32 body_width = mm_fixed_sub(bounds->max[0], bounds->min[0]);
+    MMI32 body_height = mm_fixed_sub(bounds->max[1], bounds->min[1]);
+    MMI32 body_aspect = mm_fixed_div(body_height, body_width);
+    MMI32 view_aspect = mm_fixed_div(mm_signed_word((MMU32)height << 16), mm_signed_word((MMU32)width << 16));
+    MMI32 extent = body_height;
+    MMI32 cotangent = mm_fixed_div(mm_angle_cos(PREVIEW_FOV / 2), mm_angle_sin(PREVIEW_FOV / 2));
+    if (body_aspect <= view_aspect)
+        extent = mm_fixed_mul(body_width, view_aspect);
+    camera->position.dxr = mm_fixed_mul(mm_fixed_add(bounds->min[0], bounds->max[0]), 32768L);
+    camera->position.dyr = mm_fixed_mul(mm_fixed_add(bounds->min[1], bounds->max[1]), 32768L);
+    camera->position.dzr = mm_fixed_add(mm_fixed_mul(mm_fixed_mul(extent, 32768L), cotangent), bounds->max[2]);
+    camera->near_plane = camera->position.dzr < 655360L ? 6553L : 65536L;
+    camera->far_plane = 65536000L;
+    camera->fov = PREVIEW_FOV;
 }

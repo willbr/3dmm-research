@@ -7451,6 +7451,143 @@ static int studio_actor_easel(void)
     return 0;
 }
 
+typedef struct PreviewSceneProbe
+{
+    char order[32], fail;
+    size_t length;
+    int failure;
+    MMI32 action, cel, alarm;
+    unsigned axes;
+} PreviewSceneProbe;
+
+static int preview_scene_step(PreviewSceneProbe *probe, char effect)
+{
+    probe->order[probe->length++] = effect;
+    probe->order[probe->length] = '\0';
+    return probe->fail == effect ? probe->failure : 1;
+}
+
+static void preview_scene_clear(PreviewSceneProbe *probe)
+{
+    probe->length = 0;
+    probe->order[0] = '\0';
+    probe->fail = '\0';
+}
+
+static int preview_scene_effect(void *context, MMStudioPreviewEffect effect, MMI32 value)
+{
+    PreviewSceneProbe *probe = context;
+    if (effect == MM_STUDIO_PREVIEW_ARM_ALARM)
+        probe->alarm = value;
+    return preview_scene_step(probe, "tbcwlsfrkaKLTBW"[effect]);
+}
+
+static MMI32 preview_scene_sets(void *context)
+{
+    preview_scene_step(context, 'n');
+    return 1;
+}
+
+static int preview_scene_orient(void *context, unsigned axes, const unsigned short angles[3])
+{
+    PreviewSceneProbe *probe = context;
+    probe->axes = axes;
+    (void)angles;
+    return preview_scene_step(probe, 'o');
+}
+
+static int preview_scene_pose(void *context, MMI32 action, MMI32 cel)
+{
+    PreviewSceneProbe *probe = context;
+    probe->action = action;
+    probe->cel = cel;
+    return preview_scene_step(probe, 'p');
+}
+
+static int studio_actor_preview_scene(void)
+{
+    MMStudioActorPreview preview = {0};
+    PreviewSceneProbe probe = {0};
+    ActorEaselProbe costume_probe = {0};
+    MMStudioActorPreviewServices brush = {NULL, actor_easel_is_accessory, NULL, NULL, NULL, NULL, NULL};
+    MMStudioPreviewSceneServices scene = {
+        NULL, preview_scene_effect, preview_scene_sets, preview_scene_orient, preview_scene_pose};
+
+    scene.context = &probe;
+    brush.context = &costume_probe;
+    CHECK(mm_studio_actor_preview_init(&preview, NULL, NULL, 0));
+    CHECK(mm_studio_actor_preview_setup(&preview, 29, 1, 1, &brush, &scene) == 1);
+    CHECK(!strcmp(probe.order, "tbcnwlsofrpfrka") && probe.axes == 0);
+    CHECK(probe.action == 29 && probe.cel == 0 && probe.alarm == 0 && preview.action == 29);
+    CHECK(preview.cycling && preview.count == 1);
+
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_tick(&preview, &scene) == 1 && !strcmp(probe.order, "pra"));
+    CHECK(probe.action == 29 && probe.cel == 1 && preview.cel == 1 && probe.alarm == 10);
+    preview_scene_clear(&probe);
+    preview.cycling = 0;
+    CHECK(mm_studio_actor_preview_tick(&preview, &scene) == 1 && !strcmp(probe.order, "a"));
+    CHECK(preview.cel == 1 && probe.alarm == 10);
+
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_display(&preview, -1, &scene) == 1 && !strcmp(probe.order, "pr"));
+    CHECK(preview.cel == -1 && probe.cel == -1);
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_action(&preview, 17, &scene) == 1 && !strcmp(probe.order, "pfr"));
+    CHECK(preview.action == 17 && probe.action == 17 && !preview.cel && !probe.cel);
+
+    preview_scene_clear(&probe);
+    preview.cycling = 1;
+    probe.fail = 'p';
+    CHECK(mm_studio_actor_preview_tick(&preview, &scene) == 1 && !strcmp(probe.order, "pa"));
+    CHECK(preview.cel == 0 && probe.cel == 1);
+    preview_scene_clear(&probe);
+    probe.fail = 'p';
+    probe.failure = -2;
+    CHECK(mm_studio_actor_preview_tick(&preview, &scene) == -2 && !strcmp(probe.order, "p"));
+
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_release(&preview, &scene) == 1 && !strcmp(probe.order, "KLTBW"));
+    CHECK(!preview.count && !preview.costumes.buffers[0].data);
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_release(&preview, &scene) == 1 && !*probe.order);
+
+    probe.failure = 0;
+    probe.fail = 'w';
+    CHECK(mm_studio_actor_preview_setup(&preview, 0, 0, 0, &brush, &scene) == 0);
+    CHECK(!strcmp(probe.order, "tbnwTB") && !preview.costumes.buffers[0].data);
+    preview_scene_clear(&probe);
+    probe.fail = 'a';
+    CHECK(mm_studio_actor_preview_setup(&preview, 0, 1, 0, &brush, &scene) == 0);
+    CHECK(!strcmp(probe.order, "tbnwlsofrpfrkaKLTBW") && !preview.resources);
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_setup(&preview, 6, 0, 0, &brush, &scene) == 1);
+    CHECK(!strcmp(probe.order, "tbnwlsofrpfr") && !preview.cycling);
+    preview_scene_clear(&probe);
+    CHECK(mm_studio_actor_preview_release(&preview, &scene) == 1 && !strcmp(probe.order, "LTBW"));
+    return 0;
+}
+
+static int studio_actor_preview_camera(void)
+{
+    MMBodyBounds bounds = {{-65537L, -65536L, 0}, {65535L, 65536L, 65536L}};
+    MMStudioPreviewCamera tall, wide, deep;
+    mm_studio_actor_preview_camera(&bounds, 200, 100, &tall);
+    mm_studio_actor_preview_camera(&bounds, 100, 200, &wide);
+    CHECK(tall.position.dxr == -1 && !tall.position.dyr && tall.position.dzr > 65536L);
+    CHECK(wide.position.dxr == -1 && !wide.position.dyr && wide.position.dzr == 2 * tall.position.dzr - 65536L);
+    CHECK(tall.fov == 10920 && wide.fov == tall.fov && tall.far_plane == 65536000L);
+    CHECK(tall.near_plane == 6553L && wide.near_plane == 6553L);
+    bounds.max[2] = 655360L;
+    mm_studio_actor_preview_camera(&bounds, 200, 100, &deep);
+    CHECK(deep.near_plane == 65536L && deep.position.dzr == tall.position.dzr + 589824L);
+    bounds.max[0] = bounds.min[0];
+    bounds.max[1] = bounds.min[1];
+    mm_studio_actor_preview_camera(&bounds, 200, 100, &deep);
+    CHECK(deep.position.dzr == bounds.max[2]);
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
@@ -7471,6 +7608,7 @@ int main(void)
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || studio_actor_easel() ||
+        studio_actor_preview_scene() || studio_actor_preview_camera() ||
         listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;

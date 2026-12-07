@@ -6626,6 +6626,13 @@ same state sequences the five preview angles and the return from a
 custom view. Studio supplies hit testing, native edit controls, and
 BRender effects.
 
+`studio_actor_easel.c` also sequences actor preview ownership from the
+retained template through the body, world, light, and clock. A failed
+setup releases the resources it acquired. The C89 code fits the camera to
+the body bounds at the preview's aspect ratio and owns action changes,
+cel stepping, and alarm cadence. Studio supplies world and clock
+bindings, and the BRender adapter initializes the preview light.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

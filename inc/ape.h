@@ -31,18 +31,15 @@ class ActorPreviewEntity : public ActorPreviewEntity_PAR
     CMD_MAP_DEC(ActorPreviewEntity)
 
   protected:
-    PWorld _pbwld;       // BRender world to draw actor in
-    PTemplate _ptmpl;       // Template (or ThreeDText) of the actor being previewed
-    PBody _pbody;       // Body of the actor being previewed
+    PWorld _pbwld = nullptr;
+    PTemplate _ptmpl = nullptr;
+    PBody _pbody = nullptr;
     MMStudioActorPreview _preview{};
     struct PreviewHost;
-    long _celn;         // Current cel of action
-    Clock _clok;         // To time cel cycling
-    BLIT _blit;         // BRender light data
-    BACT _bact;         // BRender light actor
-    long _anid;         // Current action ID
-    bool _fCycleCels;   // If cycling cels
-    PResourceCache _prca;         // resource source (for cursors)
+    Clock _clok;
+    BLIT _blit{};
+    BACT _bact{};
+    PResourceCache _prca = nullptr;
 
   protected:
     ActorPreviewEntity(PGraphicsObjectBlock pgcb);
@@ -74,16 +71,16 @@ class ActorPreviewEntity : public ActorPreviewEntity_PAR
     MMStudioTextStyle TextStyle();
     long Anid(void)
     {
-        return _anid;
+        return _preview.action;
     }
     long Celn(void)
     {
-        return _celn;
+        return _preview.cel;
     }
     void SetCycleCels(bool fOn);
     bool FIsCycleCels(void)
     {
-        return _fCycleCels;
+        return _preview.cycling != 0;
     }
     bool FDisplayCel(long celn);
     MMActorCostumeBatch Costumes() { return mm_studio_actor_preview_costumes(&_preview); }

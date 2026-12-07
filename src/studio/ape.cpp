@@ -9,8 +9,8 @@
     Review Status: REVIEWED - any changes to this file must be reviewed!
 
     The ActorPreviewEntity is used to preview a single actor.  The ActorPreviewEntity doesn't actually
-    contain an Actor...more of an "Actor Jr.": a _ptmpl, _pbody, _anid, and
-    a _pbwld to display in.  If fCycleCels is set to fTrue in PapeNew(),
+    contain a movie actor. It owns a template, renderer body and preview world.
+    If fCycleCels is set to fTrue in PapeNew(),
     the ActorPreviewEntity will cycle through the cels of the current action.
 
     ActorPreviewEntity supports some simple editing operations, such as changing
@@ -24,12 +24,9 @@
 #include "studio.h"
 #include <exception>
 #include "document_storage_host.h"
+#include "preview_actor_renderer.h"
 
 ASSERTNAME
-
-#define kdtimFrame (kdtimSecond / kfps) // clock ticks per frame
-
-const BRA kaFov = BR_ANGLE_DEG(60.0); // camera field of view
 
 RTCLASS(ActorPreviewEntity)
 
@@ -40,10 +37,14 @@ END_CMD_MAP_NIL()
 struct ActorPreviewEntity::PreviewHost : DocumentStorageHost
 {
     ActorPreviewEntity &preview;
+    PTemplate source;
+    PBodyCostume costume;
     const MMStudioActorPreviewServices services = {
         this, IsAccessory, AccessorySet, CostumeCount, Cycle, Scale, Redraw};
+    const MMStudioPreviewSceneServices scene = {this, Effect, BodySetCount, Orient, Pose};
 
-    explicit PreviewHost(ActorPreviewEntity &preview) : DocumentStorageHost(nullptr), preview(preview) {}
+    explicit PreviewHost(ActorPreviewEntity &preview, PTemplate source = nullptr, PBodyCostume costume = nullptr)
+        : DocumentStorageHost(nullptr), preview(preview), source(source), costume(costume) {}
 
     static int IsAccessory(void *context, MMI32 set)
     {
@@ -84,6 +85,103 @@ struct ActorPreviewEntity::PreviewHost : DocumentStorageHost
         auto &host = *static_cast<PreviewHost *>(context);
         return host.Guard([&] { host.preview._UpdateView(); return 1; });
     }
+    static MMI32 BodySetCount(void *context)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { return mm_body_owner_state(host.preview._pbody)->shape.set_count; });
+    }
+
+    static int Orient(void *context, unsigned axes, const unsigned short angles[3])
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] {
+            auto &preview = host.preview;
+            mm_brender_template_preview_pose(preview._ptmpl, preview._pbody, axes, angles,
+                                             &mm_kauai_body_renderer()->edit.runtime);
+            return 1;
+        });
+    }
+
+    static int Pose(void *context, MMI32 action, MMI32 cel)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] {
+            return mm_brender_template_set_cel(host.preview._ptmpl, host.preview._pbody, action, cel, nullptr);
+        });
+    }
+
+    static int Effect(void *context, MMStudioPreviewEffect effect, MMI32 value)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        const auto firstException = host.exception;
+        const int status = host.Guard([&] { return host.Apply(effect, value); });
+        if (firstException)
+            host.exception = firstException;
+        return status;
+    }
+
+    int Apply(MMStudioPreviewEffect effect, MMI32 value)
+    {
+        switch (effect)
+        {
+        case MM_STUDIO_PREVIEW_RETAIN_TEMPLATE:
+            mm_template_owner_retain(source);
+            preview._ptmpl = source;
+            return 1;
+        case MM_STUDIO_PREVIEW_CREATE_BODY:
+            preview._pbody = mm_brender_template_body(preview._ptmpl);
+            return preview._pbody != nullptr;
+        case MM_STUDIO_PREVIEW_COPY_COSTUME:
+            costume->Set(preview._pbody);
+            return 1;
+        case MM_STUDIO_PREVIEW_CREATE_WORLD:
+        {
+            RC bounds;
+            preview.GetRc(&bounds, cooLocal);
+            preview._pbwld = World::PbwldNew(bounds.Dxp(), bounds.Dyp());
+            return preview._pbwld != nullptr;
+        }
+        case MM_STUDIO_PREVIEW_ADD_LIGHT:
+            mm_brender_studio_preview_light(&preview._bact, &preview._blit);
+            preview._pbwld->AddActor(&preview._bact);
+            BrLightEnable(&preview._bact);
+            return 1;
+        case MM_STUDIO_PREVIEW_SHOW_BODY:
+            preview._pbwld->BindBody(preview._pbody);
+            mm_body_show(preview._pbody, &mm_kauai_body_renderer()->edit.runtime);
+            return 1;
+        case MM_STUDIO_PREVIEW_SCALE:
+            preview._SetScale();
+            return 1;
+        case MM_STUDIO_PREVIEW_REDRAW:
+            preview._UpdateView();
+            return 1;
+        case MM_STUDIO_PREVIEW_START_CLOCK:
+            preview._clok.Start(0);
+            return 1;
+        case MM_STUDIO_PREVIEW_ARM_ALARM:
+            return preview._clok.FSetAlarm(value, &preview);
+        case MM_STUDIO_PREVIEW_STOP_CLOCK:
+            preview._clok.Stop();
+            return 1;
+        case MM_STUDIO_PREVIEW_REMOVE_LIGHT:
+            BrLightDisable(&preview._bact);
+            BrActorRemove(&preview._bact);
+            return 1;
+        case MM_STUDIO_PREVIEW_RELEASE_TEMPLATE:
+            mm_template_owner_release(preview._ptmpl);
+            preview._ptmpl = nullptr;
+            return 1;
+        case MM_STUDIO_PREVIEW_RELEASE_BODY:
+            mm_body_owner_release(preview._pbody);
+            preview._pbody = nullptr;
+            return 1;
+        case MM_STUDIO_PREVIEW_RELEASE_WORLD:
+            ReleasePpo(&preview._pbwld);
+            return 1;
+        }
+        return 0;
+    }
 };
 
 /***************************************************************************
@@ -113,166 +211,88 @@ PActorPreviewEntity ActorPreviewEntity::PapeNew(PGraphicsObjectBlock pgcb, PTemp
     pape = NewObj ActorPreviewEntity(pgcb);
     if (pvNil == pape)
         return pvNil;
-    if (!pape->_FInit(ptmpl, pcost, anid, fCycleCels, prca))
+    try
+    {
+        if (pape->_FInit(ptmpl, pcost, anid, fCycleCels, prca))
+            return pape;
+    }
+    catch (...)
     {
         ReleasePpo(&pape);
-        return pvNil;
+        throw;
     }
-    return pape;
+    ReleasePpo(&pape);
+    return pvNil;
 }
 
-/***************************************************************************
-    Set up the ActorPreviewEntity
-***************************************************************************/
 bool ActorPreviewEntity::_FInit(PTemplate ptmpl, PBodyCostume pcost, long anid, bool fCycleCels, PResourceCache prca)
 {
     AssertBaseThis(0);
     Assert(ptmpl, "missing template");
 
-    RC rc;
-
-    _fCycleCels = fCycleCels;
     _prca = prca;
-    _ptmpl = ptmpl;
-    mm_template_owner_retain(_ptmpl);
-    _pbody = mm_brender_template_body(_ptmpl); // note: also sets default costume
-    if (pvNil == _pbody)
-        return fFalse;
-    if (pvNil != pcost)
-        pcost->Set(_pbody);
-    {
-        PreviewHost host(*this);
-        DocumentStorageHost storage(&_preview.costumes);
-        const auto count = mm_body_owner_state(_pbody)->shape.set_count;
-        const int status = mm_studio_actor_preview_prepare(&_preview, count, &host.services);
-        host.Rethrow();
-        storage.Rethrow();
-        if (status <= 0)
-            return fFalse;
-    }
-
-    GetRc(&rc, cooLocal);
-    _pbwld = World::PbwldNew(rc.Dxp(), rc.Dyp());
-    if (pvNil == _pbwld)
-        return fFalse;
-
-    // Add a light source to the World
-    _blit.type = BR_LIGHT_DIRECT;
-    _blit.colour = BR_COLOUR_RGB(0xff, 0xff, 0xff);
-    _blit.attenuation_c = rOne;
-    _bact.type = BR_ACTOR_LIGHT;
-    _bact.type_data = &_blit;
-    _bact.t.type = BR_TRANSFORM_MATRIX34;
-    BrMatrix34Identity(&_bact.t.t.mat);
-    BrMatrix34PostRotateX(&_bact.t.t.mat, BR_ANGLE_DEG(-40.0));
-    BrMatrix34PostRotateY(&_bact.t.t.mat, BR_ANGLE_DEG(-40.0));
-    _pbwld->AddActor(&_bact);
-    BrLightEnable(&_bact);
-    _pbwld->BindBody(_pbody);
-    mm_body_show(_pbody, &mm_kauai_body_renderer()->edit.runtime);
-
-    _SetView(MM_STUDIO_PREVIEW_VIEW_DEFAULT);
-    if (!FSetAction(anid))
-        return fFalse;
-    if (fCycleCels)
-    {
-        _clok.Start(0);
-        if (!_clok.FSetAlarm(0, this))
-            return fFalse;
-    }
-    return fTrue;
+    PreviewHost host(*this, ptmpl, pcost);
+    DocumentStorageHost storage(&_preview.costumes);
+    const int status = mm_studio_actor_preview_setup(&_preview, anid, fCycleCels, pcost != nullptr,
+                                                     &host.services, &host.scene);
+    host.Rethrow();
+    storage.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Destroy the ActorPreviewEntity
-***************************************************************************/
 ActorPreviewEntity::~ActorPreviewEntity()
 {
     AssertBaseThis(0);
 
-    // If _blit is initialized, then it was added to _pbwld and should
-    // be removed and disabled.  We check whether _blit is initialized by
-    // seeing if _blit.type has been changed from the initial 0.
-    Assert(BR_LIGHT_DIRECT != 0, "need a new test for whether _blit was added");
-    if (_blit.type == BR_LIGHT_DIRECT)
-    {
-        BrLightDisable(&_bact);
-        BrActorRemove(&_bact);
-    }
-    mm_template_owner_release(_ptmpl);
-    mm_body_owner_release(_pbody);
-    ReleasePpo(&_pbwld);
+    PreviewHost host(*this);
     DocumentStorageHost storage(&_preview.costumes);
-    mm_studio_actor_preview_dispose(&_preview);
+    mm_studio_actor_preview_release(&_preview, &host.scene);
+    host.Rethrow();
     storage.Rethrow();
 }
 
-/***************************************************************************
-    Change the actor's action to anid
-***************************************************************************/
 bool ActorPreviewEntity::FSetAction(long anid)
 {
     AssertThis(0);
 
-    if (!mm_brender_template_set_cel(_ptmpl, _pbody, anid, 0, nullptr))
-        return fFalse;
-    _anid = anid;
-    _celn = 0;
-    _SetScale();
-    _UpdateView();
-    return fTrue;
+    PreviewHost host(*this);
+    const int status = mm_studio_actor_preview_action(&_preview, anid, &host.scene);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Time to move to the next cel of the action.  Resets alarm
-***************************************************************************/
 bool ActorPreviewEntity::FCmdNextCel(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (_fCycleCels)
-    {
-        FDisplayCel(_celn + 1);
-    }
-
-    _clok.FSetAlarm(kdtimFrame, this);
+    PreviewHost host(*this);
+    mm_studio_actor_preview_tick(&_preview, &host.scene);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Time to move to the next cel of the action.
-***************************************************************************/
 bool ActorPreviewEntity::FDisplayCel(long celn)
 {
     AssertThis(0);
 
-    // Someone else will push an error if this fails
-    if (mm_brender_template_set_cel(_ptmpl, _pbody, _anid, celn, nullptr))
-    {
-        _celn = celn;
-        _UpdateView();
-    }
-
+    PreviewHost host(*this);
+    mm_studio_actor_preview_display(&_preview, celn, &host.scene);
+    host.Rethrow();
     return fTrue;
 }
 
-/***************************************************************************
-    Enable or disable cel cycling.
-***************************************************************************/
 void ActorPreviewEntity::SetCycleCels(bool fOn)
 {
     AssertThis(0);
-    _fCycleCels = fOn;
+    _preview.cycling = fOn;
 }
 
 void ActorPreviewEntity::_SetView(MMStudioPreviewView view, const unsigned short *custom)
 {
-    unsigned short angles[3];
-    const unsigned axes = mm_studio_actor_preview_view(&_preview, view, custom, angles);
-    mm_brender_template_preview_pose(_ptmpl, _pbody, axes, angles, &mm_kauai_body_renderer()->edit.runtime);
-    _SetScale();
-    _UpdateView();
+    PreviewHost host(*this);
+    mm_studio_actor_preview_set_view(&_preview, view, custom, &host.scene);
+    host.Rethrow();
 }
 
 void ActorPreviewEntity::SetCustomView(BRA xa, BRA ya, BRA za)
@@ -288,72 +308,19 @@ void ActorPreviewEntity::ChangeView(void)
     _SetView(MM_STUDIO_PREVIEW_VIEW_NEXT);
 }
 
-/***************************************************************************
-    Position the camera so the actor is centered and properly sized
-***************************************************************************/
 void ActorPreviewEntity::_SetScale(void)
 {
     AssertThis(0);
 
-    RC rcView;
+    RC view;
     MMBodyBounds bounds;
-    BRS dxrBody, dyrBody;
-    BRS rDydxBody;
-    BRS xrCam, yrCam, zrCam;
-    BRS zrHither, zrYon;
-    BMAT34 bmat34Camera;
-    BRS dxrView, dyrView;
-    BRS rDydxView;
-    BRA aFov;
-    BRS rAtan;
-
+    MMStudioPreviewCamera camera;
+    BMAT34 matrix;
     mm_brender_body_bounds(mm_kauai_body_renderer(), _pbody, 1, &bounds);
-    dxrBody = bounds.max[0] - bounds.min[0];
-    dyrBody = bounds.max[1] - bounds.min[1];
-
-    rDydxBody = BrsDiv(dyrBody, dxrBody);
-
-    // The x and y camera distances are functions of the body only
-    xrCam = BrsHalf(bounds.max[0] + bounds.min[0]);
-    yrCam = BrsHalf(bounds.max[1] + bounds.min[1]);
-
-    GetRc(&rcView, cooLocal);
-    dxrView = BrIntToScalar(rcView.Dxp());
-    dyrView = BrIntToScalar(rcView.Dyp());
-    rDydxView = BrsDiv(dyrView, dxrView);
-
-    aFov = BrScalarToAngle(BrsHalf(BrAngleToScalar(kaFov)));
-    rAtan = BrsDiv(BR_COS(aFov), BR_SIN(aFov));
-
-    if (rDydxBody > rDydxView)
-    {
-        // Tall actor : Compute z based on y
-        zrCam = BrsMul(BrsHalf(dyrBody), rAtan);
-    }
-    else
-    {
-        // Wide actor : Compute z based on x
-        // Fit the actor width into a narrow rc
-        dxrBody = BrsMul(dxrBody, rDydxView);
-        zrCam = BrsMul(BrsHalf(dxrBody), rAtan);
-    }
-
-    // Adjust for body depth
-    zrCam += bounds.max[2];
-
-    // Set hither and yon.  Note: there's probably a good algorithm to
-    //    compute the optimal values for zrHither and zrYon, but I
-    //    don't have time to figure it out right now. :-) The goal is
-    //    to make zrHither as large as possible and zrYon as small as
-    //    possible without intersecting the actor.  -*****
-    if (zrCam < BR_SCALAR(10.0))
-        zrHither = BR_SCALAR(0.1);
-    else
-        zrHither = rOne;
-    zrYon = BR_SCALAR(1000.0);
-
-    BrMatrix34Translate(&bmat34Camera, xrCam, yrCam, zrCam);
-    _pbwld->SetCamera(&bmat34Camera, zrHither, zrYon, kaFov);
+    GetRc(&view, cooLocal);
+    mm_studio_actor_preview_camera(&bounds, view.Dxp(), view.Dyp(), &camera);
+    BrMatrix34Translate(&matrix, camera.position.dxr, camera.position.dyr, camera.position.dzr);
+    _pbwld->SetCamera(&matrix, camera.near_plane, camera.far_plane, camera.fov);
 }
 
 /***************************************************************************
@@ -435,7 +402,7 @@ bool ActorPreviewEntity::FChangeTdt(PString pstn, long tdts, PTAG ptagTdf)
     const MMStringValue name = {pstn ? pstn->Pst() : nullptr, sizeof(achar)};
     const MMTag font = ptagTdf ? TextFontTag(*ptagTdf) : MMTag{};
     if (!mm_brender_text_edit_preview(&_ptmpl, _pbody, pstn ? &name : nullptr, tdts,
-                                      ptagTdf ? &font : nullptr, _anid, _celn))
+                                      ptagTdf ? &font : nullptr, _preview.action, _preview.cel))
         return fFalse;
 
     _SetScale();

@@ -3777,8 +3777,10 @@ C89 now owns the actor costume easel's setup order, rename decision,
 preview costume and accessory changes, and shared rotation cycle. The
 shared actor edit transaction still commits the accepted name and
 costume changes together.
-Next, move shared actor preview setup, camera framing, and cel timing
-into C89.
+C89 now owns shared actor preview setup and teardown, fixed-point camera
+framing, and cel timing. Action previews keep polling during manual
+stepping and resume cycling when a new action is selected.
+Next, move the common Studio easel setup and dismissal sequence into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
