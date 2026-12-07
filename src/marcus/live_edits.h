@@ -2,7 +2,6 @@
 #define MARCUS_LIVE_EDITS_H
 #include "live_document.h"
 #include "mm/movie_scene_journal.h"
-#include "mm/preview.h"
 #include "mm/reference.h"
 #include "storyboard.h"
 #include "timing_request.h"

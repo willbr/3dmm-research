@@ -4,9 +4,11 @@
 #include "studio_caption_fonts.h"
 #include <new>
 #include <stdexcept>
-#include "soc_core.h"
+#include "mm/movie_data.h"
+#include "mm/preview_diagnostics.h"
+#include "mm/preview_session.h"
+#include "kauai_core.h"
 #undef size
-ASSERTNAME
 
 namespace
 {
@@ -82,8 +84,8 @@ void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *b
 void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &host)
 {
     host.encoding = KauaiText::Services();
-    host.bad_string = [](void *) { PushErc(ercStnRead); Warn("bad String data"); };
-    host.creator = kctgSoc;
+    host.bad_string = MM::PreviewDiagnostics::PresentationDiagnostics().bad_string;
+    host.creator = MM_MOVIE_CREATOR;
 }
 
 bool MarcusCheckCaptionCatalog(int status, int detail)

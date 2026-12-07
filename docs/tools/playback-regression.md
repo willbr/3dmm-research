@@ -37506,3 +37506,32 @@ and wide paths, and Linux x64. The rebuilt x86 worker and standalone frame
 check passed, reproducing 19 native movies byte for byte. SDL Studio's V3dmm
 workflow passed nine checks and reproduced six VMM files byte for byte.
 Marcus rebuilt and relaunched.
+
+## C89 Marcus Preview link dependencies (7 December 2026)
+
+The Marcus app, preview helper, regression and capture programs, playback
+CLI, and headless player test linked with the C frame and host targets. Their
+link inputs and PDB modules confirmed independence from `mm-preview.lib`
+and `brender-core.lib`. The x86 worker passed the same link and module
+checks. Archive Inspector and the facade comparison tests rebuilt.
+
+The insertion, sound editing, and storyboard fixtures reproduced 22 native
+movies byte for byte. Six VMM exports reopened with the same ranges and
+first-frame images in all ten sampled scenes. Six live timing snapshots
+matched byte for byte at two playback settings. Both timing helpers reported
+an I/O failure when the destination directory was absent. The open and reload
+probe reproduced the diagnostics, preserved the playhead and undo on a
+rejected reload, and reopened a movie through a UTF-8 path.
+
+Suite `20261207T204340Z-9aa084b4` completed 48 runs, with 16 fresh Marcus
+captures and 32 retained retail and SDL Studio captures. It reproduced all
+251 seek images per host, eight Marcus frame and presentation sequences,
+and all 144 retail verdicts from `20261207T202946Z-cd3b529e`. Both audible
+Marcus PCM captures matched after trimming edge silence. The suite retained
+45 different and 40 inconclusive component comparisons.
+
+All 63 selected x64 checks passed, including Inspector data and both GPU
+raster parity checks. All 30 C89 syntax checks passed. The x86 frame check
+reproduced 19 native movies byte for byte. SDL Studio passed all nine
+V3dmm workflow checks and reproduced six VMM files byte for byte. Marcus
+rebuilt and relaunched.

@@ -2,6 +2,7 @@
 #include <memory>
 #include <utility>
 #include "diagnostics.h"
+#include "mm/preview_diagnostics.h"
 #include "preview_presentation.h"
 #include "preview_audio_output.h"
 #include "engine_movie_graph.h"
@@ -23,12 +24,6 @@ template <class F> int StoreCaption(std::exception_ptr &exception, F effect)
     try { return effect(); }
     catch (...) { exception = std::current_exception(); return -2; }
 }
-void BadCaptionString(void *)
-{
-    PushErc(ercStnRead);
-    Warn("bad String data");
-}
-const MMPreviewSessionPresentationHost presentationHost{ClearDiagnostic, BadCaptionString};
 
 PreviewCaption PublicCaption(const MMPreviewOwnedCaption &source)
 {
@@ -90,20 +85,16 @@ bool ReadSessionPresentation(const MMPreviewSession &session, Id scene, int mode
                              const MMPreviewOwnedPresentationOutput &out)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
-    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &presentationHost, &out);
+    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &PreviewDiagnostics::PresentationDiagnostics(), &out);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
 }
 
 int LoadSessionPlaybackPresentation(MMPreviewSession &session)
 {
-    return mm_preview_session_load_playback_presentation(&session, &presentationHost);
+    return mm_preview_session_load_playback_presentation(&session, &PreviewDiagnostics::PresentationDiagnostics());
 }
 
-const MMPreviewSessionPresentationHost &SessionPresentationHost()
-{
-    return presentationHost;
-}
 
 template <class Read> bool ReadPublicPresentation(const PreviewPresentationOutput &out, Read read)
 {

@@ -56,7 +56,6 @@ class MarcusSoundTimeline
     // Ephemeral IPC between matching Marcus/helper builds, never movie data.
     bool Write(std::ostream &output) const;
     static bool Write(std::ostream &output, const MMMovieSoundSchedule *);
-    static bool Write(std::ostream &output, const MMPreviewSession &, std::size_t scenes);
     bool Read(std::istream &input, const std::vector<MarcusScene> &expected);
     std::size_t Size() const { return mm_movie_sound_schedule_size(schedule.get()); }
     const MMMovieSoundSchedule *NativeSchedule() const { return schedule.get(); }

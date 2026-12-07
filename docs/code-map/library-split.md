@@ -2431,8 +2431,10 @@ mounts, movie replacement, reload, and base restore. It lends the C candidate
 to the staged document during admission and retains the host file leases for
 worker snapshots. Archive Preview and the standalone C consumer use the same
 background and frame entry points.
-Marcus reuses the facade's diagnostics and rasterizer callbacks. Its ordinary
-frame, camera thumbnails and x86 worker use the frame binding's C-owned RGBA,
+`MM::PreviewHost` translates C status and assertion diagnostics and adapts
+optional C++ rasterizers. Marcus links that target and `MM::PreviewFrame`
+directly. The Archive Preview facade delegates to the same host services.
+Marcus's ordinary frame, camera thumbnails and x86 worker use C-owned RGBA,
 depth and optional index planes. Caption composition and movie transitions use
 those planes in place. Supersampling reduces the frame in place and drops the
 index plane on success. The legacy asset-preview API supplies its own image

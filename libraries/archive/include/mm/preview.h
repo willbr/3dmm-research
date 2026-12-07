@@ -2,6 +2,7 @@
 #ifndef MM_PREVIEW_H
 #define MM_PREVIEW_H
 #include "archive.h"
+#include "preview_rasterizer.h"
 #include <cstddef>
 
 struct MMPreviewLiveDefinitions;
@@ -54,7 +55,6 @@ struct MMMaterialAppearance;
 
 namespace MM
 {
-class PreviewRasterizer;
 struct PreviewBounds;
 using PreviewActorNamePublish = int (*)(void *, std::int32_t actor, const char *utf8);
 // Matches the bundled BRender output pixelmap limit.
@@ -118,15 +118,6 @@ struct PreviewCamera
     float x = 0, y = 0, z = 0, yaw = 0, pitch = 0;
     float moveSpeed = 1; // Suggested world units/second based on the visible geometry.
     float roll = 0, verticalFov = 45;
-};
-struct PreviewProjection
-{
-    bool valid = false;
-    float transform[12] = {}; // Camera-to-world: right, up, backward, position rows.
-    float verticalFov = 0, aspect = 0, nearClip = 0, farClip = 0;
-    float displayDepth = 0; // Camera marker length, independent of the clip distances above.
-    bool orthographic = false;
-    float orthoHeight = 0;
 };
 struct PreviewImage
 {

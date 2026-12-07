@@ -1,6 +1,5 @@
 #include "sound_timeline.h"
 #include "playback_scene.h"
-#include "timing_analysis.h"
 #include <exception>
 #include <istream>
 #include <new>
@@ -69,12 +68,6 @@ bool MarcusSoundTimeline::Write(std::ostream &out, const MMMovieSoundSchedule *s
 {
     TimingSnapshotOutput stream{out, {}};
     return stream.Result(mm_movie_sound_schedule_write_snapshot(schedule, &stream, TimingSnapshotOutput::Write));
-}
-
-bool MarcusSoundTimeline::Write(std::ostream &out, const MMPreviewSession &session, std::size_t scenes)
-{
-    TimingSnapshotOutput stream{out, {}};
-    return stream.Result(marcus_timing_write_live(&session, scenes, &stream, TimingSnapshotOutput::Write));
 }
 
 bool MarcusSoundTimeline::Read(std::istream &in, const std::vector<MarcusScene> &expected)

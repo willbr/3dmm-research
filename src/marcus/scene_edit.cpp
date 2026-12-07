@@ -6,7 +6,7 @@
 #include <exception>
 #include <cstring>
 #include <stdexcept>
-#include "soc_core.h"
+#include "mm/movie_data.h"
 #include "archive_file.h"
 #include "private_archive_host.h"
 #include "platform_text.h"
@@ -16,7 +16,6 @@
 #include "mm/text_resource.h"
 #include "mm/scene_reframe.h"
 #undef size
-ASSERTNAME
 
 namespace
 {
@@ -184,8 +183,6 @@ std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &pa
 
 void MarcusCheckClipboard(const MarcusClipboardError &error)
 {
-    static_assert(knfrmInvalid == 2147483647, "actor invalid frame");
-
     static const char *const messages[] = {
         nullptr,
         "Cannot copy the object's native track.",
@@ -216,7 +213,7 @@ void MarcusPasteArchiveServices(MarcusActorPasteArchive &archive)
 {
     archive.profile = KauaiPrivateArchiveProfile();
     archive.text = KauaiText::Services();
-    archive.creator = kctgSoc;
+    archive.creator = MM_MOVIE_CREATOR;
 }
 
 void MarcusCheckReframe(int status)
@@ -282,7 +279,7 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
     ArchiveDraftHost host;
     const auto drafts = host.Services();
     MarcusArchiveCopyResult error;
-    result->track.reset(marcus_archive_copy_object(track.c_str(), &copy, &drafts, &profile, kctgSoc, &error));
+    result->track.reset(marcus_archive_copy_object(track.c_str(), &copy, &drafts, &profile, MM_MOVIE_CREATOR, &error));
     host.Check();
     if (!result->track)
     {
@@ -316,7 +313,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
         std::exception_ptr failure;
     } packaging{bundle, {}};
     const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
-        &drafts, &profile, kctgSoc, format, &packaging,
+        &drafts, &profile, MM_MOVIE_CREATOR, format, &packaging,
         [](void *p, const char *movie, const char *candidate) noexcept -> int {
             auto &host = *static_cast<Bundle *>(p);
             try { host.write(std::filesystem::u8path(movie), std::filesystem::u8path(candidate)); return 1; }

@@ -4,7 +4,15 @@
 struct BrRasterTriangle;
 namespace MM
 {
-struct PreviewProjection;
+struct PreviewProjection
+{
+    bool valid = false;
+    float transform[12] = {}; // Camera-to-world: right, up, backward, position rows.
+    float verticalFov = 0, aspect = 0, nearClip = 0, farClip = 0;
+    float displayDepth = 0; // Camera marker length, independent of the clip distances above.
+    bool orthographic = false;
+    float orthoHeight = 0;
+};
 // Optional rasterization service. BRender still evaluates, lights and clips
 // geometry. Buffers contain indexed colour and unsigned 16-bit projected depth.
 // Use on the Preview's owning thread. Triangle must not throw across C frames.

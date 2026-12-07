@@ -4,10 +4,8 @@
 #include <cmath>
 #include <stdexcept>
 #include "archive_file.h"
-#include "soc_core.h"
+#include "mm/movie_data.h"
 #include "storyboard_resource.h"
-#undef size
-ASSERTNAME
 
 namespace
 {
@@ -216,9 +214,9 @@ MarcusBoardArchive MarcusBoardContent(const MarcusBoardWire &board, const std::s
     const auto resourceEditor = mm_private_archive_editor(resourceFile.get());
     const auto retailEditor = mm_private_archive_editor(backgrounds.get());
     const auto outputEditor = mm_private_archive_editor(chunks.get());
-    ChunkNumber background;
+    MMU32 background;
     const auto error = marcus_board_write_resources(&board, &resourceEditor, &retailEditor, &outputEditor, &background);
     Require(!error, error);
-    Require(mm_private_archive_save(chunks.get(), kctgSoc), "Cannot save storyboard working file.");
+    Require(mm_private_archive_save(chunks.get(), MM_MOVIE_CREATOR), "Cannot save storyboard working file.");
     return {file, background};
 }

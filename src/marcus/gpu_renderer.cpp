@@ -2,7 +2,6 @@
 #include "zb_capture.h"
 #include "gpu_shaders.h"
 #include "legacy_scan.h"
-#include "mm/preview.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>

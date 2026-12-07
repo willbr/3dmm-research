@@ -1,14 +1,13 @@
 #include "storyboard.h"
 #include "archive_file.h"
-#include "soc_core.h"
-#undef size
+#include "mm/movie_data.h"
+#include "mm/background_resource.h"
 #include "engine_archive_stream.h"
 #include "mm/movie_portable.h"
 #include "mm/vxp_zip.h"
 #include <fstream>
 #include <random>
 #include <stdexcept>
-ASSERTNAME
 
 namespace
 {
@@ -53,7 +52,7 @@ void PortableSource(const MMMovieArchiveEditor &editor)
 }
 
 using Index = std::unique_ptr<MMChunkIndex, decltype(&mm_chunk_index_close)>;
-using SceneBackgrounds = std::vector<std::pair<ChunkNumber, ChunkNumber>>;
+using SceneBackgrounds = std::vector<std::pair<MMU32, MMU32>>;
 
 Index ReadIndex(std::istream &file)
 {
@@ -94,7 +93,7 @@ void RekeyBackgrounds(const fs::path &contentPath, const std::vector<fs::path> &
     for (auto &entry : backgrounds)
     {
         MMU32 position;
-        Require(mm_chunk_find(&access, kctgBkgd, entry.second, &position) == MM_CHUNK_OK,
+        Require(mm_chunk_find(&access, MM_BACKGROUND, entry.second, &position) == MM_CHUNK_OK,
             "Cannot locate packaged storyboard background.");
         entry.second = numbers[position];
     }
@@ -116,12 +115,12 @@ void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardSto
         const auto &entry = entries[i];
         const auto resource = MarcusBoardContent(*marcus_stored_board_view(&entry), resources, content);
         auto source = Open(resource.file->path, MM_PRIVATE_ARCHIVE_READ);
-        ChunkNumber background;
-        Require(mm_private_archive_copy(source.get(), contents.get(), kctgBkgd, resource.background, 0, &background),
+        MMU32 background;
+        Require(mm_private_archive_copy(source.get(), contents.get(), MM_BACKGROUND, resource.background, 0, &background),
                 "Cannot package storyboard background.");
         backgrounds.emplace_back(entry.scene, background);
     }
-    Require(mm_private_archive_save(contents.get(), kctgSoc), "Cannot finish portable storyboard content.");
+    Require(mm_private_archive_save(contents.get(), MM_MOVIE_CREATOR), "Cannot finish portable storyboard content.");
     contents.reset();
     std::random_device random;
     RekeyBackgrounds(contentPath, portableContent, random, backgrounds);
@@ -130,10 +129,10 @@ void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardSto
         Require(mm_movie_archive_retarget_background(&editor, entry.first, MM_PORTABLE_SOURCE_ID, entry.second),
                 "Cannot write storyboard background references.");
     PortableSource(editor);
-    Require(mm_private_archive_save(inner.get(), kctgSoc), "Cannot finish portable storyboard movie.");
+    Require(mm_private_archive_save(inner.get(), MM_MOVIE_CREATOR), "Cannot finish portable storyboard movie.");
     inner.reset();
     auto thumbnails = Open(thumbnailsPath, MM_PRIVATE_ARCHIVE_CREATE);
-    Require(mm_private_archive_save(thumbnails.get(), kctgSoc), "Cannot write storyboard thumbnail archive."); thumbnails.reset();
+    Require(mm_private_archive_save(thumbnails.get(), MM_MOVIE_CREATOR), "Cannot write storyboard thumbnail archive."); thumbnails.reset();
     // New names avoid the original manager reusing a stale, installed package.
     const auto archivePath = work.Path("backgrounds.vxp");
     const MMU32 nonce = random(), sequence = random();

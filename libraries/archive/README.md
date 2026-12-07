@@ -17,6 +17,12 @@ The separate `MM::Preview` target provides headless asset rendering through
 `<mm/preview.h>`. Linking the archive API alone does not initialize or link
 the preview adapter into a consumer.
 
+Hosts that own a C session link `MM::PreviewFrame` and include
+`<mm/preview_frame.h>`. The optional `MM::PreviewHost` target supplies C++
+diagnostics and rasterizer callbacks through `<mm/preview_diagnostics.h>`
+and `<mm/preview_raster_host.h>`. Marcus and the Preview facade share those
+bindings.
+
 ```cmake
 target_link_libraries(my-tool PRIVATE MM::Archive)
 ```

@@ -1,5 +1,5 @@
 #include "mm/preview_raster_host.h"
-#include "mm/preview.h"
+#include "mm/preview_diagnostics.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_rasterizer.h"
 #include "diagnostics.h"
@@ -87,10 +87,10 @@ try
 {
     if (exception)
         std::rethrow_exception(exception);
-    return Preview::CheckRenderResult(status, background, *error);
+    return PreviewDiagnostics::CheckRenderResult(status, background, *error);
 }
 catch (const std::bad_alloc &)
 {
-    return Preview::CheckRenderResult(MM_PREVIEW_MEMORY, background, *error);
+    return PreviewDiagnostics::CheckRenderResult(MM_PREVIEW_MEMORY, background, *error);
 }
 } // namespace MM

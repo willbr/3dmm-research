@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/preview.h"
+#include "mm/preview_diagnostics.h"
 #include "mm/preview_raster_host.h"
 #include "archive_input.h"
 #include "scene_renderer.h"
@@ -19,6 +20,7 @@
 #include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
+#include "mm/caption_render.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/native_text.h"
 #include "mm/scene_reframe.h"
@@ -48,51 +50,11 @@ ASSERTNAME
 
 namespace MM
 {
+using Internal::PreviewFailure;
+static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
+              "Caption workspace dimensions must agree.");
 namespace
 {
-const MMPreviewFrameActorDiagnostics actorDiagnostics{
-    [](void *) { Internal::ClearDiagnostic(); },
-    [](void *) -> int { return !Internal::AssertionFailed(); },
-    EngineActorTimeline::Diagnostic};
-
-bool Fail(Error &error, ErrorCode code, const char *message)
-{
-    error.code = code;
-    error.message = message;
-    if (code == ErrorCode::decode_failed && Internal::AssertionFailed())
-        error.message += std::string(" ") + Internal::DiagnosticMessage();
-    return false;
-}
-
-std::string MissingFrameResource(const MMPreviewSession &session, const char *fallback)
-{
-    if (!session.has_missing_resource)
-        return fallback;
-    const auto &tag = session.missing_resource;
-    return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
-           ". Add the content archive for this source.";
-}
-
-bool FrameResult(const MMPreviewSession &session, int result, Error &error)
-{
-    switch (result)
-    {
-    case MM_PREVIEW_LIVE_OK:
-        return true;
-    case MM_PREVIEW_LIVE_MEMORY:
-        throw std::bad_alloc();
-    case MM_PREVIEW_LIVE_SEEK_MEMORY:
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
-    case MM_PREVIEW_LIVE_FRAME:
-        return Fail(error, ErrorCode::invalid_argument, "Scene frame is out of range.");
-    case MM_PREVIEW_LIVE_CAMERA_INDEX:
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
-    case MM_PREVIEW_LIVE_CAMERA:
-        return !error && Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
-    default:
-        return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot evaluate this scene frame.").c_str());
-    }
-}
 
 struct ActionListOutput
 {
@@ -223,7 +185,6 @@ struct Preview::OpenStage
     bool (*admit)(void *, Error &);
 };
 #include "preview_render_host.h"
-#include "preview_admission_host.h"
 #include "preview_session_host.h"
 
 Preview::Preview(bool storedArchives) : _impl(new Impl(storedArchives))
@@ -253,7 +214,7 @@ bool Preview::MatchSceneCamera(float outputAspect, PreviewCamera &camera, Error 
     camera.yaw = pose.yaw; camera.pitch = pose.pitch; camera.roll = pose.roll;
     camera.moveSpeed = pose.move_speed; camera.verticalFov = pose.vertical_fov;
     if (result != MM_PREVIEW_CAMERA_OK)
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene before matching its camera.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "Select a scene before matching its camera.");
     return true;
 }
 bool Preview::PanOrbit(const PreviewView &view, float right, float up, Error &error)
@@ -262,9 +223,9 @@ bool Preview::PanOrbit(const PreviewView &view, float right, float up, Error &er
     const auto native = CoreView(view);
     const int result = mm_preview_frame_pan(&_impl->session, &native, right, up);
     if (result == MM_PREVIEW_CAMERA_PAN_RANGE)
-        return Fail(error, ErrorCode::invalid_argument, "Orbit pan exceeds the camera range.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "Orbit pan exceeds the camera range.");
     if (result != MM_PREVIEW_CAMERA_OK)
-        return Fail(error, ErrorCode::invalid_argument,
+        return PreviewFailure(error, ErrorCode::invalid_argument,
                     "Render an orbit view with valid camera values before panning.");
     return true;
 }
@@ -343,12 +304,6 @@ bool Preview::ObjectText(int object, PreviewObjectText &text, Error &error) cons
     text.font = descriptor.font;
     return true;
 }
-bool Preview::CheckActorTextResult(int status, Error &error)
-{
-    if (status < 0)
-        throw std::range_error("Archive text cannot be decoded.");
-    return status > 0 || Fail(error, ErrorCode::invalid_argument, "Select a 3D text object first.");
-}
 bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 {
     return SoundCueName(cue.Native(), out);
@@ -367,7 +322,7 @@ bool Preview::ObjectCostumes(int object, std::vector<PreviewCostume> &out, Error
 {
     error = {}; out.clear();
     if (!_impl->live.status.ready || object < 0)
-        return Fail(error, ErrorCode::invalid_argument, "Select an actor or prop with costumes.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "Select an actor or prop with costumes.");
     struct Output
     {
         std::vector<PreviewCostume> &rows;
@@ -389,7 +344,7 @@ bool Preview::ObjectCostumes(int object, std::vector<PreviewCostume> &out, Error
         });
     if (output.exception)
         std::rethrow_exception(output.exception);
-    return result != 0 || Fail(error, ErrorCode::invalid_argument, "Select an actor or prop with costumes.");
+    return result != 0 || PreviewFailure(error, ErrorCode::invalid_argument, "Select an actor or prop with costumes.");
 }
 bool Preview::ObjectActions(int object, std::vector<PreviewAction> &out, Error &error) const
 {
@@ -398,7 +353,7 @@ bool Preview::ObjectActions(int object, std::vector<PreviewAction> &out, Error &
     const int result = mm_preview_frame_actor_actions(&_impl->session, object, sizeof(achar), &output,
                                                        ActionListOutput::Visit);
     output.Check(result);
-    return result > 0 || Fail(error, ErrorCode::invalid_argument, "Select an actor, prop or 3D text object with actions.");
+    return result > 0 || PreviewFailure(error, ErrorCode::invalid_argument, "Select an actor, prop or 3D text object with actions.");
 }
 bool Preview::WriteObjectAnimation(int object, const PreviewAnimationEdit &edit, const std::string &path,
                                    int &lastActorFrame, int &lastEditedFrame, Error &error)
@@ -428,13 +383,6 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
     lastActorFrame = range.actor_last;
     lastEditedFrame = range.edited_last;
     return true;
-}
-bool Preview::CheckActorAnimationDraft(int status, Error &error)
-{
-    if (status == -1)
-        throw std::bad_alloc();
-    return status > 0 ||
-        Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
 }
 std::uint32_t Preview::SceneActorCount() const
 {
@@ -477,13 +425,6 @@ bool Preview::WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &e
                                                                               withRoute, EngineActorTimeline::Diagnostic);
     return CheckActorCostumeDraft(result, error);
 }
-bool Preview::CheckActorCostumeDraft(int status, Error &error)
-{
-    if (status == -1)
-        throw std::bad_alloc();
-    return status > 0 ||
-        Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
-}
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
 {
     error = {};
@@ -491,7 +432,7 @@ bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
-        Fail(error, ErrorCode::decode_failed, "Cannot apply this costume change.");
+        PreviewFailure(error, ErrorCode::decode_failed, "Cannot apply this costume change.");
 }
 bool Preview::RenderObjectCostumes(int object, const std::vector<PreviewCostume> &values,
     const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
@@ -511,18 +452,6 @@ bool Preview::RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &
         return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     return CheckCostumePreviewResult(result, error);
 }
-bool Preview::CheckCostumePreviewResult(int result, Error &error)
-{
-    if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
-        return Fail(error, ErrorCode::invalid_argument, "Select a visible actor or prop.");
-    if (result == MM_PREVIEW_COSTUME_PREPARE)
-        return Fail(error, ErrorCode::decode_failed, "Cannot prepare costume preview.");
-    if (result == MM_PREVIEW_COSTUME_APPLY)
-        return Fail(error, ErrorCode::decode_failed, "Cannot preview this costume.");
-    if (result == MM_PREVIEW_COSTUME_NO_SET)
-        return Fail(error, ErrorCode::invalid_argument, "This object has no such costume body part.");
-    return false;
-}
 bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewView &view,
                                  PreviewImage &image, Error &error, PreviewBounds *clipBounds)
 {
@@ -540,20 +469,6 @@ bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewV
         return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     return CheckActionPreviewResult(result, error);
 }
-bool Preview::CheckActionPreviewResult(int result, Error &error)
-{
-    if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
-        return Fail(error, ErrorCode::invalid_argument, "Select an on-stage object.");
-    if (result == MM_PREVIEW_ACTION_RANGE)
-        return Fail(error, ErrorCode::invalid_argument, "Choose an available action and cel.");
-    if (result == MM_PREVIEW_ACTION_MEMORY)
-        return Fail(error, ErrorCode::out_of_memory, "Cannot allocate the action preview model.");
-    if (result == MM_PREVIEW_ACTION_POSE)
-        return Fail(error, ErrorCode::decode_failed, "Cannot display this action cel.");
-    if (result == MM_PREVIEW_ACTION_FRAME)
-        return Fail(error, ErrorCode::decode_failed, "Cannot frame this action preview.");
-    return false;
-}
 bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
     error = {};
@@ -562,28 +477,7 @@ bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
-        Fail(error, ErrorCode::decode_failed, "Cannot change this 3D text template.");
-}
-
-bool Preview::CheckTextDraftResult(int status, Error &error)
-{
-    switch (status)
-    {
-    case MM_PREVIEW_DRAFT_OK: return true;
-    case MM_PREVIEW_DRAFT_MATERIAL_READ: return Fail(error, ErrorCode::decode_failed, "Cannot read the text material.");
-    case MM_PREVIEW_DRAFT_MATERIAL_INVALID: return Fail(error, ErrorCode::invalid_argument, "Material lighting or texture placement is out of range.");
-    case MM_PREVIEW_DRAFT_MATERIAL_FETCH: return Fail(error, ErrorCode::decode_failed, "Cannot copy the text material.");
-    case MM_PREVIEW_DRAFT_MATERIAL_PATH: return Fail(error, ErrorCode::invalid_argument, "Invalid text material path.");
-    case MM_PREVIEW_DRAFT_MATERIAL_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot write the text material.");
-    case MM_PREVIEW_DRAFT_MATERIAL_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot save the text material.");
-    case MM_PREVIEW_DRAFT_FONT_SOURCE: return Fail(error, ErrorCode::decode_failed, "Cannot copy the preview font.");
-    case MM_PREVIEW_DRAFT_FONT_MISSING:
-        Bug("chunk not found");
-        return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
-    case MM_PREVIEW_DRAFT_FONT_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
-    case MM_PREVIEW_DRAFT_FONT_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot link the preview font.");
-    default: return false;
-    }
+        PreviewFailure(error, ErrorCode::decode_failed, "Cannot change this 3D text template.");
 }
 
 static MMMaterialAppearance NativeTextAppearance(const PreviewTextMaterial &value)
@@ -638,7 +532,7 @@ bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
-        Fail(error, ErrorCode::decode_failed, "Cannot apply the text material.");
+        PreviewFailure(error, ErrorCode::decode_failed, "Cannot apply the text material.");
 }
 bool Preview::PrepareTextPreview(const std::string &path, std::int32_t fontSource, std::uint32_t font, Error &error)
 {
@@ -673,7 +567,7 @@ bool Preview::UseTextPreviewMaterial(Error &error)
 {
     const int status = mm_preview_frame_text_preview_material(&_impl->session);
     if (status < 0)
-        return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
+        return PreviewFailure(error, ErrorCode::decode_failed, "Cannot load the preview material.");
     return status > 0;
 }
 int Preview::ReadAnimationRows(int object, MMPreviewFrameTimeline *&timeline, Error &error)
@@ -685,13 +579,7 @@ int Preview::ReadAnimationRows(MMPreviewSession &session, int object, MMPreviewF
     error = {};
     const int status = mm_preview_frame_timeline_read(&session, object, sizeof(achar), &timeline,
                                                        EngineActorTimeline::Diagnostic);
-    if (status == MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT)
-        Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
-    else if (status == MM_PREVIEW_FRAME_TIMELINE_MEMORY)
-        Fail(error, ErrorCode::out_of_memory, "Cannot allocate animation events.");
-    else if (status < 1 && status != MM_PREVIEW_FRAME_TIMELINE_TEXT)
-        Fail(error, ErrorCode::decode_failed, "Cannot evaluate this actor's animation events within the preview budget.");
-    return status;
+    return PreviewDiagnostics::CheckAnimationRows(status, error);
 }
 
 bool Preview::ReadAnimationTimeline(int object, PreviewAnimationTimeline &timeline, Error &error)
@@ -732,41 +620,27 @@ try
 catch (const std::bad_alloc &)
 {
     timeline = {};
-    return Fail(error, ErrorCode::out_of_memory, "Cannot allocate animation events.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Cannot allocate animation events.");
 }
 bool Preview::TranslateObject(int object, const float delta[3], Error &error)
 {
-    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, delta, 0, actorDiagnostics.timeline),
+    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, delta, 0, ActorDiagnostics().timeline),
                           false, error);
 }
 bool Preview::SetObjectOffset(int object, const float offset[3], Error &error)
 {
-    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, offset, 1, actorDiagnostics.timeline),
+    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, offset, 1, ActorDiagnostics().timeline),
                           true, error);
-}
-bool Preview::CheckActorMove(int result, bool absolute, Error &error)
-{
-    error = {};
-    if (result == -1)
-        throw std::bad_alloc();
-    return result > 0 || Fail(error, ErrorCode::invalid_argument,
-                             absolute ? "The object placement is out of range." :
-                                        "Select a visible object and a position within +/-32700 world units.");
 }
 bool Preview::ObjectShape(int object, PreviewObjectShape &shape, float left[9], float right[9], Error &error) const
 {
     MMPreviewActorShape native;
     static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
     if (!CheckActorShapeRead(mm_preview_frame_actor_shape(&_impl->session, object, &native, left, right,
-                                                         actorDiagnostics.timeline), error))
+                                                         ActorDiagnostics().timeline), error))
         return false;
     std::memcpy(&shape, &native, sizeof(shape));
     return true;
-}
-bool Preview::CheckActorShapeRead(int result, Error &error)
-{
-    error = {};
-    return result || Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
 }
 bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
 {
@@ -785,29 +659,7 @@ bool Preview::SetObjectShape(int object, const PreviewObjectShape &shape, Error 
     static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
     std::memcpy(&native, &shape, sizeof(native));
     return CheckActorShapeEdit(mm_preview_frame_set_actor_shape(&_impl->session, object, &native,
-                                                              actorDiagnostics.timeline), error);
-}
-bool Preview::CheckActorShapeEdit(int result, Error &error)
-{
-    error = {};
-    switch (result)
-    {
-    case MM_PREVIEW_SHAPE_OK: return true;
-    case -1:
-        throw std::bad_alloc();
-    case MM_PREVIEW_FRAME_SHAPE_NO_OBJECT:
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
-    case MM_PREVIEW_SHAPE_SCALE:
-        return Fail(error, ErrorCode::invalid_argument, "Size must be between 1% and 1000%.");
-    case MM_PREVIEW_SHAPE_ROTATION:
-        return Fail(error, ErrorCode::invalid_argument, "Invalid object rotation.");
-    case MM_PREVIEW_SHAPE_REFLECTION:
-        return Fail(error, ErrorCode::invalid_argument, "Object rotation cannot mirror or collapse an axis.");
-    case MM_PREVIEW_SHAPE_AXES:
-        return Fail(error, ErrorCode::invalid_argument, "Rotation must be orthonormal.");
-    default:
-        return Fail(error, ErrorCode::decode_failed, "Cannot transform the selected object.");
-    }
+                                                              ActorDiagnostics().timeline), error);
 }
 namespace
 {
@@ -862,7 +714,7 @@ struct ActorReplayHost
         if (failure)
             std::rethrow_exception(failure);
         if (status == MM_MOVIE_REPLAY_BAD_PLACEMENTS)
-            return Fail(error, ErrorCode::invalid_argument, "Invalid ASM object placement.");
+            return PreviewFailure(error, ErrorCode::invalid_argument, "Invalid ASM object placement.");
         return status == MM_MOVIE_REPLAY_OK;
     }
 };
@@ -892,7 +744,7 @@ bool Preview::ObjectBounds(int object, PreviewBounds &bounds, Error &error)
     error = {};
     MMPreviewFrameBounds native;
     if (!mm_preview_frame_actor_bounds(&_impl->session, object, &native))
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading its bounds.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "Select a scene object before reading its bounds.");
     bounds.valid = native.valid != 0;
     std::memcpy(bounds.corners, native.corners, sizeof(bounds.corners));
     bounds.colour = native.colour;
@@ -916,46 +768,138 @@ bool Preview::PickFrame(const MMPreviewProjection &projection, bool authoredCame
                         std::uint32_t width, std::uint32_t height, int x, int y, int &object,
                         float &distance, Error &error, bool renderAtOutputResolution)
 {
-    actorDiagnostics.begin(nullptr);
+    ActorDiagnostics().begin(nullptr);
     MMI32 selected;
     const int result = mm_preview_frame_pick(&_impl->session, &projection, authoredCamera, renderAtOutputResolution,
                                              width, height, x, y, &selected, &distance, nullptr,
-                                             actorDiagnostics.healthy);
+                                             ActorDiagnostics().healthy);
     object = selected;
     return CheckPickResult(result, error);
 }
 
-const MMPreviewFrameActorDiagnostics &Preview::ActorDiagnostics() { return actorDiagnostics; }
-const MMPreviewSessionPresentationHost &Preview::PresentationDiagnostics() { return Internal::SessionPresentationHost(); }
+const MMPreviewFrameActorDiagnostics &Preview::ActorDiagnostics() { return PreviewDiagnostics::ActorDiagnostics(); }
+const MMPreviewSessionPresentationHost &Preview::PresentationDiagnostics() { return PreviewDiagnostics::PresentationDiagnostics(); }
+
+bool Preview::CheckSessionResult(int result, const MMChunkEntry *failed, Error &error, bool content)
+{
+    return PreviewDiagnostics::CheckSessionResult(result, failed, error, content);
+}
+
+bool Preview::CheckActorMove(int result, bool absolute, Error &error)
+{
+    return PreviewDiagnostics::CheckActorMove(result, absolute, error);
+}
+
+bool Preview::CheckActorShapeRead(int result, Error &error)
+{
+    return PreviewDiagnostics::CheckActorShapeRead(result, error);
+}
+
+bool Preview::CheckActorShapeEdit(int result, Error &error)
+{
+    return PreviewDiagnostics::CheckActorShapeEdit(result, error);
+}
+
+bool Preview::CheckActorTextResult(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckActorTextResult(status, error);
+}
+
+bool Preview::CheckTextDraftResult(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckTextDraftResult(status, error);
+}
+
+bool Preview::CheckActorAnimationDraft(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckActorAnimationDraft(status, error);
+}
+
+bool Preview::CheckActorCostumeDraft(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckActorCostumeDraft(status, error);
+}
+
+bool Preview::CheckActorReplay(const MMPreviewSession &session, int status, int camera, Error &error)
+{
+    return PreviewDiagnostics::CheckActorReplay(session, status, camera, error);
+}
+
+bool Preview::CheckAssetAdmission(const MMPreviewSession &session, const MMPreviewAdmission &p, int r, Error &error)
+{
+    return PreviewDiagnostics::CheckAssetAdmission(session, p, r, error);
+}
+
+bool Preview::CheckActorMembershipResult(const MMPreviewSession &session, int status, Error &error)
+{
+    return PreviewDiagnostics::CheckActorMembershipResult(session, status, error);
+}
+
+bool Preview::CheckSceneSoundEdit(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckSceneSoundEdit(status, error);
+}
+
+bool Preview::CheckSceneCaptionEdit(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckSceneCaptionEdit(status, error);
+}
 
 bool Preview::CheckPickResult(int result, Error &error)
-try
 {
-    error = {};
-    switch (result)
-    {
-    case MM_PREVIEW_PICK_OK: return true;
-    case MM_PREVIEW_PICK_INVALID:
-        return Fail(error, ErrorCode::invalid_argument, "Pick requires a rendered scene projection.");
-    case MM_PREVIEW_PICK_RANGE:
-        return Fail(error, ErrorCode::invalid_argument, "Pick camera exceeds the renderer range.");
-    case MM_PREVIEW_PICK_SPAN:
-        return Fail(error, ErrorCode::invalid_argument, "Invalid orthographic pick span.");
-    case MM_PREVIEW_PICK_CAMERA:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot allocate pick camera.");
-    case MM_PREVIEW_PICK_SINGULAR:
-        return Fail(error, ErrorCode::invalid_argument, "Pick camera is singular.");
-    case MM_PREVIEW_PICK_MODELS:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot prepare scene picking.");
-    case MM_PREVIEW_PICK_RENDERER:
-        return Fail(error, ErrorCode::decode_failed, "The renderer rejected scene picking.");
-    default: return Fail(error, ErrorCode::out_of_memory, "Cannot allocate scene picking.");
-    }
+    return PreviewDiagnostics::CheckPickResult(result, error);
 }
-catch (const std::bad_alloc &)
+
+bool Preview::CheckCameraSelection(int status, Error &error)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Cannot allocate scene picking.");
+    return PreviewDiagnostics::CheckCameraSelection(status, error);
 }
+
+bool Preview::CheckCameraProjection(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckCameraProjection(status, error);
+}
+
+bool Preview::CheckRenderResult(int result, bool background, Error &error)
+{
+    return PreviewDiagnostics::CheckRenderResult(result, background, error);
+}
+
+bool Preview::CheckSceneThumbnailResult(int status, Error &error)
+{
+    return PreviewDiagnostics::CheckSceneThumbnailResult(status, error);
+}
+
+bool Preview::CheckActionPreviewResult(int result, Error &error)
+{
+    return PreviewDiagnostics::CheckActionPreviewResult(result, error);
+}
+
+bool Preview::CheckCostumePreviewResult(int result, Error &error)
+{
+    return PreviewDiagnostics::CheckCostumePreviewResult(result, error);
+}
+
+bool Preview::CheckFrameEvaluation(MMPreviewSession &session, int result, Error &error)
+{
+    return PreviewDiagnostics::CheckFrameEvaluation(session, result, error);
+}
+
+bool Preview::CheckCameraEditResult(const MMPreviewSession &session, int result, Error &error)
+{
+    return PreviewDiagnostics::CheckCameraEditResult(session, result, error);
+}
+
+bool Preview::CheckSceneRange(int result, Error &error)
+{
+    return PreviewDiagnostics::CheckSceneRange(result, error);
+}
+
+bool Preview::ReportSoundCueFailure(const MMPreviewSession &session, int status, Id sound, Error &error)
+{
+    return PreviewDiagnostics::ReportSoundCueFailure(session, status, sound, error);
+}
+
 bool Preview::ReadPresentation(PreviewPresentation &presentation, Error &error)
 {
     return ReadPresentation(_impl->Asset(), presentation, error);
@@ -977,8 +921,8 @@ bool Preview::LoadPlaybackPresentation(Error &error)
     error = {};
     const int status = Internal::LoadSessionPlaybackPresentation(_impl->session);
     if (status == -1)
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for movie presentation.");
-    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
+        return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory for movie presentation.");
+    return status > 0 || PreviewFailure(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
 }
 MMCaptionScene &Preview::PlaybackCaptions()
 {
@@ -1081,7 +1025,7 @@ bool Preview::SetTimingActorEdits(const MMMovieActorMembershipJournal &members, 
     changed = status == 2;
     if (status == -1)
         throw std::bad_alloc();
-    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited actor events for movie timing.");
+    return status > 0 || PreviewFailure(error, ErrorCode::decode_failed, "Cannot read the edited actor events for movie timing.");
 }
 
 bool Preview::SetSceneSoundEdits(const MMMovieSceneArchiveJournal &sounds, bool &changed, Error &error)
@@ -1090,24 +1034,12 @@ bool Preview::SetSceneSoundEdits(const MMMovieSceneArchiveJournal &sounds, bool 
     changed = status == 2;
     return CheckSceneSoundEdit(status, error);
 }
-bool Preview::CheckSceneSoundEdit(int status, Error &error)
-{
-    if (status < 0)
-        throw std::bad_alloc();
-    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited scene sound events.");
-}
 
 bool Preview::SetSceneCaptionEdits(const MMMovieSceneArchiveJournal &captions, bool &changed, Error &error)
 {
     const int status = mm_preview_session_scene_captions(&_impl->session, &captions);
     changed = status == 2;
     return CheckSceneCaptionEdit(status, error);
-}
-bool Preview::CheckSceneCaptionEdit(int status, Error &error)
-{
-    if (status < 0)
-        throw std::bad_alloc();
-    return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited scene captions.");
 }
 template <class Output>
 bool Preview::Impl::ReadScenePresentation(Id scene, const Output &output, Error &error)
@@ -1116,11 +1048,11 @@ try
     error = {};
     if (Internal::ReadSessionPresentation(session, scene, MM_PREVIEW_PRESENTATION_SCENE, output))
         return true;
-    return Fail(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
+    return PreviewFailure(error, ErrorCode::decode_failed, "Cannot read the movie's captions, sound cues or pauses.");
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for movie presentation.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory for movie presentation.");
 }
 std::vector<PreviewSoundCue> Preview::FrameSounds() const
 {
@@ -1158,13 +1090,13 @@ try
 {
     error = {};
     if (!Internal::ReadSessionPresentation(session, scene, MM_PREVIEW_PRESENTATION_TIMING, output))
-        return Fail(error, ErrorCode::decode_failed, "Cannot read scene timing.");
+        return PreviewFailure(error, ErrorCode::decode_failed, "Cannot read scene timing.");
     return true;
 }
 catch (const std::bad_alloc &)
 {
     output.reset(output.context);
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for scene timing.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory for scene timing.");
 }
 bool Preview::ReadTimingPresentation(Id scene, PreviewPresentation &presentation, Error &error)
 {
@@ -1185,7 +1117,7 @@ try
     PreviewPresentation presentation;
     if (!Internal::ReadSessionPresentation(_impl->session, scene, MM_PREVIEW_PRESENTATION_SOUNDS,
                                            Internal::PresentationCollector(presentation)))
-        return Fail(error, ErrorCode::decode_failed, "Cannot read the scene's sound events.");
+        return PreviewFailure(error, ErrorCode::decode_failed, "Cannot read the scene's sound events.");
     cues = std::move(presentation.sounds);
     Internal::OrderPreviewCues(cues, scene);
     return true;
@@ -1193,7 +1125,7 @@ try
 catch (const std::bad_alloc &)
 {
     cues.clear();
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for movie sound cues.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory for movie sound cues.");
 }
 std::uint32_t Preview::PresentationColour(std::uint32_t colour) const
 {
@@ -1233,7 +1165,7 @@ try
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
 }
 
 bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServices &audio,
@@ -1247,17 +1179,7 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
 }
 bool Preview::ReportSoundCueFailure(int status, Id sound, Error &error) const
 {
-    return ReportSoundCueFailure(_impl->session, status, sound, error);
-}
-bool Preview::ReportSoundCueFailure(const MMPreviewSession &session, int status, Id sound, Error &error)
-{
-    if (status == -1)
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
-    if (status == MM_PREVIEW_SOUND_NOT_READY)
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene before reading its sounds.");
-    if (status == MM_PREVIEW_SOUND_MISSING)
-        return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "").c_str());
-    return Fail(error, ErrorCode::decode_failed, ("Cannot decode sound " + Identity(sound) + ".").c_str());
+    return PreviewDiagnostics::ReportSoundCueFailure(_impl->session, status, sound, error);
 }
 bool Preview::Open(const std::string &archivePath, const std::string &resourcesPath, Error &error)
 {
@@ -1273,7 +1195,7 @@ bool Preview::OpenStaged(const std::string &archivePath, const std::string &reso
                          bool (*admit)(void *, Error &))
 {
     if (&staging == this || !admit)
-        return Fail(error, ErrorCode::invalid_argument, "A preview candidate needs its own staging preview.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "A preview candidate needs its own staging preview.");
     const OpenStage stage{staging, context, admit};
     const OpenSource source{archivePath.empty() ? nullptr : &archivePath, nullptr, context, prepare};
     return OpenCore(source, resourcesPath, error, preserveFraming, &stage);
@@ -1287,7 +1209,7 @@ bool Preview::OpenCore(const OpenSource &source, const std::string &resourcesPat
                        bool preserveFraming, const OpenStage *stage)
 {
     if (!_impl->owner)
-        return Fail(error, ErrorCode::invalid_argument, "This preview is already staging an open.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "This preview is already staging an open.");
     Impl::SessionHost host = {this, &error, stage, &source};
     const auto services = host.Services();
     // C owns the slot during replacement. Adopt its session into the facade
@@ -1314,7 +1236,7 @@ bool Preview::OpenCore(const OpenSource &source, const std::string &resourcesPat
     }
     catch (const std::bad_alloc &)
     {
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to open preview resources.");
+        return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to open preview resources.");
     }
 }
 bool Preview::ReadSceneThumbnail(Id scene, PreviewImage &image, Error &error)
@@ -1337,25 +1259,7 @@ try
 catch (const std::bad_alloc &)
 {
     image = {};
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
-}
-bool Preview::CheckSceneThumbnailResult(int status, Error &error)
-{
-    switch (status)
-    {
-    case MM_SCENE_THUMBNAIL_OK:
-        return true;
-    case MM_SCENE_THUMBNAIL_ARGUMENT:
-        return Fail(error, ErrorCode::invalid_argument, "Open a movie before reading scene thumbnails.");
-    case MM_SCENE_THUMBNAIL_READ:
-        return Fail(error, ErrorCode::decode_failed, "Cannot read the saved scene thumbnail.");
-    case MM_SCENE_THUMBNAIL_DIMENSIONS:
-        return Fail(error, ErrorCode::decode_failed, "Invalid saved scene thumbnail dimensions.");
-    case MM_SCENE_THUMBNAIL_MEMORY:
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
-    default:
-        return Fail(error, ErrorCode::decode_failed, "Cannot decode the saved scene thumbnail.");
-    }
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
 }
 bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error, bool *added)
 try
@@ -1369,7 +1273,7 @@ try
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load content archive.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to load content archive.");
 }
 bool Preview::ContentArchive(std::uint32_t index, std::int32_t &sourceId, std::string &path) const
 {
@@ -1395,13 +1299,13 @@ try
     ActionListOutput actions{_impl->info.actions, {}};
     actions.Check(mm_preview_frame_asset_actions(&_impl->session, &names, &actions, ActionListOutput::Visit));
     if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
-        return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
+        return PreviewFailure(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
     return CheckAssetAdmission(_impl->session, diagnostic, result, error);
 }
 catch (const std::bad_alloc &)
 {
     _impl->ClearAsset();
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
 }
 bool Preview::SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &journal, const MMTag *backgroundOverride,
                                Error &error, bool preserveFraming)
@@ -1418,17 +1322,7 @@ try
 catch (const std::bad_alloc &)
 {
     _impl->ClearAsset();
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
-}
-
-bool Preview::CheckCameraSelection(int status, Error &error)
-{
-    if (status == MM_PREVIEW_CAMERA_INVALID)
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
-    if (status == MM_PREVIEW_CAMERA_MEMORY)
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load the background camera.");
-    return status == MM_PREVIEW_CAMERA_OK ||
-           Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
 }
 
 bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &journal,
@@ -1436,20 +1330,9 @@ bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, c
 {
     int camera;
     const int status = mm_preview_frame_edit_movie_actors(&_impl->session, scene, actor, &journal, replace,
-                                                        &actorDiagnostics, &camera);
+                                                        &ActorDiagnostics(), &camera);
     _impl->PublishInfo(true);
     return CheckActorReplay(_impl->session, status, camera, error);
-}
-bool Preview::CheckActorReplay(const MMPreviewSession &session, int status, int camera, Error &error)
-{
-    error = {};
-    if (status > 0)
-        return true;
-    if (camera != MM_PREVIEW_CAMERA_OK)
-        return CheckCameraSelection(camera, error);
-    if (status == -1)
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
-    return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot apply the actor edit.").c_str());
 }
 bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, const MMMovieActorTrackJournal &tracks,
                                         int &target, bool &timingChanged, Error &error)
@@ -1457,19 +1340,13 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
     error = {};
     MMI32 updated = target;
     const int status = mm_preview_frame_apply_actor_membership(&_impl->session, &journal, &tracks, &updated,
-                                                              &actorDiagnostics);
+                                                              &ActorDiagnostics());
     if (!CheckActorMembershipResult(_impl->session, status, error))
         return false;
     target = updated;
     timingChanged = status == 2;
     _impl->PublishInfo(true);
     return true;
-}
-bool Preview::CheckActorMembershipResult(const MMPreviewSession &session, int status, Error &error)
-{
-    if (status == -1)
-        throw std::bad_alloc();
-    return status > 0 || Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot load the scene's actors.").c_str());
 }
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {
@@ -1507,14 +1384,14 @@ bool Preview::SetLiveDefinitions(const MMPreviewLiveDefinitions &input, Error &e
 {
     error = {};
     int cleared;
-    const int result = mm_preview_frame_set_definitions(&_impl->session, &input, &actorDiagnostics, &cleared);
+    const int result = mm_preview_frame_set_definitions(&_impl->session, &input, &ActorDiagnostics(), &cleared);
     if (cleared)
         _impl->info = {};
     _impl->PublishInfo();
     if (result == MM_PREVIEW_LIVE_MEMORY)
         throw std::bad_alloc();
     return result == MM_PREVIEW_LIVE_OK ||
-        Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
+        PreviewFailure(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
 }
 bool Preview::SetBackground(std::int32_t source, std::uint32_t background, Error &error)
 {
@@ -1525,11 +1402,11 @@ bool Preview::SetBackground(std::int32_t source, std::uint32_t background, Error
     if (result == MM_PREVIEW_LIVE_MEMORY)
         throw std::bad_alloc();
     if (result == MM_PREVIEW_LIVE_SCENE)
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene before replacing its background.");
+        return PreviewFailure(error, ErrorCode::invalid_argument, "Select a scene before replacing its background.");
     if (result == MM_PREVIEW_LIVE_CAMERA)
-        return Fail(error, ErrorCode::decode_failed, "Cannot load the replacement camera image.");
+        return PreviewFailure(error, ErrorCode::decode_failed, "Cannot load the replacement camera image.");
     return result == MM_PREVIEW_LIVE_OK ||
-           Fail(error, ErrorCode::decode_failed, "Cannot load the replacement scene background.");
+           PreviewFailure(error, ErrorCode::decode_failed, "Cannot load the replacement scene background.");
 }
 bool Preview::RenderWithLights(const PreviewView &view, const std::vector<PreviewLight> &lights, PreviewImage &image, Error &error)
 {
@@ -1567,27 +1444,12 @@ bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &e
     _impl->PublishInfo(true);
     return CheckCameraEditResult(_impl->session, result, error);
 }
-bool Preview::CheckCameraEditResult(const MMPreviewSession &session, int result, Error &error)
-{
-    if (result == MM_PREVIEW_LIVE_SCENE)
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene before editing its cameras.");
-    if (result == MM_PREVIEW_LIVE_CAMERA_INDEX)
-        return Fail(error, ErrorCode::invalid_argument, "The camera index is out of range.");
-    if (result == MM_PREVIEW_LIVE_RANGE)
-        return Fail(error, ErrorCode::invalid_argument, "The scene range must retain the original frames.");
-    return FrameResult(session, result, error);
-}
 bool Preview::SetSceneRange(std::int32_t first, std::int32_t last, Error &error)
 {
     error = {};
     const auto result = mm_preview_frame_stage_range(&_impl->session, first, last);
     _impl->PublishInfo();
     return CheckSceneRange(result, error);
-}
-bool Preview::CheckSceneRange(int result, Error &error)
-{
-    return result == MM_PREVIEW_LIVE_OK ||
-        Fail(error, ErrorCode::invalid_argument, "The scene range must retain the original frames.");
 }
 bool Preview::SetFrame(std::int32_t frame, Error &error)
 {
@@ -1596,16 +1458,6 @@ bool Preview::SetFrame(std::int32_t frame, Error &error)
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo(true);
     return CheckFrameEvaluation(_impl->session, result, error);
-}
-bool Preview::CheckFrameEvaluation(MMPreviewSession &session, int result, Error &error)
-try
-{
-    return FrameResult(session, result, error);
-}
-catch (const std::bad_alloc &)
-{
-    session.live.status.ready = false;
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
 }
 bool Preview::PlacementPoint(float point[3]) const
 {
@@ -1625,16 +1477,7 @@ try
 catch (const std::bad_alloc &)
 {
     projection = {};
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to read camera guides.");
-}
-bool Preview::CheckCameraProjection(int status, Error &error)
-{
-    if (status == MM_PREVIEW_CAMERA_INVALID)
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
-    if (status == MM_PREVIEW_CAMERA_MEMORY)
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to read camera guides.");
-    return status == MM_PREVIEW_CAMERA_OK ||
-           Fail(error, ErrorCode::decode_failed, "Cannot read the background camera projection.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to read camera guides.");
 }
 bool Preview::NextPlacementPoint(float point[3])
 {
@@ -1655,56 +1498,13 @@ try
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load the background camera.");
+    return PreviewFailure(error, ErrorCode::out_of_memory, "Insufficient memory to load the background camera.");
 }
 bool Preview::Render(const PreviewView &view, PreviewImage &image, Error &error)
 {
     return RenderView(view, image, error);
 }
 
-bool Preview::CheckRenderResult(int result, bool background, Error &error)
-{
-    switch (result)
-    {
-    case MM_PREVIEW_OK:
-        return true;
-    case MM_PREVIEW_LIGHT_RIG_INVALID:
-        return Fail(error, ErrorCode::invalid_argument, "A background and at most sixteen lights are required.");
-    case MM_PREVIEW_LIGHT_VALUE_INVALID:
-        return Fail(error, ErrorCode::invalid_argument, "Invalid preview light settings.");
-    case MM_PREVIEW_NOT_READY:
-        return Fail(error, ErrorCode::invalid_argument, "Select an asset to render.");
-    case MM_PREVIEW_INVALID:
-        return Fail(error, ErrorCode::invalid_argument, "Preview dimensions or camera values are out of range.");
-    case MM_PREVIEW_ISOLATED_INVALID:
-        return Fail(error, ErrorCode::invalid_argument, "Invalid object preview size or zoom.");
-    case MM_PREVIEW_ISOLATED_FIT:
-        return Fail(error, ErrorCode::invalid_argument, "Cannot fit this object preview.");
-    case MM_PREVIEW_OBJECT_INDEX:
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading its bounds.");
-    case MM_PREVIEW_BUFFERS:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot allocate preview buffers.");
-    case MM_PREVIEW_ASSET_RANGE:
-        return Fail(error, ErrorCode::unsupported_format, "Asset exceeds the fixed-point preview camera range.");
-    case MM_PREVIEW_CAMERA_RANGE:
-        return Fail(error, ErrorCode::unsupported_format, "Camera position exceeds the fixed-point renderer range.");
-    case MM_PREVIEW_CAMERA:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot allocate preview camera.");
-    case MM_PREVIEW_LIGHTS:
-        return Fail(error, ErrorCode::out_of_memory,
-                    background ? "Cannot allocate scene lighting." : "Cannot allocate preview lighting.");
-    case MM_PREVIEW_MODELS:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot allocate preview model instance.");
-    case MM_PREVIEW_MESH:
-        return Fail(error, ErrorCode::out_of_memory, "Cannot prepare background scenery models.");
-    case MM_PREVIEW_RENDERER:
-        return Fail(error, ErrorCode::decode_failed, "The renderer rejected this asset.");
-    case MM_PREVIEW_HOST:
-        return false;
-    default:
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
-    }
-}
 bool Preview::RenderFrame(const MMPreviewView &view, MMPreviewOwnedFrame &frame, Error &error,
                           bool includeIndices, PreviewRasterizer *rasterizer)
 {
@@ -1743,7 +1543,7 @@ try
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(*host.error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
+    return PreviewFailure(*host.error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
 }
 
 bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &error, const LightInput *lights)

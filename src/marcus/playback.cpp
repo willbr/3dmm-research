@@ -8,7 +8,7 @@
 #include "mm/freetype_caption.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_sound_schedule.h"
-#include "mm/preview.h"
+#include "mm/preview_diagnostics.h"
 #include "mm/preview_playback.h"
 #include "mm/preview_session.h"
 #include <new>
@@ -29,8 +29,6 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
-static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
-              "Caption workspace dimensions must agree.");
 void ReportAudioError(const MMPreviewSession &session, const MarcusPlaybackAudioError &failure, Error &error)
 {
     if (failure.kind == MARCUS_PLAYBACK_AUDIO_MEMORY)
@@ -38,7 +36,7 @@ void ReportAudioError(const MMPreviewSession &session, const MarcusPlaybackAudio
     if (failure.kind == MARCUS_PLAYBACK_AUDIO_MESSAGE)
         Fail(error, failure.detail.message);
     if (failure.kind == MARCUS_PLAYBACK_AUDIO_RESOURCE)
-        Preview::ReportSoundCueFailure(session, failure.detail.read_status,
+        PreviewDiagnostics::ReportSoundCueFailure(session, failure.detail.read_status,
                                        {failure.detail.type, failure.detail.number}, error);
 }
 

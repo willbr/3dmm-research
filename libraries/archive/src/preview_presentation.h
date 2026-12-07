@@ -10,7 +10,6 @@ namespace MM
 namespace Internal
 {
 PreviewPresentationOutput PresentationCollector(PreviewPresentation &);
-const MMPreviewSessionPresentationHost &SessionPresentationHost();
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const MMPreviewOwnedPresentationOutput &);
 bool ReadSessionPresentation(const MMPreviewSession &, Id, int mode, const PreviewPresentationOutput &);
 int LoadSessionPlaybackPresentation(MMPreviewSession &);

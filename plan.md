@@ -4096,8 +4096,13 @@ Resource-only opens, content mounts, movie replacement, reload, and base
 restore use the C session's transactions. The staged document borrows the
 candidate during admission. The host retains archive leases for timing and
 rendering snapshots.
-Next, separate the diagnostics and rasterizer bindings Marcus uses from
-the C++ Preview facade so the player can link without that facade.
+Marcus links the C frame library and the shared diagnostics and rasterizer
+bindings directly. The app, helpers and x86 worker link independently of the
+C++ Preview facade and the legacy BRender wrapper library. Live timing writes
+its C schedule through a host stream callback. Native saves use the shared
+movie creator and background identifiers.
+Next, isolate archive identity formatting and diagnostic hooks from the
+remaining C++ Archive dependency in Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
