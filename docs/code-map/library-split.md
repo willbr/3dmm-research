@@ -3004,6 +3004,12 @@ inks from the active palette and composites the painted background using
 the frame depth and storyboard far clip. The editor borrows RGBA and depth
 from that frame, and movie publication clears both preview buffers.
 
+Marcus renders isolated actions and costume choices into a C-owned frame.
+The action preview keeps its fitted bounds for the current document,
+scene, frame, object and action. The same frame binding reports the
+body-part crop for focused costumes and releases the isolated output if
+rendering fails. Movie publication releases the preview frame.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

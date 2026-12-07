@@ -485,10 +485,15 @@ bool Preview::RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &
     auto frame = render.Isolated();
     const int result = mm_preview_frame_render_actor_costumes(&_impl->session, object, bodySet, &edits, &frame,
                                                               EngineActorTimeline::Diagnostic);
+    if (result != MM_PREVIEW_ISOLATED_NO_ACTOR &&
+        (result == MM_PREVIEW_COSTUME_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception))
+        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
+    return CheckCostumePreviewResult(result, error);
+}
+bool Preview::CheckCostumePreviewResult(int result, Error &error)
+{
     if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
         return Fail(error, ErrorCode::invalid_argument, "Select a visible actor or prop.");
-    if (result == MM_PREVIEW_COSTUME_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception)
-        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     if (result == MM_PREVIEW_COSTUME_PREPARE)
         return Fail(error, ErrorCode::decode_failed, "Cannot prepare costume preview.");
     if (result == MM_PREVIEW_COSTUME_APPLY)
@@ -507,12 +512,17 @@ bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewV
     const int result = mm_preview_frame_render_actor_action(&_impl->session, object, action, cel,
                                                             clipBounds ? clipBounds->corners : nullptr, &clipValid,
                                                             &frame, EngineActorTimeline::Diagnostic);
+    if (clipBounds && result != MM_PREVIEW_ISOLATED_NO_ACTOR)
+        clipBounds->valid = clipValid != 0;
+    if (result != MM_PREVIEW_ISOLATED_NO_ACTOR &&
+        (result == MM_PREVIEW_ACTION_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception))
+        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
+    return CheckActionPreviewResult(result, error);
+}
+bool Preview::CheckActionPreviewResult(int result, Error &error)
+{
     if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
         return Fail(error, ErrorCode::invalid_argument, "Select an on-stage object.");
-    if (clipBounds)
-        clipBounds->valid = clipValid != 0;
-    if (result == MM_PREVIEW_ACTION_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception)
-        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     if (result == MM_PREVIEW_ACTION_RANGE)
         return Fail(error, ErrorCode::invalid_argument, "Choose an available action and cel.");
     if (result == MM_PREVIEW_ACTION_MEMORY)

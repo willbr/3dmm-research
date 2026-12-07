@@ -2,6 +2,7 @@
 #include "camera_guide.h"
 #include "caption_catalog.h"
 #include "caption_playback.h"
+#include "costume_edit.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
@@ -270,6 +271,99 @@ int marcus_render_storyboard(const MarcusStoryboardPreview *request, const Marcu
     *image = initial;
     publish_pixels(image, frame);
     image->projection = marcus_render_projection(&frame->projection);
+    return 1;
+}
+
+static int actor_preview_view(const MarcusActorPreview *request, MMPreviewView *view)
+{
+    if (request->width < 64 || request->height < 64 || request->width > 1024 || request->height > 1024)
+        return 0;
+    view->width = request->width;
+    view->height = request->height;
+    view->yaw = request->yaw;
+    view->pitch = request->pitch;
+    view->zoom = request->zoom;
+    view->vertical_fov = 45;
+    view->authored = 1;
+    view->object = -1;
+    return 1;
+}
+
+static void prepare_actor_preview(const MarcusActorPreview *request, const MMPreviewView *view,
+                                  const MMPreviewFrameHost *host, MMPreviewOwnedIsolatedFrame *render)
+{
+    render->frame = request->frame;
+    render->view = view;
+    render->host = host;
+    render->diagnostic = request->diagnostics ? request->diagnostics->timeline : NULL;
+}
+
+static void publish_actor_preview(const MarcusActorPreview *request, const MMPreviewOwnedIsolatedFrame *render,
+                                  MarcusImage *image)
+{
+    publish_pixels(image, &request->frame->image);
+    image->projection = marcus_render_projection(&request->frame->image.projection);
+    memcpy(image->content_rect, render->content_rect, sizeof(image->content_rect));
+    image->scene = request->session->playback.selected;
+    image->frame = mm_preview_frame_asset_status(request->session)->frame;
+    image->document = request->document;
+}
+
+static void update_action_clip(const MarcusActorPreview *request, MMI32 action, MarcusActionPreviewClip *clip)
+{
+    const MMI32 scene = request->session->playback.selected;
+    const MMI32 frame = mm_preview_frame_asset_status(request->session)->frame;
+    if (clip->document != request->document || clip->scene != scene || clip->frame != frame ||
+        clip->object != request->object || clip->action != action)
+    {
+        clip->document = request->document;
+        clip->scene = scene;
+        clip->frame = frame;
+        clip->object = request->object;
+        clip->action = action;
+        clip->valid = 0;
+    }
+}
+
+int marcus_render_action_preview(const MarcusActorPreview *request, int action, int cel, MarcusActionPreviewClip *clip,
+                                 MarcusImage *image, MarcusActorPreviewStatus *status)
+{
+    const MMPreviewFrameHost host = deferred_frame_host(request->diagnostics);
+    MMPreviewOwnedIsolatedFrame render = {0};
+    MMPreviewView view = {0};
+    status->actor = MM_PREVIEW_ACTION_FAILED;
+    status->render = MM_PREVIEW_OK;
+    if (!actor_preview_view(request, &view))
+        return 0;
+    if (clip)
+        update_action_clip(request, action, clip);
+    prepare_actor_preview(request, &view, &host, &render);
+    status->actor = mm_preview_frame_render_owned_action(request->session, request->object, action, cel,
+                                                        clip ? clip->corners : NULL, clip ? &clip->valid : NULL, &render);
+    status->render = render.render_status;
+    if (status->actor != MM_PREVIEW_ACTION_OK)
+        return 0;
+    publish_actor_preview(request, &render, image);
+    return 1;
+}
+
+int marcus_render_costume_preview(const MarcusActorPreview *request, int body_set, const MarcusCostume *choices,
+                                  int count, MarcusImage *image, MarcusActorPreviewStatus *status)
+{
+    const MMPreviewFrameHost host = deferred_frame_host(request->diagnostics);
+    MMPreviewOwnedIsolatedFrame render = {0};
+    MMPreviewView view = {0};
+    MMPreviewCostumeEdits edits;
+    status->actor = MM_PREVIEW_COSTUME_FAILED;
+    status->render = MM_PREVIEW_OK;
+    if (!marcus_costume_choice_view(choices, count, &edits) || !actor_preview_view(request, &view))
+        return 0;
+    prepare_actor_preview(request, &view, &host, &render);
+    status->actor = mm_preview_frame_render_owned_costumes(request->session, request->object, body_set, &edits, &render);
+    status->render = render.render_status;
+    if (status->actor != MM_PREVIEW_COSTUME_OK)
+        return 0;
+    publish_actor_preview(request, &render, image);
     return 1;
 }
 

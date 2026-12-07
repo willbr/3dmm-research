@@ -193,9 +193,8 @@ struct MarcusPlayer : MarcusMovieState
     MarcusPreviewFrame cameraThumbnail;
     MarcusPreviewFrame sceneThumbnail;
     MarcusPreviewFrame storyboardFrame;
-    MM::PreviewImage costumeImage;
-    MM::PreviewBounds actionPreviewBounds;
-    std::tuple<unsigned long, int, std::int32_t, int, int> actionPreviewKey{};
+    MarcusPreviewFrame actorPreview;
+    MarcusActionPreviewClip actionPreviewClip{};
     MarcusPlayback playback{preview};
     MarcusSceneOrder baseSceneOrder;
     MarcusScenes sceneInfo, baseSceneInfo;
@@ -890,24 +889,6 @@ struct WaveformSheetHost
     }
 };
 
-MarcusProjection CopyProjection(const MM::PreviewProjection &source)
-{
-    MarcusProjection result = {};
-    result.valid = source.valid;
-    std::memcpy(result.transform, source.transform, sizeof(result.transform));
-    result.vertical_fov = source.verticalFov;
-    result.aspect = source.aspect;
-    result.near_clip = source.nearClip;
-    result.far_clip = source.farClip;
-    result.display_depth = source.displayDepth;
-    result.orthographic = source.orthographic;
-    result.ortho_height = source.orthoHeight;
-    return result;
-}
-MarcusProjection CopyProjection(const MMPreviewProjection &source)
-{
-    return marcus_render_projection(&source);
-}
 std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
 
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
@@ -1393,7 +1374,7 @@ struct MovieOpening
             },
             [](void *p) noexcept { marcus_reset_sound_mix(&static_cast<MovieOpening *>(p)->live); },
             &live.preview.NativeSession(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
-            &live.sceneThumbnail, &live.storyboardFrame, &live.undo.stack, MarcusPlayer::UndoHistory::Release};
+            &live.sceneThumbnail, &live.storyboardFrame, &live.actorPreview, &live.undo.stack, MarcusPlayer::UndoHistory::Release};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
     }
 };
@@ -2985,20 +2966,13 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &error) {
-            MMPreviewCostumeEdits edits{};
-            if (!marcus_costume_choice_view(choices, count, &edits) || width < 64 || height < 64 ||
-                width > 1024 || height > 1024)
-                return false;
-            MM::PreviewView view;
-            view.width = width; view.height = height; view.yaw = yaw; view.pitch = pitch; view.zoom = zoom;
-            if (!player->preview.RenderObjectCostumeEdits(object, edits, view, player->costumeImage, error, bodySet))
-                return false;
-            image->width = int(player->costumeImage.width); image->height = int(player->costumeImage.height);
-            image->pitch = image->width * 4; image->rgba = player->costumeImage.rgba.data();
-            image->projection = CopyProjection(player->costumeImage.projection);
-            std::copy(player->costumeImage.contentRect, player->costumeImage.contentRect + 4, image->content_rect);
-            image->scene = player->Selected(); image->frame = player->FrameStatus().frame; image->document = player->document;
-            return true;
+            const MarcusActorPreview request{&player->preview.NativeSession(), &player->actorPreview,
+                &MM::Preview::ActorDiagnostics(), player->document, object, width, height, yaw, pitch, zoom};
+            MarcusActorPreviewStatus status;
+            if (marcus_render_costume_preview(&request, bodySet, choices, count, image, &status)) return true;
+            if (status.render != MM_PREVIEW_OK)
+                return MM::Preview::CheckRenderResult(status.render, player->FrameStatus().background, error);
+            return MM::Preview::CheckCostumePreviewResult(status.actor, error);
         });
     }
     int marcus_costume_preview(MarcusPlayer *player, int object, const MarcusCostume *choices, int count,
@@ -3055,24 +3029,14 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (width < 64 || height < 64 || width > 1024 || height > 1024) return false;
-            const auto frame = player->FrameStatus().frame;
-            if (clip)
-            {
-                const auto key = std::make_tuple(player->document, player->Selected(), frame, object, action);
-                if (player->actionPreviewKey != key) player->actionPreviewBounds = {};
-                player->actionPreviewKey = key;
-            }
-            MM::PreviewView view;
-            view.width = width; view.height = height; view.yaw = yaw; view.pitch = pitch; view.zoom = zoom;
-            auto &rendered = player->costumeImage;
-            if (!player->preview.RenderObjectAction(object, action, cel, view, rendered, error,
-                clip ? &player->actionPreviewBounds : nullptr)) return false;
-            image->width = int(rendered.width); image->height = int(rendered.height);
-            image->pitch = image->width * 4; image->rgba = rendered.rgba.data();
-            image->projection = CopyProjection(rendered.projection);
-            image->scene = player->Selected(); image->frame = frame; image->document = player->document;
-            return true;
+            const MarcusActorPreview request{&player->preview.NativeSession(), &player->actorPreview,
+                &MM::Preview::ActorDiagnostics(), player->document, object, width, height, yaw, pitch, zoom};
+            MarcusActorPreviewStatus status;
+            if (marcus_render_action_preview(&request, action, cel, clip ? &player->actionPreviewClip : nullptr,
+                                             image, &status)) return true;
+            if (status.render != MM_PREVIEW_OK)
+                return MM::Preview::CheckRenderResult(status.render, player->FrameStatus().background, error);
+            return MM::Preview::CheckActionPreviewResult(status.actor, error);
         });
     }
     int marcus_edit_animation(MarcusPlayer *player, int object, const MMActorAnimation *edit)

@@ -37202,3 +37202,29 @@ The changed C sources compiled in strict C89 for Windows x86, Windows x64
 with narrow and wide native paths, and Linux x64. Marcus rebuilt and
 relaunched. SDL's V3dmm workflow passed all nine checks and reproduced six
 VMM bundles byte for byte.
+
+## C89 owned actor action and costume previews (7 December 2026)
+
+The Marcus trace matched 67 requests, including clipped and per-cel
+action views, whole-model and body-part costume views, and 13 rejected
+requests. Pixel hashes, camera lenses, crop rectangles, document stamps
+and diagnostics matched. The authored frame rendered the same pixels
+before and after previewing. The C-only frame test exercised successful
+owned output and forced a render failure. It checked that the frame was
+released and the original body, action, cel and playhead were retained.
+
+Final suite `20261207T183427Z-cdb72d3b` completed all 48 runs with 16 fresh
+Marcus captures and 32 reused retail and Studio captures. Across the two
+build comparisons, all 251 seek images per host, eight Marcus frame and
+presentation sequences, and 144 retail comparison verdicts matched the
+pre-migration baseline. The suite retained 45 different and 40 inconclusive
+component comparisons.
+
+All 62 selected x64 checks passed, including Vulkan raster parity and
+integration with the rebuilt x86 ASM worker. The standalone frame test
+also passed in the x86 build. Marcus rebuilt and relaunched.
+The three changed C sources compiled in strict C89 for Windows x86,
+Windows x64 with narrow and wide native paths, and Linux x64.
+All 11 native actor, costume and text outputs matched byte for byte.
+SDL's V3dmm workflow passed all nine checks and reproduced six VMM bundles
+byte for byte.

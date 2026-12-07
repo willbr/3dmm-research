@@ -4052,8 +4052,12 @@ The native session now fills separate C-owned buffers for saved scene
 thumbnails and storyboard light previews. C matches storyboard inks and
 composites the painting over the depth-tested preview. The editor borrows
 the same depth plane to hide the grid behind scene geometry.
-Next, move Marcus's isolated actor action and costume preview images and
-their framing state to the owned C frame output.
+The C frame output now owns Marcus's isolated actor action and costume
+images. C retains the action framing bounds across cels and refreshes
+them when the document, scene, frame, object or action changes. Focused
+costume previews publish their crop from the same C render.
+Next, have Marcus's live seeks, camera edits and scene range operations call
+the C session directly and publish the resulting frame state from C.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

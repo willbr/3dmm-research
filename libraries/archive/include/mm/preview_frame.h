@@ -363,6 +363,23 @@ int mm_preview_frame_render_actor_costumes(struct MMPreviewSession *, MMI32 obje
                                            const MMPreviewCostumeEdits *, MMPreviewIsolatedFrame *,
                                            void (*diagnostic)(void *, int issue));
 
+typedef struct MMPreviewOwnedIsolatedFrame
+{
+    MMPreviewOwnedFrame *frame;
+    const MMPreviewView *view;
+    const MMPreviewFrameHost *host;
+    void (*diagnostic)(void *, int issue);
+    int render_status;
+    int content_rect[4];
+} MMPreviewOwnedIsolatedFrame;
+
+/* Owned-frame variants of the isolated renders. The previous image is
+ * released on entry. A successful body-part preview also supplies its crop. */
+int mm_preview_frame_render_owned_action(struct MMPreviewSession *, MMI32 object, MMI32 action, MMI32 cel,
+                                         float clip[24], int *clip_valid, MMPreviewOwnedIsolatedFrame *);
+int mm_preview_frame_render_owned_costumes(struct MMPreviewSession *, MMI32 object, MMI32 set,
+                                           const MMPreviewCostumeEdits *, MMPreviewOwnedIsolatedFrame *);
+
 void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *);
 /* On allocation failure the current frame remains available. */
 int mm_preview_owned_frame_allocate(MMPreviewOwnedFrame *, MMU32 width, MMU32 height, int depth);

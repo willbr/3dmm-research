@@ -106,6 +106,34 @@ typedef struct MarcusStoryboardPreview
 int marcus_render_storyboard(const MarcusStoryboardPreview *, const MarcusBoardWire *, unsigned long camera,
                              const MarcusBoardPose *inspection, MarcusImage *, int *render_status);
 
+typedef struct MarcusActorPreview
+{
+    struct MMPreviewSession *session;
+    struct MMPreviewOwnedFrame *frame;
+    const struct MMPreviewFrameActorDiagnostics *diagnostics;
+    unsigned long document;
+    int object, width, height;
+    float yaw, pitch, zoom;
+} MarcusActorPreview;
+
+typedef struct MarcusActionPreviewClip
+{
+    unsigned long document;
+    MMI32 scene, frame, object, action;
+    int valid;
+    float corners[24];
+} MarcusActionPreviewClip;
+
+typedef struct MarcusActorPreviewStatus
+{
+    int actor, render;
+} MarcusActorPreviewStatus;
+
+int marcus_render_action_preview(const MarcusActorPreview *, int action, int cel, MarcusActionPreviewClip *,
+                                 MarcusImage *, MarcusActorPreviewStatus *);
+int marcus_render_costume_preview(const MarcusActorPreview *, int body_set, const MarcusCostume *, int count,
+                                  MarcusImage *, MarcusActorPreviewStatus *);
+
 typedef struct MarcusFramePickGeometry
 {
     const struct MMPreviewSession *session;

@@ -2133,6 +2133,61 @@ static unsigned char *owned_indices(void *context, MMU32 width, MMU32 height)
     return frame->indices;
 }
 
+typedef struct OwnedIsolatedRender
+{
+    MMPreviewFrameOptions options;
+    MMPreviewFrameOutput output;
+    MMPreviewImage image;
+    MMPreviewIsolatedFrame render;
+} OwnedIsolatedRender;
+
+static void begin_owned_isolated(OwnedIsolatedRender *owned, MMPreviewOwnedIsolatedFrame *request)
+{
+    mm_preview_owned_frame_clear(request->frame);
+    memset(request->content_rect, 0, sizeof(request->content_rect));
+    owned->options.only_object = -1;
+    owned->options.content_rect = request->content_rect;
+    owned->output.host = request->host;
+    owned->output.context = request->frame;
+    owned->output.pixels = owned_pixels;
+    owned->render.view = request->view;
+    owned->render.options = &owned->options;
+    owned->render.image = &owned->image;
+    owned->render.output = &owned->output;
+}
+
+static void finish_owned_isolated(OwnedIsolatedRender *owned, MMPreviewOwnedIsolatedFrame *request, int success)
+{
+    request->render_status = owned->render.render_status;
+    if (success)
+        request->frame->image = owned->image;
+    else
+        mm_preview_owned_frame_clear(request->frame);
+}
+
+int mm_preview_frame_render_owned_action(MMPreviewSession *session, MMI32 object, MMI32 action, MMI32 cel,
+                                         float clip[24], int *clip_valid, MMPreviewOwnedIsolatedFrame *request)
+{
+    OwnedIsolatedRender owned = {0};
+    int result;
+    begin_owned_isolated(&owned, request);
+    result = mm_preview_frame_render_actor_action(session, object, action, cel, clip, clip_valid, &owned.render,
+                                                 request->diagnostic);
+    finish_owned_isolated(&owned, request, result == MM_PREVIEW_ACTION_OK);
+    return result;
+}
+
+int mm_preview_frame_render_owned_costumes(MMPreviewSession *session, MMI32 object, MMI32 set,
+                                           const MMPreviewCostumeEdits *edits, MMPreviewOwnedIsolatedFrame *request)
+{
+    OwnedIsolatedRender owned = {0};
+    int result;
+    begin_owned_isolated(&owned, request);
+    result = mm_preview_frame_render_actor_costumes(session, object, set, edits, &owned.render, request->diagnostic);
+    finish_owned_isolated(&owned, request, result == MM_PREVIEW_COSTUME_OK);
+    return result;
+}
+
 static int render_owned(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
                         int include_indices, const MMPreviewFrameLights *lights, const MMPreviewFrameHost *host)
 {

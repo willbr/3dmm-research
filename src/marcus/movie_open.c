@@ -119,6 +119,7 @@ void marcus_movie_open_publish(MarcusMovieOpenMode mode, const MarcusMovieDocume
     mm_preview_owned_frame_clear(host->camera_thumbnail);
     mm_preview_owned_frame_clear(host->scene_thumbnail);
     mm_preview_owned_frame_clear(host->storyboard_frame);
+    mm_preview_owned_frame_clear(host->actor_preview);
     host->bind_fonts(host->context);
     mm_preview_session_reset_playback(host->preview);
     mm_graphics_movie_frames_forget(&host->preview->playback.presentation.frames);
