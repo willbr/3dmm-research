@@ -141,6 +141,7 @@ class Actor : public Actor_PAR
     bool _FIsDoneAevSub(long iaev, RouteLocation rtel);
     MMActorTimelineServices _TimelineServices();
     void _BindSceneStore(struct MMSceneStoreActor *);
+    static struct MMActorLoadServices _SceneLoadServices(const MMStorageAllocator *, void *exception);
     MMActorPlaybackEffects _PlaybackEffects();
     bool _FGetDwrRecord(BRS *pdwr); // Step size if recording
     bool _FDoAevCur(void);

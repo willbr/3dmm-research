@@ -1382,20 +1382,48 @@ void TextBox::SetDirty(bool fDirty)
  *  Pointer to a new tbox, else pvNil.
  *
  ****************************************************/
-PTBOX TextBox::PtboxRead(MMResourceCache *pcrf, ChunkNumber cno, PScene pscen)
+MMTextBoxLoadServices TextBox::_SceneLoadServices(void *exception)
 {
-    AssertVarMem(pcrf); AssertNilOrPo(pscen, 0);
-    const auto reader = mm_resource_cache_reader(pcrf);
-    if (!reader)
-        return nullptr;
-    MovieArchiveHost archive{reader, mm_resource_cache_writer(pcrf)};
-    const auto editor = archive.Editor();
-    PTBOX result = nullptr;
-    TextBoxEditHost host;
-    host.editor = &editor; host.reader = reader; host.boxOutput = &result;
-    auto services = host.Services();
-    host.Check(mm_text_box_read_document(pscen, cno, &editor, &services));
-    return result;
+    MMTextBoxLoadServices services = {};
+    services.context = exception;
+    services.create = [](void *context, MMTextBoxLoadTarget *out) -> int {
+        try
+        {
+            auto box = NewObj TextBox;
+            if (!box)
+                return 0;
+            *out = {box, &box->_data, &box->_runtime};
+            return 1;
+        }
+        catch (const std::bad_alloc &) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -1; }
+        catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -2; }
+    };
+    services.materialize = [](void *context, void *document, const MMMovieArchiveEditor *editor,
+                              MMChunkOwnerRead *reader, const MMTextChunk *chunk) -> int {
+        try
+        {
+            return static_cast<PTBOX>(document)->_FReadArchive(*editor, reader, chunk->type, chunk->number, true);
+        }
+        catch (const std::bad_alloc &) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -1; }
+        catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -2; }
+    };
+    services.release = [](void *, void *document) { static_cast<PTBOX>(document)->Release(); };
+    services.bad_file = [](void *) { PushErc(ercSocBadFile); };
+    return services;
+}
+
+PTBOX TextBox::PtboxRead(MMResourceCache *cache, ChunkNumber number, PScene scene)
+{
+    AssertVarMem(cache);
+    AssertNilOrPo(scene, 0);
+    std::exception_ptr exception;
+    const auto services = _SceneLoadServices(&exception);
+    const auto text = KauaiMovieArchiveText();
+    void *result;
+    mm_text_box_read_cache(scene, number, cache, &text, &services, &result);
+    if (exception)
+        std::rethrow_exception(exception);
+    return static_cast<PTBOX>(result);
 }
 
 /****************************************************

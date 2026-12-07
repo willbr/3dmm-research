@@ -26,6 +26,7 @@
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include "mm/scene_store.h"
+#include <exception>
 ASSERTNAME
 
 /***************************************************************************
@@ -52,28 +53,43 @@ void Actor::_BindSceneStore(MMSceneStoreActor *store)
     Read the actor data from disk, (re-)construct the actor, and return a
     pointer to it.
 ***************************************************************************/
-PActor Actor::PactrRead(MMResourceCache *pcrf, ChunkNumber cnoActr)
+MMActorLoadServices Actor::_SceneLoadServices(const MMStorageAllocator *allocator, void *exception)
 {
-    AssertVarMem(pcrf);
-
-    const auto graph = mm_movie_cache_graph(pcrf);
-    if (!graph.access)
-        return nullptr;
-    const auto allocator = CollectionAllocator();
     MMActorLoadServices services = {};
+    services.context = exception;
     services.tags = mm_tag_local_cache_services();
-    services.allocator = &allocator;
+    services.allocator = allocator;
     services.trash_unused = DebugShip(1, 0);
-    services.create = [](void *, MMActorOwner **owner) -> void * {
-        auto actor = NewObj Actor;
-        if (actor)
-            *owner = &actor->_owner;
-        return actor;
+    services.create = [](void *context, MMActorOwner **owner) -> void * {
+        try
+        {
+            auto actor = NewObj Actor;
+            if (actor)
+                *owner = &actor->_owner;
+            return actor;
+        }
+        catch (...)
+        {
+            *static_cast<std::exception_ptr *>(context) = std::current_exception();
+            return nullptr;
+        }
     };
     services.release = [](void *, void *p) { static_cast<PActor>(p)->Release(); };
-    services.fetch_template = _FetchTemplate;
+    services.fetch_template = [](void *context, const MMTag *tag) -> void * {
+        try
+        {
+            return _FetchTemplate(nullptr, tag);
+        }
+        catch (...)
+        {
+            *static_cast<std::exception_ptr *>(context) = std::current_exception();
+            return nullptr;
+        }
+    };
     services.timeline = [](void *, void *p) { return static_cast<PActor>(p)->_TimelineServices(); };
-    services.diagnostic = [](void *, int diagnostic) {
+    services.diagnostic = [](void *context, int diagnostic) {
+        if (*static_cast<std::exception_ptr *>(context))
+            return;
         switch (diagnostic)
         {
         case MM_ACTOR_LOAD_TEMPLATE_LINK:
@@ -87,7 +103,21 @@ PActor Actor::PactrRead(MMResourceCache *pcrf, ChunkNumber cnoActr)
             break;
         }
     };
+    return services;
+}
+
+PActor Actor::PactrRead(MMResourceCache *pcrf, ChunkNumber cnoActr)
+{
+    AssertVarMem(pcrf);
+    const auto graph = mm_movie_cache_graph(pcrf);
+    if (!graph.access)
+        return nullptr;
+    const auto allocator = CollectionAllocator();
+    std::exception_ptr exception;
+    const auto services = _SceneLoadServices(&allocator, &exception);
     auto actor = static_cast<PActor>(mm_actor_load(&graph, cnoActr, pcrf, &services));
+    if (exception)
+        std::rethrow_exception(exception);
     AssertNilOrPo(actor, 0);
     return actor;
 }

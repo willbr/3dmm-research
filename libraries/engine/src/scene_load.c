@@ -2,7 +2,19 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_load.h"
 #include "mm/movie_sound.h"
-#include "mm/text_store.h"
+
+static void *load_object(const MMSceneLoadServices *s, MMU32 number, int kind, void *scene)
+{
+    void *object;
+    if (s->object)
+        return s->object(s->context, number, kind, scene);
+    if (kind == MM_SCENE_ADD_ACTOR && s->object_graph && s->actor_load)
+        return mm_actor_load(s->object_graph, number, s->resources, s->actor_load);
+    if (kind == MM_SCENE_ADD_TEXT && s->text_archive && s->text_load &&
+        mm_text_box_read_cache(scene, number, s->resources, s->text_archive, s->text_load, &object) > 0)
+        return object;
+    return NULL;
+}
 
 static int load_group(void *scene, MMSceneOwner *owner, MMU32 number, int start, const MMSceneLoadServices *s)
 {
@@ -60,7 +72,7 @@ static int load_group(void *scene, MMSceneOwner *owner, MMU32 number, int start,
             if (!read->child(read->context, number, mm_movie_scene_event_word(&event, 0),
                              event.kind == MM_SCENE_ADD_ACTOR ? MM_SCENE_ACTOR_CHUNK : MM_TEXT_BOX, &child))
                 goto fail;
-            object = s->object(s->context, child, event.kind, scene);
+            object = load_object(s, child, event.kind, scene);
             if (!object)
                 goto fail;
             if (!mm_scene_track_insert(group, i, sizeof(object), &object, &record))

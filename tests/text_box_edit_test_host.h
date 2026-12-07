@@ -87,7 +87,6 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_UNDO_MAXIMUM: q->value = 1; break;
     case MM_BOX_SET_UNDO_LIMIT: break;
     case MM_BOX_PUBLISH: h->published = q->object; break;
-    case MM_BOX_READ_TEXT: return q->chunk.type == MM_TEXT_ROOT && q->chunk.number == 7;
     case MM_BOX_SUSPEND_UNDO: ++((TestBox *)q->object)->suspended; break;
     case MM_BOX_RESUME_UNDO: --((TestBox *)q->object)->suspended; break;
     case MM_BOX_CHARACTERS: q->value = ((TestBox *)q->object)->count; break;

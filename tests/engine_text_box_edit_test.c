@@ -3,7 +3,7 @@
 #include "mm/text.h"
 #include "scene_member_fixture.h"
 
-enum { BOX_TEST_READ_HEADER = -2 };
+enum { BOX_TEST_READ_HEADER = -2, BOX_TEST_MATERIALIZE = -3 };
 typedef struct BoxInput
 {
     BoxTestHost *host;
@@ -54,17 +54,54 @@ static int box_child(void *context, MMU32 parent, MMU32 position, MMChunkChild *
     return 1;
 }
 
-static int read_document(BoxTestHost *h, const MMTextBoxEditServices *p)
+static int create_document(void *context, MMTextBoxLoadTarget *target)
+{
+    MMTextBoxEditRequest q;
+    int result = box_call(context, MM_BOX_ALLOCATE, &q);
+    if (result <= 0 || !q.object)
+        return result <= 0 ? result : 0;
+    target->document = q.object;
+    target->state = box_state(context, q.object);
+    target->runtime = box_runtime(context, q.object);
+    return 1;
+}
+
+static int materialize_document(void *context, void *object, const MMMovieArchiveEditor *archive,
+                                struct MMChunkOwnerRead *reader, const MMTextChunk *chunk)
+{
+    int result = box_step(context, BOX_TEST_MATERIALIZE);
+    (void)object;
+    (void)archive;
+    (void)reader;
+    return result <= 0 ? result : chunk->type == MM_TEXT_ROOT && chunk->number == 7;
+}
+
+static void release_document(void *context, void *document)
+{
+    MMTextBoxEditRequest q;
+    q.object = document;
+    box_call(context, MM_BOX_RELEASE, &q);
+}
+
+static void bad_document(void *context)
+{
+    MMTextBoxEditRequest q = {0};
+    box_call(context, MM_BOX_DIAGNOSTIC, &q);
+}
+
+static int read_document(BoxTestHost *h)
 {
     BoxInput input;
     MMMovieArchiveEditor archive = {0};
+    MMTextBoxLoadServices load = {NULL, create_document, materialize_document, release_document, bad_document};
     input.host = h;
+    load.context = h;
     archive.context = &input;
     archive.read = read_header;
     archive.edit.count = box_count;
     archive.edit.entry = box_entry;
     archive.edit.child = box_child;
-    return mm_text_box_read_document(&h->objects[6], 1, &archive, p);
+    return mm_text_box_read_document(&h->objects[6], 1, &archive, NULL, &load, &h->published);
 }
 
 static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)
@@ -73,7 +110,7 @@ static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)
     switch (kind)
     {
     case 0: return mm_text_box_create(&h->objects[6], 1, p);
-    case 1: return read_document(h, p);
+    case 1: return read_document(h);
     case 2: return mm_text_box_duplicate(text, p);
     case 3: return mm_text_box_change(text, MM_BOX_UNDO_TYPE, 1, p);
     case 4: return mm_text_box_change(text, MM_BOX_UNDO_COLOR, 0x776655, p);
@@ -532,10 +569,10 @@ int main(void)
     CHECK(h.objects[1].state.first == 1 && h.objects[1].state.current == 0 &&
           h.objects[1].runtime.scene == &h.objects[6]);
     p = box_setup(&h); h.falseOp = BOX_TEST_READ_HEADER;
-    CHECK(!invoke(1, &h, &p) && h.calls == 3 && h.events[2].op == MM_BOX_DIAGNOSTIC);
+    CHECK(!invoke(1, &h, &p) && h.calls == 2 && h.events[1].op == MM_BOX_DIAGNOSTIC);
     p = box_setup(&h); h.objects[0].state.child = 4;
-    CHECK(!invoke(1, &h, &p) && !h.published && h.calls == 3 && h.events[2].op == MM_BOX_DIAGNOSTIC);
-    p = box_setup(&h); h.falseOp = MM_BOX_READ_TEXT;
+    CHECK(!invoke(1, &h, &p) && !h.published && h.calls == 2 && h.events[1].op == MM_BOX_DIAGNOSTIC);
+    p = box_setup(&h); h.falseOp = BOX_TEST_MATERIALIZE;
     CHECK(!invoke(1, &h, &p) && !h.objects[1].refs && !h.published);
     p = box_setup(&h);
     CHECK(invoke(2, &h, &p) == 1 && h.published == &h.objects[1]);
@@ -580,7 +617,9 @@ int main(void)
             result = invoke(kind, &h, &p);
             CHECK(result == -73 && h.calls >= failure);
             if (h.calls != failure)
-                CHECK(kind >= 12 && h.calls == failure + 1 && h.events[failure].op == MM_BOX_RELEASE);
+                CHECK((kind == 1 || kind >= 12) && h.calls == failure + 1 && h.events[failure].op == MM_BOX_RELEASE);
+            if (kind == 1 && h.events[failure - 1].op == BOX_TEST_MATERIALIZE)
+                CHECK(!h.objects[1].refs && !h.published);
             CHECK(!memcmp(h.events, reference.events, failure * sizeof(BoxTestEvent)));
         }
     }

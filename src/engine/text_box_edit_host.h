@@ -6,8 +6,6 @@ struct TextBoxEditHost
 {
     PTBOX box = nullptr;
     PScene scene = nullptr;
-    const MMMovieArchiveEditor *editor = nullptr;
-    MMChunkOwnerRead *reader = nullptr;
     const RC *bounds = nullptr;
     PTBOX *boxOutput = nullptr;
     PTextBoxUndoEdit *undoOutput = nullptr;
@@ -90,13 +88,9 @@ struct TextBoxEditHost
                 if (h.undoOutput) *h.undoOutput = static_cast<PTextBoxUndoEdit>(q->object);
                 if (h.clipboardOutput) *h.clipboardOutput = static_cast<PTextBoxClipboard>(q->object);
                 break;
-            case MM_BOX_READ_TEXT:
-                return static_cast<PTBOX>(q->object)->_FReadArchive(*h.editor, h.reader, q->chunk.type,
-                                                                 q->chunk.number, true);
             case MM_BOX_DIAGNOSTIC:
                 switch (q->value)
                 {
-                case MM_BOX_BAD_FILE: PushErc(ercSocBadFile); break;
                 case MM_BOX_UNDO_LIMIT: Assert(false, "TextBoxUndoEdit assumes there is one level of undo!"); break;
                 case MM_BOX_BAD_TEXT_VIEW: Bug("DocumentDisplayGraphicsObject isn't a text view"); break;
                 }

@@ -5,6 +5,8 @@
 #include "movie_session.h"
 #include "scene_owner.h"
 #include "scene_sound.h"
+#include "actor_persistence.h"
+#include "text_box_edit.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -21,7 +23,12 @@ extern "C"
         void *title_file;
         MMChunkTitleIO titles;
         void *(*thumbnail)(void *, MMU32 number);
+        /* Optional substitute for the typed archive child reader. */
         void *(*object)(void *, MMU32 number, int kind, void *scene);
+        const MMMovieSessionGraph *object_graph;
+        const MMActorLoadServices *actor_load;
+        const struct MMMovieArchiveText *text_archive;
+        const MMTextBoxLoadServices *text_load;
     } MMSceneLoadServices;
     /* The reader supplies validated scene events.
      * Reads the header before creating the scene and fills the initialized owner

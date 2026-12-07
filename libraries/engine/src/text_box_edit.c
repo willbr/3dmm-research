@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/text_box_edit.h"
+#include "mm/movie_archive_edit.h"
 #include "mm/scene_owner.h"
 #include "mm/wide.h"
 #include <string.h>
@@ -46,24 +47,49 @@ int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *p)
     q.object = box; q.value = 1; TRY(CALL(MM_BOX_SET_UNDO_LIMIT));
     return publish(box, p);
 }
-int mm_text_box_read_document(void *scene, MMU32 number, const struct MMMovieArchiveEditor *archive,
-                              const MMTextBoxEditServices *p)
+int mm_text_box_read_document(void *scene, MMU32 number, const MMMovieArchiveEditor *archive,
+                              struct MMChunkOwnerRead *reader, const MMTextBoxLoadServices *services, void **output)
 {
-    MMTextBoxEditRequest q;
+    MMTextBoxLoadTarget target = {0};
     MMTextBoxState metadata;
     MMTextChunk chunk;
-    void *box;
     int result;
-    TRY(publish(NULL, p));
-    result = mm_text_box_read(&metadata, number, &chunk, archive); TRY(result);
-    if (!result) { q.value = MM_BOX_BAD_FILE; TRY(CALL(MM_BOX_DIAGNOSTIC)); return 0; }
-    TRY(CALL(MM_BOX_ALLOCATE)); box = q.object;
-    if (!box) return 0;
-    q.chunk = chunk; result = CALL(MM_BOX_READ_TEXT); TRY(result);
-    if (!result) { TRY(release(box, p)); return 0; }
-    p->runtime(p->context, box)->scene = scene;
-    *p->state(p->context, box) = metadata;
-    return publish(box, p);
+    *output = NULL;
+    result = mm_text_box_read(&metadata, number, &chunk, archive);
+    if (result <= 0)
+    {
+        if (!result && services->bad_file)
+            services->bad_file(services->context);
+        return result;
+    }
+    result = services->create(services->context, &target);
+    if (result > 0)
+        result = services->materialize(services->context, target.document, archive, reader, &chunk);
+    if (result <= 0)
+    {
+        if (target.document)
+            services->release(services->context, target.document);
+        return result;
+    }
+    target.runtime->scene = scene;
+    *target.state = metadata;
+    *output = target.document;
+    return 1;
+}
+
+int mm_text_box_read_cache(void *scene, MMU32 number, MMResourceCache *cache, const MMMovieArchiveText *text,
+                           const MMTextBoxLoadServices *services, void **output)
+{
+    MMMovieArchiveFile file = {0};
+    MMMovieArchiveEditor editor;
+    int result;
+    *output = NULL;
+    if (!mm_movie_archive_cache_init(&file, cache, &text->titles))
+        return 0;
+    editor = mm_movie_archive_file_editor(&file, text->unit, text->convert);
+    result = mm_text_box_read_document(scene, number, &editor, mm_resource_cache_reader(cache), services, output);
+    mm_movie_archive_file_clear(&file);
+    return result;
 }
 static int publish_copy(void **output, void *copy, const MMTextBoxEditServices *p)
 {

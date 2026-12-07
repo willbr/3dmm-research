@@ -4148,8 +4148,12 @@ Studio scene saves and undo snapshots now use C89 to serialize actor and
 text-box children. Studio binds the live owners, actor timeline, and rich-text
 pieces at the native boundary. C89 writes and adopts the rich-text archive
 children and retains the existing rollback and diagnostic handling.
-Next, move Studio's actor and text-box load dispatch during scene open onto
-typed C89 bindings.
+Studio scene open now dispatches actor and text-box loading in C89. The native
+loader binds the archive reader, validates text-box records before allocating
+documents, and releases partial children before the scene unwinds. Studio
+supplies allocation, template lookup, and rich-text materialization services.
+Next, move Studio's scene activation and first-frame seek dispatch onto typed
+C89 bindings in the movie scene switch.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

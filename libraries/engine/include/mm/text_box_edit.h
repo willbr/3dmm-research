@@ -8,7 +8,7 @@ extern "C" {
 #endif
 enum { MM_BOX_UNDO_TYPE, MM_BOX_UNDO_SIZE, MM_BOX_UNDO_HIDE, MM_BOX_UNDO_EDIT, MM_BOX_UNDO_COLOR };
 enum { MM_BOX_TEXT_COLOR, MM_BOX_TEXT_HEIGHT, MM_BOX_TEXT_STYLE, MM_BOX_TEXT_FONT };
-enum { MM_BOX_BAD_FILE, MM_BOX_UNDO_LIMIT, MM_BOX_BAD_TEXT_VIEW };
+enum { MM_BOX_UNDO_LIMIT, MM_BOX_BAD_TEXT_VIEW };
 typedef struct MMTextBoxUndo
 {
     int kind, story;
@@ -37,7 +37,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_ALLOCATE, MM_BOX_INITIALIZE, MM_BOX_RELEASE, MM_BOX_RETAIN,
     MM_BOX_INPUT_BOUNDS, MM_BOX_DEFAULTS, MM_BOX_SET_DEFAULTS, MM_BOX_SET_WIDTH,
     MM_BOX_BACKGROUND, MM_BOX_SET_BACKGROUND, MM_BOX_UNDO_MAXIMUM, MM_BOX_SET_UNDO_LIMIT,
-    MM_BOX_PUBLISH, MM_BOX_READ_TEXT, MM_BOX_DIAGNOSTIC,
+    MM_BOX_PUBLISH, MM_BOX_DIAGNOSTIC,
     MM_BOX_NEW_COPY, MM_BOX_SUSPEND_UNDO, MM_BOX_RESUME_UNDO, MM_BOX_CHARACTERS, MM_BOX_REPLACE,
     MM_BOX_SET_TYPE, MM_BOX_ALLOCATE_UNDO, MM_BOX_ADD_UNDO, MM_BOX_PARENT_ADD_UNDO,
     MM_BOX_CLEAR_UNDO, MM_BOX_PARENT_CLEAR_UNDO, MM_BOX_SHOW, MM_BOX_HIDE, MM_BOX_REMOVE,
@@ -57,7 +57,6 @@ typedef struct MMTextBoxEditRequest
     MMI32 value, second;
     MMU32 word, flags;
     MMTextBoxBounds bounds;
-    MMTextChunk chunk;
     MMTextCharacter character, difference;
     MMTextCopySnapshot *captured;
     const MMTextCopySnapshot *stored;
@@ -110,9 +109,31 @@ typedef struct MMTextBoxEditServices
  * constructors publish null first, then the completed owner. Duplicate instead
  * publishes the new document before suspension/replacement and nulls on failure. */
 int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *);
-/* Read the archive header and resolve its child before allocating the document. */
+typedef struct MMTextBoxLoadTarget
+{
+    void *document;
+    MMTextBoxState *state;
+    MMTextBoxRuntime *runtime;
+} MMTextBoxLoadTarget;
+struct MMChunkOwnerRead;
+typedef struct MMTextBoxLoadServices
+{
+    void *context;
+    int (*create)(void *, MMTextBoxLoadTarget *);
+    int (*materialize)(void *, void *, const struct MMMovieArchiveEditor *, struct MMChunkOwnerRead *,
+                       const MMTextChunk *);
+    void (*release)(void *, void *);
+    void (*bad_file)(void *);
+} MMTextBoxLoadServices;
+/* Validate the header and rich-text link before allocation. Return 1 and
+ * transfer the attached document on success. Otherwise leave output null,
+ * release a partial document and preserve a negative host status. */
 int mm_text_box_read_document(void *scene, MMU32 number, const struct MMMovieArchiveEditor *,
-                              const MMTextBoxEditServices *);
+                              struct MMChunkOwnerRead *, const MMTextBoxLoadServices *, void **output);
+struct MMResourceCache;
+struct MMMovieArchiveText;
+int mm_text_box_read_cache(void *scene, MMU32 number, struct MMResourceCache *, const struct MMMovieArchiveText *,
+                           const MMTextBoxLoadServices *, void **output);
 int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *);
 /* A detached or unregistered caption leaves the output untouched. */
 int mm_text_box_index(void *text, MMI32 *index, const MMTextBoxEditServices *);

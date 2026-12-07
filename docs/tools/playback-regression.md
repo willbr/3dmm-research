@@ -37866,3 +37866,29 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene child loading (7 December 2026)
+
+Studio scene open now uses the C89 actor and text-box loader. C binds the
+archive reader, validates the text-box header and rich-text link, and publishes
+the attached document after materialization. The text-box fixture confirms
+that a negative materialization status releases the temporary document.
+
+The Studio scene-load fixture reproduced its full 63,224-byte snapshot. The
+authoring and rig workflows passed save and reopen, and all three saved movies
+matched the previous build byte for byte. Standalone x86 and x64 C callers
+loaded an actor and text box from a private archive and verified that a late
+text failure released both children. All six VMM exports reproduced their
+scene ranges and first-frame images.
+
+All 15 selected x64 runtime tests, four x86 runtime tests, and 31 C89 syntax
+checks passed. The standalone x86 engine built and passed its scene-load and
+text-box checks. The changed C sources compiled in strict C89 mode for Windows
+x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+
+Suite `20261207T234608Z-95e96dbd` completed all 48 runs. Compared with
+`20261207T233318Z-73d52eb7`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.
