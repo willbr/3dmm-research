@@ -81,11 +81,47 @@ fail:
         s->error(s->context);
     return r;
 }
+int mm_rich_text_save_archive(const MMRichTextLiveSource *source, MMTextLiveOutput *out, int redirect,
+                              const MMMovieArchiveEditor *editor, const MMArchiveWriter *archive)
+{
+    const unsigned short one = 1;
+    const MMRichTextArchive binding = mm_rich_text_file_archive(NULL, archive->payloads->files, editor,
+                                                              source->swapped_unicode_encoding);
+    MMRichTextArchiveWriter writer;
+    MMRichTextLiveServices services;
+    mm_rich_text_archive_writer(&writer, &binding, &services.write);
+    services.text = source->text;
+    services.archive = archive;
+    services.context = source->context;
+    services.error = source->error;
+    return mm_rich_text_save(&source->state, out, !*(const unsigned char *)&one, redirect, &services);
+}
+
+static int adopt_text(MMU32 box, MMTextBoxState *state, const MMTextChunk *chunk, const MMMovieArchiveEditor *editor)
+{
+    const MMChunkEdit *edit = &editor->edit;
+    MMChunkChild child;
+    int r;
+    child.type = chunk->type;
+    child.number = chunk->number;
+    child.slot = 0;
+    if (mm_chunk_adopt(edit, MM_TEXT_BOX, box, &child, 1) != MM_CHUNK_OK)
+    {
+        mm_chunk_delete(edit, child.type, child.number);
+        return 0;
+    }
+    r = mm_text_box_write(state, box, editor);
+    if (r <= 0)
+    {
+        mm_chunk_unlink(edit, MM_TEXT_BOX, box, &child);
+        return r;
+    }
+    return 1;
+}
+
 int mm_text_box_store(MMU32 box, const MMTextBoxStoreServices *s)
 {
-    const MMChunkEdit *edit = &s->archive->edit;
     MMTextChunk chunk;
-    MMChunkChild child;
     int r;
     s->state->child = 0;
     r = s->save(s->context, &chunk);
@@ -93,19 +129,15 @@ int mm_text_box_store(MMU32 box, const MMTextBoxStoreServices *s)
         return r;
     if (chunk.type != MM_TEXT_ROOT)
         s->assert_type(s->context);
-    child.type = chunk.type;
-    child.number = chunk.number;
-    child.slot = 0;
-    if (mm_chunk_adopt(edit, MM_TEXT_BOX, box, &child, 1) != MM_CHUNK_OK)
-    {
-        mm_chunk_delete(edit, child.type, child.number);
-        return 0;
-    }
-    r = mm_text_box_write(s->state, box, s->archive);
-    if (r <= 0)
-    {
-        mm_chunk_unlink(edit, MM_TEXT_BOX, box, &child);
-        return r;
-    }
-    return 1;
+    return adopt_text(box, s->state, &chunk, s->archive);
+}
+
+int mm_text_box_store_live(MMU32 box, const MMTextBoxLiveStore *live, const MMMovieArchiveEditor *editor,
+                           const MMArchiveWriter *archive)
+{
+    MMTextLiveOutput out;
+    int r;
+    live->box->child = 0;
+    r = mm_rich_text_save_archive(&live->rich_text, &out, 0, editor, archive);
+    return r > 0 ? adopt_text(box, live->box, &out.chunk, editor) : r;
 }

@@ -17,7 +17,7 @@
 #include "soc.h"
 #include "movie_archive_host.h"
 ASSERTNAME
-#include "text_box_store_host.h"
+#include "mm/text_live.h"
 #include "text_box_runtime_host.h"
 #include "text_format_values.h"
 #include "mm/text_box_undo.h"
@@ -1417,15 +1417,18 @@ bool TextBox::FWrite(PChunkyFile pcfl, ChunkNumber cno)
     return FWrite(archive.Editor(), archive.Writer(), cno);
 }
 
-bool TextBox::FWrite(const MMMovieArchiveEditor &editor, const MMArchiveWriter &writer, ChunkNumber cno)
+void TextBox::_BindSceneStore(MMTextBoxLiveStore *store)
 {
     AssertThis(0);
-    TextBoxStoreHost host = {this, writer, editor};
-    const auto services = host.Services(&_data);
-    const int result = mm_text_box_store(cno, &services);
-    if (host.exception)
-        std::rethrow_exception(host.exception);
-    return result > 0;
+    store->box = &_data;
+    _BindLiveSave(&store->rich_text);
+}
+
+bool TextBox::FWrite(const MMMovieArchiveEditor &editor, const MMArchiveWriter &writer, ChunkNumber cno)
+{
+    MMTextBoxLiveStore store;
+    _BindSceneStore(&store);
+    return mm_text_box_store_live(cno, &store, &editor, &writer) > 0;
 }
 
 /****************************************************

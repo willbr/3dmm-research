@@ -279,6 +279,29 @@ static int copy_event(MMSceneTrack *out, const MMSceneTrack *source, MMI32 index
     return data && available >= bytes && mm_scene_track_insert(out, index, bytes, data, event);
 }
 
+int mm_scene_store_live_object(const MMSceneStoreServices *s, void *object, int kind, MMU32 number, MMU32 scene)
+{
+    if (kind == MM_SCENE_ADD_ACTOR && s->bind_actor)
+    {
+        MMSceneStoreActor actor;
+        MMActorStoreServices store;
+        s->bind_actor(object, &actor);
+        store.context = object;
+        store.archive = s->archive;
+        store.assets = s->assets;
+        store.timeline = &actor.timeline;
+        store.missing_first_frame = actor.missing_first_frame;
+        return mm_actor_store(number, scene, actor.owner, &store);
+    }
+    if (kind == MM_SCENE_ADD_TEXT && s->bind_text)
+    {
+        MMTextBoxLiveStore text;
+        s->bind_text(object, &text);
+        return mm_text_box_store_live(number, &text, s->editor, s->archive) > 0;
+    }
+    return 0;
+}
+
 static int store_object(const MMSceneStoreServices *s, MMU32 scene, MMI32 kind, MMU32 slot,
                         const MMSceneTrack *starts, MMI32 index)
 {
@@ -300,7 +323,8 @@ static int store_object(const MMSceneStoreServices *s, MMU32 scene, MMI32 kind, 
     if (!data || bytes < (MMI32)sizeof(object))
         return 0;
     memcpy(&object, data, sizeof(object));
-    return s->write_object(s, object, kind, child.number, scene);
+    return s->write_object ? s->write_object(s, object, kind, child.number, scene) :
+                             mm_scene_store_live_object(s, object, kind, child.number, scene);
 }
 
 static int store_thumbnail(const MMSceneStoreServices *s, MMU32 scene)

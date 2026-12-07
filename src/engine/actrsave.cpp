@@ -25,15 +25,13 @@
 #include "mm/actor_persistence.h"
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
+#include "mm/scene_store.h"
 ASSERTNAME
 
 /***************************************************************************
-    Write the actor out to disk.  Store the root chunk in the given ChunkNumber.
-    If this function returns false, it is the client's responsibility to
-    delete the actor chunks.
+    Bind the live actor owner and timeline for the scene archive writer.
 ***************************************************************************/
-bool Actor::FWrite(const MMArchiveWriter &archive, const MMMovieEmbeddedArchive &assets,
-                   ChunkNumber cnoActr, ChunkNumber cnoScene)
+void Actor::_BindSceneStore(MMSceneStoreActor *store)
 {
     AssertThis(0);
 
@@ -41,16 +39,13 @@ bool Actor::FWrite(const MMArchiveWriter &archive, const MMMovieEmbeddedArchive 
                   kctgPath == MM_ACTOR_ROUTE_CHUNK && kctgGgae == MM_ACTOR_EVENTS_CHUNK &&
                   kctgMsnd == MM_SOUND_CHUNK, "actor archive constants");
 
-    const auto timeline = _TimelineServices();
-    MMActorStoreServices services = {};
-    services.context = this;
-    services.archive = &archive;
-    services.assets = assets;
-    services.timeline = &timeline;
+    store->owner = &_owner;
+    store->timeline = _TimelineServices();
 #ifdef DEBUG
-    services.missing_first_frame = [](void *) { Warn("Saving an actor who has no first frame number"); };
+    store->missing_first_frame = [](void *) { Warn("Saving an actor who has no first frame number"); };
+#else
+    store->missing_first_frame = nullptr;
 #endif
-    return mm_actor_store(cnoActr, cnoScene, &_owner, &services) != 0;
 }
 
 /***************************************************************************

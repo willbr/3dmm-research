@@ -205,6 +205,7 @@ class TextBox : public TextBox_PAR
     {
     }
     bool FCaptureRevision(MMTextBoxRevision *revision);
+    void _BindSceneStore(struct MMTextBoxLiveStore *);
     static PTBOX PtboxFromRevision(const MMTextBoxRevision &revision);
 
   public:

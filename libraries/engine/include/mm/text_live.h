@@ -33,6 +33,17 @@ extern "C"
      * negative exception results clean up before the native facade rethrows. */
     int mm_rich_text_save(const MMRichTextState *, MMTextLiveOutput *, int big, int redirect,
                           const MMRichTextLiveServices *);
+    typedef struct MMRichTextLiveSource
+    {
+        MMRichTextState state;
+        MMPieceTable *text;
+        int swapped_unicode_encoding;
+        void (*error)(void *);
+        void *context;
+    } MMRichTextLiveSource;
+    /* The state, pieces and collections are borrowed for the synchronous save. */
+    int mm_rich_text_save_archive(const MMRichTextLiveSource *, MMTextLiveOutput *, int redirect,
+                                  const struct MMMovieArchiveEditor *, const struct MMArchiveWriter *);
     typedef struct MMTextBoxStoreServices
     {
         void *context;
@@ -46,6 +57,13 @@ extern "C"
      * removes its adopted link. No rollback of the reset child ID or written header.
      * Synchronous primitive callbacks follow the text_store 1/0/-1/-2 contract. */
     int mm_text_box_store(MMU32 box, const MMTextBoxStoreServices *);
+    typedef struct MMTextBoxLiveStore
+    {
+        MMTextBoxState *box;
+        MMRichTextLiveSource rich_text;
+    } MMTextBoxLiveStore;
+    int mm_text_box_store_live(MMU32 box, const MMTextBoxLiveStore *, const struct MMMovieArchiveEditor *,
+                               const struct MMArchiveWriter *);
 #ifdef __cplusplus
 }
 #endif

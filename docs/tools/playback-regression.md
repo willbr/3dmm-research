@@ -37841,3 +37841,28 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene child serialization (7 December 2026)
+
+Studio's movie saves and temporary undo archives use one C89 child writer for
+actors and text boxes. Studio binds the live actor timeline and the rich-text
+pieces. C89 writes the child payloads and handles text adoption and scene
+cleanup. Direct rich-text document saves share the same archive binding.
+
+The Studio scene-store fixture reproduced its full 167,488-byte snapshot.
+Both Studio authoring workflows passed save and reopen, and all three saved
+movies matched the preceding binaries byte for byte. Standalone x86 and x64
+C callers saved actors and live text through a private scene archive and
+verified rollback after a text save failure. All six VMM exports reproduced
+their scene ranges and first-frame images.
+
+All 16 selected x64 runtime checks, four x86 runtime checks, and 31 C89 syntax
+checks passed. The changed C sources also compiled in strict C89 mode for
+Windows x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+
+Suite `20261207T233318Z-73d52eb7` completed all 48 runs. Compared with
+`20261207T231936Z-72ca4d75`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

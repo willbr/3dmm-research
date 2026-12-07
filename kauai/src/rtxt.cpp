@@ -971,30 +971,33 @@ bool RichTextDocument::FSaveToChunk(PChunkyFile pcfl, ChunkIdentification *pcki,
     return FSaveToArchive(archive.Editor(), archive.Writer(), pcki, fRedirectText);
 }
 
-bool RichTextDocument::FSaveToArchive(const MMMovieArchiveEditor &editor, const MMArchiveWriter &archive,
-                                     ChunkIdentification *pcki, bool fRedirectText)
+void RichTextDocument::_BindLiveSave(MMRichTextLiveSource *source)
 {
     AssertThis(fobjAssertFull);
-    AssertVarMem(pcki);
-    RichTextStoreHost::Host host{editor};
-    MMRichTextLiveServices services{};
-    services.write = host.Write();
-    services.text = _pbsf->CorePieces();
-    services.archive = &archive;
-    services.error = [](void *) { PushErc(ercRtxdSaveFailed); };
-    MMRichTextState state;
+    source->text = _pbsf->CorePieces();
+    source->swapped_unicode_encoding = MacWin(koskUniWin, koskUniMac);
+    source->context = nullptr;
+    source->error = [](void *) { PushErc(ercRtxdSaveFailed); };
+    auto &state = source->state;
     mm_rich_text_init(&state, sizeof(achar), koskCur);
     state.defaults = {kboCur, _oskFont, static_cast<MMI32>(_dxpDef), static_cast<MMI32>(_dypFontDef),
                       static_cast<MMU32>(_acrBack.LwGet())};
     state.font = RichTextStoreHost::Font(_stnFontDef);
     state.properties = _properties;
     state.arguments = _arguments;
+}
+
+bool RichTextDocument::FSaveToArchive(const MMMovieArchiveEditor &editor, const MMArchiveWriter &archive,
+                                     ChunkIdentification *pcki, bool fRedirectText)
+{
+    AssertVarMem(pcki);
+    MMRichTextLiveSource source;
+    _BindLiveSave(&source);
     MMTextLiveOutput output = {};
-    const int result = mm_rich_text_save(&state, &output, RichTextStoreHost::NativeBig(), fRedirectText, &services);
+    const int result = mm_rich_text_save_archive(&source, &output, fRedirectText, &editor, &archive);
     pcki->ctg = output.chunk.type;
     if (output.number_changed)
         pcki->cno = output.chunk.number;
-    host.Rethrow();
     return result > 0;
 }
 

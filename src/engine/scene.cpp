@@ -2062,13 +2062,13 @@ MMSceneStoreServices Scene::_StoreServices(void *context)
     s.owner = &_owner;
     s.values = SceneSoundValues();
     s.free_sound_bytes = [](void *, void *p) { FreePpv(&p); };
+    s.bind_actor = [](void *object, MMSceneStoreActor *out) { static_cast<PActor>(object)->_BindSceneStore(out); };
+    s.bind_text = [](void *object, MMTextBoxLiveStore *out) { static_cast<PTBOX>(object)->_BindSceneStore(out); };
     s.write_object = [](const MMSceneStoreServices *services, void *object, int kind, MMU32 n, MMU32 scene) -> int {
         auto &host = *static_cast<SceneStoreHost *>(services->context);
         try
         {
-            return kind == MM_SCENE_ADD_ACTOR
-                ? static_cast<PActor>(object)->FWrite(*services->archive, services->assets, n, scene)
-                : static_cast<PTBOX>(object)->FWrite(*services->editor, *services->archive, n);
+            return mm_scene_store_live_object(services, object, kind, n, scene);
         }
         catch (...)
         {

@@ -4144,8 +4144,12 @@ Nickelodeon image export, residual application, canonical non-image export, and
 archive comparison use the same C89 archive reader and writer. The C++ chunk
 map is retired. Studio and the command-line tool supply filesystem callbacks
 for paths, image files, and the canonical output stream.
-Next, move Studio's scene child serialization onto shared C89 bindings,
-starting with the actor and text-box write callbacks in scene saves.
+Studio scene saves and undo snapshots now use C89 to serialize actor and
+text-box children. Studio binds the live owners, actor timeline, and rich-text
+pieces at the native boundary. C89 writes and adopts the rich-text archive
+children and retains the existing rollback and diagnostic handling.
+Next, move Studio's actor and text-box load dispatch during scene open onto
+typed C89 bindings.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -140,6 +140,7 @@ class Actor : public Actor_PAR
     bool _FGetStatic(long anid, bool *pfStatic);
     bool _FIsDoneAevSub(long iaev, RouteLocation rtel);
     MMActorTimelineServices _TimelineServices();
+    void _BindSceneStore(struct MMSceneStoreActor *);
     MMActorPlaybackEffects _PlaybackEffects();
     bool _FGetDwrRecord(BRS *pdwr); // Step size if recording
     bool _FDoAevCur(void);
@@ -227,7 +228,6 @@ class Actor : public Actor_PAR
 
     // ActrSave Routines
     static PActor PactrRead(MMResourceCache *pcrf, ChunkNumber cno);    // Construct from a document
-    bool FWrite(const MMArchiveWriter &, const struct MMMovieEmbeddedArchive &, ChunkNumber cno, ChunkNumber cnoScene);
 
     // Visibility
     void Hilite(void);
