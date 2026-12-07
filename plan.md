@@ -3949,8 +3949,12 @@ Marcus now validates sound-sheet layer requests and applies mute and solo
 changes in C89. The layer identity uses the scene or actor scope and sound
 style, so the mix follows a cue across scenes and survives a timing refresh.
 A new movie still resets the layer mix.
-Next, move Marcus's audition completion and playback audio error handling
-into C89.
+Marcus now starts auditions and classifies their completion in C89. The
+same controller consumes pending audio diagnostics after a playback poll.
+The native adapter reports resource identities and other errors through the
+existing Preview diagnostics.
+Next, move transport stop, master mute, and audio statistics into the C89
+playback controllers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

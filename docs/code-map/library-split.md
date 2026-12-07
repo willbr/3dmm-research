@@ -2849,6 +2849,12 @@ sound style, including when a cue carries into another scene. The SDL audio host
 applies the changes under the existing mixer lock. Rebuilding the sheet and
 updating the playback rate leave that mix in the audio owner.
 
+Marcus now submits auditions and consumes playback audio diagnostics in C89.
+The same classifier handles both paths. It preserves an earlier typed error
+while giving mixer allocation failures priority, and hands device messages
+and resource identities to the native diagnostic adapter. Preview stop and
+audition status use the existing C session and SDL services.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

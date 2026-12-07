@@ -22,7 +22,6 @@ class MarcusPlayback
     void Seek();
     void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);
-    bool Auditioning() const;
     static bool CheckTiming(int status, int layoutStatus, MM::Error &);
     void SetFonts(std::shared_ptr<MarcusBundledFonts> fonts);
     void SuspendAudio();

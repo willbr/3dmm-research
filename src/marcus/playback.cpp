@@ -1,6 +1,6 @@
 #include "playback.h"
+#include "playback_audio.h"
 #include "playback_scene.h"
-#include "sdl_movie_audio.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
@@ -53,22 +53,14 @@ struct MarcusPlayback::Impl
     MarcusCaptionSample captionSample{};
     std::unique_ptr<MMSdlMovieAudio, decltype(&mm_sdl_movie_audio_destroy)> audio{
         nullptr, mm_sdl_movie_audio_destroy};
-    bool AudioStatus(Error &error)
+    void ReportAudioError(const MarcusPlaybackAudioError &failure, Error &error)
     {
-        MMSdlPreviewAudioError failure;
-        if (!mm_sdl_movie_audio_take_preview_error(audio.get(), &failure))
-            return true;
-        if (failure.status == MM_MOVIE_AUDIO_CACHE_MEMORY)
+        if (failure.kind == MARCUS_PLAYBACK_AUDIO_MEMORY)
             throw std::bad_alloc();
-        if (error)
-            return false;
-        if (failure.status == MM_MOVIE_AUDIO_CACHE_LIMIT)
-            return Fail(error, "A decoded movie sound exceeds the 256 MiB audio budget.");
-        if (failure.message[0])
-            return Fail(error, failure.message);
-        if (failure.read_status <= 0)
-            return preview.ReportSoundCueFailure(failure.read_status, {failure.type, failure.number}, error);
-        return false;
+        if (failure.kind == MARCUS_PLAYBACK_AUDIO_MESSAGE)
+            Fail(error, failure.detail.message);
+        if (failure.kind == MARCUS_PLAYBACK_AUDIO_RESOURCE)
+            preview.ReportSoundCueFailure(failure.detail.read_status, {failure.detail.type, failure.detail.number}, error);
     }
 
     explicit Impl(Preview &owner) : preview(owner)
@@ -137,12 +129,11 @@ void MarcusPlayback::Stop()
 }
 bool MarcusPlayback::Audition(const MMPreviewCue &cue, Error &error)
 {
-    const bool played = impl->preview.AuditionPlaybackSound(cue);
-    return impl->AudioStatus(error) && played;
-}
-bool MarcusPlayback::Auditioning() const
-{
-    return mm_sdl_movie_audio_auditioning(impl->audio.get()) != 0;
+    MarcusPlaybackAudioError failure;
+    const int played = marcus_playback_audition(&impl->preview.NativeSession(), impl->audio.get(), &cue,
+                                               static_cast<bool>(error), &failure);
+    impl->ReportAudioError(failure, error);
+    return played != 0;
 }
 void MarcusPlayback::Statistics(MarcusAudioStats &out)
 {
@@ -180,7 +171,9 @@ int MarcusPlayback::PollMovie(const MarcusPlaybackSceneView &view, int playing, 
 }
 void MarcusPlayback::CheckPollDiagnostics(int status, int captionStatus, Error &error)
 {
-    impl->AudioStatus(error);
+    MarcusPlaybackAudioError failure;
+    marcus_playback_take_audio_error(impl->audio.get(), static_cast<bool>(error), &failure);
+    impl->ReportAudioError(failure, error);
     CheckCaptionFonts(impl->captionFonts.get());
     if (captionStatus)
         Impl::CaptionStatus(captionStatus, error);

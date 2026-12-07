@@ -1,7 +1,10 @@
 // Native sound authoring, save and undo checks; no application UI.
 #include "player.h"
+#include "playback.h"
 #include "storyboard.h"
 #include "sound_recording.h"
+#include "mm/preview_scene_sound.h"
+#include "mm/sound_resource.h"
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +23,23 @@ ASSERTNAME
 namespace {
 void Require(bool ok, const char *message, MarcusPlayer *p = nullptr)
 { if (!ok) throw std::runtime_error(std::string(message) + (p ? std::string(": ") + marcus_error(p) : "")); }
+void AuditionDiagnostics()
+{
+    MM::Preview preview;
+    MarcusPlayback playback(preview);
+    MMPreviewCue cue{};
+    cue.type = MM_SOUND_TYPE;
+    cue.volume = 65536;
+    MM::Error error;
+    Require(!playback.Audition(cue, error) && error.code == MM::ErrorCode::invalid_argument &&
+                error.message == "Select a scene before reading its sounds.", "Report the unavailable movie sound");
+    error.message = "Earlier movie error.";
+    Require(!playback.Audition(cue, error) && error.message == "Earlier movie error.", "Preserve the earlier diagnostic");
+    error = {};
+    cue.silent = 1;
+    Require(playback.Audition(cue, error) && !error, "The rejected audition consumed its audio diagnostic");
+}
+
 void Word(std::vector<unsigned char> &b, unsigned v, int n)
 { for (int i = 0; i < n; ++i) b.push_back(static_cast<unsigned char>(v >> (i * 8))); }
 void Wave(const std::string &path, unsigned frames = 4800)
@@ -114,6 +134,7 @@ int main(int argc, char **argv)
     auto p = std::unique_ptr<MarcusPlayer, decltype(&marcus_destroy)>(marcus_create(), marcus_destroy);
     auto check = [&](bool ok, const char *message) { Require(ok, message, p.get()); };
     try {
+        AuditionDiagnostics();
         const auto dir = std::filesystem::u8path(argv[3]); std::filesystem::create_directories(dir);
         const auto wave = (dir / "Test tone.wav").u8string(), midi = (dir / "Test music.mid").u8string();
         const auto saved = (dir / "sound.3mm").u8string(), actorMovie = (dir / "actor.3mm").u8string();
