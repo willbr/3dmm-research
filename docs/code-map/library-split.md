@@ -6603,6 +6603,12 @@ Permissive startup retries ordinary load failures with a blank movie. The
 host binds the resource reads and script runtime and releases staged
 references on every completed startup attempt.
 
+`studio_movie_load.c` also sequences the title display. It creates the
+control lazily, accepts a positive font size using the shared counted
+string parser, and publishes title changes after a successful creation.
+A missing or malformed size keeps the default. Studio looks up the size
+resource and applies the title and font size to the native graphic.
+
 `studio_easel.c` orders construction, graphics initialization, and the
 visibility notification for all Studio easels. It tracks which modal
 controls to restore after a partial setup and uses the draft's dismissal

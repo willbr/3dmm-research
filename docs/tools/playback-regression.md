@@ -35495,3 +35495,27 @@ and fifteen Classic checks passed, with save/load passing on isolated
 retries after intermittent template and action test failures. Marcus
 rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
 reproduced six VMM files byte for byte.
+
+## C89 Studio movie title display (7 December 2026)
+
+The C89 fixture checks first-use creation, later updates, and retry after
+an unavailable control. It covers both counted-string widths, missing or
+malformed size values, and failure before publication.
+
+SDL and Classic each reproduced the pre-change title pixels for a blank
+movie, an existing movie, Save As, and reopen. Within each build, the
+title after saving matched the reopened title. Each build's saved movie
+matched its pre-change output byte for byte.
+
+In suite `20261207T020721Z-727f96e8`, SDL and Marcus matched retail's
+eight seek canvases and the authored playback frame sequence for both
+saves. All captures were silent. Six SDL frame timestamps exceeded
+25 ms for the SDL save and five for the Classic save. Marcus marker
+timing and sound-request observation and both ports' continuous image
+alignment remained inconclusive.
+
+The full `engine-c89-syntax` gate passed. The changed C89 files compiled
+strictly on Windows x86 and x64 and Linux x64. Thirty-one portable checks
+and fifteen Classic checks passed, with Classic save/load passing on an
+isolated retry. Marcus rebuilt, relaunched, and passed playback. V3dmm
+passed nine checks and reproduced six VMM files byte for byte.

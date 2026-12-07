@@ -241,3 +241,25 @@ int mm_studio_movie_startup(int has_requested_file, int strict_open, const MMStu
 }
 
 #undef STARTUP_CALL
+
+int mm_studio_title_display(int has_control, const MMStudioTitleServices *s)
+{
+    MMStudioTitleRequest request = {{0}, 0};
+    int status;
+    if (!has_control)
+    {
+        status = s->effect(s->context, MM_STUDIO_TITLE_CREATE_CONTROL, &request);
+        if (status <= 0)
+            return status;
+        status = s->effect(s->context, MM_STUDIO_TITLE_READ_SIZE, &request);
+        if (status < 0)
+            return status;
+        if (status > 0 && mm_string_value_number(&request.size_string, 0, &request.size) && request.size > 0)
+            status = s->effect(s->context, MM_STUDIO_TITLE_APPLY_SIZE, &request);
+        else
+            status = s->effect(s->context, MM_STUDIO_TITLE_REPORT_BAD_SIZE, &request);
+        if (status < 0)
+            return status;
+    }
+    return s->effect(s->context, MM_STUDIO_TITLE_PUBLISH, &request);
+}

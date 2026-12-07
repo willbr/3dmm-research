@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_STUDIO_MOVIE_LOAD_H
 #define MM_ENGINE_STUDIO_MOVIE_LOAD_H
+#include "string_value.h"
 #include "types.h"
 #ifdef __cplusplus
 extern "C" {
@@ -72,6 +73,29 @@ typedef struct MMStudioStartupServices
  * A permissive startup retries an ordinary load failure with a blank movie.
  * Zero is an ordinary failure or absence, and negative values are host errors. */
 int mm_studio_movie_startup(int has_requested_file, int strict_open, const MMStudioStartupServices *);
+
+typedef enum MMStudioTitleEffect
+{
+    MM_STUDIO_TITLE_CREATE_CONTROL, MM_STUDIO_TITLE_READ_SIZE, MM_STUDIO_TITLE_APPLY_SIZE,
+    MM_STUDIO_TITLE_REPORT_BAD_SIZE, MM_STUDIO_TITLE_PUBLISH
+} MMStudioTitleEffect;
+
+typedef struct MMStudioTitleRequest
+{
+    MMStringValue size_string;
+    MMI32 size;
+} MMStudioTitleRequest;
+
+typedef struct MMStudioTitleServices
+{
+    void *context;
+    int (*effect)(void *, MMStudioTitleEffect, MMStudioTitleRequest *);
+} MMStudioTitleServices;
+
+/* Create the display on the first notification. An unavailable control
+ * can be retried, and a missing or invalid size leaves the control's font
+ * at its default. Negative effect results stop publication. */
+int mm_studio_title_display(int has_control, const MMStudioTitleServices *);
 
 #ifdef __cplusplus
 }

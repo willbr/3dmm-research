@@ -3795,7 +3795,10 @@ C89 now constructs Studio scrollbars, attaches the frame and scene
 labels, and releases partially built controls on failure. It computes
 thumb travel, updates the frame sound marker, and samples the optional
 FPS counter.
-Next, move Studio movie title display construction and updates into C89.
+C89 now creates Studio's movie title display on its first update, checks
+the configured font size, and publishes later title changes to the same
+control. A missing or malformed size keeps the default font size.
+Next, move Studio's shared text control layout and truncation into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

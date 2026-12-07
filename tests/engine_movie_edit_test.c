@@ -4063,6 +4063,75 @@ static int studio_startup_effect(void *context, MMStudioStartupEffect effect, in
     return 1;
 }
 
+typedef struct StudioTitleProbe
+{
+    MMStringValue size_string;
+    MMI32 applied_size;
+    int create_result, read_result, report_result, publish_result;
+    unsigned count;
+    char order[8];
+} StudioTitleProbe;
+
+static int studio_title_effect(void *context, MMStudioTitleEffect effect, MMStudioTitleRequest *request)
+{
+    StudioTitleProbe *probe = context;
+    probe->order[probe->count++] = "crswp"[effect];
+    probe->order[probe->count] = '\0';
+    switch (effect)
+    {
+    case MM_STUDIO_TITLE_CREATE_CONTROL: return probe->create_result;
+    case MM_STUDIO_TITLE_READ_SIZE:
+        request->size_string = probe->size_string;
+        return probe->read_result;
+    case MM_STUDIO_TITLE_APPLY_SIZE:
+        probe->applied_size = request->size;
+        return 1;
+    case MM_STUDIO_TITLE_REPORT_BAD_SIZE: return probe->report_result;
+    case MM_STUDIO_TITLE_PUBLISH: return probe->publish_result;
+    }
+    return -1;
+}
+
+static int studio_title_display(void)
+{
+    unsigned char narrow[257] = {2, '1', '0', 0};
+    unsigned short wide[257] = {6, ' ', '+', '0', 'x', '1', '4', 0};
+    StudioTitleProbe probe = {0};
+    MMStudioTitleServices services = {NULL, studio_title_effect};
+    services.context = &probe;
+    probe.publish_result = probe.report_result = probe.read_result = 1;
+    probe.size_string.buffer = narrow;
+    probe.size_string.unit = 1;
+    CHECK(mm_studio_title_display(0, &services) == 0 && !strcmp(probe.order, "c"));
+    probe.count = 0;
+    probe.create_result = 1;
+    CHECK(mm_studio_title_display(0, &services) == 1 && !strcmp(probe.order, "crsp"));
+    CHECK(probe.applied_size == 10);
+    probe.count = 0;
+    CHECK(mm_studio_title_display(1, &services) == 1 && !strcmp(probe.order, "p"));
+    probe.count = 0;
+    probe.size_string.buffer = wide;
+    probe.size_string.unit = 2;
+    CHECK(mm_studio_title_display(0, &services) == 1 && !strcmp(probe.order, "crsp"));
+    CHECK(probe.applied_size == 20);
+    probe.count = 0;
+    wide[2] = '-';
+    CHECK(mm_studio_title_display(0, &services) == 1 && !strcmp(probe.order, "crwp"));
+    probe.count = 0;
+    wide[2] = '?';
+    CHECK(mm_studio_title_display(0, &services) == 1 && !strcmp(probe.order, "crwp"));
+    probe.count = 0;
+    probe.read_result = 0;
+    CHECK(mm_studio_title_display(0, &services) == 1 && !strcmp(probe.order, "crwp"));
+    probe.count = 0;
+    probe.read_result = -2;
+    CHECK(mm_studio_title_display(0, &services) == -2 && !strcmp(probe.order, "cr"));
+    probe.count = 0;
+    probe.publish_result = -1;
+    CHECK(mm_studio_title_display(1, &services) == -1 && !strcmp(probe.order, "p"));
+    return 0;
+}
+
 static int studio_movie_startup(void)
 {
     StudioStartupProbe probe;
@@ -7909,7 +7978,7 @@ int main(void)
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||
-        studio_movie_startup() ||
+        studio_movie_startup() || studio_title_display() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

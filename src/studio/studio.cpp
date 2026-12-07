@@ -1631,6 +1631,42 @@ bool Studio::FCmdSoundsEnabled(PCommand pcmd)
     return fTrue;
 }
 
+struct Studio::TitleHost : DocumentStorageHost
+{
+    Studio &studio;
+    PString title;
+    String sizeText;
+    const MMStudioTitleServices services{this, Effect};
+
+    TitleHost(Studio &studio, PString title) : DocumentStorageHost(nullptr), studio(studio), title(title) {}
+
+    static int Effect(void *context, MMStudioTitleEffect effect, MMStudioTitleRequest *request)
+    {
+        auto &host = *static_cast<TitleHost *>(context);
+        auto &studio = host.studio;
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_TITLE_CREATE_CONTROL:
+                studio._ptgobTitle = TextGraphicsObject::PtgobCreate(kidName, idsStudioFont, tavCenter);
+                return studio._ptgobTitle != nullptr;
+            case MM_STUDIO_TITLE_READ_SIZE:
+            {
+                LegacyLong key = idsMovieNameDypFont;
+                if (!studio._pgstMisc || !studio._pgstMisc->FFindExtra(&key, &host.sizeText))
+                    return 0;
+                request->size_string = {host.sizeText.Pst(), sizeof(achar), nullptr, nullptr};
+                break;
+            }
+            case MM_STUDIO_TITLE_APPLY_SIZE: studio._ptgobTitle->SetFontSize(request->size); break;
+            case MM_STUDIO_TITLE_REPORT_BAD_SIZE: Warn("Update Movie Name font size failed"); break;
+            case MM_STUDIO_TITLE_PUBLISH: studio._ptgobTitle->SetText(host.title); break;
+            }
+            return 1;
+        });
+    }
+};
+
 /****************************************************
  * Updates the title display
  *
@@ -1646,30 +1682,9 @@ void Studio::UpdateTitle(PString pstnTitle)
     AssertThis(0);
     AssertPo(pstnTitle, 0);
 
-    String stnFontSize;
-    LegacyLong dypFontSize;
-
-    // Set the movie title
-    if (_ptgobTitle == pvNil)
-    {
-        _ptgobTitle = TextGraphicsObject::PtgobCreate(kidName, idsStudioFont, tavCenter);
-
-        GetStnMisc(idsMovieNameDypFont, &stnFontSize);
-
-        if (stnFontSize.FGetLw(&dypFontSize) && dypFontSize > 0)
-        {
-            _ptgobTitle->SetFontSize(dypFontSize);
-        }
-        else
-        {
-            Warn("Update Movie Name font size failed");
-        }
-    }
-
-    if (_ptgobTitle != pvNil)
-    {
-        _ptgobTitle->SetText(pstnTitle);
-    }
+    TitleHost host(*this, pstnTitle);
+    mm_studio_title_display(_ptgobTitle != nullptr, &host.services);
+    host.Rethrow();
 }
 
 #ifdef DEBUG
