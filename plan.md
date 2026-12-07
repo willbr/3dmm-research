@@ -3842,8 +3842,11 @@ normalizes paragraph breaks and export stops at the first decoded zero.
 C89 now owns pending clipboard export buffers. It publishes SDL text while
 the buffer is locked, transfers Windows handles only after successful
 publication, and releases untransferred buffers when an export fails.
-Next, move the Windows clipboard transport calls into a C89 native adapter,
-including session opening, format enumeration, and handle publication.
+The Classic Studio clipboard uses the C89 Win32 transport adapter for
+sessions, format enumeration, handles, and publication. The application
+supplies its window and document operations.
+Next, move Win32 clipboard viewer registration, chain forwarding, and
+external-change detection into the same C89 adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -35926,3 +35926,26 @@ and both native save/load tests passed. The changed C code and fixture
 compiled strictly for Windows x86 and x64 and Linux x64. Marcus rebuilt,
 relaunched, and passed playback. V3dmm passed nine checks and reproduced
 six VMM files byte for byte.
+
+## C89 Win32 clipboard transport (7 December 2026)
+
+The Windows fixture calls the SDK through the C89 adapter. It checks that
+export storage is zeroed, locks and unlocks correctly, and stays available
+to the caller after Windows rejects publication without an open clipboard
+session. Successful Windows publication remains covered by the simulated
+transport fixture. Both Classic Studio builds imported the Windows
+clipboard and opened and reused the Clipboard MDI window.
+
+SDL reproduced the inline clipboard history and all four saves byte for
+byte. Suite `20261207T085650Z-52dc15e6` reused six retail runs and reproduced
+all 24 SDL and 24 Marcus seek canvases from the preceding suite. The retail
+comparison statuses were the same. Both hosts matched frame sequences and
+expected silence. Six SDL timestamps per movie exceeded 25 ms. Marcus timing
+and sound requests and both hosts' continuous image alignment remained
+inconclusive.
+
+All 29 C89 gates, 23 focused portable checks, 18 focused Classic checks,
+and both native save/load tests passed. The Win32 adapter compiled strictly
+in ANSI and Unicode builds for Windows x86 and x64. Marcus rebuilt,
+relaunched, and passed playback. V3dmm passed nine checks and reproduced six
+VMM files byte for byte.

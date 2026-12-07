@@ -4268,6 +4268,9 @@ The C89 clipboard controller owns the pending export handle and writable
 buffer. It releases SDL storage after publication. On Windows it unlocks
 before publication and releases the handle if Windows declines it. A failed
 document export discards its pending buffer and closes the session.
+Classic Studio uses `native_clipboard_win.c` for clipboard sessions, format
+enumeration, and native handle operations. Its document adapter supplies the
+window handle and implements document callbacks.
 When the clipboard import target is an existing text document, `clipboard.c`
 suspends undo, queries the native length, and replaces the text before the
 terminal return. It resumes undo after an ordinary success or failure. The

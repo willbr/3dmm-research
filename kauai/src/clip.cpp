@@ -18,8 +18,10 @@
 #include "frame.h"
 ASSERTNAME
 #include "clipboard_view_host.h"
-#ifdef WIN
-static_assert(kclfmUniText == CF_UNICODETEXT && kclfmSbText == CF_TEXT, "clipboard format ABI changed");
+#if defined(WIN) && !defined(KAUAI_SDL3)
+#include "mm/native_clipboard.h"
+static_assert(kclfmUniText == MM_NATIVE_CLIPBOARD_WIDE_FORMAT && kclfmSbText == MM_NATIVE_CLIPBOARD_BYTE_FORMAT,
+              "clipboard format ABI changed");
 #endif
 
 RTCLASS(ClipboardObject)
@@ -171,38 +173,18 @@ struct ClipboardObject::Host : ClipboardViewHost
                 break;
             }
             case MM_CLIPBOARD_CLOSE: break;
-#elif defined(WIN)
-            case MM_CLIPBOARD_OPEN_READ:
-                return GetClipboardOwner() != vwig.hwndApp && OpenClipboard(vwig.hwndApp);
-            case MM_CLIPBOARD_NEXT_FORMAT:
-                q->format = static_cast<MMI32>(EnumClipboardFormats(q->format));
-                return q->format != 0;
-            case MM_CLIPBOARD_GET_DATA:
-                q->handle = GetClipboardData(q->format);
-                return q->handle != hNil;
-            case MM_CLIPBOARD_LOCK_DATA:
-                q->buffer = GlobalLock(q->handle);
-                q->bytes = static_cast<MMI32>(GlobalSize(q->handle));
-                break;
-            case MM_CLIPBOARD_UNLOCK_DATA: GlobalUnlock(q->handle); break;
-            case MM_CLIPBOARD_CLOSE: CloseClipboard(); break;
-            case MM_CLIPBOARD_OPEN_WRITE:
-                if (!OpenClipboard(vwig.hwndApp))
-                    return 0;
-                if (!EmptyClipboard())
-                {
-                    CloseClipboard();
-                    return 0;
-                }
-                break;
-            case MM_CLIPBOARD_ALLOCATE_EXPORT:
-                q->handle = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, q->bytes);
-                return q->handle != nullptr;
-            case MM_CLIPBOARD_PUBLISH_EXPORT: return SetClipboardData(q->format, q->handle) != nullptr;
-            case MM_CLIPBOARD_FREE_EXPORT: return GlobalFree(q->handle) == nullptr;
 #endif
 
-            default: Bug("unsupported clipboard transport operation"); return 0;
+            default:
+            {
+#if defined(WIN) && !defined(KAUAI_SDL3)
+                const int result = mm_native_clipboard_call(vwig.hwndApp, operation, q);
+                if (result != MM_NATIVE_CLIPBOARD_UNHANDLED)
+                    return result;
+#endif
+                Bug("unsupported clipboard transport operation");
+                return 0;
+            }
             }
             return 1;
         });

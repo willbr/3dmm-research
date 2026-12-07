@@ -1,4 +1,7 @@
 #include "mm/clipboard.h"
+#ifdef _WIN32
+#include "mm/native_clipboard.h"
+#endif
 #include "mm/piece_table.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -709,6 +712,31 @@ static void utf8_clipboard(void)
     mm_clipboard_text_free(encoded);
 }
 
+#ifdef _WIN32
+static void native_export_handles(void)
+{
+    MMClipboardRequest request = {0};
+    unsigned char *buffer;
+    unsigned i;
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_EXPORT_DOCUMENT, &request) == MM_NATIVE_CLIPBOARD_UNHANDLED);
+    request.bytes = 7;
+    request.format = MM_NATIVE_CLIPBOARD_BYTE_FORMAT;
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_ALLOCATE_EXPORT, &request) == 1 && request.handle);
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_LOCK_DATA, &request) == 1 && request.buffer && request.bytes >= 7);
+    buffer = request.buffer;
+    for (i = 0; i < 7; ++i)
+        CHECK(!buffer[i]);
+    buffer[0] = 'A';
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_UNLOCK_DATA, &request) == 1);
+    /* Without an open clipboard, the system declines publication and the caller still owns the handle. */
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_PUBLISH_EXPORT, &request) == 0);
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_LOCK_DATA, &request) == 1 && request.buffer);
+    CHECK(((const unsigned char *)request.buffer)[0] == 'A');
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_UNLOCK_DATA, &request) == 1);
+    CHECK(mm_native_clipboard_call(NULL, MM_CLIPBOARD_FREE_EXPORT, &request) == 1);
+}
+#endif
+
 int main(void)
 {
     unsigned short text[] = {'a', 10, 10, 13, 10, 'b', 13, 'c'};
@@ -725,6 +753,9 @@ int main(void)
     imports();
     exports();
     failed_exports();
+#ifdef _WIN32
+    native_export_handles();
+#endif
     text_documents();
     puts("Clipboard ownership, import, export and text policy passed");
     return 0;

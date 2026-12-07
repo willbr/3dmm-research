@@ -139,6 +139,10 @@ set_target_properties(mm-native-text PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRE
 target_link_libraries(mm-native-text PUBLIC mm-engine-c89)
 if(WIN32)
   target_link_libraries(mm-native-text PRIVATE user32)
+  add_library(mm-native-clipboard STATIC src/native_clipboard_win.c)
+  target_include_directories(mm-native-clipboard PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_link_libraries(mm-native-clipboard PRIVATE user32)
+  set_target_properties(mm-native-clipboard PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 endif()
 
 add_library(mm-native-archive-file STATIC src/native_archive_file.c src/native_named_file.c src/preview_session.c)
@@ -445,6 +449,9 @@ add_test(NAME engine-document-views COMMAND engine-document-views-test)
 get_filename_component(engine_clipboard_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_clipboard_test.c" ABSOLUTE)
 add_executable(engine-clipboard-test EXCLUDE_FROM_ALL "${engine_clipboard_test_source}")
 target_link_libraries(engine-clipboard-test PRIVATE mm-engine-c89)
+if(TARGET mm-native-clipboard)
+  target_link_libraries(engine-clipboard-test PRIVATE mm-native-clipboard)
+endif()
 set_target_properties(engine-clipboard-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-clipboard COMMAND engine-clipboard-test)
 get_filename_component(engine_clock_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_clock_test.c" ABSOLUTE)
@@ -1252,6 +1259,11 @@ foreach(engine_test_target IN LISTS engine_test_targets)
   endif()
 endforeach()
 if(ENGINE_C89_COMPILER)
+  if(WIN32)
+    add_test(NAME engine-native-clipboard-c89-syntax
+      COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+        "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_clipboard_win.c")
+  endif()
   add_test(NAME engine-native-text-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/src/native_text.c")
