@@ -175,23 +175,6 @@ void MarcusCheckTextName(int status)
     Require(status == MM_TEXT_NAME_OK, messages[status]);
 }
 
-MMTextAuthorName MarcusPrepareTextName(const char *utf8)
-{
-    MMTextAuthorName name;
-    MarcusCheckTextName(mm_text_author_prepare_name(utf8, &name));
-    return name;
-}
-std::shared_ptr<MarcusMovieFile> MarcusCreateTextTemplate(MMTextAuthorName textName, MMU32 font, MMI32 source, MMI32 shape)
-{
-    Require(shape >= 0 && shape < MM_TEXT_SHAPE_COUNT, "Choose a valid 3D text shape.");
-    auto result = WorkingCopy({}, nullptr);
-    auto file = MarcusOpenArchive(result->path, MM_PRIVATE_ARCHIVE_CREATE);
-    Require(bool(file), "Cannot create the 3D text template.");
-    const MMTextDescriptor draft{shape, {source, nullptr, kctgTdf, font}};
-    Require(mm_private_archive_store_text_draft(file.get(), &textName, &draft, kctgSoc),
-        "Cannot create the 3D text template.");
-    return result;
-}
 std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile() { return WorkingCopy({}, nullptr); }
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source)
 { return WorkingCopy(source->path, source); }

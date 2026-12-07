@@ -60,7 +60,7 @@ static bool CheckInsertionRollback()
             point[1] = point[2] = 0.f;
             return 1;
         },
-        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr};
+        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr, nullptr};
     char content[] = "fixture";
     MarcusProp asset{"Prop", 32};
     MarcusAssetCatalog catalogues[MARCUS_ASSET_KIND_COUNT]{};

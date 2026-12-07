@@ -3995,8 +3995,12 @@ The prop, actor, background, 3D font and material catalogues now resolve
 and open their retail archives in C89. Insertion and 3D text edits load
 the catalogue on demand through the same reader. The native adapter
 translates the returned archive diagnostics.
-Next, move 3D text template staging and archive writes into C89 for
-insertion, replacement and preview.
+Insertion, replacement and preview now use one C89 writer to create and
+save their staged 3D text templates. C validates insertion names and shapes
+and selects the material before the draft is published. The native adapter
+supplies temporary file leases and Preview diagnostics.
+Next, move the Preview text draft path and resource binding into C89 for
+material and font writes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

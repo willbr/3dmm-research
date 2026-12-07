@@ -1,4 +1,5 @@
 #include "text_edit.h"
+#include "archive_file.h"
 #include "mm/font_resource.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
@@ -66,8 +67,11 @@ int marcus_read_text_preset(unsigned long chunk, const MMI32 *retail_source, Mar
     return 1;
 }
 
-void marcus_text_material_values(const MarcusTextMaterial *material, MMMaterialAppearance *values)
+const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *material, MMI32 retail,
+                                                            MMMaterialAppearance *values, MMTag *preset)
 {
+    if (!material->enabled)
+        return NULL;
     values->colour = (MMU32)material->colour;
     values->index_base = material->index_base;
     values->index_range = material->index_range;
@@ -77,14 +81,6 @@ void marcus_text_material_values(const MarcusTextMaterial *material, MMMaterialA
     values->shininess = material->shininess;
     values->textured = material->textured != 0;
     memcpy(values->mapping, material->mapping, sizeof(values->mapping));
-}
-
-static const MMMaterialAppearance *requested_appearance(const MarcusTextMaterial *material, MMI32 retail,
-                                                        MMMaterialAppearance *values, MMTag *preset)
-{
-    if (!material->enabled)
-        return NULL;
-    marcus_text_material_values(material, values);
     if (material->preset)
     {
         preset->type = MM_MATERIAL_CHUNK;
@@ -138,6 +134,7 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     MMMovieTextDescription before, after;
     MMMaterialAppearance current, requested;
     const MMMaterialAppearance *appearance;
+    const char *path;
     MMTextDescriptor descriptor = {0};
     MMTag preset = {0};
     MMMovieTextJournal *draft;
@@ -161,7 +158,7 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     if (status != MARCUS_TEXT_EDIT_OK)
         return status;
 
-    appearance = requested_appearance(&options->appearance, *request->retail_source, &requested, &preset);
+    appearance = marcus_text_request_appearance(&options->appearance, *request->retail_source, &requested, &preset);
     if (appearance && !mm_material_appearance_valid(appearance))
         return MARCUS_TEXT_EDIT_MATERIAL;
     if (host->read.appearance(host->read.context, object, NULL, &current) <= 0)
@@ -187,8 +184,10 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     descriptor.font.type = MM_FONT_TYPE;
     descriptor.font.sid = after.font_source;
     descriptor.font.number = after.font;
-    if (host->write(host->context, object, &edit.name, &descriptor, edit.custom_material ? appearance : NULL,
-                    preset.type ? &preset : NULL, &edit.file) <= 0)
+    if (!marcus_archive_stage_text(host->files, &edit.name, &descriptor, &path, &edit.file))
+        return MARCUS_TEXT_EDIT_TEMPLATE;
+    if (edit.custom_material && host->write_material(host->context, object, path, appearance,
+                                                      preset.type ? &preset : NULL) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     draft = host->begin(host->context);
     if (!draft)
@@ -205,6 +204,7 @@ int marcus_prepare_text_preview(int object, const MarcusText *options, const MMI
     MMTextDescriptor descriptor = {0};
     MMMaterialAppearance requested;
     const MMMaterialAppearance *appearance;
+    const char *path;
     MMTag preset = {0};
     MMI32 retail;
     int status;
@@ -223,9 +223,9 @@ int marcus_prepare_text_preview(int object, const MarcusText *options, const MMI
     status = font_key(options, retail, &descriptor.font.sid, &descriptor.font.number);
     if (status != MARCUS_TEXT_EDIT_OK)
         return status;
-    if (host->create(host->context, &name, &descriptor) <= 0)
-        return MARCUS_TEXT_EDIT_FAILED;
-    appearance = requested_appearance(&options->appearance, retail, &requested, &preset);
-    return host->finish(host->context, object, &descriptor.font, appearance, preset.type ? &preset : NULL) > 0
+    if (!marcus_archive_stage_text(host->files, &name, &descriptor, &path, NULL))
+        return MARCUS_TEXT_EDIT_TEMPLATE;
+    appearance = marcus_text_request_appearance(&options->appearance, retail, &requested, &preset);
+    return host->finish(host->context, object, path, &descriptor.font, appearance, preset.type ? &preset : NULL) > 0
         ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
 }

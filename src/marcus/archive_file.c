@@ -13,6 +13,7 @@
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
 #include "mm/text.h"
+#include "mm/text_resource.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,30 @@ char *marcus_archive_child_path(const char *directory, const char *leaf)
     if (join)
         separator[0] = (char)mm_native_separator();
     return SDL_asprintf(&path, "%s%s%s", directory, separator, leaf) >= 0 ? path : NULL;
+}
+
+int marcus_archive_stage_text(const MarcusTextTemplateFiles *files, const MMTextAuthorName *name,
+                               const MMTextDescriptor *text, const char **path, void **lease)
+{
+    void *staged = NULL;
+    const char *candidate = files->stage(files->context, lease ? &staged : NULL);
+    MMPrivateArchive *archive;
+    int saved;
+
+    if (!candidate || (lease && !staged))
+        return 0;
+    archive = mm_native_private_archive_open_utf8(candidate, MM_PRIVATE_ARCHIVE_CREATE, files->profile);
+    if (!archive)
+        return 0;
+    saved = mm_private_archive_store_text_draft(archive, name, text, 0x534f4320UL);
+    mm_private_archive_close(archive);
+    if (saved)
+    {
+        *path = candidate;
+        if (lease)
+            *lease = staged;
+    }
+    return saved;
 }
 
 typedef struct ArchiveName

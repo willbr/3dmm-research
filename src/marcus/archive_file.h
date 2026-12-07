@@ -25,6 +25,19 @@ struct MMTextHost;
 int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, const MMPrivateArchiveProfile *);
 /* Join a directory and a fixed archive leaf. Release the path with SDL_free. */
 char *marcus_archive_child_path(const char *directory, const char *leaf);
+struct MMTextAuthorName;
+struct MMTextDescriptor;
+typedef struct MarcusTextTemplateFiles
+{
+    void *context;
+    const MMPrivateArchiveProfile *profile;
+    const char *(*stage)(void *, void **lease);
+} MarcusTextTemplateFiles;
+
+/* The host retains the staged file and lends the path and optional lease.
+ * Publish both only after the native template is saved. */
+int marcus_archive_stage_text(const MarcusTextTemplateFiles *, const struct MMTextAuthorName *,
+                               const struct MMTextDescriptor *, const char **path, void **lease);
 MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
  * written. Sound assets retain their historical byte truncation. */

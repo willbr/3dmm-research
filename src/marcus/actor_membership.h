@@ -13,6 +13,8 @@ struct MMArchiveMovieIds;
 struct MMMovieSourceIds;
 struct MMMovieActorMembershipJournal;
 struct MMMovieTextJournal;
+struct MarcusTextTemplateFiles;
+struct MMMaterialAppearance;
 
 typedef struct MarcusActorEditScene
 {
@@ -57,8 +59,8 @@ typedef struct MarcusActorInsertHost
     MarcusAssetCatalogAccess *catalogue;
     int (*next_point)(void *, float point[3]);
     void (*reuse_point)(void *);
-    int (*write_text)(void *, const char *, MMU32 font, MMI32 retail, MMI32 shape,
-                      const MarcusTextMaterial *, MMTextAuthorName *);
+    const struct MarcusTextTemplateFiles *text_files;
+    int (*write_text_material)(void *, const char *path, const struct MMMaterialAppearance *, const MMTag *preset);
 } MarcusActorInsertHost;
 
 enum
@@ -67,13 +69,15 @@ enum
     MARCUS_ACTOR_INSERT_SCENE = -1, MARCUS_ACTOR_INSERT_ASSET = -2,
     MARCUS_ACTOR_INSERT_IDS = -3, MARCUS_ACTOR_INSERT_SOURCE = -4,
     MARCUS_ACTOR_INSERT_NO_POINT = -5, MARCUS_ACTOR_INSERT_POINT_RANGE = -6,
-    MARCUS_ACTOR_INSERT_MEMORY = -7
+    MARCUS_ACTOR_INSERT_MEMORY = -7, MARCUS_ACTOR_INSERT_TEXT_NAME = -8,
+    MARCUS_ACTOR_INSERT_TEXT_SHAPE = -9, MARCUS_ACTOR_INSERT_TEXT_TEMPLATE = -10,
+    MARCUS_ACTOR_INSERT_TEXT_MATERIAL = -11
 };
 
 int marcus_actor_insert_template(const MarcusActorInsertRequest *, unsigned long chunk, int actor,
                                  int *object, const MarcusActorInsertHost *);
 int marcus_actor_insert_text(const MarcusActorInsertRequest *, const MarcusText *, int *object,
-                             const MarcusActorInsertHost *);
+                             const MarcusActorInsertHost *, int *name_status);
 
 #ifdef __cplusplus
 }

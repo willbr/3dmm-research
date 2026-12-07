@@ -36851,3 +36851,25 @@ relaunched. The format checks reproduced 22 native movies and the UTF-8
 preview archive byte for byte. Three Marcus VMM exports matched after
 mapping generated names and chunk numbers. SDL's V3dmm workflow passed
 all nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus 3D text template staging (7 December 2026)
+
+A before-and-after probe matched the diagnostics for invalid text, shapes
+and materials and verified that failed edits preserved the document
+revision. The probe inserted, replaced and reopened a text object, producing
+a byte-identical movie. A forced archive-open failure preserved the caller's
+path and lease outputs. The insertion test exercised styled and inherited
+materials and isolated previews with embedded fonts.
+
+Suite `20261207T153716Z-96259c75` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed. The revised sources compiled in strict C89
+for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+The format checks reproduced 22 native movies and the UTF-8 preview archive
+byte for byte. Three Marcus VMM exports matched after mapping generated
+names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
+reproduced six VMM bundles byte for byte.

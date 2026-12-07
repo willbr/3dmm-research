@@ -15,13 +15,11 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 void MarcusPasteArchiveServices(MarcusActorPasteArchive &);
 void MarcusCheckClipboard(const MarcusClipboardError &);
 void MarcusCheckReframe(int status);
-MMTextAuthorName MarcusPrepareTextName(const char *utf8);
 void MarcusCheckTextName(int status);
 std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile();
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source);
 std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &path,
                                               const std::shared_ptr<MarcusMovieFile> &source);
-std::shared_ptr<MarcusMovieFile> MarcusCreateTextTemplate(MMTextAuthorName name, MMU32 font, MMI32 source, MMI32 shape);
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat, const MMMoviePoseJournal &, const MMMovieRangeJournal &, const MarcusLiveEdits &,
     const std::filesystem::path &templates,

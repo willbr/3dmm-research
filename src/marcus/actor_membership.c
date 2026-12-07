@@ -1,5 +1,8 @@
 #include "actor_membership.h"
+#include "archive_file.h"
+#include "text_edit.h"
 #include "mm/archive_reader.h"
+#include "mm/font_resource.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
 #include <string.h>
@@ -27,13 +30,15 @@ int marcus_actor_edit_publish(MMArchiveMovieIds *ids, const MMPreviewLiveProp *a
 }
 
 static int stage_actor(const MMPreviewLiveProp *actor, const char *name, const MMTextAuthorName *styled,
-                       const MarcusActorEditHost *host)
+                       void *text_file, const MarcusActorEditHost *host)
 {
     MarcusActorEditDraft draft;
     MMMovieActorTextEdit text;
 
     if (host->begin(host->context, styled != NULL, &draft) <= 0)
         return MARCUS_ACTOR_INSERT_FAILED;
+    if (text_file)
+        draft.file = text_file;
     if (!mm_movie_membership_journal_add_source(draft.members, actor, name, draft.file))
         return MARCUS_ACTOR_INSERT_MEMORY;
     if (styled)
@@ -52,7 +57,7 @@ static int stage_actor(const MMPreviewLiveProp *actor, const char *name, const M
 }
 
 static int insert_actor(const MarcusActorInsertRequest *req, MMPreviewLiveProp *actor, const char *name,
-                        const MMTextAuthorName *styled, int *object, const MarcusActorInsertHost *host)
+                        const MMTextAuthorName *styled, void *text_file, int *object, const MarcusActorInsertHost *host)
 {
     void *context = host->edit.context;
     int status = MARCUS_ACTOR_INSERT_POINT_RANGE;
@@ -65,7 +70,7 @@ static int insert_actor(const MarcusActorInsertRequest *req, MMPreviewLiveProp *
     {
         actor->first = req->scene.frame;
         actor->last = req->scene.last;
-        status = stage_actor(actor, name, styled, &host->edit);
+        status = stage_actor(actor, name, styled, text_file, &host->edit);
         if (status == MARCUS_ACTOR_INSERT_OK && !marcus_actor_edit_publish(req->ids, actor, object, &host->edit))
             status = MARCUS_ACTOR_INSERT_FAILED;
     }
@@ -99,16 +104,21 @@ int marcus_actor_insert_template(const MarcusActorInsertRequest *req, unsigned l
     actor.template_number = (MMU32)asset->chunk;
     if (host->edit.mount_retail(host->edit.context) <= 0)
         return MARCUS_ACTOR_INSERT_FAILED;
-    return insert_actor(req, &actor, asset->name, NULL, object, host);
+    return insert_actor(req, &actor, asset->name, NULL, NULL, object, host);
 }
 
 int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusText *options, int *object,
-                             const MarcusActorInsertHost *host)
+                             const MarcusActorInsertHost *host, int *name_status)
 {
     MMPreviewLiveProp actor = {0};
+    MMTextDescriptor descriptor = {0};
     MMTextAuthorName name;
     const MarcusProp *font;
-    const MarcusTextMaterial *material = options->appearance.enabled ? &options->appearance : NULL;
+    MMMaterialAppearance requested;
+    const MMMaterialAppearance *appearance;
+    MMTag preset = {0};
+    const char *path;
+    void *file;
     int status;
 
     if (!marcus_actor_edit_scene(&req->scene, &actor.scene))
@@ -120,10 +130,26 @@ int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusTe
         return status;
     if (!mm_movie_source_ids_take(req->sources, *req->retail_source, &actor.source))
         return MARCUS_ACTOR_INSERT_SOURCE;
-    if (host->write_text(host->edit.context, options->text, (MMU32)font->chunk, *req->retail_source,
-                         options->shape, material, &name) <= 0)
-        return MARCUS_ACTOR_INSERT_FAILED;
-    return insert_actor(req, &actor, name.utf8, material ? &name : NULL, object, host);
+    *name_status = mm_text_author_prepare_name(options->text, &name);
+    if (*name_status != MM_TEXT_NAME_OK)
+        return MARCUS_ACTOR_INSERT_TEXT_NAME;
+    if (options->shape < 0 || options->shape >= MM_TEXT_SHAPE_COUNT)
+        return MARCUS_ACTOR_INSERT_TEXT_SHAPE;
+    descriptor.shape = options->shape;
+    descriptor.font.type = MM_FONT_TYPE;
+    descriptor.font.sid = *req->retail_source;
+    descriptor.font.number = (MMU32)font->chunk;
+    if (!marcus_archive_stage_text(host->text_files, &name, &descriptor, &path, &file))
+        return MARCUS_ACTOR_INSERT_TEXT_TEMPLATE;
+    appearance = marcus_text_request_appearance(&options->appearance, *req->retail_source, &requested, &preset);
+    if (appearance)
+    {
+        if (!mm_material_appearance_valid(appearance))
+            return MARCUS_ACTOR_INSERT_TEXT_MATERIAL;
+        if (host->write_text_material(host->edit.context, path, appearance, preset.type ? &preset : NULL) <= 0)
+            return MARCUS_ACTOR_INSERT_FAILED;
+    }
+    return insert_actor(req, &actor, name.utf8, appearance ? &name : NULL, file, object, host);
 }
 
 int marcus_add_text(MarcusPlayer *player, const char *text, unsigned long font, int shape)

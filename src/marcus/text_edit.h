@@ -40,8 +40,8 @@ typedef struct MarcusTextEditHost
     MarcusTextReadHost read;
     MarcusAssetCatalogAccess *catalogue;
     int (*cancel_previews)(void *);
-    int (*write)(void *, int object, const MMTextAuthorName *, const MMTextDescriptor *,
-                 const MMMaterialAppearance *, const MMTag *preset, void **file);
+    const struct MarcusTextTemplateFiles *files;
+    int (*write_material)(void *, int object, const char *path, const MMMaterialAppearance *, const MMTag *);
     struct MMMovieTextJournal *(*begin)(void *);
     int (*publish)(void *, MMU32 actor);
 } MarcusTextEditHost;
@@ -50,10 +50,12 @@ enum
 {
     MARCUS_TEXT_EDIT_FAILED, MARCUS_TEXT_EDIT_OK, MARCUS_TEXT_EDIT_NAME = -1,
     MARCUS_TEXT_EDIT_SHAPE = -2, MARCUS_TEXT_EDIT_FONT_SOURCE = -3, MARCUS_TEXT_EDIT_FONT = -4,
-    MARCUS_TEXT_EDIT_MATERIAL = -5, MARCUS_TEXT_EDIT_SOURCE = -6, MARCUS_TEXT_EDIT_MEMORY = -7
+    MARCUS_TEXT_EDIT_MATERIAL = -5, MARCUS_TEXT_EDIT_SOURCE = -6, MARCUS_TEXT_EDIT_MEMORY = -7,
+    MARCUS_TEXT_EDIT_TEMPLATE = -8
 };
 
-void marcus_text_material_values(const MarcusTextMaterial *, MMMaterialAppearance *);
+const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *, MMI32 retail,
+                                                            MMMaterialAppearance *, MMTag *preset);
 /* Synchronous effects borrow the edit. The host owns the private archive
  * lease and journal until publication. */
 int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusText *,
@@ -63,8 +65,8 @@ typedef struct MarcusTextPreviewHost
 {
     void *context;
     int (*mount_retail)(void *);
-    int (*create)(void *, const MMTextAuthorName *, const MMTextDescriptor *);
-    int (*finish)(void *, int object, const MMTag *font, const MMMaterialAppearance *, const MMTag *preset);
+    const struct MarcusTextTemplateFiles *files;
+    int (*finish)(void *, int object, const char *path, const MMTag *font, const MMMaterialAppearance *, const MMTag *);
 } MarcusTextPreviewHost;
 
 /* Complete the isolated template before the caller leases it to the worker. */

@@ -2917,6 +2917,12 @@ the requested archive again. Scene insertion, actor insertion and 3D text
 edits reuse a populated catalogue for the same content directory or load
 it when needed. The native adapter translates the archive read result.
 
+The 3D text insertion, replacement and preview controllers share one C89
+template archive writer. The host lends a temporary path and, for edits,
+a file lease. C opens and saves the template before returning the path and
+lease. The controller then applies material or preview font data before
+publishing the edit or handing the file to the preview worker.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
