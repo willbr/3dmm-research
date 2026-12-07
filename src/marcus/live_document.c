@@ -311,7 +311,32 @@ static int mount_edit_sources(const MarcusLiveDocument *doc, const MarcusLiveDoc
     return mount_scene_archives(doc->sounds, s) && mount_scene_archives(doc->captions, s);
 }
 
-int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s,
+typedef struct MarcusTextNameReplay
+{
+    MarcusActorNames *names;
+    int memory;
+} MarcusTextNameReplay;
+
+static int publish_text_actor_name(void *context, MMI32 actor, const char *name)
+{
+    MarcusTextNameReplay *replay = context;
+    replay->memory = !marcus_actor_names_set(replay->names, actor, name, strlen(name));
+    return !replay->memory;
+}
+
+int marcus_live_document_text_names(const MMPreviewLive *live, const MMMovieTextJournal *texts, MarcusActorNames *names)
+{
+    MarcusTextNameReplay replay;
+    int result;
+    replay.names = names;
+    replay.memory = 0;
+    result = mm_movie_actor_replay_names(live, texts, &replay, publish_text_actor_name);
+    if (replay.memory)
+        return MARCUS_LIVE_DOCUMENT_MEMORY;
+    return result == MM_MOVIE_REPLAY_OK ? MARCUS_LIVE_DOCUMENT_OK : MARCUS_LIVE_DOCUMENT_FAILED;
+}
+
+int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s, const MMPreviewLive *live,
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names)
 {
@@ -331,13 +356,15 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
             !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
                                     strlen(actors[i].draft.source.name)))
             goto done;
-    if (!s->text_names(s->context, doc->texts, &staged))
-        status = MARCUS_LIVE_DOCUMENT_FAILED;
-    else if (marcus_scene_rows_rebuild(scenes, base, original, doc->order, doc->ranges))
+    status = marcus_live_document_text_names(live, doc->texts, &staged);
+    if (status != MARCUS_LIVE_DOCUMENT_OK)
+        goto done;
+    if (!marcus_scene_rows_rebuild(scenes, base, original, doc->order, doc->ranges))
     {
-        marcus_actor_names_swap(names, &staged);
-        status = MARCUS_LIVE_DOCUMENT_OK;
+        status = MARCUS_LIVE_DOCUMENT_MEMORY;
+        goto done;
     }
+    marcus_actor_names_swap(names, &staged);
 done:
     marcus_actor_names_dispose(&staged);
     return status;

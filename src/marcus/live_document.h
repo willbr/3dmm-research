@@ -144,14 +144,15 @@ typedef struct MarcusLiveDocumentServices
     int (*retail)(void *);
     int (*mount)(void *, MMI32 source, void *file);
     int (*install)(void *);
-    int (*text_names)(void *, const MMMovieTextJournal *, MarcusActorNames *);
 } MarcusLiveDocumentServices;
 
 enum { MARCUS_LIVE_DOCUMENT_FAILED, MARCUS_LIVE_DOCUMENT_OK, MARCUS_LIVE_DOCUMENT_MEMORY };
+/* Publish edited 3D text names for the current live scene. */
+int marcus_live_document_text_names(const MMPreviewLive *, const MMMovieTextJournal *, MarcusActorNames *);
 /* Effects run synchronously without reentry or exceptions. Failure stops the
  * sequence and keeps the previous scene rows and actor names. Source and Preview effects that
  * already ran are left for the caller's existing edit recovery. */
-int marcus_live_document_apply(const MarcusLiveDocument *, const MarcusLiveDocumentServices *,
+int marcus_live_document_apply(const MarcusLiveDocument *, const MarcusLiveDocumentServices *, const MMPreviewLive *,
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names);
 /* The archive open path mounts regenerated boards before selecting the first

@@ -36895,3 +36895,19 @@ Linux x64. Marcus rebuilt and relaunched. The format checks reproduced
 22 native movies and the UTF-8 preview archive byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles.
+
+## C89 Marcus 3D text roll-call names (7 December 2026)
+
+Suite `20261207T160441Z-24610c1a` completed all 48 runs. Its 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+All eight Marcus playback traces matched their authored frames and
+presentation state sequences. The suite retained its 45 different and 40
+inconclusive component comparisons.
+
+All 56 selected checks passed. The native Marcus edit test exercised 3D
+text insertion, replacement, material edits, save/reopen and undo. Its ten
+native movie and archive outputs matched the preceding build byte for byte.
+The revised controller compiled in strict C89 for Windows x86, Windows x64
+with narrow and wide native paths, and Linux x64. Marcus rebuilt and
+relaunched. SDL's V3dmm workflow passed all nine checks and reproduced six
+VMM bundles byte for byte.

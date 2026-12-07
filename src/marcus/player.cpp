@@ -536,12 +536,6 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error
         error.message = "The generated content source ID already belongs to another archive.";
     return host.Check(result);
 }
-int PublishTextActorName(void *context, std::int32_t actor, const char *name)
-{
-    if (!marcus_actor_names_set(static_cast<MarcusActorNames *>(context), actor, name, std::strlen(name)))
-        throw std::bad_alloc();
-    return 1;
-}
 MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie);
 
 struct LiveDocumentHost
@@ -575,11 +569,6 @@ struct LiveDocumentHost
                            movie.preview.SetSceneSoundEdits(*movie.edits->sounds, h.soundTimingChanged, h.error) &&
                            movie.preview.SetSceneCaptionEdits(*movie.edits->captions, h.captionTimingChanged, h.error);
                 });
-            },
-            [](void *p, const MMMovieTextJournal *texts, MarcusActorNames *names) {
-                return Run(p, [&](auto &h) {
-                    return h.movie.preview.ReplayActorNames(*texts, names, PublishTextActorName, h.error);
-                });
             }};
     }
     bool Result(int status)
@@ -609,7 +598,8 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
     const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
-    if (!host.Result(marcus_live_document_apply(&input, &services, &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
+    if (!host.Result(marcus_live_document_apply(&input, &services, &player.preview.NativeSession().live,
+                                               &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
                                                &player.names, &player.baseNames)) ||
         !UpdateSeekSchedule(player))
         return false;
@@ -1135,10 +1125,14 @@ struct SceneCursorHost
                 MMTag background{};
                 if (board)
                     background = {board->source, nullptr, MM_BACKGROUND, board->background};
-                return movie.preview.SelectMovieScene(scene.number, journal, background.type ? &background : nullptr,
-                                  host.error, request->keep_framing != 0) &&
-                       movie.preview.ReplayActorNames(journal.texts, static_cast<MarcusActorNames *>(&movie.names),
-                                                      PublishTextActorName, host.error);
+                if (!movie.preview.SelectMovieScene(scene.number, journal, background.type ? &background : nullptr,
+                                                    host.error, request->keep_framing != 0))
+                    return 0;
+                const auto status = marcus_live_document_text_names(&movie.preview.NativeSession().live,
+                                                                   &journal.texts, &movie.names);
+                if (status == MARCUS_LIVE_DOCUMENT_MEMORY)
+                    throw std::bad_alloc();
+                return status == MARCUS_LIVE_DOCUMENT_OK;
             }
             case MM_MOVIE_SCENE_SET_FRAME:
                 return movie.preview.SetFrame(request->frame, host.error);

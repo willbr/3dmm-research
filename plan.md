@@ -4004,8 +4004,12 @@ C89 session. Draft writes use the shared native filename resolver for
 text, actor tracks and actor sound. Imported sound titles use the same
 resolver for their filename leaf. The Preview adapter reports status
 through the native error type.
-Next, apply text template and material edits during Preview actor replay
-through the retained C actor and session.
+Scene admission and live actor replacement already apply edited 3D text
+templates and materials through the retained C actor. Marcus now also
+publishes the edited display names in C89 when selecting a scene or
+restoring an edit. The journal matches by scene and actor chunk, and the
+roll call uses the live actor ID. Next, bind actor membership and mounted
+track installation to the C frame loader used for scene admission.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

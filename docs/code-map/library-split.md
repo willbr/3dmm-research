@@ -2929,6 +2929,12 @@ paths for actor track and sound drafts and the filename leaf for imported
 sound titles. Preview publishes material and font errors through its
 native adapter.
 
+The C89 Preview actor loader applies edited 3D text templates and
+materials on scene admission and live actor replacement. Marcus publishes
+the corresponding roll-call names from the same live actors after scene
+selection and edit restoration. The C controller keeps restored names
+staged until the scene rows are ready to publish.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
