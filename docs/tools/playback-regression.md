@@ -36221,3 +36221,26 @@ fixtures. The Marcus controller and shared Preview frame module compiled
 under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
 rebuilt and relaunched. SDL's V3dmm workflow passed nine checks and
 reproduced six VMM outputs byte for byte.
+
+## C89 Marcus live action and path editing (7 December 2026)
+
+The insertion fixture verified that an invalid starting cel and an
+out-of-range route preserved the actor, playhead, and scene range. Valid
+edits changed actions and frozen cels, extended the scene with a recorded
+path, and rejoined an existing route. Undo restored the previous route and
+range. Native saves preserved edited and pasted endpoints, and the x86
+assembly worker rendered the edited route.
+
+Suite `20261207T105746Z-30f70614` completed 30 runs. It reproduced all 347
+Marcus seek canvases and all 90 retail comparison verdicts from the prior
+captures. The saved animated route matched retail's authored frame
+sequence and expected silence. The seek pixel and SDL playback timing
+differences persisted on that route. The costume fixture again matched
+retail's seek pixels and differed in mixed audio in both ports.
+
+All 16 native saves matched the preceding build byte for byte. Three
+storyboard bundles matched after mapping generated package names and chunk
+numbers. All 30 C89 checks and 18 other tests passed, and the affected
+controllers compiled under strict C89 for Windows x86, Windows x64, and
+Linux x64. Marcus was rebuilt and relaunched. SDL's V3dmm workflow passed
+nine checks and reproduced six VMM outputs byte for byte.

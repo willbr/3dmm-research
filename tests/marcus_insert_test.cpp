@@ -599,8 +599,12 @@ int main(int argc, char **argv)
             std::memcmp(scenePixels.data(), image.rgba, scenePixels.size()) == 0 &&
             marcus_document(player.get()) == actionPreviewDocument && marcus_info(player.get(), &after) && after.frame == 2,
             "The isolated action preview leaves the scene image and playhead unchanged");
-        require(!marcus_set_object_action(player.get(), animated, chosen, action.cels, 0),
-                "Reject a starting cel beyond the action");
+        const auto beforeCelEnd = after.last_frame;
+        require(!marcus_set_object_action(player.get(), animated, chosen, action.cels, 0) &&
+            marcus_document(player.get()) == actionPreviewDocument && marcus_info(player.get(), &after) &&
+            after.frame == 2 && after.last_frame == beforeCelEnd && marcus_object(player.get(), animated, &atEdit) &&
+            atEdit.action == atStart.action && atEdit.cel == atStart.cel,
+            "A rejected cel leaves the actor, playhead, and scene range unchanged");
         require(marcus_set_object_action(player.get(), animated, chosen, 0, 0) &&
             marcus_add_frame(player.get(), 1) && marcus_object(player.get(), animated, &atEdit) &&
             atEdit.action == chosen && atEdit.cel == 1 && atEdit.x == atStart.x,
@@ -629,8 +633,18 @@ int main(int argc, char **argv)
         for (int i = 0; i < 24; ++i)
             require(std::abs(afterTweak.corners[i] - beforeTweak.corners[i] - (i % 3 == 0 ? 2.f : 0.f)) < .01f,
                 "The path edit retains pending size edits");
-        require(marcus_undo(player.get()) && marcus_object(player.get(), animated, &atEdit) && atEdit.x == atStart.x,
+        require(marcus_undo(player.get()) && marcus_object(player.get(), animated, &atEdit) && atEdit.x == atStart.x &&
+            marcus_info(player.get(), &after),
             "Undo restores the actor's path position");
+        const auto routeLast = atEdit.last_frame;
+        const auto routeEnd = after.last_frame;
+        const auto routeDocument = marcus_document(player.get());
+        const MarcusPathPoint badPoints[] = {{20, 0, 0}, {70000.f, 0, 0}};
+        require(!marcus_record_object_path(player.get(), animated, badPoints, 2, 1) &&
+            marcus_document(player.get()) == routeDocument && marcus_info(player.get(), &after) &&
+            after.frame == 2 && after.last_frame == routeEnd && marcus_object(player.get(), animated, &atEdit) &&
+            atEdit.x == atStart.x && atEdit.last_frame == routeLast,
+            "An invalid route leaves no partially applied path or scene extension");
         const MarcusPathPoint points[] = {{20, 0, 0}, {40, 0, 0}, {60, 0, 10}};
         require(marcus_record_object_path(player.get(), animated, points, 3, 1) &&
             marcus_info(player.get(), &after) && after.last_frame > 2,

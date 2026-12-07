@@ -1,4 +1,47 @@
 #include "animation_request.h"
+#include "mm/actor_archive.h"
+#include "mm/movie_scene_journal.h"
+#include "mm/preview_objects.h"
+#include "mm/preview_session.h"
+
+typedef char MarcusAnimationPathLimit[(int)MARCUS_PATH_MAX_POINTS == (int)MM_ACTOR_ANIMATION_MAX_POINTS ? 1 : -1];
+
+int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, const MMActorAnimation *edit,
+                                const MarcusAnimationEditHost *host)
+{
+    const MMPreviewActorInfo *actor;
+    MMMovieActorTrackEdit track = {0};
+    MMMovieSceneRange range;
+    MMActorAnimationRange written;
+    MMI32 previous_actor_last;
+    int status;
+
+    if (!edit)
+        return MARCUS_TRACK_FAILED;
+    if (!marcus_actor_edit_scene(&request->scene, &track.scene) || object < 0 ||
+        (MMU32)object >= request->objects->count)
+        return MARCUS_ANIMATION_SELECTION;
+    actor = mm_preview_object_rows_data(request->objects) + object;
+    if (!actor->visible)
+        return MARCUS_ANIMATION_SELECTION;
+    track.actor = actor->number;
+    previous_actor_last = actor->last;
+    if (host->track.cancel_previews(host->track.context) <= 0 ||
+        host->write(host->track.context, object, edit, &track.file, &written) <= 0)
+        return MARCUS_TRACK_FAILED;
+
+    track.with_route = 1;
+    track.last = written.actor_last;
+    range.scene = track.scene;
+    range.first = request->scene.first;
+    range.last = mm_actor_archive_animation_last(request->scene.last, previous_actor_last,
+                                                 written.actor_last, written.edited_last);
+    status = marcus_publish_actor_track(request->sources, request->retail_source, &track,
+                                        range.last == request->scene.last ? NULL : &range, &host->track);
+    if (status == MARCUS_TRACK_OK)
+        mm_preview_session_seek_playback(request->session);
+    return status;
+}
 
 static void read_point(const void *points, size_t index, MMActorAnimationPoint *out)
 {

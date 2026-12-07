@@ -1,6 +1,5 @@
 #include "costume_edit.h"
 #include "mm/movie_scene_journal.h"
-#include "mm/movie_source_ids.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
@@ -75,13 +74,13 @@ int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, cons
     MMPreviewCostumeChoice choices[MARCUS_COSTUME_MAX_CHOICES], changes[MARCUS_COSTUME_MAX_CHOICES];
     MMPreviewCostumeEdits input, edit;
     MMMovieActorTrackEdit track = {0};
-    MMMovieActorTrackJournal *draft;
+    void *context = host->track.context;
     const MMMovieActorTrackEdit *prior;
     const MMPreviewActorInfo *actor;
     size_t i;
 
     if (!marcus_costume_choice_view(entries, count, &input) || !marcus_actor_edit_scene(&request->scene, &track.scene))
-        return MARCUS_COSTUME_FAILED;
+        return MARCUS_TRACK_FAILED;
     if (object < 0 || (MMU32)object >= request->objects->count)
         return MARCUS_COSTUME_SELECTION;
     actor = mm_preview_object_rows_data(request->objects) + object;
@@ -100,20 +99,13 @@ int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, cons
                                                 changes, &edit.count))
         return MARCUS_COSTUME_CHOICE;
     if (!edit.count)
-        return MARCUS_COSTUME_OK;
+        return MARCUS_TRACK_OK;
 
-    if (host->cancel_previews(host->context) <= 0)
-        return MARCUS_COSTUME_FAILED;
+    if (host->track.cancel_previews(context) <= 0)
+        return MARCUS_TRACK_FAILED;
     prior = mm_movie_track_journal_find(request->tracks, track.scene, track.actor);
     track.with_route = prior && prior->with_route;
-    if (host->write(host->context, object, &edit, track.with_route, &track.file) <= 0)
-        return MARCUS_COSTUME_FAILED;
-    draft = host->begin(host->context);
-    if (!draft)
-        return MARCUS_COSTUME_FAILED;
-    if (!mm_movie_source_ids_take(request->sources, request->retail_source, &track.source))
-        return MARCUS_COSTUME_SOURCE;
-    if (!mm_movie_track_journal_set(draft, &track))
-        return MARCUS_COSTUME_MEMORY;
-    return host->commit(host->context, track.scene, track.actor) > 0 ? MARCUS_COSTUME_OK : MARCUS_COSTUME_FAILED;
+    if (host->write(context, object, &edit, track.with_route, &track.file) <= 0)
+        return MARCUS_TRACK_FAILED;
+    return marcus_publish_actor_track(request->sources, request->retail_source, &track, NULL, &host->track);
 }

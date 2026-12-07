@@ -1,5 +1,4 @@
 #include "player.h"
-#include "mm/actor_archive.h"
 #include "mm/archive_reader.h"
 #include "mm/background_resource.h"
 #include "mm/material_resource.h"
@@ -28,6 +27,7 @@
 #include "view_camera.h"
 #include "camera_reframe.h"
 #include "actor_membership.h"
+#include "actor_track_edit.h"
 #include "object_clipboard.h"
 #include "costume_edit.h"
 #include "gpu_renderer.h"
@@ -1448,7 +1448,7 @@ struct SnapshotHost
     }
 };
 bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, std::shared_ptr<const MarcusLiveEdits> edits,
-                      MM::Error &error, const MMMovieSceneRange *range = nullptr,
+                      MM::Error &error, std::shared_ptr<const MarcusEditedRanges> ranges = {},
                       std::shared_ptr<const MarcusEditedPoses> poses = {})
 {
     EditHistory history(movie);
@@ -1457,13 +1457,8 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     replacement.edits = std::move(edits);
     if (poses)
         replacement.poses = std::move(poses);
-    if (range)
-    {
-        auto ranges = std::make_shared<MarcusEditedRanges>(*replacement.frameRanges);
-        if (!mm_movie_range_journal_set(ranges.get(), range))
-            throw std::bad_alloc();
+    if (ranges)
         replacement.frameRanges = std::move(ranges);
-    }
     replacement.modified = true;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
@@ -1521,84 +1516,105 @@ struct CameraReframeHost
                 return Run(p, [&](auto &h) {
                     h.edits->tracks = h.tracks;
                     return CommitActorEdits(h.movie, {0, MarcusPlayer::ActorEdit::SceneTracks},
-                                            std::move(h.edits), h.error, nullptr, std::move(h.poses));
+                                             std::move(h.edits), h.error, {}, std::move(h.poses));
                 });
             }};
     }
 };
 
-bool StageActorTrack(MarcusPlayer &movie, MarcusEditedTracks &tracks, MMU32 scene, MMU32 number,
-                     const std::shared_ptr<MarcusMovieFile> &file, bool withRoute, MMI32 last, MM::Error &error)
-{
-    MMI32 source;
-    if (!mm_movie_source_ids_take(&movie.sourceIds, movie.retail_source, &source))
-    { error.message = "No actor track source IDs are available."; return false; }
-    tracks.Set(scene, number, source, file, withRoute, last);
-    return true;
-}
-
-bool CommitActorTrack(MarcusPlayer &movie, MMU32 scene, MMU32 number, const std::shared_ptr<MarcusMovieFile> &file,
-                      bool withRoute, MMI32 last, MM::Error &error, const MMMovieSceneRange *range = nullptr)
-{
-    auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
-    auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
-    if (!StageActorTrack(movie, *tracks, scene, number, file, withRoute, last, error))
-        return false;
-    edits->tracks = tracks;
-    return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance, scene}, std::move(edits), error, range);
-}
-
-struct CostumeTrackHost
+struct ActorTrackHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     std::shared_ptr<MarcusLiveEdits> edits;
+    std::shared_ptr<MarcusEditedRanges> ranges;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
 
-    CostumeTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+    ActorTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
     template <class Effect> static int Run(void *p, Effect effect)
     {
-        auto &h = *static_cast<CostumeTrackHost *>(p);
+        auto &h = *static_cast<ActorTrackHost *>(p);
         try { return effect(h); }
         catch (...) { h.failure = std::current_exception(); return 0; }
     }
 
-    MarcusCostumeEditHost Services()
+    void *Hold(const std::shared_ptr<MarcusMovieFile> &file)
+    {
+        lease = MarcusEditFile::Hold(file);
+        return lease.get();
+    }
+
+    template <class Writer> bool Write(void **file, Writer writer)
+    {
+        const auto draft = MarcusCreateEventFile();
+        if (!writer(draft->path.u8string()))
+            return false;
+        *file = Hold(draft);
+        return true;
+    }
+
+    MarcusActorTrackHost Services()
     {
         return {this,
             [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
-            [](void *p, int object, const MMPreviewCostumeEdits *edits, int withRoute, void **lease) {
+            [](void *p, int withRange, MarcusActorTrackDraft *draft) {
                 return Run(p, [&](auto &h) {
-                    const auto file = MarcusCreateEventFile();
-                    if (!h.movie.preview.WriteObjectCostumeEdits(object, *edits, file->path.u8string(),
-                                                                h.error, withRoute != 0))
-                        return false;
-                    h.lease = MarcusEditFile::Hold(file);
-                    *lease = h.lease.get();
-                    return true;
-                });
-            },
-            [](void *p) -> MMMovieActorTrackJournal * {
-                MMMovieActorTrackJournal *draft = nullptr;
-                Run(p, [&](auto &h) {
                     h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
                     auto tracks = std::make_shared<MarcusEditedTracks>(*h.edits->tracks);
-                    draft = tracks.get();
+                    if (withRange)
+                        h.ranges = std::make_shared<MarcusEditedRanges>(*h.movie.frameRanges);
+                    *draft = {tracks.get(), h.ranges.get()};
                     h.edits->tracks = std::move(tracks);
                     return true;
                 });
-                return draft;
             },
             [](void *p, MMU32 scene, MMU32 actor) {
                 return Run(p, [&](auto &h) {
                     return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance, scene},
-                                            std::move(h.edits), h.error);
+                                            std::move(h.edits), h.error, std::move(h.ranges));
                 });
             }};
     }
+
+    bool Check(int status)
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+        if (status == MARCUS_TRACK_SOURCE)
+            error.message = "No actor track source IDs are available.";
+        if (status == MARCUS_TRACK_MEMORY)
+            throw std::bad_alloc();
+        return status == MARCUS_TRACK_OK;
+    }
 };
+
+static MarcusCostumeEditHost CostumeEditServices(ActorTrackHost &host)
+{
+    return {host.Services(), [](void *p, int object, const MMPreviewCostumeEdits *edits, int withRoute, void **file) {
+        return ActorTrackHost::Run(p, [&](auto &h) {
+            return h.Write(file, [&](const std::string &path) {
+                return h.movie.preview.WriteObjectCostumeEdits(object, *edits, path, h.error, withRoute != 0);
+            });
+        });
+    }};
+}
+
+static MarcusAnimationEditHost AnimationEditServices(ActorTrackHost &host)
+{
+    return {host.Services(), [](void *p, int object, const MMActorAnimation *edit, void **file, MMActorAnimationRange *range) {
+        return ActorTrackHost::Run(p, [&](auto &h) {
+            return h.Write(file, [&](const std::string &path) {
+                int lastActorFrame, lastEditedFrame;
+                if (!h.movie.preview.WriteObjectAnimationRequest(object, *edit, path, lastActorFrame, lastEditedFrame, h.error))
+                    return false;
+                *range = {lastActorFrame, lastEditedFrame};
+                return true;
+            });
+        });
+    }};
+}
 
 static bool CheckCostumeCatalogue(int result, MM::Error &error)
 {
@@ -1719,7 +1735,10 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
             error.message = failure;
             return false;
         }
-        if (!CommitActorTrack(*player, plan.scene, draft.actor, file, draft.with_route != 0, draft.last, error))
+        ActorTrackHost host(*player, error);
+        MMMovieActorTrackEdit track{plan.scene, draft.actor, 0, host.Hold(file), draft.with_route != 0, draft.last};
+        const auto services = host.Services();
+        if (!host.Check(marcus_publish_actor_track(&player->sourceIds, player->retail_source, &track, nullptr, &services)))
             return false;
         player->playback.Seek();
         return true;
@@ -2616,21 +2635,16 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             const MarcusCostumeEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
                 &player->objects, player->edits->tracks.get(), &player->sourceIds, player->retail_source};
-            CostumeTrackHost host(*player, error);
-            const auto services = host.Services();
+            ActorTrackHost host(*player, error);
+            const auto services = CostumeEditServices(host);
             const int status = marcus_apply_costume_edit(&request, object, choices, count, &services);
-            if (host.failure)
-                std::rethrow_exception(host.failure);
             switch (status)
             {
-            case MARCUS_COSTUME_OK: return true;
             case MARCUS_COSTUME_SELECTION: error.message = "Select a visible actor or prop."; break;
             case MARCUS_COSTUME_CATALOGUE: error.message = "Select an actor or prop with costumes."; break;
             case MARCUS_COSTUME_CHOICE: error.message = "Choose one available costume per body part."; break;
-            case MARCUS_COSTUME_SOURCE: error.message = "No actor track source IDs are available."; break;
-            case MARCUS_COSTUME_MEMORY: throw std::bad_alloc();
             }
-            return false;
+            return host.Check(status);
         });
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)
@@ -2675,31 +2689,15 @@ extern "C"
     }
     int marcus_edit_animation(MarcusPlayer *player, int object, const MMActorAnimation *edit)
     {
-        static_assert(int(MARCUS_PATH_MAX_POINTS) == int(MM_ACTOR_ANIMATION_MAX_POINTS), "animation path point limit");
         return Guard(player, [&](MM::Error &error) {
-            if (!edit) return false;
-            MarcusObject selected;
-            if (player->Selected() < 0 || !marcus_object(player, object, &selected) || !selected.visible)
-            {
+            const MarcusAnimationEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
+                                               &player->objects, &player->sourceIds, player->retail_source};
+            ActorTrackHost host(*player, error);
+            const auto services = AnimationEditServices(host);
+            const int status = marcus_apply_animation_edit(&request, object, edit, &services);
+            if (status == MARCUS_ANIMATION_SELECTION)
                 error.message = "Select an on-stage object.";
-                return false;
-            }
-            if (!CancelPropPreviews(player, error)) return false;
-            const auto track = MarcusCreateEventFile();
-            int lastActorFrame, lastEditedFrame;
-            if (!player->preview.WriteObjectAnimationRequest(object, *edit, track->path.u8string(),
-                                                            lastActorFrame, lastEditedFrame, error)) return false;
-            const auto scene = player->sceneInfo.Number(player->Selected());
-            const auto actor = static_cast<MMU32>(selected.chunk);
-            const auto &info = player->preview.Info();
-            const MMMovieSceneRange range{scene, info.firstFrame,
-                mm_actor_archive_animation_last(info.lastFrame, static_cast<MMI32>(selected.last_frame),
-                                                lastActorFrame, lastEditedFrame)};
-            if (!CommitActorTrack(*player, scene, actor, track, true, lastActorFrame, error,
-                                  range.last == info.lastFrame ? nullptr : &range))
-                return false;
-            player->playback.Seek();
-            return true;
+            return host.Check(status);
         });
     }
     int marcus_add_text_options(MarcusPlayer *player, const MarcusText *options)

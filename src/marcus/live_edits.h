@@ -107,13 +107,6 @@ struct MarcusEditedTracks : MMMovieActorTrackJournal
     ~MarcusEditedTracks() { mm_movie_track_journal_dispose(this); }
     const MMMovieActorTrackEdit *begin() const { return mm_movie_track_journal_data(this); }
     const MMMovieActorTrackEdit *end() const { return count ? begin() + count : begin(); }
-    void Set(MMU32 scene, MMU32 actor, MMI32 source, const std::shared_ptr<MarcusMovieFile> &file,
-             bool withRoute, MMI32 last)
-    {
-        const auto lease = MarcusEditFile::Hold(file);
-        const MMMovieActorTrackEdit edit{scene, actor, source, lease.get(), withRoute, last};
-        if (!mm_movie_track_journal_set(this, &edit)) throw std::bad_alloc();
-    }
 };
 struct MarcusEditedActors : MMMovieActorMembershipJournal
 {

@@ -2724,13 +2724,15 @@ available costume per body part and discards choices already applied. It
 retains the prior route when writing and staging a private track draft,
 then publishes the changes in one undo transaction.
 
-Marcus action, cel, path, and costume edits use the same mounted track
-journal. A full track draft contains a native route, events, and the actor's
-last frame. The shared C89 actor loader evaluates the draft at the playhead
-before publishing it with any scene extension. The timing helper reads the
-events and effective scene range. Save and clipboard copy write the draft
-with the actor's pending pose and text appearance, and undo restores the
-previous track and range.
+Marcus action, cel, and path edits validate the selected actor in C89. The
+controller retains the native route, events, and actor lifetime, then uses
+the shared animation range rule to extend the scene when needed. C89
+stages the track and range together before the live snapshot transaction
+evaluates the edit and publishes one undo record. Playback resets after
+publication. Costume and actor sound edits also use C89 track publication.
+The timing helper reads the events and effective range. Save and clipboard
+copy include the actor's pending pose and text appearance. Undo restores
+the previous track and range.
 
 Marcus's C89 view builder supplies movie, orbit, and fly camera settings to
 the shared renderer. Matching an authored camera records its roll and field

@@ -3884,8 +3884,12 @@ Marcus now reads costume rows through the shared C89 Preview catalogue and
 passes typed choices to the isolated preview. Applying costumes validates
 one available choice per body part, skips unchanged choices, and stages a
 new track with any pending route before publishing one undo record.
-Next, move Marcus's live animation and path edit sequence into C89,
-including scene range extension and playback reset.
+Marcus now validates the target for live action, cel, and path edits in
+C89. It stages the edited track and any scene extension together, publishes
+them with one undo record, and resets playback after the commit. Costume
+and actor sound edits share the C89 track publication path.
+Next, move live 3D text replacement into C89, including font resolution,
+material retention, and publication of the replacement template.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
