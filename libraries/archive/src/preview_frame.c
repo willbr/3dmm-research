@@ -9,6 +9,7 @@
 #include "mm/graphics_transition.h"
 #include "mm/material_resource.h"
 #include "mm/native_text.h"
+#include "mm/preview_draft.h"
 #include "mm/preview_media.h"
 #include "mm/preview_metadata.h"
 #include "mm/preview_pick.h"
@@ -22,7 +23,6 @@
 #include "mm/text_resource.h"
 #include "model_renderer.h"
 #include "preview_actor_renderer.h"
-#include "preview_draft.h"
 #include "renderer_runtime.h"
 #include "scene_pick.h"
 #include "scene_renderer.h"
@@ -922,6 +922,27 @@ int mm_preview_frame_actor_text(const MMPreviewSession *session, MMI32 object, M
 {
     const MMPreviewActor *actor = ready_actor_view(session, object);
     return actor && text && mm_preview_actor_text(actor, text);
+}
+
+int mm_preview_frame_actor_text_utf8(const MMPreviewSession *session, MMI32 object, char *utf8, size_t capacity,
+                                     MMMovieTextDescription *out)
+{
+    MMPreviewActorText text;
+    size_t written;
+    int status;
+    if (!out || !utf8 || !mm_preview_frame_actor_text(session, object, &text))
+        return 0;
+    status = mm_string_text_utf8(mm_native_text_host(), (const unsigned char *)text.name.buffer + text.name.unit,
+                                 mm_string_value_count(&text.name), text.name.unit, utf8, capacity, &written);
+    if (status > 0)
+    {
+        out->utf8 = utf8;
+        out->bytes = written;
+        out->font_source = text.font_source;
+        out->shape = text.shape;
+        out->font = text.font_number;
+    }
+    return status;
 }
 
 int mm_preview_frame_actor_event_track(MMPreviewSession *session, MMI32 object, MMI32 source,

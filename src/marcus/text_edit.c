@@ -3,8 +3,43 @@
 #include "mm/font_resource.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
+#include "mm/preview_draft.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include <string.h>
+
+static const MarcusTextStatus text_ready = {MM_TEXT_NAME_OK, 1, MM_PREVIEW_DRAFT_OK};
+
+static MMPreviewMaterialSource text_source(int object, const MMTag *preset)
+{
+    MMPreviewMaterialSource source = {0};
+    source.object = object;
+    if (preset)
+    {
+        source.preset = 1;
+        source.source = preset->sid;
+        source.number = preset->number;
+    }
+    return source;
+}
+
+static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const MarcusTextTemplateFiles *files, const char *path)
+{
+    MMPreviewTextDraft draft;
+    draft.session = session;
+    draft.path = path;
+    draft.profile = files->profile;
+    draft.creator = 0x534f4320UL;
+    return draft;
+}
+
+int marcus_store_text_material(struct MMPreviewSession *session, const MarcusTextTemplateFiles *files, const char *path,
+                                int object, const MMMaterialAppearance *appearance, const MMTag *preset)
+{
+    const MMPreviewTextDraft draft = text_draft(session, files, path);
+    const MMPreviewMaterialSource source = text_source(object, preset);
+    return mm_preview_store_text_material(&draft, &source, appearance);
+}
 
 static void public_appearance(const MMMaterialAppearance *values, MarcusTextMaterial *material)
 {
@@ -22,43 +57,57 @@ static void public_appearance(const MMMaterialAppearance *values, MarcusTextMate
     memcpy(material->mapping, values->mapping, sizeof(material->mapping));
 }
 
-int marcus_read_live_text(int object, MMI32 retail_source, MarcusText *text, const MarcusTextReadHost *host)
+void marcus_publish_text_description(const MMMovieTextDescription *value, MMI32 retail_source, MarcusText *text)
 {
     const MarcusText empty = {0};
+    size_t count = value->bytes < sizeof(text->text) ? value->bytes : sizeof(text->text) - 1;
+    *text = empty;
+    while (count && count < value->bytes && ((unsigned char)value->utf8[count] & 0xc0) == 0x80)
+        --count;
+    memcpy(text->text, value->utf8, count);
+    text->text[count] = '\0';
+    text->font = value->font;
+    text->font_source = value->font_source == retail_source ? -1 : value->font_source;
+    text->shape = value->shape;
+}
+
+int marcus_read_live_text(struct MMPreviewSession *session, int object, MMI32 retail_source, MarcusText *text,
+                          MarcusTextStatus *status)
+{
+    const MMPreviewMaterialSource source = text_source(object, NULL);
+    char utf8[MM_STRING_UTF8_MAX];
     MMMovieTextDescription value;
     MMMaterialAppearance appearance;
-    size_t count;
 
-    if (!text || host->describe(host->context, object, &value) <= 0)
+    *status = text_ready;
+    if (!text)
         return 0;
-    *text = empty;
-    count = value.bytes < sizeof(text->text) ? value.bytes : sizeof(text->text) - 1;
-    /* Keep the longest complete UTF-8 prefix that fits the public record. */
-    while (count && count < value.bytes && ((unsigned char)value.utf8[count] & 0xc0) == 0x80)
-        --count;
-    memcpy(text->text, value.utf8, count);
-    text->text[count] = '\0';
-    text->font = value.font;
-    text->font_source = value.font_source == retail_source ? -1 : value.font_source;
-    text->shape = value.shape;
-    if (host->appearance(host->context, object, NULL, &appearance) <= 0)
+    status->description = mm_preview_frame_actor_text_utf8(session, object, utf8, sizeof(utf8), &value);
+    if (status->description <= 0)
+        return 0;
+    marcus_publish_text_description(&value, retail_source, text);
+    status->draft = mm_preview_read_text_material(session, &source, &appearance);
+    if (status->draft != MM_PREVIEW_DRAFT_OK)
         return 0;
     public_appearance(&appearance, &text->appearance);
     return 1;
 }
 
-int marcus_read_text_preset(unsigned long chunk, const MMI32 *retail_source, MarcusTextMaterial *material,
-                            const MarcusTextReadHost *host)
+int marcus_read_text_preset(struct MMPreviewSession *session, unsigned long chunk, const MMI32 *retail_source,
+                            MarcusTextMaterial *material, const MarcusTextMount *mount, MarcusTextStatus *status)
 {
     MMMaterialAppearance appearance;
-    MMTag preset = {0};
+    MMPreviewMaterialSource source = {0};
 
-    if (!material || host->mount_retail(host->context) <= 0)
+    *status = text_ready;
+    if (!material || mount->mount_retail(mount->context) <= 0)
         return 0;
-    preset.type = MM_MATERIAL_CHUNK;
-    preset.sid = *retail_source;
-    preset.number = (MMU32)chunk;
-    if (host->appearance(host->context, -1, &preset, &appearance) <= 0)
+    source.object = -1;
+    source.preset = 1;
+    source.source = *retail_source;
+    source.number = (MMU32)chunk;
+    status->draft = mm_preview_read_text_material(session, &source, &appearance);
+    if (status->draft != MM_PREVIEW_DRAFT_OK)
         return 0;
     public_appearance(&appearance, material);
     material->preset = 1;
@@ -117,7 +166,7 @@ static int resolve_font(const MarcusTextEdit *request, const MarcusText *options
         return MARCUS_TEXT_EDIT_FONT_SOURCE;
     if (status == MM_MOVIE_TEXT_KEEP_FONT)
         return MARCUS_TEXT_EDIT_OK;
-    if (host->read.mount_retail(host->read.context) <= 0)
+    if (host->mount.mount_retail(host->mount.context) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     status = marcus_asset_catalog_resolve(request->fonts, request->content, MARCUS_ASSET_FONT, options->font,
                                           host->catalogue, &preset);
@@ -127,9 +176,11 @@ static int resolve_font(const MarcusTextEdit *request, const MarcusText *options
 }
 
 int marcus_replace_live_text(const MarcusTextEdit *request, int object, const MarcusText *options,
-                             const MarcusTextEditHost *host, int *name_status)
+                             const MarcusTextEditHost *host, MarcusTextStatus *detail)
 {
     const MMMovieActorTextEdit *previous;
+    const MMPreviewMaterialSource source = text_source(object, NULL);
+    char utf8[MM_STRING_UTF8_MAX];
     MMMovieActorTextEdit edit = {0};
     MMMovieTextDescription before, after;
     MMMaterialAppearance current, requested;
@@ -140,14 +191,16 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     MMMovieTextJournal *draft;
     int status, flags;
 
+    *detail = text_ready;
     if (!options || !memchr(options->text, 0, sizeof(options->text)) || object < 0 ||
         (MMU32)object >= request->objects->count || !marcus_actor_edit_scene(&request->scene, &edit.scene))
         return MARCUS_TEXT_EDIT_FAILED;
     edit.actor = mm_preview_object_rows_data(request->objects)[object].number;
-    if (host->read.describe(host->read.context, object, &before) <= 0)
+    detail->description = mm_preview_frame_actor_text_utf8(request->session, object, utf8, sizeof(utf8), &before);
+    if (detail->description <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
-    *name_status = mm_text_author_prepare_name(options->text, &edit.name);
-    if (*name_status != MM_TEXT_NAME_OK)
+    detail->name = mm_text_author_prepare_name(options->text, &edit.name);
+    if (detail->name != MM_TEXT_NAME_OK)
         return MARCUS_TEXT_EDIT_NAME;
     if (options->shape < 0 || options->shape >= MM_TEXT_SHAPE_COUNT)
         return MARCUS_TEXT_EDIT_SHAPE;
@@ -161,7 +214,8 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     appearance = marcus_text_request_appearance(&options->appearance, *request->retail_source, &requested, &preset);
     if (appearance && !mm_material_appearance_valid(appearance))
         return MARCUS_TEXT_EDIT_MATERIAL;
-    if (host->read.appearance(host->read.context, object, NULL, &current) <= 0)
+    detail->draft = mm_preview_read_text_material(request->session, &source, &current);
+    if (detail->draft != MM_PREVIEW_DRAFT_OK)
         return MARCUS_TEXT_EDIT_FAILED;
     previous = mm_movie_text_journal_find(request->texts, edit.scene, edit.actor);
     flags = mm_movie_text_change(&before, &after, &current, appearance, preset.type != 0, previous);
@@ -186,9 +240,13 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     descriptor.font.number = after.font;
     if (!marcus_archive_stage_text(host->files, &edit.name, &descriptor, &path, &edit.file))
         return MARCUS_TEXT_EDIT_TEMPLATE;
-    if (edit.custom_material && host->write_material(host->context, object, path, appearance,
-                                                      preset.type ? &preset : NULL) <= 0)
-        return MARCUS_TEXT_EDIT_FAILED;
+    if (edit.custom_material)
+    {
+        detail->draft = marcus_store_text_material(request->session, host->files, path, object, appearance,
+                                                   preset.type ? &preset : NULL);
+        if (detail->draft != MM_PREVIEW_DRAFT_OK)
+            return MARCUS_TEXT_EDIT_FAILED;
+    }
     draft = host->begin(host->context);
     if (!draft)
         return MARCUS_TEXT_EDIT_FAILED;
@@ -197,8 +255,9 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     return host->publish(host->context, edit.actor) > 0 ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
 }
 
-int marcus_prepare_text_preview(int object, const MarcusText *options, const MMI32 *retail_source,
-                                const MarcusTextPreviewHost *host, int *name_status)
+int marcus_prepare_text_preview(struct MMPreviewSession *session, int object, const MarcusText *options,
+                                const MMI32 *retail_source, const MarcusTextMount *mount,
+                                const MarcusTextTemplateFiles *files, MarcusTextStatus *detail)
 {
     MMTextAuthorName name;
     MMTextDescriptor descriptor = {0};
@@ -206,14 +265,17 @@ int marcus_prepare_text_preview(int object, const MarcusText *options, const MMI
     const MMMaterialAppearance *appearance;
     const char *path;
     MMTag preset = {0};
+    MMPreviewMaterialSource source;
+    MMPreviewTextDraft draft;
     MMI32 retail;
     int status;
 
-    if (!options || host->mount_retail(host->context) <= 0)
+    *detail = text_ready;
+    if (!options || mount->mount_retail(mount->context) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
-    *name_status = memchr(options->text, 0, sizeof(options->text))
+    detail->name = memchr(options->text, 0, sizeof(options->text))
         ? mm_text_author_prepare_name(options->text, &name) : MM_TEXT_NAME_LENGTH;
-    if (*name_status != MM_TEXT_NAME_OK)
+    if (detail->name != MM_TEXT_NAME_OK)
         return MARCUS_TEXT_EDIT_NAME;
     if (options->shape < 0 || options->shape >= MM_TEXT_SHAPE_COUNT)
         return MARCUS_TEXT_EDIT_SHAPE;
@@ -223,9 +285,11 @@ int marcus_prepare_text_preview(int object, const MarcusText *options, const MMI
     status = font_key(options, retail, &descriptor.font.sid, &descriptor.font.number);
     if (status != MARCUS_TEXT_EDIT_OK)
         return status;
-    if (!marcus_archive_stage_text(host->files, &name, &descriptor, &path, NULL))
+    if (!marcus_archive_stage_text(files, &name, &descriptor, &path, NULL))
         return MARCUS_TEXT_EDIT_TEMPLATE;
     appearance = marcus_text_request_appearance(&options->appearance, retail, &requested, &preset);
-    return host->finish(host->context, object, path, &descriptor.font, appearance, preset.type ? &preset : NULL) > 0
-        ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
+    source = text_source(object, preset.type ? &preset : NULL);
+    draft = text_draft(session, files, path);
+    detail->draft = mm_preview_store_text_preview(&draft, &source, appearance, descriptor.font.sid, descriptor.font.number);
+    return detail->draft == MM_PREVIEW_DRAFT_OK ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
 }

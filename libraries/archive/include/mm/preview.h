@@ -336,6 +336,8 @@ class Preview
     static bool CheckActorMove(int result, bool absolute, Error &);
     static bool CheckActorShapeRead(int result, Error &);
     static bool CheckActorShapeEdit(int result, Error &);
+    static bool CheckActorTextResult(int status, Error &);
+    static bool CheckTextDraftResult(int status, Error &);
     static bool CheckActorReplay(const MMPreviewSession &, int result, int camera, Error &);
     static const MMPreviewSessionPresentationHost &PresentationDiagnostics();
     static bool CheckAssetAdmission(const MMPreviewSession &, const MMPreviewAdmission &, int status, Error &);

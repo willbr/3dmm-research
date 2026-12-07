@@ -2704,16 +2704,19 @@ Marcus's C89 3D text replacement validates wording and shape, checks
 whether the current font can be retained or a retail font must be resolved,
 and compares the requested and current material. The controller uses the
 shared appearance record for material validation and carries any pending
-material into the replacement template. It stages the completed archive in
-the text journal before the live snapshot transaction publishes one undo
-record. The host supplies UTF-8 text from the native actor and writes the
-private template and material.
+material into the replacement template. The C frame binding decodes the
+live descriptor and reads the material. The C archive binding writes
+draft appearance for insertion and replacement. The controller stages
+the completed archive in the text journal before the live snapshot
+transaction publishes one undo record.
 
 The isolated 3D text preview now uses C89 to validate the text record,
 resolve the selected font and material, and complete the draft before the
 worker receives it. A disabled appearance inherits the current actor's
-material or the default material for a gallery sample. The native host
-manages the private file and lends its UTF-8 path to the worker lease.
+material or the default material for a gallery sample. The C archive
+binding saves the material and links the selected font. The native host
+supplies the private file lease, and the worker receives the completed
+template.
 
 Marcus's C89 text reader shares the native description and appearance
 services with live replacement. It copies a complete UTF-8 prefix into the

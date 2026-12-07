@@ -8,26 +8,34 @@
 extern "C" {
 #endif
 
+struct MarcusTextTemplateFiles;
 struct MMMovieTextDescription;
+struct MMPreviewSession;
 struct MMPreviewObjectRows;
 
-typedef struct MarcusTextReadHost
+typedef struct MarcusTextMount
 {
     void *context;
-    int (*describe)(void *, int object, struct MMMovieTextDescription *);
-    int (*appearance)(void *, int object, const MMTag *preset, MMMaterialAppearance *);
     int (*mount_retail)(void *);
-} MarcusTextReadHost;
+} MarcusTextMount;
 
-int marcus_read_live_text(int object, MMI32 retail_source, MarcusText *, const MarcusTextReadHost *);
-int marcus_read_text_preset(unsigned long chunk, const MMI32 *retail_source, MarcusTextMaterial *,
-                            const MarcusTextReadHost *);
+typedef struct MarcusTextStatus
+{
+    int name, description, draft;
+} MarcusTextStatus;
+
+int marcus_read_live_text(struct MMPreviewSession *, int object, MMI32 retail_source, MarcusText *, MarcusTextStatus *);
+int marcus_read_text_preset(struct MMPreviewSession *, unsigned long chunk, const MMI32 *retail_source,
+                            MarcusTextMaterial *, const MarcusTextMount *, MarcusTextStatus *);
+/* Publish the counted description as a complete UTF-8 prefix. */
+void marcus_publish_text_description(const struct MMMovieTextDescription *, MMI32 retail_source, MarcusText *);
 
 typedef struct MarcusTextEdit
 {
     MarcusActorEditScene scene;
     const struct MMPreviewObjectRows *objects;
     const struct MMMovieTextJournal *texts;
+    struct MMPreviewSession *session;
     struct MMMovieSourceIds *sources;
     const MMI32 *retail_source;
     MarcusAssetCatalog *fonts;
@@ -37,11 +45,10 @@ typedef struct MarcusTextEdit
 typedef struct MarcusTextEditHost
 {
     void *context;
-    MarcusTextReadHost read;
+    MarcusTextMount mount;
     MarcusAssetCatalogAccess *catalogue;
     int (*cancel_previews)(void *);
     const struct MarcusTextTemplateFiles *files;
-    int (*write_material)(void *, int object, const char *path, const MMMaterialAppearance *, const MMTag *);
     struct MMMovieTextJournal *(*begin)(void *);
     int (*publish)(void *, MMU32 actor);
 } MarcusTextEditHost;
@@ -56,22 +63,16 @@ enum
 
 const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *, MMI32 retail,
                                                             MMMaterialAppearance *, MMTag *preset);
+int marcus_store_text_material(struct MMPreviewSession *, const struct MarcusTextTemplateFiles *, const char *path,
+                                int object, const MMMaterialAppearance *, const MMTag *preset);
 /* Synchronous effects borrow the edit. The host owns the private archive
  * lease and journal until publication. */
 int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusText *,
-                             const MarcusTextEditHost *, int *name_status);
-
-typedef struct MarcusTextPreviewHost
-{
-    void *context;
-    int (*mount_retail)(void *);
-    const struct MarcusTextTemplateFiles *files;
-    int (*finish)(void *, int object, const char *path, const MMTag *font, const MMMaterialAppearance *, const MMTag *);
-} MarcusTextPreviewHost;
+                             const MarcusTextEditHost *, MarcusTextStatus *);
 
 /* Complete the isolated template before the caller leases it to the worker. */
-int marcus_prepare_text_preview(int object, const MarcusText *, const MMI32 *retail_source,
-                                const MarcusTextPreviewHost *, int *name_status);
+int marcus_prepare_text_preview(struct MMPreviewSession *, int object, const MarcusText *, const MMI32 *retail_source,
+                                const MarcusTextMount *, const struct MarcusTextTemplateFiles *, MarcusTextStatus *);
 
 #ifdef __cplusplus
 }

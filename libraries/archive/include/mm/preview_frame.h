@@ -25,6 +25,7 @@ struct MMPreviewSessionServices;
 struct MMPreviewLiveDefinitions;
 struct MMPreviewLiveStatus;
 struct MMMovieSceneJournal;
+struct MMMovieTextDescription;
 struct MMMovieActorTrackJournal;
 struct MMMovieActorPlacement;
 struct MMPreviewMarker;
@@ -214,6 +215,11 @@ int mm_preview_frame_actor_action_name(const struct MMPreviewSession *, MMI32 ob
 /* Read a borrowed native 3D-text descriptor or apply a mounted edit directly
  * to this actor. Mounted edits return 1, 0 on rejection or a renderer error. */
 int mm_preview_frame_actor_text(const struct MMPreviewSession *, MMI32 object, MMPreviewActorText *);
+/* Decode the counted name into the caller's buffer. The description borrows
+ * those bytes on success. Return 0 for a missing or unreadable descriptor,
+ * or -1 if UTF-8 output fails. The count excludes any terminator. */
+int mm_preview_frame_actor_text_utf8(const struct MMPreviewSession *, MMI32 object, char *utf8, size_t capacity,
+                                     struct MMMovieTextDescription *);
 int mm_preview_frame_actor_event_track(struct MMPreviewSession *, MMI32 object, MMI32 source,
                                        void (*diagnostic)(void *, int issue));
 int mm_preview_frame_actor_text_template(struct MMPreviewSession *, MMI32 object, MMI32 source, MMU32 number,

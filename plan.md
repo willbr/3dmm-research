@@ -4074,8 +4074,12 @@ Marcus renders live and local snapshot frames directly through the C frame
 library. C selects the software renderer, alternate rasterizer or ASM worker
 and owns deferred presentation, caption paint and the output image. The
 host supplies raster callbacks and translates diagnostics.
-Next, move Marcus's live 3D text appearance reads and draft writes onto the
-C frame and archive bindings.
+Marcus reads 3D text names, font keys and material appearance directly
+from the C frame session. The C archive binding writes materials for
+insertions and replacements and binds the font in isolated previews.
+The host supplies content mounting, file leases and edit publication.
+Next, bind actor sound draft writes and seek-sound schedule reads to the
+C session and archive APIs.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

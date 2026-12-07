@@ -37,7 +37,7 @@
 #include "mm/chunk_copy.h"
 #include "mm/string_value.h"
 #include "preview_actor_renderer.h"
-#include "preview_draft.h"
+#include "mm/preview_draft.h"
 #include "private_archive_host.h"
 #include "mm/movie_scene_journal.h"
 #include "preview_presentation.h"
@@ -333,14 +333,22 @@ int Preview::CollectWorkerPlacements(MMMovieWorkerPlacements &batch, const MMPre
 bool Preview::ObjectText(int object, PreviewObjectText &text, Error &error) const
 {
     error = {};
-    MMPreviewActorText descriptor;
-    if (!mm_preview_frame_actor_text(&_impl->session, object, &descriptor) ||
-        !Internal::ArchiveTextUtf8(descriptor.name, text.text))
-        return Fail(error, ErrorCode::invalid_argument, "Select a 3D text object first.");
+    char utf8[MM_STRING_UTF8_MAX];
+    MMMovieTextDescription descriptor;
+    if (!CheckActorTextResult(mm_preview_frame_actor_text_utf8(&_impl->session, object, utf8, sizeof(utf8),
+                                                             &descriptor), error))
+        return false;
+    text.text.assign(descriptor.utf8, descriptor.bytes);
     text.shape = descriptor.shape;
     text.fontSource = descriptor.font_source;
-    text.font = descriptor.font_number;
+    text.font = descriptor.font;
     return true;
+}
+bool Preview::CheckActorTextResult(int status, Error &error)
+{
+    if (status < 0)
+        throw std::range_error("Archive text cannot be decoded.");
+    return status > 0 || Fail(error, ErrorCode::invalid_argument, "Select a 3D text object first.");
 }
 bool Preview::SoundName(const PreviewSoundCue &cue, std::string &out) const
 {
@@ -549,7 +557,7 @@ bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32
         Fail(error, ErrorCode::decode_failed, "Cannot change this 3D text template.");
 }
 
-static bool TextDraftResult(int status, Error &error)
+bool Preview::CheckTextDraftResult(int status, Error &error)
 {
     switch (status)
     {
@@ -599,7 +607,7 @@ bool Preview::ReadTextAppearance(int object, bool preset, std::int32_t source, s
 {
     error = {};
     const MMPreviewMaterialSource selection{object, source, number, preset};
-    return TextDraftResult(mm_preview_read_text_material(&_impl->session, &selection, &out), error);
+    return CheckTextDraftResult(mm_preview_read_text_material(&_impl->session, &selection, &out), error);
 }
 bool Preview::WriteTextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number,
     const PreviewTextMaterial &value, const std::string &path, Error &error)
@@ -613,7 +621,7 @@ bool Preview::WriteTextAppearance(int object, bool preset, std::int32_t source, 
     const auto profile = KauaiPrivateArchiveProfile();
     const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
     const MMPreviewMaterialSource selection{object, source, number, preset};
-    return TextDraftResult(mm_preview_store_text_material(&draft, &selection, &appearance), error);
+    return CheckTextDraftResult(mm_preview_store_text_material(&draft, &selection, &appearance), error);
 }
 bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
@@ -628,7 +636,7 @@ bool Preview::PrepareTextPreview(const std::string &path, std::int32_t fontSourc
 {
     const auto profile = KauaiPrivateArchiveProfile();
     const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
-    return TextDraftResult(mm_preview_bind_text_font(&draft, fontSource, font), error);
+    return CheckTextDraftResult(mm_preview_bind_text_font(&draft, fontSource, font), error);
 }
 
 bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std::uint32_t number,
@@ -650,7 +658,7 @@ bool Preview::WriteTextPreviewAppearance(int object, bool preset, std::int32_t s
     const auto profile = KauaiPrivateArchiveProfile();
     const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
     const MMPreviewMaterialSource selection{object, source, number, preset && appearance};
-    return TextDraftResult(mm_preview_store_text_preview(&draft, &selection, appearance, fontSource, font), error);
+    return CheckTextDraftResult(mm_preview_store_text_preview(&draft, &selection, appearance, fontSource, font), error);
 }
 
 bool Preview::UseTextPreviewMaterial(Error &error)

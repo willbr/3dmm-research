@@ -37347,3 +37347,35 @@ check reproduced 19 movie files byte for byte. The render source compiled
 as strict C89 on x86 Windows, x64 Windows with narrow and wide paths, and
 x64 Linux. The SDL V3dmm workflow passed all nine checks and reproduced six
 VMM bundles byte for byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus live 3D text appearance and drafts (7 December 2026)
+
+The headless insertion and editing fixture passed in both builds. It
+exercised material presets, texture mapping, wording changes, undo, saved
+movies, and isolated previews using retail and embedded fonts. The text
+boundary check still covers complete UTF-8 prefixes at the public buffer
+limit. All nine saved `.3mm` files and the private preview archive matched
+byte for byte.
+
+Focused suites `20261207T194056Z-917162d7` and
+`20261207T194202Z-1e1c13d5` compared the saved material, styled insertion,
+and embedded-font edit. Marcus reproduced all six seek images. Retail
+reopened the first two movies and matched their four frame positions.
+The same two material pixels and three styled insertion pixels differed
+from retail in both builds. Retail reported a native exception on the
+embedded-font edit from each build, leaving that retail comparison
+inconclusive.
+
+Suite `20261207T193954Z-844f7479` completed 48 runs, with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. All 251 seek images
+per host, eight Marcus playback frame and presentation sequences, and all
+144 retail verdicts matched the preceding build. Both audible Marcus PCM
+captures matched after trimming leading and trailing silence. The suite
+retained 45 different and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks passed, including Vulkan parity and the rebuilt
+x86 ASM worker. The standalone x86 C frame check passed and reproduced 19
+movie files byte for byte. The four changed C sources passed strict C89
+on x86 Windows, x64 Windows with narrow and wide paths, and x64 Linux.
+The SDL V3dmm workflow passed nine checks and reproduced six VMM bundles
+byte for byte. Marcus rebuilt and relaunched.

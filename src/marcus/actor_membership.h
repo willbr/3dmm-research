@@ -14,7 +14,7 @@ struct MMMovieSourceIds;
 struct MMMovieActorMembershipJournal;
 struct MMMovieTextJournal;
 struct MarcusTextTemplateFiles;
-struct MMMaterialAppearance;
+struct MMPreviewSession;
 
 typedef struct MarcusActorEditScene
 {
@@ -48,6 +48,7 @@ typedef struct MarcusActorInsertRequest
     MarcusActorEditScene scene;
     struct MMArchiveMovieIds *ids;
     struct MMMovieSourceIds *sources;
+    struct MMPreviewSession *session;
     const MMI32 *retail_source;
     MarcusAssetCatalog *catalogues;
     const char *content;
@@ -60,7 +61,6 @@ typedef struct MarcusActorInsertHost
     int (*next_point)(void *, float point[3]);
     void (*reuse_point)(void *);
     const struct MarcusTextTemplateFiles *text_files;
-    int (*write_text_material)(void *, const char *path, const struct MMMaterialAppearance *, const MMTag *preset);
 } MarcusActorInsertHost;
 
 enum
@@ -77,7 +77,7 @@ enum
 int marcus_actor_insert_template(const MarcusActorInsertRequest *, unsigned long chunk, int actor,
                                  int *object, const MarcusActorInsertHost *);
 int marcus_actor_insert_text(const MarcusActorInsertRequest *, const MarcusText *, int *object,
-                             const MarcusActorInsertHost *, int *name_status);
+                             const MarcusActorInsertHost *, int *name_status, int *draft_status);
 
 #ifdef __cplusplus
 }

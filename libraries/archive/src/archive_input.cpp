@@ -159,12 +159,6 @@ std::string ArchiveTextUtf8(const void *value, std::size_t unitsCount)
     return result;
 }
 
-bool ArchiveTextUtf8(const MMStringValue &value, std::string &out)
-{
-    const auto *text = static_cast<const unsigned char *>(value.buffer);
-    const auto count = value.unit == 1 ? text[0] : static_cast<const unsigned short *>(value.buffer)[0];
-    return ReadArchiveTextUtf8(text + value.unit, count, value.unit, out);
-}
 } // namespace Internal
 
 std::string TypeLabel(std::uint32_t type)

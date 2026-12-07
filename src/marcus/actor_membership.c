@@ -1,6 +1,7 @@
 #include "actor_membership.h"
 #include "archive_file.h"
 #include "text_edit.h"
+#include "mm/preview_draft.h"
 #include "mm/archive_reader.h"
 #include "mm/font_resource.h"
 #include "mm/movie_scene_journal.h"
@@ -108,7 +109,7 @@ int marcus_actor_insert_template(const MarcusActorInsertRequest *req, unsigned l
 }
 
 int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusText *options, int *object,
-                             const MarcusActorInsertHost *host, int *name_status)
+                             const MarcusActorInsertHost *host, int *name_status, int *draft_status)
 {
     MMPreviewLiveProp actor = {0};
     MMTextDescriptor descriptor = {0};
@@ -121,6 +122,7 @@ int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusTe
     void *file;
     int status;
 
+    *draft_status = MM_PREVIEW_DRAFT_OK;
     if (!marcus_actor_edit_scene(&req->scene, &actor.scene))
         return MARCUS_ACTOR_INSERT_SCENE;
     if (host->edit.mount_retail(host->edit.context) <= 0)
@@ -146,7 +148,9 @@ int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusTe
     {
         if (!mm_material_appearance_valid(appearance))
             return MARCUS_ACTOR_INSERT_TEXT_MATERIAL;
-        if (host->write_text_material(host->edit.context, path, appearance, preset.type ? &preset : NULL) <= 0)
+        *draft_status = marcus_store_text_material(req->session, host->text_files, path, -1, appearance,
+                                                   preset.type ? &preset : NULL);
+        if (*draft_status != MM_PREVIEW_DRAFT_OK)
             return MARCUS_ACTOR_INSERT_FAILED;
     }
     return insert_actor(req, &actor, name.utf8, appearance ? &name : NULL, file, object, host);

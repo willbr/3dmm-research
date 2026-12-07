@@ -13,6 +13,7 @@
 #include "mm/sound_resource.h"
 #include "mm/playback.h"
 #include "mm/preview_camera.h"
+#include "mm/preview_draft.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_render.h"
 #include "mm/preview_session.h"
@@ -2145,6 +2146,12 @@ bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
     const int result = marcus_render_local_frame(&session, &view, &frame, 0, &services);
     return raster.CheckResult(result, session.live.assets.background != nullptr);
 }
+static bool CheckTextDetails(const MarcusTextStatus &status, MM::Error &error)
+{
+    return MM::Preview::CheckActorTextResult(status.description, error) &&
+           MM::Preview::CheckTextDraftResult(status.draft, error);
+}
+
 static bool CheckTextEdit(int status, int nameStatus, MM::Error &error)
 {
     switch (status)
@@ -2198,32 +2205,32 @@ struct TextTemplateStage
     }
 };
 
-struct TextPreviewHost
+struct TextMountHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    TextTemplateStage stage;
     std::exception_ptr failure;
 
-    template<class Effect> static int Run(void *p, Effect effect)
+    TextMountHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Host, class Effect> static int Run(void *p, Effect effect)
     {
-        auto &host = *static_cast<TextPreviewHost *>(p);
+        auto &host = *static_cast<Host *>(p);
         try { return effect(host); }
         catch (...) { host.failure = std::current_exception(); return 0; }
     }
 
-    MarcusTextPreviewHost Services(const MarcusTextTemplateFiles &files)
+    MarcusTextMount Mount()
     {
-        return {this,
-            [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
-            &files,
-            [](void *p, int object, const char *path, const MMTag *font, const MMMaterialAppearance *appearance, const MMTag *preset) {
-                return Run(p, [&](auto &h) {
-                    return h.movie.preview.WriteTextPreviewAppearance(object, preset != nullptr,
-                        preset ? preset->sid : 0, preset ? preset->number : 0, appearance,
-                        path, font->sid, font->number, h.error);
-                });
-            }};
+        return {this, [](void *p) {
+            return Run<TextMountHost>(p, [](auto &host) { return EnsureRetailContent(host.movie, host.error); });
+        }};
+    }
+
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
     }
 };
 
@@ -2231,17 +2238,18 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, 
 {
     std::shared_ptr<MarcusMovieFile> result;
     Guard(player, [&](MM::Error &error) {
-        TextPreviewHost host{*player, error, {}, {}};
-        const auto files = host.stage.Services();
-        const auto services = host.Services(files);
-        int nameStatus = MM_TEXT_NAME_OK;
-        const int status = marcus_prepare_text_preview(object, &text, &player->retail_source, &services, &nameStatus);
-        host.stage.Check();
-        if (host.failure)
-            std::rethrow_exception(host.failure);
-        if (!CheckTextEdit(status, nameStatus, error))
+        TextMountHost host(*player, error);
+        TextTemplateStage stage;
+        const auto files = stage.Services();
+        const auto mount = host.Mount();
+        MarcusTextStatus detail;
+        const int status = marcus_prepare_text_preview(&player->preview.NativeSession(), object, &text,
+                                                        &player->retail_source, &mount, &files, &detail);
+        stage.Check();
+        host.Check();
+        if (!CheckTextDetails(detail, error) || !CheckTextEdit(status, detail.name, error))
             return false;
-        result = std::move(host.stage.file);
+        result = std::move(stage.file);
         return true;
     });
     return result;
@@ -2428,8 +2436,8 @@ template <typename Row> int CatalogueRow(const MarcusPlayer *player, MarcusAsset
 
 static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
 {
-    return {ActorEditScene(movie), &movie.edit_ids, &movie.sourceIds, &movie.retail_source,
-            movie.assets, movie.timingContent.c_str()};
+    return {ActorEditScene(movie), &movie.edit_ids, &movie.sourceIds, &movie.preview.NativeSession(),
+            &movie.retail_source, movie.assets, movie.timingContent.c_str()};
 }
 
 static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, MarcusAssetCatalogAccess &catalogue,
@@ -2444,78 +2452,21 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, Marc
             auto &h = *static_cast<ActorMembershipHost *>(p);
             mm_preview_frame_reuse_placement(&h.movie.preview.NativeSession());
         },
-        files,
-        [](void *p, const char *path, const MMMaterialAppearance *appearance, const MMTag *preset) {
-            auto &h = *static_cast<ActorMembershipHost *>(p);
-            return h.Run([&] {
-                return h.movie.preview.WriteTextAppearance(-1, preset != nullptr,
-                    preset ? preset->sid : 0, preset ? preset->number : 0, *appearance, path, h.error);
-            });
-        }};
+        files};
 }
 
-struct TextReadHost
+struct TextEditHost : TextMountHost
 {
-    MarcusPlayer &movie;
-    MM::Error &error;
-    MM::PreviewObjectText before;
-    std::exception_ptr failure;
-
-    TextReadHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
-
-    template <class Host, class Effect> static int Run(void *p, Effect effect)
-    {
-        auto &h = *static_cast<Host *>(p);
-        try { return effect(h); }
-        catch (...) { h.failure = std::current_exception(); return 0; }
-    }
-
-    void Check() const
-    {
-        if (failure)
-            std::rethrow_exception(failure);
-    }
-
-    MarcusTextReadHost ReadServices()
-    {
-        return {this,
-            [](void *p, int object, MMMovieTextDescription *value) {
-                return Run<TextReadHost>(p, [&](auto &h) {
-                    if (!h.movie.preview.ObjectText(object, h.before, h.error))
-                        return false;
-                    const auto &text = h.before;
-                    *value = {text.text.data(), text.text.size(), text.fontSource, text.shape, text.font};
-                    return true;
-                });
-            },
-            [](void *p, int object, const MMTag *preset, MMMaterialAppearance *value) {
-                return Run<TextReadHost>(p, [&](auto &h) {
-                    return h.movie.preview.ReadTextAppearance(object, preset != nullptr, preset ? preset->sid : 0,
-                        preset ? preset->number : 0, *value, h.error);
-                });
-            },
-            [](void *p) { return Run<TextReadHost>(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); }};
-    }
-};
-
-struct TextEditHost : TextReadHost
-{
-    using TextReadHost::TextReadHost;
+    using TextMountHost::TextMountHost;
     std::shared_ptr<MarcusLiveEdits> edits;
     TextTemplateStage stage;
     MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
 
     MarcusTextEditHost Services(const MarcusTextTemplateFiles &files)
     {
-        return {this, ReadServices(), &catalogue,
+        return {this, Mount(), &catalogue,
             [](void *p) { return Run<TextEditHost>(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
             &files,
-            [](void *p, int object, const char *path, const MMMaterialAppearance *appearance, const MMTag *preset) {
-                return Run<TextEditHost>(p, [&](auto &h) {
-                    return h.movie.preview.WriteTextAppearance(object, preset != nullptr,
-                        preset ? preset->sid : 0, preset ? preset->number : 0, *appearance, path, h.error);
-                });
-            },
             [](void *p) -> MMMovieTextJournal * {
                 MMMovieTextJournal *draft = nullptr;
                 Run<TextEditHost>(p, [&](auto &h) {
@@ -2764,11 +2715,13 @@ extern "C"
     int marcus_text_material_preset(MarcusPlayer *player, unsigned long chunk, MarcusTextMaterial *material)
     {
         return Guard(player, [&](MM::Error &error) {
-            TextReadHost host(*player, error);
-            const auto services = host.ReadServices();
-            const int ok = marcus_read_text_preset(chunk, &player->retail_source, material, &services);
+            TextMountHost host(*player, error);
+            const auto mount = host.Mount();
+            MarcusTextStatus detail;
+            const int ok = marcus_read_text_preset(&player->preview.NativeSession(), chunk, &player->retail_source,
+                                                   material, &mount, &detail);
             host.Check();
-            return ok != 0;
+            return CheckTextDetails(detail, error) && ok != 0;
         });
     }
     int marcus_prop_count(MarcusPlayer *player, const char *directory) { return ReadCatalogue(player, directory, MARCUS_ASSET_PROP); }
@@ -3055,39 +3008,41 @@ extern "C"
             TextTemplateStage stage;
             const auto files = stage.Services();
             const auto services = ActorInsertServices(host, catalogue, &files);
-            int nameStatus = MM_TEXT_NAME_OK;
-            const int status = marcus_actor_insert_text(&request, options, &result, &services, &nameStatus);
+            int nameStatus = MM_TEXT_NAME_OK, draftStatus;
+            const int status = marcus_actor_insert_text(&request, options, &result, &services, &nameStatus, &draftStatus);
             stage.Check();
             host.Check();
             if (status == MARCUS_ACTOR_INSERT_TEXT_NAME)
                 MarcusCheckTextName(nameStatus);
-            return CheckAssetCatalogue(catalogue.status, error) && CheckActorInsert(status, true, error);
+            return CheckAssetCatalogue(catalogue.status, error) && MM::Preview::CheckTextDraftResult(draftStatus, error) &&
+                CheckActorInsert(status, true, error);
         });
         return ok ? result : -1;
     }
     int marcus_text(MarcusPlayer *player, int object, MarcusText *text)
     {
         return Guard(player, [&](MM::Error &error) {
-            TextReadHost host(*player, error);
-            const auto services = host.ReadServices();
-            const int ok = marcus_read_live_text(object, player->retail_source, text, &services);
-            host.Check();
-            return ok != 0;
+            MarcusTextStatus detail;
+            const int ok = marcus_read_live_text(&player->preview.NativeSession(), object, player->retail_source,
+                                                 text, &detail);
+            return CheckTextDetails(detail, error) && ok != 0;
         });
     }
     int marcus_set_text(MarcusPlayer *player, int index, const MarcusText *text)
     {
         return Guard(player, [&](MM::Error &error) {
             const MarcusTextEdit request{ActorEditScene(*player), &player->objects, player->edits->texts.get(),
-                &player->sourceIds, &player->retail_source, &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
+                &player->preview.NativeSession(), &player->sourceIds, &player->retail_source,
+                &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
             TextEditHost host(*player, error);
             const auto files = host.stage.Services();
             const auto services = host.Services(files);
-            int nameStatus = MM_TEXT_NAME_OK;
-            const int status = marcus_replace_live_text(&request, index, text, &services, &nameStatus);
+            MarcusTextStatus detail;
+            const int status = marcus_replace_live_text(&request, index, text, &services, &detail);
             host.stage.Check();
             host.Check();
-            return CheckAssetCatalogue(host.catalogue.status, error) && CheckTextEdit(status, nameStatus, error);
+            return CheckAssetCatalogue(host.catalogue.status, error) && CheckTextDetails(detail, error) &&
+                CheckTextEdit(status, detail.name, error);
         });
     }
     unsigned long marcus_document(const MarcusPlayer *player) { return player ? player->document : 0; }

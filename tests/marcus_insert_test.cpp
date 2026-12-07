@@ -60,7 +60,7 @@ static bool CheckInsertionRollback()
             point[1] = point[2] = 0.f;
             return 1;
         },
-        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr, nullptr};
+        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr};
     char content[] = "fixture";
     MarcusProp asset{"Prop", 32};
     MarcusAssetCatalog catalogues[MARCUS_ASSET_KIND_COUNT]{};
@@ -69,7 +69,7 @@ static bool CheckInsertionRollback()
     scene.chunk = 9;
     MMArchiveMovieIds ids{0, 11, 19, 0, 0};
     const MMI32 retail = 2;
-    const MarcusActorInsertRequest request{{&scene, 1, 0, 4, 2, 6}, &ids, nullptr, &retail, catalogues, content};
+    const MarcusActorInsertRequest request{{&scene, 1, 0, 4, 2, 6}, &ids, nullptr, nullptr, &retail, catalogues, content};
     int object = -1;
     if (marcus_actor_insert_template(&request, asset.chunk, 0, &object, &host) != MARCUS_ACTOR_INSERT_POINT_RANGE ||
         probe.cursor != 0 || probe.published != 0 || object != -1)
@@ -87,21 +87,16 @@ static bool CheckTextReadBoundary()
 {
     const std::string prefix(198, 'A');
     std::string wording = prefix + "\xe2\x82\xac";
-    const MarcusTextReadHost host{
-        &wording,
-        [](void *context, int, MMMovieTextDescription *out) {
-            const auto &wording = *static_cast<const std::string *>(context);
-            *out = {wording.data(), wording.size(), 2, 1, 9};
-            return 1;
-        },
-        [](void *, int, const MMTag *, MMMaterialAppearance *out) { *out = {}; return 1; },
-        nullptr};
+    MMMovieTextDescription description{wording.data(), wording.size(), 2, 1, 9};
     MarcusText result{};
-    if (!marcus_read_live_text(0, 2, &result, &host) || result.text != prefix || result.font_source != -1)
+    marcus_publish_text_description(&description, 2, &result);
+    if (result.text != prefix || result.font_source != -1)
         return false;
     wording = prefix + "\xc3\xa9";
-    return marcus_read_live_text(0, 3, &result, &host) && result.text == wording &&
-        result.font == 9 && result.font_source == 2 && result.shape == 1;
+    description.utf8 = wording.data();
+    description.bytes = wording.size();
+    marcus_publish_text_description(&description, 3, &result);
+    return result.text == wording && result.font == 9 && result.font_source == 2 && result.shape == 1;
 }
 
 int main(int argc, char **argv)

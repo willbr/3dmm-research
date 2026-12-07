@@ -34,7 +34,6 @@ public:
 
 bool ArchiveCatalogError(int status, const MMChunkEntry &, Error &);
 std::string ArchiveTextUtf8(const void *units, std::size_t count);
-bool ArchiveTextUtf8(const MMStringValue &, std::string &out);
 
 } // namespace Internal
 } // namespace MM
