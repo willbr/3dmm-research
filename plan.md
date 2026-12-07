@@ -3953,8 +3953,12 @@ Marcus now starts auditions and classifies their completion in C89. The
 same controller consumes pending audio diagnostics after a playback poll.
 The native adapter reports resource identities and other errors through the
 existing Preview diagnostics.
-Next, move transport stop, master mute, and audio statistics into the C89
-playback controllers.
+Marcus now stops transport and requests audio restoration in C89. The
+audio controller publishes native mixer counters, and the C SDL output
+applies master mute. The editor uses the C Preview session operations for
+ordinary stop, seek, and scene selection.
+Next, move live caption queries and font samples from the Marcus playback
+adapter into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

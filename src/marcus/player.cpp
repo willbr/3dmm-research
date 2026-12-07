@@ -22,6 +22,7 @@
 #include "movie_input.h"
 #include "movie_open.h"
 #include "playback.h"
+#include "playback_audio.h"
 #include "playback_scene.h"
 #include "render_plan.h"
 #include "view_camera.h"
@@ -36,7 +37,6 @@
 #include "asm_renderer.h"
 #include "waveform_core.h"
 #include "sound_timeline.h"
-#include "sdl_movie_audio.h"
 #include "timing_job.h"
 #include "timing_result.h"
 #include "frame_previews.h"
@@ -1060,7 +1060,7 @@ struct RangeEditHost
             case MM_MOVIE_RANGE_SET_FRAME: return movie.preview.SetFrame(edit->frame, error);
             case MM_MOVIE_RANGE_PREPARE_FRAME:
                 h.objects.Capture(movie.preview);
-                movie.playback.Seek();
+                mm_preview_session_seek_playback(&movie.preview.NativeSession());
                 break;
             case MM_MOVIE_RANGE_ABANDON:
                 movie.objects.clear();
@@ -1068,7 +1068,7 @@ struct RangeEditHost
                 movie.soundSheet.Clear();
                 movie.playback.InvalidateMovieFrame();
                 movie.preview.ClearScene();
-                movie.playback.Stop();
+                mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             }
             return 1;
@@ -1083,7 +1083,7 @@ struct RangeEditHost
 
     MMMovieRangeServices Services()
     {
-        return {this, &movie.Selected(), &movie.playback.Cursor(),
+        return {this, &movie.Selected(), &movie.preview.NativeSession().playback.presentation.cursor,
             [](void *p, MMMovieRangeEdit *out) {
                 const auto &info = static_cast<RangeEditHost *>(p)->movie.preview.Info();
                 *out = {info.firstFrame, info.lastFrame, info.currentFrame};
@@ -1127,7 +1127,7 @@ struct SceneCursorHost
                 movie.soundSheet.Clear();
                 break;
             case MM_MOVIE_SCENE_STOP_PLAYBACK:
-                movie.playback.Stop();
+                mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             case MM_MOVIE_SCENE_LOAD:
             {
@@ -1151,7 +1151,7 @@ struct SceneCursorHost
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
                 if (!host.polling)
-                    movie.playback.Select(request->keep_audio != 0);
+                    mm_preview_session_select_playback_view(&movie.preview.NativeSession(), request->keep_audio != 0);
                 break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
                 movie.objects.Capture(movie.preview);
@@ -1161,7 +1161,7 @@ struct SceneCursorHost
             case MM_MOVIE_SCENE_CANCEL_PREVIEWS:
                 return CancelPropPreviews(&movie, host.error);
             case MM_MOVIE_SCENE_SEEK_PLAYBACK:
-                movie.playback.Seek();
+                mm_preview_session_seek_playback(&movie.preview.NativeSession());
                 break;
             }
             return 1;
@@ -1171,7 +1171,7 @@ struct SceneCursorHost
 
     MMMovieSceneCursorServices Services()
     {
-        return {this, &movie.Selected(), &movie.playback.Cursor(), Effect};
+        return {this, &movie.Selected(), &movie.preview.NativeSession().playback.presentation.cursor, Effect};
     }
 
     bool Select(MMI32 scene, unsigned flags)
@@ -1214,7 +1214,7 @@ MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
             return SoundSheetHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
         },
         SoundSheetHost::Extend,
-        [](void *p) { static_cast<SoundSheetHost *>(p)->movie.playback.SuspendAudio(); },
+        [](void *p) { mm_sdl_movie_audio_suspend(static_cast<SoundSheetHost *>(p)->movie.playback.AudioOutput(), 1); },
         [](void *p, int status, int captionStatus) {
             return SoundSheetHost::Run(p, [=](auto &h) {
                 h.movie.playback.CheckPollDiagnostics(status, captionStatus, h.error);
@@ -1452,7 +1452,7 @@ struct SnapshotHost
                 movie.objects.clear();
                 movie.soundSheet.Clear();
                 movie.preview.ClearScene();
-                movie.playback.Stop();
+                mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             case MM_MOVIE_SNAPSHOT_SELECT:
             case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
@@ -1769,7 +1769,7 @@ struct SceneArchiveEditHost
                 });
             },
             [](void *p) {
-                return Run(p, [](auto &h) { h.movie.playback.Seek(); return 1; });
+                return Run(p, [](auto &h) { mm_preview_session_seek_playback(&h.movie.preview.NativeSession()); return 1; });
             }};
     }
 
@@ -3676,24 +3676,18 @@ extern "C"
     void marcus_stop(MarcusPlayer *player)
     {
         if (player)
-        {
-            player->playback.Stop();
-            player->playback.Cursor().restore_audio = 1;
-        }
+            marcus_playback_stop(&player->preview.NativeSession());
     }
     int marcus_audio_stats(MarcusPlayer *player, MarcusAudioStats *stats)
     {
         return Guard(player, [&](MM::Error &) {
-            if (!stats)
-                return false;
-            player->playback.Statistics(*stats);
-            return true;
+            return marcus_playback_audio_stats(player->playback.AudioOutput(), stats) != 0;
         });
     }
     void marcus_set_muted(MarcusPlayer *player, int muted)
     {
         if (player)
-            player->playback.Mute(muted != 0);
+            mm_sdl_movie_audio_mute(player->playback.AudioOutput(), muted);
     }
     int marcus_set_playback_rate(MarcusPlayer *player, int rate, int modifier)
     {

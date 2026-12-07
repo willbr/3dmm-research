@@ -186,3 +186,9 @@ int marcus_playback_poll(const MarcusPlaybackSceneView *view, int playing, int l
     }
     return status;
 }
+
+void marcus_playback_stop(MMPreviewSession *session)
+{
+    mm_preview_session_stop_playback(session);
+    session->playback.presentation.cursor.restore_audio = 1;
+}

@@ -27,6 +27,8 @@ typedef struct MarcusPlaybackAudioError
 void marcus_playback_take_audio_error(MMSdlMovieAudio *, int prior_error, MarcusPlaybackAudioError *);
 int marcus_playback_audition(MMPreviewSession *, MMSdlMovieAudio *, const MMPreviewCue *, int prior_error,
                              MarcusPlaybackAudioError *);
+struct MarcusAudioStats;
+int marcus_playback_audio_stats(MMSdlMovieAudio *, struct MarcusAudioStats *);
 
 #ifdef __cplusplus
 }

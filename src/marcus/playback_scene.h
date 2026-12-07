@@ -76,6 +76,8 @@ typedef struct MarcusPlaybackPollHost
 /* Return the shared playback status and publish transport state on success. */
 int marcus_playback_poll(const MarcusPlaybackSceneView *, int playing, int loop, double elapsed, int click,
                          const MarcusPlaybackPollHost *, MarcusPlaybackState *);
+/* Stop the current voices and request audio restoration when playback resumes. */
+void marcus_playback_stop(struct MMPreviewSession *);
 
 #ifdef __cplusplus
 }

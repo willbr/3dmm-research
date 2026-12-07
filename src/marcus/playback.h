@@ -6,7 +6,6 @@
 struct MarcusBundledFonts;
 struct MarcusPlaybackPollHost;
 struct MarcusPlaybackSceneView;
-struct MMPolledMovie;
 struct MMSdlMovieAudio;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
@@ -18,20 +17,13 @@ class MarcusPlayback
   public:
     explicit MarcusPlayback(MM::Preview &);
     ~MarcusPlayback();
-    void Select(bool preserveAudio);
-    void Seek();
-    void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);
     static bool CheckTiming(int status, int layoutStatus, MM::Error &);
     void SetFonts(std::shared_ptr<MarcusBundledFonts> fonts);
-    void SuspendAudio();
-    void Statistics(MarcusAudioStats &stats);
-    void Mute(bool muted);
     MMSdlMovieAudio *AudioOutput() const noexcept;
     int PollMovie(const MarcusPlaybackSceneView &, int playing, int loop, double elapsed, int click,
                   MarcusPlaybackPollHost, MarcusPlaybackState *);
     void CheckPollDiagnostics(int status, int captionStatus, MM::Error &);
-    MMPolledMovie &Cursor();
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
     void InvalidateMovieFrame();

@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "playback_audio.h"
+#include "player.h"
 #include <string.h>
 
 void marcus_playback_take_audio_error(MMSdlMovieAudio *audio, int prior_error, MarcusPlaybackAudioError *out)
@@ -31,4 +32,17 @@ int marcus_playback_audition(MMPreviewSession *session, MMSdlMovieAudio *audio, 
     const int played = mm_preview_session_audition_sound(session, cue);
     marcus_playback_take_audio_error(audio, prior_error, out);
     return played && out->kind == MARCUS_PLAYBACK_AUDIO_OK;
+}
+
+int marcus_playback_audio_stats(MMSdlMovieAudio *audio, MarcusAudioStats *out)
+{
+    MMMovieAudioStats stats;
+    if (!out)
+        return 0;
+    mm_sdl_movie_audio_stats(audio, &stats);
+    out->wave_sounds = stats.wave_sounds;
+    out->midi_sounds = stats.midi_sounds;
+    out->rendered_frames = stats.rendered_frames;
+    out->audible_frames = stats.audible_frames;
+    return 1;
 }

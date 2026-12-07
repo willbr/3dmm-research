@@ -2278,15 +2278,25 @@ int main(int argc, char **argv)
     CHECK(marcus_audio_stats(player, &stats) && stats.wave_sounds == soundsBefore + 3);
     CHECK(marcus_seek(player, 0));
     Tick(0); // Keep looping MIDI active throughout the mute check.
-    marcus_set_muted(player, 1);
+    marcus_set_muted(player, -2);
     SDL_Delay(100);
     CHECK(marcus_audio_stats(player, &stats));
     const auto audibleBefore = stats.audible_frames;
+    const auto renderedBefore = stats.rendered_frames;
+    const auto midiBeforeStop = stats.midi_sounds;
     SDL_Delay(100);
-    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames == audibleBefore);
+    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames == audibleBefore &&
+          stats.rendered_frames > renderedBefore && stats.midi_sounds == midiBeforeStop);
+    marcus_stop(player);
+    CHECK(Info().frame == 0 && !Tick(0, false).playing && AudioStats().midi_sounds == midiBeforeStop);
+    CHECK(Tick(0).playing && AudioStats().midi_sounds == midiBeforeStop + 1);
+    CHECK(Tick(0).playing && AudioStats().midi_sounds == midiBeforeStop + 1);
+    SDL_Delay(100);
+    CHECK(AudioStats().audible_frames == audibleBefore);
     marcus_set_muted(player, 0);
     SDL_Delay(100);
-    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames > audibleBefore);
+    CHECK(marcus_audio_stats(player, &stats) && stats.audible_frames > audibleBefore &&
+          stats.midi_sounds == midiBeforeStop + 1);
     CHECK(marcus_seek(player, -2));
     CHECK(marcus_render(player, 480, 360, 0, 0, 0, 1, &inspection));
     const auto firstCamera = inspection.scene_camera;

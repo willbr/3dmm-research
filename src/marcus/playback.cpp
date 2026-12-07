@@ -115,18 +115,6 @@ bool MarcusPlayback::CheckTiming(int status, int layoutStatus, Error &error)
     return status == MM_SOUND_COLLECT_OK || Fail(error, "Cannot read scene timing.");
 }
 
-void MarcusPlayback::SuspendAudio()
-{
-    mm_sdl_movie_audio_suspend(impl->audio.get(), 1);
-}
-void MarcusPlayback::Select(bool preserveAudio)
-{
-    impl->preview.SelectPlaybackView(preserveAudio);
-}
-void MarcusPlayback::Stop()
-{
-    impl->preview.StopPlayback();
-}
 bool MarcusPlayback::Audition(const MMPreviewCue &cue, Error &error)
 {
     MarcusPlaybackAudioError failure;
@@ -135,27 +123,9 @@ bool MarcusPlayback::Audition(const MMPreviewCue &cue, Error &error)
     impl->ReportAudioError(failure, error);
     return played != 0;
 }
-void MarcusPlayback::Statistics(MarcusAudioStats &out)
-{
-    MMMovieAudioStats stats;
-    mm_sdl_movie_audio_stats(impl->audio.get(), &stats);
-    out = {stats.wave_sounds, stats.midi_sounds, stats.rendered_frames, stats.audible_frames};
-}
-void MarcusPlayback::Mute(bool muted)
-{
-    mm_sdl_movie_audio_mute(impl->audio.get(), muted);
-}
 MMSdlMovieAudio *MarcusPlayback::AudioOutput() const noexcept
 {
     return impl->audio.get();
-}
-void MarcusPlayback::Seek()
-{
-    impl->preview.SeekPlayback();
-}
-MMPolledMovie &MarcusPlayback::Cursor()
-{
-    return impl->preview.PlaybackState().cursor;
 }
 void MarcusPlayback::InvalidateMovieFrame()
 {

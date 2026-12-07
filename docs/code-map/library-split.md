@@ -2855,6 +2855,12 @@ while giving mixer allocation failures priority, and hands device messages
 and resource identities to the native diagnostic adapter. Preview stop and
 audition status use the existing C session and SDL services.
 
+Transport stop now marks audio for restoration when play resumes in the C89
+controller. Editor stop, seek, and scene selection call the shared Preview
+session operations. Master mute stays in the C SDL audio host, and the C89
+audio controller reads one locked mixer snapshot to publish the public
+voice and frame counters.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the
