@@ -35228,3 +35228,26 @@ Twenty-four portable checks and fourteen Classic checks passed. The SDL
 `movie-save-load` fixture passed on isolated retry after an intermittent
 template-construction failure. Marcus rebuilt, relaunched, and passed
 playback.
+
+## C89 Studio startup (7 December 2026)
+
+The C89 fixture covers palette search order, the startup script's fade flag,
+handoff precedence and cleanup, strict failure, and permissive fallback.
+It also checks cleanup when script preparation fails.
+
+Live SDL opened a named movie and a blank movie and created a scene in the
+blank fallback after an unreadable first scene. Those three startup captures
+matched the previous build byte for byte. The same damaged movie was
+rejected by strict Building Open. The Building remained available and a
+valid retry reproduced the previous movie viewport. A Splot handoff took
+precedence over a stored filename and retained its cast and camera after
+save and reopen. Classic's named startup and blank re-entry passed and
+reproduced the three sampled views from the previous build.
+
+SDL and Marcus matched all 116 retail seek frames in
+`20261207T000256Z-6b696b5c`. V3dmm passed nine checks and reproduced all six
+VMM files from the previous checkpoint byte for byte. Strict C89
+compilation passed on Windows x86 and x64 and Linux x64. Twenty-four
+portable checks and fourteen Classic checks passed. SDL `movie-save-load`
+passed on isolated retry after the intermittent template construction
+failure. Marcus rebuilt, relaunched, and passed playback.

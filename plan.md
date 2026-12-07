@@ -3755,7 +3755,11 @@ C89 now coordinates Studio movie opening, replacement, project loading,
 and Splot movie adoption. It orders the save query, legacy file-cache purge,
 view installation, and rollback. A canceled close leaves the movie installed
 and skips cast playback and project save setup.
-Next, move Studio startup's choice of a handed-off, named, or blank movie into C89.
+C89 now runs Studio startup setup and selects the initial movie. A handoff
+takes precedence over a filename. Permissive startup can open a blank
+fallback, while a strict Building open reports failure for the room script
+to recover.
+Next, move Studio shutdown and movie-view teardown into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

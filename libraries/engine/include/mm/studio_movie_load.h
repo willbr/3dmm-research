@@ -49,6 +49,30 @@ int mm_studio_movie_new_command(int show_cast, const MMStudioMovieLoadServices *
 int mm_studio_movie_open_command(const MMStudioMovieLoadServices *);
 int mm_studio_movie_project_command(const MMStudioMovieLoadServices *);
 
+typedef enum MMStudioStartupEffect
+{
+    MM_STUDIO_STARTUP_CREATE_CLIENT, MM_STUDIO_STARTUP_TAKE_HANDOFF,
+    MM_STUDIO_STARTUP_BUSY, MM_STUDIO_STARTUP_READ_STRINGS, MM_STUDIO_STARTUP_NEW_INTERPRETER,
+    MM_STUDIO_STARTUP_PALETTE_COUNT, MM_STUDIO_STARTUP_TRY_PALETTE, MM_STUDIO_STARTUP_FETCH_SCRIPT,
+    MM_STUDIO_STARTUP_RUN_SCRIPT, MM_STUDIO_STARTUP_NEW_SCROLLBARS, MM_STUDIO_STARTUP_REGISTER_HANDLER,
+    MM_STUDIO_STARTUP_RELEASE_SETUP, MM_STUDIO_STARTUP_ADOPT_HANDOFF, MM_STUDIO_STARTUP_RESET_TITLE,
+    MM_STUDIO_STARTUP_LOAD_MOVIE, MM_STUDIO_STARTUP_RELEASE_HANDOFF
+} MMStudioStartupEffect;
+
+typedef struct MMStudioStartupServices
+{
+    void *context;
+    int (*effect)(void *, MMStudioStartupEffect, int value);
+} MMStudioStartupServices;
+
+/* TAKE_HANDOFF returns whether the host acquired a movie reference. That
+ * reference is released after setup and adoption, including on failure.
+ * RUN_SCRIPT receives the no-fade flag, TRY_PALETTE receives a cache index,
+ * and LOAD_MOVIE receives a flag for the requested file or zero for a blank.
+ * A permissive startup retries an ordinary load failure with a blank movie.
+ * Zero is an ordinary failure or absence, and negative values are host errors. */
+int mm_studio_movie_startup(int has_requested_file, int strict_open, const MMStudioStartupServices *);
+
 #ifdef __cplusplus
 }
 #endif

@@ -170,3 +170,74 @@ int mm_studio_movie_project_command(const MMStudioMovieLoadServices *s)
 }
 
 #undef LOAD_CALL
+
+#define STARTUP_CALL(action, value) s->effect(s->context, MM_STUDIO_STARTUP_##action, value)
+
+static int finish_startup(const MMStudioStartupServices *s, MMStudioStartupEffect effect, int value, int status)
+{
+    int cleanup = s->effect(s->context, effect, value);
+    return status >= 0 && cleanup < 0 ? cleanup : status;
+}
+
+static int find_startup_palette(const MMStudioStartupServices *s)
+{
+    int index, found;
+    int count = STARTUP_CALL(PALETTE_COUNT, 0);
+    if (count < 0)
+        return count;
+    for (index = 0; index < count; ++index)
+    {
+        found = STARTUP_CALL(TRY_PALETTE, index);
+        if (found != 0)
+            return found;
+    }
+    return 1;
+}
+
+static int open_workspace(int no_fade, const MMStudioStartupServices *s)
+{
+    int status = STARTUP_CALL(BUSY, 1);
+    if (status <= 0)
+        return status;
+    status = STARTUP_CALL(READ_STRINGS, 0);
+    if (status > 0)
+        status = STARTUP_CALL(NEW_INTERPRETER, 0);
+    if (status > 0)
+        status = find_startup_palette(s);
+    if (status > 0)
+        status = STARTUP_CALL(FETCH_SCRIPT, 0);
+    if (status > 0)
+        status = STARTUP_CALL(RUN_SCRIPT, no_fade);
+    if (status > 0)
+        status = STARTUP_CALL(NEW_SCROLLBARS, 0);
+    if (status > 0)
+        status = STARTUP_CALL(REGISTER_HANDLER, 0);
+    status = finish_startup(s, MM_STUDIO_STARTUP_RELEASE_SETUP, status > 0, status);
+    return finish_startup(s, MM_STUDIO_STARTUP_BUSY, 0, status);
+}
+
+int mm_studio_movie_startup(int has_requested_file, int strict_open, const MMStudioStartupServices *s)
+{
+    int handoff, status = STARTUP_CALL(CREATE_CLIENT, 0);
+    if (status <= 0)
+        return status;
+    handoff = STARTUP_CALL(TAKE_HANDOFF, 0);
+    status = handoff;
+    if (status >= 0)
+        status = open_workspace(has_requested_file || handoff, s);
+    if (status > 0 && handoff)
+    {
+        status = STARTUP_CALL(ADOPT_HANDOFF, 0);
+        if (status > 0)
+            status = STARTUP_CALL(RESET_TITLE, 0);
+    }
+    else if (status > 0)
+    {
+        status = STARTUP_CALL(LOAD_MOVIE, has_requested_file != 0);
+        if (status == 0 && !strict_open)
+            status = STARTUP_CALL(LOAD_MOVIE, 0);
+    }
+    return finish_startup(s, MM_STUDIO_STARTUP_RELEASE_HANDOFF, 0, status);
+}
+
+#undef STARTUP_CALL

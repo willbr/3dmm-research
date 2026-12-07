@@ -3937,6 +3937,105 @@ static int studio_movie_replacement(void)
     return 0;
 }
 
+typedef struct StudioStartupProbe
+{
+    MMStudioStartupEffect effects[24];
+    int values[24];
+    int count, busy, handoff, palette, requested_status, blank_status;
+    int fail_effect, fail_status;
+} StudioStartupProbe;
+
+static int studio_startup_effect(void *context, MMStudioStartupEffect effect, int value)
+{
+    StudioStartupProbe *probe = context;
+    if (probe->count >= 24)
+        return -3;
+    probe->effects[probe->count] = effect;
+    probe->values[probe->count++] = value;
+    if ((int)effect == probe->fail_effect)
+        return probe->fail_status;
+    switch (effect)
+    {
+    case MM_STUDIO_STARTUP_TAKE_HANDOFF: return probe->handoff;
+    case MM_STUDIO_STARTUP_BUSY:
+        if (probe->busy == value)
+            return -3;
+        probe->busy = value;
+        break;
+    case MM_STUDIO_STARTUP_PALETTE_COUNT: return 3;
+    case MM_STUDIO_STARTUP_TRY_PALETTE: return value == probe->palette;
+    case MM_STUDIO_STARTUP_RELEASE_SETUP: return probe->busy ? 1 : -3;
+    case MM_STUDIO_STARTUP_LOAD_MOVIE:
+        if (probe->busy || probe->handoff)
+            return -3;
+        return value ? probe->requested_status : probe->blank_status;
+    case MM_STUDIO_STARTUP_ADOPT_HANDOFF: return probe->handoff && !probe->busy ? 1 : -3;
+    case MM_STUDIO_STARTUP_RELEASE_HANDOFF: probe->handoff = 0; break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_movie_startup(void)
+{
+    StudioStartupProbe probe;
+    MMStudioStartupServices services = {NULL, studio_startup_effect};
+    memset(&probe, 0, sizeof(probe));
+    services.context = &probe;
+    probe.palette = 1;
+    probe.requested_status = probe.blank_status = 1;
+    probe.fail_effect = -1;
+
+    CHECK(mm_studio_movie_startup(0, 1, &services) == 1 && probe.count == 16);
+    CHECK(probe.effects[0] == MM_STUDIO_STARTUP_CREATE_CLIENT &&
+          probe.effects[1] == MM_STUDIO_STARTUP_TAKE_HANDOFF &&
+          probe.effects[6] == MM_STUDIO_STARTUP_TRY_PALETTE && probe.values[6] == 0 &&
+          probe.effects[7] == MM_STUDIO_STARTUP_TRY_PALETTE && probe.values[7] == 1);
+    CHECK(probe.effects[9] == MM_STUDIO_STARTUP_RUN_SCRIPT && probe.values[9] == 0 &&
+          probe.effects[12] == MM_STUDIO_STARTUP_RELEASE_SETUP && probe.values[12] == 1 &&
+          probe.effects[13] == MM_STUDIO_STARTUP_BUSY && probe.values[13] == 0 &&
+          probe.effects[14] == MM_STUDIO_STARTUP_LOAD_MOVIE && probe.values[14] == 0);
+
+    probe.count = 0;
+    CHECK(mm_studio_movie_startup(1, 0, &services) == 1 && probe.count == 16 &&
+          probe.values[9] == 1 && probe.values[14] == 1);
+    probe.count = 0;
+    probe.requested_status = 0;
+    CHECK(mm_studio_movie_startup(1, 1, &services) == 0 && probe.count == 16 &&
+          probe.effects[15] == MM_STUDIO_STARTUP_RELEASE_HANDOFF);
+    probe.count = 0;
+    CHECK(mm_studio_movie_startup(1, 0, &services) == 1 && probe.count == 17 &&
+          probe.effects[14] == MM_STUDIO_STARTUP_LOAD_MOVIE && probe.values[14] == 1 &&
+          probe.effects[15] == MM_STUDIO_STARTUP_LOAD_MOVIE && probe.values[15] == 0);
+    probe.count = 0;
+    probe.requested_status = -7;
+    CHECK(mm_studio_movie_startup(1, 0, &services) == -7 && probe.count == 16);
+
+    probe.count = 0;
+    probe.handoff = 1;
+    CHECK(mm_studio_movie_startup(1, 1, &services) == 1 && probe.count == 17 && !probe.handoff &&
+          probe.effects[14] == MM_STUDIO_STARTUP_ADOPT_HANDOFF &&
+          probe.effects[15] == MM_STUDIO_STARTUP_RESET_TITLE &&
+          probe.effects[16] == MM_STUDIO_STARTUP_RELEASE_HANDOFF);
+    probe.count = 0;
+    probe.handoff = 1;
+    probe.fail_effect = MM_STUDIO_STARTUP_ADOPT_HANDOFF;
+    CHECK(mm_studio_movie_startup(1, 0, &services) == 0 && probe.count == 16 && !probe.handoff &&
+          probe.effects[15] == MM_STUDIO_STARTUP_RELEASE_HANDOFF);
+
+    probe.count = 0;
+    probe.handoff = 1;
+    probe.palette = -1;
+    probe.fail_effect = MM_STUDIO_STARTUP_FETCH_SCRIPT;
+    probe.fail_status = -5;
+    CHECK(mm_studio_movie_startup(0, 0, &services) == -5 && probe.count == 13 &&
+          probe.effects[8] == MM_STUDIO_STARTUP_TRY_PALETTE && probe.values[8] == 2 &&
+          probe.effects[10] == MM_STUDIO_STARTUP_RELEASE_SETUP && probe.values[10] == 0 &&
+          probe.effects[11] == MM_STUDIO_STARTUP_BUSY && probe.values[11] == 0 &&
+          probe.effects[12] == MM_STUDIO_STARTUP_RELEASE_HANDOFF && !probe.handoff);
+    return 0;
+}
+
 static int studio_theater(void)
 {
     TheaterProbe probe = {0};
@@ -6553,6 +6652,7 @@ int main(void)
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_place_lifecycle() || studio_movie_replacement() ||
+        studio_movie_startup() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

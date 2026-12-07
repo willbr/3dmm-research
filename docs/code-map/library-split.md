@@ -6585,6 +6585,14 @@ returns ownership and the title and scrollbar bindings to the previous
 movie. The host supplies the existing movie factory, view and renderer
 bindings, Portfolio, and project file lookup.
 
+`studio_movie_load.c` also controls Studio startup. It chooses the script's
+palette fade flag, searches the resource caches for the common palette, and
+orders interpreter, scrollbar, and command-handler setup. After setup it
+prefers a handed-off movie, then opens the requested movie or a blank one.
+Permissive startup retries ordinary load failures with a blank movie. The
+host binds the resource reads and script runtime and releases staged
+references on every completed startup attempt.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

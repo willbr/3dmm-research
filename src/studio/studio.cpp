@@ -377,83 +377,121 @@ END_CMD_MAP_NIL()
 
 const long kcbCursorCache = 1024;
 
+struct Studio::StartupHost : DocumentStorageHost
+{
+    Studio &studio;
+    PFilename file;
+    PMovie handoff = nullptr;
+    PGraphicsObjectInterpreter interpreter = nullptr;
+    PScript script = nullptr;
+    PStudioScrollbars scrollbars = nullptr;
+    const MMStudioStartupServices services{this, Effect};
+
+    StartupHost(Studio &studio, PFilename file) : DocumentStorageHost(nullptr), studio(studio), file(file) {}
+
+    static int Effect(void *context, MMStudioStartupEffect effect, int value)
+    {
+        auto &host = *static_cast<StartupHost *>(context);
+        auto &studio = host.studio;
+        const auto firstError = host.exception;
+        const int result = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_STARTUP_CREATE_CLIENT:
+                studio._psmcc = NewObj StudioClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache, pvNil,
+                                                              &studio);
+                return studio._psmcc != nullptr;
+            case MM_STUDIO_STARTUP_TAKE_HANDOFF:
+                host.handoff = vapp.PmvieRetrieve();
+                return host.handoff != nullptr;
+            case MM_STUDIO_STARTUP_BUSY:
+                if (value)
+                    vapp.BeginLongOp();
+                else
+                    vapp.EndLongOp();
+                break;
+            case MM_STUDIO_STARTUP_READ_STRINGS:
+                if (auto cache = studio._pcrm->FindChunk(kctgGst, kcnoGstMisc))
+                    studio._pgstMisc = StudioResources::ReadStringTable(cache, kcnoGstMisc);
+                return studio._pgstMisc != nullptr;
+            case MM_STUDIO_STARTUP_NEW_INTERPRETER:
+                host.interpreter = vapp.Pkwa()->PscegNew(studio._pcrm, vapp.Pkwa());
+                return host.interpreter != nullptr;
+            case MM_STUDIO_STARTUP_PALETTE_COUNT: return studio._pcrm->Ccrf();
+            case MM_STUDIO_STARTUP_TRY_PALETTE:
+            {
+                auto cache = mm_resource_manager_at(studio._pcrm->CoreManager(), value);
+                studio._pglclr = StudioResources::ReadPalette(cache, kidPalette);
+                return studio._pglclr != nullptr;
+            }
+            case MM_STUDIO_STARTUP_FETCH_SCRIPT:
+                host.script = ScriptInterpreter::FetchScript(studio._pcrm->Resources(), kctgScript, kidStudio);
+                return host.script != nullptr;
+            case MM_STUDIO_STARTUP_RUN_SCRIPT:
+            {
+                LegacyLong noFade = value;
+                if (host.interpreter->FRunScript(host.script, &noFade, 1))
+                    return 1;
+                vapp.TGiveAlertSz("Running script failed", bkOk, cokExclamation);
+                return 0;
+            }
+            case MM_STUDIO_STARTUP_NEW_SCROLLBARS:
+                host.scrollbars = StudioScrollbars::PsscbNew(studio._pmvie);
+                if (!host.scrollbars)
+                    return 0;
+                studio._psmcc->SetSscb(host.scrollbars);
+                break;
+            case MM_STUDIO_STARTUP_REGISTER_HANDLER: return vpcex->FAddCmh(&studio, kcmhlStudio);
+            case MM_STUDIO_STARTUP_RELEASE_SETUP:
+                ReleasePpo(&host.scrollbars);
+                ScriptInterpreter::ReleaseScript(&host.script);
+                ReleasePpo(&host.interpreter);
+                ReleasePpo(&studio._pbrwrActr);
+                ReleasePpo(&studio._pbrwrProp);
+                ReleasePpo(&studio._pglcmg);
+                Assert(value, "Warning: Failed to open studio file..."
+                              "do you have studio.chk in the working directory?");
+                break;
+            case MM_STUDIO_STARTUP_ADOPT_HANDOFF:
+                host.handoff->SetMcc(studio._psmcc);
+                return studio.FSetMovie(host.handoff);
+            case MM_STUDIO_STARTUP_RESET_TITLE: host.handoff->ResetTitle(); break;
+            case MM_STUDIO_STARTUP_LOAD_MOVIE: return studio.FLoadMovie(value ? host.file : nullptr);
+            case MM_STUDIO_STARTUP_RELEASE_HANDOFF: ReleasePpo(&host.handoff); break;
+            }
+            return 1;
+        });
+        if (firstError)
+            host.exception = firstError;
+        return result;
+    }
+};
+
 /***************************************************************************
- *
- * Create the studio and get it running.
- *
- * Parameters:
- *  hid - The hid to use for the studio
- *  pcrmStudio - ChunkyResourceManager to read script chunks from
- *  pfniUserDoc - movie file to open, or pvNil
- *  fFailIfDocOpenFailed - if fTrue, this function fails if pfniUserDoc
- *     cannot be opened.  If fFalse, this function creates a blank document
- *     and does not fail if pfniUserDoc cannot be opened.
- *
- * Returns:
- *  Pointer to the studio if successful, else pvNil.
- *
- **************************************************************************/
+    Create Studio and attach its initial movie.
+***************************************************************************/
 PStudio Studio::PstdioNew(long hid, PChunkyResourceManager pcrmStudio, PFilename pfniUserDoc, bool fFailIfDocOpenFailed)
 {
     AssertPo(pcrmStudio, 0);
     AssertNilOrPo(pfniUserDoc, ffniFile);
-    AssertPo(((Application *)vpappb)->Pkwa(), 0);
+    AssertPo(vapp.Pkwa(), 0);
 
-    bool fSuccess = fFalse;
-    PStudio pstdio;
-    PMovie pmvie = pvNil;
-    GraphicsObjectBlock gcb;
+    GraphicsObjectBlock block;
+    block.Set(hid, vapp.Pkwa());
+    auto studio = NewObj Studio(&block);
+    if (!studio)
+        return nullptr;
 
-    gcb.Set(hid, ((Application *)vpappb)->Pkwa());
-    pstdio = NewObj Studio(&gcb);
+    studio->_pcrm = pcrmStudio;
+    pcrmStudio->AddRef();
 
-    if (pstdio == pvNil)
-    {
-        return (pvNil);
-    }
-
-    pstdio->_pcrm = pcrmStudio;
-    pstdio->_pcrm->AddRef();
-
-    pstdio->_psmcc = NewObj StudioClientCallbacks(kdxpWorkspace, kdypWorkspace, kcbStudioCache, pvNil, pstdio);
-
-    if (pstdio->_psmcc == pvNil)
-    {
-        goto LFail;
-    }
-
-    pmvie = vapp.PmvieRetrieve();
-
-    // _FOpenStudio() depends on _psmcc being initialized
-    if (!pstdio->_FOpenStudio((pfniUserDoc == pvNil) && (pmvie == pvNil)))
-    {
-        goto LFail;
-    }
-
-    if (pmvie != pvNil)
-    {
-        pmvie->SetMcc(pstdio->_psmcc);
-        if (!pstdio->FSetMovie(pmvie))
-            goto LFail;
-        pmvie->ResetTitle();
-    }
-    else if (!pstdio->FLoadMovie(pfniUserDoc))
-    {
-        if (fFailIfDocOpenFailed)
-            goto LFail;
-        else if (!pstdio->FLoadMovie()) // try blank doc
-            goto LFail;
-    }
-
-    AssertPo(pstdio, 0);
-
-    fSuccess = fTrue;
-
-LFail:
-    ReleasePpo(&pmvie);
-    if (!fSuccess)
-        ReleasePpo(&pstdio);
-    return (pstdio);
+    StartupHost host(*studio, pfniUserDoc);
+    const auto status = mm_studio_movie_startup(pfniUserDoc != nullptr, fFailIfDocOpenFailed, &host.services);
+    if (status <= 0)
+        ReleasePpo(&studio);
+    host.Rethrow();
+    AssertNilOrPo(studio, 0);
+    return studio;
 }
 
 /***************************************************************************
@@ -481,103 +519,6 @@ Studio::~Studio(void)
 
     PGraphicsObject pgobStudio = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidBackground);
     ReleasePpo(&pgobStudio);
-}
-
-/***************************************************************************
- *
- * Open studio.chk and start the studio script
- *
- * Parameters:
- *  fPaletteFade - fTrue if we should do a palette fade.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- **************************************************************************/
-bool Studio::_FOpenStudio(bool fPaletteFade)
-{
-    AssertBaseThis(0);
-
-    PScript pscpt = pvNil;
-    PStudioScrollbars psscb = pvNil;
-    PGraphicsObjectInterpreter psceg = pvNil;
-    String stn;
-    RC rcAbs, rcRel;
-    DataBlock blck;
-    bool fRet = fFalse;
-    long icrf;
-    MMResourceCache *cache;
-    LegacyLong lwParm;
-
-    vapp.BeginLongOp();
-
-    // read miscellaneous message strings
-    cache = _pcrm->FindChunk(kctgGst, kcnoGstMisc);
-    if (cache)
-        _pgstMisc = StudioResources::ReadStringTable(cache, kcnoGstMisc);
-    if (pvNil == _pgstMisc) // if not found or read error
-        goto LFail;
-
-    if (pvNil == (psceg = ((Application *)vpappb)->Pkwa()->PscegNew(_pcrm, ((Application *)vpappb)->Pkwa())))
-    {
-        goto LFail;
-    }
-
-    //
-    // Read in common palette
-    //
-    for (icrf = 0; icrf < _pcrm->Ccrf(); icrf++)
-    {
-        cache = mm_resource_manager_at(_pcrm->CoreManager(), icrf);
-        _pglclr = StudioResources::ReadPalette(cache, kidPalette);
-        if (_pglclr)
-            break;
-    }
-
-    // kidStudio should be kcnoStudio according to Hungarian, but the "kid"
-    // prefix is entrenched into the script/help stuff and can't be easily
-    // all changed to kcno.
-    if (pvNil == (pscpt = ScriptInterpreter::FetchScript(_pcrm->Resources(), kctgScript, kidStudio)))
-    {
-        goto LFail;
-    }
-
-    lwParm = !fPaletteFade;
-
-    if (!psceg->FRunScript(pscpt, &lwParm, 1))
-    {
-        vpappb->TGiveAlertSz("Running script failed", bkOk, cokExclamation);
-        goto LFail;
-    }
-
-    // Create the scroll bars
-    if (pvNil == (psscb = StudioScrollbars::PsscbNew(_pmvie)))
-    {
-        goto LFail;
-    }
-    AssertVarMem(_psmcc);
-    _psmcc->SetSscb(psscb);
-
-    if (!vpcex->FAddCmh(this, kcmhlStudio))
-        goto LFail;
-
-    fRet = fTrue;
-
-LFail:
-
-    Assert(fRet, "Warning: Failed to open studio file..."
-                 "do you have studio.chk in the working directory?");
-
-    ReleasePpo(&psscb);
-    ScriptInterpreter::ReleaseScript(&pscpt);
-    ReleasePpo(&psceg);
-    ReleasePpo(&_pbrwrActr);
-    ReleasePpo(&_pbrwrProp);
-    ReleasePpo(&_pglcmg);
-
-    vapp.EndLongOp();
-
-    return fRet;
 }
 
 struct Studio::MovieLoadHost : DocumentStorageHost

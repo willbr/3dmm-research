@@ -74,10 +74,10 @@ class Studio : public Studio_PAR
 
     struct ControlHost;
     struct MovieLoadHost;
+    struct StartupHost;
     struct TextFormatHost;
     struct BrowserLaunchHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
-    bool _FOpenStudio(bool fPaletteFade);
     void _SetToolStates(void);
     bool _FBuildMenuCidCtg(long cid, ChunkTagOrType ctg, PDynamicArray pgl, ulong grfHotKey, ulong grfNum, bool fNew);
     PBrowserContext _PbrcnFromBrwdid(long brwdid);
