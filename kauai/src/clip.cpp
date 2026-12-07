@@ -88,25 +88,19 @@ struct ClipboardObject::Host : ClipboardViewHost
         }
     }
 
-    void FlushText()
+    static bool PublishText(const MMClipboardRequest &request)
     {
-        if (clip->_hqExport == hqNil)
-            return;
         try
         {
-            const auto bytes = CbOfHq(clip->_hqExport) - sizeof(achar);
             const std::unique_ptr<char, decltype(&mm_clipboard_text_free)> utf8(
-                mm_clipboard_encode_utf8(mm_native_text_host(), clip->_pvExport, bytes, sizeof(achar)),
+                mm_clipboard_encode_utf8(mm_native_text_host(), request.buffer, request.bytes, sizeof(achar)),
                 mm_clipboard_text_free);
-            if (utf8)
-                KauaiSDL::Main().SetClipboardText(utf8.get());
+            return utf8 && KauaiSDL::Main().SetClipboardText(utf8.get());
         }
         catch (const std::bad_alloc &)
         {
+            return false;
         }
-        UnlockHq(clip->_hqExport);
-        FreePhq(&clip->_hqExport);
-        clip->_pvExport = pvNil;
     }
 #endif
 
@@ -155,16 +149,27 @@ struct ClipboardObject::Host : ClipboardViewHost
 
 #if defined(KAUAI_SDL3)
             case MM_CLIPBOARD_READ_TEXT: return host.ReadText(q);
-            case MM_CLIPBOARD_OPEN_WRITE:
-                clip->_hqExport = hqNil;
-                clip->_pvExport = pvNil;
-                break;
+            case MM_CLIPBOARD_OPEN_WRITE: break;
             case MM_CLIPBOARD_ALLOCATE_EXPORT:
-                if (!FAllocHq(&clip->_hqExport, q->bytes, fmemClear, mprNormal))
+            {
+                HQ handle;
+                if (!FAllocHq(&handle, q->bytes, fmemClear, mprNormal))
                     return 0;
-                q->buffer = clip->_pvExport = PvLockHq(clip->_hqExport);
+                q->handle = handle;
                 break;
-            case MM_CLIPBOARD_FLUSH_EXPORT: host.FlushText(); break;
+            }
+            case MM_CLIPBOARD_LOCK_DATA:
+                q->buffer = PvLockHq(static_cast<HQ>(q->handle));
+                q->bytes = CbOfHq(static_cast<HQ>(q->handle));
+                break;
+            case MM_CLIPBOARD_UNLOCK_DATA: UnlockHq(static_cast<HQ>(q->handle)); break;
+            case MM_CLIPBOARD_PUBLISH_EXPORT: return PublishText(*q);
+            case MM_CLIPBOARD_FREE_EXPORT:
+            {
+                auto handle = static_cast<HQ>(q->handle);
+                FreePhq(&handle);
+                break;
+            }
             case MM_CLIPBOARD_CLOSE: break;
 #elif defined(WIN)
             case MM_CLIPBOARD_OPEN_READ:
@@ -182,7 +187,6 @@ struct ClipboardObject::Host : ClipboardViewHost
             case MM_CLIPBOARD_UNLOCK_DATA: GlobalUnlock(q->handle); break;
             case MM_CLIPBOARD_CLOSE: CloseClipboard(); break;
             case MM_CLIPBOARD_OPEN_WRITE:
-                clip->_hnExport = hNil;
                 if (!OpenClipboard(vwig.hwndApp))
                     return 0;
                 if (!EmptyClipboard())
@@ -192,19 +196,10 @@ struct ClipboardObject::Host : ClipboardViewHost
                 }
                 break;
             case MM_CLIPBOARD_ALLOCATE_EXPORT:
-                clip->_hnExport = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, q->bytes);
-                if (clip->_hnExport == hNil)
-                    return 0;
-                q->buffer = GlobalLock(clip->_hnExport);
-                break;
-            case MM_CLIPBOARD_FLUSH_EXPORT:
-                if (clip->_hnExport != hNil)
-                {
-                    GlobalUnlock(clip->_hnExport);
-                    SetClipboardData(q->format, clip->_hnExport);
-                    clip->_hnExport = hNil;
-                }
-                break;
+                q->handle = GlobalAlloc(GMEM_DDESHARE | GMEM_MOVEABLE | GMEM_ZEROINIT, q->bytes);
+                return q->handle != nullptr;
+            case MM_CLIPBOARD_PUBLISH_EXPORT: return SetClipboardData(q->format, q->handle) != nullptr;
+            case MM_CLIPBOARD_FREE_EXPORT: return GlobalFree(q->handle) == nullptr;
 #endif
 
             default: Bug("unsupported clipboard transport operation"); return 0;
@@ -216,12 +211,6 @@ struct ClipboardObject::Host : ClipboardViewHost
 
 ClipboardObject::ClipboardObject()
 {
-#ifdef KAUAI_SDL3
-    _hqExport = hqNil;
-    _pvExport = pvNil;
-#else
-    _hnExport = hNil;
-#endif
     vpclip = this;
     AssertThis(0);
 }
@@ -317,7 +306,7 @@ void ClipboardObject::MarkMem(void)
     ClipboardObject_PAR::MarkMem();
     MarkMemObj(static_cast<PDocumentBase>(_clipboard.document));
 #ifdef KAUAI_SDL3
-    MarkHq(_hqExport);
+    MarkHq(static_cast<HQ>(_clipboard.export_handle));
 #endif
 }
 #endif // DEBUG

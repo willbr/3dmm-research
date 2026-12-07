@@ -32,13 +32,6 @@ class ClipboardObject : public ClipboardObject_PAR
   protected:
     struct Host;
     MMClipboard _clipboard = {};
-
-#ifdef KAUAI_SDL3
-    HQ _hqExport;
-    void *_pvExport;
-#else
-    HN _hnExport;
-#endif
   public:
     ClipboardObject(void);
 

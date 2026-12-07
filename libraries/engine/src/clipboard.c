@@ -158,6 +158,8 @@ static int release_document(MMClipboardRequest *q, const MMClipboardServices *s)
     return q->document ? s->call(s->context, MM_CLIPBOARD_RELEASE, q) : 1;
 }
 
+static int finish_export(MMClipboard *, const MMClipboardServices *, int status);
+
 int mm_clipboard_set(MMClipboard *clip, void *document, int export_document, const MMClipboardServices *s)
 {
     MMClipboardRequest q = {0};
@@ -195,8 +197,8 @@ int mm_clipboard_set(MMClipboard *clip, void *document, int export_document, con
         if (export_document)
         {
             q.document = clip->document;
-            TRY(CALL(MM_CLIPBOARD_EXPORT_DOCUMENT));
-            return mm_clipboard_end_export(clip, s);
+            result = CALL(MM_CLIPBOARD_EXPORT_DOCUMENT);
+            return finish_export(clip, s, result);
         }
     }
     return 1;
@@ -438,6 +440,52 @@ int mm_clipboard_begin_export(MMClipboard *clip, const MMClipboardServices *s)
     return result;
 }
 
+static int discard_export(MMClipboardRequest *q, const MMClipboardServices *s, int status)
+{
+    int result;
+    if (q->buffer)
+    {
+        result = s->call(s->context, MM_CLIPBOARD_UNLOCK_DATA, q);
+        if (result < 0)
+            status = result;
+    }
+    result = s->call(s->context, MM_CLIPBOARD_FREE_EXPORT, q);
+    return result < 0 ? result : status;
+}
+
+static void take_export(MMClipboard *clip, MMClipboardRequest *q)
+{
+    q->handle = clip->export_handle;
+    q->buffer = clip->export_buffer;
+    q->bytes = clip->export_bytes;
+    q->format = clip->export_format;
+    clip->export_handle = clip->export_buffer = NULL;
+    clip->export_bytes = 0;
+}
+
+static int publish_export(MMClipboard *clip, const MMClipboardServices *s)
+{
+    MMClipboardRequest q = {0};
+    int result;
+    if (!clip->export_handle)
+        return 1;
+    take_export(clip, &q);
+    if (s->transport == MM_CLIPBOARD_TEXT)
+    {
+        result = CALL(MM_CLIPBOARD_PUBLISH_EXPORT);
+        return discard_export(&q, s, result);
+    }
+    result = CALL(MM_CLIPBOARD_UNLOCK_DATA);
+    q.buffer = NULL;
+    if (result > 0)
+    {
+        result = CALL(MM_CLIPBOARD_PUBLISH_EXPORT);
+        if (result > 0)
+            return result;
+    }
+    return discard_export(&q, s, result);
+}
+
 int mm_clipboard_export_buffer(MMClipboard *clip, MMI32 bytes, MMI32 format, void **buffer, const MMClipboardServices *s)
 {
     MMClipboardRequest q = {0};
@@ -451,8 +499,7 @@ int mm_clipboard_export_buffer(MMClipboard *clip, MMI32 bytes, MMI32 format, voi
         TRY(CALL(MM_CLIPBOARD_DIAGNOSTIC));
         return 0;
     }
-    q.format = clip->export_format;
-    TRY(CALL(MM_CLIPBOARD_FLUSH_EXPORT));
+    TRY(publish_export(clip, s));
     if (bytes <= 0 || bytes > s->max_bytes)
         return 0;
     padded = (MMU32)bytes;
@@ -472,26 +519,43 @@ int mm_clipboard_export_buffer(MMClipboard *clip, MMI32 bytes, MMI32 format, voi
     q.format = format;
     q.bytes = (MMI32)padded;
     result = CALL(MM_CLIPBOARD_ALLOCATE_EXPORT);
-    TRY(result);
-    if (result)
-    {
-        clip->export_format = format;
-        *buffer = q.buffer;
-    }
-    return result;
+    if (!q.handle)
+        return result < 0 ? result : 0;
+    if (result <= 0)
+        return discard_export(&q, s, result);
+    result = CALL(MM_CLIPBOARD_LOCK_DATA);
+    if (result <= 0 || !q.buffer || q.bytes < (MMI32)padded)
+        return discard_export(&q, s, result < 0 ? result : 0);
+    clip->export_handle = q.handle;
+    clip->export_buffer = q.buffer;
+    clip->export_bytes = bytes;
+    clip->export_format = format;
+    *buffer = q.buffer;
+    return 1;
 }
 
-int mm_clipboard_end_export(MMClipboard *clip, const MMClipboardServices *s)
+static int finish_export(MMClipboard *clip, const MMClipboardServices *s, int status)
 {
     MMClipboardRequest q = {0};
 
     if (!clip->exporting)
-        return 1;
-    q.format = clip->export_format;
-    TRY(CALL(MM_CLIPBOARD_FLUSH_EXPORT));
+        return status < 0 ? status : 1;
+    if (status >= 0)
+        status = publish_export(clip, s);
+    else if (clip->export_handle)
+    {
+        take_export(clip, &q);
+        status = discard_export(&q, s, status);
+    }
     TRY(CALL(MM_CLIPBOARD_CLOSE));
     clip->exporting = 0;
+    TRY(status);
     return 1;
+}
+
+int mm_clipboard_end_export(MMClipboard *clip, const MMClipboardServices *s)
+{
+    return finish_export(clip, s, 1);
 }
 
 int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClipboardTextImport *s)

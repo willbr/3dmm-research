@@ -25,6 +25,8 @@ typedef struct Test
     int open, data_available, text_available, delay, import_error;
     int copy_result, copy_on_error, open_view;
     int reads, imports, probes, closes, locks, unlocks, allocations, flushes, diagnostic;
+    int owns_export, export_locked, export_locks, export_unlocks, frees, transfers;
+    int allocate_result, allocate_partial, lock_result, publish_result, abort_export;
     char events[32];
     size_t events_used;
 } Test;
@@ -67,7 +69,17 @@ static int callback(void *context, MMClipboardOperation op, MMClipboardRequest *
             ++t->editable.refs;
         }
         return t->copy_result;
-    case MM_CLIPBOARD_EXPORT_DOCUMENT: event(t, 'e'); break;
+    case MM_CLIPBOARD_EXPORT_DOCUMENT:
+        event(t, 'e');
+        if (t->abort_export)
+        {
+            void *buffer;
+            CHECK(mm_clipboard_begin_export(&t->state, &t->services) == 1);
+            CHECK(mm_clipboard_export_buffer(&t->state, 3, WIDE_FORMAT, &buffer, &t->services) == 1);
+            CHECK(buffer == t->export_buffer);
+            return -2;
+        }
+        break;
     case MM_CLIPBOARD_IS_FORMAT:
         if (q->format == PAYLOAD_CLASS)
         {
@@ -93,12 +105,33 @@ static int callback(void *context, MMClipboardOperation op, MMClipboardRequest *
         q->handle = t->data;
         return t->data_available;
     case MM_CLIPBOARD_LOCK_DATA:
+        if (q->handle == t->export_buffer)
+        {
+            CHECK(t->owns_export && !t->export_locked);
+            ++t->export_locks;
+            if (t->lock_result > 0)
+            {
+                t->export_locked = 1;
+                q->buffer = t->export_buffer;
+                q->bytes = t->allocated_bytes;
+            }
+            return t->lock_result;
+        }
         CHECK(q->handle == t->data);
         ++t->locks;
         q->buffer = t->data;
         q->bytes = t->data_bytes;
         break;
-    case MM_CLIPBOARD_UNLOCK_DATA: ++t->unlocks; break;
+    case MM_CLIPBOARD_UNLOCK_DATA:
+        if (q->handle == t->export_buffer)
+        {
+            CHECK(t->owns_export && t->export_locked);
+            t->export_locked = 0;
+            ++t->export_unlocks;
+        }
+        else
+            ++t->unlocks;
+        break;
     case MM_CLIPBOARD_CLOSE: ++t->closes; break;
     case MM_CLIPBOARD_IMPORT_DOCUMENT:
         CHECK(t->state.current && t->state.importing && !t->state.exporting);
@@ -119,15 +152,38 @@ static int callback(void *context, MMClipboardOperation op, MMClipboardRequest *
         q->delay = q->allow_delay && t->delay;
         break;
     case MM_CLIPBOARD_ALLOCATE_EXPORT:
-        CHECK(t->state.exporting && !t->state.importing);
+        CHECK(t->state.exporting && !t->state.importing && !t->owns_export);
         ++t->allocations;
         t->allocated_bytes = q->bytes;
-        q->buffer = t->export_buffer;
-        break;
-    case MM_CLIPBOARD_FLUSH_EXPORT:
-        CHECK(t->state.exporting);
+        if (t->allocate_result > 0 || t->allocate_partial)
+        {
+            q->handle = t->export_buffer;
+            t->owns_export = 1;
+        }
+        return t->allocate_result;
+    case MM_CLIPBOARD_PUBLISH_EXPORT:
+        CHECK(t->state.exporting && t->owns_export && q->handle == t->export_buffer);
         ++t->flushes;
         t->flushed_format = q->format;
+        if (t->services.transport == MM_CLIPBOARD_TEXT)
+        {
+            CHECK(t->export_locked && q->buffer == t->export_buffer);
+            CHECK(q->bytes == t->allocated_bytes - (MMI32)t->services.text_unit);
+        }
+        else
+        {
+            CHECK(!t->export_locked && !q->buffer);
+            if (t->publish_result > 0)
+            {
+                t->owns_export = 0;
+                ++t->transfers;
+            }
+        }
+        return t->publish_result;
+    case MM_CLIPBOARD_FREE_EXPORT:
+        CHECK(q->handle == t->export_buffer && t->owns_export && !t->export_locked);
+        t->owns_export = 0;
+        ++t->frees;
         break;
     }
     return 1;
@@ -147,6 +203,7 @@ static void initialize(Test *t, int transport)
     t->services.payload_format = PAYLOAD_CLASS;
     t->open = t->data_available = t->text_available = 1;
     t->copy_result = t->open_view = 1;
+    t->allocate_result = t->lock_result = t->publish_result = 1;
     t->local.refs = t->second.refs = 1;
     t->diagnostic = -1;
     memcpy(t->data, data, sizeof(data));
@@ -275,12 +332,13 @@ static void exports(void)
     CHECK(mm_clipboard_set(&t.state, &t.local, 0, &t.services) == 1 && !t.state.document);
     CHECK(t.diagnostic == MM_CLIPBOARD_BUSY_SET);
     CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == 1);
-    CHECK(buffer == t.export_buffer && t.allocated_bytes == 5 && t.flushes == 1);
+    CHECK(buffer == t.export_buffer && t.allocated_bytes == 5 && !t.flushes && t.state.export_handle == t.export_buffer);
     CHECK(!mm_clipboard_export_buffer(&t.state, 3, FOREIGN_FORMAT, &buffer, &t.services) && !buffer);
-    CHECK(t.allocations == 1 && t.flushes == 2 && t.flushed_format == WIDE_FORMAT);
+    CHECK(t.allocations == 1 && t.flushes == 1 && t.flushed_format == WIDE_FORMAT && t.frees == 1);
     CHECK(!mm_clipboard_export_buffer(&t.state, 15, WIDE_FORMAT, &buffer, &t.services) && !buffer);
-    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && !t.state.exporting && t.flushes == 4);
-    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && t.flushes == 4);
+    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && !t.state.exporting && t.flushes == 1);
+    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && t.flushes == 1);
+    CHECK(!t.state.export_handle && !t.state.export_buffer && t.export_locks == 1 && t.export_unlocks == 1);
 
     initialize(&t, MM_CLIPBOARD_FORMATS);
     t.open = 0;
@@ -290,6 +348,43 @@ static void exports(void)
     CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == 1 && t.allocated_bytes == 6);
     CHECK(mm_clipboard_export_buffer(&t.state, 3, FOREIGN_FORMAT, &buffer, &t.services) == 1 && t.allocated_bytes == 3);
     CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && t.flushed_format == FOREIGN_FORMAT && t.closes == 1);
+    CHECK(t.transfers == 2 && !t.frees && !t.state.export_handle && !t.owns_export && t.export_unlocks == 2);
+}
+
+static void failed_exports(void)
+{
+    Test t;
+    void *buffer;
+    initialize(&t, MM_CLIPBOARD_FORMATS);
+    CHECK(mm_clipboard_begin_export(&t.state, &t.services) == 1);
+    t.allocate_result = -1;
+    t.allocate_partial = 1;
+    CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == -1 && !buffer);
+    CHECK(t.frees == 1 && !t.export_locks && !t.state.export_handle && !t.owns_export);
+    t.allocate_result = 1;
+    t.lock_result = 0;
+    CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == 0 && !buffer);
+    CHECK(t.frees == 2 && t.export_locks == 1 && !t.export_unlocks && !t.flushes && !t.state.export_handle);
+    t.lock_result = 1;
+    t.publish_result = 0;
+    CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == 1);
+    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && !t.state.exporting && !t.owns_export);
+    CHECK(t.frees == 3 && t.export_unlocks == 1 && t.flushes == 1 && !t.transfers && t.closes == 1);
+
+    initialize(&t, MM_CLIPBOARD_TEXT);
+    t.publish_result = -2;
+    CHECK(mm_clipboard_begin_export(&t.state, &t.services) == 1);
+    CHECK(mm_clipboard_export_buffer(&t.state, 3, WIDE_FORMAT, &buffer, &t.services) == 1);
+    CHECK(mm_clipboard_end_export(&t.state, &t.services) == -2 && !t.state.exporting && !t.owns_export);
+    CHECK(t.flushes == 1 && t.frees == 1 && t.export_unlocks == 1 && t.closes == 1);
+    CHECK(mm_clipboard_begin_export(&t.state, &t.services) == 1);
+    CHECK(mm_clipboard_end_export(&t.state, &t.services) == 1 && t.closes == 2 && t.flushes == 1);
+
+    initialize(&t, MM_CLIPBOARD_FORMATS);
+    t.abort_export = 1;
+    CHECK(mm_clipboard_set(&t.state, &t.local, 1, &t.services) == -2);
+    CHECK(!t.state.exporting && !t.state.export_handle && !t.owns_export && t.state.document == &t.local);
+    CHECK(!t.flushes && !t.transfers && t.frees == 1 && t.export_unlocks == 1 && t.closes == 1);
 }
 
 typedef struct TextTransfer
@@ -629,6 +724,7 @@ int main(void)
     show_payload();
     imports();
     exports();
+    failed_exports();
     text_documents();
     puts("Clipboard ownership, import, export and text policy passed");
     return 0;

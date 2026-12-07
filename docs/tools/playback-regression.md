@@ -35902,3 +35902,27 @@ and x64 and Linux x64. Both native save/load tests passed on retry after
 template construction failures. Marcus rebuilt, relaunched, and passed
 playback. V3dmm passed nine checks and reproduced six VMM files byte for
 byte.
+
+## C89 clipboard export buffer ownership (7 December 2026)
+
+The C fixture verifies SDL publication with a locked buffer and Windows
+handoff with an unlocked handle. It checks that failed allocation, lock,
+publication, and document export release untransferred handles. The SDL
+clipboard fixture publishes two buffers in one session and checks the
+bytes after each publication. Classic opened and reused its native
+clipboard window. A private Windows clipboard station was unavailable, so
+Windows publication and failure paths used the C transport fixture.
+
+SDL reproduced the inline clipboard history and all four saves byte for
+byte. Suite `20261207T085053Z-99df34d3` reused six retail runs and reproduced
+all 24 SDL and 24 Marcus seek canvases from the preceding suite. The retail
+comparison statuses were the same. Both hosts matched frame sequences and
+expected silence. Five or six SDL timestamps per movie exceeded 25 ms.
+Marcus timing and sound requests and both hosts' continuous image alignment
+remained inconclusive.
+
+All 28 C89 gates, 23 focused portable checks, 18 focused Classic checks,
+and both native save/load tests passed. The changed C code and fixture
+compiled strictly for Windows x86 and x64 and Linux x64. Marcus rebuilt,
+relaunched, and passed playback. V3dmm passed nine checks and reproduced
+six VMM files byte for byte.

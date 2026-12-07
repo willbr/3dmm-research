@@ -473,9 +473,12 @@ int main()
     auto buffer = vpclip->PvExport(sizeof(counted), kclfmText);
     CHECK(buffer);
     std::memcpy(buffer, counted, sizeof(counted));
+    auto next = static_cast<achar *>(vpclip->PvExport(sizeof(achar), kclfmText));
+    CHECK(next && host.GetClipboardText(exported) && exported == "A" && host.OwnsClipboard());
+    *next = 'C';
     vpclip->EndExport();
     Pump();
-    CHECK(host.GetClipboardText(exported) && exported == "A" && host.OwnsClipboard());
+    CHECK(host.GetClipboardText(exported) && exported == "C" && host.OwnsClipboard());
 
     CHECK(External("Caf\xC3\xA9\nsecond\r\nthird"));
     CHECK(vpclip->FGetFormat(kclsTextClipboard, &same) && vpclip->FDocIsClip(same));

@@ -3839,8 +3839,11 @@ document. In-place replacement suspends undo, preserves the document's
 terminal return, and resumes undo after a normal replacement result.
 C89 now converts SDL clipboard text between UTF-8 and native text. Import
 normalizes paragraph breaks and export stops at the first decoded zero.
-Next, move pending clipboard export buffer ownership and cleanup into C89,
-with native clipboard publication supplied by the hosts.
+C89 now owns pending clipboard export buffers. It publishes SDL text while
+the buffer is locked, transfers Windows handles only after successful
+publication, and releases untransferred buffers when an export fails.
+Next, move the Windows clipboard transport calls into a C89 native adapter,
+including session opening, format enumeration, and handle publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

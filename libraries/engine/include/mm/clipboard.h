@@ -12,7 +12,8 @@ enum { MM_CLIPBOARD_ALLOCATION_ERROR = -1 };
 typedef struct MMClipboard
 {
     void *document;
-    MMI32 import_format, export_format;
+    void *export_handle, *export_buffer;
+    MMI32 import_format, export_format, export_bytes;
     int current, importing, exporting, delayed;
 } MMClipboard;
 
@@ -39,8 +40,9 @@ typedef enum MMClipboardOperation
     MM_CLIPBOARD_IMPORT_DOCUMENT,
     MM_CLIPBOARD_OPEN_WRITE,
     MM_CLIPBOARD_ALLOCATE_EXPORT,
-    MM_CLIPBOARD_FLUSH_EXPORT,
-    MM_CLIPBOARD_COPY_FOR_VIEW
+    MM_CLIPBOARD_PUBLISH_EXPORT,
+    MM_CLIPBOARD_COPY_FOR_VIEW,
+    MM_CLIPBOARD_FREE_EXPORT
 } MMClipboardOperation;
 
 typedef struct MMClipboardRequest
@@ -77,8 +79,14 @@ typedef struct MMClipboardServices
  * returns an OS handle, LOCK_DATA fills buffer/bytes, and CLOSE ends a
  * successful open. IMPORT_DOCUMENT with output=0 only probes the format.
  * text_unit is one or two. ALLOCATE_EXPORT receives the padded byte count
- * and returns its writable buffer. The host owns the pending allocation
- * through FLUSH_EXPORT. */
+ * and returns a zeroed, unlocked allocation in handle. LOCK_DATA returns
+ * the writable buffer and capacity. The controller owns the allocation
+ * until FREE_EXPORT or a successful native-format publication. A text
+ * publication borrows the locked buffer and its unpadded byte count. A
+ * native-format publication receives an unlocked handle and takes it only
+ * on success. FREE_EXPORT disposes of an untransferred, unlocked handle.
+ * Ending the session attempts to close it even if publication fails. A
+ * document export exception discards its pending allocation before closing. */
 int mm_clipboard_set(MMClipboard *, void *document, int export_document, const MMClipboardServices *);
 int mm_clipboard_is_document(MMClipboard *, void *document, const MMClipboardServices *);
 int mm_clipboard_show(MMClipboard *, const MMClipboardServices *);

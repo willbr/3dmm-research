@@ -4264,6 +4264,10 @@ copy with empty property tables, including after deferred Windows imports.
 breaks. It borrows the platform code page for narrow text. It converts native
 export text back to UTF-8 and stops at the first decoded zero. SDL supplies
 transport. The selection, caret and undo boundaries use the standard paste path.
+The C89 clipboard controller owns the pending export handle and writable
+buffer. It releases SDL storage after publication. On Windows it unlocks
+before publication and releases the handle if Windows declines it. A failed
+document export discards its pending buffer and closes the session.
 When the clipboard import target is an existing text document, `clipboard.c`
 suspends undo, queries the native length, and replaces the text before the
 terminal return. It resumes undo after an ordinary success or failure. The
