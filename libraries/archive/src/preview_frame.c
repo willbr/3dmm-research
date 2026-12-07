@@ -221,10 +221,16 @@ static void file_actor_rendering(MMPreviewLive *live)
     live->model_faces = mm_brender_model_faces;
 }
 
+static int seek_file_actor(MMPreviewSession *session, void *actor, MMI32 frame, void (*diagnostic)(void *, int))
+{
+    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    binding.diagnostic = diagnostic;
+    return mm_brender_preview_actor_seek(actor, frame, &binding);
+}
+
 static int file_actor_seek(void *context, void *actor, MMI32 frame)
 {
-    const MMBRenderPreviewActor binding = file_actor_binding(context, NULL);
-    return mm_brender_preview_actor_seek(actor, frame, &binding);
+    return seek_file_actor(context, actor, frame, NULL);
 }
 
 static int file_actor_pose(void *context, void *actor, const MMMovieActorPoseEdit *pose,
@@ -863,6 +869,61 @@ static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const
                                  file_actor_open(context, number, &actor);
     *out = actor;
     return status;
+}
+
+typedef struct FileActorMembership
+{
+    MMPreviewSession *session;
+    const MMPreviewFrameActorDiagnostics *diagnostics;
+} FileActorMembership;
+
+static int load_membership_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
+{
+    const FileActorMembership *edit = context;
+    return load_file_scene_actor(edit->session, scene, number, journal, out);
+}
+
+static int seek_membership_actor(void *context, void *actor, MMI32 frame)
+{
+    const FileActorMembership *edit = context;
+    return seek_file_actor(edit->session, actor, frame, edit->diagnostics ? edit->diagnostics->timeline : NULL);
+}
+
+static void begin_membership_seek(void *context)
+{
+    const FileActorMembership *edit = context;
+    if (edit->diagnostics->begin)
+        edit->diagnostics->begin(edit->session);
+}
+
+static int membership_healthy(void *context)
+{
+    const FileActorMembership *edit = context;
+    return !edit->diagnostics->healthy || edit->diagnostics->healthy(edit->session);
+}
+
+int mm_preview_frame_apply_actor_membership(MMPreviewSession *session, const MMMovieSceneJournal *journal,
+                                            const MMMovieActorTrackJournal *tracks, MMI32 *selection,
+                                            const MMPreviewFrameActorDiagnostics *diagnostics)
+{
+    FileActorMembership edit;
+    MMPreviewLiveServices live = {0};
+    MMPreviewSceneHost host = {0};
+    edit.session = session;
+    edit.diagnostics = diagnostics;
+    live.context = &edit;
+    live.actor_seek = seek_membership_actor;
+    live.actor_release = mm_brender_preview_actor_release;
+    if (diagnostics)
+    {
+        live.begin_seek = begin_membership_seek;
+        live.healthy = membership_healthy;
+    }
+    host.live = &live;
+    host.actor_view = mm_preview_frame_file_actor_view;
+    host.load_actor = load_membership_actor;
+    session->has_missing_resource = 0;
+    return mm_preview_session_apply_actor_membership(session, journal, tracks, selection, &host);
 }
 
 static void *new_file_scene_prop(void *context)

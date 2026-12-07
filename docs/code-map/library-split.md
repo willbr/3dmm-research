@@ -2935,6 +2935,12 @@ the corresponding roll-call names from the same live actors after scene
 selection and edit restoration. The C controller keeps restored names
 staged until the scene rows are ready to publish.
 
+Marcus installs actor membership and mounted tracks through the C Preview
+frame library. The frame library loads new members with the scene-admission
+loader and seeks each actor to the current frame. The session retains the
+previous actors, selection and track journal if staging fails. The C++
+adapter refreshes public Preview info and supplies legacy diagnostics.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

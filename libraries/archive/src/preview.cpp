@@ -1287,16 +1287,13 @@ bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, c
 bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, const MMMovieActorTrackJournal &tracks,
                                         int &target, bool &timingChanged, Error &error)
 {
+    const MMPreviewFrameActorDiagnostics diagnostics{
+        [](void *) { Internal::ClearDiagnostic(); },
+        [](void *) -> int { return !Internal::AssertionFailed(); },
+        EngineActorTimeline::Diagnostic};
     error = {};
-    _impl->session.has_missing_resource = 0;
-    Impl::LiveHost liveHost{this, _impl.get(), &error};
-    const auto live = liveHost.Services();
-    MMPreviewSceneHost host{};
-    host.live = &live;
-    host.actor_view = _impl->live.actor_view;
-    host.load_actor = Impl::LiveHost::LoadSceneActor;
     MMI32 updated = target;
-    const int status = mm_preview_session_apply_actor_membership(&_impl->session, &journal, &tracks, &updated, &host);
+    const int status = mm_preview_frame_apply_actor_membership(&_impl->session, &journal, &tracks, &updated, &diagnostics);
     if (status == -1)
         throw std::bad_alloc();
     if (status <= 0)

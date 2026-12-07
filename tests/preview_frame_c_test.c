@@ -1916,6 +1916,54 @@ done:
     return result;
 }
 
+static int reject_actor_diagnostic(void *context)
+{
+    (void)context;
+    return 0;
+}
+
+static int mounted_membership_recovery(PreviewHost *host, const char *source, const char *const *resources)
+{
+    const MMPreviewFrameActorDiagnostics diagnostics = {NULL, reject_actor_diagnostic, NULL};
+    MMPreviewSession *session;
+    MMMovieSceneJournal candidate;
+    MMMovieActorMembershipJournal members = {0};
+    MMMovieActorMembership member = {0};
+    const MMMovieActorMembership *installed;
+    const MMPreviewActor *removed, *retained;
+    MMI32 selection = 1;
+    int result = 0;
+    CHECK(reopen_movie(host, source, resources));
+    session = host->session;
+    CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && session->live.original_actors == 4);
+    removed = mm_preview_live_actor_view(&session->live, 0);
+    retained = mm_preview_live_actor_view(&session->live, 1);
+    CHECK(removed && retained);
+    member.actor.scene = session->live.status.asset_number;
+    member.actor.number = removed->number;
+    member.membership = MM_ACTOR_MEMBERSHIP_REMOVED;
+    CHECK(mm_movie_membership_journal_init(&members, NULL, NULL) && mm_movie_membership_journal_set(&members, &member));
+    candidate = session->scene_edits.journal;
+    candidate.members = members;
+    CHECK(mm_preview_frame_apply_actor_membership(session, &candidate, &candidate.actor_tracks, &selection, NULL) == 2);
+    CHECK(session->live.original_actors == 3 && selection == 0 && mm_preview_live_actor_view(&session->live, 0) == retained);
+
+    member.membership = MM_ACTOR_MEMBERSHIP_EXISTING;
+    CHECK(mm_movie_membership_journal_set(&members, &member));
+    candidate = session->scene_edits.journal;
+    candidate.members = members;
+    CHECK(mm_preview_frame_apply_actor_membership(session, &candidate, &candidate.actor_tracks, &selection, &diagnostics) == 0);
+    CHECK(session->live.original_actors == 3 && selection == 0 && mm_preview_live_actor_view(&session->live, 0) == retained);
+    installed = mm_movie_scene_member(&session->scene_edits.journal, member.actor.scene, member.actor.number);
+    CHECK(installed && installed->membership == MM_ACTOR_MEMBERSHIP_REMOVED);
+    CHECK(mm_preview_frame_apply_actor_membership(session, &candidate, &candidate.actor_tracks, &selection, NULL) == 2);
+    CHECK(session->live.original_actors == 4 && selection == 1 && mm_preview_live_actor_view(&session->live, 1) == retained);
+    result = 1;
+done:
+    mm_movie_membership_journal_dispose(&members);
+    return result;
+}
+
 static int membership_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
                                      const char *const *resources)
 {
@@ -2544,7 +2592,10 @@ int main(int argc, char **argv)
         if (argc >= 19)
             CHECK(costume_edit_roundtrip(&host, argv[5], argv[17], argv[18], resources));
         if (argc >= 20)
+        {
+            CHECK(mounted_membership_recovery(&host, argv[5], resources));
             CHECK(membership_edit_roundtrip(&host, argv[5], argv[19], resources));
+        }
         if (argc >= 21)
             CHECK(text_actor_roundtrip(&host, argv[5], argv[20], resources));
         if (argc >= 22)

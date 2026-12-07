@@ -18,6 +18,7 @@ struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
 struct MMMovieSceneJournal;
+struct MMMovieActorTrackJournal;
 struct MMMovieActorPlacement;
 struct MMCaptionFonts;
 struct MMTag;
@@ -66,6 +67,19 @@ int mm_preview_frame_admit_scene(struct MMPreviewSession *, MMU32 number, int pr
 const MMPreviewActor *mm_preview_frame_file_actor_view(const void *);
 int mm_preview_frame_open_scene_actor(struct MMPreviewSession *, MMU32 scene, MMU32 actor,
                                        const struct MMMovieSceneJournal *, MMPreviewActor **);
+typedef struct MMPreviewFrameActorDiagnostics
+{
+    void (*begin)(void *);
+    int (*healthy)(void *);
+    void (*timeline)(void *, int issue);
+} MMPreviewFrameActorDiagnostics;
+/* Install scene definitions, membership and mounted tracks. Reconcile the live
+ * actors at the current frame and remap the optional selection. Diagnostics
+ * are optional and receive the session as context. Return 2 when actor timing
+ * changes, 1 on success, 0 on decode failure, or -1 on allocation failure. */
+int mm_preview_frame_apply_actor_membership(struct MMPreviewSession *, const struct MMMovieSceneJournal *,
+                                            const struct MMMovieActorTrackJournal *, MMI32 *selection,
+                                            const MMPreviewFrameActorDiagnostics *);
 /* Evaluate live actors and the authored camera while preserving the host's
  * playback state. Seek also resets the standalone playback clock and audio.
  * Both return an MM_PREVIEW_LIVE status. */

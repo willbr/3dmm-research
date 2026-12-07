@@ -36911,3 +36911,23 @@ The revised controller compiled in strict C89 for Windows x86, Windows x64
 with narrow and wide native paths, and Linux x64. Marcus rebuilt and
 relaunched. SDL's V3dmm workflow passed all nine checks and reproduced six
 VMM bundles byte for byte.
+
+## C89 Preview actor membership and mounted tracks (7 December 2026)
+
+All 56 selected checks passed. The C frame test removed a saved actor,
+rejected a staged restore through the diagnostic hook, and retried it
+successfully. The failed restore preserved the membership, selected actor
+and retained actor object. On success the selection followed the same
+actor to its restored index.
+
+Suite `20261207T161140Z-db039fe1` completed all 48 runs and matched the
+previous build on 251 Marcus seek canvases, all eight Marcus frame and
+presentation sequences, and all 144 retail comparison verdicts. The suite
+retained 45 different and 40 inconclusive component comparisons.
+
+The frame loader compiled in strict C89 for Windows x86, Windows x64
+with narrow and wide native paths, and Linux x64. Marcus rebuilt and
+relaunched. All 23 native movie and archive outputs matched byte for byte.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six
+VMM bundles byte for byte.
