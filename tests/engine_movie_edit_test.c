@@ -3412,6 +3412,62 @@ static int studio_browser_popups(void)
     return 0;
 }
 
+typedef struct BrowserPopupOpenProbe
+{
+    char trace[12];
+    int length, fail_at, failure, release_status;
+} BrowserPopupOpenProbe;
+
+static int browser_popup_open_effect(void *context, MMStudioBrowserPopupOpenEffect effect,
+                                     const MMStudioBrowserPopupOpenPolicy *policy)
+{
+    static const char phases[] = "BALGIQDCZR";
+    BrowserPopupOpenProbe *probe = context;
+    if ((unsigned)effect >= sizeof(phases) - 1 || policy->wrap || policy->scroll_step != 1 ||
+        policy->handler_priority != -1000)
+        return -1;
+    probe->trace[probe->length++] = phases[effect];
+    probe->trace[probe->length] = 0;
+    if (effect == MM_STUDIO_BROWSER_POPUP_RELEASE)
+        return probe->release_status;
+    return effect == probe->fail_at ? probe->failure : 1;
+}
+
+static int studio_browser_open_popups(void)
+{
+    BrowserPopupOpenProbe probe = {0};
+    MMStudioBrowserPopupOpenServices services = {NULL, browser_popup_open_effect};
+    services.context = &probe;
+    probe.fail_at = -1;
+    probe.release_status = 1;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_STYLE, &services) == 1);
+    CHECK(!strcmp(probe.trace, "BAGIQDCZ"));
+    probe.length = 0;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_FONT, &services) == 1);
+    CHECK(!strcmp(probe.trace, "BALGIQDZ"));
+    probe.length = 0;
+    probe.fail_at = MM_STUDIO_BROWSER_POPUP_ALLOCATE;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_FONT, &services) == 0 && !strcmp(probe.trace, "BA"));
+    probe.length = 0;
+    probe.fail_at = MM_STUDIO_BROWSER_POPUP_BIND_GRAPHICS;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_FONT, &services) == 0 && !strcmp(probe.trace, "BALGR"));
+    probe.length = 0;
+    probe.fail_at = MM_STUDIO_BROWSER_POPUP_REGISTER;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_STYLE, &services) == 0 &&
+          !strcmp(probe.trace, "BAGIQR"));
+    probe.length = 0;
+    probe.fail_at = MM_STUDIO_BROWSER_POPUP_DRAW;
+    probe.release_status = -1;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_THUMBNAILS, &services) == -1 &&
+          !strcmp(probe.trace, "BAGIQDR"));
+    probe.length = 0;
+    probe.fail_at = MM_STUDIO_BROWSER_POPUP_RESIZE;
+    probe.failure = -2;
+    CHECK(mm_studio_browser_open_popup(MM_STUDIO_BROWSER_POPUP_STYLE, &services) == -2 &&
+          !strcmp(probe.trace, "BAGIQDCZR"));
+    return 0;
+}
+
 typedef struct BrowserGraphicProbe
 {
     char trace[8];
@@ -8597,7 +8653,7 @@ int main(void)
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_text_rows() || studio_browser_labels() || studio_browser_popups() ||
-        studio_browser_graphic_rows() ||
+        studio_browser_open_popups() || studio_browser_graphic_rows() ||
         studio_browser_lifecycle() ||
         studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||

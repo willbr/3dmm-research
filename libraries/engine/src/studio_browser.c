@@ -172,6 +172,42 @@ int mm_studio_browser_clear_label(const MMStudioBrowserLabelServices *s)
     return s->set_text(s->context, NULL);
 }
 
+#define POPUP_OPEN(operation) s->effect(s->context, MM_STUDIO_BROWSER_POPUP_##operation, &policy)
+
+int mm_studio_browser_open_popup(MMStudioBrowserPopupKind kind, const MMStudioBrowserPopupOpenServices *s)
+{
+    static const MMStudioBrowserPopupOpenPolicy policy = {0, 1, -1000};
+    int status = POPUP_OPEN(BUILD);
+    if (status > 0)
+        status = POPUP_OPEN(ALLOCATE);
+    if (status <= 0)
+        return status;
+
+    if (kind == MM_STUDIO_BROWSER_POPUP_FONT)
+        status = POPUP_OPEN(RETAIN_LABELS);
+    if (status > 0)
+        status = POPUP_OPEN(BIND_GRAPHICS);
+    if (status > 0)
+        status = POPUP_OPEN(INITIALIZE);
+    if (status > 0)
+        status = POPUP_OPEN(REGISTER);
+    if (status > 0)
+        status = POPUP_OPEN(DRAW);
+    if (status > 0 && kind != MM_STUDIO_BROWSER_POPUP_FONT)
+        status = POPUP_OPEN(BIND_COMMAND);
+    if (status > 0)
+        status = POPUP_OPEN(RESIZE);
+    if (status <= 0)
+    {
+        int released = POPUP_OPEN(RELEASE);
+        if (status == 0 && released < 0)
+            return released;
+    }
+    return status;
+}
+
+#undef POPUP_OPEN
+
 MMStudioBrowserPopupKind mm_studio_browser_popup_kind(MMU32 root)
 {
     return root == MM_STUDIO_BROWSER_STYLE_ROOT ? MM_STUDIO_BROWSER_POPUP_STYLE : MM_STUDIO_BROWSER_POPUP_THUMBNAILS;

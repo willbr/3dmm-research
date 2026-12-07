@@ -3818,8 +3818,12 @@ setting the label text. Font selection reads the same catalog entry.
 C89 now sizes Studio popups around the original top or bottom anchor
 and builds the selection payloads. The text style picker uses the
 catalog's mask and value, and the font picker uses the catalog's font.
-Next, move the shared popup construction and cleanup sequence into C89,
-including command-filter registration, the first draw, and failure release.
+C89 now sequences popup construction, font catalog retention, priority
+registration, first draw, command binding, and layout. A failed step
+after allocation releases the popup and its native registrations.
+Next, move the remaining caption revision metadata capture from
+`TextBox` into the shared C89 edit and save path, including layout width
+and the default font's name and encoding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

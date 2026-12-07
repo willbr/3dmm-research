@@ -129,6 +129,29 @@ typedef struct MMStudioBrowserPopupPayload
     MMI32 first, second;
 } MMStudioBrowserPopupPayload;
 
+typedef enum MMStudioBrowserPopupOpenEffect
+{
+    MM_STUDIO_BROWSER_POPUP_BUILD, MM_STUDIO_BROWSER_POPUP_ALLOCATE, MM_STUDIO_BROWSER_POPUP_RETAIN_LABELS,
+    MM_STUDIO_BROWSER_POPUP_BIND_GRAPHICS, MM_STUDIO_BROWSER_POPUP_INITIALIZE, MM_STUDIO_BROWSER_POPUP_REGISTER,
+    MM_STUDIO_BROWSER_POPUP_DRAW, MM_STUDIO_BROWSER_POPUP_BIND_COMMAND, MM_STUDIO_BROWSER_POPUP_RESIZE,
+    MM_STUDIO_BROWSER_POPUP_RELEASE
+} MMStudioBrowserPopupOpenEffect;
+
+typedef struct MMStudioBrowserPopupOpenPolicy
+{
+    int wrap;
+    long scroll_step, handler_priority;
+} MMStudioBrowserPopupOpenPolicy;
+
+typedef struct MMStudioBrowserPopupOpenServices
+{
+    void *context;
+    int (*effect)(void *, MMStudioBrowserPopupOpenEffect, const MMStudioBrowserPopupOpenPolicy *);
+} MMStudioBrowserPopupOpenServices;
+
+/* After successful allocation, a failed effect releases the popup and its
+ * native registrations. On success the host retains the popup. */
+int mm_studio_browser_open_popup(MMStudioBrowserPopupKind, const MMStudioBrowserPopupOpenServices *);
 MMStudioBrowserPopupKind mm_studio_browser_popup_kind(MMU32 root);
 /* Scrolling popups keep their bounds. Font rows measure the frame parent. */
 int mm_studio_browser_resize_popup(long count, long capacity, int anchor_bottom, MMStudioBrowserPopupKind,

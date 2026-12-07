@@ -6565,6 +6565,12 @@ frame's parent. C89 also resolves the text style mask and prepares the
 thumbnail, style, and font command arguments. Studio supplies bounds,
 applies the resize, and posts the command.
 
+`studio_browser.c` also opens the caption and easel popups, retaining
+the font catalog before setup, choosing one-row nonwrapping scroll,
+and registering the command filter before the first draw. It binds
+the selection command before sizing thumbnail popups. On failure it
+releases the native popup, whose destructor removes its command filter.
+
 `studio_browser.c` selects each launch route and its thumbnail root, key, and
 starting selection. Background and camera browsers read the loaded background
 number and the scene event's source. Action starts at the selected actor's

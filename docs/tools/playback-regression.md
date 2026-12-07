@@ -35701,3 +35701,30 @@ portable checks and seventeen Classic checks passed, with Classic
 save/load passing on an isolated retry after a template construction
 failure. Marcus rebuilt, relaunched, and passed playback. V3dmm passed
 nine checks and reproduced six VMM files byte for byte.
+
+## C89 Studio popup setup and cleanup (7 December 2026)
+
+The engine fixture covers the order of popup setup for graphic and font
+lists, nonwrapping single-row scroll, and command-handler priority.
+Allocation failure stops setup, and later failures release the popup.
+The fixture checks failure during graphics setup, registration, drawing,
+and layout, including an error reported while releasing the popup.
+
+SDL and Classic each matched 56 popup and preview regions against the
+pre-change builds. The caption Style popup blocked a key, dismissed on
+an outside click, and reopened for selection. Caption formatting and
+3D Text authoring reproduced both saved movies byte for byte.
+
+In suite `20261207T074635Z-75f9b759`, SDL and Marcus matched all 12 seek
+canvases, both authored playback sequences, and expected silence against
+retail. The seek canvases also matched the preceding port captures. Two
+caption and six 3D Text SDL timestamps exceeded 25 ms as before.
+Marcus timing and sound-request observation and both ports' continuous
+image alignment remained inconclusive.
+
+All 28 C89 syntax and Marcus C89 checks passed. The changed C files also
+compiled strictly on Windows x86 and x64 and Linux x64. Thirty-eight
+portable checks and seventeen Classic checks passed, with Classic
+save/load passing on an isolated retry after a template construction
+failure. Marcus rebuilt, relaunched, and passed playback. V3dmm passed
+nine checks and reproduced six VMM files byte for byte.

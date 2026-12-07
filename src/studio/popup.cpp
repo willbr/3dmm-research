@@ -81,6 +81,54 @@ void ResizePopup(PGraphicsObject popup, long firstFrame, long count, long capaci
     host.Rethrow();
 }
 
+template <class Popup, class Bind>
+Popup *OpenPopup(MMStudioBrowserPopupKind kind, Bind bind)
+{
+    struct Host : DocumentStorageHost
+    {
+        Popup *popup = nullptr;
+        Bind &bind;
+        const MMStudioBrowserPopupOpenServices services{this, Effect};
+
+        explicit Host(Bind &bind) : DocumentStorageHost(nullptr), bind(bind) {}
+
+        static int Effect(void *context, MMStudioBrowserPopupOpenEffect effect,
+                          const MMStudioBrowserPopupOpenPolicy *policy)
+        {
+            auto &host = *static_cast<Host *>(context);
+            if (effect == MM_STUDIO_BROWSER_POPUP_RELEASE)
+            {
+                const auto pending = host.exception;
+                const int status = host.Guard([&] {
+                    ReleasePpo(&host.popup);
+                    return 1;
+                });
+                if (pending)
+                    host.exception = pending;
+                return status;
+            }
+            return host.Guard([&]() -> int {
+                switch (effect)
+                {
+                case MM_STUDIO_BROWSER_POPUP_REGISTER:
+                    return vpcex->FAddCmh(host.popup, policy->handler_priority);
+                case MM_STUDIO_BROWSER_POPUP_DRAW:
+                    return host.popup->FDraw();
+                default:
+                    return host.bind(host.popup, effect, *policy);
+                }
+            });
+        }
+    } host(bind);
+
+    const int status = mm_studio_browser_open_popup(kind, &host.services);
+    host.Rethrow();
+    if (status <= 0)
+        return nullptr;
+    AssertPo(host.popup, 0);
+    return host.popup;
+}
+
 } // namespace
 
 /***************************************************************************
@@ -93,51 +141,37 @@ PMenuPopup MenuPopup::PmpNew(long kidParent, long kidMenu, PResourceCache prca, 
     AssertVarMem(pcmd);
     AssertPo(pcmh, 0);
 
-    PMenuPopup pmp;
     GraphicsObjectBlock gcb;
-    PStudio pstdio;
-
-    pstdio = vpapp->Pstdio();
+    PStudio pstdio = vpapp->Pstdio();
     if (pvNil == pstdio)
     {
         Bug("pstdio is nil");
         return pvNil;
     }
 
-    if (!_FBuildGcb(&gcb, kidParent, kidMenu))
-        return pvNil;
-
-    pmp = NewObj MenuPopup(&gcb);
-    if (pvNil == pmp)
-        goto LFail;
-    if (!pmp->_FInitGok(prca, kidMenu))
-        goto LFail;
-    if (!pmp->FInit(pcmd, bws, ithumSelect, sidSelect, ckiRoot, ctg, pstdio, pvNil, fFalse, 1))
-    {
-        goto LFail;
-    }
-
-    //
-    // Add ourselves as a CommandHandler with a high priority so that we can
-    // filter out SelIdle messages
-    //
-    if (!vpcex->FAddCmh(pmp, -1000))
-    {
-        goto LFail;
-    }
-    if (!pmp->FDraw())
-        goto LFail;
-
-    pmp->_cid = cid;
-    pmp->_pcmh = pcmh;
-
-    ResizePopup(pmp, pmp->_kidFrmFirst, pmp->_Cthum(), pmp->_page.capacity, fMoveTop,
-                mm_studio_browser_popup_kind(pmp->_ckiRoot.ctg));
-    AssertPo(pmp, 0);
-    return pmp;
-LFail:
-    ReleasePpo(&pmp);
-    return pvNil;
+    const auto kind = mm_studio_browser_popup_kind(ckiRoot.ctg);
+    return OpenPopup<MenuPopup>(kind, [&](PMenuPopup &popup, MMStudioBrowserPopupOpenEffect effect,
+                                         const MMStudioBrowserPopupOpenPolicy &policy) -> int {
+        switch (effect)
+        {
+        case MM_STUDIO_BROWSER_POPUP_BUILD: return _FBuildGcb(&gcb, kidParent, kidMenu);
+        case MM_STUDIO_BROWSER_POPUP_ALLOCATE:
+            popup = NewObj MenuPopup(&gcb);
+            return popup != nullptr;
+        case MM_STUDIO_BROWSER_POPUP_BIND_GRAPHICS: return popup->_FInitGok(prca, kidMenu);
+        case MM_STUDIO_BROWSER_POPUP_INITIALIZE:
+            return popup->FInit(pcmd, bws, ithumSelect, sidSelect, ckiRoot, ctg, pstdio, nullptr,
+                                policy.wrap != 0, policy.scroll_step);
+        case MM_STUDIO_BROWSER_POPUP_BIND_COMMAND:
+            popup->_cid = cid;
+            popup->_pcmh = pcmh;
+            return 1;
+        case MM_STUDIO_BROWSER_POPUP_RESIZE:
+            ResizePopup(popup, popup->_kidFrmFirst, popup->_Cthum(), popup->_page.capacity, fMoveTop, kind);
+            return 1;
+        default: return 0;
+        }
+    });
 }
 
 /***************************************************************************
@@ -238,7 +272,6 @@ PMenuPopupFont MenuPopupFont::PmpfntNew(PResourceCache prca, long kidParent, lon
     AssertVarMem(pcmd);
     AssertPo(pgst, 0);
 
-    PMenuPopupFont pmpfnt;
     GraphicsObjectBlock gcb;
     PStudio pstdio = vpapp->Pstdio();
 
@@ -254,42 +287,29 @@ PMenuPopupFont MenuPopupFont::PmpfntNew(PResourceCache prca, long kidParent, lon
         return pvNil;
     }
 
-    if (!_FBuildGcb(&gcb, kidParent, kidMenu))
-        return pvNil;
-
-    pmpfnt = NewObj MenuPopupFont(&gcb);
-    if (pmpfnt == pvNil)
-        return pvNil;
-
-    pmpfnt->_pgst = pgst;
-    pmpfnt->_pgst->AddRef();
-
-    if (!pmpfnt->_FInitGok(prca, kidMenu))
-        goto LFail;
-
-    if (!pmpfnt->FInit(pcmd, ithumSelect, ithumSelect, pstdio, fFalse, 1))
-        goto LFail;
-
-    //
-    // Add ourselves as a CommandHandler with a high priority so that we can
-    // filter out SelIdle messages
-    //
-    if (!vpcex->FAddCmh(pmpfnt, -1000))
-    {
-        goto LFail;
-    }
-
-    if (!pmpfnt->FDraw())
-        goto LFail;
-    ResizePopup(pmpfnt, pmpfnt->_kidFrmFirst, pmpfnt->_Cthum(), pmpfnt->_page.capacity, false,
-                MM_STUDIO_BROWSER_POPUP_FONT);
-
-    AssertPo(pmpfnt, 0);
-    return pmpfnt;
-
-LFail:
-    ReleasePpo(&pmpfnt);
-    return pvNil;
+    return OpenPopup<MenuPopupFont>(MM_STUDIO_BROWSER_POPUP_FONT,
+                                    [&](PMenuPopupFont &popup, MMStudioBrowserPopupOpenEffect effect,
+                                        const MMStudioBrowserPopupOpenPolicy &policy) -> int {
+        switch (effect)
+        {
+        case MM_STUDIO_BROWSER_POPUP_BUILD: return _FBuildGcb(&gcb, kidParent, kidMenu);
+        case MM_STUDIO_BROWSER_POPUP_ALLOCATE:
+            popup = NewObj MenuPopupFont(&gcb);
+            return popup != nullptr;
+        case MM_STUDIO_BROWSER_POPUP_RETAIN_LABELS:
+            popup->_pgst = pgst;
+            popup->_pgst->AddRef();
+            return 1;
+        case MM_STUDIO_BROWSER_POPUP_BIND_GRAPHICS: return popup->_FInitGok(prca, kidMenu);
+        case MM_STUDIO_BROWSER_POPUP_INITIALIZE:
+            return popup->FInit(pcmd, ithumSelect, ithumSelect, pstdio, policy.wrap != 0, policy.scroll_step);
+        case MM_STUDIO_BROWSER_POPUP_RESIZE:
+            ResizePopup(popup, popup->_kidFrmFirst, popup->_Cthum(), popup->_page.capacity, false,
+                        MM_STUDIO_BROWSER_POPUP_FONT);
+            return 1;
+        default: return 0;
+        }
+    });
 }
 
 /***************************************************************************
