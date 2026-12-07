@@ -3828,8 +3828,11 @@ its metadata has been restored.
 C89 now restores detached rich text for caption history and clipboard
 documents. It publishes the exact text and style maps before invalidating
 the text stream cache and clearing the character and paragraph format ranges.
-Next, move clipboard document construction and format dispatch into the
-shared C89 text layer, including the rich and plain materialization paths.
+C89 now owns clipboard payload capture and import policy, supported format
+queries, and construction of detached plain or rich documents. It releases
+a staged document if text insertion, rich restore, or dirty marking fails.
+Next, move Show Clipboard's editable-document opening and adoption sequence
+into the shared C89 clipboard controller.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

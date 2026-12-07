@@ -4263,10 +4263,14 @@ copy with empty property tables, including after deferred Windows imports.
 The host converts system text to native units using its existing encoding
 and line-ending rules. Export reads the stored units directly. The
 selection, caret and undo boundaries use the standard paste path.
-`TextClipboard` supplies the document handle and materializes a legacy
-document on explicit request. On hosts with native MDI, Show Clipboard
-opens an editable document and makes it the clipboard owner after the
-window opens.
+`TextClipboard` supplies the document handle and native constructor and
+edit callbacks. The C89 payload chooses the supported formats, handles
+availability probes without construction, and releases a staged document
+if construction fails. A plain document insertion uses the selected text
+with its constructor's terminal return. A rich document restores the
+snapshot including its terminal return and marks the document dirty.
+On hosts with native MDI, Show Clipboard opens an editable document and
+makes it the clipboard owner after the window opens.
 
 Entries retain insertion order and duplicates without gaining/releasing references.
 An empty prepared list keeps its storage. Removal/promotion use the first match;

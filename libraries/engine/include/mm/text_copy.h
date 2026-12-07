@@ -112,6 +112,53 @@ extern "C"
     int mm_text_object_insert(const void *, MMI32 bytes, MMI32 cp, MMI32 deleted, MMU32 flags,
                               const MMTextObjectServices *);
     int mm_text_object_apply(const void *, MMI32 bytes, MMI32 cp, MMU32 flags, const MMTextObjectServices *);
+
+    typedef enum MMTextClipboardPayloadKind
+    {
+        MM_TEXT_PAYLOAD_PLAIN,
+        MM_TEXT_PAYLOAD_RICH,
+        MM_TEXT_PAYLOAD_IMPORTED
+    } MMTextClipboardPayloadKind;
+    typedef struct MMTextClipboardPayload
+    {
+        MMTextClipboardPayloadKind kind;
+        MMTextCopySnapshot snapshot;
+    } MMTextClipboardPayload;
+    typedef struct MMTextClipboardCaptureServices
+    {
+        void *context;
+        unsigned unit;
+        MMPieceTable *(*pieces)(void *);
+        int (*styled_span)(void *, MMI32 first, MMI32 count, MMTextCopySnapshot *);
+    } MMTextClipboardCaptureServices;
+    typedef struct MMTextClipboardDocumentServices
+    {
+        void *context;
+        MMI32 text_format, plain_format, rich_format;
+        int (*create)(void *, int rich, void **owned);
+        int (*restore_rich)(void *, void *document, const MMTextCopySnapshot *);
+        int (*insert_plain)(void *, void *document, void *text, MMI32 count);
+        int (*dirty)(void *, void *document);
+        void (*release)(void *, void *document);
+    } MMTextClipboardDocumentServices;
+    enum
+    {
+        MM_TEXT_PAYLOAD_UNSUPPORTED = -3,
+        MM_TEXT_PAYLOAD_TOO_LONG = -4
+    };
+    int mm_text_clipboard_payload_is_rich(const MMTextClipboardPayload *);
+    int mm_text_clipboard_payload_capture(MMTextClipboardPayload *, MMI32 first, MMI32 count,
+                                          const MMTextClipboardCaptureServices *);
+    int mm_text_clipboard_payload_import(MMTextClipboardPayload *, const void *, long count, unsigned unit);
+    /* Services return 1/0 or a negative host error without unwinding through C.
+     * Failed construction releases the staged document and leaves the output
+     * null. A format probe never constructs a document. An unsupported request
+     * leaves the output untouched for the host's fallback. */
+    int mm_text_clipboard_payload_document(const MMTextClipboardPayload *, void **owned,
+                                           const MMTextClipboardDocumentServices *);
+    int mm_text_clipboard_payload_format(const MMTextClipboardPayload *, long format, void **owned,
+                                         const MMTextClipboardDocumentServices *);
+
     enum
     {
         MM_TEXT_CLIPBOARD_PLAIN,

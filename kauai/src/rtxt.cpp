@@ -11,7 +11,6 @@
 
 ***************************************************************************/
 #include <exception>
-#include <memory>
 #include <new>
 #include "frame.h"
 #include "clipboard_view_host.h"
@@ -1717,68 +1716,91 @@ bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
 
 TextClipboard::~TextClipboard()
 {
-    mm_text_copy_snapshot_dispose(&_snapshot);
+    mm_text_copy_snapshot_dispose(&_payload.snapshot);
 }
 
 bool TextClipboard::FCapture(PTextDocumentBase document, long first, long count)
 {
-    if (_snapshot.characters || FImported())
-        return false;
-    if (_kind == Kind::Rich)
-        return static_cast<PRichTextDocument>(document)->FCaptureSpan(first, count, &_snapshot);
-    return mm_text_copy_snapshot_capture_plain(&_snapshot, document->Pbsf()->CorePieces(), sizeof(achar), first, count);
+    const MMTextClipboardCaptureServices services{
+        document, sizeof(achar), [](void *source) { return static_cast<PTextDocumentBase>(source)->Pbsf()->CorePieces(); },
+        [](void *source, MMI32 at, MMI32 span, MMTextCopySnapshot *snapshot) -> int {
+            return static_cast<PRichTextDocument>(static_cast<PTextDocumentBase>(source))->FCaptureSpan(at, span,
+                                                                                                     snapshot);
+        }};
+    return mm_text_clipboard_payload_capture(&_payload, first, count, &services) > 0;
 }
 
 bool TextClipboard::FImport(const void *bytes, long count)
 {
-    // The system clipboard has historically pasted as an unformatted rich document.
-    if (count >= kcpMaxTxrd - 1)
-    {
+    const int result = mm_text_clipboard_payload_import(&_payload, bytes, count, sizeof(achar));
+    if (result == MM_TEXT_PAYLOAD_TOO_LONG)
         PushErc(ercRtxdTooMuchText);
-        return false;
-    }
-    return mm_text_copy_snapshot_set_text(&_snapshot, bytes, count, sizeof(achar));
+    return result > 0;
 }
+
+struct TextClipboard::DocumentHost : ClipboardViewHost
+{
+    static DocumentHost &Get(void *p) { return *static_cast<DocumentHost *>(p); }
+
+    MMTextClipboardDocumentServices Services()
+    {
+        return {this, kclsTextDocumentBase, kclsPlainTextDocument, kclsRichTextDocument,
+                [](void *p, int rich, void **owned) {
+                    return Get(p).Guard([&] {
+                        *owned = rich ? static_cast<PTextDocumentBase>(RichTextDocument::PtxrdNew())
+                                      : PlainTextDocument::PtxpdNew(pvNil);
+                        return *owned != nullptr;
+                    });
+                },
+                [](void *p, void *document, const MMTextCopySnapshot *snapshot) {
+                    return Get(p).Guard([&] {
+                        auto rich = static_cast<PRichTextDocument>(static_cast<PTextDocumentBase>(document));
+                        return rich->_FRestoreCopySnapshot(*snapshot);
+                    });
+                },
+                [](void *p, void *document, void *text, MMI32 count) {
+                    return Get(p).Guard([&] {
+                        return static_cast<PTextDocumentBase>(document)->FReplaceRgch(text, count, 0, 0, fdocNil);
+                    });
+                },
+                [](void *p, void *document) {
+                    return Get(p).Guard([&] {
+                        static_cast<PTextDocumentBase>(document)->SetDirty();
+                        return 1;
+                    });
+                },
+                [](void *, void *document) { static_cast<PTextDocumentBase>(document)->Release(); }};
+    }
+};
 
 PDocumentBase TextClipboard::PdocbCopy() const
 {
-    const auto release = [](PTextDocumentBase document) { document->Release(); };
-    std::unique_ptr<TextDocumentBase, decltype(release)> document(
-        FRichPaste() ? static_cast<PTextDocumentBase>(RichTextDocument::PtxrdNew()) : PlainTextDocument::PtxpdNew(pvNil),
-        release);
-    if (!document)
-        return nullptr;
-    if (_snapshot.characters > 1)
-    {
-        if (FRichPaste())
-        {
-            if (!static_cast<PRichTextDocument>(document.get())->_FRestoreCopySnapshot(_snapshot))
-                return nullptr;
-            document->SetDirty();
-        }
-        else if (!document->FReplaceRgch(_snapshot.bytes.buffers[0].data, _snapshot.characters - 1, 0, 0, fdocNil))
-            return nullptr;
-    }
-    return document.release();
+    DocumentHost host;
+    const auto services = host.Services();
+    void *owned;
+    host.Check(mm_text_clipboard_payload_document(&_payload, &owned, &services));
+    return static_cast<PTextDocumentBase>(owned);
 }
 
 bool TextClipboard::FGetFormat(long cls, PDocumentBase *output)
 {
-    if (cls != kclsTextDocumentBase && cls != (FRichPaste() ? kclsRichTextDocument : kclsPlainTextDocument))
+    DocumentHost host;
+    const auto services = host.Services();
+    void *owned;
+    const int result = host.Check(mm_text_clipboard_payload_format(&_payload, cls, output ? &owned : nullptr, &services));
+    if (result == MM_TEXT_PAYLOAD_UNSUPPORTED)
         return TextClipboard_PAR::FGetFormat(cls, output);
-    if (!output)
-        return true;
-    *output = PdocbCopy();
-    return *output != nullptr;
+    if (output)
+        *output = static_cast<PTextDocumentBase>(owned);
+    return result > 0;
 }
 
 void TextClipboard::ExportFormats(PClipboardObject clipboard)
 {
-    if (_snapshot.characters <= 1)
-        return;
     TextClipboardExportHost host(clipboard);
     const auto services = host.Services();
-    host.Check(mm_clipboard_export_text_buffer(_snapshot.bytes.buffers[0].data, _snapshot.characters, &services));
+    const auto &snapshot = _payload.snapshot;
+    host.Check(mm_clipboard_export_text_buffer(snapshot.bytes.buffers[0].data, snapshot.characters, &services));
 }
 
 /***************************************************************************

@@ -35797,3 +35797,32 @@ isolated reruns. Both save/load tests initially hit the intermittent
 template construction failure and passed on isolated reruns.
 Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
 and reproduced six VMM files byte for byte.
+
+## C89 clipboard payload documents (7 December 2026)
+
+The C fixture covers narrow and wide clipboard payloads, empty deferred
+imports, format probes, and rejecting oversized imports without losing the
+existing payload. It checks that construction releases staged documents on
+factory, rich restore, plain insertion, and dirty-notification failures.
+The SDL clipboard test passed with plain selections, formatted selections,
+and system imports, including the deferred import protocol.
+
+SDL reproduced both clipboard histories and every save byte for byte,
+including insertion and replacement pastes. Classic reproduced ten caption
+history captures and its saved movie. The two native scene-content tests
+reproduced their 31,048-byte traces.
+
+Retail, SDL, and Marcus completed all 18 runs in suite
+`20261207T082002Z-0572985e`. The 24 SDL seek canvases matched the immediate
+pre-change binary in `20261207T082133Z-113c234d`. All 24 Marcus and 24 retail
+canvases matched the corresponding retained clipboard suites. Both hosts
+matched frame sequences and expected silence. SDL differed from retail by
+14, 14, and seven pixels across the three movies, and Marcus reproduced its
+earlier differences in seven frames of each movie. Six SDL timestamps per
+movie exceeded 25 ms. Marcus timing and sound requests and both hosts'
+continuous image alignment remained inconclusive.
+
+All 28 C89 gates, 21 focused portable checks, and 17 focused Classic checks
+passed. The native save/load tests passed. Portable passed on the third run
+after two template construction failures. Marcus rebuilt and relaunched.
+V3dmm passed nine checks and reproduced six VMM files byte for byte.

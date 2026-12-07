@@ -1297,6 +1297,112 @@ static void plain_snapshot(unsigned unit)
     mm_text_copy_snapshot_dispose(&imported);
 }
 
+typedef struct ClipboardDocumentTest
+{
+    char steps[8], fail;
+    int used, result;
+    const MMTextCopySnapshot *snapshot;
+} ClipboardDocumentTest;
+
+static int clipboard_document_step(ClipboardDocumentTest *test, char step)
+{
+    CHECK(test->used + 1 < (int)sizeof(test->steps));
+    test->steps[test->used++] = step;
+    test->steps[test->used] = '\0';
+    return test->fail == step ? test->result : 1;
+}
+
+static int clipboard_document_create(void *context, int rich, void **out)
+{
+    *out = context;
+    return clipboard_document_step(context, rich ? 'R' : 'P');
+}
+
+static int clipboard_document_restore(void *context, void *document, const MMTextCopySnapshot *snapshot)
+{
+    ClipboardDocumentTest *test = context;
+    CHECK(document == test && snapshot == test->snapshot);
+    return clipboard_document_step(test, 'r');
+}
+
+static int clipboard_document_insert(void *context, void *document, void *text, MMI32 count)
+{
+    ClipboardDocumentTest *test = context;
+    CHECK(document == test && text == test->snapshot->bytes.buffers[0].data);
+    CHECK(count == test->snapshot->characters - 1);
+    return clipboard_document_step(test, 'p');
+}
+
+static int clipboard_document_dirty(void *context, void *document)
+{
+    CHECK(document == context);
+    return clipboard_document_step(context, 'd');
+}
+
+static void clipboard_document_release(void *context, void *document)
+{
+    CHECK(document == context);
+    clipboard_document_step(context, 'x');
+}
+
+static void clipboard_payload(unsigned unit)
+{
+    static const char narrow[] = {'s', '\r', 't'};
+    static const unsigned short wide[] = {'s', '\r', 't'};
+    static const char failure[] = {'R', 'r', 'd', 'P', 'p'};
+    static const char *const steps[] = {"Rx", "Rrx", "Rrdx", "Px", "Ppx"};
+    const void *text = unit == 1 ? (const void *)narrow : (const void *)wide;
+    MMTextClipboardPayload payload = {0};
+    MMTextClipboardDocumentServices services = {0};
+    MMTextClipboardCaptureServices capture = {0};
+    ClipboardDocumentTest test = {0};
+    void *document;
+    unsigned i;
+    services.context = &test;
+    services.text_format = 1;
+    services.plain_format = 2;
+    services.rich_format = 3;
+    services.create = clipboard_document_create;
+    services.restore_rich = clipboard_document_restore;
+    services.insert_plain = clipboard_document_insert;
+    services.dirty = clipboard_document_dirty;
+    services.release = clipboard_document_release;
+    test.snapshot = &payload.snapshot;
+
+    payload.kind = MM_TEXT_PAYLOAD_IMPORTED;
+    CHECK(!mm_text_clipboard_payload_capture(&payload, 0, 3, &capture));
+    CHECK(mm_text_clipboard_payload_format(&payload, 3, NULL, &services) == 1 && test.used == 0);
+    document = &payload;
+    CHECK(mm_text_clipboard_payload_format(&payload, 2, &document, &services) == MM_TEXT_PAYLOAD_UNSUPPORTED);
+    CHECK(document == &payload && test.used == 0);
+    CHECK(mm_text_clipboard_payload_format(&payload, 1, &document, &services) == 1 && document == &test);
+    CHECK(!strcmp(test.steps, "R"));
+
+    CHECK(mm_text_clipboard_payload_import(&payload, text, 3, unit) == 1);
+    CHECK(mm_text_clipboard_payload_import(&payload, text, 0x007fffffL, unit) == MM_TEXT_PAYLOAD_TOO_LONG);
+    CHECK(payload.snapshot.characters == 4 && !memcmp(payload.snapshot.bytes.buffers[0].data, text, 3 * unit));
+    test.used = 0;
+    CHECK(mm_text_clipboard_payload_format(&payload, 3, &document, &services) == 1 && document == &test);
+    CHECK(!strcmp(test.steps, "Rrd"));
+
+    payload.kind = MM_TEXT_PAYLOAD_PLAIN;
+    test.used = 0;
+    CHECK(!mm_text_clipboard_payload_capture(&payload, 0, 3, &capture));
+    CHECK(mm_text_clipboard_payload_format(&payload, 2, &document, &services) == 1 && document == &test);
+    CHECK(!strcmp(test.steps, "Pp"));
+
+    for (i = 0; i < sizeof(failure); ++i)
+    {
+        payload.kind = i < 3 ? MM_TEXT_PAYLOAD_RICH : MM_TEXT_PAYLOAD_PLAIN;
+        test.used = 0;
+        test.fail = failure[i];
+        test.result = i % 2 ? -2 : 0;
+        CHECK(mm_text_clipboard_payload_document(&payload, &document, &services) == test.result && !document);
+        CHECK(!strcmp(test.steps, steps[i]));
+    }
+    mm_text_copy_snapshot_dispose(&payload.snapshot);
+}
+
 int main(void)
 {
     unsigned unit;
@@ -1309,6 +1415,7 @@ int main(void)
         styled_snapshot(unit);
         styled_span_merge(unit);
         plain_snapshot(unit);
+        clipboard_payload(unit);
     }
     clipboard();
     byte_clipboard();

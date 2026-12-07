@@ -406,20 +406,25 @@ class TextClipboard : public TextClipboard_PAR
     RTCLASS_DEC
 
   public:
-    enum class Kind { Plain, Rich, Imported };
+    enum class Kind
+    {
+        Plain = MM_TEXT_PAYLOAD_PLAIN,
+        Rich = MM_TEXT_PAYLOAD_RICH,
+        Imported = MM_TEXT_PAYLOAD_IMPORTED
+    };
 
   private:
-    Kind _kind;
-    MMTextCopySnapshot _snapshot = {};
+    struct DocumentHost;
+    MMTextClipboardPayload _payload;
 
   public:
-    explicit TextClipboard(Kind kind) : _kind(kind) {}
+    explicit TextClipboard(Kind kind) : _payload{static_cast<MMTextClipboardPayloadKind>(kind), {}} {}
     ~TextClipboard() override;
     bool FCapture(PTextDocumentBase document, long first, long count);
     bool FImport(const void *bytes, long count);
-    bool FImported() const { return _kind == Kind::Imported; }
-    bool FRichPaste() const { return _kind != Kind::Plain; }
-    const MMTextCopySnapshot &Snapshot() const { return _snapshot; }
+    bool FImported() const { return _payload.kind == MM_TEXT_PAYLOAD_IMPORTED; }
+    bool FRichPaste() const { return mm_text_clipboard_payload_is_rich(&_payload) != 0; }
+    const MMTextCopySnapshot &Snapshot() const { return _payload.snapshot; }
     PDocumentBase PdocbCopy() const;
     bool FGetFormat(long cls, PDocumentBase *output = nullptr) override;
     void ExportFormats(PClipboardObject) override;

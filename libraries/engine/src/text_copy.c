@@ -833,6 +833,68 @@ int mm_text_object_apply(const void *bytes, MMI32 length, MMI32 cp, MMU32 flags,
 #define CLIP_TRY(value) do { int status_ = (value); if (status_ < 0) return status_; } while (0)
 #define CLIP_TRY_OWNED(value) do { int status_ = (value); if (status_ < 0) return clipboard_release(&q, s, status_); } while (0)
 
+int mm_text_clipboard_payload_is_rich(const MMTextClipboardPayload *payload)
+{
+    return payload->kind != MM_TEXT_PAYLOAD_PLAIN;
+}
+
+int mm_text_clipboard_payload_capture(MMTextClipboardPayload *payload, MMI32 first, MMI32 count,
+                                      const MMTextClipboardCaptureServices *services)
+{
+    if (payload->snapshot.characters || payload->kind == MM_TEXT_PAYLOAD_IMPORTED)
+        return 0;
+    if (payload->kind == MM_TEXT_PAYLOAD_RICH)
+        return services->styled_span(services->context, first, count, &payload->snapshot);
+    return mm_text_copy_snapshot_capture_plain(&payload->snapshot, services->pieces(services->context),
+                                               services->unit, first, count);
+}
+
+int mm_text_clipboard_payload_import(MMTextClipboardPayload *payload, const void *text, long count, unsigned unit)
+{
+    if (count >= 0x00800000L - 1)
+        return MM_TEXT_PAYLOAD_TOO_LONG;
+    if (count < 0)
+        return 0;
+    return mm_text_copy_snapshot_set_text(&payload->snapshot, text, (MMI32)count, unit);
+}
+
+int mm_text_clipboard_payload_document(const MMTextClipboardPayload *payload, void **owned,
+                                       const MMTextClipboardDocumentServices *services)
+{
+    const MMTextCopySnapshot *snapshot = &payload->snapshot;
+    int rich = mm_text_clipboard_payload_is_rich(payload);
+    void *document = NULL;
+    int result;
+    *owned = NULL;
+    result = services->create(services->context, rich, &document);
+    if (result > 0 && snapshot->characters > 1)
+    {
+        if (rich)
+        {
+            result = services->restore_rich(services->context, document, snapshot);
+            if (result > 0)
+                result = services->dirty(services->context, document);
+        }
+        else
+            result = services->insert_plain(services->context, document, snapshot->bytes.buffers[0].data,
+                                            snapshot->characters - 1);
+    }
+    if (result > 0)
+        *owned = document;
+    else if (document)
+        services->release(services->context, document);
+    return result;
+}
+
+int mm_text_clipboard_payload_format(const MMTextClipboardPayload *payload, long format, void **owned,
+                                     const MMTextClipboardDocumentServices *services)
+{
+    MMI32 concrete = mm_text_clipboard_payload_is_rich(payload) ? services->rich_format : services->plain_format;
+    if (format != services->text_format && format != concrete)
+        return MM_TEXT_PAYLOAD_UNSUPPORTED;
+    return owned ? mm_text_clipboard_payload_document(payload, owned, services) : 1;
+}
+
 static void clipboard_range(MMTextClipboardRequest *q)
 {
     MMI32 end;
