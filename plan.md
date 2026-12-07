@@ -3907,8 +3907,12 @@ Marcus now checks the active scene and selects, prepares, and retires 2D
 text drafts in C89. Caption commits stage a private scene archive and
 publish through the same C89 journal transaction as scene sound edits.
 Unchanged captions leave the document and undo history intact.
-Next, move the remaining Marcus sound edit sequencing into C89, including
-the choice of actor track or scene archive and publication of the draft.
+Marcus now routes sound additions, edits, and removals through C89. It
+resolves the cue's authored scene and actor binding, stages the actor
+track or scene archive, and refreshes playback after the edit publishes.
+Unchanged settings leave the undo history intact.
+Next, move Marcus sound audition request preparation and temporary preview
+source sequencing into C89 for timeline cues, retail sounds, and files.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

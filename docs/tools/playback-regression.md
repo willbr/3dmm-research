@@ -36371,3 +36371,28 @@ after mapping generated package names and chunk numbers. SDL's V3dmm
 workflow passed all nine checks and reproduced six VMM bundles byte for
 byte. All 52 selected tests passed. Both controllers compiled in strict C89
 for Windows x86, Windows x64 and Linux x64. Marcus was rebuilt and relaunched.
+
+## C89 Marcus actor and scene sound edit sequencing (7 December 2026)
+
+The sound editing probe changed the volume of a scene cue and an ordinary
+actor cue in the same movie. It checked that the motion-bound cue kept its
+volume and actor binding, that two undo steps restored the original settings,
+and that a native reopen retained both edits. The saved movie matched the
+preceding build byte for byte. Headless Marcus checks also exercised queued
+clips, carried cues edited from another scene, actor track removal, and
+unchanged actor and scene sounds with their existing undo history.
+
+Suite `20261207T115827Z-c3d9f005` completed all 48 runs. It matched the 247
+retained Marcus seek canvases and 126 prior retail comparison verdicts.
+Retail reopened the probe's saved movie, and all three players recorded the
+same four authored frame positions in seek and playback. SDL matched the
+retail sound requests. Both ports differed from retail in seek pixels and
+mixed PCM. Marcus sound-request and timing comparison and continuous pixel
+alignment remained inconclusive.
+
+All 55 selected tests passed. The sound controller compiled in strict C89
+for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+The 22 retained native movies and the UTF-8 preview archive matched byte for
+byte. Three Marcus VMM exports matched after mapping generated package names
+and chunk numbers. SDL's V3dmm workflow passed all nine checks and reproduced
+six VMM bundles byte for byte.

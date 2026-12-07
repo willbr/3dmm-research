@@ -1,6 +1,8 @@
 #ifndef MARCUS_SOUND_EDIT_CORE_H
 #define MARCUS_SOUND_EDIT_CORE_H
 
+#include "actor_track_edit.h"
+#include "live_document.h"
 #include "sound_sheet.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/private_archive.h"
@@ -10,7 +12,11 @@
 extern "C" {
 #endif
 
-enum { MARCUS_SOUND_EDIT_FAILED, MARCUS_SOUND_EDIT_READY, MARCUS_SOUND_EDIT_UNCHANGED };
+enum
+{
+    MARCUS_SOUND_EDIT_FAILED, MARCUS_SOUND_EDIT_READY, MARCUS_SOUND_EDIT_UNCHANGED,
+    MARCUS_SOUND_EDIT_APPLIED, MARCUS_SOUND_EDIT_MEMORY
+};
 
 typedef struct MarcusSoundEditPlan
 {
@@ -22,11 +28,42 @@ typedef struct MarcusSoundEditPlan
     int existing;
 } MarcusSoundEditPlan;
 
-/* Only READY publishes a plan. A missing cue returns FAILED without a message. */
-int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected,
-                           const MarcusSoundSheet *sheet, const MMMovieSoundSchedule *, int row, const MarcusSoundOptions *,
-                           int remove, int importing, const MarcusSoundAsset *,
-                           MarcusSoundEditPlan *, const char **message);
+typedef struct MarcusSoundEditLive
+{
+    const MarcusScene *scenes;
+    size_t count;
+    int selected;
+    const MarcusSoundSheet *sheet;
+    const MMMovieSoundSchedule *schedule;
+    const MMMovieSceneArchiveJournal *archives;
+    struct MMMovieSourceIds *sources;
+    MMI32 retail_source;
+} MarcusSoundEditLive;
+
+typedef struct MarcusSoundChange
+{
+    const MarcusSoundOptions *options;
+    const char *path;
+    const MarcusSoundAsset *asset;
+    int row, remove;
+} MarcusSoundChange;
+
+struct MMPreviewActorSoundDraft;
+typedef struct MarcusSoundEditHost
+{
+    void *context;
+    int (*write_actor)(void *, MMU32 scene, const MMMovieSoundArchiveEdit *, const MMMovieTimingCue *,
+                       size_t occurrence, struct MMPreviewActorSoundDraft *, void **file);
+    int (*write_scene)(void *, const MarcusSoundEditPlan *, const MMMovieSceneArchiveEdit *prior,
+                       MMMovieSceneArchiveEdit *, const char *path, const MarcusSoundAsset *);
+    MarcusActorTrackHost track;
+    MarcusSceneArchiveHost archive;
+} MarcusSoundEditHost;
+
+/* Draft effects borrow their inputs for the call. The host retains the
+ * candidate archive until publication succeeds or the draft is discarded. */
+int marcus_apply_sound_edit(const MarcusSoundEditLive *, const MarcusSoundChange *, const MarcusSoundEditHost *,
+                            int *added_row, const char **message);
 
 typedef struct MarcusSoundImport
 {

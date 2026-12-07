@@ -360,6 +360,10 @@ int main(int argc, char **argv)
         int edited = 0;
         for (int i = 0; i < info.sound_count; ++i) {
             check(marcus_sound(p.get(), i, &sound), "Actor fixture cue"); if (!sound.actor_sound) continue;
+            const auto unchangedDocument = marcus_document(p.get());
+            options = {sound.frame, sound.volume, int(sound.style), int(sound.loop), int(sound.queue)};
+            check(marcus_set_sound(p.get(), i, &options) && marcus_document(p.get()) == unchangedDocument &&
+                !marcus_can_undo(p.get()), "Unchanged actor sound preserves the document and undo history");
             options = {sound.frame, 22222, int(sound.style), 1, int(sound.queue)};
             check(marcus_set_sound(p.get(), i, &options) && marcus_sound(p.get(), i, &sound) && sound.volume == 22222 && sound.loop, "Edit actor volume and loop retaining binding");
             check(marcus_undo(p.get()), "Undo actor sound edit"); ++edited;

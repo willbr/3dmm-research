@@ -1902,59 +1902,48 @@ bool SoundAssetCue(MarcusPlayer *player, int index, MMPreviewCue &cue, MM::Error
     cue.motion_cel = -1;
     return true;
 }
-bool SoundChange(MarcusPlayer *player, int index, const char *path, const MarcusSoundOptions &options, bool remove, MM::Error &error,
-    const MarcusSoundAsset *asset = nullptr)
+bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Error &error, int *added = nullptr)
 {
-    MarcusSoundEditPlan plan;
+    ActorTrackHost track(player, error);
+    SceneArchiveEditHost archive{player, error, false, {}, {}};
+    const MarcusSoundEditLive live{player.sceneInfo.Data(), player.sceneInfo.size(), player.Selected(),
+        &player.soundSheet, player.preview.SeekSchedule(), player.edits->sounds.get(), &player.sourceIds, player.retail_source};
+    const MarcusSoundEditHost host{&track,
+        [](void *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit, const MMMovieTimingCue *cue, size_t occurrence,
+           MMPreviewActorSoundDraft *draft, void **file) {
+            return ActorTrackHost::Run(p, [&](auto &h) {
+                return h.Write(file, [&](const std::string &path) {
+                    const auto result = h.movie.preview.WriteActorSoundDraft(scene, *edit, *cue, occurrence, path, *draft);
+                    if (const auto failure = marcus_sound_edit_error(result))
+                    {
+                        h.error.message = failure;
+                        return false;
+                    }
+                    return true;
+                });
+            });
+        },
+        [](void *p, const MarcusSoundEditPlan *plan, const MMMovieSceneArchiveEdit *prior,
+           MMMovieSceneArchiveEdit *draft, const char *path, const MarcusSoundAsset *asset) {
+            return ActorTrackHost::Run(p, [&](auto &h) {
+                const auto base = prior ? std::string{} : StoredScenePath(h.movie, plan->scene).u8string();
+                const auto library = asset ? (std::filesystem::u8path(h.movie.timingContent) / "snds.3cn").u8string() : std::string{};
+                const auto file = MarcusEditSceneSound(base.empty() ? nullptr : base.c_str(), prior, *draft, *plan, path,
+                                                       asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
+                draft->file = h.Hold(file);
+                return true;
+            });
+        }, track.Services(), archive.Services()};
     const char *message;
-    const auto status = marcus_sound_edit_plan(player->sceneInfo.Data(), player->sceneInfo.size(),
-        player->Selected(), &player->soundSheet, player->preview.SeekSchedule(), index, &options, remove,
-        path != nullptr, asset, &plan, &message);
-    if (status != MARCUS_SOUND_EDIT_READY)
-    {
-        if (message) error.message = message;
-        return status == MARCUS_SOUND_EDIT_UNCHANGED;
-    }
-    if (!CancelPropPreviews(player, error)) return false;
-    if (plan.cue.actor_sound)
-    {
-        auto edit = plan.values;
-        edit.cue = &plan.cue;
-        const auto file = MarcusCreateEventFile();
-        MMPreviewActorSoundDraft draft{};
-        const auto result = player->preview.WriteActorSoundDraft(plan.scene, edit, plan.selected_actor_sound,
-                                                                 plan.occurrence, file->path.u8string(), draft);
-        if (const auto failure = marcus_sound_edit_error(result))
-        {
-            error.message = failure;
-            return false;
-        }
-        ActorTrackHost host(*player, error);
-        MMMovieActorTrackEdit track{plan.scene, draft.actor, 0, host.Hold(file), draft.with_route != 0, draft.last};
-        const auto services = host.Services();
-        if (!host.Check(marcus_publish_actor_track(&player->sourceIds, player->retail_source, &track, nullptr, &services)))
-            return false;
-        player->playback.Seek();
-        return true;
-    }
-    MMMovieSceneArchiveEdit draft{};
-    draft.scene = plan.scene;
-    if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &draft.source))
-    { error.message = "No scene sound source IDs are available."; return false; }
-    const auto prior = mm_movie_scene_archive_journal_find(player->edits->sounds.get(), plan.scene);
-    const auto base = prior ? std::string{} : StoredScenePath(*player, plan.scene).u8string();
-    const auto library = asset ? (std::filesystem::u8path(player->timingContent) / "snds.3cn").u8string() : std::string{};
-    auto file = MarcusEditSceneSound(base.empty() ? nullptr : base.c_str(), prior, draft, plan, path,
-                                    asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
-    const auto lease = MarcusEditFile::Hold(file);
-    draft.file = lease.get();
-    SceneArchiveEditHost host{*player, error, false, {}, {}};
-    const auto services = host.Services();
-    const int published = marcus_publish_scene_archive(&draft, &services);
-    host.Check();
-    if (published == MARCUS_SCENE_EDIT_MEMORY)
+    const int status = marcus_apply_sound_edit(&live, &change, &host, added, &message);
+    if (track.failure)
+        std::rethrow_exception(track.failure);
+    archive.Check();
+    if (message)
+        error.message = message;
+    if (status == MARCUS_SOUND_EDIT_MEMORY)
         throw std::bad_alloc();
-    return published == MARCUS_SCENE_EDIT_OK;
+    return status == MARCUS_SOUND_EDIT_APPLIED || status == MARCUS_SOUND_EDIT_UNCHANGED;
 }
 } // namespace
 
@@ -3400,15 +3389,13 @@ extern "C"
     {
         int result = -1;
         Guard(player, [&](MM::Error &error) {
-            if (!path || !*path || !options || !SoundChange(player, -1, path, *options, false, error)) return false;
-            result = marcus_sound_sheet_last(&player->soundSheet, options->frame, options->style);
-            return true;
+            return path && *path && SoundChange(*player, {options, path, nullptr, -1, 0}, error, &result);
         });
         return result;
     }
     int marcus_set_sound(MarcusPlayer *player, int index, const MarcusSoundOptions *options)
     {
-        return Guard(player, [&](MM::Error &error) { return options && SoundChange(player, index, nullptr, *options, false, error); });
+        return Guard(player, [&](MM::Error &error) { return SoundChange(*player, {options, nullptr, nullptr, index, 0}, error); });
     }
     int marcus_sound_asset_count(MarcusPlayer *player)
     {
@@ -3429,9 +3416,7 @@ extern "C"
         Guard(player, [&](MM::Error &error) {
             MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
             const auto asset = marcus_sound_catalog_asset(&player->soundAssets, index);
-            if (!options || !asset || !SoundChange(player, -1, nullptr, *options, false, error, asset)) return false;
-            result = marcus_sound_sheet_last(&player->soundSheet, options->frame, options->style);
-            return true;
+            return asset && SoundChange(*player, {options, nullptr, asset, -1, 0}, error, &result);
         });
         return result;
     }
@@ -3455,14 +3440,7 @@ extern "C"
     }
     int marcus_remove_sound(MarcusPlayer *player, int index)
     {
-        return Guard(player, [&](MM::Error &error) {
-            const auto row = player->soundSheet.Cue(index);
-            if (!row) return false;
-            const auto &cue = row->source;
-            MarcusSoundOptions options = {cue.frame, cue.volume, cue.style,
-                (cue.flags & MM_TIMING_LOOP) != 0, (cue.flags & MM_TIMING_QUEUE) != 0};
-            return SoundChange(player, index, nullptr, options, true, error);
-        });
+        return Guard(player, [&](MM::Error &error) { return SoundChange(*player, {nullptr, nullptr, nullptr, index, 1}, error); });
     }
     int marcus_audition_sound(MarcusPlayer *player, int index, long volume)
     {

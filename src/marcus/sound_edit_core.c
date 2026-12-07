@@ -2,6 +2,8 @@
 #include "archive_file.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
+#include "mm/movie_source_ids.h"
+#include "mm/preview_session.h"
 #include "mm/sound_resource.h"
 #include "mm/wave_import.h"
 #include <SDL3/SDL.h>
@@ -32,17 +34,15 @@ static int select_actor_cue(const MMMovieSoundSchedule *schedule, const MMMovieS
     return 1;
 }
 
-int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected,
-                           const MarcusSoundSheet *sheet, const MMMovieSoundSchedule *schedule,
-                           int row, const MarcusSoundOptions *options,
-                           int remove, int importing, const MarcusSoundAsset *asset,
-                           MarcusSoundEditPlan *out, const char **message)
+/* Only READY publishes a plan. A missing cue returns FAILED without a message. */
+static int plan_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundChange *change,
+                            const MarcusSoundOptions *options, MarcusSoundEditPlan *out, const char **message)
 {
     MarcusSoundEditPlan plan = {0};
+    const MarcusSoundAsset *asset = change->asset;
     const int music = options->style == MARCUS_SOUND_MUSIC;
-    size_t scene = (size_t)selected;
-    *message = NULL;
-    if (selected < 0 || options->volume < 0 || options->volume > 65536 ||
+    size_t scene = (size_t)live->selected;
+    if (live->selected < 0 || options->volume < 0 || options->volume > 65536 ||
         options->style < MARCUS_SOUND_EFFECT || options->style > MARCUS_SOUND_MUSIC ||
         (options->loop != 0 && options->loop != 1) || (options->queue != 0 && options->queue != 1))
     {
@@ -54,9 +54,9 @@ int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected
         *message = "Music uses MIDI; sampled sounds use Effects or Speech.";
         return MARCUS_SOUND_EDIT_FAILED;
     }
-    if (!importing && !asset)
+    if (!change->path && !asset)
     {
-        const MMMovieSoundSheetCue *entry = marcus_sound_sheet_cue(sheet, row);
+        const MMMovieSoundSheetCue *entry = marcus_sound_sheet_cue(live->sheet, change->row);
         const MMMovieTimingCue *cue;
         if (!entry)
             return MARCUS_SOUND_EDIT_FAILED;
@@ -64,7 +64,7 @@ int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected
         scene = entry->origin_scene;
         plan.cue.actor_sound = (cue->flags & MM_TIMING_ACTOR_SOUND) != 0;
         plan.cue.queue = (cue->flags & MM_TIMING_QUEUE) != 0;
-        if (!remove && music != (cue->style == MARCUS_SOUND_MUSIC))
+        if (!change->remove && music != (cue->style == MARCUS_SOUND_MUSIC))
         {
             *message = "Music uses MIDI; sampled sounds can switch between Effects and Speech.";
             return MARCUS_SOUND_EDIT_FAILED;
@@ -74,11 +74,11 @@ int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected
             *message = "Actor sounds retain their animation binding and category.";
             return MARCUS_SOUND_EDIT_FAILED;
         }
-        if (!remove && options->frame == cue->frame && options->volume == cue->volume &&
+        if (!change->remove && options->frame == cue->frame && options->volume == cue->volume &&
             options->style == cue->style && options->loop == ((cue->flags & MM_TIMING_LOOP) != 0) &&
             (!plan.cue.actor_sound || options->queue == plan.cue.queue))
             return MARCUS_SOUND_EDIT_UNCHANGED;
-        if (plan.cue.actor_sound && !select_actor_cue(schedule, entry, &plan))
+        if (plan.cue.actor_sound && !select_actor_cue(live->schedule, entry, &plan))
         {
             *message = "Cannot find the selected actor sound in the current movie timing.";
             return MARCUS_SOUND_EDIT_FAILED;
@@ -92,20 +92,105 @@ int marcus_sound_edit_plan(const MarcusScene *scenes, size_t count, int selected
         plan.cue.child = cue->child;
         plan.cue.number = cue->sound_number;
     }
-    if (scene >= count || options->frame < scenes[scene].first_frame || options->frame > scenes[scene].last_frame)
+    if (scene >= live->count || options->frame < live->scenes[scene].first_frame || options->frame > live->scenes[scene].last_frame)
     {
         *message = "The cue frame must be inside its scene.";
         return MARCUS_SOUND_EDIT_FAILED;
     }
-    plan.scene = (MMU32)scenes[scene].chunk;
+    plan.scene = (MMU32)live->scenes[scene].chunk;
     plan.values.frame = (MMI32)options->frame;
     plan.values.volume = (MMI32)options->volume;
     plan.values.style = options->style;
     plan.values.loop = options->loop;
     plan.values.queue = options->queue;
-    plan.values.remove = remove;
+    plan.values.remove = change->remove;
     *out = plan;
     return MARCUS_SOUND_EDIT_READY;
+}
+
+static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundEditPlan *plan,
+                             const MarcusSoundEditHost *host, const char **message)
+{
+    MMMovieSoundArchiveEdit edit = plan->values;
+    MMPreviewActorSoundDraft draft;
+    MMMovieActorTrackEdit track = {0};
+    int status;
+
+    edit.cue = &plan->cue;
+    if (!host->write_actor(host->context, plan->scene, &edit, &plan->selected_actor_sound, plan->occurrence,
+                           &draft, &track.file))
+        return MARCUS_SOUND_EDIT_FAILED;
+    track.scene = plan->scene;
+    track.actor = draft.actor;
+    track.with_route = draft.with_route != 0;
+    track.last = draft.last;
+    status = marcus_publish_actor_track(live->sources, live->retail_source, &track, NULL, &host->track);
+    if (status == MARCUS_TRACK_MEMORY)
+        return MARCUS_SOUND_EDIT_MEMORY;
+    if (status == MARCUS_TRACK_SOURCE)
+        *message = "No actor track source IDs are available.";
+    if (status != MARCUS_TRACK_OK || !host->archive.refresh_playback(host->archive.context))
+        return MARCUS_SOUND_EDIT_FAILED;
+    return MARCUS_SOUND_EDIT_APPLIED;
+}
+
+static int apply_scene_sound(const MarcusSoundEditLive *live, const MarcusSoundChange *change,
+                             const MarcusSoundEditPlan *plan, const MarcusSoundEditHost *host, const char **message)
+{
+    MMMovieSceneArchiveEdit edit = {0};
+    const MMMovieSceneArchiveEdit *prior;
+    int status;
+
+    edit.scene = plan->scene;
+    if (!mm_movie_source_ids_take(live->sources, live->retail_source, &edit.source))
+    {
+        *message = "No scene sound source IDs are available.";
+        return MARCUS_SOUND_EDIT_FAILED;
+    }
+    prior = mm_movie_scene_archive_journal_find(live->archives, edit.scene);
+    if (!host->write_scene(host->context, plan, prior, &edit, change->path, change->asset))
+        return MARCUS_SOUND_EDIT_FAILED;
+    status = marcus_publish_scene_archive(&edit, &host->archive);
+    if (status == MARCUS_SCENE_EDIT_MEMORY)
+        return MARCUS_SOUND_EDIT_MEMORY;
+    return status == MARCUS_SCENE_EDIT_OK ? MARCUS_SOUND_EDIT_APPLIED : MARCUS_SOUND_EDIT_FAILED;
+}
+
+int marcus_apply_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundChange *change,
+                            const MarcusSoundEditHost *host, int *added_row, const char **message)
+{
+    const MarcusSoundOptions *options = change->options;
+    MarcusSoundOptions removed;
+    MarcusSoundEditPlan plan;
+    int status;
+
+    *message = NULL;
+    if (change->remove)
+    {
+        const MMMovieSoundSheetCue *entry = marcus_sound_sheet_cue(live->sheet, change->row);
+        const MMMovieTimingCue *cue;
+        if (!entry)
+            return MARCUS_SOUND_EDIT_FAILED;
+        cue = &entry->source;
+        removed.frame = cue->frame;
+        removed.volume = cue->volume;
+        removed.style = cue->style;
+        removed.loop = (cue->flags & MM_TIMING_LOOP) != 0;
+        removed.queue = (cue->flags & MM_TIMING_QUEUE) != 0;
+        options = &removed;
+    }
+    if (!options)
+        return MARCUS_SOUND_EDIT_FAILED;
+    status = plan_sound_edit(live, change, options, &plan, message);
+    if (status != MARCUS_SOUND_EDIT_READY)
+        return status;
+    if (!host->track.cancel_previews(host->track.context))
+        return MARCUS_SOUND_EDIT_FAILED;
+    status = plan.cue.actor_sound ? apply_actor_sound(live, &plan, host, message) :
+                                   apply_scene_sound(live, change, &plan, host, message);
+    if (status == MARCUS_SOUND_EDIT_APPLIED && added_row)
+        *added_row = marcus_sound_sheet_last(live->sheet, options->frame, options->style);
+    return status;
 }
 
 static int read_audio(void *context, MMU32 offset, void *bytes, size_t count)

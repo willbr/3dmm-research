@@ -2785,6 +2785,12 @@ actor events. Identical cues retain event order, and edits preserve the
 remaining animation bindings and any pending route. Timing, save, clipboard
 copy, and undo use the resulting draft.
 
+Marcus sound editing uses one C89 controller for imports, changes and
+removals. It resolves a carried cue back to its authored scene and directs
+actor cues to the track journal, retaining their animation binding. Scene
+cues use the scene archive journal. The selected journal publishes one undo
+record, then C89 refreshes playback and finds the added cue in the sheet.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the
