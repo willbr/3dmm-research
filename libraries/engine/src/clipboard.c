@@ -1,5 +1,6 @@
 #include "mm/clipboard.h"
 #include "mm/piece_table.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define CALL(op) s->call(s->context, op, &q)
@@ -37,6 +38,114 @@ size_t mm_clipboard_normalize_paragraphs(unsigned short *text, size_t count)
         previous = unit;
     }
     return used;
+}
+
+static int measure_utf16(void *context, const unsigned short *text, size_t count)
+{
+    size_t *length = context;
+    (void)text;
+    *length += count;
+    return 1;
+}
+
+int mm_clipboard_decode_utf8(const MMTextHost *host, const char *text, size_t bytes, unsigned unit,
+                             MMClipboardTextBuffer *out)
+{
+    unsigned short *units = NULL;
+    void *native = NULL;
+    size_t count = 0, length;
+    if ((unit != 1 && unit != 2) || (!text && bytes))
+        return 0;
+    if (mm_text_decode_utf8(text, bytes, &count, measure_utf16) != 1 || count > (size_t)-1 / sizeof(*units))
+        return 0;
+    if (count)
+    {
+        units = malloc(count * sizeof(*units));
+        if (!units || mm_text_read_utf8(text, bytes, units, count, &count) != 1)
+            goto failed;
+        count = mm_clipboard_normalize_paragraphs(units, count);
+    }
+    if (unit == 1)
+    {
+        length = mm_text_ansi_from_units(host, units, count, NULL, 0, 0);
+        if (length > 2147483647UL)
+            goto failed;
+        if (length)
+        {
+            native = calloc(length, 1);
+            if (!native || !mm_text_ansi_from_units(host, units, count, native, length, 0))
+                goto failed;
+        }
+        free(units);
+    }
+    else
+    {
+        length = count * sizeof(*units);
+        if (length > 2147483647UL)
+            goto failed;
+        native = units;
+    }
+    free(out->data);
+    out->data = native;
+    out->bytes = (MMI32)length;
+    return 1;
+
+failed:
+    free(native);
+    free(units);
+    return 0;
+}
+
+static int measure_utf8(void *context, const char *text, size_t count)
+{
+    size_t *length = context;
+    (void)text;
+    if (count > (size_t)-1 - *length - 1)
+        return 0;
+    *length += count;
+    return 1;
+}
+
+char *mm_clipboard_encode_utf8(const MMTextHost *host, const void *text, size_t bytes, unsigned unit)
+{
+    int encoding;
+    unsigned short *units = NULL;
+    char *utf8 = NULL;
+    size_t count, length = 0;
+    if ((unit != 1 && unit != 2) || (!text && bytes))
+        return NULL;
+    encoding = unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE;
+    count = mm_text_utf16(host, text, bytes, encoding, NULL, 0);
+    if (count > (size_t)-1 / sizeof(*units))
+        return NULL;
+    if (count)
+    {
+        units = calloc(count, sizeof(*units));
+        if (!units || !mm_text_utf16(host, text, bytes, encoding, units, count))
+            goto done;
+        count = mm_clipboard_text_bytes(units, count * sizeof(*units), sizeof(*units)) / sizeof(*units);
+    }
+    if (mm_text_encode_utf8(units, count, &length, measure_utf8) != 1)
+        goto done;
+    utf8 = malloc(length + 1);
+    if (utf8)
+    {
+        if (mm_text_write_utf8(units, count, utf8, length, &length) == 1)
+            utf8[length] = '\0';
+        else
+        {
+            free(utf8);
+            utf8 = NULL;
+        }
+    }
+done:
+    free(units);
+    return utf8;
+}
+
+void mm_clipboard_text_free(void *text)
+{
+    free(text);
 }
 
 static int has_views(MMClipboardRequest *q, const MMClipboardServices *s)

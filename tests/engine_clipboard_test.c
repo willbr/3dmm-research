@@ -580,6 +580,40 @@ static void text_documents(void)
     CHECK(mm_piece_table_dispose(&t.source) == MM_DATA_OK && !t.file_refs);
 }
 
+static void utf8_clipboard(void)
+{
+    static const char input[] = "A\r\n\xc3\xa9\n\0\xf0\x9f\x99\x82";
+    static const unsigned char narrow[] = {'A', '\r', 0xe9, '\r', 0, '?'};
+    static const unsigned short wide[] = {'A', '\r', 0xe9, '\r', 0, 0xd83d, 0xde42};
+    static const unsigned char ansi_export[] = {0xe9, '\r', '\n', 0, 0xff};
+    static const unsigned char wide_export[] = {0x3d, 0xd8, 0x42, 0xde, 0, 0, 0x00, 0xd8};
+    static const unsigned char invalid_wide[] = {'A', 0, 0, 0xd8};
+    static const char invalid_utf8[] = "A\xed\xa0\x80";
+    MMClipboardTextBuffer output = {0};
+    void *previous;
+    char *encoded;
+
+    CHECK(mm_clipboard_decode_utf8(NULL, input, sizeof(input) - 1, 1, &output));
+    CHECK(output.bytes == sizeof(narrow) && !memcmp(output.data, narrow, sizeof(narrow)));
+    previous = output.data;
+    CHECK(!mm_clipboard_decode_utf8(NULL, invalid_utf8, sizeof(invalid_utf8) - 1, 1, &output));
+    CHECK(output.data == previous && output.bytes == sizeof(narrow));
+    CHECK(mm_clipboard_decode_utf8(NULL, input, sizeof(input) - 1, 2, &output));
+    CHECK(output.bytes == sizeof(wide) && !memcmp(output.data, wide, sizeof(wide)));
+    CHECK(mm_clipboard_decode_utf8(NULL, NULL, 0, 2, &output) && !output.data && !output.bytes);
+
+    encoded = mm_clipboard_encode_utf8(NULL, ansi_export, sizeof(ansi_export), 1);
+    CHECK(encoded && !strcmp(encoded, "\xc3\xa9\r\n"));
+    mm_clipboard_text_free(encoded);
+    encoded = mm_clipboard_encode_utf8(NULL, wide_export, sizeof(wide_export), 2);
+    CHECK(encoded && !strcmp(encoded, "\xf0\x9f\x99\x82"));
+    mm_clipboard_text_free(encoded);
+    CHECK(!mm_clipboard_encode_utf8(NULL, invalid_wide, sizeof(invalid_wide), 2));
+    encoded = mm_clipboard_encode_utf8(NULL, NULL, 0, 1);
+    CHECK(encoded && !*encoded);
+    mm_clipboard_text_free(encoded);
+}
+
 int main(void)
 {
     unsigned short text[] = {'a', 10, 10, 13, 10, 'b', 13, 'c'};
@@ -590,6 +624,7 @@ int main(void)
     CHECK(mm_clipboard_text_bytes(wide, sizeof(wide), 2) == 4);
     CHECK(mm_clipboard_text_bytes(wide + 1, 6, 1) == 2);
     CHECK(mm_clipboard_text_bytes(wide, 3, 2) == 2);
+    utf8_clipboard();
     documents();
     show_payload();
     imports();

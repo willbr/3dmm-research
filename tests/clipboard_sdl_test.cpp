@@ -468,6 +468,15 @@ int main()
     CHECK(rich->CpMac() == 11 && style.dypFont == 27 && (style.grfont & fontBold));
     ReleasePpo(&same);
 
+    const achar counted[] = {'A', 0, 'B'};
+    CHECK(vpclip->FInitExport());
+    auto buffer = vpclip->PvExport(sizeof(counted), kclfmText);
+    CHECK(buffer);
+    std::memcpy(buffer, counted, sizeof(counted));
+    vpclip->EndExport();
+    Pump();
+    CHECK(host.GetClipboardText(exported) && exported == "A" && host.OwnsClipboard());
+
     CHECK(External("Caf\xC3\xA9\nsecond\r\nthird"));
     CHECK(vpclip->FGetFormat(kclsTextClipboard, &same) && vpclip->FDocIsClip(same));
     auto imported = static_cast<TextClipboard *>(same);

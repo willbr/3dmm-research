@@ -4260,9 +4260,10 @@ carry native text units in an owned C89 snapshot. Rich selections also
 carry their property and object tables. Paste uses the destination's
 insertion style for copied plain-text selections. System imports use rich
 copy with empty property tables, including after deferred Windows imports.
-The host converts system text to native units using its existing encoding
-and line-ending rules. Export reads the stored units directly. The
-selection, caret and undo boundaries use the standard paste path.
+`clipboard.c` converts SDL's UTF-8 to native text with normalized paragraph
+breaks. It borrows the platform code page for narrow text. It converts native
+export text back to UTF-8 and stops at the first decoded zero. SDL supplies
+transport. The selection, caret and undo boundaries use the standard paste path.
 When the clipboard import target is an existing text document, `clipboard.c`
 suspends undo, queries the native length, and replaces the text before the
 terminal return. It resumes undo after an ordinary success or failure. The

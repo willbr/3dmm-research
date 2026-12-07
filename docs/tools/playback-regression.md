@@ -35878,3 +35878,27 @@ and x64 and Linux x64. Portable save/load passed, and Classic passed on the
 third run after two template construction failures. Marcus rebuilt,
 relaunched, and passed playback. V3dmm passed nine checks and reproduced all
 six VMM files byte for byte.
+
+## C89 SDL clipboard text conversion (7 December 2026)
+
+The C fixture covers ANSI and UTF-16 import, CRLF and LF normalization,
+supplementary characters, malformed Unicode, and empty input. It verifies
+that import keeps counted zero units and that export stops at the first
+decoded zero. The SDL clipboard fixture exports a counted buffer containing
+an embedded zero and checks the text SDL receives.
+
+SDL reproduced the inline clipboard history and all four saves byte for
+byte. Classic opened and reused its native clipboard window in both builds.
+Suite `20261207T084243Z-9bc09279` reused six retail runs and reproduced all
+24 SDL and 24 Marcus seek canvases from the preceding suite. Both hosts
+matched frame sequences and expected silence. The retail comparison statuses
+were the same. Six SDL timestamps per movie exceeded 25 ms. Marcus timing
+and sound requests and both hosts' continuous image alignment remained
+inconclusive.
+
+All 28 C89 gates, 23 focused portable checks, and 18 focused Classic checks
+passed. The changed C code and fixture compiled strictly for Windows x86
+and x64 and Linux x64. Both native save/load tests passed on retry after
+template construction failures. Marcus rebuilt, relaunched, and passed
+playback. V3dmm passed nine checks and reproduced six VMM files byte for
+byte.

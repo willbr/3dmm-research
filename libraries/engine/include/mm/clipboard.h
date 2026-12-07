@@ -94,6 +94,21 @@ int mm_clipboard_end_export(MMClipboard *, const MMClipboardServices *);
 size_t mm_clipboard_text_bytes(const void *, size_t bytes, unsigned unit);
 size_t mm_clipboard_normalize_paragraphs(unsigned short *, size_t units);
 
+typedef struct MMClipboardTextBuffer
+{
+    void *data;
+    MMI32 bytes;
+} MMClipboardTextBuffer;
+
+/* On success, import replaces the owned buffer with native text bytes and
+ * normalizes paragraphs. Failure leaves the buffer untouched. Export reads
+ * ANSI or UTF-16LE and returns a zero-terminated UTF-8 allocation or null on
+ * failure. It stops at the first decoded zero. Start with a zeroed buffer and
+ * free either allocation with mm_clipboard_text_free. */
+int mm_clipboard_decode_utf8(const MMTextHost *, const char *, size_t bytes, unsigned unit, MMClipboardTextBuffer *);
+char *mm_clipboard_encode_utf8(const MMTextHost *, const void *, size_t bytes, unsigned unit);
+void mm_clipboard_text_free(void *);
+
 enum { MM_CLIPBOARD_TEXT_UNSUPPORTED, MM_CLIPBOARD_TEXT_PAYLOAD, MM_CLIPBOARD_TEXT_DOCUMENT };
 
 typedef struct MMClipboardTextImport

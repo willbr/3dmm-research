@@ -12,8 +12,8 @@
 ***************************************************************************/
 #ifdef KAUAI_SDL3
 #include "sdl_host.h"
-#include "text_utf8.h"
-#include "platform_text.h"
+#include "mm/native_text.h"
+#include <memory>
 #endif
 #include "frame.h"
 ASSERTNAME
@@ -32,7 +32,7 @@ struct ClipboardObject::Host : ClipboardViewHost
     ClipboardObject *clip;
     PDocumentBase *output = nullptr;
 #ifdef KAUAI_SDL3
-    std::vector<achar> text;
+    std::unique_ptr<void, decltype(&mm_clipboard_text_free)> text{nullptr, mm_clipboard_text_free};
 #endif
 
     explicit Host(ClipboardObject *clip) : clip(clip) {}
@@ -73,30 +73,13 @@ struct ClipboardObject::Host : ClipboardViewHost
         try
         {
             std::string utf8;
-            std::vector<std::uint16_t> units;
-            if (!KauaiSDL::Main().GetClipboardText(utf8) || !KauaiText::DecodeUtf8(utf8, units))
+            MMClipboardTextBuffer decoded{};
+            if (!KauaiSDL::Main().GetClipboardText(utf8) ||
+                !mm_clipboard_decode_utf8(mm_native_text_host(), utf8.data(), (utf8.size)(), sizeof(achar), &decoded))
                 return false;
-            units.resize(mm_clipboard_normalize_paragraphs(units.data(), (units.size)()));
-#ifdef UNICODE
-            text.assign(units.begin(), units.end());
-#else
-            std::vector<std::uint8_t> littleEndian;
-            for (auto unit : units)
-            {
-                littleEndian.push_back(static_cast<std::uint8_t>(unit));
-                littleEndian.push_back(static_cast<std::uint8_t>(unit >> 8));
-            }
-            const auto count = KauaiText::ToAnsi(littleEndian.data(), (littleEndian.size)(),
-                                                KauaiText::Encoding::Utf16LE, nullptr, 0);
-            text.resize(count);
-            if (count && !KauaiText::ToAnsi(littleEndian.data(), (littleEndian.size)(), KauaiText::Encoding::Utf16LE,
-                                           text.data(), count))
-                return false;
-#endif
-            if ((text.size)() > 0x7fffffffUL / sizeof(achar))
-                return false;
-            q->buffer = text.data();
-            q->bytes = static_cast<MMI32>((text.size)() * sizeof(achar));
+            text.reset(decoded.data);
+            q->buffer = text.get();
+            q->bytes = decoded.bytes;
             return true;
         }
         catch (const std::bad_alloc &)
@@ -111,21 +94,12 @@ struct ClipboardObject::Host : ClipboardViewHost
             return;
         try
         {
-#ifdef UNICODE
-            const auto encoding = KauaiText::Encoding::Utf16LE;
-#else
-            const auto encoding = KauaiText::Encoding::WindowsAnsi;
-#endif
             const auto bytes = CbOfHq(clip->_hqExport) - sizeof(achar);
-            const auto count = KauaiText::ToUtf16(clip->_pvExport, bytes, encoding, nullptr, 0);
-            std::vector<std::uint16_t> units(count);
-            if (!count || KauaiText::ToUtf16(clip->_pvExport, bytes, encoding, units.data(), count))
-            {
-                units.resize(mm_clipboard_text_bytes(units.data(), (units.size)() * 2, 2) / 2);
-                std::string utf8;
-                if (KauaiText::EncodeUtf8(units, utf8))
-                    KauaiSDL::Main().SetClipboardText(utf8);
-            }
+            const std::unique_ptr<char, decltype(&mm_clipboard_text_free)> utf8(
+                mm_clipboard_encode_utf8(mm_native_text_host(), clip->_pvExport, bytes, sizeof(achar)),
+                mm_clipboard_text_free);
+            if (utf8)
+                KauaiSDL::Main().SetClipboardText(utf8.get());
         }
         catch (const std::bad_alloc &)
         {
