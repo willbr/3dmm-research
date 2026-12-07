@@ -36744,3 +36744,25 @@ Marcus rebuilt and relaunched. All 22 saved native movies and the UTF-8
 preview archive were byte-identical. Three Marcus VMM exports matched after
 mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
 nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus caption archive selection for previews and saves (7 December 2026)
+
+A headless probe matched three draft render checksums while previewing an
+authored caption, a new caption, and a revision of a mounted edit. The two
+builds produced identical catalogue rows and a byte-identical native movie
+after edits and undo. Both builds reopened the caption added to a new scene.
+The C test checks that a failed staging operation publishes neither a file
+nor a scene ID and that a mounted edit passes its file to the copy service.
+
+Suite `20261207T142808Z-7ff56791` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences, and all 251 Marcus seek canvases and 144 retail comparison
+verdicts matched. Both ports retained their existing mixed PCM differences
+from retail on the edited sound fixture.
+
+All 56 selected checks passed. The catalogue compiled in strict C89 for
+Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+All 22 saved native movies in the format checks and the UTF-8 preview
+archive were byte-identical. Three Marcus VMM exports matched after mapping
+generated names and chunk numbers. SDL's V3dmm workflow passed all nine
+checks and reproduced six VMM bundles byte for byte.

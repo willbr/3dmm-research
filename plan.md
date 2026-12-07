@@ -3973,8 +3973,13 @@ The live caption catalogue validates the scene selection and frame range in
 C89. It opens the mounted caption archive or the authored archive and reads
 the rows against the live Preview palette. A newly added scene uses editor
 defaults until it has a caption archive.
-Next, share that archive selection with caption draft preparation and saves
-to remove the duplicate rules from the Marcus native adapter.
+The catalogue, draft preview, and caption save now share one C89 archive
+selection. C opens the saved movie, mounted edit, or staged working file as
+appropriate, and keeps the working-file result private until the edit saves.
+The host supplies UTF-8 paths, leases and native diagnostics.
+Next, use C89 to select and open the corresponding archives for scene sound
+edits. The Marcus sound adapter still decides whether to start from the
+authored scene or copy a mounted edit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1781,15 +1781,10 @@ std::filesystem::path StoredScenePath(const MarcusPlayer &player, MMU32 scene)
     return mm_movie_scene_definitions_find(player.edits->scenes.get(), scene) ? std::filesystem::path{} : player.content->movie;
 }
 
-std::filesystem::path CaptionPath(const MarcusPlayer &player, MMU32 scene, const MMMovieSceneArchiveEdit *draft)
-{
-    return draft ? MarcusEditFile::File(draft->file)->path : StoredScenePath(player, scene);
-}
-
 MarcusCaptionLive CaptionLiveView(MarcusPlayer &movie)
 {
     return {&movie.sceneInfo, movie.document, movie.Selected(), movie.retail_source, &movie.captionTarget,
-            movie.edits->captions.get(), &movie.sourceIds};
+            movie.edits->captions.get(), movie.edits->scenes.get(), &movie.sourceIds};
 }
 
 MarcusCaptionQuery CaptionQueryView(const MarcusPlayer &movie)
@@ -1802,6 +1797,8 @@ struct CaptionEditHost
 {
     SceneArchiveEditHost edit;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
+    MMPrivateArchiveProfile profile;
+    std::string sourcePath, stagedPath;
 
     CaptionEditHost(MarcusPlayer &movie, MM::Error &error) : edit{movie, error, true, {}, {}} {}
 
@@ -1814,38 +1811,44 @@ struct CaptionEditHost
 
     MarcusCaptionLiveHost Services()
     {
+        MarcusCaptionArchiveHost files{};
+        files.context = this;
+        files.path = [](void *p, const void *source) -> const char * {
+            auto &h = *static_cast<CaptionEditHost *>(p);
+            try
+            {
+                if (source)
+                    h.sourcePath = MarcusEditFile::File(source)->path.u8string();
+                else if (h.edit.movie.content)
+                    h.sourcePath = h.edit.movie.content->movie.u8string();
+                else
+                    h.sourcePath.clear();
+                return h.sourcePath.c_str();
+            }
+            catch (...) { h.edit.failure = std::current_exception(); return nullptr; }
+        };
+        files.stage = [](void *p, const void *copy, void **file) -> const char * {
+            auto &h = *static_cast<CaptionEditHost *>(p);
+            try
+            {
+                const auto staged = copy ? MarcusCopyMovie(MarcusEditFile::File(copy)->path, nullptr) : MarcusCreateEventFile();
+                h.stagedPath = staged->path.u8string();
+                h.file = MarcusEditFile::Hold(staged);
+                *file = h.file.get();
+                return h.stagedPath.c_str();
+            }
+            catch (...) { h.edit.failure = std::current_exception(); return nullptr; }
+        };
+        MarcusConfigureCaptionArchive(files, profile);
         return {this,
             [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.edit.movie, h.edit.error); }); },
-            [](void *p, const MMMovieSceneArchiveEdit *prior, const MarcusCaptionList *list, int index,
-               const MarcusCaptionOptions *options, const char *text, MMPreviewOwnedCaption *draft) {
-                return Run(p, [&](auto &h) {
-                    MarcusDraftCaption(CaptionPath(h.edit.movie, list->scene, prior), *list, index, *options, text, *draft);
-                    return true;
-                });
-            },
-            [](void *p, const MMMovieSceneArchiveEdit *prior, const MarcusCaptionList *list, int index,
-               const MarcusCaptionOptions *options, const char *text, MMU32 *chunk, void **file) {
-                return Run(p, [&](auto &h) {
-                    const auto path = prior ? std::filesystem::path{} : StoredScenePath(h.edit.movie, list->scene);
-                    h.file = MarcusEditFile::Hold(MarcusWriteCaption(path, prior, *chunk, *list, index, options, text));
-                    *file = h.file.get();
-                    return true;
-                });
-            }, edit.Services(), &edit.movie.preview.NativeSession().captions, edit.movie.playback.CaptionFonts()};
+            files, edit.Services(), &edit.movie.preview.NativeSession().captions, edit.movie.playback.CaptionFonts()};
     }
 
-    bool Result(int status) const
+    bool Result(int status, int detail) const
     {
         edit.Check();
-        switch (status)
-        {
-        case MARCUS_CAPTION_LIVE_OK: return true;
-        case MARCUS_CAPTION_LIVE_TARGET: edit.error.message = "Choose a valid 2D text box."; break;
-        case MARCUS_CAPTION_LIVE_STALE: edit.error.message = "Reopen the 2D text editor for the current scene."; break;
-        case MARCUS_CAPTION_LIVE_SOURCE: edit.error.message = "No caption source IDs are available."; break;
-        case MARCUS_CAPTION_LIVE_MEMORY: throw std::bad_alloc();
-        }
-        return false;
+        return MarcusCheckCaptionCatalog(status, detail);
     }
 };
 
@@ -2882,9 +2885,12 @@ extern "C"
     {
         MarcusCaptionList *result = nullptr;
         Guard(player, [&](MM::Error &error) {
-            result = MarcusReadLiveCaptions(CaptionLiveView(*player), *player->edits->scenes, player->preview.NativeSession(),
-                player->content ? &player->content->movie : nullptr, [&] { return CancelPropPreviews(player, error); });
-            return result != nullptr;
+            CaptionEditHost host(*player, error);
+            const auto live = CaptionLiveView(*player);
+            const auto services = host.Services();
+            int detail;
+            const int status = marcus_caption_live_catalog(&live, &player->preview.NativeSession(), &services, &result, &detail);
+            return host.Result(status, detail);
         });
         return result;
     }
@@ -2921,10 +2927,10 @@ extern "C"
             CaptionEditHost host(*player, error);
             const auto live = CaptionLiveView(*player);
             const auto services = host.Services();
-            int layoutStatus;
-            const int result = marcus_caption_live_draft(&live, list, index, options, text, &services, &layoutStatus);
+            int layoutStatus, detail;
+            const int result = marcus_caption_live_draft(&live, list, index, options, text, &services, &layoutStatus, &detail);
             if (layoutStatus) return MarcusPlayback::CheckCaptions(layoutStatus, error);
-            return host.Result(result);
+            return host.Result(result, detail);
         });
     }
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll)
@@ -2948,7 +2954,9 @@ extern "C"
             CaptionEditHost host(*player, error);
             const auto live = CaptionLiveView(*player);
             const auto services = host.Services();
-            return host.Result(marcus_caption_live_edit(&live, list, index, options, text, &services));
+            int detail;
+            const int status = marcus_caption_live_edit(&live, list, index, options, text, &services, &detail);
+            return host.Result(status, detail);
         });
     }
     int marcus_costume_count(MarcusPlayer *player, int object)
