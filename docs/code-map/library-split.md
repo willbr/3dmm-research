@@ -6569,11 +6569,14 @@ default filename and extension through that same lifecycle.
 
 `studio_navigation.c` sequences Studio entry, Building return, and exit.
 Studio entry releases the previous room before starting an optional project.
-Returning to the Building restores saved room properties when the document
-close is refused. Quit respects active modal prompts and the Portfolio.
-The place initializer restores the incoming resource cache budgets before
-zeroing the outgoing ones. A failed Building script releases its references
-and ends the loading cursor. The host binds the existing place scripts,
+Studio runs the shared movie save query while its views remain attached.
+A refused close or a failed Building setup restores the saved room properties.
+After Building setup succeeds, C89 detaches Studio's scrollbar, closes the
+movie views, releases the movie, and purges the tag cache. Quit respects
+active modal prompts and the Portfolio and skips the cache purge. The place
+initializer restores the incoming resource cache budgets before zeroing
+the outgoing ones. A failed Building script releases its references and
+ends the loading cursor. The host binds the existing place scripts,
 resource tables, save query, and movie view ownership.
 
 `studio_movie_load.c` owns Studio's New, Open, project movie, and movie

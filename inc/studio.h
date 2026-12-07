@@ -75,6 +75,7 @@ class Studio : public Studio_PAR
     struct ControlHost;
     struct MovieLoadHost;
     struct StartupHost;
+    struct ShutdownHost;
     struct TextFormatHost;
     struct BrowserLaunchHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
@@ -177,7 +178,8 @@ class Studio : public Studio_PAR
         _fDisplayCast = fDisplayCast;
     }
 
-    bool FShutdown(bool fClearCache = fTrue);
+    bool FPrepareShutdown();
+    void FinishShutdown(bool clearCache);
 
     // Stop and restart the action button's animation
     static void PauseActionButton(void);

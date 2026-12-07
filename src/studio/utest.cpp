@@ -3129,7 +3129,8 @@ struct Application::NavigationHost : DocumentStorageHost
     {
         auto &host = *static_cast<NavigationHost *>(context);
         auto &app = host.app;
-        return host.Guard([&]() -> int {
+        const auto firstError = host.exception;
+        const auto result = host.Guard([&]() -> int {
             switch (effect)
             {
             case MM_STUDIO_NAV_LOAD_STUDIO:
@@ -3165,8 +3166,8 @@ struct Application::NavigationHost : DocumentStorageHost
                     return MM_STUDIO_EXIT_BUILDING;
                 return choice == tNo ? MM_STUDIO_EXIT_QUIT : MM_STUDIO_EXIT_CANCEL;
             }
-            case MM_STUDIO_NAV_CLOSE_STUDIO:
-                return !app._pstdio || app._pstdio->FShutdown(value != 0);
+            case MM_STUDIO_NAV_PREPARE_SHUTDOWN:
+                return !app._pstdio || app._pstdio->FPrepareShutdown();
             case MM_STUDIO_NAV_RESTORE_ROOM:
             {
                 // Studio scripts preserve both properties before changing the room.
@@ -3175,10 +3176,17 @@ struct Application::NavigationHost : DocumentStorageHost
                     app.FSetProp(kpridBuildingGob, saved);
                 if (app.FGetProp(kpridBuildingStateT, &saved))
                     app.FSetProp(kpridBuildingState, saved);
-                Warn("Shutting down Studio failed");
+                if (value)
+                    Warn("Starting the Building failed");
+                else
+                    Warn("Shutting down Studio failed");
                 break;
             }
             case MM_STUDIO_NAV_LOAD_BUILDING: return app._FInitBuilding();
+            case MM_STUDIO_NAV_FINISH_SHUTDOWN:
+                if (app._pstdio)
+                    app._pstdio->FinishShutdown(value != 0);
+                break;
             case MM_STUDIO_NAV_RELEASE_STUDIO: ReleasePpo(&app._pstdio); break;
             case MM_STUDIO_NAV_ENSURE_INTERACTIVE: app.EnsureInteractive(); break;
             case MM_STUDIO_NAV_FORCE_CLOSE: DocumentBase::FQueryCloseAll(fdocForceClose); break;
@@ -3186,6 +3194,9 @@ struct Application::NavigationHost : DocumentStorageHost
             }
             return 1;
         });
+        if (firstError)
+            host.exception = firstError;
+        return result;
     }
 };
 

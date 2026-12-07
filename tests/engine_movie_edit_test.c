@@ -3676,7 +3676,7 @@ typedef struct NavigationProbe
 {
     MMStudioNavigationEffect effects[8];
     MMU32 values[8];
-    int count, editor, building, close, choice;
+    int count, editor, building, close, choice, finish;
 } NavigationProbe;
 
 static int navigation_effect(void *context, MMStudioNavigationEffect effect, MMU32 value)
@@ -3690,7 +3690,8 @@ static int navigation_effect(void *context, MMStudioNavigationEffect effect, MMU
     {
     case MM_STUDIO_NAV_LOAD_STUDIO: return probe->editor;
     case MM_STUDIO_NAV_LOAD_BUILDING: return probe->building;
-    case MM_STUDIO_NAV_CLOSE_STUDIO: return probe->close;
+    case MM_STUDIO_NAV_PREPARE_SHUTDOWN: return probe->close;
+    case MM_STUDIO_NAV_FINISH_SHUTDOWN: return probe->finish;
     case MM_STUDIO_NAV_QUERY_EXIT: return probe->choice;
     default: return 1;
     }
@@ -3698,7 +3699,7 @@ static int navigation_effect(void *context, MMStudioNavigationEffect effect, MMU
 
 static int studio_navigation(void)
 {
-    NavigationProbe probe = {{MM_STUDIO_NAV_LOAD_STUDIO}, {0}, 0, 1, 1, 1, MM_STUDIO_EXIT_CANCEL};
+    NavigationProbe probe = {{MM_STUDIO_NAV_LOAD_STUDIO}, {0}, 0, 1, 1, 1, MM_STUDIO_EXIT_CANCEL, 1};
     MMStudioNavigationServices services = {NULL, navigation_effect};
     MMStudioQuitState quit = {0, 0, 0, 0};
     services.context = &probe;
@@ -3712,28 +3713,42 @@ static int studio_navigation(void)
     CHECK(!mm_studio_enter(71, 315, &services) && probe.count == 2 && probe.effects[1] == MM_STUDIO_NAV_LOAD_FAILED);
     probe.count = probe.close = 0;
     CHECK(!mm_studio_return_to_building(&services) && probe.count == 2 &&
-          probe.effects[0] == MM_STUDIO_NAV_CLOSE_STUDIO && probe.values[0] == 1 &&
-          probe.effects[1] == MM_STUDIO_NAV_RESTORE_ROOM);
+          probe.effects[0] == MM_STUDIO_NAV_PREPARE_SHUTDOWN &&
+          probe.effects[1] == MM_STUDIO_NAV_RESTORE_ROOM && probe.values[1] == 0);
     probe.count = 0;
     probe.close = 1;
     probe.building = 0;
-    CHECK(!mm_studio_return_to_building(&services) && probe.count == 2 &&
-          probe.effects[1] == MM_STUDIO_NAV_LOAD_BUILDING);
+    CHECK(!mm_studio_return_to_building(&services) && probe.count == 3 &&
+          probe.effects[1] == MM_STUDIO_NAV_LOAD_BUILDING &&
+          probe.effects[2] == MM_STUDIO_NAV_RESTORE_ROOM && probe.values[2] == 1);
     probe.count = 0;
     probe.building = 1;
-    CHECK(mm_studio_return_to_building(&services) > 0 && probe.count == 3 &&
-          probe.effects[2] == MM_STUDIO_NAV_RELEASE_STUDIO);
+    CHECK(mm_studio_return_to_building(&services) > 0 && probe.count == 4 &&
+          probe.effects[2] == MM_STUDIO_NAV_FINISH_SHUTDOWN && probe.values[2] == 1 &&
+          probe.effects[3] == MM_STUDIO_NAV_RELEASE_STUDIO);
+    probe.count = 0;
+    probe.finish = -9;
+    CHECK(mm_studio_return_to_building(&services) == -9 && probe.count == 4 &&
+          probe.effects[3] == MM_STUDIO_NAV_RELEASE_STUDIO);
 
     probe.count = 0;
+    probe.finish = 1;
     CHECK(!mm_studio_exit(&services) && probe.count == 1 && probe.effects[0] == MM_STUDIO_NAV_QUERY_EXIT);
     probe.count = 0;
     probe.choice = MM_STUDIO_EXIT_BUILDING;
-    CHECK(mm_studio_exit(&services) > 0 && probe.count == 4 && probe.values[1] == 1 &&
-          probe.effects[2] == MM_STUDIO_NAV_LOAD_BUILDING && probe.effects[3] == MM_STUDIO_NAV_RELEASE_STUDIO);
+    CHECK(mm_studio_exit(&services) > 0 && probe.count == 5 &&
+          probe.effects[2] == MM_STUDIO_NAV_LOAD_BUILDING &&
+          probe.effects[3] == MM_STUDIO_NAV_FINISH_SHUTDOWN && probe.values[3] == 1 &&
+          probe.effects[4] == MM_STUDIO_NAV_RELEASE_STUDIO);
+    probe.count = 0;
+    probe.building = 0;
+    CHECK(!mm_studio_exit(&services) && probe.count == 4 &&
+          probe.effects[3] == MM_STUDIO_NAV_RESTORE_ROOM && probe.values[3] == 1);
     probe.count = 0;
     probe.choice = MM_STUDIO_EXIT_QUIT;
-    CHECK(mm_studio_exit(&services) > 0 && probe.count == 3 && probe.values[1] == 0 &&
-          probe.effects[2] == MM_STUDIO_NAV_MARK_QUIT);
+    CHECK(mm_studio_exit(&services) > 0 && probe.count == 4 &&
+          probe.effects[2] == MM_STUDIO_NAV_FINISH_SHUTDOWN && probe.values[2] == 0 &&
+          probe.effects[3] == MM_STUDIO_NAV_MARK_QUIT);
     probe.count = probe.close = 0;
     CHECK(!mm_studio_exit(&services) && probe.count == 2);
 
@@ -3749,10 +3764,76 @@ static int studio_navigation(void)
           probe.effects[0] == MM_STUDIO_NAV_ENSURE_INTERACTIVE);
     probe.count = 0;
     quit.suspended_commands = 1;
-    CHECK(!mm_studio_quit(&quit, 0, &services) && probe.count == 1 && probe.effects[0] == MM_STUDIO_NAV_CLOSE_STUDIO);
+    CHECK(!mm_studio_quit(&quit, 0, &services) && probe.count == 1 &&
+          probe.effects[0] == MM_STUDIO_NAV_PREPARE_SHUTDOWN);
+    probe.count = 0;
+    probe.close = 1;
+    CHECK(mm_studio_quit(&quit, 0, &services) > 0 && probe.count == 3 &&
+          probe.effects[1] == MM_STUDIO_NAV_FINISH_SHUTDOWN && probe.values[1] == 0 &&
+          probe.effects[2] == MM_STUDIO_NAV_MARK_QUIT);
     probe.count = 0;
     CHECK(mm_studio_quit(&quit, 1, &services) > 0 && probe.count == 2 &&
           probe.effects[0] == MM_STUDIO_NAV_FORCE_CLOSE && probe.effects[1] == MM_STUDIO_NAV_MARK_QUIT);
+    return 0;
+}
+
+typedef struct StudioShutdownProbe
+{
+    int movie, views, scrollbars, busy, purges, query, close, purge;
+} StudioShutdownProbe;
+
+static int studio_shutdown_effect(void *context, MMStudioShutdownEffect effect, int value)
+{
+    StudioShutdownProbe *probe = context;
+    switch (effect)
+    {
+    case MM_STUDIO_SHUTDOWN_HAS_MOVIE: return probe->movie;
+    case MM_STUDIO_SHUTDOWN_QUERY_CLOSE: return probe->query;
+    case MM_STUDIO_SHUTDOWN_UNBIND_SCROLLBARS: probe->scrollbars = 0; break;
+    case MM_STUDIO_SHUTDOWN_CLOSE_VIEWS:
+        if (!probe->movie || probe->scrollbars)
+            return -3;
+        if (probe->close <= 0)
+            return probe->close;
+        probe->views = 0;
+        break;
+    case MM_STUDIO_SHUTDOWN_DROP_MOVIE:
+        if (!probe->movie || probe->views)
+            return -3;
+        probe->movie = 0;
+        break;
+    case MM_STUDIO_SHUTDOWN_BUSY:
+        if (probe->busy == value)
+            return -3;
+        probe->busy = value;
+        break;
+    case MM_STUDIO_SHUTDOWN_PURGE:
+        if (probe->movie || !probe->busy)
+            return -3;
+        ++probe->purges;
+        return probe->purge;
+    }
+    return 1;
+}
+
+static int studio_shutdown(void)
+{
+    StudioShutdownProbe probe = {1, 3, 1, 0, 0, 0, 1, 1};
+    MMStudioShutdownServices services = {NULL, studio_shutdown_effect};
+    services.context = &probe;
+    CHECK(!mm_studio_prepare_shutdown(&services) && probe.movie && probe.views == 3 && probe.scrollbars);
+    probe.query = 1;
+    CHECK(mm_studio_prepare_shutdown(&services) > 0 && probe.movie && probe.views == 3 && probe.scrollbars);
+    probe.close = -5;
+    CHECK(mm_studio_finish_shutdown(1, &services) == -5 && probe.movie && probe.views == 3 && !probe.purges);
+    probe.close = 1;
+    probe.purge = -7;
+    CHECK(mm_studio_finish_shutdown(1, &services) == -7 && !probe.movie && !probe.views &&
+          !probe.scrollbars && !probe.busy && probe.purges == 1);
+    CHECK(mm_studio_finish_shutdown(0, &services) > 0 && probe.purges == 1);
+    probe.movie = probe.views = probe.scrollbars = 1;
+    probe.query = -3;
+    CHECK(mm_studio_finish_shutdown(0, &services) > 0 && !probe.movie && !probe.views && probe.purges == 1);
     return 0;
 }
 
@@ -6651,7 +6732,8 @@ int main(void)
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
-        studio_theater() || studio_navigation() || studio_place_lifecycle() || studio_movie_replacement() ||
+        studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
+        studio_movie_replacement() ||
         studio_movie_startup() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||

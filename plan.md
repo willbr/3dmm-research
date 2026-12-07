@@ -3759,7 +3759,11 @@ C89 now runs Studio startup setup and selects the initial movie. A handoff
 takes precedence over a filename. Permissive startup can open a blank
 fallback, while a strict Building open reports failure for the room script
 to recover.
-Next, move Studio shutdown and movie-view teardown into C89.
+C89 now separates Studio's save query from shutdown. A failed Building
+start keeps the current movie view and restores the saved room properties.
+Successful shutdown detaches the scrollbar and closes the views before
+releasing the movie.
+Next, move the Studio Listener easel's sound selection and preview controls into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

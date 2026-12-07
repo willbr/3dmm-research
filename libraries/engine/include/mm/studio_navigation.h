@@ -15,8 +15,9 @@ typedef enum MMStudioExitChoice
 typedef enum MMStudioNavigationEffect
 {
     MM_STUDIO_NAV_LOAD_STUDIO, MM_STUDIO_NAV_LOAD_FAILED, MM_STUDIO_NAV_RELEASE_ROOM,
-    MM_STUDIO_NAV_RUN_PROJECT, MM_STUDIO_NAV_QUERY_EXIT, MM_STUDIO_NAV_CLOSE_STUDIO,
-    MM_STUDIO_NAV_RESTORE_ROOM, MM_STUDIO_NAV_LOAD_BUILDING, MM_STUDIO_NAV_RELEASE_STUDIO,
+    MM_STUDIO_NAV_RUN_PROJECT, MM_STUDIO_NAV_QUERY_EXIT, MM_STUDIO_NAV_PREPARE_SHUTDOWN,
+    MM_STUDIO_NAV_RESTORE_ROOM, MM_STUDIO_NAV_LOAD_BUILDING, MM_STUDIO_NAV_FINISH_SHUTDOWN,
+    MM_STUDIO_NAV_RELEASE_STUDIO,
     MM_STUDIO_NAV_ENSURE_INTERACTIVE, MM_STUDIO_NAV_FORCE_CLOSE, MM_STUDIO_NAV_MARK_QUIT
 } MMStudioNavigationEffect;
 
@@ -32,12 +33,34 @@ typedef struct MMStudioQuitState
 } MMStudioQuitState;
 
 /* Results distinguish success (positive), refusal or an unavailable operation
- * (zero), and host errors (negative). Close Studio receives a cache-purge flag.
+ * (zero), and host errors (negative). Prepare Shutdown leaves Studio installed.
+ * Finish Shutdown receives a cache-purge flag. Restore Room receives one when
+ * Building setup failed, and zero when closing the movie was refused.
  * Query Exit returns an MMStudioExitChoice or a negative host error. */
 int mm_studio_enter(MMU32 room, MMU32 project, const MMStudioNavigationServices *);
 int mm_studio_return_to_building(const MMStudioNavigationServices *);
 int mm_studio_exit(const MMStudioNavigationServices *);
 int mm_studio_quit(const MMStudioQuitState *, int force, const MMStudioNavigationServices *);
+
+typedef enum MMStudioShutdownEffect
+{
+    MM_STUDIO_SHUTDOWN_HAS_MOVIE, MM_STUDIO_SHUTDOWN_QUERY_CLOSE,
+    MM_STUDIO_SHUTDOWN_UNBIND_SCROLLBARS, MM_STUDIO_SHUTDOWN_CLOSE_VIEWS, MM_STUDIO_SHUTDOWN_DROP_MOVIE,
+    MM_STUDIO_SHUTDOWN_BUSY, MM_STUDIO_SHUTDOWN_PURGE
+} MMStudioShutdownEffect;
+
+typedef struct MMStudioShutdownServices
+{
+    void *context;
+    int (*effect)(void *, MMStudioShutdownEffect, int value);
+} MMStudioShutdownServices;
+
+/* The close query may save the movie and leaves its views attached. Finish
+ * detaches the scrollbars and closes the views before dropping the movie.
+ * A failed view close keeps the movie reference available for cleanup.
+ * A destructor can call Finish without prompting or purging the cache. */
+int mm_studio_prepare_shutdown(const MMStudioShutdownServices *);
+int mm_studio_finish_shutdown(int purge_cache, const MMStudioShutdownServices *);
 
 typedef enum MMStudioPlace
 {

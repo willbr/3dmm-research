@@ -17,6 +17,7 @@
 #include "studio.h"
 #include "document_storage_host.h"
 #include "mm/studio_movie_load.h"
+#include "mm/studio_navigation.h"
 #include "studio_resources.h"
 #ifdef WIN
 #include <shlobj.h>
@@ -494,20 +495,48 @@ PStudio Studio::PstdioNew(long hid, PChunkyResourceManager pcrmStudio, PFilename
     return studio;
 }
 
-/***************************************************************************
- *
- * Destroy the studio.
- *
- * Parameters:
- *  None.
- *
- * Returns:
- *  None.
- *
- **************************************************************************/
+struct Studio::ShutdownHost : DocumentStorageHost
+{
+    Studio &studio;
+    const MMStudioShutdownServices services{this, Effect};
+
+    explicit ShutdownHost(Studio &studio) : DocumentStorageHost(nullptr), studio(studio) {}
+
+    static int Effect(void *context, MMStudioShutdownEffect effect, int value)
+    {
+        auto &host = *static_cast<ShutdownHost *>(context);
+        auto &studio = host.studio;
+        const auto firstError = host.exception;
+        const int result = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_SHUTDOWN_HAS_MOVIE: return studio._pmvie != nullptr;
+            case MM_STUDIO_SHUTDOWN_QUERY_CLOSE: return studio._pmvie->FCloseDoc(fFalse, fTrue);
+            case MM_STUDIO_SHUTDOWN_UNBIND_SCROLLBARS:
+                if (studio._psmcc && studio._psmcc->Psscb())
+                    studio._psmcc->Psscb()->SetMvie(nullptr);
+                break;
+            case MM_STUDIO_SHUTDOWN_CLOSE_VIEWS: studio._pmvie->CloseAllDdg(); break;
+            case MM_STUDIO_SHUTDOWN_DROP_MOVIE: ReleasePpo(&studio._pmvie); break;
+            case MM_STUDIO_SHUTDOWN_BUSY:
+                if (value)
+                    vapp.BeginLongOp();
+                else
+                    vapp.EndLongOp();
+                break;
+            case MM_STUDIO_SHUTDOWN_PURGE: vptagm->ClearCache(); break;
+            }
+            return 1;
+        });
+        if (firstError)
+            host.exception = firstError;
+        return result;
+    }
+};
+
 Studio::~Studio(void)
 {
-    ReleasePpo(&_pmvie);
+    FinishShutdown(false);
     ReleasePpo(&_psmcc);
     ReleasePpo(&_pcrm);
     ReleasePpo(&_pgstMisc);
@@ -623,11 +652,7 @@ struct Studio::MovieLoadHost : DocumentStorageHost
             switch (effect)
             {
             case MM_STUDIO_MOVIE_HAS_CURRENT: return movie != nullptr;
-            case MM_STUDIO_MOVIE_QUERY_CLOSE:
-            {
-                auto currentView = static_cast<PMovieView>(movie->PddgActive());
-                return currentView ? currentView->FCloseDoc(fFalse, fTrue) : movie->FQueryClose(0);
-            }
+            case MM_STUDIO_MOVIE_QUERY_CLOSE: return movie->FCloseDoc(fFalse, fTrue);
             case MM_STUDIO_MOVIE_FLUSH: movie->Flush(); break;
             case MM_STUDIO_MOVIE_KEEP_LIGHTS:
                 if (value)
@@ -1424,35 +1449,20 @@ bool Studio::FCmdListenerEaselOpen(PCommand pcmd)
     return fTrue;
 }
 
-/***************************************************************************
-    Try to exit the studio.  The fClearCache flag is fTrue by default,
-    but should bet set to fFalse if the app is about to quit so we don't
-    bother clearing the caches (since it's slow and requires the CD(s) to
-    be in.)
-***************************************************************************/
-bool Studio::FShutdown(bool fClearCache)
+bool Studio::FPrepareShutdown()
 {
     AssertThis(0);
+    ShutdownHost host(*this);
+    const int status = mm_studio_prepare_shutdown(&host.services);
+    host.Rethrow();
+    return status > 0;
+}
 
-    bool fRet = fTrue;
-    PMovieView pmvu;
-
-    if (_pmvie != pvNil)
-    {
-        pmvu = (PMovieView)_pmvie->PddgActive();
-        AssertPo(pmvu, 0);
-
-        fRet = pmvu->FCloseDoc(fFalse);
-    }
-
-    if (fRet && fClearCache)
-    {
-        vpappb->BeginLongOp();
-        vptagm->ClearCache();
-        vpappb->EndLongOp();
-    }
-
-    return fRet;
+void Studio::FinishShutdown(bool clearCache)
+{
+    ShutdownHost host(*this);
+    mm_studio_finish_shutdown(clearCache, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************

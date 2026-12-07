@@ -649,6 +649,7 @@ class Movie : public Movie_PAR
     // reads roll call for a given movie
     void ForceSaveAs(void);
     void Flush(void);
+    bool FCloseDoc(bool fAssumeYes, bool fKeepViews);
     bool FReadOnly(void)
     {
         return FPure(_save.readOnly);

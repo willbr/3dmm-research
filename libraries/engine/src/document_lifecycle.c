@@ -121,7 +121,7 @@ int mm_document_finish(MMDocumentRegistry *registry, MMDocumentNode *n, const MM
 int mm_document_close_views(MMDocumentNode *n, const MMDocumentLifecycleServices *s)
 {
     void *view, *window;
-    int r;
+    int r, released;
     if (!s->views_present(s->context, n))
         return 1;
     r = s->retain(s->context, n);
@@ -133,9 +133,12 @@ int mm_document_close_views(MMDocumentNode *n, const MMDocumentLifecycleServices
         window = s->window(s->context, view);
         r = s->release_view(s->context, window ? window : view);
         if (r <= 0)
-            return r;
+            break;
     }
-    return s->release(s->context, n);
+    released = s->release(s->context, n);
+    if (r >= 0 && released < 0)
+        return released;
+    return r <= 0 ? r : released;
 }
 int mm_document_query_close(MMDocumentNode *n, MMU32 flags, const MMDocumentLifecycleServices *s)
 {

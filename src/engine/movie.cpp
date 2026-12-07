@@ -4550,16 +4550,20 @@ struct MovieViewSaveHost : DocumentStorageHost
     }
 };
 
-bool MovieView::FCloseDoc(bool fAssumeYes, bool fSaveDDG)
+bool Movie::FCloseDoc(bool fAssumeYes, bool fKeepViews)
 {
     AssertThis(0);
 
-    const auto movie = Pmvie();
-    MovieViewSaveHost host(movie);
-    const int result = mm_movie_view_close(&movie->_data, &movie->_save, cidSave,
-                                          fAssumeYes, fSaveDDG, &host.services);
+    MovieViewSaveHost host(this);
+    const int result = mm_movie_view_close(&_data, &_save, cidSave, fAssumeYes, fKeepViews, &host.services);
     host.Rethrow();
     return result > 0;
+}
+
+bool MovieView::FCloseDoc(bool fAssumeYes, bool fSaveDDG)
+{
+    AssertThis(0);
+    return Pmvie()->FCloseDoc(fAssumeYes, fSaveDDG);
 }
 
 bool MovieView::FCmdSave(PCommand pcmd)

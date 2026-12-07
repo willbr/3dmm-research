@@ -364,8 +364,11 @@ static void ownership(void)
         init(&h, 1);
         set_views(&h);
         reset(&h, 'W', result);
-        CHECK(mm_document_close_views(&h.nodes[0].node, &h.s) == result && h.nodes[0].refs == 5);
-        CHECK(h.nodes[0].count == 3 && !strchr(h.log, 'R'));
+        CHECK(mm_document_close_views(&h.nodes[0].node, &h.s) == result && h.nodes[0].refs == 4);
+        CHECK(h.nodes[0].count == 3 && strstr(h.log, "W0R0-0"));
+        reset(&h, 0, 0);
+        CHECK(mm_document_close_views(&h.nodes[0].node, &h.s) == 1 &&
+              h.nodes[0].refs == 1 && !h.nodes[0].count);
         init(&h, 1);
         h.clipboard = &h.nodes[0].node;
         reset(&h, 'B', result);

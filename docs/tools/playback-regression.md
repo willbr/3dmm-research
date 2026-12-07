@@ -35251,3 +35251,27 @@ compilation passed on Windows x86 and x64 and Linux x64. Twenty-four
 portable checks and fourteen Classic checks passed. SDL `movie-save-load`
 passed on isolated retry after the intermittent template construction
 failure. Marcus rebuilt, relaunched, and passed playback.
+
+## C89 Studio shutdown (7 December 2026)
+
+The C89 fixtures verify that the save query leaves the movie and views
+attached, successful Building setup precedes teardown and cache purge,
+and a failed setup restores the saved room properties. They also verify
+that a failed view close releases its temporary document reference and can
+be retried without leaking that reference.
+
+Live SDL used a private copy of the Building resource with an unreadable
+startup script. The pre-change build removed the movie view on the failed
+transition. The current build preserved the edited frame and matched its
+pre-transition movie viewport after two failed attempts. The movie file
+stayed byte-identical and ordinary Quit succeeded.
+
+Normal SDL cancellation, Building return, Studio re-entry, and Exit
+reproduced all four sampled views. Classic reproduced all three views in
+its Building round trip. SDL and Marcus matched all 116 retail seek frames
+in `20261207T001335Z-56f6064e`. V3dmm passed nine checks and reproduced all
+six VMM files from the previous checkpoint byte for byte.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-four portable checks and fourteen Classic checks passed, including
+save/load in both builds. Marcus rebuilt, relaunched, and passed playback.
